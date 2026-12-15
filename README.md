@@ -175,6 +175,7 @@ All choices live in the outing's `outing.json` and are editable in the Outing sc
 ```
 
 - **Energy bands, not named sections.** The song analysis labels each bar low, mid or high energy; pacing and slow-mo rules key off those bands. There are no "drop" or "chorus" labels to get wrong.
+- **Pacing** is `1 beat` to `3 beats`, or `1 bar` to `8 bars`. `length` is 30 s unless you change it, or less if the song ends sooner.
 - **Vibe presets** (calm, upbeat, cinematic, nostalgic…) are named bundles of the settings above, defined in `pocketmagpie/vibes.json`. Picking a vibe fills the settings; you can then change any of them.
 - **Formats:** pick one or more output formats in the UI (checkboxes). The app frames and renders every format from the same edit.
 - Changing a setting and pressing **Re-assemble** rebuilds the cut in seconds, with no AI involved. Pinned clips are kept (section 3.4).
@@ -199,7 +200,13 @@ Inputs: the candidate shots with scores, the song grid (beats, downbeats, energy
 
 Deterministic: same inputs, same cut. `--alternatives 3` uses three seeds and writes alternatives `a`, `b` and `c`.
 
-M1 ships steps 1, 3 (greedy only) and 5 with quality and energy fit. Variety, heroes, must-include, the improvement pass and alternatives come in Track A.
+M1 ships steps 1, 3 (greedy only) and 5 with quality and energy fit:
+- Every bar that the pacing starts a shot on is cut at its start, and so is every change of energy band. A piece shorter than 0.25 s joins its neighbour. A slot that is longer than every clip is cut again, on the beat nearest to its middle.
+- The score is 60% quality and 40% energy fit. The outing's shots are ranked by motion: the calmest fits low-energy bars best, the middle one mid-energy bars, and the liveliest high-energy bars.
+- A shot that is free at the centre of its window comes first. After that, the free part of a clip that is nearest to a window's centre is used. A moment is shown twice only when no free part is long enough.
+- Every shot plays at normal speed until there is slow-mo footage (section 8.4).
+
+Variety, heroes, must-include, the improvement pass and alternatives come in Track A.
 
 ### 3.4 Revisions and edit commands
 
@@ -714,7 +721,6 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
   "alternative": "a",
   "revision": 5,
   "parent": 4,
-  "outing": "ocean-beach",
   "command": "edit swap 4 c021_w01",
   "actor": "claude",
   "settings": { "...": "full snapshot of outing.json at this revision" },
@@ -734,6 +740,8 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
   ]
 }
 ```
+
+The outing isn't named, so that renaming it leaves its revisions alone. M1 writes `slot`, `shot`, `file`, `in`, `out` and `why` for each clip. `speed`, `pinned`, `crop`, `exposure`, `note` and `formats` come with the tasks that use them.
 
 Times follow section 8.3. Crops are fractions of the source frame; `source` is `centre`, `auto` (subject framing) or `manual`.
 
@@ -849,6 +857,8 @@ Built-ins in `pocketmagpie/presets.json`. To change some of them, put only those
   "defaults": { "formats": ["landscape_4k", "reels_vertical"], "fps": 30 }
 }
 ```
+
+Cuts are placed on frames of `defaults.fps`.
 
 Bitrates are starting values; task 28 tunes them on the test set.
 

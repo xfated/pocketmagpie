@@ -16,10 +16,15 @@ class Proxy(State):
     bitrate_mbps: float = Field(gt=0)
 
 
+class Defaults(State):
+    fps: float = Field(ge=10)  # Cuts are placed on frames of this rate.
+
+
 class Presets(State):
     """`presets.json`"""
 
     proxy: Proxy
+    defaults: Defaults
 
 
 def presets(folder: Folder) -> Presets:

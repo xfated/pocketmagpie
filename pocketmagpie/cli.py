@@ -12,6 +12,7 @@ from pocketmagpie import outings as grouping
 from pocketmagpie import pipeline
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
+from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.state import StepStatus, UserError, active_folder, open_folder
@@ -266,6 +267,22 @@ def song(
         typer.echo(json.dumps({"duration": found.duration, **counts, "bands": bands}))
         return
     typer.echo(f"{found.duration:.1f} s, {len(found.beats)} beats, bars: {bands}")
+
+
+@app.command()
+def assemble(outing: str, as_json: Json = False) -> None:
+    """Cut the reel: choose a shot for each part of the song."""
+    folder = active_folder()
+    cut = cut_reel(folder, grouping.load_outings(folder).find(outing))
+    length = sum(clip.out - clip.in_ for clip in cut.clips)
+    if as_json:
+        counts = {"revision": cut.revision, "clips": len(cut.clips)}
+        typer.echo(json.dumps({**counts, "length": round(length, 3)}))
+        return
+    for clip in cut.clips:
+        times = f"{clip.in_:.2f}-{clip.out:.2f} s"
+        typer.echo(f"{clip.slot:3}  {clip.shot}  {times}  {clip.why}")
+    typer.echo(f"Revision {cut.revision}: {len(cut.clips)} clips, {length:.1f} s.")
 
 
 @models.command()
