@@ -269,7 +269,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag review-pack <outing>` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |
 | `pmag render <outing> --draft \| --final [--formats …]` | Render |
 | `pmag make-reel [<outing>] --song <file> [--length] [--vibe] [--formats a,b]` | Run the whole chain to a draft, from the scan on. It keeps the song and settings that you don't give |
-| `pmag approve <request-id>` | Approve a pending request from Claude (people only; section 4.4) |
+| `pmag approve <request-id> [--decline]` | Approve or decline a pending request from Claude (people only; section 4.4) |
 | `pmag clean [--proxies] [--cache] [--renders]` | Free space inside `.pocketmagpie/` only |
 | `pmag docs --for-editor` | Regenerate the editor kit's command reference |
 | `pmag chat` | Start an editor session (section 4.4) |
@@ -282,7 +282,7 @@ Conventions for every command:
 - `--json` prints one object with a compact result (counts, ids, paths, warnings), never whole data files. Output over 8,000 characters (about 2,000 tokens) is cut: long texts and the longest lists get shorter, and `left_out` says by how many items.
 - `--dry-run`, on every command that runs a step or changes outings, shows the steps that would run and why, or the new grouping, without doing it.
 - Commands are idempotent: running one again skips work whose inputs have not changed.
-- One-line errors with a suggested fix, and these exit codes: 0 done, 1 a problem, 2 wrong usage, 3 busy (another command is working on the same thing, so try again).
+- One-line errors with a suggested fix, and these exit codes: 0 done, 1 a problem, 2 wrong usage, 3 busy (another command is working on the same thing, so try again), 4 needs a person's approval (section 4.4).
 - Long jobs print progress and can be cancelled; the UI shows the same progress.
 - Every command records itself in `activity.jsonl` with its actor (`you-ui`, `you-terminal`, `claude`), taken from `PMAG_ACTOR` (default `you-terminal`; the UI server sets `you-ui`; `pmag chat` sets `claude`). Any other actor is refused. A line has the start time, the seconds it took, the actor, the command, the state files and settings it changed and when, and `ok` or the error. It goes to the folder that was active when the command started. Changes in the UI are logged as the matching command.
 - All state files are written atomically (write to a temporary file, then rename).
@@ -322,12 +322,12 @@ Every button calls the same engine as the terminal commands, and every action is
       audio/  beats.json  waveform.json
       sheets/                       contact sheets: top.jpg and draft.jpg
       edits/<alt>/r0001.json …      revisions; edits/head.json
+      jobs.jsonl                    states of its renders
       history.jsonl                 every edit command applied
       notes.md
       stamps/<step>.json            input hashes and result of each step's last run (section 3.9)
     proxies/  renders/  cache/
     stamps/<step>.json              the same, for the folder-wide steps (scan, outings)
-    jobs.jsonl                      render job states
     approvals.jsonl                 requests from Claude and who approved them
     activity.jsonl                  every command run, by whom
     STATE.md                        short plain summary for people (generated)
@@ -393,7 +393,7 @@ Each one is defined as a transition table in code. Any move that is not in the t
 | Machine | States and allowed moves | Rules |
 | --- | --- | --- |
 | Approval | `pending → approved \| declined \| expired`; `approved → used` | Only a person can approve or decline. Requests expire after 24 hours. An approval is good for the exact command and revision it names, used once. |
-| Render job | `queued → running → done \| failed \| cancelled`; `done → stale` when its inputs change | One running final render per outing. On restart, a job left `running` becomes `failed (interrupted)`. |
+| Render job | `queued → running → done \| failed \| cancelled`; `queued → failed \| cancelled`; `done → stale` when its inputs change | One running final render per outing. A job left `queued` or `running` by a crash shows as `failed (interrupted)`. Ctrl+C makes it `cancelled`. |
 | Revision head | `undo`: head → parent; `redo`: head → last child; `pick`: switch alternative; a new command from head → new child | Redo is unavailable after a new command from an earlier revision (section 3.4). |
 
 Each machine's table drives its tests: one test per allowed move, and one per forbidden move (for example, Claude approving a request, or redo with no child).
@@ -488,7 +488,8 @@ sheets/                         contact sheets copied here by pmag (cache)
 **Enforcement is in the engine, not only in prompts**
 
 - `pmag chat` sets `PMAG_ACTOR=claude`.
-- For that actor, the CLI refuses `render --final` and `clean` unless the request was approved by a person (UI or `pmag approve` run outside the editor session). It also refuses `approve` itself.
+- For that actor, the CLI refuses `render --final` and `clean` unless the request was approved by a person (UI or `pmag approve` run outside the editor session). It also refuses `approve` itself, and `pmag app`, whose server acts as the user.
+- A refused `render --final` makes a request, which `pmag status` shows as long as it fits the current cut. The approval holds for the same outing, cut, song, clips and presets, so any change needs a new one. It is used up when the render starts, even if the render then fails, for example because a preset changed meanwhile. A declined request isn't made again for the same cut. While Claude renders an approved final, the outing can't be edited.
 - Nothing in PocketMagpie moves or deletes originals for any actor (section 1.2), so the riskiest actions do not exist.
 
 **Kit `settings.json`** is `editor/.claude/settings.json`:

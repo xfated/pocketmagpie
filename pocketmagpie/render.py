@@ -1,11 +1,13 @@
 """Making the video of a reel: one segment per shot, joined with the song."""
 
+from collections.abc import Callable
 from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
 
 from pocketmagpie import colour
 from pocketmagpie.assemble import Clip, Revision, load_revision
+from pocketmagpie.machines import job, use_approval
 from pocketmagpie.outings import Look, Outing, outing_folder
 from pocketmagpie.presets import Format, decoder, h264, presets
 from pocketmagpie.proxies import clips, proxy_path, ready_proxy
@@ -16,8 +18,10 @@ from pocketmagpie.state import (
     State,
     Step,
     UserError,
+    actor,
     file_hash,
     fingerprint,
+    locked,
     refuse_links,
 )
 from pocketmagpie.tools import ToolError, run_tool
@@ -57,19 +61,41 @@ def render_step(folder: Folder, outing: Outing, *, final: bool) -> Step:
 def render(folder: Folder, outing: Outing, *, final: bool) -> Rendered:
     """Make a video in each format of the outing: a draft, or the final one."""
 
+    step = render_step(folder, outing, final=final)
+    approved = None
+
+    def check() -> None:
+        if approved and fingerprint(step.inputs()) != approved:
+            raise UserError(
+                "Something changed after the approval, such as a preset. Fix: ask again"
+            )
+
     def work() -> tuple[Rendered, list[Path]]:
         cut = load_revision(folder, outing)
         found = presets(folder)
         paths, warnings = [], []
         check_formats(folder, cut.settings.formats)
         for name in cut.settings.formats or found.defaults.formats:
-            path, warning = _render(folder, outing, cut, name, final=final)
+            path, warning = _render(folder, outing, cut, name, check, final=final)
             paths.append(path)
             warnings += warning
         return Rendered(files=[str(path) for path in paths], warnings=warnings), paths
 
-    step = render_step(folder, outing, final=final)
-    return step.run(work)
+    if not final or actor() != "claude":
+        with job(step):
+            return step.run(work)
+    # Nothing that was approved may change before it is rendered.
+    with locked(step.stamps / "edit.lock"), locked(step.lock):
+        approved = fingerprint(step.inputs())
+        use_approval(
+            folder,
+            outing=outing.id,
+            command=f"render {outing.id} --final",
+            revision=load_revision(folder, outing).revision,
+            inputs=approved,
+        )
+        with job(step):
+            return step.run(work)
 
 
 def check_formats(folder: Folder, names: list[str] | None) -> None:
@@ -82,8 +108,15 @@ def check_formats(folder: Folder, names: list[str] | None) -> None:
 
 
 def _render(
-    folder: Folder, outing: Outing, cut: Revision, name: str, *, final: bool
+    folder: Folder,
+    outing: Outing,
+    cut: Revision,
+    name: str,
+    check: Callable[[], None],
+    *,
+    final: bool,
 ) -> tuple[Path, list[str]]:
+    """`check` is called when everything was read, before the video appears."""
     song = song_path(folder, outing)
     start = cut.settings.song.start
     if start >= load_song(folder, outing).duration:
@@ -144,6 +177,7 @@ def _render(
     # The name says what is in it, so a video with this name is never replaced.
     short = made.removeprefix("b2:")[:8]
     output = place / f"{outing.id}-{name}-r{cut.revision}{kind}-{short}.mp4"
+    check()
     if not output.exists():
         refuse_links(output)
         place.mkdir(exist_ok=True)

@@ -348,6 +348,18 @@ def names_lock(state: Path) -> Path:
     return state / "stamps/names.lock"
 
 
+def is_locked(path: Path) -> bool:
+    refuse_devices(path)
+    if not path.exists():
+        return False
+    with path.open() as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
 def merge_settings(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     """Change parts of settings, and keep the rest."""
     both = {
