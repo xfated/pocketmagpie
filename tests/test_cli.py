@@ -79,6 +79,7 @@ def test_fetch_explains_a_broken_reply(offline, monkeypatch):
 
         threading.Thread(target=answer).start()
         assert "Fix:" in CliRunner().invoke(app, ["models", "fetch"]).stderr
+        assert socket.getdefaulttimeout() == 60
 
 
 def test_fetch_keeps_weights_that_it_cannot_read(offline):

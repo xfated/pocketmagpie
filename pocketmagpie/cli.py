@@ -42,7 +42,7 @@ def fetch() -> None:
     socket.setdefaulttimeout(60)  # Otherwise a silent server would hang this forever.
     try:
         beat_model()
-    except (OSError, RuntimeError, HTTPException) as error:
+    except (OSError, RuntimeError, ValueError, HTTPException) as error:
         typer.echo(
             f"The beat model could not be downloaded ({error}). Fix: check "
             "the internet connection, disk space and folder permissions, "
