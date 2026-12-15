@@ -27,7 +27,7 @@ LOOKS = PurePosixPath("luts/looks")
 def extension(path: PurePosixPath) -> str:
     """Lower-case extension, also for names like `.mp4` and `clip.mp4.`."""
     _, dot, ext = path.name.rstrip(". ").lower().rpartition(".")
-    return dot + ext if dot else ""
+    return dot + ext
 
 
 def problem(path: str, size: int) -> str | None:
