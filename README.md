@@ -675,9 +675,9 @@ No sizes are hard-coded. Source dimensions come from `library.json`; outputs com
 
 Gimbal clips are usually long continuous takes, so the app finds good **windows** inside each take instead of splitting at scene changes:
 
-1. On the proxy, compute per-second features: steadiness (frame-to-frame motion consistency), sharpness, exposure and motion amount.
-2. Slide a window (2–6 s, from the pacing settings) and score each position.
-3. Keep the top non-overlapping windows per clip as candidate shots (`c014_w01`, `c014_w02`, …).
+1. On the proxy, compute per-second features: steadiness (frame-to-frame motion consistency), sharpness, exposure and motion amount, each from 0 to 1. About 10 evenly spaced frames of each second are measured (every second frame at 24 or 25 fps, every third at 30). A last part-second isn't. The scales were set so that nine real iPhone clips spread over them. The features are kept in `cache/features/`, so each clip is measured once.
+2. Slide a window of 4 s (or the whole clip, if it is shorter) one second at a time, and score each position: 40% steadiness, 35% sharpness and 25% exposure. The assembler can use less or more than the window, so the window doesn't depend on the pacing.
+3. Keep the best windows that don't overlap as candidate shots (`c014_w01` is the best of its clip).
 4. Subject boxes (Apple Vision, Track A) are added per shot for framing.
 
 All analysis runs on proxies, never on the 4K 10-bit originals.
@@ -687,14 +687,14 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
   "id": "c014_w02",
   "file": "f_3a9c1e",
   "in": 3.20, "out": 8.75,
-  "profile": "dlog", "slowmo": { "source_fps": 120 },
-  "scores": { "steadiness": 0.88, "sharpness": 0.82, "exposure": 0.74, "motion": 0.31, "total": 0.79 },
+  "scores": { "steadiness": 0.88, "sharpness": 0.82, "exposure": 0.74, "motion": 0.31 },
+  "total": 0.82,
   "subjects": [ { "kind": "person", "box": [0.42, 0.30, 0.12, 0.40], "from": 3.2, "to": 8.75 } ],
   "rating": null
 }
 ```
 
-`rating` is set only by you (stars) or Claude (hero picks).
+`subjects` and `rating` come in Track A. `rating` is set only by you (stars) or Claude (hero picks).
 
 **Slow-mo.**
 - **Verify in M0 (task 4):** whether the 4P writes slow-mo as true high-frame-rate files or as files already slowed to 24/30 fps, and what metadata marks them. The scan rule is written from that finding. **Still open (December 2026):** there is no slow-mo footage from any camera yet. Until there is, the scan relies on the average frame rate only.

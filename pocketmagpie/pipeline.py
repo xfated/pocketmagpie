@@ -1,5 +1,6 @@
 """The steps from a folder of clips to a reel, in order."""
 
+from pocketmagpie.analyse import analyse_step
 from pocketmagpie.outings import load_outings, outings_step, update_outings
 from pocketmagpie.proxies import proxies_step
 from pocketmagpie.scan import ScanResult, scan_step
@@ -31,8 +32,10 @@ def status(folder: Folder) -> Status:
     if (folder.state / "outings.json").exists():
         for outing in load_outings(folder).outings:
             needs = {"outings": steps["outings"]}
+            made = proxies_step(folder, outing).status(needs)
             outings[outing.id] = {
-                "proxies": proxies_step(folder, outing).status(needs),
+                "proxies": made,
+                "analyse": analyse_step(folder, outing).status({"proxies": made}),
                 "song": song_step(folder, outing).status(needs={}),
             }
             for name, step in outings[outing.id].items():

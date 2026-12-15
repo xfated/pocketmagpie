@@ -98,7 +98,7 @@ def test_only_new_clips_get_a_proxy(folder):
     outing = group(folder, "landscape.mp4")
     assert pipeline.status(folder).next == "pmag proxies day"
     assert make_proxies(folder, outing).made == 1
-    assert pipeline.status(folder).next == "pmag song day <file>"
+    assert pipeline.status(folder).outings["day"]["proxies"].status == "ready"
     outing = group(folder, "wide.mp4")
     (folder.root / "clicks.mp3").touch()  # Not a clip.
     step = pipeline.status(folder).outings["day"]["proxies"]

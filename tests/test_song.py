@@ -151,6 +151,8 @@ def test_shift_moves_bars_by_whole_beats():
     assert song.shift(pickup, [3, 7, 11], -2) == [1, 5, 9, 13]
     assert song.shift(pickup, [3, 7, 11], 0) == [3, 7, 11, 15]
     assert song.shift(pickup, [8], 1) == [1, 5, 9, 13]
+    waltz = [2, 5, 8, 11]
+    assert song.shift(pickup, waltz, 1) == [0, 3, 6, 9, 12, 15]
 
 
 def test_bars_cover_the_song_and_are_ranked_by_energy():
