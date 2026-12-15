@@ -27,8 +27,8 @@ def problems() -> Iterator[str]:
     """One line per problem, each with its fix."""
     if platform.system() != "Darwin" or platform.machine() != "arm64":
         yield "This is not a Mac with Apple silicon, which PocketMagpie requires."
-    elif int(platform.mac_ver()[0].split(".")[0]) < 14:
-        yield "macOS is older than 14. Fix: update macOS in System Settings."
+    elif int(platform.mac_ver()[0].split(".")[0]) < 15:
+        yield "macOS is older than 15. Fix: update macOS in System Settings."
 
     if not find_tool("exiftool"):
         yield "exiftool is missing. Fix: brew install exiftool"
@@ -63,7 +63,7 @@ def main() -> int:
     for line in found:
         print(line, file=sys.stderr)
     if not found:
-        print("Everything PocketMagpie needs is installed.")
+        print("This Mac has every tool PocketMagpie needs.")
     return bool(found)
 
 

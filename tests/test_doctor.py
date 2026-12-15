@@ -31,7 +31,7 @@ def mac(tmp_path, monkeypatch):
     monkeypatch.setattr(tools, "FFMPEG_FULL_BIN", str(tmp_path / "full"))
     monkeypatch.setattr(platform, "system", lambda: "Darwin")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
-    monkeypatch.setattr(platform, "mac_ver", lambda: ("14.0", (), ""))
+    monkeypatch.setattr(platform, "mac_ver", lambda: ("15.0", (), ""))
     return install
 
 
@@ -76,7 +76,7 @@ def test_claude_code_is_optional(mac, capsys):
 
 @pytest.mark.parametrize(
     ("name", "value"),
-    [("machine", "x86_64"), ("system", "Linux"), ("mac_ver", ("13.6", (), ""))],
+    [("machine", "x86_64"), ("system", "Linux"), ("mac_ver", ("14.7", (), ""))],
 )
 def test_rejects_an_unsupported_computer(mac, monkeypatch, name, value):
     monkeypatch.setattr(platform, name, lambda: value)
