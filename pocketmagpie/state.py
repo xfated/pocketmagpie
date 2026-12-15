@@ -33,7 +33,7 @@ def refuse_links(path: Path) -> None:
 class State(BaseModel):
     """A state file. Unknown fields are refused, so typing mistakes don't pass."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
 
     @classmethod
     def load(cls, path: Path) -> Self:

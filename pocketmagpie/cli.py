@@ -10,6 +10,8 @@ from typer.core import TyperGroup
 
 from pocketmagpie import outings as grouping
 from pocketmagpie import pipeline
+from pocketmagpie.analyse import Shot, load_shots
+from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.state import StepStatus, UserError, active_folder, open_folder
@@ -203,6 +205,37 @@ def proxies(
         for warning in result.warnings:
             typer.echo(f"  {warning}")
     _fail(problems)
+
+
+@app.command()
+def analyse(outing: str, as_json: Json = False) -> None:
+    """Find the best moments of each clip."""
+    folder = active_folder()
+    chosen = grouping.load_outings(folder).find(outing)
+    _print_shots(find_shots(folder, chosen).shots[:20], as_json)
+
+
+@app.command()
+def shots(
+    outing: str,
+    top: Annotated[int, typer.Option(min=1, help="How many to show.")] = 20,
+    as_json: Json = False,
+) -> None:
+    """List the best moments that were found."""
+    folder = active_folder()
+    chosen = grouping.load_outings(folder).find(outing)
+    _print_shots(load_shots(folder, chosen).shots[:top], as_json)
+
+
+def _print_shots(shots: list[Shot], as_json: bool) -> None:
+    if as_json:
+        typer.echo(json.dumps([shot.model_dump() for shot in shots]))
+        return
+    for shot in shots:
+        scores = " ".join(f"{k} {v:.2f}" for k, v in shot.scores.model_dump().items())
+        typer.echo(
+            f"{shot.id}  {shot.in_:g}-{shot.out:g} s  {shot.total:.2f}  ({scores})"
+        )
 
 
 @app.command()

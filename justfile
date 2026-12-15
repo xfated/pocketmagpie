@@ -32,4 +32,4 @@ mutate base="origin/main":
     fi
     rm -rf mutants
     printf '%s\n' $changed $new | sed -E 's#(/__init__)?\.py$#.*#; s#/#.#g' | xargs uv run --no-sync mutmut run
-    uv run --no-sync mutmut results | sed -nE 's/: (survived|no tests)$//p' | xargs -n1 uv run --no-sync mutmut show
+    uv run --no-sync mutmut results | sed -nE 's/: (survived|no tests|segfault|suspicious)$//p' | xargs -n1 uv run --no-sync mutmut show
