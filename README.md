@@ -40,6 +40,7 @@ You can use both at once. The UI and the terminal (yours or Claude's) share the 
 - Duplicates are only ever marked as ignored, never removed.
 - Clean-up can only delete inside `.pocketmagpie/{proxies,cache,renders}`. It never touches `Exports/` or originals; this is enforced in code, not by convention.
 - A test runs the full suite and asserts that every original's hash and modified time are unchanged.
+- **Location stays private:** originals can contain GPS coordinates. Proxies, exports, contact sheets, logs and `--json` output never include them.
 
 ---
 
@@ -629,11 +630,15 @@ No sizes are hard-coded. Source dimensions come from `library.json`; outputs com
 | Fact | iPhone 17 Pro Max |
 | --- | --- |
 | Stored picture | 3840×2160 with a rotation of −90°, so it displays as 2160×3840. Always apply the rotation before using width and height |
-| Start time | 0 for video and sound in every clip |
+| Start time | 0 for video and sound in every clip, with the file's edit list applied (ffmpeg's default) |
 | Frame spacing | Even (33.3 ms) in 6 clips. In the other 3, a few frames are 31.7 or 35.0 ms apart. The average frame rate then differs slightly from the nominal one, which marks the clip as variable |
+| Nominal frame rate | Not reliable: one clip reports 29.97 but its frames are 33.3 ms apart, which is 30 fps. Use the average rate or the frame times for speed limits and slow-mo |
 | Sound | Two tracks: AAC stereo, marked as default, and Apple spatial audio (`apple_apac`), which ffmpeg can't decode. Always choose a track that ffmpeg can decode |
+| Other tracks | Six data tracks, all marked as default. Choose by type first, then by default |
+| Capture time | `creation_time` is in UTC. `com.apple.quicktime.creationdate` has the local time with its offset. Use the local one to find an outing's day |
+| Location | Every clip contains GPS coordinates. See the rule in section 1.2 |
 
-**Not verified:** no footage from the Pocket 4P or GO Ultra was available, so their start times and frame spacing are unknown. iPhone clips at 24, 60 or more fps, landscape clips and clips with a non-zero start time weren't available either. Synthetic fixtures cover the last two.
+**Not verified:** no footage from the Pocket 4P or GO Ultra was available, so their start times and frame spacing are unknown. iPhone clips at 24, 60 or more fps, landscape clips and clips with a non-zero start time weren't available either. Synthetic fixtures must cover the last two (not built yet).
 
 **Test (task 10).** For each camera in the test set, the frame at time *t* in the proxy matches the frame at *t* in the original (compared by a small image difference at several times, including after 60 s).
 
@@ -669,7 +674,7 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
 `rating` is set only by you (stars) or Claude (hero picks).
 
 **Slow-mo.**
-- **Verify in M0 (task 4):** whether the 4P writes slow-mo as true high-frame-rate files or as files already slowed to 24/30 fps, and what metadata marks them. The scan rule is written from that finding. **Still open (December 2026):** there is no slow-mo footage from any camera yet. Until there is, the scan relies on the measured frame rate only.
+- **Verify in M0 (task 4):** whether the 4P writes slow-mo as true high-frame-rate files or as files already slowed to 24/30 fps, and what metadata marks them. The scan rule is written from that finding. **Still open (December 2026):** there is no slow-mo footage from any camera yet. Until there is, the scan relies on the average frame rate only.
 - Rule: the slowest allowed speed is output fps ÷ source fps. A 120 fps clip in a 30 fps output can go down to 0.25×; a 30 fps clip cannot be slowed. `edit speed` and the assembler refuse anything slower.
 
 ### 8.5 Song analysis
@@ -715,7 +720,7 @@ Colour profiles are declared, not guessed.
 
 - **Per-camera defaults** in `folder.json`, set once in the Settings screen, for example `{"dji-pocket-4p": "dlog", "iphone": "auto"}`.
 - **Metadata:** used when the file's metadata states the profile. **Verify in M0** what DJI writes for D-Log, D-Log 2 and normal colour. **Still open (December 2026):** there is no DJI footage yet, so DJI clips use the per-camera setting.
-- **iPhone, measured on nine iPhone 17 Pro Max clips:** HEVC Main 10, 10-bit, HLG (`arib-std-b67`) with BT.2020 colour, limited range, and Dolby Vision profile 8.4. The file states all of this, so `auto` can tell HDR from normal colour.
+- **iPhone, measured on nine iPhone 17 Pro Max clips:** HEVC Main 10, 10-bit, HLG (`arib-std-b67`) with BT.2020 colour, limited range, and Dolby Vision profile 8.4. The file states all of this, so `auto` can recognise this HDR format. Not verified: how iPhone SDR and Apple Log clips are tagged. Never treat missing or unknown tags as normal colour without a warning.
 - **Pixel check:** a low-contrast check only raises a warning ("this clip looks like log but is set to normal").
 
 **Chain** (task 5 verifies exact filters and writes the reference commands into this section):
@@ -862,7 +867,7 @@ Feature rule from section 1 applies to every issue: if a task would make Claude 
 
 **Tests**
 
-- **Synthetic fixtures (committed, run everywhere):** ffmpeg test patterns with known motion, rotations, odd shapes, variable frame rate and a non-zero start time; a generated click-track song.
+- **Synthetic fixtures (committed, run everywhere):** ffmpeg test patterns with known motion, rotations, portrait and landscape, odd shapes, variable frame rate and a non-zero start time; a generated click-track song.
 - **Real test set (outside git, run locally):**
   - 15 clips: 4P D-Log, D-Log 2, CC Film, slow-mo, tele; GO Ultra; iPhone HDR vertical;
   - 3 songs with hand-marked downbeats.
