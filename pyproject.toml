@@ -3,6 +3,7 @@ name = "pocketmagpie"
 version = "0.1.0"
 description = "Turns camera footage and a song into finished reels, on your Mac."
 license = "MIT"
+license-files = ["LICENSE"]
 requires-python = "==3.12.*"
 dependencies = [
     "beat-this>=1.1",

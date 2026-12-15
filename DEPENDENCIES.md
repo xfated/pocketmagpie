@@ -7,7 +7,7 @@ are covered by the automatic checks below.
 | --- | --- | --- | --- | --- |
 | **App** | | | | |
 | beat-this | Beats and downbeats | CPJKU, a university research group | MIT, code and weights | Machine learning |
-| torch, torchaudio | Running beat_this | PyTorch | BSD and other permissive licences | Machine learning |
+| torch, torchaudio | Running beat_this | PyTorch (torchaudio is only maintained, not developed) | BSD and other permissive licences | Machine learning |
 | numpy | Maths on frames and sound | NumPy | BSD and other permissive licences | Large and widely tested |
 | opencv-python-headless | Reading and comparing frames | OpenCV | Apache 2.0; includes FFmpeg (LGPL) | Media formats |
 | pydantic | Checking saved state | Pydantic | MIT | Many edge cases |
@@ -31,7 +31,9 @@ in `pocketmagpie/models.py`.
 ## Automatic checks
 
 - `uv.lock` fixes every version and file hash. Actions are fixed to a commit.
-- uv ignores releases less than 7 days old, and never runs a package's own build code.
+- When uv updates the lock file, it ignores releases less than 7 days old. It never runs a package's own build code.
+- CI uses a fixed version of uv. Homebrew has no waiting period, so read what an upgrade
+  changes before accepting it.
 - CI fails on a package with a known vulnerability. It also runs weekly.
 - Tests fail on any deprecation warning.
 
@@ -41,7 +43,8 @@ in `pocketmagpie/models.py`.
    Check who maintains it, its licence, and what it downloads or runs. Use nothing
    deprecated or abandoned. Then add it to the table.
 2. **Updating:** Dependabot opens PRs once a month. Read the release notes. Review a major
-   version like a new package.
-3. **Security fix less than 7 days old:** add `exclude-newer-package = { NAME = false }`
-   under `[tool.uv]`, then run `uv lock --upgrade-package NAME`. Remove the line when the
-   release is a week old.
+   version like a new package. It doesn't update uv in CI: pick a version at least 7 days
+   old, and copy the checksum for `uv-x86_64-unknown-linux-gnu.tar.gz` from its release.
+3. **Security fix less than 7 days old:** CI fails and names the package. Add `exclude-newer-package = { NAME = false }`
+   under `[tool.uv]`, then run `uv lock --upgrade-package NAME`. Remove the line
+   and run `uv lock` again when the release is a week old.

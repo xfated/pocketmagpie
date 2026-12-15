@@ -6,7 +6,7 @@ repos:
     hooks:
       - id: private-key
         name: no private keys
-        entry: BEGIN ([A-Z0-9]+ )*PRIVATE KEY
+        entry: BEGIN ([A-Z0-9]+ )*PRIVATE KEY|PuTTY-User-Key-File-\d|BEGIN OpenVPN Static key V\d
         language: pygrep
         types: [text]
       - id: merge-conflict
