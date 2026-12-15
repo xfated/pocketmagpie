@@ -12,7 +12,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.machines import Approval, Job, Record
 from pocketmagpie.outings import Outing, Outings, OutingSettings
 from pocketmagpie.scan import Library
-from pocketmagpie.state import activities, locked, open_folder
+from pocketmagpie.state import UserError, activities, locked, open_folder
 
 NOW = datetime.now().astimezone()
 
@@ -95,7 +95,8 @@ def test_claude_renders_a_final_once_for_each_approval(folder):
     assert (refused.exit_code, ask()) == (4, (4, request))
     assert activities(folder)[-3].result.startswith("NeedsApproval")
 
-    assert pmag("approve", request).exit_code == 0
+    approved = json.loads(pmag("approve", request, "--json").stdout)
+    assert (approved["state"], approved["actor"]) == ("approved", "you-terminal")
     code, other = ask("two")  # It is for one outing,
     assert code == 4
     cut(folder, "day", 2)
@@ -201,3 +202,12 @@ def test_the_state_of_a_render(folder, monkeypatch):
     pmag("outings", "rename", "day", "lake")
     pmag("outings", "rename", "two", "day")
     assert {outing for outing, _, _ in states()} == {"lake"}
+
+    def rename(lock):  # While the render waits for its turn.
+        (folder.state / "outings/day").rename(folder.state / "outings/sea")
+        raise UserError("It has a new name.")
+
+    monkeypatch.setattr("pocketmagpie.machines.locked", rename)
+    assert "It has a new name." in pmag("render", "day").stderr
+    assert not (folder.state / "outings/day").exists()
+    assert "There is no cut yet" in pmag("render", "day").stderr

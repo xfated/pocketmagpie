@@ -63,8 +63,10 @@ class Record(State):
             )
         return self.model_copy(update={"state": state, "reason": reason})
 
-    def write(self, path: Path) -> None:
-        self.model_copy(update={"at": _now(), "actor": actor()}).append(path)
+    def write(self, path: Path) -> Self:
+        saved = self.model_copy(update={"at": _now(), "actor": actor()})
+        saved.append(path)
+        return saved
 
 
 class Approval(Record):
@@ -103,7 +105,8 @@ def use_approval(
             if (request.command, request.inputs) != (command, inputs):
                 continue
             if request.state == "approved":
-                return request.move(APPROVAL, "used").write(path)
+                request.move(APPROVAL, "used").write(path)
+                return
             if request.state == "declined":
                 raise NeedsApproval(
                     f"The user declined request {request.id}. Fix: ask what to change."
@@ -135,8 +138,7 @@ def answer(folder: Folder, id: str, *, approve: bool) -> Approval:
         for request in approvals(folder):
             if request.id == id:
                 request = request.move(APPROVAL, "approved" if approve else "declined")
-                request.write(folder.state / "approvals.jsonl")
-                return request
+                return request.write(folder.state / "approvals.jsonl")
     raise UserError(f"There is no request {id!r}. Fix: see pmag status")
 
 
@@ -151,18 +153,22 @@ def job(step: Step) -> Iterator[None]:
     path, running = _files(step)
     outing = step.stamps.parent.name
     now = Job(id=secrets.token_hex(3), state="queued", outing=outing, step=step.name)
-    now.write(path)
+
+    def save(job: Job) -> Job:
+        # A renamed outing must not get its old folder back.
+        return job.write(path) if path.parent.exists() else job
+
+    save(now)
     try:
         with locked(step.lock), locked(running):
-            now = now.move(JOB, "running")
-            now.write(path)
+            now = save(now.move(JOB, "running"))
             yield
-        now.move(JOB, "done").write(path)
+        save(now.move(JOB, "done"))
     except KeyboardInterrupt:
-        now.move(JOB, "cancelled").write(path)
+        save(now.move(JOB, "cancelled"))
         raise
     except BaseException as error:
-        now.move(JOB, "failed", one_line(error)).write(path)
+        save(now.move(JOB, "failed", one_line(error)))
         raise
 
 

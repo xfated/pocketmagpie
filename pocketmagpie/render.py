@@ -60,7 +60,7 @@ def render_step(folder: Folder, outing: Outing, *, final: bool) -> Step:
 
 def render(folder: Folder, outing: Outing, *, final: bool) -> Rendered:
     """Make a video in each format of the outing: a draft, or the final one."""
-
+    load_revision(folder, outing)  # Without a cut, nothing starts.
     step = render_step(folder, outing, final=final)
     approved = None
 
