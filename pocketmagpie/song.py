@@ -19,6 +19,7 @@ Samples = NDArray[np.float32]
 
 RATE = 22050  # Samples per second that beat_this expects.
 PEAKS_PER_SECOND = 50
+LONGEST = 60 * 60  # Seconds of a song to use. They are all held in memory.
 
 
 class Bar(State):
@@ -84,6 +85,7 @@ def add_song(folder: Folder, outing: Outing, source: Path) -> None:
     ]
     if not tracks:
         raise UserError(f"{source} has no sound that can be used.")
+    length = float(probed["format"].get("duration", 0))
     _, number, channels = min(tracks)
     # ffmpeg's own change from mono to stereo makes it quieter.
     stereo = ["-af", "pan=stereo|c0=c0|c1=c0"] if channels == 1 else ["-ac", "2"]
@@ -95,7 +97,7 @@ def add_song(folder: Folder, outing: Outing, source: Path) -> None:
         *(*stereo, "-ar", "48000", "-c:a", "flac"),
         output=output,
         folder=folder.state,
-        timeout=60 + float(probed["format"].get("duration", 0)),
+        timeout=60 + length,
     )
 
 
@@ -105,7 +107,9 @@ def analyse_song(folder: Folder, outing: Outing) -> Song:
         raise UserError(f"No song yet. Fix: pmag song {outing.id} <file>")
 
     def work() -> tuple[Song, list[Path]]:
-        raw = run_tool("ffmpeg", "-i", path, "-ar", str(RATE), "-f", "f32le")
+        raw = run_tool(
+            "ffmpeg", "-t", str(LONGEST), "-i", path, "-ar", str(RATE), "-f", "f32le"
+        )
         samples = np.frombuffer(raw, np.float32).reshape(-1, 2).mean(axis=1)
         beats, downbeats = find_beats(samples)
         offset = outing_settings(folder, outing).song.downbeat_offset

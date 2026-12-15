@@ -9,6 +9,8 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
 
+from pydantic import AwareDatetime, Field
+
 from pocketmagpie.state import (
     AUDIO,
     PHOTO,
@@ -31,13 +33,14 @@ PROBE = (
 class Video(State):
     """How a clip was recorded. Sizes are as displayed, after the rotation."""
 
-    width: int
-    height: int
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
     rotation: int
-    fps: float  # The average. The nominal rate isn't reliable.
+    fps: float = Field(gt=0)  # The average. The nominal rate isn't reliable.
     nominal_fps: float
     start: float  # Seconds from the start of the file to the first video frame.
-    duration: float
+    # A longer one is a mistake in the file, and would fill the disk.
+    duration: float = Field(gt=0, le=24 * 60 * 60)
     bit_depth: int
     primaries: str | None
     transfer: str | None
@@ -49,14 +52,14 @@ class Video(State):
 
 
 class File(State):
-    id: str
+    id: str = Field(pattern="^[a-z0-9_]+$")  # Part of file names.
     path: str  # Relative to the active folder.
     copies: list[str]  # Exact duplicates, which are ignored.
     missing: bool = False
     kind: Literal["video", "photo", "audio"]
     camera: str | None = None
-    taken: datetime | None = None  # With the local time zone.
-    clip: str | None = None
+    taken: AwareDatetime | None = None  # With the local time zone.
+    clip: str | None = Field(default=None, pattern="^c[0-9]+$")
     video: Video | None = None
 
 
@@ -102,7 +105,7 @@ def scan(folder: Folder) -> ScanResult:
 def original(folder: Folder, file: File) -> Path:
     """The path to read a file from, after checking that it is still the same file."""
     path = folder.root / file.path
-    if not path.exists() or _file_id(path) != file.id:
+    if not path.is_file() or _file_id(path) != file.id:
         raise UserError(f"{file.path} changed since the last scan. Fix: pmag scan")
     return path
 
@@ -200,7 +203,7 @@ def _taken(facts: dict[str, Any], is_photo: bool) -> datetime | None:
     local = facts.get("CreationDate") or facts.get("DateTimeOriginal")
     text = str(local or facts.get("CreateDate") or "").removesuffix(" DST")
     if is_photo:
-        text += facts.get("OffsetTimeOriginal", "")
+        text += str(facts.get("OffsetTimeOriginal", ""))
     try:
         taken = datetime.fromisoformat(text[:10].replace(":", "-") + text[10:])
         if taken.tzinfo:
@@ -219,15 +222,15 @@ def _read_video(path: Path) -> Video | None:
     stream = probed["streams"][0]
     sides = stream.get("side_data_list", [])
     rotation = next((int(s["rotation"]) for s in sides if "rotation" in s), 0)
-    width, height = stream["width"], stream["height"]
-    pixel = stream.get("sample_aspect_ratio", "1:1").replace(":", "/")
-    if pixel not in ("0/1", "1/1"):  # Some older cameras have wide pixels.
-        width = round(width * Fraction(pixel))
-    if rotation % 180:
-        width, height = height, width
     file_start = float(probed["format"].get("start_time", 0))
     depth = re.search(r"p0?(\d\d)", stream.get("pix_fmt", ""))
     try:
+        width, height = stream["width"], stream["height"]
+        pixel = stream.get("sample_aspect_ratio", "1:1").replace(":", "/")
+        if pixel not in ("0/1", "1/1"):  # Some older cameras have wide pixels.
+            width = round(width * Fraction(pixel))
+        if rotation % 180:
+            width, height = height, width
         return Video(
             width=width,
             height=height,
@@ -242,4 +245,4 @@ def _read_video(path: Path) -> Video | None:
             matrix=stream.get("color_space"),
         )
     except (KeyError, ValueError, ZeroDivisionError):
-        raise UserError("it has no length or frame rate") from None
+        raise UserError("its size, length or frame rate is missing or wrong") from None

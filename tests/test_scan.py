@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 from pocketmagpie import scan as scanning
 from pocketmagpie.cli import app
 from pocketmagpie.scan import library, scan
-from pocketmagpie.state import open_folder
+from pocketmagpie.state import UserError, open_folder
 from pocketmagpie.tools import run_tool
 
 CLIPS = Path(__file__).parent / "synthetic"
@@ -150,6 +150,38 @@ def test_exact_duplicates_are_one_file(folder):
     assert files(folder)["a.mp4"].copies == ["b.mp4", "c.mp4"]
     (folder.root / "a.mp4").unlink()
     assert scan(folder).duplicates == ["c.mp4"]
+
+
+def test_files_with_impossible_facts_dont_stop_a_scan(folder, monkeypatch):
+    add(folder, "wide.mp4")
+    facts = {"width": 64, "height": 64, "duration": "2"}
+    facts |= {"avg_frame_rate": "30/1", "r_frame_rate": "30/1"}
+    wrong = [
+        *({"width": None}, {"width": 0}, {"height": 0}, {"avg_frame_rate": "0/1"}),
+        *({"sample_aspect_ratio": "1:0"}, {"duration": "0"}, {"duration": "86401"}),
+    ]
+    for change in wrong:
+        answers = {
+            "ffprobe": {"streams": [facts | change], "format": {}},
+            "exiftool": [{"DateTimeOriginal": "x", "OffsetTimeOriginal": 8}],
+        }
+        answer = lambda tool, *args: json.dumps(answers[tool])  # noqa: B023
+        monkeypatch.setattr(scanning, "run_tool", answer)
+        assert "is missing or wrong" in scan(folder).unreadable["wide.mp4"], change
+    (folder.root / "odd.jpg").write_bytes(b"photo")
+    assert scan(folder).photos == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("id", "../x"), ("clip", "x"), ("taken", "2027-01-01T00:00:00")],
+)
+def test_a_damaged_library_is_refused(folder, name, value):
+    file = {"id": "f_a", "path": "a.mp4", "copies": [], "kind": "video", name: value}
+    folder.state.mkdir()
+    (folder.state / "library.json").write_text(json.dumps({"files": [file]}))
+    with pytest.raises(UserError, match=f"broken at files.0.{name}"):
+        scan(folder)
 
 
 def test_an_unreadable_file_is_reported_and_tried_again(folder):

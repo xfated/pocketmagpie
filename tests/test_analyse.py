@@ -73,7 +73,8 @@ def features(*values):
     return Features(
         seconds=[
             Scores(steadiness=v, sharpness=v, exposure=v, motion=0) for v in values
-        ]
+        ],
+        length=len(values),
     )
 
 
@@ -140,7 +141,7 @@ def test_clips_are_measured_once(folder, monkeypatch):
     monkeypatch.setattr(analyse, "measure", lambda *_: pytest.fail("measured again"))
     assert pmag("analyse", "day").exit_code == 0
     assert len(pmag("shots", "day", "--top", "1").stdout.splitlines()) == 1
-    monkeypatch.setattr(analyse, "VERSION", 2)
+    monkeypatch.setattr(analyse, "VERSION", 99)
     step = pipeline.status(folder).outings["day"]["analyse"]
     assert (step.status, step.reason) == ("stale", "changed: c001, c002")
 

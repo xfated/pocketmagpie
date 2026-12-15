@@ -97,20 +97,19 @@ def assemble(folder: Folder, outing: Outing) -> Revision:
 
     def work() -> tuple[Revision, list[Path]]:
         place = outing_folder(folder, outing)
-        shots = load_shots(folder, outing).shots
+        found = load_shots(folder, outing)
         settings = outing_settings(folder, outing)
-        durations = {
-            file.id: file.video.duration for file in clips(folder, outing) if file.video
-        }
+        here = {file.id for file in clips(folder, outing)}
+        lengths = {id: length for id, length in found.lengths.items() if id in here}
         chosen = fill(
             cut_points(
                 load_song(folder, outing),
                 settings,
                 presets(folder).defaults.fps,
-                longest=max(durations.values(), default=0),
+                longest=max(lengths.values(), default=0),
             ),
-            shots,
-            durations,
+            found.shots,
+            lengths,
         )
         head = place / "edits/head.json"
         # Without its file, for example because it was broken, start again.

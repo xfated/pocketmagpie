@@ -6,7 +6,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
 from pocketmagpie.scan import scan_step
-from pocketmagpie.state import Config, Folder, Step, StepStatus, UserError
+from pocketmagpie.state import Config, Folder, Step, StepStatus, UserError, file_hash
 
 
 @pytest.fixture
@@ -87,6 +87,14 @@ def test_a_broken_file_is_named_with_the_place(tmp_path, text, problem):
     with pytest.raises(UserError, match=problem) as error:
         Config.load(path)
     assert str(path) in str(error.value)
+
+
+def test_a_link_to_a_device_is_refused(tmp_path):
+    path = tmp_path / "config.json"
+    path.symlink_to("/dev/null")  # Others, such as /dev/zero, never end.
+    for read in (Config.load, file_hash):
+        with pytest.raises(UserError, match="not a normal file"):
+            read(path)
 
 
 def test_a_failed_save_keeps_the_old_file(tmp_path, monkeypatch):

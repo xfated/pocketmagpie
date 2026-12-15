@@ -631,7 +631,7 @@ For every video, photo and audio file in the active folder (skipping hidden file
 - **Slow motion** means an average above 60 fps.
 - **Clip short ids** (`c014`) are assigned once per file id and never reused, so shot ids (`c014_w02`) survive rescans. A file that disappears stays in `library.json`, marked as missing.
 - An exact duplicate is listed as a copy of the first file, so it is never used twice. Already-indexed files are skipped.
-- A file that can't be read is reported and skipped, and tried again on the next scan.
+- A file that can't be read is reported and skipped, and tried again on the next scan. So is a clip with an impossible size or frame rate, or longer than a day.
 
 ### 8.2 Outings
 

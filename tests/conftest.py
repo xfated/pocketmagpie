@@ -1,0 +1,34 @@
+"""Stops the tests before a mistake in them can fill the memory of the Mac."""
+
+import ctypes
+import os
+import sys
+import threading
+
+LIMIT = int(os.environ.get("PMAG_TEST_MEMORY_MB", "2048")) << 20
+finished = threading.Event()
+
+
+def used() -> int:
+    """Bytes in use, also compressed ones, which the resident size leaves out."""
+    info = (ctypes.c_uint64 * 12)()  # rusage_info_v0
+    ctypes.CDLL(None).proc_pid_rusage(os.getpid(), 0, info)
+    return info[9]  # ri_phys_footprint
+
+
+def watch() -> None:
+    while not finished.wait(0.05):
+        if used() > LIMIT:
+            os.write(2, b"\nStopped: the tests use too much memory.\n")
+            os._exit(1)
+
+
+def pytest_sessionstart() -> None:
+    # macOS refuses `ulimit` for memory. CI runs on Linux, on a computer of its own.
+    if sys.platform == "darwin":
+        finished.clear()
+        threading.Thread(target=watch, daemon=True).start()
+
+
+def pytest_sessionfinish() -> None:
+    finished.set()

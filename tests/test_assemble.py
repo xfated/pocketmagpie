@@ -7,10 +7,11 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie import pipeline, song
-from pocketmagpie.analyse import Scores, Shot
-from pocketmagpie.assemble import Slot, cut_points, fill, load_revision
+from pocketmagpie.analyse import Scores, Shot, analyse
+from pocketmagpie.assemble import Slot, assemble, cut_points, fill, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.outings import Entry, Outing, Outings, OutingSettings
+from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import library
 from pocketmagpie.song import Bar, Song
 from pocketmagpie.state import UserError, open_folder
@@ -174,6 +175,39 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
     assert "Revision 2: " in pmag("assemble").stdout  # The broken one was deleted.
     (edits / "head.json").unlink()
     assert pipeline.status(folder).next == "pmag assemble day"
+
+
+def test_only_the_part_that_is_left_of_a_clip_is_used(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "Trip").mkdir()
+    folder = open_folder(tmp_path / "Trip")
+    clip = folder.root / "cut off.mp4"
+    source = ["-f", "lavfi", "-i", "testsrc2=s=160x90:r=10:d=8", "-c:v", "libx264"]
+    options = ["-g", "10", "-bf", "0", "-movflags", "+faststart"]
+    command = [find_tool("ffmpeg"), "-v", "error", *source, *options, clip]
+    subprocess.run(command, check=True)
+    shutil.copy(clip, folder.root / "whole.mp4")
+    clip.write_bytes(clip.read_bytes()[: clip.stat().st_size // 2])
+    pipeline.scan(folder)
+    file, whole = sorted(library(folder).files, key=lambda file: file.path)
+    assert file.video.duration == 8  # What it says, but not what is in it.
+    files = [Entry(id=file.id, path=file.path) for file in (file, whole)]
+    outing = Outing(id="day", label="", date="2027-03-04", files=files)
+    Outings(outings=[outing], ungrouped=[]).save(folder.state / "outings.json")
+    make_proxies(folder, outing)
+    lengths = analyse(folder, outing).lengths
+    left = lengths[file.id]
+    raw = subprocess.run(
+        [find_tool("ffmpeg"), "-v", "quiet", "-i", clip, "-f", "framecrc", "-"],
+        capture_output=True,
+        check=False,  # The file is damaged.
+    ).stdout
+    frames = sum(not line.startswith(b"#") for line in raw.splitlines())
+    assert lengths == pytest.approx({file.id: frames / 10, whole.id: 8}, abs=0.01)
+    assert 3 <= left <= 5
+    music(["low"] * 6).save(folder.state / "outings/day/beats.json")
+    cut = assemble(folder, outing)
+    assert max(clip.out for clip in cut.clips if clip.file == file.id) <= left
 
 
 def test_one_command_makes_a_reel_and_changes_no_original(tmp_path, monkeypatch):

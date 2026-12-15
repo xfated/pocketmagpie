@@ -1,5 +1,6 @@
 """Making the video of a reel: one segment per shot, joined with the song."""
 
+from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
 
@@ -240,13 +241,20 @@ def _segment(
     if not output.exists():
         refuse_links(output)
         output.parent.mkdir(parents=True, exist_ok=True)
-        run_tool(
-            *("ffmpeg", "-hwaccel", "auto", "-ss", start, "-i", source),
-            *options,
+        make = partial(
+            run_tool,
+            *("ffmpeg", "-hwaccel", "auto"),
             output=output,
             folder=folder.state,
             timeout=60 + 60 * (clip.out - clip.in_),
         )
+        try:
+            make("-ss", start, "-i", source, *options)
+        except ToolError:
+            # The last picture can stay for seconds, as in a recording of a screen. A
+            # jump into that finds no frame, so play the file from its start.
+            late = f":start_time=0,trim=start={start},setpts=PTS-STARTPTS,"
+            make("-i", source, *(o.replace(":start_time=0,", late, 1) for o in options))
     return output
 
 

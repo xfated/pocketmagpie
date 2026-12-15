@@ -76,6 +76,13 @@ def test_output_outside_the_folder_or_through_a_link_is_refused(tmp_path):
     assert not list((root / "originals").iterdir())
 
 
+def test_a_video_without_frames_is_a_failure(tmp_path):
+    after_the_end = ("-ss", "99", "-i", CLIP, "-an", "-c:v", "libx264")
+    with pytest.raises(ToolError):
+        run_tool("ffmpeg", *after_the_end, output=tmp_path / "x.mp4", folder=tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
 def test_a_failed_or_slow_run_leaves_nothing_behind(tmp_path):
     for args, reason, limit in (
         (("-i", tmp_path / "gone.mp4"), "No such file", 60),
