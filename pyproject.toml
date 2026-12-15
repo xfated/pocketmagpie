@@ -61,3 +61,7 @@ explicit = true
 # Tests are left out to keep them short.
 files = ["pocketmagpie", "scripts"]
 strict = true
+
+[[tool.mypy.overrides]]
+module = "beat_this.*" # Has no type information.
+ignore_missing_imports = true
