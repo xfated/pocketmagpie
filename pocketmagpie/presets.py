@@ -69,10 +69,10 @@ def vibes() -> dict[str, dict[str, Any]]:
 def with_vibe(changes: dict[str, Any]) -> dict[str, Any]:
     """Add the settings of the vibe in these changes. The changes win."""
     vibe = changes.get("vibe")
-    if not vibe:
+    if vibe is None:
         return changes
     known = vibes()
-    if vibe not in known:
+    if not isinstance(vibe, str) or vibe not in known:
         raise UserError(f"No vibe {vibe!r}. Choose from: {', '.join(known)}")
     return merge_settings(known[vibe], changes)
 

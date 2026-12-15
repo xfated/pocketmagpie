@@ -61,7 +61,7 @@ def test_a_reel_can_be_a_part_of_the_song():
     assert cuts(tune, length=4.2) == [0, 2, 4.2]
     assert cuts(tune, song={"start": 1.9}, length=4.1) == [1.9, 4, 6]
     assert cuts(music(["mid"] * 2, first=0.2)) == [0, 2.2, 4.2]
-    with pytest.raises(UserError, match=r"change song\.start"):
+    with pytest.raises(UserError, match=r"song\.start=0"):
         cuts(tune, song={"start": 12})
 
 
@@ -167,16 +167,21 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
         "changed: settings.length, settings.pacing, settings.song",
     )
     assert "Revision 2: " in pmag("assemble").stdout
-    for change, revision in {"look.strength=0": None, "length=5.0": None}.items():
-        shown = json.loads(pmag("set", change, "--json").stdout)
-        assert shown["revision"] == revision, change
     cut = load_revision(folder, outing)
     assert (cut.revision, cut.parent, cut.settings.length) == (2, 1, 5)
+    for _ in range(2):  # It isn't saved, so trying again gives the same error.
+        assert "pmag set <outing> song.start=0" in pmag("set", "song.start=99").stderr
+    assert OutingSettings.load(settings) == cut.settings
+    assert json.loads(pmag("set", "length=5.0", "--json").stdout)["revision"] is None
+    OutingSettings(length=6).save(settings)  # As when a command was killed.
+    assert json.loads(pmag("set", "length=6", "--json").stdout)["revision"] == 3
+    OutingSettings.model_validate(changes).save(settings)
+    assert "Revision 4: " in pmag("assemble").stdout
     edits = folder.state / "outings/day/edits"
-    (edits / "a/r0002.json").rename(edits / "a/r0001 copy.json")
-    assert "Revision 2: " in pmag("assemble").stdout  # The broken one was deleted.
-    shown = json.loads(pmag("set", "song.downbeat_offset=1", "--json").stdout)
-    assert (shown["revision"], shown["settings"]["look"]["strength"]) == (3, 0)
+    (edits / "a/r0004.json").rename(edits / "a/r0001 copy.json")
+    assert "Revision 4: " in pmag("assemble").stdout  # The broken one was deleted.
+    for number, change in enumerate(["look.strength=0", "song.downbeat_offset=1"], 5):
+        assert f"Cut again: revision {number}." in pmag("set", change).stdout
     assert pipeline.status(folder).next == "pmag render day"
     (edits / "head.json").unlink()
     assert pipeline.status(folder).next == "pmag assemble day"

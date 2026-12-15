@@ -146,7 +146,7 @@ def cut_points(
     if last - first < SHORTEST:
         raise UserError(
             f"The song is {song.duration:.1f} s long, so a reel can't start at "
-            f"{first:g} s. Fix: change song.start in outing.json."
+            f"{first:g} s. Fix: pmag set <outing> song.start=0"
         )
     starts = [
         (max(start, first), band)
@@ -201,7 +201,7 @@ def _split(start: float, end: float, beats: list[float], longest: float) -> list
         raise UserError(
             f"No clip is long enough for the {end - start:.1f} s from {start:.1f} s "
             "in the song. Fix: add a longer clip to the outing, or start at a later "
-            "part of the song with song.start in outing.json."
+            "part of the song with: pmag set <outing> song.start=<seconds>"
         )
     middle = min(inside, key=lambda beat: abs(beat - (start + end) / 2))
     before = _split(start, middle, beats, longest)

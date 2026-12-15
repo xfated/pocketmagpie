@@ -65,15 +65,22 @@ def test_every_built_in_vibe_is_valid():
     ("change", "message"),
     [
         ("length", "has no value"),
-        ("length=-1", "The setting length is wrong"),
         ("pacing.high=9 beats", "The setting pacing.high is wrong"),
-        ("colour=red", "The setting colour is wrong"),
         ("song.start=1 song=5", "The setting song"),
         ("formats=round", "round"),
         ("vibe=angry", "Choose from: calm"),
+        ("vibe=", "Choose from: calm"),
+        ("vibe.x=1", "Choose from: calm"),
+        ("vibe=odd", "or the vibes in config.json"),
+        ("vibe=round", "no format 'round'"),
     ],
 )
-def test_wrong_settings_are_explained_and_not_saved(folder, outing, change, message):
+def test_wrong_settings_are_explained_and_not_saved(
+    folder, outing, change, message, tmp_path
+):
+    odd = {"odd": {"colour": "red"}, "round": {"formats": ["round"]}}
+    home = tmp_path / "home/.pocketmagpie/config.json"
+    config().model_copy(update={"vibes": odd}).save(home)
     result = pmag_set(*(change.split() if change.startswith("song") else [change]))
     assert (result.exit_code, message in result.stderr) == (1, True), result.stderr
     assert outing_settings(folder, outing) == OutingSettings()

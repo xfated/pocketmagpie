@@ -139,7 +139,7 @@ def change_settings(
             name = ".".join(map(str, first["loc"]))
             raise UserError(
                 f"The setting {name} is wrong: {first['msg']}. Fix: see pmag set "
-                f"{outing.id}"
+                f"{outing.id}, or the vibes in config.json"
             ) from None
         if not save:
             return new
