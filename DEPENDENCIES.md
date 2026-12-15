@@ -17,6 +17,7 @@ are covered by the automatic checks below.
 | **Development** | | | | |
 | pytest, pytest-timeout | Tests | pytest-dev | MIT | Standard tool |
 | mutmut | Finding rules that no test protects | Anders Hovmöller | BSD | Large |
+| playwright | Testing the UI in the installed Chrome | Microsoft | Apache 2.0; includes Node.js | Browser control |
 | mypy, ruff | Type checks, lint and format | Python, Astral | MIT | Standard tools |
 | pre-commit | Checks before each commit | pre-commit | MIT | Standard tool |
 | actions/checkout, astral-sh/setup-uv | CI setup | GitHub, Astral | MIT | Standard tools |

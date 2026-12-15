@@ -295,7 +295,7 @@ Server: Starlette on uvicorn (Python's built-in server cannot serve the byte-ran
 Screens:
 
 1. **Home:** active folder, **Choose folder…** (native dialog), recent folders, status, pending approvals from Claude.
-2. **Outings:** proposed groupings with dates, thumbnails and counts; rename, merge, split, move a file; ungrouped files; ignored duplicates.
+2. **Outings:** proposed groupings with dates, thumbnails and counts; rename, merge, split, move a file; ungrouped files; ignored duplicates. A new gap shows a preview first. Clips play once they have a proxy; photos have no thumbnail. A change is refused if the outings changed since the page showed them, for example in the terminal.
 3. **Outing:** shot grid with scores (star, hide), song picker, vibe preset, settings from section 3.2, format checkboxes, **Assemble**, **3 alternatives**.
 4. **Review:** section 7.
 5. **Exports:** drafts and finals per format, play, **Reveal in Finder**, **Render final**.
@@ -954,7 +954,7 @@ One loop per Linear issue. The steps are in `.claude/skills/pmag-task/SKILL.md`.
 - **Server:** byte-range responses, and Host or Origin checks rejecting foreign requests.
 - **UI:** a Playwright flow in Chrome, run locally on the Mac (choose folder, outings, assemble, reorder, undo, render draft).
 
-**CI:** GitHub Actions on Linux runs the pure-logic tests and the synthetic fixtures with ffmpeg. Tests that need macOS (VideoToolbox, Apple Vision, the Mac GPU), the real test set and Playwright are marked `mac` and run locally before shipping. The editor token measurement is a manual script, never in CI.
+**CI:** GitHub Actions on Linux runs the pure-logic tests and the synthetic fixtures with ffmpeg. Tests that need macOS (VideoToolbox, Apple Vision, the Mac GPU), the real test set and the full Playwright flow are marked `mac` and run locally before shipping. A short Playwright test of the outings screen also runs in CI. The editor token measurement is a manual script, never in CI.
 
 ---
 

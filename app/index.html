@@ -14,5 +14,31 @@
       <button id="choose">Choose folder…</button>
     </header>
     <p id="message" role="status"></p>
+    <main id="outings" hidden>
+      <div class="tools">
+        <button id="scan">Find new clips</button>
+        <form id="regroup">
+          <label>
+            Start a new outing after
+            <input name="gap" type="number" min="0.1" max="8760" step="any" required />
+            hours without clips
+          </label>
+          <button>Preview</button>
+        </form>
+      </div>
+      <div id="preview" hidden>
+        <p>
+          This is a preview. Saving it replaces the outings you have, including merges,
+          splits and moves.
+        </p>
+        <button id="keep">Save this grouping</button>
+        <button id="cancel">Cancel</button>
+      </div>
+      <div id="groups"></div>
+    </main>
+    <dialog id="player">
+      <video controls muted></video>
+      <form method="dialog"><button>Close</button></form>
+    </dialog>
   </body>
 </html>

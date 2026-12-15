@@ -1,6 +1,13 @@
 :root {
+  --line: light-dark(#d5d5d5, #444);
+  --quiet: light-dark(#5c5c5c, #a8a8a8);
+  --panel: light-dark(#f3f3f3, #262626);
   color-scheme: light dark;
   font: 15px/1.45 system-ui, sans-serif;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 body {
@@ -9,19 +16,130 @@ body {
   padding: 1rem;
 }
 
-header {
+button,
+input,
+select {
+  font: inherit;
+}
+
+header,
+.tools,
+.heading,
+.heading form {
   align-items: baseline;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
 }
 
-h1 {
+h1,
+h2 {
   font-size: 1.2rem;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 #folder {
-  flex: 1;
+  color: var(--quiet);
+  flex: 1 1 14rem;
   overflow-wrap: anywhere;
+}
+
+#message {
+  background: Canvas;
+  margin: 0.5rem 0;
+  padding: 0.35rem 0;
+  position: sticky;
+  top: 0;
+  min-height: 1.45em;
+  overflow-wrap: anywhere;
+}
+
+.failed {
+  color: light-dark(#b00020, #ff8a80);
+}
+
+#regroup input {
+  width: 4.5rem;
+}
+
+#preview {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin-top: 1rem;
+  padding: 0 1rem 1rem;
+}
+
+section,
+details {
+  border-top: 1px solid var(--line);
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+}
+
+.facts,
+.path {
+  color: var(--quiet);
+}
+
+.cards {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  margin-top: 0.75rem;
+}
+
+article {
+  font-size: 0.87rem;
+  min-width: 0;
+}
+
+.picture {
+  align-items: center;
+  aspect-ratio: 1;
+  background: var(--panel);
+  border: 0;
+  border-radius: 6px;
+  color: var(--quiet);
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+  padding: 0;
+  width: 100%;
+}
+
+button.picture {
+  cursor: pointer;
+}
+
+.picture img {
+  height: 100%;
+  object-fit: contain;
+  width: 100%;
+}
+
+.path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+.actions select {
+  max-width: 100%;
+  width: 5.8rem;
+}
+
+#player video {
+  display: block;
+  margin-bottom: 0.75rem;
+  max-height: 75vh;
+  max-width: 100%;
 }
