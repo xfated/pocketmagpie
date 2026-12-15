@@ -4,6 +4,7 @@ from pocketmagpie.analyse import analyse_step
 from pocketmagpie.assemble import assemble_step
 from pocketmagpie.outings import load_outings, outings_step, update_outings
 from pocketmagpie.proxies import proxies_step
+from pocketmagpie.render import render_step
 from pocketmagpie.scan import ScanResult, scan_step
 from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.song import song_step
@@ -40,10 +41,16 @@ def status(folder: Folder) -> Status:
             }
             cut = assemble_step(folder, outing).status(needs)
             outings[outing.id] = {"proxies": made, **needs, "assemble": cut}
+            for name in ("draft", "final"):
+                video = render_step(folder, outing, final=name == "final")
+                outings[outing.id][name] = video.status({"assemble": cut})
             for name, step in outings[outing.id].items():
                 new_song = name == "song" and step.status == "missing"
                 file = " <file>" if new_song else ""
-                commands[f"pmag {name} {outing.id}{file}"] = step
+                if name == "draft":
+                    commands[f"pmag render {outing.id}"] = step
+                elif name != "final":  # Only made when you ask for it.
+                    commands[f"pmag {name} {outing.id}{file}"] = step
     waiting = (name for name, step in commands.items() if step.status != "ready")
     return Status(
         folder=str(folder.root),

@@ -18,7 +18,7 @@ from pocketmagpie.outings import (
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import clips
 from pocketmagpie.song import Band, Song, load_song
-from pocketmagpie.state import Folder, State, Step, UserError, file_hash, fingerprint
+from pocketmagpie.state import Folder, State, Step, UserError, file_hash
 
 SHORTEST = 0.25  # Seconds. A shorter piece of a bar joins its neighbour.
 
@@ -85,9 +85,7 @@ def assemble_step(folder: Folder, outing: Outing) -> Step:
         }
         settings = outing_settings(folder, outing)
         return found | {
-            "settings.length": str(settings.length),
-            "settings.pacing": fingerprint(settings.pacing.model_dump()),
-            "settings.song.start": str(settings.song.start),
+            **{f"settings.{k}": str(v) for k, v in settings.model_dump().items()},
             "fps": str(presets(folder).defaults.fps),
         }
 

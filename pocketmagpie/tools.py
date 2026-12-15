@@ -7,6 +7,7 @@ which limits what they can reach.
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -38,6 +39,7 @@ class ToolError(UserError):
 def run_tool(
     name: Literal["ffmpeg", "ffprobe", "exiftool"],
     *args: str | Path,
+    join: Sequence[Path] = (),
     output: Path | None = None,
     folder: Path | None = None,
     timeout: float = 60,
@@ -46,15 +48,21 @@ def run_tool(
 
     Pass file names as absolute paths, so that none can be read as an option. ffmpeg
     writes to `output`, which must be inside `folder`, or else to the returned bytes.
+    `join` is one more first input: videos of ours, to play one after the other.
     Don't make photos with it: they can keep the EXIF data of a frame.
     """
-    for arg in args:
+    for arg in [*args, *join]:
         if isinstance(arg, Path) and not arg.is_absolute():
             raise ValueError(f"{arg} is not an absolute path")
     tool = find_tool(name)
     if tool is None:
         raise ToolError(f"{name} is missing. Fix: just setup")
     command: list[str | Path] = [tool]
+    if any(set(str(path)) & {"\n", "\r"} for path in join):
+        # The rest of the name would be read as another line of the list.
+        raise ToolError("A folder name has a line break in it. Fix: rename the folder")
+    names = [str(path).replace("'", "'\\''") for path in join]
+    listed = "".join(f"file 'file:{name}'\n" for name in names).encode()
     if name == "ffprobe":
         command += ["-v", "error", *INPUT_LIMITS, *args]
     elif name == "exiftool":
@@ -62,12 +70,16 @@ def run_tool(
         command += ["-config", "", *args]
     else:
         command += ["-v", "error", "-n"]
+        if join:
+            limits = ["-protocol_whitelist", "file,pipe", "-format_whitelist"]
+            command += [*limits, "concat,mov", "-f", "concat", "-safe", "0"]
+            command += ["-i", "pipe:0"]
         for arg in args:
             command += [*INPUT_LIMITS, arg] if arg == "-i" else [arg]
         # Metadata, subtitles and data tracks can hold GPS coordinates.
         command += ["-map_metadata", "-1", "-sn", "-dn"]
     if output is None:
-        return _run(name, command + ["pipe:1"] * (name == "ffmpeg"), timeout)
+        return _run(name, command + ["pipe:1"] * (name == "ffmpeg"), timeout, listed)
     # A link could lead out of the folder, to an original.
     if output.resolve() != output or folder not in output.parents:
         raise ValueError(f"{output} is not inside {folder}")
@@ -75,17 +87,19 @@ def run_tool(
     # only appears once it is complete.
     with tempfile.TemporaryDirectory(prefix=".partial-", dir=folder) as new:
         partial = Path(new, "out" + output.suffix)
-        printed = _run(name, [*command, partial], timeout)
+        printed = _run(name, [*command, partial], timeout, listed)
         partial.replace(output)
     return printed
 
 
-def _run(name: str, command: list[str | Path], timeout: float) -> bytes:
+def _run(
+    name: str, command: list[str | Path], timeout: float, stdin: bytes = b""
+) -> bytes:
     try:
         result = subprocess.run(
             command,
             check=False,
-            stdin=subprocess.DEVNULL,
+            input=stdin,
             capture_output=True,
             timeout=timeout,
             env={},

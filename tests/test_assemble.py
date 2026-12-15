@@ -153,7 +153,7 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
 
     first = json.loads(pmag("assemble", "--json").stdout)
     assert (first["revision"], first["length"]) == (1, pytest.approx(16.25, abs=0.1))
-    assert pipeline.status(folder).next is None
+    assert pipeline.status(folder).next == "pmag render day"
     assert json.loads(pmag("assemble", "--json").stdout) == first  # Nothing changed.
 
     settings = folder.state / "outings/day/outing.json"
@@ -162,7 +162,7 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
     step = pipeline.status(folder).outings["day"]["assemble"]
     assert (step.status, step.reason) == (
         "stale",
-        "changed: settings.length, settings.pacing, settings.song.start",
+        "changed: settings.length, settings.pacing, settings.song",
     )
     assert "Revision 2: " in pmag("assemble").stdout
     cut = load_revision(folder, outing)
