@@ -75,6 +75,14 @@ def load_revision(folder: Folder, outing: Outing) -> Revision:
     return Revision.load(_revision_path(folder, outing, Head.load(path)))
 
 
+def last_revision(folder: Folder, outing: Outing) -> Revision | None:
+    """The current revision, or none if its file is gone, for example deleted."""
+    path = _edits(folder, outing) / "head.json"
+    head = Head.load(path) if path.exists() else None
+    known = head and _revision_path(folder, outing, head).exists()
+    return load_revision(folder, outing) if known else None
+
+
 def assemble_step(folder: Folder, outing: Outing) -> Step:
     place = outing_folder(folder, outing)
 
@@ -112,10 +120,7 @@ def assemble(folder: Folder, outing: Outing) -> Revision:
             lengths,
         )
         head = place / "edits/head.json"
-        # Without its file, for example because it was broken, start again.
-        current = Head.load(head) if head.exists() else None
-        known = current and _revision_path(folder, outing, current).exists()
-        old = load_revision(folder, outing) if known else None
+        old = last_revision(folder, outing)
         if old and (old.clips, old.settings) == (chosen, settings):
             return old, [_revision_path(folder, outing, old), head]
         numbers = [
@@ -146,7 +151,7 @@ def cut_points(
     if last - first < SHORTEST:
         raise UserError(
             f"The song is {song.duration:.1f} s long, so a reel can't start at "
-            f"{first:g} s. Fix: change song.start in outing.json."
+            f"{first:g} s. Fix: pmag set <outing> song.start=0"
         )
     starts = [
         (max(start, first), band)
@@ -201,7 +206,7 @@ def _split(start: float, end: float, beats: list[float], longest: float) -> list
         raise UserError(
             f"No clip is long enough for the {end - start:.1f} s from {start:.1f} s "
             "in the song. Fix: add a longer clip to the outing, or start at a later "
-            "part of the song with song.start in outing.json."
+            "part of the song with: pmag set <outing> song.start=<seconds>"
         )
     middle = min(inside, key=lambda beat: abs(beat - (start + end) / 2))
     before = _split(start, middle, beats, longest)

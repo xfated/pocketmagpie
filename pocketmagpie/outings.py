@@ -10,7 +10,7 @@ from itertools import chain, count
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, ValidationError, model_validator
 
 from pocketmagpie.scan import File, library
 from pocketmagpie.state import (
@@ -106,6 +106,7 @@ class Look(State):
 class OutingSettings(State):
     """`outing.json`"""
 
+    vibe: str | None = None  # The last one that filled in the settings below.
     song: SongSettings = SongSettings()
     length: float = Field(default=30.0, ge=1)  # Seconds, or less if the song ends.
     pacing: Pacing = Pacing()
@@ -122,16 +123,33 @@ def outing_settings(folder: Folder, outing: Outing) -> OutingSettings:
     return OutingSettings.load(path) if path.exists() else OutingSettings()
 
 
-def change_settings(folder: Folder, outing: Outing, changes: dict[str, Any]) -> None:
+def parse_settings(values: dict[str, Any]) -> OutingSettings:
+    try:
+        return OutingSettings.model_validate(values)
+    except ValidationError as error:
+        first = error.errors()[0]
+        name = ".".join(map(str, first["loc"]))
+        raise UserError(
+            f"The setting {name} is wrong: {first['msg']}. Fix: see pmag set "
+            "<outing>, or the vibes in config.json"
+        ) from None
+
+
+def change_settings(
+    folder: Folder, outing: Outing, changes: dict[str, Any], save: bool = True
+) -> OutingSettings:
     """Change these settings, such as `{"song": {"start": 5}}`, and keep the others."""
     place = outing_folder(folder, outing)
     with locked(place / "stamps/edit.lock"):
         old = outing_settings(folder, outing)
-        new = OutingSettings.model_validate(merge_settings(old.model_dump(), changes))
+        new = parse_settings(merge_settings(old.model_dump(), changes))
+        if not save:
+            return new
         new.save(place / "outing.json")
         for name in OutingSettings.model_fields:
             if getattr(new, name) != getattr(old, name):
                 note_change(place / f"settings.{name}")
+        return new
 
 
 def load_outings(folder: Folder) -> Outings:

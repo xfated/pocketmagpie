@@ -4,17 +4,23 @@ import re
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from pocketmagpie.analyse import analyse, analyse_step
-from pocketmagpie.assemble import assemble, assemble_step
+from pocketmagpie.assemble import Revision, assemble, assemble_step, last_revision
 from pocketmagpie.machines import JOB, Approval, Job, approvals, last_job
 from pocketmagpie.outings import (
     Outing,
+    OutingSettings,
     change_settings,
     load_outings,
+    outing_folder,
+    outing_settings,
     outings_step,
+    parse_settings,
     update_outings,
 )
+from pocketmagpie.presets import with_vibe
 from pocketmagpie.proxies import make_proxies, proxies_step
 from pocketmagpie.render import Rendered, check_formats, render, render_step
 from pocketmagpie.scan import ScanResult, scan_step
@@ -29,6 +35,8 @@ from pocketmagpie.state import (
     UserError,
     activities,
     fingerprint,
+    locked,
+    replace_file,
 )
 
 
@@ -49,26 +57,61 @@ def scan(folder: Folder) -> ScanResult:
     return result
 
 
+def complete(folder: Folder, changes: dict[str, Any]) -> dict[str, Any]:
+    """Add the settings of the vibe to these changes, and check them."""
+    changes = with_vibe(changes)
+    parse_settings(changes)
+    check_formats(folder, changes.get("formats"))
+    return changes
+
+
+def set_settings(
+    folder: Folder, outing: Outing, changes: dict[str, Any], save: bool = True
+) -> tuple[OutingSettings, Revision | None]:
+    """Change settings. If there is a cut, the reel is cut again with them."""
+    changes = complete(folder, changes)
+    place = outing_folder(folder, outing)
+    # Other commands can't change the settings before the reel is cut.
+    with locked(place / "stamps/edit.lock"):
+        old = outing_settings(folder, outing)
+        cut = last_revision(folder, outing)
+        new = change_settings(folder, outing, changes, save)
+        if not save or not cut or cut.settings == new:
+            return new, None
+        names = ("beats.json", "waveform.json", "stamps/song.json")
+        paths = [place / name for name in (*names, "stamps/assemble.json")]
+        before = {p: p.read_bytes() if p.exists() else None for p in paths}
+        try:
+            if song_step(folder, outing).status(needs={}).status != "ready":
+                analyse_song(folder, outing)
+            return new, assemble(folder, outing)
+        except BaseException:
+            old.save(place / "outing.json")
+            for path, content in before.items():
+                if content is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    replace_file(path, content)
+            raise
+
+
 def make_reel(
     folder: Folder,
     name: str,
     *,
     song: Path | None,
-    length: float | None,
-    formats: list[str] | None,
+    changes: dict[str, Any],
 ) -> Rendered:
     """Run every step, up to a draft. Steps whose inputs are the same do nothing."""
-    check_formats(folder, formats)
     scanned = scan_files(folder)
     outing = update_outings(folder).find(name)
     if song:
         add_song(folder, outing, song)
-    given = {"length": length, "formats": formats}
-    change_settings(folder, outing, {k: v for k, v in given.items() if v})
     if song_step(folder, outing).status(needs={}).status != "ready":
         analyse_song(folder, outing)
     proxies = make_proxies(folder, outing)
     analyse(folder, outing)
+    set_settings(folder, outing, changes)
     assemble(folder, outing)
     draft = render(folder, outing, final=False)
     unread = [
@@ -99,6 +142,13 @@ NEEDS = {
 }
 
 
+def _changed(step: Step) -> bool:
+    try:
+        return bool((stamp := step.stamp()) and step.changes(stamp))
+    except UserError:  # There is no cut any more.
+        return True
+
+
 def status(folder: Folder) -> Status:
     steps = {"scan": scan_step(folder).status(needs={})}
     steps["outings"] = outings_step(folder).status(needs={"scan": steps["scan"]})
@@ -112,8 +162,7 @@ def status(folder: Folder) -> Status:
             for name, step in _steps(folder, outing).items():
                 found[name] = step.status({need: found[need] for need in NEEDS[name]})
                 if job := last_job(step):
-                    stamp = step.stamp()
-                    if job.state == "done" and stamp and step.changes(stamp):
+                    if job.state == "done" and _changed(step):
                         job = job.move(JOB, "stale")
                     jobs.append(job)
             mine = [each for each in requests if each.outing == outing.id]
