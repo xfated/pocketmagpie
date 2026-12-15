@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "allow": ["Bash(pmag *)"],
+    "deny": [
+      "Bash(pmag approve *)",
+      "Bash(pmag -* approve *)",
+      "Edit",
+      "Write",
+      "NotebookEdit",
+      "WebFetch",
+      "WebSearch"
+    ],
+    "blockReadsOutsideWorkingDirectories": true,
+    "blockWritesOutsideWorkingDirectories": true,
+    "disableBypassPermissionsMode": "disable"
+  },
+  "autoMemoryEnabled": false,
+  "disableBundledSkills": true
+}

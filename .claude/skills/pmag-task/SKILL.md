@@ -1,0 +1,18 @@
+---
+name: pmag-task
+description: The steps for building one PocketMagpie issue, from branch to merged PR. Use when starting or finishing a Linear issue in this repo.
+---
+
+1. Read the Linear issue and the README sections it names. Branch from the latest `main` as
+   `xfa-N-slug`.
+2. Write the test first and see it fail. Keep tests few and fast: one per behaviour. Use the
+   clips in `tests/synthetic/`, and check media with ffprobe like `tests/test_fixtures.py`.
+3. Make the smallest change that passes. Put code in an existing file when it fits there.
+4. Run `just test`, then `just mutate`. A break that survives means a missing test or
+   unneeded code.
+5. Try it for real on the clips in `test_videos/` (read only), or click through the UI.
+6. Correct the README where it no longer matches.
+7. Commit. Have two fresh reviewers check the commit, one for correctness and one for
+   simplicity. Fix what they can reproduce.
+8. Rebase on `main`, run the tests again, and open a PR that names the issue. It squash-merges
+   when the `test` check passes. Then close the issue.

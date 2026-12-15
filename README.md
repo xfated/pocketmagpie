@@ -436,11 +436,20 @@ The repo holds two separate sets of Claude instructions. The builder's set lives
 | Purpose | Build and test the tooling | Edit videos by driving the tooling |
 | Runs in | Repo root (`claude`) | `~/.pocketmagpie/editor/` (`pmag chat`) |
 | Instructions | Root `CLAUDE.md` + this README | Editor kit `CLAUDE.md` only |
-| Skills | Repo `.claude/skills/` (dev loop, media checks) | Kit `.claude/skills/` (driving, taste, review) |
+| Skills | Repo `.claude/skills/` (dev loop) | Kit `.claude/skills/` (driving, taste, review) |
 | Can read | Everything in the repo | The kit and the contact sheets copied into `~/.pocketmagpie/editor/sheets/` |
 | Permissions | Normal development | Locked down (below) |
 
-Task 2 verifies how Claude Code loads `CLAUDE.md`, skills and settings for a session started in `~/.pocketmagpie/editor/`, including the exact permission-rule syntax, and adjusts this section before anything else is built on it.
+**How the session must start.** Checked on 2026-12-15 with Claude Code 2.1.345, by asking a session to break each rule:
+
+```sh
+cd ~/.pocketmagpie/editor && PMAG_ACTOR=claude claude --setting-sources project --strict-mcp-config --tools Bash,Read,Skill
+```
+
+- Claude Code loads `CLAUDE.md` from the start folder and every folder above it, and skills and settings from the start folder. It also loads the user's own settings, plugins and skills. `--setting-sources project` leaves those out, because a broad allow rule there would weaken the kit.
+- `--strict-mcp-config` leaves out the user's connected services, and `--tools` leaves only the three tools the kit needs.
+- The kit's allow rule works only after the user accepts Claude Code's question about trusting the folder, once. Until then every `pmag` command is refused. `pmag chat` should say so.
+- A builder session that opens a file in `editor/` would also load `editor/CLAUDE.md`, so the repo's `.claude/settings.json` excludes it.
 
 **Editor kit layout (source in `editor/`, installed to `~/.pocketmagpie/editor/`)**
 
@@ -463,15 +472,7 @@ examples/
 sheets/                         contact sheets copied here by pmag (cache)
 ```
 
-**Kit `CLAUDE.md` (content, short)**
-
-- You are an editor session. You edit videos only by running `pmag` commands.
-- Start every session with `pmag active` and `pmag status --json`.
-- Never run media tools, never try to read footage or `.pocketmagpie/` files, never write files.
-- Read `--json` summaries; look only at contact sheets in `./sheets/`.
-- Change things only with `pmag set`, `pmag edit` and `pmag outings`; after each change, say in one line what changed.
-- Final renders and clean-up need the user's approval: the command returns a request id. Tell the user to approve it in the app or with `pmag approve <id>` in their own terminal.
-- If a needed capability is missing, say so and suggest it as a feature; do not work around it.
+**Kit `CLAUDE.md`** is `editor/CLAUDE.md`. It tells the session to work only through `pmag`, to leave approvals to the user, and not to work around a missing feature.
 
 **Enforcement is in the engine, not only in prompts**
 
@@ -479,20 +480,17 @@ sheets/                         contact sheets copied here by pmag (cache)
 - For that actor, the CLI refuses `render --final` and `clean` unless the request was approved by a person (UI or `pmag approve` run outside the editor session). It also refuses `approve` itself.
 - Nothing in PocketMagpie moves or deletes originals for any actor (section 1.2), so the riskiest actions do not exist.
 
-**Kit `settings.json` (permissions; exact syntax verified in task 2)**
+**Kit `settings.json`** is `editor/.claude/settings.json`:
 
-- Allow: `Bash(pmag *)`.
-- Deny:
-  - `Bash(pmag approve *)`;
-  - `Edit`, `Write`, `NotebookEdit`, `WebFetch` and `WebSearch`;
-  - `Bash(ffmpeg *)`, `Bash(ffprobe *)`, `Bash(rm *)`, `Bash(mv *)` and `Bash(cp *)`.
-- No `--add-dir`. The session can read its own folder (the kit and `sheets/`). Reads elsewhere need approval, and headless runs decline them.
+- Only `Bash(pmag *)` is allowed. The `dontAsk` mode refuses everything else without asking, apart from read-only commands such as `ls` and `head` inside the kit's folder, which Claude Code always allows. This is safer than a list of forbidden commands, which misses forms like `/bin/rm` or `sh -c "…"`.
+- `pmag approve` is denied, also inside a longer command. So are redirects to a file, and setting a variable such as `PMAG_ACTOR` in front of a command.
+- The file tools can't read or write outside the kit's folder.
+- These rules match the text of a command, so the checks in the engine still matter.
 
 **Keeping the kit in sync (builder responsibility)**
 
 - `pmag docs --for-editor` regenerates `editor/.claude/skills/pmag-driver/commands.md` from the CLI's own help.
 - A test fails if a CLI command is missing from `commands.md` or if a skill mentions a command that no longer exists.
-- Every feature issue that adds or changes a command also updates the relevant editor skill (part of its acceptance criteria).
 - `pmag chat` reinstalls the kit when the repo copy is newer.
 - A token measurement script (task 44) is run by hand, not in CI.
 
@@ -855,7 +853,7 @@ Bitrates are starting values; task 28 tunes them on the test set.
 pocketmagpie/
   README.md                   build brief (this file), for builder sessions
   LICENSE                     MIT (section 15)
-  THIRD_PARTY_NOTICES.md      licences of vendored libraries and model weights
+  THIRD_PARTY_NOTICES.md      licences of vendored libraries (added with the first one)
   .gitignore                  footage, songs, LUTs, weights, state, local settings
   CLAUDE.md                   builder rules (section 13)
   pyproject.toml              package `pocketmagpie`; console scripts `pmag` and `pocketmagpie`
@@ -865,9 +863,8 @@ pocketmagpie/
   luts/looks/                 creative looks made for this project only (MIT)
   tests/
     synthetic/                generated clips and a song (committed; used in CI)
-  .claude/skills/             builder skills only
-    pmag-task/                development loop (section 12)
-    media-check/              render fixtures and run ffprobe checks
+  .claude/settings.json       keeps the editor's CLAUDE.md out of builder sessions
+  .claude/skills/pmag-task/   development loop (section 12)
   editor/                     editor kit source; installed to ~/.pocketmagpie/editor/ by `pmag chat`
     CLAUDE.md
     .claude/settings.json
@@ -908,19 +905,9 @@ pocketmagpie/
 
 ## 12. Development workflow (how Claude builds PocketMagpie)
 
-One loop per Linear issue:
+One loop per Linear issue. The steps are in `.claude/skills/pmag-task/SKILL.md`.
 
-1. **Spec:** acceptance criteria into the issue.
-2. **Plan:** plan mode; you approve.
-3. **Build** on a branch.
-4. **Test:** `pytest`, plus media checks.
-5. **Try it:** on the test set, or click through the UI.
-6. **Ship:** `/ship` opens a PR on the public GitHub repo, runs `/code-review` and watches CI; you merge.
-7. **Close** the issue.
-
-Task 2 confirms `/ship`'s current requirements (Claude Code version, GitHub CLI) before relying on it. If it is unavailable, use a PR plus `/code-review` by hand.
-
-Feature rule from section 1 applies to every issue: if a task would make Claude look at many images or process media itself, build it into the engine instead.
+`/ship` can do the last steps instead, but only when a person types it: Claude can't start it. It needs the GitHub CLI 2.63 or later, signed in. It opens the PR, reviews it and watches it, and never merges it.
 
 **Tests**
 
@@ -956,12 +943,7 @@ Feature rule from section 1 applies to every issue: if a task would make Claude 
 
 ## 13. Root CLAUDE.md (builder sessions)
 
-- Read this README before starting any issue; follow the development loop in section 12.
-- Never move, modify or delete originals; clean-up only inside `.pocketmagpie/{proxies,cache,renders}` (section 1.2).
-- No hard-coded sizes or frame rates. Every new capability gets a UI control, a command with `--json`, settings, and an entry in the editor kit.
-- After changing any command: run `pmag docs --for-editor`, update the affected editor skills, and run the editor kit tests.
-- Editor-session instructions live only in `editor/`; never put builder instructions there.
-- Where this README says **verify in M0**, do not build on the assumption until the M0 task has recorded the answer here.
+The builder rules are in `CLAUDE.md`.
 
 Creative defaults (pacing by song energy, open on a strong wide, end on a hero shot) live in `editor/.claude/skills/taste/` and in `vibes.json`, not in builder files.
 
@@ -1079,8 +1061,8 @@ The repo is public on GitHub under the MIT licence.
 
 - **Dependencies** are installed by the user, not bundled. `DEPENDENCIES.md` lists their licences. FFmpeg is run as a separate program, so its GPL parts don't affect this repo's licence.
 - **madmom** is not used: its model files are non-commercial (CC BY-NC-SA).
-- **Vendored UI libraries** (wavesurfer.js, SortableJS): their licence texts go in `THIRD_PARTY_NOTICES.md`. Task 2 confirms each licence before vendoring.
-- **Model weights** are downloaded by `pmag models fetch`, never committed. Their sources and licences are listed in `THIRD_PARTY_NOTICES.md`.
+- **Vendored UI libraries** (wavesurfer.js, SortableJS): their licence texts go in `THIRD_PARTY_NOTICES.md`, added with the first one. Confirm each licence before vendoring.
+- **Model weights** are downloaded by `pmag models fetch`, never committed. Their licence is in `DEPENDENCIES.md`, and their source and fingerprint in `pocketmagpie/models.py`.
 
 **Never committed** (enforced by `.gitignore` plus a pre-commit check that rejects video, audio, `.cube` files over a few KB from outside `luts/looks/`, and anything over 5 MB):
 
