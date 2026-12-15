@@ -28,9 +28,9 @@ def mac(tmp_path, monkeypatch):
             tool.write_text(f"#!/bin/sh\necho '{output}'\n")
             tool.chmod(0o755)
 
-    for name in ("exiftool", "uv", "claude", "ffprobe"):
+    for name in ("exiftool", "claude", "ffprobe"):
         install(name)
-    install("ffmpeg", f"ffmpeg version 9.1 {FEATURES}")
+    install("ffmpeg", f"ffmpeg version 7.0 {FEATURES}")
     monkeypatch.setenv("PATH", str(tmp_path / "path"))
     monkeypatch.setattr(tools, "FFMPEG_FULL_BIN", str(tmp_path / "full"))
     monkeypatch.setattr(platform, "system", lambda: "Darwin")
@@ -52,7 +52,6 @@ def test_names_every_missing_ffmpeg_feature(mac, capsys):
     ("tool", "output", "expected"),
     [
         ("exiftool", None, "brew install exiftool"),
-        ("uv", None, "brew install uv"),
         ("ffmpeg", None, "ffmpeg is missing"),
         ("ffprobe", None, "ffmpeg is missing"),
         ("ffmpeg", f"ffmpeg version 6.1 {FEATURES}", "too old"),
@@ -86,3 +85,12 @@ def test_claude_code_is_optional(mac, capsys):
 def test_rejects_an_unsupported_computer(mac, monkeypatch, name, value):
     monkeypatch.setattr(platform, name, lambda: value)
     assert doctor.main() == 1
+
+
+def test_reports_an_ffmpeg_that_does_not_run_with_other_problems(mac, capsys):
+    mac("exiftool", None)
+    mac("ffmpeg", "'; exit 1; '")
+    assert doctor.main() == 1
+    exiftool, ffmpeg = capsys.readouterr().err.splitlines()
+    assert "exiftool is missing" in exiftool
+    assert "brew reinstall ffmpeg-full" in ffmpeg

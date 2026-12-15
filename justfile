@@ -4,4 +4,5 @@ default:
 
 # Check that every required tool and ffmpeg feature is available
 doctor:
-    @uv run --locked python scripts/doctor.py
+    @command -v uv >/dev/null || { echo "uv is missing. Fix: brew install uv" >&2; exit 1; }
+    @uv run --no-project python -m scripts.doctor

@@ -1,4 +1,8 @@
-"""Check that this Mac has everything PocketMagpie needs (README section 6)."""
+"""Check that this Mac has everything PocketMagpie needs (README section 6).
+
+Runs before the project is installed, so it uses only the standard library. The
+`doctor` recipe checks for uv first, because uv is what runs this script.
+"""
 
 import platform
 import re
@@ -27,13 +31,19 @@ def problems() -> Iterator[str]:
     elif int(platform.mac_ver()[0].split(".")[0]) < 14:
         yield "macOS is older than 14. Fix: update macOS in System Settings."
 
-    for tool in ("exiftool", "uv"):
-        if not find_tool(tool):
-            yield f"{tool} is missing. Fix: brew install {tool}"
+    if not find_tool("exiftool"):
+        yield "exiftool is missing. Fix: brew install exiftool"
 
     if not (find_tool("ffmpeg") and find_tool("ffprobe")):
         yield f"ffmpeg is missing. Fix: {FIX_FFMPEG}"
         return
+    try:
+        yield from ffmpeg_problems()
+    except (OSError, subprocess.CalledProcessError):
+        yield "ffmpeg does not run. Fix: brew reinstall ffmpeg-full"
+
+
+def ffmpeg_problems() -> Iterator[str]:
     # Builds from source have versions like "N-1234-gabcdef" and are not judged.
     version = re.match(r"ffmpeg version (\d+)", ffmpeg_output("-version"))
     if version and int(version[1]) < 7:

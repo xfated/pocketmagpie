@@ -1,17 +1,16 @@
 """The `pmag` command."""
 
+from importlib.metadata import version as package_version
 from typing import Annotated
 
 import typer
-
-from pocketmagpie import __version__
 
 app = typer.Typer(no_args_is_help=True)
 
 
 def _print_version(show: bool) -> None:
     if show:
-        typer.echo(__version__)
+        typer.echo(package_version("pocketmagpie"))
         raise typer.Exit
 
 
