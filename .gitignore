@@ -2,7 +2,7 @@
 # never committed (README section 15).
 
 # Local test footage
-/test_videos/
+/test_videos
 
 # Video
 *.[mM][pP]4
@@ -12,6 +12,16 @@
 *.[aA][vV][iI]
 *.[lL][rR][fF]
 *.[iI][nN][sS][vV]
+*.[iI][nN][sS][pP]
+*.[oO][sS][vV]
+*.360
+*.[mM][tT][sS]
+*.[mM]2[tT][sS]
+*.[wW][eE][bB][mM]
+*.3[gG][pP]
+*.[mM][pP][gG]
+*.[mM][pP][eE][gG]
+*.[hH][eE][vV][cC]
 
 # Audio
 *.[mM][pP]3
@@ -22,12 +32,31 @@
 *.[aA][iI][fF]
 *.[aA][iI][fF][fF]
 *.[oO][gG][gG]
+*.[oO][gG][aA]
+*.[oO][pP][uU][sS]
+*.[wW][mM][aA]
+*.[cC][aA][fF]
+*.[aA][iI][fF][cC]
+*.[mM]4[bB]
+*.[mM]4[pP]
 
 # Photos
 *.[hH][eE][iI][cC]
 *.[dD][nN][gG]
 *.[jJ][pP][gG]
 *.[jJ][pP][eE][gG]
+*.[pP][nN][gG]
+*.[wW][eE][bB][pP]
+*.[hH][eE][iI][fF]
+*.[hH][iI][fF]
+*.[tT][iI][fF]
+*.[tT][iI][fF][fF]
+*.[aA][rR][wW]
+*.[cC][rR]2
+*.[cC][rR]3
+*.[nN][eE][fF]
+*.[rR][aA][fF]
+!/app/**/*.png
 
 # Generated fixtures are the only media allowed in the repo
 !/tests/synthetic/**
@@ -37,17 +66,24 @@
 !/luts/looks/*.cube
 
 # Model weights
-*.ckpt
-*.pt
-*.pth
-*.safetensors
+*.[cC][kK][pP][tT]
+*.[pP][tT]
+*.[pP][tT][hH]
+*.[pP][tT][hH].[tT][aA][rR]
+*.[sS][aA][fF][eE][tT][eE][nN][sS][oO][rR][sS]
+*.[oO][nN][nN][xX]
+*.[gG][gG][uU][fF]
+*.[mM][lL][mM][oO][dD][eE][lL]
+*.mlpackage/
+*.mlmodelc/
 
 # PocketMagpie state and output
 .pocketmagpie/
 Exports/
 
 # Python
-.venv/
+.venv*/
+/venv/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -67,9 +103,17 @@ node_modules/
 # Local settings and secrets
 .env
 .env.*
+!.env.example
+.envrc
+*.env
+*.pem
+*.key
+*.p12
+.netrc
+.pypirc
 CLAUDE.local.md
-.claude/settings.local.json
-.claude/worktrees/
+**/.claude/settings.local.json
+**/.claude/worktrees/
 
 # macOS
 .DS_Store
