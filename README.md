@@ -121,9 +121,9 @@ Organising never touches the filesystem. `scan` finds every video, photo and aud
 ```
 
 - Paths are relative to the active folder, readable and hand-editable (the app validates on load).
-- Outing ids are short slugs (`ocean-beach`), unique within the folder. The date is a field, not part of the id. Commands accept the id or a unique prefix.
-- Default names are the date plus a label you type; Claude can suggest labels from one contact sheet (section 4.2).
-- Grouping: new outing after a gap (default 3 hours); a gap across midnight stays together; per-camera clock offsets in `folder.json`.
+- Outing ids are short slugs, unique within the folder. A new outing's id is its date (`2027-03-04`). Renaming it to "Ocean Beach" also changes the id to `ocean-beach`. Commands accept the id or a unique prefix.
+- Claude can suggest labels from one contact sheet (section 4.2).
+- Grouping: new outing after a gap (default 3 hours); a gap across midnight stays together; per-camera clock offsets, in hours, in `folder.json` (`clock_offsets`).
 - If you move or rename a file in Finder, the next `scan` finds it by its file id and updates the path. Files are never referenced by path inside analysis or edit data; they use the file id.
 
 ---
@@ -245,8 +245,11 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag status` | Short summary of the active folder: per-outing step statuses (section 3.9), latest revisions, pending approvals, next command |
 | `pmag why <outing> <step>` | Explain a step's status: which input changed, when and by whom |
 | `pmag scan` | Index files; update paths of moved files |
-| `pmag outings [--gap 3h]` | Propose groupings (writes `outings.json` only if none exists or with `--regroup`) |
-| `pmag outings rename/merge/split/move …` | Change groupings and labels |
+| `pmag outings [--gap 3]` | Propose groupings (writes `outings.json` only if none exists or with `--regroup --yes`) |
+| `pmag outings rename <outing> <label>` | Change the label and the id |
+| `pmag outings merge <outing> <others…>` | Put other outings into this one |
+| `pmag outings split <outing> <clip>` | Start a new outing at this clip |
+| `pmag outings move <clip> <outing>` | Move one file, or use `ungrouped` as the outing |
 | `pmag proxies [<outing>]` | Make proxies |
 | `pmag analyse <outing>` | Score takes; subject boxes when available |
 | `pmag song <outing> <file>` | Copy the song into the outing (or extract it, if the file is a video) and analyse it |
@@ -302,7 +305,7 @@ Every button calls the same engine as the terminal commands, and every action is
 ~/Movies/Trip-2027/                   the active folder, laid out however you like; never changed
   Exports/                          final renders (the only folder PocketMagpie creates here)
   .pocketmagpie/
-    folder.json                     gap, defaults, per-camera clock offsets and colour profiles
+    folder.json                     defaults, per-camera clock offsets and colour profiles
     library.json                    every file: id, path, camera, time, size, rotation, fps, timing facts
     outings.json                    outings as lists of file ids and paths (section 2.3)
     outings/<outing>/
@@ -351,10 +354,10 @@ When a step runs, it writes a small stamp next to its output, for example `.pock
 ```json
 { "step": "song", "ran_at": "2027-03-15T10:20:04", "actor": "you-ui",
   "inputs": { "audio/song.mp3": "b2:9f1c…", "settings.song": "b2:44aa…" },
-  "outputs": [".pocketmagpie/outings/ocean-beach/beats.json"], "result": "ok" }
+  "outputs": ["beats.json"], "result": "ok" }
 ```
 
-Output paths are relative to the active folder. `result` is `ok`, or the error in one line. A step's status is worked out from its stamp and the current inputs every time it is asked for:
+Output paths are relative to the folder that holds `stamps/`, so renaming an outing doesn't make its steps stale. `result` is `ok`, or the error in one line. A step's status is worked out from its stamp and the current inputs every time it is asked for:
 
 | Status | Meaning |
 | --- | --- |
@@ -406,7 +409,7 @@ Each machine's table drives its tests: one test per allowed move, and one per fo
 
 | Decision | Claude reads | Claude runs |
 | --- | --- | --- |
-| Outing labels | One contact sheet per outing | `pmag outings rename ocean-beach --label "Ocean Beach sunset"` |
+| Outing labels | One contact sheet per outing | `pmag outings rename ocean-beach "Ocean Beach sunset"` |
 | Vibe to settings | Your words, `vibes.json` summary | `pmag set ocean-beach vibe=calm pacing.high="1 bar" …` |
 | Hero shots | One contact sheet of the top 20 shots | `pmag set ocean-beach hero_shots=c014_w02,c021_w01` |
 | Pick between alternatives | `review-pack` for each alternative | `pmag edit pick b` |
@@ -624,7 +627,7 @@ For every video, photo and audio file in the active folder (skipping hidden file
 
 ### 8.2 Outings
 
-See section 2.3. `outings` never overwrites your edits: it proposes a grouping only when `outings.json` does not exist, or on `--regroup` (which shows a diff first). New files found by `scan` are placed by time into existing outings or listed as ungrouped.
+See section 2.3. `outings` never overwrites your edits: it proposes a grouping only when `outings.json` does not exist, or on `--regroup`. That shows the new grouping first, and saves it only with `--yes`. New files found by `scan` go into the nearest outing within the gap, or are listed as ungrouped. Files without a capture time are always ungrouped until you move them.
 
 ### 8.3 Proxies, timing and sizes
 

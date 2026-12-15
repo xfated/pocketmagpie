@@ -91,7 +91,7 @@ def scan_step(folder: Folder) -> Step:
             files.append([name, facts.st_size, facts.st_mtime_ns])
         return {"files": fingerprint(files)}
 
-    return Step("scan", folder, folder.state / "stamps", inputs)
+    return Step("scan", folder.state / "stamps", inputs)
 
 
 def scan(folder: Folder) -> ScanResult:
