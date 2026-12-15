@@ -15,6 +15,7 @@ from pocketmagpie import pipeline
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import assemble as cut_reel
+from pocketmagpie.machines import answer
 from pocketmagpie.proxies import ProxiesResult, make_proxies
 from pocketmagpie.render import Rendered
 from pocketmagpie.render import render as render_reel
@@ -161,13 +162,22 @@ def status(as_json: Json = False) -> None:
     """Show the state of each step, and the next command to run."""
     result = pipeline.status(active_folder())
     if as_json:
-        _print_json(result.model_dump())
+        _print_json(result.model_dump(mode="json"))
         return
     typer.echo(result.folder)
     _print_steps(result.steps, "  ")
     for outing, steps in result.outings.items():
         typer.echo(f"  {outing}")
         _print_steps(steps, "    ")
+    for job in result.jobs:
+        if job.state in ("queued", "running", "failed"):
+            reason = f" ({job.reason})" if job.reason else ""
+            typer.echo(f"  Last {job.step} of {job.outing}: {job.state}{reason}")
+    for request in result.approvals:
+        typer.echo(
+            f"Waiting for you: {request.actor} wants to {request.command} "
+            f"(revision {request.revision}). Run: pmag approve {request.id}"
+        )
     typer.echo(f"Next: {result.next}" if result.next else "Everything is up to date.")
 
 
@@ -421,6 +431,20 @@ def assemble(outing: str, dry_run: DryRun = False, as_json: Json = False) -> Non
         times = f"{clip.in_:.2f}-{clip.out:.2f} s"
         typer.echo(f"{clip.slot:3}  {clip.shot}  {times}  {clip.why}")
     typer.echo(f"Revision {cut.revision}: {len(cut.clips)} clips, {length:.1f} s.")
+
+
+@app.command()
+def approve(
+    request: str,
+    decline: Annotated[bool, typer.Option("--decline", help="Say no.")] = False,
+    as_json: Json = False,
+) -> None:
+    """Let Claude do what it asked for, once. Only a person can do this."""
+    found = answer(active_folder(), request, approve=not decline)
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    typer.echo(f"{found.state}: {found.command} (revision {found.revision})")
 
 
 @app.command("app")

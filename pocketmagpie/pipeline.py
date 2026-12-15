@@ -1,11 +1,13 @@
 """The steps from a folder of clips to a reel, in order."""
 
 import re
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 
 from pocketmagpie.analyse import analyse, analyse_step
 from pocketmagpie.assemble import assemble, assemble_step
+from pocketmagpie.machines import JOB, Approval, Job, approvals, last_job
 from pocketmagpie.outings import (
     Outing,
     change_settings,
@@ -26,6 +28,7 @@ from pocketmagpie.state import (
     StepStatus,
     UserError,
     activities,
+    fingerprint,
 )
 
 
@@ -33,6 +36,8 @@ class Status(State):
     folder: str
     steps: dict[str, StepStatus]
     outings: dict[str, dict[str, StepStatus]]
+    approvals: list[Approval]  # That wait for the user.
+    jobs: list[Job]  # The last draft and the last final of each outing.
     next: str | None
 
 
@@ -99,11 +104,23 @@ def status(folder: Folder) -> Status:
     steps["outings"] = outings_step(folder).status(needs={"scan": steps["scan"]})
     commands = {f"pmag {name}": step for name, step in steps.items()}
     outings = {}
+    requests = [each for each in approvals(folder) if each.state == "pending"]
+    useful, jobs = [], []
     if (folder.state / "outings.json").exists():
         for outing in load_outings(folder).outings:
             found = dict(steps)
             for name, step in _steps(folder, outing).items():
                 found[name] = step.status({need: found[need] for need in NEEDS[name]})
+                if job := last_job(step):
+                    stamp = step.stamp()
+                    if job.state == "done" and stamp and step.changes(stamp):
+                        job = job.move(JOB, "stale")
+                    jobs.append(job)
+            mine = [each for each in requests if each.outing == outing.id]
+            if mine:  # Not the ones for an older cut.
+                with suppress(UserError):
+                    now = fingerprint(render_step(folder, outing, final=True).inputs())
+                    useful += [each for each in mine if each.inputs == now]
             outings[outing.id] = {name: found[name] for name in NEEDS}
             for name, state in outings[outing.id].items():
                 new_song = name == "song" and state.status == "missing"
@@ -117,6 +134,8 @@ def status(folder: Folder) -> Status:
         folder=str(folder.root),
         steps=steps,
         outings=outings,
+        approvals=useful,
+        jobs=jobs,
         next=next(waiting, None),
     )
 

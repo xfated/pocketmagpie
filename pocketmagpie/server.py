@@ -28,6 +28,7 @@ from pocketmagpie.state import (
     State,
     UserError,
     active_folder,
+    actor,
     config,
     fingerprint,
     locked,
@@ -41,6 +42,8 @@ PAGES = Path(__file__).parents[1] / "app"
 
 def listen(port: int) -> socket.socket:
     """Reserve the port, so that the page can be opened before the server runs."""
+    if actor() == "claude":
+        raise UserError("Claude can't start the app, where it would act as the user.")
     try:
         return socket.create_server(("127.0.0.1", port))
     except OSError as error:

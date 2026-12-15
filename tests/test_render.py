@@ -155,6 +155,31 @@ def test_the_final_song_has_the_wanted_loudness_and_fades_out(folder):
     assert float(printed.rsplit("=", 1)[-1]) == pytest.approx(-14, abs=0.3)
 
 
+def test_an_approved_final_is_not_exported_if_a_preset_changes(folder, monkeypatch):
+    settings = {"presets": {"formats": {"square": {"long_edge": 160}}}}
+    FolderSettings.model_validate(settings).save(folder.state / "folder.json")
+    cut(folder, {"formats": ["square"]})
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    pmag("song", CLICKS)
+
+    def final():
+        env = {"PMAG_ACTOR": "claude"}
+        return CliRunner().invoke(app, ["render", "day", "--final"], env=env).stderr
+
+    pmag_approve = ["approve", final().split()[-1]]
+    assert CliRunner().invoke(app, pmag_approve).exit_code == 0
+
+    def change(*args):
+        """While the final is made, after the size was read."""
+        settings["presets"]["formats"]["square"]["long_edge"] = 80
+        FolderSettings.model_validate(settings).save(folder.state / "folder.json")
+        return "anull"
+
+    monkeypatch.setattr(render, "_loudness", change)
+    assert "changed after the approval" in final()
+    assert not (folder.root / "Exports").exists()
+
+
 def test_a_look_is_mixed_in_at_its_strength(folder):
     file = next(f for f in library(folder).files if f.path == "a.mp4")
 

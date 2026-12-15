@@ -26,7 +26,7 @@ VIDEO = Video(fps=30, nominal_fps=30, **FACTS)
 @pytest.fixture
 def address(monkeypatch):
     """A running server."""
-    monkeypatch.setenv("PMAG_ACTOR", "")
+    monkeypatch.setenv("PMAG_ACTOR", "you-terminal")
     listener = server.listen(0)
     running = server.create(listener)
     thread = threading.Thread(target=running.run, args=[[listener]])
