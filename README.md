@@ -1,0 +1,1030 @@
+# PocketMagpie — shoot, let the app cut, steer it with Claude
+
+A personal Mac app that turns DJI Osmo Pocket 4P footage (and clips from other cameras) and a song into finished reels. You pick a folder of videos. The app groups them into outings, analyses every take, cuts to the beat, frames each output format and renders. You steer it in the app's UI or from the terminal. Claude can steer it too, by choosing settings and running commands, without doing the editing work itself.
+
+Status: in development. Owner: Kai Yang Tay. Licence: MIT (section 15). Not affiliated with or endorsed by DJI. Tracking: [Linear](https://linear.app/xfated/project/pocket-magpie-bd8ae4357a2f) (section 14).
+
+> **Who this README is for.** This is the build brief for a Claude Code session that builds the PocketMagpie tooling (the "builder session"). A different Claude Code session, the "editor session", later uses the finished tooling to edit videos. The editor session never reads this README; it has its own kit (section 4.4), kept in `editor/` in the repo and installed to `~/.pocketmagpie/editor/` where it runs. Builder sessions must create and maintain that kit as part of the build.
+
+> **Build order.** M0 proves the footage facts this plan depends on (slow-mo, timing, colour) on real clips. M1 then delivers one reel end to end from the command line. Everything else builds on a working M1. Items marked **verify in M0** are assumptions, not facts.
+
+---
+
+## 1. Design principle: the app does the work, Claude makes the decisions
+
+Every repetitive or pixel-level task is a built-in feature of the app, written in code and running locally. Claude never processes video itself. It decides what the app should do, in short instructions, and reads short results back.
+
+| Kind of work | Done by | Claude's token cost |
+| --- | --- | --- |
+| Scanning, ids, grouping into outings | App code | None |
+| Proxies, take scoring, beats, colour, crops, renders | App code (ffmpeg, OpenCV, beat_this) | None |
+| Framing each output format (where to crop) | App code with on-device subject detection (after M1) | None |
+| Assembling a cut from settings | App code (rules engine) | None |
+| Turning "make it calm and dreamy" into settings | Claude (or you, in the UI) | Small |
+| Choosing hero shots, judging a draft | Claude looks at one contact sheet image (or you, in the UI) | About 1,000–2,000 image tokens per sheet |
+| Turning review notes into edit commands | Claude (or you, by clicking) | Small |
+
+Rule for every new feature: build the capability into the app, expose its decisions as settings and commands, and let a person or Claude choose the settings. If a feature needs Claude to look at many images or read large files, redesign it.
+
+### 1.1 Two independent parts
+
+**Part A — PocketMagpie app.** A local web UI plus terminal commands, both on the same engine. Fully usable without any AI: every choice Claude can make, you can make in the UI or with a command.
+
+**Part B — Claude as the driver.** A Claude Code session that runs PocketMagpie commands, reads their short results, and makes decisions. It never edits video or files directly.
+
+You can use both at once. The UI and the terminal (yours or Claude's) share the same state files, so a change made in one shows up in the other.
+
+### 1.2 Safety of originals (hard rules)
+
+- PocketMagpie never moves, renames, modifies or deletes your original files. Outings are lists of file paths in a config file (section 2.3); your folder layout stays exactly as you left it.
+- Duplicates are only ever marked as ignored, never removed.
+- Clean-up can only delete inside `.pocketmagpie/{proxies,cache,renders}`. It never touches `Exports/` or originals; this is enforced in code, not by convention.
+- A test runs the full suite and asserts that every original's hash and modified time are unchanged.
+
+---
+
+## 2. How it works
+
+### 2.1 The active folder
+
+The **active folder** is the folder of videos you are working on, for example `~/Movies/Trip-2027`. You choose it in the app with the native macOS folder dialog (the server runs `osascript -e 'choose folder'`, because a browser cannot return a real path), or with `pmag open <path>`.
+
+- Saved in `~/.pocketmagpie/config.json` (`active_folder`, plus recent folders).
+- `pmag active` prints it.
+- Each folder keeps its own state in a hidden `.pocketmagpie/` folder.
+
+### 2.2 The flow
+
+```
+ Choose folder (UI or pmag open)
+   1. scan        ids, metadata, camera, date, slow-mo, duplicates        app
+   2. outings     group by time gap into outings.json; you rename/merge   app (+ optional Claude naming)
+   3. proxies     small constant-frame-rate copies, converted if log      app
+   4. analyse     score windows inside each take; subject boxes           app
+   5. song        beats, downbeats, energy band per bar, waveform         app
+   6. settings    vibe → pacing, look, length, formats, hero shots        you in UI, or Claude
+   7. assemble    rules engine builds revision r1 (or alternatives a/b/c) app
+   8. review      watch the draft, reorder, trim, swap, pin, notes        you in UI
+   9. revise      notes → edit commands → new revisions                   you, or Claude
+  10. render      drafts from proxies, finals from originals per format   app
+```
+
+The whole chain runs with one command: `pmag make-reel ocean-beach --song ~/Music/song.mp3 --length 30 --vibe calm`. It is a plain Python function that calls each step in order; every step skips work whose inputs have not changed.
+
+### 2.3 Outings are virtual
+
+Organising never touches the filesystem. `scan` finds every video, photo and audio file anywhere in the active folder (including subfolders, skipping `.pocketmagpie/` and `Exports/`). `outings` groups them by creation time and writes `.pocketmagpie/outings.json`:
+
+```json
+{
+  "gap_hours": 3,
+  "outings": [
+    {
+      "id": "ocean-beach",
+      "label": "Ocean Beach",
+      "date": "2027-03-04",
+      "files": [
+        { "id": "f_3a9c1e", "path": "DCIM/100MEDIA/DJI_20270304_0014.MP4" },
+        { "id": "f_77b02d", "path": "GoUltra/VID_20270304_101500.MP4" }
+      ]
+    }
+  ],
+  "ungrouped": [ { "id": "f_0c11aa", "path": "misc/IMG_0042.MOV" } ]
+}
+```
+
+- Paths are relative to the active folder, readable and hand-editable (the app validates on load).
+- Outing ids are short slugs (`ocean-beach`), unique within the folder. The date is a field, not part of the id. Commands accept the id or a unique prefix.
+- Default names are the date plus a label you type; Claude can suggest labels from one contact sheet (section 4.2).
+- Grouping: new outing after a gap (default 3 hours); a gap across midnight stays together; per-camera clock offsets in `folder.json`.
+- If you move or rename a file in Finder, the next `scan` finds it by its file id and updates the path. Files are never referenced by path inside analysis or edit data; they use the file id.
+
+---
+
+## 3. Part A — PocketMagpie app
+
+### 3.1 Built-in features
+
+Every feature has a UI control, a command and settings. Claude uses the same commands. Items marked *later* are not in M1.
+
+| Feature | What the app does in code | What you or Claude choose |
+| --- | --- | --- |
+| Scan | File ids, metadata, camera, slow-mo, exact duplicates; *later:* near-duplicate linking (4P original and Mimo copy) | Ignore a duplicate |
+| Outings | Groups files by time gap into `outings.json` | Gap length, labels, merge, split, move a file between outings |
+| Proxies | One proxy per clip: constant frame rate, capped fps, source shape, converted to Rec.709 if log | Proxy size (preset) |
+| Take analysis | Scores sliding windows inside each take (steadiness, sharpness, exposure, motion) and keeps the best as candidate shots | Exclude a shot, star a shot |
+| Subject boxes (*after M1*) | Faces, people and salient objects per shot (Apple Vision) for automatic framing | Lock a crop by hand |
+| Song analysis | Takes an audio file or the audio track of a video. Beats, downbeats, bars, energy band per bar (low, mid, high), waveform | Song, start point, fade, downbeat offset |
+| Contact sheets | One image per outing or per draft: numbered thumbnails with scores | — (used by you and Claude to judge quickly) |
+| Assembler | Rules engine: scores every shot against the settings and fills the song's beat grid (section 3.3) | Vibe preset or individual settings, length, hero shots, must-include and exclude |
+| Formats and framing | For each chosen output format, one static crop per clip (centre in M1, around the subject after M1); fill or fit | Which formats, crop overrides |
+| Colour | Per-camera log conversion, HDR tone-mapping, look LUT at a strength; *after M1:* automatic exposure and white-balance matching | Camera profiles, look preset, strength, per-clip nudge |
+| Edit commands | Small, precise changes that each create a revision (section 3.4) | The commands (by clicking or typing) |
+| Render | Drafts from proxies, finals from originals, one file per format, hardware encoding, cached per-clip segments | Draft or final, formats, quality |
+| Local AI tags (*later*) | Setting and subject tags from an on-device model | Correct a tag |
+| Titles (*later*) | Text from templates | The words |
+
+Clip audio is dropped in v1: reels use the song only. The song itself can come from a video's audio track (section 8.5).
+
+### 3.2 You choose; the app cuts accordingly
+
+All choices live in the outing's `outing.json` and are editable in the Outing screen, by command, or by Claude:
+
+```json
+{
+  "song": { "file": "audio/song.mp3", "start": 12.0, "fade_out": 1.5, "downbeat_offset": 0 },
+  "length": 30,
+  "formats": ["landscape_4k", "reels_vertical"],
+  "vibe": "calm",
+  "pacing": { "low": "2 bars", "mid": "1 bar", "high": "2 beats" },
+  "slowmo_in": ["low", "mid"],
+  "min_rating": 3,
+  "hero_shots": ["c014_w02"],
+  "must_include": ["c021_w01"],
+  "exclude": ["c003_w04"],
+  "look": { "preset": "fuji_cc", "strength": 0.6 },
+  "framing": { "default_mode": "fill" }
+}
+```
+
+- **Energy bands, not named sections.** The song analysis labels each bar low, mid or high energy; pacing and slow-mo rules key off those bands. There are no "drop" or "chorus" labels to get wrong.
+- **Vibe presets** (calm, upbeat, cinematic, nostalgic…) are named bundles of the settings above, defined in `pocketmagpie/vibes.json`. Picking a vibe fills the settings; you can then change any of them.
+- **Formats:** pick one or more output formats in the UI (checkboxes). The app frames and renders every format from the same edit.
+- Changing a setting and pressing **Re-assemble** rebuilds the cut in seconds, with no AI involved. Pinned clips are kept (section 3.4).
+- After shot-size tags exist (later), a `shot_mix` setting balances wide, medium and close shots; it is not in M1.
+
+### 3.3 Assembler (rules engine, no AI at run time)
+
+Inputs: the candidate shots with scores, the song grid (beats, downbeats, energy band per bar) and the outing settings.
+
+1. Build slots on the beat grid from the pacing per energy band (for example one slot per 2 bars in low-energy bars). Slot boundaries are snapped to the output frame grid, so cuts do not drift.
+2. Score each shot for each slot. Factors:
+   - quality score and rating;
+   - fit with the band's energy (motion, slow-mo);
+   - variety: no two similar shots in a row, and at most one shot per few seconds of a clip;
+   - hero and must-include rules.
+
+   The weights live in `vibes.json`, so each vibe can tune them.
+3. Keep pinned clips in their slots. Fill the remaining slots in order with the best-scoring shot (greedy, then one improvement pass that swaps pairs if the total score rises).
+4. Place hero shots on the strongest moments: the first downbeat of the highest-energy run, and the final bar.
+5. Trim each shot to its slot, centred on its best-scoring window.
+6. Write the revision, plus a one-line reason per slot ("highest score among steady takes; low-energy bar").
+
+Deterministic: same inputs, same cut. `--alternatives 3` uses three seeds and writes alternatives `a`, `b` and `c`.
+
+M1 ships steps 1, 3 (greedy only) and 5 with quality and energy fit. Variety, heroes, must-include, the improvement pass and alternatives come in Track A.
+
+### 3.4 Revisions and edit commands
+
+Edits change only through commands; nothing rewrites the edit file by hand. The Review screen's buttons and drag actions produce the same commands.
+
+**Model**
+
+- Each outing has one or more **alternatives** (`a`, `b`, `c`), each with a chain of **revisions** (`r1`, `r2`, …).
+- `edits/head.json` points at the current alternative and revision.
+- Each revision stores a full snapshot of the settings it was built with, so every change is reproducible and undoable, including `set` changes.
+- `set` creates a new revision only when it changes the cut (for example pacing); otherwise it updates settings, and the next assemble or edit snapshots them.
+
+**Rules**
+
+- `undo` and `redo` move the head along the chain.
+- A new command after an undo starts from the head. The later revisions are kept on disk but are no longer reachable by redo.
+- A manual swap, trim, crop or speed change **pins** that clip.
+- Re-assemble, `edit pace` and `edit hero` re-fill only unpinned slots. `edit unpin` releases a clip.
+
+```
+pmag edit swap 4 c021_w01            replace clip 4 with a shot (pins it)
+pmag edit move 7 --to 2              reorder
+pmag edit trim 3 --in +0.5 --out -1beat
+pmag edit speed 5 0.5                rejected if slower than the clip allows (section 8.4)
+pmag edit pace high "1 beat"         re-pace a band and re-fill its unpinned slots
+pmag edit hero c014_w02 --at high
+pmag edit crop 4 --format reels_vertical --x 0.4
+pmag edit look fuji_cc --strength 0.5
+pmag edit pin 6  /  unpin 6
+pmag edit pick b                     switch alternative
+pmag edit undo  /  redo
+```
+
+Each command writes one revision, appends to `history.jsonl` and prints a one-line result.
+
+### 3.5 Terminal commands (authoritative list)
+
+This table is the single source for command names; the editor kit's command reference is generated from the CLI itself (section 4.4).
+
+| Command | Does |
+| --- | --- |
+| `pmag open <path>` / `active` | Set or show the active folder |
+| `pmag status` | Short summary of the active folder: per-outing step statuses (section 3.9), latest revisions, pending approvals, next command |
+| `pmag why <outing> <step>` | Explain a step's status: which input changed, when and by whom |
+| `pmag scan` | Index files; update paths of moved files |
+| `pmag outings [--gap 3h]` | Propose groupings (writes `outings.json` only if none exists or with `--regroup`) |
+| `pmag outings rename/merge/split/move …` | Change groupings and labels |
+| `pmag proxies [<outing>]` | Make proxies |
+| `pmag analyse <outing>` | Score takes; subject boxes when available |
+| `pmag song <outing> <file>` | Copy the song into the outing (or extract it, if the file is a video) and analyse it |
+| `pmag shots <outing> [--top 20] [--filter …]` | Compact shot list |
+| `pmag contact-sheet <outing> [--top 20 \| --draft]` | Make one numbered thumbnail image; prints its path |
+| `pmag set <outing> key=value …` | Change outing settings |
+| `pmag assemble <outing> [--alternatives 3]` | Build the cut from settings |
+| `pmag edit …` | Edit commands (section 3.4) |
+| `pmag review-pack <outing>` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |
+| `pmag render <outing> --draft \| --final [--formats …]` | Render |
+| `pmag make-reel <outing> --song <file> [--length] [--vibe] [--formats]` | Run the whole chain to a draft |
+| `pmag approve <request-id>` | Approve a pending request from Claude (people only; section 4.4) |
+| `pmag clean [--proxies] [--cache] [--renders]` | Free space inside `.pocketmagpie/` only |
+| `pmag docs --for-editor` | Regenerate the editor kit's command reference |
+| `pmag chat` | Start an editor session (section 4.4) |
+| `pmag app` | Start the UI |
+
+The command is `pmag` (short for PocketMagpie); `pocketmagpie` works too.
+
+Conventions for every command:
+
+- `--json` prints a compact machine-readable result (counts, ids, paths, warnings), never whole data files. Output size is capped and tested.
+- `--dry-run` shows what would happen without doing it.
+- Commands are idempotent: running one again skips work whose inputs have not changed.
+- Clear exit codes and one-line errors with a suggested fix.
+- Long jobs print progress and can be cancelled; the UI shows the same progress.
+- Every command records itself in `activity.jsonl` with its actor (`you-ui`, `you-terminal`, `claude`), taken from `PMAG_ACTOR` (default `you-terminal`; the UI server sets `you-ui`; `pmag chat` sets `claude`).
+- All state files are written atomically (write to a temporary file, then rename).
+
+### 3.6 The UI
+
+`pmag app` starts a local server and opens it in Google Chrome. Start it yourself (or from a Dock shortcut later); a program started by Claude in the background can stop when the session ends.
+
+Server: Starlette on uvicorn (Python's built-in server cannot serve the byte-range requests browsers need to seek in video). It binds to `127.0.0.1` only and checks the Host and Origin headers on every request that changes anything.
+
+Screens:
+
+1. **Home:** active folder, **Choose folder…** (native dialog), recent folders, status, pending approvals from Claude.
+2. **Outings:** proposed groupings with dates, thumbnails and counts; rename, merge, split, move a file; ungrouped files; ignored duplicates.
+3. **Outing:** shot grid with scores (star, hide), song picker, vibe preset, settings from section 3.2, format checkboxes, **Assemble**, **3 alternatives**.
+4. **Review:** section 7.
+5. **Exports:** drafts and finals per format, play, **Reveal in Finder**, **Render final**.
+6. **Folder details:** readable view of the state files (section 3.8).
+7. **Activity:** every command run, by whom, with results.
+
+Every button calls the same engine as the terminal commands, and every action is recorded as a command in the activity log.
+
+### 3.7 Saved state (local, per folder)
+
+```
+~/.pocketmagpie/config.json            active folder, recent folders, presets, vibe presets, LUT paths
+~/.pocketmagpie/editor/                installed editor kit; where editor sessions run (section 4.4)
+~/Movies/Trip-2027/                   the active folder, laid out however you like; never changed
+  Exports/                          final renders (the only folder PocketMagpie creates here)
+  .pocketmagpie/
+    folder.json                     gap, defaults, per-camera clock offsets and colour profiles
+    library.json                    every file: id, path, camera, time, size, rotation, fps, timing facts
+    outings.json                    outings as lists of file ids and paths (section 2.3)
+    outings/<outing>/
+      outing.json                   settings (section 3.2)
+      shots.json                    candidate shots with scores and subject boxes
+      audio/  beats.json  waveform.json
+      sheets/                       contact sheets
+      edits/<alt>/r0001.json …      revisions; edits/head.json
+      history.jsonl                 every edit command applied
+      notes.md
+      stamps/<step>.json            input hashes and result of each step's last run (section 3.9)
+    proxies/  renders/  cache/
+    stamps/<step>.json              the same, for the folder-wide steps (scan, outings)
+    jobs.jsonl                      render job states
+    approvals.jsonl                 requests from Claude and who approved them
+    activity.jsonl                  every command run, by whom
+    STATE.md                        short plain summary for people (generated)
+```
+
+Each folder is self-contained. Proxies, cache and draft renders are safe to delete and are rebuilt on demand.
+
+### 3.8 Folder details screen
+
+| Section | Reads | Shows | Editable |
+| --- | --- | --- | --- |
+| Summary | `status` | Current outing, latest revision, open notes, next step | No |
+| Footage | `library.json` | Files, hours, cameras, dates, duplicates, ungrouped files | Ignore duplicates |
+| Outings | `outings.json`, `outing.json` | One card per outing: dates, cameras, clips, song, look, formats, latest revision, exports | Labels and settings |
+| Edit history | `edits/`, `history.jsonl` | Revisions with who changed what ("Claude: swapped clip 4", "You: trimmed clip 3") | Restore a revision |
+| Settings | `folder.json`, presets | Gap, camera offsets and profiles, defaults, formats, vibe presets | Yes, validated, with backup |
+| Storage | sizes | Proxies, cache, drafts, exports | Clean (`.pocketmagpie/` only) |
+| Activity | `activity.jsonl`, `approvals.jsonl` | Readable log of every command and approval | No |
+
+Every state file has a schema; a missing or hand-broken file shows a clear message, not a blank screen.
+
+### 3.9 State model
+
+Two kinds of state, handled differently.
+
+**1. Pipeline steps: status is computed, never stored.**
+
+Each step (scan, outings, proxies, analyse, song, assemble, draft render, final render) works like `make`.
+
+When a step runs, it writes a small stamp next to its output, for example `.pocketmagpie/outings/ocean-beach/stamps/song.json`:
+
+```json
+{ "step": "song", "ran_at": "2027-03-15T10:20:04", "actor": "you-ui",
+  "inputs": { "audio/song.mp3": "b2:9f1c…", "settings.song": "b2:44aa…" },
+  "outputs": ["beats.json", "waveform.json"], "result": "ok" }
+```
+
+A step's status is worked out from its stamp and the current inputs every time it is asked for:
+
+| Status | Meaning |
+| --- | --- |
+| `missing` | Never run |
+| `ready` | Ran, and its inputs are unchanged |
+| `stale` | Ran, but an input changed (the reason names which one) |
+| `failed` | The last run failed (the stamp keeps the one-line error) |
+| `blocked` | A step it depends on is missing, stale or failed |
+
+Steps depend on each other:
+- scan → outings → proxies → analyse;
+- song is independent;
+- analyse and song (plus settings) → assemble → draft render → final render.
+
+Staleness is tracked per file where it matters. Adding one clip makes only that clip's proxy and analysis stale.
+
+- `pmag status --json` returns each outing's step statuses, the reason for any that are not `ready`, and one `next` command. The UI's pipeline strip and the editor session both read this; neither guesses.
+- `pmag why <outing> <step>` explains a status. For example, `assemble: stale — settings.pacing changed at 10:31 by claude (edit pace high "1 beat")`. It is built from the stamps and `activity.jsonl`.
+- Nothing stores "the outing is at stage X", so status cannot drift from what is on disk.
+
+**2. Explicit state machines, for things that really have states.**
+
+Each one is defined as a transition table in code. Any move that is not in the table raises an error and is logged.
+
+| Machine | States and allowed moves | Rules |
+| --- | --- | --- |
+| Approval | `pending → approved \| declined \| expired`; `approved → used` | Only a person can approve or decline. Requests expire after 24 hours. An approval is good for the exact command and revision it names, used once. |
+| Render job | `queued → running → done \| failed \| cancelled`; `done → stale` when its inputs change | One running final render per outing. On restart, a job left `running` becomes `failed (interrupted)`. |
+| Revision head | `undo`: head → parent; `redo`: head → last child; `pick`: switch alternative; a new command from head → new child | Redo is unavailable after a new command from an earlier revision (section 3.4). |
+
+Each machine's table drives its tests: one test per allowed move, and one per forbidden move (for example, Claude approving a request, or redo with no child).
+
+---
+
+## 4. Part B — Claude as the driver
+
+### 4.1 How Claude works with the app
+
+- The editor session runs in `~/.pocketmagpie/editor/` (started with `pmag chat`). It uses only the editor kit (section 4.4) and never sees this repo or your footage folder.
+- The `pmag-driver` skill tells Claude:
+  - start with `pmag active` and `pmag status --json`;
+  - use commands for all work;
+  - prefer composite commands (`make-reel`, `review-pack`) so each decision takes one or two turns;
+  - look at contact sheets only, at most one or two per decision;
+  - make changes through `set` and `edit`, and say what changed in one line per command.
+- The app's own UI never needs Claude. Buttons that start short Claude jobs from the UI are a later feature (task 46).
+
+### 4.2 What Claude decides
+
+| Decision | Claude reads | Claude runs |
+| --- | --- | --- |
+| Outing labels | One contact sheet per outing | `pmag outings rename ocean-beach --label "Ocean Beach sunset"` |
+| Vibe to settings | Your words, `vibes.json` summary | `pmag set ocean-beach vibe=calm pacing.high="1 bar" …` |
+| Hero shots | One contact sheet of the top 20 shots | `pmag set ocean-beach hero_shots=c014_w02,c021_w01` |
+| Pick between alternatives | `review-pack` for each alternative | `pmag edit pick b` |
+| Review notes | Your notes, `review-pack` | `pmag edit …` commands |
+| Draft feedback | `review-pack` (contact sheet of the draft, beat alignment, reasons) | Edit commands or `set` changes, then `assemble` or `render --draft` |
+
+### 4.3 Token budget (measured, not guessed)
+
+**Images.** An image costs roughly (width × height) ÷ 750 tokens. Rating 150 shots from 3 frames each would be about 75,000 tokens. One to three contact sheets of about 1200×1200 cost about 2,000–6,000.
+
+**Fixed overhead.** Every Claude Code session, and every `claude -p` run, also carries a fixed cost: the system prompt, tool definitions, CLAUDE.md and skill descriptions. This is likely well over 10,000 tokens, partly cached. Each turn re-sends the conversation so far, so the number of turns matters more than the size of each command's output.
+
+**How to keep it low.**
+- Keep the editor kit small.
+- Use composite commands so a decision is one turn.
+- Cap `--json` output size.
+- Never read data files directly.
+
+**How to measure.** Task 44 runs a fixed brief with `claude -p --output-format json` and records the total input and output tokens reported, including cached tokens. Budgets are set from those measurements, not from estimates.
+
+### 4.4 The editor kit (files only the editor session uses)
+
+The repo holds two separate sets of Claude instructions. The builder's set lives in the repo root. The editor's set is kept in the repo under `editor/`, but it is never used there. `pmag chat` installs (or updates) it to `~/.pocketmagpie/editor/` and starts `claude` in that folder. This keeps the editor session outside the repo tree, so it cannot pick up the builder's `CLAUDE.md`, skills or settings from parent folders.
+
+| | Builder session | Editor session |
+| --- | --- | --- |
+| Purpose | Build and test the tooling | Edit videos by driving the tooling |
+| Runs in | Repo root (`claude`) | `~/.pocketmagpie/editor/` (`pmag chat`) |
+| Instructions | Root `CLAUDE.md` + this README | Editor kit `CLAUDE.md` only |
+| Skills | Repo `.claude/skills/` (dev loop, media checks) | Kit `.claude/skills/` (driving, taste, review) |
+| Can read | Everything in the repo | The kit and the contact sheets copied into `~/.pocketmagpie/editor/sheets/` |
+| Permissions | Normal development | Locked down (below) |
+
+Task 2 verifies how Claude Code loads `CLAUDE.md`, skills and settings for a session started in `~/.pocketmagpie/editor/`, including the exact permission-rule syntax, and adjusts this section before anything else is built on it.
+
+**Editor kit layout (source in `editor/`, installed to `~/.pocketmagpie/editor/`)**
+
+```
+CLAUDE.md                       role, start routine, rules (short)
+.claude/
+  settings.json                 permissions for editor sessions
+  skills/
+    pmag-driver/
+      SKILL.md                  how to drive the app: start routine, rules, composite commands
+      commands.md               command reference, generated from the CLI (never hand-written)
+    make-reel/SKILL.md          brief → make-reel → review-pack → heroes → draft
+    apply-notes/SKILL.md        turn the user's notes into edit commands; confirm what changed
+    judge-draft/SKILL.md        rubric for reading a review-pack; what to change and how
+    name-outings/SKILL.md       labelling rules from a contact sheet
+    taste/SKILL.md              pacing by song energy, shot order, look choices, what the user likes
+examples/
+  good-session-make-reel.md     a short worked example of a cheap, correct session
+  good-session-apply-notes.md
+sheets/                         contact sheets copied here by pmag (cache)
+```
+
+**Kit `CLAUDE.md` (content, short)**
+
+- You are an editor session. You edit videos only by running `pmag` commands.
+- Start every session with `pmag active` and `pmag status --json`.
+- Never run media tools, never try to read footage or `.pocketmagpie/` files, never write files.
+- Read `--json` summaries; look only at contact sheets in `./sheets/`.
+- Change things only with `pmag set`, `pmag edit` and `pmag outings`; after each change, say in one line what changed.
+- Final renders and clean-up need the user's approval: the command returns a request id. Tell the user to approve it in the app or with `pmag approve <id>` in their own terminal.
+- If a needed capability is missing, say so and suggest it as a feature; do not work around it.
+
+**Enforcement is in the engine, not only in prompts**
+
+- `pmag chat` sets `PMAG_ACTOR=claude`.
+- For that actor, the CLI refuses `render --final` and `clean` unless the request was approved by a person (UI or `pmag approve` run outside the editor session). It also refuses `approve` itself.
+- Nothing in PocketMagpie moves or deletes originals for any actor (section 1.2), so the riskiest actions do not exist.
+
+**Kit `settings.json` (permissions; exact syntax verified in task 2)**
+
+- Allow: `Bash(pmag *)`.
+- Deny:
+  - `Bash(pmag approve *)`;
+  - `Edit`, `Write`, `NotebookEdit`, `WebFetch` and `WebSearch`;
+  - `Bash(ffmpeg *)`, `Bash(ffprobe *)`, `Bash(rm *)`, `Bash(mv *)` and `Bash(cp *)`.
+- No `--add-dir`. The session can read its own folder (the kit and `sheets/`). Reads elsewhere need approval, and headless runs decline them.
+
+**Keeping the kit in sync (builder responsibility)**
+
+- `pmag docs --for-editor` regenerates `editor/.claude/skills/pmag-driver/commands.md` from the CLI's own help.
+- A test fails if a CLI command is missing from `commands.md` or if a skill mentions a command that no longer exists.
+- Every feature issue that adds or changes a command also updates the relevant editor skill (part of its acceptance criteria).
+- `pmag chat` reinstalls the kit when the repo copy is newer.
+- A token measurement script (task 44) is run by hand, not in CI.
+
+### 4.5 You and Claude together
+
+- You can work in the UI while an editor session is open. Both go through the same engine and files.
+- Each command takes a short lock on the outing it changes; the second caller waits or reports "busy".
+- The Activity screen shows who did what. Every edit can be undone through revisions.
+- Pending approvals appear on the Home screen.
+- The UI refreshes when a command finishes, whoever ran it.
+
+---
+
+## 5. Files and commands (Part A decision)
+
+**Decision: commands and the local HTTP API are the only way to ask the app to do something. Files are the shared state.**
+
+| Option | Good | Bad |
+| --- | --- | --- |
+| Files only (drop a job file, the app picks it up) | Any tool can write a file; easy to inspect | Needs a watcher running; slow feedback; errors come back late in another file; easy to drop half-written or conflicting jobs |
+| Commands + HTTP API, with files as state | Immediate results and exit codes; same engine for UI, terminal and Claude; files still record everything | Callers need the CLI or the local server |
+
+Chaining across tools works because every step reads and writes known state files, so any tool (UI, terminal, Claude, a script) can pick up where another left off. Long chains are plain Python functions (`make-reel`) over idempotent steps, so re-running after one change redoes only what is needed. There are no recipe files, job records or resume commands; an optional job-file inbox for Apple Shortcuts is a later idea.
+
+---
+
+## 6. Tech stack and requirements
+
+**Languages:** Python 3.12 for the engine, CLI and local server (ffmpeg and native libraries do the heavy work); plain HTML, CSS and JavaScript for the UI (no build step).
+
+**Minimums (confirm in M0):** macOS 14 or later on Apple silicon; ffmpeg 7 or later from Homebrew's `ffmpeg-full` formula (with VideoToolbox, `lut3d`, zimg/`zscale` and `tonemap`; task 5 checks each). The standard `ffmpeg` formula is built without zimg, so it has no `zscale`. `ffmpeg-full` may not be on the PATH, so the app looks in its Homebrew location first.
+
+**System tools (Homebrew):** ffmpeg-full, exiftool, uv, Claude Code (Part B only).
+
+**Python packages**
+
+| Package | Why | When |
+| --- | --- | --- |
+| beat_this + torch | Beats and downbeats (default tracker) | M1 |
+| librosa + soundfile | Energy per bar, waveform | M1 |
+| opencv-python-headless + numpy | Window scores, thumbnails, contact sheets, colour matching | M1 |
+| pydantic | Schemas for every state, settings and edit file | M1 |
+| typer + rich | The `pmag` commands, `--json` output, progress bars | M1 |
+| starlette + uvicorn | Local server with byte-range video | UI track |
+| pyobjc-framework-Vision, pyobjc-framework-Quartz | Apple Vision face, person and saliency boxes (note: Vision's coordinates start bottom-left; flip to top-left) | Track A |
+| scenedetect[opencv] | Only for already-edited imported footage with real cuts | Track A, optional |
+| open_clip_torch | Local setting and subject tags | Later |
+| watchdog, opentimelineio | Folder watcher; timeline export | Later |
+
+Model weights (beat_this now, CLIP later) are downloaded once by `pmag models fetch`; after that everything runs offline. Set `PYTORCH_ENABLE_MPS_FALLBACK=1` for torch on the Mac GPU.
+
+**UI libraries (vendored, no build):** wavesurfer.js (waveform and beats), SortableJS (drag to reorder).
+
+**Setup (macOS on Apple silicon)**
+
+```bash
+brew install ffmpeg-full exiftool uv
+uv venv --python 3.12 && source .venv/bin/activate
+uv pip install beat_this torch librosa soundfile opencv-python-headless numpy pydantic typer rich
+uv pip install starlette uvicorn pyobjc-framework-Vision pyobjc-framework-Quartz   # after M1
+pmag models fetch
+```
+
+---
+
+## 7. Review screen spec
+
+### 7.1 Scope (v1)
+
+- **Playback by re-render.** Every change re-renders the draft from proxies; the cached per-clip segments mean only changed clips are re-encoded, so this takes seconds. The page plays one file. A gapless two-player preview is a later feature.
+- Timeline strip with thumbnails; waveform with beat and bar markers; energy bands shaded.
+- Reorder by drag; trim with beat snapping (Alt to turn off); swap from the shot library; per-clip speed; pin and unpin.
+- Format switcher: show each chosen format's render; drag or zoom the crop to override (static crop per clip).
+- Look preset and strength (applied in the re-render; no CSS approximation).
+- Notes per clip and per revision.
+- Every action becomes an edit command (section 3.4) and a new revision; **Undo** and **Redo**.
+- **Re-assemble with settings**, **Render final** (asks for confirmation).
+
+Not in v1: effects, transitions other than cuts, text, clip audio, multiple audio tracks, rendering in the browser, gapless preview.
+
+### 7.2 Layout
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│ ~/Movies/Trip-2027 ▾ › ocean-beach   alt a · r5 ▾   Format: Reels 9:16 ▾   Look: Fuji CC ──●── 60% │
+├────────────────────────────────────┬─────────────────────────────────────┤
+│                                    │ Shot library  [★4+ steady]          │
+│        Player (draft render)       │ ▢ ▢ ▢ ▢                             │
+│        [crop frame, draggable]     │ ▢ ▢ ▢ ▢                             │
+├────────────────────────────────────┴─────────────────────────────────────┤
+│ ▶ 00:12.4 / 00:30.0                                     rendering… 2/15  │
+│ [clip][clip][ clip ][clip📌][clip][  clip  ][clip]                       │
+│ ▁▃▅▇▅▃▁▃▅▇█▇▅▃▁▃▅▇▅▃▁   | | | | | | | | (beats)                            │
+│ low          mid            high          low                            │
+├──────────────────────────────────────────────────────────────────────────┤
+│ Clip 4: c014_w02  in 3.20  out 5.30  1×  why: "best steady wide"  note: […] │
+│ [Undo] [Redo] [Re-assemble] [Render final]                               │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+### 7.3 Technical approach
+
+- Plays H.264 draft renders only (the 4P's 10-bit HEVC is not reliable in browsers).
+- The server serves byte ranges (section 3.6), so seeking works.
+- The draft re-render is triggered after each command; the page shows progress and swaps in the new file when ready.
+
+### 7.4 Keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| Space | Play or pause |
+| ← / → | Previous or next beat |
+| I / O | Set in or out at the playhead |
+| [ / ] | Previous or next clip |
+| S | Swap the selected clip |
+| P | Pin or unpin the selected clip |
+| V | Cycle formats |
+| Cmd+Z / Shift+Cmd+Z | Undo / Redo |
+
+### 7.5 Acceptance criteria
+
+- After a single-clip change to a 30-second, 15-clip edit, the new draft is playable within about 10 seconds (confirm the target in task 28).
+- In the rendered draft, every cut lands on the output frame nearest its beat (checked by a test, not by eye).
+- Every action produces the matching edit command in `history.jsonl`, and Undo and Redo move between revisions.
+- The same revision renders identically whether the change was made in the UI, the terminal or by Claude.
+- Works in current Chrome, the only browser supported.
+
+---
+
+## 8. Pipeline details
+
+### 8.1 Scan
+
+For every video, photo and audio file in the active folder (skipping `.pocketmagpie/` and `Exports/`):
+
+- **File id:** a quick hash of size plus the first and last 1 MB (blake2b), so multi-GB files scan fast. A full SHA-256 is computed only to confirm a suspected duplicate.
+- **Metadata from exiftool and ffprobe:** camera, width, height, rotation, frame rate (nominal and average), whether the frame rate is variable, stream start time, bit depth, colour tags (primaries, transfer, matrix), duration, creation time.
+- **Clip short ids** (`c014`) are assigned once per file id and never reused, so shot ids (`c014_w02`) survive rescans.
+- Exact duplicates are listed and can be ignored. Already-indexed files are skipped.
+
+### 8.2 Outings
+
+See section 2.3. `outings` never overwrites your edits: it proposes a grouping only when `outings.json` does not exist, or on `--regroup` (which shows a diff first). New files found by `scan` are placed by time into existing outings or listed as ungrouped.
+
+### 8.3 Proxies, timing and sizes
+
+No sizes are hard-coded. Source dimensions come from `library.json`; outputs come from presets (section 8.9).
+
+**One proxy per clip.**
+- H.264, long edge 1280 px, source aspect and orientation kept, even dimensions.
+- Converted to Rec.709 if the source is log or HDR (section 8.7).
+- Constant frame rate, capped at 60 fps (240 fps sources become 60 fps proxies).
+- Short keyframe interval (about half a second) for fast seeking.
+- Timestamps start at zero.
+
+**Time model.**
+- All times in shots and edits are seconds from the first video frame of the source (presentation time minus the stream start time).
+- Proxies are built so the same time shows the same moment.
+- At render time, in and out points are snapped to the source's frames, and cut points to the output frame grid.
+- Variable frame rate sources (iPhone, possibly GO Ultra) are rendered with explicit constant-frame-rate conversion.
+
+**Test (task 10).** For each camera in the test set, the frame at time *t* in the proxy matches the frame at *t* in the original (compared by a small image difference at several times, including after 60 s).
+
+| Output | Rule (defaults, configurable) |
+| --- | --- |
+| Proxy | As above |
+| Thumbnails | Long edge 480 px |
+| Originals | Never resized, never modified |
+
+### 8.4 Take analysis and slow-mo
+
+Gimbal clips are usually long continuous takes, so the app finds good **windows** inside each take instead of splitting at scene changes:
+
+1. On the proxy, compute per-second features: steadiness (frame-to-frame motion consistency), sharpness, exposure and motion amount.
+2. Slide a window (2–6 s, from the pacing settings) and score each position.
+3. Keep the top non-overlapping windows per clip as candidate shots (`c014_w01`, `c014_w02`, …).
+4. Subject boxes (Apple Vision, Track A) are added per shot for framing.
+
+All analysis runs on proxies, never on the 4K 10-bit originals.
+
+```json
+{
+  "id": "c014_w02",
+  "file": "f_3a9c1e",
+  "in": 3.20, "out": 8.75,
+  "profile": "dlog", "slowmo": { "source_fps": 120 },
+  "scores": { "steadiness": 0.88, "sharpness": 0.82, "exposure": 0.74, "motion": 0.31, "total": 0.79 },
+  "subjects": [ { "kind": "person", "box": [0.42, 0.30, 0.12, 0.40], "from": 3.2, "to": 8.75 } ],
+  "rating": null
+}
+```
+
+`rating` is set only by you (stars) or Claude (hero picks).
+
+**Slow-mo.**
+- **Verify in M0 (task 4):** whether the 4P writes slow-mo as true high-frame-rate files or as files already slowed to 24/30 fps, and what metadata marks them. The scan rule is written from that finding.
+- Rule: the slowest allowed speed is output fps ÷ source fps. A 120 fps clip in a 30 fps output can go down to 0.25×; a 30 fps clip cannot be slowed. `edit speed` and the assembler refuse anything slower.
+
+### 8.5 Song analysis
+
+- The song is copied into the outing's `audio/` folder. If the file is a video, its audio track is extracted into that folder instead, and the video is left unchanged.
+- beat_this gives beats and downbeats. librosa gives the energy per bar, ranked into low, mid and high bands, and the waveform peaks.
+- `downbeat_offset` in `outing.json` corrects a wrong bar start by whole beats.
+- Tests use three real songs of different styles (slow, steady pop, a song with tempo changes), with hand-marked downbeats.
+
+### 8.6 Revision file
+
+```json
+{
+  "alternative": "a",
+  "revision": 5,
+  "parent": 4,
+  "outing": "ocean-beach",
+  "command": "edit swap 4 c021_w01",
+  "actor": "claude",
+  "settings": { "...": "full snapshot of outing.json at this revision" },
+  "formats": ["landscape_4k", "reels_vertical"],
+  "clips": [
+    {
+      "slot": 1,
+      "shot": "c014_w02",
+      "file": "f_3a9c1e",
+      "in": 3.20, "out": 5.30, "speed": 1.0,
+      "pinned": false,
+      "crop": { "reels_vertical": { "x": 0.5, "y": 0.5, "zoom": 1.0, "source": "centre" } },
+      "exposure": 0.0,
+      "why": "best steady wide; first bar, low energy",
+      "note": ""
+    }
+  ]
+}
+```
+
+Times follow section 8.3. Crops are fractions of the source frame; `source` is `centre`, `auto` (subject framing) or `manual`.
+
+### 8.7 Colour
+
+Colour profiles are declared, not guessed.
+
+- **Per-camera defaults** in `folder.json`, set once in the Settings screen, for example `{"dji-pocket-4p": "dlog", "iphone": "auto"}`.
+- **Metadata:** used when the file's metadata states the profile. **Verify in M0** what DJI writes for D-Log, D-Log 2 and normal colour.
+- **Pixel check:** a low-contrast check only raises a warning ("this clip looks like log but is set to normal").
+
+**Chain** (task 5 verifies exact filters and writes the reference commands into this section):
+
+1. Decode. Convert to RGB at high precision (for example 32-bit float) **before** any LUT, so 10-bit log does not band.
+2. Conversion:
+   - D-Log or D-Log 2 → DJI's Rec.709 LUT (`lut3d`).
+   - HLG or Dolby Vision (iPhone defaults) → tone-map to Rec.709 (`zscale` + `tonemap`).
+   - Normal colour → nothing.
+3. *(Track A)* Automatic matching: exposure and white balance nudged toward the outing's median.
+4. Look: the creative LUT at `strength`, done as `split` → `lut3d` → `blend` mix, because `lut3d` has no strength setting.
+5. Per-clip manual nudge.
+6. Convert to the output pixel format, and tag the output as BT.709 (primaries, transfer and matrix), so QuickTime and phones show the right gamma.
+
+Sketch of a final 9:16 clip from a D-Log original (to be verified and corrected in task 5):
+
+```
+ffmpeg -i DJI_0014.MP4 -ss 3.2 -t 2.1 -an -vf "
+  setpts=PTS-STARTPTS, fps=30,
+  crop=…, scale=1080:1920:flags=lanczos,
+  format=gbrpf32le, lut3d=luts/dji/dlog_to_rec709.cube,
+  split[o][l]; [l]lut3d=luts/looks/fuji_cc.cube[lk]; [o][lk]blend=all_expr='A*0.4+B*0.6',
+  format=yuv420p" \
+  -c:v h264_videotoolbox -b:v 20M -color_primaries bt709 -color_trc bt709 -colorspace bt709 seg_004.mp4
+```
+
+DJI's conversion LUTs come from DJI's download page. Task 6 records the source and licence; they are not committed if the licence does not allow it.
+
+### 8.8 Render
+
+| | Draft | Final |
+| --- | --- | --- |
+| Source | Proxies | Originals |
+| Size | Each format at long edge 1280 px | Each format's preset size |
+| Video | H.264 hardware, preset bitrate | From the preset (bitrate or quality fields) |
+| Audio | Song only, AAC 256 kbps | Song only, AAC 256 kbps, loudness normalised to −14 LUFS |
+| Saved to | `.pocketmagpie/renders/` | `<active>/Exports/` |
+| Needs approval for Claude | No | Yes |
+
+- **Strategy:** render each clip as its own segment (cached by a hash of its inputs), then join the segments with the song in one final pass. A change to one clip re-renders only that segment.
+- **HEVC 10-bit output** uses `hevc_videotoolbox` with the main10 profile, 10-bit pixel format and the `hvc1` tag, so QuickTime and Apple devices play it.
+- **Mixed sources:** rotation is applied first. Fill (crop) or fit (bars) is chosen per format or clip. Frame rates are converted to the preset. Upscaling is limited by `max_upscale`, and the app warns when a format is larger than the footage supports.
+- **Crops** are static per clip in v1. Subject-following crops are a later feature.
+
+### 8.9 Output presets
+
+Built-ins in `pocketmagpie/presets.json`, overridable in `~/.pocketmagpie/config.json` and per folder in `folder.json`.
+
+```json
+{
+  "presets": {
+    "landscape_4k":   { "label": "Landscape 4K",       "aspect": "16:9", "long_edge": 3840, "fps": 30, "codec": "h264", "bitrate_mbps": 45, "mode": "fill", "max_upscale": 1.5 },
+    "landscape_4k_hevc10": { "label": "Landscape 4K HEVC 10-bit", "aspect": "16:9", "long_edge": 3840, "fps": 30, "codec": "hevc_main10", "bitrate_mbps": 40, "mode": "fill", "max_upscale": 1.0 },
+    "landscape_1080": { "label": "Landscape 1080p",    "aspect": "16:9", "long_edge": 1920, "fps": 30, "codec": "h264", "bitrate_mbps": 16, "mode": "fill", "max_upscale": 1.5 },
+    "reels_vertical": { "label": "Reels / TikTok",     "aspect": "9:16", "long_edge": 1920, "fps": 30, "codec": "h264", "bitrate_mbps": 16, "mode": "fill", "max_upscale": 1.5 },
+    "feed_portrait":  { "label": "Instagram feed 4:5", "aspect": "4:5",  "long_edge": 1350, "fps": 30, "codec": "h264", "bitrate_mbps": 12, "mode": "fill", "max_upscale": 1.5 },
+    "square":         { "label": "Square",             "aspect": "1:1",  "long_edge": 1080, "fps": 30, "codec": "h264", "bitrate_mbps": 10, "mode": "fill", "max_upscale": 1.5 }
+  },
+  "proxy": { "long_edge": 1280, "max_fps": 60, "bitrate_mbps": 6 },
+  "draft": { "long_edge": 1280, "bitrate_mbps": 6 },
+  "thumbnail": { "long_edge": 480 },
+  "audio": { "codec": "aac", "bitrate_kbps": 256, "loudness_lufs": -14 },
+  "defaults": { "formats": ["landscape_4k", "reels_vertical"], "fps": 30 }
+}
+```
+
+Bitrates are starting values; task 28 tunes them on the test set.
+
+---
+
+## 9. Repository layout
+
+```
+pocketmagpie/
+  README.md                   build brief (this file), for builder sessions
+  LICENSE                     MIT (section 15)
+  THIRD_PARTY_NOTICES.md      licences of vendored libraries and model weights
+  .gitignore                  footage, songs, LUTs, weights, state, local settings
+  CLAUDE.md                   builder rules (section 13)
+  pyproject.toml              package `pocketmagpie`; console scripts `pmag` and `pocketmagpie`
+  pocketmagpie/               engine, CLI, server, presets.json, vibes.json
+  app/                        UI (index.html, app.js, style.css, vendored libs)
+  scripts/fetch_luts.py       downloads DJI conversion LUTs into ~/.pocketmagpie/luts/ (never committed)
+  luts/looks/                 creative looks made for this project only (MIT)
+  tests/
+    synthetic/                generated clips and click-track songs (committed; used in CI)
+    real/                     README describing the real test set kept outside git
+  .claude/skills/             builder skills only
+    pmag-task/                development loop (section 12)
+    media-check/              render fixtures and run ffprobe checks
+  editor/                     editor kit source; installed to ~/.pocketmagpie/editor/ by `pmag chat`
+    CLAUDE.md
+    .claude/settings.json
+    .claude/skills/           pmag-driver, make-reel, apply-notes, judge-draft, name-outings,
+                              taste (a blank template; your filled-in copy stays in ~/.pocketmagpie/editor/)
+    examples/
+```
+
+---
+
+## 10. Day-to-day use
+
+**In the UI only:** Choose folder → check the proposed outings → open an outing, pick a song, vibe and formats → Assemble → Review (drag, trim, swap, pin) → Render final → files in `Exports/`.
+
+**With Claude:** run `pmag chat` and say, for example, "Make a 30-second calm reel from the beach outing to the song in Music, vertical and landscape, Fuji look; pick the hero shots yourself." Claude runs `make-reel`, reads one `review-pack`, sets hero shots, re-assembles and renders a draft. You review in the UI and adjust it yourself, or leave notes and say "apply my notes". When it asks to render the final, approve it in the app.
+
+**Mixed:** do the creative choices in the UI and ask Claude for the tedious ones ("label the outings", "give me three alternatives and pick the best two").
+
+---
+
+## 11. Risks and open questions
+
+| Item | Impact | Plan |
+| --- | --- | --- |
+| Slow-mo encoding on the 4P unknown | Wrong speeds, duplicated frames | Task 4 checks on real clips before scan and speed rules are written |
+| Proxy and original timing differ (start time, variable frame rate) | Cuts land on the wrong frames | Time model and per-camera frame-match test (section 8.3) |
+| Wrong colour conversion (profile mis-set, HDR not tone-mapped) | Flat or blown-out finals with no error | Declared per-camera profiles, metadata, warning on mismatch; reference chain verified in task 5 |
+| Downbeats wrong for some songs | Cuts on the wrong beat of the bar | beat_this by default; manual downbeat offset; tested on three real songs |
+| Window scoring picks dull moments | Weaker automatic cuts | Stars, exclude and swap; tune weights per vibe |
+| Rules-based assembler feels formulaic | Same-looking reels | Vibe presets, alternatives, hero shots, pinning and your edits |
+| UI and Claude change the same outing at once | Conflicts | Short locks per outing; revisions with undo |
+| Editor session goes beyond its role | Unwanted renders or file access | Engine-side actor checks and approvals; session runs outside the repo and footage folder |
+| Token overhead higher than expected | Costly sessions | Measure with task 44; composite commands; small kit |
+| External drive unplugged | Folder not found | Clear message; setting kept; paths relinked on rescan |
+| Music rights | Muted posts | Use the platform's sound for public reels |
+
+---
+
+## 12. Development workflow (how Claude builds PocketMagpie)
+
+One loop per Linear issue:
+
+1. **Spec:** acceptance criteria into the issue.
+2. **Plan:** plan mode; you approve.
+3. **Build** on a branch.
+4. **Test:** `pytest`, plus media checks.
+5. **Try it:** on the test set, or click through the UI.
+6. **Ship:** `/ship` opens a PR on the public GitHub repo, runs `/code-review` and watches CI; you merge.
+7. **Close** the issue.
+
+Task 2 confirms `/ship`'s current requirements (Claude Code version, GitHub CLI) before relying on it. If it is unavailable, use a PR plus `/code-review` by hand.
+
+Feature rule from section 1 applies to every issue: if a task would make Claude look at many images or process media itself, build it into the engine instead.
+
+**Tests**
+
+- **Synthetic fixtures (committed, run everywhere):** ffmpeg test patterns with known motion, rotations, odd shapes, variable frame rate and a non-zero start time; a generated click-track song.
+- **Real test set (outside git, run locally):**
+  - 15 clips: 4P D-Log, D-Log 2, CC Film, slow-mo, tele; GO Ultra; iPhone HDR vertical;
+  - 3 songs with hand-marked downbeats.
+- **Schemas** for every state, settings and revision file. State writes are atomic.
+- **Step status:** for each step, changing each of its inputs makes it `stale` with the right reason, and failing a dependency makes later steps `blocked`. `status` always names a valid `next` command.
+- **State machines:** table-driven tests for approvals, render jobs and revision head, covering every allowed move and the forbidden ones.
+- **Originals:** after the full suite, every original's hash and modified time are unchanged.
+- **Outings:**
+  - grouping across midnight and with camera offsets;
+  - a file moved in Finder is relinked on rescan;
+  - hand edits to `outings.json` survive `scan`.
+- **Timing:** proxy frame at *t* matches the original at *t*, per camera (section 8.3).
+- **Song:** beats and downbeats match the hand marks within a tolerance set in task 11. Audio extracted from a video matches its audio track, and the video is unchanged.
+- **Assembler:**
+  - deterministic for the same inputs;
+  - respects hero, must-include, exclude and pinning;
+  - every cut on the output frame nearest its beat.
+- **Revisions:** each edit command, undo, redo, and pinned clips surviving re-assemble.
+- **Speed:** requests slower than output fps ÷ source fps are refused.
+- **Colour:** finals are tagged BT.709. A D-Log fixture's converted mid-grey lands within a tolerance. An HDR fixture is tone-mapped.
+- **Render:** ffprobe checks per format (duration, size, frame rate, codec, tags, audio loudness).
+- **Actor rules:** with `PMAG_ACTOR=claude`, final render, clean and approve are refused without approval.
+- **Clean:** cannot delete outside `.pocketmagpie/{proxies,cache,renders}`.
+- **CLI:** every command's `--json` output validates and stays under its size limit.
+- **Server:** byte-range responses, and Host or Origin checks rejecting foreign requests.
+- **UI:** a Playwright flow in Chrome, run locally on the Mac (choose folder, outings, assemble, reorder, undo, render draft).
+
+**CI:** GitHub Actions on Linux runs the pure-logic tests and the synthetic fixtures with ffmpeg. Tests that need macOS (VideoToolbox, Apple Vision, the Mac GPU), the real test set and Playwright are marked `mac` and run locally before shipping. The editor token measurement is a manual script, never in CI.
+
+---
+
+## 13. Root CLAUDE.md (builder sessions)
+
+- Read this README before starting any issue; follow the development loop in section 12.
+- Never move, modify or delete originals; clean-up only inside `.pocketmagpie/{proxies,cache,renders}` (section 1.2).
+- No hard-coded sizes or frame rates. Every new capability gets a UI control, a command with `--json`, settings, and an entry in the editor kit.
+- After changing any command: run `pmag docs --for-editor`, update the affected editor skills, and run the editor kit tests.
+- Editor-session instructions live only in `editor/`; never put builder instructions there.
+- Where this README says **verify in M0**, do not build on the assumption until the M0 task has recorded the answer here.
+
+Creative defaults (pacing by song energy, open on a strong wide, end on a hero shot) live in `editor/.claude/skills/taste/` and in `vibes.json`, not in builder files.
+
+---
+
+## 14. Task tracking (Linear)
+
+[Linear](https://linear.app/xfated/project/pocket-magpie-bd8ae4357a2f) project **Pocket Magpie** (private workspace). Milestones: M0, M1, Track A, Track UI, Track B, Later. Labels: `engine`, `ui`, `cli`, `driver`, `colour`, `docs`, `research`. Estimates in points (1 ≈ an hour, optimistic; expect slippage on tasks of 3 or more).
+
+### M0 — Setup and verify (prove the footage facts)
+
+| # | Task | Label | Est. |
+| --- | --- | --- | --- |
+| 1 | Install Homebrew, ffmpeg-full, exiftool, uv, Python, Claude Code; check minimum versions | docs | 1 |
+| 2 | Public repo and layout; LICENSE, THIRD_PARTY_NOTICES, `.gitignore`, pre-commit check (section 15); builder CLAUDE.md and skills; `editor/` skeleton. Verify how Claude Code loads CLAUDE.md, skills and settings in `~/.pocketmagpie/editor/`, the exact permission-rule syntax, and `/ship` requirements; update section 4.4 and 12 | docs | 2 |
+| 3 | Test set: 15 clips (4P D-Log, D-Log 2, CC Film, slow-mo, tele; GO Ultra; iPhone HDR vertical) + 3 songs with hand-marked downbeats | research | 1 |
+| 4 | Footage facts on the test set: slow-mo encoding, start times and variable frame rate per camera, colour metadata for each DJI profile, iPhone HDR format; record in sections 8.3, 8.4, 8.7 | research | 2 |
+| 5 | Reference ffmpeg commands: proxy, 10-bit LUT conversion, HDR tone-map, look strength blend, final H.264 and HEVC 10-bit with BT.709 tags; verify on the test set; write into section 8.7 | colour | 2 |
+| 6 | DJI conversion LUTs (source and licence) and 2 creative looks | colour | 1 |
+
+### M1 — One reel end to end (CLI only)
+
+| # | Task | Label | Est. |
+| --- | --- | --- | --- |
+| 7 | Folder state: config, active folder, `.pocketmagpie/` layout, schemas, atomic writes; step stamps and computed status (section 3.9); `status` with `next` | engine | 3 |
+| 8 | Scan: file ids, metadata, timing facts, clip short ids, exact duplicates, slow-mo flag | engine | 2 |
+| 9 | Outings (virtual): group by time gap into `outings.json`; rename, merge, split, move; relink moved files | engine | 2 |
+| 10 | Proxies: constant frame rate, capped fps, zero start, converted if log or HDR; frame-match test per camera | engine | 3 |
+| 11 | Song, from an audio file or a video's audio track: beat_this beats and downbeats, energy bands per bar, waveform, downbeat offset; tests on 3 songs | engine | 2 |
+| 12 | Take analysis: sliding-window scores on proxies, candidate shots | engine | 3 |
+| 13 | Simple assembler: fill the beat grid by energy band, greedy, deterministic, frame-snapped cuts | engine | 3 |
+| 14 | Render: one look, centre crop, draft and one final format; per-clip segments and join; BT.709 tags; loudness | engine | 3 |
+| 15 | Contact sheet (outing top shots, draft) | engine | 1 |
+| 16 | `make-reel` function; end-to-end run on the test set; originals-unchanged test | research | 1 |
+
+### Track A — Engine and CLI
+
+| # | Task | Label | Est. |
+| --- | --- | --- | --- |
+| 17 | CLI conventions: `--json` size caps, `--dry-run`, exit codes, activity log with actor, locks; `why` command | cli | 3 |
+| 18 | Actor checks; approval and render-job state machines with transition-table tests (`PMAG_ACTOR`, `approvals.jsonl`, `jobs.jsonl`, `approve`) | cli | 3 |
+| 19 | Settings and vibe presets; `set`; settings snapshot per revision | engine | 2 |
+| 20 | Revisions: edit commands, head, undo and redo, pin and unpin, alternatives and `pick` | engine | 3 |
+| 21 | Assembler v2: variety, heroes, must-include and exclude, improvement pass, alternatives, reasons, weights per vibe | engine | 3 |
+| 22 | Speed and slow-mo rules (slowest allowed speed) | engine | 1 |
+| 23 | Subject boxes with Apple Vision; static crop per clip per format around the subject | engine | 3 |
+| 24 | Colour v2: per-camera profiles UI, metadata, mismatch warning, automatic exposure and white-balance matching | colour | 3 |
+| 25 | Render v2: all presets, HEVC 10-bit, upscale warnings, render cache | engine | 2 |
+| 26 | Near-duplicate linking (4P original and Mimo copy); duplicates ignored only | engine | 1 |
+| 27 | `clean` limited to `.pocketmagpie/` caches; storage summary | engine | 1 |
+| 28 | Timings and bitrate tuning on the test set; set performance targets | research | 1 |
+
+### Track UI — App screens
+
+| # | Task | Label | Est. |
+| --- | --- | --- | --- |
+| 29 | Server: Starlette and uvicorn, byte ranges, `127.0.0.1`, Host and Origin checks, native folder dialog | ui | 2 |
+| 30 | Home, Activity, job progress, pending approvals | ui | 2 |
+| 31 | Outings screen: groupings, rename, merge, split, move, ungrouped, duplicates | ui | 2 |
+| 32 | Outing screen: shot grid, stars, hide, settings, vibe, formats, Assemble, alternatives | ui | 4 |
+| 33 | Review v1: re-render and play the draft; timeline, waveform, beats, energy bands | ui | 3 |
+| 34 | Review: reorder, trim, swap, speed, pin as edit commands; undo and redo | ui | 3 |
+| 35 | Review: format switcher with crop overrides | ui | 2 |
+| 36 | Exports screen; Render final with confirmation | ui | 1 |
+| 37 | Folder details screen and settings forms | ui | 3 |
+| 38 | Playwright flow (local, macOS) | ui | 2 |
+
+### Track B — Claude driver
+
+| # | Task | Label | Est. |
+| --- | --- | --- | --- |
+| 39 | Editor kit: CLAUDE.md, settings.json, `pmag-driver` skill; `pmag chat` installs the kit to `~/.pocketmagpie/editor/` and starts the session | driver | 2 |
+| 40 | `pmag docs --for-editor` (generated command reference) and drift tests | driver | 2 |
+| 41 | Editor skills: make-reel, apply-notes, judge-draft, name-outings, taste; worked examples | driver | 3 |
+| 42 | `review-pack` and other composite commands so each decision is one turn | driver | 1 |
+| 43 | Notes-to-commands validation: editor sessions only emit valid edit commands | driver | 2 |
+| 44 | Token measurement script (`claude -p --output-format json` on a fixed brief); set budgets | driver | 1 |
+| 45 | Concurrency test: UI and an editor session changing the same outing | driver | 1 |
+
+### Later
+
+| # | Task | Label | Est. |
+| --- | --- | --- | --- |
+| 46 | Claude jobs from UI buttons (`claude -p` in the kit folder): label outings, pick heroes, apply notes | driver | 3 |
+| 47 | Gapless two-player preview in Review | ui | 3 |
+| 48 | Local AI tags (open_clip; setting and subject only); shot size from subject box area; `shot_mix` setting | engine | 3 |
+| 49 | Subject-following (animated) crops | engine | 2 |
+| 50 | Folder watcher for new files | engine | 1 |
+| 51 | Export timeline (OpenTimelineIO) | engine | 2 |
+| 52 | Speed ramps; simple titles | engine | 3 |
+| 53 | Dock or menu bar launcher | ui | 1 |
+| 54 | Revisit OpenCut once its headless or MCP version ships | research | 1 |
+
+Rough totals: M0 9, M1 23, Track A 26, Track UI 24, Track B 12, Later 19.
+
+**Order.**
+- M0, then M1.
+- After M1, Track A and Track UI can run in parallel.
+- Track B starts once M1 and task 17 are done, and grows with every new command.
+
+Each row becomes a parent issue in Linear, named after its task number and linked to the matching README section. Its sub-issues each hold one independent, verifiable change. The **Later** tasks are out of scope for the first build.
+
+---
+
+## 15. Public repo, licence and naming
+
+The repo is public on GitHub under the MIT licence.
+
+**Name.** PocketMagpie: a magpie collects the shiny moments from long takes. When the name was chosen (December 2026), no PyPI package or GitHub repository used it, and a web search found no app by that name. Apps called just "Magpie" exist (for example a photo-and-notes app), but in different categories.
+
+- The project is independent. The README states this near the top: "Not affiliated with or endorsed by DJI." DJI, Osmo and Pocket product names appear only to describe compatible footage.
+- No DJI logos, product images or brand assets anywhere in the repo or UI.
+
+**Licence.** `LICENSE` holds the standard MIT text with "Copyright (c) 2026 Kai Yang Tay".
+
+- **Dependencies** are installed by the user, not bundled, and their licences allow this use:
+  - beat_this: MIT, code and weights;
+  - PyTorch and OpenCV: permissive;
+  - librosa: ISC;
+  - Starlette and uvicorn: BSD;
+  - pyobjc: MIT.
+- **madmom** is not used: its model files are non-commercial (CC BY-NC-SA).
+- **FFmpeg** is called as a separate program installed by the user (Homebrew's build includes GPL parts). It is never bundled or linked, so it does not affect this repo's licence.
+- **Vendored UI libraries** (wavesurfer.js, SortableJS): their licence texts go in `THIRD_PARTY_NOTICES.md`. Task 2 confirms each licence before vendoring.
+- **Model weights** are downloaded by `pmag models fetch`, never committed. Their sources and licences are listed in `THIRD_PARTY_NOTICES.md`.
+
+**Never committed** (enforced by `.gitignore` plus a pre-commit check that rejects video, audio, `.cube` files over a few KB from outside `luts/looks/`, and anything over 5 MB):
+
+- Real footage, photos and songs. Songs are the main copyright risk; tests use generated click tracks.
+- DJI's conversion LUTs. `scripts/fetch_luts.py` fetches them from DJI's site into `~/.pocketmagpie/luts/`.
+- `.pocketmagpie/` state folders, `Exports/`, model weights, `.venv/`.
+- Personal details: real folder paths, your filled-in taste notes, `~/.pocketmagpie/config.json`. Examples use made-up paths like `~/Movies/Trip-2027`.
+- Secrets: none are needed. The app has no accounts or keys, and Claude Code uses your own login.
+
+**Contributions.** Not needed now. If others contribute later, add a short `CONTRIBUTING.md`; inbound contributions are under MIT by default.
