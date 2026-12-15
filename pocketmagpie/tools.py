@@ -87,6 +87,8 @@ def run_tool(
     # only appears once it is complete.
     with tempfile.TemporaryDirectory(prefix=".partial-", dir=folder) as new:
         partial = Path(new, "out" + output.suffix)
+        # Otherwise a video without any frames counts as a success.
+        command += ["-abort_on", "empty_output_stream"]
         printed = _run(name, [*command, partial], timeout, listed)
         partial.replace(output)
     return printed

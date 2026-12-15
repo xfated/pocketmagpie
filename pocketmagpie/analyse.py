@@ -18,7 +18,7 @@ from pocketmagpie.tools import ToolError, run_tool
 
 Frames = NDArray[np.uint8]
 
-VERSION = 1  # Raise it when the measuring changes, so that clips are measured again.
+VERSION = 3  # Raise it when the measuring changes, so that clips are measured again.
 FPS = 10  # About how many frames of each second to measure.
 LONG_EDGE = 320
 CHUNK = 60  # Seconds of video to hold in memory at once.
@@ -44,6 +44,7 @@ class Features(State):
     """The scores of each whole second of a clip, or of all of a shorter clip."""
 
     seconds: list[Scores] = Field(min_length=1)
+    length: float  # Of the proxy, which is shorter if the clip was cut off.
 
 
 class Shot(State):
@@ -61,6 +62,7 @@ class Shots(State):
     """`shots.json`, the best first."""
 
     shots: list[Shot]
+    lengths: dict[str, float]  # How many seconds of each file can be played.
 
 
 def load_shots(folder: Folder, outing: Outing) -> Shots:
@@ -82,12 +84,16 @@ def analyse(folder: Folder, outing: Outing) -> Shots:
     """Measure the clips that are new, and list the best moments of all of them."""
 
     def work() -> tuple[Shots, list[Path]]:
-        found = [
-            shot
-            for file in clips(folder, outing)
-            for shot in best_windows(file, _features(folder, file))
-        ]
-        shots = Shots(shots=sorted(found, key=lambda shot: (-shot.total, shot.id)))
+        measured = [(file, _features(folder, file)) for file in clips(folder, outing)]
+        found = [shot for each in measured for shot in best_windows(*each)]
+        shots = Shots(
+            shots=sorted(found, key=lambda shot: (-shot.total, shot.id)),
+            lengths={
+                file.id: min(file.video.duration, features.length)
+                for file, features in measured
+                if file.video
+            },
+        )
         path = outing_folder(folder, outing) / "shots.json"
         shots.save(path)
         return shots, [path]
@@ -181,12 +187,14 @@ def _features(folder: Folder, file: File) -> Features:
     fps = rate / step
     try:
         seconds = [measure(frames, fps) for frames in _seconds(proxy, file, step, fps)]
+        show = ["-select_streams", "v:0", "-show_entries", "stream=duration"]
+        length = float(run_tool("ffprobe", *show, "-of", "csv=p=0", proxy))
     except ToolError as error:
         raise UserError(
             f"The proxy of {file.clip} is damaged ({error}). Fix: delete {proxy}, "
             "then: pmag proxies"
         ) from None
-    features = Features(seconds=seconds)
+    features = Features(seconds=seconds, length=length)
     features.save(path)
     return features
 

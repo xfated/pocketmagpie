@@ -219,17 +219,10 @@ def test_problems_say_how_to_fix_them(folder):
 
 
 def test_clips_with_missing_frames(folder):
-    def levels(select, start):
+    def levels(select, start, *more):
         path = folder.root / f"{start}.mp4"
-        ffmpeg(
-            "-i",
-            folder.root / "a.mp4",
-            "-fps_mode",
-            "vfr",
-            "-vf",
-            f"select='{select}'",
-            path,
-        )
+        select = ["-fps_mode", "vfr", "-vf", f"select='{select}'"]
+        ffmpeg("-i", folder.root / "a.mp4", *select, *more, path)
         pipeline.scan(folder)
         file = next(f for f in library(folder).files if f.path == path.name)
         look = Look(preset=None)
@@ -247,6 +240,10 @@ def test_clips_with_missing_frames(folder):
     assert gap == pytest.approx([80, 80, 80, 80, 83, 86], abs=1.5)
     # Two frames per second, and the shot starts after the last one, at 2.5 s.
     assert levels("not(mod(n,15))", 2.7) == pytest.approx([80] * 6, abs=1.5)
+    # The last of 61 frames stays for 2 seconds, as in a recording of a screen.
+    stays = "setts=duration=if(eq(N\\,60)\\,DURATION*60\\,DURATION)"
+    held = levels("lt(n,61)", 3.2, "-bf", "0", "-bsf:v", stays)
+    assert held == pytest.approx([80] * 6, abs=1.5)
 
 
 def test_contact_sheets(folder, monkeypatch):
@@ -277,7 +274,7 @@ def test_contact_sheets(folder, monkeypatch):
         )
     ]
     path = folder.state / "outings/day/shots.json"
-    path.write_text(json.dumps({"shots": shots}))
+    path.write_text(json.dumps({"shots": shots, "lengths": {}}))
     levels, picture = sheet("--top", "4")
     assert levels[3] == pytest.approx(20, abs=3)  # There is nothing at 9 s.
     levels, picture = sheet("--top", "3")

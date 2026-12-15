@@ -30,6 +30,12 @@ def refuse_links(path: Path) -> None:
             raise UserError(f"{parent} is a link. Fix: remove the link.")
 
 
+def refuse_devices(path: Path) -> None:
+    """Refuse a link to a device such as /dev/zero, which never ends."""
+    if path.exists() and not path.is_file():
+        raise UserError(f"{path} is not a normal file. Fix: remove it.")
+
+
 def replace_file(path: Path, content: bytes) -> None:
     """In one move, so that no reader sees half of it and no link is followed."""
     refuse_links(path)
@@ -48,6 +54,7 @@ class State(BaseModel):
 
     @classmethod
     def load(cls, path: Path) -> Self:
+        refuse_devices(path)
         try:
             return cls.model_validate_json(path.read_bytes())
         except OSError as error:
@@ -152,6 +159,7 @@ def fingerprint(value: object) -> str:
 
 
 def file_hash(path: Path) -> str:
+    refuse_devices(path)
     with path.open("rb") as file:
         return "b2:" + hashlib.file_digest(file, "blake2b").hexdigest()[:32]
 

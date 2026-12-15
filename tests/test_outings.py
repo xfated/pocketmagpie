@@ -29,11 +29,11 @@ def shoot(folder, **hours):
             path=f"{name}.mp4",
             copies=[],
             kind="video",
-            clip=f"c_{name}",
+            clip=f"c{number:03}",
             camera="gopro" if name.startswith("g") else "phone",
             taken=None if hour is None else START + timedelta(hours=hour),
         )
-        for name, hour in hours.items()
+        for number, (name, hour) in enumerate(hours.items(), 1)
     ]
     Library(files=files).save(folder.state / "library.json")
 
@@ -169,15 +169,15 @@ def test_merge_split_and_move(folder):
         "-": "",
     }
     assert str(load_outings(folder).outings[0].date) == "2027-03-04"
-    assert pmag("split", "2027", "c_c") == {
+    assert pmag("split", "2027", "c003") == {
         "2027-03-05": "c d",
         "2027-03-05-2": "a b",
         "-": "",
     }
     assert pmag("move", "d.mp4", "ungrouped")["-"] == "d"
     # An outing without files goes away.
-    assert pmag("move", "c_c", "2027-03-05-2") == {"2027-03-05-2": "a b c", "-": "d"}
-    assert pmag("move", "c_d", "2027") == {"2027-03-05-2": "a b c d", "-": ""}
+    assert pmag("move", "c003", "2027-03-05-2") == {"2027-03-05-2": "a b c", "-": "d"}
+    assert pmag("move", "c004", "2027") == {"2027-03-05-2": "a b c d", "-": ""}
     shoot(folder, b=10, c=20, d=21)
     # Only its id finds a file that is gone.
     assert pmag("move", "f_a", "ungrouped") == {"2027-03-05-2": "b c d", "-": "a"}
@@ -189,8 +189,8 @@ def test_merge_split_and_move(folder):
         (["rename", "2027", "x"], "Choose from: 2027-03-04, 2027-03-05"),
         (["merge", "2027-03-04", "2027-03-04"], "named twice"),
         (["merge", "2027-03-04", "2027-03-05", "2027-03-05"], "named twice"),
-        (["split", "2027-03-04", "c_a"], "first file"),
-        (["split", "2027-03-04", "c_b"], "c_b is not there"),
+        (["split", "2027-03-04", "c001"], "first file"),
+        (["split", "2027-03-04", "c002"], "c002 is not there"),
     ],
 )
 def test_mistakes_are_explained_and_change_nothing(folder, args, problem):

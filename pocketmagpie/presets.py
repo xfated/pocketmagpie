@@ -11,20 +11,20 @@ from pocketmagpie.state import Folder, State, UserError, config, folder_settings
 
 
 class Proxy(State):
-    long_edge: int = Field(ge=16)
-    max_fps: float = Field(gt=0)
+    long_edge: int = Field(ge=16, le=8192)
+    max_fps: float = Field(gt=0, le=240)
     bitrate_mbps: float = Field(gt=0)
 
 
 class Draft(State):
-    long_edge: int = Field(ge=16)
+    long_edge: int = Field(ge=16, le=8192)
     bitrate_mbps: float = Field(gt=0)
 
 
 class Format(State):
     aspect: str = Field(pattern="^[1-9][0-9]?:[1-9][0-9]?$")
-    long_edge: int = Field(ge=16)
-    fps: float = Field(ge=10)
+    long_edge: int = Field(ge=16, le=8192)
+    fps: float = Field(ge=10, le=240)
     bitrate_mbps: float = Field(gt=0)
     max_upscale: float = Field(ge=1)
 
@@ -36,7 +36,7 @@ class Audio(State):
 
 class Defaults(State):
     formats: list[str] = Field(min_length=1)
-    fps: float = Field(ge=10)  # Cuts are placed on frames of this rate.
+    fps: float = Field(ge=10, le=240)  # Cuts are placed on frames of this rate.
 
 
 class Presets(State):

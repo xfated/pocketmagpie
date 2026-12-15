@@ -126,6 +126,14 @@ def test_mistakes_are_explained(folder, args, problem):
     assert (result.exit_code, problem in result.stderr) == (1, True)
 
 
+def test_only_the_first_hour_of_a_song_is_used(folder, monkeypatch):
+    monkeypatch.setattr(song, "LONGEST", 10)
+    monkeypatch.setattr(song, "find_beats", lambda samples: ([0.5, 1, 1.5], [0.5]))
+    pmag(CLICKS)
+    outing = pipeline.load_outings(folder).outings[0]
+    assert song.load_song(folder, outing).duration == 10
+
+
 def test_a_song_without_beats_is_refused(monkeypatch):
     pytest.importorskip("beat_this")
     nothing = (np.array([]), np.array([]))
