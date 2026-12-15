@@ -159,7 +159,7 @@ All choices live in the outing's `outing.json` and are editable in the Outing sc
 
 ```json
 {
-  "song": { "file": "audio/song.mp3", "start": 12.0, "fade_out": 1.5, "downbeat_offset": 0 },
+  "song": { "start": 12.0, "fade_out": 1.5, "downbeat_offset": 0 },
   "length": 30,
   "formats": ["landscape_4k", "reels_vertical"],
   "vibe": "calm",
@@ -252,7 +252,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag outings move <clip> <outing>` | Move one file, or use `ungrouped` as the outing |
 | `pmag proxies [<outing>]` | Make proxies |
 | `pmag analyse <outing>` | Score takes; subject boxes when available |
-| `pmag song <outing> <file>` | Copy the song into the outing (or extract it, if the file is a video) and analyse it |
+| `pmag song <outing> [<file>] [--downbeat-offset 0]` | Copy the song into the outing (or extract it, if the file is a video) and analyse it |
 | `pmag shots <outing> [--top 20] [--filter …]` | Compact shot list |
 | `pmag contact-sheet <outing> [--top 20 \| --draft]` | Make one numbered thumbnail image; prints its path |
 | `pmag set <outing> key=value …` | Change outing settings |
@@ -353,7 +353,7 @@ When a step runs, it writes a small stamp next to its output, for example `.pock
 
 ```json
 { "step": "song", "ran_at": "2027-03-15T10:20:04", "actor": "you-ui",
-  "inputs": { "audio/song.mp3": "b2:9f1c…", "settings.song": "b2:44aa…" },
+  "inputs": { "audio/song.flac": "b2:9f1c…", "song.downbeat_offset": "0" },
   "outputs": ["beats.json"], "result": "ok" }
 ```
 
@@ -702,10 +702,10 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
 
 ### 8.5 Song analysis
 
-- The song is copied into the outing's `audio/` folder. If the file is a video, its audio track is extracted into that folder instead, and the video is left unchanged.
-- ffmpeg decodes the song to samples. beat_this gives beats and downbeats from those samples (`Audio2Beats`; it can't open audio files itself). numpy gives the energy per bar, ranked into low, mid and high bands, and the waveform peaks.
-- `downbeat_offset` in `outing.json` corrects a wrong bar start by whole beats.
-- Tests use the generated song and the one real song (section 12). Accuracy on other styles and tempo changes is unverified until there are songs with hand-marked downbeats.
+- The sound of the audio file or video is copied to `audio/song.flac` in the outing's folder: 48 kHz stereo, lossless and without tags, which can hold a location. The source is left unchanged. The track is the default one among those that ffmpeg can decode.
+- ffmpeg decodes the song to samples. beat_this gives beats and downbeats from those samples (`Audio2Beats`; it can't open audio files itself). numpy gives the energy per bar and the waveform peaks. The quietest third of the bars is `low` and the loudest third is `high`; equally loud bars get the same band. The first bar starts at 0 and the last ends with the song, so either can be shorter.
+- `downbeat_offset` in `outing.json` corrects a wrong bar start by whole beats: `pmag song <outing> --downbeat-offset 1`. It stays when the song changes.
+- Tests use the generated song and the one real song (section 12). Accuracy on other styles and tempo changes is unverified until there are songs with hand-marked downbeats. On the generated song every beat and downbeat is within 0.03 s. CI has no model weights, so it skips that one test.
 
 ### 8.6 Revision file
 

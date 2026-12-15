@@ -4,6 +4,7 @@ from pocketmagpie.outings import load_outings, outings_step, update_outings
 from pocketmagpie.proxies import proxies_step
 from pocketmagpie.scan import ScanResult, scan_step
 from pocketmagpie.scan import scan as scan_files
+from pocketmagpie.song import song_step
 from pocketmagpie.state import Folder, State, StepStatus
 
 
@@ -30,10 +31,14 @@ def status(folder: Folder) -> Status:
     if (folder.state / "outings.json").exists():
         for outing in load_outings(folder).outings:
             needs = {"outings": steps["outings"]}
-            outings[outing.id] = {"proxies": proxies_step(folder, outing).status(needs)}
-            commands |= {
-                f"pmag {n} {outing.id}": s for n, s in outings[outing.id].items()
+            outings[outing.id] = {
+                "proxies": proxies_step(folder, outing).status(needs),
+                "song": song_step(folder, outing).status(needs={}),
             }
+            for name, step in outings[outing.id].items():
+                new_song = name == "song" and step.status == "missing"
+                file = " <file>" if new_song else ""
+                commands[f"pmag {name} {outing.id}{file}"] = step
     waiting = (name for name, step in commands.items() if step.status != "ready")
     return Status(
         folder=str(folder.root),

@@ -1,8 +1,6 @@
 """The `pmag` command."""
 
 import json
-import socket
-from http.client import HTTPException
 from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Annotated, Any
@@ -13,6 +11,7 @@ from typer.core import TyperGroup
 from pocketmagpie import outings as grouping
 from pocketmagpie import pipeline
 from pocketmagpie.proxies import make_proxies
+from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.state import StepStatus, UserError, active_folder, open_folder
 
 
@@ -206,21 +205,41 @@ def proxies(
     _fail(problems)
 
 
+@app.command()
+def song(
+    outing: str,
+    file: Annotated[
+        Path | None, typer.Argument(help="An audio file, or a video with sound.")
+    ] = None,
+    downbeat_offset: Annotated[
+        int | None,
+        typer.Option(min=-16, max=16, help="Beats to move the start of every bar by."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Copy a song into the outing, and find its beats and bars."""
+    folder = active_folder()
+    chosen = grouping.load_outings(folder).find(outing)
+    if file:
+        add_song(folder, chosen, file)
+    if downbeat_offset is not None:
+        settings = grouping.outing_settings(folder, chosen)
+        settings.song.downbeat_offset = downbeat_offset
+        settings.save(grouping.outing_folder(folder, chosen) / "outing.json")
+    found = analyse_song(folder, chosen)
+    bands = " ".join(bar.band for bar in found.bars)
+    if as_json:
+        counts = {"beats": len(found.beats), "bars": len(found.bars)}
+        typer.echo(json.dumps({"duration": found.duration, **counts, "bands": bands}))
+        return
+    typer.echo(f"{found.duration:.1f} s, {len(found.beats)} beats, bars: {bands}")
+
+
 @models.command()
 def fetch() -> None:
     """Download the model weights once, so that everything else works offline."""
     # Imported here because loading torch would slow down every other command.
     from pocketmagpie.models import beat_model
 
-    socket.setdefaulttimeout(60)  # Otherwise a silent server would hang this forever.
-    try:
-        beat_model()
-    except (OSError, RuntimeError, ValueError, HTTPException) as error:
-        typer.echo(
-            f"The beat model could not be downloaded ({error}). Fix: check "
-            "the internet connection, disk space and folder permissions, "
-            "then: uv run pmag models fetch",
-            err=True,
-        )
-        raise typer.Exit(1) from None
+    beat_model()
     typer.echo("The model weights are ready.")

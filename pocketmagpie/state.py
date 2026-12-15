@@ -145,6 +145,11 @@ def fingerprint(value: object) -> str:
     return "b2:" + hashlib.blake2b(data, digest_size=16).hexdigest()
 
 
+def file_hash(path: Path) -> str:
+    with path.open("rb") as file:
+        return "b2:" + hashlib.file_digest(file, "blake2b").hexdigest()[:32]
+
+
 class FolderSettings(State):
     """`folder.json`. Cameras are named as in `library.json`."""
 
