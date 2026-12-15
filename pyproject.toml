@@ -54,6 +54,10 @@ name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
+# Present so that a personal ruff config is not used instead.
+[tool.ruff]
+
 [tool.mypy]
+# Not tests: running them already shows their type errors.
 files = ["pocketmagpie", "scripts"]
 strict = true
