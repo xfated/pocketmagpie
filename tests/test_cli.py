@@ -34,10 +34,19 @@ def offline(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_fetch_says_how_to_fix_a_failed_download(offline):
+def test_a_failed_fetch_gives_the_cause_and_a_fix(offline):
     result = CliRunner().invoke(app, ["models", "fetch"])
     assert result.exit_code == 1
+    assert "Connection refused" in result.stderr
     assert "uv run pmag models fetch" in result.stderr
+
+
+def test_fetch_removes_a_broken_download_so_that_a_retry_can_work(offline):
+    weights = offline / "hub/checkpoints/beat_this-final0.ckpt"
+    weights.parent.mkdir(parents=True)
+    weights.write_bytes(b"cut off")
+    assert CliRunner().invoke(app, ["models", "fetch"]).exit_code == 1
+    assert not weights.exists()
 
 
 def test_fetch_downloads_nothing_when_the_weights_are_there(offline):

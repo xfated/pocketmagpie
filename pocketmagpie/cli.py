@@ -1,6 +1,7 @@
 """The `pmag` command."""
 
 from importlib.metadata import version as package_version
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -35,14 +36,18 @@ def main(
 def fetch() -> None:
     """Download the model weights once, so that everything else works offline."""
     # Imported here because loading torch would slow down every other command.
+    import torch
     from beat_this.inference import load_checkpoint
 
     try:
         load_checkpoint("final0")
-    except ValueError:
+    except ValueError as error:
+        # A dropped connection leaves a broken file, which would fail every retry.
+        weights = Path(torch.hub.get_dir(), "checkpoints/beat_this-final0.ckpt")
+        weights.unlink(missing_ok=True)
         typer.echo(
-            "The beat model could not be downloaded. "
-            "Fix: check the internet connection, then: uv run pmag models fetch",
+            f"The beat model could not be downloaded ({error.__context__}). Fix: check "
+            "the internet connection and disk space, then: uv run pmag models fetch",
             err=True,
         )
         raise typer.Exit(1) from None
