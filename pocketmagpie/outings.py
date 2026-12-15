@@ -64,6 +64,8 @@ class Outings(State):
 
     def find(self, name: str) -> Outing:
         """The outing with this id, or the only one that starts with it."""
+        if not self.outings:
+            raise UserError("There are no outings. Fix: add clips that have a date")
         found = [outing for outing in self.outings if outing.id.startswith(name)]
         exact = [outing for outing in found if outing.id == name]
         if len(exact or found) != 1:
