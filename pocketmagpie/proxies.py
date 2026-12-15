@@ -8,7 +8,7 @@ import numpy as np
 
 from pocketmagpie import colour
 from pocketmagpie.outings import Outing, outing_folder
-from pocketmagpie.presets import fit, h264, presets
+from pocketmagpie.presets import decoder, fit, h264, presets
 from pocketmagpie.scan import File, library, original
 from pocketmagpie.state import Folder, State, Step, UserError, fingerprint, refuse_links
 from pocketmagpie.tools import run_tool
@@ -102,7 +102,8 @@ def thumbnail(folder: Folder, file: File) -> Path:
     width, height = fit(file.video.width, file.video.height, THUMBNAIL)
     filters = f"zscale=w={width}:h={height},{colour.to_rgb(folder, file)},format=bgr24"
     raw = run_tool(
-        *("ffmpeg", "-hwaccel", "auto"),
+        "ffmpeg",
+        *decoder(),
         *("-ss", f"{file.video.duration / 2:.6f}", "-i", source),
         *("-map", "0:V:0", "-frames:v", "1", "-vf", filters),
         *("-pix_fmt", "bgr24", "-f", "rawvideo"),
@@ -140,7 +141,9 @@ def _make(folder: Folder, file: File) -> None:
     refuse_links(output)
     output.parent.mkdir(exist_ok=True)
     run_tool(
-        *("ffmpeg", "-hwaccel", "auto", "-i", original(folder, file)),
+        "ffmpeg",
+        *decoder(),
+        *("-i", original(folder, file)),
         *_options(folder, file),
         output=output,
         folder=folder.state,

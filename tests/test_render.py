@@ -15,7 +15,7 @@ from pocketmagpie.colour import FROM_709, to_rgb
 from pocketmagpie.outings import Entry, Look, Outing, Outings, OutingSettings
 from pocketmagpie.presets import presets
 from pocketmagpie.scan import File, Video, library
-from pocketmagpie.state import open_folder
+from pocketmagpie.state import Folder, FolderSettings, open_folder
 from pocketmagpie.tools import find_tool, run_tool
 
 CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
@@ -26,9 +26,9 @@ def ffmpeg(*args):
 
 
 @pytest.fixture(scope="module")
-def clips(tmp_path_factory):
-    """Two clips in which every frame is one level brighter than the one before."""
-    made = tmp_path_factory.mktemp("clips")
+def trip(tmp_path_factory):
+    """A scanned folder. In its two clips, every frame is one level brighter."""
+    made = tmp_path_factory.mktemp("Trip")
     tall = "color=s=360x640:r=30:d=3,format=gray,geq=lum='20+N'"
     ffmpeg("-f", "lavfi", "-i", tall, "-pix_fmt", "yuv420p", made / "a.mp4")
     # The sound starts half a second before the picture. The sides are white, and a
@@ -37,19 +37,20 @@ def clips(tmp_path_factory):
     wide += ",geq=lum='if(lt(abs(X-320),105),100+N,255)'"
     sound = ["-f", "lavfi", "-i", "sine=d=2.5", "-pix_fmt", "yuv420p"]
     ffmpeg("-itsoffset", "0.5", "-f", "lavfi", "-i", wide, *sound, made / "b.mov")
-    return made
-
-
-@pytest.fixture
-def folder(tmp_path, monkeypatch, clips):
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    folder = open_folder(shutil.copytree(clips, tmp_path / "Trip"))
+    folder = Folder(made)
     pipeline.scan(folder)
     files = {file.path: file.id for file in library(folder).files}
     entries = [Entry(id=id, path=path) for path, id in files.items()]
     outing = Outing(id="day", label="", date="2027-03-04", files=entries)
     Outings(outings=[outing], ungrouped=[]).save(folder.state / "outings.json")
     pipeline.scan(folder)
+    return made
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch, trip):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    folder = open_folder(shutil.copytree(trip, tmp_path / "Trip"))
     cut(folder, {"look": {"preset": None}})
     return folder
 
@@ -79,6 +80,7 @@ def pmag(*args):
     return json.loads(result.stdout)
 
 
+@pytest.mark.hardware
 def test_a_reel_shows_the_right_frames_at_the_right_times(folder, monkeypatch):
     assert [f.video and f.video.start for f in library(folder).files] == [0, 0.5]
     pmag("proxies")
@@ -125,8 +127,8 @@ def test_a_reel_shows_the_right_frames_at_the_right_times(folder, monkeypatch):
     cut(folder, {"look": {"preset": None}, "song": {"start": 1}})
     assert status(final=False).reason == "changed: revision"
     later = pmag("render", "--final")["files"]
-    changes = {"presets": {"audio": {"bitrate_kbps": 128}}}
-    (folder.state / "folder.json").write_text(json.dumps(changes))
+    changed = {"audio": {"bitrate_kbps": 128}}
+    FolderSettings(presets=changed).save(folder.state / "folder.json")
     assert status(final=True).reason == "changed: presets"
     assert later != [path]  # Exports are kept.
     song = folder.state / "outings/day/audio/song.flac"
@@ -276,9 +278,8 @@ def test_contact_sheets(folder, monkeypatch):
     path = folder.state / "outings/day/shots.json"
     path.write_text(json.dumps({"shots": shots, "lengths": {}}))
     levels, picture = sheet("--top", "4")
-    assert levels[3] == pytest.approx(20, abs=3)  # There is nothing at 9 s.
-    levels, picture = sheet("--top", "3")
-    assert levels == pytest.approx([65, 130, 35, 0], abs=3)
+    # There is nothing at 9 s, so the last one shows the start.
+    assert levels == pytest.approx([65, 130, 35, 20], abs=3)
     assert picture[:20, :300].max() > 200  # The number, the shot and its score.
     assert picture[300, 5].max() < 5  # All of the tall picture, with black beside it.
 

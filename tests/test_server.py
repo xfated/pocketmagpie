@@ -66,19 +66,16 @@ def test_a_port_in_use_says_what_to_do(address):
     assert "--port" in result.stderr
 
 
-@pytest.mark.parametrize(
-    "headers",
-    [
+def test_other_websites_can_read_nothing(address, folder):
+    assert ask(address, "/api/folder")[0] == 200
+    for headers in (
         {"Host": "evil.example"},  # A site whose name was pointed at this Mac.
         {"Host": "127.0.0.1"},
         {"Sec_Fetch_Site": "cross-site"},  # An image or a frame in another site.
         {"Sec_Fetch_Site": "same-site"},  # Another server on this Mac.
-    ],
-)
-def test_other_websites_can_read_nothing(address, folder, headers):
-    assert ask(address, "/api/folder")[0] == 200
-    for path in ["/", "/api/folder", "/video/f_a"]:
-        assert ask(address, path, **headers)[0] == 403
+    ):
+        for path in ["/", "/api/folder", "/video/f_a"]:
+            assert ask(address, path, **headers)[0] == 403
 
 
 def test_only_our_own_page_can_change_anything(address, folder, tmp_path, monkeypatch):
