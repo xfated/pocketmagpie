@@ -189,13 +189,14 @@ class Step:
             return StepStatus(status="stale", reason=f"deleted: {', '.join(gone)}")
         return StepStatus(status="ready")
 
-    def run(self, work: Callable[[], list[Path]]) -> None:
-        """Do the work, which returns the files it made, and save the stamp."""
+    def run[T](self, work: Callable[[], tuple[T, list[Path]]]) -> T:
+        """Do the work, which returns a result and the files it made. Save the stamp."""
         inputs = self.inputs()
         outputs: list[Path] = []
         result = "ok"
         try:
-            outputs = work()
+            made, outputs = work()
+            return made
         except BaseException as error:  # Also when the user stops it.
             result = " ".join(f"{type(error).__name__}: {error}".split())
             raise

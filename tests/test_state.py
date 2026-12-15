@@ -4,8 +4,8 @@ import os
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import pipeline
 from pocketmagpie.cli import app
+from pocketmagpie.scan import scan_step
 from pocketmagpie.state import Config, Folder, Step, StepStatus, UserError
 
 
@@ -51,7 +51,7 @@ def test_nothing_is_saved_through_a_link_in_the_state_folder(folder, tmp_path):
     folder.state.mkdir()
     (folder.state / "stamps").symlink_to(tmp_path)
     with pytest.raises(UserError, match="stamps is a link"):
-        pipeline.scan_step(folder).run(list)
+        scan_step(folder).run(lambda: (None, []))
     assert not (tmp_path / "scan.json").exists()
 
 
@@ -117,7 +117,7 @@ def test_step_status_follows_inputs_outputs_failures_and_needs(folder):
 
     def work():
         made.touch()
-        return [made]
+        return None, [made]
 
     assert status() == ("missing", "never run")
     assert status(scan="ready", song="failed") == ("blocked", "song is failed")
@@ -142,10 +142,10 @@ def test_stamp_records_who_ran_the_step(folder, monkeypatch):
     step = Step("scan", folder, folder.state / "stamps", dict)
     path = folder.state / "stamps/scan.json"
     monkeypatch.delenv("PMAG_ACTOR", raising=False)
-    step.run(list)
+    step.run(lambda: (None, []))
     assert json.loads(path.read_text())["actor"] == "you-terminal"
     monkeypatch.setenv("PMAG_ACTOR", "claude")
-    step.run(list)
+    step.run(lambda: (None, []))
     assert json.loads(path.read_text())["actor"] == "claude"
 
 
@@ -162,10 +162,10 @@ def test_status_says_to_scan_until_the_files_are_known(pmag, folder):
     shown = json.loads(pmag("status", "--json").stdout)
     assert (shown["steps"]["scan"]["status"], shown["next"]) == ("missing", "pmag scan")
     assert shown["folder"] == str(folder.root)
-    pipeline.scan_step(folder).run(list)
+    scan_step(folder).run(lambda: (None, []))
     assert "Everything is up to date." in pmag("status").stdout
     clip.write_bytes(b"longer")
     assert "scan: stale (changed: files)" in pmag("status").stdout
-    pipeline.scan_step(folder).run(list)
+    scan_step(folder).run(lambda: (None, []))
     clip.rename(folder.root / "b.mov")
     assert "scan: stale (changed: files)" in pmag("status").stdout

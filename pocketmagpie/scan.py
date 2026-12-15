@@ -1,0 +1,234 @@
+"""Indexing the files in a folder: what they are, and when and how they were shot."""
+
+import hashlib
+import json
+import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from fractions import Fraction
+from pathlib import Path
+from typing import Any, Literal
+
+from pocketmagpie.state import (
+    AUDIO,
+    PHOTO,
+    Folder,
+    State,
+    Step,
+    UserError,
+    fingerprint,
+)
+from pocketmagpie.tools import run_tool
+
+MB = 1024 * 1024
+PROBE = (
+    "stream=width,height,r_frame_rate,avg_frame_rate,start_time,duration,pix_fmt,"
+    "color_primaries,color_transfer,color_space"
+    ":stream_side_data=rotation:format=start_time,duration"
+)
+
+
+class Video(State):
+    """How a clip was recorded. Sizes are as displayed, after the rotation."""
+
+    width: int
+    height: int
+    rotation: int
+    fps: float  # The average. The nominal rate isn't reliable.
+    nominal_fps: float
+    start: float  # Seconds from the start of the file to the first video frame.
+    duration: float
+    bit_depth: int
+    primaries: str | None
+    transfer: str | None
+    matrix: str | None
+
+    @property
+    def slow_motion(self) -> bool:
+        return self.fps > 60 * 1.01
+
+
+class File(State):
+    id: str
+    path: str  # Relative to the active folder.
+    copies: list[str]  # Exact duplicates, which are ignored.
+    missing: bool = False
+    kind: Literal["video", "photo", "audio"]
+    camera: str | None = None
+    taken: datetime | None = None  # With the local time zone.
+    clip: str | None = None
+    video: Video | None = None
+
+
+class Library(State):
+    """`library.json`"""
+
+    files: list[File]
+
+
+class ScanResult(State):
+    videos: int
+    photos: int
+    audio: int
+    new: int
+    missing: int
+    slow_motion: int
+    duplicates: list[str]
+    unreadable: dict[str, str]
+
+
+def library(folder: Folder) -> Library:
+    path = folder.state / "library.json"
+    return Library.load(path) if path.exists() else Library(files=[])
+
+
+def scan_step(folder: Folder) -> Step:
+    def inputs() -> dict[str, str]:
+        files = []
+        for path in folder.media():
+            facts = path.stat()
+            name = str(path.relative_to(folder.root))
+            files.append([name, facts.st_size, facts.st_mtime_ns])
+        return {"files": fingerprint(files)}
+
+    return Step("scan", folder, folder.state / "stamps", inputs)
+
+
+def scan(folder: Folder) -> ScanResult:
+    """Index new files, and update the paths of files that moved."""
+    return scan_step(folder).run(lambda: _scan(folder))
+
+
+def _scan(folder: Folder) -> tuple[ScanResult, list[Path]]:
+    known = {file.id: file for file in library(folder).files}
+    paths: dict[str, list[str]] = {}  # Several paths with one id are duplicates.
+    unreadable = {}
+    with ThreadPoolExecutor() as pool:
+        ids = {path: pool.submit(_file_id, path) for path in folder.media()}
+        for path, hashing in ids.items():
+            name = str(path.relative_to(folder.root))
+            try:
+                paths.setdefault(hashing.result(), []).append(name)
+            except OSError as error:
+                unreadable[name] = str(error.strerror)
+        new = {
+            file_id: pool.submit(_read, folder, file_id, same[0])
+            for file_id, same in paths.items()
+            if file_id not in known
+        }
+    for file_id, reading in new.items():
+        try:
+            known[file_id] = reading.result()
+        except UserError as error:
+            unreadable |= dict.fromkeys(paths[file_id], str(error))
+    for file in known.values():
+        here = paths.get(file.id, [])
+        file.missing = not here
+        if here and file.path not in here:
+            file.path = here[0]
+        file.copies = [path for path in here if path != file.path]
+    files = sorted(known.values(), key=lambda file: file.path)
+    _name_clips(files)
+    saved = folder.state / "library.json"
+    Library(files=files).save(saved)
+
+    present = [file for file in files if not file.missing]
+    result = ScanResult(
+        videos=sum(file.kind == "video" for file in present),
+        photos=sum(file.kind == "photo" for file in present),
+        audio=sum(file.kind == "audio" for file in present),
+        new=sum(file_id in known for file_id in new),
+        missing=len(files) - len(present),
+        slow_motion=sum(bool(f.video and f.video.slow_motion) for f in present),
+        duplicates=[path for file in present for path in file.copies],
+        unreadable=unreadable,
+    )
+    return result, [saved]
+
+
+def _file_id(path: Path) -> str:
+    """A hash of the size, and of 1 MB at the start, middle and end."""
+    size = path.stat().st_size
+    digest = hashlib.blake2b(str(size).encode(), digest_size=6)
+    with path.open("rb") as file:
+        for start in (0, size // 2, max(0, size - MB)):
+            file.seek(start)
+            digest.update(file.read(MB))
+    return "f_" + digest.hexdigest()
+
+
+def _name_clips(files: list[File]) -> None:
+    """Give new clips the next short ids, in the order they were shot."""
+    last = max((int(file.clip[1:]) for file in files if file.clip), default=0)
+    unnamed = [file for file in files if file.kind == "video" and not file.clip]
+    unnamed.sort(key=lambda file: (file.taken is None, file.taken or 0, file.path))
+    for number, file in enumerate(unnamed, last + 1):
+        file.clip = f"c{number:03}"
+
+
+def _read(folder: Folder, file_id: str, name: str) -> File:
+    path = folder.root / name
+    suffix = path.suffix.lower()
+    if suffix in AUDIO:
+        return File(id=file_id, path=name, copies=[], kind="audio")
+    tags = ["-Make", "-Model", "-CreationDate", "-CreateDate"]
+    tags += ["-DateTimeOriginal", "-OffsetTimeOriginal"]
+    facts = json.loads(run_tool("exiftool", "-j", *tags, path))[0]
+    video = None if suffix in PHOTO else _read_video(path)
+    camera = f"{facts.get('Make', '')} {facts.get('Model', '')}".lower()
+    return File(
+        id=file_id,
+        path=name,
+        copies=[],
+        kind="photo" if suffix in PHOTO else "video" if video else "audio",
+        camera=re.sub(r"[^a-z0-9]+", "-", camera).strip("-") or None,
+        taken=_taken(facts, is_photo=suffix in PHOTO),
+        video=video,
+    )
+
+
+def _taken(facts: dict[str, Any], is_photo: bool) -> datetime | None:
+    """The capture time. Videos store `CreateDate` in UTC, and photos in local time."""
+    local = facts.get("CreationDate") or facts.get("DateTimeOriginal")
+    text = str(local or facts.get("CreateDate") or "").removesuffix(" DST")
+    if is_photo:
+        text += facts.get("OffsetTimeOriginal", "")
+    try:
+        taken = datetime.fromisoformat(text[:10].replace(":", "-") + text[10:])
+        if taken.tzinfo:
+            return taken
+        return taken.replace(tzinfo=None if local or is_photo else UTC).astimezone()
+    except (ValueError, OverflowError):  # Missing, all zeros or impossible.
+        return None
+
+
+def _read_video(path: Path) -> Video | None:
+    """The facts of the first video track, or None if there is only sound and a cover."""
+    show = ["-select_streams", "V:0", "-show_entries", PROBE, "-of", "json"]
+    probed = json.loads(run_tool("ffprobe", *show, path))
+    if not probed["streams"]:
+        return None
+    stream = probed["streams"][0]
+    sides = stream.get("side_data_list", [])
+    rotation = next((int(s["rotation"]) for s in sides if "rotation" in s), 0)
+    width, height = stream["width"], stream["height"]
+    if rotation % 180:
+        width, height = height, width
+    file_start = float(probed["format"].get("start_time", 0))
+    depth = re.search(r"p0?(\d\d)", stream.get("pix_fmt", ""))
+    try:
+        return Video(
+            width=width,
+            height=height,
+            rotation=rotation,
+            fps=float(Fraction(stream["avg_frame_rate"])),
+            nominal_fps=float(Fraction(stream["r_frame_rate"])),
+            start=float(stream.get("start_time", 0)) - file_start,
+            duration=float(stream.get("duration") or probed["format"]["duration"]),
+            bit_depth=int(depth[1]) if depth else 8,
+            primaries=stream.get("color_primaries"),
+            transfer=stream.get("color_transfer"),
+            matrix=stream.get("color_space"),
+        )
+    except (KeyError, ValueError, ZeroDivisionError):
+        raise UserError("it has no length or frame rate") from None
