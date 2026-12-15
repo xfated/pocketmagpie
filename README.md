@@ -636,9 +636,11 @@ No sizes are hard-coded. Source dimensions come from `library.json`; outputs com
 **One proxy per clip.**
 - H.264, long edge 1280 px, source aspect and orientation kept, even dimensions.
 - Converted to Rec.709 if the source is log or HDR (section 8.7).
-- Constant frame rate, capped at 60 fps (240 fps sources become 60 fps proxies).
+- Constant frame rate, capped at 60 fps (240 fps sources become 60 fps proxies). Clips with missing frames use the nominal rate if it is higher than the average.
 - Short keyframe interval (about half a second) for fast seeking.
 - Timestamps start at zero.
+- No sound, and never larger than the source.
+- Named `<file id>-<hash of the conversion settings>.mp4`, so a change of preset or colour profile makes a new file.
 
 **Time model.**
 - All times in shots and edits are seconds from the first video frame of the source (presentation time minus the stream start time).
@@ -661,7 +663,7 @@ No sizes are hard-coded. Source dimensions come from `library.json`; outputs com
 
 **Not verified:** no footage from the Pocket 4P or GO Ultra was available, so their start times and frame spacing are unknown. iPhone clips at 24, 60 or more fps, landscape clips and clips with a non-zero start time weren't available either. Synthetic fixtures stand in for 120 fps, landscape and a non-zero start time (section 12).
 
-**Test (task 10).** For each camera in the test set, the frame at time *t* in the proxy matches the frame at *t* in the original (compared by a small image difference at several times, including after 60 s).
+**Test (task 10).** For each camera in the test set, the frame at time *t* in the proxy matches the frame at *t* in the original (compared by a small image difference at several times, including after 60 s). **Measured (December 2026):** on the nine iPhone clips, 9 of 9 frames match around each of three times per clip, up to 62.4 s. Making all nine (169 s of 4K HDR) took 71 s.
 
 | Output | Rule (defaults, configurable) |
 | --- | --- |
@@ -739,7 +741,7 @@ Times follow section 8.3. Crops are fractions of the source frame; `source` is `
 
 Colour profiles are declared, not guessed.
 
-- **Per-camera defaults** in `folder.json`, set once in the Settings screen, for example `{"dji-pocket-4p": "dlog", "iphone": "auto"}`.
+- **Per-camera defaults** in `folder.json`, set once in the Settings screen, for example `"colour_profiles": {"apple-iphone-17-pro-max": "auto"}`. The profiles are `auto`, `normal`, `hdr`, `dlog` and `dlog2`, and cameras are named as in `library.json`.
 - **Metadata:** used when the file's metadata states the profile. **Verify in M0** what DJI writes for D-Log, D-Log 2 and normal colour. **Still open (December 2026):** there is no DJI footage yet, so DJI clips use the per-camera setting.
 - **iPhone, measured on nine iPhone 17 Pro Max clips:** HEVC Main 10, 10-bit, HLG (`arib-std-b67`) with BT.2020 colour, limited range, and Dolby Vision profile 8.4. The file states all of this, so `auto` can recognise this HDR format. Not verified: how iPhone SDR and Apple Log clips are tagged. Never treat missing or unknown tags as normal colour without a warning.
 - **Pixel check:** a low-contrast check only raises a warning ("this clip looks like log but is set to normal").
@@ -759,7 +761,7 @@ Colour profiles are declared, not guessed.
 
 **Reference commands.** `tests/test_reference_commands.py` runs these blocks as they are written here. On Linux it only swaps the Mac encoders for software ones.
 
-Proxy of an HDR clip. For normal colour, replace the 3 lines from `zscale=t=linear` to `zscale=t=709` with `zscale=p=709:t=709:m=709:r=limited`. If the file has no colour tags, also state the input: `pin=709:tin=709:min=709:rin=limited`.
+Proxy of an HDR clip. For normal colour, replace the 3 lines from `zscale=t=linear` to `zscale=t=709` with `zscale=p=709:t=709:m=709:r=limited`. If the file has no colour tags, also state the input: `pin=709:tin=709:min=709`.
 
 ```sh
 ffmpeg -hwaccel auto -i "$clip" -an -vf "
@@ -828,11 +830,11 @@ For HEVC 10-bit, replace the last two lines:
 
 ### 8.9 Output presets
 
-Built-ins in `pocketmagpie/presets.json`, overridable in `~/.pocketmagpie/config.json` and per folder in `folder.json`.
+Built-ins in `pocketmagpie/presets.json`. To change some of them, put only those under `presets` in `~/.pocketmagpie/config.json`, or in `folder.json` for one folder.
 
 ```json
 {
-  "presets": {
+  "formats": {
     "landscape_4k":   { "label": "Landscape 4K",       "aspect": "16:9", "long_edge": 3840, "fps": 30, "codec": "h264", "bitrate_mbps": 45, "mode": "fill", "max_upscale": 1.5 },
     "landscape_4k_hevc10": { "label": "Landscape 4K HEVC 10-bit", "aspect": "16:9", "long_edge": 3840, "fps": 30, "codec": "hevc_main10", "bitrate_mbps": 40, "mode": "fill", "max_upscale": 1.0 },
     "landscape_1080": { "label": "Landscape 1080p",    "aspect": "16:9", "long_edge": 1920, "fps": 30, "codec": "h264", "bitrate_mbps": 16, "mode": "fill", "max_upscale": 1.5 },

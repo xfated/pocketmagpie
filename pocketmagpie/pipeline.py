@@ -1,6 +1,7 @@
 """The steps from a folder of clips to a reel, in order."""
 
-from pocketmagpie.outings import outings_step, update_outings
+from pocketmagpie.outings import load_outings, outings_step, update_outings
+from pocketmagpie.proxies import proxies_step
 from pocketmagpie.scan import ScanResult, scan_step
 from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.state import Folder, State, StepStatus
@@ -9,6 +10,7 @@ from pocketmagpie.state import Folder, State, StepStatus
 class Status(State):
     folder: str
     steps: dict[str, StepStatus]
+    outings: dict[str, dict[str, StepStatus]]
     next: str | None
 
 
@@ -23,6 +25,19 @@ def scan(folder: Folder) -> ScanResult:
 def status(folder: Folder) -> Status:
     steps = {"scan": scan_step(folder).status(needs={})}
     steps["outings"] = outings_step(folder).status(needs={"scan": steps["scan"]})
-    waiting = (name for name, step in steps.items() if step.status != "ready")
-    command = next((f"pmag {name}" for name in waiting), None)
-    return Status(folder=str(folder.root), steps=steps, next=command)
+    commands = {f"pmag {name}": step for name, step in steps.items()}
+    outings = {}
+    if (folder.state / "outings.json").exists():
+        for outing in load_outings(folder).outings:
+            needs = {"outings": steps["outings"]}
+            outings[outing.id] = {"proxies": proxies_step(folder, outing).status(needs)}
+            commands |= {
+                f"pmag {n} {outing.id}": s for n, s in outings[outing.id].items()
+            }
+    waiting = (name for name, step in commands.items() if step.status != "ready")
+    return Status(
+        folder=str(folder.root),
+        steps=steps,
+        outings=outings,
+        next=next(waiting, None),
+    )
