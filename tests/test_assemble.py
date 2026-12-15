@@ -187,7 +187,7 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
     assert pmag("set", "length=5").exit_code == 0
     assert "Revision 4: " in pmag("assemble").stdout  # The broken one was deleted.
     for number, change in enumerate(["look.strength=0", "song.downbeat_offset=1"], 5):
-        assert f"Cut again: revision {number}." in pmag("set", change).stdout
+        assert f"New revision: {number}." in pmag("set", change).stdout
     assert pipeline.status(folder).next == "pmag render day"
     (edits / "head.json").unlink()
     assert pipeline.status(folder).next == "pmag assemble day"

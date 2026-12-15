@@ -228,20 +228,25 @@ Edits change only through commands; nothing rewrites the edit file by hand. The 
 - Re-assemble, `edit pace` and `edit hero` re-fill only unpinned slots. `edit unpin` releases a clip.
 
 ```
-pmag edit swap 4 c021_w01            replace clip 4 with a shot (pins it)
-pmag edit move 7 --to 2              reorder
-pmag edit trim 3 --in +0.5 --out -1beat
+pmag edit swap <outing> 4 c021_w01   replace clip 4 with a shot (pins it)
+pmag edit move <outing> 7 --to 2     reorder
+pmag edit trim <outing> 3 --in +0.5 --out -1beat
 pmag edit speed 5 0.5                rejected if slower than the clip allows (section 8.4)
-pmag edit pace high "1 beat"         re-pace a band and re-fill its unpinned slots
+pmag edit pace <outing> high "1 beat"  re-pace a band and re-fill its unpinned slots
 pmag edit hero c014_w02 --at high
 pmag edit crop 4 --format reels_vertical --x 0.4
-pmag edit look muted_film --strength 0.5
-pmag edit pin 6  /  unpin 6
-pmag edit pick b                     switch alternative
-pmag edit undo  /  redo
+pmag edit look <outing> muted_film --strength 0.5
+pmag edit pin <outing> 6  /  unpin <outing> 6
+pmag edit pick <outing> b            switch alternative
+pmag edit undo <outing>  /  redo <outing>
 ```
 
-Each command writes one revision, appends to `history.jsonl` and prints a one-line result.
+Each command writes one revision, appends to `history.jsonl` and prints a one-line result. `undo`, `redo` and `pick` go to a revision that is there already. `speed`, `hero` and `crop` come with the tasks for slow-mo, heroes and framing.
+
+- A swap keeps the length of the clip. A move keeps the length of every clip. After a trim, the later clips move along, so the reel gets shorter or longer. A trim is in seconds or beats, and ends on a frame.
+- When the reel is cut again, a pinned clip keeps its number, its moment and its exact length. The cuts after it go back to the beat. With fewer slots than before, the last pinned clips move to the end. A clip that is no longer in the outing loses its pin.
+- A move isn't a pin: cutting again starts from the rules, so pin the clips that must stay. `make-reel` cuts again only if a setting, the shots or the song changed.
+- `undo`, `redo` and `pick` also bring back the settings that differ between the two revisions. Settings that you changed since, without a new cut, stay.
 
 ### 3.5 Terminal commands (authoritative list)
 
@@ -263,9 +268,9 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag song <outing> [<file>] [--downbeat-offset 0]` | Copy the song into the outing (or extract it, if the file is a video) and analyse it |
 | `pmag shots <outing> [--top 20] [--filter …]` | Compact shot list |
 | `pmag contact-sheet <outing> [--top 20 \| --draft]` | Make one numbered thumbnail image; prints its path |
-| `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat"`, or show them. `null` clears a setting, and commas separate formats. If there is a cut, the reel is cut again with them; if that fails, the old settings stay. With `--dry-run`, it shows what they would become |
+| `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat"`, or show them. `null` clears a setting, and commas separate formats. If there is a cut, this makes a new revision. A change of length, pacing or song cuts the reel again; other changes keep the clips. If the cut fails, the old settings stay. With `--dry-run`, it shows what they would become |
 | `pmag assemble <outing> [--alternatives 3]` | Build the cut from settings |
-| `pmag edit …` | Edit commands (section 3.4) |
+| `pmag edit <command> <outing> …` | Edit commands (section 3.4) |
 | `pmag review-pack <outing>` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |
 | `pmag render <outing> --draft \| --final [--formats …]` | Render |
 | `pmag make-reel [<outing>] --song <file> [--length] [--vibe] [--formats a,b]` | Run the whole chain to a draft, from the scan on. It keeps the song and settings that you don't give |
@@ -420,7 +425,7 @@ Each machine's table drives its tests: one test per allowed move, and one per fo
 | Outing labels | One contact sheet per outing | `pmag outings rename ocean-beach "Ocean Beach sunset"` |
 | Vibe to settings | Your words, `vibes.json` summary | `pmag set ocean-beach vibe=calm pacing.high="1 bar" …` |
 | Hero shots | One contact sheet of the top 20 shots | `pmag set ocean-beach hero_shots=c014_w02,c021_w01` |
-| Pick between alternatives | `review-pack` for each alternative | `pmag edit pick b` |
+| Pick between alternatives | `review-pack` for each alternative | `pmag edit pick <outing> b` |
 | Review notes | Your notes, `review-pack` | `pmag edit …` commands |
 | Draft feedback | `review-pack` (contact sheet of the draft, beat alignment, reasons) | Edit commands or `set` changes, then `assemble` or `render --draft` |
 
@@ -743,7 +748,7 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
 }
 ```
 
-The outing isn't named, so that renaming it leaves its revisions alone. M1 writes `slot`, `shot`, `file`, `in`, `out` and `why` for each clip. `speed`, `pinned`, `crop`, `exposure`, `note` and `formats` come with the tasks that use them.
+The outing isn't named, so that renaming it leaves its revisions alone. So far `slot`, `shot`, `file`, `in`, `out`, `why` and `pinned` are written for each clip. `speed`, `crop`, `exposure`, `note` and `formats` come with the tasks that use them.
 
 Times follow section 8.3. Crops are fractions of the source frame; `source` is `centre`, `auto` (subject framing) or `manual`.
 

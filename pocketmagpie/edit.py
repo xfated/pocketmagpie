@@ -1,0 +1,221 @@
+"""Small changes to the cut. Each one makes a new revision, or moves between them."""
+
+import re
+from collections.abc import Callable
+from itertools import pairwise
+from statistics import median
+from typing import Any
+
+from pocketmagpie.analyse import load_shots
+from pocketmagpie.assemble import (
+    SHORTEST,
+    Clip,
+    Head,
+    Revision,
+    add_revision,
+    assemble_step,
+    centre,
+    load_revision,
+    move_head,
+    revision_numbers,
+)
+from pocketmagpie.outings import Outing, change_settings, outing_settings
+from pocketmagpie.pipeline import set_settings
+from pocketmagpie.presets import presets
+from pocketmagpie.song import load_song
+from pocketmagpie.state import Folder, UserError, locked
+
+
+def _edit(
+    folder: Folder,
+    outing: Outing,
+    command: str,
+    change: Callable[[list[Clip]], list[Clip]],
+) -> Revision:
+    with locked(assemble_step(folder, outing).lock):
+        old = load_revision(folder, outing)
+        return add_revision(folder, outing, old, command, change([*old.clips]))
+
+
+def _clip(clips: list[Clip], number: int) -> Clip:
+    if not 1 <= number <= len(clips):
+        raise UserError(f"There is no clip {number}. Choose from: 1 to {len(clips)}")
+    return clips[number - 1]
+
+
+def swap(folder: Folder, outing: Outing, number: int, shot: str) -> Revision:
+    """Show another shot for as long as this one."""
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        old, found = _clip(clips, number), load_shots(folder, outing)
+        new = next((each for each in found.shots if each.id == shot), None)
+        if not new:
+            raise UserError(f"There is no shot {shot!r}. Fix: pmag shots {outing.id}")
+        length = old.out - old.in_
+        room = found.lengths[new.file] - length
+        if room < 0:
+            raise UserError(
+                f"{shot} is from a clip that is shorter than {length:.2f} s. Fix: trim "
+                f"clip {number} first, or choose another shot"
+            )
+        start = round(centre(new, length, room), 6)
+        facts = {"shot": new.id, "file": new.file, "in_": start, "pinned": True}
+        facts |= {"out": round(start + length, 6), "why": "your choice"}
+        clips[number - 1] = old.model_copy(update=facts)
+        return clips
+
+    return _edit(folder, outing, f"edit swap {number} {shot}", change)
+
+
+def move(folder: Folder, outing: Outing, number: int, to: int) -> Revision:
+    """Put a clip at another place. It keeps its length."""
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        _clip(clips, to)
+        clips.remove(clip := _clip(clips, number))
+        clips.insert(to - 1, clip)
+        return clips
+
+    return _edit(folder, outing, f"edit move {number} --to {to}", change)
+
+
+def trim(
+    folder: Folder, outing: Outing, number: int, start: str | None, end: str | None
+) -> Revision:
+    """Move the start and the end of a clip. The later clips move along."""
+    song, fps = load_song(folder, outing), presets(folder).defaults.fps
+
+    def seconds(amount: str) -> float:
+        match = re.fullmatch(r"([+-]?[0-9]+(?:\.[0-9]+)?)(s|beats?)?", amount)
+        if not match:
+            raise UserError(f"{amount!r} is not a time. Fix: write +0.5 or -1beat")
+        beat = median(b - a for a, b in pairwise(song.beats)) if match[2] else 1
+        return float(match[1]) * (1 if match[2] == "s" else beat)
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        old = _clip(clips, number)
+        in_ = old.in_ + (seconds(start) if start else 0)
+        out = old.out + (seconds(end) if end else 0)
+        # A whole number of frames, so that the other cuts stay on frames.
+        length = round((out - in_) * fps) / fps
+        if end:
+            out = in_ + length
+        else:
+            in_ = out - length
+        limit = load_shots(folder, outing).lengths.get(old.file, 0)
+        if in_ < -1e-6 or out > limit + 1e-6 or length < SHORTEST:
+            raise UserError(
+                f"Clip {number} would be {in_:.2f}-{out:.2f} s of a file of "
+                f"{limit:.2f} s. Fix: trim less"
+            )
+        new = {"in_": round(max(0, in_), 6), "out": round(out, 6), "pinned": True}
+        clips[number - 1] = old.model_copy(update=new)
+        total = sum(clip.out - clip.in_ for clip in clips)
+        first = outing_settings(folder, outing).song.start
+        if first + total > song.duration + 1 / fps:
+            raise UserError("The reel would be longer than the song. Fix: trim less")
+        return clips
+
+    options = [f" --in {start}" if start else "", f" --out {end}" if end else ""]
+    return _edit(folder, outing, f"edit trim {number}{''.join(options)}", change)
+
+
+def pin(folder: Folder, outing: Outing, number: int, pinned: bool = True) -> Revision:
+    """Keep a clip when the reel is cut again, or let it go."""
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        new = _clip(clips, number).model_copy(update={"pinned": pinned})
+        clips[number - 1] = new
+        return clips
+
+    command = f"edit {'pin' if pinned else 'unpin'} {number}"
+    return _edit(folder, outing, command, change)
+
+
+def pace(folder: Folder, outing: Outing, band: str, value: str) -> Revision:
+    """Cut more or less often in one energy band."""
+    changes = {"pacing": {band: value}}
+    return _set(folder, outing, changes, f'edit pace {band} "{value}"')
+
+
+def look(
+    folder: Folder, outing: Outing, preset: str | None, strength: float | None
+) -> Revision:
+    """Change the colours. The clips stay the same."""
+    command = f"edit look {preset or 'null'}"
+    changes: dict[str, Any] = {"preset": preset}
+    if strength is not None:
+        changes["strength"] = strength
+        command += f" --strength {strength:g}"
+    return _set(folder, outing, {"look": changes}, command)
+
+
+def _set(
+    folder: Folder, outing: Outing, changes: dict[str, Any], command: str
+) -> Revision:
+    old = load_revision(folder, outing)
+    return set_settings(folder, outing, changes, command)[1] or old
+
+
+def undo(folder: Folder, outing: Outing) -> Revision:
+    return _go(folder, outing, "edit undo", lambda here: here.parent)
+
+
+def redo(folder: Folder, outing: Outing) -> Revision:
+    def after(here: Revision) -> int | None:
+        numbers = revision_numbers(folder, outing, here.alternative)
+        later = [
+            load_revision(
+                folder, outing, Head(alternative=here.alternative, revision=number)
+            )
+            for number in numbers
+            if number > here.revision
+        ]
+        # The last one, because a command after an undo starts a new branch.
+        return max(
+            (new.revision for new in later if new.parent == here.revision), default=None
+        )
+
+    return _go(folder, outing, "edit redo", after)
+
+
+def pick(folder: Folder, outing: Outing, alternative: str) -> Revision:
+    """Go to the newest revision of another alternative."""
+
+    def newest(here: Revision) -> int | None:
+        if alternative == here.alternative:
+            return here.revision
+        numbers = revision_numbers(folder, outing, alternative)
+        return max(numbers, default=None)
+
+    return _go(folder, outing, f"edit pick {alternative}", newest, alternative)
+
+
+def _go(
+    folder: Folder,
+    outing: Outing,
+    command: str,
+    find: Callable[[Revision], int | None],
+    alternative: str | None = None,
+) -> Revision:
+    with locked(assemble_step(folder, outing).lock):
+        here = load_revision(folder, outing)
+        number = find(here)
+        if number is None:
+            raise UserError(f"There is no revision to go to with {command}.")
+        place = {"alternative": alternative or here.alternative, "revision": number}
+        head = Head.model_validate(place)
+        new = load_revision(folder, outing, head)
+        # A setting that is the same in both revisions may have been changed since.
+        old, wanted = here.settings.model_dump(), new.settings.model_dump()
+        change_settings(folder, outing, _different(old, wanted))
+        move_head(folder, outing, new, command)
+        return new
+
+
+def _different(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: _different(old[key], value) if isinstance(value, dict) else value
+        for key, value in new.items()
+        if value != old[key]
+    }

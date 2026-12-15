@@ -2,6 +2,7 @@
 
 import json
 import shlex
+from collections.abc import Callable
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
@@ -10,10 +11,11 @@ from typing import Annotated, Any
 import typer
 from typer.core import TyperGroup
 
+from pocketmagpie import edit, pipeline
 from pocketmagpie import outings as grouping
-from pocketmagpie import pipeline
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
+from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.machines import answer
 from pocketmagpie.presets import vibes
@@ -57,6 +59,8 @@ models = typer.Typer(no_args_is_help=True, help="Manage the model weights.")
 app.add_typer(models, name="models")
 outings = typer.Typer(invoke_without_command=True)
 app.add_typer(outings, name="outings")
+edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
+app.add_typer(edits, name="edit")
 
 
 def _print_version(show: bool) -> None:
@@ -430,12 +434,14 @@ def set_(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Change settings. If there is a cut, the reel is cut again with them."""
+    """Change settings. If there is a cut, a new revision follows them."""
     folder = active_folder()
     chosen = grouping.load_outings(folder).find(outing)
     if changes:
         wanted = _parse_settings(changes)
-        found, cut = pipeline.set_settings(folder, chosen, wanted, save=not dry_run)
+        found, cut = pipeline.set_settings(
+            folder, chosen, wanted, f"set {shlex.join(changes)}", save=not dry_run
+        )
     else:
         found, cut = grouping.outing_settings(folder, chosen), None
     names = list(vibes())
@@ -453,7 +459,7 @@ def set_(
             typer.echo(f"{name} = {value}")
     typer.echo(f"Vibes: {', '.join(names)}")
     if cut:
-        typer.echo(f"Cut again: revision {cut.revision}.")
+        typer.echo(f"New revision: {cut.revision}.")
 
 
 def _parse_settings(changes: list[str]) -> dict[str, Any]:
@@ -489,6 +495,105 @@ def assemble(outing: str, dry_run: DryRun = False, as_json: Json = False) -> Non
         times = f"{clip.in_:.2f}-{clip.out:.2f} s"
         typer.echo(f"{clip.slot:3}  {clip.shot}  {times}  {clip.why}")
     typer.echo(f"Revision {cut.revision}: {len(cut.clips)} clips, {length:.1f} s.")
+
+
+def _edited(
+    outing: str, as_json: bool, edit: Callable[..., Revision], *args: Any
+) -> None:
+    folder = active_folder()
+    chosen = grouping.load_outings(folder).find(outing)
+    cut = edit(folder, chosen, *args)
+    length = round(sum(clip.out - clip.in_ for clip in cut.clips), 3)
+    head = {"alternative": cut.alternative, "revision": cut.revision}
+    if as_json:
+        _print_json({**head, "clips": len(cut.clips), "length": length})
+        return
+    where = f"{cut.alternative}, revision {cut.revision}"
+    typer.echo(f"Now at {where}: {len(cut.clips)} clips, {length:.1f} s.")
+
+
+Number = Annotated[int, typer.Argument(help="The number of the clip in the reel.")]
+
+
+@edits.command("swap")
+def edit_swap(outing: str, clip: Number, shot: str, as_json: Json = False) -> None:
+    """Show another shot for as long as this one, and pin it."""
+    _edited(outing, as_json, edit.swap, clip, shot)
+
+
+@edits.command("move")
+def edit_move(
+    outing: str,
+    clip: Number,
+    to: Annotated[int, typer.Option(help="Its new number.")],
+    as_json: Json = False,
+) -> None:
+    """Put a clip at another place."""
+    _edited(outing, as_json, edit.move, clip, to)
+
+
+@edits.command("trim")
+def edit_trim(
+    outing: str,
+    clip: Number,
+    in_: Annotated[
+        str | None, typer.Option("--in", help="Such as +0.5 (seconds) or -1beat.")
+    ] = None,
+    out: Annotated[str | None, typer.Option(help="The same, for the end.")] = None,
+    as_json: Json = False,
+) -> None:
+    """Move the start or the end of a clip, and pin it. Later clips move along."""
+    if not in_ and not out:
+        raise typer.BadParameter("say how much, with --in or --out")
+    _edited(outing, as_json, edit.trim, clip, in_, out)
+
+
+@edits.command("pace")
+def edit_pace(outing: str, band: str, pace: str, as_json: Json = False) -> None:
+    """Cut the low, mid or high energy parts more or less often."""
+    _edited(outing, as_json, edit.pace, band, pace)
+
+
+@edits.command("look")
+def edit_look(
+    outing: str,
+    preset: Annotated[str, typer.Argument(help="Such as warm_film. null for none.")],
+    strength: Annotated[float | None, typer.Option(help="From 0 to 1.")] = None,
+    as_json: Json = False,
+) -> None:
+    """Change the colours."""
+    name = None if preset == "null" else preset
+    _edited(outing, as_json, edit.look, name, strength)
+
+
+@edits.command("pin")
+def edit_pin(outing: str, clip: Number, as_json: Json = False) -> None:
+    """Keep a clip when the reel is cut again."""
+    _edited(outing, as_json, edit.pin, clip, True)
+
+
+@edits.command("unpin")
+def edit_unpin(outing: str, clip: Number, as_json: Json = False) -> None:
+    """Let a clip go."""
+    _edited(outing, as_json, edit.pin, clip, False)
+
+
+@edits.command("pick")
+def edit_pick(outing: str, alternative: str, as_json: Json = False) -> None:
+    """Switch to another alternative."""
+    _edited(outing, as_json, edit.pick, alternative)
+
+
+@edits.command("undo")
+def edit_undo(outing: str, as_json: Json = False) -> None:
+    """Go back to the revision before this one, with its settings."""
+    _edited(outing, as_json, edit.undo)
+
+
+@edits.command("redo")
+def edit_redo(outing: str, as_json: Json = False) -> None:
+    """Go to the revision after this one."""
+    _edited(outing, as_json, edit.redo)
 
 
 @app.command()
