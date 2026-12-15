@@ -72,7 +72,7 @@ def test_checks_the_whole_git_index(tmp_path):
     sha = git("hash-object", "-w", "--stdin", input=b"x").strip()
     entries = (
         b"160000 %s\tvendor.mp4\n"
-        b"100644 %s\tcaf\xe9.mp4\n"
+        b"100644 %s\tmy caf\xe9.mp4\n"
         b"100644 %s\ttests/synthetic/pattern.mp4\n"
     ) % (sha, sha, sha)
     git("update-index", "--index-info", input=entries)

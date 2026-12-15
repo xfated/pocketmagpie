@@ -13,11 +13,11 @@ MAX_BYTES = 5 * 1024 * 1024
 MAX_FOREIGN_CUBE_BYTES = 4 * 1024
 # `.ts` is left out because it is also TypeScript.
 VIDEO = set(
-    ".mp4 .mov .m4v .mkv .avi .webm .wmv .flv .mpg .mpeg .mts .m2ts .3gp .hevc .h264"
+    ".mp4 .mov .m4v .mkv .avi .webm .wmv .flv .mpg .mpeg .mts .m2ts .3gp .hevc .h264"  # noqa: SIM905
     " .y4m .lrf .osv .insv .insp .360".split()
 )
 AUDIO = set(
-    ".mp3 .m4a .m4b .m4p .wav .aac .ac3 .flac .aif .aiff .aifc .caf .ogg .oga .opus"
+    ".mp3 .m4a .m4b .m4p .wav .aac .ac3 .flac .aif .aiff .aifc .caf .ogg .oga .opus"  # noqa: SIM905
     " .wma .mp2 .mka .amr".split()
 )
 FIXTURES = PurePosixPath("tests/synthetic")
