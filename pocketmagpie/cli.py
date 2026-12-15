@@ -42,11 +42,14 @@ def fetch() -> None:
     try:
         load_checkpoint("final0")
     except ValueError as error:
-        # A dropped connection leaves a broken file, which would fail every retry.
-        weights = Path(torch.hub.get_dir(), "checkpoints/beat_this-final0.ckpt")
-        weights.unlink(missing_ok=True)
+        cause: object = error.__context__
+        if not isinstance(cause, OSError):
+            # A dropped connection leaves a broken file, which would fail every retry.
+            weights = Path(torch.hub.get_dir(), "checkpoints/beat_this-final0.ckpt")
+            weights.unlink(missing_ok=True)
+            cause = "the file was incomplete"
         typer.echo(
-            f"The beat model could not be downloaded ({error.__context__}). Fix: check "
+            f"The beat model could not be downloaded ({cause}). Fix: check "
             "the internet connection and disk space, then: uv run pmag models fetch",
             err=True,
         )

@@ -49,6 +49,14 @@ def test_fetch_removes_a_broken_download_so_that_a_retry_can_work(offline):
     assert not weights.exists()
 
 
+def test_fetch_keeps_weights_that_it_cannot_read(offline):
+    weights = offline / "hub/checkpoints/beat_this-final0.ckpt"
+    weights.parent.mkdir(parents=True)
+    weights.touch(mode=0o000)
+    assert CliRunner().invoke(app, ["models", "fetch"]).exit_code == 1
+    assert weights.exists()
+
+
 def test_fetch_downloads_nothing_when_the_weights_are_there(offline):
     import torch
 
@@ -57,6 +65,7 @@ def test_fetch_downloads_nothing_when_the_weights_are_there(offline):
     torch.save({}, weights)
     result = CliRunner().invoke(app, ["models", "fetch"])
     assert result.exit_code == 0, result.output
+    assert weights.exists()
 
 
 def test_starting_pmag_does_not_load_torch():
