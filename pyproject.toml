@@ -74,6 +74,19 @@ disable_mutation_types = ["string.lower", "string.upper", "string.wrap"]
 # Present so that a personal ruff config is not used instead.
 [tool.ruff]
 
+[tool.ruff.lint]
+extend-select = ["TID251"]
+
+# `run_tool` limits what ffmpeg and exiftool can reach.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"subprocess".msg = "Use run_tool from pocketmagpie/tools.py."
+"os.system".msg = "Use run_tool from pocketmagpie/tools.py."
+"os.popen".msg = "Use run_tool from pocketmagpie/tools.py."
+"cv2.VideoCapture".msg = "It opens files without limits. Decode with run_tool."
+
+[tool.ruff.lint.per-file-ignores]
+"{pocketmagpie/tools.py,scripts/*,tests/*}" = ["TID251"]
+
 [tool.mypy]
 # Tests are left out to keep them short.
 files = ["pocketmagpie", "scripts"]
