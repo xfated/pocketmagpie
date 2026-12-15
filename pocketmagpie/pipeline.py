@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from pocketmagpie.analyse import analyse, analyse_step
+from pocketmagpie.analyse import analyse, analyse_step, load_shots
 from pocketmagpie.assemble import (
     Revision,
     add_revision,
@@ -87,6 +87,8 @@ def set_settings(
     with locked(place / "stamps/edit.lock"):
         old = outing_settings(folder, outing)
         cut = last_revision(folder, outing)
+        new = change_settings(folder, outing, changes, save=False)
+        _check_shots(folder, outing, old, new)
         new = change_settings(folder, outing, changes, save)
         if not save or not cut or cut.settings == new:
             return new, None
@@ -108,6 +110,33 @@ def set_settings(
                 else:
                     replace_file(path, content)
             raise
+
+
+def _check_shots(
+    folder: Folder, outing: Outing, old: OutingSettings, new: OutingSettings
+) -> None:
+    """Refuse settings that name a shot that doesn't exist, or exclude one you want."""
+
+    def named(settings: OutingSettings) -> tuple[set[str], set[str]]:
+        heroes = (hero.partition("@")[0] for hero in settings.hero_shots)
+        return {*heroes, *settings.must_include}, {*settings.exclude}
+
+    (wanted, excluded), before = named(new), named(old)
+    added = (
+        (wanted | excluded | {*new.ratings}) - before[0] - before[1] - {*old.ratings}
+    )
+    if added:
+        known = {shot.id for shot in load_shots(folder, outing).shots}
+        if unknown := sorted(added - known):
+            raise UserError(
+                f"There is no shot {', '.join(unknown)}. Fix: pmag shots {outing.id}"
+            )
+    both = sorted(wanted & excluded)
+    if both and (wanted, excluded) != before:
+        raise UserError(
+            f"{', '.join(both)} can't be excluded and also be in hero_shots or "
+            "must_include. Fix: take it out of one of them"
+        )
 
 
 def make_reel(

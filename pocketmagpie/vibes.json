@@ -1,21 +1,25 @@
 {
   "calm": {
-    "pacing": { "low": "4 bars", "mid": "2 bars", "high": "1 bar" },
+    "pacing": { "low": "4 bars", "mid": "2 bars", "high": "1 bar", "max_seconds": 8 },
+    "weights": { "quality": 0.6, "energy": 0.4, "variety": 0.3 },
     "look": { "preset": "warm_film", "strength": 0.4 },
     "song": { "fade_out": 2.5 }
   },
   "upbeat": {
-    "pacing": { "low": "1 bar", "mid": "2 beats", "high": "1 beat" },
+    "pacing": { "low": "1 bar", "mid": "2 beats", "high": "1 beat", "max_seconds": 3 },
+    "weights": { "quality": 0.4, "energy": 0.6, "variety": 0.3 },
     "look": { "preset": "muted_film", "strength": 0.3 },
     "song": { "fade_out": 1 }
   },
   "cinematic": {
-    "pacing": { "low": "4 bars", "mid": "2 bars", "high": "2 beats" },
+    "pacing": { "low": "4 bars", "mid": "2 bars", "high": "2 beats", "max_seconds": 6 },
+    "weights": { "quality": 0.8, "energy": 0.3, "variety": 0.4 },
     "look": { "preset": "muted_film", "strength": 0.8 },
     "song": { "fade_out": 3 }
   },
   "nostalgic": {
-    "pacing": { "low": "2 bars", "mid": "1 bar", "high": "1 bar" },
+    "pacing": { "low": "2 bars", "mid": "1 bar", "high": "1 bar", "max_seconds": 5 },
+    "weights": { "quality": 0.5, "energy": 0.3, "variety": 0.4 },
     "look": { "preset": "warm_film", "strength": 0.8 },
     "song": { "fade_out": 2.5 }
   }

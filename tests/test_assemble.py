@@ -6,9 +6,10 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from pocketmagpie import assemble as engine
 from pocketmagpie import pipeline, song
 from pocketmagpie.analyse import Scores, Shot, analyse
-from pocketmagpie.assemble import Slot, assemble, cut_points, fill, load_revision
+from pocketmagpie.assemble import Clip, Slot, assemble, cut_points, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.outings import Entry, Outing, Outings, OutingSettings
 from pocketmagpie.proxies import make_proxies
@@ -95,6 +96,12 @@ def slot(band, length=2):
     return Slot(start=10, end=10 + length, band=band)
 
 
+def fill(slots, shots, durations, tune=None, letter="a", **settings):
+    found = OutingSettings.model_validate(settings)
+    tune = tune or music(["mid"])
+    return engine.fill(slots, shots, durations, found, tune, letter)
+
+
 def test_calm_shots_go_with_quiet_bars():
     shots = [shot("wild", 0.8, 0.9), shot("mild", 0.8, 0.5), shot("calm", 0.8, 0.1)]
     durations = {"wild": 4, "mild": 4, "calm": 4}
@@ -102,6 +109,10 @@ def test_calm_shots_go_with_quiet_bars():
     assert [c.shot for c in fill(slots, shots, durations)] == ["wild", "calm", "mild"]
     assert fill([slot("mid")], shots, durations)[0].shot == "mild"
     assert fill([slot("high")], shots, durations | {"wild": 1})[0].shot == "mild"
+    # A shaking camera isn't lively.
+    shaky = [shot("wild", 0.3, 0.9), *shots[1:]]
+    found = fill([slot("high")], shaky, durations, weights={"quality": 0})
+    assert found[0].shot == "mild"
     # Quality counts as well.
     better = [shot("wild", 1, 0.9), shot("mild", 0.1, 0.5), shot("calm", 0.1, 0.1)]
     assert fill([slot("mid")], better, durations)[0].shot == "wild"
@@ -125,9 +136,118 @@ def test_shots_are_centred_and_used_once():
     assert seconds[7].in_ in {0, 7}
     both = [shot("best1", 1, 0), shot("long1", 0.1, 0)]
     three = fill([slot("low", 4)] * 3, both, {"best": 4, "long": 8})
-    assert [(c.shot, c.in_) for c in three[1:]] == [("long1", 0), ("long1", 4)]
+    assert [(c.shot, c.in_) for c in three] == [
+        ("long1", 0),
+        ("best1", 0),
+        ("long1", 4),
+    ]
     with pytest.raises(UserError, match="no shots"):
         fill([slot("low")], shots, {})
+
+
+def test_a_slot_is_not_longer_than_you_want():
+    tune = music(["low"] * 4, beat=0.9)
+    assert cuts(tune) == pytest.approx([0, 3.6, 7.2, 10.8, 14.4], abs=0.02)
+    slow = {"max_seconds": 7.15}  # Beats are a little uneven.
+    assert cuts(tune, pacing=slow) == pytest.approx([0, 7.2, 14.4], abs=0.02)
+    # Without a beat inside, it stays whole.
+    sparse = tune.model_copy(update={"beats": [0, 7.2]})
+    assert cuts(sparse) == pytest.approx([0, 7.2, 14.4], abs=0.02)
+
+
+def test_clips_take_turns():
+    """The name of a shot starts with the four letters of its clip."""
+    good = [shot("goodA", 0.9, 0), shot("goodB", 0.8, 0, 20, 24)]
+    poor = [shot("poorA", 0.7, 0)]
+    far = [shot("goodC", 0.75, 0, 40, 44)]
+    durations = {"good": 60, "poor": 60}
+
+    def names(slots, shots):
+        return [c.shot for c in fill(slots, shots, durations)]
+
+    assert names([slot("low")] * 2, good + poor) == ["goodA", "poorA"]
+    # Not two in a row, if there is a choice.
+    again = fill([slot("low")] * 3, good + poor, durations)
+    assert [c.shot for c in again] == ["goodA", "poorA", "goodB"]
+    assert again[0].why.endswith("1 of 2 shots from this clip")
+    # When it must be the same clip, footage from another part of it comes first.
+    beside = [shot("goodA", 0.9, 0), shot("goodB", 0.8, 0, 4, 8)]
+    assert names([slot("low")] * 2, beside + far) == ["goodA", "goodC"]
+    # Quality wins when you don't care about variety.
+    none = fill([slot("low")] * 2, good + poor, durations, weights={"variety": 0})
+    assert [c.shot for c in none] == ["goodA", "goodB"]
+
+
+def test_shots_are_swapped_when_that_makes_the_reel_better():
+    shots = [shot("calm", 0.5, 0), shot("mild", 0.9, 0.5), shot("wild", 0.5, 1)]
+    durations = dict.fromkeys(("calm", "mild", "wild"), 4)
+    # The quiet slot comes first and would take the best shot from the middle one.
+    found = fill([slot("low"), slot("mid")], shots, durations)
+    assert [c.shot for c in found] == ["calm", "mild"]
+    # Not when the shot is too short for the other slot.
+    short = fill([slot("low"), slot("mid", 3)], shots, durations | {"mild": 2})
+    assert [c.shot for c in short] == ["mild", "calm"]
+
+
+def reel_slots(bands):
+    return [Slot(start=2 * n, end=2 * n + 2, band=b) for n, b in enumerate(bands)]
+
+
+def test_heroes_get_the_strong_moments():
+    bands = ["high", "low", "high", "high", "mid", "low"]
+    tune = music(bands)
+    for bar, energy in zip(tune.bars, [0.7, 0.1, 0.8, 0.9, 0.5, 0.2], strict=True):
+        bar.energy = energy
+    shots = [shot(f"c00{n}_w01", 0.9 - n / 10, n / 10) for n in range(9)]
+    durations = {each.file: 4 for each in shots}
+
+    def places(*heroes, slots=None):
+        cut = fill(
+            slots or reel_slots(bands), shots, durations, tune, hero_shots=[*heroes]
+        )
+        assert len(cut) == 6
+        assert [c.slot for c in cut if "hero shot" in c.why] == sorted(
+            c.slot for c in cut if c.shot in {hero.split("@")[0] for hero in heroes}
+        )
+        shown = {c.shot: c.slot for c in cut}
+        return [shown[hero.split("@")[0]] for hero in heroes]
+
+    # Where the loudest part starts, and then at the end.
+    assert places("c008_w01", "c007_w01") == [3, 6]
+    assert places("c008_w01", "c007_w01@high") == [6, 3]
+    assert places("c008_w01@high", "c007_w01@high") == [3, 4]
+    assert places("c008_w01@end", "c007_w01@mid", "c006_w01@low") == [6, 5, 2]
+    kept = Clip(slot=3, shot="x", file="x", out=2, why="", pinned=True, **{"in": 0})
+    slots = reel_slots(bands)
+    slots[2].pinned = kept
+    assert places("c008_w01@high", slots=slots) == [4]
+    # A clip that is too short for that moment goes somewhere else.
+    slots[3].end = slots[3].start + 5
+    durations["c000"] = 5
+    assert places("c008_w01@high", slots=slots) == [1]
+
+
+def test_you_decide_which_shots_are_used():
+    shots = [shot(f"c00{n}_w01", 0.9 - n / 10, n / 10) for n in range(5)]
+    durations = {each.file: 4 for each in shots}
+
+    def used(number=2, **settings):
+        slots = reel_slots(["low"] * number)
+        return {c.shot[:4] for c in fill(slots, shots, durations, **settings)}
+
+    assert used() == {"c000", "c001"}
+    assert used(exclude=["c000_w01"]) == {"c001", "c002"}
+    stars = {"c000_w01": 2, "c004_w01": 5}
+    assert used(ratings={"c003_w01": 5, "c000_w01": 1}) == {"c003", "c001"}
+    assert used(ratings=stars, min_rating=3, weights={"rating": 0}) == {"c001", "c002"}
+    wanted = {"must_include": ["c004_w01", "c000_w01"]}
+    assert used(**wanted, ratings=stars, min_rating=3) == {"c000", "c004"}
+    with pytest.raises(UserError, match="no room for c00"):
+        used(1, **wanted)
+    with pytest.raises(UserError, match="exclude=null"):
+        used(exclude=[each.id for each in shots])
+    cut = fill(reel_slots(["low"]), shots, durations, must_include=["c004_w01"])
+    assert cut[0].why.startswith("must be in the reel, quality 0.50, 0% fit")
 
 
 def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):

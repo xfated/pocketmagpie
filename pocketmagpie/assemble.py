@@ -2,10 +2,12 @@
 
 from collections.abc import Iterator
 from datetime import datetime
-from itertools import groupby, pairwise
+from itertools import combinations, groupby, pairwise
 from pathlib import Path
-from typing import Any, Literal
+from random import Random
+from typing import Any, Literal, NamedTuple, get_args
 
+import numpy as np
 from pydantic import AwareDatetime, Field
 
 from pocketmagpie.analyse import Shot, load_shots
@@ -23,6 +25,11 @@ from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
 
 HISTORY = "history.jsonl"
 SHORTEST = 0.25  # Seconds. A shorter piece of a bar joins its neighbour.
+NEAR = 4  # Seconds. Shots of one clip that are closer than this look the same.
+REACH = 30  # Slots. Shots further apart aren't swapped, which keeps long reels fast.
+
+type Letter = Literal["a", "b", "c"]
+LETTERS: tuple[Letter, ...] = get_args(Letter.__value__)
 
 
 class Clip(State):
@@ -49,7 +56,7 @@ class Slot(State):
 class Head(State):
     """`edits/head.json`: the current revision."""
 
-    alternative: Literal["a", "b", "c"]
+    alternative: Letter
     revision: int
 
 
@@ -105,8 +112,7 @@ def _setting_inputs(settings: OutingSettings) -> dict[str, str]:
 def same_cut(old: OutingSettings, new: OutingSettings) -> bool:
     """Whether only settings differ that need no other clips."""
     kept: Any = {
-        "include": {"length", "pacing", "song"},
-        "exclude": {"song": {"fade_out"}},
+        "exclude": {"vibe": True, "look": True, "formats": True, "song": {"fade_out"}},
     }
     return old.model_dump(**kept) == new.model_dump(**kept)
 
@@ -140,13 +146,14 @@ def add_revision(
     old: Revision | None,
     command: str,
     clips: list[Clip],
+    alternative: Letter = "a",
 ) -> Revision:
     """Save a cut after the old one, if it or the settings are different."""
     settings = outing_settings(folder, outing)
     clips = [clip.model_copy(update={"slot": n}) for n, clip in enumerate(clips, 1)]
     if old and (old.clips, old.settings) == (clips, settings):
         return old
-    alternative = old.alternative if old else "a"
+    alternative = old.alternative if old else alternative
     new = Revision(
         alternative=alternative,
         revision=max(revision_numbers(folder, outing, alternative), default=0) + 1,
@@ -184,8 +191,13 @@ def move_head(folder: Folder, outing: Outing, new: Revision) -> None:
     )
 
 
-def assemble(folder: Folder, outing: Outing, command: str = "assemble") -> Revision:
-    """Cut the reel around the pinned clips. Without changes, the revision stays."""
+def assemble(
+    folder: Folder, outing: Outing, command: str = "assemble", alternatives: int = 1
+) -> Revision:
+    """Cut the reel around the pinned clips. Without changes, the revision stays.
+
+    With more alternatives, also cut the others. The current one stays the current one.
+    """
 
     def work() -> tuple[Revision, list[Path]]:
         place = outing_folder(folder, outing)
@@ -212,10 +224,22 @@ def assemble(folder: Folder, outing: Outing, command: str = "assemble") -> Revis
                 "The pinned clips are longer than the rest of the song. Fix: unpin "
                 f"one with: pmag edit unpin {outing.id} <number>"
             )
-        new = add_revision(
-            folder, outing, old, command, fill(slots, found.shots, lengths)
-        )
-        return new, [_revision_path(folder, outing, new), head]
+        current = old.alternative if old else "a"
+        made = [head]
+        for letter in (*(x for x in LETTERS[:alternatives] if x != current), current):
+            if letter != current:
+                numbers = revision_numbers(folder, outing, letter)
+                last = {"alternative": letter, "revision": max(numbers, default=0)}
+                at = Head.model_validate(last)
+                before = load_revision(folder, outing, at) if numbers else None
+            else:
+                before = old
+            chosen = fill(slots, found.shots, lengths, settings, song, letter)
+            new = add_revision(folder, outing, before, command, chosen, letter)
+            made.append(_revision_path(folder, outing, new))
+        if alternatives > 1:
+            move_head(folder, outing, new)
+        return new, made
 
     return assemble_step(folder, outing).run(work)
 
@@ -245,7 +269,8 @@ def cut_points(
             places.append((start, band))
     slots = []
     for (start, band), (end, _) in pairwise([*places, (last, "mid")]):
-        edges = _split(start, end, song.beats, longest - 1 / fps)
+        wanted = settings.pacing.max_seconds + 0.1  # Beats aren't perfectly even.
+        edges = _split(start, end, song.beats, longest - 1 / fps, wanted)
         slots += [Slot(start=a, end=b, band=band) for a, b in pairwise(edges)]
 
     frames = int((last - first) * fps + 0.001)  # Never more than the song has.
@@ -275,11 +300,14 @@ def _starts(song: Song, pacing: Pacing) -> Iterator[tuple[float, Band]]:
                 yield bar.start, band
 
 
-def _split(start: float, end: float, beats: list[float], longest: float) -> list[float]:
-    """Cut a slot that is longer than every clip, on the beat nearest to its middle."""
-    if end - start <= longest:
-        return [start, end]
+def _split(
+    start: float, end: float, beats: list[float], longest: float, wanted: float
+) -> list[float]:
+    """Cut a slot that is longer than every clip, or than you want, on the beat nearest
+    to its middle."""
     inside = [b for b in beats if start + SHORTEST <= b <= end - SHORTEST]
+    if end - start <= (min(longest, wanted) if inside else longest):
+        return [start, end]
     if not inside:
         raise UserError(
             f"No clip is long enough for the {end - start:.1f} s from {start:.1f} s "
@@ -287,8 +315,8 @@ def _split(start: float, end: float, beats: list[float], longest: float) -> list
             "part of the song with: pmag set <outing> song.start=<seconds>"
         )
     middle = min(inside, key=lambda beat: abs(beat - (start + end) / 2))
-    before = _split(start, middle, beats, longest)
-    return before[:-1] + _split(middle, end, beats, longest)
+    before = _split(start, middle, beats, longest, wanted)
+    return before[:-1] + _split(middle, end, beats, longest, wanted)
 
 
 def keep_pinned(slots: list[Slot], pinned: list[Clip], longest: float) -> list[Slot]:
@@ -326,70 +354,243 @@ def centre(shot: Shot, length: float, room: float) -> float:
     return min(max(0, (shot.in_ + shot.out - length) / 2), room)
 
 
+class _Place(NamedTuple):
+    """What a slot shows. A pinned clip may have no shot any more."""
+
+    number: int
+    file: str
+    in_: float
+    out: float
+    shot: Shot | None = None
+    worth: float = 0  # Apart from what the other slots show.
+
+
+class _Reel:
+    """The shots chosen so far, and how good each choice is."""
+
+    def __init__(
+        self,
+        slots: list[Slot],
+        shots: list[Shot],
+        durations: dict[str, float],
+        settings: OutingSettings,
+        letter: Letter,
+    ) -> None:
+        self.slots, self.durations, self.settings = slots, durations, settings
+
+        def lively(shot: Shot) -> tuple[float, str]:
+            # A shaking camera moves the picture too, but that doesn't make it lively.
+            return shot.scores.motion * shot.scores.steadiness, shot.id
+
+        # From 0 for the calmest shot to 1 for the liveliest one.
+        self.liveliness = {
+            shot.id: place / max(1, len(shots) - 1)
+            for place, shot in enumerate(sorted(shots, key=lively))
+        }
+        # Each alternative prefers other shots, and always the same ones.
+        self.taste = {
+            shot.id: Random(f"{letter} {shot.id}").uniform(0, 0.3)
+            if letter != "a"
+            else 0
+            for shot in shots
+        }
+        self.places: dict[int, _Place] = {}
+        for number, slot in enumerate(slots):
+            if clip := slot.pinned:
+                self.places[number] = _Place(number, clip.file, clip.in_, clip.out)
+
+    def shown(self, file: str, *without: int) -> list[_Place]:
+        return [
+            place
+            for place in self.places.values()
+            if place.file == file and place.number not in without
+        ]
+
+    def place(self, number: int, shot: Shot, shown: list[_Place]) -> _Place | None:
+        """The part of the shot's clip to show, or none if the clip is too short."""
+        slot, weights = self.slots[number], self.settings.weights
+        length = slot.end - slot.start
+        room = self.durations[shot.file] - length
+        if room < 0:
+            return None
+        middle = centre(shot, length, room)
+        # If that was shown already, try right before and after what was shown.
+        begins = np.array([old.in_ for old in shown])
+        ends = np.array([old.out for old in shown])
+        starts = np.array([middle, 0, room, *(begins - length), *ends])
+        starts = starts[(starts >= 0) & (starts <= room)]
+        latest = np.minimum.outer(starts + length, ends)
+        again = (latest - np.maximum.outer(starts, begins)).clip(0).sum(axis=1).round(3)
+        first = np.lexsort((starts, abs(starts - middle), again))[0]
+        start, repeated = float(starts[first]), float(again[first])
+        # The scores say nothing about the footage outside the shot.
+        known = min(start + length, shot.out) - max(start, shot.in_)
+        good = weights.quality * shot.total
+        good += weights.energy * _fit(slot.band, self.liveliness[shot.id])
+        stars = self.settings.ratings.get(shot.id, 3)
+        worth = (
+            good * max(0, known) / length
+            + weights.rating * (stars - 3) / 2
+            + self.taste[shot.id]
+            - 100 * repeated  # Only when nothing new is long enough.
+        )
+        start, end = round(start, 6), round(start + length, 6)
+        return _Place(number, shot.file, start, end, shot, worth)
+
+    def value(self, place: _Place, shown: list[_Place]) -> float:
+        """What this choice adds to the reel beside the others of its clip. They count
+        more if they are next to it in the reel, or near it in the clip."""
+        alike = sum(
+            1
+            + (abs(old.number - place.number) == 1)
+            + (old.in_ - place.out < NEAR and place.in_ - old.out < NEAR)
+            for old in shown
+        )
+        return place.worth - self.settings.weights.variety * alike
+
+    def options(self, number: int, shots: list[Shot]) -> Iterator[tuple[float, _Place]]:
+        for shot in shots:
+            shown = self.shown(shot.file)
+            if place := self.place(number, shot, shown):
+                yield self.value(place, shown), place
+
+    def improve(self, numbers: list[int]) -> None:
+        """Swap the shots of two slots, wherever that makes the reel better."""
+        for a, b in combinations(numbers, 2):
+            if b - a > REACH:
+                continue
+            old_a, old_b = self.places[a], self.places[b]
+            assert old_a.shot and old_b.shot
+            new_a = self.place(a, old_b.shot, self.shown(old_b.file, a, b))
+            if not new_a:
+                continue
+            beside = self.shown(old_a.file, a, b)
+            if new_a.file == old_a.file:
+                beside.append(new_a)
+            new_b = self.place(b, old_a.shot, beside)
+            if new_b and self._pair(new_a, new_b) > self._pair(old_a, old_b) + 1e-9:
+                self.places |= {a: new_a, b: new_b}
+
+    def _pair(self, a: _Place, b: _Place) -> float:
+        others = self.shown(b.file, a.number, b.number)
+        return self.value(a, self.shown(a.file, a.number, b.number)) + self.value(
+            b, [*others, a] if a.file == b.file else others
+        )
+
+
 def fill(
-    slots: list[Slot], shots: list[Shot], durations: dict[str, float]
+    slots: list[Slot],
+    shots: list[Shot],
+    durations: dict[str, float],
+    settings: OutingSettings,
+    song: Song,
+    letter: Letter = "a",
 ) -> list[Clip]:
-    """Give each slot, in order, the best shot that is left.
+    """Choose a shot for each slot: first the ones you asked for, then the best.
 
     A moment of a clip is shown again only when nothing new is long enough.
     """
-    shots = [shot for shot in shots if shot.file in durations]
-    by_motion = sorted(shots, key=lambda shot: (shot.scores.motion, shot.id))
-    # From 0 for the calmest shot to 1 for the liveliest one.
-    liveliness = {
-        shot.id: place / max(1, len(shots) - 1) for place, shot in enumerate(by_motion)
-    }
-    chosen: list[Clip] = []
-    pinned = [slot.pinned for slot in slots if slot.pinned]
-    for number, slot in enumerate(slots, 1):
-        if slot.pinned:
-            chosen.append(slot.pinned.model_copy(update={"slot": number}))
-            continue
-        length = slot.end - slot.start
-        options = []
-        for shot in shots:
-            room = durations[shot.file] - length
-            if room < 0:
-                continue
-            shown = [*pinned, *(clip for clip in chosen if not clip.pinned)]
-            used = [(clip.in_, clip.out) for clip in shown if clip.file == shot.file]
-            middle = centre(shot, length, room)
-            # If that was shown already, try right before and after what was shown.
-            starts = [middle, 0, room, *(x for a, b in used for x in (a - length, b))]
-            start, repeated = min(
-                (
-                    (
-                        start,
-                        sum(
-                            max(0, min(start + length, b) - max(start, a))
-                            for a, b in used
-                        ),
-                    )
-                    for start in starts
-                    if 0 <= start <= room
-                ),
-                key=lambda place: (round(place[1], 3), abs(place[0] - middle)),
-            )
-            fit = _fit(slot.band, liveliness[shot.id])
-            score = 0.6 * shot.total + 0.4 * fit
-            away = round(abs(start - middle), 3)
-            rank = (round(repeated, 3), away, -score, shot.id)
-            options.append((rank, shot, start, fit))
-        if not options:
-            raise UserError("There are no shots to use. Fix: add clips to the outing.")
-        _, shot, start, fit = min(options, key=lambda option: option[0])
-        times: dict[str, Any] = {"in": round(start, 6), "out": round(start + length, 6)}
-        chosen.append(
-            Clip(
-                slot=number,
-                shot=shot.id,
-                file=shot.file,
-                **times,
-                why=f"quality {shot.total:.2f}, {fit:.0%} fit for a {slot.band}-energy "
-                "part",
-            )
+    heroes = dict(hero.partition("@")[::2] for hero in settings.hero_shots)
+    wanted = {*heroes, *settings.must_include}
+    shots = [
+        shot
+        for shot in shots
+        if shot.file in durations
+        and (
+            shot.id in wanted
+            or shot.id not in settings.exclude
+            and settings.ratings.get(shot.id, 5) >= settings.min_rating
         )
-    return chosen
+    ]
+    reel = _Reel(slots, shots, durations, settings, letter)
+    pinned = {slot.pinned.shot for slot in slots if slot.pinned}
+    waiting = {s.id: s for s in shots if s.id in wanted and s.id not in pinned}
+
+    strong = _strong_moments(slots, song)
+    for id, at in sorted(heroes.items(), key=lambda hero: not hero[1]):
+        for number in strong.get(at) or strong[""]:
+            if id not in waiting or number in reel.places:
+                continue
+            if place := reel.place(number, waiting[id], reel.shown(waiting[id].file)):
+                reel.places[number] = place
+                del waiting[id]
+    free = [number for number in range(len(slots)) if number not in reel.places]
+    # The shortest clips first, because they fit in the fewest slots.
+    for shot in sorted(waiting.values(), key=lambda s: (durations[s.file], s.id)):
+        options = [
+            option
+            for number in free
+            if number not in reel.places
+            for option in reel.options(number, [shot])
+        ]
+        if not options:
+            raise UserError(
+                f"There is no room for {shot.id}, which must be in the reel. Fix: make "
+                "the reel longer, unpin a clip, or take a shot out of hero_shots or "
+                "must_include with pmag set"
+            )
+        place = max(options, key=lambda option: option[0])[1]
+        reel.places[place.number] = place
+    for number in free:
+        if number not in reel.places:
+            options = [*reel.options(number, shots)]
+            if not options:
+                raise UserError(
+                    "There are no shots to use. Fix: add clips to the outing, or allow "
+                    "more shots with: pmag set <outing> exclude=null min_rating=1"
+                )
+            reel.places[number] = max(options, key=lambda option: option[0])[1]
+    reel.improve(free)
+    return [_clip(reel, number, heroes) for number in range(len(slots))]
+
+
+def _strong_moments(slots: list[Slot], song: Song) -> dict[str, list[int]]:
+    """The slots for a hero shot, the best first: in the loudest part of each band, at
+    the end, or, without a wish, where the loudest part of all starts and at the end."""
+
+    def energy(number: int) -> float:
+        middle = (slots[number].start + slots[number].end) / 2
+        return max(
+            (b.energy for b in song.bars if b.start <= middle < b.end), default=0
+        )
+
+    runs = [
+        [*run] for _, run in groupby(range(len(slots)), key=lambda n: slots[n].band)
+    ]
+    found: dict[str, list[int]] = {"end": [*range(len(slots))][::-1]}
+    for run in sorted(runs, key=lambda run: max(map(energy, run))):
+        band = slots[run[0]].band
+        found[band] = run + found.get(band, [])
+        found[""] = [run[0], len(slots) - 1]
+    return found
+
+
+def _clip(reel: _Reel, number: int, heroes: dict[str, str]) -> Clip:
+    slot, place = reel.slots[number], reel.places[number]
+    if slot.pinned:
+        return slot.pinned.model_copy(update={"slot": number + 1})
+    shot, settings = place.shot, reel.settings
+    assert shot
+    reasons = []
+    if shot.id in heroes:
+        reasons.append("hero shot")
+    elif shot.id in settings.must_include:
+        reasons.append("must be in the reel")
+    if stars := settings.ratings.get(shot.id):
+        reasons.append(f"{stars} of 5 stars")
+    reasons.append(f"quality {shot.total:.2f}")
+    suits = _fit(slot.band, reel.liveliness[shot.id])
+    reasons.append(f"{suits:.0%} fit for a {slot.band}-energy part")
+    if others := len(reel.shown(shot.file, number)):
+        reasons.append(f"1 of {others + 1} shots from this clip")
+    times: dict[str, Any] = {"in": place.in_, "out": place.out}
+    return Clip(
+        slot=number + 1,
+        shot=shot.id,
+        file=shot.file,
+        **times,
+        why=", ".join(reasons),
+    )
 
 
 def _fit(band: Band, liveliness: float) -> float:

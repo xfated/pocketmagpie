@@ -163,10 +163,12 @@ All choices live in the outing's `outing.json` and are editable in the Outing sc
   "length": 30,
   "formats": ["landscape_4k", "reels_vertical"],
   "vibe": "calm",
-  "pacing": { "low": "2 bars", "mid": "1 bar", "high": "2 beats" },
+  "pacing": { "low": "2 bars", "mid": "1 bar", "high": "2 beats", "max_seconds": 5 },
   "slowmo_in": ["low", "mid"],
+  "weights": { "quality": 0.6, "energy": 0.4, "variety": 0.3, "rating": 0.3 },
+  "ratings": { "c002_w01": 5 },
   "min_rating": 3,
-  "hero_shots": ["c014_w02"],
+  "hero_shots": ["c014_w02@high"],
   "must_include": ["c021_w01"],
   "exclude": ["c003_w04"],
   "look": { "preset": "muted_film", "strength": 0.6 },
@@ -175,9 +177,11 @@ All choices live in the outing's `outing.json` and are editable in the Outing sc
 ```
 
 - **Energy bands, not named sections.** The song analysis labels each bar low, mid or high energy; pacing and slow-mo rules key off those bands. There are no "drop" or "chorus" labels to get wrong.
-- **Pacing** is `1 beat` to `3 beats`, or `1 bar` to `8 bars`. `length` is 30 s unless you change it, or less if the song ends sooner.
+- **Pacing** is `1 beat` to `3 beats`, or `1 bar` to `8 bars`. A shot that would be longer than `max_seconds` is cut again on a beat, because two bars of a slow song can last 7 s. `length` is 30 s unless you change it, or less if the song ends sooner.
 - **Look:** `preset` is `muted_film`, `warm_film` or `null`. `fade_out` is in seconds.
 - **Vibe presets** (calm, upbeat, cinematic, nostalgic…) are named bundles of the settings above, defined in `pocketmagpie/vibes.json`. Picking a vibe fills the settings; you can then change any of them. Add your own, or change these, under `vibes` in `~/.pocketmagpie/config.json`.
+- **Your shots:** `hero_shots` go on the strong moments of the song. Write `@low`, `@mid`, `@high` or `@end` after one to choose its moment; the first in the list goes first. `must_include` shots appear somewhere. `exclude` shots never do. `ratings` gives shots 1 to 5 stars, and shots with fewer than `min_rating` stars aren't used. Shots without stars are. Naming a shot that doesn't exist is an error.
+- **Weights:** how much quality, fit with the music, variety and your stars count, each from 0 to 1.
 - **Formats:** pick one or more output formats in the UI (checkboxes). The app frames and renders every format from the same edit.
 - Changing a setting and pressing **Re-assemble** rebuilds the cut in seconds, with no AI involved. Pinned clips are kept (section 3.4).
 - After shot-size tags exist (later), a `shot_mix` setting balances wide, medium and close shots; it is not in M1.
@@ -193,21 +197,22 @@ Inputs: the candidate shots with scores, the song grid (beats, downbeats, energy
    - variety: no two similar shots in a row, and at most one shot per few seconds of a clip;
    - hero and must-include rules.
 
-   The weights live in `vibes.json`, so each vibe can tune them.
-3. Keep pinned clips in their slots. Fill the remaining slots in order with the best-scoring shot (greedy, then one improvement pass that swaps pairs if the total score rises).
+   The weights are settings, and each vibe in `vibes.json` has its own.
+3. Keep pinned clips in their slots, and place the hero and must-include shots. Fill the remaining slots in order with the best-scoring shot (greedy), then make one improvement pass that swaps pairs if the total score rises.
 4. Place hero shots on the strongest moments: the first downbeat of the highest-energy run, and the final bar.
 5. Trim each shot to its slot, centred on its best-scoring window.
-6. Write the revision, plus a one-line reason per slot ("highest score among steady takes; low-energy bar").
+6. Write the revision, plus a one-line reason per slot ("quality 0.94, 75% fit for a low-energy part").
 
-Deterministic: same inputs, same cut. `--alternatives 3` uses three seeds and writes alternatives `a`, `b` and `c`.
+Deterministic: same inputs, same cut. `--alternatives 3` uses three seeds and writes alternatives `a`, `b` and `c`. The seed adds up to 0.3 to the score of each shot, so each alternative prefers other shots. All of them keep the pinned clips of the current one, which stays the current one.
 
-M1 ships steps 1, 3 (greedy only) and 5 with quality and energy fit:
-- Every bar that the pacing starts a shot on is cut at its start, and so is every change of energy band. A piece shorter than 0.25 s joins its neighbour. A slot that is longer than every clip is cut again, on the beat nearest to its middle.
-- The score is 60% quality and 40% energy fit. The outing's shots are ranked by motion: the calmest fits low-energy bars best, the middle one mid-energy bars, and the liveliest high-energy bars.
-- A shot that is free at the centre of its window comes first. After that, the free part of a clip that is nearest to a window's centre is used. A moment is shown twice only when no free part is long enough.
+The details:
+- Every bar that the pacing starts a shot on is cut at its start, and so is every change of energy band. A piece shorter than 0.25 s joins its neighbour. A slot that is longer than every clip, or than `max_seconds`, is cut again, on the beat nearest to its middle.
+- **Energy fit:** the outing's shots are ranked by motion times steadiness, because a shaking camera isn't lively. The calmest fits low-energy bars best, the middle one mid-energy bars, and the liveliest high-energy bars.
+- **Variety:** shots are similar if they are from the same clip. Each other shot of the same clip in the reel costs `weights.variety` once. It costs that again if it is next to this one in the reel, and again if it is less than 4 s away in the clip. Two clips of the same place aren't recognised as similar.
+- **Moments:** if the middle of a window was shown already, the free footage nearest to it is used. Quality and energy fit count only for the part inside the window. A moment is shown twice only when no free part is long enough.
+- **Hero shots:** the first hero without a chosen moment gets the start of the loudest run, and the second one the end. A hero that can't have its moment goes where it fits best. If a hero or must-include shot has no slot, the cut is refused.
+- The improvement pass compares slots up to 30 apart, so a 3-minute reel with a cut on every beat still takes only about 3 s.
 - Every shot plays at normal speed until there is slow-mo footage (section 8.4).
-
-Variety, heroes, must-include, the improvement pass and alternatives come in Track A.
 
 ### 3.4 Revisions and edit commands
 
@@ -233,7 +238,7 @@ pmag edit move <outing> 7 --to 2     reorder
 pmag edit trim <outing> 3 --in +0.5 --out -1beat
 pmag edit speed 5 0.5                rejected if slower than the clip allows (section 8.4)
 pmag edit pace <outing> high "1 beat"  re-pace a band and re-fill its unpinned slots
-pmag edit hero c014_w02 --at high
+pmag edit hero <outing> c014_w02 --at high   or low, mid, end; left out, the app chooses
 pmag edit crop 4 --format reels_vertical --x 0.4
 pmag edit look <outing> muted_film --strength 0.5
 pmag edit pin <outing> 6  /  unpin <outing> 6
@@ -241,13 +246,14 @@ pmag edit pick <outing> b            switch alternative
 pmag edit undo <outing>  /  redo <outing>
 ```
 
-Each command writes one revision, appends to `history.jsonl` and prints a one-line result. `undo`, `redo` and `pick` go to a revision that is there already. `speed`, `hero` and `crop` come with the tasks for slow-mo, heroes and framing.
+Each command writes one revision, appends to `history.jsonl` and prints a one-line result. `undo`, `redo` and `pick` go to a revision that is there already. `speed` and `crop` come with the tasks for slow-mo and framing.
 
 - A swap keeps the length of the clip. A move keeps the length of every clip. After a trim, the later clips move along, so the reel gets shorter or longer. A trim is in seconds or beats, and ends on a frame.
 - When the reel is cut again, a pinned clip keeps its number, its moment and its exact length. The cuts after it go back to the beat. With fewer slots than before, the last pinned clips move to the end. A clip that is no longer in the outing loses its pin.
+- `edit hero` puts a shot at the front of `hero_shots` and cuts the reel again. To take one out, use `pmag set`.
 - A move isn't a pin: cutting again starts from the rules, so pin the clips that must stay. `make-reel` cuts again only if a setting, the shots or the song changed.
 - `undo`, `redo` and `pick` also bring back the settings that differ between the two revisions. Settings that you changed since, without a new cut, stay. They refuse to go to a reel that is longer than the song is now.
-- If the length, the pacing or the song settings changed without a new cut, for example because a command was stopped, an edit is refused until `pmag assemble` has run.
+- If a setting that needs other clips changed without a new cut, for example because a command was stopped, an edit is refused until `pmag assemble` has run.
 
 ### 3.5 Terminal commands (authoritative list)
 
@@ -269,8 +275,8 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag song <outing> [<file>] [--downbeat-offset 0]` | Copy the song into the outing (or extract it, if the file is a video) and analyse it |
 | `pmag shots <outing> [--top 20] [--filter …]` | Compact shot list |
 | `pmag contact-sheet <outing> [--top 20 \| --draft]` | Make one numbered thumbnail image; prints its path |
-| `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat"`, or show them. `null` clears a setting, and commas separate formats. If there is a cut, this makes a new revision. A change of length, pacing or song cuts the reel again; other changes keep the clips. If the cut fails, the old settings stay. With `--dry-run`, it shows what they would become |
-| `pmag assemble <outing> [--alternatives 3]` | Build the cut from settings |
+| `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat" ratings.c014_w02=5`, or show them. `null` clears a setting, and commas separate shots and formats. If there is a cut, this makes a new revision. A change of the look, the formats or the fade-out keeps the clips; other changes cut the reel again. If the cut fails, the old settings stay. With `--dry-run`, it shows what they would become |
+| `pmag assemble <outing> [--alternatives 3]` | Build the cut from settings. With `--alternatives`, also the others, to choose from with `edit pick` |
 | `pmag edit <command> <outing> …` | Edit commands (section 3.4) |
 | `pmag review-pack <outing>` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |
 | `pmag render <outing> --draft \| --final [--formats …]` | Render |
@@ -704,12 +710,11 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
   "in": 3.20, "out": 8.75,
   "scores": { "steadiness": 0.88, "sharpness": 0.82, "exposure": 0.74, "motion": 0.31 },
   "total": 0.82,
-  "subjects": [ { "kind": "person", "box": [0.42, 0.30, 0.12, 0.40], "from": 3.2, "to": 8.75 } ],
-  "rating": null
+  "subjects": [ { "kind": "person", "box": [0.42, 0.30, 0.12, 0.40], "from": 3.2, "to": 8.75 } ]
 }
 ```
 
-`subjects` and `rating` come in Track A. `rating` is set only by you (stars) or Claude (hero picks).
+`subjects` comes in Track A. Stars are in the outing's settings (`ratings`), so that undo works for them and measuring again keeps them.
 
 **Slow-mo.**
 - **Verify in M0 (task 4):** whether the 4P writes slow-mo as true high-frame-rate files or as files already slowed to 24/30 fps, and what metadata marks them. The scan rule is written from that finding. **Still open (December 2026):** there is no slow-mo footage from any camera yet. Until there is, the scan relies on the average frame rate only.
