@@ -7,7 +7,7 @@ from pathlib import Path
 from pocketmagpie import colour
 from pocketmagpie.assemble import Clip, Revision, load_revision
 from pocketmagpie.outings import Look, Outing, outing_folder
-from pocketmagpie.presets import Format, h264, presets
+from pocketmagpie.presets import Format, decoder, h264, presets
 from pocketmagpie.proxies import clips, proxy_path, ready_proxy
 from pocketmagpie.scan import File, original
 from pocketmagpie.song import load_song, song_path
@@ -243,7 +243,8 @@ def _segment(
         output.parent.mkdir(parents=True, exist_ok=True)
         make = partial(
             run_tool,
-            *("ffmpeg", "-hwaccel", "auto"),
+            "ffmpeg",
+            *decoder(),
             output=output,
             folder=folder.state,
             timeout=60 + 60 * (clip.out - clip.in_),

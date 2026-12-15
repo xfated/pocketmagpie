@@ -49,7 +49,7 @@ def frames(path, colours="gray"):
 
 
 def probe(path, *facts):
-    show = ["-select_streams", "v:0", "-count_frames", "-of", "csv=p=0:nk=0"]
+    show = ["-select_streams", "v:0", "-count_packets", "-of", "csv=p=0:nk=0"]
     out = run_tool("ffprobe", *show, "-show_entries", f"stream={','.join(facts)}", path)
     found = dict(fact.split("=") for fact in out.decode().strip().split(","))
     return tuple(found[fact] for fact in facts)
@@ -62,7 +62,10 @@ def probe(path, *facts):
         ("variable_rate.mp4", ("320", "180"), "30/1", "120"),
         ("late_start.mp4", ("320", "180"), "30/1", "60"),
         ("slow_motion.mp4", ("320", "180"), "60/1", "60"),
-        ("long.mp4", ("160", "90"), "10/1", "620"),
+        pytest.param(
+            *("long.mp4", ("160", "90"), "10/1", "620"),
+            marks=pytest.mark.hardware,  # It places keyframes in its own way.
+        ),
     ],
 )
 def test_the_same_time_shows_the_same_moment(folder, name, size, rate, count):
@@ -76,15 +79,15 @@ def test_the_same_time_shows_the_same_moment(folder, name, size, rate, count):
         outing = group(folder, name)
     make_proxies(folder, outing)
     proxy = proxy_path(folder, clips(folder, outing)[0])
-    facts = ("width", "height", "r_frame_rate", "nb_read_frames", "start_time")
-    assert probe(proxy, *facts) == (*size, rate, count, "0.000000")
-    assert probe(proxy, "pix_fmt", "color_transfer") == ("yuv420p", "bt709")
-    keyframes = run_tool(
-        *("ffprobe", "-skip_frame", "nokey", "-show_entries", "frame=pts"),
-        *("-of", "csv=p=0", proxy),
+    facts = ("width", "height", "pix_fmt", "color_transfer", "r_frame_rate")
+    facts += ("start_time", "nb_read_packets")
+    colour = ("yuv420p", "bt709")
+    assert probe(proxy, *facts) == (*size, *colour, rate, "0.000000", count)
+    flags = run_tool(
+        "ffprobe", "-show_entries", "packet=flags", "-of", "csv=p=0", proxy
     )
     seconds = int(count) / int(rate.removesuffix("/1"))
-    assert len(keyframes.split()) >= 2 * seconds
+    assert flags.count(b"K") >= 2 * seconds
     copy, original = frames(proxy), frames(folder.root / name)
     for number in (1, 31, len(original) - 6):
         near = {
@@ -166,27 +169,26 @@ def test_colour_follows_the_tags_or_the_setting_for_the_camera(folder):
             assert np.abs(colour - [64, 128, 191]).max() < 4
 
 
-@pytest.mark.parametrize(
-    ("profile", "transfer", "start", "has"),
-    [
+def test_which_conversion_is_used(folder):
+    group(folder, "landscape.mp4")
+    [clip] = library(folder).files
+    for profile, transfer, start, has in (
         ("auto", "arib-std-b67", "zscale=t=linear", "tonemap"),
         ("hdr", "bt709", "zscale=pin=2020:tin=arib-std-b67", "tonemap"),
         ("auto", "smpte170m", "zscale=p=709", "format=gbrpf32le"),
         ("normal", "arib-std-b67", "zscale=pin=709", "format=gbrpf32le"),
         ("auto", None, "zscale=pin=709", "format=gbrpf32le"),
         ("dlog2", "bt709", "zscale=pin=709:tin=709:min=709:rin=limited", "dlog2_to_"),
-    ],
-)
-def test_which_conversion_is_used(folder, profile, transfer, start, has):
-    group(folder, "landscape.mp4")
-    [clip] = library(folder).files
-    clip.video.transfer = transfer
-    settings = FolderSettings(colour_profiles={clip.camera or "unknown": profile})
-    settings.save(folder.state / "folder.json")
-    filters = to_rgb(folder, clip)
-    assert (filters.startswith(start), has in filters) == (True, True)
-    clip.video.matrix = None  # A partly tagged file counts as untagged.
-    assert to_rgb(folder, clip).startswith("zscale=pin=")
+    ):
+        clip.video.transfer = transfer
+        settings = FolderSettings(colour_profiles={clip.camera or "unknown": profile})
+        settings.save(folder.state / "folder.json")
+        filters = to_rgb(folder, clip)
+        assert (filters.startswith(start), has in filters) == (True, True), profile
+        # A partly tagged file counts as untagged.
+        untagged = clip.video.model_copy(update={"matrix": None})
+        other = clip.model_copy(update={"video": untagged})
+        assert to_rgb(folder, other).startswith("zscale=pin=")
 
 
 def test_presets_can_be_changed_for_every_folder_or_for_one(folder):

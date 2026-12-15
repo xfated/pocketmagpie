@@ -5,6 +5,10 @@ import os
 import sys
 import threading
 
+import pytest
+
+from pocketmagpie import presets
+
 LIMIT = int(os.environ.get("PMAG_TEST_MEMORY_MB", "2048")) << 20
 finished = threading.Event()
 
@@ -32,3 +36,10 @@ def pytest_sessionstart() -> None:
 
 def pytest_sessionfinish() -> None:
     finished.set()
+
+
+@pytest.fixture(autouse=True)
+def software_video(request, monkeypatch):
+    """Starting the video chip takes longer than encoding a small clip without it."""
+    if not request.node.get_closest_marker("hardware"):
+        monkeypatch.setattr(presets, "HARDWARE", False)

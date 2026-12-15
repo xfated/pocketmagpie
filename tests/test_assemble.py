@@ -14,7 +14,7 @@ from pocketmagpie.outings import Entry, Outing, Outings, OutingSettings
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import library
 from pocketmagpie.song import Bar, Song
-from pocketmagpie.state import UserError, open_folder
+from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.tools import find_tool
 
 FIXTURES = Path(__file__).parent / "synthetic"
@@ -220,6 +220,10 @@ def test_one_command_makes_a_reel_and_changes_no_original(tmp_path, monkeypatch)
         taken = ["-c", "copy", "-metadata", "creation_time=2027-03-04T09:00:00Z"]
         command = [find_tool("ffmpeg"), "-v", "error", "-i", FIXTURES / name, *taken]
         subprocess.run([*command, trip / "day one" / name], check=True)
+    tiny = {"long_edge": 160}
+    formats = {"reels_vertical": tiny, "square": tiny, "feed_portrait": tiny}
+    small = {"proxy": tiny, "draft": tiny, "formats": formats}
+    FolderSettings(presets=small).save(folder.state / "folder.json")
     grid = [n / 2 for n in range(1, 32)]
     runs = []
     monkeypatch.setattr(

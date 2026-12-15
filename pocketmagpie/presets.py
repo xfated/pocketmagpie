@@ -9,6 +9,9 @@ from pydantic import Field, ValidationError
 
 from pocketmagpie.state import Folder, State, UserError, config, folder_settings
 
+# Use the video chip. Most tests turn it off, because it takes long to start.
+HARDWARE = sys.platform == "darwin"
+
 
 class Proxy(State):
     long_edge: int = Field(ge=16, le=8192)
@@ -82,6 +85,11 @@ def fit(width: int, height: int, long_edge: int) -> tuple[int, int]:
 
 
 def h264(bitrate_mbps: float, keyframe_every: int) -> list[str]:
-    """Encoder options. Linux, which only runs the tests, has no VideoToolbox."""
-    encoder = "h264_videotoolbox" if sys.platform == "darwin" else "libx264"
+    """Encoder options."""
+    encoder = "h264_videotoolbox" if HARDWARE else "libx264"
     return ["-c:v", encoder, "-b:v", f"{bitrate_mbps}M", "-g", str(keyframe_every)]
+
+
+def decoder() -> list[str]:
+    """Decoder options, which go before `-i`."""
+    return ["-hwaccel", "auto"] if HARDWARE else []

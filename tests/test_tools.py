@@ -86,7 +86,7 @@ def test_a_video_without_frames_is_a_failure(tmp_path):
 def test_a_failed_or_slow_run_leaves_nothing_behind(tmp_path):
     for args, reason, limit in (
         (("-i", tmp_path / "gone.mp4"), "No such file", 60),
-        (("-re", *COPY), "stopped after 1 s", 1),
+        (("-re", *COPY), "stopped after 0 s", 0.2),
     ):
         with pytest.raises(ToolError, match=reason):
             output = tmp_path / "a.mp4"
