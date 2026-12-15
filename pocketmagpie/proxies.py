@@ -1,6 +1,10 @@
 """Small copies of the clips, with a constant frame rate and normal colour."""
 
+import tempfile
 from pathlib import Path
+
+import cv2
+import numpy as np
 
 from pocketmagpie import colour
 from pocketmagpie.outings import Outing, outing_folder
@@ -8,6 +12,8 @@ from pocketmagpie.presets import fit, h264, presets
 from pocketmagpie.scan import File, library, original
 from pocketmagpie.state import Folder, State, Step, UserError, fingerprint, refuse_links
 from pocketmagpie.tools import run_tool
+
+THUMBNAIL = 480  # Pixels along the long edge.
 
 
 class ProxiesResult(State):
@@ -74,6 +80,35 @@ def make_proxies(folder: Folder, outing: Outing) -> ProxiesResult:
         return result, [proxy_path(folder, file) for file in files]
 
     return proxies_step(folder, outing).run(work)
+
+
+def thumbnail(folder: Folder, file: File) -> Path:
+    """A small picture from the middle of a clip. It doesn't need the proxy."""
+    assert file.video
+    # The name of the proxy changes when the colour settings do.
+    path = folder.state / "cache/thumbnails" / f"{proxy_path(folder, file).stem}.jpg"
+    if path.exists():
+        return path
+    source = original(folder, file)
+    colour.check_lut(folder, file)
+    refuse_links(path)
+    width, height = fit(file.video.width, file.video.height, THUMBNAIL)
+    filters = f"zscale=w={width}:h={height},{colour.to_rgb(folder, file)},format=bgr24"
+    raw = run_tool(
+        *("ffmpeg", "-hwaccel", "auto"),
+        *("-ss", f"{file.video.duration / 2:.6f}", "-i", source),
+        *("-map", "0:V:0", "-frames:v", "1", "-vf", filters),
+        *("-pix_fmt", "bgr24", "-f", "rawvideo"),
+    )
+    if not raw:
+        raise UserError(f"{file.path} has no picture in the middle.")
+    picture = np.frombuffer(raw, np.uint8).reshape(height, width, 3)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # In one move, because the page can ask for the same picture twice at once.
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as new:
+        new.write(cv2.imencode(".jpg", picture)[1].tobytes())
+    Path(new.name).replace(path)
+    return path
 
 
 def _options(folder: Folder, file: File) -> list[str]:

@@ -130,7 +130,7 @@ def update_outings(folder: Folder, gap_hours: float | None = None) -> Outings:
         return _save(folder, _propose(folder, hours, names=[]))
     if gap_hours is not None:
         raise UserError("The files are grouped already. Fix: add --regroup")
-    files, times = _files(folder), _times(folder)
+    files, times = _files(folder), capture_times(folder)
     for entry in outings.entries():
         if entry.id in files:
             entry.path = files[entry.id].path
@@ -185,11 +185,11 @@ def merge(folder: Folder, name: str, others: list[str]) -> Outing:
     outings = load_outings(folder)
     outing = outings.find(name)
     for other in [outings.find(other) for other in others]:
-        if other is outing:
+        if other is outing or other not in outings.outings:
             raise UserError(f"{other.id} is named twice. Fix: name each outing once.")
         outing.files += other.files
         outings.outings.remove(other)
-    _tidy(outing, _times(folder))
+    _tidy(outing, capture_times(folder))
     _save(folder, outings)
     return outing
 
@@ -204,7 +204,7 @@ def split(folder: Folder, name: str, first: str) -> Outing:
             f"{first} is the first file of {outing.id}. Choose a later one."
         )
     new = Outing(id="new", label="", date=outing.date, files=outing.files[place:])
-    _tidy(new, _times(folder))
+    _tidy(new, capture_times(folder))
     new.id = _free_id(str(new.date), _used_ids(folder, outings.outings))
     del outing.files[place:]
     outings.outings.append(new)
@@ -225,7 +225,7 @@ def move(folder: Folder, file: str, target: str) -> None:
                 outings.outings.remove(outing)
     if to:
         to.files.append(entry)
-        _tidy(to, _times(folder))
+        _tidy(to, capture_times(folder))
     else:
         outings.ungrouped.append(entry)
     _save(folder, outings)
@@ -237,7 +237,7 @@ def _propose(folder: Folder, gap_hours: float, names: list[Outing]) -> Outings:
         raise UserError(
             f"The gap must be more than 0 and at most {MAX_GAP_HOURS} hours."
         )
-    files, times = _files(folder), _times(folder)
+    files, times = _files(folder), capture_times(folder)
     old = {outing.files[0].id: outing for outing in names if outing.files}
     used = _used_ids(folder, names)
     outings: list[Outing] = []
@@ -261,10 +261,14 @@ def _propose(folder: Folder, gap_hours: float, names: list[Outing]) -> Outings:
 
 
 def _save(folder: Folder, outings: Outings) -> Outings:
-    """Save valid outings in date order."""
+    """Save valid outings in the order they were shot."""
+    by_time = _by_time(capture_times(folder))
     valid = Outings(
         gap_hours=outings.gap_hours,
-        outings=sorted(outings.outings, key=lambda o: (o.date, o.id)),
+        outings=sorted(
+            outings.outings,
+            key=lambda o: (o.date, [by_time(file) for file in o.files]),
+        ),
         ungrouped=outings.ungrouped,
     )
 
@@ -298,7 +302,7 @@ def _files(folder: Folder) -> dict[str, File]:
     }
 
 
-def _times(folder: Folder) -> dict[str, datetime]:
+def capture_times(folder: Folder) -> dict[str, datetime]:
     """Capture times, corrected for camera clocks that are set wrong."""
     offsets = folder_settings(folder).clock_offsets
     return {
@@ -309,10 +313,10 @@ def _times(folder: Folder) -> dict[str, datetime]:
 
 
 def _find_entry(folder: Folder, entries: list[Entry], name: str) -> Entry:
-    """The file with this clip id, such as c014, or this path."""
+    """The file with this clip id, such as c014, this path or this file id."""
     ids = {file.id for file in library(folder).files if name in (file.clip, file.path)}
     for entry in entries:
-        if entry.id in ids:
+        if entry.id == name or entry.id in ids:
             return entry
     raise UserError(f"{name} is not there. Fix: use a clip id such as c014, or a path.")
 

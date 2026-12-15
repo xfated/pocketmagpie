@@ -178,6 +178,9 @@ def test_merge_split_and_move(folder):
     # An outing without files goes away.
     assert pmag("move", "c_c", "2027-03-05-2") == {"2027-03-05-2": "a b c", "-": "d"}
     assert pmag("move", "c_d", "2027") == {"2027-03-05-2": "a b c d", "-": ""}
+    shoot(folder, b=10, c=20, d=21)
+    # Only its id finds a file that is gone.
+    assert pmag("move", "f_a", "ungrouped") == {"2027-03-05-2": "b c d", "-": "a"}
 
 
 @pytest.mark.parametrize(
@@ -185,6 +188,7 @@ def test_merge_split_and_move(folder):
     [
         (["rename", "2027", "x"], "Choose from: 2027-03-04, 2027-03-05"),
         (["merge", "2027-03-04", "2027-03-04"], "named twice"),
+        (["merge", "2027-03-04", "2027-03-05", "2027-03-05"], "named twice"),
         (["split", "2027-03-04", "c_a"], "first file"),
         (["split", "2027-03-04", "c_b"], "c_b is not there"),
     ],

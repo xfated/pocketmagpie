@@ -1,17 +1,23 @@
 import http.client
 import json
+import shutil
 import threading
+from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
+from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
 from pocketmagpie import server, tools
 from pocketmagpie.cli import app
+from pocketmagpie.outings import Entry, Outing, Outings, load_outings
 from pocketmagpie.proxies import proxy_path
-from pocketmagpie.scan import File, Library, Video
-from pocketmagpie.state import active_folder, open_folder
+from pocketmagpie.scan import File, Library, Video, library
+from pocketmagpie.state import Stamp, active_folder, open_folder
 from pocketmagpie.tools import ToolError
 
+SYNTHETIC = Path(__file__).parent / "synthetic"
 FACTS = dict.fromkeys(["primaries", "transfer", "matrix"]) | {"bit_depth": 8}
 FACTS |= {"width": 64, "height": 36, "rotation": 0, "start": 0, "duration": 1}
 VIDEO = Video(fps=30, nominal_fps=30, **FACTS)
@@ -37,11 +43,11 @@ def folder(tmp_path, monkeypatch):
     return open_folder(tmp_path / "Trip")
 
 
-def ask(address, path, method="GET", **headers):
+def ask(address, path, method="GET", body=None, **headers):
     """The status, headers and body of the answer. `_` stands for `-` in a header."""
     connection = http.client.HTTPConnection(address, timeout=10)
     headers = {name.replace("_", "-"): value for name, value in headers.items()}
-    connection.request(method, path, headers=headers)
+    connection.request(method, path, body, headers)
     answer = connection.getresponse()
     body = answer.read()
     connection.close()
@@ -163,3 +169,161 @@ def test_the_folder_dialog_returns_the_path_or_nothing(tmp_path, monkeypatch):
 
     monkeypatch.setattr(tools, "_run", cancel)
     assert tools.choose_folder() is None
+
+
+@pytest.fixture
+def outings(folder):
+    """Two outings on one day, a photo without a time, and a duplicate."""
+    start = datetime.fromisoformat("2027-03-04T09:00:00-08:00")
+    facts = {"copies": [], "kind": "video", "video": VIDEO}
+    files = [
+        File(id=f"f_{n}", clip=f"c00{n}", path=path, taken=start + hours(at), **facts)
+        for n, (path, at) in enumerate(
+            [("a.mp4", 0), ("<img src=x onerror=alert(1)>.mp4", 1), ("c.mp4", 8)], 1
+        )
+    ]
+    files[0].copies = ["copy of a.mp4"]
+    files[2].missing = True
+    files.append(File(id="f_p", path="photo.jpg", copies=[], kind="photo"))
+    entries = [Entry(id=file.id, path=file.path) for file in files]
+    Library(files=files).save(folder.state / "library.json")
+    groups = [("2027-03-04", entries[:2]), ("2027-03-04-2", entries[2:3])]
+    Outings(
+        outings=[Outing(id=i, label="", date=start.date(), files=f) for i, f in groups],
+        ungrouped=entries[3:],
+    ).save(folder.state / "outings.json")
+    return folder
+
+
+def hours(number):
+    return timedelta(hours=number)
+
+
+def grouped(folder):
+    """The label or id of each outing, and its files."""
+    saved = load_outings(folder)
+    found = {o.label or o.id: [e.id for e in o.files] for o in saved.outings}
+    return found | {"-": [entry.id for entry in saved.ungrouped]}
+
+
+def change(address, name, **details):
+    """Ask for a change the way the page does."""
+    headers = {"Origin": f"http://{address}"}
+    body = json.dumps(details)
+    status, _, answer = ask(
+        address, f"/api/outings/{name}", "POST", body=body, **headers
+    )
+    return status, json.loads(answer)
+
+
+def test_the_page_gets_the_facts_it_shows(address, outings):
+    shown = json.loads(ask(address, "/api/outings")[2])
+    [first, second] = shown["outings"]
+    assert (first["id"], first["date"]) == ("2027-03-04", "2027-03-04")
+    assert first["files"][0] == {
+        "id": "f_1",
+        "path": "a.mp4",
+        "clip": "c001",
+        "taken": "2027-03-04T09:00:00-08:00",
+        "duration": 1,
+        "missing": False,
+        "playable": False,
+    }
+    assert second["files"][0]["missing"] is True
+    assert shown["ungrouped"][0]["taken"] is None
+    assert shown["duplicates"] == [{"path": "copy of a.mp4", "of": "a.mp4"}]
+    assert shown["gap_hours"] == 3
+    path = proxy_path(outings, library(outings).files[0])
+    path.parent.mkdir()
+    path.touch()
+    shown = json.loads(ask(address, "/api/outings")[2])
+    assert shown["outings"][0]["files"][0]["playable"] is True
+
+
+def test_a_change_to_outings_that_moved_on_is_refused(address, outings):
+    version = json.loads(ask(address, "/api/outings")[2])["version"]
+    merge = {"outing": "2027-03-04", "others": ["2027-03-04-2"]}
+    assert change(address, "merge", **merge)[0] == 400  # No version.
+    status, shown = change(address, "merge", version=version, **merge)
+    assert (status, len(shown["outings"])) == (200, 1)
+    stamp = Stamp.load(outings.state / "stamps/outings.json")
+    assert stamp.actor == "you-ui"
+    split = {"outing": "2027-03-04", "file": "c002"}
+    status, answer = change(address, "split", version=version, **split)
+    assert (status, "nothing was done" in answer["error"]) == (400, True)
+    assert grouped(outings) == {"2027-03-04": ["f_1", "f_2", "f_3"], "-": ["f_p"]}
+    headers = {"Origin": f"http://{address}"}
+    assert ask(address, "/api/outings/delete", "POST", **headers)[0] == 404
+
+
+def test_scan_finds_the_first_outings_and_thumbnails(address, folder):
+    shutil.copy(SYNTHETIC / "landscape.mp4", folder.root)
+    (folder.root / "broken.mp4").write_bytes(b"not a video")
+    headers = {"Origin": f"http://{address}"}
+    status, _, body = ask(address, "/api/scan", "POST", **headers)
+    shown = json.loads(body)
+    assert (status, shown["scan"]["videos"]) == (200, 1)
+    assert list(shown["scan"]["unreadable"]) == ["broken.mp4"]
+    [file] = shown["ungrouped"]
+    status, headers, body = ask(address, f"/thumbnail/{file['id']}")
+    assert (status, headers["Content-Type"]) == (200, "image/jpeg")
+    assert body[:2] == b"\xff\xd8"
+
+
+def test_outings_are_changed_in_chrome(address, outings):
+    with (
+        sync_playwright() as playwright,
+        playwright.chromium.launch(channel="chrome") as chrome,
+    ):
+        page = chrome.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(error))
+        page.goto(f"http://{address}")
+        first, second = (page.locator("section").nth(n) for n in range(2))
+        # The name of the file is shown as text.
+        expect(first.locator(".path").nth(1)).to_have_text(
+            "<img src=x onerror=alert(1)>.mp4"
+        )
+        expect(second).to_contain_text("Missing from the folder")
+        expect(page.locator("#folder")).to_have_text(str(outings.root))
+        expect(page.locator("details")).to_contain_text("copy of a.mp4")
+
+        first.get_by_role("button", name="Rename").click()
+        page.get_by_label("New name").fill("Ocean Beach")
+        page.keyboard.press("Enter")
+        expect(first.locator("h2")).to_have_text("Ocean Beach")
+        assert load_outings(outings).outings[0].id == "ocean-beach"
+
+        first.get_by_role("button", name="Split here").click()
+        expect(page.locator("section")).to_have_count(4)
+        assert grouped(outings) == {
+            "Ocean Beach": ["f_1"],
+            "2027-03-04": ["f_2"],
+            "2027-03-04-2": ["f_3"],
+            "-": ["f_p"],
+        }
+        second.get_by_label("Merge into…").select_option(
+            "Ocean Beach, Thu, Mar 4, 2027"
+        )
+        expect(page.locator("section")).to_have_count(3)
+        photo = page.locator("article", has_text="photo.jpg")
+        photo.get_by_label("Move to…").select_option("Ocean Beach, Thu, Mar 4, 2027")
+        expect(page.get_by_role("status")).to_contain_text("Moved photo.jpg")
+        second.get_by_label("Move to…").select_option("Ungrouped")
+        changed = {"Ocean Beach": ["f_1", "f_2", "f_p"], "-": ["f_3"]}
+        expect(page.locator("h2")).to_have_text(["Ocean Beach", "Ungrouped"])
+        assert grouped(outings) == changed
+
+        page.reload()
+        expect(page.locator("h2")).to_have_text(["Ocean Beach", "Ungrouped"])
+        # A new grouping is only shown until it is saved.
+        page.get_by_label("Start a new outing").fill("0.5")
+        page.get_by_role("button", name="Preview").click()
+        expect(page.locator("h2")).to_have_count(3)
+        assert grouped(outings) == changed
+        page.get_by_label("Start a new outing").fill("100")  # Not previewed.
+        page.get_by_role("button", name="Save this grouping").click()
+        expect(page.get_by_role("status")).to_have_text("Saved the new grouping.")
+        expect(page.locator("#preview")).to_be_hidden()
+        assert load_outings(outings).gap_hours == 0.5
+        assert errors == []

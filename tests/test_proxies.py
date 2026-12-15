@@ -2,6 +2,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 from typer.testing import CliRunner
@@ -9,9 +10,9 @@ from typer.testing import CliRunner
 from pocketmagpie import pipeline
 from pocketmagpie.cli import app
 from pocketmagpie.colour import quote, to_rgb
-from pocketmagpie.outings import Entry, Outing, Outings
+from pocketmagpie.outings import Entry, Outing, Outings, load_outings
 from pocketmagpie.presets import fit, presets
-from pocketmagpie.proxies import clips, make_proxies, proxy_path
+from pocketmagpie.proxies import clips, make_proxies, proxy_path, thumbnail
 from pocketmagpie.scan import library
 from pocketmagpie.state import Config, FolderSettings, UserError, config, open_folder
 from pocketmagpie.tools import find_tool, run_tool
@@ -227,3 +228,20 @@ def test_lut_paths_are_escaped(tmp_path):
     look = ["-vf", f"format=gbrp,lut3d={quote(lut)},format=gray", "-frames:v", "1"]
     data = run_tool("ffmpeg", "-i", FIXTURES / "wide.mp4", *look, "-f", "rawvideo")
     assert min(data) > 250
+
+
+def test_a_thumbnail_has_the_shape_and_colour_of_the_clip(folder):
+    group(folder, "portrait_hlg.mov")
+    [clip] = library(folder).files
+    path = thumbnail(folder, clip)
+    picture = cv2.imread(path)
+    assert picture.shape == (320, 180, 3)  # Not larger than the clip.
+    # The proxy is converted from HDR in the same way.
+    make_proxies(folder, load_outings(folder).outings[0])
+    middle = frames(proxy_path(folder, clip), "rgb24")[60]
+    small = cv2.resize(picture, (64, 36), interpolation=cv2.INTER_AREA)[:, :, ::-1]
+    assert abs(small - middle).mean() < 6
+    made = path.stat().st_mtime_ns
+    assert thumbnail(folder, clip).stat().st_mtime_ns == made
+    path.unlink()
+    assert thumbnail(folder, clip).exists()
