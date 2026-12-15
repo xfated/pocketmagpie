@@ -624,6 +624,17 @@ No sizes are hard-coded. Source dimensions come from `library.json`; outputs com
 - At render time, in and out points are snapped to the source's frames, and cut points to the output frame grid.
 - Variable frame rate sources (iPhone, possibly GO Ultra) are rendered with explicit constant-frame-rate conversion.
 
+**Measured (task 4, December 2026).** Nine clips from an iPhone 17 Pro Max (iOS 26), 5 to 63 s long, with ffprobe 9.1. All nine are 4K at 30 fps:
+
+| Fact | iPhone 17 Pro Max |
+| --- | --- |
+| Stored picture | 3840×2160 with a rotation of −90°, so it displays as 2160×3840. Always apply the rotation before using width and height |
+| Start time | 0 for video and sound in every clip |
+| Frame spacing | Even (33.3 ms) in 6 clips. In the other 3, a few frames are 31.7 or 35.0 ms apart. The average frame rate then differs slightly from the nominal one, which marks the clip as variable |
+| Sound | Two tracks: AAC stereo, marked as default, and Apple spatial audio (`apple_apac`), which ffmpeg can't decode. Always choose a track that ffmpeg can decode |
+
+**Not verified:** no footage from the Pocket 4P or GO Ultra was available, so their start times and frame spacing are unknown. iPhone clips at 24, 60 or more fps, landscape clips and clips with a non-zero start time weren't available either. Synthetic fixtures cover the last two.
+
 **Test (task 10).** For each camera in the test set, the frame at time *t* in the proxy matches the frame at *t* in the original (compared by a small image difference at several times, including after 60 s).
 
 | Output | Rule (defaults, configurable) |
@@ -658,7 +669,7 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
 `rating` is set only by you (stars) or Claude (hero picks).
 
 **Slow-mo.**
-- **Verify in M0 (task 4):** whether the 4P writes slow-mo as true high-frame-rate files or as files already slowed to 24/30 fps, and what metadata marks them. The scan rule is written from that finding.
+- **Verify in M0 (task 4):** whether the 4P writes slow-mo as true high-frame-rate files or as files already slowed to 24/30 fps, and what metadata marks them. The scan rule is written from that finding. **Still open (December 2026):** there is no slow-mo footage from any camera yet. Until there is, the scan relies on the measured frame rate only.
 - Rule: the slowest allowed speed is output fps ÷ source fps. A 120 fps clip in a 30 fps output can go down to 0.25×; a 30 fps clip cannot be slowed. `edit speed` and the assembler refuse anything slower.
 
 ### 8.5 Song analysis
@@ -703,7 +714,8 @@ Times follow section 8.3. Crops are fractions of the source frame; `source` is `
 Colour profiles are declared, not guessed.
 
 - **Per-camera defaults** in `folder.json`, set once in the Settings screen, for example `{"dji-pocket-4p": "dlog", "iphone": "auto"}`.
-- **Metadata:** used when the file's metadata states the profile. **Verify in M0** what DJI writes for D-Log, D-Log 2 and normal colour.
+- **Metadata:** used when the file's metadata states the profile. **Verify in M0** what DJI writes for D-Log, D-Log 2 and normal colour. **Still open (December 2026):** there is no DJI footage yet, so DJI clips use the per-camera setting.
+- **iPhone, measured on nine iPhone 17 Pro Max clips:** HEVC Main 10, 10-bit, HLG (`arib-std-b67`) with BT.2020 colour, limited range, and Dolby Vision profile 8.4. The file states all of this, so `auto` can tell HDR from normal colour.
 - **Pixel check:** a low-contrast check only raises a warning ("this clip looks like log but is set to normal").
 
 **Chain** (task 5 verifies exact filters and writes the reference commands into this section):
