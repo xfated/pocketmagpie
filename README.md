@@ -666,7 +666,7 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
 ### 8.5 Song analysis
 
 - The song is copied into the outing's `audio/` folder. If the file is a video, its audio track is extracted into that folder instead, and the video is left unchanged.
-- beat_this gives beats and downbeats. numpy gives the energy per bar, ranked into low, mid and high bands, and the waveform peaks.
+- ffmpeg decodes the song to samples. beat_this gives beats and downbeats from those samples (`Audio2Beats`; it can't open audio files itself). numpy gives the energy per bar, ranked into low, mid and high bands, and the waveform peaks.
 - `downbeat_offset` in `outing.json` corrects a wrong bar start by whole beats.
 - Tests use three real songs of different styles (slow, steady pop, a song with tempo changes), with hand-marked downbeats.
 
