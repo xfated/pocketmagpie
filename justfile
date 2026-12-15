@@ -20,8 +20,9 @@ test:
     uv run --no-sync pytest -q --durations=5
 
 # Break the functions this branch changed, and show each break its new tests don't catch
-mutate base="origin/main":
+mutate base="origin/main" only=".":
     #!/usr/bin/env bash
+    # For a big change, name the functions: just mutate origin/main 'state (locked|recorded)$'
     # mutmut skips functions with decorators, so keep logic out of the pmag commands.
     set -euo pipefail
     # With -W, the diff has the whole of every function that changed.
@@ -32,7 +33,7 @@ mutate base="origin/main":
                 name = substr($0, RSTART, RLENGTH); sub(/.*def /, "", name); print file, name
             }' | sort -u
     }
-    functions=$(changed 'pocketmagpie/*.py' 'scripts/*.py' | awk '{ print $1 ".x*" $2 "__mutmut_*" }')
+    functions=$(changed 'pocketmagpie/*.py' 'scripts/*.py' | { grep -E '{{only}}' || true; } | awk '{ print $1 ".x*" $2 "__mutmut_*" }')
     tests=$(changed 'tests/*.py' | awk '$2 ~ /^test_/ { printf "%s%s", sep, $2; sep = " or " }')
     if [ -z "$functions" ] || [ -z "$tests" ]; then
         echo "No function or no test changed. (git add new files first.)"

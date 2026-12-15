@@ -19,7 +19,6 @@ CLIPS = Path(__file__).parent / "synthetic"
 
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     (tmp_path / "Trip").mkdir()
     return open_folder(tmp_path / "Trip")
 

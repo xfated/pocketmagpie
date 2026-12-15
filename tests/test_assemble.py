@@ -131,7 +131,6 @@ def test_shots_are_centred_and_used_once():
 
 
 def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     (tmp_path / "Trip").mkdir()
     folder = open_folder(tmp_path / "Trip")
     for name in ("variable_rate.mp4", "wide.mp4"):
@@ -178,7 +177,6 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
 
 
 def test_only_the_part_that_is_left_of_a_clip_is_used(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     (tmp_path / "Trip").mkdir()
     folder = open_folder(tmp_path / "Trip")
     clip = folder.root / "cut off.mp4"
@@ -211,7 +209,6 @@ def test_only_the_part_that_is_left_of_a_clip_is_used(tmp_path, monkeypatch):
 
 
 def test_one_command_makes_a_reel_and_changes_no_original(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     trip = tmp_path / "Trip"
     (trip / "day one").mkdir(parents=True)
     folder = open_folder(trip)
@@ -250,6 +247,13 @@ def test_one_command_makes_a_reel_and_changes_no_original(tmp_path, monkeypatch)
     assert pmag("make-reel", "--song", tune) == made
     assert len(runs) == 1  # The same song isn't analysed again.
     assert pipeline.status(folder).next is None
+    for options, steps in (
+        ([], ""),
+        (["--length", 9], "assemble draft"),
+        (["--song", tune], "song assemble draft"),
+    ):
+        would = pmag("make-reel", *options, "--dry-run")["would_run"]
+        assert " ".join(step.split()[-1] for step in would) == steps
     wrong = ["make-reel", "--formats", "sqare", "--length", "9"]
     assert "no format 'sqare'" in CliRunner().invoke(app, wrong).stderr
     assert pmag("make-reel") == made  # Keeps the song and settings.

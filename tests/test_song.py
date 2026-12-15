@@ -21,7 +21,6 @@ WEIGHTS = Path(torch.hub.get_dir(), "checkpoints/beat_this-final0.ckpt")
 
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     (tmp_path / "Trip").mkdir()
     folder = open_folder(tmp_path / "Trip")
     pipeline.scan(folder)

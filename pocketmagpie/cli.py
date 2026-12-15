@@ -1,7 +1,9 @@
 """The `pmag` command."""
 
 import json
+import shlex
 from importlib.metadata import version as package_version
+from itertools import takewhile
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -13,24 +15,38 @@ from pocketmagpie import pipeline
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import assemble as cut_reel
-from pocketmagpie.proxies import make_proxies
+from pocketmagpie.proxies import ProxiesResult, make_proxies
 from pocketmagpie.render import Rendered
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.song import add_song, analyse_song
-from pocketmagpie.state import StepStatus, UserError, active_folder, open_folder
+from pocketmagpie.state import (
+    Busy,
+    StepStatus,
+    UserError,
+    active_folder,
+    open_folder,
+    recorded,
+)
 from pocketmagpie.tools import open_in_chrome
 
 
 class Commands(TyperGroup):
-    """Prints a problem that the user can fix as one line instead of a traceback."""
+    """Logs each command, and prints a problem that the user can fix as one line."""
+
+    def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
+        ctx.obj = list(args)
+        return super().parse_args(ctx, args)
 
     def invoke(self, ctx: Any) -> Any:
-        try:
+        if "--help" in takewhile(lambda arg: arg != "--", ctx.obj):
             return super().invoke(ctx)
+        try:
+            with recorded(shlex.join(ctx.obj)):
+                return super().invoke(ctx)
         except (UserError, OSError) as error:
             typer.echo(error, err=True)
-            raise typer.Exit(1) from None
+            raise typer.Exit(getattr(error, "code", 1)) from None
 
 
 app = typer.Typer(cls=Commands, no_args_is_help=True)
@@ -62,6 +78,63 @@ def main(
 
 
 Json = Annotated[bool, typer.Option("--json", help="Print a short JSON result.")]
+DryRun = Annotated[
+    bool, typer.Option("--dry-run", help="Show what it would do, and change nothing.")
+]
+
+LIMIT = 8000  # Characters, about 2,000 tokens for Claude.
+
+
+def _print_json(result: dict[str, Any]) -> None:
+    """Print one line. Long lists are cut, and `left_out` says by how many."""
+    for name, value in result.items():
+        if isinstance(value, str) and len(value) > LIMIT // 8:
+            result = result | {name: f"{value[: LIMIT // 8]}…"}
+    left_out: dict[str, int] = {}
+    while len(text := json.dumps(result)) > LIMIT:
+        sizes = {
+            len(json.dumps(value)): name
+            for name, value in result.items()
+            if isinstance(value, list | dict) and len(value) and name != "left_out"
+        }
+        if not sizes:
+            break
+        name = sizes[max(sizes)]
+        items = result[name]
+        keep = len(items) // 2
+        left_out[name] = left_out.get(name, 0) + len(items) - keep
+        kept = (
+            dict(list(items.items())[:keep])
+            if isinstance(items, dict)
+            else items[:keep]
+        )
+        result = result | {name: kept, "left_out": left_out}
+    typer.echo(text)
+
+
+def _print_steps_to_run(
+    outings: list[str], names: list[str], as_json: bool, given: str | None = None
+) -> None:
+    """Show which of these steps have something to do.
+
+    `given` is the first step that a new song or setting in the command changes.
+    """
+    found = pipeline.status(active_folder())
+    steps = {name: step for name, step in found.steps.items() if name in names}
+    for outing in outings:
+        for name in names:
+            if name in found.outings[outing]:
+                step = found.outings[outing][name]
+                if step.status == "ready" and given in (name, *pipeline.NEEDS[name]):
+                    step = StepStatus(status="stale", reason="you gave new options")
+                    given = name  # The steps after it change too.
+                steps[f"{outing} {name}"] = step
+    waiting = {name: step for name, step in steps.items() if step.status != "ready"}
+    if as_json:
+        _print_json({"would_run": {k: v.model_dump() for k, v in waiting.items()}})
+        return
+    typer.echo("It would run:" if waiting else "Nothing would change.")
+    _print_steps(waiting, "  ")
 
 
 @app.command("open")
@@ -77,7 +150,10 @@ def active(as_json: Json = False) -> None:
 
 
 def _print_folder(root: Path, as_json: bool) -> None:
-    typer.echo(json.dumps({"active_folder": str(root)}) if as_json else root)
+    if as_json:
+        _print_json({"active_folder": str(root)})
+    else:
+        typer.echo(root)
 
 
 @app.command()
@@ -85,7 +161,7 @@ def status(as_json: Json = False) -> None:
     """Show the state of each step, and the next command to run."""
     result = pipeline.status(active_folder())
     if as_json:
-        typer.echo(result.model_dump_json())
+        _print_json(result.model_dump())
         return
     typer.echo(result.folder)
     _print_steps(result.steps, "  ")
@@ -102,11 +178,32 @@ def _print_steps(steps: dict[str, StepStatus], indent: str) -> None:
 
 
 @app.command()
-def scan(as_json: Json = False) -> None:
+def why(outing: str, step: str, as_json: Json = False) -> None:
+    """Explain the status of a step: what changed, when and by whom."""
+    found = pipeline.why(active_folder(), outing, step)
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    _print_steps({f"{found.outing} {step}": found}, "")
+    if found.ran_at:
+        typer.echo(f"  It last ran at {found.ran_at:%Y-%m-%d %H:%M} by {found.actor}.")
+    for cause in found.causes:
+        typer.echo(
+            f"  {cause.input} changed at {cause.at:%Y-%m-%d %H:%M} by {cause.actor}: "
+            f"pmag {cause.command}"
+            if cause.at
+            else f"  {cause.input} changed, but the log doesn't show how."
+        )
+
+
+@app.command()
+def scan(dry_run: DryRun = False, as_json: Json = False) -> None:
     """Index the files in the folder, and find the ones that moved."""
+    if dry_run:
+        return _print_steps_to_run([], ["scan", "outings"], as_json)
     result = pipeline.scan(active_folder())
     if as_json:
-        typer.echo(result.model_dump_json())
+        _print_json(result.model_dump())
         return
     typer.echo(
         f"{result.videos} videos, {result.photos} photos and {result.audio} audio files"
@@ -128,46 +225,58 @@ def show_outings(
         bool, typer.Option("--regroup", help="Show a new grouping from the start.")
     ] = False,
     yes: Annotated[bool, typer.Option("--yes", help="Save the new grouping.")] = False,
+    dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
     """Group the files into outings, or change the groups."""
     if context.invoked_subcommand:
+        if gap is not None or regroup or yes or dry_run or as_json:
+            command = context.invoked_subcommand
+            raise typer.BadParameter(f"put the options after {command}")
         return
     folder = active_folder()
     if regroup:
-        _print_outings(grouping.regroup(folder, gap, save=yes), as_json)
+        _print_outings(grouping.regroup(folder, gap, yes and not dry_run), as_json)
         if not yes and not as_json:
             typer.echo("Not saved. To save it, add --yes.")
     else:
-        _print_outings(grouping.update_outings(folder, gap), as_json)
+        _print_outings(grouping.update_outings(folder, gap, save=not dry_run), as_json)
 
 
 @outings.command()
-def rename(outing: str, label: str, as_json: Json = False) -> None:
+def rename(
+    outing: str, label: str, dry_run: DryRun = False, as_json: Json = False
+) -> None:
     """Change the label and the id of an outing."""
-    grouping.rename(active_folder(), outing, label)
-    _print_outings(grouping.load_outings(active_folder()), as_json)
+    found = grouping.rename(active_folder(), outing, label, save=not dry_run)
+    _print_outings(found, as_json)
 
 
 @outings.command()
-def merge(outing: str, others: list[str], as_json: Json = False) -> None:
+def merge(
+    outing: str, others: list[str], dry_run: DryRun = False, as_json: Json = False
+) -> None:
     """Put the files of other outings into this one."""
-    grouping.merge(active_folder(), outing, others)
-    _print_outings(grouping.load_outings(active_folder()), as_json)
+    found = grouping.merge(active_folder(), outing, others, save=not dry_run)
+    _print_outings(found, as_json)
 
 
 @outings.command()
-def split(outing: str, clip: str, as_json: Json = False) -> None:
+def split(
+    outing: str, clip: str, dry_run: DryRun = False, as_json: Json = False
+) -> None:
     """Start a new outing at this clip."""
-    grouping.split(active_folder(), outing, clip)
-    _print_outings(grouping.load_outings(active_folder()), as_json)
+    found = grouping.split(active_folder(), outing, clip, save=not dry_run)
+    _print_outings(found, as_json)
 
 
 @outings.command()
-def move(clip: str, outing: str, as_json: Json = False) -> None:
+def move(
+    clip: str, outing: str, dry_run: DryRun = False, as_json: Json = False
+) -> None:
     """Move one file to another outing, or to "ungrouped"."""
-    grouping.move(active_folder(), clip, outing)
-    _print_outings(grouping.load_outings(active_folder()), as_json)
+    found = grouping.move(active_folder(), clip, outing, save=not dry_run)
+    _print_outings(found, as_json)
 
 
 def _print_outings(found: grouping.Outings, as_json: bool) -> None:
@@ -176,34 +285,51 @@ def _print_outings(found: grouping.Outings, as_json: bool) -> None:
         for o in found.outings
     ]
     if as_json:
-        typer.echo(json.dumps({"outings": rows, "ungrouped": len(found.ungrouped)}))
+        _print_json({"outings": rows, "ungrouped": len(found.ungrouped)})
         return
     for row in rows:
         typer.echo("{id}  {date}  {files} files  {label}".format(**row).rstrip())
     typer.echo(f"{len(found.ungrouped)} ungrouped files")
 
 
-def _fail(problems: list[str]) -> None:
+def _fail(problems: dict[str, UserError]) -> None:
     if problems:
-        raise UserError("\n".join(problems))
+        busy = all(isinstance(error, Busy) for error in problems.values())
+        text = "\n".join(f"{outing}: {error}" for outing, error in problems.items())
+        raise (Busy if busy else UserError)(text)
 
 
 @app.command()
 def proxies(
     outing: Annotated[str | None, typer.Argument(help="All, if left out.")] = None,
+    dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
     """Make a small copy of each clip, which the other steps work with."""
     folder = active_folder()
     found = grouping.load_outings(folder)
-    results, problems = {}, []
-    for chosen in [found.find(outing)] if outing else found.outings:
+    results: dict[str, ProxiesResult] = {}
+    problems: dict[str, UserError] = {}
+    chosen_outings = [found.find(outing)] if outing else found.outings
+    if dry_run:
+        return _print_steps_to_run([o.id for o in chosen_outings], ["proxies"], as_json)
+    for chosen in chosen_outings:
         try:
             results[chosen.id] = make_proxies(folder, chosen)
         except UserError as error:  # Still do the other outings.
-            problems.append(f"{chosen.id}: {error}")
+            problems[chosen.id] = error
     if as_json:
-        typer.echo(json.dumps({id: r.model_dump() for id, r in results.items()}))
+        _print_json(
+            {
+                "ready": {id: result.ready for id, result in results.items()},
+                "made": sum(result.made for result in results.values()),
+                "warnings": [
+                    f"{id}: {warning}"
+                    for id, result in results.items()
+                    for warning in result.warnings
+                ],
+            }
+        )
         return _fail(problems)
     for name, result in results.items():
         typer.echo(f"{name}  {result.ready} proxies ({result.made} new)")
@@ -213,10 +339,12 @@ def proxies(
 
 
 @app.command()
-def analyse(outing: str, as_json: Json = False) -> None:
+def analyse(outing: str, dry_run: DryRun = False, as_json: Json = False) -> None:
     """Find the best moments of each clip."""
     folder = active_folder()
     chosen = grouping.load_outings(folder).find(outing)
+    if dry_run:
+        return _print_steps_to_run([chosen.id], ["analyse"], as_json)
     _print_shots(find_shots(folder, chosen).shots[:20], as_json)
 
 
@@ -234,7 +362,7 @@ def shots(
 
 def _print_shots(shots: list[Shot], as_json: bool) -> None:
     if as_json:
-        typer.echo(json.dumps([shot.model_dump() for shot in shots]))
+        _print_json({"shots": [shot.model_dump() for shot in shots]})
         return
     for shot in shots:
         scores = " ".join(f"{k} {v:.2f}" for k, v in shot.scores.model_dump().items())
@@ -253,35 +381,41 @@ def song(
         int | None,
         typer.Option(min=-16, max=16, help="Beats to move the start of every bar by."),
     ] = None,
+    dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
     """Copy a song into the outing, and find its beats and bars."""
     folder = active_folder()
     chosen = grouping.load_outings(folder).find(outing)
+    if dry_run:
+        given = "song" if file or downbeat_offset is not None else None
+        return _print_steps_to_run([chosen.id], ["song"], as_json, given)
     if file:
         add_song(folder, chosen, file)
     if downbeat_offset is not None:
-        settings = grouping.outing_settings(folder, chosen)
-        settings.song.downbeat_offset = downbeat_offset
-        settings.save(grouping.outing_folder(folder, chosen) / "outing.json")
+        changes = {"song": {"downbeat_offset": downbeat_offset}}
+        grouping.change_settings(folder, chosen, changes)
     found = analyse_song(folder, chosen)
     bands = " ".join(bar.band for bar in found.bars)
     if as_json:
         counts = {"beats": len(found.beats), "bars": len(found.bars)}
-        typer.echo(json.dumps({"duration": found.duration, **counts, "bands": bands}))
+        _print_json({"duration": found.duration, **counts, "bands": bands})
         return
     typer.echo(f"{found.duration:.1f} s, {len(found.beats)} beats, bars: {bands}")
 
 
 @app.command()
-def assemble(outing: str, as_json: Json = False) -> None:
+def assemble(outing: str, dry_run: DryRun = False, as_json: Json = False) -> None:
     """Cut the reel: choose a shot for each part of the song."""
     folder = active_folder()
-    cut = cut_reel(folder, grouping.load_outings(folder).find(outing))
+    chosen = grouping.load_outings(folder).find(outing)
+    if dry_run:
+        return _print_steps_to_run([chosen.id], ["assemble"], as_json)
+    cut = cut_reel(folder, chosen)
     length = sum(clip.out - clip.in_ for clip in cut.clips)
     if as_json:
         counts = {"revision": cut.revision, "clips": len(cut.clips)}
-        typer.echo(json.dumps({**counts, "length": round(length, 3)}))
+        _print_json({**counts, "length": round(length, 3)})
         return
     for clip in cut.clips:
         times = f"{clip.in_:.2f}-{clip.out:.2f} s"
@@ -311,17 +445,21 @@ def render(
     final: Annotated[
         bool, typer.Option("--final/--draft", help="Full quality, into Exports.")
     ] = False,
+    dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
     """Make the video of the reel: a quick draft, or the final one."""
     folder = active_folder()
     chosen = grouping.load_outings(folder).find(outing)
+    if dry_run:
+        kind = "final" if final else "draft"
+        return _print_steps_to_run([chosen.id], [kind], as_json)
     _print_videos(render_reel(folder, chosen, final=final), as_json)
 
 
 def _print_videos(result: Rendered, as_json: bool) -> None:
     if as_json:
-        typer.echo(result.model_dump_json())
+        _print_json(result.model_dump())
         return
     for line in [*result.warnings, *result.files]:
         typer.echo(line)
@@ -341,9 +479,18 @@ def make_reel(
     formats: Annotated[
         str | None, typer.Option(help="Names from the presets, with commas between.")
     ] = None,
+    dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
     """Run every step from the clips and a song to a draft."""
+    if dry_run:
+        folder = active_folder()
+        grouped = (folder.state / "outings.json").exists()
+        chosen = [grouping.load_outings(folder).find(outing).id] if grouped else []
+        steps = ["scan", "outings", *pipeline.NEEDS]
+        steps.remove("final")
+        given = "song" if song else "assemble" if length or formats else None
+        return _print_steps_to_run(chosen, steps, as_json, given)
     result = pipeline.make_reel(
         active_folder(),
         outing,
@@ -367,7 +514,10 @@ def contact_sheet(
     folder = active_folder()
     chosen = grouping.load_outings(folder).find(outing)
     path = make_sheet(folder, chosen, top=top, draft=draft)
-    typer.echo(json.dumps({"file": str(path)}) if as_json else path)
+    if as_json:
+        _print_json({"file": str(path)})
+    else:
+        typer.echo(path)
 
 
 @models.command()

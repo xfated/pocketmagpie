@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from datetime import date as Date
 from itertools import chain, count
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -20,7 +20,10 @@ from pocketmagpie.state import (
     UserError,
     fingerprint,
     folder_settings,
-    refuse_links,
+    locked,
+    merge_settings,
+    names_lock,
+    note_change,
 )
 
 GAP_HOURS = 3
@@ -119,6 +122,18 @@ def outing_settings(folder: Folder, outing: Outing) -> OutingSettings:
     return OutingSettings.load(path) if path.exists() else OutingSettings()
 
 
+def change_settings(folder: Folder, outing: Outing, changes: dict[str, Any]) -> None:
+    """Change these settings, such as `{"song": {"start": 5}}`, and keep the others."""
+    place = outing_folder(folder, outing)
+    with locked(place / "stamps/edit.lock"):
+        old = outing_settings(folder, outing)
+        new = OutingSettings.model_validate(merge_settings(old.model_dump(), changes))
+        new.save(place / "outing.json")
+        for name in OutingSettings.model_fields:
+            if getattr(new, name) != getattr(old, name):
+                note_change(place / f"settings.{name}")
+
+
 def load_outings(folder: Folder) -> Outings:
     path = folder.state / "outings.json"
     if not path.exists():
@@ -133,15 +148,23 @@ def outings_step(folder: Folder) -> Step:
     return Step("outings", folder.state / "stamps", inputs)
 
 
-def update_outings(folder: Folder, gap_hours: float | None = None) -> Outings:
+def update_outings(
+    folder: Folder, gap_hours: float | None = None, save: bool = True
+) -> Outings:
     """Group the files. If they are grouped already, only add new and moved files."""
-    exists = (folder.state / "outings.json").exists()
-    outings = load_outings(folder) if exists else None
-    if not outings or not outings.entries():
-        hours = GAP_HOURS if gap_hours is None else gap_hours
-        return _save(folder, _propose(folder, hours, names=[]))
-    if gap_hours is not None:
-        raise UserError("The files are grouped already. Fix: add --regroup")
+    with locked(outings_step(folder).lock):
+        exists = (folder.state / "outings.json").exists()
+        outings = load_outings(folder) if exists else None
+        if not outings or not outings.entries():
+            hours = GAP_HOURS if gap_hours is None else gap_hours
+            return _save(folder, _propose(folder, hours, names=[]), save)
+        if gap_hours is not None:
+            raise UserError("The files are grouped already. Fix: add --regroup")
+        _add_new_files(folder, outings)
+        return _save(folder, outings, save)
+
+
+def _add_new_files(folder: Folder, outings: Outings) -> None:
     files, times = _files(folder), capture_times(folder)
     for entry in outings.entries():
         if entry.id in files:
@@ -168,79 +191,90 @@ def update_outings(folder: Folder, gap_hours: float | None = None) -> Outings:
     outings.ungrouped += [
         Entry(id=file.id, path=file.path) for file in new if file.id not in known
     ]
-    return _save(folder, outings)
 
 
 def regroup(folder: Folder, gap_hours: float | None, save: bool) -> Outings:
     """Group from the start. An outing that starts with the same file keeps its name."""
-    current = load_outings(folder)
-    hours = current.gap_hours if gap_hours is None else gap_hours
-    proposed = _propose(folder, hours, current.outings)
-    return _save(folder, proposed) if save else proposed
+    with locked(outings_step(folder).lock):
+        current = load_outings(folder)
+        hours = current.gap_hours if gap_hours is None else gap_hours
+        return _save(folder, _propose(folder, hours, current.outings), save)
 
 
-def rename(folder: Folder, name: str, label: str) -> Outing:
-    outings = load_outings(folder)
-    outing = outings.find(name)
-    old = outing_folder(folder, outing)
-    used = _used_ids(folder, outings.outings) - {outing.id}
-    outing.id = _free_id(_slug(label), used)
-    if old.exists():
-        refuse_links(old)
-        old.rename(outing_folder(folder, outing))
-    outing.label = label
-    _save(folder, outings)
-    return outing
+def rename(folder: Folder, name: str, label: str, save: bool = True) -> Outings:
+    with locked(outings_step(folder).lock):
+        outings = load_outings(folder)
+        outing = outings.find(name)
+        old = outing_folder(folder, outing)
+        used = _used_ids(folder, outings.outings) - {outing.id}
+        outing.id = _free_id(_slug(label), used)
+        outing.label = label
+        if not save or outing.id == old.name:
+            return _save(folder, outings, save)
+        # Nothing may work in the folder while it gets its new name, or start to.
+        with (
+            locked(old / "stamps/edit.lock"),
+            locked(old / "stamps/video.lock"),
+            locked(names_lock(folder.state)),
+        ):
+            old.rename(outing_folder(folder, outing))
+            found = _save(folder, outings, save)
+        note_change(old)  # `why` follows the old name.
+        note_change(outing_folder(folder, outing))
+        return found
 
 
-def merge(folder: Folder, name: str, others: list[str]) -> Outing:
-    outings = load_outings(folder)
-    outing = outings.find(name)
-    for other in [outings.find(other) for other in others]:
-        if other is outing or other not in outings.outings:
-            raise UserError(f"{other.id} is named twice. Fix: name each outing once.")
-        outing.files += other.files
-        outings.outings.remove(other)
-    _tidy(outing, capture_times(folder))
-    _save(folder, outings)
-    return outing
+def merge(folder: Folder, name: str, others: list[str], save: bool = True) -> Outings:
+    with locked(outings_step(folder).lock):
+        outings = load_outings(folder)
+        outing = outings.find(name)
+        for other in [outings.find(other) for other in others]:
+            if other is outing or other not in outings.outings:
+                raise UserError(
+                    f"{other.id} is named twice. Fix: name each outing once."
+                )
+            outing.files += other.files
+            outings.outings.remove(other)
+        _tidy(outing, capture_times(folder))
+        return _save(folder, outings, save)
 
 
-def split(folder: Folder, name: str, first: str) -> Outing:
+def split(folder: Folder, name: str, first: str, save: bool = True) -> Outings:
     """Move this file and the later ones to a new outing."""
-    outings = load_outings(folder)
-    outing = outings.find(name)
-    place = outing.files.index(_find_entry(folder, outing.files, first))
-    if place == 0:
-        raise UserError(
-            f"{first} is the first file of {outing.id}. Choose a later one."
-        )
-    new = Outing(id="new", label="", date=outing.date, files=outing.files[place:])
-    _tidy(new, capture_times(folder))
-    new.id = _free_id(str(new.date), _used_ids(folder, outings.outings))
-    del outing.files[place:]
-    outings.outings.append(new)
-    _save(folder, outings)
-    return new
+    with locked(outings_step(folder).lock):
+        outings = load_outings(folder)
+        outing = outings.find(name)
+        place = outing.files.index(_find_entry(folder, outing.files, first))
+        if place == 0:
+            raise UserError(
+                f"{first} is the first file of {outing.id}. Choose a later one."
+            )
+        new = Outing(id="new", label="", date=outing.date, files=outing.files[place:])
+        _tidy(new, capture_times(folder))
+        new.id = _free_id(str(new.date), _used_ids(folder, outings.outings))
+        del outing.files[place:]
+        outings.outings.append(new)
+        return _save(folder, outings, save)
 
 
-def move(folder: Folder, file: str, target: str) -> None:
-    outings = load_outings(folder)
-    to = None if target == "ungrouped" else outings.find(target)
-    entry = _find_entry(folder, outings.entries(), file)
-    if entry in outings.ungrouped:
-        outings.ungrouped.remove(entry)
-    for outing in list(outings.outings):
-        if entry in outing.files:
-            outing.files.remove(entry)
-            if not outing.files and outing is not to:
-                outings.outings.remove(outing)
-    if to:
-        to.files.append(entry)
-        _tidy(to, capture_times(folder))
-    else:
-        outings.ungrouped.append(entry)
-    _save(folder, outings)
+def move(folder: Folder, file: str, target: str, save: bool = True) -> Outings:
+    with locked(outings_step(folder).lock):
+        outings = load_outings(folder)
+        to = None if target == "ungrouped" else outings.find(target)
+        entry = _find_entry(folder, outings.entries(), file)
+        if entry in outings.ungrouped:
+            outings.ungrouped.remove(entry)
+        for outing in list(outings.outings):
+            if entry in outing.files:
+                outing.files.remove(entry)
+                if not outing.files and outing is not to:
+                    outings.outings.remove(outing)
+        if to:
+            to.files.append(entry)
+            _tidy(to, capture_times(folder))
+        else:
+            outings.ungrouped.append(entry)
+        return _save(folder, outings, save)
 
 
 def _propose(folder: Folder, gap_hours: float, names: list[Outing]) -> Outings:
@@ -272,8 +306,8 @@ def _propose(folder: Folder, gap_hours: float, names: list[Outing]) -> Outings:
     return Outings(gap_hours=gap_hours, outings=outings, ungrouped=ungrouped)
 
 
-def _save(folder: Folder, outings: Outings) -> Outings:
-    """Save valid outings in the order they were shot."""
+def _save(folder: Folder, outings: Outings, save: bool) -> Outings:
+    """Check the outings, and save them in the order they were shot."""
     by_time = _by_time(capture_times(folder))
     valid = Outings(
         gap_hours=outings.gap_hours,
@@ -286,10 +320,14 @@ def _save(folder: Folder, outings: Outings) -> Outings:
 
     def work() -> tuple[Outings, list[Path]]:
         path = folder.state / "outings.json"
+        before = load_outings(folder).outings if path.exists() else []
         valid.save(path)
+        for outing in valid.outings:
+            if outing.files not in [old.files for old in before]:
+                note_change(outing_folder(folder, outing) / "files")
         return valid, [path]
 
-    return outings_step(folder).run(work)
+    return outings_step(folder).run(work) if save else valid
 
 
 def _tidy(outing: Outing, times: dict[str, datetime]) -> None:

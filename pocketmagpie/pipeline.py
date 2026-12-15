@@ -1,13 +1,15 @@
 """The steps from a folder of clips to a reel, in order."""
 
+import re
+from datetime import datetime
 from pathlib import Path
 
 from pocketmagpie.analyse import analyse, analyse_step
 from pocketmagpie.assemble import assemble, assemble_step
 from pocketmagpie.outings import (
+    Outing,
+    change_settings,
     load_outings,
-    outing_folder,
-    outing_settings,
     outings_step,
     update_outings,
 )
@@ -16,7 +18,15 @@ from pocketmagpie.render import Rendered, check_formats, render, render_step
 from pocketmagpie.scan import ScanResult, scan_step
 from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.song import add_song, analyse_song, song_step
-from pocketmagpie.state import Folder, State, StepStatus
+from pocketmagpie.state import (
+    Activity,
+    Folder,
+    State,
+    Step,
+    StepStatus,
+    UserError,
+    activities,
+)
 
 
 class Status(State):
@@ -48,10 +58,8 @@ def make_reel(
     outing = update_outings(folder).find(name)
     if song:
         add_song(folder, outing, song)
-    settings = outing_settings(folder, outing)
-    settings.length = length or settings.length
-    settings.formats = formats or settings.formats
-    settings.save(outing_folder(folder, outing) / "outing.json")
+    given = {"length": length, "formats": formats}
+    change_settings(folder, outing, {k: v for k, v in given.items() if v})
     if song_step(folder, outing).status(needs={}).status != "ready":
         analyse_song(folder, outing)
     proxies = make_proxies(folder, outing)
@@ -65,6 +73,27 @@ def make_reel(
     return Rendered(files=draft.files, warnings=warnings)
 
 
+def _steps(folder: Folder, outing: Outing) -> dict[str, Step]:
+    return {
+        "proxies": proxies_step(folder, outing),
+        "analyse": analyse_step(folder, outing),
+        "song": song_step(folder, outing),
+        "assemble": assemble_step(folder, outing),
+        "draft": render_step(folder, outing, final=False),
+        "final": render_step(folder, outing, final=True),
+    }
+
+
+NEEDS = {
+    "proxies": ["outings"],
+    "analyse": ["proxies"],
+    "song": [],
+    "assemble": ["analyse", "song"],
+    "draft": ["assemble"],
+    "final": ["assemble"],
+}
+
+
 def status(folder: Folder) -> Status:
     steps = {"scan": scan_step(folder).status(needs={})}
     steps["outings"] = outings_step(folder).status(needs={"scan": steps["scan"]})
@@ -72,24 +101,17 @@ def status(folder: Folder) -> Status:
     outings = {}
     if (folder.state / "outings.json").exists():
         for outing in load_outings(folder).outings:
-            needs = {"outings": steps["outings"]}
-            made = proxies_step(folder, outing).status(needs)
-            needs = {
-                "analyse": analyse_step(folder, outing).status({"proxies": made}),
-                "song": song_step(folder, outing).status(needs={}),
-            }
-            cut = assemble_step(folder, outing).status(needs)
-            outings[outing.id] = {"proxies": made, **needs, "assemble": cut}
-            for name in ("draft", "final"):
-                video = render_step(folder, outing, final=name == "final")
-                outings[outing.id][name] = video.status({"assemble": cut})
-            for name, step in outings[outing.id].items():
-                new_song = name == "song" and step.status == "missing"
+            found = dict(steps)
+            for name, step in _steps(folder, outing).items():
+                found[name] = step.status({need: found[need] for need in NEEDS[name]})
+            outings[outing.id] = {name: found[name] for name in NEEDS}
+            for name, state in outings[outing.id].items():
+                new_song = name == "song" and state.status == "missing"
                 file = " <file>" if new_song else ""
                 if name == "draft":
-                    commands[f"pmag render {outing.id}"] = step
+                    commands[f"pmag render {outing.id}"] = state
                 elif name != "final":  # Only made when you ask for it.
-                    commands[f"pmag {name} {outing.id}{file}"] = step
+                    commands[f"pmag {name} {outing.id}{file}"] = state
     waiting = (name for name, step in commands.items() if step.status != "ready")
     return Status(
         folder=str(folder.root),
@@ -97,3 +119,73 @@ def status(folder: Folder) -> Status:
         outings=outings,
         next=next(waiting, None),
     )
+
+
+class Cause(State):
+    """The last change of an input since the step ran. The rest is null if the log
+    doesn't show one."""
+
+    input: str
+    at: datetime | None = None
+    actor: str | None = None
+    command: str | None = None
+
+
+class Why(StepStatus):
+    outing: str
+    step: str
+    ran_at: datetime | None
+    actor: str | None
+    causes: list[Cause]
+
+
+def why(folder: Folder, name: str, step: str) -> Why:
+    """Why a step has its status: what changed since it ran, when and by whom."""
+    outing = load_outings(folder).find(name)
+    steps = {"scan": scan_step(folder), "outings": outings_step(folder)}
+    steps |= _steps(folder, outing)
+    if step not in steps:
+        raise UserError(f"No step {step!r}. Choose from: {', '.join(steps)}")
+    found = status(folder)
+    state = (found.steps | found.outings[outing.id])[step]
+    stamp = steps[step].stamp()
+    log = activities(folder)
+    return Why(
+        **state.model_dump(),
+        outing=outing.id,
+        step=step,
+        ran_at=stamp.ran_at if stamp else None,
+        actor=stamp.actor if stamp else None,
+        causes=[
+            # No command changes the files that a scan finds.
+            Cause(input=changed)
+            if step == "scan"
+            else _cause(log, outing.id, changed, stamp.ran_at)
+            for changed in steps[step].changes(stamp)
+        ]
+        if stamp
+        else [],
+    )
+
+
+def _cause(log: list[Activity], outing: str, input: str, since: datetime) -> Cause:
+    place = f"outings/{outing}"
+    # Inputs that have another name in the log.
+    logged = {
+        "files": "library.json",
+        "revision": "edits/head.json",
+        "song.downbeat_offset": "settings.song",
+        "clips": "files",
+    }.get(input, "files" if re.fullmatch("c[0-9]+", input) else input)
+    found = Cause(input=input)
+    for entry in log[::-1]:
+        for name in (logged, f"{place}/{logged}"):
+            at = entry.changed.get(name)
+            if at and at > (found.at or since):
+                found = Cause(
+                    input=input, at=at, actor=entry.actor, command=entry.command
+                )
+        match [*entry.changed][-2:]:
+            case [old, new] if new == place:  # The last two changes of a rename.
+                place = old
+    return found

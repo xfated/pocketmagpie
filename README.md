@@ -279,12 +279,12 @@ The command is `pmag` (short for PocketMagpie); `pocketmagpie` works too.
 
 Conventions for every command:
 
-- `--json` prints a compact machine-readable result (counts, ids, paths, warnings), never whole data files. Output size is capped and tested.
-- `--dry-run` shows what would happen without doing it.
+- `--json` prints one object with a compact result (counts, ids, paths, warnings), never whole data files. Output over 8,000 characters (about 2,000 tokens) is cut: long texts and the longest lists get shorter, and `left_out` says by how many items.
+- `--dry-run`, on every command that runs a step or changes outings, shows the steps that would run and why, or the new grouping, without doing it.
 - Commands are idempotent: running one again skips work whose inputs have not changed.
-- Clear exit codes and one-line errors with a suggested fix.
+- One-line errors with a suggested fix, and these exit codes: 0 done, 1 a problem, 2 wrong usage, 3 busy (another command is working on the same thing, so try again).
 - Long jobs print progress and can be cancelled; the UI shows the same progress.
-- Every command records itself in `activity.jsonl` with its actor (`you-ui`, `you-terminal`, `claude`), taken from `PMAG_ACTOR` (default `you-terminal`; the UI server sets `you-ui`; `pmag chat` sets `claude`).
+- Every command records itself in `activity.jsonl` with its actor (`you-ui`, `you-terminal`, `claude`), taken from `PMAG_ACTOR` (default `you-terminal`; the UI server sets `you-ui`; `pmag chat` sets `claude`). Any other actor is refused. A line has the start time, the seconds it took, the actor, the command, the state files and settings it changed and when, and `ok` or the error. It goes to the folder that was active when the command started. Changes in the UI are logged as the matching command.
 - All state files are written atomically (write to a temporary file, then rename).
 
 ### 3.6 The UI
@@ -383,7 +383,7 @@ Steps depend on each other:
 Staleness is tracked per file where it matters. Adding one clip makes only that clip's proxy and analysis stale.
 
 - `pmag status --json` returns each outing's step statuses, the reason for any that are not `ready`, and one `next` command. The UI's pipeline strip and the editor session both read this; neither guesses.
-- `pmag why <outing> <step>` explains a status. For example, `assemble: stale — settings.pacing changed at 10:31 by claude (edit pace high "1 beat")`. It is built from the stamps and `activity.jsonl`.
+- `pmag why <outing> <step>` explains a status. For example, `assemble: stale — settings.pacing changed at 10:31 by claude (edit pace high "1 beat")`. It is built from the stamps and `activity.jsonl`: for each changed input, the last command since the step ran that changed it. It follows an outing that got a new name. For a change that the log doesn't show, such as a file edited by hand, it says so.
 - Nothing stores "the outing is at stage X", so status cannot drift from what is on disk.
 
 **2. Explicit state machines, for things that really have states.**
@@ -508,7 +508,7 @@ sheets/                         contact sheets copied here by pmag (cache)
 ### 4.5 You and Claude together
 
 - You can work in the UI while an editor session is open. Both go through the same engine and files.
-- Each command takes a short lock on the outing it changes; the second caller waits or reports "busy".
+- Each command locks what it changes; the second caller waits 5 seconds, then reports "busy". An outing has two locks (`stamps/edit.lock` and `stamps/video.lock`), so you can still change settings or the cut while proxies, analysis or a render run. Grouping has one lock for the folder. A lock is free again when its program ends, even after a crash.
 - The Activity screen shows who did what. Every edit can be undone through revisions.
 - Pending approvals appear on the Home screen.
 - The UI refreshes when a command finishes, whoever ran it.
