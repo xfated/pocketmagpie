@@ -3,7 +3,7 @@
 import json
 import sys
 from importlib.resources import files
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import Field, ValidationError
 
@@ -58,6 +58,23 @@ class Presets(State):
     formats: dict[Annotated[str, Field(pattern="^[a-z0-9_]{1,40}$")], Format]
     audio: Audio
     defaults: Defaults
+
+
+def vibes() -> dict[str, dict[str, Any]]:
+    """The outing settings that each vibe fills in."""
+    built_in = json.loads(files("pocketmagpie").joinpath("vibes.json").read_bytes())
+    return merge_settings(built_in, config().vibes)
+
+
+def with_vibe(changes: dict[str, Any]) -> dict[str, Any]:
+    """Add the settings of the vibe in these changes. The changes win."""
+    vibe = changes.get("vibe")
+    if not vibe:
+        return changes
+    known = vibes()
+    if vibe not in known:
+        raise UserError(f"No vibe {vibe!r}. Choose from: {', '.join(known)}")
+    return merge_settings(known[vibe], changes)
 
 
 def presets(folder: Folder) -> Presets:

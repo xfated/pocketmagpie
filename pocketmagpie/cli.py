@@ -16,6 +16,7 @@ from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.machines import answer
+from pocketmagpie.presets import vibes
 from pocketmagpie.proxies import ProxiesResult, make_proxies
 from pocketmagpie.render import Rendered
 from pocketmagpie.render import render as render_reel
@@ -26,6 +27,7 @@ from pocketmagpie.state import (
     StepStatus,
     UserError,
     active_folder,
+    merge_settings,
     open_folder,
     recorded,
 )
@@ -414,6 +416,62 @@ def song(
     typer.echo(f"{found.duration:.1f} s, {len(found.beats)} beats, bars: {bands}")
 
 
+@app.command("set")
+def set_(
+    outing: str,
+    changes: Annotated[
+        list[str] | None,
+        typer.Argument(
+            metavar="[key=value]...",
+            help="Such as vibe=calm length=20 pacing.high='1 beat' formats=square. "
+            "Shows the settings, if left out.",
+        ),
+    ] = None,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Change settings. The reel is cut again if it would be cut differently."""
+    folder = active_folder()
+    chosen = grouping.load_outings(folder).find(outing)
+    if changes:
+        wanted = _parse_settings(changes)
+        found, cut = pipeline.set_settings(folder, chosen, wanted, save=not dry_run)
+    else:
+        found, cut = grouping.outing_settings(folder, chosen), None
+    names = list(vibes())
+    if as_json:
+        revision = cut and cut.revision
+        _print_json(
+            {"settings": found.model_dump(), "revision": revision, "vibes": names}
+        )
+        return
+    for name, value in found.model_dump().items():
+        if isinstance(value, dict):
+            for key, part in value.items():
+                typer.echo(f"{name}.{key} = {part}")
+        else:
+            typer.echo(f"{name} = {value}")
+    typer.echo(f"Vibes: {', '.join(names)}")
+    if cut:
+        typer.echo(f"Cut again: revision {cut.revision}.")
+
+
+def _parse_settings(changes: list[str]) -> dict[str, Any]:
+    """Turn `song.start=5` into `{"song": {"start": "5"}}`."""
+    found: dict[str, Any] = {}
+    for change in changes:
+        key, equals, text = change.partition("=")
+        if not equals:
+            raise UserError(f"{change!r} has no value. Fix: write {change}=<value>")
+        value: Any = None if text == "null" else text
+        if key == "formats" and value:
+            value = text.replace(",", " ").split()
+        for part in key.split(".")[::-1]:
+            value = {part: value}
+        found = merge_settings(found, value)
+    return found
+
+
 @app.command()
 def assemble(outing: str, dry_run: DryRun = False, as_json: Json = False) -> None:
     """Cut the reel: choose a shot for each part of the song."""
@@ -497,6 +555,9 @@ def make_reel(
     song: Annotated[
         Path | None, typer.Option(help="An audio file, or a video with sound.")
     ] = None,
+    vibe: Annotated[
+        str | None, typer.Option(help="Such as calm. See: pmag set <outing>")
+    ] = None,
     length: Annotated[
         float | None, typer.Option(min=1, max=3600, help="Seconds.")
     ] = None,
@@ -513,12 +574,13 @@ def make_reel(
         chosen = [grouping.load_outings(folder).find(outing).id] if grouped else []
         steps = ["scan", "outings", *pipeline.NEEDS]
         steps.remove("final")
-        given = "song" if song else "assemble" if length or formats else None
+        given = "song" if song else "assemble" if vibe or length or formats else None
         return _print_steps_to_run(chosen, steps, as_json, given)
     result = pipeline.make_reel(
         active_folder(),
         outing,
         song=song,
+        vibe=vibe,
         length=length,
         formats=formats.replace(",", " ").split() if formats else None,
     )

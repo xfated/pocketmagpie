@@ -96,7 +96,7 @@ The **active folder** is the folder of videos you are working on, for example `~
   10. render      drafts from proxies, finals from originals per format   app
 ```
 
-The whole chain runs with one command: `pmag make-reel ocean-beach --song ~/Music/song.mp3 --length 30 --vibe calm`. It is a plain Python function that calls each step in order; every step skips work whose inputs have not changed. (`--vibe` comes with the vibe presets.)
+The whole chain runs with one command: `pmag make-reel ocean-beach --song ~/Music/song.mp3 --length 30 --vibe calm`. It is a plain Python function that calls each step in order; every step skips work whose inputs have not changed.
 
 ### 2.3 Outings are virtual
 
@@ -177,7 +177,7 @@ All choices live in the outing's `outing.json` and are editable in the Outing sc
 - **Energy bands, not named sections.** The song analysis labels each bar low, mid or high energy; pacing and slow-mo rules key off those bands. There are no "drop" or "chorus" labels to get wrong.
 - **Pacing** is `1 beat` to `3 beats`, or `1 bar` to `8 bars`. `length` is 30 s unless you change it, or less if the song ends sooner.
 - **Look:** `preset` is `muted_film`, `warm_film` or `null`. `fade_out` is in seconds.
-- **Vibe presets** (calm, upbeat, cinematic, nostalgic…) are named bundles of the settings above, defined in `pocketmagpie/vibes.json`. Picking a vibe fills the settings; you can then change any of them.
+- **Vibe presets** (calm, upbeat, cinematic, nostalgic…) are named bundles of the settings above, defined in `pocketmagpie/vibes.json`. Picking a vibe fills the settings; you can then change any of them. Add your own, or change these, under `vibes` in `~/.pocketmagpie/config.json`.
 - **Formats:** pick one or more output formats in the UI (checkboxes). The app frames and renders every format from the same edit.
 - Changing a setting and pressing **Re-assemble** rebuilds the cut in seconds, with no AI involved. Pinned clips are kept (section 3.4).
 - After shot-size tags exist (later), a `shot_mix` setting balances wide, medium and close shots; it is not in M1.
@@ -263,7 +263,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag song <outing> [<file>] [--downbeat-offset 0]` | Copy the song into the outing (or extract it, if the file is a video) and analyse it |
 | `pmag shots <outing> [--top 20] [--filter …]` | Compact shot list |
 | `pmag contact-sheet <outing> [--top 20 \| --draft]` | Make one numbered thumbnail image; prints its path |
-| `pmag set <outing> key=value …` | Change outing settings |
+| `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat"`, or show them. `null` clears a setting, and commas separate formats. With `--dry-run`, it shows what they would become |
 | `pmag assemble <outing> [--alternatives 3]` | Build the cut from settings |
 | `pmag edit …` | Edit commands (section 3.4) |
 | `pmag review-pack <outing>` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |

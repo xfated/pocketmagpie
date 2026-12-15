@@ -167,11 +167,17 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
         "changed: settings.length, settings.pacing, settings.song",
     )
     assert "Revision 2: " in pmag("assemble").stdout
+    for change, revision in {"look.strength=0": None, "length=5.0": None}.items():
+        shown = json.loads(pmag("set", change, "--json").stdout)
+        assert shown["revision"] == revision, change
     cut = load_revision(folder, outing)
     assert (cut.revision, cut.parent, cut.settings.length) == (2, 1, 5)
     edits = folder.state / "outings/day/edits"
     (edits / "a/r0002.json").rename(edits / "a/r0001 copy.json")
     assert "Revision 2: " in pmag("assemble").stdout  # The broken one was deleted.
+    shown = json.loads(pmag("set", "song.downbeat_offset=1", "--json").stdout)
+    assert (shown["revision"], shown["settings"]["look"]["strength"]) == (3, 0)
+    assert pipeline.status(folder).next == "pmag render day"
     (edits / "head.json").unlink()
     assert pipeline.status(folder).next == "pmag assemble day"
 

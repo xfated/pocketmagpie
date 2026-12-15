@@ -4,17 +4,22 @@ import re
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from pocketmagpie.analyse import analyse, analyse_step
-from pocketmagpie.assemble import assemble, assemble_step
+from pocketmagpie.assemble import Revision, assemble, assemble_step
 from pocketmagpie.machines import JOB, Approval, Job, approvals, last_job
 from pocketmagpie.outings import (
     Outing,
+    OutingSettings,
     change_settings,
     load_outings,
+    outing_folder,
+    outing_settings,
     outings_step,
     update_outings,
 )
+from pocketmagpie.presets import with_vibe
 from pocketmagpie.proxies import make_proxies, proxies_step
 from pocketmagpie.render import Rendered, check_formats, render, render_step
 from pocketmagpie.scan import ScanResult, scan_step
@@ -29,6 +34,7 @@ from pocketmagpie.state import (
     UserError,
     activities,
     fingerprint,
+    locked,
 )
 
 
@@ -49,11 +55,34 @@ def scan(folder: Folder) -> ScanResult:
     return result
 
 
+def set_settings(
+    folder: Folder, outing: Outing, changes: dict[str, Any], save: bool = True
+) -> tuple[OutingSettings, Revision | None]:
+    """Change settings, and cut the reel again if it would be cut differently."""
+    check_formats(folder, changes.get("formats"))
+    place = outing_folder(folder, outing)
+    # Other commands can't change the settings before the reel is cut.
+    with locked(place / "stamps/edit.lock"):
+        old = outing_settings(folder, outing)
+        new = change_settings(folder, outing, with_vibe(changes), save)
+        cut: Any = {
+            "include": {"length", "pacing", "song"},
+            "exclude": {"song": {"fade_out"}},
+        }
+        same = old.model_dump(**cut) == new.model_dump(**cut)
+        if same or not save or not (place / "edits/head.json").exists():
+            return new, None
+        if song_step(folder, outing).status(needs={}).status != "ready":
+            analyse_song(folder, outing)
+        return new, assemble(folder, outing)
+
+
 def make_reel(
     folder: Folder,
     name: str,
     *,
     song: Path | None,
+    vibe: str | None,
     length: float | None,
     formats: list[str] | None,
 ) -> Rendered:
@@ -61,10 +90,10 @@ def make_reel(
     check_formats(folder, formats)
     scanned = scan_files(folder)
     outing = update_outings(folder).find(name)
+    given = {"vibe": vibe, "length": length, "formats": formats}
+    change_settings(folder, outing, with_vibe({k: v for k, v in given.items() if v}))
     if song:
         add_song(folder, outing, song)
-    given = {"length": length, "formats": formats}
-    change_settings(folder, outing, {k: v for k, v in given.items() if v})
     if song_step(folder, outing).status(needs={}).status != "ready":
         analyse_song(folder, outing)
     proxies = make_proxies(folder, outing)

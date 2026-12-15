@@ -165,6 +165,7 @@ class Config(State):
     active_folder: Path | None = None
     recent_folders: list[Path] = []
     presets: dict[str, Any] = {}  # Changes to presets.json.
+    vibes: dict[str, dict[str, Any]] = {}  # Changes to vibes.json, and new ones.
 
 
 @dataclass(frozen=True)
