@@ -1,7 +1,8 @@
 """The `pmag` command."""
 
+import socket
+from http.client import HTTPException
 from importlib.metadata import version as package_version
-from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -36,21 +37,16 @@ def main(
 def fetch() -> None:
     """Download the model weights once, so that everything else works offline."""
     # Imported here because loading torch would slow down every other command.
-    import torch
-    from beat_this.inference import load_checkpoint
+    from pocketmagpie.models import beat_model
 
+    socket.setdefaulttimeout(60)  # Otherwise a silent server would hang this forever.
     try:
-        load_checkpoint("final0")
-    except ValueError as error:
-        cause: object = error.__context__
-        if not isinstance(cause, OSError):
-            # A dropped connection leaves a broken file, which would fail every retry.
-            weights = Path(torch.hub.get_dir(), "checkpoints/beat_this-final0.ckpt")
-            weights.unlink(missing_ok=True)
-            cause = "the file was incomplete"
+        beat_model()
+    except (OSError, RuntimeError, ValueError, HTTPException) as error:
         typer.echo(
-            f"The beat model could not be downloaded ({cause}). Fix: check "
-            "the internet connection and disk space, then: uv run pmag models fetch",
+            f"The beat model could not be downloaded ({error}). Fix: check "
+            "the internet connection, disk space and folder permissions, "
+            "then: uv run pmag models fetch",
             err=True,
         )
         raise typer.Exit(1) from None

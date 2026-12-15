@@ -1,5 +1,8 @@
+import hashlib
+import socket
 import subprocess
 import sys
+import threading
 import tomllib
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -7,6 +10,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from pocketmagpie import models
 from pocketmagpie.cli import app
 
 ROOT = Path(__file__).parents[1]
@@ -38,12 +42,44 @@ def test_a_failed_fetch_gives_the_cause_and_a_fix(offline):
     assert "uv run pmag models fetch" in result.stderr
 
 
-def test_fetch_removes_a_broken_download_so_that_a_retry_can_work(offline):
+def test_fetch_replaces_changed_weights_and_refuses_a_changed_download(
+    offline, monkeypatch
+):
+    genuine, changed = offline / "genuine", offline / "changed"
+    genuine.write_bytes(b"genuine")
+    changed.write_bytes(b"changed")
+    sha256 = hashlib.sha256(b"genuine").hexdigest()
+    monkeypatch.setattr(models, "BEAT_MODEL_SHA256", sha256)
     weights = offline / "hub/checkpoints/beat_this-final0.ckpt"
     weights.parent.mkdir(parents=True)
-    weights.write_bytes(b"cut off")
-    assert CliRunner().invoke(app, ["models", "fetch"]).exit_code == 1
+    weights.write_bytes(b"changed")
+
+    def fetch(source):
+        monkeypatch.setattr(models, "BEAT_MODEL_URL", source.as_uri())
+        return CliRunner().invoke(app, ["models", "fetch"])
+
+    assert "Fix:" in fetch(changed).stderr
     assert not weights.exists()
+    assert fetch(genuine).exit_code == 0
+    assert weights.read_bytes() == b"genuine"
+    genuine.unlink()
+    assert fetch(genuine).exit_code == 0  # Nothing to download.
+
+
+def test_fetch_explains_a_broken_reply(offline, monkeypatch):
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        url = f"http://127.0.0.1:{server.getsockname()[1]}"
+        monkeypatch.setattr(models, "BEAT_MODEL_URL", url)
+        reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\ncut"
+
+        def answer():
+            with server.accept()[0] as connection:
+                connection.recv(4096)
+                connection.sendall(reply)
+
+        threading.Thread(target=answer).start()
+        assert "Fix:" in CliRunner().invoke(app, ["models", "fetch"]).stderr
+        assert socket.getdefaulttimeout() == 60
 
 
 def test_fetch_keeps_weights_that_it_cannot_read(offline):
@@ -51,17 +87,6 @@ def test_fetch_keeps_weights_that_it_cannot_read(offline):
     weights.parent.mkdir(parents=True)
     weights.touch(mode=0o000)
     assert CliRunner().invoke(app, ["models", "fetch"]).exit_code == 1
-    assert weights.exists()
-
-
-def test_fetch_downloads_nothing_when_the_weights_are_there(offline):
-    import torch
-
-    weights = offline / "hub/checkpoints/beat_this-final0.ckpt"
-    weights.parent.mkdir(parents=True)
-    torch.save({}, weights)
-    result = CliRunner().invoke(app, ["models", "fetch"])
-    assert result.exit_code == 0, result.output
     assert weights.exists()
 
 

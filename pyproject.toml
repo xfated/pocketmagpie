@@ -71,7 +71,3 @@ disable_mutation_types = ["string.lower", "string.upper", "string.wrap"]
 # Tests are left out to keep them short.
 files = ["pocketmagpie", "scripts"]
 strict = true
-
-[[tool.mypy.overrides]]
-module = "beat_this.*" # Has no type information.
-ignore_missing_imports = true
