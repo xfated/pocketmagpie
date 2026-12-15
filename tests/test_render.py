@@ -49,7 +49,6 @@ def trip(tmp_path_factory):
 
 @pytest.fixture
 def folder(tmp_path, monkeypatch, trip):
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     folder = open_folder(shutil.copytree(trip, tmp_path / "Trip"))
     cut(folder, {"look": {"preset": None}})
     return folder

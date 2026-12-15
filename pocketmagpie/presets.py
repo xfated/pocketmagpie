@@ -3,11 +3,18 @@
 import json
 import sys
 from importlib.resources import files
-from typing import Annotated, Any
+from typing import Annotated
 
 from pydantic import Field, ValidationError
 
-from pocketmagpie.state import Folder, State, UserError, config, folder_settings
+from pocketmagpie.state import (
+    Folder,
+    State,
+    UserError,
+    config,
+    folder_settings,
+    merge_settings,
+)
 
 # Use the video chip. Most tests turn it off, because it takes long to start.
 HARDWARE = sys.platform == "darwin"
@@ -57,7 +64,7 @@ def presets(folder: Folder) -> Presets:
     """The built-in presets, changed by `config.json` and then by `folder.json`."""
     merged = json.loads(files("pocketmagpie").joinpath("presets.json").read_bytes())
     for changes in (config().presets, folder_settings(folder).presets):
-        merged = _merge(merged, changes)
+        merged = merge_settings(merged, changes)
     try:
         return Presets.model_validate(merged)
     except ValidationError as error:
@@ -67,15 +74,6 @@ def presets(folder: Folder) -> Presets:
             f"The preset {place} is wrong: {first['msg']}. Fix: correct `presets` in "
             "folder.json or ~/.pocketmagpie/config.json."
         ) from None
-
-
-def _merge(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
-    both = {
-        key: _merge(old[key], new[key])
-        for key in old.keys() & new.keys()
-        if isinstance(old[key], dict) and isinstance(new[key], dict)
-    }
-    return old | new | both
 
 
 def fit(width: int, height: int, long_edge: int) -> tuple[int, int]:

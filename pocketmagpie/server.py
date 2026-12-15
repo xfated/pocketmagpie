@@ -2,9 +2,10 @@
 
 import logging
 import os
+import shlex
 import socket
+from itertools import chain
 from pathlib import Path
-from threading import Lock
 from typing import Any
 
 import uvicorn
@@ -29,14 +30,13 @@ from pocketmagpie.state import (
     active_folder,
     config,
     fingerprint,
+    locked,
     open_folder,
+    recorded,
 )
 from pocketmagpie.tools import choose_folder
 
 PAGES = Path(__file__).parents[1] / "app"
-
-# Each change reads a state file and writes it again, so only one can run at a time.
-changing = Lock()
 
 
 def listen(port: int) -> socket.socket:
@@ -122,7 +122,8 @@ def _folder(request: Request) -> Response:
 def _choose_folder(request: Request) -> Response:
     chosen = choose_folder()
     if chosen:
-        open_folder(chosen)
+        with recorded(shlex.join(["open", str(chosen)])):
+            open_folder(chosen)
     return _folder(request)
 
 
@@ -156,7 +157,7 @@ def _send(folder: Folder, path: Path) -> Response:
 def _scan(request: Request) -> Response:
     """Find new files and put them in outings, which can create the first ones."""
     folder = active_folder()
-    with changing:
+    with recorded("scan"):
         found = scan(folder)
         grouping.update_outings(folder)
         return JSONResponse(_show(folder) | {"scan": found.model_dump()})
@@ -218,6 +219,12 @@ class Change(State):
 
     version: str
 
+    def command(self) -> list[str]:
+        """The same change in the terminal."""
+        values = self.model_dump(exclude={"version"}).values()
+        words = chain(*(v if isinstance(v, list) else [v] for v in values))
+        return ["outings", type(self).__name__.lower(), *words]
+
     def make(self, folder: Folder) -> grouping.Outings | None:
         """Make the change, or return a preview of it."""
         raise NotImplementedError
@@ -259,6 +266,10 @@ class Regroup(Change):
     gap_hours: float
     keep: bool  # Or only show it.
 
+    def command(self) -> list[str]:
+        yes = ["--yes"] if self.keep else []
+        return ["outings", "--regroup", "--gap", str(self.gap_hours), *yes]
+
     def make(self, folder: Folder) -> grouping.Outings | None:
         proposed = grouping.regroup(folder, self.gap_hours, self.keep)
         return None if self.keep else proposed
@@ -281,7 +292,8 @@ async def _change_outings(request: Request) -> Response:
 
     def make() -> dict[str, Any]:
         folder = active_folder()
-        with changing:
+        lock = grouping.outings_step(folder).lock
+        with recorded(shlex.join(change.command())), locked(lock):
             if change.version != _version(folder, grouping.load_outings(folder)):
                 raise UserError(
                     "The outings changed somewhere else, so nothing was done. "

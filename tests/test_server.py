@@ -14,7 +14,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.outings import Entry, Outing, Outings, load_outings
 from pocketmagpie.proxies import proxy_path
 from pocketmagpie.scan import File, Library, Video, library
-from pocketmagpie.state import Stamp, active_folder, open_folder
+from pocketmagpie.state import Stamp, active_folder, activities, open_folder
 from pocketmagpie.tools import ToolError
 
 SYNTHETIC = Path(__file__).parent / "synthetic"
@@ -38,7 +38,6 @@ def address(monkeypatch):
 
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     (tmp_path / "Trip").mkdir()
     return open_folder(tmp_path / "Trip")
 
@@ -245,6 +244,9 @@ def test_a_change_to_outings_that_moved_on_is_refused(address, outings):
     assert (status, len(shown["outings"])) == (200, 1)
     stamp = Stamp.load(outings.state / "stamps/outings.json")
     assert stamp.actor == "you-ui"
+    logged = activities(outings)[-1]
+    assert (logged.actor, "outings.json" in logged.changed) == ("you-ui", True)
+    assert logged.command == "outings merge 2027-03-04 2027-03-04-2"
     split = {"outing": "2027-03-04", "file": "c002"}
     status, answer = change(address, "split", version=version, **split)
     assert (status, "nothing was done" in answer["error"]) == (400, True)

@@ -4,6 +4,7 @@ import ctypes
 import os
 import sys
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -43,3 +44,10 @@ def software_video(request, monkeypatch):
     """Starting the video chip takes longer than encoding a small clip without it."""
     if not request.node.get_closest_marker("hardware"):
         monkeypatch.setattr(presets, "HARDWARE", False)
+
+
+@pytest.fixture(autouse=True)
+def own_home(tmp_path, monkeypatch):
+    """The active folder is saved in the home folder, and every command logs to it."""
+    monkeypatch.setenv("TORCH_HOME", str(Path.home() / ".cache/torch"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))

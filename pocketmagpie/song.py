@@ -11,7 +11,16 @@ from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie.outings import Outing, outing_folder, outing_settings
-from pocketmagpie.state import Folder, State, Step, UserError, file_hash, refuse_links
+from pocketmagpie.state import (
+    Folder,
+    State,
+    Step,
+    UserError,
+    file_hash,
+    locked,
+    note_change,
+    refuse_links,
+)
 from pocketmagpie.tools import run_tool
 
 Band = Literal["low", "mid", "high"]
@@ -90,15 +99,19 @@ def add_song(folder: Folder, outing: Outing, source: Path) -> None:
     # ffmpeg's own change from mono to stereo makes it quieter.
     stereo = ["-af", "pan=stereo|c0=c0|c1=c0"] if channels == 1 else ["-ac", "2"]
     output = song_path(folder, outing)
-    refuse_links(output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    run_tool(
-        *("ffmpeg", "-i", source, "-map", f"0:a:{number}"),
-        *(*stereo, "-ar", "48000", "-c:a", "flac"),
-        output=output,
-        folder=folder.state,
-        timeout=60 + length,
-    )
+    with locked(song_step(folder, outing).lock):
+        refuse_links(output)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        before = file_hash(output) if output.exists() else None
+        run_tool(
+            *("ffmpeg", "-i", source, "-map", f"0:a:{number}"),
+            *(*stereo, "-ar", "48000", "-c:a", "flac"),
+            output=output,
+            folder=folder.state,
+            timeout=60 + length,
+        )
+        if file_hash(output) != before:
+            note_change(output)
 
 
 def analyse_song(folder: Folder, outing: Outing) -> Song:

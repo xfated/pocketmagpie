@@ -103,7 +103,6 @@ def test_a_clip_shorter_than_a_second_is_measured(tmp_path):
 
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     (tmp_path / "Trip").mkdir()
     folder = open_folder(tmp_path / "Trip")
     for name in ("variable_rate.mp4", "wide.mp4"):
@@ -125,7 +124,7 @@ def test_clips_are_measured_once(folder, monkeypatch):
     pmag("proxies")
     assert pipeline.status(folder).next == "pmag analyse day"
     monkeypatch.setattr(analyse, "CHUNK", 3)  # The clips are 4 s and 1 s long.
-    found = json.loads(pmag("analyse", "day", "--json").stdout)
+    found = json.loads(pmag("analyse", "day", "--json").stdout)["shots"]
     assert sorted((shot["id"], shot["in"], shot["out"]) for shot in found) == [
         ("c001_w01", 0, 4),
         ("c002_w01", 0, 1),
