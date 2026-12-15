@@ -14,7 +14,7 @@ from pocketmagpie.outings import (
     outing_settings,
 )
 from pocketmagpie.scan import File, Library, Video
-from pocketmagpie.song import Bar, Song, song_step
+from pocketmagpie.song import Bar, Song, load_song, song_path, song_step
 from pocketmagpie.state import open_folder
 
 BEAT = 0.5
@@ -147,6 +147,7 @@ def test_each_edit_is_a_revision_and_nothing_else_changes(folder):
         ("pace loud 1beat", "pacing.loud"),
         ("look pink", "look.preset"),
         ("pick b", "no revision"),
+        ("pick A", "no alternative 'A'. Choose from: a, b, c"),
         ("undo", "no revision"),
         ("redo", "no revision"),
     ],
@@ -171,11 +172,71 @@ def test_an_edit_cannot_outlast_the_song_or_the_clip(folder):
     found.lengths["d"] = 4.5
     found.save(shots)
     assert edit(folder, "swap", 1, "d1").clips[0].out == 4.5  # At the end of the file.
+    outings = Outings.load(folder.state / "outings.json")
+    del outings.outings[0].files[3]
+    outings.save(folder.state / "outings.json")
+    assert "no shot 'd1'" in pmag("edit swap", 2, "d1").stderr
+
+
+def test_a_failed_command_leaves_the_cut_as_it_was(folder):
+    cut, place = now(folder), folder.state / "outings/day"
+    (place / "history.jsonl").unlink()
+    (place / "history.jsonl").mkdir()
+    for command in ("edit swap day 1 d1", "set day length=8"):
+        assert CliRunner().invoke(app, command.split()).exit_code != 0
+    assert now(folder) == cut
+    assert len(list(place.glob("edits/a/*"))) == 1
+
+
+def test_an_edit_never_hides_what_changed_since_the_cut(folder, monkeypatch):
+    change_settings(folder, day(folder), {"length": 10})  # As when `set` was killed.
+    assert "Fix: pmag assemble day" in pmag("edit pin", 2).stderr
+    tune = load_song(folder, day(folder))
+    (folder.state / "outings/day/audio").mkdir()
+    song_path(folder, day(folder)).touch()
+    beats = folder.state / "outings/day/beats.json"
+    song_step(folder, day(folder)).run(lambda: (None, [beats]))
+    pmag("assemble")
+    moved = edit(folder, "move", 1, "--to", 3)
+    change_settings(folder, day(folder), {"song": {"downbeat_offset": 1}})
+
+    def analyse(folder, outing):
+        offset = outing_settings(folder, outing).song.downbeat_offset
+        other = tune.model_copy(update={"downbeats": [BEAT * offset]})
+        song_step(folder, outing).run(lambda: (other.save(beats), [beats]))
+
+    monkeypatch.setattr("pocketmagpie.assemble.analyse_song", analyse)
+    assert pmag("assemble").exit_code == 0
+    assert load_song(folder, day(folder)).downbeats == [BEAT]
+    assert edit(folder, "undo") == moved
+    # When the beats are found again, the cut that fits them stays.
+    analyse(folder, day(folder))
+    assert load_song(folder, day(folder)).downbeats == [0]
+    assert assemble_step(folder, day(folder)).status(needs={}).status == "ready"
+
+
+def test_undo_does_not_outlast_a_shorter_song(folder):
+    place = folder.state / "outings/day"
+    pmag("set", "length=6")
+    tune = load_song(folder, day(folder))
+    tune.model_copy(update={"duration": 9}).save(place / "beats.json")
+    result = pmag("edit undo")
+    assert "longer than the song" in result.stderr
+    assert (now(folder).revision, now(folder).settings.length) == (2, 6)
+    assert outing_settings(folder, day(folder)).length == 6
+    # A reel that is too long can still be made shorter.
+    tune.model_copy(update={"duration": 3}).save(place / "beats.json")
+    assert sum(lengths(edit(folder, "trim", 1, "--out", "-0.5"))) == 5.5
+    tune.model_copy(update={"beats": [1]}).save(place / "beats.json")
+    assert "only one beat" in pmag("edit trim", 1, "--out", "-1beat").stderr
 
 
 def test_pinned_clips_stay_when_the_reel_is_cut_again(folder):
     edit(folder, "trim", 2, "--out", "-0.2")
     kept = edit(folder, "pin", 4).clips
+    shown = pmag("edit pace", "low", "1 bar", "--dry-run").stdout
+    assert "pacing.low = 1 bar" in shown
+    assert now(folder).revision == 3
     cut = edit(folder, "pace", "low", "1 bar")
     assert cut.settings.pacing.low == "1 bar"
     assert (cut.clips[1], cut.clips[3]) == (kept[1], kept[3])

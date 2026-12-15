@@ -4,7 +4,7 @@ import re
 from collections.abc import Callable
 from itertools import pairwise
 from statistics import median
-from typing import Any
+from typing import Any, get_args
 
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
@@ -17,11 +17,14 @@ from pocketmagpie.assemble import (
     centre,
     load_revision,
     move_head,
+    note_edit,
     revision_numbers,
+    same_cut,
 )
 from pocketmagpie.outings import Outing, change_settings, outing_settings
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import presets
+from pocketmagpie.proxies import clips as videos
 from pocketmagpie.song import load_song
 from pocketmagpie.state import Folder, UserError, locked
 
@@ -34,6 +37,11 @@ def _edit(
 ) -> Revision:
     with locked(assemble_step(folder, outing).lock):
         old = load_revision(folder, outing)
+        if not same_cut(old.settings, outing_settings(folder, outing)):
+            raise UserError(
+                "The length, the pacing or the song settings changed since this cut. "
+                f"Fix: pmag assemble {outing.id}"
+            )
         return add_revision(folder, outing, old, command, change([*old.clips]))
 
 
@@ -48,7 +56,9 @@ def swap(folder: Folder, outing: Outing, number: int, shot: str) -> Revision:
 
     def change(clips: list[Clip]) -> list[Clip]:
         old, found = _clip(clips, number), load_shots(folder, outing)
-        new = next((each for each in found.shots if each.id == shot), None)
+        here = {file.id for file in videos(folder, outing)}
+        shots = [each for each in found.shots if each.file in here]
+        new = next((each for each in shots if each.id == shot), None)
         if not new:
             raise UserError(f"There is no shot {shot!r}. Fix: pmag shots {outing.id}")
         length = old.out - old.in_
@@ -89,8 +99,11 @@ def trim(
         match = re.fullmatch(r"([+-]?[0-9]+(?:\.[0-9]+)?)(s|beats?)?", amount)
         if not match:
             raise UserError(f"{amount!r} is not a time. Fix: write +0.5 or -1beat")
-        beat = median(b - a for a, b in pairwise(song.beats)) if match[2] else 1
-        return float(match[1]) * (1 if match[2] == "s" else beat)
+        if match[2] in (None, "s"):
+            return float(match[1])
+        if len(song.beats) < 2:
+            raise UserError("The song has only one beat. Fix: use seconds, like +0.5s")
+        return float(match[1]) * median(b - a for a, b in pairwise(song.beats))
 
     def change(clips: list[Clip]) -> list[Clip]:
         old = _clip(clips, number)
@@ -110,14 +123,22 @@ def trim(
             )
         new = {"in_": round(max(0, in_), 6), "out": round(out, 6), "pinned": True}
         clips[number - 1] = old.model_copy(update=new)
-        total = sum(clip.out - clip.in_ for clip in clips)
         first = outing_settings(folder, outing).song.start
-        if first + total > song.duration + 1 / fps:
+        longer = length > old.out - old.in_ + 1e-6
+        if longer and _outlasts_song(folder, outing, clips, first):
             raise UserError("The reel would be longer than the song. Fix: trim less")
         return clips
 
     options = [f" --in {start}" if start else "", f" --out {end}" if end else ""]
     return _edit(folder, outing, f"edit trim {number}{''.join(options)}", change)
+
+
+def _outlasts_song(
+    folder: Folder, outing: Outing, clips: list[Clip], start: float
+) -> bool:
+    total = sum(clip.out - clip.in_ for clip in clips)
+    frame = 1 / presets(folder).defaults.fps
+    return start + total > load_song(folder, outing).duration + frame
 
 
 def pin(folder: Folder, outing: Outing, number: int, pinned: bool = True) -> Revision:
@@ -182,6 +203,12 @@ def redo(folder: Folder, outing: Outing) -> Revision:
 def pick(folder: Folder, outing: Outing, alternative: str) -> Revision:
     """Go to the newest revision of another alternative."""
 
+    known = get_args(Head.model_fields["alternative"].annotation)
+    if alternative not in known:
+        raise UserError(
+            f"There is no alternative {alternative!r}. Choose from: {', '.join(known)}"
+        )
+
     def newest(here: Revision) -> int | None:
         if alternative == here.alternative:
             return here.revision
@@ -206,10 +233,16 @@ def _go(
         place = {"alternative": alternative or here.alternative, "revision": number}
         head = Head.model_validate(place)
         new = load_revision(folder, outing, head)
+        if _outlasts_song(folder, outing, new.clips, new.settings.song.start):
+            raise UserError(
+                f"Revision {number} is longer than the song is now. Fix: add its song "
+                f"again with: pmag song {outing.id} <file>"
+            )
+        note_edit(folder, outing, new, command)
         # A setting that is the same in both revisions may have been changed since.
         old, wanted = here.settings.model_dump(), new.settings.model_dump()
         change_settings(folder, outing, _different(old, wanted))
-        move_head(folder, outing, new, command)
+        move_head(folder, outing, new)
         return new
 
 

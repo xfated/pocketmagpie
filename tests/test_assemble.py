@@ -221,6 +221,7 @@ def test_only_the_part_that_is_left_of_a_clip_is_used(tmp_path, monkeypatch):
     assert lengths == pytest.approx({file.id: frames / 10, whole.id: 8}, abs=0.01)
     assert 3 <= left <= 5
     music(["low"] * 6).save(folder.state / "outings/day/beats.json")
+    song.song_step(folder, outing).run(lambda: (None, []))
     cut = assemble(folder, outing)
     assert max(clip.out for clip in cut.clips if clip.file == file.id) <= left
 

@@ -18,7 +18,7 @@ from pocketmagpie.outings import (
 )
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import clips
-from pocketmagpie.song import Band, Song, load_song
+from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
 
 HISTORY = "history.jsonl"
@@ -102,13 +102,26 @@ def _setting_inputs(settings: OutingSettings) -> dict[str, str]:
     return {f"settings.{k}": str(v) for k, v in settings.model_dump().items()}
 
 
+def same_cut(old: OutingSettings, new: OutingSettings) -> bool:
+    """Whether only settings differ that need no other clips."""
+    kept: Any = {
+        "include": {"length", "pacing", "song"},
+        "exclude": {"song": {"fade_out"}},
+    }
+    return old.model_dump(**kept) == new.model_dump(**kept)
+
+
 def assemble_step(folder: Folder, outing: Outing) -> Step:
     place = outing_folder(folder, outing)
 
     def inputs() -> dict[str, str]:
+        # The beats follow from the song and the settings, so they aren't listed.
+        paths = [place / "shots.json", song_path(folder, outing)]
         found = {
-            name: file_hash(place / name) if (place / name).exists() else "missing"
-            for name in ("shots.json", "beats.json")
+            path.relative_to(place).as_posix(): file_hash(path)
+            if path.exists()
+            else "missing"
+            for path in paths
         }
         fps = str(presets(folder).defaults.fps)
         return found | _setting_inputs(outing_settings(folder, outing)) | {"fps": fps}
@@ -143,19 +156,27 @@ def add_revision(
         settings=settings,
         clips=clips,
     )
+    note_edit(folder, outing, new, command)
     new.save(_revision_path(folder, outing, new))
-    move_head(folder, outing, new, command)
+    move_head(folder, outing, new)
     return new
 
 
-def move_head(folder: Folder, outing: Outing, new: Revision, command: str) -> None:
+def note_edit(folder: Folder, outing: Outing, new: Revision, command: str) -> None:
+    """Add it to the history. This comes first, so if it fails, nothing has changed."""
+    head = {"alternative": new.alternative, "revision": new.revision}
+    now = datetime.now().astimezone()
+    edit = Edit.model_validate(
+        {**head, "at": now, "actor": actor(), "command": command}
+    )
+    edit.append(outing_folder(folder, outing) / HISTORY)
+
+
+def move_head(folder: Folder, outing: Outing, new: Revision) -> None:
     """Make this the current revision."""
     head = Head(alternative=new.alternative, revision=new.revision)
     edits = _edits(folder, outing)
     head.save(edits / "head.json")
-    now = datetime.now().astimezone()
-    edit = Edit(**head.model_dump(), at=now, actor=actor(), command=command)
-    edit.append(outing_folder(folder, outing) / HISTORY)
     # The settings are the ones of this revision now, so it needn't be cut again.
     assemble_step(folder, outing).amend(
         _setting_inputs(new.settings),
@@ -180,6 +201,8 @@ def assemble(folder: Folder, outing: Outing, command: str = "assemble") -> Revis
             if clip.pinned and clip.out <= lengths.get(clip.file, 0)
         ]
         fps = presets(folder).defaults.fps
+        if song_step(folder, outing).status(needs={}).status != "ready":
+            analyse_song(folder, outing)
         song = load_song(folder, outing)
         longest = max(lengths.values(), default=0)
         slots = cut_points(song, settings, fps, longest)

@@ -246,7 +246,8 @@ Each command writes one revision, appends to `history.jsonl` and prints a one-li
 - A swap keeps the length of the clip. A move keeps the length of every clip. After a trim, the later clips move along, so the reel gets shorter or longer. A trim is in seconds or beats, and ends on a frame.
 - When the reel is cut again, a pinned clip keeps its number, its moment and its exact length. The cuts after it go back to the beat. With fewer slots than before, the last pinned clips move to the end. A clip that is no longer in the outing loses its pin.
 - A move isn't a pin: cutting again starts from the rules, so pin the clips that must stay. `make-reel` cuts again only if a setting, the shots or the song changed.
-- `undo`, `redo` and `pick` also bring back the settings that differ between the two revisions. Settings that you changed since, without a new cut, stay.
+- `undo`, `redo` and `pick` also bring back the settings that differ between the two revisions. Settings that you changed since, without a new cut, stay. They refuse to go to a reel that is longer than the song is now.
+- If the length, the pacing or the song settings changed without a new cut, for example because a command was stopped, an edit is refused until `pmag assemble` has run.
 
 ### 3.5 Terminal commands (authoritative list)
 

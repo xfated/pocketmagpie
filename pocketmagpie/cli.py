@@ -549,8 +549,16 @@ def edit_trim(
 
 
 @edits.command("pace")
-def edit_pace(outing: str, band: str, pace: str, as_json: Json = False) -> None:
+def edit_pace(
+    outing: str,
+    band: str,
+    pace: str,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
     """Cut the low, mid or high energy parts more or less often."""
+    if dry_run:
+        return set_(outing, [f"pacing.{band}={pace}"], dry_run, as_json)
     _edited(outing, as_json, edit.pace, band, pace)
 
 

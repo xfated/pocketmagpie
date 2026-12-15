@@ -13,6 +13,7 @@ from pocketmagpie.assemble import (
     assemble,
     assemble_step,
     last_revision,
+    same_cut,
 )
 from pocketmagpie.machines import JOB, Approval, Job, approvals, last_job
 from pocketmagpie.outings import (
@@ -89,18 +90,14 @@ def set_settings(
         if not save or not cut or cut.settings == new:
             return new, None
         names = ("beats.json", "waveform.json", "stamps/song.json")
-        paths = [place / name for name in (*names, "stamps/assemble.json")]
+        paths = [
+            place / name for name in (*names, "stamps/assemble.json", "edits/head.json")
+        ]
         before = {p: p.read_bytes() if p.exists() else None for p in paths}
-        kept: Any = {
-            "include": {"length", "pacing", "song"},
-            "exclude": {"song": {"fade_out"}},
-        }
         try:
-            if cut.settings.model_dump(**kept) == new.model_dump(**kept):
+            if same_cut(cut.settings, new):
                 # The clips stay as they are, with your edits.
                 return new, add_revision(folder, outing, cut, command, cut.clips)
-            if song_step(folder, outing).status(needs={}).status != "ready":
-                analyse_song(folder, outing)
             return new, assemble(folder, outing, command)
         except BaseException:
             old.save(place / "outing.json")
