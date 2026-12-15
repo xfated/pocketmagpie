@@ -263,7 +263,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag song <outing> [<file>] [--downbeat-offset 0]` | Copy the song into the outing (or extract it, if the file is a video) and analyse it |
 | `pmag shots <outing> [--top 20] [--filter …]` | Compact shot list |
 | `pmag contact-sheet <outing> [--top 20 \| --draft]` | Make one numbered thumbnail image; prints its path |
-| `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat"`, or show them. `null` clears a setting, and commas separate formats. With `--dry-run`, it shows what they would become |
+| `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat"`, or show them. `null` clears a setting, and commas separate formats. If there is a cut, the reel is cut again with them; if that fails, the old settings stay. With `--dry-run`, it shows what they would become |
 | `pmag assemble <outing> [--alternatives 3]` | Build the cut from settings |
 | `pmag edit …` | Edit commands (section 3.4) |
 | `pmag review-pack <outing>` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |
