@@ -33,6 +33,6 @@ jobs:
         run: uv audit --locked --preview-features audit-command
       - name: Run the pre-commit hooks on every file
         run: uv run --no-sync pre-commit run --all-files
-      - name: Install ffmpeg for the media tests
-        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg
+      - name: Install ffmpeg and exiftool for the media tests
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg libimage-exiftool-perl
       - run: uv run --no-sync pytest -q

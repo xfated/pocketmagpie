@@ -1,6 +1,25 @@
-"""Locating the command-line tools PocketMagpie calls."""
+"""Finding and running ffmpeg, ffprobe and exiftool.
+
+They read files that may come from other people, so every call goes through `run_tool`,
+which limits what they can reach.
+"""
 
 import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Literal
+
+from pocketmagpie.state import UserError
+
+# Only local files in these containers. Playlists, which can point to other files or to
+# the internet, are refused whatever their file extension says.
+INPUT_LIMITS = [
+    "-protocol_whitelist",
+    "file",
+    "-format_whitelist",
+    "mov,matroska,avi,mpegts,mp3,aac,wav,flac,aiff,ogg",
+]
 
 # Homebrew may leave ffmpeg-full off the PATH, and the ffmpeg that is on the
 # PATH may be the standard build, which has no zscale.
@@ -10,3 +29,70 @@ FFMPEG_FULL_BIN = "/opt/homebrew/opt/ffmpeg-full/bin"
 def find_tool(name: str) -> str | None:
     """Path to a tool, preferring ffmpeg-full's own ffmpeg and ffprobe."""
     return shutil.which(name, path=FFMPEG_FULL_BIN) or shutil.which(name)
+
+
+class ToolError(UserError):
+    """ffmpeg, ffprobe or exiftool failed, ran too long or is missing."""
+
+
+def run_tool(
+    name: Literal["ffmpeg", "ffprobe", "exiftool"],
+    *args: str | Path,
+    output: Path | None = None,
+    folder: Path | None = None,
+    timeout: float = 60,
+) -> bytes:
+    """Run a tool with limits, and return what it prints.
+
+    Pass file names as absolute paths, so that none can be read as an option. ffmpeg
+    writes to `output`, which must be inside `folder`, or else to the returned bytes.
+    Don't make photos with it: they can keep the EXIF data of a frame.
+    """
+    for arg in args:
+        if isinstance(arg, Path) and not arg.is_absolute():
+            raise ValueError(f"{arg} is not an absolute path")
+    tool = find_tool(name)
+    if tool is None:
+        raise ToolError(f"{name} is missing. Fix: just setup")
+    command: list[str | Path] = [tool]
+    if name == "ffprobe":
+        command += ["-v", "error", *INPUT_LIMITS, *args]
+    elif name == "exiftool":
+        # Otherwise it runs the code in a config file it finds in the current folder.
+        command += ["-config", "", *args]
+    else:
+        command += ["-v", "error", "-n"]
+        for arg in args:
+            command += [*INPUT_LIMITS, arg] if arg == "-i" else [arg]
+        # Metadata, subtitles and data tracks can hold GPS coordinates.
+        command += ["-map_metadata", "-1", "-sn", "-dn"]
+    if output is None:
+        return _run(name, command + ["pipe:1"] * (name == "ffmpeg"), timeout)
+    # A link could lead out of the folder, to an original.
+    if output.resolve() != output or folder not in output.parents:
+        raise ValueError(f"{output} is not inside {folder}")
+    # ffmpeg writes to a new folder, so it can't change a file that exists, and `output`
+    # only appears once it is complete.
+    with tempfile.TemporaryDirectory(prefix=".partial-", dir=folder) as new:
+        partial = Path(new, "out" + output.suffix)
+        printed = _run(name, [*command, partial], timeout)
+        partial.replace(output)
+    return printed
+
+
+def _run(name: str, command: list[str | Path], timeout: float) -> bytes:
+    try:
+        result = subprocess.run(
+            command,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=timeout,
+            env={},
+        )
+    except subprocess.TimeoutExpired:
+        raise ToolError(f"{name} was stopped after {timeout:.0f} s") from None
+    if result.returncode:
+        lines = result.stderr.decode(errors="replace").strip().splitlines()
+        raise ToolError(f"{name} failed: {lines[-1] if lines else 'no reason'}")
+    return result.stdout
