@@ -17,8 +17,7 @@ ENCODERS = {"h264_videotoolbox", "hevc_videotoolbox"}
 FIX_FFMPEG = "brew install ffmpeg-full"
 
 
-def ffmpeg_output(*args: str) -> str:
-    ffmpeg = find_tool("ffmpeg")
+def ffmpeg_output(ffmpeg: str, *args: str) -> str:
     return subprocess.run(
         [ffmpeg, "-hide_banner", *args], capture_output=True, text=True, check=True
     ).stdout
@@ -34,22 +33,23 @@ def problems() -> Iterator[str]:
     if not find_tool("exiftool"):
         yield "exiftool is missing. Fix: brew install exiftool"
 
-    if not (find_tool("ffmpeg") and find_tool("ffprobe")):
+    ffmpeg = find_tool("ffmpeg")
+    if not (ffmpeg and find_tool("ffprobe")):
         yield f"ffmpeg is missing. Fix: {FIX_FFMPEG}"
         return
     try:
-        yield from ffmpeg_problems()
+        yield from ffmpeg_problems(ffmpeg)
     except (OSError, subprocess.CalledProcessError):
         yield "ffmpeg does not run. Fix: brew reinstall ffmpeg-full"
 
 
-def ffmpeg_problems() -> Iterator[str]:
+def ffmpeg_problems(ffmpeg: str) -> Iterator[str]:
     # Builds from source have versions like "N-1234-gabcdef" and are not judged.
-    version = re.match(r"ffmpeg version (\d+)", ffmpeg_output("-version"))
+    version = re.match(r"ffmpeg version (\d+)", ffmpeg_output(ffmpeg, "-version"))
     if version and int(version[1]) < 7:
         yield f"ffmpeg {version[1]} is too old; 7 or later is needed. Fix: {FIX_FFMPEG}"
     for kind, needed in (("filters", FILTERS), ("encoders", ENCODERS)):
-        missing = needed - set(ffmpeg_output(f"-{kind}").split())
+        missing = needed - set(ffmpeg_output(ffmpeg, f"-{kind}").split())
         if missing:
             names = ", ".join(sorted(missing))
             yield f"ffmpeg lacks these {kind}: {names}. Fix: {FIX_FFMPEG}"

@@ -26,7 +26,12 @@ pmag = "pocketmagpie.cli:app"
 pocketmagpie = "pocketmagpie.cli:app"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=8",
+    "ruff>=0.17.7",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -48,3 +53,11 @@ environments = [
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
+
+# Present so that a personal ruff config is not used instead.
+[tool.ruff]
+
+[tool.mypy]
+# Tests are left out to keep them short.
+files = ["pocketmagpie", "scripts"]
+strict = true

@@ -1,0 +1,34 @@
+# Installed by `just setup`. CI runs the same hooks on every file.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-merge-conflict
+        args: [--assume-in-merge]
+      - id: detect-private-key
+  # These run from .venv, so the versions are the ones locked in uv.lock and a
+  # missing .venv blocks the commit.
+  - repo: local
+    hooks:
+      - id: forbidden-files
+        name: no footage, songs, third-party LUTs or big files
+        entry: .venv/bin/python scripts/check_hygiene.py
+        language: system
+        always_run: true
+        pass_filenames: false
+      - id: ruff-check
+        name: ruff check
+        entry: .venv/bin/ruff check
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: .venv/bin/ruff format --check
+        language: system
+        types: [python]
+      - id: mypy
+        name: mypy
+        entry: .venv/bin/mypy
+        language: system
+        always_run: true
+        pass_filenames: false
