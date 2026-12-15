@@ -1,15 +1,9 @@
-import importlib.util
 import platform
-from pathlib import Path
 
 import pytest
 
 from pocketmagpie import tools
-
-SCRIPT = Path(__file__).parents[1] / "scripts" / "doctor.py"
-spec = importlib.util.spec_from_file_location("doctor", SCRIPT)
-doctor = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(doctor)
+from scripts import doctor
 
 # Spelled out, so that dropping one from the script fails a test.
 FEATURES = "zscale tonemap lut3d blend loudnorm h264_videotoolbox hevc_videotoolbox"
@@ -91,6 +85,8 @@ def test_reports_an_ffmpeg_that_does_not_run_with_other_problems(mac, capsys):
     mac("exiftool", None)
     mac("ffmpeg", "'; exit 1; '")
     assert doctor.main() == 1
-    exiftool, ffmpeg = capsys.readouterr().err.splitlines()
+    out, err = capsys.readouterr()
+    assert not out
+    exiftool, ffmpeg = err.splitlines()
     assert "exiftool is missing" in exiftool
     assert "brew reinstall ffmpeg-full" in ffmpeg
