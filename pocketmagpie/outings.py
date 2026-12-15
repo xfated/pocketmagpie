@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from datetime import date as Date
 from itertools import chain, count
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -74,6 +74,7 @@ class Outings(State):
 
 class SongSettings(State):
     start: float = Field(default=0.0, ge=0)  # Where in the song the reel starts.
+    fade_out: float = Field(default=1.5, ge=0)  # Seconds.
     # Beats to move every bar, if the bars start wrong.
     downbeat_offset: int = Field(default=0, ge=-16, le=16)
 
@@ -90,12 +91,21 @@ class Pacing(State):
     high: Pace = "2 beats"
 
 
+class Look(State):
+    """A creative look, and how much of it to mix in."""
+
+    preset: Literal["muted_film", "warm_film"] | None = "muted_film"
+    strength: float = Field(default=0.6, ge=0, le=1)
+
+
 class OutingSettings(State):
     """`outing.json`"""
 
     song: SongSettings = SongSettings()
     length: float = Field(default=30.0, ge=1)  # Seconds, or less if the song ends.
     pacing: Pacing = Pacing()
+    look: Look = Look()
+    formats: list[str] | None = Field(default=None, min_length=1)  # Or the preset's.
 
 
 def outing_folder(folder: Folder, outing: Outing) -> Path:

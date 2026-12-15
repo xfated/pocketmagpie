@@ -12,6 +12,7 @@ LUTS = {"dlog": "dlog_to_rec709.cube", "dlog2": "dlog2_to_rec709.cube"}
 AS_709 = "pin=709:tin=709:min=709"
 AS_HLG = "pin=2020:tin=arib-std-b67:min=2020_ncl:rin=limited"
 RGB = "p=709:t=709:m=gbr:r=full"
+FROM_709 = f"zscale={AS_709}:{RGB},format=gbrpf32le"
 
 
 def is_unknown(folder: Folder, file: File) -> bool:

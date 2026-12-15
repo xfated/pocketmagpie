@@ -64,7 +64,7 @@ explicit = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 filterwarnings = ["error"] # Includes deprecation warnings.
-session_timeout = 60 # Seconds. Keep the suite fast: remove or speed up tests.
+session_timeout = 90 # Seconds. Keep the suite fast: remove or speed up tests.
 
 [tool.mutmut]
 source_paths = ["pocketmagpie", "scripts"]

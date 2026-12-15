@@ -1,0 +1,248 @@
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+from typer.testing import CliRunner
+
+from pocketmagpie import pipeline, render
+from pocketmagpie.assemble import Clip, Head, Revision
+from pocketmagpie.cli import app
+from pocketmagpie.colour import FROM_709, to_rgb
+from pocketmagpie.outings import Entry, Look, Outing, Outings, OutingSettings
+from pocketmagpie.presets import presets
+from pocketmagpie.scan import File, Video, library
+from pocketmagpie.state import open_folder
+from pocketmagpie.tools import find_tool, run_tool
+
+CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
+
+
+def ffmpeg(*args):
+    subprocess.run([find_tool("ffmpeg"), "-v", "error", *map(str, args)], check=True)
+
+
+@pytest.fixture(scope="module")
+def clips(tmp_path_factory):
+    """Two clips in which every frame is one level brighter than the one before."""
+    made = tmp_path_factory.mktemp("clips")
+    tall = "color=s=360x640:r=30:d=3,format=gray,geq=lum='20+N'"
+    ffmpeg("-f", "lavfi", "-i", tall, "-pix_fmt", "yuv420p", made / "a.mp4")
+    # The sound starts half a second before the picture. The sides are white, and a
+    # vertical reel doesn't show them.
+    wide = "color=s=640x360:r=60:d=2,format=gray"
+    wide += ",geq=lum='if(lt(abs(X-320),105),100+N,255)'"
+    sound = ["-f", "lavfi", "-i", "sine=d=2.5", "-pix_fmt", "yuv420p"]
+    ffmpeg("-itsoffset", "0.5", "-f", "lavfi", "-i", wide, *sound, made / "b.mov")
+    return made
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch, clips):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    folder = open_folder(shutil.copytree(clips, tmp_path / "Trip"))
+    pipeline.scan(folder)
+    files = {file.path: file.id for file in library(folder).files}
+    entries = [Entry(id=id, path=path) for path, id in files.items()]
+    outing = Outing(id="day", label="", date="2027-03-04", files=entries)
+    Outings(outings=[outing], ungrouped=[]).save(folder.state / "outings.json")
+    pipeline.scan(folder)
+    cut(folder, {"look": {"preset": None}})
+    return folder
+
+
+def cut(folder, settings):
+    files = {file.path: file.id for file in library(folder).files}
+    places = [("a.mp4", 1, 1.5), ("b.mov", 0.5, 1.5), ("a.mp4", 2.5, 3.1)]
+    clips = [
+        Clip(slot=n, shot=f"s{n}", file=files[path], **{"in": a}, out=b, why="")
+        for n, (path, a, b) in enumerate(places, 1)
+    ]
+    head = Head(alternative="a", revision=1)
+    edits = folder.state / "outings/day/edits"
+    Revision(
+        **head.model_dump(),
+        parent=None,
+        command="assemble",
+        settings=OutingSettings.model_validate(settings),
+        clips=clips,
+    ).save(edits / "a/r0001.json")
+    head.save(edits / "head.json")
+
+
+def pmag(*args):
+    result = CliRunner().invoke(app, [args[0], "day", *map(str, args[1:]), "--json"])
+    assert result.exit_code == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_a_reel_shows_the_right_frames_at_the_right_times(folder, monkeypatch):
+    assert [f.video and f.video.start for f in library(folder).files] == [0, 0.5]
+    pmag("proxies")
+    monkeypatch.setattr(
+        "pocketmagpie.song.find_beats", lambda samples: ([0.5, 1, 1.5], [0.5])
+    )
+    pmag("song", CLICKS)
+    [outing] = pipeline.load_outings(folder).outings
+
+    def status(final):
+        return render.render_step(folder, outing, final=final).status(needs={})
+
+    expected = [*range(50, 65), *range(130, 190, 2), *range(95, 110), 109, 109, 109]
+    sizes = {"draft": (720, 1280), "final": (304, 540)}
+    for kind, (width, height) in sizes.items():
+        result = pmag("render", f"--{kind}")
+        [path] = result["files"]
+        # The final is made from the originals.
+        shutil.rmtree(folder.state / "proxies", ignore_errors=True)
+        raw = run_tool("ffmpeg", "-i", Path(path), "-pix_fmt", "gray", "-f", "rawvideo")
+        frames = np.frombuffer(raw, np.uint8).reshape(-1, height, width)
+        levels = frames[:, height // 4 : -height // 4, 20:-20].mean(axis=(1, 2))
+        assert levels == pytest.approx(expected, abs=1.5), kind
+        # Being one frame off would change the mean by 1.
+        assert levels.mean() == pytest.approx(np.mean(expected), abs=0.5), kind
+        assert frames[20].max() < 150  # No white sides.
+        assert status(final=kind == "final").status == "ready"
+    assert Path(path).parent == folder.root / "Exports"
+    assert "1.5 times larger" in result["warnings"][0]
+
+    probe = ["-show_entries", "stream=color_transfer,duration:format_tags", "-of"]
+    facts = json.loads(run_tool("ffprobe", *probe, "json", Path(path)))
+    video, sound = facts["streams"]
+    assert video["color_transfer"] == "bt709"
+    assert float(sound["duration"]) == pytest.approx(63 / 30, abs=0.03)
+
+    raw = run_tool("ffmpeg", "-i", Path(path), "-ac", "1", "-f", "f32le")
+    samples = abs(np.frombuffer(raw, np.float32))
+    assert samples[:48000].max() > 0.1
+    assert samples[98000:].max() < 0.02  # It fades out.
+
+    # Only the shot that changed is made again.
+    segments = set((folder.state / "cache/segments").iterdir())
+    cut(folder, {"look": {"preset": None}, "song": {"start": 1}})
+    assert status(final=False).reason == "changed: revision"
+    later = pmag("render", "--final")["files"]
+    changes = {"presets": {"audio": {"bitrate_kbps": 128}}}
+    (folder.state / "folder.json").write_text(json.dumps(changes))
+    assert status(final=True).reason == "changed: presets"
+    assert later != [path]  # Exports are kept.
+    song = folder.state / "outings/day/audio/song.flac"
+    ffmpeg("-y", "-f", "lavfi", "-i", "sine=f=900:d=4", song)
+    assert pmag("render", "--final")["files"] not in ([path], later)
+    assert set((folder.state / "cache/segments").iterdir()) == segments
+
+
+def test_the_final_song_has_the_wanted_loudness_and_fades_out(folder):
+    song = folder.root / "song.flac"
+    # Quiet, with loud clicks that leave no room to make it louder.
+    tune = "sine=f=500:d=10,volume=0.3,volume='if(lt(mod(t,1),0.01),9,1)':eval=frame"
+    ffmpeg("-f", "lavfi", "-i", tune, "-ac", "2", "-ar", "48000", song)
+    part = ["-ss", "0", "-t", "8", "-i", song]
+    filters = render._loudness(part, "afade=t=out:st=7:d=1", -14)
+    raw = run_tool(
+        "ffmpeg", *part, "-af", f"afade=t=out:st=7:d=1,{filters}", "-f", "f32le"
+    )
+    samples = np.frombuffer(raw, np.float32)
+    assert 0.7 < abs(samples).max() < 0.86  # -1.5 dB, and a little more in between.
+    assert abs(samples[-1000:]).max() < 0.02
+    meter = f"afade=t=out:st=7:d=1,{filters},ebur128=metadata=1"
+    meter += ",ametadata=print:key=lavfi.r128.I:file=-"
+    printed = run_tool("ffmpeg", *part, "-af", meter, "-f", "null").decode()
+    assert float(printed.rsplit("=", 1)[-1]) == pytest.approx(-14, abs=0.3)
+
+
+def test_a_look_is_mixed_in_at_its_strength(folder):
+    file = next(f for f in library(folder).files if f.path == "a.mp4")
+
+    def colour(**look):
+        settings = OutingSettings.model_validate({"look": look}).look
+        options = render._filters(folder, file, (64, 64), 30, settings, final=False)
+        picture = ["-i", folder.root / "a.mp4", *options, "-frames:v", "1"]
+        raw = run_tool("ffmpeg", *picture, "-pix_fmt", "rgb24", "-f", "rawvideo")
+        return np.frombuffer(raw, np.uint8).reshape(-1, 3).mean(axis=0)
+
+    shutil.copy(CLICKS.parent / "portrait_hlg.mov", folder.root)
+    pipeline.scan(folder)
+    hdr = next(f for f in library(folder).files if f.path == "portrait_hlg.mov")
+    for final, convert in ((True, to_rgb(folder, hdr)), (False, FROM_709)):
+        made = render._filters(folder, hdr, (64, 64), 30, Look(), final=final)
+        assert convert in made[-1]
+
+    plain, half, full = colour(preset=None), colour(strength=0.5), colour(strength=1)
+    assert abs(full - plain).max() > 3
+    assert half == pytest.approx((plain + full) / 2, abs=1)
+
+
+def test_clips_are_not_enlarged_too_much(folder):
+    facts = dict.fromkeys(("primaries", "transfer", "matrix"))
+    video = Video(
+        width=1920, height=1080, rotation=0, fps=30, nominal_fps=30, start=0,
+        duration=5, bit_depth=8, **facts,
+    )  # fmt: skip
+    clip = File(id="f", path="a", copies=[], kind="video", clip="c001", video=video)
+    formats = presets(folder).formats
+    assert render.frame_size(formats["landscape_1080"], [clip]) == (1920, 1080, 1)
+    # A tall part of a wide clip is 608 wide, and it can only become 912.
+    assert render.frame_size(formats["reels_vertical"], [clip]) == (912, 1620, 1.5)
+    assert render.frame_size(formats["square"], [clip])[2] == 1
+    tall = clip.model_copy(
+        update={"video": video.model_copy(update={"width": 1080, "height": 1920})}
+    )
+    assert render.frame_size(formats["landscape_1080"], [tall])[2] == 1.5
+    assert render.frame_size(formats["feed_portrait"], [clip])[2] == pytest.approx(1.25)
+
+
+def test_problems_say_how_to_fix_them(folder):
+    def error(*args):
+        return CliRunner().invoke(app, ["render", "day", *args]).stderr
+
+    assert "Fix: pmag song day" in error()
+    beats = {"duration": 9, "beats": [], "downbeats": []}
+    bar = {"start": 0, "end": 9, "energy": 1, "band": "high"}
+    path = folder.state / "outings/day/beats.json"
+    path.write_text(json.dumps({**beats, "bars": [bar]}))
+    assert "Fix: pmag proxies" in error()
+    cut(folder, {"formats": ["huge"]})
+    assert "Choose from: landscape_4k" in error()
+    cut(folder, {"song": {"start": 50}})
+    assert "The song ends before 50.0 s" in error()
+    cut(folder, {})
+    (folder.root / "b.mov").unlink()
+    pipeline.scan(folder)
+    cut(folder, {})
+    assert "The files of s2 are gone" in error()
+    (folder.state / "outings/day/edits/head.json").unlink()
+    assert "Fix: pmag assemble day" in error()
+
+
+def test_clips_with_missing_frames(folder):
+    def levels(select, start):
+        path = folder.root / f"{start}.mp4"
+        ffmpeg(
+            "-i",
+            folder.root / "a.mp4",
+            "-fps_mode",
+            "vfr",
+            "-vf",
+            f"select='{select}'",
+            path,
+        )
+        pipeline.scan(folder)
+        file = next(f for f in library(folder).files if f.path == path.name)
+        look = Look(preset=None)
+        options = [
+            *render._filters(folder, file, (360, 640), 10, look, final=True),
+            *("-frames:v", "6", "-c:v", "libx264"),
+        ]
+        clip = Clip(slot=1, shot="s", file=file.id, **{"in": start}, out=9, why="")
+        segment = render._segment(folder, clip, file, options, final=True)
+        raw = run_tool("ffmpeg", "-i", segment, "-pix_fmt", "gray", "-f", "rawvideo")
+        return np.frombuffer(raw, np.uint8).reshape(6, -1).mean(axis=1)
+
+    # Nothing between 0.6 and 2 s: the shot waits for the next frame.
+    gap = levels("lt(t,0.6)+gte(t,2)", 1.7)
+    assert gap == pytest.approx([80, 80, 80, 80, 83, 86], abs=1.5)
+    # Two frames per second, and the shot starts after the last one, at 2.5 s.
+    assert levels("not(mod(n,15))", 2.7) == pytest.approx([80] * 6, abs=1.5)

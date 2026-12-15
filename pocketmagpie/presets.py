@@ -3,7 +3,7 @@
 import json
 import sys
 from importlib.resources import files
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import Field, ValidationError
 
@@ -16,7 +16,26 @@ class Proxy(State):
     bitrate_mbps: float = Field(gt=0)
 
 
+class Draft(State):
+    long_edge: int = Field(ge=16)
+    bitrate_mbps: float = Field(gt=0)
+
+
+class Format(State):
+    aspect: str = Field(pattern="^[1-9][0-9]?:[1-9][0-9]?$")
+    long_edge: int = Field(ge=16)
+    fps: float = Field(ge=10)
+    bitrate_mbps: float = Field(gt=0)
+    max_upscale: float = Field(ge=1)
+
+
+class Audio(State):
+    bitrate_kbps: int = Field(ge=32)
+    loudness_lufs: float = Field(ge=-40, le=-5)
+
+
 class Defaults(State):
+    formats: list[str] = Field(min_length=1)
     fps: float = Field(ge=10)  # Cuts are placed on frames of this rate.
 
 
@@ -24,6 +43,10 @@ class Presets(State):
     """`presets.json`"""
 
     proxy: Proxy
+    draft: Draft
+    # The names are part of file names.
+    formats: dict[Annotated[str, Field(pattern="^[a-z0-9_]{1,40}$")], Format]
+    audio: Audio
     defaults: Defaults
 
 

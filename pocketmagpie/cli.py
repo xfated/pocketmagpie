@@ -14,6 +14,7 @@ from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.proxies import make_proxies
+from pocketmagpie.render import render as render_reel
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.state import StepStatus, UserError, active_folder, open_folder
 from pocketmagpie.tools import open_in_chrome
@@ -300,6 +301,25 @@ def app_(
     typer.echo(json.dumps({"url": url}) if as_json else f"PocketMagpie is at {url}")
     open_in_chrome(url)
     server.create(listener).run(sockets=[listener])
+
+
+@app.command()
+def render(
+    outing: str,
+    final: Annotated[
+        bool, typer.Option("--final/--draft", help="Full quality, into Exports.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Make the video of the reel: a quick draft, or the final one."""
+    folder = active_folder()
+    chosen = grouping.load_outings(folder).find(outing)
+    result = render_reel(folder, chosen, final=final)
+    if as_json:
+        typer.echo(result.model_dump_json())
+        return
+    for line in [*result.warnings, *result.files]:
+        typer.echo(line)
 
 
 @models.command()

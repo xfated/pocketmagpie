@@ -176,6 +176,7 @@ All choices live in the outing's `outing.json` and are editable in the Outing sc
 
 - **Energy bands, not named sections.** The song analysis labels each bar low, mid or high energy; pacing and slow-mo rules key off those bands. There are no "drop" or "chorus" labels to get wrong.
 - **Pacing** is `1 beat` to `3 beats`, or `1 bar` to `8 bars`. `length` is 30 s unless you change it, or less if the song ends sooner.
+- **Look:** `preset` is `muted_film`, `warm_film` or `null`. `fade_out` is in seconds.
 - **Vibe presets** (calm, upbeat, cinematic, nostalgic…) are named bundles of the settings above, defined in `pocketmagpie/vibes.json`. Picking a vibe fills the settings; you can then change any of them.
 - **Formats:** pick one or more output formats in the UI (checkboxes). The app frames and renders every format from the same edit.
 - Changing a setting and pressing **Re-assemble** rebuilds the cut in seconds, with no AI involved. Pinned clips are kept (section 3.4).
@@ -832,13 +833,18 @@ For HEVC 10-bit, replace the last two lines:
 | Needs approval for Claude | No | Yes |
 
 - **Strategy:** render each clip as its own segment (cached by a hash of its inputs), then join the segments with the song in one final pass. A change to one clip re-renders only that segment.
+- **Joining:** segments have no B-frames, so joining them keeps every frame and even times, without encoding again. A segment's length is counted from the start of the reel, so rounding never adds up.
+- **Names:** `<outing>-<format>-r<revision>-<hash>.mp4`, with `-draft` for drafts. The hash covers everything in the video, so rendering the same reel again does nothing and no file in `Exports/` is ever replaced.
+- **Loudness** is one volume change for the whole song, so its dynamics stay, with a limiter at −1.5 dB for the peaks. Drafts keep the song's own loudness.
+- Settings come from the revision, so every revision can be rendered again as it was. Changing any setting makes the cut stale.
+- **Measured (December 2026):** 18.7 s of six 4K HDR iPhone shots took 5 s for the draft and 20 s for the final. Both had 561 of 561 frames, and the final measured −14.1 LUFS.
 - **HEVC 10-bit output** uses `hevc_videotoolbox` with the main10 profile, 10-bit pixel format and the `hvc1` tag, so QuickTime and Apple devices play it.
 - **Mixed sources:** rotation is applied first. Fill (crop) or fit (bars) is chosen per format or clip. Frame rates are converted to the preset. Upscaling is limited by `max_upscale`, and the app warns when a format is larger than the footage supports.
 - **Crops** are static per clip in v1. Subject-following crops are a later feature.
 
 ### 8.9 Output presets
 
-Built-ins in `pocketmagpie/presets.json`. To change some of them, put only those under `presets` in `~/.pocketmagpie/config.json`, or in `folder.json` for one folder.
+Built-ins in `pocketmagpie/presets.json`, which has the fields that are in use so far: `label`, `codec`, `mode` and `thumbnail` come with the tasks that need them, and so do `landscape_4k_hevc10` and the second default format. To change some of them, put only those under `presets` in `~/.pocketmagpie/config.json`, or in `folder.json` for one folder.
 
 ```json
 {

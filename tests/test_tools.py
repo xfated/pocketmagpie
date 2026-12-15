@@ -106,3 +106,28 @@ def test_tools_see_no_secrets_and_run_with_nothing_set(monkeypatch, tmp_path):
     monkeypatch.setenv("PATH", str(tmp_path))
     monkeypatch.setenv("SECRET", "yes")
     assert b"SECRET" not in run_tool("exiftool")
+
+
+def test_joined_videos_can_have_any_name_but_list_no_others(tmp_path):
+    clip = Path(__file__).parent / "synthetic/landscape.mp4"
+    folder = tmp_path / "it's"
+    folder.mkdir()
+    ours = Path(shutil.copy(clip, folder / "a.mp4"))
+    once = run_tool("ffmpeg", "-i", ours, "-c:v", "rawvideo", "-f", "rawvideo")
+    raw = [
+        "-map",
+        "0:v",
+        "-fps_mode",
+        "passthrough",
+        "-c:v",
+        "rawvideo",
+        "-f",
+        "rawvideo",
+    ]
+    assert len(run_tool("ffmpeg", *raw, join=[ours, ours])) == 2 * len(once)
+
+    with pytest.raises(ToolError, match="line break"):
+        run_tool("ffmpeg", *raw, join=[Path(f"{ours}\nfile {clip}")])
+    (folder / "list.m3u8").write_text(f"#EXTM3U\n#EXTINF:1,\n{ours}\n")
+    with pytest.raises(ToolError, match="Invalid data"):
+        run_tool("ffmpeg", *raw, join=[folder / "list.m3u8"])

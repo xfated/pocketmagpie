@@ -62,12 +62,12 @@ def probe(path, *facts):
         ("variable_rate.mp4", ("320", "180"), "30/1", "120"),
         ("late_start.mp4", ("320", "180"), "30/1", "60"),
         ("slow_motion.mp4", ("320", "180"), "60/1", "60"),
-        ("long.mp4", ("160", "90"), "30/1", "1860"),
+        ("long.mp4", ("160", "90"), "10/1", "620"),
     ],
 )
 def test_the_same_time_shows_the_same_moment(folder, name, size, rate, count):
     if name == "long.mp4":
-        source = "testsrc2=s=160x90:r=30:d=62"
+        source = "testsrc2=s=160x90:r=10:d=62"
         fast = ["-c:v", "libx264", "-preset", "ultrafast"]
         command = [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", source]
         subprocess.run([*command, *fast, folder.root / name], check=True)

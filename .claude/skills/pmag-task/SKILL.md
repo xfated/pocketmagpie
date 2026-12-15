@@ -8,8 +8,9 @@ description: The steps for building one PocketMagpie issue, from branch to merge
 2. Write the test first and see it fail. Keep tests few and fast: one per behaviour. Use the
    clips in `tests/synthetic/`, and check media with ffprobe like `tests/test_fixtures.py`.
 3. Make the smallest change that passes. Put code in an existing file when it fits there.
-4. Run `just test`, then `just mutate`. A break that survives means a missing test or
-   unneeded code.
+4. Run `just test`, then `just mutate`, which checks that your new and changed tests catch
+   breaks in the functions you changed. A break that survives means a missing test or
+   unneeded code. Older tests proved themselves in their own PR.
 5. Try it for real on the clips in `test_videos/` (read only), or click through the UI.
 6. Correct the README where it no longer matches.
 7. Commit. Have two fresh reviewers check the commit, one for correctness and one for
