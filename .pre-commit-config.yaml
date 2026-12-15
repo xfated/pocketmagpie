@@ -1,15 +1,19 @@
 # Installed by `just setup`. CI runs the same hooks on every file.
 repos:
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
-    hooks:
-      - id: check-merge-conflict
-        args: [--assume-in-merge]
-      - id: detect-private-key
   # These run from .venv, so the versions are the ones locked in uv.lock and a
   # missing .venv blocks the commit.
   - repo: local
     hooks:
+      - id: private-key
+        name: no private keys
+        entry: BEGIN ([A-Z0-9]+ )*PRIVATE KEY|PuTTY-User-Key-File-\d|BEGIN OpenVPN Static key V\d
+        language: pygrep
+        types: [text]
+      - id: merge-conflict
+        name: no leftover merge conflicts
+        entry: ^(<<<<<<<|>>>>>>>)( |$)
+        language: pygrep
+        types: [text]
       - id: forbidden-files
         name: no footage, songs, third-party LUTs or big files
         entry: .venv/bin/python scripts/check_hygiene.py
