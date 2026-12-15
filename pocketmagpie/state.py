@@ -460,6 +460,17 @@ class Step:
             return StepStatus(status="stale", reason=f"deleted: {_few(gone)}")
         return StepStatus(status="ready")
 
+    def amend(self, inputs: dict[str, str], outputs: list[Path]) -> None:
+        """Say in the stamp that these inputs and outputs are the ones that count."""
+        if stamp := self.stamp():
+            names = {"outputs": self._names(outputs)}
+            changes = {"inputs": stamp.inputs | inputs, **names}
+            stamp.model_copy(update=changes).save(self._stamp)
+
+    def _names(self, outputs: list[Path]) -> list[str]:
+        folder = self.stamps.parent
+        return [str(path.relative_to(folder, walk_up=True)) for path in outputs]
+
     def run[T](self, work: Callable[[], tuple[T, list[Path]]]) -> T:
         """Do the work, which returns a result and the files it made. Save the stamp."""
         with locked(self.lock):
@@ -481,9 +492,6 @@ class Step:
                 ran_at=ran_at,
                 actor=actor(),
                 inputs=inputs,
-                outputs=[
-                    str(path.relative_to(self.stamps.parent, walk_up=True))
-                    for path in outputs
-                ],
+                outputs=self._names(outputs),
                 result=result,
             ).save(self._stamp)

@@ -187,7 +187,7 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
     assert pmag("set", "length=5").exit_code == 0
     assert "Revision 4: " in pmag("assemble").stdout  # The broken one was deleted.
     for number, change in enumerate(["look.strength=0", "song.downbeat_offset=1"], 5):
-        assert f"Cut again: revision {number}." in pmag("set", change).stdout
+        assert f"New revision: {number}." in pmag("set", change).stdout
     assert pipeline.status(folder).next == "pmag render day"
     (edits / "head.json").unlink()
     assert pipeline.status(folder).next == "pmag assemble day"
@@ -221,6 +221,7 @@ def test_only_the_part_that_is_left_of_a_clip_is_used(tmp_path, monkeypatch):
     assert lengths == pytest.approx({file.id: frames / 10, whole.id: 8}, abs=0.01)
     assert 3 <= left <= 5
     music(["low"] * 6).save(folder.state / "outings/day/beats.json")
+    song.song_step(folder, outing).run(lambda: (None, []))
     cut = assemble(folder, outing)
     assert max(clip.out for clip in cut.clips if clip.file == file.id) <= left
 

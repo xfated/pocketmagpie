@@ -64,7 +64,7 @@ def run(tmp_path):
         width, height = stream["width"], stream["height"]
         # Each frame is brightness, then colour at a quarter of the size, twice.
         frames = np.frombuffer(raw, "<u2").reshape(-1, height * 3 // 2, width)
-        return stream, facts["packets"], (frames[:, :height] - 64.0) / 876
+        return stream, facts["packets"], (frames[:, :height] - np.float32(64)) / 876
 
     return run
 

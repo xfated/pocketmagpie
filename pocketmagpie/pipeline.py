@@ -7,7 +7,14 @@ from pathlib import Path
 from typing import Any
 
 from pocketmagpie.analyse import analyse, analyse_step
-from pocketmagpie.assemble import Revision, assemble, assemble_step, last_revision
+from pocketmagpie.assemble import (
+    Revision,
+    add_revision,
+    assemble,
+    assemble_step,
+    last_revision,
+    same_cut,
+)
 from pocketmagpie.machines import JOB, Approval, Job, approvals, last_job
 from pocketmagpie.outings import (
     Outing,
@@ -66,9 +73,13 @@ def complete(folder: Folder, changes: dict[str, Any]) -> dict[str, Any]:
 
 
 def set_settings(
-    folder: Folder, outing: Outing, changes: dict[str, Any], save: bool = True
+    folder: Folder,
+    outing: Outing,
+    changes: dict[str, Any],
+    command: str,
+    save: bool = True,
 ) -> tuple[OutingSettings, Revision | None]:
-    """Change settings. If there is a cut, the reel is cut again with them."""
+    """Change settings. If there is a cut, a new revision follows them."""
     changes = complete(folder, changes)
     place = outing_folder(folder, outing)
     # Other commands can't change the settings before the reel is cut.
@@ -79,12 +90,15 @@ def set_settings(
         if not save or not cut or cut.settings == new:
             return new, None
         names = ("beats.json", "waveform.json", "stamps/song.json")
-        paths = [place / name for name in (*names, "stamps/assemble.json")]
+        paths = [
+            place / name for name in (*names, "stamps/assemble.json", "edits/head.json")
+        ]
         before = {p: p.read_bytes() if p.exists() else None for p in paths}
         try:
-            if song_step(folder, outing).status(needs={}).status != "ready":
-                analyse_song(folder, outing)
-            return new, assemble(folder, outing)
+            if same_cut(cut.settings, new):
+                # The clips stay as they are, with your edits.
+                return new, add_revision(folder, outing, cut, command, cut.clips)
+            return new, assemble(folder, outing, command)
         except BaseException:
             old.save(place / "outing.json")
             for path, content in before.items():
@@ -111,8 +125,9 @@ def make_reel(
         analyse_song(folder, outing)
     proxies = make_proxies(folder, outing)
     analyse(folder, outing)
-    set_settings(folder, outing, changes)
-    assemble(folder, outing)
+    set_settings(folder, outing, changes, "make-reel")
+    if assemble_step(folder, outing).status(needs={}).status != "ready":
+        assemble(folder, outing)  # It would undo edits, such as a move.
     draft = render(folder, outing, final=False)
     unread = [
         f"{path} can't be read: {why}" for path, why in scanned.unreadable.items()
