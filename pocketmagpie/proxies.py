@@ -10,7 +10,15 @@ from pocketmagpie import colour
 from pocketmagpie.outings import Outing, outing_folder
 from pocketmagpie.presets import decoder, fit, h264, presets
 from pocketmagpie.scan import File, library, original
-from pocketmagpie.state import Folder, State, Step, UserError, fingerprint, refuse_links
+from pocketmagpie.state import (
+    Folder,
+    State,
+    Step,
+    UserError,
+    fingerprint,
+    is_locked,
+    refuse_links,
+)
 from pocketmagpie.tools import run_tool
 
 THUMBNAIL = 480  # Pixels along the long edge.
@@ -55,6 +63,22 @@ def proxies_step(folder: Folder, outing: Outing) -> Step:
         return {str(file.clip): proxy_path(folder, file).stem for file in files}
 
     return Step("proxies", outing_folder(folder, outing) / "stamps", inputs)
+
+
+class Progress(State):
+    ready: int
+    total: int
+    working: bool  # On the video of this outing: proxies, analysis or a render.
+
+
+def progress(folder: Folder, outing: Outing) -> Progress:
+    """How many clips have a proxy, also while another program makes them."""
+    files = clips(folder, outing)
+    return Progress(
+        ready=sum(proxy_path(folder, file).exists() for file in files),
+        total=len(files),
+        working=is_locked(proxies_step(folder, outing).lock),
+    )
 
 
 def make_proxies(folder: Folder, outing: Outing) -> ProxiesResult:

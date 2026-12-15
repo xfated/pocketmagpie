@@ -13,6 +13,7 @@ from pocketmagpie.assemble import (
     assemble,
     assemble_step,
     last_revision,
+    load_revision,
     same_cut,
 )
 from pocketmagpie.machines import JOB, Approval, Job, approvals, last_job
@@ -164,6 +165,18 @@ def _changed(step: Step) -> bool:
         return True
 
 
+def requested_cut(folder: Folder, outing: Outing, request: Approval) -> Revision | None:
+    """The cut that this request is for, or none if something changed since."""
+    with suppress(UserError):
+        cut = load_revision(folder, outing)
+        now = render_step(folder, outing, final=True).inputs()
+        # The cut can change while this reads it, so check that it is the same one.
+        same = now["revision"] == fingerprint(cut.model_dump())
+        if same and fingerprint(now) == request.inputs:
+            return cut
+    return None
+
+
 def status(folder: Folder) -> Status:
     steps = {"scan": scan_step(folder).status(needs={})}
     steps["outings"] = outings_step(folder).status(needs={"scan": steps["scan"]})
@@ -180,11 +193,11 @@ def status(folder: Folder) -> Status:
                     if job.state == "done" and _changed(step):
                         job = job.move(JOB, "stale")
                     jobs.append(job)
-            mine = [each for each in requests if each.outing == outing.id]
-            if mine:  # Not the ones for an older cut.
-                with suppress(UserError):
-                    now = fingerprint(render_step(folder, outing, final=True).inputs())
-                    useful += [each for each in mine if each.inputs == now]
+            useful += [
+                each
+                for each in requests
+                if each.outing == outing.id and requested_cut(folder, outing, each)
+            ]
             outings[outing.id] = {name: found[name] for name in NEEDS}
             for name, state in outings[outing.id].items():
                 new_song = name == "song" and state.status == "missing"

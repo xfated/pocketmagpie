@@ -1,6 +1,7 @@
 """The `pmag` command."""
 
 import json
+import secrets
 import shlex
 from collections.abc import Callable
 from importlib.metadata import version as package_version
@@ -630,8 +631,10 @@ def app_(
     listener = server.listen(port)
     url = f"http://{server.address(listener)}"
     typer.echo(json.dumps({"url": url}) if as_json else f"PocketMagpie is at {url}")
-    open_in_chrome(url)
-    server.create(listener).run(sockets=[listener])
+    # Not printed: only the page that opens now may change anything.
+    key = secrets.token_urlsafe(16)
+    open_in_chrome(f"{url}/#key={key}")
+    server.create(listener, key).run(sockets=[listener])
 
 
 @app.command()
