@@ -1,0 +1,59 @@
+"""Sizes and quality of everything that is rendered, and the encoders that make it."""
+
+import json
+import sys
+from importlib.resources import files
+from typing import Any
+
+from pydantic import Field, ValidationError
+
+from pocketmagpie.state import Folder, State, UserError, config, folder_settings
+
+
+class Proxy(State):
+    long_edge: int = Field(ge=16)
+    max_fps: float = Field(gt=0)
+    bitrate_mbps: float = Field(gt=0)
+
+
+class Presets(State):
+    """`presets.json`"""
+
+    proxy: Proxy
+
+
+def presets(folder: Folder) -> Presets:
+    """The built-in presets, changed by `config.json` and then by `folder.json`."""
+    merged = json.loads(files("pocketmagpie").joinpath("presets.json").read_bytes())
+    for changes in (config().presets, folder_settings(folder).presets):
+        merged = _merge(merged, changes)
+    try:
+        return Presets.model_validate(merged)
+    except ValidationError as error:
+        first = error.errors()[0]
+        place = ".".join(map(str, first["loc"]))
+        raise UserError(
+            f"The preset {place} is wrong: {first['msg']}. Fix: correct `presets` in "
+            "folder.json or ~/.pocketmagpie/config.json."
+        ) from None
+
+
+def _merge(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    both = {
+        key: _merge(old[key], new[key])
+        for key in old.keys() & new.keys()
+        if isinstance(old[key], dict) and isinstance(new[key], dict)
+    }
+    return old | new | both
+
+
+def fit(width: int, height: int, long_edge: int) -> tuple[int, int]:
+    """The size in even numbers with this long edge, or smaller if the source is."""
+    scale = min(1, long_edge / max(width, height))
+    return max(2, round(width * scale / 2) * 2), max(2, round(height * scale / 2) * 2)
+
+
+def h264(bitrate_mbps: float, keyframe_every: int) -> list[str]:
+    """Encoder options. Linux, which only runs the tests, has no VideoToolbox."""
+    encoder = "h264_videotoolbox" if sys.platform == "darwin" else "libx264"
+    return ["-c:v", encoder, "-b:v", f"{bitrate_mbps}M", "-g", str(keyframe_every)]

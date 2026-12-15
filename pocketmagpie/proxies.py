@@ -1,0 +1,106 @@
+"""Small copies of the clips, with a constant frame rate and normal colour."""
+
+from pathlib import Path
+
+from pocketmagpie import colour
+from pocketmagpie.outings import Outing, outing_folder
+from pocketmagpie.presets import fit, h264, presets
+from pocketmagpie.scan import File, library, original
+from pocketmagpie.state import Folder, State, Step, UserError, fingerprint, refuse_links
+from pocketmagpie.tools import run_tool
+
+
+class ProxiesResult(State):
+    made: int
+    ready: int
+    warnings: list[str]
+
+
+def clips(folder: Folder, outing: Outing) -> list[File]:
+    """The videos of an outing, in its order, without the missing ones."""
+    found = {file.id: file for file in library(folder).files}
+    files = [found[entry.id] for entry in outing.files if entry.id in found]
+    return [file for file in files if file.video and not file.missing]
+
+
+def proxy_fps(folder: Folder, file: File) -> float:
+    """The rate of the clip, or the nominal one if some frames are missing."""
+    assert file.video
+    fastest = max(file.video.fps, file.video.nominal_fps)
+    return min(round(fastest, 3), presets(folder).proxy.max_fps)
+
+
+def proxy_path(folder: Folder, file: File) -> Path:
+    """Named after the clip and how it is converted, so a change makes a new file."""
+    settings = fingerprint(_options(folder, file)).removeprefix("b2:")[:12]
+    return folder.state / "proxies" / f"{file.id}-{settings}.mp4"
+
+
+def proxies_step(folder: Folder, outing: Outing) -> Step:
+    def inputs() -> dict[str, str]:
+        files = clips(folder, outing)
+        return {str(file.clip): proxy_path(folder, file).stem for file in files}
+
+    return Step("proxies", outing_folder(folder, outing) / "stamps", inputs)
+
+
+def make_proxies(folder: Folder, outing: Outing) -> ProxiesResult:
+    """Make the proxies that don't exist yet."""
+
+    def work() -> tuple[ProxiesResult, list[Path]]:
+        files = clips(folder, outing)
+        failed, made = [], 0
+        for file in files:
+            if proxy_path(folder, file).exists():
+                continue
+            try:
+                _make(folder, file)
+                made += 1
+            except UserError as error:  # Still make the others.
+                failed.append(f"{file.clip} ({file.path}): {error}")
+        if failed:
+            raise UserError(
+                f"No proxy for {'; '.join(failed)}. Fix the problem, or take the clip "
+                "out with: pmag outings move <clip> ungrouped"
+            )
+        warnings = [
+            f"{file.clip} doesn't say how its colour was recorded, so it is treated as "
+            f"normal. If that is wrong, set colour_profiles for "
+            f"{colour.camera(file)} in folder.json."
+            for file in files
+            if colour.is_unknown(folder, file)
+        ]
+        result = ProxiesResult(made=made, ready=len(files), warnings=warnings)
+        return result, [proxy_path(folder, file) for file in files]
+
+    return proxies_step(folder, outing).run(work)
+
+
+def _options(folder: Folder, file: File) -> list[str]:
+    assert file.video
+    preset = presets(folder).proxy
+    fps = proxy_fps(folder, file)
+    width, height = fit(file.video.width, file.video.height, preset.long_edge)
+    filters = (
+        f"setpts=PTS-STARTPTS,fps={fps},"
+        f"zscale=w={width}:h={height}:filter=lanczos,{colour.to_rgb(folder, file)},"
+        "zscale=m=709:r=limited,setsar=1,format=yuv420p"
+    )
+    # Half a second between keyframes, so that jumping to any time is fast.
+    encoder = h264(preset.bitrate_mbps, keyframe_every=max(1, round(fps / 2)))
+    return ["-map", "0:V:0", "-an", "-vf", filters, *encoder]
+
+
+def _make(folder: Folder, file: File) -> None:
+    assert file.video
+    colour.check_lut(folder, file)
+    output = proxy_path(folder, file)
+    refuse_links(output)
+    output.parent.mkdir(exist_ok=True)
+    run_tool(
+        *("ffmpeg", "-hwaccel", "auto", "-i", original(folder, file)),
+        *_options(folder, file),
+        output=output,
+        folder=folder.state,
+        timeout=60 + 30 * file.video.duration,
+    )

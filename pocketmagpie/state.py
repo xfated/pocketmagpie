@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -63,6 +63,7 @@ class Config(State):
 
     active_folder: Path | None = None
     recent_folders: list[Path] = []
+    presets: dict[str, Any] = {}  # Changes to presets.json.
 
 
 @dataclass(frozen=True)
@@ -116,22 +117,25 @@ def _config_path() -> Path:
     return Path.home() / ".pocketmagpie/config.json"
 
 
+def config() -> Config:
+    return Config.load(_config_path()) if _config_path().exists() else Config()
+
+
 def open_folder(path: Path) -> Folder:
     """Make this the active folder."""
     folder = Folder(path.expanduser().resolve())
-    config = Config.load(_config_path()) if _config_path().exists() else Config()
-    others = [recent for recent in config.recent_folders if recent != folder.root]
-    Config(active_folder=folder.root, recent_folders=[folder.root, *others][:10]).save(
-        _config_path()
-    )
+    new = config()
+    new.active_folder = folder.root
+    others = [recent for recent in new.recent_folders if recent != folder.root]
+    new.recent_folders = [folder.root, *others][:10]
+    new.save(_config_path())
     return folder
 
 
 def active_folder() -> Folder:
-    if _config_path().exists():
-        root = Config.load(_config_path()).active_folder
-        if root:
-            return Folder(root)
+    root = config().active_folder
+    if root:
+        return Folder(root)
     raise UserError("No folder is open. Fix: pmag open <path>")
 
 
@@ -142,9 +146,11 @@ def fingerprint(value: object) -> str:
 
 
 class FolderSettings(State):
-    """`folder.json`"""
+    """`folder.json`. Cameras are named as in `library.json`."""
 
     clock_offsets: dict[str, float] = {}  # Hours to add to each camera's times.
+    colour_profiles: dict[str, Literal["auto", "normal", "hdr", "dlog", "dlog2"]] = {}
+    presets: dict[str, Any] = {}  # Changes to presets.json.
 
 
 def folder_settings(folder: Folder) -> FolderSettings:

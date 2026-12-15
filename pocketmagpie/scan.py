@@ -23,7 +23,7 @@ from pocketmagpie.tools import run_tool
 MB = 1024 * 1024
 PROBE = (
     "stream=width,height,r_frame_rate,avg_frame_rate,start_time,duration,pix_fmt,"
-    "color_primaries,color_transfer,color_space"
+    "color_primaries,color_transfer,color_space,sample_aspect_ratio"
     ":stream_side_data=rotation:format=start_time,duration"
 )
 
@@ -97,6 +97,14 @@ def scan_step(folder: Folder) -> Step:
 def scan(folder: Folder) -> ScanResult:
     """Index new files, and update the paths of files that moved."""
     return scan_step(folder).run(lambda: _scan(folder))
+
+
+def original(folder: Folder, file: File) -> Path:
+    """The path to read a file from, after checking that it is still the same file."""
+    path = folder.root / file.path
+    if not path.exists() or _file_id(path) != file.id:
+        raise UserError(f"{file.path} changed since the last scan. Fix: pmag scan")
+    return path
 
 
 def _scan(folder: Folder) -> tuple[ScanResult, list[Path]]:
@@ -212,6 +220,9 @@ def _read_video(path: Path) -> Video | None:
     sides = stream.get("side_data_list", [])
     rotation = next((int(s["rotation"]) for s in sides if "rotation" in s), 0)
     width, height = stream["width"], stream["height"]
+    pixel = stream.get("sample_aspect_ratio", "1:1").replace(":", "/")
+    if pixel not in ("0/1", "1/1"):  # Some older cameras have wide pixels.
+        width = round(width * Fraction(pixel))
     if rotation % 180:
         width, height = height, width
     file_start = float(probed["format"].get("start_time", 0))

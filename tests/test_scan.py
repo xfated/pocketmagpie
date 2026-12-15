@@ -48,7 +48,8 @@ def test_scan_records_how_each_clip_was_shot(folder):
     keep = ("-movflags", "use_metadata_tags")
     convert(folder, "variable_rate.mp4", "dated.mov", *keep, *tags)
     convert(folder, "late_start.mp4", "late.MTS")  # The file itself starts at 1.4 s.
-    convert(folder, "wide.mp4", "wide.mkv")  # Has no length for each track.
+    # Has no length for each track, and pixels that are not square.
+    convert(folder, "wide.mp4", "wide.mkv", "-aspect", "4:1")
     convert(folder, "landscape.mp4", "sound.mp4", "-vn")
     add(folder, "clicks.flac")
     cv2.imwrite(str(folder.root / "photo.jpg"), np.zeros((8, 8, 3)))
@@ -62,7 +63,7 @@ def test_scan_records_how_each_clip_was_shot(folder):
     assert (phone.primaries, phone.matrix) == ("bt2020", "bt2020nc")
     assert (phone.start, phone.duration) == (0, 2)
     wide = found["wide.mkv"].video
-    assert (wide.width, wide.rotation, wide.bit_depth) == (322, 0, 8)
+    assert (wide.width, wide.height, wide.bit_depth) == (544, 136, 8)
     assert wide.duration == 1
     assert found["late.MTS"].video.start == pytest.approx(0.5, abs=0.03)
     dated = found["dated.mov"]

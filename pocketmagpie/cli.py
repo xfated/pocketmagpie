@@ -12,7 +12,8 @@ from typer.core import TyperGroup
 
 from pocketmagpie import outings as grouping
 from pocketmagpie import pipeline
-from pocketmagpie.state import UserError, active_folder, open_folder
+from pocketmagpie.proxies import make_proxies
+from pocketmagpie.state import StepStatus, UserError, active_folder, open_folder
 
 
 class Commands(TyperGroup):
@@ -81,11 +82,17 @@ def status(as_json: Json = False) -> None:
         typer.echo(result.model_dump_json())
         return
     typer.echo(result.folder)
-    for name, step in result.steps.items():
-        typer.echo(
-            f"  {name}: {step.status}" + (f" ({step.reason})" * bool(step.reason))
-        )
+    _print_steps(result.steps, "  ")
+    for outing, steps in result.outings.items():
+        typer.echo(f"  {outing}")
+        _print_steps(steps, "    ")
     typer.echo(f"Next: {result.next}" if result.next else "Everything is up to date.")
+
+
+def _print_steps(steps: dict[str, StepStatus], indent: str) -> None:
+    for name, step in steps.items():
+        reason = f" ({step.reason})" if step.reason else ""
+        typer.echo(f"{indent}{name}: {step.status}{reason}")
 
 
 @app.command()
@@ -168,6 +175,35 @@ def _print_outings(found: grouping.Outings, as_json: bool) -> None:
     for row in rows:
         typer.echo("{id}  {date}  {files} files  {label}".format(**row).rstrip())
     typer.echo(f"{len(found.ungrouped)} ungrouped files")
+
+
+def _fail(problems: list[str]) -> None:
+    if problems:
+        raise UserError("\n".join(problems))
+
+
+@app.command()
+def proxies(
+    outing: Annotated[str | None, typer.Argument(help="All, if left out.")] = None,
+    as_json: Json = False,
+) -> None:
+    """Make a small copy of each clip, which the other steps work with."""
+    folder = active_folder()
+    found = grouping.load_outings(folder)
+    results, problems = {}, []
+    for chosen in [found.find(outing)] if outing else found.outings:
+        try:
+            results[chosen.id] = make_proxies(folder, chosen)
+        except UserError as error:  # Still do the other outings.
+            problems.append(f"{chosen.id}: {error}")
+    if as_json:
+        typer.echo(json.dumps({id: r.model_dump() for id, r in results.items()}))
+        return _fail(problems)
+    for name, result in results.items():
+        typer.echo(f"{name}  {result.ready} proxies ({result.made} new)")
+        for warning in result.warnings:
+            typer.echo(f"  {warning}")
+    _fail(problems)
 
 
 @models.command()
