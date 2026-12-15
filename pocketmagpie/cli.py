@@ -11,6 +11,7 @@ import typer
 from typer.core import TyperGroup
 
 from pocketmagpie import pipeline
+from pocketmagpie.scan import scan as run_scan
 from pocketmagpie.state import UserError, active_folder, open_folder
 
 
@@ -83,6 +84,23 @@ def status(as_json: Json = False) -> None:
             f"  {name}: {step.status}" + (f" ({step.reason})" * bool(step.reason))
         )
     typer.echo(f"Next: {result.next}" if result.next else "Everything is up to date.")
+
+
+@app.command()
+def scan(as_json: Json = False) -> None:
+    """Index the files in the folder, and find the ones that moved."""
+    result = run_scan(active_folder())
+    if as_json:
+        typer.echo(result.model_dump_json())
+        return
+    typer.echo(
+        f"{result.videos} videos, {result.photos} photos and {result.audio} audio files"
+        f" ({result.new} new, {result.missing} missing, {result.slow_motion} slow motion)"
+    )
+    for path in result.duplicates:
+        typer.echo(f"  duplicate, ignored: {path}")
+    for path, reason in result.unreadable.items():
+        typer.echo(f"  can't be read, skipped: {path} ({reason})")
 
 
 @models.command()

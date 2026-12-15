@@ -615,10 +615,12 @@ Not in v1: effects, transitions other than cuts, text, clip audio, multiple audi
 
 For every video, photo and audio file in the active folder (skipping hidden files, links to folders, `.pocketmagpie/` and `Exports/`):
 
-- **File id:** a quick hash of size plus the first and last 1 MB (blake2b), so multi-GB files scan fast. A full SHA-256 is computed only to confirm a suspected duplicate.
-- **Metadata from exiftool and ffprobe:** camera, width, height, rotation, frame rate (nominal and average), whether the frame rate is variable, stream start time, bit depth, colour tags (primaries, transfer, matrix), duration, creation time.
-- **Clip short ids** (`c014`) are assigned once per file id and never reused, so shot ids (`c014_w02`) survive rescans.
-- Exact duplicates are listed and can be ignored. Already-indexed files are skipped.
+- **File id:** a quick hash (blake2b) of the size and of 1 MB at the start, middle and end, so multi-GB files scan fast. Files with the same id count as exact duplicates.
+- **Metadata from exiftool and ffprobe:** camera, width and height as displayed, rotation, frame rate (nominal and average), stream start time, bit depth, colour tags (primaries, transfer, matrix), duration, capture time. Only these fields are asked for, so a location is never read. If a file has no local time, the Mac's time zone is used.
+- **Slow motion** means an average above 60 fps.
+- **Clip short ids** (`c014`) are assigned once per file id and never reused, so shot ids (`c014_w02`) survive rescans. A file that disappears stays in `library.json`, marked as missing.
+- An exact duplicate is listed as a copy of the first file, so it is never used twice. Already-indexed files are skipped.
+- A file that can't be read is reported and skipped, and tried again on the next scan.
 
 ### 8.2 Outings
 
