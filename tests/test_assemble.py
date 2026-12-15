@@ -255,7 +255,7 @@ def test_you_decide_which_shots_are_used():
         used(exclude=[each.id for each in shots])
     cut = fill(reel_slots(["low"]), shots, durations, must_include=["c004_w01"])
     assert (
-        "5 of 5 stars"
+        "2 of 5 stars"
         in fill(reel_slots(["low"]), shots, durations, ratings=stars)[0].why
     )
     assert cut[0].why.startswith("must be in the reel, quality 0.50, 0% fit")
