@@ -11,16 +11,29 @@ from pathlib import PurePosixPath
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_FOREIGN_CUBE_BYTES = 4 * 1024
-VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".lrf", ".insv", ".webm", ".mts"}
-AUDIO = {".mp3", ".m4a", ".wav", ".aac", ".flac", ".aif", ".aiff", ".ogg", ".opus"}
+# `.ts` is left out because it is also TypeScript.
+VIDEO = set(
+    ".mp4 .mov .m4v .mkv .avi .webm .wmv .flv .mpg .mpeg .mts .m2ts .3gp .hevc .h264"
+    " .y4m .lrf .osv .insv .insp .360".split()
+)
+AUDIO = set(
+    ".mp3 .m4a .m4b .m4p .wav .aac .ac3 .flac .aif .aiff .aifc .caf .ogg .oga .opus"
+    " .wma .mp2 .mka .amr".split()
+)
 FIXTURES = PurePosixPath("tests/synthetic")
 LOOKS = PurePosixPath("luts/looks")
+
+
+def extension(path: PurePosixPath) -> str:
+    """Lower-case extension, also for names like `.mp4` and `clip.mp4.`."""
+    _, dot, ext = path.name.rstrip(". ").lower().rpartition(".")
+    return dot + ext if dot else ""
 
 
 def problem(path: str, size: int) -> str | None:
     """Return why `path` is not allowed, or None if it is fine."""
     p = PurePosixPath(path)
-    ext = p.suffix.lower()
+    ext = extension(p)
     if size > MAX_BYTES:
         return f"is {size / 1024 / 1024:.1f} MB; the limit is 5 MB"
     if ext in VIDEO | AUDIO and not p.is_relative_to(FIXTURES):
@@ -34,7 +47,9 @@ def problem(path: str, size: int) -> str | None:
 def indexed_files() -> list[tuple[str, int]]:
     """Every file in the index as (path, blob size)."""
     out = subprocess.run(
-        ["git", "ls-files", "--stage", "-z"], check=True, capture_output=True
+        ["git", "ls-files", "--stage", "-z", "--full-name", "--", ":/"],
+        check=True,
+        capture_output=True,
     ).stdout.decode("utf-8", "surrogateescape")
     entries = []
     for line in filter(None, out.split("\0")):
