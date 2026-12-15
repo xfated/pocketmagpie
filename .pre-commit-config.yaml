@@ -15,7 +15,7 @@ repos:
         language: pygrep
         types: [text]
       - id: forbidden-files
-        name: no footage, songs, third-party LUTs or big files
+        name: no footage, photos, secrets or big files
         entry: .venv/bin/python scripts/check_hygiene.py
         language: system
         always_run: true

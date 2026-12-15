@@ -1064,7 +1064,7 @@ The repo is public on GitHub under the MIT licence.
 - **Vendored UI libraries** (wavesurfer.js, SortableJS): their licence texts go in `THIRD_PARTY_NOTICES.md`, added with the first one. Confirm each licence before vendoring.
 - **Model weights** are downloaded by `pmag models fetch`, never committed. Their licence is in `DEPENDENCIES.md`, and their source and fingerprint in `pocketmagpie/models.py`.
 
-**Never committed** (enforced by `.gitignore` plus a pre-commit check that rejects video, audio, `.cube` files over a few KB from outside `luts/looks/`, and anything over 5 MB):
+**Never committed** (enforced by `.gitignore`, plus a pre-commit check that rejects ignored files even after `git add -f`, and anything over 5 MB):
 
 - Real footage, photos and songs. Songs are the main copyright risk; tests use generated click tracks.
 - DJI's conversion LUTs. `scripts/fetch_luts.py` fetches them from DJI's site into `~/.pocketmagpie/luts/`.
