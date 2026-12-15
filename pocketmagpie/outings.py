@@ -72,8 +72,24 @@ class Outings(State):
         return (exact or found)[0]
 
 
+class SongSettings(State):
+    # Beats to move every bar, if the bars start wrong.
+    downbeat_offset: int = Field(default=0, ge=-16, le=16)
+
+
+class OutingSettings(State):
+    """`outing.json`"""
+
+    song: SongSettings = SongSettings()
+
+
 def outing_folder(folder: Folder, outing: Outing) -> Path:
     return folder.state / "outings" / outing.id
+
+
+def outing_settings(folder: Folder, outing: Outing) -> OutingSettings:
+    path = outing_folder(folder, outing) / "outing.json"
+    return OutingSettings.load(path) if path.exists() else OutingSettings()
 
 
 def load_outings(folder: Folder) -> Outings:

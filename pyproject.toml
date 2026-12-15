@@ -92,3 +92,7 @@ extend-select = ["TID251"]
 files = ["pocketmagpie", "scripts"]
 strict = true
 enable_error_code = ["deprecated"]
+
+[[tool.mypy.overrides]]
+module = "beat_this.*" # It has no type hints.
+ignore_missing_imports = true
