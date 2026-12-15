@@ -227,6 +227,9 @@ def test_undo_does_not_outlast_a_shorter_song(folder):
     # A reel that is too long can still be made shorter.
     tune.model_copy(update={"duration": 3}).save(place / "beats.json")
     assert sum(lengths(edit(folder, "trim", 1, "--out", "-0.5"))) == 5.5
+    tune.model_copy(update={"duration": 12}).save(place / "beats.json")
+    edit(folder, "undo")
+    assert sum(lengths(edit(folder, "undo"))) == 12  # As long as the song.
     tune.model_copy(update={"beats": [1]}).save(place / "beats.json")
     assert "only one beat" in pmag("edit trim", 1, "--out", "-1beat").stderr
 
