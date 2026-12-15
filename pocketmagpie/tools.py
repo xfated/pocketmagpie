@@ -96,3 +96,20 @@ def _run(name: str, command: list[str | Path], timeout: float) -> bytes:
         lines = result.stderr.decode(errors="replace").strip().splitlines()
         raise ToolError(f"{name} failed: {lines[-1] if lines else 'no reason'}")
     return result.stdout
+
+
+def choose_folder() -> Path | None:
+    """Show the macOS folder dialog. None means that it was cancelled."""
+    # Without `activate`, which keeps the dialog off the screen.
+    script = 'POSIX path of (choose folder with prompt "Choose your folder of videos")'
+    try:
+        chosen = _run("osascript", ["osascript", "-e", script], timeout=600)
+    except ToolError as error:
+        if "(-128)" in str(error):
+            return None
+        raise
+    return Path(chosen.decode().removesuffix("\n"))
+
+
+def open_in_chrome(url: str) -> None:
+    _run("open", ["open", "-a", "Google Chrome", url], timeout=30)

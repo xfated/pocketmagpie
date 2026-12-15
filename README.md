@@ -272,7 +272,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag clean [--proxies] [--cache] [--renders]` | Free space inside `.pocketmagpie/` only |
 | `pmag docs --for-editor` | Regenerate the editor kit's command reference |
 | `pmag chat` | Start an editor session (section 4.4) |
-| `pmag app` | Start the UI |
+| `pmag app [--port 4747]` | Start the UI |
 
 The command is `pmag` (short for PocketMagpie); `pocketmagpie` works too.
 
@@ -290,7 +290,7 @@ Conventions for every command:
 
 `pmag app` starts a local server and opens it in Google Chrome. Start it yourself (or from a Dock shortcut later); a program started by Claude in the background can stop when the session ends.
 
-Server: Starlette on uvicorn (Python's built-in server cannot serve the byte-range requests browsers need to seek in video). It binds to `127.0.0.1` only and checks the Host and Origin headers on every request that changes anything.
+Server: Starlette on uvicorn (Python's built-in server cannot serve the byte-range requests browsers need to seek in video). It binds to `127.0.0.1` only. Other websites can neither read from it nor change anything: every request needs the exact Host, requests that Chrome marks as coming from another site are refused (`Sec-Fetch-Site`), and every change needs the app's own Origin. It serves proxies by file id, never by path, and never originals.
 
 Screens:
 

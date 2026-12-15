@@ -16,6 +16,7 @@ from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.state import StepStatus, UserError, active_folder, open_folder
+from pocketmagpie.tools import open_in_chrome
 
 
 class Commands(TyperGroup):
@@ -283,6 +284,22 @@ def assemble(outing: str, as_json: Json = False) -> None:
         times = f"{clip.in_:.2f}-{clip.out:.2f} s"
         typer.echo(f"{clip.slot:3}  {clip.shot}  {times}  {clip.why}")
     typer.echo(f"Revision {cut.revision}: {len(cut.clips)} clips, {length:.1f} s.")
+
+
+@app.command("app")
+def app_(
+    port: Annotated[int, typer.Option(min=1024, max=65535)] = 4747,
+    as_json: Json = False,
+) -> None:
+    """Start the app and open it in Chrome. It runs until you press Ctrl+C."""
+    # Imported here because it would slow down every other command.
+    from pocketmagpie import server
+
+    listener = server.listen(port)
+    url = f"http://{server.address(listener)}"
+    typer.echo(json.dumps({"url": url}) if as_json else f"PocketMagpie is at {url}")
+    open_in_chrome(url)
+    server.create(listener).run(sockets=[listener])
 
 
 @models.command()
