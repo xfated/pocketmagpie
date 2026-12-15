@@ -80,7 +80,7 @@ def set_settings(
             return new, None
         names = ("beats.json", "waveform.json", "stamps/song.json")
         paths = [place / name for name in (*names, "stamps/assemble.json")]
-        before = {path: path.read_bytes() for path in paths if path.exists()}
+        before = {p: p.read_bytes() if p.exists() else None for p in paths}
         try:
             if song_step(folder, outing).status(needs={}).status != "ready":
                 analyse_song(folder, outing)
@@ -88,7 +88,10 @@ def set_settings(
         except BaseException:
             old.save(place / "outing.json")
             for path, content in before.items():
-                replace_file(path, content)
+                if content is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    replace_file(path, content)
             raise
 
 
