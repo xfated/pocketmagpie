@@ -1,6 +1,8 @@
 import hashlib
+import socket
 import subprocess
 import sys
+import threading
 import tomllib
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -62,6 +64,21 @@ def test_fetch_replaces_changed_weights_and_refuses_a_changed_download(
     assert weights.read_bytes() == b"genuine"
     genuine.unlink()
     assert fetch(genuine).exit_code == 0  # Nothing to download.
+
+
+def test_fetch_explains_a_broken_reply(offline, monkeypatch):
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        url = f"http://127.0.0.1:{server.getsockname()[1]}"
+        monkeypatch.setattr(models, "BEAT_MODEL_URL", url)
+        reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\ncut"
+
+        def answer():
+            with server.accept()[0] as connection:
+                connection.recv(4096)
+                connection.sendall(reply)
+
+        threading.Thread(target=answer).start()
+        assert "Fix:" in CliRunner().invoke(app, ["models", "fetch"]).stderr
 
 
 def test_fetch_keeps_weights_that_it_cannot_read(offline):

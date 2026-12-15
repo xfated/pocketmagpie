@@ -1,5 +1,7 @@
 """The `pmag` command."""
 
+import socket
+from http.client import HTTPException
 from importlib.metadata import version as package_version
 from typing import Annotated
 
@@ -37,12 +39,14 @@ def fetch() -> None:
     # Imported here because loading torch would slow down every other command.
     from pocketmagpie.models import beat_model
 
+    socket.setdefaulttimeout(60)  # Otherwise a silent server would hang this forever.
     try:
         beat_model()
-    except (OSError, RuntimeError) as error:
+    except (OSError, RuntimeError, HTTPException) as error:
         typer.echo(
             f"The beat model could not be downloaded ({error}). Fix: check "
-            "the internet connection and disk space, then: uv run pmag models fetch",
+            "the internet connection, disk space and folder permissions, "
+            "then: uv run pmag models fetch",
             err=True,
         )
         raise typer.Exit(1) from None
