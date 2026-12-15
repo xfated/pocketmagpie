@@ -143,7 +143,7 @@ def test_each_edit_is_a_revision_and_nothing_else_changes(folder):
         ("trim 1 --in -3.5", "a file of 10.00 s"),
         ("trim 3 --out -0.9", "trim less"),
         ("trim 1 --out 1bar", "'1bar' is not a time"),
-        ("trim 1", "--in or --out"),
+        ("trim 1", "say how much"),
         ("pace loud 1beat", "pacing.loud"),
         ("look pink", "look.preset"),
         ("pick b", "no revision"),
