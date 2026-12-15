@@ -800,7 +800,12 @@ For HEVC 10-bit, replace the last two lines:
 - **Speed:** `-hwaccel auto` made a 4K HDR proxy 40 to 50% faster with an identical result: 2.4 s for 5 s of video on the owner's Mac.
 - **Not verified:** real D-Log footage. The commands treat it as limited-range BT.709 YUV whatever its tags say, which is what DJI's LUT is expected to need.
 
-DJI's conversion LUTs come from DJI's download page. Task 6 records the source and licence; they are not committed if the licence does not allow it.
+**DJI's conversion LUTs** are the Osmo Pocket 4P files from [DJI's LUT page](https://www.dji.com/lut): D-Log to Rec.709 V2.0 and D-Log2 to Rec.709 V1.0, both size 33. The page states no licence that allows sharing them, so they are not committed. `uv run python -m scripts.fetch_luts` downloads them to `~/.pocketmagpie/luts/dji/` and accepts only the exact files we tested. DJI's D-Log mid-grey (0.399) comes out at 0.414, where BT.709 puts it at 0.409.
+
+**Looks** are in `luts/looks/`, made by `make.py` there. They expect normal Rec.709 colour, so they come after the conversion.
+
+- `fuji_cc`: muted colours, firm contrast and blue skies that lean towards cyan.
+- `warm_film`: golden highlights, slightly cool shadows and soft, faded blacks.
 
 ### 8.8 Render
 
