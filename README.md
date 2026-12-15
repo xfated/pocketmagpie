@@ -169,7 +169,7 @@ All choices live in the outing's `outing.json` and are editable in the Outing sc
   "hero_shots": ["c014_w02"],
   "must_include": ["c021_w01"],
   "exclude": ["c003_w04"],
-  "look": { "preset": "fuji_cc", "strength": 0.6 },
+  "look": { "preset": "muted_film", "strength": 0.6 },
   "framing": { "default_mode": "fill" }
 }
 ```
@@ -227,7 +227,7 @@ pmag edit speed 5 0.5                rejected if slower than the clip allows (se
 pmag edit pace high "1 beat"         re-pace a band and re-fill its unpinned slots
 pmag edit hero c014_w02 --at high
 pmag edit crop 4 --format reels_vertical --x 0.4
-pmag edit look fuji_cc --strength 0.5
+pmag edit look muted_film --strength 0.5
 pmag edit pin 6  /  unpin 6
 pmag edit pick b                     switch alternative
 pmag edit undo  /  redo
@@ -351,16 +351,16 @@ When a step runs, it writes a small stamp next to its output, for example `.pock
 ```json
 { "step": "song", "ran_at": "2027-03-15T10:20:04", "actor": "you-ui",
   "inputs": { "audio/song.mp3": "b2:9f1c…", "settings.song": "b2:44aa…" },
-  "outputs": ["beats.json", "waveform.json"], "result": "ok" }
+  "outputs": [".pocketmagpie/outings/ocean-beach/beats.json"], "result": "ok" }
 ```
 
-A step's status is worked out from its stamp and the current inputs every time it is asked for:
+Output paths are relative to the active folder. `result` is `ok`, or the error in one line. A step's status is worked out from its stamp and the current inputs every time it is asked for:
 
 | Status | Meaning |
 | --- | --- |
 | `missing` | Never run |
 | `ready` | Ran, and its inputs are unchanged |
-| `stale` | Ran, but an input changed (the reason names which one) |
+| `stale` | Ran, but an input changed or an output was deleted (the reason names which one) |
 | `failed` | The last run failed (the stamp keeps the one-line error) |
 | `blocked` | A step it depends on is missing, stale or failed |
 
@@ -564,7 +564,7 @@ Not in v1: effects, transitions other than cuts, text, clip audio, multiple audi
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ ~/Movies/Trip-2027 ▾ › ocean-beach   alt a · r5 ▾   Format: Reels 9:16 ▾   Look: Fuji CC ──●── 60% │
+│ ~/Movies/Trip-2027 ▾ › ocean-beach   alt a · r5 ▾   Format: Reels 9:16 ▾   Look: Muted film ──●── 60%│
 ├────────────────────────────────────┬─────────────────────────────────────┤
 │                                    │ Shot library  [★4+ steady]          │
 │        Player (draft render)       │ ▢ ▢ ▢ ▢                             │
@@ -613,7 +613,7 @@ Not in v1: effects, transitions other than cuts, text, clip audio, multiple audi
 
 ### 8.1 Scan
 
-For every video, photo and audio file in the active folder (skipping `.pocketmagpie/` and `Exports/`):
+For every video, photo and audio file in the active folder (skipping hidden files, links to folders, `.pocketmagpie/` and `Exports/`):
 
 - **File id:** a quick hash of size plus the first and last 1 MB (blake2b), so multi-GB files scan fast. A full SHA-256 is computed only to confirm a suspected duplicate.
 - **Metadata from exiftool and ffprobe:** camera, width, height, rotation, frame rate (nominal and average), whether the frame rate is variable, stream start time, bit depth, colour tags (primaries, transfer, matrix), duration, creation time.
@@ -802,7 +802,7 @@ For HEVC 10-bit, replace the last two lines:
 
 **Looks** are in `luts/looks/`, made by `make.py` there. They expect normal Rec.709 colour, so they come after the conversion.
 
-- `fuji_cc`: muted colours, firm contrast and blue skies that lean towards cyan.
+- `muted_film`: muted colours, firm contrast and blue skies that lean towards cyan.
 - `warm_film`: golden highlights, slightly cool shadows and soft, faded blacks.
 
 ### 8.8 Render
@@ -879,7 +879,7 @@ pocketmagpie/
 
 **In the UI only:** Choose folder → check the proposed outings → open an outing, pick a song, vibe and formats → Assemble → Review (drag, trim, swap, pin) → Render final → files in `Exports/`.
 
-**With Claude:** run `pmag chat` and say, for example, "Make a 30-second calm reel from the beach outing to the song in Music, vertical and landscape, Fuji look; pick the hero shots yourself." Claude runs `make-reel`, reads one `review-pack`, sets hero shots, re-assembles and renders a draft. You review in the UI and adjust it yourself, or leave notes and say "apply my notes". When it asks to render the final, approve it in the app.
+**With Claude:** run `pmag chat` and say, for example, "Make a 30-second calm reel from the beach outing to the song in Music, vertical and landscape, muted film look; pick the hero shots yourself." Claude runs `make-reel`, reads one `review-pack`, sets hero shots, re-assembles and renders a draft. You review in the UI and adjust it yourself, or leave notes and say "apply my notes". When it asks to render the final, approve it in the app.
 
 **Mixed:** do the creative choices in the UI and ask Claude for the tedious ones ("label the outings", "give me three alternatives and pick the best two").
 

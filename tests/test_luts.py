@@ -11,7 +11,7 @@ from scripts import fetch_luts
 LOOKS = Path(__file__).parents[1] / "luts/looks"
 
 
-@pytest.mark.parametrize("name", ["fuji_cc", "warm_film"])
+@pytest.mark.parametrize("name", ["muted_film", "warm_film"])
 def test_look_keeps_greys_in_order_and_nearly_neutral(name):
     table = np.loadtxt(LOOKS / f"{name}.cube", skiprows=1)
     greys = table.reshape(17, 17, 17, 3)[range(17), range(17), range(17)]

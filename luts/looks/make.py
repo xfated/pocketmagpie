@@ -21,7 +21,7 @@ def saturation(rgb: np.ndarray, amount: float) -> np.ndarray:
     return grey + amount * (rgb - grey)
 
 
-def fuji_cc(rgb: np.ndarray) -> np.ndarray:
+def muted_film(rgb: np.ndarray) -> np.ndarray:
     """Muted colours, firm contrast and blue skies that lean towards cyan."""
     red, green, blue = np.moveaxis(rgb, -1, 0)
     blueness = np.clip(blue - np.maximum(red, green), 0, 1)
@@ -43,7 +43,7 @@ def main() -> None:
     # A cube file lists red fastest and blue slowest.
     blue, green, red = np.meshgrid(steps, steps, steps, indexing="ij")
     colours = np.stack([red, green, blue], axis=-1).reshape(-1, 3)
-    for look in (fuji_cc, warm_film):
+    for look in (muted_film, warm_film):
         rows = np.clip(look(colours), 0, 1)
         path = Path(__file__).with_name(f"{look.__name__}.cube")
         np.savetxt(path, rows, "%.5f", header=f"LUT_3D_SIZE {SIZE}", comments="")
