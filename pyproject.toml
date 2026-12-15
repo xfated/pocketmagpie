@@ -3,7 +3,6 @@ name = "pocketmagpie"
 version = "0.1.0"
 description = "Turns camera footage and a song into finished reels, on your Mac."
 license = "MIT"
-license-files = ["LICENSE"]
 requires-python = "==3.12.*"
 dependencies = [
     "beat-this>=1.1",
@@ -33,9 +32,6 @@ dev = ["pytest>=8"]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-[tool.hatch.build.targets.wheel]
-packages = ["pocketmagpie"]
-
 # Linux is only used by CI, which has no GPU. The default Linux wheels bring
 # several GB of CUDA libraries with them.
 [tool.uv.sources]
@@ -52,7 +48,3 @@ environments = [
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--strict-markers"

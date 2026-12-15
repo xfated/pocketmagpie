@@ -6,7 +6,7 @@ import typer
 
 from pocketmagpie import __version__
 
-app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
+app = typer.Typer(no_args_is_help=True)
 
 
 def _print_version(show: bool) -> None:
