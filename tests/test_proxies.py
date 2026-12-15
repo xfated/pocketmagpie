@@ -62,7 +62,10 @@ def probe(path, *facts):
         ("variable_rate.mp4", ("320", "180"), "30/1", "120"),
         ("late_start.mp4", ("320", "180"), "30/1", "60"),
         ("slow_motion.mp4", ("320", "180"), "60/1", "60"),
-        ("long.mp4", ("160", "90"), "10/1", "620"),
+        pytest.param(
+            *("long.mp4", ("160", "90"), "10/1", "620"),
+            marks=pytest.mark.hardware,  # It places keyframes in its own way.
+        ),
     ],
 )
 def test_the_same_time_shows_the_same_moment(folder, name, size, rate, count):

@@ -271,15 +271,15 @@ def test_contact_sheets(folder, monkeypatch):
             ("s0", "taken out of the outing", 1, 2),
             ("s1", "a.mp4", 1, 2),
             ("s2", "b.mov", 0, 1),
-            ("s3", "a.mp4", 0, 1),
             ("s4", "a.mp4", 9, 10),
+            ("s3", "a.mp4", 0, 1),
         )
     ]
     path = folder.state / "outings/day/shots.json"
     path.write_text(json.dumps({"shots": shots, "lengths": {}}))
-    levels, picture = sheet("--top", "4")
+    levels, picture = sheet("--top", "3")
     # There is nothing at 9 s, so the last one shows the start.
-    assert levels == pytest.approx([65, 130, 35, 20], abs=3)
+    assert levels == pytest.approx([65, 130, 20, 0], abs=3)
     assert picture[:20, :300].max() > 200  # The number, the shot and its score.
     assert picture[300, 5].max() < 5  # All of the tall picture, with black beside it.
 
