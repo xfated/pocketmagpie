@@ -320,7 +320,7 @@ Every button calls the same engine as the terminal commands, and every action is
       outing.json                   settings (section 3.2)
       shots.json                    candidate shots with scores and subject boxes
       audio/  beats.json  waveform.json
-      sheets/                       contact sheets
+      sheets/                       contact sheets: top.jpg and draft.jpg
       edits/<alt>/r0001.json …      revisions; edits/head.json
       history.jsonl                 every edit command applied
       notes.md

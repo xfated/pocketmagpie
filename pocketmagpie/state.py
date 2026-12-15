@@ -30,6 +30,15 @@ def refuse_links(path: Path) -> None:
             raise UserError(f"{parent} is a link. Fix: remove the link.")
 
 
+def replace_file(path: Path, content: bytes) -> None:
+    """In one move, so that no reader sees half of it and no link is followed."""
+    refuse_links(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+        file.write(content)
+    os.replace(file.name, path)
+
+
 class State(BaseModel):
     """A state file. Unknown fields are refused, so typing mistakes don't pass."""
 
@@ -52,12 +61,7 @@ class State(BaseModel):
             ) from None
 
     def save(self, path: Path) -> None:
-        """Replace the file in one move, so that no reader ever sees half of it."""
-        refuse_links(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
-            file.write(self.model_dump_json(indent=2).encode() + b"\n")
-        os.replace(file.name, path)
+        replace_file(path, self.model_dump_json(indent=2).encode() + b"\n")
 
 
 class Config(State):

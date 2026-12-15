@@ -15,6 +15,7 @@ from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render as render_reel
+from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.state import StepStatus, UserError, active_folder, open_folder
 from pocketmagpie.tools import open_in_chrome
@@ -320,6 +321,22 @@ def render(
         return
     for line in [*result.warnings, *result.files]:
         typer.echo(line)
+
+
+@app.command()
+def contact_sheet(
+    outing: str,
+    top: Annotated[int, typer.Option(min=1, max=80, help="How many shots.")] = 20,
+    draft: Annotated[
+        bool, typer.Option("--draft", help="The shots of the current draft instead.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Make one picture with a numbered thumbnail of each shot."""
+    folder = active_folder()
+    chosen = grouping.load_outings(folder).find(outing)
+    path = make_sheet(folder, chosen, top=top, draft=draft)
+    typer.echo(json.dumps({"file": str(path)}) if as_json else path)
 
 
 @models.command()

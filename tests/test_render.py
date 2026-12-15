@@ -3,6 +3,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 from typer.testing import CliRunner
@@ -246,3 +247,57 @@ def test_clips_with_missing_frames(folder):
     assert gap == pytest.approx([80, 80, 80, 80, 83, 86], abs=1.5)
     # Two frames per second, and the shot starts after the last one, at 2.5 s.
     assert levels("not(mod(n,15))", 2.7) == pytest.approx([80] * 6, abs=1.5)
+
+
+def test_contact_sheets(folder, monkeypatch):
+    def sheet(*args):
+        picture = cv2.imread(pmag("contact-sheet", *args)["file"])
+        assert picture.shape == (1200, 1200, 3)  # Two by two.
+        centres = [(310, 300), (310, 900), (910, 300), (910, 900)]
+        return [picture[y, x].mean() for y, x in centres], picture
+
+    pmag("proxies")
+    files = {file.path: file.id for file in library(folder).files}
+    scores = {"steadiness": 1, "sharpness": 1, "exposure": 1, "motion": 0}
+    shots = [
+        {
+            "id": id,
+            "file": files.get(path, "gone"),
+            "in": a,
+            "out": b,
+            "scores": scores,
+            "total": 1,
+        }
+        for id, path, a, b in (
+            ("s0", "taken out of the outing", 1, 2),
+            ("s1", "a.mp4", 1, 2),
+            ("s2", "b.mov", 0, 1),
+            ("s3", "a.mp4", 0, 1),
+            ("s4", "a.mp4", 9, 10),
+        )
+    ]
+    path = folder.state / "outings/day/shots.json"
+    path.write_text(json.dumps({"shots": shots}))
+    levels, picture = sheet("--top", "4")
+    assert levels[3] == pytest.approx(20, abs=3)  # There is nothing at 9 s.
+    levels, picture = sheet("--top", "3")
+    assert levels == pytest.approx([65, 130, 35, 0], abs=3)
+    assert picture[:20, :300].max() > 200  # The number, the shot and its score.
+    assert picture[300, 5].max() < 5  # All of the tall picture, with black beside it.
+
+    path = folder.state / "outings/day/sheets/top.jpg"
+    path.unlink()
+    path.symlink_to(folder.root / "a.mp4")
+    before = (folder.root / "a.mp4").read_bytes()
+    sheet()
+    assert (folder.root / "a.mp4").read_bytes() == before
+
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    pmag("song", CLICKS)
+    # The middle of each shot of the reel.
+    assert sheet("--draft")[0] == pytest.approx([57, 160, 104, 0], abs=3)
+    assert not (folder.root / "Exports").exists()
+    shutil.rmtree(folder.state / "proxies")
+    assert (
+        "Fix: pmag proxies" in CliRunner().invoke(app, ["contact-sheet", "day"]).stderr
+    )
