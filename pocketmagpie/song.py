@@ -8,6 +8,7 @@ from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
+from pydantic import Field
 
 from pocketmagpie.outings import Outing, outing_folder, outing_settings
 from pocketmagpie.state import Folder, State, Step, UserError, file_hash, refuse_links
@@ -33,7 +34,8 @@ class Song(State):
     duration: float
     beats: list[float]
     downbeats: list[float]
-    bars: list[Bar]  # From the start of the song to its end, without gaps.
+    # From the start of the song to its end, without gaps.
+    bars: list[Bar] = Field(min_length=1)
 
 
 class Waveform(State):
@@ -48,7 +50,10 @@ def song_path(folder: Folder, outing: Outing) -> Path:
 
 
 def load_song(folder: Folder, outing: Outing) -> Song:
-    return Song.load(outing_folder(folder, outing) / "beats.json")
+    path = outing_folder(folder, outing) / "beats.json"
+    if not path.exists():
+        raise UserError(f"There is no song. Fix: pmag song {outing.id} <file>")
+    return Song.load(path)
 
 
 def song_step(folder: Folder, outing: Outing) -> Step:

@@ -1,3 +1,4 @@
 {
-  "proxy": { "long_edge": 1280, "max_fps": 60, "bitrate_mbps": 6 }
+  "proxy": { "long_edge": 1280, "max_fps": 60, "bitrate_mbps": 6 },
+  "defaults": { "fps": 30 }
 }

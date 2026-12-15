@@ -73,14 +73,29 @@ class Outings(State):
 
 
 class SongSettings(State):
+    start: float = Field(default=0.0, ge=0)  # Where in the song the reel starts.
     # Beats to move every bar, if the bars start wrong.
     downbeat_offset: int = Field(default=0, ge=-16, le=16)
+
+
+# More beats than this can be longer than a bar, and every bar starts with a cut.
+Pace = Annotated[str, Field(pattern="^(1 beat|[23] beats|1 bar|[2-8] bars)$")]
+
+
+class Pacing(State):
+    """How often the picture changes in quiet, medium and loud bars."""
+
+    low: Pace = "2 bars"
+    mid: Pace = "1 bar"
+    high: Pace = "2 beats"
 
 
 class OutingSettings(State):
     """`outing.json`"""
 
     song: SongSettings = SongSettings()
+    length: float = Field(default=30.0, ge=1)  # Seconds, or less if the song ends.
+    pacing: Pacing = Pacing()
 
 
 def outing_folder(folder: Folder, outing: Outing) -> Path:

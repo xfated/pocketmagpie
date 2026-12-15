@@ -1,0 +1,174 @@
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from pocketmagpie import pipeline, song
+from pocketmagpie.analyse import Scores, Shot
+from pocketmagpie.assemble import Slot, cut_points, fill, load_revision
+from pocketmagpie.cli import app
+from pocketmagpie.outings import Entry, Outing, Outings, OutingSettings
+from pocketmagpie.scan import library
+from pocketmagpie.song import Bar, Song
+from pocketmagpie.state import UserError, open_folder
+
+FIXTURES = Path(__file__).parent / "synthetic"
+
+
+def music(bands, beat=0.5, first=0.0):
+    """Bars of four beats, after a short one of `first` seconds."""
+    edges = [first + 4 * beat * n for n in range(len(bands) + 1)]
+    bars = [
+        Bar(start=a, end=b, energy=0, band=band)
+        for a, b, band in zip(edges, edges[1:], bands, strict=False)
+    ]
+    if first:
+        bars.insert(0, Bar(start=0, end=first, energy=0, band=bands[0]))
+    beats = [round(first + beat * n, 3) for n in range(4 * len(bands))]
+    return Song(duration=edges[-1], beats=beats, downbeats=edges[:-1], bars=bars)
+
+
+def cuts(tune, longest=60, fps=30, **settings):
+    """The start of every slot, and the end of the last one."""
+    changed = OutingSettings.model_validate(settings)
+    slots = cut_points(tune, changed, fps, longest)
+    assert [s.end for s in slots[:-1]] == [s.start for s in slots[1:]]  # No gaps.
+    return [*(slot.start for slot in slots), slots[-1].end]
+
+
+def test_louder_bars_have_more_cuts():
+    tune = music(["low", "low", "low", "mid", "mid", "high"])
+    assert cuts(tune) == [0, 4, 6, 8, 10, 11, 12]
+    slots = cut_points(tune, OutingSettings(), 30, longest=60)
+    assert [s.band for s in slots] == ["low", "low", "mid", "mid", "high", "high"]
+    pacing = {"low": "1 bar", "mid": "3 beats", "high": "1 beat"}
+    expected = [0, 2, 4, 6, 7.5, 8, 9.5, 10, 10.5, 11, 11.5, 12]
+    assert cuts(tune, pacing=pacing) == expected
+    fast = cuts(music(["high"] * 2, beat=0.2))
+    assert fast == pytest.approx([0, 0.4, 0.8, 1.2, 1.6], abs=0.02)
+
+
+def test_a_reel_can_be_a_part_of_the_song():
+    tune = music(["mid"] * 6)
+    assert cuts(tune, length=5) == [0, 2, 4, 5]
+    assert cuts(tune, song={"start": 3}, length=5) == [3, 4, 6, 8]
+    # A cut never leaves less than a quarter of a second.
+    assert cuts(tune, length=4.2) == [0, 2, 4.2]
+    assert cuts(tune, song={"start": 1.9}, length=4.1) == [1.9, 4, 6]
+    assert cuts(music(["mid"] * 2, first=0.2)) == [0, 2.2, 4.2]
+    with pytest.raises(UserError, match=r"change song\.start"):
+        cuts(tune, song={"start": 12})
+
+
+def test_cuts_are_on_frames_and_do_not_drift():
+    tune = music(["mid"] * 12, beat=0.4567)
+    found = cuts(tune, fps=24, length=20)
+    frames = [time * 24 for time in found]
+    assert frames == pytest.approx([round(frame) for frame in frames], abs=1e-4)
+    real = [bar.start for bar in tune.bars if bar.start < 20]
+    assert found[:-1] == pytest.approx(real, abs=1 / 48 + 1e-6)
+    assert 19.98 - 1 / 24 < cuts(tune, length=19.98, fps=24)[-1] <= 19.98
+
+
+def test_a_slot_is_never_longer_than_the_longest_clip():
+    tune = music(["low"] * 2)
+    assert cuts(tune, longest=2.1) == [0, 2, 4]
+    assert cuts(tune, longest=2) == [0, 1, 2, 3, 4]  # One frame is kept spare.
+    with pytest.raises(UserError, match="add a longer clip"):
+        cuts(tune, longest=0.4)
+
+
+def shot(name, quality, motion, start=0, end=4):
+    scores = Scores(
+        steadiness=quality, sharpness=quality, exposure=quality, motion=motion
+    )
+    place = {"in": start, "out": end}
+    return Shot(id=name, file=name[:4], **place, scores=scores, total=quality)
+
+
+def slot(band, length=2):
+    return Slot(start=10, end=10 + length, band=band)
+
+
+def test_calm_shots_go_with_quiet_bars():
+    shots = [shot("wild", 0.8, 0.9), shot("mild", 0.8, 0.5), shot("calm", 0.8, 0.1)]
+    durations = {"wild": 4, "mild": 4, "calm": 4}
+    slots = [slot("high"), slot("low"), slot("mid")]
+    assert [c.shot for c in fill(slots, shots, durations)] == ["wild", "calm", "mild"]
+    assert fill([slot("mid")], shots, durations)[0].shot == "mild"
+    assert fill([slot("high")], shots, durations | {"wild": 1})[0].shot == "mild"
+    # Quality counts as well.
+    better = [shot("wild", 1, 0.9), shot("mild", 0.1, 0.5), shot("calm", 0.1, 0.1)]
+    assert fill([slot("mid")], better, durations)[0].shot == "wild"
+
+
+def test_shots_are_centred_and_used_once():
+    shots = [shot("long1", 0.9, 0, 4, 8), shot("long2", 0.8, 0, 8, 12)]
+    durations = {"long": 12}
+    both = fill([slot("low"), slot("low")], shots, durations)
+    assert [(c.slot, c.shot, c.in_, c.out) for c in both] == [
+        (1, "long1", 5, 7),
+        (2, "long2", 9, 11),
+    ]
+    # The start and the end of the clip are the limits.
+    assert fill([slot("low", 6)], [shot("long1", 1, 0)], durations)[0].in_ == 0
+    assert fill([slot("low", 6)], shots[1:], durations)[0].in_ == 6
+    # Then comes the footage beside what was shown, and only then a repeat.
+    seconds = fill([slot("low", 1)] * 9, [shot("long1", 1, 0)], {"long": 8})
+    assert sorted(c.in_ for c in seconds[:7]) == [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5]
+    assert seconds[0].in_ == 1.5
+    assert seconds[7].in_ in {0, 7}
+    both = [shot("best1", 1, 0), shot("long1", 0.1, 0)]
+    three = fill([slot("low", 4)] * 3, both, {"best": 4, "long": 8})
+    assert [(c.shot, c.in_) for c in three[1:]] == [("long1", 0), ("long1", 4)]
+    with pytest.raises(UserError, match="no shots"):
+        fill([slot("low")], shots, {})
+
+
+def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "Trip").mkdir()
+    folder = open_folder(tmp_path / "Trip")
+    for name in ("variable_rate.mp4", "wide.mp4"):
+        shutil.copy(FIXTURES / name, folder.root)
+    pipeline.scan(folder)
+    files = [Entry(id=file.id, path=file.path) for file in library(folder).files]
+    outing = Outing(id="day", label="", date="2027-03-04", files=files)
+    Outings(outings=[outing], ungrouped=[]).save(folder.state / "outings.json")
+    pipeline.scan(folder)
+
+    def pmag(*args):
+        return CliRunner().invoke(app, [args[0], "day", *map(str, args[1:])])
+
+    assert "Fix: pmag analyse day" in pmag("assemble").stderr
+    pmag("proxies")
+    pmag("analyse")
+    assert "Fix: pmag song day <file>" in pmag("assemble").stderr
+    grid = [n / 2 for n in range(1, 32)]
+    monkeypatch.setattr(song, "find_beats", lambda samples: (grid, grid[::4]))
+    pmag("song", FIXTURES / "clicks.flac")
+    assert pipeline.status(folder).next == "pmag assemble day"
+
+    first = json.loads(pmag("assemble", "--json").stdout)
+    assert (first["revision"], first["length"]) == (1, pytest.approx(16.25, abs=0.1))
+    assert pipeline.status(folder).next is None
+    assert json.loads(pmag("assemble", "--json").stdout) == first  # Nothing changed.
+
+    settings = folder.state / "outings/day/outing.json"
+    changes = {"length": 5, "song": {"start": 0.25}, "pacing": {"low": "1 bar"}}
+    OutingSettings.model_validate(changes).save(settings)
+    step = pipeline.status(folder).outings["day"]["assemble"]
+    assert (step.status, step.reason) == (
+        "stale",
+        "changed: settings.length, settings.pacing, settings.song.start",
+    )
+    assert "Revision 2: " in pmag("assemble").stdout
+    cut = load_revision(folder, outing)
+    assert (cut.revision, cut.parent, cut.settings.length) == (2, 1, 5)
+    edits = folder.state / "outings/day/edits"
+    (edits / "a/r0002.json").rename(edits / "a/r0001 copy.json")
+    assert "Revision 2: " in pmag("assemble").stdout  # The broken one was deleted.
+    (edits / "head.json").unlink()
+    assert pipeline.status(folder).next == "pmag assemble day"
