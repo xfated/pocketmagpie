@@ -656,7 +656,7 @@ No sizes are hard-coded. Source dimensions come from `library.json`; outputs com
 | Capture time | `creation_time` is in UTC. `com.apple.quicktime.creationdate` has the local time with its offset. Use the local one to find an outing's day |
 | Location | Every clip contains GPS coordinates. See the rule in section 1.2 |
 
-**Not verified:** no footage from the Pocket 4P or GO Ultra was available, so their start times and frame spacing are unknown. iPhone clips at 24, 60 or more fps, landscape clips and clips with a non-zero start time weren't available either. Synthetic fixtures must cover the last two (not built yet).
+**Not verified:** no footage from the Pocket 4P or GO Ultra was available, so their start times and frame spacing are unknown. iPhone clips at 24, 60 or more fps, landscape clips and clips with a non-zero start time weren't available either. Synthetic fixtures stand in for 120 fps, landscape and a non-zero start time (section 12).
 
 **Test (task 10).** For each camera in the test set, the frame at time *t* in the proxy matches the frame at *t* in the original (compared by a small image difference at several times, including after 60 s).
 
@@ -700,7 +700,7 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
 - The song is copied into the outing's `audio/` folder. If the file is a video, its audio track is extracted into that folder instead, and the video is left unchanged.
 - ffmpeg decodes the song to samples. beat_this gives beats and downbeats from those samples (`Audio2Beats`; it can't open audio files itself). numpy gives the energy per bar, ranked into low, mid and high bands, and the waveform peaks.
 - `downbeat_offset` in `outing.json` corrects a wrong bar start by whole beats.
-- Tests use three real songs of different styles (slow, steady pop, a song with tempo changes), with hand-marked downbeats.
+- Tests use the generated song and the one real song (section 12). Accuracy on other styles and tempo changes is unverified until there are songs with hand-marked downbeats.
 
 ### 8.6 Revision file
 
@@ -824,8 +824,7 @@ pocketmagpie/
   scripts/fetch_luts.py       downloads DJI conversion LUTs into ~/.pocketmagpie/luts/ (never committed)
   luts/looks/                 creative looks made for this project only (MIT)
   tests/
-    synthetic/                generated clips and click-track songs (committed; used in CI)
-    real/                     README describing the real test set kept outside git
+    synthetic/                generated clips and a song (committed; used in CI)
   .claude/skills/             builder skills only
     pmag-task/                development loop (section 12)
     media-check/              render fixtures and run ffprobe checks
@@ -856,7 +855,7 @@ pocketmagpie/
 | Slow-mo encoding on the 4P unknown | Wrong speeds, duplicated frames | Task 4 checks on real clips before scan and speed rules are written |
 | Proxy and original timing differ (start time, variable frame rate) | Cuts land on the wrong frames | Time model and per-camera frame-match test (section 8.3) |
 | Wrong colour conversion (profile mis-set, HDR not tone-mapped) | Flat or blown-out finals with no error | Declared per-camera profiles, metadata, warning on mismatch; reference chain verified in task 5 |
-| Downbeats wrong for some songs | Cuts on the wrong beat of the bar | beat_this by default; manual downbeat offset; tested on three real songs |
+| Downbeats wrong for some songs | Cuts on the wrong beat of the bar | beat_this by default; manual downbeat offset |
 | Window scoring picks dull moments | Weaker automatic cuts | Stars, exclude and swap; tune weights per vibe |
 | Rules-based assembler feels formulaic | Same-looking reels | Vibe presets, alternatives, hero shots, pinning and your edits |
 | UI and Claude change the same outing at once | Conflicts | Short locks per outing; revisions with undo |
@@ -885,10 +884,8 @@ Feature rule from section 1 applies to every issue: if a task would make Claude 
 
 **Tests**
 
-- **Synthetic fixtures (committed, run everywhere):** ffmpeg test patterns with known motion, rotations, portrait and landscape, odd shapes, variable frame rate and a non-zero start time; a generated click-track song.
-- **Real test set (outside git, run locally):**
-  - 15 clips: 4P D-Log, D-Log 2, CC Film, slow-mo, tele; GO Ultra; iPhone HDR vertical;
-  - 3 songs with hand-marked downbeats.
+- **Synthetic fixtures (committed, run everywhere):** small ffmpeg test patterns in `tests/synthetic/`, remade by `make.sh` there: landscape with known motion, portrait HLG with a rotation, an odd shape, 120 fps, variable frame rate and a non-zero start time, and a generated song with 4 beats a bar.
+- **Real test set (outside git, run locally):** 9 vertical iPhone 17 Pro Max HDR clips and the song from one H.264 video, in `test_videos/`. **Missing:** any DJI Pocket 4P or GO Ultra clip (D-Log, D-Log 2, normal colour, slow-mo, tele) and songs with hand-marked downbeats. What depends on them stays unverified.
 - **Schemas** for every state, settings and revision file. State writes are atomic.
 - **Step status:** for each step, changing each of its inputs makes it `stale` with the right reason, and failing a dependency makes later steps `blocked`. `status` always names a valid `next` command.
 - **State machines:** table-driven tests for approvals, render jobs and revision head, covering every allowed move and the forbidden ones.
@@ -940,7 +937,7 @@ Creative defaults (pacing by song energy, open on a strong wide, end on a hero s
 | --- | --- | --- | --- |
 | 1 | Install Homebrew, ffmpeg-full, exiftool, uv, Python, Claude Code; check minimum versions | docs | 1 |
 | 2 | Public repo and layout; LICENSE, THIRD_PARTY_NOTICES, `.gitignore`, pre-commit check (section 15); builder CLAUDE.md and skills; `editor/` skeleton. Verify how Claude Code loads CLAUDE.md, skills and settings in `~/.pocketmagpie/editor/`, the exact permission-rule syntax, and `/ship` requirements; update section 4.4 and 12 | docs | 2 |
-| 3 | Test set: 15 clips (4P D-Log, D-Log 2, CC Film, slow-mo, tele; GO Ultra; iPhone HDR vertical) + 3 songs with hand-marked downbeats | research | 1 |
+| 3 | Test set: synthetic fixtures and the local iPhone clips (section 12) | research | 1 |
 | 4 | Footage facts on the test set: slow-mo encoding, start times and variable frame rate per camera, colour metadata for each DJI profile, iPhone HDR format; record in sections 8.3, 8.4, 8.7 | research | 2 |
 | 5 | Reference ffmpeg commands: proxy, 10-bit LUT conversion, HDR tone-map, look strength blend, final H.264 and HEVC 10-bit with BT.709 tags; verify on the test set; write into section 8.7 | colour | 2 |
 | 6 | DJI conversion LUTs (source and licence) and 2 creative looks | colour | 1 |
@@ -953,7 +950,7 @@ Creative defaults (pacing by song energy, open on a strong wide, end on a hero s
 | 8 | Scan: file ids, metadata, timing facts, clip short ids, exact duplicates, slow-mo flag | engine | 2 |
 | 9 | Outings (virtual): group by time gap into `outings.json`; rename, merge, split, move; relink moved files | engine | 2 |
 | 10 | Proxies: constant frame rate, capped fps, zero start, converted if log or HDR; frame-match test per camera | engine | 3 |
-| 11 | Song, from an audio file or a video's audio track: beat_this beats and downbeats, energy bands per bar, waveform, downbeat offset; tests on 3 songs | engine | 2 |
+| 11 | Song, from an audio file or a video's audio track: beat_this beats and downbeats, energy bands per bar, waveform, downbeat offset | engine | 2 |
 | 12 | Take analysis: sliding-window scores on proxies, candidate shots | engine | 3 |
 | 13 | Simple assembler: fill the beat grid by energy band, greedy, deterministic, frame-snapped cuts | engine | 3 |
 | 14 | Render: one look, centre crop, draft and one final format; per-clip segments and join; BT.709 tags; loudness | engine | 3 |
