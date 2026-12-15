@@ -96,7 +96,7 @@ The **active folder** is the folder of videos you are working on, for example `~
   10. render      drafts from proxies, finals from originals per format   app
 ```
 
-The whole chain runs with one command: `pmag make-reel ocean-beach --song ~/Music/song.mp3 --length 30 --vibe calm`. It is a plain Python function that calls each step in order; every step skips work whose inputs have not changed.
+The whole chain runs with one command: `pmag make-reel ocean-beach --song ~/Music/song.mp3 --length 30 --vibe calm`. It is a plain Python function that calls each step in order; every step skips work whose inputs have not changed. (`--vibe` comes with the vibe presets.)
 
 ### 2.3 Outings are virtual
 
@@ -268,7 +268,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag edit …` | Edit commands (section 3.4) |
 | `pmag review-pack <outing>` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |
 | `pmag render <outing> --draft \| --final [--formats …]` | Render |
-| `pmag make-reel <outing> --song <file> [--length] [--vibe] [--formats]` | Run the whole chain to a draft |
+| `pmag make-reel [<outing>] --song <file> [--length] [--vibe] [--formats a,b]` | Run the whole chain to a draft, from the scan on. It keeps the song and settings that you don't give |
 | `pmag approve <request-id>` | Approve a pending request from Claude (people only; section 4.4) |
 | `pmag clean [--proxies] [--cache] [--renders]` | Free space inside `.pocketmagpie/` only |
 | `pmag docs --for-editor` | Regenerate the editor kit's command reference |

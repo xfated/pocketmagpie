@@ -14,6 +14,7 @@ from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.proxies import make_proxies
+from pocketmagpie.render import Rendered
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.song import add_song, analyse_song
@@ -315,12 +316,42 @@ def render(
     """Make the video of the reel: a quick draft, or the final one."""
     folder = active_folder()
     chosen = grouping.load_outings(folder).find(outing)
-    result = render_reel(folder, chosen, final=final)
+    _print_videos(render_reel(folder, chosen, final=final), as_json)
+
+
+def _print_videos(result: Rendered, as_json: bool) -> None:
     if as_json:
         typer.echo(result.model_dump_json())
         return
     for line in [*result.warnings, *result.files]:
         typer.echo(line)
+
+
+@app.command()
+def make_reel(
+    outing: Annotated[
+        str, typer.Argument(help="Can be left out when there is only one.")
+    ] = "",
+    song: Annotated[
+        Path | None, typer.Option(help="An audio file, or a video with sound.")
+    ] = None,
+    length: Annotated[
+        float | None, typer.Option(min=1, max=3600, help="Seconds.")
+    ] = None,
+    formats: Annotated[
+        str | None, typer.Option(help="Names from the presets, with commas between.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Run every step from the clips and a song to a draft."""
+    result = pipeline.make_reel(
+        active_folder(),
+        outing,
+        song=song,
+        length=length,
+        formats=formats.replace(",", " ").split() if formats else None,
+    )
+    _print_videos(result, as_json)
 
 
 @app.command()

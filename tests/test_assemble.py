@@ -1,5 +1,6 @@
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from pocketmagpie.outings import Entry, Outing, Outings, OutingSettings
 from pocketmagpie.scan import library
 from pocketmagpie.song import Bar, Song
 from pocketmagpie.state import UserError, open_folder
+from pocketmagpie.tools import find_tool
 
 FIXTURES = Path(__file__).parent / "synthetic"
 
@@ -172,3 +174,54 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
     assert "Revision 2: " in pmag("assemble").stdout  # The broken one was deleted.
     (edits / "head.json").unlink()
     assert pipeline.status(folder).next == "pmag assemble day"
+
+
+def test_one_command_makes_a_reel_and_changes_no_original(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    trip = tmp_path / "Trip"
+    (trip / "day one").mkdir(parents=True)
+    folder = open_folder(trip)
+    shutil.copy(FIXTURES / "clicks.flac", trip / "day one")
+    for name in ("variable_rate.mp4", "wide.mp4"):
+        taken = ["-c", "copy", "-metadata", "creation_time=2027-03-04T09:00:00Z"]
+        command = [find_tool("ffmpeg"), "-v", "error", "-i", FIXTURES / name, *taken]
+        subprocess.run([*command, trip / "day one" / name], check=True)
+    grid = [n / 2 for n in range(1, 32)]
+    runs = []
+    monkeypatch.setattr(
+        song, "find_beats", lambda samples: runs.append(1) or (grid, grid[::4])
+    )
+
+    def originals():
+        files = [path for path in trip.rglob("*") if folder.state not in path.parents]
+        return {
+            path: (path.stat().st_mtime_ns, path.is_file() and path.read_bytes())
+            for path in files
+            if path not in (trip, folder.state)
+        }
+
+    def pmag(*args):
+        result = CliRunner().invoke(app, [*map(str, args), "--json"])
+        assert result.exit_code == 0, result.stderr
+        return json.loads(result.stdout)
+
+    before = originals()
+    assert len(before) == 4
+    tune = trip / "day one/clicks.flac"
+    made = pmag("make-reel", "--song", tune, "--length", 3)
+    assert pmag("make-reel", "--song", tune) == made
+    assert len(runs) == 1  # The same song isn't analysed again.
+    assert pipeline.status(folder).next is None
+    wrong = ["make-reel", "--formats", "sqare", "--length", "9"]
+    assert "no format 'sqare'" in CliRunner().invoke(app, wrong).stderr
+    assert pmag("make-reel") == made  # Keeps the song and settings.
+    (trip / "broken.mp4").write_text("not a video")
+    before = originals()
+    made = pmag("make-reel", "--formats", "square, feed_portrait")
+    assert ["-square-" in path for path in made["files"]] == [True, False]
+    assert "broken.mp4 can't be read" in made["warnings"][0]
+    assert originals() == before
+    [outing] = pipeline.load_outings(folder).outings
+    finals = map(Path, pmag("render", outing.id, "--final")["files"])
+    assert {*originals()} - {*before} == {trip / "Exports", *finals}
+    assert before.items() <= originals().items()

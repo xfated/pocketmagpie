@@ -60,10 +60,8 @@ def render(folder: Folder, outing: Outing, *, final: bool) -> Rendered:
         cut = load_revision(folder, outing)
         found = presets(folder)
         paths, warnings = [], []
+        check_formats(folder, cut.settings.formats)
         for name in cut.settings.formats or found.defaults.formats:
-            if name not in found.formats:
-                known = ", ".join(found.formats)
-                raise UserError(f"There is no format {name!r}. Choose from: {known}")
             path, warning = _render(folder, outing, cut, name, final=final)
             paths.append(path)
             warnings += warning
@@ -71,6 +69,15 @@ def render(folder: Folder, outing: Outing, *, final: bool) -> Rendered:
 
     step = render_step(folder, outing, final=final)
     return step.run(work)
+
+
+def check_formats(folder: Folder, names: list[str] | None) -> None:
+    known = presets(folder).formats
+    for name in names or []:
+        if name not in known:
+            raise UserError(
+                f"There is no format {name!r}. Choose from: {', '.join(known)}"
+            )
 
 
 def _render(
