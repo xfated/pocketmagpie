@@ -194,6 +194,7 @@ def _status(request: Request) -> Response:
     found = pipeline.status(folder)
     exists = (folder.state / "outings.json").exists()
     outings = grouping.load_outings(folder).outings if exists else []
+    known = {outing.id: outing for outing in outings}
     names = {
         outing.id: outing.model_dump(mode="json", exclude={"files"})
         for outing in outings
@@ -222,12 +223,11 @@ def _status(request: Request) -> Response:
             "approvals": [
                 {
                     **request.model_dump(mode="json"),
-                    "outing": names[outing.id],
+                    "outing": names[request.outing],
                     "cut": _cut(folder, cut),
                 }
                 for request in found.approvals
-                for outing in outings
-                if outing.id == request.outing
+                if (outing := known.get(request.outing))
                 and (cut := pipeline.requested_cut(folder, outing, request))
             ],
         }

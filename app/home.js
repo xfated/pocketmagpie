@@ -1,6 +1,6 @@
 /** The Home screen: the folder, what Claude asks, and how far each outing is. */
 
-import { $, ask, askAndWait, count, day, draw, el, say, time, title } from "./common.js";
+import { $, ask, askAndWait, count, day, draw, el, say, time, title, why } from "./common.js";
 
 const STEPS = {
   proxies: "Playable copies",
@@ -115,10 +115,6 @@ function problems(steps, jobs) {
     );
   return [...found, ...failed];
 }
-
-/** The reason without the kind of error, which only helps programmers. */
-export const why = (reason) =>
-  reason.startsWith("KeyboardInterrupt") ? "stopped" : reason.replace(/^\w+(Error|Approval|Busy): /, "");
 
 function work({ id, jobs, clips, ours }) {
   const job = jobs.find(({ state }) => state === "running");

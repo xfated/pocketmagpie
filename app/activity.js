@@ -1,7 +1,6 @@
 /** The Activity screen: every command, by whom, and what came of it. */
 
-import { $, ask, day, draw, el, time } from "./common.js";
-import { why } from "./home.js";
+import { $, ask, day, draw, el, time, why } from "./common.js";
 
 const WHO = { "you-ui": "You, here", "you-terminal": "You, in a terminal", claude: "Claude" };
 let shown = [];
@@ -26,6 +25,7 @@ function show(commands) {
 }
 
 function table(rows) {
+  // Sweden writes dates as 2027-03-04, which is what `day` reads.
   const days = Map.groupBy(rows, ({ at }) => day(new Date(at).toLocaleDateString("sv")));
   return el(
     "table",

@@ -98,15 +98,18 @@ def test_only_our_own_page_can_change_anything(address, folder, tmp_path, monkey
         assert ask(address, "/api/folder/choose", "POST", **headers)[0] == 403
     assert active_folder() == folder
 
-    status, _, body = ask(address, "/api/folder/choose", "POST", **ours)
+    code, _, body = ask(address, "/api/folder/choose", "POST", **ours)
     both = {"folder": str(chosen), "recent": [str(chosen), str(folder.root)]}
-    assert (status, json.loads(body)) == (200, both)
+    assert (code, json.loads(body)) == (200, both)
     assert active_folder().root == chosen
     monkeypatch.setattr(server, "choose_folder", lambda: None)  # Cancelled.
     _, _, body = ask(address, "/api/folder/choose", "POST", **ours)
     assert json.loads(body) == both
     assert post(address, "folder/open", path=str(folder.root))[0] == 200
     assert active_folder() == folder
+    assert activities(folder)[-1].command == f"open {folder.root}"
+    found = status(address)  # Nothing was done in this folder yet.
+    assert (found["outings"], found["next"]) == ([], "pmag scan")
 
 
 def test_a_problem_the_user_can_fix_is_explained(address, folder):
@@ -280,7 +283,7 @@ def test_scan_finds_the_first_outings_and_thumbnails(address, folder):
 
 def add_cut(folder, revision):
     """Cut the first outing. The shot is its first clip."""
-    clip = Clip(slot=1, shot="c001_w01", file="f_1", **{"in": 0, "out": 1.5}, why="")
+    clip = Clip(slot=1, shot="c001_w01", file="f_1", **{"in": 0.5, "out": 2}, why="")
     head = Head(alternative="a", revision=revision)
     edits = folder.state / "outings/2027-03-04/edits"
     facts = {"parent": None, "command": "assemble", "clips": [clip]}
@@ -320,7 +323,11 @@ def test_a_request_shows_the_cut_that_it_is_for(address, outings):
     assert post(address, "approvals", id=asked["id"], approve=False)[0] == 200
     last = Approval.load_lines(outings.state / "approvals.jsonl")[-1]
     assert (last.state, last.actor) == ("declined", "you-ui")
-    assert activities(outings)[-1].command == f"approve {asked['id']} --decline"
+    render = ["render", "2027-03-04"]  # It fails, because the clip has no proxy.
+    assert CliRunner().invoke(app, render).exit_code == 1
+    jobs = [[job["state"] for job in o["jobs"]] for o in status(address)["outings"]]
+    assert jobs == [["failed"], []]
+    assert activities(outings)[-2].command == f"approve {asked['id']} --decline"
 
 
 def wait_for(check):
@@ -459,6 +466,7 @@ def test_claude_is_answered_in_chrome(address, outings):
         # It still answers what it shows.
         dialog.get_by_role("button", name="Approve once").click()
         expect(page.get_by_role("status")).to_contain_text("Approved.")
+        assert "--decline" not in activities(outings)[-1].command
         lines = Approval.load_lines(outings.state / "approvals.jsonl")
         assert [line.revision for line in lines if line.state == "approved"] == [1]
 

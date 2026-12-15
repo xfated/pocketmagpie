@@ -69,3 +69,7 @@ export const clock = (file) => file.taken?.slice(11, 16);
 /** The time on this Mac of something that PocketMagpie did. */
 export const time = (at) =>
   new Date(at).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+/** The reason without the kind of error, which only helps programmers. */
+export const why = (reason) =>
+  reason.startsWith("KeyboardInterrupt") ? "stopped" : reason.replace(/^\w+(Error|Approval|Busy): /, "");
