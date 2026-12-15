@@ -40,7 +40,7 @@ You can use both at once. The UI and the terminal (yours or Claude's) share the 
 - Duplicates are only ever marked as ignored, never removed.
 - Clean-up can only delete inside `.pocketmagpie/{proxies,cache,renders}`. It never touches `Exports/` or originals; this is enforced in code, not by convention.
 - A test runs the full suite and asserts that every original's hash and modified time are unchanged.
-- **Location stays private:** originals can contain GPS coordinates. Proxies, exports, contact sheets, logs and `--json` output never include them.
+- **Location stays private:** originals can contain GPS coordinates. Nothing the app writes includes them: saved state, proxies, exports, contact sheets, logs or `--json` output.
 
 ---
 
@@ -632,7 +632,7 @@ No sizes are hard-coded. Source dimensions come from `library.json`; outputs com
 | Stored picture | 3840×2160 with a rotation of −90°, so it displays as 2160×3840. Always apply the rotation before using width and height |
 | Start time | 0 for video and sound in every clip, with the file's edit list applied (ffmpeg's default) |
 | Frame spacing | Even (33.3 ms) in 6 clips. In the other 3, a few frames are 31.7 or 35.0 ms apart. The average frame rate then differs slightly from the nominal one, which marks the clip as variable |
-| Nominal frame rate | Not reliable: one clip reports 29.97 but its frames are 33.3 ms apart, which is 30 fps. Use the average rate or the frame times for speed limits and slow-mo |
+| Nominal frame rate | Not reliable: one clip reports 29.97 but almost all its frames are 33.3 ms apart, which is 30 fps. Use the average rate or the frame times for speed limits and slow-mo |
 | Sound | Two tracks: AAC stereo, marked as default, and Apple spatial audio (`apple_apac`), which ffmpeg can't decode. Always choose a track that ffmpeg can decode |
 | Other tracks | Six data tracks, all marked as default. Choose by type first, then by default |
 | Capture time | `creation_time` is in UTC. `com.apple.quicktime.creationdate` has the local time with its offset. Use the local one to find an outing's day |
@@ -675,7 +675,7 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
 
 **Slow-mo.**
 - **Verify in M0 (task 4):** whether the 4P writes slow-mo as true high-frame-rate files or as files already slowed to 24/30 fps, and what metadata marks them. The scan rule is written from that finding. **Still open (December 2026):** there is no slow-mo footage from any camera yet. Until there is, the scan relies on the average frame rate only.
-- Rule: the slowest allowed speed is output fps ÷ source fps. A 120 fps clip in a 30 fps output can go down to 0.25×; a 30 fps clip cannot be slowed. `edit speed` and the assembler refuse anything slower.
+- Rule: the slowest allowed speed is output fps ÷ source fps. A 120 fps clip in a 30 fps output can go down to 0.25×; a 30 fps clip cannot be slowed. Normal speed (1.0×) is always allowed. Compare rates with a small tolerance (about 1%), because measured averages are slightly off, for example 29.99 for 30. `edit speed` and the assembler refuse anything slower.
 
 ### 8.5 Song analysis
 
