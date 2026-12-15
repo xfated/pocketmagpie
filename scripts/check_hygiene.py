@@ -47,26 +47,21 @@ def problem(path: str, size: int) -> str | None:
 def indexed_files() -> list[tuple[str, int]]:
     """Every file in the index as (path, blob size)."""
     out = subprocess.run(
-        ["git", "ls-files", "--stage", "-z", "--full-name", "--", ":/"],
+        [
+            "git",
+            "ls-files",
+            "-z",
+            "--full-name",
+            "--format=%(objectsize) %(path)",
+            "--",
+            ":/",
+        ],
         check=True,
         capture_output=True,
     ).stdout.decode("utf-8", "surrogateescape")
-    entries = []
-    for line in filter(None, out.split("\0")):
-        meta, path = line.split("\t", 1)
-        mode, sha, _stage = meta.split()
-        if mode != "160000":  # a submodule has no blob
-            entries.append((path, sha))
-    if not entries:
-        return []
-    sizes = subprocess.run(
-        ["git", "cat-file", "--batch-check=%(objectsize)"],
-        input="\n".join(sha for _, sha in entries) + "\n",
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.split()
-    return [(path, int(size)) for (path, _), size in zip(entries, sizes, strict=True)]
+    entries = (line.split(" ", 1) for line in out.split("\0") if line)
+    # A submodule has no blob, so its size is "-".
+    return [(path, int(size)) for size, path in entries if size != "-"]
 
 
 def main() -> int:
