@@ -505,8 +505,7 @@ Chaining across tools works because every step reads and writes known state file
 | Package | Why | When |
 | --- | --- | --- |
 | beat_this + torch | Beats and downbeats (default tracker) | M1 |
-| librosa + soundfile | Energy per bar, waveform | M1 |
-| opencv-python-headless + numpy | Window scores, thumbnails, contact sheets, colour matching | M1 |
+| opencv-python-headless + numpy | Window scores, thumbnails, contact sheets, colour matching, energy per bar, waveform | M1 |
 | pydantic | Schemas for every state, settings and edit file | M1 |
 | typer + rich | The `pmag` commands, `--json` output, progress bars | M1 |
 | starlette + uvicorn | Local server with byte-range video | UI track |
@@ -524,7 +523,7 @@ Model weights (beat_this now, CLIP later) are downloaded once by `pmag models fe
 ```bash
 brew install ffmpeg-full exiftool uv
 uv venv --python 3.12 && source .venv/bin/activate
-uv pip install beat_this torch librosa soundfile opencv-python-headless numpy pydantic typer rich
+uv pip install beat_this torch opencv-python-headless numpy pydantic typer rich
 uv pip install starlette uvicorn pyobjc-framework-Vision pyobjc-framework-Quartz   # after M1
 pmag models fetch
 ```
@@ -667,7 +666,7 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
 ### 8.5 Song analysis
 
 - The song is copied into the outing's `audio/` folder. If the file is a video, its audio track is extracted into that folder instead, and the video is left unchanged.
-- beat_this gives beats and downbeats. librosa gives the energy per bar, ranked into low, mid and high bands, and the waveform peaks.
+- ffmpeg decodes the song to samples. beat_this gives beats and downbeats from those samples (`Audio2Beats`; it can't open audio files itself). numpy gives the energy per bar, ranked into low, mid and high bands, and the waveform peaks.
 - `downbeat_offset` in `outing.json` corrects a wrong bar start by whole beats.
 - Tests use three real songs of different styles (slow, steady pop, a song with tempo changes), with hand-marked downbeats.
 
@@ -1011,7 +1010,6 @@ The repo is public on GitHub under the MIT licence.
 - **Dependencies** are installed by the user, not bundled, and their licences allow this use:
   - beat_this: MIT, code and weights;
   - PyTorch and OpenCV: permissive;
-  - librosa: ISC;
   - Starlette and uvicorn: BSD;
   - pyobjc: MIT.
 - **madmom** is not used: its model files are non-commercial (CC BY-NC-SA).
