@@ -1,0 +1,50 @@
+[project]
+name = "pocketmagpie"
+version = "0.1.0"
+description = "Turns camera footage and a song into finished reels, on your Mac."
+license = "MIT"
+requires-python = "==3.12.*"
+dependencies = [
+    "beat-this>=1.1",
+    "librosa>=0.11",
+    "numpy>=2",
+    "opencv-python-headless>=4.11",
+    "pydantic>=2.11",
+    "pyobjc-framework-Quartz>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-Vision>=11; sys_platform == 'darwin'",
+    "rich>=14",
+    "soundfile>=0.13",
+    "starlette>=0.47",
+    "torch>=2.7",
+    "torchaudio>=2.7",
+    "typer>=0.16",
+    "uvicorn>=0.35",
+]
+
+[project.scripts]
+pmag = "pocketmagpie.cli:app"
+pocketmagpie = "pocketmagpie.cli:app"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# Linux is only used by CI, which has no GPU. The default Linux wheels bring
+# several GB of CUDA libraries with them.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchaudio = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[tool.uv]
+environments = [
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
