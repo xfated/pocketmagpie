@@ -64,7 +64,20 @@
 *.[cC][rR]3
 *.[nN][eE][fF]
 *.[rR][aA][fF]
+*.[gG][iI][fF]
+*.[bB][mM][pP]
+*.[aA][vV][iI][fF]
+*.[jJ][xX][lL]
+*.[oO][rR][fF]
+*.[rR][wW]2
+*.[sS][rR][wW]
 !/app/**/*.png
+
+# Subtitles. Some drones write the location into them
+*.[sS][rR][tT]
+
+# Names such as `clip.mp4.` would get past the rules above
+*[. ]
 
 # Generated fixtures are the only media allowed in the repo
 !/tests/synthetic/**
@@ -118,6 +131,7 @@ node_modules/
 *.pem
 *.key
 *.p12
+*.pfx
 .netrc
 .pypirc
 CLAUDE.local.md
