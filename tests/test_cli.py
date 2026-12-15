@@ -29,17 +29,15 @@ def test_both_commands_print_the_package_version(command):
 def offline(tmp_path, monkeypatch):
     """An empty weights folder, and a proxy that refuses every download."""
     monkeypatch.setenv("TORCH_HOME", str(tmp_path))
-    for name in ("https_proxy", "HTTPS_PROXY"):
-        monkeypatch.setenv(name, "http://127.0.0.1:9")
-    for name in ("no_proxy", "NO_PROXY"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("https_proxy", "http://127.0.0.1:9")
+    monkeypatch.setenv("no_proxy", "")
     return tmp_path
 
 
 def test_fetch_says_how_to_fix_a_failed_download(offline):
     result = CliRunner().invoke(app, ["models", "fetch"])
     assert result.exit_code == 1
-    assert "Fix: check the internet connection" in result.stderr
+    assert "uv run pmag models fetch" in result.stderr
 
 
 def test_fetch_downloads_nothing_when_the_weights_are_there(offline):

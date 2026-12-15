@@ -42,7 +42,7 @@ def fetch() -> None:
     except ValueError:
         typer.echo(
             "The beat model could not be downloaded. "
-            "Fix: check the internet connection, then run pmag models fetch again.",
+            "Fix: check the internet connection, then: uv run pmag models fetch",
             err=True,
         )
         raise typer.Exit(1) from None
