@@ -4,6 +4,32 @@ A personal Mac app that turns DJI Osmo Pocket 4P footage (and clips from other c
 
 Status: in development. Owner: Kai Yang Tay. Licence: MIT (section 15). Not affiliated with or endorsed by DJI. Tracking: [Linear](https://linear.app/xfated/project/pocket-magpie-bd8ae4357a2f) (section 14).
 
+## Setup
+
+You need a Mac with Apple silicon, macOS 15 or later, and [Homebrew](https://brew.sh). Installing ffmpeg-full adds about 100 Homebrew libraries and updates shared ones, which can break older Homebrew tools that rely on them.
+
+Run this in the repo:
+
+```bash
+(command -v just || HOMEBREW_NO_INSTALL_CLEANUP=1 brew install just) && just setup
+```
+
+It uses about 2 GB of disk, and is safe to run again if a step fails. It installs whatever is missing from this list, and doesn't upgrade the tools you already have:
+
+| What | Why |
+| --- | --- |
+| [just](https://just.systems) | Runs the project's commands, such as `just setup` |
+| ffmpeg-full | Reads and renders video. The standard `ffmpeg` lacks a filter we need |
+| exiftool | Reads the camera and lens details of a clip |
+| uv | Installs Python 3.12 and the exact package versions in `uv.lock` |
+| Google Chrome | Shows the app |
+| Git hooks | Check every commit for errors and forbidden files |
+| Beat model | Finds the beats in a song. Downloaded once, then works offline |
+
+[Claude Code](https://claude.com/claude-code) is optional. You need it only to steer the edit by chat.
+
+Run `just doctor` to check this Mac and its tools. It prints a fix for each problem. Start the app's commands with `uv run`, for example `uv run pmag --help`.
+
 > **Who this README is for.** This is the build brief for a Claude Code session that builds the PocketMagpie tooling (the "builder session"). A different Claude Code session, the "editor session", later uses the finished tooling to edit videos. The editor session never reads this README; it has its own kit (section 4.4), kept in `editor/` in the repo and installed to `~/.pocketmagpie/editor/` where it runs. Builder sessions must create and maintain that kit as part of the build.
 
 > **Build order.** M0 proves the footage facts this plan depends on (slow-mo, timing, colour) on real clips. M1 then delivers one reel end to end from the command line. Everything else builds on a working M1. Items marked **verify in M0** are assumptions, not facts.
@@ -497,9 +523,9 @@ Chaining across tools works because every step reads and writes known state file
 
 **Languages:** Python 3.12 for the engine, CLI and local server (ffmpeg and native libraries do the heavy work); plain HTML, CSS and JavaScript for the UI (no build step).
 
-**Minimums (confirm in M0):** macOS 14 or later on Apple silicon; ffmpeg 7 or later from Homebrew's `ffmpeg-full` formula (with VideoToolbox, `lut3d`, zimg/`zscale` and `tonemap`; task 5 checks each). The standard `ffmpeg` formula is built without zimg, so it has no `zscale`. `ffmpeg-full` may not be on the PATH, so the app looks in its Homebrew location first.
+**Minimums (confirm in M0):** macOS 15 or later on Apple silicon (the oldest that Homebrew supports); ffmpeg 7 or later from Homebrew's `ffmpeg-full` formula (with VideoToolbox, `lut3d`, zimg/`zscale` and `tonemap`; task 5 checks each). The standard `ffmpeg` formula is built without zimg, so it has no `zscale`. `ffmpeg-full` may not be on the PATH, so the app looks in its Homebrew location first.
 
-**System tools (Homebrew):** ffmpeg-full, exiftool, uv, Claude Code (Part B only).
+**System tools:** see [Setup](#setup).
 
 **Python packages**
 
@@ -518,14 +544,6 @@ Chaining across tools works because every step reads and writes known state file
 Model weights (beat_this now, CLIP later) are downloaded once by `pmag models fetch`; after that everything runs offline. Set `PYTORCH_ENABLE_MPS_FALLBACK=1` for torch on the Mac GPU.
 
 **UI libraries (vendored, no build):** wavesurfer.js (waveform and beats), SortableJS (drag to reorder).
-
-**Setup (macOS on Apple silicon)**
-
-```bash
-brew install ffmpeg-full exiftool uv
-uv sync --locked
-uv run pmag models fetch
-```
 
 ---
 

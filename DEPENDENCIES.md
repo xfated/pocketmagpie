@@ -23,6 +23,7 @@ are covered by the automatic checks below.
 | **Homebrew** | | | | |
 | ffmpeg-full | Reading and writing video | FFmpeg | GPL; run as a separate program | Media formats |
 | exiftool | Camera details | Phil Harvey | Artistic or GPL; run as a separate program | Media formats |
+| Google Chrome | Shows the app | Google | Proprietary; installed only if missing | Browser |
 | uv, just | Python packages, project commands | Astral, Casey Rodarmor | Apache 2.0 or MIT, CC0 | Standard tools |
 
 beat-this downloads its model by itself and loads it unsafely, so always use `beat_model()`

@@ -2,7 +2,15 @@
 default:
     @just --list
 
-# Check that every required tool and ffmpeg feature is available
+# Install everything PocketMagpie needs. Safe to run again.
+setup:
+    HOMEBREW_NO_INSTALL_CLEANUP=1 brew bundle install --no-upgrade --file=Brewfile
+    uv sync --locked
+    uv run --no-sync pmag models fetch
+    uv run --no-sync pre-commit install
+    @just doctor
+
+# Check this Mac, its tools and the ffmpeg features
 doctor:
     @command -v uv >/dev/null || { echo "uv is missing. Fix: brew install uv" >&2; exit 1; }
     @uv run --no-project python -m scripts.doctor
