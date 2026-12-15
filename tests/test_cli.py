@@ -1,6 +1,7 @@
 import subprocess
 import sys
 import tomllib
+from importlib.metadata import entry_points
 from pathlib import Path
 
 import pytest
@@ -16,12 +17,8 @@ def test_both_commands_print_the_package_version(command):
     expected = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"][
         "version"
     ]
-    result = subprocess.run(
-        [Path(sys.executable).parent / command, "--version"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+    installed = entry_points(group="console_scripts")[command].load()
+    result = CliRunner().invoke(installed, ["--version"])
     assert result.stdout.strip() == expected
 
 

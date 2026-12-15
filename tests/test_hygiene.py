@@ -1,4 +1,3 @@
-import importlib.util
 import re
 import subprocess
 import sys
@@ -6,13 +5,10 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).parents[1]
-SCRIPT = ROOT / "scripts" / "check_hygiene.py"
-MB = 1024 * 1024
+from scripts import check_hygiene as hygiene
 
-spec = importlib.util.spec_from_file_location("check_hygiene", SCRIPT)
-hygiene = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(hygiene)
+ROOT = Path(__file__).parents[1]
+MB = 1024 * 1024
 
 
 @pytest.mark.parametrize(
@@ -20,7 +16,7 @@ spec.loader.exec_module(hygiene)
     [
         ("main.py", 5 * MB, True),
         ("luts/looks/big.cube", 5 * MB + 1, False),
-        ("DCIM/DJI_0001.MOV", 1, False),
+        ("DCIM/DJI.0001.MOV", 1, False),
         ("song.mp3", 1, False),
         ("tests/synthetic/a/click.wav", 1, True),
         ("tests/synthetic/big.mp4", 5 * MB + 1, False),
@@ -44,7 +40,7 @@ def test_covers_every_media_extension_in_gitignore():
         assert {line.removeprefix("*") for line in listed} <= known
 
 
-def test_checks_the_whole_git_index(tmp_path):
+def test_checks_the_whole_git_index(tmp_path, monkeypatch, capsys):
     """Staged content counts, from any folder, whatever the name or entry type."""
 
     def git(*args, **kwargs):
@@ -52,18 +48,13 @@ def test_checks_the_whole_git_index(tmp_path):
             ["git", *args], cwd=tmp_path, check=True, capture_output=True, **kwargs
         ).stdout
 
-    def check():
-        return subprocess.run(
-            [sys.executable, SCRIPT],
-            cwd=tmp_path / "sub",
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+    (tmp_path / "sub").mkdir()
+    monkeypatch.chdir(tmp_path / "sub")
+    with pytest.raises(subprocess.CalledProcessError):
+        hygiene.main()  # Not a repo, so there is nothing to check.
 
     git("init", "-q")
-    (tmp_path / "sub").mkdir()
-    assert check().returncode == 0
+    assert hygiene.main() == 0
 
     big = tmp_path / "big.bin"
     big.write_bytes(b"0" * (5 * MB + 1))
@@ -77,9 +68,11 @@ def test_checks_the_whole_git_index(tmp_path):
     ) % (sha, sha, sha)
     git("update-index", "--index-info", input=entries)
 
-    result = check()
-    assert result.returncode == 1
-    assert "big.bin" in result.stderr
-    assert "caf" in result.stderr
-    assert "vendor" not in result.stderr
-    assert "pattern" not in result.stderr
+    assert hygiene.main() == 1
+    script = subprocess.run([sys.executable, hygiene.__file__], check=False)
+    assert script.returncode == 1
+    errors = capsys.readouterr().err
+    assert "big.bin" in errors
+    assert "caf" in errors
+    assert "vendor" not in errors
+    assert "pattern" not in errors

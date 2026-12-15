@@ -1,15 +1,9 @@
-import importlib.util
 import platform
-from pathlib import Path
 
 import pytest
 
 from pocketmagpie import tools
-
-SCRIPT = Path(__file__).parents[1] / "scripts" / "doctor.py"
-spec = importlib.util.spec_from_file_location("doctor", SCRIPT)
-doctor = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(doctor)
+from scripts import doctor
 
 # Spelled out, so that dropping one from the script fails a test.
 FEATURES = "zscale tonemap lut3d blend loudnorm h264_videotoolbox hevc_videotoolbox"
@@ -25,7 +19,9 @@ def mac(tmp_path, monkeypatch):
         if output is None:
             tool.unlink()
         else:
-            tool.write_text(f"#!/bin/sh\necho '{output}'\n")
+            # Like the real ffmpeg, it fails when not asked for anything.
+            asked = "case $2 in -version|-filters|-encoders) ;; *) exit 1;; esac"
+            tool.write_text(f"#!/bin/sh\n{asked}\necho '{output}'\n")
             tool.chmod(0o755)
 
     for name in ("exiftool", "claude", "ffprobe"):
@@ -91,6 +87,8 @@ def test_reports_an_ffmpeg_that_does_not_run_with_other_problems(mac, capsys):
     mac("exiftool", None)
     mac("ffmpeg", "'; exit 1; '")
     assert doctor.main() == 1
-    exiftool, ffmpeg = capsys.readouterr().err.splitlines()
+    out, err = capsys.readouterr()
+    assert not out
+    exiftool, ffmpeg = err.splitlines()
     assert "exiftool is missing" in exiftool
     assert "brew reinstall ffmpeg-full" in ffmpeg
