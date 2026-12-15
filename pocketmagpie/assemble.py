@@ -227,13 +227,16 @@ def assemble(
         current = old.alternative if old else "a"
         made = [head]
         for letter in (*(x for x in LETTERS[:alternatives] if x != current), current):
+            before = old
             if letter != current:
                 numbers = revision_numbers(folder, outing, letter)
-                last = {"alternative": letter, "revision": max(numbers, default=0)}
-                at = Head.model_validate(last)
-                before = load_revision(folder, outing, at) if numbers else None
-            else:
-                before = old
+                before = (
+                    load_revision(
+                        folder, outing, Head(alternative=letter, revision=max(numbers))
+                    )
+                    if numbers
+                    else None
+                )
             chosen = fill(slots, found.shots, lengths, settings, song, letter)
             new = add_revision(folder, outing, before, command, chosen, letter)
             made.append(_revision_path(folder, outing, new))
@@ -472,9 +475,9 @@ class _Reel:
                 self.places |= {a: new_a, b: new_b}
 
     def _pair(self, a: _Place, b: _Place) -> float:
-        others = self.shown(b.file, a.number, b.number)
-        return self.value(a, self.shown(a.file, a.number, b.number)) + self.value(
-            b, [*others, a] if a.file == b.file else others
+        return sum(
+            self.value(place, self.shown(place.file, a.number, b.number))
+            for place in (a, b)
         )
 
 
@@ -557,18 +560,19 @@ def _strong_moments(slots: list[Slot], song: Song) -> dict[str, list[int]]:
     runs = [
         [*run] for _, run in groupby(range(len(slots)), key=lambda n: slots[n].band)
     ]
-    found: dict[str, list[int]] = {"end": [*range(len(slots))][::-1]}
-    for run in sorted(runs, key=lambda run: max(map(energy, run))):
+    found: dict[str, list[int]] = {}
+    runs.sort(key=lambda run: max(map(energy, run)))
+    for run in runs:
         band = slots[run[0]].band
         found[band] = run + found.get(band, [])
-        found[""] = [run[0], len(slots) - 1]
-    return found
+    numbers = [*range(len(slots))]
+    return found | {"end": numbers[::-1], "": [runs[-1][0], numbers[-1]]}
 
 
 def _clip(reel: _Reel, number: int, heroes: dict[str, str]) -> Clip:
     slot, place = reel.slots[number], reel.places[number]
     if slot.pinned:
-        return slot.pinned.model_copy(update={"slot": number + 1})
+        return slot.pinned
     shot, settings = place.shot, reel.settings
     assert shot
     reasons = []

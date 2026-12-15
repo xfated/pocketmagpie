@@ -325,7 +325,9 @@ def test_hero_shots_are_added_one_by_one(folder):
     assert now(folder).revision == 1
     cut = edit(folder, "hero", "d1", "--at", "high")
     assert (cut.clips[2].shot, cut.command) == ("d1", "edit hero d1 --at high")
-    assert edit(folder, "hero", "c1").settings.hero_shots == ["c1", "d1@high"]
+    cut = edit(folder, "hero", "c1")
+    assert (cut.settings.hero_shots, cut.command) == (["c1", "d1@high"], "edit hero c1")
+    assert edit(folder, "hero", "c1") == cut
     # Asking again moves it, and the newest one goes first.
     cut = edit(folder, "hero", "d1")
     assert cut.settings.hero_shots == ["d1", "c1"]
@@ -334,7 +336,15 @@ def test_hero_shots_are_added_one_by_one(folder):
         assert message in pmag("edit hero", *wrong.split()).stderr
     assert "can't be excluded" in pmag("set", "exclude=b1,c1").stderr
     assert now(folder) == cut
-    assert pmag("set", "hero_shots=null", "exclude=b1 c1").exit_code == 0
+    # A hero that is gone after measuring again doesn't stop other changes.
+    place = folder.state / "outings/day/shots.json"
+    found = Shots.load(place)
+    fewer = [shot for shot in found.shots if shot.id != "c1"]
+    found.model_copy(update={"shots": fewer}).save(place)
+    assert pmag("set", "must_include=a1").exit_code == 0
+    found.save(place)
+    assert pmag("set", "hero_shots=null", "must_include=null").exit_code == 0
+    assert pmag("set", "exclude=b1 c1").exit_code == 0
     assert now(folder).settings.hero_shots == []
     assert {clip.shot for clip in now(folder).clips} <= {"a1", "d1"}
 

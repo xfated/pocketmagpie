@@ -176,6 +176,11 @@ def test_clips_take_turns():
     # Quality wins when you don't care about variety.
     none = fill([slot("low")] * 2, good + poor, durations, weights={"variety": 0})
     assert [c.shot for c in none] == ["goodA", "goodB"]
+    # The score of a shot says nothing about the footage around it.
+    short = [shot("goodA", 0.9, 0, 0, 2), shot("goodB", 0.2, 0, 30, 32)]
+    weights = {"variety": 0, "energy": 0}
+    last = fill([slot("low")] * 2, short, durations, weights=weights)[1]
+    assert (last.shot, last.in_) == ("goodB", 30)
 
 
 def test_shots_are_swapped_when_that_makes_the_reel_better():
@@ -239,6 +244,8 @@ def test_you_decide_which_shots_are_used():
     assert used(exclude=["c000_w01"]) == {"c001", "c002"}
     stars = {"c000_w01": 2, "c004_w01": 5}
     assert used(ratings={"c003_w01": 5, "c000_w01": 1}) == {"c003", "c001"}
+    assert used(ratings=stars, min_rating=2) == {"c000", "c001"}
+    assert used(1, ratings={"c000_w01": 5}, min_rating=5) == {"c000"}
     assert used(ratings=stars, min_rating=3, weights={"rating": 0}) == {"c001", "c002"}
     wanted = {"must_include": ["c004_w01", "c000_w01"]}
     assert used(**wanted, ratings=stars, min_rating=3) == {"c000", "c004"}
@@ -247,6 +254,10 @@ def test_you_decide_which_shots_are_used():
     with pytest.raises(UserError, match="exclude=null"):
         used(exclude=[each.id for each in shots])
     cut = fill(reel_slots(["low"]), shots, durations, must_include=["c004_w01"])
+    assert (
+        "5 of 5 stars"
+        in fill(reel_slots(["low"]), shots, durations, ratings=stars)[0].why
+    )
     assert cut[0].why.startswith("must be in the reel, quality 0.50, 0% fit")
 
 
