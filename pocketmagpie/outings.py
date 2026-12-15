@@ -1,0 +1,302 @@
+"""Grouping files into outings. Only `outings.json` changes, never the files."""
+
+import re
+import unicodedata
+from collections import Counter
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from datetime import date as Date
+from itertools import chain, count
+from pathlib import Path
+from typing import Annotated, Self
+
+from pydantic import Field, model_validator
+
+from pocketmagpie.scan import File, library
+from pocketmagpie.state import (
+    Folder,
+    State,
+    Step,
+    UserError,
+    fingerprint,
+    folder_settings,
+    refuse_links,
+)
+
+GAP_HOURS = 3
+MAX_GAP_HOURS = 24 * 365
+
+# Also a folder name, so it must not lead anywhere else.
+Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
+
+
+class Entry(State):
+    id: str
+    path: str
+
+
+class Outing(State):
+    id: Slug
+    label: str
+    date: Date
+    files: list[Entry]
+
+
+class Outings(State):
+    """`outings.json`, which people may edit by hand."""
+
+    gap_hours: float = Field(default=GAP_HOURS, gt=0, le=MAX_GAP_HOURS)
+    outings: list[Outing]
+    ungrouped: list[Entry]
+
+    @model_validator(mode="after")
+    def _everything_once(self) -> Self:
+        ids = [outing.id for outing in self.outings]
+        ids += [entry.id for entry in self.entries()]
+        for name, times in Counter(ids).items():
+            if times > 1:
+                raise ValueError(f"{name} is listed twice")
+        return self
+
+    def entries(self) -> list[Entry]:
+        grouped = [entry for outing in self.outings for entry in outing.files]
+        return grouped + self.ungrouped
+
+    def find(self, name: str) -> Outing:
+        """The outing with this id, or the only one that starts with it."""
+        found = [outing for outing in self.outings if outing.id.startswith(name)]
+        exact = [outing for outing in found if outing.id == name]
+        if len(exact or found) != 1:
+            ids = ", ".join(outing.id for outing in found or self.outings)
+            raise UserError(f"No single outing matches {name!r}. Choose from: {ids}")
+        return (exact or found)[0]
+
+
+def outing_folder(folder: Folder, outing: Outing) -> Path:
+    return folder.state / "outings" / outing.id
+
+
+def load_outings(folder: Folder) -> Outings:
+    path = folder.state / "outings.json"
+    if not path.exists():
+        raise UserError("There are no outings yet. Fix: pmag outings")
+    return Outings.load(path)
+
+
+def outings_step(folder: Folder) -> Step:
+    def inputs() -> dict[str, str]:
+        return {"files": fingerprint([[f.id, f.path] for f in _files(folder).values()])}
+
+    return Step("outings", folder.state / "stamps", inputs)
+
+
+def update_outings(folder: Folder, gap_hours: float | None = None) -> Outings:
+    """Group the files. If they are grouped already, only add new and moved files."""
+    exists = (folder.state / "outings.json").exists()
+    outings = load_outings(folder) if exists else None
+    if not outings or not outings.entries():
+        hours = GAP_HOURS if gap_hours is None else gap_hours
+        return _save(folder, _propose(folder, hours, names=[]))
+    if gap_hours is not None:
+        raise UserError("The files are grouped already. Fix: add --regroup")
+    files, times = _files(folder), _times(folder)
+    for entry in outings.entries():
+        if entry.id in files:
+            entry.path = files[entry.id].path
+    known = {entry.id for entry in outings.entries()}
+    gap = timedelta(hours=outings.gap_hours)
+    new = [f for f in sorted(files.values(), key=_by_time(times)) if f.id not in known]
+    # Backwards too: a file before an outing may be near it only through a later one.
+    for file in new + new[::-1]:
+        if file.id in known:
+            continue
+        near = [
+            (abs(times[file.id] - times[entry.id]), number)
+            for number, outing in enumerate(outings.outings)
+            for entry in outing.files
+            if file.id in times and entry.id in times
+        ]
+        distance, number = min(near, default=(gap, None))
+        if number is not None and distance <= gap:
+            joined = outings.outings[number].files
+            joined.append(Entry(id=file.id, path=file.path))
+            joined.sort(key=_by_time(times))
+            known.add(file.id)
+    outings.ungrouped += [
+        Entry(id=file.id, path=file.path) for file in new if file.id not in known
+    ]
+    return _save(folder, outings)
+
+
+def regroup(folder: Folder, gap_hours: float | None, save: bool) -> Outings:
+    """Group from the start. An outing that starts with the same file keeps its name."""
+    current = load_outings(folder)
+    hours = current.gap_hours if gap_hours is None else gap_hours
+    proposed = _propose(folder, hours, current.outings)
+    return _save(folder, proposed) if save else proposed
+
+
+def rename(folder: Folder, name: str, label: str) -> Outing:
+    outings = load_outings(folder)
+    outing = outings.find(name)
+    old = outing_folder(folder, outing)
+    used = _used_ids(folder, outings.outings) - {outing.id}
+    outing.id = _free_id(_slug(label), used)
+    if old.exists():
+        refuse_links(old)
+        old.rename(outing_folder(folder, outing))
+    outing.label = label
+    _save(folder, outings)
+    return outing
+
+
+def merge(folder: Folder, name: str, others: list[str]) -> Outing:
+    outings = load_outings(folder)
+    outing = outings.find(name)
+    for other in [outings.find(other) for other in others]:
+        if other is outing:
+            raise UserError(f"{other.id} is named twice. Fix: name each outing once.")
+        outing.files += other.files
+        outings.outings.remove(other)
+    _tidy(outing, _times(folder))
+    _save(folder, outings)
+    return outing
+
+
+def split(folder: Folder, name: str, first: str) -> Outing:
+    """Move this file and the later ones to a new outing."""
+    outings = load_outings(folder)
+    outing = outings.find(name)
+    place = outing.files.index(_find_entry(folder, outing.files, first))
+    if place == 0:
+        raise UserError(
+            f"{first} is the first file of {outing.id}. Choose a later one."
+        )
+    new = Outing(id="new", label="", date=outing.date, files=outing.files[place:])
+    _tidy(new, _times(folder))
+    new.id = _free_id(str(new.date), _used_ids(folder, outings.outings))
+    del outing.files[place:]
+    outings.outings.append(new)
+    _save(folder, outings)
+    return new
+
+
+def move(folder: Folder, file: str, target: str) -> None:
+    outings = load_outings(folder)
+    to = None if target == "ungrouped" else outings.find(target)
+    entry = _find_entry(folder, outings.entries(), file)
+    if entry in outings.ungrouped:
+        outings.ungrouped.remove(entry)
+    for outing in list(outings.outings):
+        if entry in outing.files:
+            outing.files.remove(entry)
+            if not outing.files and outing is not to:
+                outings.outings.remove(outing)
+    if to:
+        to.files.append(entry)
+        _tidy(to, _times(folder))
+    else:
+        outings.ungrouped.append(entry)
+    _save(folder, outings)
+
+
+def _propose(folder: Folder, gap_hours: float, names: list[Outing]) -> Outings:
+    """Start a new outing after each gap in the capture times."""
+    if not 0 < gap_hours <= MAX_GAP_HOURS:
+        raise UserError(
+            f"The gap must be more than 0 and at most {MAX_GAP_HOURS} hours."
+        )
+    files, times = _files(folder), _times(folder)
+    old = {outing.files[0].id: outing for outing in names if outing.files}
+    used = _used_ids(folder, names)
+    outings: list[Outing] = []
+    ungrouped = []
+    last = None
+    for file in sorted(files.values(), key=_by_time(times)):
+        entry = Entry(id=file.id, path=file.path)
+        if file.id not in times:
+            ungrouped.append(entry)
+            continue
+        taken = times[file.id]
+        if last is None or taken - last > timedelta(hours=gap_hours):
+            same = old.get(file.id)
+            new_id = same.id if same else _free_id(str(taken.date()), used)
+            used.add(new_id)
+            label = same.label if same else ""
+            outings.append(Outing(id=new_id, label=label, date=taken.date(), files=[]))
+        outings[-1].files.append(entry)
+        last = taken
+    return Outings(gap_hours=gap_hours, outings=outings, ungrouped=ungrouped)
+
+
+def _save(folder: Folder, outings: Outings) -> Outings:
+    """Save valid outings in date order."""
+    valid = Outings(
+        gap_hours=outings.gap_hours,
+        outings=sorted(outings.outings, key=lambda o: (o.date, o.id)),
+        ungrouped=outings.ungrouped,
+    )
+
+    def work() -> tuple[Outings, list[Path]]:
+        path = folder.state / "outings.json"
+        valid.save(path)
+        return valid, [path]
+
+    return outings_step(folder).run(work)
+
+
+def _tidy(outing: Outing, times: dict[str, datetime]) -> None:
+    """Put the files in time order, and take the date from the first one."""
+    outing.files.sort(key=_by_time(times))
+    if outing.files and outing.files[0].id in times:
+        outing.date = times[outing.files[0].id].date()
+
+
+def _by_time(
+    times: dict[str, datetime],
+) -> Callable[[File | Entry], tuple[datetime, str]]:
+    """Sorts files by capture time. Files without one come last, by path."""
+    last = datetime.max.replace(tzinfo=UTC)
+    return lambda file: (times.get(file.id, last), file.path)
+
+
+def _files(folder: Folder) -> dict[str, File]:
+    files = library(folder).files
+    return {
+        file.id: file for file in files if file.kind != "audio" and not file.missing
+    }
+
+
+def _times(folder: Folder) -> dict[str, datetime]:
+    """Capture times, corrected for camera clocks that are set wrong."""
+    offsets = folder_settings(folder).clock_offsets
+    return {
+        file.id: file.taken + timedelta(hours=offsets.get(file.camera or "", 0))
+        for file in library(folder).files
+        if file.taken
+    }
+
+
+def _find_entry(folder: Folder, entries: list[Entry], name: str) -> Entry:
+    """The file with this clip id, such as c014, or this path."""
+    ids = {file.id for file in library(folder).files if name in (file.clip, file.path)}
+    for entry in entries:
+        if entry.id in ids:
+            return entry
+    raise UserError(f"{name} is not there. Fix: use a clip id such as c014, or a path.")
+
+
+def _used_ids(folder: Folder, outings: list[Outing]) -> set[str]:
+    """Ids in use, ids of old outings whose edits are still saved, and "ungrouped"."""
+    saved = (folder.state / "outings").glob("*")
+    return {"ungrouped", *(o.id for o in outings), *(path.name for path in saved)}
+
+
+def _free_id(wanted: str, used: set[str]) -> str:
+    numbered = (f"{wanted}-{number}" for number in count(2))
+    return next(name for name in chain([wanted], numbered) if name not in used)
+
+
+def _slug(label: str) -> str:
+    plain = unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-") or "outing"

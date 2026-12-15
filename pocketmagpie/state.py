@@ -21,6 +21,15 @@ class UserError(Exception):
     """A problem the user can fix. The message says what is wrong and how to fix it."""
 
 
+def refuse_links(path: Path) -> None:
+    """Refuse a path that a link could lead out of `.pocketmagpie`."""
+    for parent in path.parents:
+        if parent.name == ".pocketmagpie":
+            break
+        if parent.is_symlink():
+            raise UserError(f"{parent} is a link. Fix: remove the link.")
+
+
 class State(BaseModel):
     """A state file. Unknown fields are refused, so typing mistakes don't pass."""
 
@@ -42,11 +51,7 @@ class State(BaseModel):
 
     def save(self, path: Path) -> None:
         """Replace the file in one move, so that no reader ever sees half of it."""
-        for parent in path.parents:
-            if parent.name == ".pocketmagpie":
-                break
-            if parent.is_symlink():
-                raise UserError(f"{parent} is a link. Fix: remove the link.")
+        refuse_links(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
             file.write(self.model_dump_json(indent=2).encode() + b"\n")
@@ -136,6 +141,17 @@ def fingerprint(value: object) -> str:
     return "b2:" + hashlib.blake2b(data, digest_size=16).hexdigest()
 
 
+class FolderSettings(State):
+    """`folder.json`"""
+
+    clock_offsets: dict[str, float] = {}  # Hours to add to each camera's times.
+
+
+def folder_settings(folder: Folder) -> FolderSettings:
+    path = folder.state / "folder.json"
+    return FolderSettings.load(path) if path.exists() else FolderSettings()
+
+
 class Stamp(State):
     """What a step read and made the last time it ran."""
 
@@ -143,7 +159,7 @@ class Stamp(State):
     ran_at: datetime
     actor: str
     inputs: dict[str, str]
-    outputs: list[str]  # Relative to the active folder.
+    outputs: list[str]  # Relative to the folder that `stamps` is in.
     result: str  # "ok", or the error in one line.
 
 
@@ -157,7 +173,6 @@ class Step:
     """A step of the pipeline. Its status is worked out each time, and never saved."""
 
     name: str
-    folder: Folder
     stamps: Path
     inputs: Callable[[], dict[str, str]]
 
@@ -183,7 +198,7 @@ class Step:
         if stamp.result != "ok":
             return StepStatus(status="failed", reason=stamp.result)
         gone = [
-            path for path in stamp.outputs if not (self.folder.root / path).exists()
+            path for path in stamp.outputs if not (self.stamps.parent / path).exists()
         ]
         if gone:
             return StepStatus(status="stale", reason=f"deleted: {', '.join(gone)}")
@@ -206,6 +221,9 @@ class Step:
                 ran_at=datetime.now().astimezone(),
                 actor=os.environ.get("PMAG_ACTOR", "you-terminal"),
                 inputs=inputs,
-                outputs=[str(path.relative_to(self.folder.root)) for path in outputs],
+                outputs=[
+                    str(path.relative_to(self.stamps.parent, walk_up=True))
+                    for path in outputs
+                ],
                 result=result,
             ).save(self._stamp)

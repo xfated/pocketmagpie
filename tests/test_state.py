@@ -107,7 +107,7 @@ def test_a_failed_save_keeps_the_old_file(tmp_path, monkeypatch):
 
 def test_step_status_follows_inputs_outputs_failures_and_needs(folder):
     inputs = {"song": "1", "pacing": "1"}
-    step = Step("assemble", folder, folder.state / "stamps", lambda: dict(inputs))
+    step = Step("assemble", folder.state / "stamps", lambda: dict(inputs))
     made = folder.root / "cut.json"
 
     def status(**needs):
@@ -128,7 +128,7 @@ def test_step_status_follows_inputs_outputs_failures_and_needs(folder):
     assert status() == ("stale", "changed: pacing, song")
     step.run(work)
     made.unlink()
-    assert status() == ("stale", "deleted: cut.json")
+    assert status() == ("stale", "deleted: ../cut.json")
 
     def stop():
         raise KeyboardInterrupt
@@ -139,7 +139,7 @@ def test_step_status_follows_inputs_outputs_failures_and_needs(folder):
 
 
 def test_stamp_records_who_ran_the_step(folder, monkeypatch):
-    step = Step("scan", folder, folder.state / "stamps", dict)
+    step = Step("scan", folder.state / "stamps", dict)
     path = folder.state / "stamps/scan.json"
     monkeypatch.delenv("PMAG_ACTOR", raising=False)
     step.run(lambda: (None, []))
@@ -163,7 +163,7 @@ def test_status_says_to_scan_until_the_files_are_known(pmag, folder):
     assert (shown["steps"]["scan"]["status"], shown["next"]) == ("missing", "pmag scan")
     assert shown["folder"] == str(folder.root)
     scan_step(folder).run(lambda: (None, []))
-    assert "Everything is up to date." in pmag("status").stdout
+    assert "scan: ready" in pmag("status").stdout
     clip.write_bytes(b"longer")
     assert "scan: stale (changed: files)" in pmag("status").stdout
     scan_step(folder).run(lambda: (None, []))

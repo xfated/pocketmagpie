@@ -10,8 +10,8 @@ from typing import Annotated, Any
 import typer
 from typer.core import TyperGroup
 
+from pocketmagpie import outings as grouping
 from pocketmagpie import pipeline
-from pocketmagpie.scan import scan as run_scan
 from pocketmagpie.state import UserError, active_folder, open_folder
 
 
@@ -29,6 +29,8 @@ class Commands(TyperGroup):
 app = typer.Typer(cls=Commands, no_args_is_help=True)
 models = typer.Typer(no_args_is_help=True, help="Manage the model weights.")
 app.add_typer(models, name="models")
+outings = typer.Typer(invoke_without_command=True)
+app.add_typer(outings, name="outings")
 
 
 def _print_version(show: bool) -> None:
@@ -89,7 +91,7 @@ def status(as_json: Json = False) -> None:
 @app.command()
 def scan(as_json: Json = False) -> None:
     """Index the files in the folder, and find the ones that moved."""
-    result = run_scan(active_folder())
+    result = pipeline.scan(active_folder())
     if as_json:
         typer.echo(result.model_dump_json())
         return
@@ -101,6 +103,71 @@ def scan(as_json: Json = False) -> None:
         typer.echo(f"  duplicate, ignored: {path}")
     for path, reason in result.unreadable.items():
         typer.echo(f"  can't be read, skipped: {path} ({reason})")
+
+
+@outings.callback()
+def show_outings(
+    context: typer.Context,
+    gap: Annotated[
+        float | None, typer.Option(help="Hours without files that start a new outing.")
+    ] = None,
+    regroup: Annotated[
+        bool, typer.Option("--regroup", help="Show a new grouping from the start.")
+    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", help="Save the new grouping.")] = False,
+    as_json: Json = False,
+) -> None:
+    """Group the files into outings, or change the groups."""
+    if context.invoked_subcommand:
+        return
+    folder = active_folder()
+    if regroup:
+        _print_outings(grouping.regroup(folder, gap, save=yes), as_json)
+        if not yes and not as_json:
+            typer.echo("Not saved. To save it, add --yes.")
+    else:
+        _print_outings(grouping.update_outings(folder, gap), as_json)
+
+
+@outings.command()
+def rename(outing: str, label: str, as_json: Json = False) -> None:
+    """Change the label and the id of an outing."""
+    grouping.rename(active_folder(), outing, label)
+    _print_outings(grouping.load_outings(active_folder()), as_json)
+
+
+@outings.command()
+def merge(outing: str, others: list[str], as_json: Json = False) -> None:
+    """Put the files of other outings into this one."""
+    grouping.merge(active_folder(), outing, others)
+    _print_outings(grouping.load_outings(active_folder()), as_json)
+
+
+@outings.command()
+def split(outing: str, clip: str, as_json: Json = False) -> None:
+    """Start a new outing at this clip."""
+    grouping.split(active_folder(), outing, clip)
+    _print_outings(grouping.load_outings(active_folder()), as_json)
+
+
+@outings.command()
+def move(clip: str, outing: str, as_json: Json = False) -> None:
+    """Move one file to another outing, or to "ungrouped"."""
+    grouping.move(active_folder(), clip, outing)
+    _print_outings(grouping.load_outings(active_folder()), as_json)
+
+
+def _print_outings(found: grouping.Outings, as_json: bool) -> None:
+    rows = [
+        {"id": o.id, "label": o.label, "date": str(o.date), "files": len(o.files)}
+        for o in found.outings
+    ]
+    if as_json:
+        typer.echo(json.dumps({"outings": rows, "ungrouped": len(found.ungrouped)}))
+        return
+    for row in rows:
+        typer.echo("{id}  {date}  {files} files  {label}".format(**row).rstrip())
+    typer.echo(f"{len(found.ungrouped)} ungrouped files")
 
 
 @models.command()
