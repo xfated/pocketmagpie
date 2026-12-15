@@ -57,12 +57,12 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+testpaths = ["tests"]
 session_timeout = 60 # Seconds. Keep the suite fast: remove or speed up tests.
 
 [tool.mutmut]
 source_paths = ["pocketmagpie", "scripts"]
-also_copy = ["pyproject.toml", ".gitignore"]
+also_copy = [".gitignore"]
 # Wording needs no tests.
 disable_mutation_types = ["string.lower", "string.upper", "string.wrap"]
 

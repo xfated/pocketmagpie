@@ -14,9 +14,14 @@ test:
 # Break the code this branch changed in small ways, and show each break no test catches
 mutate base="origin/main":
     #!/usr/bin/env bash
+    # mutmut skips functions with decorators, so keep logic out of the pmag commands.
     set -euo pipefail
+    changed=$(git diff --name-only --diff-filter=d --merge-base {{base}} -- 'pocketmagpie/*.py' 'scripts/*.py')
+    new=$(git ls-files --others --exclude-standard -- 'pocketmagpie/*.py' 'scripts/*.py')
+    if [ -z "$changed$new" ]; then
+        echo "No Python code changed, so there is nothing to break."
+        exit
+    fi
     rm -rf mutants
-    git diff --name-only --diff-filter=d {{base}} -- 'pocketmagpie/*.py' 'scripts/*.py' |
-        sed 's/\.py$/.*/; s#/#.#g' | xargs uv run --no-sync mutmut run
-    uv run --no-sync mutmut results | sed -nE 's/^ +(.*): (survived|no tests)$/\1/p' |
-        xargs -n1 uv run --no-sync mutmut show
+    printf '%s\n' $changed $new | sed -E 's#(/__init__)?\.py$#.*#; s#/#.#g' | xargs uv run --no-sync mutmut run
+    uv run --no-sync mutmut results | sed -nE 's/: (survived|no tests)$//p' | xargs -n1 uv run --no-sync mutmut show

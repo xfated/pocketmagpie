@@ -19,7 +19,9 @@ def mac(tmp_path, monkeypatch):
         if output is None:
             tool.unlink()
         else:
-            tool.write_text(f"#!/bin/sh\necho '{output}'\n")
+            # Like the real ffmpeg, it fails when not asked for anything.
+            asked = "case $2 in -version|-filters|-encoders) ;; *) exit 1;; esac"
+            tool.write_text(f"#!/bin/sh\n{asked}\necho '{output}'\n")
             tool.chmod(0o755)
 
     for name in ("exiftool", "claude", "ffprobe"):

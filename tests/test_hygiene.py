@@ -1,5 +1,6 @@
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -68,6 +69,8 @@ def test_checks_the_whole_git_index(tmp_path, monkeypatch, capsys):
     git("update-index", "--index-info", input=entries)
 
     assert hygiene.main() == 1
+    script = subprocess.run([sys.executable, hygiene.__file__], check=False)
+    assert script.returncode == 1
     errors = capsys.readouterr().err
     assert "big.bin" in errors
     assert "caf" in errors
