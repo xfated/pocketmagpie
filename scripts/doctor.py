@@ -1,0 +1,61 @@
+"""Check that this Mac has everything PocketMagpie needs (README section 6)."""
+
+import platform
+import re
+import subprocess
+import sys
+from collections.abc import Iterator
+
+from pocketmagpie.tools import find_tool
+
+FILTERS = {"zscale", "tonemap", "lut3d", "blend", "loudnorm"}
+ENCODERS = {"h264_videotoolbox", "hevc_videotoolbox"}
+FIX_FFMPEG = "brew install ffmpeg-full"
+
+
+def ffmpeg_output(*args: str) -> str:
+    ffmpeg = find_tool("ffmpeg")
+    return subprocess.run(
+        [ffmpeg, "-hide_banner", *args], capture_output=True, text=True, check=True
+    ).stdout
+
+
+def problems() -> Iterator[str]:
+    """One line per problem, each with its fix."""
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        yield "This is not a Mac with Apple silicon, which PocketMagpie requires."
+    elif int(platform.mac_ver()[0].split(".")[0]) < 14:
+        yield "macOS is older than 14. Fix: update macOS in System Settings."
+
+    for tool in ("exiftool", "uv"):
+        if not find_tool(tool):
+            yield f"{tool} is missing. Fix: brew install {tool}"
+
+    if not (find_tool("ffmpeg") and find_tool("ffprobe")):
+        yield f"ffmpeg is missing. Fix: {FIX_FFMPEG}"
+        return
+    # Builds from source have versions like "N-1234-gabcdef" and are not judged.
+    version = re.match(r"ffmpeg version (\d+)", ffmpeg_output("-version"))
+    if version and int(version[1]) < 7:
+        yield f"ffmpeg {version[1]} is too old; 7 or later is needed. Fix: {FIX_FFMPEG}"
+    for kind, needed in (("filters", FILTERS), ("encoders", ENCODERS)):
+        missing = needed - set(ffmpeg_output(f"-{kind}").split())
+        if missing:
+            names = ", ".join(sorted(missing))
+            yield f"ffmpeg lacks these {kind}: {names}. Fix: {FIX_FFMPEG}"
+
+
+def main() -> int:
+    if not find_tool("claude"):
+        print("Optional: Claude Code is missing, so `pmag chat` will not work.")
+        print("  Fix: brew install --cask claude-code")
+    found = list(problems())
+    for line in found:
+        print(line, file=sys.stderr)
+    if not found:
+        print("Everything PocketMagpie needs is installed.")
+    return bool(found)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
