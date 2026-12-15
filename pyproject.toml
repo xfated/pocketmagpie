@@ -58,6 +58,6 @@ explicit = true
 [tool.ruff]
 
 [tool.mypy]
-# Not tests: running them already shows their type errors.
+# Tests are left out to keep them short.
 files = ["pocketmagpie", "scripts"]
 strict = true
