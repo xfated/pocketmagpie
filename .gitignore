@@ -1,0 +1,75 @@
+# The repo is public. Real footage, songs, photos, LUTs and model weights are
+# never committed (README section 15).
+
+# Local test footage
+/test_videos/
+
+# Video
+*.[mM][pP]4
+*.[mM][oO][vV]
+*.[mM]4[vV]
+*.[mM][kK][vV]
+*.[aA][vV][iI]
+*.[lL][rR][fF]
+*.[iI][nN][sS][vV]
+
+# Audio
+*.[mM][pP]3
+*.[mM]4[aA]
+*.[wW][aA][vV]
+*.[aA][aA][cC]
+*.[fF][lL][aA][cC]
+*.[aA][iI][fF]
+*.[aA][iI][fF][fF]
+*.[oO][gG][gG]
+
+# Photos
+*.[hH][eE][iI][cC]
+*.[dD][nN][gG]
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+
+# Generated fixtures are the only media allowed in the repo
+!/tests/synthetic/**
+
+# LUTs: only looks made for this project
+*.[cC][uU][bB][eE]
+!/luts/looks/*.cube
+
+# Model weights
+*.ckpt
+*.pt
+*.pth
+*.safetensors
+
+# PocketMagpie state and output
+.pocketmagpie/
+Exports/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+/build/
+/dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Playwright and Node
+node_modules/
+/test-results/
+/playwright-report/
+
+# Local settings and secrets
+.env
+.env.*
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/
+
+# macOS
+.DS_Store
