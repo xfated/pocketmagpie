@@ -67,7 +67,7 @@ session_timeout = 60 # Seconds. Keep the suite fast: remove or speed up tests.
 
 [tool.mutmut]
 source_paths = ["pocketmagpie", "scripts"]
-also_copy = [".gitignore"]
+also_copy = [".gitignore", "README.md"]
 # Wording needs no tests.
 disable_mutation_types = ["string.lower", "string.upper", "string.wrap"]
 

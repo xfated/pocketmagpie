@@ -741,29 +741,64 @@ Colour profiles are declared, not guessed.
 - **iPhone, measured on nine iPhone 17 Pro Max clips:** HEVC Main 10, 10-bit, HLG (`arib-std-b67`) with BT.2020 colour, limited range, and Dolby Vision profile 8.4. The file states all of this, so `auto` can recognise this HDR format. Not verified: how iPhone SDR and Apple Log clips are tagged. Never treat missing or unknown tags as normal colour without a warning.
 - **Pixel check:** a low-contrast check only raises a warning ("this clip looks like log but is set to normal").
 
-**Chain** (task 5 verifies exact filters and writes the reference commands into this section):
+**Chain:**
 
-1. Decode. Convert to RGB at high precision (for example 32-bit float) **before** any LUT, so 10-bit log does not band.
-2. Conversion:
+1. Decode, choose the frames, crop and scale. Scaling first makes the next steps much faster.
+2. Convert to RGB in 32-bit float **before** any LUT, so 10-bit log does not band.
+3. Conversion:
    - D-Log or D-Log 2 → DJI's Rec.709 LUT (`lut3d`).
    - HLG or Dolby Vision (iPhone defaults) → tone-map to Rec.709 (`zscale` + `tonemap`).
    - Normal colour → nothing.
-3. *(Track A)* Automatic matching: exposure and white balance nudged toward the outing's median.
-4. Look: the creative LUT at `strength`, done as `split` → `lut3d` → `blend` mix, because `lut3d` has no strength setting.
-5. Per-clip manual nudge.
-6. Convert to the output pixel format, and tag the output as BT.709 (primaries, transfer and matrix), so QuickTime and phones show the right gamma.
+4. *(Track A)* Automatic matching: exposure and white balance nudged toward the outing's median.
+5. Look: the creative LUT mixed in at `strength`, because `lut3d` has no strength setting.
+6. Per-clip manual nudge.
+7. Convert to the output pixel format, tagged as BT.709 (primaries, transfer and matrix), so QuickTime and phones show the right gamma. `zscale` sets the tags and the encoder copies them.
 
-Sketch of a final 9:16 clip from a D-Log original (to be verified and corrected in task 5):
+**Reference commands.** `tests/test_reference_commands.py` runs these blocks as they are written here. On Linux it only swaps the Mac encoders for software ones.
 
-```
-ffmpeg -i DJI_0014.MP4 -ss 3.2 -t 2.1 -an -vf "
+Proxy of an HDR clip. For normal colour, replace the 3 lines from `zscale=t=linear` to `zscale=t=709` with `zscale=p=709:t=709:m=709:r=limited`. If the file has no colour tags, also state the input: `pin=709:tin=709:min=709:rin=limited`.
+
+```sh
+ffmpeg -hwaccel auto -i "$clip" -an -vf "
   setpts=PTS-STARTPTS, fps=30,
-  crop=…, scale=1080:1920:flags=lanczos,
-  format=gbrpf32le, lut3d=luts/dji/dlog_to_rec709.cube,
-  split[o][l]; [l]lut3d=luts/looks/fuji_cc.cube[lk]; [o][lk]blend=all_expr='A*0.4+B*0.6',
-  format=yuv420p" \
-  -c:v h264_videotoolbox -b:v 20M -color_primaries bt709 -color_trc bt709 -colorspace bt709 seg_004.mp4
+  zscale=w='if(gt(iw,ih),1280,-2)':h='if(gt(iw,ih),-2,1280)':filter=lanczos,
+  zscale=t=linear:npl=203:p=709, format=gbrpf32le,
+  tonemap=hable:desat=0,
+  zscale=t=709:m=709:r=limited,
+  setsar=1, format=yuv420p" \
+  -c:v h264_videotoolbox -b:v 6M -g 15 "$out"
 ```
+
+Final 9:16 clip in H.264, from D-Log, with a look at strength 0.6:
+
+```sh
+ffmpeg -hwaccel auto -ss "$start" -i "$clip" -frames:v 30 -an -vf "
+  setpts=PTS-STARTPTS, fps=30,
+  crop=ih*9/16:ih,
+  zscale=w=1080:h=1920:filter=lanczos:
+    pin=709:tin=709:min=709:rin=limited:p=709:t=709:m=gbr:r=full,
+  format=gbrpf32le, lut3d=$conversion_lut,
+  split[plain][l]; [l]lut3d=$look_lut[look];
+  [look][plain]blend=all_mode=normal:all_opacity=0.6,
+  zscale=m=709:r=limited,
+  setsar=1, format=yuv420p" \
+  -c:v h264_videotoolbox -b:v 16M "$out"
+```
+
+For HEVC 10-bit, replace the last two lines:
+
+```sh
+  setsar=1, format=p010le" \
+  -c:v hevc_videotoolbox -profile:v main10 -tag:v hvc1 -b:v 40M "$out"
+```
+
+- **`$start`** is the in point plus the difference between the video's start time and the file's. ffmpeg counts `-ss` from the file's start, which can be earlier if the sound starts first. Give it 6 decimals: with 3, the cut can start one frame late.
+- **`crop`** here is for sources wider than 9:16. Narrower ones need the height cropped instead.
+- **`setsar=1`** keeps pixels square. Cropping rounds to even sizes, and without it segments from different cameras can't be joined.
+- **Tone mapping:** `hable` with 203 nits as white was the closest to Apple's own HDR to SDR conversion (`avconvert`) on four iPhone clips. Average brightness was at most 4 of 255 levels darker. `mobius`, 100 nits, and setting `peak` were all clearly brighter than Apple's. The very brightest highlights are slightly dimmer than Apple's (0.91 of full white instead of 0.99).
+- **LUT paths** go inside the filter text, so the app must escape characters such as `:`, `,` and `'` in them.
+- **Speed:** `-hwaccel auto` made a 4K HDR proxy 40 to 50% faster with an identical result: 2.4 s for 5 s of video on the owner's Mac.
+- **Not verified:** real D-Log footage. The commands treat it as limited-range BT.709 YUV whatever its tags say, which is what DJI's LUT is expected to need.
 
 DJI's conversion LUTs come from DJI's download page. Task 6 records the source and licence; they are not committed if the licence does not allow it.
 
