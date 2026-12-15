@@ -522,10 +522,8 @@ Model weights (beat_this now, CLIP later) are downloaded once by `pmag models fe
 
 ```bash
 brew install ffmpeg-full exiftool uv
-uv venv --python 3.12 && source .venv/bin/activate
-uv pip install beat_this torch opencv-python-headless numpy pydantic typer rich
-uv pip install starlette uvicorn pyobjc-framework-Vision pyobjc-framework-Quartz   # after M1
-pmag models fetch
+uv sync --locked
+uv run pmag models fetch
 ```
 
 ---
@@ -1007,13 +1005,8 @@ The repo is public on GitHub under the MIT licence.
 
 **Licence.** `LICENSE` holds the standard MIT text with "Copyright (c) 2026 Kai Yang Tay".
 
-- **Dependencies** are installed by the user, not bundled, and their licences allow this use:
-  - beat_this: MIT, code and weights;
-  - PyTorch and OpenCV: permissive;
-  - Starlette and uvicorn: BSD;
-  - pyobjc: MIT.
+- **Dependencies** are installed by the user, not bundled. `DEPENDENCIES.md` lists their licences. FFmpeg is run as a separate program, so its GPL parts don't affect this repo's licence.
 - **madmom** is not used: its model files are non-commercial (CC BY-NC-SA).
-- **FFmpeg** is called as a separate program installed by the user (Homebrew's build includes GPL parts). It is never bundled or linked, so it does not affect this repo's licence.
 - **Vendored UI libraries** (wavesurfer.js, SortableJS): their licence texts go in `THIRD_PARTY_NOTICES.md`. Task 2 confirms each licence before vendoring.
 - **Model weights** are downloaded by `pmag models fetch`, never committed. Their sources and licences are listed in `THIRD_PARTY_NOTICES.md`.
 

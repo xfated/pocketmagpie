@@ -6,7 +6,7 @@ are covered by the automatic checks below.
 | What | Used for | Maintainer | Licence | Why we don't write it ourselves |
 | --- | --- | --- | --- | --- |
 | **App** | | | | |
-| beat-this | Beats and downbeats | CPJKU, a university research group | MIT | Machine learning |
+| beat-this | Beats and downbeats | CPJKU, a university research group | MIT, code and weights | Machine learning |
 | torch, torchaudio | Running beat_this | PyTorch | BSD and other permissive licences | Machine learning |
 | numpy | Maths on frames and sound | NumPy | BSD and other permissive licences | Large and widely tested |
 | opencv-python-headless | Reading and comparing frames | OpenCV | Apache 2.0; includes FFmpeg (LGPL) | Media formats |
