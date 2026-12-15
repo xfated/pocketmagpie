@@ -30,12 +30,15 @@ dev = [
     "pre-commit>=4.7.0",
     "pytest>=8",
     "pytest-timeout>=2.4.0",
-    "ruff>=0.17.7",
+    "ruff>=0.17",
 ]
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["uv_build>=0.13,<0.14"] # Part of uv itself, so nothing is downloaded.
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
 
 # Linux is only used by CI, which has no GPU. The default Linux wheels bring
 # several GB of CUDA libraries with them.
@@ -44,6 +47,8 @@ torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 torchaudio = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 [tool.uv]
+exclude-newer = "7 days" # Time for others to spot a bad release.
+no-build = true # Building a package can run its code during install.
 environments = [
     "sys_platform == 'darwin' and platform_machine == 'arm64'",
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
@@ -56,6 +61,7 @@ explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = ["error"] # Includes deprecation warnings.
 session_timeout = 60 # Seconds. Keep the suite fast: remove or speed up tests.
 
 [tool.mutmut]
@@ -71,3 +77,4 @@ disable_mutation_types = ["string.lower", "string.upper", "string.wrap"]
 # Tests are left out to keep them short.
 files = ["pocketmagpie", "scripts"]
 strict = true
+enable_error_code = ["deprecated"]
