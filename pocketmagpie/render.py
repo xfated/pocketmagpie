@@ -7,7 +7,7 @@ from pocketmagpie import colour
 from pocketmagpie.assemble import Clip, Revision, load_revision
 from pocketmagpie.outings import Look, Outing, outing_folder
 from pocketmagpie.presets import Format, h264, presets
-from pocketmagpie.proxies import clips, proxy_path
+from pocketmagpie.proxies import clips, proxy_path, ready_proxy
 from pocketmagpie.scan import File, original
 from pocketmagpie.song import load_song, song_path
 from pocketmagpie.state import (
@@ -219,9 +219,7 @@ def _segment(
 ) -> Path:
     """The video of one shot, which is kept until something about it changes."""
     assert file.video
-    source = original(folder, file) if final else proxy_path(folder, file)
-    if not source.exists():
-        raise UserError(f"{file.clip} has no proxy yet. Fix: pmag proxies")
+    source = original(folder, file) if final else ready_proxy(folder, file)
     if final:
         colour.check_lut(folder, file)
     # Early enough to find a frame, even when the clip has only a few per second.

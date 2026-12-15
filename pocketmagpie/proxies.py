@@ -42,6 +42,13 @@ def proxy_path(folder: Folder, file: File) -> Path:
     return folder.state / "proxies" / f"{file.id}-{settings}.mp4"
 
 
+def ready_proxy(folder: Folder, file: File) -> Path:
+    path = proxy_path(folder, file)
+    if not path.exists():
+        raise UserError(f"{file.clip} has no proxy yet. Fix: pmag proxies")
+    return path
+
+
 def proxies_step(folder: Folder, outing: Outing) -> Step:
     def inputs() -> dict[str, str]:
         files = clips(folder, outing)

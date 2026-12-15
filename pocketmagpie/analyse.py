@@ -11,7 +11,7 @@ from pydantic import Field
 
 from pocketmagpie.outings import Outing, outing_folder
 from pocketmagpie.presets import fit
-from pocketmagpie.proxies import clips, proxy_fps, proxy_path
+from pocketmagpie.proxies import clips, proxy_fps, proxy_path, ready_proxy
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, State, Step, UserError
 from pocketmagpie.tools import ToolError, run_tool
@@ -175,9 +175,7 @@ def _features(folder: Folder, file: File) -> Features:
     path = _features_path(folder, file)
     if path.exists():
         return Features.load(path)
-    proxy = proxy_path(folder, file)
-    if not proxy.exists():
-        raise UserError(f"{file.clip} has no proxy yet. Fix: pmag proxies")
+    proxy = ready_proxy(folder, file)
     rate = proxy_fps(folder, file)
     step = max(1, round(rate / FPS))  # Whole, or the picture seems to move unevenly.
     fps = rate / step
