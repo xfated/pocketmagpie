@@ -14,7 +14,7 @@ from pocketmagpie.outings import Entry, Outing, Outings, OutingSettings
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import library
 from pocketmagpie.song import Bar, Song
-from pocketmagpie.state import FolderSettings, UserError, open_folder
+from pocketmagpie.state import FolderSettings, UserError, config, open_folder
 from pocketmagpie.tools import find_tool
 
 FIXTURES = Path(__file__).parent / "synthetic"
@@ -169,8 +169,13 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
     assert "Revision 2: " in pmag("assemble").stdout
     cut = load_revision(folder, outing)
     assert (cut.revision, cut.parent, cut.settings.length) == (2, 1, 5)
-    for _ in range(2):  # It isn't saved, so trying again gives the same error.
-        assert "pmag set <outing> song.start=0" in pmag("set", "song.start=99").stderr
+    pmag("render")
+    before = pipeline.status(folder), (settings.parent / "beats.json").read_bytes()
+    for _ in range(2):  # Nothing is kept, so trying again gives the same error.
+        late = ["song.start=99", "song.downbeat_offset=2"]
+        assert "pmag set <outing> song.start=0" in pmag("set", *late).stderr
+    after = pipeline.status(folder), (settings.parent / "beats.json").read_bytes()
+    assert after == before
     assert OutingSettings.load(settings) == cut.settings
     assert json.loads(pmag("set", "length=5.0", "--json").stdout)["revision"] is None
     OutingSettings(length=6).save(settings)  # As when a command was killed.
@@ -179,6 +184,7 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
     assert "Revision 4: " in pmag("assemble").stdout
     edits = folder.state / "outings/day/edits"
     (edits / "a/r0004.json").rename(edits / "a/r0001 copy.json")
+    assert pmag("set", "length=5").exit_code == 0
     assert "Revision 4: " in pmag("assemble").stdout  # The broken one was deleted.
     for number, change in enumerate(["look.strength=0", "song.downbeat_offset=1"], 5):
         assert f"Cut again: revision {number}." in pmag("set", change).stdout
@@ -265,8 +271,14 @@ def test_one_command_makes_a_reel_and_changes_no_original(tmp_path, monkeypatch)
     ):
         would = pmag("make-reel", *options, "--dry-run")["would_run"]
         assert " ".join(step.split()[-1] for step in would) == steps
-    wrong = ["make-reel", "--formats", "sqare", "--length", "9"]
+    wrong = ["make-reel", "--formats", "sqare", "--length", "9", "--dry-run"]
     assert "no format 'sqare'" in CliRunner().invoke(app, wrong).stderr
+    vibes = {"odd": {"colour": "red"}}
+    config().model_copy(update={"vibes": vibes}).save(
+        tmp_path / "home/.pocketmagpie/config.json"
+    )
+    wrong = ["make-reel", "--vibe", "odd", "--dry-run"]
+    assert "The setting colour is wrong" in CliRunner().invoke(app, wrong).stderr
     assert pmag("make-reel") == made  # Keeps the song and settings.
     (trip / "broken.mp4").write_text("not a video")
     before = originals()

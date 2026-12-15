@@ -16,9 +16,9 @@ from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.machines import answer
-from pocketmagpie.presets import vibes, with_vibe
+from pocketmagpie.presets import vibes
 from pocketmagpie.proxies import ProxiesResult, make_proxies
-from pocketmagpie.render import Rendered, check_formats
+from pocketmagpie.render import Rendered
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.song import add_song, analyse_song
@@ -574,8 +574,8 @@ def make_reel(
         "length": length,
         "formats": formats.replace(",", " ").split() if formats else None,
     }
-    changes = with_vibe({key: value for key, value in wanted.items() if value})
-    check_formats(folder, changes.get("formats"))
+    changes = {key: value for key, value in wanted.items() if value}
+    changes = pipeline.complete(folder, changes)
     if dry_run:
         grouped = (folder.state / "outings.json").exists()
         chosen = [grouping.load_outings(folder).find(outing).id] if grouped else []

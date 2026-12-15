@@ -123,6 +123,18 @@ def outing_settings(folder: Folder, outing: Outing) -> OutingSettings:
     return OutingSettings.load(path) if path.exists() else OutingSettings()
 
 
+def parse_settings(values: dict[str, Any]) -> OutingSettings:
+    try:
+        return OutingSettings.model_validate(values)
+    except ValidationError as error:
+        first = error.errors()[0]
+        name = ".".join(map(str, first["loc"]))
+        raise UserError(
+            f"The setting {name} is wrong: {first['msg']}. Fix: see pmag set "
+            "<outing>, or the vibes in config.json"
+        ) from None
+
+
 def change_settings(
     folder: Folder, outing: Outing, changes: dict[str, Any], save: bool = True
 ) -> OutingSettings:
@@ -130,17 +142,7 @@ def change_settings(
     place = outing_folder(folder, outing)
     with locked(place / "stamps/edit.lock"):
         old = outing_settings(folder, outing)
-        try:
-            new = OutingSettings.model_validate(
-                merge_settings(old.model_dump(), changes)
-            )
-        except ValidationError as error:
-            first = error.errors()[0]
-            name = ".".join(map(str, first["loc"]))
-            raise UserError(
-                f"The setting {name} is wrong: {first['msg']}. Fix: see pmag set "
-                f"{outing.id}, or the vibes in config.json"
-            ) from None
+        new = parse_settings(merge_settings(old.model_dump(), changes))
         if not save:
             return new
         new.save(place / "outing.json")

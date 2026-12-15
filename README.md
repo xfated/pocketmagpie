@@ -218,7 +218,7 @@ Edits change only through commands; nothing rewrites the edit file by hand. The 
 - Each outing has one or more **alternatives** (`a`, `b`, `c`), each with a chain of **revisions** (`r1`, `r2`, …).
 - `edits/head.json` points at the current alternative and revision.
 - Each revision stores a full snapshot of the settings it was built with, so every change is reproducible and undoable, including `set` changes.
-- `set` creates a new revision only when it changes the cut (for example pacing); otherwise it updates settings, and the next assemble or edit snapshots them.
+- If there is a cut, every `set` creates a new revision, also for the look or the formats. So a render always uses the settings you see, and an approval of an earlier revision no longer counts.
 
 **Rules**
 

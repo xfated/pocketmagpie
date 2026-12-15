@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from pocketmagpie.analyse import analyse, analyse_step
-from pocketmagpie.assemble import Revision, assemble, assemble_step, load_revision
+from pocketmagpie.assemble import Revision, assemble, assemble_step, last_revision
 from pocketmagpie.machines import JOB, Approval, Job, approvals, last_job
 from pocketmagpie.outings import (
     Outing,
@@ -17,6 +17,7 @@ from pocketmagpie.outings import (
     outing_folder,
     outing_settings,
     outings_step,
+    parse_settings,
     update_outings,
 )
 from pocketmagpie.presets import with_vibe
@@ -35,6 +36,7 @@ from pocketmagpie.state import (
     activities,
     fingerprint,
     locked,
+    replace_file,
 )
 
 
@@ -55,26 +57,38 @@ def scan(folder: Folder) -> ScanResult:
     return result
 
 
+def complete(folder: Folder, changes: dict[str, Any]) -> dict[str, Any]:
+    """Add the settings of the vibe to these changes, and check them."""
+    changes = with_vibe(changes)
+    parse_settings(changes)
+    check_formats(folder, changes.get("formats"))
+    return changes
+
+
 def set_settings(
     folder: Folder, outing: Outing, changes: dict[str, Any], save: bool = True
 ) -> tuple[OutingSettings, Revision | None]:
     """Change settings. If there is a cut, the reel is cut again with them."""
-    changes = with_vibe(changes)
-    check_formats(folder, changes.get("formats"))
+    changes = complete(folder, changes)
     place = outing_folder(folder, outing)
     # Other commands can't change the settings before the reel is cut.
     with locked(place / "stamps/edit.lock"):
         old = outing_settings(folder, outing)
-        cut = (place / "edits/head.json").exists() and load_revision(folder, outing)
+        cut = last_revision(folder, outing)
         new = change_settings(folder, outing, changes, save)
         if not save or not cut or cut.settings == new:
             return new, None
+        names = ("beats.json", "waveform.json", "stamps/song.json")
+        paths = [place / name for name in (*names, "stamps/assemble.json")]
+        before = {path: path.read_bytes() for path in paths if path.exists()}
         try:
             if song_step(folder, outing).status(needs={}).status != "ready":
                 analyse_song(folder, outing)
             return new, assemble(folder, outing)
         except BaseException:
             old.save(place / "outing.json")
+            for path, content in before.items():
+                replace_file(path, content)
             raise
 
 
@@ -125,6 +139,13 @@ NEEDS = {
 }
 
 
+def _changed(step: Step) -> bool:
+    try:
+        return bool((stamp := step.stamp()) and step.changes(stamp))
+    except UserError:  # There is no cut any more.
+        return True
+
+
 def status(folder: Folder) -> Status:
     steps = {"scan": scan_step(folder).status(needs={})}
     steps["outings"] = outings_step(folder).status(needs={"scan": steps["scan"]})
@@ -138,8 +159,7 @@ def status(folder: Folder) -> Status:
             for name, step in _steps(folder, outing).items():
                 found[name] = step.status({need: found[need] for need in NEEDS[name]})
                 if job := last_job(step):
-                    stamp = step.stamp()
-                    if job.state == "done" and stamp and step.changes(stamp):
+                    if job.state == "done" and _changed(step):
                         job = job.move(JOB, "stale")
                     jobs.append(job)
             mine = [each for each in requests if each.outing == outing.id]
