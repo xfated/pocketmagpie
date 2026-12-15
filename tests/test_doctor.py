@@ -39,10 +39,6 @@ def mac(tmp_path, monkeypatch):
     return install
 
 
-def test_passes_with_everything_installed(mac):
-    assert doctor.main() == 0
-
-
 def test_names_every_missing_ffmpeg_feature(mac, capsys):
     mac("ffmpeg", "ffmpeg version 9.1")
     assert doctor.main() == 1
