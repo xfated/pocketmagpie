@@ -2,14 +2,16 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Annotated
 
 import cv2
 import numpy as np
 import pytest
+from pydantic import Field
 from typer.testing import CliRunner
 
-from pocketmagpie import pipeline, render
-from pocketmagpie.assemble import Clip, Head, Revision
+from pocketmagpie import effects, pipeline, render
+from pocketmagpie.assemble import Clip, Head, Revision, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.colour import FROM_709, to_rgb
 from pocketmagpie.outings import (
@@ -501,7 +503,8 @@ def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch)
     assert "c001, c002" in missing.stderr
 
 
-def test_a_built_edit_is_cut_on_the_frames_it_says(folder, monkeypatch):
+def build(folder, monkeypatch, **more):
+    """Two shots: 15 frames of a.mp4, then 18 of b.mov."""
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
     pmag("song", CLICKS)
     lengths = {file.id: file.video.duration for file in library(folder).files}
@@ -512,10 +515,201 @@ def test_a_built_edit_is_cut_on_the_frames_it_says(folder, monkeypatch):
         {"clip": "c001", "in": 1, "until": 0.5},
         {"clip": "c002", "in": 0.5, "until": 1.1},
     ]
-    pmag("build", json.dumps({"clips": plan}))
-    [video] = pmag("render", "--draft")["files"]
+    return pmag("build", json.dumps({"clips": plan} | more))
+
+
+def brightness(kind="draft"):
+    """Of the middle of each frame."""
+    [video] = pmag("render", f"--{kind}")["files"]
+    size = (1280, 720) if kind == "draft" else (540, 304)
     raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")
-    frames = np.frombuffer(raw, np.uint8).reshape(-1, 1280, 720)
-    levels = frames[:, 320:-320, 20:-20].mean(axis=(1, 2))
+    frames = np.frombuffer(raw, np.uint8).reshape(-1, *size)
+    return frames[:, size[0] // 4 : -size[0] // 4, 20:-20].mean(axis=(1, 2))
+
+
+def test_a_built_edit_is_cut_on_the_frames_it_says(folder, monkeypatch):
+    build(folder, monkeypatch)
+    levels = brightness()
     # One level a frame in the first clip, and two in the second, which has 60 fps.
     assert levels == pytest.approx([*range(50, 65), *range(130, 166, 2)], abs=1.5)
+
+
+def segments(folder):
+    return {path.name for path in (folder.state / "cache/segments").glob("*.mp4")}
+
+
+def test_an_effect_changes_only_its_own_time(folder, monkeypatch):
+    seen = []
+
+    def spy(use, on):
+        seen.append((*on[:5], on.cache.parts[-2:]))
+        return filters(use, on)
+
+    filters = effects.filters
+    monkeypatch.setattr(effects, "filters", spy)
+    build(folder, monkeypatch)
+    plain, without = brightness(), segments(folder)
+
+    def add(start, end, way="out"):
+        fade = {"effect": "fade", "from": start, "to": end, "settings": {"way": way}}
+        result = pmag("build", json.dumps({"effects": [fade]}))
+        assert (result["clips"], result["effects"]) == (2, 1)
+        return brightness()
+
+    faded = add(7 / 30, 0.8)  # From the odd frame 7, over the cut at 15, to frame 24.
+    outside = [*range(7), *range(24, 33)]
+    assert faded[outside] == pytest.approx(plain[outside], abs=0.6)
+    assert faded[23] < 2
+    assert seen[0] == (720, 1280, 30, 0.233333, 0.8, ("cache", "effects"))
+    four = [8, 12, 18]
+    assert faded[four] == pytest.approx(plain[four] * [0.94, 0.69, 0.31], rel=0.08)
+    assert brightness("final") == pytest.approx(faded, abs=2)
+
+    # Only the shot under the effect is made again.
+    assert len(segments(folder) - without) == 4  # Two shots, as draft and as final.
+    before = segments(folder)
+    assert add(0, 0.3, "in")[0] < 2
+    assert len(segments(folder) - before) == 1
+
+    # A trim keeps the effects at their times, so some are cut short or left out. What
+    # is printed then is still an edit that builds, and one frame-exact edit rebuilds unchanged.
+    both = [
+        {"effect": "fade", "to": 0.3, "settings": {"way": "in"}},
+        {"effect": "fade", "from": 0.6, "settings": {"way": "out", "colour": "white"}},
+        {"effect": "fade", "from": 0.99, "settings": {"way": "in"}},
+        {"effect": "fade", "from": 29 / 30, "to": 31 / 30, "settings": {"way": "in"}},
+        {"effect": "fade", "from": 0.9, "to": 1, "settings": {"way": "in"}},
+    ]
+    first = pmag("build", json.dumps({"effects": both}))
+    text = CliRunner().invoke(app, ["build", "day"]).stdout
+    assert pmag("build", text)["revision"] == first["revision"]  # Frames, so no change.
+    trim = CliRunner().invoke(app, ["edit", "trim", "day", "2", "--out", "-0.1"])
+    assert trim.exit_code == 0
+    cut = load_revision(folder, load_outings(folder).outings[0])
+    # Times are put on frames: 0.99 is frame 30.
+    assert [(use.from_, use.to) for use in cut.effects] == [
+        (0, 0.3),
+        (0.6, 1.1),
+        (1, 1.1),
+        (0.966667, 1.033333),
+        (0.9, 1),
+    ]
+    short, left, edge = pmag("render", "--draft")["warnings"]  # Not the fifth.
+    assert "Effect 2, fade is cut short at 1.00 s" in short
+    assert "Effect 3, fade is left out: it starts after the reel ends" in left
+    assert "Effect 4, fade is cut short at 1.00 s" in edge  # A frame before the end.
+    text = CliRunner().invoke(app, ["build", "day"]).stdout
+    [_, second, _, last] = json.loads(text)["effects"]  # Without the third.
+    assert second["to"] == "0b"  # 1 s
+    assert last == {
+        "effect": "fade",
+        "from": 0.9,
+        "to": "0b",
+        "settings": {"way": "in"},
+    }
+    pmag("build", text)
+
+
+def test_an_effect_does_not_move_the_bars_of_a_shot(folder, monkeypatch):
+    # The wide shot shows whole, 94 rows high in 300, so its bars end at the odd row 103.
+    small = {"draft": {"long_edge": 300, "bitrate_mbps": 1}}
+    FolderSettings(presets=small).save(folder.state / "folder.json")
+    build(folder, monkeypatch)
+    pmag("set", "framing.default_mode=fit")
+
+    def column():
+        [video] = pmag("render", "--draft")["files"]
+        raw = run_tool(
+            "ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo"
+        )
+        return (
+            np.frombuffer(raw, np.uint8).reshape(-1, 300, 168)[30:, :, 84].astype(int)
+        )
+
+    without = column()
+    fade = {"effect": "fade", "from": 0.5, "to": 0.7, "settings": {"way": "in"}}
+    pmag("build", json.dumps({"effects": [fade]}))
+    # Frames 30 to 32 are after the effect. A row of shift shows at the edge of a bar.
+    assert abs(column() - without).max() < 8
+
+
+def test_a_new_effect_is_listed_and_checked(folder, monkeypatch):
+    monkeypatch.setattr(effects, "EFFECTS", dict(effects.EFFECTS))
+
+    @effects.effect
+    def blank(
+        on, kind: str, level: Annotated[int, Field(ge=0, le=9, description="How.")] = 3
+    ):
+        """Make the picture  one colour."""
+        return f"lutrgb=r={level}:g={level}:b={level}:enable='lt(t,{on.end})'"
+
+    def show(*args):
+        return json.loads(CliRunner().invoke(app, ["effects", *args, "--json"]).stdout)
+
+    assert show()["effects"]["blank"] == "Make the picture one colour."
+    assert show("blank")["settings"]["level"]["maximum"] == 9
+    assert show("blank")["required"] == ["kind"]
+    K = {"kind": "a"}
+    result = build(
+        folder,
+        monkeypatch,
+        effects=[{"effect": "blank", "to": 0.5, "settings": K}],
+    )
+    assert (result["length"], result["cuts"]) == (1.1, [0.5, 1.1])
+    # What is printed leaves the defaults out, and builds the same edit.
+    text = CliRunner().invoke(app, ["build", "day"]).stdout
+    assert json.loads(text)["effects"] == [
+        {"effect": "blank", "to": 0.5, "settings": K}
+    ]
+    assert set(json.loads(text)) == {"song_start", "clips", "effects"}
+    assert pmag("build", text)["revision"] == result["revision"]  # Nothing changed.
+
+    def refused(*added):
+        plan = json.dumps({"effects": list(added)})
+        return CliRunner().invoke(app, ["build", "day", plan]).stderr
+
+    wrong = refused(
+        {"from": 1},
+        {"effect": "spin"},
+        {"effect": "blank", "settings": {**K, "level": 10, "zz": 1}},
+        {"effect": "blank", "settings": K, "from": 0.5, "to": 0.5},
+        {"effect": "blank", "settings": K, "to": 2},
+        {"effect": "fade", "settings": {"colour": "red", "way": "in", "x": 1}},
+        {"effect": "blank"},
+        {"effect": "blank", "settings": K, "from": 0.5, "to": 0.51},
+        {"effect": "blank", "settings": K, "to": 1.1 + 0.6 / 30},
+    )
+    assert "effect 1: effect: Field required" in wrong
+    assert "effect 7: blank: kind: Field required" in wrong
+    assert "blank: zz: Extra inputs" in wrong
+    assert (
+        "effect 2: effect: There is no effect 'spin'. Choose from: fade, blank" in wrong
+    )
+    assert "effect 3: blank: level: Input should be less than or equal to 9" in wrong
+    assert "effect 4: blank: to must be after from" in wrong
+    assert "effect 5: blank: the reel ends at 1.10 s" in wrong
+    assert "effect 8: blank: to must be after from" in wrong
+    assert "effect 9: blank: the reel ends at 1.10 s" in wrong
+    assert "effect 6: fade: colour: String should match" in wrong
+    assert "fade: x: Extra inputs are not permitted" in wrong
+    # A wrong shot is named with them, and the reel's end isn't known then.
+    both = json.dumps(
+        {
+            "clips": [{"clip": "c9", "in": 0, "until": 1}],
+            "effects": [{"effect": "blank", "to": 5, "settings": K}, {"effect": "x"}],
+        }
+    )
+    mixed = CliRunner().invoke(app, ["build", "day", both]).stderr
+    assert (
+        "Shot 1: c9 isn't one of" in mixed
+        and "effect 2: effect: There is no effect 'x'" in mixed
+    )
+    assert "effect 1" not in mixed
+    beat = {"effect": "blank", "settings": K, "from": "0b"}  # The song's beat at 1 s.
+    one = {"effect": "blank", "settings": K, "from": 1, "to": 1.1 + 0.4 / 30}  # In.
+    dry = CliRunner().invoke(
+        app, ["build", "day", "--dry-run", json.dumps({"effects": [beat, one]})]
+    )
+    assert dry.exit_code == 0, dry.stderr
+    assert "Fix:" not in refused()  # Without effects, it takes them away.
+    assert load_revision(folder, load_outings(folder).outings[0]).effects == []

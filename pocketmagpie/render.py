@@ -8,7 +8,7 @@ from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
 
-from pocketmagpie import colour
+from pocketmagpie import colour, effects
 from pocketmagpie.assemble import TOLERANCE, Clip, Revision, load_revision, slowest
 from pocketmagpie.framing import Box, view
 from pocketmagpie.machines import job, use_approval
@@ -212,8 +212,21 @@ def _render(
     # Counted from the start of the reel, so that rounding never adds up.
     ends = accumulate((clip.length for clip in cut.clips), initial=0.0)
     counts = [round(b * style.fps) - round(a * style.fps) for a, b in pairwise(ends)]
+    cache = folder.state / "cache/effects"
+    reel = sum(counts)
+    for number, use in enumerate(cut.effects, 1):
+        if round(use.from_ * style.fps) >= reel:
+            warnings.append(
+                f"Effect {number}, {use.effect} is left out: it starts after the reel "
+                "ends."
+            )
+        elif round(use.to * style.fps) > reel:
+            warnings.append(
+                f"Effect {number}, {use.effect} is cut short at {reel / style.fps:.2f} s."
+            )
     segments = []
-    for clip, frames in zip(cut.clips, counts, strict=True):
+    before = accumulate(counts[:-1], initial=0)
+    for clip, frames, done in zip(cut.clips, counts, before, strict=True):
         file = files[clip.file]
         assert file.video
         # The format can have been chosen after the cut.
@@ -223,6 +236,16 @@ def _render(
                 f"of {name}, so some are shown twice."
             )
         crop = clip.crops.get(name)
+        first, end = done / style.fps, (done + frames) / style.fps
+        half = 0.5 / style.fps
+        under = [
+            effects.filters(
+                use,
+                effects.Canvas(width, height, style.fps, use.from_, use.to, cache),
+            )
+            for use in cut.effects
+            if use.from_ < end - half and use.to > first + half
+        ]
         options = [
             *_filters(
                 folder,
@@ -234,6 +257,8 @@ def _render(
                 final,
                 clip.speed,
                 clip.gamma,
+                done,
+                under,
             ),
             # Without B-frames, so that joined segments keep even times.
             *(*h264(bitrate, keyframe_every=round(style.fps * 2)), "-bf", "0"),
@@ -317,6 +342,8 @@ def _filters(
     final: bool,
     speed: float,
     gamma: colour.Gamma | None = None,
+    before: int = 0,  # Frames of the reel before this shot, for the effects.
+    under: list[str] | None = None,  # The filters of the effects over it.
 ) -> list[str]:
     width, height = size
     left, top, across, down = part
@@ -340,10 +367,20 @@ def _filters(
             f"[look][plain]blend=all_mode=normal:all_opacity={look.strength},"
         )
     # A clip can end a frame early, and then its last frame stays.
-    filters += (
-        "zscale=m=709:r=limited,setsar=1,format=yuv420p,"
-        f"pad={width}:{height}:-1:-1,tpad=stop=-1:stop_mode=clone"
-    )
+    fill = f"pad={width}:{height}:-1:-1,tpad=stop=-1:stop_mode=clone"
+    out = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
+    if under:
+        # Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the
+        # change to 8 bits makes the picture a level darker.
+        rgb = "zscale=min=gbr:m=gbr:rin=full:r=full:d=none,format=gbrp"
+        # After `fps`, a unit of PTS is a frame, so whole numbers are exact. Seconds aren't.
+        timed = f"setpts=PTS+{before},{','.join(under)},setpts=PTS-STARTPTS"
+        # In RGB, so the middle is rounded down to even, as in the chroma of `yuv420p`.
+        even = "'trunc((ow-iw)/4)*2':'trunc((oh-ih)/4)*2'"
+        fill = fill.replace("-1:-1", even)
+        filters += f"{fill},{rgb},{timed},{out}"
+    else:
+        filters += f"{out},{fill}"
     return ["-map", "0:V:0", "-an", "-vf", filters]
 
 
