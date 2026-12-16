@@ -42,6 +42,7 @@ from pocketmagpie.render import Rendered, render, render_step
 from pocketmagpie.scan import File, Library, Video, library, scan
 from pocketmagpie.song import Bar, Song, add_song, analyse_song, song_step
 from pocketmagpie.state import (
+    FolderSettings,
     Stamp,
     active_folder,
     activities,
@@ -792,6 +793,12 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
 ):
     for name in ("landscape.mp4", "late_start.mp4"):
         shutil.copy(SYNTHETIC / name, folder.root)
+    tiny = {
+        "long_edge": 160
+    }  # The timeline doesn't depend on the size of the pictures.
+    FolderSettings(presets={"proxy": tiny, "draft": tiny}).save(
+        folder.state / "folder.json"
+    )
     scan(folder)
     files = [Entry(id=file.id, path=file.path) for file in library(folder).files]
     outing = Outing(id="day", files=files, label="", date="2027-03-04")
@@ -806,7 +813,9 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     add_song(folder, outing, SYNTHETIC / "clicks.flac")
     analyse_song(folder, outing)
     # It starts on the third beat of a bar.
-    change_settings(folder, outing, {"length": 4, "song": {"start": 1}})
+    change_settings(
+        folder, outing, {"length": 4, "song": {"start": 1}, "formats": ["square"]}
+    )
     assemble(folder, outing, alternatives=2)
     page, errors = chrome
     page.goto(f"http://{address}/#key=key")
@@ -833,7 +842,7 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     # Without an outing in the address, a chosen draft and the video stay too.
     page.get_by_role("link", name="Review").click()
     page.get_by_role("button", name="Play", exact=True).click()
-    page.wait_for_timeout(500)  # Two more answers, polled every 50 ms.
+    page.wait_for_timeout(200)  # Two more answers, polled every 50 ms.
     expect(page.get_by_role("button", name="Pause")).to_be_visible()
     page.get_by_role("button", name="Pause").click()
     video.evaluate("video => (video.currentTime = 0)")
@@ -881,9 +890,11 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     page.get_by_label("Draft").select_option(index=1)
     expect(video).to_have_attribute("src", re.compile("-r1-draft-"))
     expect(older).to_contain_text("This draft is of an earlier cut.")
+    # Play from just before the end, rather than wait for all of it.
+    video.evaluate("video => (video.currentTime = video.duration - 0.2)")
     page.locator("body").press(" ")
     expect(page.get_by_role("button", name="Pause")).to_be_visible()
-    expect(page.locator("#clock")).to_have_text("4.0 / 4.0 s", timeout=8000)
+    expect(page.locator("#clock")).to_have_text("4.0 / 4.0 s")
 
     broken = outing_folder(folder, outing) / "edits/a/r0001.json"
     broken.write_text("{")
