@@ -439,21 +439,13 @@ Each machine's table drives its tests: one test per allowed move, and one per fo
 
 **An edit** is a revision with a list of clips and a list of effects. Claude can write all of it at once, or change one part. Cuts are given as times or as beats, and the app puts them on exact frames. Cutting on the beat is a choice, not a rule.
 
-**An effect** is a function with one job: video in, settings, video out. It has a name, a one-line description and checked settings. `pmag effects` lists them all, so Claude knows what it can use. Adding one means adding one function, without changing the renderer. Drafts and finals use the same code, so they differ only in size and quality.
+**An effect** is a function with one job: video in, settings, video out. It has a name, a one-line description and checked settings. `pmag effects` lists them all, so Claude knows what it can use. Adding one means adding one function, without changing the renderer. Drafts and finals use the same code, so they differ only in size and quality. Effects are drawn into each shot after its look (section 8.7), with their times counted in the reel. So a title can cross a cut, and a change remakes only the shots under it.
 
-**Text** is the first new effect. Its settings are the words, font, size, colour, position and angle, a curve, a shadow or outline, when each piece appears and leaves, and how it moves, fades, scales or blurs. A piece is a line, a word or a letter. **Presets** are named sets of these settings, such as words that rise one by one. Claude picks one or none, and can change every value in it.
+**Text** is the first new effect. Its settings are the words, font, size, colour, position and angle, a curve, a shadow or outline, when each piece appears and leaves, and how it moves, fades, scales or blurs. A piece is a line, a word or a letter. **Presets** are named sets of these settings, such as words that rise one by one. Claude can start from one and change any value in it.
 
-**How text is drawn (decided December 2026, not built yet).** macOS gives the outline of every letter, our code works out every frame, and ffmpeg's subtitle drawing (libass) fills the shapes. We made the same title twice, with two fonts, timed words, blur and a curved word:
+**How text is drawn (decided, not built yet).** macOS gives the outline of every letter, our code works out every frame, and ffmpeg's subtitle drawing (libass) fills the shapes. We compared it with Chrome on the same 3-second title, which had three fonts, timed words, blur and a curved word. Both looked equally good. libass took about 0.4 s and Chrome about 4 s. libass can't draw emoji, or fill letters with a gradient or a picture, which Chrome can. It also fades letters one by one, so where joined letters overlap, the join looks brighter during a fade. If an effect needs something that libass can't do well, we add Skia for that effect.
 
-| | libass | Chrome |
-| --- | --- | --- |
-| Looks | Good | The same, as far as we could see |
-| Speed, for 3 s at 1080 × 1920 | About 0.4 s | About 4 s |
-| Limits | No emoji, and no letters filled with a gradient or a picture | Whatever a web page can draw |
-
-When an effect can't be done cleanly with libass, Skia draws that effect. It is a new package, so it is reviewed first.
-
-**Fonts** are the ones installed on your Mac. Font files are never copied into the repo, because their licences may not allow it.
+Text uses the fonts installed on your Mac (`pmag fonts` lists them). Font files never go into the repo, because their licences may not allow it.
 
 ### 3.11 Pitches and comments (MVP)
 
@@ -811,7 +803,7 @@ Colour profiles are declared, not guessed.
    - HLG or Dolby Vision (iPhone defaults) → tone-map to Rec.709 (`zscale` + `tonemap`).
    - Normal colour → nothing.
 4. Automatic matching: light and white balance go `colour_match` of the way (0 to 1, half by default) to the outing's median, where each file counts once. The most is 0.08 for light and 0.03 for a tint, out of 1, so a night stays a night. White balance is measured in the nearly grey parts and corrected for how light those are, so a blue sea is no tint. It is one gamma curve for each channel, which leaves black and white alone. It is measured on the proxies and kept as `gamma` in the revision, so drafts and finals match.
-5. *(MVP)* Grade: exposure, contrast, highlights, shadows, white balance, tint and saturation. A clip's own grade comes first, then the whole reel's. The app works both out with its own maths and puts them in one LUT, so each control means the same in drafts and finals.
+5. *(MVP)* Grade: exposure, contrast, highlights, shadows, white balance, tint and saturation. A clip's own grade, kept with the clip, comes first. The whole reel's, kept in the outing's settings, comes second. The app puts both in one LUT that it makes itself, so drafts and finals match.
 6. Look: the creative LUT mixed in at `strength`, because `lut3d` has no strength setting.
 7. Convert to the output pixel format, tagged as BT.709 (primaries, transfer and matrix), so QuickTime and phones show the right gamma. `zscale` sets the tags and the encoder copies them.
 
