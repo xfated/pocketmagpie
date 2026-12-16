@@ -900,7 +900,9 @@ def frames(
     outing: str,
     clip: Annotated[str, typer.Argument(help="Such as c014.")],
     start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
-    end: Annotated[float | None, typer.Option(min=0, help="Its end, if not.")] = None,
+    end: Annotated[
+        float | None, typer.Option(min=0, help="Stop here, not at the end.")
+    ] = None,
     count: Annotated[int, typer.Option(min=1, max=48, help="How many stills.")] = 12,
     as_json: Json = False,
 ) -> None:

@@ -419,7 +419,7 @@ def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch)
     assert picture[:20, :300].max() > 200  # The number and the time.
 
     assert b"Exif" not in Path(made["file"]).read_bytes()  # So no location either.
-    short = frames("--start", 1, "--end", 1.02)[0]
+    short = frames("--start", 1.01, "--end", 1.01)[0]  # The picture at that moment.
     assert (short["times"], [s["second"] for s in short["seconds"]]) == ([1], [1])
     # Twelve tall stills go five to a row, so that the sheet is about square.
     assert frames()[1].shape == (1320, 1200, 3)

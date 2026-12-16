@@ -304,7 +304,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag chat` | Start an editor session (section 4.4) |
 | `pmag app [--port 4747]` | Start the UI |
 
-**To come with the MVP** (names may change): `pmag frames`, `notes`, `pitch`, `build`, `effects`, `fonts`, `edit grade`, `luts` and `comments`.
+**To come with the MVP** (names may change): `pmag notes`, `pitch`, `build`, `effects`, `fonts`, `edit grade`, `luts` and `comments`.
 
 The command is `pmag` (short for PocketMagpie); `pocketmagpie` works too.
 

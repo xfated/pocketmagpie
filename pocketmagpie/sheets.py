@@ -52,13 +52,14 @@ def frame_sheet(
     fps = proxy_fps(folder, file)
     length = min(file.video.duration, features.length)
     end = length if end is None else min(end, length)
-    # The frames that are on screen from `start` up to `end`.
-    first, last = math.ceil(start * fps - 1e-3), math.ceil(end * fps - 1e-3) - 1
-    if first > last:
+    # The frames that are on screen from `start` up to `end`, at least one.
+    first = math.floor(start * fps + 1e-3)
+    if start > end or first >= math.ceil(length * fps - 1e-3):
         raise UserError(
             f"There is no picture from {start:g} to {end:g} s. {clip} is {length:.2f} s "
             "long. Fix: change --start or --end."
         )
+    last = max(first, math.ceil(end * fps - 1e-3) - 1)
     frames = np.linspace(first, last, min(count, last - first + 1)).round()
     times = [round(float(frame) / fps, 3) for frame in frames]
     width, height = file.video.width, file.video.height
