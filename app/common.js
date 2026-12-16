@@ -54,6 +54,9 @@ export function draw(place, data, make) {
   place.replaceChildren(...make().filter(Boolean));
 }
 
+/** Changes name it, so that they can't end up in a folder that was opened since. */
+export const shownFolder = () => $("folder").textContent;
+
 export const title = (outing) => outing.label || day(outing.date);
 export const day = (date) =>
   new Date(`${date}T12:00`).toLocaleDateString("en", {

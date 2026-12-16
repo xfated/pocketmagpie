@@ -8,7 +8,6 @@ import shutil
 import subprocess
 import tempfile
 import threading
-import time
 from collections.abc import Sequence
 from contextvars import ContextVar
 from pathlib import Path
@@ -104,25 +103,26 @@ def _run(
     name: str, command: list[str | Path], timeout: float, stdin: bytes = b""
 ) -> bytes:
     pipe, stopped = subprocess.PIPE, stop.get()
-    end = time.monotonic() + timeout
     with subprocess.Popen(
         command, stdin=pipe, stdout=pipe, stderr=pipe, env={}
     ) as process:
+
+        def watch(stopped: threading.Event) -> None:
+            while process.poll() is None:
+                if stopped.wait(0.2):
+                    process.kill()
+
+        if stopped:
+            threading.Thread(target=watch, args=[stopped], daemon=True).start()
         try:
-            send: bytes | None = stdin
-            while True:
-                try:
-                    printed, errors = process.communicate(send, timeout=0.2)
-                    break
-                except subprocess.TimeoutExpired:
-                    send = None  # It goes on with the rest by itself.
-                if stopped and stopped.is_set():
-                    raise KeyboardInterrupt
-                if time.monotonic() > end:
-                    raise ToolError(f"{name} was stopped after {timeout:.0f} s")
-        except BaseException:
+            printed, errors = process.communicate(stdin, timeout)
+        except BaseException as error:
             process.kill()
+            if isinstance(error, subprocess.TimeoutExpired):
+                raise ToolError(f"{name} was stopped after {timeout:.0f} s") from None
             raise
+    if stopped and stopped.is_set():
+        raise KeyboardInterrupt
     if process.returncode:
         lines = errors.decode(errors="replace").strip().splitlines()
         raise ToolError(f"{name} failed: {lines[-1] if lines else 'no reason'}")

@@ -315,12 +315,16 @@ def test_a_request_shows_the_cut_that_it_is_for(address, outings):
         "formats": ["square"],
         "look": "muted_film",
         "vibe": "calm",
-        "shots": [{"file": "f_1", "clip": "c001"}],
+        "shots": [{"file": "f_1", "clip": "c001", "at": 1.25}],
     }
     assert asked["outing"]["id"] == "2027-03-04"
     add_cut(outings, 2)  # Now the request is for an older cut.
     assert status(address)["approvals"] == []
-    assert post(address, "approvals", id=asked["id"], approve=False)[0] == 200
+    details = {"id": asked["id"], "approve": False}
+    other = str(outings.root.parent)  # The page shows a folder that isn't open now.
+    assert post(address, "approvals", folder=other, **details)[0] == 400
+    root = str(outings.root)
+    assert post(address, "approvals", folder=root, **details)[0] == 200
     last = Approval.load_lines(outings.state / "approvals.jsonl")[-1]
     assert (last.state, last.actor) == ("declined", "you-ui")
     render = ["render", "2027-03-04"]  # It fails, because the clip has no proxy.
@@ -339,7 +343,7 @@ def wait_for(check):
 
 def test_proxies_are_made_and_can_be_stopped(address, outings, monkeypatch):
     shutil.copy(SYNTHETIC / "landscape.mp4", outings.root / "a.mp4")
-    outing = {"outing": "2027-03-04"}
+    outing = {"outing": "2027-03-04", "folder": str(outings.root)}
 
     def first():
         return status(address)["outings"][0]
@@ -439,8 +443,14 @@ def test_outings_are_changed_in_chrome(address, outings):
         assert errors == []
 
 
-def test_claude_is_answered_in_chrome(address, outings):
+def test_claude_is_answered_in_chrome(address, outings, monkeypatch):
     add_cut(outings, 1)
+
+    def make(*_):
+        assert tools.stop.get().wait(5)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("pocketmagpie.proxies._make", make)
     with (
         sync_playwright() as playwright,
         playwright.chromium.launch(channel="chrome") as chrome,
@@ -464,13 +474,25 @@ def test_claude_is_answered_in_chrome(address, outings):
         request(outings)
         expect(page.locator("#requests")).to_contain_text("revision 2")
         # It still answers what it shows.
+        still = dialog.locator("video")
+        expect(still).to_have_attribute("src", "/video/f_1#t=1.25")
         dialog.get_by_role("button", name="Approve once").click()
         expect(page.get_by_role("status")).to_contain_text("Approved.")
         assert "--decline" not in activities(outings)[-1].command
         lines = Approval.load_lines(outings.state / "approvals.jsonl")
         assert [line.revision for line in lines if line.state == "approved"] == [1]
 
+        page.get_by_role("button", name="Look and decide…").click()
+        dialog.get_by_role("button", name="Decline").click()
+        expect(page.get_by_role("status")).to_contain_text("Declined.")
+        lines = Approval.load_lines(outings.state / "approvals.jsonl")
+        assert [line.revision for line in lines if line.state == "declined"] == [2]
+
+        page.get_by_role("button", name="Make playable copies").first.click()
+        page.get_by_role("button", name="Stop", exact=True).click()
+        expect(page.get_by_role("status")).to_have_text("Stopped.")
+
         page.get_by_role("link", name="Activity").click()
         commands = page.locator("#commands tr", has_text="You, here")
-        expect(commands.first).to_contain_text("pmag approve")
+        expect(commands).to_contain_text(["proxies", "--decline", "pmag approve"])
         assert errors == []

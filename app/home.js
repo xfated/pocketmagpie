@@ -1,6 +1,6 @@
 /** The Home screen: the folder, what Claude asks, and how far each outing is. */
 
-import { $, ask, askAndWait, count, day, draw, el, say, time, title, why } from "./common.js";
+import { $, ask, askAndWait, count, day, draw, el, say, shownFolder, time, title, why } from "./common.js";
 
 const STEPS = {
   proxies: "Playable copies",
@@ -124,7 +124,7 @@ function work({ id, jobs, clips, ours }) {
     : making
       ? `Making playable copies: ${clips.ready} of ${clips.total} ready`
       : "Looking at the clips";
-  const stop = () => ask("/api/stop", { outing: id });
+  const stop = () => ask("/api/stop", { folder: shownFolder(), outing: id });
   return el(
     "div",
     { className: "work" },
@@ -141,7 +141,7 @@ function copies({ id, clips }) {
   const make = async ({ target }) => {
     target.disabled = true;
     say("");
-    const result = await ask("/api/proxies", { outing: id });
+    const result = await ask("/api/proxies", { folder: shownFolder(), outing: id });
     target.disabled = false;
     if (result) say(["The clips can be played now.", ...result.warnings].join(" "));
   };
@@ -175,7 +175,7 @@ function requestCard(request) {
 function decide({ id, outing, cut }) {
   const answer = async (approve) => {
     $("decide").close();
-    if (!(await askAndWait("/api/approvals", { id, approve }))) return;
+    if (!(await askAndWait("/api/approvals", { folder: shownFolder(), id, approve }))) return;
     say(
       approve
         ? `Approved. Claude can now render ${version(cut)} of ${title(outing)}, once.`
@@ -218,8 +218,9 @@ function cutFacts(outing, cut) {
     el("dt", {}, name),
     el("dd", {}, value),
   ]);
-  const shots = cut.shots.map(({ file, clip }) =>
-    el("li", {}, el("img", { src: `/thumbnail/${file}`, alt: "" }), clip ?? "Missing"),
-  );
+  const shots = cut.shots.map(({ file, clip, at }) => {
+    const still = { src: `/video/${file}#t=${at}`, preload: "metadata", muted: true };
+    return el("li", {}, el("video", still), clip ?? "Missing");
+  });
   return el("div", {}, el("dl", {}, ...rows), el("ol", { className: "shots" }, ...shots));
 }

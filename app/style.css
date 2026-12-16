@@ -271,7 +271,7 @@ dd {
   padding: 0;
 }
 
-.shots img {
+.shots video {
   background: var(--panel);
   border-radius: 6px;
   display: block;

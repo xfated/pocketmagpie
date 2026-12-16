@@ -1,6 +1,6 @@
 /** The frame around the screens: which one shows, and the folder. */
 
-import { $, ask, askAndWait, say } from "./common.js";
+import { $, ask, askAndWait, say, shownFolder } from "./common.js";
 import * as activity from "./activity.js";
 import * as home from "./home.js";
 import * as outings from "./outings.js";
@@ -25,7 +25,12 @@ async function refresh() {
   while (mine === turn) {
     const folder = await ask("/api/folder");
     if (mine !== turn) return;
-    if (folder) $("folder").textContent = folder.folder ?? "";
+    if (folder) {
+      const path = folder.folder ?? "";
+      // Nothing of the old folder may stay, such as an open question.
+      if (shownFolder() && shownFolder() !== path) return location.reload();
+      $("folder").textContent = path;
+    }
     if (folder && !folder.folder && current() !== "home") {
       location.hash = "#home"; // It says what to do without a folder.
       return;

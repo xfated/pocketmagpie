@@ -6,10 +6,10 @@ import secrets
 import shlex
 import socket
 import threading
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Callable
 from itertools import chain
 from pathlib import Path
+from types import FrameType
 from typing import Any
 
 import uvicorn
@@ -68,6 +68,14 @@ def address(listener: socket.socket) -> str:
     return f"{host}:{port}"
 
 
+class Server(uvicorn.Server):
+    def handle_exit(self, sig: int, frame: FrameType | None) -> None:
+        """Ctrl+C also stops the long jobs, which would keep the server waiting."""
+        for stop in list(_stops.values()):
+            stop.set()
+        super().handle_exit(sig, frame)
+
+
 def create(listener: socket.socket, key: str) -> uvicorn.Server:
     """The server for this port. Start it with `run(sockets=[listener])`.
 
@@ -80,7 +88,7 @@ def create(listener: socket.socket, key: str) -> uvicorn.Server:
         log_level="warning",
         timeout_graceful_shutdown=2,  # Seconds. A paused video keeps its request open.
     )
-    server = uvicorn.Server(settings)
+    server = Server(settings)
     # After Ctrl+C, don't report the requests that it stopped.
     errors = logging.getLogger("uvicorn.error")
     errors.addFilter(lambda _: not server.should_exit)
@@ -140,7 +148,6 @@ def _app(address: str, key: str) -> Starlette:
             OSError: _explain,
             ValidationError: _explain,
         },
-        lifespan=_stop_all,
     )
 
 
@@ -244,11 +251,29 @@ def _cut(folder: Folder, cut: Revision) -> dict[str, Any]:
         "formats": cut.settings.formats or presets(folder).defaults.formats,
         "look": cut.settings.look.preset,
         "vibe": cut.settings.vibe,
-        "shots": [{"file": c.file, "clip": names.get(c.file)} for c in cut.clips],
+        "shots": [
+            {
+                "file": clip.file,
+                "clip": names.get(clip.file),
+                "at": (clip.in_ + clip.out) / 2,
+            }
+            for clip in cut.clips
+        ],
     }
 
 
-class Answer(State):
+class InFolder(State):
+    folder: Path
+
+    def open(self) -> Folder:
+        """The folder that the page shows, unless another one was opened since."""
+        folder = active_folder()
+        if folder.root != self.folder:
+            raise UserError("Another folder was opened. Fix: reload the page.")
+        return folder
+
+
+class Answer(InFolder):
     id: str
     approve: bool
 
@@ -256,22 +281,15 @@ class Answer(State):
 def _answer(asked: Answer) -> dict[str, Any]:
     decline = [] if asked.approve else ["--decline"]
     with recorded(shlex.join(["approve", asked.id, *decline])):
-        found = answer_request(active_folder(), asked.id, approve=asked.approve)
+        found = answer_request(asked.open(), asked.id, approve=asked.approve)
     return found.model_dump(mode="json")
 
 
-class OutingName(State):
+class OutingName(InFolder):
     outing: str
 
 
 _stops: dict[Path, threading.Event] = {}  # To stop the long jobs of this server.
-
-
-@asynccontextmanager
-async def _stop_all(app: Starlette) -> AsyncIterator[None]:
-    yield
-    for stop in list(_stops.values()):
-        stop.set()
 
 
 def _stoppable[T](place: Path, work: Callable[[], T]) -> T:
@@ -290,7 +308,7 @@ def _stoppable[T](place: Path, work: Callable[[], T]) -> T:
 
 def _make_proxies(asked: OutingName) -> dict[str, Any]:
     """The page sees how far it is in the status."""
-    folder = active_folder()
+    folder = asked.open()
     outing = grouping.load_outings(folder).find(asked.outing)
 
     def work() -> dict[str, Any]:
@@ -301,7 +319,7 @@ def _make_proxies(asked: OutingName) -> dict[str, Any]:
 
 
 def _stop(asked: OutingName) -> dict[str, Any]:
-    folder = active_folder()
+    folder = asked.open()
     outing = grouping.load_outings(folder).find(asked.outing)
     stop = _stops.get(grouping.outing_folder(folder, outing))
     if not stop:
