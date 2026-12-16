@@ -57,6 +57,15 @@ export function draw(place, data, make) {
 /** Changes name it, so that they can't end up in a folder that was opened since. */
 export const shownFolder = () => $("folder").textContent;
 
+/** A card for each item. Only the cards whose data changed are filled again. */
+export function drawAll(place, items, make) {
+  while (place.children.length > items.length) place.lastChild.remove();
+  items.forEach((item, n) => {
+    if (!place.children[n]) place.append(el("section", { className: "card" }));
+    draw(place.children[n], item, () => make(item));
+  });
+}
+
 export const title = (outing) => outing.label || day(outing.date);
 export const day = (date) =>
   new Date(`${date}T12:00`).toLocaleDateString("en", {

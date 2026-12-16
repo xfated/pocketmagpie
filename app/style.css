@@ -153,7 +153,7 @@ nav a[aria-current] {
 }
 
 .card,
-main > details,
+#others > details,
 #groups > details {
   background: var(--card);
   border: 1px solid var(--line);
@@ -219,6 +219,7 @@ main > details,
 
 .work {
   align-items: center;
+  margin: 0.75rem 0;
 }
 
 .work label {
@@ -324,7 +325,8 @@ td .quiet {
   padding: 0.15rem 0.6rem;
 }
 
-.who.claude {
+.who.claude,
+.who.final {
   background: var(--accent);
   color: var(--on-accent);
 }
@@ -402,4 +404,22 @@ button.picture {
   margin-bottom: 0.75rem;
   max-height: 75vh;
   max-width: 100%;
+}
+
+.videos {
+  list-style: none;
+  margin-bottom: 0;
+  padding: 0;
+}
+
+.videos li {
+  align-items: center;
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 1rem;
+  padding: 0.5rem 0;
+}
+
+.videos .path {
+  flex: 1;
 }

@@ -297,7 +297,7 @@ Conventions for every command:
 
 `pmag app` starts a local server and opens it in Google Chrome. Start it yourself (or from a Dock shortcut later); a program started by Claude in the background can stop when the session ends.
 
-Server: Starlette on uvicorn (Python's built-in server cannot serve the byte-range requests browsers need to seek in video). It binds to `127.0.0.1` only. Other websites can neither read from it nor change anything: every request needs the exact Host, requests that Chrome marks as coming from another site are refused (`Sec-Fetch-Site`), and every change needs the app's own Origin. A change also needs a key that is new each time the app starts and that only the page it opens gets, so another program on this Mac, such as a Claude session, can't approve its own request. (A program that controls your Chrome or reads its profile still could.) A page that you open by hand uses the key of the last start. The server serves proxies by file id, never by path, and never originals.
+Server: Starlette on uvicorn (Python's built-in server cannot serve the byte-range requests browsers need to seek in video). It binds to `127.0.0.1` only. Other websites can neither read from it nor change anything: every request needs the exact Host, requests that Chrome marks as coming from another site are refused (`Sec-Fetch-Site`), and every change needs the app's own Origin. A change also needs a key that is new each time the app starts and that only the page it opens gets, so another program on this Mac, such as a Claude session, can't approve its own request. (A program that controls your Chrome or reads its profile still could.) A page that you open by hand uses the key of the last start. The server serves proxies by file id and renders by name, never by path, and never originals.
 
 Screens:
 
@@ -305,7 +305,7 @@ Screens:
 2. **Outings:** proposed groupings with dates, thumbnails and counts; rename, merge, split, move a file; ungrouped files; ignored duplicates. A new gap shows a preview first. Clips play once they have a proxy; photos have no thumbnail. A change is refused if the outings changed since the page showed them, for example in the terminal.
 3. **Outing:** shot grid with scores (star, hide), song picker, vibe preset, settings from section 3.2, format checkboxes, **Assemble**, **3 alternatives**.
 4. **Review:** section 7.
-5. **Exports:** drafts and finals per format, play, **Reveal in Finder**, **Render final**.
+5. **Exports:** drafts and finals per format, **Play**, **Reveal in Finder**, **Render draft** and **Render final…**, with **Stop**. A final first shows the cut, like an approval, and renders only that cut: if it changed meanwhile, nothing is made. Videos of earlier cuts stay in the list.
 6. **Folder details:** readable view of the state files (section 3.8).
 7. **Activity:** the last 200 commands, by whom, with results and what they changed.
 

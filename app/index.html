@@ -13,6 +13,7 @@
       <nav>
         <a href="#home">Home</a>
         <a href="#outings">Outings</a>
+        <a href="#exports">Exports</a>
         <a href="#activity">Activity</a>
       </nav>
       <span id="folder" class="path"></span>
@@ -33,6 +34,10 @@
         <div id="reels"></div>
       </div>
       <div id="recent"></div>
+    </main>
+    <main id="exports" hidden>
+      <div id="made"><section class="card">Loading…</section></div>
+      <div id="others"></div>
     </main>
     <main id="activity" hidden>
       <div class="heading">
@@ -64,7 +69,7 @@
       <div id="groups"></div>
     </main>
     <dialog id="player">
-      <video controls muted></video>
+      <video controls></video>
       <form method="dialog"><button>Close</button></form>
     </dialog>
     <dialog id="decide"></dialog>

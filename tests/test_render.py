@@ -12,10 +12,17 @@ from pocketmagpie import pipeline, render
 from pocketmagpie.assemble import Clip, Head, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.colour import FROM_709, to_rgb
-from pocketmagpie.outings import Entry, Look, Outing, Outings, OutingSettings
+from pocketmagpie.outings import (
+    Entry,
+    Look,
+    Outing,
+    Outings,
+    OutingSettings,
+    load_outings,
+)
 from pocketmagpie.presets import presets
 from pocketmagpie.scan import File, Video, library
-from pocketmagpie.state import Folder, FolderSettings, open_folder
+from pocketmagpie.state import Folder, FolderSettings, UserError, open_folder
 from pocketmagpie.tools import find_tool, run_tool
 
 CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
@@ -155,7 +162,7 @@ def test_the_final_song_has_the_wanted_loudness_and_fades_out(folder):
     assert float(printed.rsplit("=", 1)[-1]) == pytest.approx(-14, abs=0.3)
 
 
-def test_an_approved_final_is_not_exported_if_a_preset_changes(folder, monkeypatch):
+def test_a_final_is_not_exported_if_a_preset_changes(folder, monkeypatch):
     settings = {"presets": {"formats": {"square": {"long_edge": 160}}}}
     FolderSettings.model_validate(settings).save(folder.state / "folder.json")
     cut(folder, {"formats": ["square"]})
@@ -176,7 +183,20 @@ def test_an_approved_final_is_not_exported_if_a_preset_changes(folder, monkeypat
         return "anull"
 
     monkeypatch.setattr(render, "_loudness", change)
-    assert "changed after the approval" in final()
+    assert "changed during the render" in final()
+    # The same for what a person confirmed in the app.
+    monkeypatch.setenv("PMAG_ACTOR", "you-ui")
+    [day] = load_outings(folder).outings
+    _, seen = pipeline.current_cut(folder, day)
+    with pytest.raises(UserError, match="changed after you saw it"):
+        render.render(folder, day, final=True, confirmed="")
+    settings["presets"]["formats"]["square"]["long_edge"] = 160
+    FolderSettings.model_validate(settings).save(folder.state / "folder.json")
+    with pytest.raises(UserError, match="changed after you saw it"):
+        render.render(folder, day, final=True, confirmed=seen)
+    _, seen = pipeline.current_cut(folder, day)
+    with pytest.raises(UserError, match="changed during the render"):
+        render.render(folder, day, final=True, confirmed=seen)
     assert not (folder.root / "Exports").exists()
 
 

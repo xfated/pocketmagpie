@@ -30,6 +30,7 @@ from pocketmagpie.assemble import Revision
 from pocketmagpie.machines import answer as answer_request
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, thumbnail
+from pocketmagpie.render import render, rendered
 from pocketmagpie.scan import File, library, scan
 from pocketmagpie.state import (
     Busy,
@@ -45,7 +46,7 @@ from pocketmagpie.state import (
     open_folder,
     recorded,
 )
-from pocketmagpie.tools import choose_folder
+from pocketmagpie.tools import choose_folder, show_in_finder
 
 PAGES = Path(__file__).parents[1] / "app"
 
@@ -133,6 +134,8 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/status", _status),
             _post("/api/approvals", Answer, _answer),
             _post("/api/proxies", OutingName, _make_proxies),
+            _post("/api/render", Render, _render),
+            _post("/api/reveal", VideoName, _reveal),
             _post("/api/stop", OutingName, _stop),
             Route("/api/activity", _activity),
             Route("/api/scan", _scan, methods=["POST"]),
@@ -140,6 +143,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/outings/{change}", _change_outings, methods=["POST"]),
             Route("/thumbnail/{id}", _thumbnail),
             Route("/video/{id}", _video),
+            Route("/made/{name}", _made_video),
             Mount("/", StaticFiles(directory=PAGES, html=True)),
         ],
         middleware=[Middleware(BaseHTTPMiddleware, dispatch=guard)],
@@ -196,55 +200,56 @@ def _open_folder(asked: Open) -> dict[str, Any]:
 
 
 def _status(request: Request) -> Response:
-    """What the home screen shows."""
+    """What the Home and Exports screens show."""
     folder = active_folder()
     found = pipeline.status(folder)
     exists = (folder.state / "outings.json").exists()
     outings = grouping.load_outings(folder).outings if exists else []
-    known = {outing.id: outing for outing in outings}
-    names = {
-        outing.id: outing.model_dump(mode="json", exclude={"files"})
-        for outing in outings
-    }
+    videos = list(rendered(folder, outings).values())
+    shown = {}
+    for outing in outings:
+        mine = [video for video in videos if video.outing == outing.id]
+        cut = pipeline.current_cut(folder, outing)
+        shown[outing.id] = {
+            **outing.model_dump(mode="json", exclude={"files"}),
+            "steps": found.model_dump()["outings"].get(outing.id),
+            "jobs": [
+                job.model_dump(mode="json")
+                for job in found.jobs
+                if job.outing == outing.id
+            ],
+            "clips": progress(folder, outing).model_dump(),
+            "ours": grouping.outing_folder(folder, outing) in _stops,
+            "videos": [video.model_dump(mode="json") for video in mine],
+            "cut": cut and _cut(folder, *cut),
+        }
     return JSONResponse(
         {
             **found.model_dump(mode="json", include={"folder", "steps", "next"}),
-            "outings": [
-                {
-                    **names[outing.id],
-                    "steps": {
-                        name: step.model_dump()
-                        for name, step in found.outings[outing.id].items()
-                    },
-                    "jobs": [
-                        job.model_dump(mode="json")
-                        for job in found.jobs
-                        if job.outing == outing.id
-                    ],
-                    "clips": progress(folder, outing).model_dump(),
-                    "ours": grouping.outing_folder(folder, outing) in _stops,
-                }
-                for outing in outings
-                if outing.id in found.outings
-            ],
+            "outings": [outing for outing in shown.values() if outing["steps"]],
             "approvals": [
-                {
-                    **request.model_dump(mode="json"),
-                    "outing": names[request.outing],
-                    "cut": _cut(folder, cut),
-                }
-                for request in found.approvals
-                if (outing := known.get(request.outing))
-                and (cut := pipeline.requested_cut(folder, outing, request))
+                {**asked.model_dump(mode="json"), "outing": its}
+                for asked in found.approvals
+                # The page shows this cut, so it must be the one that Claude asks for.
+                if (its := shown.get(asked.outing))
+                and its["cut"]
+                and its["cut"]["inputs"] == asked.inputs
+            ],
+            # Of outings that have another name now.
+            "others": [
+                video.model_dump(mode="json")
+                for video in videos
+                if video.outing not in shown
             ],
         }
     )
 
 
-def _cut(folder: Folder, cut: Revision) -> dict[str, Any]:
+def _cut(folder: Folder, cut: Revision, inputs: str) -> dict[str, Any]:
     """A cut, for the person who must decide about it."""
     names = {file.id: file.clip for file in library(folder).files}
     return {
+        "inputs": inputs,
         "alternative": cut.alternative,
         "revision": cut.revision,
         "length": sum(clip.out - clip.in_ for clip in cut.clips),
@@ -316,6 +321,47 @@ def _make_proxies(asked: OutingName) -> dict[str, Any]:
             return make_proxies(folder, outing).model_dump()
 
     return _stoppable(grouping.outing_folder(folder, outing), work)
+
+
+class Render(InFolder):
+    outing: str
+    confirmed: str | None  # What the page showed before you chose the final.
+
+
+def _render(asked: Render) -> dict[str, Any]:
+    folder = asked.open()
+    outing = grouping.load_outings(folder).find(asked.outing)
+    final = asked.confirmed is not None
+
+    def work() -> dict[str, Any]:
+        kind = "--final" if final else "--draft"
+        with recorded(shlex.join(["render", outing.id, kind])):
+            made = render(folder, outing, final=final, confirmed=asked.confirmed)
+        return made.model_dump()
+
+    return _stoppable(grouping.outing_folder(folder, outing), work)
+
+
+def _made(name: str) -> tuple[Folder, Path]:
+    """One of the videos that renders made. Any other file doesn't count."""
+    folder = active_folder()
+    for path in rendered(folder, []):
+        if path.name == name:
+            return folder, path
+    raise HTTPException(404)
+
+
+def _made_video(request: Request) -> Response:
+    return _send(*_made(request.path_params["name"]))
+
+
+class VideoName(State):
+    name: str
+
+
+def _reveal(asked: VideoName) -> dict[str, Any]:
+    show_in_finder(_made(asked.name)[1])
+    return {}
 
 
 def _stop(asked: OutingName) -> dict[str, Any]:

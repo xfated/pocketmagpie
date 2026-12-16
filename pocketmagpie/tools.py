@@ -142,5 +142,9 @@ def choose_folder() -> Path | None:
     return Path(chosen.decode().removesuffix("\n"))
 
 
+def show_in_finder(path: Path) -> None:
+    _run("open", ["open", "-R", path], timeout=30)
+
+
 def open_in_chrome(url: str) -> None:
     _run("open", ["open", "-a", "Google Chrome", url], timeout=30)
