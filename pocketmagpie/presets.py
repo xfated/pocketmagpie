@@ -15,6 +15,7 @@ from pocketmagpie.state import (
     State,
     UserError,
     config,
+    config_lock,
     config_path,
     folder_settings,
     locked,
@@ -87,9 +88,10 @@ def save_vibe(name: str, settings: dict[str, Any]) -> None:
     filled: dict[str, Any] = {}
     for vibe in _built_in("vibes").values():
         filled = merge_settings(filled, vibe)
-    saved = config()
-    saved.vibes[name] = _pick(filled, settings)
-    _save_with_backup(saved, config_path())
+    with locked(config_lock()):
+        saved = config()
+        saved.vibes[name] = _pick(filled, settings)
+        _save_with_backup(saved, config_path())
 
 
 def _pick(wanted: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
@@ -102,6 +104,8 @@ def _pick(wanted: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
 
 def _save_with_backup(new: State, path: Path) -> None:
     if path.exists():
+        if type(new).load(path) == new:
+            return  # Or the backup would be the same too.
         replace_file(path.with_suffix(".bak.json"), path.read_bytes())
     new.save(path)
 
@@ -120,7 +124,9 @@ def change_folder(
             name = ".".join(map(str, first["loc"]))
             raise UserError(f"The setting {name} is wrong: {first['msg']}") from None
         # As numbers, not as the texts that were typed.
-        new.presets = _pick(new.presets, presets(folder, new).model_dump())
+        used = presets(folder, new)
+        new.presets = _pick(new.presets, used.model_dump())
+        check_formats(used, used.defaults.formats)
         if save:
             _save_with_backup(new, path)
         return new
@@ -159,6 +165,14 @@ def presets(folder: Folder, settings: FolderSettings | None = None) -> Presets:
             f"The preset {place} is wrong: {first['msg']}. Fix: correct `presets` in "
             "folder.json or ~/.pocketmagpie/config.json."
         ) from None
+
+
+def check_formats(used: Presets, names: list[str]) -> None:
+    for name in names:
+        if name not in used.formats:
+            raise UserError(
+                f"There is no format {name!r}. Choose from: {', '.join(used.formats)}"
+            )
 
 
 def fit(width: int, height: int, long_edge: int) -> tuple[int, int]:

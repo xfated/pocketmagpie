@@ -29,7 +29,14 @@ from pocketmagpie.proxies import proxy_path
 from pocketmagpie.render import Rendered, render_step
 from pocketmagpie.scan import File, Library, Video, library
 from pocketmagpie.song import Bar, Song, song_step
-from pocketmagpie.state import Stamp, active_folder, activities, config, open_folder
+from pocketmagpie.state import (
+    Stamp,
+    active_folder,
+    activities,
+    config,
+    folder_settings,
+    open_folder,
+)
 from pocketmagpie.tools import ToolError
 
 SYNTHETIC = Path(__file__).parent / "synthetic"
@@ -629,7 +636,6 @@ def test_a_broken_file_hides_only_its_own_details(address, outings):
     known = library(outings)
     known.files[0].camera = "dji"
     known.save(outings.state / "library.json")
-    assert details()["settings"]["clock_offsets"] == {"dji": 0}
     first, second = outings.state / "outings/2027-03-04", details()["outings"][1]
     (outings.state / "folder.json").write_text("{")
     first.mkdir(parents=True)
@@ -640,8 +646,10 @@ def test_a_broken_file_hides_only_its_own_details(address, outings):
     footage = {"kinds": {"video": 3, "photo": 1}, "cameras": {"dji": 1}, "seconds": 3}
     footage |= {"days": ["2027-03-04"] * 2, "duplicates": 1, "missing": 1}
     assert found["footage"] == footage
+    assert found["outings"][1] == second
+    (outings.state / "library.json").write_text("{")
     (outings.state / "folder.json").unlink()
-    assert details()["outings"][1] == second
+    assert details()["settings"]["clock_offsets"] == {}
     (outings.state / "cache").mkdir()
     (outings.state / "cache/part").write_bytes(b"12345")
     sizes = {"proxies": 0, "cache": 5, "renders": 0, "Exports": 0}
@@ -650,6 +658,9 @@ def test_a_broken_file_hides_only_its_own_details(address, outings):
 
 def test_settings_are_changed_in_chrome(address, outings):
     add_cut(outings, 1)
+    known = library(outings)
+    known.files[0].camera = "dji"
+    known.save(outings.state / "library.json")
     place = outings.state / "outings/2027-03-04"
     OutingSettings(vibe="calm", formats=["square"]).save(place / "outing.json")
     day = load_outings(outings).find("2027-03-04")
@@ -692,6 +703,9 @@ def test_settings_are_changed_in_chrome(address, outings):
         card.get_by_label("as a vibe named").fill("mine")
         card.get_by_role("button", name="Save as vibe").click()
         expect(message).to_contain_text("Saved the vibe.")
+        # What you typed elsewhere stays.
+        expect(card.get_by_label(re.compile("^Vibe"))).to_contain_text("mine")
+        expect(card.get_by_label("Strength of the look")).to_have_value("7")
         assert config().vibes["mine"]["look"]["preset"] is None
 
         other = load_revision(outings, day).model_dump(by_alias=True)
@@ -718,4 +732,12 @@ def test_settings_are_changed_in_chrome(address, outings):
         folder_card.get_by_role("button", name="Save").last.click()
         expect(message).to_have_text("Saved the settings.")
         assert presets(outings).formats["square"].long_edge == 720
+        # An emptied field shows its value again, also if that didn't change.
+        high = folder_card.get_by_label("draft, long edge")
+        high.fill("")
+        folder_card.get_by_label("dji").fill("-1")
+        folder_card.get_by_role("button", name="Save").last.click()
+        expect(high).to_have_value("1280")
+        expect(folder_card.get_by_label("dji")).to_have_value("-1")
+        assert folder_settings(outings).clock_offsets == {}
         assert errors == []

@@ -32,12 +32,14 @@ const LOOKS = ["", "muted_film", "warm_film"];
 export async function refresh() {
   const found = await ask("/api/details");
   if (!found) return false;
-  const { footage, settings, outings, storage } = found;
+  const { footage, settings, outings, storage, vibes } = found;
+  const formats = found.formats.error ? [] : found.formats;
+  const cameras = Object.keys(footage.cameras ?? {});
   const broken = outings.error && [{ name: "Outings", ...outings }];
   const cards = [
     { name: "Footage", ...footage, make: "footage" },
-    ...(broken || outings.map((outing) => ({ ...outing, ...outing.saved, name: title(outing), make: "outing" }))),
-    { name: "Settings of this folder", ...settings, make: "settings" },
+    ...(broken || outings.map((outing) => ({ ...outing, ...outing.saved, formats, vibes, name: title(outing), make: "outing" }))),
+    { name: "Settings of this folder", ...settings, cameras, make: "settings" },
     { name: "Storage", ...(storage.error ? storage : { sizes: storage }), make: "storage" },
   ];
   drawAll($("saved"), cards, (card) => [
@@ -69,7 +71,7 @@ const MAKE = {
 
   outing(outing) {
     const { id, label, date, clips, song, cut, settings, formats, vibes, history } = outing;
-    const save = (changes) => send("/api/set", { outing: id, changes }, "Saved the settings.");
+    const save = (changes) => change("/api/set", { outing: id, changes });
     const choices = {
       vibe: ["", ...vibes],
       formats,
@@ -101,7 +103,7 @@ const MAKE = {
           "A vibe fills in the pacing, the weights, the look and the fade when you save. If there is a cut, " +
             "saving makes a new revision. Without a format, the folder's own is used. Put commas between shots.",
         ),
-        form(settings, choices, save),
+        form(id, settings, choices, save),
         vibeForm(id),
       ),
       history.length > 0 &&
@@ -109,24 +111,25 @@ const MAKE = {
     ];
   },
 
-  settings({ clock_offsets, presets }) {
+  settings({ cameras, clock_offsets, presets }) {
+    const clocks = { ...Object.fromEntries(cameras.map((camera) => [camera, 0])), ...clock_offsets };
     const { defaults, ...quality } = presets;
-    const save = (changes) => send("/api/set-folder", { changes }, "Saved the settings.");
+    const save = (changes) => change("/api/set-folder", { changes });
     const choices = { "presets.defaults.formats": Object.keys(presets.formats) };
     return [
       el("h3", {}, "New reels"),
-      form({ presets: { defaults } }, choices, save),
+      form("", { presets: { defaults } }, choices, save),
       el("h3", {}, "Camera clocks"),
-      Object.keys(clock_offsets).length
+      Object.keys(clocks).length
         ? el("p", { className: "quiet" }, "Hours to add to the times of each camera, if its clock was wrong. Used for new files and when you group again in Outings.")
         : el("p", { className: "quiet" }, "No cameras found yet."),
-      Object.keys(clock_offsets).length > 0 && form({ clock_offsets }, {}, save),
+      Object.keys(clocks).length > 0 && form("", { clock_offsets: clocks }, {}, save),
       el(
         "details",
         {},
         el("summary", {}, "Sizes and quality"),
-        el("p", { className: "quiet" }, "Empty a field to get the built-in value back."),
-        form({ presets: quality }, {}, save),
+        el("p", { className: "quiet" }, "Empty a field to undo this folder's own value."),
+        form("", { presets: quality }, {}, save),
       ),
     ];
   },
@@ -151,20 +154,30 @@ const size = (bytes) =>
 const facts = (rows) =>
   el("dl", {}, ...Object.entries(rows).flatMap(([name, value]) => [el("dt", {}, name), el("dd", {}, value)]));
 
+const change = (path, details) => askAndWait(path, { folder: shownFolder(), ...details });
+
 async function send(path, details, done) {
-  if (!(await askAndWait(path, { folder: shownFolder(), ...details }))) return;
+  if (!(await change(path, details))) return;
   say(done);
   refresh();
 }
 
+/** What you typed and didn't save yet, so that it stays when something else is saved. */
+const typed = new Map();
+
 /** A field for each setting. Only what you changed is saved, as `pmag set` takes it. */
-function form(values, choices, save) {
-  const inputs = fields(values).map(([name, value]) => field(name, value, choices[name]));
-  const onsubmit = (event) => {
+function form(place, values, choices, save) {
+  const inputs = fields(values).map(([name, value]) => field(place, name, value, choices[name]));
+  const onsubmit = async (event) => {
     event.preventDefault();
     const changes = inputs.filter(({ old, read }) => read() !== old).map(({ name, read }) => `${name}=${read() || "null"}`);
-    if (changes.length) save(changes);
-    else say("Nothing was changed.");
+    if (!changes.length) return say("Nothing was changed.");
+    const card = event.target.closest("section");
+    if (!(await save(changes))) return;
+    for (const { key } of inputs) typed.delete(key);
+    card.drawn = null; // An emptied field shows its value again, also if that is the same.
+    say("Saved the settings.");
+    refresh();
   };
   return el(
     "form",
@@ -182,7 +195,7 @@ const fields = (values, place = "") =>
       : [[place + name, value]],
   );
 
-function field(name, value, options) {
+function field(place, name, value, options) {
   const plain = named(name.replace(/^(presets\.formats|presets|clock_offsets)\./, "").replaceAll(".", ", "));
   const label = LABELS[name] ?? plain;
   if (name.endsWith("formats")) {
@@ -190,15 +203,23 @@ function field(name, value, options) {
       el("input", { type: "checkbox", value: option, checked: value?.includes(option) }),
     );
     const read = () => boxes.filter((box) => box.checked).map((box) => box.value).join(",");
+    const write = (text) => boxes.forEach((box) => (box.checked = text.split(",").includes(box.value)));
     const all = boxes.map((box) => el("label", {}, box, ` ${named(box.value)}`));
-    return { name, old: read(), read, shown: el("fieldset", {}, el("legend", {}, label), ...all) };
+    return kept(place, name, read, write, el("fieldset", {}, el("legend", {}, label), ...all));
   }
   const input = options
     ? el("select", {}, ...options.map((option) => el("option", { value: option }, named(option) || "None")))
     : el("input", typeof value === "number" ? { type: "number", step: "any" } : {});
   input.value = value ?? "";
-  const read = () => input.value;
-  return { name, old: read(), read, shown: el("label", {}, label, input) };
+  return kept(place, name, () => input.value, (text) => (input.value = text), el("label", {}, label, input));
+}
+
+function kept(place, name, read, write, shown) {
+  const key = `${place} ${name}`;
+  const old = read();
+  if (typed.has(key)) write(typed.get(key));
+  shown.addEventListener("input", () => typed.set(key, read()));
+  return { key, name, old, read, shown };
 }
 
 function vibeForm(outing) {

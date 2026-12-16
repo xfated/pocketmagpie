@@ -14,9 +14,9 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".mts", ".m2ts", ".webm", ".insv"}
 PHOTO = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".dng", ".tif", ".tiff", ".webp"}
@@ -219,6 +219,11 @@ def config_path() -> Path:
     return Path.home() / ".pocketmagpie/config.json"
 
 
+def config_lock() -> Path:
+    """Hold it from reading the config until it is saved."""
+    return config_path().with_suffix(".lock")
+
+
 def config() -> Config:
     return Config.load(config_path()) if config_path().exists() else Config()
 
@@ -226,11 +231,12 @@ def config() -> Config:
 def open_folder(path: Path) -> Folder:
     """Make this the active folder."""
     folder = Folder(path.expanduser().resolve())
-    new = config()
-    new.active_folder = folder.root
-    others = [recent for recent in new.recent_folders if recent != folder.root]
-    new.recent_folders = [folder.root, *others][:10]
-    new.save(config_path())
+    with locked(config_lock()):
+        new = config()
+        new.active_folder = folder.root
+        others = [recent for recent in new.recent_folders if recent != folder.root]
+        new.recent_folders = [folder.root, *others][:10]
+        new.save(config_path())
     if log := _log.get():
         log.root = folder.root
     return folder
@@ -397,7 +403,8 @@ def storage(folder: Folder) -> dict[str, int]:
 class FolderSettings(State):
     """`folder.json`. Cameras are named as in `library.json`."""
 
-    clock_offsets: dict[str, float] = {}  # Hours to add to each camera's times.
+    # Hours to add to each camera's times. A date must stay possible.
+    clock_offsets: dict[str, Annotated[float, Field(ge=-1e6, le=1e6)]] = {}
     colour_profiles: dict[str, Literal["auto", "normal", "hdr", "dlog", "dlog2"]] = {}
     presets: dict[str, Any] = {}  # Changes to presets.json.
 

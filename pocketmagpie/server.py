@@ -401,6 +401,8 @@ def _details(request: Request) -> Response:
                     for outing in grouping.load_outings(folder).outings
                 ]
             ),
+            "formats": part(lambda: list(presets(folder).formats)),
+            "vibes": list(vibes()),
             "storage": part(lambda: storage(folder)),
         }
     )
@@ -420,9 +422,8 @@ def _footage(folder: Folder) -> dict[str, Any]:
 
 
 def _folder_settings(folder: Folder) -> dict[str, Any]:
-    cameras = {file.camera: 0 for file in library(folder).files if file.camera}
     return {
-        "clock_offsets": cameras | folder_settings(folder).clock_offsets,
+        "clock_offsets": folder_settings(folder).clock_offsets,
         "presets": presets(folder).model_dump(),
     }
 
@@ -433,8 +434,6 @@ def _saved(folder: Folder, outing: grouping.Outing) -> dict[str, Any]:
     cut = last_revision(folder, outing)
     return {
         "settings": grouping.outing_settings(folder, outing).model_dump(),
-        "formats": list(presets(folder).formats),
-        "vibes": list(vibes()),
         "song": song_path(folder, outing).exists(),
         "cut": cut and {"alternative": cut.alternative, "revision": cut.revision},
         "history": [

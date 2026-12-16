@@ -365,7 +365,7 @@ The **Details** tab. What is live, such as steps and the log, is on Home and Act
 
 Still to come: colour profiles with XFA-33, and cleaning up with XFA-36.
 
-A form sends only the settings that you changed, as `pmag set` and `pmag set-folder` take them, and the engine checks them. `pmag set-folder` first copies `folder.json` to `folder.bak.json`, and `pmag save-vibe` copies `config.json` to `config.bak.json`.
+A form sends only the settings that you changed, as `pmag set` and `pmag set-folder` take them, and the engine checks them. `pmag set-folder` first copies `folder.json` to `folder.bak.json`, and `pmag save-vibe` copies `config.json` to `config.bak.json`. What you typed and didn't save yet stays when something else is saved. If a terminal changed the same setting meanwhile, your save replaces it.
 
 Every state file has a schema; a missing or hand-broken file shows a clear message in its own section, and the rest still works.
 

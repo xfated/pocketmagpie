@@ -1,12 +1,20 @@
+import fcntl
 import json
 
 import pytest
 from typer.testing import CliRunner
 
+from pocketmagpie import state
 from pocketmagpie.cli import app
 from pocketmagpie.outings import Outing, Outings, OutingSettings, outing_settings
-from pocketmagpie.presets import presets, vibes
-from pocketmagpie.state import FolderSettings, config, folder_settings, open_folder
+from pocketmagpie.presets import presets, save_vibe, vibes
+from pocketmagpie.state import (
+    Busy,
+    FolderSettings,
+    config,
+    folder_settings,
+    open_folder,
+)
 
 
 @pytest.fixture
@@ -56,7 +64,7 @@ def test_a_vibe_fills_the_settings_and_the_rest_stays_yours(
         assert outing_settings(folder, outing).length == length
 
 
-def test_an_outing_can_be_saved_as_a_vibe(folder, outing, tmp_path):
+def test_an_outing_can_be_saved_as_a_vibe(folder, outing, tmp_path, monkeypatch):
     home = tmp_path / "home/.pocketmagpie"
     config().model_copy(update={"vibes": {"odd": {"colour": "red"}}}).save(
         home / "config.json"
@@ -72,6 +80,15 @@ def test_an_outing_can_be_saved_as_a_vibe(folder, outing, tmp_path):
     assert config().active_folder == folder.root
     refused = CliRunner().invoke(app, ["save-vibe", "day", "My vibe"])
     assert (refused.exit_code, "a-z, 0-9 and _" in refused.stderr) == (1, True)
+
+    # Neither may save what it read before the other was done.
+    monkeypatch.setattr(state, "PATIENCE", 0)
+    with open(home / "config.lock") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with pytest.raises(Busy):
+            open_folder(folder.root)
+        with pytest.raises(Busy):
+            save_vibe("other", OutingSettings().model_dump())
 
 
 def set_folder(*args):
@@ -94,10 +111,14 @@ def test_folder_settings_are_checked_and_backed_up(folder):
     changed["defaults"] = {"formats": ["square", "feed_portrait"]}
     both = FolderSettings(clock_offsets={"dji": -1.5}, presets=changed)
     assert folder_settings(folder) == both
+    set_folder(f"{square}=720")  # Nothing new, so the backup stays.
+    assert (folder.state / "folder.bak.json").read_bytes() == first
 
     for change, message in {
         f"{square}=9999999": "formats.square.long_edge is wrong",
         "clock_offsets.dji=late": "The setting clock_offsets.dji is wrong",
+        "clock_offsets.dji=1e9": "The setting clock_offsets.dji is wrong",
+        "presets.defaults.formats=typo": "There is no format 'typo'",
         "colour=red": "The setting colour is wrong",
     }.items():
         refused = set_folder("clock_offsets.gopro=2", change)

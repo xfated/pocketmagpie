@@ -471,4 +471,6 @@ def test_pick_goes_to_the_newest_revision_of_an_alternative(folder):
     assert (restored.alternative, restored.revision) == ("b", 1)
     assert edit(folder, "restore", 3) == changed
     assert "restore 9" in pmag("edit restore", 9, *b).stderr
+    wrong = pmag("edit restore", 1, "--alternative", "B")  # Mac files ignore case.
+    assert "There is no alternative 'B'" in wrong.stderr
     assert now(folder) == changed
