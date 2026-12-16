@@ -25,6 +25,7 @@ from pocketmagpie.assemble import (
     same_cut,
     slowest,
 )
+from pocketmagpie.colour import look_path
 from pocketmagpie.framing import Crop
 from pocketmagpie.outings import Outing, change_settings, outing_settings
 from pocketmagpie.pipeline import set_settings
@@ -255,6 +256,8 @@ def look(
     folder: Folder, outing: Outing, preset: str | None, strength: float | None
 ) -> Revision:
     """Change the colours. The clips stay the same."""
+    if preset:
+        look_path(preset)
     command = f"edit look {preset or 'null'}"
     changes: dict[str, Any] = {"preset": preset}
     if strength is not None:

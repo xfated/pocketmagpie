@@ -131,6 +131,7 @@ def test_a_lut_that_cant_be_used_is_refused_and_nothing_is_copied(
         file.truncate(50 * 1024 * 1024 + 1)  # Sparse.
     empty = tmp_path / "empty.cube"
     empty.write_text("hello\n")
+    (tmp_path / "d.cube").mkdir()
     notes = tmp_path / "notes.txt"
     notes.write_text("LUT_3D_SIZE 2\n")
     for path, options, error in (
@@ -139,6 +140,8 @@ def test_a_lut_that_cant_be_used_is_refused_and_nothing_is_copied(
         (broken, (), "ffmpeg can't use"),
         (empty, (), "has no LUT_3D_SIZE line"),
         (big, (), "too large"),
+        (tmp_path / "d.cube", (), "not a file"),
+        (tmp_path / "missing.cube", (), "not a file"),
         (cube(), ("--name=Two Words",), "name"),
         (cube(), ("--name=dlog",), "already used"),
         (cube(), ("--name=muted_film",), "already used"),
@@ -167,10 +170,14 @@ def test_a_look_must_exist_when_it_is_set(cube):
         app, ["luts", "add", str(cube("conv.cube")), "--kind=conversion"]
     )
     CliRunner().invoke(app, ["luts", "add", str(cube("mine.cube")), "--kind=look"])
-    for name in ("nothing", "conv"):  # A conversion is not a look.
+    for name in ("nothing", "conv", "../looks/mine"):  # A conversion is not a look.
         with pytest.raises(UserError, match="no look called .*mine.*pmag luts add"):
-            parse_settings({"look": {"preset": name}})
-    assert parse_settings({"look": {"preset": "mine"}}).look.preset == "mine"
+            colour.look_path(name)
+    assert colour.look_path("mine").name == "mine.cube"
+    # An outing whose look file is gone still loads, so that it can be switched.
+    assert parse_settings({"look": {"preset": "gone"}}).look.preset == "gone"
+    with pytest.raises(UserError, match="look.preset"):
+        parse_settings({"look": {"preset": "../mine"}})
 
 
 def test_a_missing_conversion_says_how_to_add_it(tmp_path, cube):
@@ -209,6 +216,10 @@ def test_a_missing_conversion_says_how_to_add_it(tmp_path, cube):
         )
         colour.check_lut(folder, file)
         assert "lut3d" not in colour.to_rgb(folder, file)
+    FolderSettings.model_construct(colour_profiles={"cam": "../looks/mine"}).save(
+        folder.state / "folder.json"
+    )
+    assert colour._conversion("../looks/mine") is None
     FolderSettings(colour_profiles={"cam": "dlog2"}).save(folder.state / "folder.json")
     with pytest.raises(UserError, match="dlog2_to_rec709.cube is missing.*fetch_luts"):
         colour.check_lut(folder, file)

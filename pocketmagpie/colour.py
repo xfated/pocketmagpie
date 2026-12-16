@@ -27,9 +27,8 @@ from pocketmagpie.tools import ToolError, run_tool
 HDR = {"arib-std-b67", "smpte2084"}
 NORMAL = {"bt709", "smpte170m", "bt470bg", "iec61966-2-1"}
 LUTS = {"dlog": "dlog_to_rec709.cube", "dlog2": "dlog2_to_rec709.cube"}
-PROFILES = ("auto", "normal", "hdr", *LUTS)
+PLAIN = ("auto", "normal", "hdr")
 BUILT_IN_LOOKS = Path(__file__).parents[1] / "luts/looks"
-NAME = re.compile(NAME_PATTERN)
 MOST_LUT_BYTES = 50 * 1024 * 1024
 type Kind = Literal["look", "conversion"]
 # For files that don't say how they were recorded, or say it wrong.
@@ -146,7 +145,7 @@ def warnings(
         if problem:
             found[f"the file {problem}", camera(file)].append(file.clip)
         tone = middle(tones.get(file.id, []))
-        if tone and profile in ("auto", "normal", "hdr") and _is_flat(tone):
+        if tone and profile in PLAIN and _is_flat(tone):
             flat = "there is so little contrast that it may be log"
             found[flat, camera(file)].append(file.clip)
     return [
@@ -217,7 +216,9 @@ def _conversion(profile: str) -> Path | None:
     """The LUT that turns a camera's log into Rec.709, if the profile has one."""
     if profile in LUTS:
         return _dji(LUTS[profile])
-    return _own(profile, "conversion") if profile not in PROFILES else None
+    if profile in PLAIN or not re.fullmatch(NAME_PATTERN, profile):
+        return None
+    return _own(profile, "conversion")
 
 
 def _dji(file: str) -> Path:
@@ -234,7 +235,7 @@ def _built_in_looks() -> list[str]:
 
 def look_path(name: str) -> Path:
     """The file of a look, which is built in or one of your own."""
-    if NAME.fullmatch(name):
+    if re.fullmatch(NAME_PATTERN, name):
         for path in (BUILT_IN_LOOKS / f"{name}.cube", _own(name, "look")):
             if path.exists():
                 return path
@@ -245,17 +246,15 @@ def look_path(name: str) -> Path:
 
 
 def _all_looks() -> list[str]:
-    own = _own("*", "look")
-    return [*_built_in_looks(), *sorted(p.stem for p in own.parent.glob(own.name))]
+    return [row["name"] for row in list_luts() if row["kind"] == "look"]
+
+
+def _tilde(path: Path) -> str:
+    return f"~/{path.relative_to(Path.home())}"
 
 
 def list_luts() -> list[dict[str, Any]]:
     """Every LUT that can be used: its kind, its name, and where it comes from."""
-    home = Path.home()
-
-    def shown(path: Path) -> str:
-        return f"~/{path.relative_to(home)}"
-
     rows: list[dict[str, Any]] = [
         {"kind": "look", "name": name, "origin": "built in", "file": None}
         for name in _built_in_looks()
@@ -263,11 +262,16 @@ def list_luts() -> list[dict[str, Any]]:
     for kind in ("look", "conversion"):
         folder = _own("*", kind).parent
         rows += [
-            {"kind": kind, "name": path.stem, "origin": "own", "file": shown(path)}
+            {"kind": kind, "name": path.stem, "origin": "own", "file": _tilde(path)}
             for path in sorted(folder.glob("*.cube"))
         ]
     rows += [
-        {"kind": "conversion", "name": name, "origin": "DJI", "file": shown(_dji(file))}
+        {
+            "kind": "conversion",
+            "name": name,
+            "origin": "DJI",
+            "file": _tilde(_dji(file)),
+        }
         for name, file in LUTS.items()
     ]
     return rows
@@ -278,14 +282,18 @@ def add_lut(source: Path, kind: Kind, name: str | None) -> Path:
     name = name or re.sub(r"[^a-z0-9_]", "_", source.stem.lower())
     if source.suffix.lower() != ".cube":
         raise UserError(f"{source.name} is not a .cube file. Fix: export it as .cube")
+    if not source.is_file():
+        raise UserError(
+            f"{source.name} is not a file. Fix: give the path of a .cube file"
+        )
     if source.stat().st_size > MOST_LUT_BYTES:
         raise UserError(f"{source.name} is too large (over 50 MB) for a LUT")
-    if not NAME.fullmatch(name):
+    if not re.fullmatch(NAME_PATTERN, name):
         raise UserError(
             f"The name {name!r} is not allowed. Fix: --name with 1 to 40 letters, "
             "digits or _, starting with a letter"
         )
-    taken = [*PROFILES, *_built_in_looks(), *(r["name"] for r in list_luts())]
+    taken = {*PLAIN, *LUTS, *(row["name"] for row in list_luts())}
     if name in taken:
         raise UserError(f"The name {name} is already used. Fix: choose another --name")
     content = source.read_bytes()

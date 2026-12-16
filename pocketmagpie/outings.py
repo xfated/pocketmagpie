@@ -14,13 +14,12 @@ from pydantic import (
     BeforeValidator,
     Field,
     ValidationError,
-    field_validator,
     model_validator,
 )
 
-from pocketmagpie import colour
 from pocketmagpie.scan import File, library
 from pocketmagpie.state import (
+    NAME_PATTERN,
     Folder,
     State,
     Step,
@@ -108,15 +107,8 @@ class Pacing(State):
 class Look(State):
     """A creative look, and how much of it to mix in."""
 
-    preset: str | None = "muted_film"  # Built in, or one of your own.
+    preset: Annotated[str, Field(pattern=NAME_PATTERN)] | None = "muted_film"
     strength: float = Field(default=0.6, ge=0, le=1)
-
-    @field_validator("preset")
-    @classmethod
-    def _exists(cls, name: str | None) -> str | None:
-        if name:
-            colour.look_path(name)
-        return name
 
 
 class Framing(State):

@@ -964,7 +964,7 @@ def add_lut(
 ) -> None:
     """Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused."""
     made = colour.add_lut(file.absolute(), kind, name)
-    shown = f"~/{made.relative_to(Path.home())}"
+    shown = colour._tilde(made)
     if as_json:
         _print_json({"kind": kind, "name": made.stem, "file": shown})
         return

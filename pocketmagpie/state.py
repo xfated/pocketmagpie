@@ -459,8 +459,7 @@ def storage(folder: Folder) -> dict[str, int]:
     }
 
 
-# The name of an own LUT.
-NAME_PATTERN = r"[a-z][a-z0-9_]{0,39}"
+NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 
 
 class FolderSettings(State):
