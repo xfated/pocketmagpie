@@ -1,6 +1,6 @@
-# PocketMagpie — shoot, let the app cut, steer it with Claude
+# PocketMagpie — shoot, let Claude direct the edit
 
-A personal Mac app that turns DJI Osmo Pocket 4P footage (and clips from other cameras) and a song into finished reels. You pick a folder of videos. The app groups them into outings, analyses every take, cuts to the beat, frames each output format and renders. You steer it in the app's UI or from the terminal. Claude can steer it too, by choosing settings and running commands, without doing the editing work itself.
+A personal Mac app that turns a folder of clips and a song into one finished video that looks like a high-effort edit. Claude is the creative director and editor: it studies the footage, pitches ideas, and builds the one you choose. PocketMagpie does all the video work, through small tools that Claude combines. You watch drafts in the app, leave comments and export.
 
 Status: in development. Owner: Kai Yang Tay. Licence: MIT (section 15). Not affiliated with or endorsed by DJI. Tracking: [Linear](https://linear.app/xfated/project/pocket-magpie-bd8ae4357a2f) (section 14).
 
@@ -26,39 +26,39 @@ It uses about 2 GB of disk, and is safe to run again if a step fails. It install
 | Git hooks | Check every commit for errors and forbidden files |
 | Beat model | Finds the beats in a song. Downloaded once, then works offline |
 
-[Claude Code](https://claude.com/claude-code) is optional. You need it only to steer the edit by chat.
+[Claude Code](https://claude.com/claude-code) directs the edit. Without it, you can still make a rough cut and edit it with commands.
 
 Run `just doctor` to check this Mac and its tools. It prints a fix for each problem. Start the app's commands with `uv run`, for example `uv run pmag --help`.
 
 > **Who this README is for.** This is the build brief for a Claude Code session that builds the PocketMagpie tooling (the "builder session"). A different Claude Code session, the "editor session", later uses the finished tooling to edit videos. The editor session never reads this README; it has its own kit (section 4.4), kept in `editor/` in the repo and installed to `~/.pocketmagpie/editor/` where it runs. Builder sessions must create and maintain that kit as part of the build.
 
-> **Build order.** M0 proves the footage facts this plan depends on (slow-mo, timing, colour) on real clips. M1 then delivers one reel end to end from the command line. Everything else builds on a working M1. Items marked **verify in M0** are assumptions, not facts.
+> **Build order.** M0 proves the footage facts this plan depends on (slow-mo, timing, colour) on real clips. M1 then delivers one reel end to end from the command line. The MVP milestone puts Claude in charge of the edit (section 14). Items marked **verify in M0** are assumptions, not facts.
 
 ---
 
-## 1. Design principle: the app does the work, Claude makes the decisions
+## 1. Design principle: Claude directs, the app does the work, you decide
 
-Every repetitive or pixel-level task is a built-in feature of the app, written in code and running locally. Claude never processes video itself. It decides what the app should do, in short instructions, and reads short results back.
+Claude never processes video itself. It looks at still frames, makes creative choices, and runs commands. Every pixel-level task is a tool in the app, written in code and running on this Mac.
 
-| Kind of work | Done by | Claude's token cost |
-| --- | --- | --- |
-| Scanning, ids, grouping into outings | App code | None |
-| Proxies, take scoring, beats, colour, crops, renders | App code (ffmpeg, OpenCV, beat_this) | None |
-| Framing each output format (where to crop) | App code with on-device subject detection | None |
-| Assembling a cut from settings | App code (rules engine) | None |
-| Turning "make it calm and dreamy" into settings | Claude (or you, in the UI) | Small |
-| Choosing hero shots, judging a draft | Claude looks at one contact sheet image (or you, in the UI) | About 1,000–2,000 image tokens per sheet |
-| Turning review notes into edit commands | Claude (or you, by clicking) | Small |
+| Who | Does |
+| --- | --- |
+| You | Give the brief, choose a pitch, comment, export |
+| Claude | Studies clips, pitches ideas, chooses shots, timing, text and colour, judges its own drafts, acts on comments |
+| App | Scans, makes small copies, pulls frames, finds beats, cuts, crops, grades, adds text, renders |
 
-Rule for every new feature: build the capability into the app, expose its decisions as settings and commands, and let a person or Claude choose the settings. If a feature needs Claude to look at many images or read large files, redesign it.
+**Tools are general, not styles.** A tool takes settings and does one thing. It doesn't decide what looks good. A title that appears word by word is something Claude makes with the text tool, never a fixed feature.
 
-### 1.1 Two independent parts
+**Looking costs tokens, so look once.** The app makes sheets of frames, and what Claude sees in a clip is saved as notes. Claude plans from the notes, and looks closely only at the clips it may use.
 
-**Part A — PocketMagpie app.** A local web UI plus terminal commands, both on the same engine. Fully usable without any AI: every choice Claude can make, you can make in the UI or with a command.
+**The toolbox grows with the ideas.** When an idea needs a tool that doesn't exist, Claude and you discuss it, Claude records what is needed, and a builder session makes, tests and adds it. The editing Claude never runs its own code on your footage.
 
-**Part B — Claude as the driver.** A Claude Code session that runs PocketMagpie commands, reads their short results, and makes decisions. It never edits video or files directly.
+### 1.1 Three parts
 
-You can use both at once. The UI and the terminal (yours or Claude's) share the same state files, so a change made in one shows up in the other.
+- **The toolbox (`pmag`):** the engine and its commands. It also works from the terminal without Claude.
+- **The director:** a Claude Code session that runs only `pmag` commands (section 4).
+- **The app:** a local web page that shows pitches and drafts, takes comments, approves and exports.
+
+All three share the same state files, so a change made in one shows up in the others.
 
 ### 1.2 Safety of originals (hard rules)
 
@@ -66,6 +66,7 @@ You can use both at once. The UI and the terminal (yours or Claude's) share the 
 - Duplicates are only ever marked as ignored, never removed.
 - Clean-up can only delete inside `.pocketmagpie/{proxies,cache,renders}`. It never touches `Exports/` or originals; this is enforced in code, not by convention.
 - A test runs the full suite and asserts that every original's hash and modified time are unchanged.
+- **Clip notes never say where a clip was filmed,** and never guess it.
 - **Location stays private:** originals can contain GPS coordinates. Nothing the app writes includes them: saved state, proxies, exports, contact sheets, logs or `--json` output.
 
 ---
@@ -83,20 +84,21 @@ The **active folder** is the folder of videos you are working on, for example `~
 ### 2.2 The flow
 
 ```
- Choose folder (UI or pmag open)
-   1. scan        ids, metadata, camera, date, slow-mo, duplicates        app
-   2. outings     group by time gap into outings.json; you rename/merge   app (+ optional Claude naming)
-   3. proxies     small constant-frame-rate copies, converted if log      app
-   4. analyse     score windows inside each take; subject boxes           app
-   5. song        beats, downbeats, energy band per bar, waveform         app
-   6. settings    vibe → pacing, look, length, formats, hero shots        you in UI, or Claude
-   7. assemble    rules engine builds revision r1 (or alternatives a/b/c) app
-   8. review      watch the draft, reorder, trim, swap, pin, notes        you in UI
-   9. revise      notes → edit commands → new revisions                   you, or Claude
-  10. render      drafts from proxies, finals from originals per format   app
+ 1. You      give Claude a folder, a song (or a video to take it from) and a brief
+    App      scans, makes small copies, measures the clips and the song
+ 2. Claude   studies the clips and the song, and saves notes
+ 3. Claude   pitches two or three different ideas, each with a storyboard,
+             and says which one it would pick and why
+ 4. You      choose one, mix parts, or send them back
+ 5. Claude   builds a draft with the tools
+ 6. You      watch it in the app, and comment at moments in the video
+    Claude   fixes the comments when you ask in the chat; repeat as needed
+ 7. You      export one video. Claude can't export without your approval
 ```
 
-The whole chain runs with one command: `pmag make-reel ocean-beach --song ~/Music/song.mp3 --length 30 --vibe calm`. It is a plain Python function that calls each step in order; every step skips work whose inputs have not changed.
+Steps 2 to 6 are being built (the MVP milestone, section 14).
+
+**Rough cut without Claude.** `pmag make-reel ocean-beach --song ~/Music/song.mp3 --length 30 --vibe calm` runs the scan, outings, proxies, analysis, song and assembler (section 3.3), and renders a draft. It is a plain Python function that calls each step in order; every step skips work whose inputs have not changed.
 
 ### 2.3 Outings are virtual
 
@@ -132,11 +134,17 @@ Organising never touches the filesystem. `scan` finds every video, photo and aud
 
 ### 3.1 Built-in features
 
-Every feature has a UI control, a command and settings. Claude uses the same commands. Items marked *later* are not in M1.
+Every feature has a command, and Claude and you use the same ones. The app has controls for watching, commenting, approving and exporting. Items marked *MVP* are not built yet.
 
 | Feature | What the app does in code | What you or Claude choose |
 | --- | --- | --- |
 | Scan | File ids, metadata, camera, slow-mo, exact duplicates; *later:* near-duplicate linking (4P original and Mimo copy) | Ignore a duplicate |
+| Frame sheets (*MVP*) | Stills of one clip or a part of it, each with its time, plus the measurements | Clip, part, how many |
+| Clip notes (*MVP*) | Keeps what Claude saw in each clip, until the clip changes | The words |
+| Pitches (*MVP*) | Checks and keeps each idea with its storyboard, and adds the stills (section 3.11) | Everything creative |
+| Effects (*MVP*) | One building block each (section 3.10). Text comes first | Which, where and how |
+| Comments (*MVP*) | Keeps your comments with their moment and revision (section 3.11) | The words |
+| Tool requests (*MVP*) | Keeps a list of the tools that Claude missed | What is needed and why |
 | Outings | Groups files by time gap into `outings.json` | Gap length, labels, merge, split, move a file between outings |
 | Proxies | One proxy per clip: constant frame rate, capped fps, source shape, converted to Rec.709 if log | Proxy size (preset) |
 | Take analysis | Scores sliding windows inside each take (steadiness, sharpness, exposure, motion) and keeps the best as candidate shots | Exclude a shot, star a shot |
@@ -145,23 +153,21 @@ Every feature has a UI control, a command and settings. Claude uses the same com
 | Contact sheets | One image per outing or per draft: numbered thumbnails with scores | — (used by you and Claude to judge quickly) |
 | Assembler | Rules engine: scores every shot against the settings and fills the song's beat grid (section 3.3) | Vibe preset or individual settings, length, hero shots, must-include and exclude |
 | Formats and framing | For each chosen output format, one static crop per clip around its subject, or the centre if it has none. `framing.default_mode` is `fill` (crop) or `fit` (the whole picture with black bars) | Which formats, crop overrides |
-| Colour | Per-camera log conversion, HDR tone-mapping, look LUT at a strength; *after M1:* automatic exposure and white-balance matching | Camera profiles, look preset, strength, per-clip nudge |
+| Colour | Per-camera log conversion, HDR tone-mapping, look LUT at a strength; *MVP:* automatic matching, your own LUTs, grading (section 8.7) | Camera profiles, LUT and strength, grade of the reel and of each clip |
 | Edit commands | Small, precise changes that each create a revision (section 3.4) | The commands (by clicking or typing) |
 | Render | Drafts from proxies, finals from originals, one file per format, hardware encoding, cached per-clip segments | Draft or final, formats, quality |
-| Local AI tags (*later*) | Setting and subject tags from an on-device model | Correct a tag |
-| Titles (*later*) | Text from templates | The words |
 
-Clip audio is dropped in v1: reels use the song only. The song itself can come from a video's audio track (section 8.5).
+Clip audio is dropped for now: reels use the song only. The song itself can come from a video's audio track (section 8.5).
 
-### 3.2 You choose; the app cuts accordingly
+### 3.2 Settings of the rough cut
 
-All choices live in the outing's `outing.json` and are editable in the Outing screen, by command, or by Claude:
+These settings drive the assembler (section 3.3). Claude's own edit is an exact list of shots and effects (section 3.10), which the pacing, scores and stars don't limit. They live in the outing's `outing.json`:
 
 ```json
 {
   "song": { "start": 12.0, "fade_out": 1.5, "downbeat_offset": 0 },
   "length": 30,
-  "formats": ["landscape_4k", "reels_vertical"],
+  "formats": ["reels_vertical"],
   "vibe": "calm",
   "pacing": { "low": "2 bars", "mid": "1 bar", "high": "2 beats", "max_seconds": 5 },
   "slowmo_in": ["low", "mid"],
@@ -182,11 +188,12 @@ All choices live in the outing's `outing.json` and are editable in the Outing sc
 - **Vibe presets** (calm, upbeat, cinematic, nostalgic…) are named bundles of the settings above, defined in `pocketmagpie/vibes.json`. Picking a vibe fills the settings; you can then change any of them. Add your own, or change these, under `vibes` in `~/.pocketmagpie/config.json`, or save the settings of an outing with `pmag save-vibe`.
 - **Your shots:** `hero_shots` go on the strong moments of the song. Write `@low`, `@mid`, `@high` or `@end` after one to choose its moment; the first in the list goes first. `must_include` shots appear somewhere. `exclude` shots never do, unless they are pinned. `ratings` gives shots 1 to 5 stars, and shots with fewer than `min_rating` stars aren't used. Shots without stars are. Naming a shot that doesn't exist is an error.
 - **Weights:** how much quality, fit with the music, variety and your stars count, each from 0 to 1.
-- **Formats:** pick one or more output formats in the UI (checkboxes). The app frames and renders every format from the same edit.
-- Changing a setting and pressing **Re-assemble** rebuilds the cut in seconds, with no AI involved. Pinned clips are kept (section 3.4).
-- After shot-size tags exist (later), a `shot_mix` setting balances wide, medium and close shots; it is not in M1.
+- **Formats:** a reel has one format unless you ask for more.
+- Changing a setting and running `pmag assemble` rebuilds the cut in seconds. Pinned clips are kept (section 3.4).
 
 ### 3.3 Assembler (rules engine, no AI at run time)
+
+The assembler makes a rough cut. Claude may start from it or ignore it. Scores are advice: a shaky or blurry moment can be what an edit needs, so Claude can use any moment of any clip.
 
 Inputs: the candidate shots with scores, the song grid (beats, downbeats, energy band per bar) and the outing settings.
 
@@ -216,7 +223,7 @@ The details:
 
 ### 3.4 Revisions and edit commands
 
-Edits change only through commands; nothing rewrites the edit file by hand. The Review screen's buttons and drag actions produce the same commands.
+Edits change only through commands; nothing rewrites the edit file by hand. The app and Claude use the same commands.
 
 **Model**
 
@@ -292,6 +299,8 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag chat` | Start an editor session (section 4.4) |
 | `pmag app [--port 4747]` | Start the UI |
 
+**To come with the MVP** (names may change): `pmag frames`, `notes`, `pitch`, `build`, `effects`, `grade`, `luts`, `comments` and `request-tool`.
+
 The command is `pmag` (short for PocketMagpie); `pocketmagpie` works too.
 
 Conventions for every command:
@@ -314,8 +323,8 @@ Screens:
 
 1. **Home:** active folder, **Choose folder…** (native dialog), recent folders, the status of each outing, pending approvals from Claude. **Look and decide…** shows the cut that Claude wants to render: its revision, length, formats, look and a frame of each shot. An answer is always for the cut that was shown. An approval stays there with **Take back** until it is used, also when the cut is another one now. **Make playable copies** makes the proxies of an outing, with progress and **Stop**. It also shows what a terminal or Claude is working on.
 2. **Outings:** proposed groupings with dates, thumbnails and counts; rename, merge, split, move a file; ungrouped files; ignored duplicates. A new gap shows a preview first. Clips play once they have a proxy; photos have no thumbnail. A change is refused if the outings changed since the page showed them, for example in the terminal.
-3. **Outing:** shot grid with scores (star, hide), song picker, vibe preset, settings from section 3.2, format checkboxes, **Assemble**, **3 alternatives**.
-4. **Review:** section 7.
+3. **Pitches** (*MVP*): the ideas next to each other, and the storyboard of each with its stills.
+4. **Review** (*MVP*): section 7.
 5. **Exports:** drafts and finals per format, **Play**, **Reveal in Finder**, **Render draft** and **Render final…**, with **Stop**. A final first shows the cut, like an approval, and renders only that cut: if it changed meanwhile, nothing starts. Videos of earlier cuts stay in the list.
 6. **Details:** what is saved in the folder, and forms for the settings (section 3.8).
 7. **Activity:** the last 200 commands, by whom, with results and what they changed.
@@ -341,7 +350,9 @@ Every button calls the same engine as the terminal commands, and every action is
       edits/<alt>/r0001.json …      revisions; edits/head.json
       jobs.jsonl                    states of its renders
       history.jsonl                 every edit command applied
-      notes.md
+      notes.json                    what Claude saw in each clip (MVP)
+      pitches/                      ideas with their storyboards (MVP)
+      comments.jsonl                your comments on drafts (MVP)
       stamps/<step>.json            input hashes and result of each step's last run (section 3.9)
     proxies/  renders/  cache/
     stamps/<step>.json              the same, for the folder-wide steps (scan, outings)
@@ -419,9 +430,23 @@ Each one is defined as a transition table in code. Any move that is not in the t
 
 Each machine's table drives its tests: one test per allowed move, and one per forbidden move (for example, Claude approving a request, or redo with no child).
 
+### 3.10 The edit and its effects (MVP)
+
+**An edit** is a revision with a list of clips and a list of effects. Claude can write all of it at once, or change one part. Cuts are given as times or as beats, and the app puts them on exact frames. Cutting on the beat is a choice, not a rule.
+
+**An effect** is a function with one job: video in, settings, video out. It has a name, a one-line description and checked settings. `pmag effects` lists them all, so Claude knows what it can use. Adding one means adding one function, without changing the renderer. Drafts and finals use the same code, so they differ only in size and quality.
+
+**Text** is the first new effect. Its settings are the words, font, size, colour, position and angle, when each piece appears and leaves, and how it moves, fades, scales or blurs. A piece is a line, a word or a letter, and each can have its own settings. **Still open:** how text is drawn. Task 56 compares ffmpeg's subtitle drawing (libass) with drawing in Chrome, which the app already needs.
+
+### 3.11 Pitches and comments (MVP)
+
+**A pitch** has a title, the idea in a line or two, the shape and length, the part of the song, the colour direction and a storyboard. Each shot in it has a still, its time, why it is there, and its text and effects. A pitch also says what was left out, what Claude is unsure about, and which parts need a tool that doesn't exist yet. Pitches are kept, so you can go back to one. The choice is yours, and Claude builds only after it.
+
+**A comment** belongs to a moment or a part of a draft, and to the revision you watched. It stays open until Claude marks it as done, with a line on what changed. You can open it again. Comments reach Claude when you ask for it in the chat.
+
 ---
 
-## 4. Part B — Claude as the driver
+## 4. Part B — Claude as the director
 
 ### 4.1 How Claude works with the app
 
@@ -429,31 +454,43 @@ Each machine's table drives its tests: one test per allowed move, and one per fo
 - The `pmag-driver` skill tells Claude:
   - start with `pmag active` and `pmag status --json`;
   - use commands for all work;
-  - prefer composite commands (`make-reel`, `review-pack`) so each decision takes one or two turns;
-  - look at contact sheets only, at most one or two per decision;
-  - make changes through `set` and `edit`, and say what changed in one line per command.
-- The app's own UI never needs Claude. Buttons that start short Claude jobs from the UI are a later feature (task 46).
+  - study the clips from notes and frame sheets, and look closely only at those it may use;
+  - pitch before building, and build only what the user chose;
+  - make changes through commands, and say what changed in one line per command.
+- You talk to Claude in the chat. Buttons that start Claude from the app are a later feature (task 46).
 
 ### 4.2 What Claude decides
 
-| Decision | Claude reads | Claude runs |
+Claude works as a creative director. It brings ideas that really differ from each other, says which it prefers and why, and says so when the brief or the footage won't work. You make the choice.
+
+| Decision | Claude reads | Claude writes |
 | --- | --- | --- |
-| Outing labels | One contact sheet per outing | `pmag outings rename ocean-beach "Ocean Beach sunset"` |
-| Vibe to settings | Your words, `vibes.json` summary | `pmag set ocean-beach vibe=calm pacing.high="1 bar" …` |
-| Hero shots | One contact sheet of the top 20 shots | `pmag set ocean-beach hero_shots=c014_w02,c021_w01` |
-| Pick between alternatives | `review-pack` for each alternative | `pmag edit pick <outing> b` |
-| Review notes | Your notes, `review-pack` | `pmag edit …` commands |
-| Draft feedback | `review-pack` (contact sheet of the draft, beat alignment, reasons) | Edit commands or `set` changes, then `assemble` or `render --draft` |
+| What each clip offers | Frame sheets and measurements | Clip notes |
+| Two or three pitches | Your brief, clip notes, the song, `pmag effects` | Pitches |
+| The edit | The pitch you chose, closer frame sheets | Exact shots, text, effects |
+| The colour | Stills before and after a grade | LUT, strength, grade of the reel and of single clips |
+| Whether a draft works | The draft as frame sheets, with its shots, text and beats | Changes, before you see it |
+| Your comments | The comment and the frames around it | Changes, and a line on each |
+| A missing tool | The idea that needs it | A tool request |
 
 ### 4.3 Token budget (measured, not guessed)
 
-**Images.** An image costs roughly (width × height) ÷ 750 tokens. Rating 150 shots from 3 frames each would be about 75,000 tokens. One to three contact sheets of about 1200×1200 cost about 2,000–6,000.
+**Images.** An image costs roughly (width × height) ÷ 750 tokens. A sheet of 12 stills (1080×1440) is about 2,000 tokens.
+
+**Clip notes by a small model, tried on 2026-12-16** with Claude Haiku 5.5 on three real clips, 12 stills each, in one run: about 11,000 new tokens, 10,000 cached ones and $0.004 at list price, in 22 s.
+- What was in the clips, the light and the good moments were mostly right, though it left out a large building that opened one clip.
+- It misread how the camera moved: a view from a moving vehicle became "pans", and a turn on the spot became a walk.
+- It couldn't tell whether shake was deliberate, and said so. Stills a second or more apart can't show it.
+- The measured steadiness misleads too. The vehicle clip scored lowest (0.56) because things passed close by, not because it shook.
+
+So the small model writes first notes on what is there. The director checks camera movement, shake and mood itself, on closer stills of the few clips it may use.
 
 **Fixed overhead.** Every Claude Code session, and every `claude -p` run, also carries a fixed cost: the system prompt, tool definitions, CLAUDE.md and skill descriptions. This is likely well over 10,000 tokens, partly cached. Each turn re-sends the conversation so far, so the number of turns matters more than the size of each command's output.
 
 **How to keep it low.**
 - Keep the editor kit small.
 - Use composite commands so a decision is one turn.
+- Describe each clip once, with the small model, and only again if it changes.
 - Cap `--json` output size.
 - Never read data files directly.
 
@@ -469,7 +506,7 @@ The repo holds two separate sets of Claude instructions. The builder's set lives
 | Runs in | Repo root (`claude`) | `~/.pocketmagpie/editor/` (`pmag chat`) |
 | Instructions | Root `CLAUDE.md` + this README | Editor kit `CLAUDE.md` only |
 | Skills | Repo `.claude/skills/` (dev loop) | Kit `.claude/skills/` (driving, taste, review) |
-| Can read | Everything in the repo | The kit and the contact sheets copied into `~/.pocketmagpie/editor/sheets/` |
+| Can read | Everything in the repo | The kit and the sheets that `pmag` puts in `~/.pocketmagpie/editor/sheets/` |
 | Permissions | Normal development | Locked down (below) |
 
 **How the session must start.** Checked on 2026-12-15 with Claude Code 2.1.345, by asking a session to break each rule:
@@ -480,6 +517,7 @@ cd ~/.pocketmagpie/editor && PMAG_ACTOR=claude claude --setting-sources project 
 
 - Claude Code loads `CLAUDE.md` from the start folder and every folder above it, and skills and settings from the start folder. It also loads the user's own settings, plugins and skills. `--setting-sources project` leaves those out, because a broad allow rule there would weaken the kit.
 - `--strict-mcp-config` leaves out the user's connected services, and `--tools` leaves only the three tools the kit needs.
+- **Not verified:** a helper on the small model, for clip notes, inside these rules. Check that it keeps to the kit's permissions before using one.
 - The kit's allow rule works only after the user accepts Claude Code's question about trusting the folder, once. Until then every `pmag` command is refused. `pmag chat` should say so.
 - A builder session that opens a file in `editor/` would also load `editor/CLAUDE.md`, so the repo's `.claude/settings.json` excludes it.
 
@@ -493,14 +531,16 @@ CLAUDE.md                       role, start routine, rules (short)
     pmag-driver/
       SKILL.md                  how to drive the app: start routine, rules, composite commands
       commands.md               command reference, generated from the CLI (never hand-written)
-    make-reel/SKILL.md          brief → make-reel → review-pack → heroes → draft
-    apply-notes/SKILL.md        turn the user's notes into edit commands; confirm what changed
-    judge-draft/SKILL.md        rubric for reading a review-pack; what to change and how
-    name-outings/SKILL.md       labelling rules from a contact sheet
-    taste/SKILL.md              pacing by song energy, shot order, look choices, what the user likes
+    study-clips/SKILL.md        what to note about a clip, and what stills can't show
+    pitch/SKILL.md              ideas that differ, honest about the footage and the tools
+    build-edit/SKILL.md         the chosen pitch → exact shots, text and effects
+    grade/SKILL.md              matching clips, then the look; judging it on stills
+    judge-draft/SKILL.md        what to check before the user sees a draft
+    fix-comments/SKILL.md       comments → changes; say what changed
+    taste/SKILL.md              what the user likes
 examples/
-  good-session-make-reel.md     a short worked example of a cheap, correct session
-  good-session-apply-notes.md
+  good-session-pitch.md         a short worked example of a cheap, correct session
+  good-session-fix-comments.md
 sheets/                         contact sheets copied here by pmag (cache)
 ```
 
@@ -569,75 +609,32 @@ Chaining across tools works because every step reads and writes known state file
 | starlette + uvicorn | Local server with byte-range video | UI track |
 | pyobjc-framework-Vision, pyobjc-framework-Quartz | Apple Vision face, person and object boxes (note: Vision's coordinates start bottom-left; flip to top-left) | Track A |
 | scenedetect[opencv] | Only for already-edited imported footage with real cuts | Track A, optional |
-| open_clip_torch | Local setting and subject tags | Later |
 | watchdog, opentimelineio | Folder watcher; timeline export | Later |
 
-Model weights (beat_this now, CLIP later) are downloaded once by `pmag models fetch`; after that everything runs offline. Set `PYTORCH_ENABLE_MPS_FALLBACK=1` for torch on the Mac GPU.
+The beat model's weights are downloaded once by `pmag models fetch`; after that everything runs offline. Set `PYTORCH_ENABLE_MPS_FALLBACK=1` for torch on the Mac GPU.
 
-**UI libraries (vendored, no build):** wavesurfer.js (waveform and beats), SortableJS (drag to reorder).
+**UI libraries (vendored, no build):** wavesurfer.js (waveform and beats).
 
 ---
 
-## 7. Review screen spec
+## 7. Review screen spec (MVP)
 
-### 7.1 Scope (v1)
+- Plays the newest draft. Earlier ones stay in a list.
+- A timeline shows the shots, the text, the song and its beats.
+- **Comment** with C or a click on the timeline, at that moment; drag for a part. Comments are listed with their state, and a click on one goes to its moment.
+- Notices a new draft by itself, and keeps your place.
+- **Export** asks for confirmation, like any final (section 3.6).
+- Space plays or pauses, and ← and → go to the beat before or after.
+- It plays H.264 drafts only, in byte ranges, so seeking works.
 
-- **Playback by re-render.** Every change re-renders the draft from proxies; the cached per-clip segments mean only changed clips are re-encoded, so this takes seconds. The page plays one file. A gapless two-player preview is a later feature.
-- Timeline strip with thumbnails; waveform with beat and bar markers; energy bands shaded.
-- Reorder by drag; trim with beat snapping (Alt to turn off); swap from the shot library; per-clip speed; pin and unpin.
-- Format switcher: show each chosen format's render; drag or zoom the crop to override (static crop per clip).
-- Look preset and strength (applied in the re-render; no CSS approximation).
-- Notes per clip and per revision.
-- Every action becomes an edit command (section 3.4) and a new revision; **Undo** and **Redo**.
-- **Re-assemble with settings**, **Render final** (asks for confirmation).
+Editing by hand here (reorder, trim, swap, crop) is a later goal. The branches `xfa-41-outing-screen`, `xfa-43-review-editing` and `xfa-44-review-formats` hold a start on it.
 
-Not in v1: effects, transitions other than cuts, text, clip audio, multiple audio tracks, rendering in the browser, gapless preview.
+### 7.1 Acceptance criteria
 
-### 7.2 Layout
-
-```
-┌──────────────────────────────────────────────────────────────────────────┐
-│ ~/Movies/Trip-2027 ▾ › ocean-beach   alt a · r5 ▾   Format: Reels 9:16 ▾   Look: Muted film ──●── 60%│
-├────────────────────────────────────┬─────────────────────────────────────┤
-│                                    │ Shot library  [★4+ steady]          │
-│        Player (draft render)       │ ▢ ▢ ▢ ▢                             │
-│        [crop frame, draggable]     │ ▢ ▢ ▢ ▢                             │
-├────────────────────────────────────┴─────────────────────────────────────┤
-│ ▶ 00:12.4 / 00:30.0                                     rendering… 2/15  │
-│ [clip][clip][ clip ][clip📌][clip][  clip  ][clip]                       │
-│ ▁▃▅▇▅▃▁▃▅▇█▇▅▃▁▃▅▇▅▃▁   | | | | | | | | (beats)                            │
-│ low          mid            high          low                            │
-├──────────────────────────────────────────────────────────────────────────┤
-│ Clip 4: c014_w02  in 3.20  out 5.30  1×  why: "best steady wide"  note: […] │
-│ [Undo] [Redo] [Re-assemble] [Render final]                               │
-└──────────────────────────────────────────────────────────────────────────┘
-```
-
-### 7.3 Technical approach
-
-- Plays H.264 draft renders only (the 4P's 10-bit HEVC is not reliable in browsers).
-- The server serves byte ranges (section 3.6), so seeking works.
-- The draft re-render is triggered after each command; the page shows progress and swaps in the new file when ready.
-
-### 7.4 Keyboard shortcuts
-
-| Key | Action |
-| --- | --- |
-| Space | Play or pause |
-| ← / → | Previous or next beat |
-| I / O | Set in or out at the playhead |
-| [ / ] | Previous or next clip |
-| S | Swap the selected clip |
-| P | Pin or unpin the selected clip |
-| V | Cycle formats |
-| Cmd+Z / Shift+Cmd+Z | Undo / Redo |
-
-### 7.5 Acceptance criteria
-
-- After a single-clip change to a 30-second, 15-clip edit, the new draft is playable within about 10 seconds (confirm the target in task 28).
-- In the rendered draft, every cut lands on the output frame nearest its beat (checked by a test, not by eye).
-- Every action produces the matching edit command in `history.jsonl`, and Undo and Redo move between revisions.
-- The same revision renders identically whether the change was made in the UI, the terminal or by Claude.
+- After a change to one clip of a 30-second reel, the new draft is playable within about 10 seconds (task 28 confirms the target).
+- Every cut is on the output frame nearest to the time or beat that the edit asks for (checked by a test, not by eye).
+- A comment shows the same moment to you and to Claude.
+- The same revision renders identically, whoever made it.
 - Works in current Chrome, the only browser supported.
 
 ---
@@ -707,7 +704,7 @@ Gimbal clips are usually long continuous takes, so the app finds good **windows*
 
 1. On the proxy, compute per-second features: steadiness (frame-to-frame motion consistency), sharpness, exposure and motion amount, each from 0 to 1. About 10 evenly spaced frames of each second are measured (every second frame at 24 or 25 fps, every third at 30). A last part-second isn't. The scales were set so that nine real iPhone clips spread over them. The features are kept in `cache/features/`, so each clip is measured once.
 2. Slide a window of 4 s (or the whole clip, if it is shorter) one second at a time, and score each position: 40% steadiness, 35% sharpness and 25% exposure. The assembler can use less or more than the window, so the window doesn't depend on the pacing.
-3. Keep the best windows that don't overlap as candidate shots (`c014_w01` is the best of its clip).
+3. Keep the best windows that don't overlap as candidate shots (`c014_w01` is the best of its clip). They are for the assembler. Claude can use any part of a clip.
 4. For framing, Apple Vision looks for people, faces and objects in one picture of each second, 640 px on its long edge. This runs only on a Mac; elsewhere crops are centred.
 
 All analysis runs on proxies, never on the 4K 10-bit originals.
@@ -753,7 +750,7 @@ Next to `shots`, `shots.json` has the subjects of each second of each file, beca
   "command": "edit swap 4 c021_w01",
   "actor": "claude",
   "settings": { "...": "full snapshot of outing.json at this revision" },
-  "formats": ["landscape_4k", "reels_vertical"],
+  "formats": ["reels_vertical"],
   "clips": [
     {
       "slot": 1,
@@ -793,8 +790,8 @@ Colour profiles are declared, not guessed.
    - HLG or Dolby Vision (iPhone defaults) → tone-map to Rec.709 (`zscale` + `tonemap`).
    - Normal colour → nothing.
 4. *(Track A)* Automatic matching: exposure and white balance nudged toward the outing's median.
-5. Look: the creative LUT mixed in at `strength`, because `lut3d` has no strength setting.
-6. Per-clip manual nudge.
+5. *(MVP)* Grade, for the whole reel and for single clips: exposure, contrast, highlights, shadows, white balance, tint, saturation.
+6. Look: the creative LUT mixed in at `strength`, because `lut3d` has no strength setting.
 7. Convert to the output pixel format, tagged as BT.709 (primaries, transfer and matrix), so QuickTime and phones show the right gamma. `zscale` sets the tags and the encoder copies them.
 
 **Reference commands.** `tests/test_reference_commands.py` runs these blocks as they are written here. On Linux it only swaps the Mac encoders for software ones.
@@ -844,6 +841,10 @@ For HEVC 10-bit, replace the last two lines:
 - **Not verified:** real D-Log footage. The commands treat it as limited-range BT.709 YUV whatever its tags say, which is what DJI's LUT is expected to need.
 
 **DJI's conversion LUTs** are the Osmo Pocket 4P files from [DJI's LUT page](https://www.dji.com/lut): D-Log to Rec.709 V2.0 and D-Log2 to Rec.709 V1.0, both size 33. The page states no licence that allows sharing them, so they are not committed. `uv run python -m scripts.fetch_luts` downloads them to `~/.pocketmagpie/luts/dji/` and accepts only the exact files we tested. DJI's D-Log mid-grey (0.399) comes out at 0.414, where BT.709 puts it at 0.409.
+
+**Your own LUTs (MVP).** Add a `.cube` file with `pmag luts`, which copies it into `~/.pocketmagpie/luts/` and checks it. Say what it expects: a *look* goes on normal Rec.709 colour, and a *conversion* turns a camera's log into it. Using one for the other gives wrong colours with no error, so the app asks instead of guessing. LUTs stay on your Mac and are never committed.
+
+**Judging a grade (MVP).** The app makes stills of the same frame before and after, and of neighbouring shots side by side. You see them in the app, and Claude on a sheet. Drafts use the same chain as finals.
 
 **Looks** are in `luts/looks/`, made by `make.py` there. They expect normal Rec.709 colour, so they come after the conversion.
 
@@ -920,7 +921,7 @@ pocketmagpie/
   editor/                     editor kit source; installed to ~/.pocketmagpie/editor/ by `pmag chat`
     CLAUDE.md
     .claude/settings.json
-    .claude/skills/           pmag-driver, make-reel, apply-notes, judge-draft, name-outings,
+    .claude/skills/           pmag-driver, study-clips, pitch, build-edit, grade, judge-draft, fix-comments,
                               taste (a blank template; your filled-in copy stays in ~/.pocketmagpie/editor/)
     examples/
 ```
@@ -929,11 +930,11 @@ pocketmagpie/
 
 ## 10. Day-to-day use
 
-**In the UI only:** Choose folder → check the proposed outings → open an outing, pick a song, vibe and formats → Assemble → Review (drag, trim, swap, pin) → Render final → files in `Exports/`.
+**A new reel:** run `pmag chat` and give the brief, for example: "Make something calm from the beach clips, about 20 seconds, vertical, to the song in Music." Claude studies the clips and pitches a few ideas. Look at them in the app, talk them over in the chat, and choose. Claude builds a draft.
 
-**With Claude:** run `pmag chat` and say, for example, "Make a 30-second calm reel from the beach outing to the song in Music, vertical and landscape, muted film look; pick the hero shots yourself." Claude runs `make-reel`, reads one `review-pack`, sets hero shots, re-assembles and renders a draft. You review in the UI and adjust it yourself, or leave notes and say "apply my notes". When it asks to render the final, approve it in the app.
+**Changes:** watch the draft in the app, comment where something is off, then say "fix my comments". Export when you like it.
 
-**Mixed:** do the creative choices in the UI and ask Claude for the tedious ones ("label the outings", "give me three alternatives and pick the best two").
+**A new idea:** if the tools can't do it yet, talk it over with Claude. It writes down what the tool must do, a builder session adds it, and you go on with the reel.
 
 ---
 
@@ -946,7 +947,12 @@ pocketmagpie/
 | Wrong colour conversion (profile mis-set, HDR not tone-mapped) | Flat or blown-out finals with no error | Declared per-camera profiles, metadata, warning on mismatch; reference chain verified in task 5 |
 | Downbeats wrong for some songs | Cuts on the wrong beat of the bar | beat_this by default; manual downbeat offset |
 | Window scoring picks dull moments | Weaker automatic cuts | Stars, exclude and swap; tune weights per vibe |
-| Rules-based assembler feels formulaic | Same-looking reels | Vibe presets, alternatives, hero shots, pinning and your edits |
+| Claude's ideas look alike | Same-looking reels | Pitches that must differ; your choice; the taste skill |
+| Stills miss fast action, shake and camera movement | Wrong shots chosen | Closer stills of the shots it may use; measurements; your comments |
+| Studying a large folder costs too much | Costly sessions | Small model first; notes kept; measured with task 44 |
+| Text looks different in drafts and finals | Surprises after export | The same code for both; a test |
+| A LUT is used on the wrong kind of footage | Wrong colours with no error | Each LUT says what it expects |
+| Plain footage | Even a good edit looks plain | Claude says so in its pitch |
 | UI and Claude change the same outing at once | Conflicts | Short locks per outing; revisions with undo |
 | Editor session goes beyond its role | Unwanted renders or file access | Engine-side actor checks and approvals; session runs outside the repo and footage folder |
 | Token overhead higher than expected | Costly sessions | Measure with task 44; composite commands; small kit |
@@ -987,7 +993,7 @@ One loop per Linear issue. The steps are in `.claude/skills/pmag-task/SKILL.md`.
 - **Clean:** cannot delete outside `.pocketmagpie/{proxies,cache,renders}`.
 - **CLI:** every command's `--json` output validates and stays under its size limit.
 - **Server:** byte-range responses, and Host or Origin checks rejecting foreign requests.
-- **UI:** a Playwright flow in Chrome, run locally on the Mac (choose folder, outings, assemble, reorder, undo, render draft).
+- **UI:** a Playwright flow in Chrome, run locally on the Mac (choose folder, see pitches, play a draft, comment, export).
 
 **CI:** GitHub Actions on Linux runs the pure-logic tests and the synthetic fixtures with ffmpeg. Tests that need macOS (VideoToolbox, Apple Vision, the Mac GPU), the real test set and the full Playwright flow are marked `mac` and run locally before shipping. A short Playwright test of the outings screen also runs in CI. The editor token measurement is a manual script, never in CI.
 
@@ -1003,7 +1009,46 @@ Creative defaults (pacing by song energy, open on a strong wide, end on a hero s
 
 ## 14. Task tracking (Linear)
 
-[Linear](https://linear.app/xfated/project/pocket-magpie-bd8ae4357a2f) project **Pocket Magpie** (private workspace). Milestones: M0, M1, Track A, Track UI, Track B, Later. Labels: `engine`, `ui`, `cli`, `driver`, `colour`, `docs`, `research`. Estimates in points (1 ≈ an hour, optimistic; expect slippage on tasks of 3 or more).
+[Linear](https://linear.app/xfated/project/pocket-magpie-bd8ae4357a2f) project **Pocket Magpie** (private workspace). Milestones: M0, M1, Track A, Track UI, Track B, MVP, After MVP, Later. Labels: `engine`, `ui`, `cli`, `driver`, `colour`, `docs`, `research`. Estimates in points (1 ≈ an hour, optimistic; expect slippage on tasks of 3 or more).
+
+### MVP — Claude directs (now)
+
+**The goal:** from your own clips and a song, you choose between pitches, comment on a draft, get it fixed, grade it, and export one video that you'd be happy to post. The quality to aim for is a simple, careful edit: still shots, cuts on the beat, good type and good colour.
+
+| # | Task | Label | Done when |
+| --- | --- | --- | --- |
+| 55 | Update the README and builder rules | docs | They describe this direction |
+| 56 | Choose how text is drawn | research | The same title, with two fonts, timed words, blur and a curved word, is made with libass and with Chrome; looks, speed and limits are in section 3.10 |
+| 57 | Frame sheets for any clip or part | engine | Claude can see any moment with its time; no file holds a location |
+| 58 | Clip notes | driver | Each clip is described once, and again only if it changes |
+| 59 | Build an exact edit | engine | A list of shots becomes a revision, with cuts in times or beats on the right frame; undo works |
+| 60 | Effects as building blocks | engine | A new effect is one function; `pmag effects` lists it; drafts and finals match |
+| 61 | Text effect | engine | Everything in section 3.10 is a setting, with no fixed styles |
+| 62 | Pitches | engine | Several can be kept, compared and chosen; a pitch marks what can't be made yet |
+| 63 | Pitches screen | ui | Pitches show with real stills, and update while you talk |
+| 64 | Comments | ui | A comment made in the app is read by Claude, fixed and marked as done |
+| 65 | Tool requests | cli | Claude records a missing tool, and a builder session can read the list |
+| 66 | Your own LUTs | colour | A look and a conversion LUT can be added, checked and used at a strength; a broken file is refused |
+| 67 | Colour grading | colour | Every control of section 8.7 works for the reel and for one clip; before and after stills; drafts and finals match |
+| 68 | Trial with the owner | research | The owner goes from brief to export on real clips; what went wrong is listed |
+
+Also in the MVP: 24 (colour v2), 33 (play the draft, without the editing screens under it), 38 to 45 (changed to fit the sections above) and the security reviews.
+
+**Order.** 55. Then 24, 56, 57 and 59 side by side. 60, then 61, 66 and 67. 58, 62 and 64 after 57 and 59, with 33 and 63. Then 39 to 45, 38, the security reviews and 68.
+
+### After MVP (one tool at a time)
+
+The aim is elaborate edits: motion graphics, many transitions, masks and overlays. You and Claude choose the next tool together, from the ideas that needed one.
+
+| # | Task |
+| --- | --- |
+| 69 | Transitions |
+| 70 | Sound effects, and sound from clips |
+| 71 | Captions from speech, made on this Mac |
+| 72 | Overlays and masks, with text behind people |
+| 73 | Motion graphics |
+
+Also after the MVP: 27 (clean-up) and 28 (timings).
 
 ### M0 — Setup and verify (prove the footage facts)
 
@@ -1061,7 +1106,7 @@ Creative defaults (pacing by song energy, open on a strong wide, end on a hero s
 | 35 | Review: format switcher with crop overrides | ui | 2 |
 | 36 | Exports screen; Render final with confirmation | ui | 1 |
 | 37 | Folder details screen and settings forms | ui | 3 |
-| 38 | Playwright flow (local, macOS) | ui | 2 |
+| 38 | Playwright flow (local, macOS): choose folder, see pitches, play a draft, comment, export | ui | 2 |
 
 ### Track B — Claude driver
 
@@ -1069,32 +1114,26 @@ Creative defaults (pacing by song energy, open on a strong wide, end on a hero s
 | --- | --- | --- | --- |
 | 39 | Editor kit: CLAUDE.md, settings.json, `pmag-driver` skill; `pmag chat` installs the kit to `~/.pocketmagpie/editor/` and starts the session | driver | 2 |
 | 40 | `pmag docs --for-editor` (generated command reference) and drift tests | driver | 2 |
-| 41 | Editor skills: make-reel, apply-notes, judge-draft, name-outings, taste; worked examples | driver | 3 |
-| 42 | `review-pack` and other composite commands so each decision is one turn | driver | 1 |
-| 43 | Notes-to-commands validation: editor sessions only emit valid edit commands | driver | 2 |
-| 44 | Token measurement script (`claude -p --output-format json` on a fixed brief); set budgets | driver | 1 |
-| 45 | Concurrency test: UI and an editor session changing the same outing | driver | 1 |
+| 41 | Editor skills: study-clips, pitch, build-edit, grade, judge-draft, fix-comments, taste; worked examples | driver | 3 |
+| 42 | `review-pack`: a draft as frame sheets with its shots, text and beats, so judging it is one turn | driver | 1 |
+| 43 | Comments become valid edits only | driver | 2 |
+| 44 | Token measurement script (`claude -p --output-format json` on a fixed brief, and on studying a folder); set budgets | driver | 1 |
+| 45 | Concurrency test: comments and other changes in the app while an editor session edits | driver | 1 |
 
 ### Later
+
+Also here, with a start on their branches: 25 (render v2), 32 (Outing screen), 34 (editing by hand) and 35 (formats and crops in Review). 26 (near-duplicates) waits for DJI footage.
 
 | # | Task | Label | Est. |
 | --- | --- | --- | --- |
 | 46 | Claude jobs from UI buttons (`claude -p` in the kit folder): label outings, pick heroes, apply notes | driver | 3 |
 | 47 | Gapless two-player preview in Review | ui | 3 |
-| 48 | Local AI tags (open_clip; setting and subject only); shot size from subject box area; `shot_mix` setting | engine | 3 |
 | 49 | Subject-following (animated) crops | engine | 2 |
 | 50 | Folder watcher for new files | engine | 1 |
 | 51 | Export timeline (OpenTimelineIO) | engine | 2 |
-| 52 | Speed ramps; simple titles | engine | 3 |
+| 52 | Speed ramps | engine | 3 |
 | 53 | Dock or menu bar launcher | ui | 1 |
 | 54 | Revisit OpenCut once its headless or MCP version ships | research | 1 |
-
-Rough totals: M0 9, M1 23, Track A 26, Track UI 24, Track B 12, Later 19.
-
-**Order.**
-- M0, then M1.
-- After M1, Track A and Track UI can run in parallel.
-- Track B starts once M1 and task 17 are done, and grows with every new command.
 
 Each row becomes a parent issue in Linear, named after its task number and linked to the matching README section. Its sub-issues each hold one independent, verifiable change. The **Later** tasks are out of scope for the first build.
 
@@ -1113,7 +1152,7 @@ The repo is public on GitHub under the MIT licence.
 
 - **Dependencies** are installed by the user, not bundled. `DEPENDENCIES.md` lists their licences. FFmpeg is run as a separate program, so its GPL parts don't affect this repo's licence.
 - **madmom** is not used: its model files are non-commercial (CC BY-NC-SA).
-- **Vendored UI libraries** (wavesurfer.js, SortableJS): their licence texts go in `THIRD_PARTY_NOTICES.md`, added with the first one. Confirm each licence before vendoring.
+- **Vendored UI libraries** (such as wavesurfer.js): their licence texts go in `THIRD_PARTY_NOTICES.md`, added with the first one. Confirm each licence before vendoring.
 - **Model weights** are downloaded by `pmag models fetch`, never committed. Their licence is in `DEPENDENCIES.md`, and their source and fingerprint in `pocketmagpie/models.py`.
 
 **Never committed** (enforced by `.gitignore`, plus a pre-commit check that rejects ignored files even after `git add -f`, and anything over 5 MB):
