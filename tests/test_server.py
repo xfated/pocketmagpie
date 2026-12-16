@@ -410,7 +410,7 @@ def test_a_video_stays_with_its_reel_when_names_change(address, outings):
     exports.mkdir()
     (exports / "gone-square-r1-0123abcd.mp4").symlink_to("nothing")  # Not ours.
     [day, _] = load_outings(outings).outings
-    for made, at in ((draft, 2), (final, 3)):
+    for made, at in ((draft, 3), (final, 2)):
         made.touch()
         os.utime(made, (at, at))
         step = render_step(outings, day, final=made == final)
@@ -427,7 +427,7 @@ def test_a_video_stays_with_its_reel_when_names_change(address, outings):
     assert reels["2027-03-04"]["cut"]["revision"] == 7
     assert reels["2027-03-04"]["videos"] == []
     newest_first = [(v["name"], v["current"]) for v in reels["beach"]["videos"]]
-    assert newest_first == [(final.name, True), (draft.name, True)]
+    assert newest_first == [(draft.name, True), (final.name, True)]
 
 
 def wait_for(check):
