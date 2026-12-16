@@ -129,6 +129,29 @@ def thumbnail(folder: Folder, file: File) -> Path:
     )
     if not raw:
         raise UserError(f"{file.path} has no picture in the middle.")
+    return _save_picture(raw, width, height, path)
+
+
+def still(folder: Folder, file: File, at: float) -> Path:
+    """A small picture of the moment nearest to this time, from the proxy."""
+    assert file.video
+    proxy = ready_proxy(folder, file)
+    last = max(0, file.video.duration - 0.2)  # After the last frame is nothing.
+    at = round(min(max(0.0, at), last), 1)
+    path = folder.state / "cache/thumbnails" / f"{proxy.stem}-{at}.jpg"
+    if path.exists():
+        return path
+    refuse_links(path)
+    width, height = fit(file.video.width, file.video.height, THUMBNAIL)
+    show = ["-frames:v", "1", "-vf", f"scale={width}:{height}"]
+    show += ["-pix_fmt", "bgr24", "-f", "rawvideo"]
+    raw = run_tool("ffmpeg", "-ss", f"{at:.1f}", "-i", proxy, *show)
+    if not raw:
+        raise UserError(f"{file.path} has no picture at {at} s.")
+    return _save_picture(raw, width, height, path)
+
+
+def _save_picture(raw: bytes, width: int, height: int, path: Path) -> Path:
     picture = np.frombuffer(raw, np.uint8).reshape(height, width, 3)
     path.parent.mkdir(parents=True, exist_ok=True)
     # In one move, because the page can ask for the same picture twice at once.

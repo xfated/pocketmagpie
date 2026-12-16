@@ -1,4 +1,4 @@
-/** What Home and Exports both show of a reel: its progress and its cut. */
+/** What several screens show of a reel: its progress and its cut. */
 
 import { $, ask, count, day, el, named, say, shownFolder, time } from "./common.js";
 
@@ -41,6 +41,23 @@ export function copies({ id, clips }) {
       { className: "quiet" },
       `${count(left, "clip")} can't be played or cut yet. Your files stay as they are.`,
     ),
+  );
+}
+
+/** Render the current cut: a draft, or with what was confirmed, the final. */
+export async function renderCut({ id }, confirmed) {
+  say("");
+  const result = await ask("/api/render", { folder: shownFolder(), outing: id, confirmed });
+  if (result) say([`The ${confirmed ? "final" : "draft"} is ready.`, ...result.warnings].join(" "));
+}
+
+/** Ask before making a final of the cut that is shown. */
+export function exportFinal(outing) {
+  confirmCut(
+    outing,
+    "This makes a new file in the Exports folder, in full quality. It can take a few " +
+      "minutes. You can't edit this outing until it is done.",
+    { "Render final": () => renderCut(outing, outing.cut.inputs) },
   );
 }
 

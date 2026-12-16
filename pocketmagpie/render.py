@@ -67,6 +67,7 @@ class Made(State):
     outing: str  # The id now if it is current, or else at the time of the render.
     format: str
     revision: int
+    alternative: str
     final: bool
     at: datetime
     current: bool  # It shows the cut as it is now.
@@ -84,7 +85,9 @@ def rendered(folder: Folder, cuts: list[tuple[Outing, str]]) -> dict[Path, Made]
                     current[(step.stamps.parent / output).resolve()] = outing.id
     found = {}
     for place, kind in ((_place(folder, False), "-draft"), (_place(folder, True), "")):
-        name = re.compile(f"(.+)-([a-z0-9_]+)-r([0-9]+){kind}-[0-9a-f]{{8}}[.]mp4")
+        name = re.compile(
+            f"(.+)-([a-z0-9_]+)-r([0-9]+)([a-z]?){kind}-[0-9a-f]{{8}}[.]mp4"
+        )
         for path in place.glob("*.mp4"):
             parts = name.fullmatch(path.name)
             if not parts or path.is_symlink():
@@ -97,6 +100,7 @@ def rendered(folder: Folder, cuts: list[tuple[Outing, str]]) -> dict[Path, Made]
                     outing=owner or parts[1],
                     format=parts[2],
                     revision=int(parts[3]),
+                    alternative=parts[4] or "a",
                     final=not kind,
                     at=datetime.fromtimestamp(path.stat().st_mtime).astimezone(),
                     current=owner is not None,
@@ -254,7 +258,8 @@ def _render(
     kind = "" if final else "-draft"
     # The name says what is in it, so a video with this name is never replaced.
     short = made.removeprefix("b2:")[:8]
-    output = place / f"{outing.id}-{name}-r{cut.revision}{kind}-{short}.mp4"
+    letter = "" if cut.alternative == "a" else cut.alternative
+    output = place / f"{outing.id}-{name}-r{cut.revision}{letter}{kind}-{short}.mp4"
     check()
     if not output.exists():
         refuse_links(output)

@@ -459,3 +459,118 @@ h3 {
   font-size: 1rem;
   margin: 1.25rem 0 0.5rem;
 }
+
+#draft {
+  background: black;
+  border-radius: 8px;
+  display: block;
+  height: 52vh;
+  margin: 0 auto;
+  max-width: 100%;
+}
+
+#clock {
+  font-variant-numeric: tabular-nums;
+  min-width: 7rem;
+}
+
+#clip {
+  flex: 1;
+}
+
+#draft-work {
+  min-height: 3.5rem;
+}
+
+#timeline {
+  cursor: pointer;
+  position: relative;
+}
+
+#timeline ol {
+  display: flex;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#timeline li {
+  box-sizing: border-box;
+  overflow: hidden;
+  padding-right: 2px;
+}
+
+#clips button {
+  border: 2px solid transparent;
+  border-radius: 6px;
+  box-sizing: border-box;
+  display: block;
+  height: 4.5rem;
+  overflow: hidden;
+  padding: 0;
+  width: 100%;
+}
+
+#clips .here button {
+  border-color: var(--accent);
+}
+
+#clips img {
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+
+#song {
+  margin-top: 0.35rem;
+  position: relative;
+}
+
+#song svg {
+  height: 6rem;
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  width: 100%;
+}
+
+.bands li {
+  align-content: end;
+  background: var(--panel);
+  color: var(--quiet);
+  font-size: 0.8rem;
+  height: 7.5rem;
+  text-align: center;
+}
+
+.bands .mid {
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+}
+
+.bands .high {
+  background: color-mix(in srgb, var(--accent) 45%, var(--panel));
+}
+
+.peaks {
+  fill: var(--accent);
+  opacity: 0.7;
+}
+
+.beats,
+.downbeats {
+  stroke: currentcolor;
+  vector-effect: non-scaling-stroke;
+}
+
+.downbeats {
+  opacity: 0.4;
+}
+
+#playhead {
+  background: var(--bad);
+  inset: 0 auto 0 0;
+  margin-left: -1px;
+  pointer-events: none;
+  position: absolute;
+  width: 2px;
+}

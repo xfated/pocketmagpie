@@ -1,7 +1,7 @@
 /** The Exports screen: the videos of each reel, and making new ones. */
 
-import { $, ask, askAndWait, day, draw, drawAll, el, named, say, shownFolder, time, title, why } from "./common.js";
-import { confirmCut, copies, play, version, work } from "./reel.js";
+import { $, ask, askAndWait, day, draw, drawAll, el, named, time, title, why } from "./common.js";
+import { copies, exportFinal, play, renderCut, version, work } from "./reel.js";
 
 export async function refresh() {
   const found = await ask("/api/status");
@@ -45,29 +45,16 @@ function reelCard(outing) {
 }
 
 function make(outing) {
-  const render = async (confirmed, button) => {
-    if (button) button.disabled = true;
-    say("");
-    const result = await ask("/api/render", {
-      folder: shownFolder(),
-      outing: outing.id,
-      confirmed,
-    });
-    if (button) button.disabled = false;
-    if (result) say([`The ${confirmed ? "final" : "draft"} is ready.`, ...result.warnings].join(" "));
+  const draft = async ({ target }) => {
+    target.disabled = true;
+    await renderCut(outing, null);
+    target.disabled = false;
   };
-  const confirm = () =>
-    confirmCut(
-      outing,
-      "This makes a new file in the Exports folder, in full quality. It can take a few " +
-        "minutes. You can't edit this outing until it is done.",
-      { "Render final": () => render(outing.cut.inputs) },
-    );
   return el(
     "div",
     { className: "work" },
-    el("button", { onclick: ({ target }) => render(null, target) }, "Render draft"),
-    el("button", { className: "main", onclick: confirm }, "Render final…"),
+    el("button", { onclick: draft }, "Render draft"),
+    el("button", { className: "main", onclick: () => exportFinal(outing) }, "Render final…"),
   );
 }
 

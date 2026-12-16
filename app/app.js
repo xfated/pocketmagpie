@@ -6,11 +6,13 @@ import * as details from "./details.js";
 import * as exports from "./exports.js";
 import * as home from "./home.js";
 import * as outings from "./outings.js";
+import * as review from "./review.js";
 
 // The live ones are asked for again and again, to show what other programs do.
 const SCREENS = {
   home: { refresh: home.refresh, live: true },
   outings: { refresh: outings.refresh },
+  review: { refresh: review.refresh, live: true },
   exports: { refresh: exports.refresh, live: true },
   details: { refresh: details.refresh },
   activity: { refresh: activity.refresh, live: true },
@@ -19,7 +21,7 @@ let turn = 0; // So that only the newest screen goes on asking.
 let lost = false;
 
 const current = () => {
-  const name = location.hash.slice(1);
+  const name = location.hash.slice(1).split("/")[0]; // #review/<outing>
   return name in SCREENS ? name : "home";
 };
 
