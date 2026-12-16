@@ -1,10 +1,14 @@
 """Small changes to the cut. Each one makes a new revision, or moves between them."""
 
+import json
 import re
 from collections.abc import Callable
 from itertools import pairwise
+from pathlib import Path
 from statistics import median
 from typing import Any
+
+from pydantic import Field, ValidationError
 
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
@@ -17,11 +21,13 @@ from pocketmagpie.assemble import (
     add_revision,
     assemble_step,
     centre,
+    last_revision,
     load_revision,
     move_head,
     note_edit,
     output_fps,
     revision_numbers,
+    revision_path,
     same_cut,
     slowest,
 )
@@ -31,8 +37,200 @@ from pocketmagpie.outings import Outing, change_settings, outing_settings
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.proxies import clips as videos
-from pocketmagpie.song import load_song
-from pocketmagpie.state import Folder, UserError, locked
+from pocketmagpie.scan import library
+from pocketmagpie.song import (
+    Beats,
+    Song,
+    Time,
+    analyse_song,
+    load_song,
+    song_step,
+)
+from pocketmagpie.state import Folder, State, UserError, locked
+
+
+class Part(State):
+    """A shot of an edit that is given in full. See `build`."""
+
+    clip: str  # Such as c014.
+    in_: float = Field(alias="in", ge=0)  # Seconds in the clip.
+    until: Time  # Where the shot ends in the reel.
+    speed: float = Field(default=1, gt=0)
+    why: str = ""
+    crops: dict[str, Crop] = Field(default_factory=dict)
+
+
+class Plan(State):
+    song_start: float | None = Field(default=None, ge=0)  # Or as it is.
+    clips: list[Part] = Field(min_length=1)
+
+
+class Built(State):
+    alternative: str
+    revision: int | None  # None for a dry run.
+    clips: int
+    length: float
+    cuts: list[float]  # Seconds in the reel.
+    bars: list[int]  # The beat numbers where the reel's bars start.
+
+
+def show(folder: Folder, outing: Outing) -> dict[str, Any]:
+    """The current edit, as `build` takes it."""
+    cut = load_revision(folder, outing)
+    names = {file.id: file.clip for file in library(folder).files}
+    start = cut.settings.song.start
+    fps = presets(folder).defaults.fps
+    beats = Beats.of(load_song(folder, outing), start, fps)
+    parts, total = [], 0.0
+    for clip in cut.clips:
+        total += clip.length
+        parts.append(
+            Part.model_validate(
+                {
+                    "clip": names[clip.file],
+                    "in": clip.in_,
+                    "until": round(total, 6),
+                    "speed": clip.speed,
+                    "why": clip.why,
+                    "crops": clip.crops,
+                }
+            )
+        )
+    plan = Plan(song_start=start, clips=parts)
+    return plan.model_dump(exclude_defaults=True, context=beats)
+
+
+def build(folder: Folder, outing: Outing, text: str, dry_run: bool = False) -> Built:
+    """Make exactly this edit, as a new revision with every clip pinned."""
+    step = assemble_step(folder, outing)
+    with locked(step.lock):
+        if song_step(folder, outing).status(needs={}).status != "ready":
+            analyse_song(folder, outing)
+        song, fps = load_song(folder, outing), presets(folder).defaults.fps
+        settings = outing_settings(folder, outing)
+        plan, beats = _plan(text, settings.song.start, song, fps)
+        start = settings.song.start if plan.song_start is None else plan.song_start
+        clips, cuts = _clips(folder, outing, plan, fps)
+        length = cuts[-1]
+        if length < 1:
+            raise UserError("The reel would be shorter than a second.")
+        if _outlasts_song(folder, outing, clips, start):
+            raise UserError(
+                f"The reel is {length:.2f} s from {start:g} s, but the song ends at "
+                f"{song.duration:.2f} s. Fix: make it shorter, or start earlier"
+            )
+        old = last_revision(folder, outing)
+        downbeats = Beats.of(
+            song.model_copy(update={"beats": song.downbeats}), start, fps
+        )
+        bars = [
+            number
+            for time in downbeats.times
+            for number, beat in enumerate(beats.times)
+            if time < length and abs(beat - time) < 0.05
+        ]
+        built = Built(
+            alternative=old.alternative if old else "a",
+            revision=None,
+            clips=len(clips),
+            length=length,
+            cuts=cuts,
+            bars=bars,
+        )
+        if dry_run:
+            return built
+        changes = {"song": {"start": start}, "length": length}
+        change_settings(folder, outing, changes)
+
+        def work() -> tuple[Revision, list[Path]]:
+            new = add_revision(folder, outing, old, "build", clips)
+            head = step.stamps.parent / "edits/head.json"
+            return new, [head, revision_path(folder, outing, new)]
+
+        new = step.run(work)
+        update = {"alternative": new.alternative, "revision": new.revision}
+        return built.model_copy(update=update)
+
+
+def _plan(text: str, start: float, song: Song, fps: float) -> tuple[Plan, Beats]:
+    try:
+        given = json.loads(text)
+        first = given.get("song_start")
+        beats = Beats.of(song, start if first is None else float(first), fps)
+        return Plan.model_validate(given, context=beats), beats
+    except ValidationError as error:
+        problems = []
+        for each in error.errors():
+            place: list[Any] = [*each["loc"]]
+            if place[:1] == ["clips"] and len(place) > 1:
+                place[:2] = [f"Shot {place[1] + 1}"]
+            what = each["msg"].removeprefix("Value error, ")
+            problems.append(f"{': '.join(map(str, place))}: {what}")
+        raise UserError("; ".join(problems)) from None
+    except (ValueError, TypeError, AttributeError):
+        raise UserError(
+            "The edit isn't JSON that build can read. Fix: see pmag build <outing>"
+        ) from None
+
+
+def _clips(
+    folder: Folder, outing: Outing, plan: Plan, fps: float
+) -> tuple[list[Clip], list[float]]:
+    """The clips of this plan, with every cut on a frame. All problems at once."""
+    files = {file.clip: file for file in videos(folder, outing)}
+    lengths = load_shots(folder, outing).lengths
+    output = output_fps(folder, outing_settings(folder, outing))
+    formats = presets(folder)
+    clips: list[Clip] = []
+    cuts: list[float] = []
+    problems = []
+    last = 0.0
+    for number, part in enumerate(plan.clips, 1):
+        cut = round(round(part.until * fps) / fps, 6)
+        length = cut - last
+        wrong = f"Shot {number}: "
+        file = files.get(part.clip)
+        unknown = [name for name in part.crops if name not in formats.formats]
+        if not file or not file.video:
+            names = ", ".join(map(str, files))
+            problems.append(f"{wrong}{part.clip} isn't one of {names}")
+        elif unknown:
+            problems.append(f"{wrong}there is no format {unknown[0]!r}")
+        elif length < 1 / fps - 1e-6:
+            problems.append(f"{wrong}until must be after {last:.2f} s")
+        else:
+            end = lengths[file.id]
+            out = round(part.in_ + length * part.speed, 6)
+            limit = slowest(file.video, output)
+            if part.speed < limit / TOLERANCE:
+                problems.append(
+                    f"{wrong}the slowest speed of {part.clip} is {limit:.3g}"
+                )
+            elif part.in_ >= end or out > end + 1e-4:
+                most = int((last + max(0, end - part.in_) / part.speed) * fps) / fps
+                problems.append(
+                    f"{wrong}{part.clip} ends at {end:.2f} s, so until can be at most "
+                    f"{most:.2f}"
+                )
+            else:
+                times: dict[str, Any] = {"in": part.in_, "out": min(out, end)}
+                clips.append(
+                    Clip(
+                        slot=number,
+                        shot=part.clip,
+                        file=file.id,
+                        **times,
+                        speed=part.speed,
+                        why=part.why,
+                        pinned=True,
+                        crops=part.crops,
+                    )
+                )
+        cuts.append(cut)
+        last = max(last, cut)
+    if problems:
+        raise UserError("; ".join(problems))
+    return clips, cuts
 
 
 def _edit(

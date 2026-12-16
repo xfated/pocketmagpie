@@ -4,11 +4,17 @@ import json
 import math
 from itertools import pairwise
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Any, Literal, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
-from pydantic import Field
+from pydantic import (
+    BeforeValidator,
+    Field,
+    PlainSerializer,
+    SerializationInfo,
+    ValidationInfo,
+)
 
 from pocketmagpie.outings import Outing, outing_folder, outing_settings
 from pocketmagpie.state import (
@@ -53,6 +59,50 @@ class Waveform(State):
 
     peaks_per_second: int
     peaks: list[float]
+
+
+class Beats(NamedTuple):
+    """What a `Time` needs to be given or written as a beat of the reel."""
+
+    times: list[float]  # Seconds in the reel. The first one is beat 0.
+    fps: float
+
+    @classmethod
+    def of(cls, song: Song, start: float, fps: float) -> "Beats":
+        """The beats of a reel that starts here in the song."""
+        return cls([max(0, b - start) for b in song.beats if b >= start - 0.1], fps)
+
+    def time(self, number: float) -> float:
+        whole = int(number)
+        if number > len(self.times) - 1:
+            raise ValueError(f"the reel has beats 0b to {len(self.times) - 1}b")
+        after = self.times[min(whole + 1, len(self.times) - 1)]
+        return self.times[whole] + (number - whole) * (after - self.times[whole])
+
+    def name(self, time: float) -> str | None:
+        """`4b` or `4.5b`, if a beat or the middle of two is on the same frame."""
+        for half in range(2 * len(self.times) - 1):
+            if round(self.time(half / 2) * self.fps) == round(time * self.fps):
+                return f"{half / 2:g}b"
+        return None
+
+
+def _read_time(value: Any, info: ValidationInfo) -> Any:
+    if not isinstance(value, str) or not value.endswith("b") or not info.context:
+        return value
+    return info.context.time(float(value[:-1]))
+
+
+def _write_time(value: float, info: SerializationInfo) -> float | str:
+    return (info.context and info.context.name(value)) or value
+
+
+# Seconds in the reel. With `Beats` as context, `"4b"` is read and written too.
+Time = Annotated[
+    float,
+    BeforeValidator(_read_time),
+    PlainSerializer(_write_time),
+]
 
 
 def song_path(folder: Folder, outing: Outing) -> Path:

@@ -254,6 +254,7 @@ pmag edit pin <outing> 6  /  unpin <outing> 6
 pmag edit pick <outing> b            switch alternative
 pmag edit undo <outing>  /  redo <outing>
 pmag edit restore <outing> 3         any revision; --alternative b for another alternative
+pmag build <outing> ['<json>']       the whole edit at once; without JSON, print the current one
 ```
 
 Each command writes one revision, appends to `history.jsonl` and prints a one-line result. `undo`, `redo`, `pick` and `restore` go to a revision that is there already.
@@ -266,6 +267,21 @@ Each command writes one revision, appends to `history.jsonl` and prints a one-li
 - A move isn't a pin: cutting again starts from the rules, so pin the clips that must stay. `make-reel` cuts again only if a setting, the shots or the song changed.
 - `undo`, `redo`, `pick` and `restore` also bring back the settings that differ between the two revisions. Settings that you changed since, without a new cut, stay. They refuse to go to a reel that is longer than the song is now.
 - If a setting that needs other clips changed without a new cut, for example because a command was stopped, an edit is refused until `pmag assemble` has run.
+
+**An exact edit.** `pmag build` takes the whole list of shots and writes it as one revision. To add, remove or re-time a shot, print the edit, change it and build it again.
+
+```json
+{"song_start": 12.0,
+ "clips": [
+  {"clip": "c014", "in": 3.2, "until": "4b", "why": "quiet opening"},
+  {"clip": "c002", "in": 0.5, "until": 3.75, "speed": 0.5, "crops": {"square": {"x": 0.4}}}]}
+```
+
+- `in` is in seconds of the clip. `until` is where the shot ends in the reel, in seconds or as a beat such as `"4b"` or `"4.5b"`. Shots follow each other without gaps, and every cut goes to the nearest frame.
+- Beat 0 is the first beat from 0.1 s before the reel's start. `speed` is 1 if left out, and `song_start` stays as it is.
+- Every clip is pinned, so `assemble` and `set` keep it. Any part of any clip can be used: scores, pacing, stars and `exclude` don't apply, but the outing needs its shots (`pmag analyse`) and a song.
+- All wrong shots are named at once, and then nothing is saved. `--dry-run` only checks. The result lists the cuts and `bars`, the beat numbers where the reel's bars start.
+- `edit trim` can make a built reel shorter than its `length`, and a later cut then fills the end. Build again instead.
 
 ### 3.5 Terminal commands (authoritative list)
 
@@ -291,6 +307,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat" ratings.c014_w02=5`, or show them. `null` clears a setting, and commas separate shots and formats. If there is a cut, this makes a new revision. A change of the look, the formats, the framing or the fade-out keeps the clips; other changes cut the reel again. If the cut fails, the old settings stay. With `--dry-run`, it shows what they would become |
 | `pmag set-folder [key=value …]` | The same for the folder, such as `clock_offsets.<camera>=-1 colour_profiles.<camera>=dlog presets.defaults.formats=square` |
 | `pmag save-vibe <outing> <name>` | Keep the pacing, weights, look and fade of an outing as a vibe for every folder |
+| `pmag build <outing> ['<json>'] [--dry-run]` | Make exactly the edit that is given (section 3.4). Without JSON, print the current edit in the same form, in full |
 | `pmag assemble <outing> [--alternatives 3]` | Build the cut from settings. With `--alternatives`, also the others, to choose from with `edit pick` |
 | `pmag edit <command> <outing> …` | Edit commands (section 3.4) |
 | `pmag review-pack <outing>` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |
