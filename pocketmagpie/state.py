@@ -168,6 +168,56 @@ class Config(State):
     vibes: dict[str, dict[str, Any]] = {}  # Changes to vibes.json, and new ones.
 
 
+class ToolRequest(State):
+    """A tool that Claude missed, for a builder session to make."""
+
+    id: int
+    at: AwareDatetime
+    what: str = Field(min_length=1, max_length=1000)  # What it must do.
+    why: str = Field(min_length=1, max_length=1000)  # The idea that needs it.
+    built: AwareDatetime | None = None
+
+
+class ToolRequests(State):
+    """`~/.pocketmagpie/tool_requests.json`, for all folders."""
+
+    requests: list[ToolRequest] = []
+
+
+def tool_requests() -> list[ToolRequest]:
+    """The open ones first."""
+    path = config_path().with_name("tool_requests.json")
+    found = ToolRequests.load(path).requests if path.exists() else []
+    return sorted(found, key=lambda request: request.built is not None)
+
+
+@contextmanager
+def _changed_requests() -> Iterator[list[ToolRequest]]:
+    path = config_path().with_name("tool_requests.json")
+    with locked(path.with_suffix(".lock")):
+        requests = tool_requests()
+        yield requests
+        ToolRequests(requests=requests).save(path)
+
+
+def request_tool(what: str, why: str) -> ToolRequest:
+    with _changed_requests() as requests:
+        number = max((each.id for each in requests), default=0) + 1
+        now = datetime.now().astimezone()
+        made = ToolRequest(id=number, at=now, what=what, why=why)
+        requests.append(made)
+    return made
+
+
+def mark_built(number: int) -> ToolRequest:
+    with _changed_requests() as requests:
+        for found in requests:
+            if found.id == number:
+                found.built = found.built or datetime.now().astimezone()
+                return found
+    raise UserError(f"There is no tool request {number}. Fix: pmag tool-requests")
+
+
 @dataclass(frozen=True)
 class Folder:
     """A folder of videos, and where PocketMagpie keeps its own files in it."""

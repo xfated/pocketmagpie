@@ -1,4 +1,5 @@
 import hashlib
+import json
 import socket
 import subprocess
 import sys
@@ -93,3 +94,22 @@ def test_fetch_keeps_weights_that_it_cannot_read(offline):
 def test_starting_pmag_does_not_load_torch():
     code = "import sys, pocketmagpie.cli; sys.exit('torch' in sys.modules)"
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_a_missing_tool_is_recorded_and_marked_as_built(tmp_path, monkeypatch):
+    def pmag(*args):
+        return CliRunner().invoke(app, args)
+
+    # Without an open folder.
+    assert (
+        pmag("request-tool", "Slide a title in", "--why", "The opening").exit_code == 0
+    )
+    pmag("request-tool", "Blur the back", "--why", "The ending")
+    assert pmag("tool-requests", "--built", "3").exit_code == 1
+    assert pmag("tool-requests", "--built", "1").exit_code == 0
+    found = json.loads(pmag("tool-requests", "--json").stdout)["requests"]
+    # The open ones first.
+    assert [(each["id"], each["what"], each["built"] is None) for each in found] == [
+        (2, "Blur the back", True),
+        (1, "Slide a title in", False),
+    ]
