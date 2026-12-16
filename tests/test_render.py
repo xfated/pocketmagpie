@@ -419,7 +419,10 @@ def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch)
     assert picture[:20, :300].max() > 200  # The number and the time.
 
     assert b"Exif" not in Path(made["file"]).read_bytes()  # So no location either.
-    assert frames("--start", 1, "--end", 1.05)[0]["times"] == [1, 1.033]
+    short = frames("--start", 1, "--end", 1.02)[0]
+    assert (short["times"], [s["second"] for s in short["seconds"]]) == ([1], [1])
+    # Twelve tall stills go five to a row, so that the sheet is about square.
+    assert frames()[1].shape == (1320, 1200, 3)
     past = CliRunner().invoke(app, ["frames", "day", "c001", "--start", "3"])
     assert "Fix: change --start or --end." in past.stderr
     missing = CliRunner().invoke(app, ["frames", "day", "c009"])
