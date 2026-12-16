@@ -56,13 +56,16 @@ def test_matching_goes_part_of_the_way_and_never_far():
     assert match(grey, Tone(light=0.5, black=0, white=1), 0) is None
     dark, bright = Tone(light=0, black=0, white=0), Tone(light=1, black=1, white=1)
     assert match(dark, bright, 1)[0] < 1 < match(bright, dark, 1)[0]
-    # A tint is right where it was measured, also in a night with a few grey walls.
+    # A tint never passes its limit, at any level, also with dark or bright greys.
+    levels = np.linspace(0, 1, 1001)
     for light, goal in ((0.1, 0.02), (0.1, 0.3), (0.9, 0.99)):
-        for grey in (0.15, 0.9):
-            night = Tone(light=light, black=0, white=1, grey=grey, red=0.05, blue=0)
+        for grey in (0.129, 0.85, 1):
+            mine = Tone(light=light, black=0, white=1, grey=grey, red=0.11, blue=0)
             wanted = Tone(light=goal, black=0, white=1, grey=0.5, red=0, blue=0)
-            red, green, _ = match(night, wanted, 1)
-            assert grey**green - grey**red == pytest.approx(0.03, abs=0.002)
+            red, green, _ = match(mine, wanted, 1)
+            apart = levels**green - levels**red
+            # The curves are stored to three places, which adds a hair.
+            assert apart.min() >= 0 and 0.005 < apart.max() <= 0.0302
 
 
 def test_warnings_say_how_to_correct_a_clip(tmp_path):

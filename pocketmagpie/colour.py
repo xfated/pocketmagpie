@@ -24,6 +24,9 @@ FROM_709 = f"zscale={AS_709}:{RGB},format=gbrpf32le"
 # The most that matching changes a clip, so that a night stays a night.
 MOST_LIGHT = 0.08
 MOST_TINT = 0.03
+# The most that the power of red or blue may differ from that of green, as a ratio.
+# Within it, the two curves are never more than MOST_TINT apart, at any level.
+TINT_RATIOS = (0.9217, 1.0849)
 
 # How much to brighten or darken red, green and blue: above 1 is darker.
 type Gamma = tuple[float, float, float]
@@ -87,10 +90,12 @@ def match(mine: Tone, goal: Tone, strength: float) -> Gamma | None:
         0,
         step(goal.blue, mine.blue, MOST_TINT),
     )
-    # A tint is as large as it was measured only where the greys are.
-    grey = (mine.grey or light) ** power
+    # A tint is as large as it was measured where the greys are, up to the limit.
+    grey = max(0.1, min(0.9, (mine.grey or light) ** power))
+    low, high = TINT_RATIOS
     red, green, blue = (
-        round(power * log(grey + tint) / log(grey), 3) for tint in tints
+        round(power * max(low, min(high, log(grey + tint) / log(grey))), 3)
+        for tint in tints
     )
     return None if red == green == blue == 1 else (red, green, blue)
 
