@@ -92,7 +92,9 @@ def analyse(folder: Folder, outing: Outing) -> Shots:
     """Measure the clips that are new, and list the best moments of all of them."""
 
     def work() -> tuple[Shots, list[Path]]:
-        measured = [(file, _features(folder, file)) for file in clips(folder, outing)]
+        measured = [
+            (file, clip_features(folder, file)) for file in clips(folder, outing)
+        ]
         found = [shot for each in measured for shot in best_windows(*each)]
         shots = Shots(
             shots=sorted(found, key=lambda shot: (-shot.total, shot.id)),
@@ -187,7 +189,8 @@ def _features_path(folder: Folder, file: File) -> Path:
     return folder.state / "cache/features" / name
 
 
-def _features(folder: Folder, file: File) -> Features:
+def clip_features(folder: Folder, file: File) -> Features:
+    """What was measured in a clip. Measures it first, if it is new."""
     path = _features_path(folder, file)
     if path.exists():
         return Features.load(path)

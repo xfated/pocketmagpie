@@ -139,7 +139,7 @@ Every feature has a command, and Claude and you use the same ones. The app has c
 | Feature | What the app does in code | What you or Claude choose |
 | --- | --- | --- |
 | Scan | File ids, metadata, camera, slow-mo, exact duplicates; *later:* near-duplicate linking (4P original and Mimo copy) | Ignore a duplicate |
-| Frame sheets (*MVP*) | Stills of one clip or a part of it, each with its time, plus the measurements | Clip, part, how many |
+| Frame sheets | Stills of one clip or a part of it, each with its time, plus what was measured in each second | Clip, part, how many |
 | Clip notes (*MVP*) | Keeps what Claude saw in each clip, until the clip changes | The words |
 | Pitches (*MVP*) | Checks and keeps each idea with its storyboard, and adds the stills (section 3.11) | Everything creative |
 | Effects (*MVP*) | One building block each (section 3.10). Text comes first | Which, where and how |
@@ -287,6 +287,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag song <outing> [<file>] [--downbeat-offset 0]` | Copy the song into the outing (or extract it, if the file is a video) and analyse it |
 | `pmag shots <outing> [--top 20] [--filter …]` | Compact shot list |
 | `pmag contact-sheet <outing> [--top 20 \| --draft]` | Make one numbered thumbnail image; prints its path |
+| `pmag frames <outing> <clip> [--start s] [--end s] [--count 12]` | Make one image of stills of a clip, or of a part of it, each with its time, and give what was measured in those seconds. A short part with many stills shows camera movement and shake |
 | `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat" ratings.c014_w02=5`, or show them. `null` clears a setting, and commas separate shots and formats. If there is a cut, this makes a new revision. A change of the look, the formats, the framing or the fade-out keeps the clips; other changes cut the reel again. If the cut fails, the old settings stay. With `--dry-run`, it shows what they would become |
 | `pmag set-folder [key=value …]` | The same for the folder, such as `clock_offsets.<camera>=-1 colour_profiles.<camera>=dlog presets.defaults.formats=square` |
 | `pmag save-vibe <outing> <name>` | Keep the pacing, weights, look and fade of an outing as a vibe for every folder |
@@ -303,7 +304,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag chat` | Start an editor session (section 4.4) |
 | `pmag app [--port 4747]` | Start the UI |
 
-**To come with the MVP** (names may change): `pmag frames`, `notes`, `pitch`, `build`, `effects`, `fonts`, `edit grade`, `luts` and `comments`.
+**To come with the MVP** (names may change): `pmag notes`, `pitch`, `build`, `effects`, `fonts`, `edit grade`, `luts` and `comments`.
 
 The command is `pmag` (short for PocketMagpie); `pocketmagpie` works too.
 
@@ -351,7 +352,7 @@ Every button calls the same engine as the terminal commands, and every action is
       outing.json                   settings (section 3.2)
       shots.json                    candidate shots with scores and subject boxes
       audio/  beats.json  waveform.json
-      sheets/                       contact sheets: top.jpg and draft.jpg
+      sheets/                       contact sheets (top.jpg, draft.jpg) and frame sheets
       edits/<alt>/r0001.json …      revisions; edits/head.json
       jobs.jsonl                    states of its renders
       history.jsonl                 every edit command applied

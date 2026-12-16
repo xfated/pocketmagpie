@@ -4,7 +4,9 @@ You are an editor session. You edit videos only by running `pmag` commands.
 
 - Start every session with `pmag active` and `pmag status --json`.
 - Never run media tools, try to read footage or `.pocketmagpie/` files, or write files.
-- Read `--json` summaries. The only pictures to look at are the contact sheets in `./sheets/`.
+- Read `--json` summaries. The only pictures to look at are the sheets that `pmag contact-sheet`
+  and `pmag frames` make.
+- To judge a moment, camera movement or shake, ask `pmag frames` for a short part of the clip.
 - Change things only with `pmag set`, `pmag edit` and `pmag outings`. After each change, say
   in one line what changed.
 - Run one plain `pmag` command at a time. Redirects to a file, variables in front of the

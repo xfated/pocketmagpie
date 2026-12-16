@@ -27,6 +27,7 @@ from pocketmagpie.tools import find_tool, run_tool
 
 CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
 SQUARE = (0, 0.21875, 1, 0.5625)  # Of a vertical clip.
+cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
 
 
 def ffmpeg(*args):
@@ -395,3 +396,37 @@ def test_contact_sheets(folder, monkeypatch):
     assert (
         "Fix: pmag proxies" in CliRunner().invoke(app, ["contact-sheet", "day"]).stderr
     )
+
+
+def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch):
+    # Apple Vision crashes in the processes that mutmut forks, and isn't needed here.
+    monkeypatch.setattr("pocketmagpie.analyse.find_subjects", lambda picture: [])
+
+    def frames(*args):
+        made = pmag("frames", "c001", *args)
+        return made, cv2.imread(made["file"])
+
+    pmag("proxies")
+    made, picture = frames("--start", 0.5, "--end", 2, "--count", 4)
+    # Every frame of the clip is one level brighter, at 30 frames a second.
+    assert made["times"] == [0.5, 1, 1.467, 1.967]
+    assert picture.shape == (1448, 1200, 3)  # Stills of 396 by 704, three to a row.
+    levels = [picture[y, x].mean() for y, x in [(370, 200), (370, 600), (370, 1000)]]
+    levels.append(picture[1100, 200].mean())
+    [proxy] = (folder.state / "proxies").glob(f"{library(folder).files[0].id}-*.mp4")
+    raw = run_tool("ffmpeg", "-i", proxy, "-pix_fmt", "bgr24", "-f", "rawvideo")
+    shown = np.frombuffer(raw, np.uint8).reshape(-1, 640 * 360 * 3).mean(axis=1)
+    assert levels == pytest.approx(shown[[15, 30, 44, 59]], abs=0.7)
+    assert [second["second"] for second in made["seconds"]] == [0, 1]
+    assert {"steadiness", "sharpness", "motion", "light"} <= set(made["seconds"][0])
+    assert picture[:20, :300].max() > 200  # The number and the time.
+
+    assert b"Exif" not in Path(made["file"]).read_bytes()  # So no location either.
+    short = frames("--start", 1.01, "--end", 1.01)[0]  # The picture at that moment.
+    assert (short["times"], [s["second"] for s in short["seconds"]]) == ([1], [1])
+    # Twelve tall stills go five to a row, so that the sheet is about square.
+    assert frames()[1].shape == (1320, 1200, 3)
+    past = CliRunner().invoke(app, ["frames", "day", "c001", "--start", "3"])
+    assert "Fix: change --start or --end." in past.stderr
+    missing = CliRunner().invoke(app, ["frames", "day", "c009"])
+    assert "c001, c002" in missing.stderr
