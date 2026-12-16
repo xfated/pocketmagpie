@@ -71,7 +71,19 @@ All three share the same state files, so a change made in one shows up in the ot
 
 ### 1.3 Outside engines, behind our own commands
 
-Some tools come from other projects. The first is [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache-2.0), planned for titles, captions and transitions. Its fit is **not verified** until task XFA-92 records its speed, frame accuracy and offline behaviour here.
+Some tools come from other projects. The first is [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache-2.0) 0.10.46, for titles and captions.
+
+**Measured (XFA-92, 2026-12-17, on an 8-core Apple Silicon Mac with 16 GB).**
+- **Graphics only, never footage.** A transparent title-and-captions layer for 60 s of a vertical reel rendered in 34–47 s as ProRes 4444 with alpha, using about 2.4 GB of memory. `--gpu` changed nothing. As WebM it took 50 s, and ffmpeg must read it with `-c:v libvpx-vp9`, or the alpha is lost. 4K 10-bit HLG footage run through HyperFrames took 6.2× real time and came out as HDR on its own, so footage never goes through it.
+- **Placed exactly at one frame.** Composited with ffmpeg, a mark set for frame 90 appeared on frames 90 to 99 only, in the layer and in 5 s composites. The footage showed no visible change (one more encode, PSNR 46 dB). Layer plus composite cost about 1.4× real time.
+- **Offline, partly shown.** With the network blocked it still rendered, because the fonts used and GSAP are bundled, but blocked requests added about 70 s. Its stock templates load GSAP and fonts from the internet, so our templates have no remote address, and open connections are polled during the render. That blocked run needed Chrome's own sandbox off inside macOS `sandbox-exec`, which we don't use.
+- **Transitions** between shots need the footage, so they stay in ffmpeg (`xfade`).
+- **Still open:**
+  - alignment at other frames, and a long reel (cost and alignment late in it);
+  - a layer for part of a reel, and at draft size;
+  - fonts it doesn't bundle, such as those installed on the Mac;
+  - an offline render with Chrome's sandbox on;
+  - whether `HYPERFRAMES_CACHE_DIR` moves its cache, which holds its Chrome, into `.pocketmagpie/cache` safely.
 
 - **Editing goes through `pmag` only.** An editor session never calls an engine. An engine shows up as a general tool with settings, such as an effect in the edit that `pmag effects` lists (section 3.10), never as a fixed design. A named look is a preset in the editor kit that Claude can change. Builder sessions may run an engine to measure it and to write its wrapper.
 - **The engine is hidden.** A tool's settings and `--json` don't name the engine, so it can later be swapped for our own code, or the other way round. When an engine can't do something, we add our own tool in the same way.
@@ -471,13 +483,13 @@ Each machine's table drives its tests: one test per allowed move, and one per fo
 
 **An effect** is a function with one job: video in, settings, video out. It has a name, a one-line description and checked settings. `pmag effects` lists them all, so Claude knows what it can use. Adding one means adding one function, without changing the renderer. Drafts and finals use the same code, so they differ only in size and quality. Effects are drawn into each shot after its look (section 8.7), with their times counted in the reel. So a title can cross a cut, and a change remakes only the shots under it.
 
-**Where effects come from (changing).** Titles, captions and transitions are planned to come from HyperFrames (section 1.3). Until it is measured, the text plan below stands.
-
 **Text** is the first new effect. Its settings are the words, font, size, colour, position and angle, a curve, a shadow or outline, when each piece appears and leaves, and how it moves, fades, scales or blurs. A piece is a line, a word or a letter. **Presets** are named sets of these settings, such as words that rise one by one. Claude can start from one and change any value in it.
 
-**How text is drawn (decided, not built yet).** macOS gives the outline of every letter, our code works out every frame, and ffmpeg's subtitle drawing (libass) fills the shapes. We compared it with Chrome on the same 3-second title, which had three fonts, timed words, blur and a curved word. Both looked equally good. libass took about 0.4 s and Chrome about 4 s. libass can't draw emoji, or fill letters with a gradient or a picture, which Chrome can. It also fades letters one by one, so where joined letters overlap, the join looks brighter during a fade. If an effect needs something that libass can't do well, we add Skia for that effect.
+**How text is drawn (changed).** HyperFrames draws text as a transparent layer (section 1.3). The layer covers only the effect's frames, renders at the draft or final size, and is composited into the shots under it, so drafts and finals still use the same code. This depends on the items still open in section 1.3.
 
-Text uses the fonts installed on your Mac (`pmag fonts` lists them). Font files never go into the repo, because their licences may not allow it.
+**The fallback without HyperFrames (not built).** macOS gives the outline of every letter, our code works out every frame, and ffmpeg's subtitle drawing (libass) fills the shapes. We compared it with Chrome on the same 3-second title, which had three fonts, timed words, blur and a curved word. Both looked equally good. libass took about 0.4 s and Chrome about 4 s. libass can't draw emoji, or fill letters with a gradient or a picture, which Chrome can. It also fades letters one by one, so where joined letters overlap, the join looks brighter during a fade. If an effect needs something that libass can't do well, we add Skia for that effect.
+
+Text uses the fonts installed on your Mac (`pmag fonts` lists them). Whether HyperFrames can use them is still open (section 1.3). Font files never go into the repo, because their licences may not allow it.
 
 ### 3.11 Pitches and comments (MVP)
 
