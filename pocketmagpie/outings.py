@@ -491,13 +491,14 @@ def clip_notes(
 # with up to 4 separators between them, such as `41.40338, 2.17403` or `-33.9 and
 # 151.2093`, are refused. So are a degree sign and a compass letter next to a number.
 # Words or units between the numbers (`1.2345 s to 2.5000 s`) make them two measurements.
-_NUMBERS = (
-    r"[-+]?\d+[.,]\d{3,}(?:[\s,;:/|\\\-_\u2013\u2014]|and){1,4}[-+]?\d+[.,]\d{3,}"
-)
+_NUMBERS = r"[-+]?\d+[.,]\d{3,}(?:[\s,;:/|\\\-_\u2013\u2014\u2212&]|and){1,4}[-+]?\d+[.,]\d{3,}"
 _PLACES = {
     "a degree sign": r"[°º˚]",
     "a compass letter next to a number": r"\b[NSEW]\s?\d|\d\s?[NSEW]\b",
     "two long decimal numbers": _NUMBERS,
+    "lat or lon before a long decimal number": (
+        r"(?i)\b(?:lat|lon|latitude|longitude)\b[\s:=]{0,2}[-+]?\d+[.,]\d{3,}"
+    ),
 }
 
 

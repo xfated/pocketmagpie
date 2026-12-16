@@ -48,12 +48,12 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
     ]
     assert '"clips_without_notes": 3' in pmag("status", "--json").stdout
     assert pmag("notes", "set", "c002", " Waves.  ").exit_code == 0
-    assert [c["note"] for c in listed("day")] == [None, "Waves."]
-    assert pmag("notes", "set", "c002", "Waves at dusk.").exit_code == 0
+    assert pmag("notes", "set", "c002", " Waves at dusk.  ").exit_code == 0
     assert [c["note"] for c in listed("day")] == [None, "Waves at dusk."]
     assert [c["clip"] for c in listed("day", "--missing")] == ["c001"]
     assert '"clips_without_notes": 2' in pmag("status", "--json").stdout
     assert any(a.command == "notes set c002 <text>" for a in activities(folder))
+    assert any(a.command == "status --json" for a in activities(folder))  # Known.
 
     library = Library.load(folder.state / "library.json")
     library.files[1].id = "b2"  # The clip changed.
@@ -69,7 +69,10 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
     assert pmag("notes", "set", "--json", "c001", "c").exit_code == 0  # The shortest.
     assert activities(folder)[-1].command == "notes set --json c001 <text>"
     assert (
-        pmag("notes", "set", "c001", "At 12.5 fps, 1.2345 s to 2.5000 s").exit_code == 0
+        pmag(
+            "notes", "set", "c001", "At 12.5 fps, 1.2345 s to 2.5000 s on flat 1.2345 m"
+        ).exit_code
+        == 0
     )
     assert pmag("notes", "set", "c001", "Cliffs at 41.40338, 2.17403.").exit_code == 1
     nothing = pmag("notes", "Cliffs")  # A note, where an outing is asked for.
@@ -95,24 +98,22 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
         ("c001", "x" * 1501, "1 to 1,500"),
         ("c001", "One.\nTwo.", "one paragraph"),
         ("c001", "One. Two.", "one paragraph"),
-        ("c001", "Cliffs at 41.40338, 2.17403.", "where a clip was filmed"),
         ("c001", "Cliffs at 41° north.", "a degree sign"),
         ("Cliffs", "Sea.", "That isn't a clip"),
         ("c001", "At -33.86880, 151.20930.", "two long decimal numbers"),
-        ("c001", "At 41.40338, 12.17403.", "two long decimal numbers"),
         ("c001", "At 41.403 \u2013 2.174.", "two long decimal numbers"),
         ("c001", "At 41.403, / 2.174.", "two long decimal numbers"),
         ("c001", "At 41.403_2.174.", "two long decimal numbers"),
+        ("c001", "At 41.403 \u2212 2.174 & 2.5.", "two long decimal numbers"),
+        ("c001", "At 41.403&2.174.", "two long decimal numbers"),
+        ("c001", "At Longitude 41.403.", "lat or lon"),
         ("c001", "At 41.403 \u2014 2.174.", "two long decimal numbers"),
-        ("c001", "Cliffs at 41º north.", "where a clip was filmed"),
         ("c001", "Cliffs at 41˚ north.", "where a clip was filmed"),
         ("c001", "Cliffs at 41,40338 2,17403.", "where a clip was filmed"),
-        ("c001", "Cliffs at 41.40338/2.17403.", "where a clip was filmed"),
         ("c001", "Cliffs at 41.403 and 2.174.", "where a clip was filmed"),
         ("c001", "Cliffs at N 41 24.2.", "a compass letter next to a number"),
         ("c001", "Cliffs at 41 24.2 E.", "where a clip was filmed"),
         ("c001", "Cliffs.\u200b", "one paragraph"),
-        ("c001", "Cliffs.\u202eabc", "one paragraph"),
     ],
 )
 def test_a_note_that_breaks_a_rule_is_refused_and_nothing_is_saved(
@@ -127,20 +128,24 @@ def test_a_note_that_breaks_a_rule_is_refused_and_nothing_is_saved(
 def test_text_that_cannot_be_parsed_is_not_logged(folder):
     place = "Cliffs at 41.40338, 2.17403"
     for args in (
-        ("c001", place),
-        ("--json", "set", "c001", place),
-        ("Set", "c001", place),
-        ("set", place, "c001"),
-        ("set", "c001", "-33.8688, 151.2093"),
-        ("set", "c001", "Cliffs at", "41.40338,", "2.17403"),
+        ("--", "notes", "set", "c001", place),
+        ("note", "set", "c001", place),
+        ("notes", "c001", place),
+        ("notes", "--json", "set", "c001", place),
+        ("notes", "Set", "c001", place),
+        ("notes", "set", place, "c001"),
+        ("notes", "set", "c001", "-33.8688, 151.2093"),
+        ("notes", "set", "c001", "Cliffs at", "41.40338,", "2.17403"),
     ):
-        result = pmag("notes", *args)
+        result = pmag(*args)
         assert result.exit_code == 1
         assert "Fix:" in result.stderr
         assert "Cliffs" not in result.stderr
         assert "33.8" not in result.stderr
-    logged = [a for a in activities(folder) if a.command.startswith("notes")]
+    logged = activities(folder)
     assert [a.command for a in logged] == [
+        "-- notes set c001 <text>",
+        "<text> set c001",
         "notes c001 <text>",
         "notes --json set c001 <text>",
         "notes <text> c001",

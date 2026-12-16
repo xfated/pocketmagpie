@@ -45,9 +45,15 @@ from pocketmagpie.tools import open_in_chrome
 _KNOWN = {"notes", "set", "list", "--json", "--missing", "--"}
 
 
-def _logged(args: list[str]) -> str:
-    """The command for the log. Under `notes`, only words that are known."""
-    if args[:1] != ["notes"]:
+def _redacts(args: list[str], commands: list[str]) -> bool:
+    """Whether the log keeps only known words: with `notes`, or a command not known."""
+    first = next((arg for arg in args if arg != "--"), "")
+    return "notes" in args or first not in commands
+
+
+def _logged(args: list[str], commands: list[str]) -> str:
+    """The command for the log. Only words that are known, when it may have a note."""
+    if not _redacts(args, commands):
         return shlex.join(args)
     try:
         ids = {each.id for each in grouping.load_outings(active_folder()).outings}
@@ -73,11 +79,11 @@ class Commands(TyperGroup):
         if "--help" in takewhile(lambda arg: arg != "--", ctx.obj):
             return super().invoke(ctx)
         try:
-            with recorded(_logged(ctx.obj)):
+            with recorded(_logged(ctx.obj, ctx.command.list_commands(ctx))):
                 try:
                     return super().invoke(ctx)
                 except typer.TyperException as error:
-                    if ctx.obj[:1] != ["notes"]:
+                    if not _redacts(ctx.obj, ctx.command.list_commands(ctx)):
                         raise
                     # Its message could have the text of the note.
                     raise UserError(
