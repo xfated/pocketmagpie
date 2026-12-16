@@ -25,16 +25,9 @@ mutate base="origin/main" only=".":
     # For a big change, name the functions: just mutate origin/main 'state (locked|recorded)$'
     # mutmut skips functions with decorators, so keep logic out of the pmag commands.
     set -euo pipefail
-    # With -W, the diff has the whole of every function that changed.
-    changed() {
-        git diff -W --merge-base {{base}} -- "$@" | awk '
-            /^\+\+\+ / { file = substr($2, 3); sub(/(\/__init__)?\.py$/, "", file); gsub("/", ".", file) }
-            match($0, /^[+ ] *def [A-Za-z_0-9]+/) {
-                name = substr($0, RSTART, RLENGTH); sub(/.*def /, "", name); print file, name
-            }' | sort -u
-    }
-    functions=$(changed 'pocketmagpie/*.py' 'scripts/*.py' | { grep -E '{{only}}' || true; } | awk '{ print $1 ".x*" $2 "__mutmut_*" }')
-    tests=$(changed 'tests/*.py' | awk '$2 ~ /^test_/ { printf "%s%s", sep, $2; sep = " or " }')
+    picked=$(uv run --no-sync python scripts/changed.py {{base}} '{{only}}')
+    functions=$(sed -n 1p <<< "$picked")
+    tests=$(sed -n 2p <<< "$picked")
     if [ -z "$functions" ] || [ -z "$tests" ]; then
         echo "No function or no test changed. (git add new files first.)"
         exit
