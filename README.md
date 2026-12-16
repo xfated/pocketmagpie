@@ -303,7 +303,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag chat` | Start an editor session (section 4.4) |
 | `pmag app [--port 4747]` | Start the UI |
 
-**To come with the MVP** (names may change): `pmag frames`, `notes`, `pitch`, `build`, `effects`, `grade`, `luts` and `comments`.
+**To come with the MVP** (names may change): `pmag frames`, `notes`, `pitch`, `build`, `effects`, `fonts`, `edit grade`, `luts` and `comments`.
 
 The command is `pmag` (short for PocketMagpie); `pocketmagpie` works too.
 
@@ -439,9 +439,13 @@ Each machine's table drives its tests: one test per allowed move, and one per fo
 
 **An edit** is a revision with a list of clips and a list of effects. Claude can write all of it at once, or change one part. Cuts are given as times or as beats, and the app puts them on exact frames. Cutting on the beat is a choice, not a rule.
 
-**An effect** is a function with one job: video in, settings, video out. It has a name, a one-line description and checked settings. `pmag effects` lists them all, so Claude knows what it can use. Adding one means adding one function, without changing the renderer. Drafts and finals use the same code, so they differ only in size and quality.
+**An effect** is a function with one job: video in, settings, video out. It has a name, a one-line description and checked settings. `pmag effects` lists them all, so Claude knows what it can use. Adding one means adding one function, without changing the renderer. Drafts and finals use the same code, so they differ only in size and quality. Effects are drawn into each shot after its look (section 8.7), with their times counted in the reel. So a title can cross a cut, and a change remakes only the shots under it.
 
-**Text** is the first new effect. Its settings are the words, font, size, colour, position and angle, when each piece appears and leaves, and how it moves, fades, scales or blurs. A piece is a line, a word or a letter, and each can have its own settings. **Still open:** how text is drawn. Task 56 compares ffmpeg's subtitle drawing (libass) with drawing in Chrome, which the app already needs.
+**Text** is the first new effect. Its settings are the words, font, size, colour, position and angle, a curve, a shadow or outline, when each piece appears and leaves, and how it moves, fades, scales or blurs. A piece is a line, a word or a letter. **Presets** are named sets of these settings, such as words that rise one by one. Claude can start from one and change any value in it.
+
+**How text is drawn (decided, not built yet).** macOS gives the outline of every letter, our code works out every frame, and ffmpeg's subtitle drawing (libass) fills the shapes. We compared it with Chrome on the same 3-second title, which had three fonts, timed words, blur and a curved word. Both looked equally good. libass took about 0.4 s and Chrome about 4 s. libass can't draw emoji, or fill letters with a gradient or a picture, which Chrome can. It also fades letters one by one, so where joined letters overlap, the join looks brighter during a fade. If an effect needs something that libass can't do well, we add Skia for that effect.
+
+Text uses the fonts installed on your Mac (`pmag fonts` lists them). Font files never go into the repo, because their licences may not allow it.
 
 ### 3.11 Pitches and comments (MVP)
 
@@ -765,15 +769,18 @@ Next to `shots`, `shots.json` has the subjects of each second of each file, beca
       "pinned": false,
       "subject": [0.42, 0.30, 0.12, 0.40],
       "crops": { "square": { "x": 0.4, "y": null, "zoom": 1.2 } },
-      "exposure": 0.0,
+      "grade": { "exposure": 0.3 },
       "why": "best steady wide; first bar, low energy",
       "note": ""
     }
+  ],
+  "effects": [
+    { "effect": "fade", "from": 12.0, "to": 13.5, "settings": { "way": "out", "colour": "black" } }
   ]
 }
 ```
 
-The outing isn't named, so that renaming it leaves its revisions alone. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why`, `pinned`, `subject`, `crops` and `gamma` (section 8.7) are written for each clip. A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `exposure`, `note` and `formats` come with the tasks that use them.
+The outing isn't named, so that renaming it leaves its revisions alone. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why`, `pinned`, `subject`, `crops` and `gamma` (section 8.7) are written for each clip. A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `grade`, `note`, `formats` and `effects` come with the tasks that use them.
 
 Times follow section 8.3. Crops are fractions of the source frame. `crops` has only yours; the rest follows from `subject` when the reel is rendered. `null` means automatic.
 
@@ -796,7 +803,7 @@ Colour profiles are declared, not guessed.
    - HLG or Dolby Vision (iPhone defaults) → tone-map to Rec.709 (`zscale` + `tonemap`).
    - Normal colour → nothing.
 4. Automatic matching: light and white balance go `colour_match` of the way (0 to 1, half by default) to the outing's median, where each file counts once. The most is 0.08 for light and 0.03 for a tint, out of 1, so a night stays a night. White balance is measured in the nearly grey parts and corrected for how light those are, so a blue sea is no tint. It is one gamma curve for each channel, which leaves black and white alone. It is measured on the proxies and kept as `gamma` in the revision, so drafts and finals match.
-5. *(MVP)* Grade, for the whole reel and for single clips: exposure, contrast, highlights, shadows, white balance, tint, saturation.
+5. *(MVP)* Grade: exposure, contrast, highlights, shadows, white balance, tint and saturation. A clip's own grade, kept with the clip, comes first. The whole reel's, kept in the outing's settings, comes second. The app puts both in one LUT that it makes itself, so drafts and finals match.
 6. Look: the creative LUT mixed in at `strength`, because `lut3d` has no strength setting.
 7. Convert to the output pixel format, tagged as BT.709 (primaries, transfer and matrix), so QuickTime and phones show the right gamma. `zscale` sets the tags and the encoder copies them.
 
