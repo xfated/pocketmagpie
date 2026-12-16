@@ -243,7 +243,7 @@ def test_footage_of_an_excluded_shot_is_avoided():
 
     assert starts(2, 3) == [6, 9]
     # Showing something twice is better.
-    assert min(starts(4, 3)) >= 5
+    assert min(starts(6, 2)) >= 5
 
 
 def test_you_decide_which_shots_are_used():

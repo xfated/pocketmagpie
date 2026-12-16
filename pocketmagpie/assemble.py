@@ -455,7 +455,10 @@ class _Reel:
         starts = np.array([middle, 0, room, *(begins - length), *ends])
         starts = starts[(starts >= 0) & (starts <= room)]
         latest = np.minimum.outer(starts + length, ends)
-        again = (latest - np.maximum.outer(starts, begins)).clip(0).sum(axis=1).round(3)
+        again = (latest - np.maximum.outer(starts, begins)).clip(0).round(3)
+        # Showing a moment again is better than what you don't want to see.
+        again[:, len(shown) :] *= 100
+        again = again.sum(axis=1)
         first = np.lexsort((starts, abs(starts - middle), again))[0]
         start, repeated = float(starts[first]), float(again[first])
         # The scores say nothing about the footage outside the shot.
