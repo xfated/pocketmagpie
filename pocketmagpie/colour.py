@@ -26,7 +26,7 @@ MOST_LIGHT = 0.08
 MOST_TINT = 0.03
 # The most that the power of red or blue may differ from that of green, as a ratio.
 # Within it, the two curves are never more than MOST_TINT apart, at any level.
-TINT_RATIOS = (0.9217, 1.0849)
+TINT_RATIOS = (0.922, 1.084)
 
 # How much to brighten or darken red, green and blue: above 1 is darker.
 type Gamma = tuple[float, float, float]
