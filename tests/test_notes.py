@@ -107,6 +107,8 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
         ("c001", "At 41.403 \u2212 2.174 & 2.5.", "two long decimal numbers"),
         ("c001", "At 41.403&2.174.", "two long decimal numbers"),
         ("c001", "At Longitude 41.403.", "lat or lon"),
+        ("c001", "At lng. 41.403.", "lat or lon"),
+        ("c001", "At 41.403 \uff0c 2.174.", "two long decimal numbers"),
         ("c001", "At 41.403 \u2014 2.174.", "two long decimal numbers"),
         ("c001", "Cliffs at 41˚ north.", "where a clip was filmed"),
         ("c001", "Cliffs at 41,40338 2,17403.", "where a clip was filmed"),
@@ -154,3 +156,5 @@ def test_text_that_cannot_be_parsed_is_not_logged(folder):
         "notes set c001 <text>",
     ]
     assert not any("Cliffs" in a.result or "33.8" in a.result for a in logged)
+    pmag("--", "--", "status", place)  # Click reads the second -- as the command.
+    assert not any("Cliffs" in a.command + a.result for a in activities(folder))

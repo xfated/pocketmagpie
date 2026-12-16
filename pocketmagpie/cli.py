@@ -47,8 +47,10 @@ _KNOWN = {"notes", "set", "list", "--json", "--missing", "--"}
 
 def _redacts(args: list[str], commands: list[str]) -> bool:
     """Whether the log keeps only known words: with `notes`, or a command not known."""
-    first = next((arg for arg in args if arg != "--"), "")
-    return "notes" in args or first not in commands
+    first = (args[1:2] if args[:1] == ["--"] else args[:1]) or [
+        ""
+    ]  # As Click reads it.
+    return "notes" in args or first[0] not in commands
 
 
 def _logged(args: list[str], commands: list[str]) -> str:
