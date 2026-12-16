@@ -413,7 +413,10 @@ def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch)
     assert picture.shape == (1448, 1200, 3)  # Stills of 396 by 704, three to a row.
     levels = [picture[y, x].mean() for y, x in [(370, 200), (370, 600), (370, 1000)]]
     levels.append(picture[1100, 200].mean())
-    assert levels == pytest.approx([33, 48, 62, 77], abs=0.7)  # Frames 15, 30, 44, 59.
+    [proxy] = (folder.state / "proxies").glob(f"{library(folder).files[0].id}-*.mp4")
+    raw = run_tool("ffmpeg", "-i", proxy, "-pix_fmt", "bgr24", "-f", "rawvideo")
+    shown = np.frombuffer(raw, np.uint8).reshape(-1, 640 * 360 * 3).mean(axis=1)
+    assert levels == pytest.approx(shown[[15, 30, 44, 59]], abs=0.7)
     assert [second["second"] for second in made["seconds"]] == [0, 1]
     assert {"steadiness", "sharpness", "motion", "light"} <= set(made["seconds"][0])
     assert picture[:20, :300].max() > 200  # The number and the time.
