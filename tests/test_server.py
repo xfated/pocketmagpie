@@ -13,7 +13,7 @@ from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
 from pocketmagpie import server, tools
-from pocketmagpie.assemble import HISTORY, Clip, Edit, Head, Revision
+from pocketmagpie.assemble import HISTORY, Clip, Edit, Head, Revision, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.machines import Approval
 from pocketmagpie.outings import (
@@ -626,6 +626,10 @@ def test_a_broken_file_hides_only_its_own_details(address, outings):
     def details():
         return json.loads(ask(address, "/api/details")[2])
 
+    known = library(outings)
+    known.files[0].camera = "dji"
+    known.save(outings.state / "library.json")
+    assert details()["settings"]["clock_offsets"] == {"dji": 0}
     first, second = outings.state / "outings/2027-03-04", details()["outings"][1]
     (outings.state / "folder.json").write_text("{")
     first.mkdir(parents=True)
@@ -633,7 +637,7 @@ def test_a_broken_file_hides_only_its_own_details(address, outings):
     found = details()
     assert "folder.json" in found["settings"]["error"]
     assert "outing.json" in found["outings"][0]["saved"]["error"]
-    footage = {"kinds": {"video": 3, "photo": 1}, "cameras": {}, "seconds": 3}
+    footage = {"kinds": {"video": 3, "photo": 1}, "cameras": {"dji": 1}, "seconds": 3}
     footage |= {"days": ["2027-03-04"] * 2, "duplicates": 1, "missing": 1}
     assert found["footage"] == footage
     (outings.state / "folder.json").unlink()
@@ -690,23 +694,22 @@ def test_settings_are_changed_in_chrome(address, outings):
         expect(message).to_contain_text("Saved the vibe.")
         assert config().vibes["mine"]["look"]["preset"] is None
 
-        edits = [("assemble", 1), ("set", 2)]
-        lines = [
-            Edit(
-                at=datetime.now(UTC),
-                actor="claude",
-                command=c,
-                alternative="a",
-                revision=r,
-            )
-            for c, r in edits
-        ]
-        (place / HISTORY).write_text("".join(f"{e.model_dump_json()}\n" for e in lines))
+        other = load_revision(outings, day).model_dump(by_alias=True)
+        other |= {"alternative": "b", "revision": 1}
+        Revision.model_validate(other).save(place / "edits/b/r0001.json")
+        facts = {"at": datetime.now(UTC), "actor": "claude", "command": "assemble"}
+        line = Edit(alternative="b", revision=1, **facts)
+        (place / HISTORY).write_text(
+            f"{line.model_dump_json()}\n{(place / HISTORY).read_text()}"
+        )
         page.reload()
         card.get_by_text("History (2)").click()
-        card.get_by_role("button", name="Restore a, 1").click()
-        expect(message).to_have_text("Went back to alternative a, 1.")
-        expect(card).to_contain_text("alternative a, revision 1")
+        expect(card.locator("code")).to_have_text([re.compile("^set "), "assemble"])
+        card.get_by_role("button", name="Restore b, 1").click()
+        expect(message).to_have_text("Went back to alternative b, 1.")
+        expect(card).to_contain_text("alternative b, revision 1")
+        restore = "edit restore 2027-03-04 1 --alternative b"
+        assert activities(outings)[-1].command == restore
 
         folder_card = page.locator("#saved section", has_text="Settings of this folder")
         folder_card.get_by_text("Sizes and quality").click()
