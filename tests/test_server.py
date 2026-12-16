@@ -401,6 +401,30 @@ def test_only_videos_that_a_render_made_are_shown(address, outings, monkeypatch)
     assert commands == ["render 2027-03-04 --draft", "render 2027-03-04 --final"]
 
 
+def test_a_video_stays_with_its_reel_when_names_change(address, outings):
+    add_cut(outings, 1)
+    renders, exports = outings.state / "renders", outings.root / "Exports"
+    draft = renders / "2027-03-04-square-r1-draft-0123abcd.mp4"
+    renders.mkdir()
+    exports.mkdir()
+    draft.touch()
+    (exports / "gone-square-r1-0123abcd.mp4").symlink_to("nothing")  # Not ours.
+    step = render_step(outings, load_outings(outings).outings[0], final=False)
+    step.run(lambda: (None, [draft]))
+
+    def move(name, **details):
+        version = json.loads(ask(address, "/api/outings")[2])["version"]
+        assert change(address, name, version=version, **details)[0] == 200
+
+    move("rename", outing="2027-03-04", label="Beach")
+    move("split", outing="beach", file="c002")  # The new outing gets the free id.
+    add_cut(outings, 7)
+    reels = {o["id"]: o for o in status(address)["outings"]}
+    assert reels["2027-03-04"]["cut"]["revision"] == 7
+    assert reels["2027-03-04"]["videos"] == []
+    assert [v["current"] for v in reels["beach"]["videos"]] == [True]
+
+
 def wait_for(check):
     end = time.monotonic() + 5
     while not check():

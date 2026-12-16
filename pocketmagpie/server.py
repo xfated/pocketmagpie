@@ -205,11 +205,13 @@ def _status(request: Request) -> Response:
     found = pipeline.status(folder)
     exists = (folder.state / "outings.json").exists()
     outings = grouping.load_outings(folder).outings if exists else []
-    videos = list(rendered(folder, outings).values())
+    cuts = {outing.id: pipeline.current_cut(folder, outing) for outing in outings}
+    seen = [(outing, cut[1]) for outing in outings if (cut := cuts[outing.id])]
+    videos = list(rendered(folder, seen).values())
     shown = {}
     for outing in outings:
         mine = [video for video in videos if video.outing == outing.id]
-        cut = pipeline.current_cut(folder, outing)
+        cut = cuts[outing.id]
         shown[outing.id] = {
             **outing.model_dump(mode="json", exclude={"files"}),
             "steps": found.model_dump()["outings"].get(outing.id),

@@ -305,7 +305,7 @@ Screens:
 2. **Outings:** proposed groupings with dates, thumbnails and counts; rename, merge, split, move a file; ungrouped files; ignored duplicates. A new gap shows a preview first. Clips play once they have a proxy; photos have no thumbnail. A change is refused if the outings changed since the page showed them, for example in the terminal.
 3. **Outing:** shot grid with scores (star, hide), song picker, vibe preset, settings from section 3.2, format checkboxes, **Assemble**, **3 alternatives**.
 4. **Review:** section 7.
-5. **Exports:** drafts and finals per format, **Play**, **Reveal in Finder**, **Render draft** and **Render final…**, with **Stop**. A final first shows the cut, like an approval, and renders only that cut: if it changed meanwhile, nothing is made. Videos of earlier cuts stay in the list.
+5. **Exports:** drafts and finals per format, **Play**, **Reveal in Finder**, **Render draft** and **Render final…**, with **Stop**. A final first shows the cut, like an approval, and renders only that cut: if it changed meanwhile, nothing starts. Videos of earlier cuts stay in the list.
 6. **Folder details:** readable view of the state files (section 3.8).
 7. **Activity:** the last 200 commands, by whom, with results and what they changed.
 

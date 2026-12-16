@@ -68,7 +68,7 @@ export function confirmCut(outing, note, choices) {
     el("h2", {}, "Render the final video?"),
     cutFacts(outing),
     draft &&
-      el("button", { onclick: () => play(`/made/${draft.name}`) }, "Play the draft of this cut"),
+      el("button", { onclick: () => play(`/made/${encodeURIComponent(draft.name)}`) }, "Play the draft of this cut"),
     outing.steps.assemble.status === "stale" &&
       el("p", { className: "failed" }, "Settings or clips changed after this cut was made."),
     el("p", { className: "quiet" }, note),

@@ -45,13 +45,15 @@ function reelCard(outing) {
 }
 
 function make(outing) {
-  const render = async (confirmed) => {
+  const render = async (confirmed, button) => {
+    if (button) button.disabled = true;
     say("");
     const result = await ask("/api/render", {
       folder: shownFolder(),
       outing: outing.id,
       confirmed,
     });
+    if (button) button.disabled = false;
     if (result) say([`The ${confirmed ? "final" : "draft"} is ready.`, ...result.warnings].join(" "));
   };
   const confirm = () =>
@@ -64,7 +66,7 @@ function make(outing) {
   return el(
     "div",
     { className: "work" },
-    el("button", { onclick: () => render(null) }, "Render draft"),
+    el("button", { onclick: ({ target }) => render(null, target) }, "Render draft"),
     el("button", { className: "main", onclick: confirm }, "Render final…"),
   );
 }
@@ -80,7 +82,7 @@ function video({ name, format, revision, final, at }) {
     el("b", {}, named(format)),
     el("span", { className: "quiet" }, `revision ${revision}, ${day(at.slice(0, 10))}, ${time(at)}`),
     el("span", { className: "path", title: name }, name),
-    el("button", { onclick: () => play(`/made/${name}`), ariaLabel: `Play ${name}` }, "Play"),
+    el("button", { onclick: () => play(`/made/${encodeURIComponent(name)}`), ariaLabel: `Play ${name}` }, "Play"),
     el("button", { onclick: reveal }, "Reveal in Finder"),
   );
 }
