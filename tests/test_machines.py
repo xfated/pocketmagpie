@@ -1,5 +1,6 @@
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta
 from itertools import product
 
@@ -20,7 +21,8 @@ NOW = datetime.now().astimezone()
 def test_every_move_is_allowed_or_refused():
     """These are the moves in section 3.9 of the README."""
     allowed = {
-        "APPROVAL": "pending>approved pending>declined pending>expired approved>used",
+        "APPROVAL": "pending>approved pending>declined pending>expired approved>used "
+        "approved>declined",
         "JOB": "queued>running queued>failed queued>cancelled running>done "
         "running>failed running>cancelled done>stale",
     }
@@ -102,9 +104,10 @@ def test_claude_renders_a_final_once_for_each_approval(folder):
     cut(folder, "day", 2)
     assert ask()[0] == 4  # and for one cut.
     waiting = json.loads(pmag("status", "--json", claude=True).stdout)["approvals"]
-    assert [(each["outing"], each["actor"]) for each in waiting] == [
-        ("day", "claude"),
-        ("two", "claude"),
+    assert [(each["outing"], each["state"], each["revision"]) for each in waiting] == [
+        ("day", "approved", 1),  # It can still be used, after an undo.
+        ("day", "pending", 2),
+        ("two", "pending", 1),
     ]
     assert made.read_text() == ""
     cut(folder, "day", 1)
@@ -127,6 +130,32 @@ def test_claude_renders_a_final_once_for_each_approval(folder):
     assert pmag("render", "day", "--final").exit_code == 0  # You need no approval.
     pmag("approve", other)
     assert ask("two")[0] == 0
+
+
+def test_an_approval_can_be_taken_back_until_it_is_used(folder):
+    _, request = ask()
+    pmag("approve", request)
+    assert f"pmag approve {request} --decline" in pmag("status").stdout
+    assert pmag("approve", request, "--decline", claude=True).exit_code == 4
+    assert pmag("approve", request, "--decline").exit_code == 0
+    refused = pmag("render", "day", "--final", claude=True)
+    assert (refused.exit_code, "declined" in refused.stderr) == (4, True)
+    assert (folder.root / "made").read_text() == ""
+
+    _, other = ask("two")
+    pmag("approve", other)
+    log = folder.state / "approvals.jsonl"
+    approved = Approval.load_lines(log)[-1]
+    facts = approved.model_dump(include={"outing", "command", "revision", "inputs"})
+    with ThreadPoolExecutor() as pool:  # Both at the same moment.
+        with locked(folder.state / "stamps/approvals.lock"):
+            back = pool.submit(machines.answer, folder, other, approve=False)
+            use = pool.submit(machines.use_approval, folder, **facts)
+            assert not wait([back, use], timeout=0.2).done
+        assert sum(each.exception() is None for each in (back, use)) == 1
+
+    Approval(**approved.model_dump() | {"state": "used"}).append(log)
+    assert "has started" in pmag("approve", other, "--decline").stderr
 
 
 def test_requests_expire_and_failed_renders_use_the_approval_up(folder, monkeypatch):

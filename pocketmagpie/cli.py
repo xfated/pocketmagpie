@@ -181,6 +181,13 @@ def status(as_json: Json = False) -> None:
             reason = f" ({job.reason})" if job.reason else ""
             typer.echo(f"  Last {job.step} of {job.outing}: {job.state}{reason}")
     for request in result.approvals:
+        if request.state == "approved":
+            typer.echo(
+                f"Approved, not used yet: {request.command} (revision "
+                f"{request.revision}). To take it back: pmag approve {request.id} "
+                "--decline"
+            )
+            continue
         typer.echo(
             f"Waiting for you: {request.actor} wants to {request.command} "
             f"(revision {request.revision}). Run: pmag approve {request.id}"
@@ -724,7 +731,12 @@ def edit_restore(
 @app.command()
 def approve(
     request: str,
-    decline: Annotated[bool, typer.Option("--decline", help="Say no.")] = False,
+    decline: Annotated[
+        bool,
+        typer.Option(
+            "--decline", help="Say no, or take back an approval that isn't used yet."
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Let Claude do what it asked for, once. Only a person can do this."""

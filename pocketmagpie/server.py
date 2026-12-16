@@ -241,12 +241,15 @@ def _status(request: Request) -> Response:
             **found.model_dump(mode="json", include={"folder", "steps", "next"}),
             "outings": [outing for outing in shown.values() if outing["steps"]],
             "approvals": [
-                {**asked.model_dump(mode="json"), "outing": its}
+                {**asked.model_dump(mode="json"), "outing": shown.get(asked.outing)}
                 for asked in found.approvals
-                # The page shows this cut, so it must be the one that Claude asks for.
-                if (its := shown.get(asked.outing))
-                and its["cut"]
-                and its["cut"]["inputs"] == asked.inputs
+                # A card to decide shows the cut, so it must be the one Claude asks for.
+                if asked.state == "approved"
+                or (
+                    (its := shown.get(asked.outing))
+                    and its["cut"]
+                    and its["cut"]["inputs"] == asked.inputs
+                )
             ],
             # Of outings that have another name now.
             "others": [
