@@ -98,7 +98,7 @@ def curves(gamma: Gamma) -> str:
 
 
 def warnings(
-    folder: Folder, files: Iterable[File], tones: dict[str, list[Tone]] | None = None
+    folder: Folder, files: Iterable[File], tones: dict[str, list[Tone]]
 ) -> list[str]:
     """Clips whose profile doesn't fit what the file says, or how its proxy looks."""
     found = defaultdict(list)
@@ -115,7 +115,7 @@ def warnings(
             problem = "says that its colour is normal, but its camera is set to hdr"
         if problem:
             found[f"the file {problem}", camera(file)].append(file.clip)
-        tone = middle((tones or {}).get(file.id, []))
+        tone = middle(tones.get(file.id, []))
         if tone and profile not in LUTS and _is_flat(tone):
             flat = "there is so little contrast that it may be log"
             found[flat, camera(file)].append(file.clip)

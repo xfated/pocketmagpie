@@ -101,7 +101,7 @@ def make_proxies(folder: Folder, outing: Outing) -> ProxiesResult:
                 "out with: pmag outings move <clip> ungrouped"
             )
         result = ProxiesResult(
-            made=made, ready=len(files), warnings=colour.warnings(folder, files)
+            made=made, ready=len(files), warnings=colour.warnings(folder, files, {})
         )
         return result, [proxy_path(folder, file) for file in files]
 
