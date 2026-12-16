@@ -9,7 +9,7 @@ from itertools import accumulate, pairwise
 from pathlib import Path
 
 from pocketmagpie import colour
-from pocketmagpie.assemble import Clip, Revision, load_revision
+from pocketmagpie.assemble import TOLERANCE, Clip, Revision, load_revision, slowest
 from pocketmagpie.machines import job, use_approval
 from pocketmagpie.outings import Look, Outing, outing_folder
 from pocketmagpie.presets import Format, decoder, h264, presets
@@ -208,14 +208,27 @@ def _render(
         bitrate = draft.bitrate_mbps
 
     # Counted from the start of the reel, so that rounding never adds up.
-    ends = accumulate((clip.out - clip.in_ for clip in cut.clips), initial=0.0)
+    ends = accumulate((clip.length for clip in cut.clips), initial=0.0)
     counts = [round(b * style.fps) - round(a * style.fps) for a, b in pairwise(ends)]
     segments = []
     for clip, frames in zip(cut.clips, counts, strict=True):
         file = files[clip.file]
+        assert file.video
+        # The format can have been chosen after the cut.
+        if clip.speed < slowest(file.video, style.fps) / TOLERANCE:
+            warnings.append(
+                f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
+                f"of {name}, so some are shown twice."
+            )
         options = [
             *_filters(
-                folder, file, (width, height), style.fps, cut.settings.look, final
+                folder,
+                file,
+                (width, height),
+                style.fps,
+                cut.settings.look,
+                final,
+                clip.speed,
             ),
             # Without B-frames, so that joined segments keep even times.
             *(*h264(bitrate, keyframe_every=round(style.fps * 2)), "-bf", "0"),
@@ -298,13 +311,14 @@ def _filters(
     fps: float,
     look: Look,
     final: bool,
+    speed: float,
 ) -> list[str]:
     width, height = size
     across, down = _crop(file, width / height)
     # Proxies are in normal colour already.
     convert = colour.to_rgb(folder, file) if final else colour.FROM_709
     filters = (
-        f"fps={fps}:start_time=0,crop=iw*{across:.6f}:ih*{down:.6f},"
+        f"setpts=PTS/{speed},fps={fps}:start_time=0,crop=iw*{across:.6f}:ih*{down:.6f},"
         f"zscale=w={width}:h={height}:filter=lanczos,{convert},"
     )
     if look.preset and look.strength:
@@ -352,7 +366,8 @@ def _segment(
         except ToolError:
             # The last picture can stay for seconds, as in a recording of a screen. A
             # jump into that finds no frame, so play the file from its start.
-            late = f":start_time=0,trim=start={start},setpts=PTS-STARTPTS,"
+            slowed = float(start) / clip.speed
+            late = f":start_time=0,trim=start={slowed:.6f},setpts=PTS-STARTPTS,"
             make("-i", source, *(o.replace(":start_time=0,", late, 1) for o in options))
     return output
 

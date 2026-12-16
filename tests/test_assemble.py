@@ -96,10 +96,10 @@ def slot(band, length=2):
     return Slot(start=10, end=10 + length, band=band)
 
 
-def fill(slots, shots, durations, tune=None, letter="a", **settings):
+def fill(slots, shots, durations, tune=None, letter="a", slow=None, **settings):
     found = OutingSettings.model_validate(settings)
     tune = tune or music(["mid"])
-    return engine.fill(slots, shots, durations, found, tune, letter)
+    return engine.fill(slots, shots, durations, found, tune, letter, slow)
 
 
 def test_calm_shots_go_with_quiet_bars():
@@ -230,6 +230,22 @@ def test_heroes_get_the_strong_moments():
     slots[3].end = slots[3].start + 5
     durations["c000"] = 5
     assert places("c008_w01@high", slots=slots) == [1]
+
+
+def test_slow_motion_files_are_slowed_where_you_want_it():
+    shots = [shot("slow", 0.9, 0), shot("mild", 0.1, 0)]
+    found = {"durations": {"slow": 2, "mild": 2}, "slow": {"slow": 0.25}}
+    weights = {"energy": 0}
+    quiet = fill([slot("low", 4)], shots, **found, weights=weights)[0]
+    # A quarter of the footage, around the same moment, also fills a longer slot.
+    assert (quiet.shot, quiet.in_, quiet.out, quiet.speed) == ("slow", 1, 2, 0.25)
+    assert quiet.length == 4
+    assert quiet.why.endswith("slow motion")
+    loud = fill([slot("high")], shots, **found, weights=weights)[0]
+    assert (loud.shot, loud.speed, loud.length) == ("slow", 1, 2)
+    assert "slow motion" not in loud.why
+    both = {"slowmo_in": ["high"], "weights": weights}
+    assert fill([slot("high")], shots, **found, **both)[0].speed == 0.25
 
 
 def test_footage_of_an_excluded_shot_is_avoided():

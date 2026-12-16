@@ -254,7 +254,7 @@ def _cut(folder: Folder, cut: Revision, inputs: str) -> dict[str, Any]:
         "inputs": inputs,
         "alternative": cut.alternative,
         "revision": cut.revision,
-        "length": sum(clip.out - clip.in_ for clip in cut.clips),
+        "length": sum(clip.length for clip in cut.clips),
         "formats": cut.settings.formats or presets(folder).defaults.formats,
         "look": cut.settings.look.preset,
         "vibe": cut.settings.vibe,

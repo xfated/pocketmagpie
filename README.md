@@ -212,7 +212,7 @@ The details:
 - **Moments:** if the middle of a window was shown already, the free footage nearest to it is used. Footage of a shot that you excluded comes last of all. Quality and energy fit count only for the part inside the window. A moment is shown twice only when no free part is long enough.
 - **Hero shots:** the first hero without a chosen moment gets the start of the loudest run, and the second one the end. A hero that can't have its moment goes where it fits best. Heroes get their slots before must-include shots. If one of either has no slot, the cut is refused.
 - The improvement pass compares slots up to 30 apart, so a 3-minute reel with a cut on every beat and 180 shots to choose from takes about 3 s, and with 900 shots about 10 s.
-- Every shot plays at normal speed until there is slow-mo footage (section 8.4).
+- **Slow motion:** a slow-motion file (above 60 fps) plays at its slowest allowed speed (section 8.4) in the bands of `slowmo_in`, and at normal speed elsewhere. Only `edit speed` slows or speeds up other files.
 
 ### 3.4 Revisions and edit commands
 
@@ -236,7 +236,7 @@ Edits change only through commands; nothing rewrites the edit file by hand. The 
 pmag edit swap <outing> 4 c021_w01   replace clip 4 with a shot (pins it)
 pmag edit move <outing> 7 --to 2     reorder
 pmag edit trim <outing> 3 --in +0.5 --out -1beat
-pmag edit speed 5 0.5                rejected if slower than the clip allows (section 8.4)
+pmag edit speed <outing> 5 0.5       rejected if slower than the clip allows (section 8.4)
 pmag edit pace <outing> high "1 beat"  re-pace a band and re-fill its unpinned slots
 pmag edit hero <outing> c014_w02 --at high   or low, mid, end; left out, the app chooses
 pmag edit crop 4 --format reels_vertical --x 0.4
@@ -246,9 +246,10 @@ pmag edit pick <outing> b            switch alternative
 pmag edit undo <outing>  /  redo <outing>
 ```
 
-Each command writes one revision, appends to `history.jsonl` and prints a one-line result. `undo`, `redo` and `pick` go to a revision that is there already. `speed` and `crop` come with the tasks for slow-mo and framing.
+Each command writes one revision, appends to `history.jsonl` and prints a one-line result. `undo`, `redo` and `pick` go to a revision that is there already. `crop` comes with the task for framing.
 
 - A swap keeps the length of the clip. A move keeps the length of every clip. After a trim, the later clips move along, so the reel gets shorter or longer. A trim is in seconds or beats, and ends on a frame.
+- A speed change keeps the length of the clip in the reel, so the clip shows less or more footage around the same moment. Trims are in seconds of the reel. A swap goes back to normal speed.
 - When the reel is cut again, a pinned clip keeps its number, its moment and its exact length. The cuts after it go back to the beat. With fewer slots than before, the last pinned clips move to the end. A clip that is no longer in the outing loses its pin.
 - `edit hero` puts a shot at the front of `hero_shots` and cuts the reel again. To take one out, use `pmag set`.
 - A move isn't a pin: cutting again starts from the rules, so pin the clips that must stay. `make-reel` cuts again only if a setting, the shots or the song changed.
@@ -718,7 +719,8 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
 
 **Slow-mo.**
 - **Verify in M0 (task 4):** whether the 4P writes slow-mo as true high-frame-rate files or as files already slowed to 24/30 fps, and what metadata marks them. The scan rule is written from that finding. **Still open (December 2026):** there is no slow-mo footage from any camera yet. Until there is, the scan relies on the average frame rate only.
-- Rule: the slowest allowed speed is output fps ÷ source fps. A 120 fps clip in a 30 fps output can go down to 0.25×; a 30 fps clip cannot be slowed. Normal speed (1.0×) is always allowed. Compare rates with a small tolerance (about 1%), because measured averages are slightly off, for example 29.99 for 30. `edit speed` and the assembler refuse anything slower.
+- Rule: the slowest allowed speed is output fps ÷ source fps. A 120 fps clip in a 30 fps output can go down to 0.25×; a 30 fps clip cannot be slowed. Normal speed (1.0×) is always allowed. Compare rates with a small tolerance (about 1%), because measured averages are slightly off, for example 29.99 for 30. `edit speed` and the assembler refuse anything slower. The output fps is the highest one among the formats of the outing. If you add a faster format after the cut, the render warns about clips that are now too slow.
+- Drafts come from proxies of at most 60 fps, so a clip slower than 0.5× can look less smooth in a draft than in the final video.
 
 ### 8.5 Song analysis
 
@@ -754,7 +756,7 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
 }
 ```
 
-The outing isn't named, so that renaming it leaves its revisions alone. So far `slot`, `shot`, `file`, `in`, `out`, `why` and `pinned` are written for each clip. `speed`, `crop`, `exposure`, `note` and `formats` come with the tasks that use them.
+The outing isn't named, so that renaming it leaves its revisions alone. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why` and `pinned` are written for each clip. A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `crop`, `exposure`, `note` and `formats` come with the tasks that use them.
 
 Times follow section 8.3. Crops are fractions of the source frame; `source` is `centre`, `auto` (subject framing) or `manual`.
 

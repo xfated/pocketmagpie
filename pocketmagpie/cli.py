@@ -471,7 +471,7 @@ def _parse_settings(changes: list[str]) -> dict[str, Any]:
         if not equals:
             raise UserError(f"{change!r} has no value. Fix: write {change}=<value>")
         value: Any = None if text == "null" else text
-        if key in ("hero_shots", "must_include", "exclude") or (
+        if key in ("hero_shots", "must_include", "exclude", "slowmo_in") or (
             key == "formats" and value
         ):
             value = (value or "").replace(",", " ").split()
@@ -497,13 +497,14 @@ def assemble(
     if dry_run:
         return _print_steps_to_run([chosen.id], ["assemble"], as_json)
     cut = cut_reel(folder, chosen, alternatives=alternatives)
-    length = sum(clip.out - clip.in_ for clip in cut.clips)
+    length = sum(clip.length for clip in cut.clips)
     if as_json:
         counts = {"revision": cut.revision, "clips": len(cut.clips)}
         _print_json({**counts, "length": round(length, 3)})
         return
     for clip in cut.clips:
         times = f"{clip.in_:.2f}-{clip.out:.2f} s"
+        times += f" at {clip.speed:.3g}x" if clip.speed != 1 else ""
         typer.echo(f"{clip.slot:3}  {clip.shot}  {times}  {clip.why}")
     typer.echo(f"Revision {cut.revision}: {len(cut.clips)} clips, {length:.1f} s.")
     if alternatives > 1:
@@ -516,7 +517,7 @@ def _edited(
     folder = active_folder()
     chosen = grouping.load_outings(folder).find(outing)
     cut = edit(folder, chosen, *args)
-    length = round(sum(clip.out - clip.in_ for clip in cut.clips), 3)
+    length = round(sum(clip.length for clip in cut.clips), 3)
     head = {"alternative": cut.alternative, "revision": cut.revision}
     if as_json:
         _print_json({**head, "clips": len(cut.clips), "length": length})
@@ -605,6 +606,17 @@ def edit_look(
     """Change the colours."""
     name = None if preset == "null" else preset
     _edited(outing, as_json, edit.look, name, strength)
+
+
+@edits.command("speed")
+def edit_speed(
+    outing: str,
+    clip: Number,
+    speed: Annotated[float, typer.Argument(help="Such as 0.5 for half speed.")],
+    as_json: Json = False,
+) -> None:
+    """Play a clip slower or faster, and pin it. It keeps its length in the reel."""
+    _edited(outing, as_json, edit.speed, clip, speed)
 
 
 @edits.command("pin")

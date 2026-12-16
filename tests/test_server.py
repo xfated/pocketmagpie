@@ -286,6 +286,7 @@ def test_scan_finds_the_first_outings_and_thumbnails(address, folder):
 def add_cut(folder, revision):
     """Cut the first outing. The shot is its first clip."""
     clip = Clip(slot=1, shot="c001_w01", file="f_1", **{"in": 0.5, "out": 2}, why="")
+    clip.speed = 0.5
     head = Head(alternative="a", revision=revision)
     edits = folder.state / "outings/2027-03-04/edits"
     facts = {"parent": None, "command": "assemble", "clips": [clip]}
@@ -314,7 +315,7 @@ def test_a_request_shows_the_cut_that_it_is_for(address, outings):
     assert asked["outing"]["cut"] == {
         "alternative": "a",
         "revision": 1,
-        "length": 1.5,
+        "length": 3,
         "formats": ["square"],
         "look": "muted_film",
         "vibe": "calm",
@@ -564,7 +565,7 @@ def test_claude_is_answered_in_chrome(address, outings, monkeypatch):
         request(outings)  # The page shows it by itself.
         page.get_by_role("button", name="Look and decide…").click()
         dialog = page.locator("#decide")
-        expect(dialog).to_contain_text("alternative a, revision 1, 1 shot, 1.5 s")
+        expect(dialog).to_contain_text("alternative a, revision 1, 1 shot, 3.0 s")
         expect(dialog).to_contain_text("square")
         add_cut(outings, 2)
         request(outings)

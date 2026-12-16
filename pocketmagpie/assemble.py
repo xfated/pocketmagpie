@@ -20,12 +20,14 @@ from pocketmagpie.outings import (
 )
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import clips
+from pocketmagpie.scan import Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
 
 HISTORY = "history.jsonl"
 SHORTEST = 0.25  # Seconds. A shorter piece of a bar joins its neighbour.
 NEAR = 4  # Seconds. Shots of one clip that are closer than this look the same.
+TOLERANCE = 1.01  # Between frame rates that are meant to be the same.
 REACH = 30  # Slots. Shots further apart aren't swapped, which keeps long reels fast.
 
 type Letter = Literal["a", "b", "c"]
@@ -40,8 +42,14 @@ class Clip(State):
     file: str
     in_: float = Field(alias="in")
     out: float
+    speed: float = Field(default=1, gt=0)
     why: str
     pinned: bool = False  # Then cutting again keeps it as it is.
+
+    @property
+    def length(self) -> float:
+        """The seconds of the reel that it fills."""
+        return (self.out - self.in_) / self.speed
 
 
 class Slot(State):
@@ -117,6 +125,20 @@ def same_cut(old: OutingSettings, new: OutingSettings) -> bool:
     return old.model_dump(**kept) == new.model_dump(**kept)
 
 
+def slowest(video: Video, fps: float) -> float:
+    """The slowest speed that still has a new picture in every frame of the reel."""
+    speed = fps / video.fps
+    return speed if speed < 1 / TOLERANCE else 1  # Rates are measured a little off.
+
+
+def output_fps(folder: Folder, settings: OutingSettings) -> float:
+    """The highest frame rate among the formats of the outing."""
+    found = presets(folder)
+    names = settings.formats or found.defaults.formats
+    known = [found.formats[name].fps for name in names if name in found.formats]
+    return max(known, default=found.defaults.fps)
+
+
 def assemble_step(folder: Folder, outing: Outing) -> Step:
     place = outing_folder(folder, outing)
 
@@ -129,8 +151,9 @@ def assemble_step(folder: Folder, outing: Outing) -> Step:
             else "missing"
             for path in paths
         }
-        fps = str(presets(folder).defaults.fps)
-        return found | _setting_inputs(outing_settings(folder, outing)) | {"fps": fps}
+        settings = outing_settings(folder, outing)
+        fps = f"{presets(folder).defaults.fps} {output_fps(folder, settings)}"
+        return found | _setting_inputs(settings) | {"fps": fps}
 
     return Step("assemble", place / "stamps", inputs)
 
@@ -206,7 +229,13 @@ def assemble(
         place = outing_folder(folder, outing)
         found = load_shots(folder, outing)
         settings = outing_settings(folder, outing)
-        here = {file.id for file in clips(folder, outing)}
+        here = {file.id: file for file in clips(folder, outing)}
+        output = output_fps(folder, settings)
+        slow = {
+            id: slowest(file.video, output)
+            for id, file in here.items()
+            if file.video and file.video.slow_motion
+        }
         lengths = {id: length for id, length in found.lengths.items() if id in here}
         head = place / "edits/head.json"
         old = last_revision(folder, outing)
@@ -242,7 +271,7 @@ def assemble(
                     if numbers
                     else None
                 )
-            chosen = fill(slots, found.shots, lengths, settings, song, letter)
+            chosen = fill(slots, found.shots, lengths, settings, song, letter, slow)
             new = add_revision(
                 folder, outing, before, command, chosen, letter, letter == current
             )
@@ -339,12 +368,12 @@ def keep_pinned(slots: list[Slot], pinned: list[Clip], longest: float) -> list[S
     now, end = slots[0].start, slots[-1].end
     found: list[Slot] = []
     while True:
-        free = end - now - sum(clip.out - clip.in_ for clip in waiting)
+        free = end - now - sum(clip.length for clip in waiting)
         band = next((slot.band for slot in slots if slot.end > now), slots[-1].band)
         clip = None
         if waiting and (waiting[0].slot == len(found) + 1 or free < SHORTEST):
             clip = waiting.pop(0)
-            length = clip.out - clip.in_
+            length = clip.length
         elif free < SHORTEST:
             return found
         else:
@@ -405,7 +434,9 @@ class _Reel:
         durations: dict[str, float],
         settings: OutingSettings,
         letter: Letter,
+        slow: dict[str, float],
     ) -> None:
+        self.slow = slow
         self.slots, self.durations, self.settings = slots, durations, settings
         usable = _usable(shots, durations, settings)
         self.unwanted = [shot for shot in shots if shot not in usable]
@@ -439,10 +470,14 @@ class _Reel:
             if place.file == file and place.number not in without
         ]
 
+    def speed(self, number: int, file: str) -> float:
+        slowed = self.slots[number].band in self.settings.slowmo_in
+        return self.slow.get(file, 1) if slowed else 1
+
     def place(self, number: int, shot: Shot, shown: list[_Place]) -> _Place | None:
         """The part of the shot's clip to show, or none if the clip is too short."""
         slot, weights = self.slots[number], self.settings.weights
-        length = slot.end - slot.start
+        length = (slot.end - slot.start) * self.speed(number, shot.file)
         room = self.durations[shot.file] - length
         if room < 0:
             return None
@@ -523,14 +558,17 @@ def fill(
     settings: OutingSettings,
     song: Song,
     letter: Letter = "a",
+    slow: dict[str, float] | None = None,
 ) -> list[Clip]:
     """Choose a shot for each slot: first the ones you asked for, then the best.
+
+    `slow` has the speed of the slow-motion files.
 
     A moment of a clip is shown again only when nothing new is long enough.
     """
     heroes = dict(hero.partition("@")[::2] for hero in settings.hero_shots)
     wanted = _wanted(settings)
-    reel = _Reel(slots, shots, durations, settings, letter)
+    reel = _Reel(slots, shots, durations, settings, letter, slow or {})
     shots = _usable(shots, durations, settings)
     pinned = {slot.pinned.shot for slot in slots if slot.pinned}
     waiting = {s.id: s for s in shots if s.id in wanted and s.id not in pinned}
@@ -613,7 +651,10 @@ def _clip(reel: _Reel, number: int, heroes: dict[str, str]) -> Clip:
     reasons.append(f"{suits:.0%} fit for a {slot.band}-energy part")
     if others := len(reel.shown(shot.file, number)):
         reasons.append(f"1 of {others + 1} shots from this clip")
-    times: dict[str, Any] = {"in": place.in_, "out": place.out}
+    speed = reel.speed(number, shot.file)
+    if speed < 1:
+        reasons.append("slow motion")
+    times: dict[str, Any] = {"in": place.in_, "out": place.out, "speed": speed}
     return Clip(
         slot=number + 1,
         shot=shot.id,
