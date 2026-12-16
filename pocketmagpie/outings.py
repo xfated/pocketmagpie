@@ -21,9 +21,12 @@ from pocketmagpie.scan import File, library
 from pocketmagpie.state import (
     NAME_PATTERN,
     Folder,
+    Note,
+    Notes,
     State,
     Step,
     UserError,
+    actor,
     fingerprint,
     folder_settings,
     locked,
@@ -79,7 +82,7 @@ class Outings(State):
         exact = [outing for outing in found if outing.id == name]
         if len(exact or found) != 1:
             ids = ", ".join(outing.id for outing in found or self.outings)
-            raise UserError(f"No single outing matches {name!r}. Choose from: {ids}")
+            raise UserError(f"No single outing matches that name. Choose from: {ids}")
         return (exact or found)[0]
 
 
@@ -455,3 +458,71 @@ def _free_id(wanted: str, used: set[str]) -> str:
 def _slug(label: str) -> str:
     plain = unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-") or "outing"
+
+
+NOTE_LENGTH = 1500
+
+
+def _notes(folder: Folder) -> Notes:
+    path = folder.state / "notes.json"
+    return Notes.load(path) if path.exists() else Notes()
+
+
+def clip_notes(
+    folder: Folder, outing: Outing | None = None, *, missing: bool
+) -> list[dict[str, Any]]:
+    """The clips of an outing, or of all outings, each with its length and note."""
+    outings = [outing] if outing else load_outings(folder).outings
+    ids = {entry.id for each in outings for entry in each.files}
+    notes = _notes(folder).notes
+    rows = [
+        {
+            "clip": file.clip,
+            "length": round(file.video.duration, 2),
+            "note": notes[file.id].text if file.id in notes else None,
+        }
+        for file in library(folder).files
+        if file.id in ids and file.video and not file.missing
+    ]
+    return [row for row in rows if row["note"] is None or not missing]
+
+
+# Notes never say where a clip was filmed. Two long decimal numbers (3 or more decimals)
+# with up to 4 separators between them, such as `41.40338, 2.17403` or `-33.9 and
+# 151.2093`, are refused. So are a degree sign and a compass letter next to a number.
+# Words or units between the numbers (`1.2345 s to 2.5000 s`) make them two measurements.
+_NUMBERS = r"[-+]?\d+[.,]\d{3,}(?:[\s,;:/|\\\-_\u2010\u2011\u2013\u2014\u2212\uff0c&]|and){1,4}[-+]?\d+[.,]\d{3,}"
+_PLACES = {
+    "a degree sign": r"[°º˚]",
+    "a compass letter next to a number": r"\b[NSEW]\s?\d|\d\s?[NSEW]\b",
+    "two long decimal numbers": _NUMBERS,
+    "lat or lon before a long decimal number": (
+        r"(?i)\b(?:lat|lng|long?|latitude|longitude)\b\.?[\s:=]{0,2}[-+]?\d+[.,]\d{3,}"
+    ),
+}
+
+
+def set_note(folder: Folder, clip: str, text: str) -> Note:
+    """Keep what was seen in a clip, in place of an older note."""
+    text = text.strip()
+    files = {f.clip: f for f in library(folder).files if f.clip}
+    if clip not in files:
+        # The text may be here by mistake, so a word that isn't a clip id isn't echoed.
+        what = clip if re.fullmatch(r"c\d+", clip) else "That"
+        raise UserError(f"{what} isn't a clip. Fix: pick one of {', '.join(files)}")
+    if not 0 < len(text) <= NOTE_LENGTH:
+        raise UserError(f"A note has 1 to {NOTE_LENGTH:,} characters.")
+    if any(unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") for char in text):
+        raise UserError("A note is one paragraph of visible text, without line breaks.")
+    for rule, pattern in _PLACES.items():
+        if re.search(pattern, text):
+            raise UserError(
+                f"Notes never say where a clip was filmed, and this has {rule}. "
+                "Fix: describe what is seen instead"
+            )
+    made = Note(text=text, actor=actor(), at=datetime.now().astimezone())
+    with locked(folder.state / "stamps/notes.lock"):
+        notes = _notes(folder)
+        notes.notes[files[clip].id] = made
+        notes.save(folder.state / "notes.json")
+    return made

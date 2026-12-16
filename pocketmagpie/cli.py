@@ -1,6 +1,7 @@
 """The `pmag` command."""
 
 import json
+import re
 import secrets
 import shlex
 from collections.abc import Callable
@@ -19,6 +20,7 @@ from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.machines import answer
+from pocketmagpie.outings import clip_notes, set_note
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
 from pocketmagpie.proxies import ProxiesResult, clips, make_proxies
 from pocketmagpie.render import Rendered
@@ -40,6 +42,33 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import open_in_chrome
 
+_KNOWN = {"notes", "set", "list", "--json", "--missing", "--"}
+
+
+def _redacts(args: list[str], commands: list[str]) -> bool:
+    """Whether the log keeps only known words: with `notes`, or a command not known."""
+    first = (args[1:2] if args[:1] == ["--"] else args[:1]) or [
+        ""
+    ]  # As Click reads it.
+    return "notes" in args or first[0] not in commands
+
+
+def _logged(args: list[str], commands: list[str]) -> str:
+    """The command for the log. Only words that are known, when it may have a note."""
+    if not _redacts(args, commands):
+        return shlex.join(args)
+    try:
+        ids = {each.id for each in grouping.load_outings(active_folder()).outings}
+    except (UserError, OSError):
+        ids = set()
+    kept: list[str] = []
+    for arg in args:
+        if arg in _KNOWN or arg in ids or re.fullmatch(r"c\d+", arg):
+            kept.append(arg)
+        elif "<text>" not in kept:
+            kept.append("<text>")
+    return shlex.join(kept).replace("'<text>'", "<text>")
+
 
 class Commands(TyperGroup):
     """Logs each command, and prints a problem that the user can fix as one line."""
@@ -52,11 +81,29 @@ class Commands(TyperGroup):
         if "--help" in takewhile(lambda arg: arg != "--", ctx.obj):
             return super().invoke(ctx)
         try:
-            with recorded(shlex.join(ctx.obj)):
-                return super().invoke(ctx)
+            with recorded(_logged(ctx.obj, ctx.command.list_commands(ctx))):
+                try:
+                    return super().invoke(ctx)
+                except typer.TyperException as error:
+                    if not _redacts(ctx.obj, ctx.command.list_commands(ctx)):
+                        raise
+                    # Its message could have the text of the note.
+                    raise UserError(
+                        "That isn't `notes [list] <outing>` or `notes set <clip> <text>`. "
+                        "Fix: quote the text, and put -- before text that starts with -"
+                    ) from error
         except (UserError, OSError) as error:
             typer.echo(error, err=True)
             raise typer.Exit(getattr(error, "code", 1)) from None
+
+
+class ListByDefault(TyperGroup):
+    """`notes <outing>` means `notes list <outing>`."""
+
+    def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
+        if not {"set", "list", "--help"} & set(args[:1]):
+            args = ["list", *args]
+        return super().parse_args(ctx, args)
 
 
 app = typer.Typer(cls=Commands, no_args_is_help=True)
@@ -68,6 +115,8 @@ luts = typer.Typer(
     invoke_without_command=True, help="Your own LUTs: looks and conversions."
 )
 app.add_typer(luts, name="luts")
+notes = typer.Typer(cls=ListByDefault, help="What was seen in each clip.")
+app.add_typer(notes, name="notes")
 edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
 app.add_typer(edits, name="edit")
 
@@ -998,6 +1047,46 @@ def add_lut(
         else "pmag set-folder colour_profiles.<camera>="
     )
     typer.echo(f"Added {made.stem} as a {kind} in {shown}. To use it: {use}{made.stem}")
+
+
+@notes.command("list")
+def list_notes(
+    outing: Annotated[
+        str, typer.Argument(help="Can be left out when there is only one.")
+    ] = "",
+    missing: Annotated[
+        bool, typer.Option("--missing", help="Only the clips without a note.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Show each clip of an outing with its length and note."""
+    folder = active_folder()
+    chosen = grouping.load_outings(folder).find(outing)
+    rows = clip_notes(folder, chosen, missing=missing)
+    if as_json:
+        typer.echo(json.dumps({"clips": rows}))
+    else:
+        for row in rows:
+            typer.echo(f"{row['clip']}  {row['length']:g} s  {row['note'] or '-'}")
+
+
+@notes.command("set")
+def set_clip_note(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    text: Annotated[
+        str, typer.Argument(help="One paragraph of 1 to 1,500 characters.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Keep what was seen in a clip, in place of its old note.
+
+    A text that starts with `-` goes after `--`.
+    """
+    made = set_note(active_folder(), clip, text)
+    if as_json:
+        _print_json({"clip": clip, "at": made.at.isoformat()})
+    else:
+        typer.echo(f"Noted {clip}.")
 
 
 @models.command()

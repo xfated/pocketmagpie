@@ -140,7 +140,7 @@ Every feature has a command, and Claude and you use the same ones. The app has c
 | --- | --- | --- |
 | Scan | File ids, metadata, camera, slow-mo, exact duplicates; *later:* near-duplicate linking (4P original and Mimo copy) | Ignore a duplicate |
 | Frame sheets | Stills of one clip or a part of it, each with its time, plus what was measured in each second | Clip, part, how many |
-| Clip notes (*MVP*) | Keeps what Claude saw in each clip, until the clip changes | The words |
+| Clip notes | Keeps what Claude saw in each clip, once, until the clip changes. Refuses places, coordinates and line breaks | The words |
 | Pitches (*MVP*) | Checks and keeps each idea with its storyboard, and adds the stills (section 3.11) | Everything creative |
 | Effects (*MVP*) | One building block each (section 3.10). Text comes first | Which, where and how |
 | Comments (*MVP*) | Keeps your comments with their moment and revision (section 3.11) | The words |
@@ -290,7 +290,7 @@ This table is the single source for command names; the editor kit's command refe
 | Command | Does |
 | --- | --- |
 | `pmag open <path>` / `active` | Set or show the active folder |
-| `pmag status` | Short summary of the active folder: per-outing step statuses (section 3.9), latest revisions, pending approvals, next command |
+| `pmag status` | Short summary of the active folder: per-outing step statuses (section 3.9), latest revisions, pending approvals, `clips_without_notes` (`null` when `notes.json` can't be read; `pmag notes` gives the fix), next command |
 | `pmag why <outing> <step>` | Explain a step's status: which input changed, when and by whom |
 | `pmag scan` | Index files; update paths of moved files |
 | `pmag outings [--gap 3]` | Propose groupings (writes `outings.json` only if none exists or with `--regroup --yes`) |
@@ -303,6 +303,8 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag song <outing> [<file>] [--downbeat-offset 0]` | Copy the song into the outing (or extract it, if the file is a video) and analyse it |
 | `pmag shots <outing> [--top 20] [--filter …]` | Compact shot list |
 | `pmag contact-sheet <outing> [--top 20 \| --draft]` | Make one numbered thumbnail image; prints its path |
+| `pmag notes [<outing>] [--missing]` | Every clip of the outing (it can be left out when there is only one) with its name, length and note, or `null`. `--missing` shows only the clips without a note. The `--json` list is never cut, because a director works through all of it |
+| `pmag notes set <clip> "<text>"` | Keep what was seen in a clip, in place of its old note. One paragraph of 1 to 1,500 characters. It refuses line breaks, control characters, `°`, a compass letter (N, S, E, W) next to a number, and two numbers with 3 or more decimals up to 4 separators apart (`41.403, 2.174`), because notes never say where a clip was filmed; the refusal names which rule tripped. Any parse error under `pmag notes` gives a fixed message, and the log has `<text>` for words it doesn't know. This is a guard, not a promise: the editor's rules say it in words too |
 | `pmag frames <outing> <clip> [--start s] [--end s] [--count 12]` | Make one image of stills of a clip, or of a part of it, each with its time, and give what was measured in those seconds. A short part with many stills shows camera movement and shake |
 | `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat" ratings.c014_w02=5`, or show them. `null` clears a setting, and commas separate shots and formats. If there is a cut, this makes a new revision. A change of the look, the formats, the framing or the fade-out keeps the clips; other changes cut the reel again. If the cut fails, the old settings stay. With `--dry-run`, it shows what they would become |
 | `pmag set-folder [key=value …]` | The same for the folder, such as `clock_offsets.<camera>=-1 colour_profiles.<camera>=dlog presets.defaults.formats=square` |
@@ -321,7 +323,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag chat` | Start an editor session (section 4.4) |
 | `pmag app [--port 4747]` | Start the UI |
 
-**To come with the MVP** (names may change): `pmag notes`, `pitch`, `build`, `effects`, `fonts`, `edit grade`, `luts` and `comments`.
+**To come with the MVP** (names may change): `pitch`, `build`, `effects`, `fonts`, `edit grade`, `luts` and `comments`.
 
 The command is `pmag` (short for PocketMagpie); `pocketmagpie` works too.
 
@@ -365,6 +367,7 @@ Every button calls the same engine as the terminal commands, and every action is
     folder.json                     presets, per-camera clock offsets and colour profiles
     library.json                    every file: id, path, camera, time, size, rotation, fps, timing facts
     outings.json                    outings as lists of file ids and paths (section 2.3)
+    notes.json                      what Claude saw in each clip, by file id. A changed clip has a new id, so no note; old notes stay
     outings/<outing>/
       outing.json                   settings (section 3.2)
       shots.json                    candidate shots with scores and subject boxes
@@ -373,7 +376,6 @@ Every button calls the same engine as the terminal commands, and every action is
       edits/<alt>/r0001.json …      revisions; edits/head.json
       jobs.jsonl                    states of its renders
       history.jsonl                 every edit command applied
-      notes.json                    what Claude saw in each clip (MVP)
       pitches/                      ideas with their storyboards (MVP)
       comments.jsonl                your comments on drafts (MVP)
       stamps/<step>.json            input hashes and result of each step's last run (section 3.9)
