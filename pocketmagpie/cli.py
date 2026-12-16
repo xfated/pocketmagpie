@@ -12,7 +12,7 @@ from typing import Annotated, Any
 import typer
 from typer.core import TyperGroup
 
-from pocketmagpie import edit, pipeline
+from pocketmagpie import colour, edit, pipeline
 from pocketmagpie import outings as grouping
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
@@ -20,7 +20,7 @@ from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.machines import answer
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
-from pocketmagpie.proxies import ProxiesResult, make_proxies
+from pocketmagpie.proxies import ProxiesResult, clips, make_proxies
 from pocketmagpie.render import Rendered
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.sheets import contact_sheet as make_sheet
@@ -369,7 +369,9 @@ def analyse(outing: str, dry_run: DryRun = False, as_json: Json = False) -> None
     chosen = grouping.load_outings(folder).find(outing)
     if dry_run:
         return _print_steps_to_run([chosen.id], ["analyse"], as_json)
-    _print_shots(find_shots(folder, chosen).shots[:20], as_json)
+    found = find_shots(folder, chosen)
+    warnings = colour.warnings(folder, clips(folder, chosen), found.tones)
+    _print_shots(found.shots[:20], as_json, warnings)
 
 
 @app.command()
@@ -384,10 +386,15 @@ def shots(
     _print_shots(load_shots(folder, chosen).shots[:top], as_json)
 
 
-def _print_shots(shots: list[Shot], as_json: bool) -> None:
+def _print_shots(
+    shots: list[Shot], as_json: bool, warnings: list[str] | None = None
+) -> None:
     if as_json:
-        _print_json({"shots": [shot.model_dump() for shot in shots]})
+        shown = {"shots": [shot.model_dump() for shot in shots]}
+        _print_json(shown if warnings is None else shown | {"warnings": warnings})
         return
+    for warning in warnings or []:
+        typer.echo(warning)
     for shot in shots:
         scores = " ".join(f"{k} {v:.2f}" for k, v in shot.scores.model_dump().items())
         typer.echo(
@@ -471,23 +478,24 @@ def set_folder(
         list[str] | None,
         typer.Argument(
             metavar="[key=value]...",
-            help="Such as clock_offsets.<camera>=-1 presets.defaults.formats=square. "
+            help="Such as clock_offsets.<camera>=-1 colour_profiles.<camera>=dlog "
+            "presets.defaults.formats=square. "
             "null clears a setting. Shows the settings, if left out.",
         ),
     ] = None,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Change the settings of the folder: camera clocks and presets."""
+    """Change the settings of the folder: camera clocks and colours, and presets."""
     folder = active_folder()
     found = change_folder(
         folder, parse_changes(changes or []), save=bool(changes) and not dry_run
     )
-    used = presets(folder, found).model_dump()
+    used = found.model_dump() | {"presets": presets(folder, found).model_dump()}
     if as_json:
-        _print_json({"clock_offsets": found.clock_offsets, "presets": used})
+        _print_json(used)
         return
-    _print_settings({"clock_offsets": found.clock_offsets, "presets": used})
+    _print_settings(used)
 
 
 def _print_settings(settings: dict[str, Any], place: str = "") -> None:

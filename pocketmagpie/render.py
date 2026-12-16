@@ -231,6 +231,7 @@ def _render(
                 cut.settings.look,
                 final,
                 clip.speed,
+                clip.gamma,
             ),
             # Without B-frames, so that joined segments keep even times.
             *(*h264(bitrate, keyframe_every=round(style.fps * 2)), "-bf", "0"),
@@ -312,6 +313,7 @@ def _filters(
     look: Look,
     final: bool,
     speed: float,
+    gamma: colour.Gamma | None = None,
 ) -> list[str]:
     width, height = size
     left, top, across, down = part
@@ -326,6 +328,8 @@ def _filters(
         f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
         f"zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,{convert},"
     )
+    if gamma:
+        filters += colour.curves(gamma)
     if look.preset and look.strength:
         lut = colour.quote(LOOKS / f"{look.preset}.cube")
         filters += (

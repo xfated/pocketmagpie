@@ -11,7 +11,8 @@ from typing import Any, Literal, NamedTuple, get_args
 import numpy as np
 from pydantic import AwareDatetime, Field
 
-from pocketmagpie.analyse import Shot, Shots, load_shots
+from pocketmagpie.analyse import Shot, load_shots
+from pocketmagpie.colour import Gamma, match, middle
 from pocketmagpie.framing import Box, Crop, main_subject
 from pocketmagpie.outings import (
     Outing,
@@ -49,6 +50,7 @@ class Clip(State):
     pinned: bool = False  # Then cutting again keeps it as it is.
     subject: Box | None = None  # What automatic crops show.
     crops: dict[str, Crop] = Field(default_factory=dict)  # Yours, for each format.
+    gamma: Gamma | None = None  # Brings its colours closer to the other clips.
 
     @property
     def length(self) -> float:
@@ -129,6 +131,7 @@ def same_cut(old: OutingSettings, new: OutingSettings) -> bool:
             "look": True,
             "formats": True,
             "framing": True,
+            "colour_match": True,
             "song": {"fade_out"},
         },
     }
@@ -189,8 +192,14 @@ def add_revision(
     # A change of the look, for example, works without the shots.
     if (outing_folder(folder, outing) / "shots.json").exists():
         shots = load_shots(folder, outing)
+        # Each file counts once, also a long one.
+        goal = middle(tone for tones in shots.tones.values() if (tone := middle(tones)))
         for clip in clips:
-            clip.subject = _subject(clip, shots)
+            clip.subject = main_subject(_seconds(shots.subjects, clip))
+            mine = middle(_seconds(shots.tones, clip))
+            clip.gamma = (
+                match(mine, goal, settings.colour_match) if mine and goal else None
+            )
     if old and (old.clips, old.settings) == (clips, settings):
         return old
     alternative = old.alternative if old else alternative
@@ -210,11 +219,12 @@ def add_revision(
     return new
 
 
-def _subject(clip: Clip, shots: Shots) -> Box | None:
-    seconds = shots.subjects.get(clip.file, [])
+def _seconds[T](found: dict[str, list[T]], clip: Clip) -> list[T]:
+    """What was found in the seconds that this clip shows."""
+    seconds = found.get(clip.file, [])
     # Times were rounded, and a last part-second has no picture of its own.
     first = min(int(clip.in_ + 1e-4), len(seconds) - 1)
-    return main_subject(seconds[first : ceil(clip.out - 1e-4)])
+    return seconds[first : ceil(clip.out - 1e-4)]
 
 
 def note_edit(folder: Folder, outing: Outing, new: Revision, command: str) -> None:

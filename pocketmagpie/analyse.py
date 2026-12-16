@@ -9,6 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
+from pocketmagpie.colour import Tone, measure_tone
 from pocketmagpie.framing import Subject, find_subjects
 from pocketmagpie.outings import Outing, outing_folder
 from pocketmagpie.presets import fit
@@ -19,7 +20,7 @@ from pocketmagpie.tools import ToolError, run_tool
 
 Frames = NDArray[np.uint8]
 
-VERSION = 4  # Raise it when the measuring changes, so that clips are measured again.
+VERSION = 5  # Raise it when the measuring changes, so that clips are measured again.
 FPS = 10  # About how many frames of each second to measure.
 LONG_EDGE = 320
 SUBJECT_EDGE = 640  # Small people are missed in smaller pictures.
@@ -48,6 +49,7 @@ class Features(State):
     seconds: list[Scores] = Field(min_length=1)
     length: float  # Of the proxy, which is shorter if the clip was cut off.
     subjects: list[list[Subject]]  # What a picture of each second shows.
+    tones: list[Tone]  # The same for its light and colour.
 
 
 class Shot(State):
@@ -68,6 +70,7 @@ class Shots(State):
     lengths: dict[str, float]  # How many seconds of each file can be played.
     # What each second of a file shows, because a clip can be moved within its file.
     subjects: dict[str, list[list[Subject]]] = Field(default_factory=dict)
+    tones: dict[str, list[Tone]] = Field(default_factory=dict)
 
 
 def load_shots(folder: Folder, outing: Outing) -> Shots:
@@ -99,6 +102,7 @@ def analyse(folder: Folder, outing: Outing) -> Shots:
                 if file.video
             },
             subjects={file.id: features.subjects for file, features in measured},
+            tones={file.id: features.tones for file, features in measured},
         )
         path = outing_folder(folder, outing) / "shots.json"
         shots.save(path)
@@ -193,7 +197,7 @@ def _features(folder: Folder, file: File) -> Features:
     fps = rate / step
     try:
         seconds = [measure(frames, fps) for frames in _seconds(proxy, file, step, fps)]
-        subjects = [find_subjects(picture) for picture in _pictures(proxy, file)]
+        seen = [(find_subjects(p), measure_tone(p)) for p in _pictures(proxy, file)]
         show = ["-select_streams", "v:0", "-show_entries", "stream=duration"]
         length = float(run_tool("ffprobe", *show, "-of", "csv=p=0", proxy))
     except ToolError as error:
@@ -201,7 +205,8 @@ def _features(folder: Folder, file: File) -> Features:
             f"The proxy of {file.clip} is damaged ({error}). Fix: delete {proxy}, "
             "then: pmag proxies"
         ) from None
-    features = Features(seconds=seconds, length=length, subjects=subjects)
+    subjects, tones = [each[0] for each in seen], [each[1] for each in seen]
+    features = Features(seconds=seconds, length=length, subjects=subjects, tones=tones)
     features.save(path)
     return features
 

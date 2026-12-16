@@ -399,7 +399,9 @@ def test_one_command_makes_a_reel_and_changes_no_original(tmp_path, monkeypatch)
     tiny = {"long_edge": 160}
     formats = {"reels_vertical": tiny, "square": tiny, "feed_portrait": tiny}
     small = {"proxy": tiny, "draft": tiny, "formats": formats}
-    FolderSettings(presets=small).save(folder.state / "folder.json")
+    wrong = {"unknown": "hdr"}  # The files say that their colour is normal.
+    settings = FolderSettings(presets=small, colour_profiles=wrong)
+    settings.save(folder.state / "folder.json")
     grid = [n / 2 for n in range(1, 32)]
     runs = []
     monkeypatch.setattr(
@@ -423,6 +425,7 @@ def test_one_command_makes_a_reel_and_changes_no_original(tmp_path, monkeypatch)
     assert len(before) == 4
     tune = trip / "day one/clicks.flac"
     made = pmag("make-reel", "--song", tune, "--length", 3)
+    assert any("its camera is set to hdr" in warning for warning in made["warnings"])
     assert pmag("make-reel", "--song", tune) == made
     assert len(runs) == 1  # The same song isn't analysed again.
     assert pipeline.status(folder).next is None
