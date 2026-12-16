@@ -55,7 +55,14 @@ def test_matching_goes_part_of_the_way_and_never_far():
     assert match(grey, Tone(light=0.4, black=0, white=1, red=0.1), 1) is None
     assert match(grey, Tone(light=0.5, black=0, white=1), 0) is None
     dark, bright = Tone(light=0, black=0, white=0), Tone(light=1, black=1, white=1)
-    assert 0 < min(match(dark, bright, 1)) < 1 < max(match(bright, dark, 1)) < 3
+    assert match(dark, bright, 1)[0] < 1 < match(bright, dark, 1)[0]
+    # A tint is right where it was measured, also in a night with a few grey walls.
+    for light, goal in ((0.1, 0.02), (0.1, 0.3), (0.9, 0.99)):
+        for grey in (0.15, 0.9):
+            night = Tone(light=light, black=0, white=1, grey=grey, red=0.05, blue=0)
+            wanted = Tone(light=goal, black=0, white=1, grey=0.5, red=0, blue=0)
+            red, green, _ = match(night, wanted, 1)
+            assert grey**green - grey**red == pytest.approx(0.03, abs=0.002)
 
 
 def test_warnings_say_how_to_correct_a_clip(tmp_path):

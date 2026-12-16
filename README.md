@@ -792,7 +792,7 @@ Colour profiles are declared, not guessed.
    - D-Log or D-Log 2 → DJI's Rec.709 LUT (`lut3d`).
    - HLG or Dolby Vision (iPhone defaults) → tone-map to Rec.709 (`zscale` + `tonemap`).
    - Normal colour → nothing.
-4. Automatic matching: light and white balance go `colour_match` of the way (0 to 1, half by default) to the outing's median, where each file counts once. The most is 0.08 for light and 0.03 for a tint, out of 1, so a night stays a night. White balance is measured in the nearly grey parts, so a blue sea is no tint. It is one gamma curve for each channel, which leaves black and white alone. It is measured on the proxies and kept as `gamma` in the revision, so drafts and finals match.
+4. Automatic matching: light and white balance go `colour_match` of the way (0 to 1, half by default) to the outing's median, where each file counts once. The most is 0.08 for light and 0.03 for a tint, out of 1, so a night stays a night. White balance is measured in the nearly grey parts and corrected for how light those are, so a blue sea is no tint. It is one gamma curve for each channel, which leaves black and white alone. It is measured on the proxies and kept as `gamma` in the revision, so drafts and finals match.
 5. *(MVP)* Grade, for the whole reel and for single clips: exposure, contrast, highlights, shadows, white balance, tint, saturation.
 6. Look: the creative LUT mixed in at `strength`, because `lut3d` has no strength setting.
 7. Convert to the output pixel format, tagged as BT.709 (primaries, transfer and matrix), so QuickTime and phones show the right gamma. `zscale` sets the tags and the encoder copies them.

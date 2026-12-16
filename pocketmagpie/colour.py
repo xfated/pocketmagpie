@@ -35,7 +35,9 @@ class Tone(State):
     light: float
     black: float  # The darkest and the brightest part.
     white: float
-    # How much more red and blue than green the nearly grey parts are, if it has some.
+    # How light the nearly grey parts are, if it has some, and how much more red and
+    # blue than green they are.
+    grey: float | None = None
     red: float | None = None
     blue: float | None = None
 
@@ -52,6 +54,7 @@ def measure_tone(picture: NDArray[np.uint8]) -> Tone:
         "white": np.percentile(light, 99),
     }
     if len(grey) > len(rgb) / 20:
+        values["grey"] = np.median(grey[:, 1])
         values["red"] = np.median(grey[:, 0] - grey[:, 1])
         values["blue"] = np.median(grey[:, 2] - grey[:, 1])
     return Tone(**{name: round(float(value), 3) for name, value in values.items()})
@@ -77,13 +80,18 @@ def match(mine: Tone, goal: Tone, strength: float) -> Gamma | None:
 
     # Curves can't move black and white, so stay away from them.
     light = max(0.1, min(0.9, mine.light))
-    new = light + step(goal.light, mine.light, MOST_LIGHT)
+    new = max(0.1, min(0.9, light + step(goal.light, light, MOST_LIGHT)))
+    power = log(new) / log(light)
     tints = (
         step(goal.red, mine.red, MOST_TINT),
         0,
         step(goal.blue, mine.blue, MOST_TINT),
     )
-    red, green, blue = (round(log(new + tint) / log(light), 3) for tint in tints)
+    # A tint is as large as it was measured only where the greys are.
+    grey = (mine.grey or light) ** power
+    red, green, blue = (
+        round(power * log(grey + tint) / log(grey), 3) for tint in tints
+    )
     return None if red == green == blue == 1 else (red, green, blue)
 
 
