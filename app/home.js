@@ -131,7 +131,7 @@ function requestCard(request) {
 function allowedCard({ id, command, revision }) {
   const takeBack = async () => {
     const change = { folder: shownFolder(), id, approve: false };
-    if (await askAndWait("/api/approvals", change)) say("Taken back. Claude can't render this cut now.");
+    if (await askAndWait("/api/approvals", change)) say("Taken back. Claude can't ask again for the same cut.");
   };
   return el(
     "section",

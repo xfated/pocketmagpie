@@ -140,8 +140,8 @@ def answer(folder: Folder, id: str, *, approve: bool) -> Approval:
             if request.id == id:
                 if request.state == "used":
                     raise UserError(
-                        f"The render that {id} allowed has started already. Fix: to "
-                        "stop it, press Ctrl+C where it runs"
+                        f"{id} was used already, because its render has started. Fix: "
+                        "if it still runs, stop it with Ctrl+C there"
                     )
                 request = request.move(APPROVAL, "approved" if approve else "declined")
                 return request.write(folder.state / "approvals.jsonl")
