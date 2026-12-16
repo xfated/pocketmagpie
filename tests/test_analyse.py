@@ -75,6 +75,7 @@ def features(*values):
             Scores(steadiness=v, sharpness=v, exposure=v, motion=0) for v in values
         ],
         length=len(values),
+        subjects=[],
     )
 
 
@@ -135,6 +136,8 @@ def test_clips_are_measured_once(folder, monkeypatch):
         (folder.state / "cache/features").iterdir(), key=lambda p: -p.stat().st_size
     )
     assert len(Features.load(long).seconds) == 4
+    seen = analyse.load_shots(folder, pipeline.load_outings(folder).outings[0])
+    assert sorted(map(len, seen.subjects.values())) == [1, 4]
     assert pipeline.status(folder).next == "pmag song day <file>"
 
     monkeypatch.setattr(analyse, "measure", lambda *_: pytest.fail("measured again"))

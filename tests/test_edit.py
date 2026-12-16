@@ -5,8 +5,9 @@ from typer.testing import CliRunner
 
 from pocketmagpie import assemble as assembler
 from pocketmagpie.analyse import Scores, Shot, Shots
-from pocketmagpie.assemble import Revision, assemble_step, load_revision
+from pocketmagpie.assemble import Revision, _subject, assemble_step, load_revision
 from pocketmagpie.cli import app
+from pocketmagpie.framing import Crop, Subject
 from pocketmagpie.outings import (
     Entry,
     Outing,
@@ -228,6 +229,36 @@ def test_a_clip_is_only_as_slow_as_its_frame_rate_allows(folder):
     edit(folder, "swap", 1, "c1")
     pmag("set", "formats=square,reels_vertical")
     assert "is 0.5 in a reel with 60" in pmag("edit speed", 1, 0.25).stderr
+
+
+def test_a_crop_is_yours_or_around_the_subject(folder):
+    place = folder.state / "outings/day/shots.json"
+    shots = Shots.load(place)
+    people = [Subject(kind="person", box=(n / 10, 0, 0.1, 0.5)) for n in range(10)]
+    shots.subjects = {"c": [[person] for person in people]}
+    shots.save(place)
+    clip = edit(folder, "swap", 1, "c1").clips[0]
+    assert (clip.in_, clip.out) == (3, 7)
+    assert clip.subject == pytest.approx((0.45, 0, 0.1, 0.5))  # Of seconds 3 to 6.
+    for start, end, left in (
+        (3.999999, 4.333, 0.4),
+        (2.9, 4.000001, 0.25),
+        (10.2, 10.7, 0.9),
+    ):
+        clip.in_, clip.out = start, end
+        assert _subject(clip, shots)[0] == pytest.approx(left)
+    edit(folder, "unpin", 1)
+    edit(folder, "crop", 1, "--format", "square", "--x", "0.2")
+    cut = edit(folder, "crop", 1, "--format", "square", "--zoom", "1.5")
+    assert cut.command == "edit crop 1 --format square --zoom 1.5"
+    assert cut.clips[0].crops == {"square": Crop(x=0.2, zoom=1.5)}
+    assert cut.clips[0].pinned
+    pmag("set", "framing.default_mode=fit")
+    assert now(folder).clips == cut.clips  # The same cut.
+    assert edit(folder, "crop", 1, "--format", "square").clips[0].crops == {}
+    assert "no format" in pmag("edit crop", 1, "--format", "round").stderr
+    edit(folder, "crop", 1, "--format", "square", "--x", "0")
+    assert edit(folder, "swap", 1, "d1").clips[0].crops == {}
 
 
 def test_slow_motion_files_are_slowed(folder):

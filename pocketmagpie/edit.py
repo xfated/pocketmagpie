@@ -25,9 +25,10 @@ from pocketmagpie.assemble import (
     same_cut,
     slowest,
 )
+from pocketmagpie.framing import Crop
 from pocketmagpie.outings import Outing, change_settings, outing_settings
 from pocketmagpie.pipeline import set_settings
-from pocketmagpie.presets import presets
+from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.proxies import clips as videos
 from pocketmagpie.song import load_song
 from pocketmagpie.state import Folder, UserError, locked
@@ -79,6 +80,7 @@ def swap(folder: Folder, outing: Outing, number: int, shot: str) -> Revision:
             "in_": start,
             "pinned": True,
             "speed": 1,
+            "crops": {},
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
         clips[number - 1] = old.model_copy(update=facts)
@@ -177,6 +179,35 @@ def speed(folder: Folder, outing: Outing, number: int, value: float) -> Revision
         return clips
 
     return _edit(folder, outing, f"edit speed {number} {value:g}", change)
+
+
+def crop(
+    folder: Folder,
+    outing: Outing,
+    number: int,
+    format: str,
+    x: float | None,
+    y: float | None,
+    zoom: float | None,
+) -> Revision:
+    """Choose the middle and the zoom of a clip's picture in one format. With none of
+    them, it is automatic again."""
+    check_formats(presets(folder), [format])
+    given = {"x": x, "y": y, "zoom": zoom}
+    new = {name: value for name, value in given.items() if value is not None}
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        old = _clip(clips, number)
+        crops = {**old.crops}
+        crop = crops.pop(format, Crop())
+        if new:
+            crops[format] = crop.model_copy(update=new)
+        clips[number - 1] = old.model_copy(update={"crops": crops, "pinned": True})
+        return clips
+
+    options = "".join(f" --{name} {value:g}" for name, value in new.items())
+    command = f"edit crop {number} --format {format}{options}"
+    return _edit(folder, outing, command, change)
 
 
 def _outlasts_song(

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from pocketmagpie import colour
 from pocketmagpie.assemble import TOLERANCE, Clip, Revision, load_revision, slowest
+from pocketmagpie.framing import Box, view
 from pocketmagpie.machines import job, use_approval
 from pocketmagpie.outings import Look, Outing, outing_folder
 from pocketmagpie.presets import Format, check_formats, decoder, h264, presets
@@ -185,9 +186,16 @@ def _render(
             f"pmag assemble {outing.id}"
         )
     style = presets(folder).formats[name]
+    mode = cut.settings.framing.default_mode
     warnings = []
     if final:
-        width, height, upscale = frame_size(style, [files[c.file] for c in cut.clips])
+        width, height = _size(style, style.long_edge)
+        shown = [
+            (file, view(file.video, width / height, c.subject, c.crops.get(name), mode))
+            for c in cut.clips
+            if (file := files[c.file]).video
+        ]
+        width, height, upscale = frame_size(style, shown)
         if upscale > 1:
             warnings.append(
                 f"{name} is {upscale:.1f} times larger than the part of the clips that "
@@ -212,10 +220,12 @@ def _render(
                 f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
                 f"of {name}, so some are shown twice."
             )
+        crop = clip.crops.get(name)
         options = [
             *_filters(
                 folder,
                 file,
+                view(file.video, width / height, clip.subject, crop, mode),
                 (width, height),
                 style.fps,
                 cut.settings.look,
@@ -268,14 +278,13 @@ def _render(
     return output, warnings
 
 
-def frame_size(style: Format, files: list[File]) -> tuple[int, int, float]:
-    """The size of the final video, and how much the smallest clip is enlarged."""
+def frame_size(style: Format, shown: list[tuple[File, Box]]) -> tuple[int, int, float]:
+    """The size of the final video, and how much the smallest part is enlarged."""
     width, height = _size(style, style.long_edge)
     upscale = 0.0
-    for file in files:
-        assert file.video
-        across = _crop(file, width / height)[0]
-        upscale = max(upscale, width / (file.video.width * across))
+    for file, part in shown:
+        across, down = _pixels(file, part)
+        upscale = max(upscale, min(width / across, height / down))
     if upscale > style.max_upscale:
         width, height = _size(style, style.long_edge * style.max_upscale / upscale)
         upscale = style.max_upscale
@@ -289,16 +298,15 @@ def _size(style: Format, long_edge: float) -> tuple[int, int]:
     return max(1, round(across * scale)) * 2, max(1, round(down * scale)) * 2
 
 
-def _crop(file: File, shape: float) -> tuple[float, float]:
-    """The parts of the width and the height that fill this shape."""
+def _pixels(file: File, part: Box) -> tuple[float, float]:
     assert file.video
-    ratio = shape / (file.video.width / file.video.height)
-    return min(1.0, ratio), min(1.0, 1 / ratio)
+    return file.video.width * part[2], file.video.height * part[3]
 
 
 def _filters(
     folder: Folder,
     file: File,
+    part: Box,
     size: tuple[int, int],
     fps: float,
     look: Look,
@@ -306,12 +314,17 @@ def _filters(
     speed: float,
 ) -> list[str]:
     width, height = size
-    across, down = _crop(file, width / height)
+    left, top, across, down = part
+    wide, high = _pixels(file, part)
+    scale = min(width / wide, height / high)
+    # A crop has the shape of the video. A whole picture may need bars.
+    inner = [max(1, round(edge * scale / 2)) * 2 for edge in (wide, high)]
     # Proxies are in normal colour already.
     convert = colour.to_rgb(folder, file) if final else colour.FROM_709
     filters = (
-        f"setpts=PTS/{speed},fps={fps}:start_time=0,crop=iw*{across:.6f}:ih*{down:.6f},"
-        f"zscale=w={width}:h={height}:filter=lanczos,{convert},"
+        f"setpts=PTS/{speed},fps={fps}:start_time=0,"
+        f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
+        f"zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,{convert},"
     )
     if look.preset and look.strength:
         lut = colour.quote(LOOKS / f"{look.preset}.cube")
@@ -321,7 +334,8 @@ def _filters(
         )
     # A clip can end a frame early, and then its last frame stays.
     filters += (
-        "zscale=m=709:r=limited,setsar=1,format=yuv420p,tpad=stop=-1:stop_mode=clone"
+        "zscale=m=709:r=limited,setsar=1,format=yuv420p,"
+        f"pad={width}:{height}:-1:-1,tpad=stop=-1:stop_mode=clone"
     )
     return ["-map", "0:V:0", "-an", "-vf", filters]
 
