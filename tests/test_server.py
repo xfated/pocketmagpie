@@ -833,7 +833,7 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     # Without an outing in the address, a chosen draft and the video stay too.
     page.get_by_role("link", name="Review").click()
     page.get_by_role("button", name="Play", exact=True).click()
-    page.wait_for_timeout(2500)  # Two more answers.
+    page.wait_for_timeout(500)  # Two more answers, polled every 50 ms.
     expect(page.get_by_role("button", name="Pause")).to_be_visible()
     page.get_by_role("button", name="Pause").click()
     video.evaluate("video => (video.currentTime = 0)")
