@@ -69,6 +69,16 @@ All three share the same state files, so a change made in one shows up in the ot
 - **Clip notes never say where a clip was filmed,** and never guess it.
 - **Location stays private:** originals can contain GPS coordinates. Nothing the app writes includes them: saved state, proxies, exports, contact sheets, logs or `--json` output.
 
+### 1.3 Outside engines, behind our own commands
+
+Some tools come from other projects. The first is [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache-2.0), planned for titles, captions and transitions. Its fit is **not verified** until task XFA-92 records its speed, frame accuracy and offline behaviour here.
+
+- **Editing goes through `pmag` only.** An editor session never calls an engine. An engine shows up as a general tool with settings, such as an effect in the edit that `pmag effects` lists (section 3.10), never as a fixed design. A named look is a preset in the editor kit that Claude can change. Builder sessions may run an engine to measure it and to write its wrapper.
+- **The engine is hidden.** A tool's settings and `--json` don't name the engine, so it can later be swapped for our own code, or the other way round. When an engine can't do something, we add our own tool in the same way.
+- **One exact version.** Updates are reviewed like any package (`DEPENDENCIES.md`).
+- **Local and private.** `pmag` runs an engine with usage data, update checks and auto-installs turned off, and without network access where the engine allows it. Footage is never uploaded.
+- **Always refuse usage reports.** Every session, builder or editor, says no when an engine or its skills offer to send usage data, feedback or a usage check. It never runs HyperFrames' `usage`, `events`, `feedback`, `share` or `publish`; `usage` reads the Claude sign-in from the Keychain. Builder sessions start at the repo root, where `.claude/settings.json` sets the same switches and denies those commands. Editor sessions are limited to `pmag` by their own settings (section 4.4). These rules are a guard, not a security boundary. A command that only mentions those words as separate words, such as a search, is denied too: reword it.
+
 ---
 
 ## 2. How it works
@@ -460,6 +470,8 @@ Each machine's table drives its tests: one test per allowed move, and one per fo
 **An edit** is a revision with a list of clips and a list of effects. Claude can write all of it at once, or change one part. Cuts are given as times or as beats, and the app puts them on exact frames. Cutting on the beat is a choice, not a rule.
 
 **An effect** is a function with one job: video in, settings, video out. It has a name, a one-line description and checked settings. `pmag effects` lists them all, so Claude knows what it can use. Adding one means adding one function, without changing the renderer. Drafts and finals use the same code, so they differ only in size and quality. Effects are drawn into each shot after its look (section 8.7), with their times counted in the reel. So a title can cross a cut, and a change remakes only the shots under it.
+
+**Where effects come from (changing).** Titles, captions and transitions are planned to come from HyperFrames (section 1.3). Until it is measured, the text plan below stands.
 
 **Text** is the first new effect. Its settings are the words, font, size, colour, position and angle, a curve, a shadow or outline, when each piece appears and leaves, and how it moves, fades, scales or blurs. A piece is a line, a word or a letter. **Presets** are named sets of these settings, such as words that rise one by one. Claude can start from one and change any value in it.
 

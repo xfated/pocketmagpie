@@ -1,3 +1,23 @@
 {
-  "claudeMdExcludes": ["**/editor/CLAUDE.md"]
+  "claudeMdExcludes": ["**/editor/CLAUDE.md"],
+  "env": {
+    "HYPERFRAMES_NO_TELEMETRY": "1",
+    "DO_NOT_TRACK": "1",
+    "HYPERFRAMES_NO_UPDATE_CHECK": "1",
+    "HYPERFRAMES_NO_AUTO_INSTALL": "1"
+  },
+  "permissions": {
+    "deny": [
+      "Bash(*hyperframes* usage)",
+      "Bash(*hyperframes* usage *)",
+      "Bash(*hyperframes* events)",
+      "Bash(*hyperframes* events *)",
+      "Bash(*hyperframes* feedback)",
+      "Bash(*hyperframes* feedback *)",
+      "Bash(*hyperframes* share)",
+      "Bash(*hyperframes* share *)",
+      "Bash(*hyperframes* publish)",
+      "Bash(*hyperframes* publish *)"
+    ]
+  }
 }

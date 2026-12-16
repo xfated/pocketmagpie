@@ -19,3 +19,5 @@ work on an issue, use the `pmag-task` skill.
   and run the editor kit tests (once task 40 has added them).
 - `editor/` holds instructions for editor sessions only. Never put builder rules there.
 - Before adding a package, read `DEPENDENCIES.md`.
+- Outside engines such as HyperFrames: follow section 1.3. They go behind `pmag`, and you always
+  refuse their usage reports.
