@@ -96,5 +96,5 @@ strict = true
 enable_error_code = ["deprecated"]
 
 [[tool.mypy.overrides]]
-module = "beat_this.*" # It has no type hints.
+module = ["beat_this.*", "objc", "Quartz", "Vision"] # They have no type hints.
 ignore_missing_imports = true

@@ -659,6 +659,25 @@ def edit_speed(
     _edited(outing, as_json, edit.speed, clip, speed)
 
 
+@edits.command("crop")
+def edit_crop(
+    outing: str,
+    clip: Number,
+    format: Annotated[str, typer.Option(help="Such as square.")],
+    x: Annotated[
+        float | None, typer.Option(min=0, max=1, help="The middle, from the left.")
+    ] = None,
+    y: Annotated[
+        float | None, typer.Option(min=0, max=1, help="The middle, from the top.")
+    ] = None,
+    zoom: Annotated[float | None, typer.Option(min=1, max=10)] = None,
+    as_json: Json = False,
+) -> None:
+    """Choose which part of a clip one format shows, and pin the clip. Without --x,
+    --y and --zoom, the app chooses again."""
+    _edited(outing, as_json, edit.crop, clip, format, x, y, zoom)
+
+
 @edits.command("pin")
 def edit_pin(outing: str, clip: Number, as_json: Json = False) -> None:
     """Keep a clip when the reel is cut again."""

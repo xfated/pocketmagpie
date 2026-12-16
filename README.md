@@ -44,7 +44,7 @@ Every repetitive or pixel-level task is a built-in feature of the app, written i
 | --- | --- | --- |
 | Scanning, ids, grouping into outings | App code | None |
 | Proxies, take scoring, beats, colour, crops, renders | App code (ffmpeg, OpenCV, beat_this) | None |
-| Framing each output format (where to crop) | App code with on-device subject detection (after M1) | None |
+| Framing each output format (where to crop) | App code with on-device subject detection | None |
 | Assembling a cut from settings | App code (rules engine) | None |
 | Turning "make it calm and dreamy" into settings | Claude (or you, in the UI) | Small |
 | Choosing hero shots, judging a draft | Claude looks at one contact sheet image (or you, in the UI) | About 1,000–2,000 image tokens per sheet |
@@ -140,11 +140,11 @@ Every feature has a UI control, a command and settings. Claude uses the same com
 | Outings | Groups files by time gap into `outings.json` | Gap length, labels, merge, split, move a file between outings |
 | Proxies | One proxy per clip: constant frame rate, capped fps, source shape, converted to Rec.709 if log | Proxy size (preset) |
 | Take analysis | Scores sliding windows inside each take (steadiness, sharpness, exposure, motion) and keeps the best as candidate shots | Exclude a shot, star a shot |
-| Subject boxes (*after M1*) | Faces, people and salient objects per shot (Apple Vision) for automatic framing | Lock a crop by hand |
+| Subject boxes | Faces, people and salient objects per shot (Apple Vision) for automatic framing | Lock a crop by hand |
 | Song analysis | Takes an audio file or the audio track of a video. Beats, downbeats, bars, energy band per bar (low, mid, high), waveform | Song, start point, fade, downbeat offset |
 | Contact sheets | One image per outing or per draft: numbered thumbnails with scores | — (used by you and Claude to judge quickly) |
 | Assembler | Rules engine: scores every shot against the settings and fills the song's beat grid (section 3.3) | Vibe preset or individual settings, length, hero shots, must-include and exclude |
-| Formats and framing | For each chosen output format, one static crop per clip (centre in M1, around the subject after M1); fill or fit | Which formats, crop overrides |
+| Formats and framing | For each chosen output format, one static crop per clip around its subject, or the centre if it has none. `framing.default_mode` is `fill` (crop) or `fit` (the whole picture with black bars) | Which formats, crop overrides |
 | Colour | Per-camera log conversion, HDR tone-mapping, look LUT at a strength; *after M1:* automatic exposure and white-balance matching | Camera profiles, look preset, strength, per-clip nudge |
 | Edit commands | Small, precise changes that each create a revision (section 3.4) | The commands (by clicking or typing) |
 | Render | Drafts from proxies, finals from originals, one file per format, hardware encoding, cached per-clip segments | Draft or final, formats, quality |
@@ -239,7 +239,7 @@ pmag edit trim <outing> 3 --in +0.5 --out -1beat
 pmag edit speed <outing> 5 0.5       rejected if slower than the clip allows (section 8.4)
 pmag edit pace <outing> high "1 beat"  re-pace a band and re-fill its unpinned slots
 pmag edit hero <outing> c014_w02 --at high   or low, mid, end; left out, the app chooses
-pmag edit crop 4 --format reels_vertical --x 0.4
+pmag edit crop <outing> 4 --format square --x 0.4 --zoom 1.2   without x, y and zoom: automatic again
 pmag edit look <outing> muted_film --strength 0.5
 pmag edit pin <outing> 6  /  unpin <outing> 6
 pmag edit pick <outing> b            switch alternative
@@ -247,10 +247,11 @@ pmag edit undo <outing>  /  redo <outing>
 pmag edit restore <outing> 3         any revision; --alternative b for another alternative
 ```
 
-Each command writes one revision, appends to `history.jsonl` and prints a one-line result. `undo`, `redo`, `pick` and `restore` go to a revision that is there already. `crop` comes with the task for framing.
+Each command writes one revision, appends to `history.jsonl` and prints a one-line result. `undo`, `redo`, `pick` and `restore` go to a revision that is there already.
 
 - A swap keeps the length of the clip. A move keeps the length of every clip. After a trim, the later clips move along, so the reel gets shorter or longer. A trim is in seconds or beats, and ends on a frame.
 - A speed change keeps the length of the clip in the reel, so the clip shows less or more footage around the same moment. Trims are in seconds of the reel. A swap goes back to normal speed.
+- A crop is for one clip in one format. `--x` and `--y` are the middle of the crop, from 0 (left, top) to 1. What you leave out stays automatic or as you set it before. A swap clears the crops of the clip. A clip with a crop fills the format, also in `fit` mode.
 - When the reel is cut again, a pinned clip keeps its number, its moment and its exact length. The cuts after it go back to the beat. With fewer slots than before, the last pinned clips move to the end. A clip that is no longer in the outing loses its pin.
 - `edit hero` puts a shot at the front of `hero_shots` and cuts the reel again. To take one out, use `pmag set`.
 - A move isn't a pin: cutting again starts from the rules, so pin the clips that must stay. `make-reel` cuts again only if a setting, the shots or the song changed.
@@ -273,11 +274,11 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag outings split <outing> <clip>` | Start a new outing at this clip |
 | `pmag outings move <clip> <outing>` | Move one file, or use `ungrouped` as the outing |
 | `pmag proxies [<outing>]` | Make proxies |
-| `pmag analyse <outing>` | Score takes; subject boxes when available |
+| `pmag analyse <outing>` | Score takes, and find who or what they show |
 | `pmag song <outing> [<file>] [--downbeat-offset 0]` | Copy the song into the outing (or extract it, if the file is a video) and analyse it |
 | `pmag shots <outing> [--top 20] [--filter …]` | Compact shot list |
 | `pmag contact-sheet <outing> [--top 20 \| --draft]` | Make one numbered thumbnail image; prints its path |
-| `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat" ratings.c014_w02=5`, or show them. `null` clears a setting, and commas separate shots and formats. If there is a cut, this makes a new revision. A change of the look, the formats or the fade-out keeps the clips; other changes cut the reel again. If the cut fails, the old settings stay. With `--dry-run`, it shows what they would become |
+| `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat" ratings.c014_w02=5`, or show them. `null` clears a setting, and commas separate shots and formats. If there is a cut, this makes a new revision. A change of the look, the formats, the framing or the fade-out keeps the clips; other changes cut the reel again. If the cut fails, the old settings stay. With `--dry-run`, it shows what they would become |
 | `pmag set-folder [key=value …]` | The same for the folder, such as `clock_offsets.<camera>=-1 presets.defaults.formats=square` |
 | `pmag save-vibe <outing> <name>` | Keep the pacing, weights, look and fade of an outing as a vibe for every folder |
 | `pmag assemble <outing> [--alternatives 3]` | Build the cut from settings. With `--alternatives`, also the others, to choose from with `edit pick` |
@@ -566,7 +567,7 @@ Chaining across tools works because every step reads and writes known state file
 | pydantic | Schemas for every state, settings and edit file | M1 |
 | typer + rich | The `pmag` commands, `--json` output, progress bars | M1 |
 | starlette + uvicorn | Local server with byte-range video | UI track |
-| pyobjc-framework-Vision, pyobjc-framework-Quartz | Apple Vision face, person and saliency boxes (note: Vision's coordinates start bottom-left; flip to top-left) | Track A |
+| pyobjc-framework-Vision, pyobjc-framework-Quartz | Apple Vision face, person and object boxes (note: Vision's coordinates start bottom-left; flip to top-left) | Track A |
 | scenedetect[opencv] | Only for already-edited imported footage with real cuts | Track A, optional |
 | open_clip_torch | Local setting and subject tags | Later |
 | watchdog, opentimelineio | Folder watcher; timeline export | Later |
@@ -707,7 +708,7 @@ Gimbal clips are usually long continuous takes, so the app finds good **windows*
 1. On the proxy, compute per-second features: steadiness (frame-to-frame motion consistency), sharpness, exposure and motion amount, each from 0 to 1. About 10 evenly spaced frames of each second are measured (every second frame at 24 or 25 fps, every third at 30). A last part-second isn't. The scales were set so that nine real iPhone clips spread over them. The features are kept in `cache/features/`, so each clip is measured once.
 2. Slide a window of 4 s (or the whole clip, if it is shorter) one second at a time, and score each position: 40% steadiness, 35% sharpness and 25% exposure. The assembler can use less or more than the window, so the window doesn't depend on the pacing.
 3. Keep the best windows that don't overlap as candidate shots (`c014_w01` is the best of its clip).
-4. Subject boxes (Apple Vision, Track A) are added per shot for framing.
+4. For framing, Apple Vision looks for people, faces and objects in one picture of each second, 640 px on its long edge. This runs only on a Mac; elsewhere crops are centred.
 
 All analysis runs on proxies, never on the 4K 10-bit originals.
 
@@ -717,12 +718,18 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
   "file": "f_3a9c1e",
   "in": 3.20, "out": 8.75,
   "scores": { "steadiness": 0.88, "sharpness": 0.82, "exposure": 0.74, "motion": 0.31 },
-  "total": 0.82,
-  "subjects": [ { "kind": "person", "box": [0.42, 0.30, 0.12, 0.40], "from": 3.2, "to": 8.75 } ]
+  "total": 0.82
 }
 ```
 
-`subjects` comes in Track A. Stars are in the outing's settings (`ratings`), so that undo works for them and measuring again keeps them.
+Next to `shots`, `shots.json` has the subjects of each second of each file, because a trim can show other seconds than the shot: `"subjects": { "f_3a9c1e": [ [ { "kind": "person", "box": [0.42, 0.30, 0.12, 0.40] } ], [] ] }`. A box is left, top, width and height, as parts of the picture. Stars are in the outing's settings (`ratings`), so that undo works for them and measuring again keeps them.
+
+**Framing.**
+
+- A clip's subject is everyone in it, or else its objects, if they are there in at least half of its seconds. Each edge is the median over those seconds, because single boxes jump.
+- The crop is as large as the format allows, with the subject in the middle. If the subject is taller than the crop, the crop starts just above its top, so that heads stay in.
+- **Measured (December 2026) on nine vertical iPhone clips:** about 10 ms per picture after a start of 1 s. The body boxes were right in the three clips with people near the camera or walking. Faces found people whom the body boxes missed. Small faces in a crowd would pull the crop away from what the clip is about, so boxes lower than 6% of the picture don't count. Objects below 0.5 confidence were patches of sky and water, so those don't count either. Attention saliency covered nearly the whole picture, so it isn't used.
+- **Not verified:** landscape footage with people, and faces close to the camera.
 
 **Slow-mo.**
 - **Verify in M0 (task 4):** whether the 4P writes slow-mo as true high-frame-rate files or as files already slowed to 24/30 fps, and what metadata marks them. The scan rule is written from that finding. **Still open (December 2026):** there is no slow-mo footage from any camera yet. Until there is, the scan relies on the average frame rate only.
@@ -754,7 +761,8 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
       "file": "f_3a9c1e",
       "in": 3.20, "out": 5.30, "speed": 1.0,
       "pinned": false,
-      "crop": { "reels_vertical": { "x": 0.5, "y": 0.5, "zoom": 1.0, "source": "centre" } },
+      "subject": [0.42, 0.30, 0.12, 0.40],
+      "crops": { "square": { "x": 0.4, "y": null, "zoom": 1.2 } },
       "exposure": 0.0,
       "why": "best steady wide; first bar, low energy",
       "note": ""
@@ -763,9 +771,9 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
 }
 ```
 
-The outing isn't named, so that renaming it leaves its revisions alone. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why` and `pinned` are written for each clip. A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `crop`, `exposure`, `note` and `formats` come with the tasks that use them.
+The outing isn't named, so that renaming it leaves its revisions alone. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why`, `pinned`, `subject` and `crops` are written for each clip. A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `exposure`, `note` and `formats` come with the tasks that use them.
 
-Times follow section 8.3. Crops are fractions of the source frame; `source` is `centre`, `auto` (subject framing) or `manual`.
+Times follow section 8.3. Crops are fractions of the source frame. `crops` has only yours; the rest follows from `subject` when the reel is rendered. `null` means automatic.
 
 ### 8.7 Colour
 
@@ -860,7 +868,7 @@ For HEVC 10-bit, replace the last two lines:
 - Settings come from the revision, so every revision can be rendered again as it was. Changing any setting makes the cut stale.
 - **Measured (December 2026):** 18.7 s of six 4K HDR iPhone shots took 5 s for the draft and 20 s for the final. Both had 561 of 561 frames, and the final measured −14.1 LUFS.
 - **HEVC 10-bit output** uses `hevc_videotoolbox` with the main10 profile, 10-bit pixel format and the `hvc1` tag, so QuickTime and Apple devices play it.
-- **Mixed sources:** rotation is applied first. Fill (crop) or fit (bars) is chosen per format or clip. Frame rates are converted to the preset. Upscaling is limited by `max_upscale`, and the app warns when a format is larger than the footage supports.
+- **Mixed sources:** rotation is applied first. Fill (crop) or fit (bars) is chosen per outing, and a clip with your own crop always fills. Frame rates are converted to the preset. Upscaling is limited by `max_upscale`, and the app warns when a format is larger than the footage supports.
 - **Crops** are static per clip in v1. Subject-following crops are a later feature.
 
 ### 8.9 Output presets

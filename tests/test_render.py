@@ -26,6 +26,7 @@ from pocketmagpie.state import Folder, FolderSettings, UserError, open_folder
 from pocketmagpie.tools import find_tool, run_tool
 
 CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
+SQUARE = (0, 0.21875, 1, 0.5625)  # Of a vertical clip.
 
 
 def ffmpeg(*args):
@@ -219,7 +220,9 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
 
     def colour(**look):
         settings = OutingSettings.model_validate({"look": look}).look
-        options = render._filters(folder, file, (64, 64), 30, settings, False, 1)
+        options = render._filters(
+            folder, file, SQUARE, (64, 64), 30, settings, False, 1
+        )
         picture = ["-i", folder.root / "a.mp4", *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "rgb24", "-f", "rawvideo")
         return np.frombuffer(raw, np.uint8).reshape(-1, 3).mean(axis=0)
@@ -228,7 +231,7 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     pipeline.scan(folder)
     hdr = next(f for f in library(folder).files if f.path == "portrait_hlg.mov")
     for final, convert in ((True, to_rgb(folder, hdr)), (False, FROM_709)):
-        made = render._filters(folder, hdr, (64, 64), 30, Look(), final, 1)
+        made = render._filters(folder, hdr, SQUARE, (64, 64), 30, Look(), final, 1)
         assert convert in made[-1]
 
     plain, half, full = colour(preset=None), colour(strength=0.5), colour(strength=1)
@@ -244,15 +247,44 @@ def test_clips_are_not_enlarged_too_much(folder):
     )  # fmt: skip
     clip = File(id="f", path="a", copies=[], kind="video", clip="c001", video=video)
     formats = presets(folder).formats
-    assert render.frame_size(formats["landscape_1080"], [clip]) == (1920, 1080, 1)
+
+    def size(name, file, part):
+        return render.frame_size(formats[name], [(file, part)])
+
+    assert size("landscape_1080", clip, (0, 0, 1, 1)) == (1920, 1080, 1)
     # A tall part of a wide clip is 608 wide, and it can only become 912.
-    assert render.frame_size(formats["reels_vertical"], [clip]) == (912, 1620, 1.5)
-    assert render.frame_size(formats["square"], [clip])[2] == 1
-    tall = clip.model_copy(
-        update={"video": video.model_copy(update={"width": 1080, "height": 1920})}
-    )
-    assert render.frame_size(formats["landscape_1080"], [tall])[2] == 1.5
-    assert render.frame_size(formats["feed_portrait"], [clip])[2] == pytest.approx(1.25)
+    tall = (0.3, 0, 0.316406, 1)
+    assert size("reels_vertical", clip, tall) == (912, 1620, 1.5)
+    assert size("square", clip, (0, 0, 0.5625, 1))[2] == 1
+    assert size("feed_portrait", clip, (0, 0, 0.45, 1))[2] == pytest.approx(1.25)
+    part = (0.3, 0.2, 0.3, 0.8)  # 576 x 864 pixels.
+    assert size("square", clip, part)[2] == pytest.approx(1.25)
+    # A whole picture between bars is enlarged less than one that is cropped.
+    assert size("feed_portrait", clip, (0, 0, 1, 1))[2] == pytest.approx(0.5625)
+
+
+def test_the_chosen_part_is_shown_or_the_whole_picture_with_bars(folder):
+    wide = next(f for f in library(folder).files if f.path == "b.mov")
+
+    def rows_and_columns(part, size=(64, 64)):
+        plain = Look(preset=None)
+        options = render._filters(folder, wide, part, size, 30, plain, False, 1)
+        picture = ["-i", folder.root / "b.mov", *options, "-frames:v", "1"]
+        raw = run_tool("ffmpeg", *picture, "-pix_fmt", "gray", "-f", "rawvideo")
+        picture = np.frombuffer(raw, np.uint8).reshape(size[::-1])
+        return picture.mean(axis=1), picture.mean(axis=0)
+
+    # The left 215 of 640 pixels are white, and then it is grey.
+    _, columns = rows_and_columns((0, 0.1, 0.5625, 1))
+    assert (columns[5] > 230, columns[-5] < 120) == (True, True)
+    rows, columns = rows_and_columns((0, 0, 1, 1))
+    assert [round(rows[at]) for at in (0, 12, 51, 63)] == [0, 0, 0, 0]
+    assert rows[16:48].min() > 120
+    assert columns[2] == pytest.approx(columns[-3], abs=2)
+    # Half of the height is 320 x 180 pixels, so 28 of 64 columns are 16 high.
+    _, columns = rows_and_columns((0.25, 0.25, 0.5, 0.5), (64, 16))
+    assert [round(columns[at]) for at in (0, 16, 47, 63)] == [0, 0, 0, 0]
+    assert columns[20:44].min() > 90
 
 
 def test_problems_say_how_to_fix_them(folder):
@@ -287,7 +319,9 @@ def test_clips_with_missing_frames(folder):
         file = next(f for f in library(folder).files if f.path == path.name)
         look = Look(preset=None)
         options = [
-            *render._filters(folder, file, (360, 640), 10, look, True, speed),
+            *render._filters(
+                folder, file, (0, 0, 1, 1), (360, 640), 10, look, True, speed
+            ),
             *("-frames:v", "6", "-c:v", "libx264"),
         ]
         times = {"in": start, "out": 9, "speed": speed}

@@ -105,6 +105,12 @@ class Look(State):
     strength: float = Field(default=0.6, ge=0, le=1)
 
 
+class Framing(State):
+    """How a clip fills a format of another shape: cropped, or whole with bars."""
+
+    default_mode: Literal["fill", "fit"] = "fill"
+
+
 Weight = Annotated[float, Field(ge=0, le=1)]
 
 
@@ -149,6 +155,7 @@ class OutingSettings(State):
     min_rating: Stars = 1
     look: Look = Look()
     formats: list[str] | None = Field(default=None, min_length=1)  # Or the preset's.
+    framing: Framing = Framing()
 
 
 def outing_folder(folder: Folder, outing: Outing) -> Path:

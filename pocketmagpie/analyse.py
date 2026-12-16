@@ -9,6 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
+from pocketmagpie.framing import Subject, find_subjects
 from pocketmagpie.outings import Outing, outing_folder
 from pocketmagpie.presets import fit
 from pocketmagpie.proxies import clips, proxy_fps, proxy_path, ready_proxy
@@ -18,9 +19,10 @@ from pocketmagpie.tools import ToolError, run_tool
 
 Frames = NDArray[np.uint8]
 
-VERSION = 3  # Raise it when the measuring changes, so that clips are measured again.
+VERSION = 4  # Raise it when the measuring changes, so that clips are measured again.
 FPS = 10  # About how many frames of each second to measure.
 LONG_EDGE = 320
+SUBJECT_EDGE = 640  # Small people are missed in smaller pictures.
 CHUNK = 60  # Seconds of video to hold in memory at once.
 WINDOW = 4  # Seconds.
 
@@ -45,6 +47,7 @@ class Features(State):
 
     seconds: list[Scores] = Field(min_length=1)
     length: float  # Of the proxy, which is shorter if the clip was cut off.
+    subjects: list[list[Subject]]  # What a picture of each second shows.
 
 
 class Shot(State):
@@ -63,6 +66,8 @@ class Shots(State):
 
     shots: list[Shot]
     lengths: dict[str, float]  # How many seconds of each file can be played.
+    # What each second of a file shows, because a clip can be moved within its file.
+    subjects: dict[str, list[list[Subject]]] = Field(default_factory=dict)
 
 
 def load_shots(folder: Folder, outing: Outing) -> Shots:
@@ -93,6 +98,7 @@ def analyse(folder: Folder, outing: Outing) -> Shots:
                 for file, features in measured
                 if file.video
             },
+            subjects={file.id: features.subjects for file, features in measured},
         )
         path = outing_folder(folder, outing) / "shots.json"
         shots.save(path)
@@ -187,6 +193,7 @@ def _features(folder: Folder, file: File) -> Features:
     fps = rate / step
     try:
         seconds = [measure(frames, fps) for frames in _seconds(proxy, file, step, fps)]
+        subjects = [find_subjects(picture) for picture in _pictures(proxy, file)]
         show = ["-select_streams", "v:0", "-show_entries", "stream=duration"]
         length = float(run_tool("ffprobe", *show, "-of", "csv=p=0", proxy))
     except ToolError as error:
@@ -194,7 +201,7 @@ def _features(folder: Folder, file: File) -> Features:
             f"The proxy of {file.clip} is damaged ({error}). Fix: delete {proxy}, "
             "then: pmag proxies"
         ) from None
-    features = Features(seconds=seconds, length=length)
+    features = Features(seconds=seconds, length=length, subjects=subjects)
     features.save(path)
     return features
 
@@ -215,4 +222,19 @@ def _seconds(proxy: Path, file: File, step: int, fps: float) -> Iterator[Frames]
         for second in range(whole):
             yield frames[round(second * fps) : round((second + 1) * fps)]
         if whole < CHUNK:  # Files can state a wrong duration, so it isn't used.
+            return
+
+
+def _pictures(proxy: Path, file: File) -> Iterator[Frames]:
+    """One picture in colour of each second."""
+    assert file.video
+    width, height = fit(file.video.width, file.video.height, SUBJECT_EDGE)
+    small = f"fps=1:round=down,scale={width}:{height}:flags=area"
+    raw = ["-vf", small, "-pix_fmt", "rgb24", "-f", "rawvideo"]
+    for start in count(0, CHUNK):
+        part = ["-ss", str(start), "-t", str(CHUNK)]
+        data = run_tool("ffmpeg", *part, "-i", proxy, *raw)
+        pictures = np.frombuffer(data, np.uint8).reshape(-1, height, width, 3)
+        yield from pictures
+        if len(pictures) < CHUNK:
             return
