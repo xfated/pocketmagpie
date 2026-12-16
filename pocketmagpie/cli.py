@@ -574,6 +574,30 @@ def assemble(
         typer.echo(f"To see another alternative: pmag edit pick {chosen.id} b")
 
 
+@app.command()
+def build(
+    outing: str,
+    edit_: Annotated[
+        str | None, typer.Argument(metavar="[JSON]", help="The whole edit.")
+    ] = None,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Make exactly the edit that is given. Without one, print the current edit."""
+    folder = active_folder()
+    chosen = grouping.load_outings(folder).find(outing)
+    if edit_ is None:
+        # Never cut short: building from half a list would lose shots.
+        typer.echo(json.dumps(edit.show(folder, chosen)))
+        return
+    built = edit.build(folder, chosen, edit_, dry_run)
+    if as_json:
+        _print_json(built.model_dump())
+        return
+    done = "It would be" if dry_run else f"Revision {built.revision}:"
+    typer.echo(f"{done} {built.clips} clips, {built.length:.1f} s.")
+
+
 def _edited(
     outing: str, as_json: bool, edit: Callable[..., Revision], *args: Any
 ) -> None:

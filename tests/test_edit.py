@@ -5,7 +5,13 @@ from typer.testing import CliRunner
 
 from pocketmagpie import assemble as assembler
 from pocketmagpie.analyse import Scores, Shot, Shots
-from pocketmagpie.assemble import Revision, _seconds, assemble_step, load_revision
+from pocketmagpie.assemble import (
+    TOLERANCE,
+    Revision,
+    _seconds,
+    assemble_step,
+    load_revision,
+)
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Tone
 from pocketmagpie.framing import Crop, Subject, main_subject
@@ -33,8 +39,15 @@ def folder(tmp_path):
     video = Video(width=1920, height=1080, duration=10, **facts, **colours)
     ids = "abcd"
     files = [
-        File(id=id, path=f"{id}.mp4", copies=[], kind="video", video=video)
-        for id in ids
+        File(
+            id=id,
+            path=f"{id}.mp4",
+            copies=[],
+            kind="video",
+            clip=f"c00{number}",
+            video=video,
+        )
+        for number, id in enumerate(ids, 1)
     ]
     Library(files=files).save(folder.state / "library.json")
     entries = [Entry(id=file.id, path=file.path) for file in files]
@@ -530,3 +543,175 @@ def test_pick_goes_to_the_newest_revision_of_an_alternative(folder):
     wrong = pmag("edit restore", 1, "--alternative", "B")  # Mac files ignore case.
     assert "There is no alternative 'B'" in wrong.stderr
     assert now(folder) == changed
+
+
+def built(folder, plan, *args):
+    result = pmag("build", json.dumps(plan), *args, "--json")
+    assert result.exit_code == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def printed(folder):
+    return json.loads(pmag("build").stdout)
+
+
+def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
+    # Beats that aren't on frames, and a song that starts between two of them.
+    tune = load_song(folder, day(folder))
+    beats = [round(0.51 * n + 0.013, 3) for n in range(31)]
+    path = folder.state / "outings/day/beats.json"
+    tune.model_copy(update={"beats": beats, "downbeats": beats[::4]}).save(path)
+    footage = Library.load(folder.state / "library.json")
+    footage.files[1].video.fps = 60  # So that it can play slowly.
+    footage.save(folder.state / "library.json")
+    before = now(folder)
+    plan = {
+        "song_start": 1.0,
+        "clips": [
+            {"clip": "c001", "in": 3.2, "until": "4b", "why": "quiet opening"},
+            {"clip": "c002", "in": 0.5, "until": 3.75, "speed": 0.6},
+            {"clip": "c003", "in": 9, "until": "8.5b", "crops": {"square": {"x": 0.4}}},
+        ],
+    }
+    assert built(folder, plan, "--dry-run")["revision"] is None
+    assert now(folder) == before
+    result = built(folder, plan)
+    # Beat 0 is at 1.033 s of the song, so 4b is at 2.073 s and 8.5b at 4.368 s.
+    assert result["cuts"] == [2.066667, 3.733333, 4.366667]
+    assert (result["revision"], result["length"]) == (2, 4.366667)
+    assert result["bars"] == [2, 6]
+    cut = now(folder)
+    assert [(c.file, c.in_, c.out, c.speed, c.pinned) for c in cut.clips] == [
+        ("a", 3.2, 5.266667, 1, True),
+        ("b", 0.5, 1.5, 0.6, True),
+        ("c", 9, 9.633334, 1, True),
+    ]
+    assert (cut.command, cut.clips[0].shot, cut.clips[0].why) == (
+        "build",
+        "c001",
+        "quiet opening",
+    )
+    assert cut.clips[2].crops["square"].x == 0.4
+    assert (cut.settings.song.start, cut.settings.length) == (1, 4.366667)
+    assert assemble_step(folder, day(folder)).status(needs={}).status == "ready"
+    assert built(folder, plan)["revision"] == 2  # The same, so no new one.
+
+    # What is printed can be changed and built again.
+    edit_now = printed(folder)
+    assert edit_now["song_start"] == 1
+    assert edit_now["clips"][0]["until"] == "4b"
+    assert edit_now["clips"][1] == {
+        "clip": "c002",
+        "in": 0.5,
+        "until": 3.733334,
+        "speed": 0.6,
+    }
+    edit_now["clips"][1]["in"] = 1
+    built(folder, edit_now)
+    changed = now(folder)
+    assert [c.in_ for c in changed.clips] == [3.2, 1, 9]
+    assert [c.length for c in changed.clips] == pytest.approx(
+        [c.length for c in cut.clips]
+    )
+    edit(folder, "undo")
+    assert now(folder).clips == cut.clips
+    edit(folder, "undo")
+    assert outing_settings(folder, day(folder)).length == 12
+    assert now(folder) == before
+
+    # The first and last beats can be named, and a reel of a second is enough.
+    short = {"song_start": 1.053, "clips": [{"clip": "c004", "in": 0, "until": 1}]}
+    assert built(folder, short, "--dry-run")["bars"] == []  # One starts as it ends.
+    # A beat 0.1 s before the start still counts, as beat 0.
+    early = {"song_start": 1.133, "clips": [{"clip": "c004", "in": 0, "until": "4b"}]}
+    assert built(folder, early, "--dry-run")["cuts"] == [1.933333]
+    ends = {"song_start": 0, "clips": [{"clip": "c004", "in": 0, "until": "0.5b"}]}
+    ends["clips"].append({"clip": "c001", "in": 0, "until": 2.04})
+    ends["clips"].append({"clip": "c002", "in": 1, "until": "8b"})
+    # A shot can be one frame, as slow as allowed, or end where its clip ends.
+    ends["clips"].append({"clip": "c003", "in": 9, "until": 5.1})
+    slow = {"clip": "c004", "in": 0, "until": 5.133333, "speed": 1 / TOLERANCE}
+    ends["clips"].append(slow)
+    cuts = [0.266667, 2.033333, 4.1, 5.1, 5.133333]
+    assert built(folder, ends, "--dry-run")["cuts"] == cuts
+
+    # Cutting again keeps every shot.
+    built(folder, plan)
+    assert pmag("assemble").exit_code == 0
+    pmag("set", "pacing.high=1 beat")
+    assert [(c.file, c.in_, c.out) for c in now(folder).clips] == [
+        (c.file, c.in_, c.out) for c in cut.clips
+    ]
+
+    # Another alternative is built on, the song is analysed when it changed, and an
+    # edit without a revision starts with a. A clip that is gone is named.
+    assert pmag("assemble", "--alternatives", 2).exit_code == 0
+    edit(folder, "pick", "b")
+    assert built(folder, short, "--dry-run")["alternative"] == "b"
+    first = now(folder).clips[0]
+    library = folder.state / "library.json"
+    footage = Library.load(library)
+    Library(files=[f for f in footage.files if f.id != first.file]).save(library)
+    assert f"The file of clip {first.slot} is gone" in pmag("build").stderr
+    footage.save(library)
+    asked = []
+    monkeypatch.setattr("pocketmagpie.edit.analyse_song", lambda *a: asked.append(a))
+    (folder.state / "outings/day/audio").mkdir()
+    song_path(folder, day(folder)).touch()
+    built(folder, short, "--dry-run")
+    assert asked == [(folder, day(folder))]
+    (folder.state / "outings/day/edits/head.json").unlink()
+    assert built(folder, short, "--dry-run")["alternative"] == "a"
+
+
+def test_a_stopped_build_leaves_the_settings_as_they_were(folder, monkeypatch):
+    before = outing_settings(folder, day(folder))
+
+    def stop(*args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("pocketmagpie.edit.add_revision", stop)
+    plan = {"song_start": 1.0, "clips": [{"clip": "c001", "in": 0, "until": 2}]}
+    assert pmag("build", json.dumps(plan)).exit_code != 0
+    assert outing_settings(folder, day(folder)) == before
+
+
+def test_build_names_every_wrong_shot_and_saves_nothing(folder):
+    before = now(folder), outing_settings(folder, day(folder))
+
+    def refused(plan):
+        text = plan if isinstance(plan, str) else json.dumps(plan)
+        result = pmag("build", text)
+        assert result.exit_code == 1, result.stdout
+        assert (now(folder), outing_settings(folder, day(folder))) == before
+        return result.stderr
+
+    def shot(clip="c001", start=0, until=2, **more):
+        return {"clip": clip, "in": start, "until": until, **more}
+
+    plan = [shot(typo=1), shot("c009"), shot(start=8, until=9), shot(typo=1)]
+    wrong = refused({"clips": plan})
+    assert "Shot 1: typo: Extra inputs are not permitted" in wrong
+    assert "Shot 4: typo: Extra inputs are not permitted" in wrong
+    assert "Shot 2: c009 isn't one of c001, c002, c003, c004" in wrong
+    assert "Shot 3: c001 ends at 10.00 s, so until can be at most 4.00" in wrong
+    for plan, message in (
+        ({"clips": [shot(until=2), shot(until=2)]}, "until must be after 2.00 s"),
+        ({"clips": [shot(start=11)]}, "ends at 10.00 s, so until can be at most 0.00"),
+        ({"clips": [shot(start=8.5)]}, "ends at 10.00 s, so until can be at most 1.50"),
+        ({"clips": [shot(start=8, until=3, speed=2)]}, "can be at most 1.00"),
+        ({"clips": [shot(speed=0.2)]}, "slowest speed of c001 is 1"),
+        ({"clips": [shot(crops={"round": {}})]}, "no format 'round'"),
+        ({"clips": [shot(until="40b")]}, "Shot 1: until: the reel has beats 0b to 31b"),
+        ({"clips": [shot(until=0.5)]}, "shorter than a second"),
+        ({"song_start": 15, "clips": [shot()]}, "but the song ends at 16.00 s"),
+        ({"clips": []}, "clips: List should have at least 1 item"),
+        ({"clips": [shot(until=1e308)]}, "less than or equal to 86400"),
+        ({"clips": [shot(until=True)]}, "must be a number or a beat"),
+        ({"clips": [shot(until="4")]}, "must be a number or a beat such as 4b"),
+        ({"song_start": 15.95, "clips": [shot(until="4b")]}, "the reel has no beats"),
+        ({"song_start": "abc", "clips": [shot()]}, "song_start: Input should be"),
+        ("not json", "isn't JSON that build can read"),
+        ("[1]", "isn't JSON that build can read"),
+    ):
+        assert message in refused(plan)

@@ -96,7 +96,7 @@ def _edits(folder: Folder, outing: Outing) -> Path:
     return outing_folder(folder, outing) / "edits"
 
 
-def _revision_path(folder: Folder, outing: Outing, head: Head) -> Path:
+def revision_path(folder: Folder, outing: Outing, head: Head) -> Path:
     name = f"r{head.revision:04}.json"
     return _edits(folder, outing) / head.alternative / name
 
@@ -104,18 +104,18 @@ def _revision_path(folder: Folder, outing: Outing, head: Head) -> Path:
 def load_revision(folder: Folder, outing: Outing, head: Head | None = None) -> Revision:
     """This revision, or the current one."""
     if head:
-        return Revision.load(_revision_path(folder, outing, head))
+        return Revision.load(revision_path(folder, outing, head))
     path = _edits(folder, outing) / "head.json"
     if not path.exists():
         raise UserError(f"There is no cut yet. Fix: pmag assemble {outing.id}")
-    return Revision.load(_revision_path(folder, outing, Head.load(path)))
+    return Revision.load(revision_path(folder, outing, Head.load(path)))
 
 
 def last_revision(folder: Folder, outing: Outing) -> Revision | None:
     """The current revision, or none if its file is gone, for example deleted."""
     path = _edits(folder, outing) / "head.json"
     head = Head.load(path) if path.exists() else None
-    known = head and _revision_path(folder, outing, head).exists()
+    known = head and revision_path(folder, outing, head).exists()
     return load_revision(folder, outing) if known else None
 
 
@@ -213,7 +213,7 @@ def add_revision(
         clips=clips,
     )
     note_edit(folder, outing, new, command)
-    new.save(_revision_path(folder, outing, new))
+    new.save(revision_path(folder, outing, new))
     if current:
         move_head(folder, outing, new)
     return new
@@ -245,7 +245,7 @@ def move_head(folder: Folder, outing: Outing, new: Revision) -> None:
     # The settings are the ones of this revision now, so it needn't be cut again.
     assemble_step(folder, outing).amend(
         _setting_inputs(new.settings),
-        [_revision_path(folder, outing, new), edits / "head.json"],
+        [revision_path(folder, outing, new), edits / "head.json"],
     )
 
 
@@ -307,7 +307,7 @@ def assemble(
             new = add_revision(
                 folder, outing, before, command, chosen, letter, letter == current
             )
-            made.append(_revision_path(folder, outing, new))
+            made.append(revision_path(folder, outing, new))
         return new, made
 
     return assemble_step(folder, outing).run(work)

@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from pydantic import TypeAdapter, ValidationError
 from typer.testing import CliRunner
 
 from pocketmagpie import pipeline, song
@@ -185,3 +186,18 @@ def test_waveform_keeps_the_loudest_sample_of_each_piece():
     found = song.waveform(samples)
     assert (found.peaks[0], max(found.peaks)) == (0.5, 1)
     assert (found.peaks[-1], len(found.peaks)) == (0.75, 51)
+
+
+def test_beats_are_read_and_named_between_and_at_the_ends():
+    beats = song.Beats([0, 1, 3], 30)
+    assert [beats.time(x) for x in (0, 1.25, 1.5, 2)] == [0, 1.5, 2, 3]
+    names = [beats.name(t) for t in (0.5, 1.5, 2, 3)]
+    assert names == ["0.5b", None, "1.5b", "2b"]
+    with pytest.raises(ValueError, match="beats 0b to 2b"):
+        beats.time(3)
+    with pytest.raises(ValueError, match="the reel has no beats"):
+        song.Beats([], 30).time(0)
+    ticks = song.Song.model_construct(beats=[0.2, 0.7, 1.5])
+    assert song.Beats.counted(ticks, 0.8) == [0.7, 1.5]  # 0.1 s before still counts
+    with pytest.raises(ValidationError):  # A beat needs the beats to be read.
+        TypeAdapter(song.Time).validate_python("1b")

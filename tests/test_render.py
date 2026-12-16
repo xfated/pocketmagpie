@@ -469,3 +469,24 @@ def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch)
     assert "Fix: change --start or --end." in past.stderr
     missing = CliRunner().invoke(app, ["frames", "day", "c009"])
     assert "c001, c002" in missing.stderr
+
+
+def test_a_built_edit_is_cut_on_the_frames_it_says(folder, monkeypatch):
+    pmag("proxies")
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    pmag("song", CLICKS)
+    lengths = {file.id: file.video.duration for file in library(folder).files}
+    path = folder.state / "outings/day/shots.json"
+    path.write_text(json.dumps({"shots": [], "lengths": lengths}))
+    pmag("set", "look.preset=null")
+    plan = [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.5, "until": 1.1},
+    ]
+    pmag("build", json.dumps({"clips": plan}))
+    [video] = pmag("render", "--draft")["files"]
+    raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")
+    frames = np.frombuffer(raw, np.uint8).reshape(-1, 1280, 720)
+    levels = frames[:, 320:-320, 20:-20].mean(axis=(1, 2))
+    # One level a frame in the first clip, and two in the second, which has 60 fps.
+    assert levels == pytest.approx([*range(50, 65), *range(130, 166, 2)], abs=1.5)
