@@ -72,6 +72,10 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
         pmag("notes", "set", "c001", "At 12.5 fps, 1.2345 s to 2.5000 s").exit_code == 0
     )
     assert pmag("notes", "set", "c001", "Cliffs at 41.40338, 2.17403.").exit_code == 1
+    nothing = pmag("notes", "Cliffs")  # A note, where an outing is asked for.
+    assert nothing.exit_code == 1
+    assert "Cliffs" not in nothing.stderr
+    assert "Choose from: day, night" in nothing.stderr
     for a in activities(folder):  # The text is never logged, refused or not.
         assert "Cliffs" not in a.command + a.result
         assert "Waves" not in a.command + a.result

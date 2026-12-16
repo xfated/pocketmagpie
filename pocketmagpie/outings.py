@@ -82,7 +82,7 @@ class Outings(State):
         exact = [outing for outing in found if outing.id == name]
         if len(exact or found) != 1:
             ids = ", ".join(outing.id for outing in found or self.outings)
-            raise UserError(f"No single outing matches {name!r}. Choose from: {ids}")
+            raise UserError(f"No single outing matches that name. Choose from: {ids}")
         return (exact or found)[0]
 
 
