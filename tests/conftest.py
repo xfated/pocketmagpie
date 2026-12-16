@@ -57,3 +57,16 @@ def own_home(tmp_path, monkeypatch):
     """The active folder is saved in the home folder, and every command logs to it."""
     monkeypatch.setenv("TORCH_HOME", str(Path.home() / ".cache/torch"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+
+
+@pytest.fixture
+def cube(tmp_path):
+    """Writes a LUT of size 2 that keeps red and blue and sets green to `green`."""
+
+    def write(name="lut.cube", green=0.0):
+        rows = (f"{i & 1} {green} {i >> 2}" for i in range(8))
+        path = tmp_path / name
+        path.write_text("LUT_3D_SIZE 2\n" + "\n".join(rows) + "\n")
+        return path
+
+    return write

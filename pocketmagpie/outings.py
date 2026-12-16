@@ -10,8 +10,15 @@ from itertools import chain, count
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BeforeValidator, Field, ValidationError, model_validator
+from pydantic import (
+    BeforeValidator,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
+from pocketmagpie import colour
 from pocketmagpie.scan import File, library
 from pocketmagpie.state import (
     Folder,
@@ -101,8 +108,15 @@ class Pacing(State):
 class Look(State):
     """A creative look, and how much of it to mix in."""
 
-    preset: Literal["muted_film", "warm_film"] | None = "muted_film"
+    preset: str | None = "muted_film"  # Built in, or one of your own.
     strength: float = Field(default=0.6, ge=0, le=1)
+
+    @field_validator("preset")
+    @classmethod
+    def _exists(cls, name: str | None) -> str | None:
+        if name:
+            colour.look_path(name)
+        return name
 
 
 class Framing(State):

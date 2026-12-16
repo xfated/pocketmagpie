@@ -243,6 +243,45 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     assert matched[1:] == pytest.approx(plain[1:], abs=1)
 
 
+def test_own_luts_change_the_colours_as_they_say(folder, cube):
+    file = next(f for f in library(folder).files if f.path == "a.mp4")
+    for kind in ("look", "conversion"):
+        path = str(cube(f"my_{kind}.cube"))
+        added = CliRunner().invoke(app, ["luts", "add", path, f"--kind={kind}"])
+        assert added.exit_code == 0, added.stderr
+    listed = CliRunner().invoke(app, ["luts", "--json"]).stdout
+    found = {
+        (row["kind"], row["name"], row["origin"]) for row in json.loads(listed)["luts"]
+    }
+    assert {("look", "my_look", "own"), ("conversion", "my_conversion", "own")} <= found
+    assert ("look", "muted_film", "built in") in found
+    assert ("conversion", "dlog", "DJI") in found
+    assert str(Path.home()) not in listed
+    text = CliRunner().invoke(app, ["luts", "list"]).stdout
+    assert (
+        "look        my_look              own       ~/.pocketmagpie/luts/looks/" in text
+    )
+    assert "muted_film" in text and "built in" in text
+
+    def green(preset, final):
+        look = OutingSettings.model_validate(
+            {"look": {"preset": preset, "strength": 1}}
+        )
+        options = render._filters(
+            folder, file, SQUARE, (64, 64), 30, look.look, final, 1
+        )
+        picture = ["-i", folder.root / "a.mp4", *options, "-frames:v", "1"]
+        raw = run_tool("ffmpeg", *picture, "-pix_fmt", "rgb24", "-f", "rawvideo")
+        return np.frombuffer(raw, np.uint8).reshape(-1, 3).mean(axis=0)[1]
+
+    assert green(None, False) > 10
+    assert green("my_look", False) < 1  # Green is gone, so the look was used.
+    FolderSettings(colour_profiles={"unknown": "my_conversion"}).save(
+        folder.state / "folder.json"
+    )
+    assert green(None, True) < 1  # Only the conversion can have done it.
+
+
 def test_clips_are_not_enlarged_too_much(folder):
     facts = dict.fromkeys(("primaries", "transfer", "matrix"))
     video = Video(

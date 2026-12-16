@@ -64,6 +64,10 @@ models = typer.Typer(no_args_is_help=True, help="Manage the model weights.")
 app.add_typer(models, name="models")
 outings = typer.Typer(invoke_without_command=True)
 app.add_typer(outings, name="outings")
+luts = typer.Typer(
+    invoke_without_command=True, help="Your own LUTs: looks and conversions."
+)
+app.add_typer(luts, name="luts")
 edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
 app.add_typer(edits, name="edit")
 
@@ -917,6 +921,59 @@ def frames(
     typer.echo(f"Stills at {', '.join(f'{time:g}' for time in made.times)} s")
     for second in made.seconds:
         typer.echo("  ".join(f"{name} {value:g}" for name, value in second.items()))
+
+
+@luts.callback()
+def show_luts(context: typer.Context, as_json: Json = False) -> None:
+    """List the LUTs that you can use. Add a .cube file with `add`."""
+    if context.invoked_subcommand:
+        if as_json:
+            raise typer.BadParameter(f"put --json after {context.invoked_subcommand}")
+        return
+    _print_luts(as_json)
+
+
+@luts.command("list")
+def list_luts(as_json: Json = False) -> None:
+    """List the built-in looks, your own, and the conversions."""
+    _print_luts(as_json)
+
+
+def _print_luts(as_json: bool) -> None:
+    rows = colour.list_luts()
+    if as_json:
+        _print_json({"luts": rows})
+        return
+    for row in rows:
+        place = row["file"] or ""
+        typer.echo(f"{row['kind']:<11} {row['name']:<20} {row['origin']:<9} {place}")
+
+
+@luts.command("add")
+def add_lut(
+    file: Annotated[Path, typer.Argument(help="A 3D .cube file. It is only read.")],
+    kind: Annotated[
+        colour.Kind,
+        typer.Option(help="look goes on normal colour. conversion turns log into it."),
+    ],
+    name: Annotated[
+        str | None,
+        typer.Option(help="Letters, digits and _. The file's name, if left out."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused."""
+    made = colour.add_lut(file.absolute(), kind, name)
+    shown = f"~/{made.relative_to(Path.home())}"
+    if as_json:
+        _print_json({"kind": kind, "name": made.stem, "file": shown})
+        return
+    use = (
+        "pmag edit look <outing> "
+        if kind == "look"
+        else "pmag set-folder colour_profiles.<camera>="
+    )
+    typer.echo(f"Added {made.stem} as a {kind} in {shown}. To use it: {use}{made.stem}")
 
 
 @models.command()

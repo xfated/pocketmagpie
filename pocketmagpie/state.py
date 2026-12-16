@@ -16,7 +16,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+)
 
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".mts", ".m2ts", ".webm", ".insv"}
 PHOTO = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".dng", ".tif", ".tiff", ".webp"}
@@ -452,12 +459,19 @@ def storage(folder: Folder) -> dict[str, int]:
     }
 
 
+# The name of an own LUT.
+NAME_PATTERN = r"[a-z][a-z0-9_]{0,39}"
+
+
 class FolderSettings(State):
     """`folder.json`. Cameras are named as in `library.json`."""
 
     # Hours to add to each camera's times. A date must stay possible.
     clock_offsets: dict[str, Annotated[float, Field(ge=-1e6, le=1e6)]] = {}
-    colour_profiles: dict[str, Literal["auto", "normal", "hdr", "dlog", "dlog2"]] = {}
+    # `auto`, `normal`, `hdr`, `dlog`, `dlog2`, or the name of an own conversion.
+    colour_profiles: dict[
+        str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
+    ] = {}
     presets: dict[str, Any] = {}  # Changes to presets.json.
 
 

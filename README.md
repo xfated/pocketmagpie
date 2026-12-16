@@ -856,7 +856,11 @@ For HEVC 10-bit, replace the last two lines:
 
 **DJI's conversion LUTs** are the Osmo Pocket 4P files from [DJI's LUT page](https://www.dji.com/lut): D-Log to Rec.709 V2.0 and D-Log2 to Rec.709 V1.0, both size 33. The page states no licence that allows sharing them, so they are not committed. `uv run python -m scripts.fetch_luts` downloads them to `~/.pocketmagpie/luts/dji/` and accepts only the exact files we tested. DJI's D-Log mid-grey (0.399) comes out at 0.414, where BT.709 puts it at 0.409.
 
-**Your own LUTs (MVP).** Add a `.cube` file with `pmag luts`, which copies it into `~/.pocketmagpie/luts/` and checks it. Say what it expects: a *look* goes on normal Rec.709 colour, and a *conversion* turns a camera's log into it. Using one for the other gives wrong colours with no error, so the app asks instead of guessing. LUTs stay on your Mac and are never committed.
+**Your own LUTs.** `pmag luts add <file.cube> --kind look|conversion [--name NAME]` copies a 3D `.cube` file (at most 50 MB) into `~/.pocketmagpie/luts/looks/` or `conversions/`, and `pmag luts` lists every LUT with its kind and origin. A *look* goes on normal Rec.709 colour, and a *conversion* turns a camera's log into it. The two folders are separate, so using one for the other is refused, because it would give wrong colours with no error.
+
+- Names are lowercase letters, digits and `_` (1 to 40, starting with a letter). A name is never reused, and not a built-in look or a profile word, so nothing is replaced and renders made with a name stay true. The original is only read. Adding checks the extension, the size, that it is 3D (a `LUT_3D_SIZE` line), and that ffmpeg can apply it (`lut3d` on a test frame, so our rule and ffmpeg's never disagree).
+- A look is set like a built-in one (`look.preset`), checked when set. A conversion is the name of an own conversion in `colour_profiles`: it is treated like D-Log (limited-range BT.709 YUV, whatever the tags say) and `lut3d` applies it. A missing one gives the command that adds it.
+- There is no command to remove or rename a LUT yet, and only `.cube` files are accepted. LUTs stay on your Mac and are never committed.
 
 **Judging a grade (MVP).** The app makes stills of the same frame before and after, and of neighbouring shots side by side. You see them in the app, and Claude on a sheet. Drafts use the same chain as finals.
 

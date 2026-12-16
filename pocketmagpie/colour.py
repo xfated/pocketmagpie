@@ -1,20 +1,37 @@
 """Colour: how a clip was recorded, and the ffmpeg filters that make it Rec.709."""
 
+import re
+import tempfile
 from collections import defaultdict
 from collections.abc import Iterable
 from math import log
 from pathlib import Path
 from statistics import median
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie.scan import File
-from pocketmagpie.state import Folder, State, UserError, folder_settings
+from pocketmagpie.state import (
+    NAME_PATTERN,
+    Folder,
+    State,
+    UserError,
+    folder_settings,
+    refuse_links,
+    replace_file,
+)
+from pocketmagpie.tools import ToolError, run_tool
 
 HDR = {"arib-std-b67", "smpte2084"}
 NORMAL = {"bt709", "smpte170m", "bt470bg", "iec61966-2-1"}
 LUTS = {"dlog": "dlog_to_rec709.cube", "dlog2": "dlog2_to_rec709.cube"}
+PROFILES = ("auto", "normal", "hdr", *LUTS)
+BUILT_IN_LOOKS = Path(__file__).parents[1] / "luts/looks"
+NAME = re.compile(NAME_PATTERN)
+MOST_LUT_BYTES = 50 * 1024 * 1024
+type Kind = Literal["look", "conversion"]
 # For files that don't say how they were recorded, or say it wrong.
 AS_709 = "pin=709:tin=709:min=709"
 AS_HLG = "pin=2020:tin=arib-std-b67:min=2020_ncl:rin=limited"
@@ -129,12 +146,13 @@ def warnings(
         if problem:
             found[f"the file {problem}", camera(file)].append(file.clip)
         tone = middle(tones.get(file.id, []))
-        if tone and profile not in LUTS and _is_flat(tone):
+        if tone and profile in ("auto", "normal", "hdr") and _is_flat(tone):
             flat = "there is so little contrast that it may be log"
             found[flat, camera(file)].append(file.clip)
     return [
         f"{', '.join(map(str, names))}: {problem}. To correct it: pmag set-folder "
-        f"colour_profiles.{name}=<profile>, which is normal, hdr, dlog or dlog2"
+        f"colour_profiles.{name}=<profile>, which is normal, hdr, dlog, dlog2 or "
+        "the name of an own conversion (pmag luts)"
         for (problem, name), names in found.items()
     ]
 
@@ -153,7 +171,7 @@ def to_rgb(folder: Folder, file: File) -> str:
             f"zscale={source}t=linear:npl=203:p=709,format=gbrpf32le,"
             f"tonemap=hable:desat=0,zscale={RGB}"
         )
-    lut = _dji_lut(profile)
+    lut = _conversion(profile)
     if lut:
         limited = f"zscale={AS_709}:rin=limited:{RGB}"
         return f"{limited},format=gbrpf32le,lut3d={quote(lut)}"
@@ -167,10 +185,14 @@ def camera(file: File) -> str:
 
 
 def check_lut(folder: Folder, file: File) -> None:
-    lut = _dji_lut(_declared(folder, file))
+    profile = _declared(folder, file)
+    lut = _conversion(profile)
     if lut and not lut.exists():
-        fix = "uv run python -m scripts.fetch_luts"
-        raise UserError(f"DJI's conversion LUT {lut.name} is missing. Fix: {fix}")
+        if profile in LUTS:
+            fix = "uv run python -m scripts.fetch_luts"
+            raise UserError(f"DJI's conversion LUT {lut.name} is missing. Fix: {fix}")
+        fix = f"pmag luts add <file.cube> --kind conversion --name {profile}"
+        raise UserError(f"The own conversion {profile} is missing. Fix: {fix}")
 
 
 def quote(path: Path) -> str:
@@ -191,6 +213,106 @@ def _declared(folder: Folder, file: File) -> str:
     return folder_settings(folder).colour_profiles.get(camera(file), "auto")
 
 
-def _dji_lut(profile: str) -> Path | None:
-    name = LUTS.get(profile)
-    return Path.home() / ".pocketmagpie/luts/dji" / name if name else None
+def _conversion(profile: str) -> Path | None:
+    """The LUT that turns a camera's log into Rec.709, if the profile has one."""
+    if profile in LUTS:
+        return _dji(LUTS[profile])
+    return _own(profile, "conversion") if profile not in PROFILES else None
+
+
+def _dji(file: str) -> Path:
+    return Path.home() / ".pocketmagpie/luts/dji" / file
+
+
+def _own(name: str, kind: Kind) -> Path:
+    return Path.home() / f".pocketmagpie/luts/{kind}s/{name}.cube"
+
+
+def _built_in_looks() -> list[str]:
+    return sorted(path.stem for path in BUILT_IN_LOOKS.glob("*.cube"))
+
+
+def look_path(name: str) -> Path:
+    """The file of a look, which is built in or one of your own."""
+    if NAME.fullmatch(name):
+        for path in (BUILT_IN_LOOKS / f"{name}.cube", _own(name, "look")):
+            if path.exists():
+                return path
+    raise UserError(
+        f"There is no look called {name}. Fix: choose from {', '.join(_all_looks())}"
+        ", or pmag luts add <file.cube> --kind look"
+    )
+
+
+def _all_looks() -> list[str]:
+    own = _own("*", "look")
+    return [*_built_in_looks(), *sorted(p.stem for p in own.parent.glob(own.name))]
+
+
+def list_luts() -> list[dict[str, Any]]:
+    """Every LUT that can be used: its kind, its name, and where it comes from."""
+    home = Path.home()
+
+    def shown(path: Path) -> str:
+        return f"~/{path.relative_to(home)}"
+
+    rows: list[dict[str, Any]] = [
+        {"kind": "look", "name": name, "origin": "built in", "file": None}
+        for name in _built_in_looks()
+    ]
+    for kind in ("look", "conversion"):
+        folder = _own("*", kind).parent
+        rows += [
+            {"kind": kind, "name": path.stem, "origin": "own", "file": shown(path)}
+            for path in sorted(folder.glob("*.cube"))
+        ]
+    rows += [
+        {"kind": "conversion", "name": name, "origin": "DJI", "file": shown(_dji(file))}
+        for name, file in LUTS.items()
+    ]
+    return rows
+
+
+def add_lut(source: Path, kind: Kind, name: str | None) -> Path:
+    """Check a `.cube` file and copy it in, under a name that is never used again."""
+    name = name or re.sub(r"[^a-z0-9_]", "_", source.stem.lower())
+    if source.suffix.lower() != ".cube":
+        raise UserError(f"{source.name} is not a .cube file. Fix: export it as .cube")
+    if source.stat().st_size > MOST_LUT_BYTES:
+        raise UserError(f"{source.name} is too large (over 50 MB) for a LUT")
+    if not NAME.fullmatch(name):
+        raise UserError(
+            f"The name {name!r} is not allowed. Fix: --name with 1 to 40 letters, "
+            "digits or _, starting with a letter"
+        )
+    taken = [*PROFILES, *_built_in_looks(), *(r["name"] for r in list_luts())]
+    if name in taken:
+        raise UserError(f"The name {name} is already used. Fix: choose another --name")
+    content = source.read_bytes()
+    text = content.decode("ascii", "replace")
+    if not re.search(r"^\s*LUT_3D_SIZE\s+\d+", text, re.MULTILINE):
+        what = (
+            "is a 1D LUT; PocketMagpie needs a 3D one"
+            if "LUT_1D_SIZE" in text
+            else ("has no LUT_3D_SIZE line, so it is not a 3D .cube file")
+        )
+        raise UserError(f"{source.name} {what}")
+    with tempfile.TemporaryDirectory() as made:
+        copy = Path(made, "lut.cube")
+        copy.write_bytes(content)
+        try:
+            run_tool(
+                "ffmpeg",
+                "-filter_complex",
+                f"color=size=16x16:rate=1:duration=1,lut3d={quote(copy)}",
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+            )
+        except ToolError as error:
+            raise UserError(f"ffmpeg can't use {source.name}: {error}") from None
+    target = _own(name, kind)
+    refuse_links(target)
+    replace_file(target, content)
+    return target
