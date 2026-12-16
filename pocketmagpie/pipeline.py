@@ -22,6 +22,7 @@ from pocketmagpie.outings import (
     Outing,
     OutingSettings,
     change_settings,
+    clip_notes,
     load_outings,
     outing_folder,
     outing_settings,
@@ -56,6 +57,7 @@ class Status(State):
     approvals: list[Approval]  # That wait for the user, or can still be used.
     jobs: list[Job]  # The last draft and the last final of each outing.
     next: str | None
+    clips_without_notes: int  # In all outings.
 
 
 def scan(folder: Folder) -> ScanResult:
@@ -244,6 +246,7 @@ def status(folder: Folder) -> Status:
         approvals=useful,
         jobs=jobs,
         next=next(waiting, None),
+        clips_without_notes=len(clip_notes(folder, missing=True)) if outings else 0,
     )
 
 

@@ -227,6 +227,20 @@ def mark_built(number: int) -> ToolRequest:
     raise UserError(f"There is no tool request {number}. Fix: pmag tool-requests")
 
 
+class Note(State):
+    """What was seen in one clip."""
+
+    text: str
+    actor: str
+    at: AwareDatetime
+
+
+class Notes(State):
+    """`notes.json`: by file id, so that a changed clip has no note. Old ones stay."""
+
+    notes: dict[str, Note] = {}
+
+
 @dataclass(frozen=True)
 class Folder:
     """A folder of videos, and where PocketMagpie keeps its own files in it."""

@@ -19,6 +19,7 @@ from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.machines import answer
+from pocketmagpie.outings import clip_notes, set_note
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
 from pocketmagpie.proxies import ProxiesResult, clips, make_proxies
 from pocketmagpie.render import Rendered
@@ -59,6 +60,15 @@ class Commands(TyperGroup):
             raise typer.Exit(getattr(error, "code", 1)) from None
 
 
+class ListByDefault(TyperGroup):
+    """`notes <outing>` means `notes list <outing>`."""
+
+    def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
+        if not {"set", "list", "--help"} & set(args[:1]):
+            args = ["list", *args]
+        return super().parse_args(ctx, args)
+
+
 app = typer.Typer(cls=Commands, no_args_is_help=True)
 models = typer.Typer(no_args_is_help=True, help="Manage the model weights.")
 app.add_typer(models, name="models")
@@ -68,6 +78,8 @@ luts = typer.Typer(
     invoke_without_command=True, help="Your own LUTs: looks and conversions."
 )
 app.add_typer(luts, name="luts")
+notes = typer.Typer(cls=ListByDefault, help="What was seen in each clip.")
+app.add_typer(notes, name="notes")
 edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
 app.add_typer(edits, name="edit")
 
@@ -998,6 +1010,42 @@ def add_lut(
         else "pmag set-folder colour_profiles.<camera>="
     )
     typer.echo(f"Added {made.stem} as a {kind} in {shown}. To use it: {use}{made.stem}")
+
+
+@notes.command("list")
+def list_notes(
+    outing: Annotated[
+        str, typer.Argument(help="Can be left out when there is only one.")
+    ] = "",
+    missing: Annotated[
+        bool, typer.Option("--missing", help="Only the clips without a note.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Show each clip of an outing with its length and note."""
+    folder = active_folder()
+    chosen = grouping.load_outings(folder).find(outing)
+    rows = clip_notes(folder, chosen, missing=missing)
+    if as_json:  # Whole: a director works through the list.
+        typer.echo(json.dumps({"clips": rows}))
+    for row in [] if as_json else rows:
+        typer.echo(f"{row['clip']}  {row['length']:g} s  {row['note'] or '-'}")
+
+
+@notes.command("set")
+def set_clip_note(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    text: Annotated[
+        str, typer.Argument(help="One paragraph of 1 to 1,500 characters.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Keep what was seen in a clip, in place of its old note."""
+    made = set_note(active_folder(), clip, text)
+    if as_json:
+        _print_json({"clip": clip, "at": made.at.isoformat()})
+    else:
+        typer.echo(f"Noted {clip}.")
 
 
 @models.command()
