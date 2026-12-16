@@ -1,10 +1,11 @@
 import http.client
 import json
 import os
+import re
 import shutil
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -12,14 +13,23 @@ from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
 from pocketmagpie import server, tools
-from pocketmagpie.assemble import Clip, Head, Revision
+from pocketmagpie.assemble import HISTORY, Clip, Edit, Head, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.machines import Approval
-from pocketmagpie.outings import Entry, Outing, Outings, OutingSettings, load_outings
+from pocketmagpie.outings import (
+    Entry,
+    Outing,
+    Outings,
+    OutingSettings,
+    load_outings,
+    outing_settings,
+)
+from pocketmagpie.presets import presets
 from pocketmagpie.proxies import proxy_path
 from pocketmagpie.render import Rendered, render_step
 from pocketmagpie.scan import File, Library, Video, library
-from pocketmagpie.state import Stamp, active_folder, activities, open_folder
+from pocketmagpie.song import Bar, Song, song_step
+from pocketmagpie.state import Stamp, active_folder, activities, config, open_folder
 from pocketmagpie.tools import ToolError
 
 SYNTHETIC = Path(__file__).parent / "synthetic"
@@ -609,4 +619,100 @@ def test_claude_is_answered_in_chrome(address, outings, monkeypatch):
         expect(commands).to_contain_text(
             ["--final", "proxies", "--decline", "pmag approve"]
         )
+        assert errors == []
+
+
+def test_a_broken_file_hides_only_its_own_details(address, outings):
+    def details():
+        return json.loads(ask(address, "/api/details")[2])
+
+    first, second = outings.state / "outings/2027-03-04", details()["outings"][1]
+    (outings.state / "folder.json").write_text("{")
+    first.mkdir(parents=True)
+    (first / "outing.json").write_text("{")
+    found = details()
+    assert "folder.json" in found["settings"]["error"]
+    assert "outing.json" in found["outings"][0]["saved"]["error"]
+    footage = {"kinds": {"video": 3, "photo": 1}, "cameras": {}, "seconds": 3}
+    footage |= {"days": ["2027-03-04"] * 2, "duplicates": 1, "missing": 1}
+    assert found["footage"] == footage
+    (outings.state / "folder.json").unlink()
+    assert details()["outings"][1] == second
+    (outings.state / "cache").mkdir()
+    (outings.state / "cache/part").write_bytes(b"12345")
+    sizes = {"proxies": 0, "cache": 5, "renders": 0, "Exports": 0}
+    assert details()["storage"] == sizes
+
+
+def test_settings_are_changed_in_chrome(address, outings):
+    add_cut(outings, 1)
+    place = outings.state / "outings/2027-03-04"
+    OutingSettings(vibe="calm", formats=["square"]).save(place / "outing.json")
+    day = load_outings(outings).find("2027-03-04")
+    bar = Bar(start=0, end=9, energy=0, band="low")
+    Song(duration=9, beats=[1], downbeats=[1], bars=[bar]).save(place / "beats.json")
+    song_step(outings, day).run(lambda: (None, []))
+    with (
+        sync_playwright() as playwright,
+        playwright.chromium.launch(channel="chrome") as chrome,
+    ):
+        page = chrome.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(error))
+        page.goto(f"http://{address}/#key=key")
+        page.get_by_role("link", name="Details").click()
+        message = page.get_by_role("status")
+        card = page.locator("#saved section").nth(1)
+        card.get_by_text("Settings", exact=True).click()
+        save = card.get_by_role("button", name="Save", exact=True)
+        save.click()
+        expect(message).to_have_text("Nothing was changed.")
+        card.get_by_label(re.compile("^Look")).select_option("None")
+        card.get_by_label("feed portrait").check()
+        save.click()
+        expect(message).to_have_text("Saved the settings.")
+        found = outing_settings(outings, day)
+        assert (found.look.preset, found.vibe) == (None, "calm")
+        assert found.formats == ["feed_portrait", "square"]
+        assert activities(outings)[-1].command == (
+            "set 2027-03-04 look.preset=null formats=feed_portrait,square"
+        )
+
+        # A wrong value is explained, and what you typed stays.
+        expect(card).to_contain_text("revision 2")
+        card.get_by_label("Strength of the look").fill("7")
+        save.click()
+        expect(message).to_contain_text("look.strength is wrong")
+        expect(card.get_by_label("Strength of the look")).to_have_value("7")
+
+        card.get_by_label("as a vibe named").fill("mine")
+        card.get_by_role("button", name="Save as vibe").click()
+        expect(message).to_contain_text("Saved the vibe.")
+        assert config().vibes["mine"]["look"]["preset"] is None
+
+        edits = [("assemble", 1), ("set", 2)]
+        lines = [
+            Edit(
+                at=datetime.now(UTC),
+                actor="claude",
+                command=c,
+                alternative="a",
+                revision=r,
+            )
+            for c, r in edits
+        ]
+        (place / HISTORY).write_text("".join(f"{e.model_dump_json()}\n" for e in lines))
+        page.reload()
+        card.get_by_text("History (2)").click()
+        card.get_by_role("button", name="Restore a, 1").click()
+        expect(message).to_have_text("Went back to alternative a, 1.")
+        expect(card).to_contain_text("alternative a, revision 1")
+
+        folder_card = page.locator("#saved section", has_text="Settings of this folder")
+        folder_card.get_by_text("Sizes and quality").click()
+        edge = folder_card.get_by_label("square, long edge")
+        edge.fill("720")
+        folder_card.get_by_role("button", name="Save").last.click()
+        expect(message).to_have_text("Saved the settings.")
+        assert presets(outings).formats["square"].long_edge == 720
         assert errors == []

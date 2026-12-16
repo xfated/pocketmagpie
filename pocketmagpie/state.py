@@ -215,12 +215,12 @@ class Folder:
         return sorted(found)
 
 
-def _config_path() -> Path:
+def config_path() -> Path:
     return Path.home() / ".pocketmagpie/config.json"
 
 
 def config() -> Config:
-    return Config.load(_config_path()) if _config_path().exists() else Config()
+    return Config.load(config_path()) if config_path().exists() else Config()
 
 
 def open_folder(path: Path) -> Folder:
@@ -230,7 +230,7 @@ def open_folder(path: Path) -> Folder:
     new.active_folder = folder.root
     others = [recent for recent in new.recent_folders if recent != folder.root]
     new.recent_folders = [folder.root, *others][:10]
-    new.save(_config_path())
+    new.save(config_path())
     if log := _log.get():
         log.root = folder.root
     return folder
@@ -381,6 +381,17 @@ def file_hash(path: Path) -> str:
     refuse_devices(path)
     with path.open("rb") as file:
         return "b2:" + hashlib.file_digest(file, "blake2b").hexdigest()[:32]
+
+
+def storage(folder: Folder) -> dict[str, int]:
+    """The bytes of what PocketMagpie made."""
+    places = [folder.state / name for name in ("proxies", "cache", "renders")]
+    return {
+        place.name: sum(
+            path.lstat().st_size for path in place.rglob("*") if path.is_file()
+        )
+        for place in [*places, folder.root / "Exports"]
+    }
 
 
 class FolderSettings(State):

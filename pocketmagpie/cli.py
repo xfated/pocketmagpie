@@ -19,7 +19,7 @@ from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.machines import answer
-from pocketmagpie.presets import vibes
+from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
 from pocketmagpie.proxies import ProxiesResult, make_proxies
 from pocketmagpie.render import Rendered
 from pocketmagpie.render import render as render_reel
@@ -439,7 +439,7 @@ def set_(
     folder = active_folder()
     chosen = grouping.load_outings(folder).find(outing)
     if changes:
-        wanted = _parse_settings(changes)
+        wanted = parse_changes(changes)
         found, cut = pipeline.set_settings(
             folder, chosen, wanted, f"set {shlex.join(changes)}", save=not dry_run
         )
@@ -452,18 +452,58 @@ def set_(
             {"settings": found.model_dump(), "revision": revision, "vibes": names}
         )
         return
-    for name, value in found.model_dump().items():
-        if isinstance(value, dict):
-            for key, part in value.items():
-                typer.echo(f"{name}.{key} = {part}")
-        else:
-            typer.echo(f"{name} = {value}")
+    _print_settings(found.model_dump())
     typer.echo(f"Vibes: {', '.join(names)}")
     if cut:
         typer.echo(f"New revision: {cut.revision}.")
 
 
-def _parse_settings(changes: list[str]) -> dict[str, Any]:
+@app.command("set-folder")
+def set_folder(
+    changes: Annotated[
+        list[str] | None,
+        typer.Argument(
+            metavar="[key=value]...",
+            help="Such as clock_offsets.<camera>=-1 presets.defaults.formats=square. "
+            "null clears a setting. Shows the settings, if left out.",
+        ),
+    ] = None,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Change the settings of the folder: camera clocks and presets."""
+    folder = active_folder()
+    found = change_folder(
+        folder, parse_changes(changes or []), save=bool(changes) and not dry_run
+    )
+    used = presets(folder, found).model_dump()
+    if as_json:
+        _print_json({"clock_offsets": found.clock_offsets, "presets": used})
+        return
+    _print_settings({"clock_offsets": found.clock_offsets, "presets": used})
+
+
+def _print_settings(settings: dict[str, Any], place: str = "") -> None:
+    for name, value in settings.items():
+        if isinstance(value, dict):
+            _print_settings(value, f"{place}{name}.")
+        else:
+            typer.echo(f"{place}{name} = {value}")
+
+
+@app.command("save-vibe")
+def save_vibe_(outing: str, name: str, as_json: Json = False) -> None:
+    """Keep the pacing, weights, look and fade of an outing as a vibe for every folder."""
+    folder = active_folder()
+    chosen = grouping.load_outings(folder).find(outing)
+    save_vibe(name, grouping.outing_settings(folder, chosen).model_dump())
+    if as_json:
+        _print_json({"vibes": list(vibes())})
+        return
+    typer.echo(f"Saved. To use it: pmag set <outing> vibe={name}")
+
+
+def parse_changes(changes: list[str]) -> dict[str, Any]:
     """Turn `song.start=5` into `{"song": {"start": "5"}}`."""
     found: dict[str, Any] = {}
     for change in changes:
@@ -472,7 +512,7 @@ def _parse_settings(changes: list[str]) -> dict[str, Any]:
             raise UserError(f"{change!r} has no value. Fix: write {change}=<value>")
         value: Any = None if text == "null" else text
         if key in ("hero_shots", "must_include", "exclude", "slowmo_in") or (
-            key == "formats" and value
+            key in ("formats", "presets.defaults.formats") and value
         ):
             value = (value or "").replace(",", " ").split()
         for part in key.split(".")[::-1]:
@@ -647,6 +687,19 @@ def edit_undo(outing: str, as_json: Json = False) -> None:
 def edit_redo(outing: str, as_json: Json = False) -> None:
     """Go to the revision after this one."""
     _edited(outing, as_json, edit.redo)
+
+
+@edits.command("restore")
+def edit_restore(
+    outing: str,
+    revision: int,
+    alternative: Annotated[
+        str | None, typer.Option(help="a, b or c. Otherwise the current one.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Go back to any revision, with its settings."""
+    _edited(outing, as_json, edit.restore, revision, alternative)
 
 
 @app.command()

@@ -1,19 +1,25 @@
 """Sizes and quality of everything that is rendered, and the encoders that make it."""
 
 import json
+import re
 import sys
 from importlib.resources import files
+from pathlib import Path
 from typing import Annotated, Any
 
 from pydantic import Field, ValidationError
 
 from pocketmagpie.state import (
     Folder,
+    FolderSettings,
     State,
     UserError,
     config,
+    config_path,
     folder_settings,
+    locked,
     merge_settings,
+    replace_file,
 )
 
 # Use the video chip. Most tests turn it off, because it takes long to start.
@@ -60,10 +66,72 @@ class Presets(State):
     defaults: Defaults
 
 
+def _built_in(name: str) -> dict[str, Any]:
+    found: dict[str, Any] = json.loads(
+        files("pocketmagpie").joinpath(f"{name}.json").read_bytes()
+    )
+    return found
+
+
 def vibes() -> dict[str, dict[str, Any]]:
     """The outing settings that each vibe fills in."""
-    built_in = json.loads(files("pocketmagpie").joinpath("vibes.json").read_bytes())
-    return merge_settings(built_in, config().vibes)
+    return merge_settings(_built_in("vibes"), config().vibes)
+
+
+def save_vibe(name: str, settings: dict[str, Any]) -> None:
+    """Keep what vibes fill in of these settings, as a vibe for every folder."""
+    if not re.fullmatch("[a-z0-9_]{1,40}", name):
+        raise UserError(
+            f"{name!r} can't be the name of a vibe. Fix: use a-z, 0-9 and _ only"
+        )
+    filled: dict[str, Any] = {}
+    for vibe in _built_in("vibes").values():
+        filled = merge_settings(filled, vibe)
+    saved = config()
+    saved.vibes[name] = _pick(filled, settings)
+    _save_with_backup(saved, config_path())
+
+
+def _pick(wanted: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
+    """The values of the same settings."""
+    return {
+        key: _pick(old, values[key]) if isinstance(old, dict) else values[key]
+        for key, old in wanted.items()
+    }
+
+
+def _save_with_backup(new: State, path: Path) -> None:
+    if path.exists():
+        replace_file(path.with_suffix(".bak.json"), path.read_bytes())
+    new.save(path)
+
+
+def change_folder(
+    folder: Folder, changes: dict[str, Any], save: bool = True
+) -> FolderSettings:
+    """Change these settings of the folder, and keep the others. None clears one."""
+    path = folder.state / "folder.json"
+    with locked(folder.state / "stamps/folder.lock"):
+        merged = merge_settings(folder_settings(folder).model_dump(), changes)
+        try:
+            new = FolderSettings.model_validate(_without_none(merged))
+        except ValidationError as error:
+            first = error.errors()[0]
+            name = ".".join(map(str, first["loc"]))
+            raise UserError(f"The setting {name} is wrong: {first['msg']}") from None
+        # As numbers, not as the texts that were typed.
+        new.presets = _pick(new.presets, presets(folder, new).model_dump())
+        if save:
+            _save_with_backup(new, path)
+        return new
+
+
+def _without_none(values: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: _without_none(value) if isinstance(value, dict) else value
+        for key, value in values.items()
+        if value is not None
+    }
 
 
 def with_vibe(changes: dict[str, Any]) -> dict[str, Any]:
@@ -77,10 +145,10 @@ def with_vibe(changes: dict[str, Any]) -> dict[str, Any]:
     return merge_settings(known[vibe], changes)
 
 
-def presets(folder: Folder) -> Presets:
+def presets(folder: Folder, settings: FolderSettings | None = None) -> Presets:
     """The built-in presets, changed by `config.json` and then by `folder.json`."""
-    merged = json.loads(files("pocketmagpie").joinpath("presets.json").read_bytes())
-    for changes in (config().presets, folder_settings(folder).presets):
+    merged = _built_in("presets")
+    for changes in (config().presets, (settings or folder_settings(folder)).presets):
         merged = merge_settings(merged, changes)
     try:
         return Presets.model_validate(merged)

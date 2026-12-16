@@ -278,6 +278,21 @@ def pick(folder: Folder, outing: Outing, alternative: str) -> Revision:
     return _go(folder, outing, f"edit pick {alternative}", newest, alternative)
 
 
+def restore(
+    folder: Folder, outing: Outing, revision: int, alternative: str | None = None
+) -> Revision:
+    """Go back to any revision. The ones after it are kept."""
+
+    def known(here: Revision) -> int | None:
+        place = alternative or here.alternative
+        numbers = revision_numbers(folder, outing, place)
+        return revision if revision in numbers else None
+
+    command = f"edit restore {revision}"
+    command += f" --alternative {alternative}" if alternative else ""
+    return _go(folder, outing, command, known, alternative)
+
+
 def _go(
     folder: Folder,
     outing: Outing,

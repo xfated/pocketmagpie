@@ -137,6 +137,10 @@ nav a[aria-current] {
   z-index: 1;
 }
 
+#message:empty {
+  visibility: hidden;
+}
+
 .failed {
   color: var(--bad);
 }
@@ -422,4 +426,36 @@ button.picture {
 
 .videos .path {
   flex: 1;
+}
+
+.settings {
+  align-items: end;
+  display: grid;
+  gap: 0.75rem 1.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+}
+
+.settings input:not([type="checkbox"]),
+.settings select {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+}
+
+.settings fieldset {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  grid-column: 1 / -1;
+}
+
+.settings button {
+  justify-self: start;
+}
+
+h3 {
+  font-size: 1rem;
+  margin: 1.25rem 0 0.5rem;
 }

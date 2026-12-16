@@ -179,7 +179,7 @@ All choices live in the outing's `outing.json` and are editable in the Outing sc
 - **Energy bands, not named sections.** The song analysis labels each bar low, mid or high energy; pacing and slow-mo rules key off those bands. There are no "drop" or "chorus" labels to get wrong.
 - **Pacing** is `1 beat` to `3 beats`, or `1 bar` to `8 bars`. A shot that would be longer than `max_seconds` is cut again on a beat, because two bars of a slow song can last 7 s. `length` is 30 s unless you change it, or less if the song ends sooner.
 - **Look:** `preset` is `muted_film`, `warm_film` or `null`. `fade_out` is in seconds.
-- **Vibe presets** (calm, upbeat, cinematic, nostalgic…) are named bundles of the settings above, defined in `pocketmagpie/vibes.json`. Picking a vibe fills the settings; you can then change any of them. Add your own, or change these, under `vibes` in `~/.pocketmagpie/config.json`.
+- **Vibe presets** (calm, upbeat, cinematic, nostalgic…) are named bundles of the settings above, defined in `pocketmagpie/vibes.json`. Picking a vibe fills the settings; you can then change any of them. Add your own, or change these, under `vibes` in `~/.pocketmagpie/config.json`, or save the settings of an outing with `pmag save-vibe`.
 - **Your shots:** `hero_shots` go on the strong moments of the song. Write `@low`, `@mid`, `@high` or `@end` after one to choose its moment; the first in the list goes first. `must_include` shots appear somewhere. `exclude` shots never do, unless they are pinned. `ratings` gives shots 1 to 5 stars, and shots with fewer than `min_rating` stars aren't used. Shots without stars are. Naming a shot that doesn't exist is an error.
 - **Weights:** how much quality, fit with the music, variety and your stars count, each from 0 to 1.
 - **Formats:** pick one or more output formats in the UI (checkboxes). The app frames and renders every format from the same edit.
@@ -244,16 +244,17 @@ pmag edit look <outing> muted_film --strength 0.5
 pmag edit pin <outing> 6  /  unpin <outing> 6
 pmag edit pick <outing> b            switch alternative
 pmag edit undo <outing>  /  redo <outing>
+pmag edit restore <outing> 3         any revision; --alternative b for another alternative
 ```
 
-Each command writes one revision, appends to `history.jsonl` and prints a one-line result. `undo`, `redo` and `pick` go to a revision that is there already. `crop` comes with the task for framing.
+Each command writes one revision, appends to `history.jsonl` and prints a one-line result. `undo`, `redo`, `pick` and `restore` go to a revision that is there already. `crop` comes with the task for framing.
 
 - A swap keeps the length of the clip. A move keeps the length of every clip. After a trim, the later clips move along, so the reel gets shorter or longer. A trim is in seconds or beats, and ends on a frame.
 - A speed change keeps the length of the clip in the reel, so the clip shows less or more footage around the same moment. Trims are in seconds of the reel. A swap goes back to normal speed.
 - When the reel is cut again, a pinned clip keeps its number, its moment and its exact length. The cuts after it go back to the beat. With fewer slots than before, the last pinned clips move to the end. A clip that is no longer in the outing loses its pin.
 - `edit hero` puts a shot at the front of `hero_shots` and cuts the reel again. To take one out, use `pmag set`.
 - A move isn't a pin: cutting again starts from the rules, so pin the clips that must stay. `make-reel` cuts again only if a setting, the shots or the song changed.
-- `undo`, `redo` and `pick` also bring back the settings that differ between the two revisions. Settings that you changed since, without a new cut, stay. They refuse to go to a reel that is longer than the song is now.
+- `undo`, `redo`, `pick` and `restore` also bring back the settings that differ between the two revisions. Settings that you changed since, without a new cut, stay. They refuse to go to a reel that is longer than the song is now.
 - If a setting that needs other clips changed without a new cut, for example because a command was stopped, an edit is refused until `pmag assemble` has run.
 
 ### 3.5 Terminal commands (authoritative list)
@@ -277,6 +278,8 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag shots <outing> [--top 20] [--filter …]` | Compact shot list |
 | `pmag contact-sheet <outing> [--top 20 \| --draft]` | Make one numbered thumbnail image; prints its path |
 | `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat" ratings.c014_w02=5`, or show them. `null` clears a setting, and commas separate shots and formats. If there is a cut, this makes a new revision. A change of the look, the formats or the fade-out keeps the clips; other changes cut the reel again. If the cut fails, the old settings stay. With `--dry-run`, it shows what they would become |
+| `pmag set-folder [key=value …]` | The same for the folder, such as `clock_offsets.<camera>=-1 presets.defaults.formats=square` |
+| `pmag save-vibe <outing> <name>` | Keep the pacing, weights, look and fade of an outing as a vibe for every folder |
 | `pmag assemble <outing> [--alternatives 3]` | Build the cut from settings. With `--alternatives`, also the others, to choose from with `edit pick` |
 | `pmag edit <command> <outing> …` | Edit commands (section 3.4) |
 | `pmag review-pack <outing>` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |
@@ -313,7 +316,7 @@ Screens:
 3. **Outing:** shot grid with scores (star, hide), song picker, vibe preset, settings from section 3.2, format checkboxes, **Assemble**, **3 alternatives**.
 4. **Review:** section 7.
 5. **Exports:** drafts and finals per format, **Play**, **Reveal in Finder**, **Render draft** and **Render final…**, with **Stop**. A final first shows the cut, like an approval, and renders only that cut: if it changed meanwhile, nothing starts. Videos of earlier cuts stay in the list.
-6. **Folder details:** readable view of the state files (section 3.8).
+6. **Details:** what is saved in the folder, and forms for the settings (section 3.8).
 7. **Activity:** the last 200 commands, by whom, with results and what they changed.
 
 Every button calls the same engine as the terminal commands, and every action is recorded as a command in the activity log.
@@ -326,7 +329,7 @@ Every button calls the same engine as the terminal commands, and every action is
 ~/Movies/Trip-2027/                   the active folder, laid out however you like; never changed
   Exports/                          final renders (the only folder PocketMagpie creates here)
   .pocketmagpie/
-    folder.json                     defaults, per-camera clock offsets and colour profiles
+    folder.json                     presets, per-camera clock offsets and colour profiles
     library.json                    every file: id, path, camera, time, size, rotation, fps, timing facts
     outings.json                    outings as lists of file ids and paths (section 2.3)
     outings/<outing>/
@@ -350,17 +353,21 @@ Each folder is self-contained. Proxies, cache and draft renders are safe to dele
 
 ### 3.8 Folder details screen
 
+The **Details** tab. What is live, such as steps and the log, is on Home and Activity instead.
+
 | Section | Reads | Shows | Editable |
 | --- | --- | --- | --- |
-| Summary | `status` | Current outing, latest revision, open notes, next step | No |
-| Footage | `library.json` | Files, hours, cameras, dates, duplicates, ungrouped files | Ignore duplicates |
-| Outings | `outings.json`, `outing.json` | One card per outing: dates, cameras, clips, song, look, formats, latest revision, exports | Labels and settings |
-| Edit history | `edits/`, `history.jsonl` | Revisions with who changed what ("Claude: swapped clip 4", "You: trimmed clip 3") | Restore a revision |
-| Settings | `folder.json`, presets | Gap, camera offsets and profiles, defaults, formats, vibe presets | Yes, validated, with backup |
-| Storage | sizes | Proxies, cache, drafts, exports | Clean (`.pocketmagpie/` only) |
-| Activity | `activity.jsonl`, `approvals.jsonl` | Readable log of every command and approval | No |
+| Footage | `library.json` | Number of files, length, days, cameras, ignored duplicates, missing files | No |
+| Outings | `outing.json`, `edits/head.json` | One card per outing: date, number of clips, song, current revision, settings | Settings, and **Save as vibe**. Names are changed in Outings |
+| History of an outing | `history.jsonl` | Which revisions came from which command, when and by whom | **Restore** any of them |
+| Settings | `folder.json`, presets | Formats and frame rate of new reels, camera clocks, sizes and quality | Yes |
+| Storage | sizes | Proxies, cache, drafts, exports | No |
 
-Every state file has a schema; a missing or hand-broken file shows a clear message, not a blank screen.
+Still to come: colour profiles with XFA-33, and cleaning up with XFA-36.
+
+A form sends only the settings that you changed, as `pmag set` and `pmag set-folder` take them, and the engine checks them. `pmag set-folder` first copies `folder.json` to `folder.bak.json`, and `pmag save-vibe` copies `config.json` to `config.bak.json`.
+
+Every state file has a schema; a missing or hand-broken file shows a clear message in its own section, and the rest still works.
 
 ### 3.9 State model
 
