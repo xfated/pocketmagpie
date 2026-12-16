@@ -1,4 +1,4 @@
-"""Stops the tests before a mistake in them can fill the memory of the Mac."""
+"""Setup for every test, and a stop before a mistake can fill the memory of the Mac."""
 
 import ctypes
 import os
@@ -37,6 +37,12 @@ def pytest_sessionstart() -> None:
 
 def pytest_sessionfinish() -> None:
     finished.set()
+
+
+def pytest_collection_modifyitems(items) -> None:
+    """`just mutate` runs only new and changed tests. `-k` would match parts of names."""
+    if only := os.environ.get("PMAG_ONLY_TESTS", "").split():
+        items[:] = [item for item in items if item.nodeid.split("[")[0] in only]
 
 
 @pytest.fixture(autouse=True)
