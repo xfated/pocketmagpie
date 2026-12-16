@@ -3,6 +3,7 @@ import json
 import pytest
 from typer.testing import CliRunner
 
+from pocketmagpie import assemble as assembler
 from pocketmagpie.analyse import Scores, Shot, Shots
 from pocketmagpie.assemble import Revision, assemble_step, load_revision
 from pocketmagpie.cli import app
@@ -297,12 +298,20 @@ def test_undo_and_redo_restore_the_settings_of_that_revision(folder):
     assert edit(folder, "redo") == other
 
 
-def test_alternatives_are_other_cuts_around_the_same_pins(folder):
+def test_alternatives_are_other_cuts_around_the_same_pins(folder, monkeypatch):
     pinned = edit(folder, "swap", 1, "d1").clips[0]
     shown = pmag("assemble", "--alternatives", 3).stdout
     assert "pmag edit pick day b" in shown
     first = now(folder)
     assert first.alternative == "a"
+    (folder.state / "outings/day/edits/b/r0001.json").unlink()
+    (folder.state / "outings/day/edits/c/r0001.json").unlink()
+    with monkeypatch.context() as patch:  # Stopped after b.
+        later = iter([assembler.fill])
+        patch.setattr(assembler, "fill", lambda *args: next(later)(*args))
+        assert pmag("assemble", "--alternatives", 3).exit_code != 0
+    assert now(folder) == first
+    assert pmag("assemble", "--alternatives", 3).exit_code == 0
     others = [edit(folder, "pick", letter) for letter in "bc"]
     assert [(cut.revision, cut.parent) for cut in others] == [(1, None)] * 2
     cuts = [first.clips, *(cut.clips for cut in others)]
@@ -349,6 +358,20 @@ def test_hero_shots_are_added_one_by_one(folder):
     assert {clip.shot for clip in now(folder).clips} <= {"a1", "d1"}
 
 
+def test_slots_fit_the_clips_that_you_allow(folder):
+    path = folder.state / "outings/day/shots.json"
+    shots = Shots.load(path)
+    # The end of a clip can be rounded up, past the end of its file.
+    shots.lengths.update(b=3, c=3, d=3.0000006)
+    shots.save(path)
+    pmag("set", "exclude=a1")
+    assert {clip.shot for clip in now(folder).clips} == {"b1", "c1", "d1"}
+    assert lengths(now(folder))[:2] == [2, 2]
+    kept = edit(folder, "swap", 1, "d1").clips[0]
+    assert kept.out > 3.0000006
+    assert edit(folder, "pace", "high", "1 beat").clips[0] == kept
+
+
 def test_ratings_can_be_cleared_and_undone(folder):
     assert "no shot x1" in pmag("set", "ratings.x1=5").stderr
     pmag("set", "ratings.a1=1")
@@ -359,6 +382,8 @@ def test_ratings_can_be_cleared_and_undone(folder):
     edit(folder, "undo")
     edit(folder, "undo")
     assert outing_settings(folder, day(folder)).ratings == {"a1": 1}
+    pmag("set", "ratings=null")
+    assert now(folder).settings.ratings == {}
     assert assemble_step(folder, day(folder)).status(needs={}).status == "ready"
 
 

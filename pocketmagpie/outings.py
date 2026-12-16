@@ -123,6 +123,7 @@ Stars = Annotated[int, Field(ge=1, le=5)]
 
 
 def _without_cleared(ratings: Any) -> Any:
+    ratings = {} if ratings is None else ratings
     if not isinstance(ratings, dict):
         return ratings
     return {shot: stars for shot, stars in ratings.items() if stars is not None}

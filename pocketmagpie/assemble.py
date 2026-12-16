@@ -147,8 +147,10 @@ def add_revision(
     command: str,
     clips: list[Clip],
     alternative: Letter = "a",
+    current: bool = True,
 ) -> Revision:
-    """Save a cut after the old one, if it or the settings are different."""
+    """Save a cut after the old one, if it or the settings are different, and make it
+    the current one."""
     settings = outing_settings(folder, outing)
     clips = [clip.model_copy(update={"slot": n}) for n, clip in enumerate(clips, 1)]
     if old and (old.clips, old.settings) == (clips, settings):
@@ -165,7 +167,8 @@ def add_revision(
     )
     note_edit(folder, outing, new, command)
     new.save(_revision_path(folder, outing, new))
-    move_head(folder, outing, new)
+    if current:
+        move_head(folder, outing, new)
     return new
 
 
@@ -210,13 +213,15 @@ def assemble(
         pinned = [
             clip
             for clip in (old.clips if old else [])
-            if clip.pinned and clip.out <= lengths.get(clip.file, 0)
+            if clip.pinned
+            and clip.out <= lengths.get(clip.file, 0) + 1e-6  # It was rounded.
         ]
         fps = presets(folder).defaults.fps
         if song_step(folder, outing).status(needs={}).status != "ready":
             analyse_song(folder, outing)
         song = load_song(folder, outing)
-        longest = max(lengths.values(), default=0)
+        usable = [lengths[s.file] for s in _usable(found.shots, lengths, settings)]
+        longest = max(usable or lengths.values(), default=0)
         slots = cut_points(song, settings, fps, longest)
         slots = keep_pinned(slots, pinned, int(longest * fps) / fps)
         if slots[-1].end > song.duration + 1 / fps:
@@ -238,10 +243,10 @@ def assemble(
                     else None
                 )
             chosen = fill(slots, found.shots, lengths, settings, song, letter)
-            new = add_revision(folder, outing, before, command, chosen, letter)
+            new = add_revision(
+                folder, outing, before, command, chosen, letter, letter == current
+            )
             made.append(_revision_path(folder, outing, new))
-        if alternatives > 1:
-            move_head(folder, outing, new)
         return new, made
 
     return assemble_step(folder, outing).run(work)
@@ -357,6 +362,28 @@ def centre(shot: Shot, length: float, room: float) -> float:
     return min(max(0, (shot.in_ + shot.out - length) / 2), room)
 
 
+def _wanted(settings: OutingSettings) -> set[str]:
+    heroes = {hero.partition("@")[0] for hero in settings.hero_shots}
+    return heroes | {*settings.must_include}
+
+
+def _usable(
+    shots: list[Shot], durations: dict[str, float], settings: OutingSettings
+) -> list[Shot]:
+    """The shots that are still there, without the ones you don't want."""
+    wanted = _wanted(settings)
+    return [
+        shot
+        for shot in shots
+        if shot.file in durations
+        and (
+            shot.id in wanted
+            or shot.id not in settings.exclude
+            and settings.ratings.get(shot.id, 5) >= settings.min_rating
+        )
+    ]
+
+
 class _Place(NamedTuple):
     """What a slot shows. A pinned clip may have no shot any more."""
 
@@ -380,6 +407,9 @@ class _Reel:
         letter: Letter,
     ) -> None:
         self.slots, self.durations, self.settings = slots, durations, settings
+        usable = _usable(shots, durations, settings)
+        self.unwanted = [shot for shot in shots if shot not in usable]
+        shots = usable
 
         def lively(shot: Shot) -> tuple[float, str]:
             # A shaking camera moves the picture too, but that doesn't make it lively.
@@ -418,8 +448,10 @@ class _Reel:
             return None
         middle = centre(shot, length, room)
         # If that was shown already, try right before and after what was shown.
-        begins = np.array([old.in_ for old in shown])
-        ends = np.array([old.out for old in shown])
+        unwanted = [other for other in self.unwanted if other.file == shot.file]
+        seen: list[_Place | Shot] = [*shown, *unwanted]
+        begins = np.array([old.in_ for old in seen])
+        ends = np.array([old.out for old in seen])
         starts = np.array([middle, 0, room, *(begins - length), *ends])
         starts = starts[(starts >= 0) & (starts <= room)]
         latest = np.minimum.outer(starts + length, ends)
@@ -494,18 +526,9 @@ def fill(
     A moment of a clip is shown again only when nothing new is long enough.
     """
     heroes = dict(hero.partition("@")[::2] for hero in settings.hero_shots)
-    wanted = {*heroes, *settings.must_include}
-    shots = [
-        shot
-        for shot in shots
-        if shot.file in durations
-        and (
-            shot.id in wanted
-            or shot.id not in settings.exclude
-            and settings.ratings.get(shot.id, 5) >= settings.min_rating
-        )
-    ]
+    wanted = _wanted(settings)
     reel = _Reel(slots, shots, durations, settings, letter)
+    shots = _usable(shots, durations, settings)
     pinned = {slot.pinned.shot for slot in slots if slot.pinned}
     waiting = {s.id: s for s in shots if s.id in wanted and s.id not in pinned}
 

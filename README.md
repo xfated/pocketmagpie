@@ -180,7 +180,7 @@ All choices live in the outing's `outing.json` and are editable in the Outing sc
 - **Pacing** is `1 beat` to `3 beats`, or `1 bar` to `8 bars`. A shot that would be longer than `max_seconds` is cut again on a beat, because two bars of a slow song can last 7 s. `length` is 30 s unless you change it, or less if the song ends sooner.
 - **Look:** `preset` is `muted_film`, `warm_film` or `null`. `fade_out` is in seconds.
 - **Vibe presets** (calm, upbeat, cinematic, nostalgic…) are named bundles of the settings above, defined in `pocketmagpie/vibes.json`. Picking a vibe fills the settings; you can then change any of them. Add your own, or change these, under `vibes` in `~/.pocketmagpie/config.json`.
-- **Your shots:** `hero_shots` go on the strong moments of the song. Write `@low`, `@mid`, `@high` or `@end` after one to choose its moment; the first in the list goes first. `must_include` shots appear somewhere. `exclude` shots never do. `ratings` gives shots 1 to 5 stars, and shots with fewer than `min_rating` stars aren't used. Shots without stars are. Naming a shot that doesn't exist is an error.
+- **Your shots:** `hero_shots` go on the strong moments of the song. Write `@low`, `@mid`, `@high` or `@end` after one to choose its moment; the first in the list goes first. `must_include` shots appear somewhere. `exclude` shots never do, unless they are pinned. `ratings` gives shots 1 to 5 stars, and shots with fewer than `min_rating` stars aren't used. Shots without stars are. Naming a shot that doesn't exist is an error.
 - **Weights:** how much quality, fit with the music, variety and your stars count, each from 0 to 1.
 - **Formats:** pick one or more output formats in the UI (checkboxes). The app frames and renders every format from the same edit.
 - Changing a setting and pressing **Re-assemble** rebuilds the cut in seconds, with no AI involved. Pinned clips are kept (section 3.4).
@@ -209,9 +209,9 @@ The details:
 - Every bar that the pacing starts a shot on is cut at its start, and so is every change of energy band. A piece shorter than 0.25 s joins its neighbour. A slot that is longer than every clip, or than `max_seconds`, is cut again, on the beat nearest to its middle.
 - **Energy fit:** the outing's shots are ranked by motion times steadiness, because a shaking camera isn't lively. The calmest fits low-energy bars best, the middle one mid-energy bars, and the liveliest high-energy bars.
 - **Variety:** shots are similar if they are from the same clip. Each other shot of the same clip in the reel costs `weights.variety` once. It costs that again if it is next to this one in the reel, and again if it is less than 4 s away in the clip. Two clips of the same place aren't recognised as similar.
-- **Moments:** if the middle of a window was shown already, the free footage nearest to it is used. Quality and energy fit count only for the part inside the window. A moment is shown twice only when no free part is long enough.
-- **Hero shots:** the first hero without a chosen moment gets the start of the loudest run, and the second one the end. A hero that can't have its moment goes where it fits best. If a hero or must-include shot has no slot, the cut is refused.
-- The improvement pass compares slots up to 30 apart, so a 3-minute reel with a cut on every beat still takes only about 3 s.
+- **Moments:** if the middle of a window was shown already, the free footage nearest to it is used. Footage of a shot that you excluded counts as shown. Quality and energy fit count only for the part inside the window. A moment is shown twice only when no free part is long enough.
+- **Hero shots:** the first hero without a chosen moment gets the start of the loudest run, and the second one the end. A hero that can't have its moment goes where it fits best. Heroes get their slots before must-include shots. If one of either has no slot, the cut is refused.
+- The improvement pass compares slots up to 30 apart, so a 3-minute reel with a cut on every beat and 180 shots to choose from takes about 3 s, and with 900 shots about 10 s.
 - Every shot plays at normal speed until there is slow-mo footage (section 8.4).
 
 ### 3.4 Revisions and edit commands

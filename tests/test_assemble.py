@@ -232,6 +232,20 @@ def test_heroes_get_the_strong_moments():
     assert places("c008_w01@high", slots=slots) == [1]
 
 
+def test_footage_of_an_excluded_shot_is_avoided():
+    shots = [shot("longA", 0.9, 0, 0, 5), shot("longB", 0.8, 0, 5, 10)]
+
+    def starts(number, length):
+        slots = [slot("low", length)] * number
+        cut = fill(slots, shots, {"long": 12}, exclude=["longA"])
+        assert {c.shot for c in cut} == {"longB"}
+        return sorted(c.in_ for c in cut)
+
+    assert starts(2, 3) == [6, 9]
+    # Showing something twice is better.
+    assert min(starts(4, 3)) >= 5
+
+
 def test_you_decide_which_shots_are_used():
     shots = [shot(f"c00{n}_w01", 0.9 - n / 10, n / 10) for n in range(5)]
     durations = {each.file: 4 for each in shots}
