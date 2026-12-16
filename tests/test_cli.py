@@ -105,6 +105,7 @@ def test_a_missing_tool_is_recorded_and_marked_as_built(tmp_path, monkeypatch):
         pmag("request-tool", "Slide a title in", "--why", "The opening").exit_code == 0
     )
     pmag("request-tool", "Blur the back", "--why", "The ending")
+    assert "1000 characters" in pmag("request-tool", " ", "--why", "x").stderr
     assert pmag("tool-requests", "--built", "3").exit_code == 1
     assert pmag("tool-requests", "--built", "1").exit_code == 0
     found = json.loads(pmag("tool-requests", "--json").stdout)["requests"]

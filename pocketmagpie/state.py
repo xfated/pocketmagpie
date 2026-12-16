@@ -173,8 +173,8 @@ class ToolRequest(State):
 
     id: int
     at: AwareDatetime
-    what: str = Field(min_length=1, max_length=1000)  # What it must do.
-    why: str = Field(min_length=1, max_length=1000)  # The idea that needs it.
+    what: str  # What it must do.
+    why: str  # The idea that needs it.
     built: AwareDatetime | None = None
 
 
@@ -201,6 +201,8 @@ def _changed_requests() -> Iterator[list[ToolRequest]]:
 
 
 def request_tool(what: str, why: str) -> ToolRequest:
+    if not all(0 < len(text.strip()) <= 1000 for text in (what, why)):
+        raise UserError("Say what and why, each in at most 1000 characters.")
     with _changed_requests() as requests:
         number = max((each.id for each in requests), default=0) + 1
         now = datetime.now().astimezone()
