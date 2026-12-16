@@ -1,9 +1,16 @@
 :root {
-  --line: light-dark(#d5d5d5, #444);
-  --quiet: light-dark(#5c5c5c, #a8a8a8);
-  --panel: light-dark(#f3f3f3, #262626);
+  --back: light-dark(#f4f6f7, #15191c);
+  --card: light-dark(#fff, #1f2529);
+  --panel: light-dark(#e9eef0, #2b3338);
+  --line: light-dark(#d9e0e3, #38434a);
+  --quiet: light-dark(#56646c, #a3b1b9);
+  --accent: light-dark(#0b6580, #6cc9e6);
+  --on-accent: light-dark(#fff, #0c1a20);
+  --good: light-dark(#1d7044, #7fd3a3);
+  --warn: light-dark(#8a5a00, #f0c069);
+  --bad: light-dark(#b00020, #ff8a80);
   color-scheme: light dark;
-  font: 15px/1.45 system-ui, sans-serif;
+  font: 15px/1.5 system-ui, sans-serif;
 }
 
 [hidden] {
@@ -11,9 +18,10 @@
 }
 
 body {
+  background: var(--back);
   margin: 0 auto;
   max-width: 1200px;
-  padding: 1rem;
+  padding: 0 1.5rem 3rem;
 }
 
 button,
@@ -22,41 +30,307 @@ select {
   font: inherit;
 }
 
+button,
+select,
+input:not([type="checkbox"]) {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  padding: 0.3rem 0.75rem;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--accent);
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+button.main {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+button.link {
+  background: none;
+  border: 0;
+  color: var(--accent);
+  padding: 0;
+}
+
+a {
+  color: var(--accent);
+}
+
+code {
+  overflow-wrap: anywhere;
+}
+
 header,
 .tools,
 .heading,
-.heading form {
+.heading form,
+.work,
+.request {
   align-items: baseline;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
 }
 
+header {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 0.75rem 0;
+}
+
 h1,
 h2 {
-  font-size: 1.2rem;
+  font-size: 1.15rem;
   margin: 0;
   overflow-wrap: anywhere;
 }
 
+nav {
+  display: flex;
+  gap: 0.25rem;
+}
+
+nav a {
+  border-radius: 8px;
+  color: inherit;
+  padding: 0.3rem 0.75rem;
+  text-decoration: none;
+}
+
+nav a:hover {
+  background: var(--panel);
+}
+
+nav a[aria-current] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
 #folder {
-  color: var(--quiet);
-  flex: 1 1 14rem;
-  overflow-wrap: anywhere;
+  flex: 1 1 10rem;
+  text-align: right;
 }
 
 #message {
-  background: Canvas;
-  margin: 0.5rem 0;
-  padding: 0.35rem 0;
+  background: var(--back);
+  margin: 0;
+  min-height: 1.5em;
+  overflow-wrap: anywhere;
+  padding: 0.5rem 0;
   position: sticky;
   top: 0;
-  min-height: 1.45em;
-  overflow-wrap: anywhere;
+  z-index: 1;
 }
 
 .failed {
-  color: light-dark(#b00020, #ff8a80);
+  color: var(--bad);
+}
+
+.quiet,
+.path {
+  color: var(--quiet);
+}
+
+.path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card,
+main > details,
+#groups > details {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 1rem;
+  padding: 1rem 1.25rem;
+}
+
+.card p:last-child {
+  margin-bottom: 0;
+}
+
+.request {
+  align-items: center;
+  border-color: var(--accent);
+  border-left-width: 6px;
+  justify-content: space-between;
+}
+
+#recent ul {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  list-style: none;
+  padding: 0;
+}
+
+.steps {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(6, 1fr);
+  list-style: none;
+  margin: 0.75rem 0;
+  padding: 0;
+}
+
+.steps li {
+  border-top: 4px solid var(--line);
+  color: var(--quiet);
+  font-size: 0.87rem;
+  padding-top: 0.35rem;
+}
+
+.steps b {
+  color: CanvasText;
+  display: block;
+}
+
+.steps .ready {
+  border-color: var(--good);
+  color: var(--good);
+}
+
+.steps .stale {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.steps .failed {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.work {
+  align-items: center;
+}
+
+.work label {
+  flex: 1;
+}
+
+.work > .quiet {
+  flex: 1 1 20rem;
+}
+
+progress {
+  accent-color: var(--accent);
+  display: block;
+  width: 100%;
+}
+
+dialog {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  max-width: min(46rem, 90vw);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+dl {
+  display: grid;
+  gap: 0.25rem 1.5rem;
+  grid-template-columns: max-content 1fr;
+}
+
+dt {
+  color: var(--quiet);
+}
+
+dd {
+  margin: 0;
+}
+
+.shots {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.87rem;
+  gap: 0.5rem;
+  list-style: none;
+  max-height: 40vh;
+  overflow: auto;
+  padding: 0;
+}
+
+.shots video {
+  background: var(--panel);
+  border-radius: 6px;
+  display: block;
+  height: 6rem;
+  min-width: 3.4rem;
+}
+
+#decide .tools {
+  justify-content: flex-end;
+}
+
+table {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-collapse: collapse;
+  border-radius: 12px;
+  margin-top: 1rem;
+  width: 100%;
+}
+
+th,
+td {
+  padding: 0.5rem 1rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background: var(--panel);
+}
+
+tr + tr td {
+  border-top: 1px solid var(--line);
+}
+
+td:not(:nth-child(3)) {
+  white-space: nowrap;
+}
+
+td .failed,
+td .quiet {
+  font-size: 0.87rem;
+  overflow-wrap: anywhere;
+}
+
+.who {
+  background: var(--panel);
+  border-radius: 99px;
+  font-size: 0.87rem;
+  padding: 0.15rem 0.6rem;
+}
+
+.who.claude {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+#outings .tools {
+  margin-bottom: 1rem;
 }
 
 #regroup input {
@@ -65,22 +339,9 @@ h2 {
 
 #preview {
   background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  margin-top: 1rem;
-  padding: 0 1rem 1rem;
-}
-
-section,
-details {
-  border-top: 1px solid var(--line);
-  margin-top: 1.25rem;
-  padding-top: 1rem;
-}
-
-.facts,
-.path {
-  color: var(--quiet);
+  border-radius: 12px;
+  margin-bottom: 1rem;
+  padding: 0.25rem 1.25rem 1rem;
 }
 
 .cards {
@@ -100,7 +361,7 @@ article {
   aspect-ratio: 1;
   background: var(--panel);
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--quiet);
   display: flex;
   justify-content: center;
@@ -119,17 +380,16 @@ button.picture {
   width: 100%;
 }
 
-.path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
   margin-top: 0.35rem;
+}
+
+.actions button,
+.actions select {
+  padding: 0.15rem 0.5rem;
 }
 
 .actions select {

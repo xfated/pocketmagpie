@@ -297,17 +297,17 @@ Conventions for every command:
 
 `pmag app` starts a local server and opens it in Google Chrome. Start it yourself (or from a Dock shortcut later); a program started by Claude in the background can stop when the session ends.
 
-Server: Starlette on uvicorn (Python's built-in server cannot serve the byte-range requests browsers need to seek in video). It binds to `127.0.0.1` only. Other websites can neither read from it nor change anything: every request needs the exact Host, requests that Chrome marks as coming from another site are refused (`Sec-Fetch-Site`), and every change needs the app's own Origin. It serves proxies by file id, never by path, and never originals.
+Server: Starlette on uvicorn (Python's built-in server cannot serve the byte-range requests browsers need to seek in video). It binds to `127.0.0.1` only. Other websites can neither read from it nor change anything: every request needs the exact Host, requests that Chrome marks as coming from another site are refused (`Sec-Fetch-Site`), and every change needs the app's own Origin. A change also needs a key that is new each time the app starts and that only the page it opens gets, so another program on this Mac, such as a Claude session, can't approve its own request. (A program that controls your Chrome or reads its profile still could.) A page that you open by hand uses the key of the last start. The server serves proxies by file id, never by path, and never originals.
 
 Screens:
 
-1. **Home:** active folder, **Choose folder…** (native dialog), recent folders, status, pending approvals from Claude.
+1. **Home:** active folder, **Choose folder…** (native dialog), recent folders, the status of each outing, pending approvals from Claude. **Look and decide…** shows the cut that Claude wants to render: its revision, length, formats, look and a frame of each shot. An answer is always for the cut that was shown. **Make playable copies** makes the proxies of an outing, with progress and **Stop**. It also shows what a terminal or Claude is working on.
 2. **Outings:** proposed groupings with dates, thumbnails and counts; rename, merge, split, move a file; ungrouped files; ignored duplicates. A new gap shows a preview first. Clips play once they have a proxy; photos have no thumbnail. A change is refused if the outings changed since the page showed them, for example in the terminal.
 3. **Outing:** shot grid with scores (star, hide), song picker, vibe preset, settings from section 3.2, format checkboxes, **Assemble**, **3 alternatives**.
 4. **Review:** section 7.
 5. **Exports:** drafts and finals per format, play, **Reveal in Finder**, **Render final**.
 6. **Folder details:** readable view of the state files (section 3.8).
-7. **Activity:** every command run, by whom, with results.
+7. **Activity:** the last 200 commands, by whom, with results and what they changed.
 
 Every button calls the same engine as the terminal commands, and every action is recorded as a command in the activity log.
 
@@ -518,7 +518,7 @@ sheets/                         contact sheets copied here by pmag (cache)
 - Each command locks what it changes; the second caller waits 5 seconds, then reports "busy". An outing has two locks (`stamps/edit.lock` and `stamps/video.lock`), so you can still change settings or the cut while proxies, analysis or a render run. Grouping has one lock for the folder. A lock is free again when its program ends, even after a crash.
 - The Activity screen shows who did what. Every edit can be undone through revisions.
 - Pending approvals appear on the Home screen.
-- The UI refreshes when a command finishes, whoever ran it.
+- Home and Activity ask for news every second. The other screens refresh when you open them.
 
 ---
 

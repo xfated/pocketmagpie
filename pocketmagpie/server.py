@@ -2,10 +2,14 @@
 
 import logging
 import os
+import secrets
 import shlex
 import socket
+import threading
+from collections.abc import Callable
 from itertools import chain
 from pathlib import Path
+from types import FrameType
 from typing import Any
 
 import uvicorn
@@ -21,13 +25,19 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from pocketmagpie import outings as grouping
-from pocketmagpie.proxies import proxy_path, thumbnail
+from pocketmagpie import pipeline, tools
+from pocketmagpie.assemble import Revision
+from pocketmagpie.machines import answer as answer_request
+from pocketmagpie.presets import presets
+from pocketmagpie.proxies import make_proxies, progress, proxy_path, thumbnail
 from pocketmagpie.scan import File, library, scan
 from pocketmagpie.state import (
+    Busy,
     Folder,
     State,
     UserError,
     active_folder,
+    activities,
     actor,
     config,
     fingerprint,
@@ -58,23 +68,34 @@ def address(listener: socket.socket) -> str:
     return f"{host}:{port}"
 
 
-def create(listener: socket.socket) -> uvicorn.Server:
-    """The server for this port. Start it with `run(sockets=[listener])`."""
+class Server(uvicorn.Server):
+    def handle_exit(self, sig: int, frame: FrameType | None) -> None:
+        """Ctrl+C also stops the long jobs, which would keep the server waiting."""
+        for stop in list(_stops.values()):
+            stop.set()
+        super().handle_exit(sig, frame)
+
+
+def create(listener: socket.socket, key: str) -> uvicorn.Server:
+    """The server for this port. Start it with `run(sockets=[listener])`.
+
+    Only a page that knows the key can change anything.
+    """
     os.environ["PMAG_ACTOR"] = "you-ui"
     settings = uvicorn.Config(
-        _app(address(listener)),
+        _app(address(listener), key),
         ws="none",  # The guard doesn't check WebSockets.
         log_level="warning",
         timeout_graceful_shutdown=2,  # Seconds. A paused video keeps its request open.
     )
-    server = uvicorn.Server(settings)
+    server = Server(settings)
     # After Ctrl+C, don't report the requests that it stopped.
     errors = logging.getLogger("uvicorn.error")
     errors.addFilter(lambda _: not server.should_exit)
     return server
 
 
-def _app(address: str) -> Starlette:
+def _app(address: str, key: str) -> Starlette:
     async def guard(request: Request, answer: RequestResponseEndpoint) -> Response:
         """Refuse what other websites ask of the browser."""
         headers = request.headers
@@ -87,6 +108,17 @@ def _app(address: str) -> Starlette:
         if not ours:
             error = f"Refused. Open the app at http://{address}"
             return JSONResponse({"error": error}, 403)
+        # A program on this Mac can send any header. It must not act as the user, for
+        # example to approve what Claude asked for.
+        given = headers.get("pmag-key", "")
+        if request.method not in ("GET", "HEAD") and not secrets.compare_digest(
+            given.encode(), key.encode()
+        ):
+            error = (
+                "This page can only look, because `pmag app` didn't open it. Fix: use "
+                "the page that it opened, or stop it and start it again."
+            )
+            return JSONResponse({"error": error}, 403)
         response = await answer(request)
         policy = "default-src 'self'; frame-ancestors 'none'"
         response.headers["Content-Security-Policy"] = policy
@@ -97,6 +129,12 @@ def _app(address: str) -> Starlette:
         routes=[
             Route("/api/folder", _folder),
             Route("/api/folder/choose", _choose_folder, methods=["POST"]),
+            _post("/api/folder/open", Open, _open_folder),
+            Route("/api/status", _status),
+            _post("/api/approvals", Answer, _answer),
+            _post("/api/proxies", OutingName, _make_proxies),
+            _post("/api/stop", OutingName, _stop),
+            Route("/api/activity", _activity),
             Route("/api/scan", _scan, methods=["POST"]),
             Route("/api/outings", _outings),
             Route("/api/outings/{change}", _change_outings, methods=["POST"]),
@@ -117,17 +155,183 @@ def _explain(request: Request, error: Exception) -> Response:
     return JSONResponse({"error": str(error)}, 400)
 
 
+def _post[T: State](
+    path: str, kind: type[T], work: Callable[[T], dict[str, Any]]
+) -> Route:
+    """A change that the page describes in the body."""
+
+    async def answer(request: Request) -> Response:
+        asked = kind.model_validate_json(await request.body())
+        return JSONResponse(await run_in_threadpool(work, asked))
+
+    return Route(path, answer, methods=["POST"])
+
+
 def _folder(request: Request) -> Response:
-    root = active_folder().root if config().active_folder else None
-    return JSONResponse({"folder": root and str(root)})
+    """Works without the drive that the folder is on, so that you can choose another."""
+    return JSONResponse(_folders())
+
+
+def _folders() -> dict[str, Any]:
+    saved = config()
+    return {
+        "folder": saved.active_folder and str(saved.active_folder),
+        "recent": [str(path) for path in saved.recent_folders],
+    }
 
 
 def _choose_folder(request: Request) -> Response:
     chosen = choose_folder()
-    if chosen:
-        with recorded(shlex.join(["open", str(chosen)])):
-            open_folder(chosen)
-    return _folder(request)
+    return JSONResponse(_open_folder(Open(path=chosen)) if chosen else _folders())
+
+
+class Open(State):
+    path: Path
+
+
+def _open_folder(asked: Open) -> dict[str, Any]:
+    with recorded(shlex.join(["open", str(asked.path)])):
+        open_folder(asked.path)
+    return _folders()
+
+
+def _status(request: Request) -> Response:
+    """What the home screen shows."""
+    folder = active_folder()
+    found = pipeline.status(folder)
+    exists = (folder.state / "outings.json").exists()
+    outings = grouping.load_outings(folder).outings if exists else []
+    known = {outing.id: outing for outing in outings}
+    names = {
+        outing.id: outing.model_dump(mode="json", exclude={"files"})
+        for outing in outings
+    }
+    return JSONResponse(
+        {
+            **found.model_dump(mode="json", include={"folder", "steps", "next"}),
+            "outings": [
+                {
+                    **names[outing.id],
+                    "steps": {
+                        name: step.model_dump()
+                        for name, step in found.outings[outing.id].items()
+                    },
+                    "jobs": [
+                        job.model_dump(mode="json")
+                        for job in found.jobs
+                        if job.outing == outing.id
+                    ],
+                    "clips": progress(folder, outing).model_dump(),
+                    "ours": grouping.outing_folder(folder, outing) in _stops,
+                }
+                for outing in outings
+                if outing.id in found.outings
+            ],
+            "approvals": [
+                {
+                    **request.model_dump(mode="json"),
+                    "outing": names[request.outing],
+                    "cut": _cut(folder, cut),
+                }
+                for request in found.approvals
+                if (outing := known.get(request.outing))
+                and (cut := pipeline.requested_cut(folder, outing, request))
+            ],
+        }
+    )
+
+
+def _cut(folder: Folder, cut: Revision) -> dict[str, Any]:
+    """A cut, for the person who must decide about it."""
+    names = {file.id: file.clip for file in library(folder).files}
+    return {
+        "alternative": cut.alternative,
+        "revision": cut.revision,
+        "length": sum(clip.out - clip.in_ for clip in cut.clips),
+        "formats": cut.settings.formats or presets(folder).defaults.formats,
+        "look": cut.settings.look.preset,
+        "vibe": cut.settings.vibe,
+        "shots": [
+            {
+                "file": clip.file,
+                "clip": names.get(clip.file),
+                "at": (clip.in_ + clip.out) / 2,
+            }
+            for clip in cut.clips
+        ],
+    }
+
+
+class InFolder(State):
+    folder: Path
+
+    def open(self) -> Folder:
+        """The folder that the page shows, unless another one was opened since."""
+        folder = active_folder()
+        if folder.root != self.folder:
+            raise UserError("Another folder was opened. Fix: reload the page.")
+        return folder
+
+
+class Answer(InFolder):
+    id: str
+    approve: bool
+
+
+def _answer(asked: Answer) -> dict[str, Any]:
+    decline = [] if asked.approve else ["--decline"]
+    with recorded(shlex.join(["approve", asked.id, *decline])):
+        found = answer_request(asked.open(), asked.id, approve=asked.approve)
+    return found.model_dump(mode="json")
+
+
+class OutingName(InFolder):
+    outing: str
+
+
+_stops: dict[Path, threading.Event] = {}  # To stop the long jobs of this server.
+
+
+def _stoppable[T](place: Path, work: Callable[[], T]) -> T:
+    """Do work on the video of an outing, which can take long."""
+    stop = threading.Event()
+    if _stops.setdefault(place, stop) is not stop:
+        raise Busy("The app is already working on this outing.")
+    tools.stop.set(stop)
+    try:
+        return work()
+    except KeyboardInterrupt:
+        raise UserError("Stopped.") from None
+    finally:
+        del _stops[place]
+
+
+def _make_proxies(asked: OutingName) -> dict[str, Any]:
+    """The page sees how far it is in the status."""
+    folder = asked.open()
+    outing = grouping.load_outings(folder).find(asked.outing)
+
+    def work() -> dict[str, Any]:
+        with recorded(shlex.join(["proxies", outing.id])):
+            return make_proxies(folder, outing).model_dump()
+
+    return _stoppable(grouping.outing_folder(folder, outing), work)
+
+
+def _stop(asked: OutingName) -> dict[str, Any]:
+    folder = asked.open()
+    outing = grouping.load_outings(folder).find(asked.outing)
+    stop = _stops.get(grouping.outing_folder(folder, outing))
+    if not stop:
+        raise UserError("The app isn't working on this. In a terminal, press Ctrl+C.")
+    stop.set()
+    return {}
+
+
+def _activity(request: Request) -> Response:
+    """The last commands, with the newest first."""
+    last = activities(active_folder())[:-201:-1]
+    return JSONResponse({"commands": [line.model_dump(mode="json") for line in last]})
 
 
 def _video(request: Request) -> Response:

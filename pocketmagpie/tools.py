@@ -7,7 +7,9 @@ which limits what they can reach.
 import shutil
 import subprocess
 import tempfile
+import threading
 from collections.abc import Sequence
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Literal
 
@@ -21,6 +23,9 @@ INPUT_LIMITS = [
     "-format_whitelist",
     "mov,matroska,avi,mpegts,mp3,aac,wav,flac,aiff,ogg",
 ]
+
+# Set it to stop the tools that were started in this context, as Ctrl+C would.
+stop: ContextVar[threading.Event | None] = ContextVar("stop", default=None)
 
 # Homebrew may leave ffmpeg-full off the PATH, and the ffmpeg that is on the
 # PATH may be the standard build, which has no zscale.
@@ -97,21 +102,31 @@ def run_tool(
 def _run(
     name: str, command: list[str | Path], timeout: float, stdin: bytes = b""
 ) -> bytes:
-    try:
-        result = subprocess.run(
-            command,
-            check=False,
-            input=stdin,
-            capture_output=True,
-            timeout=timeout,
-            env={},
-        )
-    except subprocess.TimeoutExpired:
-        raise ToolError(f"{name} was stopped after {timeout:.0f} s") from None
-    if result.returncode:
-        lines = result.stderr.decode(errors="replace").strip().splitlines()
+    pipe, stopped = subprocess.PIPE, stop.get()
+    with subprocess.Popen(
+        command, stdin=pipe, stdout=pipe, stderr=pipe, env={}
+    ) as process:
+
+        def watch(stopped: threading.Event) -> None:
+            while process.poll() is None:
+                if stopped.wait(0.2):
+                    process.kill()
+
+        if stopped:
+            threading.Thread(target=watch, args=[stopped], daemon=True).start()
+        try:
+            printed, errors = process.communicate(stdin, timeout)
+        except BaseException as error:
+            process.kill()
+            if isinstance(error, subprocess.TimeoutExpired):
+                raise ToolError(f"{name} was stopped after {timeout:.0f} s") from None
+            raise
+    if stopped and stopped.is_set():
+        raise KeyboardInterrupt
+    if process.returncode:
+        lines = errors.decode(errors="replace").strip().splitlines()
         raise ToolError(f"{name} failed: {lines[-1] if lines else 'no reason'}")
-    return result.stdout
+    return printed
 
 
 def choose_folder() -> Path | None:

@@ -1,11 +1,12 @@
 import shutil
 import socket
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
 
-from pocketmagpie.tools import ToolError, find_tool, run_tool
+from pocketmagpie.tools import ToolError, find_tool, run_tool, stop
 
 CLIP = Path(__file__).parent / "synthetic/landscape.mp4"
 COPY = ("-i", CLIP, "-c", "copy")
@@ -92,6 +93,28 @@ def test_a_failed_or_slow_run_leaves_nothing_behind(tmp_path):
             output = tmp_path / "a.mp4"
             run_tool("ffmpeg", *args, output=output, folder=tmp_path, timeout=limit)
     assert not list(tmp_path.iterdir())
+
+
+def test_a_tool_that_starts_slowly_gets_the_whole_list(tmp_path, monkeypatch):
+    slow = tmp_path / "ffmpeg"
+    slow.write_text("#!/bin/sh\n/bin/sleep 0.5\nexec /usr/bin/wc -c\n")
+    slow.chmod(0o755)
+    monkeypatch.setattr("pocketmagpie.tools.find_tool", lambda name: str(slow))
+    paths = [Path("/") / ("d" * 88)] * 1000
+    assert int(run_tool("ffmpeg", join=paths, timeout=5)) == 102_000
+
+
+def test_a_run_can_be_stopped(tmp_path):
+    event = threading.Event()
+    token = stop.set(event)
+    threading.Timer(0.3, event.set).start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            output = tmp_path / "out.mp4"
+            run_tool("ffmpeg", "-re", *COPY, output=output, folder=tmp_path, timeout=5)
+    finally:
+        stop.reset(token)
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_file_names_cannot_be_options():
