@@ -612,6 +612,14 @@ def test_build_makes_exactly_the_edit_that_is_given(folder):
     assert outing_settings(folder, day(folder)).length == 12
     assert now(folder) == before
 
+    # The first and last beats can be named, and a reel of a second is enough.
+    short = {"song_start": 1.0, "clips": [{"clip": "c004", "in": 0, "until": 1}]}
+    assert built(folder, short, "--dry-run")["bars"] == []  # A bar starts at 1.05 s.
+    ends = {"song_start": 0, "clips": [{"clip": "c004", "in": 0, "until": "0.5b"}]}
+    ends["clips"].append({"clip": "c001", "in": 0, "until": 2.04})
+    ends["clips"].append({"clip": "c002", "in": 1, "until": "8b"})
+    assert built(folder, ends, "--dry-run")["cuts"] == [0.266667, 2.033333, 4.1]
+
     # Cutting again keeps every shot.
     built(folder, plan)
     assert pmag("assemble").exit_code == 0
@@ -634,7 +642,8 @@ def test_build_names_every_wrong_shot_and_saves_nothing(folder):
     def shot(clip="c001", start=0, until=2, **more):
         return {"clip": clip, "in": start, "until": until, **more}
 
-    wrong = refused({"clips": [shot("c009"), shot(start=8, until=9)]})
+    wrong = refused({"clips": [shot("c009"), shot(start=8, until=9), shot(typo=1)]})
+    assert "Shot 3: typo: Extra inputs are not permitted" in wrong
     assert "Shot 1: c009 isn't one of c001, c002, c003, c004" in wrong
     assert "Shot 2: c001 ends at 10.00 s, so until can be at most 4.00" in wrong
     for plan, message in (
@@ -646,7 +655,10 @@ def test_build_names_every_wrong_shot_and_saves_nothing(folder):
         ({"clips": [shot(until=0.5)]}, "shorter than a second"),
         ({"song_start": 15, "clips": [shot()]}, "but the song ends at 16.00 s"),
         ({"clips": []}, "clips: List should have at least 1 item"),
-        ({"clips": [shot(typo=1)]}, "Shot 1: typo: Extra inputs are not permitted"),
+        ({"clips": [shot(until="-1b")]}, "the reel has beats 0b to 31b"),
+        ({"clips": [shot(until=1e308)]}, "less than or equal to 86400"),
+        ({"clips": [shot(until=True)]}, "must be a number or a beat"),
+        ({"song_start": "abc", "clips": [shot()]}, "song_start: Input should be"),
         ("not json", "isn't JSON that build can read"),
         ("[1]", "isn't JSON that build can read"),
     ):

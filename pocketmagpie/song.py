@@ -73,9 +73,9 @@ class Beats(NamedTuple):
         return cls([max(0, b - start) for b in song.beats if b >= start - 0.1], fps)
 
     def time(self, number: float) -> float:
-        whole = int(number)
-        if number > len(self.times) - 1:
+        if not 0 <= number <= len(self.times) - 1:  # Also when it isn't a number.
             raise ValueError(f"the reel has beats 0b to {len(self.times) - 1}b")
+        whole = int(number)
         after = self.times[min(whole + 1, len(self.times) - 1)]
         return self.times[whole] + (number - whole) * (after - self.times[whole])
 
@@ -88,6 +88,8 @@ class Beats(NamedTuple):
 
 
 def _read_time(value: Any, info: ValidationInfo) -> Any:
+    if isinstance(value, bool):
+        raise ValueError("must be a number or a beat")  # noqa: TRY004
     if not isinstance(value, str) or not value.endswith("b") or not info.context:
         return value
     return info.context.time(float(value[:-1]))
@@ -100,6 +102,7 @@ def _write_time(value: float, info: SerializationInfo) -> float | str:
 # Seconds in the reel. With `Beats` as context, `"4b"` is read and written too.
 Time = Annotated[
     float,
+    Field(ge=0, le=86400),
     BeforeValidator(_read_time),
     PlainSerializer(_write_time),
 ]
