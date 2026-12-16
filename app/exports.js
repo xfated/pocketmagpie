@@ -1,7 +1,7 @@
 /** The Exports screen: the videos of each reel, and making new ones. */
 
-import { $, ask, askAndWait, day, draw, drawAll, el, say, shownFolder, time, title, why } from "./common.js";
-import { confirmCut, copies, named, play, version, work } from "./reel.js";
+import { $, ask, askAndWait, day, draw, drawAll, el, named, say, shownFolder, time, title, why } from "./common.js";
+import { confirmCut, copies, play, version, work } from "./reel.js";
 
 export async function refresh() {
   const found = await ask("/api/status");

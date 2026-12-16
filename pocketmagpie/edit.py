@@ -264,11 +264,6 @@ def redo(folder: Folder, outing: Outing) -> Revision:
 def pick(folder: Folder, outing: Outing, alternative: str) -> Revision:
     """Go to the newest revision of another alternative."""
 
-    if alternative not in LETTERS:
-        raise UserError(
-            f"There is no alternative {alternative!r}. Choose from: {', '.join(LETTERS)}"
-        )
-
     def newest(here: Revision) -> int | None:
         if alternative == here.alternative:
             return here.revision
@@ -278,6 +273,21 @@ def pick(folder: Folder, outing: Outing, alternative: str) -> Revision:
     return _go(folder, outing, f"edit pick {alternative}", newest, alternative)
 
 
+def restore(
+    folder: Folder, outing: Outing, revision: int, alternative: str | None = None
+) -> Revision:
+    """Go back to any revision. The ones after it are kept."""
+
+    def known(here: Revision) -> int | None:
+        place = alternative or here.alternative
+        numbers = revision_numbers(folder, outing, place)
+        return revision if revision in numbers else None
+
+    command = f"edit restore {revision}"
+    command += f" --alternative {alternative}" if alternative else ""
+    return _go(folder, outing, command, known, alternative)
+
+
 def _go(
     folder: Folder,
     outing: Outing,
@@ -285,6 +295,10 @@ def _go(
     find: Callable[[Revision], int | None],
     alternative: str | None = None,
 ) -> Revision:
+    if alternative and alternative not in LETTERS:
+        raise UserError(
+            f"There is no alternative {alternative!r}. Choose from: {', '.join(LETTERS)}"
+        )
     with locked(assemble_step(folder, outing).lock):
         here = load_revision(folder, outing)
         number = find(here)

@@ -1,8 +1,7 @@
 /** The Activity screen: every command, by whom, and what came of it. */
 
-import { $, ask, day, draw, el, time, why } from "./common.js";
+import { $, ask, day, draw, el, time, who, why } from "./common.js";
 
-const WHO = { "you-ui": "You, here", "you-terminal": "You, in a terminal", claude: "Claude" };
 let shown = [];
 
 export async function refresh() {
@@ -49,7 +48,7 @@ function row({ at, seconds, actor, command, changed, result }) {
     "tr",
     {},
     el("td", {}, time(at)),
-    el("td", {}, el("span", { className: `who ${actor}` }, WHO[actor] ?? actor)),
+    el("td", {}, who(actor)),
     el(
       "td",
       {},

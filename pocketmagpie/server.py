@@ -6,7 +6,9 @@ import secrets
 import shlex
 import socket
 import threading
+from collections import Counter
 from collections.abc import Callable
+from functools import partial
 from itertools import chain
 from pathlib import Path
 from types import FrameType
@@ -24,14 +26,16 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from pocketmagpie import edit, pipeline, tools
 from pocketmagpie import outings as grouping
-from pocketmagpie import pipeline, tools
-from pocketmagpie.assemble import Revision
+from pocketmagpie.assemble import HISTORY, Edit, Revision, last_revision
+from pocketmagpie.cli import parse_changes
 from pocketmagpie.machines import answer as answer_request
-from pocketmagpie.presets import presets
+from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, thumbnail
 from pocketmagpie.render import render, rendered
 from pocketmagpie.scan import File, library, scan
+from pocketmagpie.song import song_path
 from pocketmagpie.state import (
     Busy,
     Folder,
@@ -42,9 +46,11 @@ from pocketmagpie.state import (
     actor,
     config,
     fingerprint,
+    folder_settings,
     locked,
     open_folder,
     recorded,
+    storage,
 )
 from pocketmagpie.tools import choose_folder, show_in_finder
 
@@ -137,6 +143,11 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/render", Render, _render),
             _post("/api/reveal", VideoName, _reveal),
             _post("/api/stop", OutingName, _stop),
+            Route("/api/details", _details),
+            _post("/api/set-folder", FolderChanges, _set_folder),
+            _post("/api/set", Changes, _set_outing),
+            _post("/api/save-vibe", Vibe, _save_vibe),
+            _post("/api/restore", Restore, _restore),
             Route("/api/activity", _activity),
             Route("/api/scan", _scan, methods=["POST"]),
             Route("/api/outings", _outings),
@@ -363,6 +374,124 @@ class VideoName(State):
 
 def _reveal(asked: VideoName) -> dict[str, Any]:
     show_in_finder(_made(asked.name)[1])
+    return {}
+
+
+def _details(request: Request) -> Response:
+    """What is saved in the folder. A broken file only hides its own part."""
+    folder = active_folder()
+
+    def part(read: Callable[[], Any]) -> Any:
+        try:
+            return read()
+        except (UserError, OSError) as error:
+            return {"error": str(error)}
+
+    return JSONResponse(
+        {
+            "footage": part(lambda: _footage(folder)),
+            "settings": part(lambda: _folder_settings(folder)),
+            "outings": part(
+                lambda: [
+                    {
+                        **outing.model_dump(mode="json", exclude={"files"}),
+                        "clips": len(outing.files),
+                        "saved": part(partial(_saved, folder, outing)),
+                    }
+                    for outing in grouping.load_outings(folder).outings
+                ]
+            ),
+            "formats": part(lambda: list(presets(folder).formats)),
+            "vibes": list(vibes()),
+            "storage": part(lambda: storage(folder)),
+        }
+    )
+
+
+def _footage(folder: Folder) -> dict[str, Any]:
+    files = library(folder).files
+    days = sorted(file.taken.date() for file in files if file.taken)
+    return {
+        "kinds": Counter(file.kind for file in files),
+        "cameras": Counter(file.camera for file in files if file.camera),
+        "seconds": sum(file.video.duration for file in files if file.video),
+        "days": [str(day) for day in (days[:1] + days[-1:])],
+        "duplicates": sum(len(file.copies) for file in files),
+        "missing": sum(file.missing for file in files),
+    }
+
+
+def _folder_settings(folder: Folder) -> dict[str, Any]:
+    return {
+        "clock_offsets": folder_settings(folder).clock_offsets,
+        "presets": presets(folder).model_dump(),
+    }
+
+
+def _saved(folder: Folder, outing: grouping.Outing) -> dict[str, Any]:
+    """The settings of an outing, and how its cut came about."""
+    place = grouping.outing_folder(folder, outing)
+    cut = last_revision(folder, outing)
+    return {
+        "settings": grouping.outing_settings(folder, outing).model_dump(),
+        "song": song_path(folder, outing).exists(),
+        "cut": cut and {"alternative": cut.alternative, "revision": cut.revision},
+        "history": [
+            line.model_dump(mode="json")
+            for line in Edit.load_lines(place / HISTORY)[::-1]
+        ],
+    }
+
+
+class FolderChanges(InFolder):
+    changes: list[str]  # As in `pmag set-folder`.
+
+
+def _set_folder(asked: FolderChanges) -> dict[str, Any]:
+    folder = asked.open()
+    with recorded(shlex.join(["set-folder", *asked.changes])):
+        change_folder(folder, parse_changes(asked.changes))
+    return {}
+
+
+class Changes(OutingName):
+    changes: list[str]  # As in `pmag set`.
+
+
+def _set_outing(asked: Changes) -> dict[str, Any]:
+    folder = asked.open()
+    outing = grouping.load_outings(folder).find(asked.outing)
+    changes = shlex.join(asked.changes)
+    with recorded(f"set {outing.id} {changes}"):
+        wanted = parse_changes(asked.changes)
+        pipeline.set_settings(folder, outing, wanted, f"set {changes}")
+    return {}
+
+
+class Vibe(OutingName):
+    name: str
+
+
+def _save_vibe(asked: Vibe) -> dict[str, Any]:
+    folder = asked.open()
+    outing = grouping.load_outings(folder).find(asked.outing)
+    with recorded(shlex.join(["save-vibe", outing.id, asked.name])):
+        settings = grouping.outing_settings(folder, outing)
+        save_vibe(asked.name, settings.model_dump())
+    return {}
+
+
+class Restore(OutingName):
+    alternative: str
+    revision: int
+
+
+def _restore(asked: Restore) -> dict[str, Any]:
+    folder = asked.open()
+    outing = grouping.load_outings(folder).find(asked.outing)
+    to = [str(asked.revision), "--alternative", asked.alternative]
+    with recorded(shlex.join(["edit", "restore", outing.id, *to])):
+        edit.restore(folder, outing, asked.revision, asked.alternative)
     return {}
 
 

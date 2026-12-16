@@ -28,9 +28,9 @@ from pocketmagpie.outings import (
     parse_settings,
     update_outings,
 )
-from pocketmagpie.presets import with_vibe
+from pocketmagpie.presets import check_formats, presets, with_vibe
 from pocketmagpie.proxies import make_proxies, proxies_step
-from pocketmagpie.render import Rendered, check_formats, render, render_step
+from pocketmagpie.render import Rendered, render, render_step
 from pocketmagpie.scan import ScanResult, scan_step
 from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.song import add_song, analyse_song, song_step
@@ -69,7 +69,7 @@ def complete(folder: Folder, changes: dict[str, Any]) -> dict[str, Any]:
     """Add the settings of the vibe to these changes, and check them."""
     changes = with_vibe(changes)
     parse_settings(changes)
-    check_formats(folder, changes.get("formats"))
+    check_formats(presets(folder), changes.get("formats") or [])
     return changes
 
 

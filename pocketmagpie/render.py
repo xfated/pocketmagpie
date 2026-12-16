@@ -12,7 +12,7 @@ from pocketmagpie import colour
 from pocketmagpie.assemble import TOLERANCE, Clip, Revision, load_revision, slowest
 from pocketmagpie.machines import job, use_approval
 from pocketmagpie.outings import Look, Outing, outing_folder
-from pocketmagpie.presets import Format, decoder, h264, presets
+from pocketmagpie.presets import Format, check_formats, decoder, h264, presets
 from pocketmagpie.proxies import clips, proxy_path, ready_proxy
 from pocketmagpie.scan import File, original
 from pocketmagpie.song import load_song, song_path
@@ -131,8 +131,9 @@ def render(
         cut = load_revision(folder, outing)
         found = presets(folder)
         paths, warnings = [], []
-        check_formats(folder, cut.settings.formats)
-        for name in cut.settings.formats or found.defaults.formats:
+        names = cut.settings.formats or found.defaults.formats
+        check_formats(found, names)
+        for name in names:
             path, warning = _render(folder, outing, cut, name, check, final=final)
             paths.append(path)
             warnings += warning
@@ -160,15 +161,6 @@ def render(
             )
         with job(step):
             return step.run(work)
-
-
-def check_formats(folder: Folder, names: list[str] | None) -> None:
-    known = presets(folder).formats
-    for name in names or []:
-        if name not in known:
-            raise UserError(
-                f"There is no format {name!r}. Choose from: {', '.join(known)}"
-            )
 
 
 def _render(

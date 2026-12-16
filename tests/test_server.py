@@ -1,10 +1,11 @@
 import http.client
 import json
 import os
+import re
 import shutil
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -12,14 +13,30 @@ from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
 from pocketmagpie import server, tools
-from pocketmagpie.assemble import Clip, Head, Revision
+from pocketmagpie.assemble import HISTORY, Clip, Edit, Head, Revision, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.machines import Approval
-from pocketmagpie.outings import Entry, Outing, Outings, OutingSettings, load_outings
+from pocketmagpie.outings import (
+    Entry,
+    Outing,
+    Outings,
+    OutingSettings,
+    load_outings,
+    outing_settings,
+)
+from pocketmagpie.presets import presets
 from pocketmagpie.proxies import proxy_path
 from pocketmagpie.render import Rendered, render_step
 from pocketmagpie.scan import File, Library, Video, library
-from pocketmagpie.state import Stamp, active_folder, activities, open_folder
+from pocketmagpie.song import Bar, Song, song_step
+from pocketmagpie.state import (
+    Stamp,
+    active_folder,
+    activities,
+    config,
+    folder_settings,
+    open_folder,
+)
 from pocketmagpie.tools import ToolError
 
 SYNTHETIC = Path(__file__).parent / "synthetic"
@@ -609,4 +626,126 @@ def test_claude_is_answered_in_chrome(address, outings, monkeypatch):
         expect(commands).to_contain_text(
             ["--final", "proxies", "--decline", "pmag approve"]
         )
+        assert errors == []
+
+
+def test_a_broken_file_hides_only_its_own_details(address, outings):
+    def details():
+        return json.loads(ask(address, "/api/details")[2])
+
+    known = library(outings)
+    known.files[0].camera = "dji"
+    known.save(outings.state / "library.json")
+    first, second = outings.state / "outings/2027-03-04", details()["outings"][1]
+    (outings.state / "folder.json").write_text("{")
+    first.mkdir(parents=True)
+    (first / "outing.json").write_text("{")
+    found = details()
+    assert "folder.json" in found["settings"]["error"]
+    assert "outing.json" in found["outings"][0]["saved"]["error"]
+    footage = {"kinds": {"video": 3, "photo": 1}, "cameras": {"dji": 1}, "seconds": 3}
+    footage |= {"days": ["2027-03-04"] * 2, "duplicates": 1, "missing": 1}
+    assert found["footage"] == footage
+    assert found["outings"][1] == second
+    (outings.state / "library.json").write_text("{")
+    (outings.state / "folder.json").unlink()
+    assert details()["settings"]["clock_offsets"] == {}
+    (outings.state / "cache").mkdir()
+    (outings.state / "cache/part").write_bytes(b"12345")
+    sizes = {"proxies": 0, "cache": 5, "renders": 0, "Exports": 0}
+    assert details()["storage"] == sizes
+
+
+def test_settings_are_changed_in_chrome(address, outings):
+    add_cut(outings, 1)
+    known = library(outings)
+    known.files[0].camera = "dji"
+    known.save(outings.state / "library.json")
+    place = outings.state / "outings/2027-03-04"
+    OutingSettings(vibe="calm", formats=["square"]).save(place / "outing.json")
+    day = load_outings(outings).find("2027-03-04")
+    bar = Bar(start=0, end=9, energy=0, band="low")
+    Song(duration=9, beats=[1], downbeats=[1], bars=[bar]).save(place / "beats.json")
+    song_step(outings, day).run(lambda: (None, []))
+    with (
+        sync_playwright() as playwright,
+        playwright.chromium.launch(channel="chrome") as chrome,
+    ):
+        page = chrome.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(error))
+        page.goto(f"http://{address}/#key=key")
+        page.get_by_role("link", name="Details").click()
+        message = page.get_by_role("status")
+        card = page.locator("#saved section").nth(1)
+        card.get_by_text("Settings", exact=True).click()
+        save = card.get_by_role("button", name="Save", exact=True)
+        save.click()
+        expect(message).to_have_text("Nothing was changed.")
+        card.get_by_label(re.compile("^Look")).select_option("None")
+        card.get_by_label("feed portrait").check()
+        slow = card.get_by_role("group", name="slow motion").get_by_role("checkbox")
+        assert [box.is_checked() for box in slow.all()] == [True, True, False]
+        save.click()
+        expect(message).to_have_text("Saved the settings.")
+        found = outing_settings(outings, day)
+        assert (found.look.preset, found.vibe) == (None, "calm")
+        assert found.formats == ["feed_portrait", "square"]
+        assert activities(outings)[-1].command == (
+            "set 2027-03-04 look.preset=null formats=feed_portrait,square"
+        )
+
+        # A wrong value is explained, and what you typed stays.
+        expect(card).to_contain_text("revision 2")
+        card.get_by_label("Strength of the look").fill("7")
+        save.click()
+        expect(message).to_contain_text("look.strength is wrong")
+        expect(card.get_by_label("Strength of the look")).to_have_value("7")
+
+        card.get_by_label("as a vibe named").fill("mine")
+        card.get_by_role("button", name="Save as vibe").click()
+        expect(message).to_contain_text("Saved the vibe.")
+        # What you typed elsewhere stays.
+        expect(card.get_by_label(re.compile("^Vibe"))).to_contain_text("mine")
+        expect(card.get_by_label("Strength of the look")).to_have_value("7")
+        assert config().vibes["mine"]["look"]["preset"] is None
+
+        other = load_revision(outings, day).model_dump(by_alias=True)
+        other |= {"alternative": "b", "revision": 1}
+        other["settings"]["length"] = 25
+        Revision.model_validate(other).save(place / "edits/b/r0001.json")
+        facts = {"at": datetime.now(UTC), "actor": "claude", "command": "assemble"}
+        line = Edit(alternative="b", revision=1, **facts)
+        (place / HISTORY).write_text(
+            f"{line.model_dump_json()}\n{(place / HISTORY).read_text()}"
+        )
+        page.reload()
+        card.get_by_text("History (2)").click()
+        expect(card.locator("code")).to_have_text([re.compile("^set "), "assemble"])
+        card.get_by_text("Settings", exact=True).click()
+        length = card.get_by_label("Length, in seconds")
+        length.fill("12")
+        length.fill("30")  # Put back, so the restored length must show.
+        card.get_by_role("button", name="Restore b, 1").click()
+        expect(message).to_have_text("Went back to alternative b, 1.")
+        expect(length).to_have_value("25")
+        expect(card).to_contain_text("alternative b, revision 1")
+        restore = "edit restore 2027-03-04 1 --alternative b"
+        assert activities(outings)[-1].command == restore
+
+        folder_card = page.locator("#saved section", has_text="Settings of this folder")
+        folder_card.get_by_text("Sizes and quality").click()
+        edge = folder_card.get_by_label("square, long edge")
+        edge.fill("720")
+        folder_card.get_by_role("button", name="Save").last.click()
+        expect(message).to_have_text("Saved the settings.")
+        assert presets(outings).formats["square"].long_edge == 720
+        # An emptied field shows its value again, also if that didn't change.
+        high = folder_card.get_by_label("draft, long edge")
+        high.fill("")
+        folder_card.get_by_label("dji").fill("-1")
+        folder_card.get_by_role("button", name="Save").last.click()
+        expect(high).to_have_value("1280")
+        expect(folder_card.get_by_label("dji")).to_have_value("-1")
+        assert folder_settings(outings).clock_offsets == {}
         assert errors == []

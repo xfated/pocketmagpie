@@ -51,7 +51,9 @@ export function draw(place, data, make) {
   const text = JSON.stringify(data);
   if (place.drawn === text) return;
   place.drawn = text;
+  const opened = [...place.querySelectorAll("details")].map(({ open }) => open);
   place.replaceChildren(...make().filter(Boolean));
+  place.querySelectorAll("details").forEach((part, n) => (part.open = opened[n] ?? part.open));
 }
 
 /** Changes name it, so that they can't end up in a folder that was opened since. */
@@ -81,6 +83,12 @@ export const clock = (file) => file.taken?.slice(11, 16);
 /** The time on this Mac of something that PocketMagpie did. */
 export const time = (at) =>
   new Date(at).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+const WHO = { "you-ui": "You, here", "you-terminal": "You, in a terminal", claude: "Claude" };
+export const who = (actor) => el("span", { className: `who ${actor}` }, WHO[actor] ?? actor);
+
+/** The names of formats and looks, without underscores. */
+export const named = (name) => name.replaceAll("_", " ");
 
 /** The reason without the kind of error, which only helps programmers. */
 export const why = (reason) =>

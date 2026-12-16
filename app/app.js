@@ -2,6 +2,7 @@
 
 import { $, ask, askAndWait, say, shownFolder } from "./common.js";
 import * as activity from "./activity.js";
+import * as details from "./details.js";
 import * as exports from "./exports.js";
 import * as home from "./home.js";
 import * as outings from "./outings.js";
@@ -11,6 +12,7 @@ const SCREENS = {
   home: { refresh: home.refresh, live: true },
   outings: { refresh: outings.refresh },
   exports: { refresh: exports.refresh, live: true },
+  details: { refresh: details.refresh },
   activity: { refresh: activity.refresh, live: true },
 };
 let turn = 0; // So that only the newest screen goes on asking.

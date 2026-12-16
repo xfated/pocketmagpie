@@ -1,9 +1,6 @@
 /** What Home and Exports both show of a reel: its progress and its cut. */
 
-import { $, ask, count, day, el, say, shownFolder, time } from "./common.js";
-
-/** The names of formats and looks, without underscores. */
-export const named = (name) => name.replaceAll("_", " ");
+import { $, ask, count, day, el, named, say, shownFolder, time } from "./common.js";
 
 export function work({ id, jobs, clips, ours }) {
   const job = jobs.find(({ state }) => state === "running");
