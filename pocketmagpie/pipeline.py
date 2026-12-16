@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from pocketmagpie import colour
 from pocketmagpie.analyse import analyse, analyse_step, load_shots
 from pocketmagpie.assemble import (
     Revision,
@@ -29,7 +30,7 @@ from pocketmagpie.outings import (
     update_outings,
 )
 from pocketmagpie.presets import check_formats, presets, with_vibe
-from pocketmagpie.proxies import make_proxies, proxies_step
+from pocketmagpie.proxies import clips, make_proxies, proxies_step
 from pocketmagpie.render import Rendered, render, render_step
 from pocketmagpie.scan import ScanResult, scan_step
 from pocketmagpie.scan import scan as scan_files
@@ -153,16 +154,17 @@ def make_reel(
         add_song(folder, outing, song)
     if song_step(folder, outing).status(needs={}).status != "ready":
         analyse_song(folder, outing)
-    proxies = make_proxies(folder, outing)
-    analyse(folder, outing)
+    make_proxies(folder, outing)
+    shots = analyse(folder, outing)
     set_settings(folder, outing, changes, "make-reel")
     if assemble_step(folder, outing).status(needs={}).status != "ready":
         assemble(folder, outing)  # It would undo edits, such as a move.
     draft = render(folder, outing, final=False)
+    colours = colour.warnings(folder, clips(folder, outing), shots.tones)
     unread = [
         f"{path} can't be read: {why}" for path, why in scanned.unreadable.items()
     ]
-    warnings = unread + proxies.warnings + draft.warnings
+    warnings = unread + colours + draft.warnings
     return Rendered(files=draft.files, warnings=warnings)
 
 

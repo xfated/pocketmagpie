@@ -156,6 +156,8 @@ class OutingSettings(State):
     look: Look = Look()
     formats: list[str] | None = Field(default=None, min_length=1)  # Or the preset's.
     framing: Framing = Framing()
+    # How far each shot goes towards the light and white balance of the outing.
+    colour_match: float = Field(default=0.5, ge=0, le=1)
 
 
 def outing_folder(folder: Folder, outing: Outing) -> Path:

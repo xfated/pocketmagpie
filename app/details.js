@@ -25,12 +25,14 @@ const LABELS = {
   "framing.default_mode": "Fill a format of another shape, or fit the whole picture with bars",
   "look.preset": "Look",
   "look.strength": "Strength of the look, from 0 to 1",
+  colour_match: "Even out light and white balance between shots, from 0 to 1",
   "presets.defaults.formats": "Formats, unless an outing has its own",
   "presets.defaults.fps": "Pictures per second, for the cuts",
 };
 const PACES = ["1 beat", "2 beats", "3 beats", "1 bar", ...[2, 3, 4, 5, 6, 7, 8].map((n) => `${n} bars`)];
 const PARTS = { low: "quiet", mid: "medium", high: "loud" };
 const LOOKS = ["", "muted_film", "warm_film"];
+const PROFILES = ["auto", "normal", "hdr", "dlog", "dlog2"];
 
 export async function refresh() {
   const found = await ask("/api/details");
@@ -73,7 +75,7 @@ const MAKE = {
   },
 
   outing(outing) {
-    const { id, label, date, clips, song, cut, settings, formats, vibes, history } = outing;
+    const { id, label, date, clips, song, cut, settings, formats, vibes, history, warnings } = outing;
     const save = (changes) => change("/api/set", { outing: id, changes });
     const choices = {
       vibe: ["", ...vibes],
@@ -98,6 +100,7 @@ const MAKE = {
           .filter(Boolean)
           .join(" · "),
       ),
+      ...[warnings.error ?? warnings].flat().map((text) => el("p", { className: "quiet" }, text)),
       el(
         "details",
         {},
@@ -116,8 +119,10 @@ const MAKE = {
     ];
   },
 
-  settings({ cameras, clock_offsets, presets }) {
-    const clocks = { ...Object.fromEntries(cameras.map((camera) => [camera, 0])), ...clock_offsets };
+  settings({ cameras, clock_offsets, colour_profiles, presets }) {
+    const each = (value, saved) => ({ ...Object.fromEntries(cameras.map((camera) => [camera, value])), ...saved });
+    const clocks = each(0, clock_offsets);
+    const profiles = each("auto", { unknown: "auto", ...colour_profiles });
     const { defaults, ...quality } = presets;
     const save = (changes) => change("/api/set-folder", { changes });
     const choices = { "presets.defaults.formats": Object.keys(presets.formats) };
@@ -129,6 +134,19 @@ const MAKE = {
         ? el("p", { className: "quiet" }, "Hours to add to the times of each camera, if its clock was wrong. Used for new files and when you group again in Outings.")
         : el("p", { className: "quiet" }, "No cameras found yet."),
       Object.keys(clocks).length > 0 && form("", { clock_offsets: clocks }, {}, save),
+      el("h3", {}, "Camera colours"),
+      el(
+        "p",
+        { className: "quiet" },
+        "How each camera records colour. Auto goes by what the file says. Set it for log, which looks grey and flat. " +
+          "The playable copies of that camera are then made again.",
+      ),
+      form(
+        "",
+        { colour_profiles: profiles },
+        Object.fromEntries(Object.keys(profiles).map((camera) => [`colour_profiles.${camera}`, PROFILES])),
+        save,
+      ),
       el(
         "details",
         {},
@@ -201,7 +219,7 @@ const fields = (values, place = "") =>
   );
 
 function field(place, name, value, options) {
-  const plain = named(name.replace(/^(presets\.formats|presets|clock_offsets)\./, "").replaceAll(".", ", "));
+  const plain = named(name.replace(/^(presets\.formats|presets|clock_offsets|colour_profiles)\./, "").replaceAll(".", ", "));
   const label = LABELS[name] ?? plain;
   if (name.endsWith("formats") || name === "slowmo_in") {
     const boxes = options.map((option) =>

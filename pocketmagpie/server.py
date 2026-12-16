@@ -26,8 +26,9 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from pocketmagpie import edit, pipeline, tools
+from pocketmagpie import colour, edit, pipeline, proxies, tools
 from pocketmagpie import outings as grouping
+from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import HISTORY, Edit, Revision, last_revision
 from pocketmagpie.cli import parse_changes
 from pocketmagpie.machines import answer as answer_request
@@ -400,6 +401,7 @@ def _details(request: Request) -> Response:
                         **outing.model_dump(mode="json", exclude={"files"}),
                         "clips": len(outing.files),
                         "saved": part(partial(_saved, folder, outing)),
+                        "warnings": part(partial(_warnings, folder, outing)),
                     }
                     for outing in grouping.load_outings(folder).outings
                 ]
@@ -426,7 +428,7 @@ def _footage(folder: Folder) -> dict[str, Any]:
 
 def _folder_settings(folder: Folder) -> dict[str, Any]:
     return {
-        "clock_offsets": folder_settings(folder).clock_offsets,
+        **folder_settings(folder).model_dump(),
         "presets": presets(folder).model_dump(),
     }
 
@@ -444,6 +446,12 @@ def _saved(folder: Folder, outing: grouping.Outing) -> dict[str, Any]:
             for line in Edit.load_lines(place / HISTORY)[::-1]
         ],
     }
+
+
+def _warnings(folder: Folder, outing: grouping.Outing) -> list[str]:
+    analysed = (grouping.outing_folder(folder, outing) / "shots.json").exists()
+    tones = load_shots(folder, outing).tones if analysed else {}
+    return colour.warnings(folder, proxies.clips(folder, outing), tones)
 
 
 class FolderChanges(InFolder):

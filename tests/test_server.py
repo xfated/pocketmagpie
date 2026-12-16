@@ -13,8 +13,10 @@ from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
 from pocketmagpie import server, tools
+from pocketmagpie.analyse import Shots
 from pocketmagpie.assemble import HISTORY, Clip, Edit, Head, Revision, load_revision
 from pocketmagpie.cli import app
+from pocketmagpie.colour import Tone
 from pocketmagpie.machines import Approval
 from pocketmagpie.outings import (
     Entry,
@@ -650,6 +652,7 @@ def test_a_broken_file_hides_only_its_own_details(address, outings):
     found = details()
     assert "folder.json" in found["settings"]["error"]
     assert "outing.json" in found["outings"][0]["saved"]["error"]
+    assert "folder.json" in found["outings"][0]["warnings"]["error"]
     footage = {"kinds": {"video": 3, "photo": 1}, "cameras": {"dji": 1}, "seconds": 3}
     footage |= {"days": ["2027-03-04"] * 2, "duplicates": 1, "missing": 1}
     assert found["footage"] == footage
@@ -674,6 +677,8 @@ def test_settings_are_changed_in_chrome(address, outings):
     bar = Bar(start=0, end=9, energy=0, band="low")
     Song(duration=9, beats=[1], downbeats=[1], bars=[bar]).save(place / "beats.json")
     song_step(outings, day).run(lambda: (None, []))
+    flat = {known.files[0].id: [Tone(light=0.4, black=0.2, white=0.5)]}
+    Shots(shots=[], lengths={}, tones=flat).save(place / "shots.json")
     with (
         sync_playwright() as playwright,
         playwright.chromium.launch(channel="chrome") as chrome,
@@ -750,9 +755,15 @@ def test_settings_are_changed_in_chrome(address, outings):
         # An emptied field shows its value again, also if that didn't change.
         high = folder_card.get_by_label("draft, long edge")
         high.fill("")
-        folder_card.get_by_label("dji").fill("-1")
+        folder_card.get_by_label("dji").first.fill("-1")
         folder_card.get_by_role("button", name="Save").last.click()
         expect(high).to_have_value("1280")
-        expect(folder_card.get_by_label("dji")).to_have_value("-1")
+        expect(folder_card.get_by_label("dji").first).to_have_value("-1")
         assert folder_settings(outings).clock_offsets == {}
+        # The file says nothing about its colour, until you do.
+        expect(card).to_contain_text("c001: there is so little contrast")
+        folder_card.get_by_label("dji").last.select_option("dlog")
+        folder_card.get_by_role("button", name="Save").nth(2).click()
+        expect(card).not_to_contain_text("colour_profiles.dji")
+        assert folder_settings(outings).colour_profiles == {"dji": "dlog"}
         assert errors == []

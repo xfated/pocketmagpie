@@ -153,7 +153,7 @@ Every feature has a command, and Claude and you use the same ones. The app has c
 | Contact sheets | One image per outing or per draft: numbered thumbnails with scores | — (used by you and Claude to judge quickly) |
 | Assembler | Rules engine: scores every shot against the settings and fills the song's beat grid (section 3.3) | Vibe preset or individual settings, length, hero shots, must-include and exclude |
 | Formats and framing | For each chosen output format, one static crop per clip around its subject, or the centre if it has none. `framing.default_mode` is `fill` (crop) or `fit` (the whole picture with black bars) | Which formats, crop overrides |
-| Colour | Per-camera log conversion, HDR tone-mapping, look LUT at a strength; *MVP:* automatic matching, your own LUTs, grading (section 8.7) | Camera profiles, LUT and strength, grade of the reel and of each clip |
+| Colour | Per-camera log conversion, HDR tone-mapping, look LUT at a strength, automatic matching of light and white balance; *MVP:* your own LUTs, grading (section 8.7) | Camera profiles, LUT and strength, grade of the reel and of each clip |
 | Edit commands | Small, precise changes that each create a revision (section 3.4) | The commands (by clicking or typing) |
 | Render | Drafts from proxies, finals from originals, one file per format, hardware encoding, cached per-clip segments | Draft or final, formats, quality |
 
@@ -178,13 +178,15 @@ These settings drive the assembler (section 3.3). Claude's own edit is an exact 
   "must_include": ["c021_w01"],
   "exclude": ["c003_w04"],
   "look": { "preset": "muted_film", "strength": 0.6 },
-  "framing": { "default_mode": "fill" }
+  "framing": { "default_mode": "fill" },
+  "colour_match": 0.5
 }
 ```
 
 - **Energy bands, not named sections.** The song analysis labels each bar low, mid or high energy; pacing and slow-mo rules key off those bands. There are no "drop" or "chorus" labels to get wrong.
 - **Pacing** is `1 beat` to `3 beats`, or `1 bar` to `8 bars`. A shot that would be longer than `max_seconds` is cut again on a beat, because two bars of a slow song can last 7 s. `length` is 30 s unless you change it, or less if the song ends sooner.
 - **Look:** `preset` is `muted_film`, `warm_film` or `null`. `fade_out` is in seconds.
+- **Colour match:** how far the light and white balance of each clip go to the typical clip of the outing, from 0 (off) to 1 (section 8.7).
 - **Vibe presets** (calm, upbeat, cinematic, nostalgic…) are named bundles of the settings above, defined in `pocketmagpie/vibes.json`. Picking a vibe fills the settings; you can then change any of them. Add your own, or change these, under `vibes` in `~/.pocketmagpie/config.json`, or save the settings of an outing with `pmag save-vibe`.
 - **Your shots:** `hero_shots` go on the strong moments of the song. Write `@low`, `@mid`, `@high` or `@end` after one to choose its moment; the first in the list goes first. `must_include` shots appear somewhere. `exclude` shots never do, unless they are pinned. `ratings` gives shots 1 to 5 stars, and shots with fewer than `min_rating` stars aren't used. Shots without stars are. Naming a shot that doesn't exist is an error.
 - **Weights:** how much quality, fit with the music, variety and your stars count, each from 0 to 1.
@@ -286,7 +288,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag shots <outing> [--top 20] [--filter …]` | Compact shot list |
 | `pmag contact-sheet <outing> [--top 20 \| --draft]` | Make one numbered thumbnail image; prints its path |
 | `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat" ratings.c014_w02=5`, or show them. `null` clears a setting, and commas separate shots and formats. If there is a cut, this makes a new revision. A change of the look, the formats, the framing or the fade-out keeps the clips; other changes cut the reel again. If the cut fails, the old settings stay. With `--dry-run`, it shows what they would become |
-| `pmag set-folder [key=value …]` | The same for the folder, such as `clock_offsets.<camera>=-1 presets.defaults.formats=square` |
+| `pmag set-folder [key=value …]` | The same for the folder, such as `clock_offsets.<camera>=-1 colour_profiles.<camera>=dlog presets.defaults.formats=square` |
 | `pmag save-vibe <outing> <name>` | Keep the pacing, weights, look and fade of an outing as a vibe for every folder |
 | `pmag assemble <outing> [--alternatives 3]` | Build the cut from settings. With `--alternatives`, also the others, to choose from with `edit pick` |
 | `pmag edit <command> <outing> …` | Edit commands (section 3.4) |
@@ -372,10 +374,10 @@ The **Details** tab. What is live, such as steps and the log, is on Home and Act
 | Footage | `library.json` | Number of files, length, days, cameras, ignored duplicates, missing files | No |
 | Outings | `outing.json`, `edits/head.json` | One card per outing: date, number of clips, song, current revision, settings | Settings, and **Save as vibe**. Names are changed in Outings |
 | History of an outing | `history.jsonl` | Which revisions came from which command, when and by whom | **Restore** any of them |
-| Settings | `folder.json`, presets | Formats and frame rate of new reels, camera clocks, sizes and quality | Yes |
+| Settings | `folder.json`, presets | Formats and frame rate of new reels, camera clocks and colours, sizes and quality | Yes |
 | Storage | sizes | Proxies, cache, drafts, exports | No |
 
-Still to come: colour profiles with XFA-33, and cleaning up with XFA-36.
+Still to come: cleaning up with XFA-36.
 
 A form sends only the settings that you changed, as `pmag set` and `pmag set-folder` take them, and the engine checks them. `pmag set-folder` first copies `folder.json` to `folder.bak.json`, and `pmag save-vibe` copies `config.json` to `config.bak.json`. What you typed and didn't save yet stays when something else is saved. If a terminal changed the same setting meanwhile, your save replaces it.
 
@@ -768,7 +770,7 @@ Next to `shots`, `shots.json` has the subjects of each second of each file, beca
 }
 ```
 
-The outing isn't named, so that renaming it leaves its revisions alone. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why`, `pinned`, `subject` and `crops` are written for each clip. A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `exposure`, `note` and `formats` come with the tasks that use them.
+The outing isn't named, so that renaming it leaves its revisions alone. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why`, `pinned`, `subject`, `crops` and `gamma` (section 8.7) are written for each clip. A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `exposure`, `note` and `formats` come with the tasks that use them.
 
 Times follow section 8.3. Crops are fractions of the source frame. `crops` has only yours; the rest follows from `subject` when the reel is rendered. `null` means automatic.
 
@@ -779,7 +781,8 @@ Colour profiles are declared, not guessed.
 - **Per-camera defaults** in `folder.json`, set once in the Settings screen, for example `"colour_profiles": {"apple-iphone-17-pro-max": "auto"}`. The profiles are `auto`, `normal`, `hdr`, `dlog` and `dlog2`, and cameras are named as in `library.json`.
 - **Metadata:** used when the file's metadata states the profile. **Verify in M0** what DJI writes for D-Log, D-Log 2 and normal colour. **Still open (December 2026):** there is no DJI footage yet, so DJI clips use the per-camera setting.
 - **iPhone, measured on nine iPhone 17 Pro Max clips:** HEVC Main 10, 10-bit, HLG (`arib-std-b67`) with BT.2020 colour, limited range, and Dolby Vision profile 8.4. The file states all of this, so `auto` can recognise this HDR format. Not verified: how iPhone SDR and Apple Log clips are tagged. Never treat missing or unknown tags as normal colour without a warning.
-- **Pixel check:** a low-contrast check only raises a warning ("this clip looks like log but is set to normal").
+- **Pixel check:** a clip whose proxy never gets near black (its darkest 1% is 0.09 or more) and has little contrast (at most 0.55 between the darkest and the brightest 1%) raises a warning that it may be log. On nine iPhone clips the contrast was 0.59 or more, and on log made by formula it was 0.27 to 0.43. Not verified on real D-Log.
+- **Warnings** also say when a file has no colour tags, or when the profile of its camera contradicts them. `proxies`, `analyse` and `make-reel` print them with the command that corrects it, and the Details screen shows them.
 
 **Chain:**
 
@@ -789,7 +792,7 @@ Colour profiles are declared, not guessed.
    - D-Log or D-Log 2 → DJI's Rec.709 LUT (`lut3d`).
    - HLG or Dolby Vision (iPhone defaults) → tone-map to Rec.709 (`zscale` + `tonemap`).
    - Normal colour → nothing.
-4. *(Track A)* Automatic matching: exposure and white balance nudged toward the outing's median.
+4. Automatic matching: light and white balance go `colour_match` of the way (0 to 1, half by default) to the outing's median, where each file counts once. The most is 0.08 for light and 0.03 for a tint, out of 1, so a night stays a night. White balance is measured in the nearly grey parts, so a blue sea is no tint. It is one gamma curve for each channel, which leaves black and white alone. It is measured on the proxies and kept as `gamma` in the revision, so drafts and finals match.
 5. *(MVP)* Grade, for the whole reel and for single clips: exposure, contrast, highlights, shadows, white balance, tint, saturation.
 6. Look: the creative LUT mixed in at `strength`, because `lut3d` has no strength setting.
 7. Convert to the output pixel format, tagged as BT.709 (primaries, transfer and matrix), so QuickTime and phones show the right gamma. `zscale` sets the tags and the encoder copies them.

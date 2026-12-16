@@ -5,9 +5,10 @@ from typer.testing import CliRunner
 
 from pocketmagpie import assemble as assembler
 from pocketmagpie.analyse import Scores, Shot, Shots
-from pocketmagpie.assemble import Revision, _subject, assemble_step, load_revision
+from pocketmagpie.assemble import Revision, _seconds, assemble_step, load_revision
 from pocketmagpie.cli import app
-from pocketmagpie.framing import Crop, Subject
+from pocketmagpie.colour import Tone
+from pocketmagpie.framing import Crop, Subject, main_subject
 from pocketmagpie.outings import (
     Entry,
     Outing,
@@ -231,6 +232,29 @@ def test_a_clip_is_only_as_slow_as_its_frame_rate_allows(folder):
     assert "is 0.5 in a reel with 60" in pmag("edit speed", 1, 0.25).stderr
 
 
+def test_colours_are_matched_to_the_typical_clip(folder):
+    place = folder.state / "outings/day/shots.json"
+    shots = Shots.load(place)
+    levels = {"a": [0.3] * 8 + [0.4] * 9, "b": [0.4] * 90, "c": [0.4], "d": [0.46]}
+    shots.tones = {
+        id: [Tone(light=light, black=0, white=1) for light in found]
+        for id, found in levels.items()
+    }
+    shots.save(place)
+    edit(folder, "swap", 1, "a1")
+    moved = edit(folder, "move", 1, "--to", 3)
+    pmag("set", "colour_match=1")  # Towards 0.4: a, b, c and d count once each.
+    cut = now(folder)
+    gammas = {clip.shot: clip.gamma for clip in cut.clips}
+    assert gammas["b1"] is gammas["c1"] is None
+    assert gammas["d1"][0] > 1  # Darker.
+    assert gammas["a1"][0] < 1
+    order = [clip.shot for clip in cut.clips]
+    assert order == [clip.shot for clip in moved.clips]  # It was not cut again.
+    pmag("set", "colour_match=0")
+    assert {clip.gamma for clip in now(folder).clips} == {None}
+
+
 def test_a_crop_is_yours_or_around_the_subject(folder):
     place = folder.state / "outings/day/shots.json"
     shots = Shots.load(place)
@@ -246,7 +270,8 @@ def test_a_crop_is_yours_or_around_the_subject(folder):
         (10.2, 10.7, 0.9),
     ):
         clip.in_, clip.out = start, end
-        assert _subject(clip, shots)[0] == pytest.approx(left)
+        seen = main_subject(_seconds(shots.subjects, clip))
+        assert seen[0] == pytest.approx(left)
     edit(folder, "unpin", 1)
     edit(folder, "crop", 1, "--format", "square", "--x", "0.2")
     cut = edit(folder, "crop", 1, "--format", "square", "--zoom", "1.5")

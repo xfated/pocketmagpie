@@ -218,10 +218,10 @@ def test_a_final_is_not_exported_if_a_preset_changes(folder, monkeypatch):
 def test_a_look_is_mixed_in_at_its_strength(folder):
     file = next(f for f in library(folder).files if f.path == "a.mp4")
 
-    def colour(**look):
+    def colour(gamma=None, **look):
         settings = OutingSettings.model_validate({"look": look}).look
         options = render._filters(
-            folder, file, SQUARE, (64, 64), 30, settings, False, 1
+            folder, file, SQUARE, (64, 64), 30, settings, False, 1, gamma
         )
         picture = ["-i", folder.root / "a.mp4", *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "rgb24", "-f", "rawvideo")
@@ -237,6 +237,9 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     plain, half, full = colour(preset=None), colour(strength=0.5), colour(strength=1)
     assert abs(full - plain).max() > 3
     assert half == pytest.approx((plain + full) / 2, abs=1)
+    matched = colour(gamma=(1.5, 1, 1), preset=None)  # Less red.
+    assert matched[0] < plain[0] - 3
+    assert matched[1:] == pytest.approx(plain[1:], abs=1)
 
 
 def test_clips_are_not_enlarged_too_much(folder):

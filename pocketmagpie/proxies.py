@@ -100,14 +100,9 @@ def make_proxies(folder: Folder, outing: Outing) -> ProxiesResult:
                 f"No proxy for {'; '.join(failed)}. Fix the problem, or take the clip "
                 "out with: pmag outings move <clip> ungrouped"
             )
-        warnings = [
-            f"{file.clip} doesn't say how its colour was recorded, so it is treated as "
-            f"normal. If that is wrong, set colour_profiles for "
-            f"{colour.camera(file)} in folder.json."
-            for file in files
-            if colour.is_unknown(folder, file)
-        ]
-        result = ProxiesResult(made=made, ready=len(files), warnings=warnings)
+        result = ProxiesResult(
+            made=made, ready=len(files), warnings=colour.warnings(folder, files)
+        )
         return result, [proxy_path(folder, file) for file in files]
 
     return proxies_step(folder, outing).run(work)

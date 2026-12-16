@@ -76,6 +76,7 @@ def features(*values):
         ],
         length=len(values),
         subjects=[],
+        tones=[],
     )
 
 
@@ -125,7 +126,9 @@ def test_clips_are_measured_once(folder, monkeypatch):
     pmag("proxies")
     assert pipeline.status(folder).next == "pmag analyse day"
     monkeypatch.setattr(analyse, "CHUNK", 3)  # The clips are 4 s and 1 s long.
-    found = json.loads(pmag("analyse", "day", "--json").stdout)["shots"]
+    result = json.loads(pmag("analyse", "day", "--json").stdout)
+    assert result["warnings"] == []
+    found = result["shots"]
     assert sorted((shot["id"], shot["in"], shot["out"]) for shot in found) == [
         ("c001_w01", 0, 4),
         ("c002_w01", 0, 1),
@@ -138,6 +141,7 @@ def test_clips_are_measured_once(folder, monkeypatch):
     assert len(Features.load(long).seconds) == 4
     seen = analyse.load_shots(folder, pipeline.load_outings(folder).outings[0])
     assert sorted(map(len, seen.subjects.values())) == [1, 4]
+    assert sorted(map(len, seen.tones.values())) == [1, 4]
     assert pipeline.status(folder).next == "pmag song day <file>"
 
     monkeypatch.setattr(analyse, "measure", lambda *_: pytest.fail("measured again"))

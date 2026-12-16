@@ -143,7 +143,7 @@ def test_colour_follows_the_tags_or_the_setting_for_the_camera(folder):
     [clip] = clips(folder, outing)
     assert clip.video.transfer is None
     [warning] = make_proxies(folder, outing).warnings
-    assert warning.startswith("c002 doesn't say how its colour was recorded")
+    assert warning.startswith("c002: the file doesn't say how its colour was recorded")
     untagged = frames(proxy_path(folder, clip), "rgb24")[30]
     assert np.abs(untagged - original).mean() < 3
 
