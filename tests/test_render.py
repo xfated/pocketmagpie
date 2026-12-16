@@ -21,6 +21,7 @@ from pocketmagpie.outings import (
     load_outings,
 )
 from pocketmagpie.presets import presets
+from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import File, Video, library
 from pocketmagpie.state import Folder, FolderSettings, UserError, open_folder
 from pocketmagpie.tools import find_tool, run_tool
@@ -34,16 +35,14 @@ def ffmpeg(*args):
     subprocess.run([find_tool("ffmpeg"), "-v", "error", *map(str, args)], check=True)
 
 
-@pytest.fixture(scope="module")
-def trip(tmp_path_factory):
+def make_trip(made, edge):
     """A scanned folder. In its two clips, every frame is one level brighter."""
-    made = tmp_path_factory.mktemp("Trip")
-    tall = "color=s=360x640:r=30:d=3,format=gray,geq=lum='20+N'"
+    tall = f"color=s={edge * 9 // 16}x{edge}:r=30:d=3,format=gray,geq=lum='20+N'"
     ffmpeg("-f", "lavfi", "-i", tall, "-pix_fmt", "yuv420p", made / "a.mp4")
     # The sound starts half a second before the picture. The sides are white, and a
     # vertical reel doesn't show them.
-    wide = "color=s=640x360:r=60:d=2,format=gray"
-    wide += ",geq=lum='if(lt(abs(X-320),105),100+N,255)'"
+    wide = f"color=s={edge}x{edge * 9 // 16}:r=60:d=2,format=gray"
+    wide += f",geq=lum='if(lt(abs(X-{edge // 2}),{edge * 21 // 128}),100+N,255)'"
     sound = ["-f", "lavfi", "-i", "sine=d=2.5", "-pix_fmt", "yuv420p"]
     ffmpeg("-itsoffset", "0.5", "-f", "lavfi", "-i", wide, *sound, made / "b.mov")
     folder = Folder(made)
@@ -53,6 +52,32 @@ def trip(tmp_path_factory):
     outing = Outing(id="day", label="", date="2027-03-04", files=entries)
     Outings(outings=[outing], ungrouped=[]).save(folder.state / "outings.json")
     pipeline.scan(folder)
+    return made
+
+
+@pytest.fixture(scope="module")
+def trip(tmp_path_factory):
+    """With proxies, which several tests need and one test must do without."""
+    made = make_trip(tmp_path_factory.mktemp("Trip"), 640)
+    with pytest.MonkeyPatch.context() as patch:  # Nothing of the person's own.
+        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+        patch.setattr("pocketmagpie.presets.HARDWARE", False)
+        folder = open_folder(made)
+        [outing] = pipeline.load_outings(folder).outings
+        make_proxies(folder, outing)
+    return made
+
+
+# Small pictures, because their size changes nothing about which frames are shown. Widths
+# of 16 times a whole number keep the levels exact in every converter.
+REEL = {"long_edge": 256, "max_upscale": 1.58}
+SMALL = {"draft": {"long_edge": 512}, "formats": {"reels_vertical": REEL}}
+
+
+@pytest.fixture(scope="module")
+def small_trip(tmp_path_factory):
+    made = make_trip(tmp_path_factory.mktemp("Small"), 192)
+    FolderSettings(presets=SMALL).save(open_folder(made).state / "folder.json")
     return made
 
 
@@ -90,7 +115,11 @@ def pmag(*args):
 
 
 @pytest.mark.hardware
-def test_a_reel_shows_the_right_frames_at_the_right_times(folder, monkeypatch):
+def test_a_reel_shows_the_right_frames_at_the_right_times(
+    tmp_path, monkeypatch, small_trip
+):
+    folder = open_folder(shutil.copytree(small_trip, tmp_path / "Trip"))
+    cut(folder, {"look": {"preset": None}})
     assert [f.video and f.video.start for f in library(folder).files] == [0, 0.5]
     pmag("proxies")
     monkeypatch.setattr(
@@ -110,7 +139,7 @@ def test_a_reel_shows_the_right_frames_at_the_right_times(folder, monkeypatch):
         109,
         109,
     ]
-    sizes = {"draft": (720, 1280), "final": (304, 540)}
+    sizes = {"draft": (288, 512), "final": (96, 170)}
     for kind, (width, height) in sizes.items():
         result = pmag("render", f"--{kind}")
         [path] = result["files"]
@@ -118,14 +147,16 @@ def test_a_reel_shows_the_right_frames_at_the_right_times(folder, monkeypatch):
         shutil.rmtree(folder.state / "proxies", ignore_errors=True)
         raw = run_tool("ffmpeg", "-i", Path(path), "-pix_fmt", "gray", "-f", "rawvideo")
         frames = np.frombuffer(raw, np.uint8).reshape(-1, height, width)
-        levels = frames[:, height // 4 : -height // 4, 20:-20].mean(axis=(1, 2))
+        levels = frames[:, height // 4 : -height // 4, width // 12 : -width // 12].mean(
+            axis=(1, 2)
+        )
         assert levels == pytest.approx(expected, abs=1.5), kind
         # Being one frame off would change the mean by 1.
         assert levels.mean() == pytest.approx(np.mean(expected), abs=0.5), kind
         assert frames[20].max() < 150  # No white sides.
         assert status(final=kind == "final").status == "ready"
     assert Path(path).parent == folder.root / "Exports"
-    assert "1.5 times larger" in result["warnings"][0]
+    assert "1.6 times larger" in result["warnings"][0]
     assert len(result["warnings"]) == 1
 
     probe = ["-show_entries", "stream=color_transfer,duration:format_tags", "-of"]
@@ -144,7 +175,7 @@ def test_a_reel_shows_the_right_frames_at_the_right_times(folder, monkeypatch):
     cut(folder, {"look": {"preset": None}, "song": {"start": 1}})
     assert status(final=False).reason == "changed: revision"
     later = pmag("render", "--final")["files"]
-    changed = {"audio": {"bitrate_kbps": 128}}
+    changed = {**SMALL, "audio": {"bitrate_kbps": 128}}
     FolderSettings(presets=changed).save(folder.state / "folder.json")
     assert status(final=True).reason == "changed: presets"
     assert later != [path]  # Exports are kept.
@@ -153,7 +184,7 @@ def test_a_reel_shows_the_right_frames_at_the_right_times(folder, monkeypatch):
     assert pmag("render", "--final")["files"] not in ([path], later)
     assert set((folder.state / "cache/segments").iterdir()) == segments
 
-    faster = {"formats": {"reels_vertical": {"fps": 60}}}
+    faster = {**SMALL, "formats": {"reels_vertical": {**REEL, "fps": 60}}}
     FolderSettings(presets=faster).save(folder.state / "folder.json")
     [_, slow] = pmag("render", "--final")["warnings"]
     assert "Clip 2 is too slow for the 60 pictures per second" in slow
@@ -335,6 +366,7 @@ def test_problems_say_how_to_fix_them(folder):
         return CliRunner().invoke(app, ["render", "day", *args]).stderr
 
     assert "Fix: pmag song day" in error()
+    shutil.rmtree(folder.state / "proxies")
     beats = {"duration": 9, "beats": [], "downbeats": []}
     bar = {"start": 0, "end": 9, "energy": 1, "band": "high"}
     path = folder.state / "outings/day/beats.json"
@@ -391,7 +423,6 @@ def test_contact_sheets(folder, monkeypatch):
         centres = [(310, 300), (310, 900), (910, 300), (910, 900)]
         return [picture[y, x].mean() for y, x in centres], picture
 
-    pmag("proxies")
     files = {file.path: file.id for file in library(folder).files}
     scores = {"steadiness": 1, "sharpness": 1, "exposure": 1, "motion": 0}
     shots = [
@@ -445,7 +476,6 @@ def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch)
         made = pmag("frames", "c001", *args)
         return made, cv2.imread(made["file"])
 
-    pmag("proxies")
     made, picture = frames("--start", 0.5, "--end", 2, "--count", 4)
     # Every frame of the clip is one level brighter, at 30 frames a second.
     assert made["times"] == [0.5, 1, 1.467, 1.967]
@@ -472,7 +502,6 @@ def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch)
 
 
 def test_a_built_edit_is_cut_on_the_frames_it_says(folder, monkeypatch):
-    pmag("proxies")
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
     pmag("song", CLICKS)
     lengths = {file.id: file.video.duration for file in library(folder).files}

@@ -45,8 +45,9 @@ def run(tmp_path):
 
     def run(command, clip, start=0):
         if sys.platform != "darwin":
-            command = command.replace("h264_videotoolbox", "libx264")
-            command = command.replace("hevc_videotoolbox", "libx265")
+            # The fastest preset: the pictures are checked, not how well they are packed.
+            command = command.replace("h264_videotoolbox", "libx264 -preset ultrafast")
+            command = command.replace("hevc_videotoolbox", "libx265 -preset ultrafast")
         out = tmp_path / "out.mp4"
         variables = {
             "PATH": f"{Path(FFMPEG).parent}:{os.environ['PATH']}",
