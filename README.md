@@ -290,7 +290,7 @@ This table is the single source for command names; the editor kit's command refe
 | Command | Does |
 | --- | --- |
 | `pmag open <path>` / `active` | Set or show the active folder |
-| `pmag status` | Short summary of the active folder: per-outing step statuses (section 3.9), latest revisions, pending approvals, `clips_without_notes`, next command |
+| `pmag status` | Short summary of the active folder: per-outing step statuses (section 3.9), latest revisions, pending approvals, `clips_without_notes` (`null` when `notes.json` can't be read; `pmag notes` gives the fix), next command |
 | `pmag why <outing> <step>` | Explain a step's status: which input changed, when and by whom |
 | `pmag scan` | Index files; update paths of moved files |
 | `pmag outings [--gap 3]` | Propose groupings (writes `outings.json` only if none exists or with `--regroup --yes`) |

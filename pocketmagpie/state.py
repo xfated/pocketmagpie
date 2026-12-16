@@ -4,7 +4,6 @@ import fcntl
 import hashlib
 import json
 import os
-import shlex
 import sys
 import tempfile
 import threading
@@ -12,7 +11,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -87,16 +86,9 @@ class _Log:
 
     root: Path | None  # Of the folder that was active when it started.
     changed: dict[str, datetime]
-    private: list[str] = field(default_factory=list)  # Never written to the log.
 
 
 _log: ContextVar[_Log | None] = ContextVar("log", default=None)
-
-
-def keep_out_of_log(text: str) -> None:
-    """The running command's log line says `<text>` where it has this text."""
-    if log := _log.get():
-        log.private.append(text)
 
 
 def note_change(path: Path) -> None:
@@ -361,9 +353,6 @@ def recorded(command: str) -> Iterator[None]:
     finally:
         _log.reset(token)
         if log.root and log.root.is_dir():
-            for text in log.private:
-                command = command.replace(shlex.quote(text), "<text>")
-                result = result.replace(text, "<text>")
             line = Activity(
                 at=at,
                 seconds=round(time.monotonic() - start, 3),

@@ -487,6 +487,15 @@ def clip_notes(
     return [row for row in rows if row["note"] is None or not missing]
 
 
+# Degrees; a hemisphere letter by a number; or two numbers with 3 or more decimals,
+# apart by only 3 or fewer spaces, punctuation or "and". Units and other
+# words between them (`1.2345 s to 2.5000 s`) make them two measurements.
+_PLACE = (
+    r"[°º˚]|\b[NSEW]\s?\d|\d\s?[NSEW]\b"
+    r"|\d[.,]\d{3,}(?:[\s,;:/|\\-]|and){1,3}\d[.,]\d{3,}"
+)
+
+
 def set_note(folder: Folder, clip: str, text: str) -> Note:
     """Keep what was seen in a clip, in place of an older note."""
     text = text.strip()
@@ -497,7 +506,7 @@ def set_note(folder: Folder, clip: str, text: str) -> Note:
         raise UserError(f"A note has 1 to {NOTE_LENGTH:,} characters.")
     if any(unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") for char in text):
         raise UserError("A note is one paragraph of visible text, without line breaks.")
-    if re.search(r"[°º˚]|\d[.,]\d{4,}[,;\s]+\d[.,]\d{4,}", text):
+    if re.search(_PLACE, text):
         raise UserError("Notes never say where a clip was filmed.")
     made = Note(text=text, actor=actor(), at=datetime.now().astimezone())
     with locked(folder.state / "stamps/notes.lock"):

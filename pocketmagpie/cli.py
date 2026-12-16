@@ -32,7 +32,6 @@ from pocketmagpie.state import (
     StepStatus,
     UserError,
     active_folder,
-    keep_out_of_log,
     mark_built,
     merge_settings,
     open_folder,
@@ -41,6 +40,18 @@ from pocketmagpie.state import (
     tool_requests,
 )
 from pocketmagpie.tools import open_in_chrome
+
+
+def _logged(args: list[str]) -> str:
+    """The command for the log, which never has the text of a note."""
+    if args[:2] != ["notes", "set"]:
+        return shlex.join(args)
+    kept = ["notes", "set"]
+    for arg in args[2:]:
+        kept.append(arg)
+        if arg not in ("--json", "--"):
+            break
+    return f"{shlex.join(kept)} <text>"
 
 
 class Commands(TyperGroup):
@@ -54,8 +65,17 @@ class Commands(TyperGroup):
         if "--help" in takewhile(lambda arg: arg != "--", ctx.obj):
             return super().invoke(ctx)
         try:
-            with recorded(shlex.join(ctx.obj)):
-                return super().invoke(ctx)
+            with recorded(_logged(ctx.obj)):
+                try:
+                    return super().invoke(ctx)
+                except typer.TyperException as error:
+                    if ctx.obj[:2] != ["notes", "set"]:
+                        raise
+                    # Its message could have the text of the note.
+                    raise UserError(
+                        "That isn't `notes set <clip> <text>`. "
+                        "Fix: quote the text, and put -- before text that starts with -"
+                    ) from error
         except (UserError, OSError) as error:
             typer.echo(error, err=True)
             raise typer.Exit(getattr(error, "code", 1)) from None
@@ -1044,9 +1064,8 @@ def set_clip_note(
 ) -> None:
     """Keep what was seen in a clip, in place of its old note.
 
-    A text that starts with `-` goes after `--`. The text is never logged.
+    A text that starts with `-` goes after `--`.
     """
-    keep_out_of_log(text)
     made = set_note(active_folder(), clip, text)
     if as_json:
         _print_json({"clip": clip, "at": made.at.isoformat()})
