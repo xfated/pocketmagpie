@@ -712,6 +712,7 @@ def test_settings_are_changed_in_chrome(address, outings):
 
         other = load_revision(outings, day).model_dump(by_alias=True)
         other |= {"alternative": "b", "revision": 1}
+        other["settings"]["length"] = 25
         Revision.model_validate(other).save(place / "edits/b/r0001.json")
         facts = {"at": datetime.now(UTC), "actor": "claude", "command": "assemble"}
         line = Edit(alternative="b", revision=1, **facts)
@@ -721,8 +722,13 @@ def test_settings_are_changed_in_chrome(address, outings):
         page.reload()
         card.get_by_text("History (2)").click()
         expect(card.locator("code")).to_have_text([re.compile("^set "), "assemble"])
+        card.get_by_text("Settings", exact=True).click()
+        length = card.get_by_label("Length, in seconds")
+        length.fill("12")
+        length.fill("30")  # Put back, so the restored length must show.
         card.get_by_role("button", name="Restore b, 1").click()
         expect(message).to_have_text("Went back to alternative b, 1.")
+        expect(length).to_have_value("25")
         expect(card).to_contain_text("alternative b, revision 1")
         restore = "edit restore 2027-03-04 1 --alternative b"
         assert activities(outings)[-1].command == restore

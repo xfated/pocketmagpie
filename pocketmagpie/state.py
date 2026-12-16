@@ -324,9 +324,9 @@ def locked(path: Path) -> Iterator[None]:
 
 def _try_lock(path: Path) -> int | None:
     outing = path.parents[1]
-    state = outing.parents[1]
-    if outing.parent.name != "outings" or state.name != ".pocketmagpie":
+    if outing.parent.name != "outings" or outing.parents[1].name != ".pocketmagpie":
         return _flock(path)
+    state = outing.parents[1]
     with locked(names_lock(state)):  # So that it can't be renamed right now.
         outings = state / "outings.json"
         refuse_devices(outings)

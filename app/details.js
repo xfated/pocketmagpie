@@ -221,7 +221,7 @@ function kept(place, name, read, write, shown) {
   const key = `${place} ${name}`;
   const old = read();
   if (typed.has(key)) write(typed.get(key));
-  shown.addEventListener("input", () => typed.set(key, read()));
+  shown.addEventListener("input", () => (read() === old ? typed.delete(key) : typed.set(key, read())));
   return { key, name, old, read, shown };
 }
 
