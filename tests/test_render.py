@@ -478,6 +478,7 @@ def test_a_built_edit_is_cut_on_the_frames_it_says(folder, monkeypatch):
     lengths = {file.id: file.video.duration for file in library(folder).files}
     path = folder.state / "outings/day/shots.json"
     path.write_text(json.dumps({"shots": [], "lengths": lengths}))
+    pmag("set", "look.preset=null")
     plan = [
         {"clip": "c001", "in": 1, "until": 0.5},
         {"clip": "c002", "in": 0.5, "until": 1.1},
