@@ -190,6 +190,13 @@ def check_lut(folder: Folder, file: File) -> None:
         if profile in LUTS:
             fix = "uv run python -m scripts.fetch_luts"
             raise UserError(f"DJI's conversion LUT {lut.name} is missing. Fix: {fix}")
+        if profile in _all_looks():
+            raise UserError(
+                f"{profile} is a look, not a conversion. Fix: pmag set-folder "
+                f"colour_profiles.{camera(file)}=<a conversion>, or add the "
+                f"conversion under another name: pmag luts add <file.cube> "
+                "--kind conversion --name <name>"
+            )
         fix = f"pmag luts add <file.cube> --kind conversion --name {profile}"
         raise UserError(f"The own conversion {profile} is missing. Fix: {fix}")
 

@@ -202,7 +202,7 @@ def test_a_missing_conversion_says_how_to_add_it(tmp_path, cube):
     with pytest.raises(UserError, match="own conversion mine .*pmag luts add"):
         colour.check_lut(folder, file)
     CliRunner().invoke(app, ["luts", "add", str(cube("mine.cube")), "--kind=look"])
-    with pytest.raises(UserError, match="own conversion mine"):  # A look won't do.
+    with pytest.raises(UserError, match="mine is a look, not a conversion"):
         colour.check_lut(folder, file)
     CliRunner().invoke(
         app, ["luts", "add", str(cube("m.cube")), "--name=mine2", "--kind=conversion"]
