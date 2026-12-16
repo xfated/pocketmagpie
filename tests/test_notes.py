@@ -48,13 +48,12 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
     ]
     assert '"clips_without_notes": 3' in pmag("status", "--json").stdout
     assert pmag("notes", "set", "c002", " Waves.  ").exit_code == 0
+    assert [c["note"] for c in listed("day")] == [None, "Waves."]
     assert pmag("notes", "set", "c002", "Waves at dusk.").exit_code == 0
     assert [c["note"] for c in listed("day")] == [None, "Waves at dusk."]
     assert [c["clip"] for c in listed("day", "--missing")] == ["c001"]
     assert '"clips_without_notes": 2' in pmag("status", "--json").stdout
-    assert any(
-        a.command == "notes set c002 'Waves at dusk.'" for a in activities(folder)
-    )
+    assert any(a.command == "notes set c002 <text>" for a in activities(folder))
 
     library = Library.load(folder.state / "library.json")
     library.files[1].id = "b2"  # The clip changed.
@@ -67,8 +66,16 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
     assert old["b"]["actor"] == "you-terminal"
     assert pmag("notes", "set", "c001", "Prices 3.14159 and 2.5.").exit_code == 0
     assert pmag("notes", "set", "c001", "x" * 1500).exit_code == 0
-    assert pmag("notes", "set", "c001", "x").exit_code == 0
-    assert "without a note" in pmag("notes", "--missing", "--help").stdout
+    assert pmag("notes", "set", "c001", "x").exit_code == 0  # The shortest.
+    assert (
+        pmag("notes", "set", "c001", "At 12.5 fps, 1.2345 s to 2.5000 s").exit_code == 0
+    )
+    assert pmag("notes", "set", "c001", "Cliffs at 41.40338, 2.17403.").exit_code == 1
+    for a in activities(folder):  # The text is never logged, refused or not.
+        assert "Cliffs" not in a.command + a.result
+        assert "Waves" not in a.command + a.result
+    (folder.state / "notes.json").write_text("{")
+    assert '"clips_without_notes": null' in pmag("status", "--json").stdout
     (folder.state / "outings.json").unlink()
     assert '"clips_without_notes": 0' in pmag("status", "--json").stdout
 
@@ -83,6 +90,11 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
         ("c001", "One. Two.", "one paragraph"),
         ("c001", "Cliffs at 41.40338, 2.17403.", "where a clip was filmed"),
         ("c001", "Cliffs at 41° north.", "where a clip was filmed"),
+        ("c001", "Cliffs at 41º north.", "where a clip was filmed"),
+        ("c001", "Cliffs at 41˚ north.", "where a clip was filmed"),
+        ("c001", "Cliffs at 41,40338 2,17403.", "where a clip was filmed"),
+        ("c001", "Cliffs.\u200b", "one paragraph"),
+        ("c001", "Cliffs.\u202eabc", "one paragraph"),
     ],
 )
 def test_a_note_that_breaks_a_rule_is_refused_and_nothing_is_saved(

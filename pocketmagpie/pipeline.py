@@ -57,7 +57,7 @@ class Status(State):
     approvals: list[Approval]  # That wait for the user, or can still be used.
     jobs: list[Job]  # The last draft and the last final of each outing.
     next: str | None
-    clips_without_notes: int  # In all outings.
+    clips_without_notes: int | None  # In all outings. None when notes.json is broken.
 
 
 def scan(folder: Folder) -> ScanResult:
@@ -239,6 +239,12 @@ def status(folder: Folder) -> Status:
                 elif name != "final":  # Only made when you ask for it.
                     commands[f"pmag {name} {outing.id}{file}"] = state
     waiting = (name for name, step in commands.items() if step.status != "ready")
+    without_notes: int | None = 0
+    if outings:
+        try:
+            without_notes = len(clip_notes(folder, missing=True))
+        except UserError:  # The notes commands say what is wrong.
+            without_notes = None
     return Status(
         folder=str(folder.root),
         steps=steps,
@@ -246,7 +252,7 @@ def status(folder: Folder) -> Status:
         approvals=useful,
         jobs=jobs,
         next=next(waiting, None),
-        clips_without_notes=len(clip_notes(folder, missing=True)) if outings else 0,
+        clips_without_notes=without_notes,
     )
 
 

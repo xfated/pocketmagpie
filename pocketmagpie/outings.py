@@ -495,9 +495,9 @@ def set_note(folder: Folder, clip: str, text: str) -> Note:
         raise UserError(f"{clip} isn't a clip. Fix: pick one of {', '.join(files)}")
     if not 0 < len(text) <= NOTE_LENGTH:
         raise UserError(f"A note has 1 to {NOTE_LENGTH:,} characters.")
-    if any(unicodedata.category(char) in ("Cc", "Zl", "Zp") for char in text):
-        raise UserError("A note is one paragraph, without line breaks.")
-    if "°" in text or len(re.findall(r"\d\.\d{4,}", text)) > 1:
+    if any(unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") for char in text):
+        raise UserError("A note is one paragraph of visible text, without line breaks.")
+    if re.search(r"[°º˚]|\d[.,]\d{4,}[,;\s]+\d[.,]\d{4,}", text):
         raise UserError("Notes never say where a clip was filmed.")
     made = Note(text=text, actor=actor(), at=datetime.now().astimezone())
     with locked(folder.state / "stamps/notes.lock"):

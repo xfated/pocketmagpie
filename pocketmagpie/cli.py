@@ -32,6 +32,7 @@ from pocketmagpie.state import (
     StepStatus,
     UserError,
     active_folder,
+    keep_out_of_log,
     mark_built,
     merge_settings,
     open_folder,
@@ -1026,10 +1027,11 @@ def list_notes(
     folder = active_folder()
     chosen = grouping.load_outings(folder).find(outing)
     rows = clip_notes(folder, chosen, missing=missing)
-    if as_json:  # Whole: a director works through the list.
+    if as_json:
         typer.echo(json.dumps({"clips": rows}))
-    for row in [] if as_json else rows:
-        typer.echo(f"{row['clip']}  {row['length']:g} s  {row['note'] or '-'}")
+    else:
+        for row in rows:
+            typer.echo(f"{row['clip']}  {row['length']:g} s  {row['note'] or '-'}")
 
 
 @notes.command("set")
@@ -1040,7 +1042,11 @@ def set_clip_note(
     ],
     as_json: Json = False,
 ) -> None:
-    """Keep what was seen in a clip, in place of its old note."""
+    """Keep what was seen in a clip, in place of its old note.
+
+    A text that starts with `-` goes after `--`. The text is never logged.
+    """
+    keep_out_of_log(text)
     made = set_note(active_folder(), clip, text)
     if as_json:
         _print_json({"clip": clip, "at": made.at.isoformat()})
