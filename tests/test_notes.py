@@ -78,25 +78,34 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
     (folder.state / "notes.json").write_text("{")
     assert '"clips_without_notes": null' in pmag("status", "--json").stdout
     (folder.state / "outings.json").unlink()
+    assert pmag("notes", "day").exit_code == 1
+    assert activities(folder)[-1].command == "notes <text>"  # No outing is known.
     assert '"clips_without_notes": 0' in pmag("status", "--json").stdout
 
 
 @pytest.mark.parametrize(
     ("clip", "text", "problem"),
     [
-        ("c099", "Sea.", "c001, c002, c003"),
+        ("c099", "Sea.", "c099 isn't a clip. Fix: pick one of c001, c002, c003"),
         ("c001", "   ", "1 to 1,500"),
         ("c001", "x" * 1501, "1 to 1,500"),
         ("c001", "One.\nTwo.", "one paragraph"),
         ("c001", "One. Two.", "one paragraph"),
         ("c001", "Cliffs at 41.40338, 2.17403.", "where a clip was filmed"),
-        ("c001", "Cliffs at 41° north.", "where a clip was filmed"),
+        ("c001", "Cliffs at 41° north.", "a degree sign"),
+        ("Cliffs", "Sea.", "That isn't a clip"),
+        ("c001", "At -33.86880, 151.20930.", "two long decimal numbers"),
+        ("c001", "At 41.40338, 12.17403.", "two long decimal numbers"),
+        ("c001", "At 41.403 \u2013 2.174.", "two long decimal numbers"),
+        ("c001", "At 41.403, / 2.174.", "two long decimal numbers"),
+        ("c001", "At 41.403_2.174.", "two long decimal numbers"),
+        ("c001", "At 41.403 \u2014 2.174.", "two long decimal numbers"),
         ("c001", "Cliffs at 41º north.", "where a clip was filmed"),
         ("c001", "Cliffs at 41˚ north.", "where a clip was filmed"),
         ("c001", "Cliffs at 41,40338 2,17403.", "where a clip was filmed"),
         ("c001", "Cliffs at 41.40338/2.17403.", "where a clip was filmed"),
         ("c001", "Cliffs at 41.403 and 2.174.", "where a clip was filmed"),
-        ("c001", "Cliffs at N 41 24.2.", "where a clip was filmed"),
+        ("c001", "Cliffs at N 41 24.2.", "a compass letter next to a number"),
         ("c001", "Cliffs at 41 24.2 E.", "where a clip was filmed"),
         ("c001", "Cliffs.\u200b", "one paragraph"),
         ("c001", "Cliffs.\u202eabc", "one paragraph"),
@@ -112,14 +121,27 @@ def test_a_note_that_breaks_a_rule_is_refused_and_nothing_is_saved(
 
 
 def test_text_that_cannot_be_parsed_is_not_logged(folder):
+    place = "Cliffs at 41.40338, 2.17403"
     for args in (
+        ("c001", place),
+        ("--json", "set", "c001", place),
+        ("Set", "c001", place),
+        ("set", place, "c001"),
         ("set", "c001", "-33.8688, 151.2093"),
         ("set", "c001", "Cliffs at", "41.40338,", "2.17403"),
     ):
         result = pmag("notes", *args)
         assert result.exit_code == 1
-        assert "Fix: quote the text" in result.stderr
+        assert "Fix:" in result.stderr
         assert "Cliffs" not in result.stderr
-    logged = [a for a in activities(folder) if a.command.startswith("notes set")]
-    assert [a.command for a in logged] == ["notes set c001 <text>"] * 2
+        assert "33.8" not in result.stderr
+    logged = [a for a in activities(folder) if a.command.startswith("notes")]
+    assert [a.command for a in logged] == [
+        "notes c001 <text>",
+        "notes --json set c001 <text>",
+        "notes <text> c001",
+        "notes set <text> c001",
+        "notes set c001 <text>",
+        "notes set c001 <text>",
+    ]
     assert not any("Cliffs" in a.result or "33.8" in a.result for a in logged)

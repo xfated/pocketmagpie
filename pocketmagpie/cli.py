@@ -1,6 +1,7 @@
 """The `pmag` command."""
 
 import json
+import re
 import secrets
 import shlex
 from collections.abc import Callable
@@ -41,17 +42,24 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import open_in_chrome
 
+_KNOWN = {"notes", "set", "list", "--json", "--missing", "--"}
+
 
 def _logged(args: list[str]) -> str:
-    """The command for the log, which never has the text of a note."""
-    if args[:2] != ["notes", "set"]:
+    """The command for the log. Under `notes`, only words that are known."""
+    if args[:1] != ["notes"]:
         return shlex.join(args)
-    kept = ["notes", "set"]
-    for arg in args[2:]:
-        kept.append(arg)
-        if arg not in ("--json", "--"):
-            break
-    return f"{shlex.join(kept)} <text>"
+    try:
+        ids = {each.id for each in grouping.load_outings(active_folder()).outings}
+    except (UserError, OSError):
+        ids = set()
+    kept: list[str] = []
+    for arg in args:
+        if arg in _KNOWN or arg in ids or re.fullmatch(r"c\d+", arg):
+            kept.append(arg)
+        elif "<text>" not in kept:
+            kept.append("<text>")
+    return shlex.join(kept).replace("'<text>'", "<text>")
 
 
 class Commands(TyperGroup):
@@ -69,11 +77,11 @@ class Commands(TyperGroup):
                 try:
                     return super().invoke(ctx)
                 except typer.TyperException as error:
-                    if ctx.obj[:2] != ["notes", "set"]:
+                    if ctx.obj[:1] != ["notes"]:
                         raise
                     # Its message could have the text of the note.
                     raise UserError(
-                        "That isn't `notes set <clip> <text>`. "
+                        "That isn't `notes [list] <outing>` or `notes set <clip> <text>`. "
                         "Fix: quote the text, and put -- before text that starts with -"
                     ) from error
         except (UserError, OSError) as error:
