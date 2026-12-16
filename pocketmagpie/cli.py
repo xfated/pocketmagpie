@@ -24,6 +24,7 @@ from pocketmagpie.proxies import ProxiesResult, clips, make_proxies
 from pocketmagpie.render import Rendered
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.sheets import contact_sheet as make_sheet
+from pocketmagpie.sheets import frame_sheet
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.state import (
     Busy,
@@ -892,6 +893,28 @@ def tool_requests_(
         typer.echo(f"{each.id} ({state}): {each.what}\n  For: {each.why}")
     if not found:
         typer.echo("No tools were asked for.")
+
+
+@app.command()
+def frames(
+    outing: str,
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
+    end: Annotated[float | None, typer.Option(min=0, help="Its end, if not.")] = None,
+    count: Annotated[int, typer.Option(min=1, max=48, help="How many stills.")] = 12,
+    as_json: Json = False,
+) -> None:
+    """Make one picture of stills of a clip, or of a part of it, each with its time."""
+    folder = active_folder()
+    chosen = grouping.load_outings(folder).find(outing)
+    made = frame_sheet(folder, chosen, clip, start=start, end=end, count=count)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    typer.echo(made.file)
+    typer.echo(f"Stills at {', '.join(f'{time:g}' for time in made.times)} s")
+    for second in made.seconds:
+        typer.echo("  ".join(f"{name} {value:g}" for name, value in second.items()))
 
 
 @models.command()
