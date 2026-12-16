@@ -103,10 +103,10 @@ def show(folder: Folder, outing: Outing) -> dict[str, Any]:
         )
     given = [part.model_dump(exclude_defaults=True, context=beats) for part in parts]
     plan = Plan(song_start=start, clips=given)
-    return plan.model_dump(exclude_defaults=True)
+    return plan.model_dump()
 
 
-def build(folder: Folder, outing: Outing, text: str, dry_run: bool = False) -> Built:
+def build(folder: Folder, outing: Outing, text: str, dry_run: bool) -> Built:
     """Make exactly this edit, as a new revision with every clip pinned."""
     step = assemble_step(folder, outing)
     with locked(step.lock):
@@ -126,7 +126,7 @@ def build(folder: Folder, outing: Outing, text: str, dry_run: bool = False) -> B
                 f"{song.duration:.2f} s. Fix: make it shorter, or start earlier"
             )
         old = last_revision(folder, outing)
-        counted = [beat for beat in song.beats if beat >= start - 0.1]
+        counted = Beats.counted(song, start)
         bars = [
             number
             for number, beat in enumerate(counted)
@@ -193,11 +193,11 @@ def _clips(
     problems = []
     last = 0.0
     for number, each in enumerate(plan.clips, 1):
-        wrong = f"Shot {number}: "
+        label = f"Shot {number}"
         try:
             part = Part.model_validate(each, context=beats)
         except ValidationError as error:
-            problems += _wrong(error, [f"Shot {number}"])
+            problems += _wrong(error, [label])
             continue
         cut = round(round(part.until * fps) / fps, 6)
         length = cut - last
@@ -205,23 +205,23 @@ def _clips(
         unknown = [name for name in part.crops if name not in formats.formats]
         if not file or not file.video:
             names = ", ".join(map(str, files))
-            problems.append(f"{wrong}{part.clip} isn't one of {names}")
+            problems.append(f"{label}: {part.clip} isn't one of {names}")
         elif unknown:
-            problems.append(f"{wrong}there is no format {unknown[0]!r}")
+            problems.append(f"{label}: there is no format {unknown[0]!r}")
         elif length < 1 / fps - 1e-6:
-            problems.append(f"{wrong}until must be after {last:.2f} s")
+            problems.append(f"{label}: until must be after {last:.2f} s")
         else:
             end = lengths[file.id]
             out = round(part.in_ + length * part.speed, 6)
             limit = slowest(file.video, output)
             if part.speed < limit / TOLERANCE:
                 problems.append(
-                    f"{wrong}the slowest speed of {part.clip} is {limit:.3g}"
+                    f"{label}: the slowest speed of {part.clip} is {limit:.3g}"
                 )
             elif out > end + 1e-4:
                 most = int((last + max(0, end - part.in_) / part.speed) * fps) / fps
                 problems.append(
-                    f"{wrong}{part.clip} ends at {end:.2f} s, so until can be at most "
+                    f"{label}: {part.clip} ends at {end:.2f} s, so until can be at most "
                     f"{most:.2f}"
                 )
             else:

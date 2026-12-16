@@ -68,9 +68,14 @@ class Beats(NamedTuple):
     fps: float
 
     @classmethod
+    def counted(cls, song: Song, start: float) -> list[float]:
+        """The beats of the song that count in a reel that starts here."""
+        return [b for b in song.beats if b >= start - 0.1]
+
+    @classmethod
     def of(cls, song: Song, start: float, fps: float) -> "Beats":
         """The beats of a reel that starts here in the song."""
-        return cls([max(0, b - start) for b in song.beats if b >= start - 0.1], fps)
+        return cls([max(0, b - start) for b in cls.counted(song, start)], fps)
 
     def time(self, number: float) -> float:
         if not 0 <= number <= len(self.times) - 1:  # Also when it isn't a number.
