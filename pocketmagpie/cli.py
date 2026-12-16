@@ -471,8 +471,10 @@ def _parse_settings(changes: list[str]) -> dict[str, Any]:
         if not equals:
             raise UserError(f"{change!r} has no value. Fix: write {change}=<value>")
         value: Any = None if text == "null" else text
-        if key == "formats" and value:
-            value = text.replace(",", " ").split()
+        if key in ("hero_shots", "must_include", "exclude") or (
+            key == "formats" and value
+        ):
+            value = (value or "").replace(",", " ").split()
         for part in key.split(".")[::-1]:
             value = {part: value}
         found = merge_settings(found, value)
@@ -480,13 +482,21 @@ def _parse_settings(changes: list[str]) -> dict[str, Any]:
 
 
 @app.command()
-def assemble(outing: str, dry_run: DryRun = False, as_json: Json = False) -> None:
+def assemble(
+    outing: str,
+    alternatives: Annotated[
+        int,
+        typer.Option(min=1, max=3, help="2 also cuts b, and 3 also c, to pick from."),
+    ] = 1,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
     """Cut the reel: choose a shot for each part of the song."""
     folder = active_folder()
     chosen = grouping.load_outings(folder).find(outing)
     if dry_run:
         return _print_steps_to_run([chosen.id], ["assemble"], as_json)
-    cut = cut_reel(folder, chosen)
+    cut = cut_reel(folder, chosen, alternatives=alternatives)
     length = sum(clip.out - clip.in_ for clip in cut.clips)
     if as_json:
         counts = {"revision": cut.revision, "clips": len(cut.clips)}
@@ -496,6 +506,8 @@ def assemble(outing: str, dry_run: DryRun = False, as_json: Json = False) -> Non
         times = f"{clip.in_:.2f}-{clip.out:.2f} s"
         typer.echo(f"{clip.slot:3}  {clip.shot}  {times}  {clip.why}")
     typer.echo(f"Revision {cut.revision}: {len(cut.clips)} clips, {length:.1f} s.")
+    if alternatives > 1:
+        typer.echo(f"To see another alternative: pmag edit pick {chosen.id} b")
 
 
 def _edited(
@@ -561,6 +573,26 @@ def edit_pace(
     if dry_run:
         return set_(outing, [f"pacing.{band}={pace}"], dry_run, as_json)
     _edited(outing, as_json, edit.pace, band, pace)
+
+
+@edits.command("hero")
+def edit_hero(
+    outing: str,
+    shot: str,
+    at: Annotated[
+        str | None,
+        typer.Option(help="low, mid, high or end. Otherwise the app chooses."),
+    ] = None,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Show this shot at a strong moment of the song."""
+    if dry_run:
+        folder = active_folder()
+        chosen = grouping.load_outings(folder).find(outing)
+        [(name, heroes)] = edit.with_hero(folder, chosen, shot, at).items()
+        return set_(outing, [f"{name}={','.join(heroes)}"], dry_run, as_json)
+    _edited(outing, as_json, edit.hero, shot, at)
 
 
 @edits.command("look")

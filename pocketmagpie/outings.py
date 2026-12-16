@@ -10,7 +10,7 @@ from itertools import chain, count
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import BeforeValidator, Field, ValidationError, model_validator
 
 from pocketmagpie.scan import File, library
 from pocketmagpie.state import (
@@ -94,6 +94,8 @@ class Pacing(State):
     low: Pace = "2 bars"
     mid: Pace = "1 bar"
     high: Pace = "2 beats"
+    # A shot that would be longer is cut again, because bars are long in a slow song.
+    max_seconds: float = Field(default=5, ge=1)
 
 
 class Look(State):
@@ -103,6 +105,30 @@ class Look(State):
     strength: float = Field(default=0.6, ge=0, le=1)
 
 
+Weight = Annotated[float, Field(ge=0, le=1)]
+
+
+class Weights(State):
+    """How much each reason counts when the app chooses the shots."""
+
+    quality: Weight = 0.6
+    energy: Weight = 0.4  # Calm shots in quiet parts, lively ones in loud parts.
+    variety: Weight = 0.3  # Against showing one clip again.
+    rating: Weight = 0.3  # Your stars.
+
+
+# A shot, and where it goes. Without a place, the app chooses a strong moment.
+Hero = Annotated[str, Field(pattern="^[^@ ]+(@(low|mid|high|end))?$")]
+Stars = Annotated[int, Field(ge=1, le=5)]
+
+
+def _without_cleared(ratings: Any) -> Any:
+    ratings = {} if ratings is None else ratings
+    if not isinstance(ratings, dict):
+        return ratings
+    return {shot: stars for shot, stars in ratings.items() if stars is not None}
+
+
 class OutingSettings(State):
     """`outing.json`"""
 
@@ -110,6 +136,15 @@ class OutingSettings(State):
     song: SongSettings = SongSettings()
     length: float = Field(default=30.0, ge=1)  # Seconds, or less if the song ends.
     pacing: Pacing = Pacing()
+    weights: Weights = Weights()
+    hero_shots: list[Hero] = Field(default_factory=list)
+    must_include: list[str] = Field(default_factory=list)
+    exclude: list[str] = Field(default_factory=list)
+    ratings: Annotated[dict[str, Stars], BeforeValidator(_without_cleared)] = Field(
+        default_factory=dict
+    )
+    # Shots with fewer stars aren't used. Shots without stars are.
+    min_rating: Stars = 1
     look: Look = Look()
     formats: list[str] | None = Field(default=None, min_length=1)  # Or the preset's.
 

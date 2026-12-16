@@ -4,10 +4,11 @@ import re
 from collections.abc import Callable
 from itertools import pairwise
 from statistics import median
-from typing import Any, get_args
+from typing import Any
 
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
+    LETTERS,
     SHORTEST,
     Clip,
     Head,
@@ -39,7 +40,7 @@ def _edit(
         old = load_revision(folder, outing)
         if not same_cut(old.settings, outing_settings(folder, outing)):
             raise UserError(
-                "The length, the pacing or the song settings changed since this cut. "
+                "Settings that need other clips changed since this cut. "
                 f"Fix: pmag assemble {outing.id}"
             )
         return add_revision(folder, outing, old, command, change([*old.clips]))
@@ -159,6 +160,21 @@ def pace(folder: Folder, outing: Outing, band: str, value: str) -> Revision:
     return _set(folder, outing, changes, f'edit pace {band} "{value}"')
 
 
+def with_hero(
+    folder: Folder, outing: Outing, shot: str, at: str | None
+) -> dict[str, list[str]]:
+    """The setting with this hero first, so that it gets the place it asks for."""
+    heroes = outing_settings(folder, outing).hero_shots
+    others = [hero for hero in heroes if hero.partition("@")[0] != shot]
+    return {"hero_shots": [f"{shot}@{at}" if at else shot, *others]}
+
+
+def hero(folder: Folder, outing: Outing, shot: str, at: str | None) -> Revision:
+    """Show this shot at a strong moment of the song, and cut the reel again."""
+    command = f"edit hero {shot}" + (f" --at {at}" if at else "")
+    return _set(folder, outing, with_hero(folder, outing, shot, at), command)
+
+
 def look(
     folder: Folder, outing: Outing, preset: str | None, strength: float | None
 ) -> Revision:
@@ -203,10 +219,9 @@ def redo(folder: Folder, outing: Outing) -> Revision:
 def pick(folder: Folder, outing: Outing, alternative: str) -> Revision:
     """Go to the newest revision of another alternative."""
 
-    known = get_args(Head.model_fields["alternative"].annotation)
-    if alternative not in known:
+    if alternative not in LETTERS:
         raise UserError(
-            f"There is no alternative {alternative!r}. Choose from: {', '.join(known)}"
+            f"There is no alternative {alternative!r}. Choose from: {', '.join(LETTERS)}"
         )
 
     def newest(here: Revision) -> int | None:
@@ -248,7 +263,9 @@ def _go(
 
 def _different(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     return {
-        key: _different(old[key], value) if isinstance(value, dict) else value
-        for key, value in new.items()
-        if value != old[key]
+        key: _different(old[key], new[key])
+        if isinstance(new.get(key), dict)
+        else new.get(key)  # None clears a rating that is only in the old one.
+        for key in old | new
+        if new.get(key) != old.get(key)
     }
