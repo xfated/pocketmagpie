@@ -1,5 +1,6 @@
 import http.client
 import json
+import os
 import shutil
 import threading
 import time
@@ -16,6 +17,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.machines import Approval
 from pocketmagpie.outings import Entry, Outing, Outings, OutingSettings, load_outings
 from pocketmagpie.proxies import proxy_path
+from pocketmagpie.render import Rendered, render_step
 from pocketmagpie.scan import File, Library, Video, library
 from pocketmagpie.state import Stamp, active_folder, activities, open_folder
 from pocketmagpie.tools import ToolError
@@ -214,7 +216,7 @@ def grouped(folder):
     return found | {"-": [entry.id for entry in saved.ungrouped]}
 
 
-def post(address, name, **details):
+def post(address, name, /, **details):
     """Ask for a change the way the page does."""
     headers = {"Origin": f"http://{address}", "Pmag_Key": "key"}
     body = json.dumps(details)
@@ -222,7 +224,7 @@ def post(address, name, **details):
     return status, json.loads(answer)
 
 
-def change(address, name, **details):
+def change(address, name, /, **details):
     return post(address, f"outings/{name}", **details)
 
 
@@ -308,7 +310,8 @@ def test_a_request_shows_the_cut_that_it_is_for(address, outings):
     add_cut(outings, 1)
     request(outings)
     [asked] = status(address)["approvals"]
-    assert asked["cut"] == {
+    assert asked["inputs"] == asked["outing"]["cut"].pop("inputs")
+    assert asked["outing"]["cut"] == {
         "alternative": "a",
         "revision": 1,
         "length": 1.5,
@@ -332,6 +335,99 @@ def test_a_request_shows_the_cut_that_it_is_for(address, outings):
     jobs = [[job["state"] for job in o["jobs"]] for o in status(address)["outings"]]
     assert jobs == [["failed"], []]
     assert activities(outings)[-2].command == f"approve {asked['id']} --decline"
+
+
+def test_only_videos_that_a_render_made_are_shown(address, outings, monkeypatch):
+    add_cut(outings, 1)
+    made = []
+
+    def render(folder, outing, **how):
+        made.append((outing.id, how))
+        return Rendered(files=[], warnings=[])
+
+    revealed = []
+    monkeypatch.setattr(server, "render", render)
+    monkeypatch.setattr(server, "show_in_finder", revealed.append)
+    draft = "2027-03-04-square-r1-draft-0123abcd.mp4"
+    final = "2027-03-04-2-reels_vertical-r12-0123abcd.mp4"
+    old = "renamed-square-r3-0123abcd.mp4"
+    exports, renders = outings.root / "Exports", outings.state / "renders"
+    for n, path in enumerate(
+        [renders / draft, exports / final, exports / old, exports / "my own.mp4"]
+    ):
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"0123456789")
+        os.utime(path, (n, n))
+    step = render_step(outings, load_outings(outings).outings[0], final=False)
+    step.run(lambda: (None, [renders / draft]))
+
+    def shown():
+        found = status(address)
+        videos = [outing["videos"] for outing in found["outings"]]
+        return [
+            [
+                (v["name"], v["format"], v["revision"], v["final"], v["current"])
+                for v in o
+            ]
+            for o in [*videos, found["others"]]
+        ]
+
+    assert shown() == [
+        [(draft, "square", 1, False, True)],
+        [(final, "reels_vertical", 12, True, False)],
+        [(old, "square", 3, True, False)],
+    ]
+    add_cut(outings, 2)
+    assert shown()[0] == [(draft, "square", 1, False, False)]
+
+    assert ask(address, f"/made/{draft}", Range="bytes=2-4")[2] == b"234"
+    assert post(address, "reveal", name=final) == (200, {})
+    assert revealed == [exports / final]
+    assert ask(address, "/made/my%20own.mp4")[0] == 404
+    assert ask(address, "/api/reveal", "POST", body="{}")[0] == 403
+    (exports / old).unlink()
+    (exports / old).symlink_to(exports / "my own.mp4")
+    assert ask(address, f"/made/{old}")[0] == 404
+
+    for confirmed in (None, "seen"):
+        details = {"outing": "2027-03-04", "confirmed": confirmed}
+        details["folder"] = str(outings.root)
+        assert post(address, "render", **details)[0] == 200
+    assert made == [
+        ("2027-03-04", {"final": False, "confirmed": None}),
+        ("2027-03-04", {"final": True, "confirmed": "seen"}),
+    ]
+    commands = [activity.command for activity in activities(outings)[-2:]]
+    assert commands == ["render 2027-03-04 --draft", "render 2027-03-04 --final"]
+
+
+def test_a_video_stays_with_its_reel_when_names_change(address, outings):
+    add_cut(outings, 1)
+    renders, exports = outings.state / "renders", outings.root / "Exports"
+    draft = renders / "2027-03-04-square-r1-draft-0123abcd.mp4"
+    final = exports / "2027-03-04-square-r1-0123abcd.mp4"
+    renders.mkdir()
+    exports.mkdir()
+    (exports / "gone-square-r1-0123abcd.mp4").symlink_to("nothing")  # Not ours.
+    [day, _] = load_outings(outings).outings
+    for made, at in ((draft, 3), (final, 2)):
+        made.touch()
+        os.utime(made, (at, at))
+        step = render_step(outings, day, final=made == final)
+        step.run(lambda made=made: (None, [made]))
+
+    def move(name, **details):
+        version = json.loads(ask(address, "/api/outings")[2])["version"]
+        assert change(address, name, version=version, **details)[0] == 200
+
+    move("rename", outing="2027-03-04", label="Beach")
+    move("split", outing="beach", file="c002")  # The new outing gets the free id.
+    add_cut(outings, 7)
+    reels = {o["id"]: o for o in status(address)["outings"]}
+    assert reels["2027-03-04"]["cut"]["revision"] == 7
+    assert reels["2027-03-04"]["videos"] == []
+    newest_first = [(v["name"], v["current"]) for v in reels["beach"]["videos"]]
+    assert newest_first == [(draft.name, True), (final.name, True)]
 
 
 def wait_for(check):
@@ -492,7 +588,24 @@ def test_claude_is_answered_in_chrome(address, outings, monkeypatch):
         page.get_by_role("button", name="Stop", exact=True).click()
         expect(page.get_by_role("status")).to_have_text("Stopped.")
 
+        # You confirm a final of your own in the same way.
+        page.get_by_role("link", name="Exports").click()
+        reel = page.locator("#made section")
+        expect(reel).to_have_count(1)  # The other outing has no cut.
+        reel.get_by_role("button", name="Render final…").click()
+        expect(dialog).to_contain_text("revision 2")
+        dialog.get_by_role("button", name="Not now").click()
+        expect(dialog).to_be_hidden()
+        add_cut(outings, 3)
+        expect(reel).to_contain_text("revision 3")
+        reel.get_by_role("button", name="Render final…").click()
+        add_cut(outings, 4)
+        dialog.get_by_role("button", name="Render final").click()
+        expect(page.get_by_role("status")).to_contain_text("changed after you saw it")
+
         page.get_by_role("link", name="Activity").click()
         commands = page.locator("#commands tr", has_text="You, here")
-        expect(commands).to_contain_text(["proxies", "--decline", "pmag approve"])
+        expect(commands).to_contain_text(
+            ["--final", "proxies", "--decline", "pmag approve"]
+        )
         assert errors == []

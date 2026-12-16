@@ -1,6 +1,9 @@
 """Making the video of a reel: one segment per shot, joined with the song."""
 
+import re
 from collections.abc import Callable
+from contextlib import suppress
+from datetime import datetime
 from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
@@ -58,8 +61,61 @@ def render_step(folder: Folder, outing: Outing, *, final: bool) -> Step:
     return Step(name, outing_folder(folder, outing) / "stamps", inputs)
 
 
-def render(folder: Folder, outing: Outing, *, final: bool) -> Rendered:
-    """Make a video in each format of the outing: a draft, or the final one."""
+class Made(State):
+    """A video that a render made. Its name says what is in it."""
+
+    name: str
+    outing: str  # The id now if it is current, or else at the time of the render.
+    format: str
+    revision: int
+    final: bool
+    at: datetime
+    current: bool  # It shows the cut as it is now.
+
+
+def rendered(folder: Folder, cuts: list[tuple[Outing, str]]) -> dict[Path, Made]:
+    """Every draft and final video, with the newest first. The cuts are fingerprints of
+    `render_step`, to find the videos that show them."""
+    current = {}
+    for outing, inputs in cuts:
+        for final in (False, True):
+            step = render_step(folder, outing, final=final)
+            if (stamp := step.stamp()) and fingerprint(stamp.inputs) == inputs:
+                for output in stamp.outputs:
+                    current[(step.stamps.parent / output).resolve()] = outing.id
+    found = {}
+    for place, kind in ((_place(folder, False), "-draft"), (_place(folder, True), "")):
+        name = re.compile(f"(.+)-([a-z0-9_]+)-r([0-9]+){kind}-[0-9a-f]{{8}}[.]mp4")
+        for path in place.glob("*.mp4"):
+            parts = name.fullmatch(path.name)
+            if not parts or path.is_symlink():
+                continue
+            with suppress(FileNotFoundError):  # It was deleted just now.
+                owner = current.get(path.resolve())
+                found[path] = Made(
+                    name=path.name,
+                    # An id can be used again after a rename, so the stamp goes first.
+                    outing=owner or parts[1],
+                    format=parts[2],
+                    revision=int(parts[3]),
+                    final=not kind,
+                    at=datetime.fromtimestamp(path.stat().st_mtime).astimezone(),
+                    current=owner is not None,
+                )
+    return dict(sorted(found.items(), key=lambda item: item[1].at, reverse=True))
+
+
+def _place(folder: Folder, final: bool) -> Path:
+    return folder.root / "Exports" if final else folder.state / "renders"
+
+
+def render(
+    folder: Folder, outing: Outing, *, final: bool, confirmed: str | None = None
+) -> Rendered:
+    """Make a video in each format of the outing: a draft, or the final one.
+
+    `confirmed` is the fingerprint of the final that a person saw and agreed to.
+    """
     load_revision(folder, outing)  # Without a cut, nothing starts.
     step = render_step(folder, outing, final=final)
     approved = None
@@ -67,7 +123,8 @@ def render(folder: Folder, outing: Outing, *, final: bool) -> Rendered:
     def check() -> None:
         if approved and fingerprint(step.inputs()) != approved:
             raise UserError(
-                "Something changed after the approval, such as a preset. Fix: ask again"
+                "Something changed during the render, such as a preset, so it stopped. "
+                "Fix: start again"
             )
 
     def work() -> tuple[Rendered, list[Path]]:
@@ -81,19 +138,26 @@ def render(folder: Folder, outing: Outing, *, final: bool) -> Rendered:
             warnings += warning
         return Rendered(files=[str(path) for path in paths], warnings=warnings), paths
 
-    if not final or actor() != "claude":
+    asks = actor() == "claude"
+    if not final or not (asks or confirmed is not None):
         with job(step):
             return step.run(work)
-    # Nothing that was approved may change before it is rendered.
+    # Nothing that was approved or confirmed may change before it is rendered.
     with locked(step.stamps / "edit.lock"), locked(step.lock):
         approved = fingerprint(step.inputs())
-        use_approval(
-            folder,
-            outing=outing.id,
-            command=f"render {outing.id} --final",
-            revision=load_revision(folder, outing).revision,
-            inputs=approved,
-        )
+        if asks:
+            use_approval(
+                folder,
+                outing=outing.id,
+                command=f"render {outing.id} --final",
+                revision=load_revision(folder, outing).revision,
+                inputs=approved,
+            )
+        elif approved != confirmed:
+            raise UserError(
+                "The cut changed after you saw it, so nothing was rendered. Fix: look "
+                "at it again."
+            )
         with job(step):
             return step.run(work)
 
@@ -172,7 +236,7 @@ def _render(
     ]
     sources = [file_hash(song), *(segment.name for segment in segments)]
     made = fingerprint([*sources, *map(str, options), start])
-    place = folder.root / "Exports" if final else folder.state / "renders"
+    place = _place(folder, final)
     kind = "" if final else "-draft"
     # The name says what is in it, so a video with this name is never replaced.
     short = made.removeprefix("b2:")[:8]

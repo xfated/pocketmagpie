@@ -1,6 +1,7 @@
 /** The Outings screen: which clips belong together. */
 
 import { $, askAndWait, clock, count, day, el, say, title } from "./common.js";
+import { play } from "./reel.js";
 
 const UNGROUPED = { id: "ungrouped", label: "Ungrouped" };
 let shown; // The outings on the screen, as the server sent them.
@@ -189,11 +190,8 @@ function picture(file) {
       onerror: (event) => event.target.replaceWith(label),
     });
   if (!file.playable) return el("div", { className: "picture" }, image || label);
-  const play = () => {
-    $("player").querySelector("video").src = `/video/${file.id}`;
-    $("player").showModal();
-  };
-  const props = { className: "picture", onclick: play, ariaLabel: `Play ${file.clip}` };
+  const onclick = () => play(`/video/${file.id}`);
+  const props = { className: "picture", onclick, ariaLabel: `Play ${file.clip}` };
   return el("button", props, image);
 }
 
