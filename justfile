@@ -22,19 +22,19 @@ test:
 # Break the functions this branch changed, and show each break its new tests don't catch
 mutate base="origin/main" only=".":
     #!/usr/bin/env bash
-    # For a big change, name the functions: just mutate origin/main 'state (locked|recorded)$'
+    # For a big change, name the functions: just mutate origin/main 'state.x_(locked|recorded)__'
     # mutmut skips functions with decorators, so keep logic out of the pmag commands.
     set -euo pipefail
-    picked=$(uv run --no-sync python scripts/changed.py {{base}} '{{only}}')
-    functions=$(sed -n 1p <<< "$picked")
-    tests=$(sed -n 2p <<< "$picked")
-    if [ -z "$functions" ] || [ -z "$tests" ]; then
-        echo "No function or no test changed. (git add new files first.)"
+    picked=$(uv run --no-sync python scripts/changed.py {{base}})
+    functions=$(sed -n 1p <<< "$picked" | tr ' ' '\n' | { grep -E '{{only}}' || true; })
+    export PMAG_ONLY_TESTS=$(sed -n 2p <<< "$picked")
+    if [ -z "$functions" ] || [ -z "$PMAG_ONLY_TESTS" ]; then
+        echo "No function or no test changed."
         exit
     fi
     rm -rf mutants
     export VECLIB_MAXIMUM_THREADS=1 # More threads crash in mutmut's forked processes.
-    export PYTEST_ADDOPTS="--session-timeout=300 -k '$tests'"
+    export PYTEST_ADDOPTS="--session-timeout=300"
     xargs uv run --no-sync mutmut run <<< "$functions"
     uv run --no-sync mutmut results | sed -nE 's/: (survived|segfault|suspicious)$//p' | xargs -n1 -P8 uv run --no-sync mutmut show
     echo "Functions that no new test runs:"
