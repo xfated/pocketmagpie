@@ -10,10 +10,16 @@ from itertools import chain, count
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BeforeValidator, Field, ValidationError, model_validator
+from pydantic import (
+    BeforeValidator,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
 from pocketmagpie.scan import File, library
 from pocketmagpie.state import (
+    NAME_PATTERN,
     Folder,
     State,
     Step,
@@ -101,7 +107,7 @@ class Pacing(State):
 class Look(State):
     """A creative look, and how much of it to mix in."""
 
-    preset: Literal["muted_film", "warm_film"] | None = "muted_film"
+    preset: Annotated[str, Field(pattern=NAME_PATTERN)] | None = "muted_film"
     strength: float = Field(default=0.6, ge=0, le=1)
 
 

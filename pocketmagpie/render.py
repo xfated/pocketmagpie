@@ -30,8 +30,6 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import ToolError, run_tool
 
-LOOKS = Path(__file__).parents[1] / "luts/looks"
-
 
 class Rendered(State):
     files: list[str]
@@ -331,7 +329,7 @@ def _filters(
     if gamma:
         filters += colour.curves(gamma)
     if look.preset and look.strength:
-        lut = colour.quote(LOOKS / f"{look.preset}.cube")
+        lut = colour.quote(colour.look_path(look.preset))
         filters += (
             f"split[plain][l];[l]lut3d={lut}[look];"
             f"[look][plain]blend=all_mode=normal:all_opacity={look.strength},"

@@ -23,7 +23,7 @@ const LABELS = {
   exclude: "Shots to leave out",
   min_rating: "Fewest stars of a shot, from 1 to 5",
   "framing.default_mode": "Fill a format of another shape, or fit the whole picture with bars",
-  "look.preset": "Look",
+  "look.preset": "Look (own LUTs can be set with pmag luts)",
   "look.strength": "Strength of the look, from 0 to 1",
   colour_match: "Even out light and white balance between shots, from 0 to 1",
   "presets.defaults.formats": "Formats, unless an outing has its own",
@@ -138,7 +138,7 @@ const MAKE = {
       el(
         "p",
         { className: "quiet" },
-        "How each camera records colour. Auto goes by what the file says. Set it for log, which looks grey and flat. " +
+        "How each camera records colour. Auto goes by what the file says. Set it for log, which looks grey and flat. A conversion LUT of your own works too: add it with pmag luts. " +
           "The playable copies of that camera are then made again.",
       ),
       form(

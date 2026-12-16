@@ -1,12 +1,16 @@
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
+from typer.testing import CliRunner
 
 from pocketmagpie import colour
+from pocketmagpie.cli import app
 from pocketmagpie.colour import Tone, curves, match, measure_tone, middle
+from pocketmagpie.outings import parse_settings
 from pocketmagpie.scan import File, Video
-from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.tools import find_tool
 
 
@@ -103,4 +107,119 @@ def test_warnings_say_how_to_correct_a_clip(tmp_path):
         assert bool(warning) == bool(problem)
     assert "may be log" in found("normal", "bt709", black=0.1)
     assert found("dlog2", "bt709", black=0.1) == ""
+    assert found("mine", "bt709", black=0.1) == ""  # An own conversion, of log.
+    assert "an own conversion (pmag luts)" in unknown
     assert found("normal", "bt709", black=0.04) == ""  # Little light, but with black.
+
+
+def test_a_lut_that_cant_be_used_is_refused_and_nothing_is_copied(
+    tmp_path, cube, monkeypatch
+):
+    here = tmp_path / "here"
+    here.mkdir()
+    monkeypatch.chdir(here)
+
+    def add(path, *options):
+        return CliRunner().invoke(app, ["luts", "add", str(path), *options])
+
+    other = tmp_path / "other.cube"
+    other.write_text("TITLE x\nLUT_1D_SIZE 4\n0 0 0\n1 1 1\n")
+    broken = tmp_path / "broken.cube"
+    broken.write_text("LUT_3D_SIZE 2\n0 0 0\n")
+    big = tmp_path / "big.cube"
+    with big.open("wb") as file:
+        file.truncate(50 * 1024 * 1024 + 1)  # Sparse.
+    empty = tmp_path / "empty.cube"
+    empty.write_text("hello\n")
+    (tmp_path / "d.cube").mkdir()
+    notes = tmp_path / "notes.txt"
+    notes.write_text("LUT_3D_SIZE 2\n")
+    for path, options, error in (
+        (notes, (), "not a .cube file"),
+        (other, (), "is a 1D LUT; PocketMagpie needs a 3D one"),
+        (broken, (), "ffmpeg can't use"),
+        (empty, (), "has no LUT_3D_SIZE line"),
+        (big, (), "too large"),
+        (tmp_path / "d.cube", (), "not a file"),
+        (tmp_path / "missing.cube", (), "not a file"),
+        (cube(), ("--name=Two Words",), "name"),
+        (cube(), ("--name=dlog",), "already used"),
+        (cube(), ("--name=muted_film",), "already used"),
+    ):
+        result = add(path, "--kind=look", *options)
+        assert result.exit_code == 1 and error in result.stderr
+    assert not (Path.home() / ".pocketmagpie/luts").exists()
+
+    with big.open("r+b") as file:
+        file.truncate(50 * 1024 * 1024)
+    assert "too large" not in add(big, "--kind=look").stderr  # At most 50 MB.
+    # Text that is not ASCII, and a first line that is not the size.
+    good = tmp_path / "with title.cube"
+    good.write_text('TITLE "Café"\n' + cube().read_text(), encoding="utf-8")
+    assert add(good, "--kind=conversion").exit_code == 0  # Named with_title.
+    again = add(cube("with_title.cube", green=1), "--kind=look")
+    assert "already used" in again.stderr
+    stored = Path.home() / ".pocketmagpie/luts/conversions/with_title.cube"
+    assert stored.read_bytes() == good.read_bytes()
+    assert not list(here.iterdir())  # The check used a temporary folder.
+    assert not (Path.home() / ".pocketmagpie/luts/looks").exists()
+
+
+def test_a_look_must_exist_when_it_is_set(cube):
+    CliRunner().invoke(
+        app, ["luts", "add", str(cube("conv.cube")), "--kind=conversion"]
+    )
+    CliRunner().invoke(app, ["luts", "add", str(cube("mine.cube")), "--kind=look"])
+    for name in ("nothing", "conv", "../looks/mine"):  # A conversion is not a look.
+        with pytest.raises(UserError, match="no look called .*mine.*pmag luts add"):
+            colour.look_path(name)
+    assert colour.look_path("mine").name == "mine.cube"
+    # An outing whose look file is gone still loads, so that it can be switched.
+    assert parse_settings({"look": {"preset": "gone"}}).look.preset == "gone"
+    with pytest.raises(UserError, match="look.preset"):
+        parse_settings({"look": {"preset": "../mine"}})
+
+
+def test_a_missing_conversion_says_how_to_add_it(tmp_path, cube):
+    folder = open_folder(tmp_path)
+    FolderSettings(colour_profiles={"cam": "mine"}).save(folder.state / "folder.json")
+    video = Video(
+        width=64,
+        height=64,
+        rotation=0,
+        fps=30,
+        nominal_fps=30,
+        start=0,
+        duration=1,
+        bit_depth=10,
+        primaries="x",
+        matrix="x",
+        transfer="x",
+    )
+    file = File(
+        id="c", path="c", clip="c1", copies=[], kind="video", camera="cam", video=video
+    )
+    with pytest.raises(UserError, match="own conversion mine .*pmag luts add"):
+        colour.check_lut(folder, file)
+    CliRunner().invoke(app, ["luts", "add", str(cube("mine.cube")), "--kind=look"])
+    with pytest.raises(UserError, match="mine is a look, not a conversion"):
+        colour.check_lut(folder, file)
+    CliRunner().invoke(
+        app, ["luts", "add", str(cube("m.cube")), "--name=mine2", "--kind=conversion"]
+    )
+    FolderSettings(colour_profiles={"cam": "mine2"}).save(folder.state / "folder.json")
+    colour.check_lut(folder, file)
+    assert "lut3d=" in colour.to_rgb(folder, file)
+    for profile in ("auto", "normal", "hdr"):  # Nothing to load.
+        FolderSettings(colour_profiles={"cam": profile}).save(
+            folder.state / "folder.json"
+        )
+        colour.check_lut(folder, file)
+        assert "lut3d" not in colour.to_rgb(folder, file)
+    FolderSettings.model_construct(colour_profiles={"cam": "../looks/mine"}).save(
+        folder.state / "folder.json"
+    )
+    assert colour._conversion("../looks/mine") is None
+    FolderSettings(colour_profiles={"cam": "dlog2"}).save(folder.state / "folder.json")
+    with pytest.raises(UserError, match="dlog2_to_rec709.cube is missing.*fetch_luts"):
+        colour.check_lut(folder, file)

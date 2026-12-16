@@ -120,6 +120,8 @@ def test_folder_settings_are_checked_and_backed_up(folder):
         "clock_offsets.dji=1e9": "The setting clock_offsets.dji is wrong",
         "presets.defaults.formats=typo": "There is no format 'typo'",
         "colour=red": "The setting colour is wrong",
+        "colour_profiles.dji=../looks/x": "The setting colour_profiles.dji is wrong",
+        "colour_profiles.dji=a,b": "The setting colour_profiles.dji is wrong",
     }.items():
         refused = set_folder("clock_offsets.gopro=2", change)
         assert (refused.exit_code, message in refused.stderr) == (1, True)
