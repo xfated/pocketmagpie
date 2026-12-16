@@ -684,6 +684,8 @@ def test_settings_are_changed_in_chrome(address, outings):
         expect(message).to_have_text("Nothing was changed.")
         card.get_by_label(re.compile("^Look")).select_option("None")
         card.get_by_label("feed portrait").check()
+        slow = card.get_by_role("group", name="slow motion").get_by_role("checkbox")
+        assert [box.is_checked() for box in slow.all()] == [True, True, False]
         save.click()
         expect(message).to_have_text("Saved the settings.")
         found = outing_settings(outings, day)

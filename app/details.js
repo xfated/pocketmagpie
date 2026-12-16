@@ -13,6 +13,7 @@ const LABELS = {
   "pacing.mid": "In medium parts every",
   "pacing.high": "In loud parts every",
   "pacing.max_seconds": "Longest shot, in seconds",
+  slowmo_in: "Show slow motion in parts that are",
   "weights.quality": "How much quality counts, from 0 to 1",
   "weights.energy": "How much the fit with the music counts",
   "weights.variety": "How much variety counts",
@@ -27,6 +28,7 @@ const LABELS = {
   "presets.defaults.fps": "Pictures per second, for the cuts",
 };
 const PACES = ["1 beat", "2 beats", "3 beats", "1 bar", ...[2, 3, 4, 5, 6, 7, 8].map((n) => `${n} bars`)];
+const PARTS = { low: "quiet", mid: "medium", high: "loud" };
 const LOOKS = ["", "muted_film", "warm_film"];
 
 export async function refresh() {
@@ -75,6 +77,7 @@ const MAKE = {
     const choices = {
       vibe: ["", ...vibes],
       formats,
+      slowmo_in: Object.keys(PARTS),
       "look.preset": LOOKS,
       "pacing.low": PACES,
       "pacing.mid": PACES,
@@ -198,13 +201,13 @@ const fields = (values, place = "") =>
 function field(place, name, value, options) {
   const plain = named(name.replace(/^(presets\.formats|presets|clock_offsets)\./, "").replaceAll(".", ", "));
   const label = LABELS[name] ?? plain;
-  if (name.endsWith("formats")) {
+  if (name.endsWith("formats") || name === "slowmo_in") {
     const boxes = options.map((option) =>
       el("input", { type: "checkbox", value: option, checked: value?.includes(option) }),
     );
     const read = () => boxes.filter((box) => box.checked).map((box) => box.value).join(",");
     const write = (text) => boxes.forEach((box) => (box.checked = text.split(",").includes(box.value)));
-    const all = boxes.map((box) => el("label", {}, box, ` ${named(box.value)}`));
+    const all = boxes.map((box) => el("label", {}, box, ` ${PARTS[box.value] ?? named(box.value)}`));
     return kept(place, name, read, write, el("fieldset", {}, el("legend", {}, label), ...all));
   }
   const input = options
