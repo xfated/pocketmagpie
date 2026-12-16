@@ -35,9 +35,10 @@ def cube(path, scale):
 
 @pytest.fixture
 def run(tmp_path):
-    """Returns a function that runs a command and gives its video's facts and frames.
+    """Returns a function that runs a command and gives its video's facts and the
+    middle row of its frames.
 
-    Frames hold brightness from 0 (black) to 1 (white).
+    Rows hold brightness from 0 (black) to 1 (white).
     """
     cube(tmp_path / "conversion.cube", 4)
     cube(tmp_path / "look.cube", 0.5)
@@ -60,11 +61,12 @@ def run(tmp_path):
         show = ["-show_streams", "-show_entries", "packet=pts_time,flags"]
         facts = json.loads(subprocess.check_output([*ffprobe, *show, out]))
         stream = facts["streams"][0]
-        raw = ffmpeg("-i", out, "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-")
-        width, height = stream["width"], stream["height"]
-        # Each frame is brightness, then colour at a quarter of the size, twice.
-        frames = np.frombuffer(raw, "<u2").reshape(-1, height * 3 // 2, width)
-        return stream, facts["packets"], (frames[:, :height] - np.float32(64)) / 876
+        # All rows of all frames would take hundreds of MB.
+        rows = ["-vf", "crop=iw:2:0:ih/2", "-pix_fmt", "yuv420p10le"]
+        raw = ffmpeg("-i", out, *rows, "-f", "rawvideo", "-")
+        # Two rows of brightness, then one of colour.
+        frames = np.frombuffer(raw, "<u2").reshape(-1, 3, stream["width"])
+        return stream, facts["packets"], (frames[:, 0] - np.float32(64)) / 876
 
     return run
 
@@ -101,7 +103,7 @@ def test_hdr_is_tone_mapped(run, tmp_path):
     thirds = "64+876*if(lt(X,W/3),0.38,if(lt(X,W*2/3),0.75,1))"
     _, _, frames = run(PROXY, plain_clip(tmp_path / "hlg.mkv", thirds, hlg))
     # Apple's avconvert gives 0.31, 0.60 and 0.99 for the same patches.
-    middles = frames[10, 360, [200, 640, 1080]]
+    middles = frames[10, [200, 640, 1080]]
     np.testing.assert_allclose(middles, [0.28, 0.61, 0.91], atol=0.02)
 
 
@@ -127,4 +129,4 @@ def test_final_applies_the_luts_to_the_chosen_frames(
     # Four times brighter, then 60% of the look halves that: 4 * (0.4 + 0.6 / 2).
     wanted = (0.05 + np.arange(16, 46) / 400) * 2.8
     for x in (40, 540, 1040):
-        np.testing.assert_allclose(frames[:, 960, x], wanted, atol=tolerance)
+        np.testing.assert_allclose(frames[:, x], wanted, atol=tolerance)
