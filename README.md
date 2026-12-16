@@ -600,7 +600,7 @@ sheets/                         contact sheets copied here by pmag (cache)
 - Each command locks what it changes; the second caller waits 5 seconds, then reports "busy". An outing has two locks (`stamps/edit.lock` and `stamps/video.lock`), so you can still change settings or the cut while proxies, analysis or a render run. Grouping has one lock for the folder. A lock is free again when its program ends, even after a crash.
 - The Activity screen shows who did what. Every edit can be undone through revisions.
 - Pending approvals appear on the Home screen.
-- Home and Activity ask for news every second. The other screens refresh when you open them.
+- Home, Review, Exports and Activity ask for news every second. The other screens refresh when you open them.
 
 ---
 
@@ -653,6 +653,8 @@ The beat model's weights are downloaded once by `pmag models fetch`; after that 
 - **Export** asks for confirmation, like any final (section 3.6).
 - Space plays or pauses, and ← and → go to the beat before or after.
 - It plays H.264 drafts only, in byte ranges, so seeking works.
+- The page plays drafts but renders none: Claude does, or **Render draft** in Exports. The newest draft of the current cut plays, or without one the newest of all. Its timeline is that of its own revision, so it stays right for an earlier one.
+- Each reel has its own address, `#review/<outing>`. **Export…** shows on a draft of the current cut.
 
 Editing by hand here (reorder, trim, swap, crop) is a later goal. The branches `xfa-41-outing-screen`, `xfa-43-review-editing` and `xfa-44-review-formats` hold a start on it.
 

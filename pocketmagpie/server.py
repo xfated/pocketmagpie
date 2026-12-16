@@ -9,7 +9,7 @@ import threading
 from collections import Counter
 from collections.abc import Callable
 from functools import partial
-from itertools import chain
+from itertools import accumulate, chain
 from pathlib import Path
 from types import FrameType
 from typing import Any
@@ -29,14 +29,21 @@ from starlette.staticfiles import StaticFiles
 from pocketmagpie import colour, edit, pipeline, proxies, tools
 from pocketmagpie import outings as grouping
 from pocketmagpie.analyse import load_shots
-from pocketmagpie.assemble import HISTORY, Edit, Revision, last_revision
+from pocketmagpie.assemble import (
+    HISTORY,
+    Edit,
+    Head,
+    Revision,
+    last_revision,
+    load_revision,
+)
 from pocketmagpie.cli import parse_changes
 from pocketmagpie.machines import answer as answer_request
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
-from pocketmagpie.proxies import make_proxies, progress, proxy_path, thumbnail
-from pocketmagpie.render import render, rendered
+from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
+from pocketmagpie.render import Made, render, rendered
 from pocketmagpie.scan import File, library, scan
-from pocketmagpie.song import song_path
+from pocketmagpie.song import Waveform, load_song, song_path
 from pocketmagpie.state import (
     Busy,
     Folder,
@@ -144,6 +151,7 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/render", Render, _render),
             _post("/api/reveal", VideoName, _reveal),
             _post("/api/stop", OutingName, _stop),
+            Route("/api/review", _review),
             Route("/api/details", _details),
             _post("/api/set-folder", FolderChanges, _set_folder),
             _post("/api/set", Changes, _set_outing),
@@ -154,6 +162,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/outings", _outings),
             Route("/api/outings/{change}", _change_outings, methods=["POST"]),
             Route("/thumbnail/{id}", _thumbnail),
+            Route("/still/{id}", _still),
             Route("/video/{id}", _video),
             Route("/made/{name}", _made_video),
             Mount("/", StaticFiles(directory=PAGES, html=True)),
@@ -280,6 +289,99 @@ def _cut(folder: Folder, cut: Revision, inputs: str) -> dict[str, Any]:
                 "at": (clip.in_ + clip.out) / 2,
             }
             for clip in cut.clips
+        ],
+    }
+
+
+def _review(request: Request) -> Response:
+    """What the Review screen shows: a draft of one outing, and its timeline."""
+    folder = active_folder()
+    exists = (folder.state / "outings.json").exists()
+    outings = grouping.load_outings(folder).outings if exists else []
+    names = [each.model_dump(mode="json", exclude={"files"}) for each in outings]
+    wanted = request.query_params.get("id")
+    outing = next((each for each in outings if wanted in (None, each.id)), None)
+    if not outing:
+        return JSONResponse({"outings": names, "id": None})
+    # A broken file of this outing must not hide the menu of the others.
+    try:
+        shown = _drafts(folder, outing, request.query_params.get("video"))
+    except (UserError, OSError, ValidationError) as error:
+        shown = {"error": str(error)}
+    return JSONResponse({"outings": names, "id": outing.id, **shown})
+
+
+def _drafts(
+    folder: Folder, outing: grouping.Outing, wanted: str | None
+) -> dict[str, Any]:
+    """The drafts of an outing, and the timeline of the one that plays."""
+    found = pipeline.current_cut(folder, outing)
+    videos = rendered(folder, [(outing, found[1])] if found else []).values()
+    drafts = [v for v in videos if v.outing == outing.id and not v.final]
+    # The newest of the current cut, unless another one is asked for.
+    newest = next((v for v in drafts if v.current), drafts[0] if drafts else None)
+    shown = next((v for v in drafts if v.name == wanted), newest)
+    jobs = pipeline.status(folder).jobs
+    timeline, broken = None, {}
+    # A broken draft keeps the list, so that another one can be chosen.
+    try:
+        timeline = shown and _timeline(folder, outing, shown)
+    except (UserError, OSError, ValidationError) as error:
+        broken = {"error": str(error)}
+    return {
+        "jobs": [j.model_dump(mode="json") for j in jobs if j.outing == outing.id],
+        "clips": progress(folder, outing).model_dump(),
+        "ours": grouping.outing_folder(folder, outing) in _stops,
+        "drafts": [video.model_dump(mode="json") for video in drafts],
+        "shown": shown and shown.name,
+        "newest": newest and newest.name,
+        "timeline": timeline,
+        **broken,
+    }
+
+
+def _timeline(folder: Folder, outing: grouping.Outing, video: Made) -> dict[str, Any]:
+    """The clips and the song of a draft. Times are in seconds of the reel."""
+    head = Head.model_validate(video.model_dump(include={"alternative", "revision"}))
+    cut = load_revision(folder, outing, head)
+    starts = accumulate((clip.length for clip in cut.clips), initial=0.0)
+    length = sum(clip.length for clip in cut.clips)
+    has_song = (grouping.outing_folder(folder, outing) / "beats.json").exists()
+    start = cut.settings.song.start
+    return {
+        "length": length,
+        "clips": [
+            clip.model_dump(by_alias=True) | {"start": at, "length": clip.length}
+            for clip, at in zip(cut.clips, starts, strict=False)
+        ],
+        "song": has_song and _heard(folder, outing, start, start + length),
+    }
+
+
+def _heard(
+    folder: Folder, outing: grouping.Outing, start: float, end: float
+) -> dict[str, Any]:
+    """The part of the song that the reel plays."""
+    song = load_song(folder, outing)
+    wave = Waveform.load(grouping.outing_folder(folder, outing) / "waveform.json")
+    first, last = (round(time * wave.peaks_per_second) for time in (start, end))
+
+    def inside(times: list[float]) -> list[float]:
+        return [time - start for time in times if start <= time <= end]
+
+    return {
+        "peaks": wave.peaks[first:last],
+        "peaks_per_second": wave.peaks_per_second,
+        "beats": inside(song.beats),
+        "downbeats": inside(song.downbeats),
+        "bands": [
+            {
+                "band": bar.band,
+                "start": max(bar.start, start) - start,
+                "end": min(bar.end, end) - start,
+            }
+            for bar in song.bars
+            if bar.start < end and bar.end > start
         ],
     }
 
@@ -531,6 +633,15 @@ def _video(request: Request) -> Response:
 def _thumbnail(request: Request) -> Response:
     folder = active_folder()
     return _send(folder, thumbnail(folder, _clip(folder, request)))
+
+
+def _still(request: Request) -> Response:
+    folder = active_folder()
+    try:
+        at = float(request.query_params.get("at", ""))
+    except ValueError:
+        raise HTTPException(404) from None
+    return _send(folder, still(folder, _clip(folder, request), at))
 
 
 def _clip(folder: Folder, request: Request) -> File:

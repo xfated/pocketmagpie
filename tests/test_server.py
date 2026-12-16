@@ -12,9 +12,17 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
-from pocketmagpie import server, tools
-from pocketmagpie.analyse import Shots
-from pocketmagpie.assemble import HISTORY, Clip, Edit, Head, Revision, load_revision
+from pocketmagpie import edit, server, tools
+from pocketmagpie.analyse import Shots, analyse
+from pocketmagpie.assemble import (
+    HISTORY,
+    Clip,
+    Edit,
+    Head,
+    Revision,
+    assemble,
+    load_revision,
+)
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Tone
 from pocketmagpie.machines import Approval
@@ -23,15 +31,18 @@ from pocketmagpie.outings import (
     Outing,
     Outings,
     OutingSettings,
+    change_settings,
     load_outings,
+    outing_folder,
     outing_settings,
 )
 from pocketmagpie.presets import presets
-from pocketmagpie.proxies import proxy_path
-from pocketmagpie.render import Rendered, render_step
-from pocketmagpie.scan import File, Library, Video, library
-from pocketmagpie.song import Bar, Song, song_step
+from pocketmagpie.proxies import make_proxies, proxy_path
+from pocketmagpie.render import Rendered, render, render_step
+from pocketmagpie.scan import File, Library, Video, library, scan
+from pocketmagpie.song import Bar, Song, add_song, analyse_song, song_step
 from pocketmagpie.state import (
+    FolderSettings,
     Stamp,
     active_folder,
     activities,
@@ -774,4 +785,121 @@ def test_settings_are_changed_in_chrome(address, outings, chrome):
     folder_card.get_by_role("button", name="Save").nth(2).click()
     expect(card).not_to_contain_text("colour_profiles.dji")
     assert folder_settings(outings).colour_profiles == {"dji": "dlog"}
+    assert errors == []
+
+
+def test_a_draft_plays_with_its_timeline_in_chrome(
+    address, folder, chrome, monkeypatch
+):
+    for name in ("landscape.mp4", "late_start.mp4"):
+        shutil.copy(SYNTHETIC / name, folder.root)
+    tiny = {
+        "long_edge": 160
+    }  # The timeline doesn't depend on the size of the pictures.
+    FolderSettings(presets={"proxy": tiny, "draft": tiny}).save(
+        folder.state / "folder.json"
+    )
+    scan(folder)
+    files = [Entry(id=file.id, path=file.path) for file in library(folder).files]
+    outing = Outing(id="day", files=files, label="", date="2027-03-04")
+    other = Outing(id="other", files=[], label="", date="2027-03-05")
+    Outings(outings=[outing, other], ungrouped=[]).save(folder.state / "outings.json")
+    # Apple's code crashes in the processes of the mutation tests.
+    monkeypatch.setattr("pocketmagpie.analyse.find_subjects", lambda _: [])
+    beats = [n / 2 for n in range(32)]
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda _: (beats, beats[::4]))
+    make_proxies(folder, outing)
+    analyse(folder, outing)
+    add_song(folder, outing, SYNTHETIC / "clicks.flac")
+    analyse_song(folder, outing)
+    # It starts on the third beat of a bar.
+    change_settings(
+        folder, outing, {"length": 4, "song": {"start": 1}, "formats": ["square"]}
+    )
+    assemble(folder, outing, alternatives=2)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#review/{outing.id}")
+    expect(page.locator("#review")).to_contain_text("There is no draft yet")
+    render(folder, outing, final=False)
+    video = page.locator("#draft")
+    expect(video).to_have_attribute("src", re.compile("-r1-draft-"))
+    expect(video).to_have_js_property("readyState", 4)
+    cut = load_revision(folder, outing)
+    assert page.locator("#clips li").count() == len(cut.clips) > 1
+
+    shown = json.loads(ask(address, f"/api/review?id={outing.id}")[2])
+    song = shown["timeline"]["song"]
+    assert song["beats"] == [n / 2 for n in range(9)]
+    assert song["downbeats"] == [1, 3]
+    assert [(b["start"], b["end"]) for b in song["bands"]] == [
+        (0, 1),
+        (1, 3),
+        (3, 4),
+    ]
+    assert len(song["peaks"]) == 4 * song["peaks_per_second"]
+
+    # Without an outing in the address, a chosen draft and the video stay too.
+    page.get_by_role("link", name="Review").click()
+    page.get_by_role("button", name="Play", exact=True).click()
+    page.wait_for_timeout(200)  # Two more answers, polled every 50 ms.
+    expect(page.get_by_role("button", name="Pause")).to_be_visible()
+    page.get_by_role("button", name="Pause").click()
+    video.evaluate("video => (video.currentTime = 0)")
+
+    assert json.loads(ask(address, "/api/review?id=other")[2])["drafts"] == []
+    # The pictures on the timeline, also of a moment after the end.
+    still = f"/still/{cut.clips[0].file}?at="
+    for at in ("0", "99"):
+        assert ask(address, still + at)[2].startswith(b"\xff\xd8")
+    assert ask(address, still + "x")[0] == 404
+
+    page.locator("body").press("ArrowRight")
+    expect(page.locator("#clock")).to_have_text("0.5 / 4.0 s")
+    page.locator("#clips button").first.press("Enter")
+    expect(page.locator("#clock")).to_have_text("0.0 / 4.0 s")
+    strip = page.locator("#song").bounding_box()
+    page.locator("#song").click(position={"x": strip["width"] * 0.9, "y": 10})
+    expect(page.locator("#clock")).to_have_text("3.6 / 4.0 s")
+    last = cut.clips[-1]
+    expect(page.locator("#clip")).to_contain_text(f"Clip {last.slot}: {last.shot}")
+    page.locator("body").press("ArrowLeft")
+    expect(page.locator("#clock")).to_have_text("3.5 / 4.0 s")
+    page.get_by_role("button", name="Export…").click()
+    expect(page.locator("#decide")).to_contain_text("alternative a, revision 1")
+    page.get_by_role("button", name="Not now").click()
+
+    # Another program switches to the other alternative, which has its own drafts.
+    edit.pick(folder, outing, "b")
+    older = page.locator("#review")
+    expect(older).to_contain_text("This draft is of an earlier cut.")
+    expect(page.get_by_role("button", name="Export…")).to_be_hidden()
+    render(folder, outing, final=False)
+    expect(video).to_have_attribute("src", re.compile("-r1b-draft-"))
+    expect(page.locator("#clock")).to_have_text("3.5 / 4.0 s")
+    other = load_revision(folder, outing)
+    expect(page.locator("#clip")).to_contain_text(other.clips[-1].why)
+    edit.pick(folder, outing, "a")
+    render(folder, outing, final=False)
+    expect(video).to_have_attribute("src", re.compile("-r1-draft-"))
+    page.get_by_label("Draft").select_option(index=0)
+    expect(video).to_have_attribute("src", re.compile("-r1b-draft-"))
+    edit.pick(folder, outing, "b")
+    render(folder, outing, final=False)
+    expect(older).not_to_contain_text("This draft is of an earlier cut.")
+    page.get_by_label("Draft").select_option(index=1)
+    expect(video).to_have_attribute("src", re.compile("-r1-draft-"))
+    expect(older).to_contain_text("This draft is of an earlier cut.")
+    # Play from just before the end, rather than wait for all of it.
+    video.evaluate("video => (video.currentTime = video.duration - 0.2)")
+    page.locator("body").press(" ")
+    expect(page.get_by_role("button", name="Pause")).to_be_visible()
+    expect(page.locator("#clock")).to_have_text("4.0 / 4.0 s")
+
+    broken = outing_folder(folder, outing) / "edits/a/r0001.json"
+    broken.write_text("{")
+    expect(page.locator("#review-empty")).to_contain_text("r0001.json")
+    # The other drafts can still be chosen.
+    page.get_by_label("Draft").select_option(index=0)
+    expect(video).to_have_attribute("src", re.compile("-r1b-draft-"))
     assert errors == []
