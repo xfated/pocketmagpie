@@ -136,6 +136,8 @@ class OutingSettings(State):
     song: SongSettings = SongSettings()
     length: float = Field(default=30.0, ge=1)  # Seconds, or less if the song ends.
     pacing: Pacing = Pacing()
+    # Where slow-motion files are slowed.
+    slowmo_in: list[Literal["low", "mid", "high"]] = Field(default=["low", "mid"])
     weights: Weights = Weights()
     hero_shots: list[Hero] = Field(default_factory=list)
     must_include: list[str] = Field(default_factory=list)

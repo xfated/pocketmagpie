@@ -28,7 +28,7 @@ def contact_sheet(folder: Folder, outing: Outing, *, top: int, draft: bool) -> P
         [video, *_] = render(folder, outing, final=False).files
         time = 0.0
         for clip in load_revision(folder, outing).clips:
-            length = clip.out - clip.in_
+            length = clip.length
             moments.append((Path(video), time + length / 2, f"{clip.shot} {time:.1f}s"))
             time += length
     else:

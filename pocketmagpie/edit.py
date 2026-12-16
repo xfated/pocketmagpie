@@ -10,6 +10,7 @@ from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     LETTERS,
     SHORTEST,
+    TOLERANCE,
     Clip,
     Head,
     Revision,
@@ -19,8 +20,10 @@ from pocketmagpie.assemble import (
     load_revision,
     move_head,
     note_edit,
+    output_fps,
     revision_numbers,
     same_cut,
+    slowest,
 )
 from pocketmagpie.outings import Outing, change_settings, outing_settings
 from pocketmagpie.pipeline import set_settings
@@ -62,7 +65,7 @@ def swap(folder: Folder, outing: Outing, number: int, shot: str) -> Revision:
         new = next((each for each in shots if each.id == shot), None)
         if not new:
             raise UserError(f"There is no shot {shot!r}. Fix: pmag shots {outing.id}")
-        length = old.out - old.in_
+        length = old.length
         room = found.lengths[new.file] - length
         if room < 0:
             raise UserError(
@@ -70,7 +73,13 @@ def swap(folder: Folder, outing: Outing, number: int, shot: str) -> Revision:
                 f"clip {number} first, or choose another shot"
             )
         start = round(centre(new, length, room), 6)
-        facts = {"shot": new.id, "file": new.file, "in_": start, "pinned": True}
+        facts = {
+            "shot": new.id,
+            "file": new.file,
+            "in_": start,
+            "pinned": True,
+            "speed": 1,
+        }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
         clips[number - 1] = old.model_copy(update=facts)
         return clips
@@ -97,6 +106,7 @@ def trim(
     song, fps = load_song(folder, outing), presets(folder).defaults.fps
 
     def seconds(amount: str) -> float:
+        """In the reel, where a slow clip shows less of its footage."""
         match = re.fullmatch(r"([+-]?[0-9]+(?:\.[0-9]+)?)(s|beats?)?", amount)
         if not match:
             raise UserError(f"{amount!r} is not a time. Fix: write +0.5 or -1beat")
@@ -108,14 +118,14 @@ def trim(
 
     def change(clips: list[Clip]) -> list[Clip]:
         old = _clip(clips, number)
-        in_ = old.in_ + (seconds(start) if start else 0)
-        out = old.out + (seconds(end) if end else 0)
+        in_ = old.in_ + (seconds(start) if start else 0) * old.speed
+        out = old.out + (seconds(end) if end else 0) * old.speed
         # A whole number of frames, so that the other cuts stay on frames.
-        length = round((out - in_) * fps) / fps
+        length = round((out - in_) / old.speed * fps) / fps
         if end:
-            out = in_ + length
+            out = in_ + length * old.speed
         else:
-            in_ = out - length
+            in_ = out - length * old.speed
         limit = load_shots(folder, outing).lengths.get(old.file, 0)
         if in_ < -1e-6 or out > limit + 1e-6 or length < SHORTEST:
             raise UserError(
@@ -125,7 +135,7 @@ def trim(
         new = {"in_": round(max(0, in_), 6), "out": round(out, 6), "pinned": True}
         clips[number - 1] = old.model_copy(update=new)
         first = outing_settings(folder, outing).song.start
-        longer = length > old.out - old.in_ + 1e-6
+        longer = length > old.length + 1e-3
         if longer and _outlasts_song(folder, outing, clips, first):
             raise UserError("The reel would be longer than the song. Fix: trim less")
         return clips
@@ -134,10 +144,45 @@ def trim(
     return _edit(folder, outing, f"edit trim {number}{''.join(options)}", change)
 
 
+def speed(folder: Folder, outing: Outing, number: int, value: float) -> Revision:
+    """Play a clip slower or faster around the same moment. It keeps its length in the
+    reel, so it shows less or more of its footage."""
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        old = _clip(clips, number)
+        files = {file.id: file.video for file in videos(folder, outing)}
+        if not (video := files.get(old.file)):
+            raise UserError(
+                f"The file of clip {number} is gone. Fix: pmag assemble {outing.id}"
+            )
+        fps = output_fps(folder, outing_settings(folder, outing))
+        limit = slowest(video, fps)
+        if not value >= limit / TOLERANCE:
+            raise UserError(
+                f"Clip {number} has {video.fps:.4g} pictures per second, so its slowest "
+                f"speed is {limit:.3g} in a reel with {fps:g}. Fix: choose {limit:.3g} "
+                "or more"
+            )
+        shown = old.length * value
+        end = load_shots(folder, outing).lengths[old.file]
+        if shown > end + 1e-4:  # The times of a slow clip were rounded.
+            raise UserError(
+                f"Clip {number} would need {shown:.2f} s of footage, which its file "
+                "doesn't have. Fix: choose a lower speed, or trim it first"
+            )
+        start = round(max(0, min((old.in_ + old.out - shown) / 2, end - shown)), 6)
+        out = round(min(start + shown, end), 6)
+        new = {"in_": start, "out": out, "speed": value}
+        clips[number - 1] = old.model_copy(update={**new, "pinned": True})
+        return clips
+
+    return _edit(folder, outing, f"edit speed {number} {value:g}", change)
+
+
 def _outlasts_song(
     folder: Folder, outing: Outing, clips: list[Clip], start: float
 ) -> bool:
-    total = sum(clip.out - clip.in_ for clip in clips)
+    total = sum(clip.length for clip in clips)
     frame = 1 / presets(folder).defaults.fps
     return start + total > load_song(folder, outing).duration + frame
 

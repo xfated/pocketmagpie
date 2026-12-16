@@ -63,11 +63,12 @@ def folder(tmp_path, monkeypatch, trip):
 
 def cut(folder, settings):
     files = {file.path: file.id for file in library(folder).files}
-    places = [("a.mp4", 1, 1.5), ("b.mov", 0.5, 1.5), ("a.mp4", 2.5, 3.1)]
+    places = [("a.mp4", 1, 1.5), ("b.mov", 0.5, 1.25), ("a.mp4", 2.5, 3.1)]
     clips = [
         Clip(slot=n, shot=f"s{n}", file=files[path], **{"in": a}, out=b, why="")
         for n, (path, a, b) in enumerate(places, 1)
     ]
+    clips[1].speed = 0.75
     head = Head(alternative="a", revision=1)
     edits = folder.state / "outings/day/edits"
     Revision(
@@ -99,7 +100,14 @@ def test_a_reel_shows_the_right_frames_at_the_right_times(folder, monkeypatch):
     def status(final):
         return render.render_step(folder, outing, final=final).status(needs={})
 
-    expected = [*range(50, 65), *range(130, 190, 2), *range(95, 110), 109, 109, 109]
+    expected = [
+        *range(50, 65),
+        *np.arange(130, 175, 1.5),
+        *range(95, 110),
+        109,
+        109,
+        109,
+    ]
     sizes = {"draft": (720, 1280), "final": (304, 540)}
     for kind, (width, height) in sizes.items():
         result = pmag("render", f"--{kind}")
@@ -116,6 +124,7 @@ def test_a_reel_shows_the_right_frames_at_the_right_times(folder, monkeypatch):
         assert status(final=kind == "final").status == "ready"
     assert Path(path).parent == folder.root / "Exports"
     assert "1.5 times larger" in result["warnings"][0]
+    assert len(result["warnings"]) == 1
 
     probe = ["-show_entries", "stream=color_transfer,duration:format_tags", "-of"]
     facts = json.loads(run_tool("ffprobe", *probe, "json", Path(path)))
@@ -141,6 +150,11 @@ def test_a_reel_shows_the_right_frames_at_the_right_times(folder, monkeypatch):
     ffmpeg("-y", "-f", "lavfi", "-i", "sine=f=900:d=4", song)
     assert pmag("render", "--final")["files"] not in ([path], later)
     assert set((folder.state / "cache/segments").iterdir()) == segments
+
+    faster = {"formats": {"reels_vertical": {"fps": 60}}}
+    FolderSettings(presets=faster).save(folder.state / "folder.json")
+    [_, slow] = pmag("render", "--final")["warnings"]
+    assert "Clip 2 is too slow for the 60 pictures per second" in slow
 
 
 def test_the_final_song_has_the_wanted_loudness_and_fades_out(folder):
@@ -205,7 +219,7 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
 
     def colour(**look):
         settings = OutingSettings.model_validate({"look": look}).look
-        options = render._filters(folder, file, (64, 64), 30, settings, final=False)
+        options = render._filters(folder, file, (64, 64), 30, settings, False, 1)
         picture = ["-i", folder.root / "a.mp4", *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "rgb24", "-f", "rawvideo")
         return np.frombuffer(raw, np.uint8).reshape(-1, 3).mean(axis=0)
@@ -214,7 +228,7 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     pipeline.scan(folder)
     hdr = next(f for f in library(folder).files if f.path == "portrait_hlg.mov")
     for final, convert in ((True, to_rgb(folder, hdr)), (False, FROM_709)):
-        made = render._filters(folder, hdr, (64, 64), 30, Look(), final=final)
+        made = render._filters(folder, hdr, (64, 64), 30, Look(), final, 1)
         assert convert in made[-1]
 
     plain, half, full = colour(preset=None), colour(strength=0.5), colour(strength=1)
@@ -265,7 +279,7 @@ def test_problems_say_how_to_fix_them(folder):
 
 
 def test_clips_with_missing_frames(folder):
-    def levels(select, start, *more):
+    def levels(select, start, *more, speed=1):
         path = folder.root / f"{start}.mp4"
         select = ["-fps_mode", "vfr", "-vf", f"select='{select}'"]
         ffmpeg("-i", folder.root / "a.mp4", *select, *more, path)
@@ -273,10 +287,11 @@ def test_clips_with_missing_frames(folder):
         file = next(f for f in library(folder).files if f.path == path.name)
         look = Look(preset=None)
         options = [
-            *render._filters(folder, file, (360, 640), 10, look, final=True),
+            *render._filters(folder, file, (360, 640), 10, look, True, speed),
             *("-frames:v", "6", "-c:v", "libx264"),
         ]
-        clip = Clip(slot=1, shot="s", file=file.id, **{"in": start}, out=9, why="")
+        times = {"in": start, "out": 9, "speed": speed}
+        clip = Clip(slot=1, shot="s", file=file.id, **times, why="")
         segment = render._segment(folder, clip, file, options, final=True)
         raw = run_tool("ffmpeg", "-i", segment, "-pix_fmt", "gray", "-f", "rawvideo")
         return np.frombuffer(raw, np.uint8).reshape(6, -1).mean(axis=1)
@@ -288,7 +303,7 @@ def test_clips_with_missing_frames(folder):
     assert levels("not(mod(n,15))", 2.7) == pytest.approx([80] * 6, abs=1.5)
     # The last of 61 frames stays for 2 seconds, as in a recording of a screen.
     stays = "setts=duration=if(eq(N\\,60)\\,DURATION*60\\,DURATION)"
-    held = levels("lt(n,61)", 3.2, "-bf", "0", "-bsf:v", stays)
+    held = levels("lt(n,61)", 3.2, "-bf", "0", "-bsf:v", stays, speed=0.5)
     assert held == pytest.approx([80] * 6, abs=1.5)
 
 
@@ -337,7 +352,7 @@ def test_contact_sheets(folder, monkeypatch):
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
     pmag("song", CLICKS)
     # The middle of each shot of the reel.
-    assert sheet("--draft")[0] == pytest.approx([57, 160, 104, 0], abs=3)
+    assert sheet("--draft")[0] == pytest.approx([57, 152, 104, 0], abs=3)
     assert not (folder.root / "Exports").exists()
     shutil.rmtree(folder.state / "proxies")
     assert (
