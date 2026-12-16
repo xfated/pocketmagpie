@@ -296,6 +296,9 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
     folder = open_folder(tmp_path / "Trip")
     for name in ("variable_rate.mp4", "wide.mp4"):
         shutil.copy(FIXTURES / name, folder.root)
+    tiny = {"long_edge": 160}  # The cut doesn't depend on the size of the pictures.
+    small = {"proxy": tiny, "draft": tiny}
+    FolderSettings(presets=small).save(folder.state / "folder.json")
     pipeline.scan(folder)
     files = [Entry(id=file.id, path=file.path) for file in library(folder).files]
     outing = Outing(id="day", label="", date="2027-03-04", files=files)

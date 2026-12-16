@@ -60,6 +60,34 @@ def address(monkeypatch):
     thread.join()
 
 
+FAST_POLL = """
+const wait = window.setTimeout;
+window.setTimeout = (run, ms, ...rest) => wait(run, ms === 1000 ? 50 : ms, ...rest);
+"""
+
+
+@pytest.fixture(scope="session")
+def browser():
+    """Starting Chrome takes seconds, so it is shared. Each test gets its own page."""
+    with (
+        sync_playwright() as playwright,
+        playwright.chromium.launch(channel="chrome") as chrome,
+    ):
+        yield chrome
+
+
+@pytest.fixture
+def chrome(browser):
+    """A new page, and the errors that it raised."""
+    with browser.new_context() as context:
+        # The page asks for news once a second, and a test would wait for each ask.
+        context.add_init_script(FAST_POLL)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(error))
+        yield page, errors
+
+
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
     (tmp_path / "Trip").mkdir()
@@ -499,67 +527,59 @@ def test_proxies_are_made_and_can_be_stopped(address, outings, monkeypatch):
     assert [line["result"] for line in shown][::-1][-2:] == ["KeyboardInterrupt:", "ok"]
 
 
-def test_outings_are_changed_in_chrome(address, outings):
-    with (
-        sync_playwright() as playwright,
-        playwright.chromium.launch(channel="chrome") as chrome,
-    ):
-        page = chrome.new_page()
-        errors = []
-        page.on("pageerror", lambda error: errors.append(error))
-        page.goto(f"http://{address}/#key=key")
-        page.get_by_role("link", name="Outings", exact=True).click()
-        first, second = (page.locator("#outings section").nth(n) for n in range(2))
-        # The name of the file is shown as text.
-        expect(first.locator(".path").nth(1)).to_have_text(
-            "<img src=x onerror=alert(1)>.mp4"
-        )
-        expect(second).to_contain_text("Missing from the folder")
-        expect(page.locator("#folder")).to_have_text(str(outings.root))
-        expect(page.locator("#outings details")).to_contain_text("copy of a.mp4")
+def test_outings_are_changed_in_chrome(address, outings, chrome):
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.get_by_role("link", name="Outings", exact=True).click()
+    first, second = (page.locator("#outings section").nth(n) for n in range(2))
+    # The name of the file is shown as text.
+    expect(first.locator(".path").nth(1)).to_have_text(
+        "<img src=x onerror=alert(1)>.mp4"
+    )
+    expect(second).to_contain_text("Missing from the folder")
+    expect(page.locator("#folder")).to_have_text(str(outings.root))
+    expect(page.locator("#outings details")).to_contain_text("copy of a.mp4")
 
-        first.get_by_role("button", name="Rename").click()
-        page.get_by_label("New name").fill("Ocean Beach")
-        page.keyboard.press("Enter")
-        expect(first.locator("h2")).to_have_text("Ocean Beach")
-        assert load_outings(outings).outings[0].id == "ocean-beach"
+    first.get_by_role("button", name="Rename").click()
+    page.get_by_label("New name").fill("Ocean Beach")
+    page.keyboard.press("Enter")
+    expect(first.locator("h2")).to_have_text("Ocean Beach")
+    assert load_outings(outings).outings[0].id == "ocean-beach"
 
-        first.get_by_role("button", name="Split here").click()
-        expect(page.locator("#outings section")).to_have_count(4)
-        assert grouped(outings) == {
-            "Ocean Beach": ["f_1"],
-            "2027-03-04": ["f_2"],
-            "2027-03-04-2": ["f_3"],
-            "-": ["f_p"],
-        }
-        second.get_by_label("Merge into…").select_option(
-            "Ocean Beach, Thu, Mar 4, 2027"
-        )
-        expect(page.locator("#outings section")).to_have_count(3)
-        photo = page.locator("article", has_text="photo.jpg")
-        photo.get_by_label("Move to…").select_option("Ocean Beach, Thu, Mar 4, 2027")
-        expect(page.get_by_role("status")).to_contain_text("Moved photo.jpg")
-        second.get_by_label("Move to…").select_option("Ungrouped")
-        changed = {"Ocean Beach": ["f_1", "f_2", "f_p"], "-": ["f_3"]}
-        expect(page.locator("#outings h2")).to_have_text(["Ocean Beach", "Ungrouped"])
-        assert grouped(outings) == changed
+    first.get_by_role("button", name="Split here").click()
+    expect(page.locator("#outings section")).to_have_count(4)
+    assert grouped(outings) == {
+        "Ocean Beach": ["f_1"],
+        "2027-03-04": ["f_2"],
+        "2027-03-04-2": ["f_3"],
+        "-": ["f_p"],
+    }
+    second.get_by_label("Merge into…").select_option("Ocean Beach, Thu, Mar 4, 2027")
+    expect(page.locator("#outings section")).to_have_count(3)
+    photo = page.locator("article", has_text="photo.jpg")
+    photo.get_by_label("Move to…").select_option("Ocean Beach, Thu, Mar 4, 2027")
+    expect(page.get_by_role("status")).to_contain_text("Moved photo.jpg")
+    second.get_by_label("Move to…").select_option("Ungrouped")
+    changed = {"Ocean Beach": ["f_1", "f_2", "f_p"], "-": ["f_3"]}
+    expect(page.locator("#outings h2")).to_have_text(["Ocean Beach", "Ungrouped"])
+    assert grouped(outings) == changed
 
-        page.reload()
-        expect(page.locator("#outings h2")).to_have_text(["Ocean Beach", "Ungrouped"])
-        # A new grouping is only shown until it is saved.
-        page.get_by_label("Start a new outing").fill("0.5")
-        page.get_by_role("button", name="Preview").click()
-        expect(page.locator("#outings h2")).to_have_count(3)
-        assert grouped(outings) == changed
-        page.get_by_label("Start a new outing").fill("100")  # Not previewed.
-        page.get_by_role("button", name="Save this grouping").click()
-        expect(page.get_by_role("status")).to_have_text("Saved the new grouping.")
-        expect(page.locator("#preview")).to_be_hidden()
-        assert load_outings(outings).gap_hours == 0.5
-        assert errors == []
+    page.reload()
+    expect(page.locator("#outings h2")).to_have_text(["Ocean Beach", "Ungrouped"])
+    # A new grouping is only shown until it is saved.
+    page.get_by_label("Start a new outing").fill("0.5")
+    page.get_by_role("button", name="Preview").click()
+    expect(page.locator("#outings h2")).to_have_count(3)
+    assert grouped(outings) == changed
+    page.get_by_label("Start a new outing").fill("100")  # Not previewed.
+    page.get_by_role("button", name="Save this grouping").click()
+    expect(page.get_by_role("status")).to_have_text("Saved the new grouping.")
+    expect(page.locator("#preview")).to_be_hidden()
+    assert load_outings(outings).gap_hours == 0.5
+    assert errors == []
 
 
-def test_claude_is_answered_in_chrome(address, outings, monkeypatch):
+def test_claude_is_answered_in_chrome(address, outings, chrome, monkeypatch):
     add_cut(outings, 1)
 
     def make(*_):
@@ -567,75 +587,69 @@ def test_claude_is_answered_in_chrome(address, outings, monkeypatch):
         raise KeyboardInterrupt
 
     monkeypatch.setattr("pocketmagpie.proxies._make", make)
-    with (
-        sync_playwright() as playwright,
-        playwright.chromium.launch(channel="chrome") as chrome,
-    ):
-        page = chrome.new_page()
-        errors = []
-        page.on("pageerror", lambda error: errors.append(error))
-        page.goto(f"http://{address}")  # By hand, so without the key.
-        page.get_by_role("button", name="Make playable copies").first.click()
-        expect(page.get_by_role("status")).to_contain_text("can only look")
+    page, errors = chrome
+    page.goto(f"http://{address}")  # By hand, so without the key.
+    page.get_by_role("button", name="Make playable copies").first.click()
+    expect(page.get_by_role("status")).to_contain_text("can only look")
 
-        page.goto(f"http://{address}/#key=key")
-        page.reload()
-        assert page.url == f"http://{address}/"
-        request(outings)  # The page shows it by itself.
-        page.get_by_role("button", name="Look and decide…").click()
-        dialog = page.locator("#decide")
-        expect(dialog).to_contain_text("alternative a, revision 1, 1 shot, 3.0 s")
-        expect(dialog).to_contain_text("square")
-        add_cut(outings, 2)
-        request(outings)
-        expect(page.locator("#requests")).to_contain_text("revision 2")
-        # It still answers what it shows.
-        still = dialog.locator("video")
-        expect(still).to_have_attribute("src", "/video/f_1#t=1.25")
-        dialog.get_by_role("button", name="Approve once").click()
-        expect(page.get_by_role("status")).to_contain_text("Approved.")
-        assert "--decline" not in activities(outings)[-1].command
-        lines = Approval.load_lines(outings.state / "approvals.jsonl")
-        assert [line.revision for line in lines if line.state == "approved"] == [1]
+    page.goto(f"http://{address}/#key=key")
+    page.reload()
+    assert page.url == f"http://{address}/"
+    request(outings)  # The page shows it by itself.
+    page.get_by_role("button", name="Look and decide…").click()
+    dialog = page.locator("#decide")
+    expect(dialog).to_contain_text("alternative a, revision 1, 1 shot, 3.0 s")
+    expect(dialog).to_contain_text("square")
+    add_cut(outings, 2)
+    request(outings)
+    expect(page.locator("#requests")).to_contain_text("revision 2")
+    # It still answers what it shows.
+    still = dialog.locator("video")
+    expect(still).to_have_attribute("src", "/video/f_1#t=1.25")
+    dialog.get_by_role("button", name="Approve once").click()
+    expect(page.get_by_role("status")).to_contain_text("Approved.")
+    assert "--decline" not in activities(outings)[-1].command
+    lines = Approval.load_lines(outings.state / "approvals.jsonl")
+    assert [line.revision for line in lines if line.state == "approved"] == [1]
 
-        # The cut is another one now, but an undo would make the approval count again.
-        allowed = page.locator("#requests section", has_text="(revision 1)")
-        allowed.get_by_role("button", name="Take back").click()
-        expect(allowed).to_have_count(0)
-        lines = Approval.load_lines(outings.state / "approvals.jsonl")
-        assert (lines[-1].revision, lines[-1].state) == (1, "declined")
+    # The cut is another one now, but an undo would make the approval count again.
+    allowed = page.locator("#requests section", has_text="(revision 1)")
+    allowed.get_by_role("button", name="Take back").click()
+    expect(allowed).to_have_count(0)
+    lines = Approval.load_lines(outings.state / "approvals.jsonl")
+    assert (lines[-1].revision, lines[-1].state) == (1, "declined")
 
-        page.get_by_role("button", name="Look and decide…").click()
-        dialog.get_by_role("button", name="Decline").click()
-        expect(page.get_by_role("status")).to_contain_text("Declined.")
-        lines = Approval.load_lines(outings.state / "approvals.jsonl")
-        assert (lines[-1].revision, lines[-1].state) == (2, "declined")
+    page.get_by_role("button", name="Look and decide…").click()
+    dialog.get_by_role("button", name="Decline").click()
+    expect(page.get_by_role("status")).to_contain_text("Declined.")
+    lines = Approval.load_lines(outings.state / "approvals.jsonl")
+    assert (lines[-1].revision, lines[-1].state) == (2, "declined")
 
-        page.get_by_role("button", name="Make playable copies").first.click()
-        page.get_by_role("button", name="Stop", exact=True).click()
-        expect(page.get_by_role("status")).to_have_text("Stopped.")
+    page.get_by_role("button", name="Make playable copies").first.click()
+    page.get_by_role("button", name="Stop", exact=True).click()
+    expect(page.get_by_role("status")).to_have_text("Stopped.")
 
-        # You confirm a final of your own in the same way.
-        page.get_by_role("link", name="Exports").click()
-        reel = page.locator("#made section")
-        expect(reel).to_have_count(1)  # The other outing has no cut.
-        reel.get_by_role("button", name="Render final…").click()
-        expect(dialog).to_contain_text("revision 2")
-        dialog.get_by_role("button", name="Not now").click()
-        expect(dialog).to_be_hidden()
-        add_cut(outings, 3)
-        expect(reel).to_contain_text("revision 3")
-        reel.get_by_role("button", name="Render final…").click()
-        add_cut(outings, 4)
-        dialog.get_by_role("button", name="Render final").click()
-        expect(page.get_by_role("status")).to_contain_text("changed after you saw it")
+    # You confirm a final of your own in the same way.
+    page.get_by_role("link", name="Exports").click()
+    reel = page.locator("#made section")
+    expect(reel).to_have_count(1)  # The other outing has no cut.
+    reel.get_by_role("button", name="Render final…").click()
+    expect(dialog).to_contain_text("revision 2")
+    dialog.get_by_role("button", name="Not now").click()
+    expect(dialog).to_be_hidden()
+    add_cut(outings, 3)
+    expect(reel).to_contain_text("revision 3")
+    reel.get_by_role("button", name="Render final…").click()
+    add_cut(outings, 4)
+    dialog.get_by_role("button", name="Render final").click()
+    expect(page.get_by_role("status")).to_contain_text("changed after you saw it")
 
-        page.get_by_role("link", name="Activity").click()
-        commands = page.locator("#commands tr", has_text="You, here")
-        expect(commands).to_contain_text(
-            ["--final", "proxies", "--decline", "--decline", "pmag approve"]
-        )
-        assert errors == []
+    page.get_by_role("link", name="Activity").click()
+    commands = page.locator("#commands tr", has_text="You, here")
+    expect(commands).to_contain_text(
+        ["--final", "proxies", "--decline", "--decline", "pmag approve"]
+    )
+    assert errors == []
 
 
 def test_a_broken_file_hides_only_its_own_details(address, outings):
@@ -666,7 +680,7 @@ def test_a_broken_file_hides_only_its_own_details(address, outings):
     assert details()["storage"] == sizes
 
 
-def test_settings_are_changed_in_chrome(address, outings):
+def test_settings_are_changed_in_chrome(address, outings, chrome):
     add_cut(outings, 1)
     known = library(outings)
     known.files[0].camera = "dji"
@@ -679,91 +693,85 @@ def test_settings_are_changed_in_chrome(address, outings):
     song_step(outings, day).run(lambda: (None, []))
     flat = {known.files[0].id: [Tone(light=0.4, black=0.2, white=0.5)]}
     Shots(shots=[], lengths={}, tones=flat).save(place / "shots.json")
-    with (
-        sync_playwright() as playwright,
-        playwright.chromium.launch(channel="chrome") as chrome,
-    ):
-        page = chrome.new_page()
-        errors = []
-        page.on("pageerror", lambda error: errors.append(error))
-        page.goto(f"http://{address}/#key=key")
-        page.get_by_role("link", name="Details").click()
-        message = page.get_by_role("status")
-        card = page.locator("#saved section").nth(1)
-        card.get_by_text("Settings", exact=True).click()
-        save = card.get_by_role("button", name="Save", exact=True)
-        save.click()
-        expect(message).to_have_text("Nothing was changed.")
-        card.get_by_label(re.compile("^Look")).select_option("None")
-        card.get_by_label("feed portrait").check()
-        slow = card.get_by_role("group", name="slow motion").get_by_role("checkbox")
-        assert [box.is_checked() for box in slow.all()] == [True, True, False]
-        save.click()
-        expect(message).to_have_text("Saved the settings.")
-        found = outing_settings(outings, day)
-        assert (found.look.preset, found.vibe) == (None, "calm")
-        assert found.formats == ["feed_portrait", "square"]
-        assert activities(outings)[-1].command == (
-            "set 2027-03-04 look.preset=null formats=feed_portrait,square"
-        )
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.get_by_role("link", name="Details").click()
+    message = page.get_by_role("status")
+    card = page.locator("#saved section").nth(1)
+    card.get_by_text("Settings", exact=True).click()
+    save = card.get_by_role("button", name="Save", exact=True)
+    save.click()
+    expect(message).to_have_text("Nothing was changed.")
+    card.get_by_label(re.compile("^Look")).select_option("None")
+    card.get_by_label("feed portrait").check()
+    slow = card.get_by_role("group", name="slow motion").get_by_role("checkbox")
+    assert [box.is_checked() for box in slow.all()] == [True, True, False]
+    save.click()
+    expect(message).to_have_text("Saved the settings.")
+    found = outing_settings(outings, day)
+    assert (found.look.preset, found.vibe) == (None, "calm")
+    assert found.formats == ["feed_portrait", "square"]
+    assert activities(outings)[-1].command == (
+        "set 2027-03-04 look.preset=null formats=feed_portrait,square"
+    )
 
-        # A wrong value is explained, and what you typed stays.
-        expect(card).to_contain_text("revision 2")
-        card.get_by_label("Strength of the look").fill("7")
-        save.click()
-        expect(message).to_contain_text("look.strength is wrong")
-        expect(card.get_by_label("Strength of the look")).to_have_value("7")
+    # A wrong value is explained, and what you typed stays.
+    expect(card).to_contain_text("revision 2")
+    card.get_by_label("Strength of the look").fill("7")
+    save.click()
+    expect(message).to_contain_text("look.strength is wrong")
+    expect(card.get_by_label("Strength of the look")).to_have_value("7")
 
-        card.get_by_label("as a vibe named").fill("mine")
-        card.get_by_role("button", name="Save as vibe").click()
-        expect(message).to_contain_text("Saved the vibe.")
-        # What you typed elsewhere stays.
-        expect(card.get_by_label(re.compile("^Vibe"))).to_contain_text("mine")
-        expect(card.get_by_label("Strength of the look")).to_have_value("7")
-        assert config().vibes["mine"]["look"]["preset"] is None
+    card.get_by_label("as a vibe named").fill("mine")
+    card.get_by_role("button", name="Save as vibe").click()
+    expect(message).to_contain_text("Saved the vibe.")
+    # What you typed elsewhere stays.
+    expect(card.get_by_label(re.compile("^Vibe"))).to_contain_text("mine")
+    expect(card.get_by_label("Strength of the look")).to_have_value("7")
+    assert config().vibes["mine"]["look"]["preset"] is None
 
-        other = load_revision(outings, day).model_dump(by_alias=True)
-        other |= {"alternative": "b", "revision": 1}
-        other["settings"]["length"] = 25
-        Revision.model_validate(other).save(place / "edits/b/r0001.json")
-        facts = {"at": datetime.now(UTC), "actor": "claude", "command": "assemble"}
-        line = Edit(alternative="b", revision=1, **facts)
-        (place / HISTORY).write_text(
-            f"{line.model_dump_json()}\n{(place / HISTORY).read_text()}"
-        )
-        page.reload()
-        card.get_by_text("History (2)").click()
-        expect(card.locator("code")).to_have_text([re.compile("^set "), "assemble"])
-        card.get_by_text("Settings", exact=True).click()
-        length = card.get_by_label("Length, in seconds")
-        length.fill("12")
-        length.fill("30")  # Put back, so the restored length must show.
-        card.get_by_role("button", name="Restore b, 1").click()
-        expect(message).to_have_text("Went back to alternative b, 1.")
-        expect(length).to_have_value("25")
-        expect(card).to_contain_text("alternative b, revision 1")
-        restore = "edit restore 2027-03-04 1 --alternative b"
-        assert activities(outings)[-1].command == restore
+    other = load_revision(outings, day).model_dump(by_alias=True)
+    other |= {"alternative": "b", "revision": 1}
+    other["settings"]["length"] = 25
+    Revision.model_validate(other).save(place / "edits/b/r0001.json")
+    facts = {"at": datetime.now(UTC), "actor": "claude", "command": "assemble"}
+    line = Edit(alternative="b", revision=1, **facts)
+    (place / HISTORY).write_text(
+        f"{line.model_dump_json()}\n{(place / HISTORY).read_text()}"
+    )
+    page.reload()
+    card.get_by_text("History (2)").click()
+    expect(card.locator("code")).to_have_text([re.compile("^set "), "assemble"])
+    card.get_by_text("Settings", exact=True).click()
+    length = card.get_by_label("Length, in seconds")
+    length.fill("12")
+    length.fill("30")  # Put back, so the restored length must show.
+    card.get_by_role("button", name="Restore b, 1").click()
+    expect(message).to_have_text("Went back to alternative b, 1.")
+    expect(length).to_have_value("25")
+    expect(card).to_contain_text("alternative b, revision 1")
+    restore = "edit restore 2027-03-04 1 --alternative b"
+    assert activities(outings)[-1].command == restore
 
-        folder_card = page.locator("#saved section", has_text="Settings of this folder")
-        folder_card.get_by_text("Sizes and quality").click()
-        edge = folder_card.get_by_label("square, long edge")
-        edge.fill("720")
-        folder_card.get_by_role("button", name="Save").last.click()
-        expect(message).to_have_text("Saved the settings.")
-        assert presets(outings).formats["square"].long_edge == 720
-        # An emptied field shows its value again, also if that didn't change.
-        high = folder_card.get_by_label("draft, long edge")
-        high.fill("")
-        folder_card.get_by_label("dji").first.fill("-1")
-        folder_card.get_by_role("button", name="Save").last.click()
-        expect(high).to_have_value("1280")
-        expect(folder_card.get_by_label("dji").first).to_have_value("-1")
-        assert folder_settings(outings).clock_offsets == {}
-        # The file says nothing about its colour, until you do.
-        expect(card).to_contain_text("c001: there is so little contrast")
-        folder_card.get_by_label("dji").last.select_option("dlog")
-        folder_card.get_by_role("button", name="Save").nth(2).click()
-        expect(card).not_to_contain_text("colour_profiles.dji")
-        assert folder_settings(outings).colour_profiles == {"dji": "dlog"}
-        assert errors == []
+    folder_card = page.locator("#saved section", has_text="Settings of this folder")
+    folder_card.get_by_text("Sizes and quality").click()
+    edge = folder_card.get_by_label("square, long edge")
+    edge.fill("720")
+    folder_card.get_by_role("button", name="Save").last.click()
+    expect(message).to_have_text("Saved the settings.")
+    assert presets(outings).formats["square"].long_edge == 720
+    # An emptied field shows its value again, also if that didn't change.
+    high = folder_card.get_by_label("draft, long edge")
+    high.fill("")
+    folder_card.get_by_label("dji").first.fill("-1")
+    folder_card.get_by_role("button", name="Save").last.click()
+    expect(high).to_have_value("1280")
+    expect(folder_card.get_by_label("dji").first).to_have_value("-1")
+    assert folder_settings(outings).clock_offsets == {}
+    # The file says nothing about its colour, until you do.
+    expect(card).to_contain_text("c001: there is so little contrast")
+    folder_card.get_by_label("dji").last.select_option("dlog")
+    folder_card.get_by_role("button", name="Save").nth(2).click()
+    expect(card).not_to_contain_text("colour_profiles.dji")
+    assert folder_settings(outings).colour_profiles == {"dji": "dlog"}
+    assert errors == []
