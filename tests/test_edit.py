@@ -664,6 +664,18 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
     assert built(folder, short, "--dry-run")["alternative"] == "a"
 
 
+def test_a_stopped_build_leaves_the_settings_as_they_were(folder, monkeypatch):
+    before = outing_settings(folder, day(folder))
+
+    def stop(*args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("pocketmagpie.edit.add_revision", stop)
+    plan = {"song_start": 1.0, "clips": [{"clip": "c001", "in": 0, "until": 2}]}
+    assert pmag("build", json.dumps(plan)).exit_code != 0
+    assert outing_settings(folder, day(folder)) == before
+
+
 def test_build_names_every_wrong_shot_and_saves_nothing(folder):
     before = now(folder), outing_settings(folder, day(folder))
 
@@ -694,9 +706,10 @@ def test_build_names_every_wrong_shot_and_saves_nothing(folder):
         ({"clips": [shot(until=0.5)]}, "shorter than a second"),
         ({"song_start": 15, "clips": [shot()]}, "but the song ends at 16.00 s"),
         ({"clips": []}, "clips: List should have at least 1 item"),
-        ({"clips": [shot(until="-1b")]}, "the reel has beats 0b to 31b"),
         ({"clips": [shot(until=1e308)]}, "less than or equal to 86400"),
         ({"clips": [shot(until=True)]}, "must be a number or a beat"),
+        ({"clips": [shot(until="4")]}, "must be a number or a beat such as 4b"),
+        ({"song_start": 15.95, "clips": [shot(until="4b")]}, "the reel has no beats"),
         ({"song_start": "abc", "clips": [shot()]}, "song_start: Input should be"),
         ("not json", "isn't JSON that build can read"),
         ("[1]", "isn't JSON that build can read"),

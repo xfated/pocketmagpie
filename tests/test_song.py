@@ -195,5 +195,9 @@ def test_beats_are_read_and_named_between_and_at_the_ends():
     assert names == ["0.5b", None, "1.5b", "2b"]
     with pytest.raises(ValueError, match="beats 0b to 2b"):
         beats.time(3)
+    with pytest.raises(ValueError, match="the reel has no beats"):
+        song.Beats([], 30).time(0)
+    ticks = song.Song.model_construct(beats=[0.2, 0.7, 1.5])
+    assert song.Beats.counted(ticks, 0.8) == [0.7, 1.5]  # 0.1 s before still counts
     with pytest.raises(ValidationError):  # A beat needs the beats to be read.
         TypeAdapter(song.Time).validate_python("1b")

@@ -33,7 +33,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.colour import look_path
 from pocketmagpie.framing import Crop
-from pocketmagpie.outings import Outing, change_settings, outing_settings
+from pocketmagpie.outings import Outing, change_settings, outing_folder, outing_settings
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.proxies import clips as videos
@@ -150,7 +150,11 @@ def build(folder: Folder, outing: Outing, text: str, dry_run: bool) -> Built:
             head = step.stamps.parent / "edits/head.json"
             return new, [head, revision_path(folder, outing, new)]
 
-        new = step.run(work)
+        try:
+            new = step.run(work)
+        except BaseException:  # If the cut fails, the old settings stay.
+            settings.save(outing_folder(folder, outing) / "outing.json")
+            raise
         update = {"alternative": new.alternative, "revision": new.revision}
         return built.model_copy(update=update)
 

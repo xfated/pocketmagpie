@@ -70,7 +70,7 @@ class Beats(NamedTuple):
     @classmethod
     def counted(cls, song: Song, start: float) -> list[float]:
         """The beats of the song that count in a reel that starts here."""
-        return [b for b in song.beats if b >= start - 0.1]
+        return [b for b in song.beats if b >= start - 0.1 - 1e-9]
 
     @classmethod
     def of(cls, song: Song, start: float, fps: float) -> "Beats":
@@ -79,7 +79,12 @@ class Beats(NamedTuple):
 
     def time(self, number: float) -> float:
         if not 0 <= number <= len(self.times) - 1:  # Also when it isn't a number.
-            raise ValueError(f"the reel has beats 0b to {len(self.times) - 1}b")
+            last = len(self.times) - 1
+            raise ValueError(
+                f"the reel has beats 0b to {last}b"
+                if self.times
+                else "the reel has no beats"
+            )
         whole = int(number)
         after = self.times[min(whole + 1, len(self.times) - 1)]
         return self.times[whole] + (number - whole) * (after - self.times[whole])
@@ -95,7 +100,11 @@ class Beats(NamedTuple):
 def _read_time(value: Any, info: ValidationInfo) -> Any:
     if isinstance(value, bool):
         raise ValueError("must be a number or a beat")  # noqa: TRY004
-    if not isinstance(value, str) or not value.endswith("b") or not info.context:
+    if not isinstance(value, str):
+        return value
+    if not value.endswith("b"):
+        raise ValueError("must be a number or a beat such as 4b")
+    if not info.context:
         return value
     return info.context.time(float(value[:-1]))
 
