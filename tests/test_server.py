@@ -405,12 +405,16 @@ def test_a_video_stays_with_its_reel_when_names_change(address, outings):
     add_cut(outings, 1)
     renders, exports = outings.state / "renders", outings.root / "Exports"
     draft = renders / "2027-03-04-square-r1-draft-0123abcd.mp4"
+    final = exports / "2027-03-04-square-r1-0123abcd.mp4"
     renders.mkdir()
     exports.mkdir()
-    draft.touch()
     (exports / "gone-square-r1-0123abcd.mp4").symlink_to("nothing")  # Not ours.
-    step = render_step(outings, load_outings(outings).outings[0], final=False)
-    step.run(lambda: (None, [draft]))
+    [day, _] = load_outings(outings).outings
+    for made, at in ((draft, 2), (final, 3)):
+        made.touch()
+        os.utime(made, (at, at))
+        step = render_step(outings, day, final=made == final)
+        step.run(lambda made=made: (None, [made]))
 
     def move(name, **details):
         version = json.loads(ask(address, "/api/outings")[2])["version"]
@@ -422,7 +426,8 @@ def test_a_video_stays_with_its_reel_when_names_change(address, outings):
     reels = {o["id"]: o for o in status(address)["outings"]}
     assert reels["2027-03-04"]["cut"]["revision"] == 7
     assert reels["2027-03-04"]["videos"] == []
-    assert [v["current"] for v in reels["beach"]["videos"]] == [True]
+    newest_first = [(v["name"], v["current"]) for v in reels["beach"]["videos"]]
+    assert newest_first == [(final.name, True), (draft.name, True)]
 
 
 def wait_for(check):
