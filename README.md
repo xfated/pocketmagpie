@@ -286,7 +286,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag review-pack <outing>` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |
 | `pmag render <outing> --draft \| --final [--formats …]` | Render |
 | `pmag make-reel [<outing>] --song <file> [--length] [--vibe] [--formats a,b]` | Run the whole chain to a draft, from the scan on. It keeps the song and settings that you don't give |
-| `pmag approve <request-id> [--decline]` | Approve or decline a pending request from Claude (people only; section 4.4) |
+| `pmag approve <request-id> [--decline]` | Approve or decline a pending request from Claude (people only; section 4.4). `--decline` also takes back an approval that isn't used yet |
 | `pmag clean [--proxies] [--cache] [--renders]` | Free space inside `.pocketmagpie/` only |
 | `pmag docs --for-editor` | Regenerate the editor kit's command reference |
 | `pmag chat` | Start an editor session (section 4.4) |
@@ -312,7 +312,7 @@ Server: Starlette on uvicorn (Python's built-in server cannot serve the byte-ran
 
 Screens:
 
-1. **Home:** active folder, **Choose folder…** (native dialog), recent folders, the status of each outing, pending approvals from Claude. **Look and decide…** shows the cut that Claude wants to render: its revision, length, formats, look and a frame of each shot. An answer is always for the cut that was shown. **Make playable copies** makes the proxies of an outing, with progress and **Stop**. It also shows what a terminal or Claude is working on.
+1. **Home:** active folder, **Choose folder…** (native dialog), recent folders, the status of each outing, pending approvals from Claude. **Look and decide…** shows the cut that Claude wants to render: its revision, length, formats, look and a frame of each shot. An answer is always for the cut that was shown. An approval stays there with **Take back** until it is used, also when the cut is another one now. **Make playable copies** makes the proxies of an outing, with progress and **Stop**. It also shows what a terminal or Claude is working on.
 2. **Outings:** proposed groupings with dates, thumbnails and counts; rename, merge, split, move a file; ungrouped files; ignored duplicates. A new gap shows a preview first. Clips play once they have a proxy; photos have no thumbnail. A change is refused if the outings changed since the page showed them, for example in the terminal.
 3. **Outing:** shot grid with scores (star, hide), song picker, vibe preset, settings from section 3.2, format checkboxes, **Assemble**, **3 alternatives**.
 4. **Review:** section 7.
@@ -413,7 +413,7 @@ Each one is defined as a transition table in code. Any move that is not in the t
 
 | Machine | States and allowed moves | Rules |
 | --- | --- | --- |
-| Approval | `pending → approved \| declined \| expired`; `approved → used` | Only a person can approve or decline. Requests expire after 24 hours. An approval is good for the exact command and revision it names, used once. |
+| Approval | `pending → approved \| declined \| expired`; `approved → used \| declined` | Only a person can approve, decline or take back an approval, which makes it `declined`. Once the render has started, the approval is `used` and can't be taken back. Requests expire after 24 hours. An approval is good for the exact command and revision it names, used once. |
 | Render job | `queued → running → done \| failed \| cancelled`; `queued → failed \| cancelled`; `done → stale` when its inputs change | One running final render per outing. A job left `queued` or `running` by a crash shows as `failed (interrupted)`. Ctrl+C makes it `cancelled`. |
 | Revision head | `undo`: head → parent; `redo`: head → last child; `pick`: switch alternative; a new command from head → new child | Redo is unavailable after a new command from an earlier revision (section 3.4). |
 
@@ -510,7 +510,7 @@ sheets/                         contact sheets copied here by pmag (cache)
 
 - `pmag chat` sets `PMAG_ACTOR=claude`.
 - For that actor, the CLI refuses `render --final` and `clean` unless the request was approved by a person (UI or `pmag approve` run outside the editor session). It also refuses `approve` itself, and `pmag app`, whose server acts as the user.
-- A refused `render --final` makes a request, which `pmag status` shows as long as it fits the current cut. The approval holds for the same outing, cut, song, clips and presets, so any change needs a new one. It is used up when the render starts, even if the render then fails, for example because a preset changed meanwhile. A declined request isn't made again for the same cut. While Claude renders an approved final, the outing can't be edited.
+- A refused `render --final` makes a request, which `pmag status` shows as long as it fits the current cut. An approval is shown until it is used or taken back. The approval holds for the same outing, cut, song, clips and presets, so any change needs a new one. It is used up when the render starts, even if the render then fails, for example because a preset changed meanwhile. A declined request isn't made again for the same cut. While Claude renders an approved final, the outing can't be edited.
 - Nothing in PocketMagpie moves or deletes originals for any actor (section 1.2), so the riskiest actions do not exist.
 
 **Kit `settings.json`** is `editor/.claude/settings.json`:

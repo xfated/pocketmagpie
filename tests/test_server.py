@@ -596,11 +596,18 @@ def test_claude_is_answered_in_chrome(address, outings, monkeypatch):
         lines = Approval.load_lines(outings.state / "approvals.jsonl")
         assert [line.revision for line in lines if line.state == "approved"] == [1]
 
+        # The cut is another one now, but an undo would make the approval count again.
+        allowed = page.locator("#requests section", has_text="(revision 1)")
+        allowed.get_by_role("button", name="Take back").click()
+        expect(allowed).to_have_count(0)
+        lines = Approval.load_lines(outings.state / "approvals.jsonl")
+        assert (lines[-1].revision, lines[-1].state) == (1, "declined")
+
         page.get_by_role("button", name="Look and decide…").click()
         dialog.get_by_role("button", name="Decline").click()
         expect(page.get_by_role("status")).to_contain_text("Declined.")
         lines = Approval.load_lines(outings.state / "approvals.jsonl")
-        assert [line.revision for line in lines if line.state == "declined"] == [2]
+        assert (lines[-1].revision, lines[-1].state) == (2, "declined")
 
         page.get_by_role("button", name="Make playable copies").first.click()
         page.get_by_role("button", name="Stop", exact=True).click()
@@ -624,7 +631,7 @@ def test_claude_is_answered_in_chrome(address, outings, monkeypatch):
         page.get_by_role("link", name="Activity").click()
         commands = page.locator("#commands tr", has_text="You, here")
         expect(commands).to_contain_text(
-            ["--final", "proxies", "--decline", "pmag approve"]
+            ["--final", "proxies", "--decline", "--decline", "pmag approve"]
         )
         assert errors == []
 

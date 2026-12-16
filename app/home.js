@@ -113,6 +113,7 @@ function problems(steps, jobs) {
 }
 
 function requestCard(request) {
+  if (request.state === "approved") return allowedCard(request);
   return el(
     "section",
     { className: "card request" },
@@ -123,6 +124,25 @@ function requestCard(request) {
       el("span", { className: "quiet" }, `Asked at ${time(request.asked)} for ${version(request.outing.cut)}`),
     ),
     el("button", { className: "main", onclick: () => decide(request) }, "Look and decide…"),
+  );
+}
+
+/** An approval counts until it is used, also after the cut changed and came back. */
+function allowedCard({ id, command, revision }) {
+  const takeBack = async () => {
+    const change = { folder: shownFolder(), id, approve: false };
+    if (await askAndWait("/api/approvals", change)) say("Taken back. Claude can't render this cut now.");
+  };
+  return el(
+    "section",
+    { className: "card request" },
+    el(
+      "div",
+      {},
+      el("h2", {}, "Claude can render a final video once"),
+      el("span", { className: "quiet" }, `You approved: ${command} (revision ${revision})`),
+    ),
+    el("button", { onclick: takeBack }, "Take back"),
   );
 }
 

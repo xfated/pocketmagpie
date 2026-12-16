@@ -52,7 +52,7 @@ class Status(State):
     folder: str
     steps: dict[str, StepStatus]
     outings: dict[str, dict[str, StepStatus]]
-    approvals: list[Approval]  # That wait for the user.
+    approvals: list[Approval]  # That wait for the user, or can still be used.
     jobs: list[Job]  # The last draft and the last final of each outing.
     next: str | None
 
@@ -211,7 +211,8 @@ def status(folder: Folder) -> Status:
     commands = {f"pmag {name}": step for name, step in steps.items()}
     outings = {}
     requests = [each for each in approvals(folder) if each.state == "pending"]
-    useful, jobs = [], []
+    useful = [each for each in approvals(folder) if each.state == "approved"]
+    jobs = []
     if (folder.state / "outings.json").exists():
         for outing in load_outings(folder).outings:
             found = dict(steps)

@@ -28,7 +28,7 @@ Moves = Mapping[str, set[str]]
 
 APPROVAL: Moves = {
     "pending": {"approved", "declined", "expired"},
-    "approved": {"used"},
+    "approved": {"used", "declined"},  # Declined when a person takes it back.
 }
 JOB: Moves = {
     "queued": {"running", "failed", "cancelled"},
@@ -131,12 +131,18 @@ def use_approval(
 
 
 def answer(folder: Folder, id: str, *, approve: bool) -> Approval:
-    """Approve or decline a request. Only a person can do this."""
+    """Approve or decline a request, or take an approval back before it is used. Only a
+    person can do this."""
     if actor() == "claude":
         raise NeedsApproval("Claude can't answer requests. Fix: ask the user to do it.")
     with locked(folder.state / "stamps/approvals.lock"):
         for request in approvals(folder):
             if request.id == id:
+                if request.state == "used":
+                    raise UserError(
+                        f"The render that {id} allowed has started already. Fix: to "
+                        "stop it, press Ctrl+C where it runs"
+                    )
                 request = request.move(APPROVAL, "approved" if approve else "declined")
                 return request.write(folder.state / "approvals.jsonl")
     raise UserError(f"There is no request {id!r}. Fix: see pmag status")

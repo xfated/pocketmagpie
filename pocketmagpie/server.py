@@ -243,10 +243,11 @@ def _status(request: Request) -> Response:
             "approvals": [
                 {**asked.model_dump(mode="json"), "outing": its}
                 for asked in found.approvals
-                # The page shows this cut, so it must be the one that Claude asks for.
                 if (its := shown.get(asked.outing))
                 and its["cut"]
+                # The page shows this cut, so it must be the one that Claude asks for.
                 and its["cut"]["inputs"] == asked.inputs
+                or asked.state == "approved"
             ],
             # Of outings that have another name now.
             "others": [
