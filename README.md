@@ -296,12 +296,14 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag render <outing> --draft \| --final [--formats …]` | Render |
 | `pmag make-reel [<outing>] --song <file> [--length] [--vibe] [--formats a,b]` | Run the whole chain to a draft, from the scan on. It keeps the song and settings that you don't give |
 | `pmag approve <request-id> [--decline]` | Approve or decline a pending request from Claude (people only; section 4.4). `--decline` also takes back an approval that isn't used yet |
+| `pmag request-tool "<what it must do>" --why "<the idea>"` | Record a tool that doesn't exist yet (MVP) |
+| `pmag tool-requests [--built <number>]` | List the tools that were asked for, or mark one as built |
 | `pmag clean [--proxies] [--cache] [--renders]` | Free space inside `.pocketmagpie/` only |
 | `pmag docs --for-editor` | Regenerate the editor kit's command reference |
 | `pmag chat` | Start an editor session (section 4.4) |
 | `pmag app [--port 4747]` | Start the UI |
 
-**To come with the MVP** (names may change): `pmag frames`, `notes`, `pitch`, `build`, `effects`, `grade`, `luts`, `comments` and `request-tool`.
+**To come with the MVP** (names may change): `pmag frames`, `notes`, `pitch`, `build`, `effects`, `grade`, `luts` and `comments`.
 
 The command is `pmag` (short for PocketMagpie); `pocketmagpie` works too.
 
@@ -337,6 +339,7 @@ Every button calls the same engine as the terminal commands, and every action is
 
 ```
 ~/.pocketmagpie/config.json            active folder, recent folders, presets, vibe presets, LUT paths
+~/.pocketmagpie/tool_requests.json     the tools that Claude missed, for all folders (MVP)
 ~/.pocketmagpie/editor/                installed editor kit; where editor sessions run (section 4.4)
 ~/Movies/Trip-2027/                   the active folder, laid out however you like; never changed
   Exports/                          final renders (the only folder PocketMagpie creates here)
