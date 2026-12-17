@@ -12,12 +12,14 @@ from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.render import planned_sizes, render
-from pocketmagpie.state import Folder, State, UserError, replace_file
+from pocketmagpie.scan import File
+from pocketmagpie.state import Folder, Seconds, State, UserError, replace_file
 from pocketmagpie.tools import run_tool
 
 SHEET_PIXELS = 1200  # Claude pays for every pixel, and can't use many more.
 CAPTION_PIXELS = 20
 GAP_PIXELS = 4
+MAX_STILLS = 48
 
 Picture = NDArray[np.uint8]
 
@@ -37,12 +39,7 @@ def frame_sheet(
     end: float | None,
     count: int,
 ) -> FrameSheet:
-    files = {file.clip: file for file in clips(folder)}
-    if clip not in files:
-        raise UserError(
-            f"{clip} isn't a clip. Fix: pick one of {', '.join(map(str, files))}"
-        )
-    file = files[clip]
+    file = _clip_file(folder, clip)
     assert file.video
     proxy = ready_proxy(folder, file)
     features = clip_features(folder, file)
@@ -62,9 +59,8 @@ def frame_sheet(
     columns = max(3, math.ceil(math.sqrt(len(times) * height / width)))
     cell = SHEET_PIXELS // columns - GAP_PIXELS
     box = cell, round(cell * height / width)
-    # Half a frame early, so that rounding doesn't skip to the next one.
     moments = [
-        (proxy, max(0, (frame - 0.5) / fps), f"{time:.2f}s")
+        (proxy, _moment(frame, fps), f"{time:.2f}s")
         for frame, time in zip(frames, times, strict=True)
     ]
     path = (
@@ -143,6 +139,37 @@ def contact_sheet(folder: Folder, *, top: int, draft: bool) -> Path:
     side = SHEET_PIXELS // columns - CAPTION_PIXELS
     replace_file(path, _jpg(_sheet(moments, columns, (side, side))))
     return share_sheet(folder, path)
+
+
+def storyboard_sheet(
+    folder: Folder, shots: list[tuple[str, Seconds, str]], path: Path
+) -> Path:
+    moments = []
+    for clip, still, caption in shots:
+        file = _clip_file(folder, clip)
+        assert file.video
+        proxy = ready_proxy(folder, file)
+        fps = proxy_fps(folder, file)
+        last = max(0, math.ceil(file.video.duration * fps - 1e-3) - 1)
+        moments.append((proxy, _moment(min(round(still * fps), last), fps), caption))
+    columns = max(3, math.ceil(math.sqrt(len(moments))))
+    side = SHEET_PIXELS // columns - CAPTION_PIXELS
+    replace_file(path, _jpg(_sheet(moments, columns, (side, side))))
+    return share_sheet(folder, path)
+
+
+def _clip_file(folder: Folder, clip: str) -> File:
+    files = {file.clip: file for file in clips(folder)}
+    if clip not in files:
+        raise UserError(
+            f"{clip} isn't a clip. Fix: pick one of {', '.join(map(str, files))}"
+        )
+    return files[clip]
+
+
+def _moment(frame: float, fps: float) -> float:
+    # Half a frame early, so that rounding doesn't skip to the next one.
+    return max(0, (frame - 0.5) / fps)
 
 
 def _jpg(picture: Picture) -> bytes:

@@ -7,6 +7,8 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 
 ## Two ways in
 
+Read the chosen pitch first with `pmag pitch show <id> --json`.
+
 - **Let the app cut, then adjust.** `pmag set vibe=<vibe> length=<seconds> formats=<name>`,
   then `pmag assemble --json`. Change single clips with `pmag edit swap`, `pmag edit trim`,
   `pmag edit move`, `pmag edit speed`, `pmag edit hero` and `pmag edit crop`.

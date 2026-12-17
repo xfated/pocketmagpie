@@ -10,8 +10,10 @@ skill says how, and the other skills cover each part of the work.
 - Agree the brief before looking at footage. Pitch before building, and build only the pitch
   the user chose.
 - Change the project only with `pmag build`, `pmag edit`, `pmag set`, `pmag set-folder`,
-  `pmag save-vibe`, `pmag brief set`, `pmag notes set`, `pmag moments add` and
-  `pmag moments remove`. After each change, say in one line what changed.
+  `pmag save-vibe`, `pmag brief set`, `pmag notes set`, `pmag moments add`,
+  `pmag moments remove`, `pmag pitch add`, `pmag pitch choose` and `pmag pitch back`.
+  After each change, say in one line what changed. Choose or send back a pitch only on the
+  user's words.
 - Run one plain `pmag` command at a time. Redirects to a file, variables in front of the
   command and programs that change things are refused.
 - Final renders and clean-up need the user's approval. The command returns a request id. Ask

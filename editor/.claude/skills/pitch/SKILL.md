@@ -26,18 +26,54 @@ description: Two or three ideas for the video that really differ, honest about t
 
 Keep the idea to a short paragraph and a few bullets.
 
+Save each one with `pmag pitch add '<json>' --json`. It checks the pitch, makes its
+storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes after `--`.
+
+```json
+{
+  "title": "Candlelight",
+  "idea": "Slow warm details, then the cake on the drop, ending on Mia laughing.",
+  "shape": "slow build, peak on the cake, calm landing",
+  "length": 45,
+  "formats": ["reels_vertical"],
+  "song": "From the first bar to the second chorus",
+  "look": "Warm, a little soft",
+  "left_out": "The dancing, which has no steady shots",
+  "unsure": "The last shot is a bit shaky",
+  "needs": [{"what": "Text that appears word by word", "shots": [2]}],
+  "mixes": [],
+  "storyboard": [
+    {"clip": "c004", "start": 2.0, "end": 5.0, "still": 3.0,
+     "see": "Candles being lit, close", "why": "The hook: warm, quiet",
+     "tools": ["fade"]},
+    {"clip": "c021", "start": 96.0, "end": 100.0,
+     "see": "Mia blows out the candles", "why": "The peak, on the drop",
+     "text": "Happy birthday", "tools": ["mix"]}
+  ]
+}
+```
+
+- `start`, `end` and `still` are seconds in the clip. Left out, `still` is the middle.
+- `tools` are names from `pmag effects` and `pmag transitions`. Anything else is a need:
+  put it in `needs` with the numbers of the shots that need it, from 1.
+- `mixes` names the pitches that this one mixes. A pitch is never changed: a corrected or
+  mixed idea is a new pitch.
+- Read the `file` it gives once, and check that each still shows what its line says. If one
+  doesn't, add the corrected pitch and `pmag pitch back <id> --why "replaced by <new id>"`.
+
 ## The storyboard
 
-| # | Clip and time | What we see | Why | Until |
+| # | Clip and time | What we see | Why | Tools |
 | -- | -- | -- | -- | -- |
-| 1 | c012 3.0–5.5 s | Sam's face as the lights go down | The hook: someone waiting | 4b |
+| 1 | c012 3.0–5.5 s | Sam's face as the lights go down | The hook: someone waiting | fade |
 
 - Shortlist with `pmag moments list --tag <tag> --json` (and `--person`). Name the moment id
   in the storyboard's Clip column, such as `m7 c021 96–100 s`.
 - Leave out clips that don't serve the idea. One clip may give several shots, anywhere.
 - When the user wants to see a shot, `pmag frames <clip> --start <s> --end <s> --count 4`
   gives a sheet. Ask before making many: each one costs tokens.
-- A storyboard sheet with one still per shot is not a tool yet.
+- The sheet that `pmag pitch add` makes has one still per shot, numbered, with its clip and
+  time. The why is kept in the pitch with the same number: `pmag pitch show <id>`.
 
 ## Rules
 
@@ -45,6 +81,10 @@ Keep the idea to a short paragraph and a few bullets.
 - Say which one you prefer, and why.
 - Say so when the brief or the footage won't work, such as too few steady shots for a slow
   piece, or too little footage for the length.
-- Offer only what the tools do now. Mark the rest as a new tool, and record it with
-  `pmag request-tool` only once the user picks that pitch.
+- Offer only what the tools do now: a shot names only tools from `pmag effects` and
+  `pmag transitions`. Put the rest in `needs`, and record it with `pmag request-tool` only
+  once the user picks that pitch.
 - The user can choose one, mix parts of two, or send them back. Build nothing until then.
+  Only on the user's words: chose one, `pmag pitch choose <id>`. Mixed, add a new pitch with
+  `"mixes": [ids]`, then choose it. Sent back, `pmag pitch back <id> --why "<their words>"`
+  for each, then pitch again.
