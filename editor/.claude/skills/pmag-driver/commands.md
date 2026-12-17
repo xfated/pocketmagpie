@@ -96,6 +96,15 @@ Cut the reel: choose a shot for each part of the song.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
+### pmag captions
+
+Turn the speech in the cut's clips into text, with its time in the reel. Every clip of the cut is heard, even one whose own sound is off. Each clip is heard once. The text is kept in the outing, and is out of date when a clip, its times or its speed change.
+
+- `<outing>` (str, required)
+- `--language` (str): A code such as en, or auto. The setting says, if left out.
+- `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag build
 
 Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`.

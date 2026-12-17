@@ -88,3 +88,11 @@ def test_reports_an_ffmpeg_that_does_not_run_with_other_problems(mac, capsys):
     exiftool, ffmpeg = err.splitlines()
     assert "exiftool is missing" in exiftool
     assert "brew reinstall ffmpeg-full" in ffmpeg
+
+
+def test_whisper_is_optional_and_reported_when_ffmpeg_lacks_it(mac, capsys):
+    assert doctor.main() == 0
+    assert "no whisper filter" in capsys.readouterr().out
+    mac("ffmpeg", f"ffmpeg version 7.0 {FEATURES} whisper A->A")
+    assert doctor.main() == 0
+    assert "no whisper filter" not in capsys.readouterr().out

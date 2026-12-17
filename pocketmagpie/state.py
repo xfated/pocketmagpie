@@ -185,6 +185,9 @@ class Config(State):
     recent_folders: list[Path] = []
     presets: dict[str, Any] = {}
     vibes: dict[str, dict[str, Any]] = {}
+    whisper_model: Path | None = None
+    captions_language: str = "auto"
+    captions_transcriber: str = "ffmpeg_whisper"
 
 
 class ToolRequest(State):

@@ -13,6 +13,7 @@ from typing import Annotated, Any
 import typer
 from typer.core import TyperGroup
 
+from pocketmagpie import captions as speech
 from pocketmagpie import colour, edit, effects, pipeline
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
@@ -34,6 +35,7 @@ from pocketmagpie.state import (
     StepStatus,
     UserError,
     active_folder,
+    config,
     mark_built,
     merge_settings,
     open_folder,
@@ -502,6 +504,54 @@ def assemble(
     typer.echo(f"Revision {cut.revision}: {len(cut.clips)} clips, {length:.1f} s.")
     if alternatives > 1:
         typer.echo("To see another alternative: pmag edit pick b")
+
+
+@app.command()
+def captions(
+    outing: str,
+    language: Annotated[
+        str | None,
+        typer.Option(help="A code such as en, or auto. The setting says, if left out."),
+    ] = None,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Turn the speech in the cut's clips into text, with its time in the reel.
+
+    Every clip of the cut is heard, even one whose own sound is off. Each clip is heard
+    once. The text is kept in the outing, and is out of date when a clip, its times or
+    its speed change.
+    """
+    folder = active_folder()
+    chosen = grouping.load_outings(folder).find(outing)
+    if dry_run:
+        wanted, model = _caption_plan(language)
+        needed = speech.pending(folder, chosen, wanted, model)
+        if as_json:
+            _print_json({"would_transcribe": needed})
+        else:
+            typer.echo(f"It would listen to {len(needed)} clips: {' '.join(needed)}")
+        return
+    made = speech.make_captions(folder, chosen, language)
+    found = made.captions
+    if as_json:
+        _print_json(
+            {
+                "language": found.language,
+                "model": found.model,
+                "transcribed": made.transcribed,
+                "reused": made.reused,
+                "captions": [each.model_dump() for each in found.captions],
+            }
+        )
+        return
+    for each in found.captions:
+        typer.echo(f"{each.start:7.2f}-{each.end:.2f} s  {each.clip:3}  {each.text}")
+    typer.echo(f"{len(found.captions)} captions ({made.transcribed} clips heard).")
+
+
+def _caption_plan(language: str | None) -> tuple[str, Path]:
+    return language or config().captions_language, speech.chosen_transcriber()[1]
 
 
 @app.command()

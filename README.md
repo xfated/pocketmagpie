@@ -25,6 +25,7 @@ It uses about 2 GB of disk, and is safe to run again if a step fails. It install
 | Google Chrome | Shows the app |
 | Git hooks | Check every commit for errors and forbidden files |
 | Beat model | Finds the beats in a song. Downloaded once, then works offline |
+| Speech model (optional) | Turns speech into captions (section 8.10). ffmpeg-full already has the `whisper` filter; `just doctor` says if it is missing. The model file goes in `~/.pocketmagpie/models/whisper/`. `pmag models fetch whisper` is a follow-up and does not exist yet |
 
 [Claude Code](https://claude.com/claude-code) directs the edit. Without it, you can still make a rough cut and edit it with commands.
 
@@ -307,6 +308,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag set-folder [key=value …]` | The same for the folder, such as `colour_profiles.<camera>=dlog presets.defaults.formats=square` |
 | `pmag save-vibe <name>` | Keep the pacing, weights, look and fade of the project as a vibe for every folder |
 | `pmag build ['<json>'] [--dry-run]` | Make exactly the edit that is given (section 3.4). Without JSON, print the current edit in the same form, in full |
+| `pmag captions [--language xx] [--dry-run]` | Turn the speech of the cut's clips into text with its time in the reel (section 8.10) |
 | `pmag effects [<name>]` | List the effects that `build` can add, or the settings of one |
 | `pmag sounds [--json]` | List your sound effects with their lengths. `pmag sounds add <file> [--name NAME]` checks that ffmpeg reads an audio file as sound (at most 500 MB) and copies it to `~/.pocketmagpie/sounds/`. Names are `[a-z0-9_]`, 1 to 40 long, and never reused |
 | `pmag assemble [--alternatives 3]` | Build the cut from settings. With `--alternatives`, also the others, to choose from with `edit pick` |
@@ -356,7 +358,7 @@ Every button calls the same engine as the terminal commands, and every action is
 ### 3.7 Saved state (local, per folder)
 
 ```
-~/.pocketmagpie/config.json            active folder, recent folders, presets, vibe presets, LUT paths
+~/.pocketmagpie/config.json            active folder, recent folders, presets, vibe presets, LUT paths, caption settings (section 8.10)
 ~/.pocketmagpie/sounds/                your own sound effects (section 3.10), added with `pmag sounds add`
 ~/.pocketmagpie/tool_requests.json     the tools that Claude missed, for all folders (MVP)
 ~/.pocketmagpie/editor/                installed editor kit; where editor sessions run (section 4.4)
@@ -376,8 +378,9 @@ Every button calls the same engine as the terminal commands, and every action is
       history.jsonl                 every edit command applied
       pitches/                      ideas with their storyboards (MVP)
       comments.jsonl                your comments on drafts (MVP)
+      captions.json                 the speech of the cut, in reel seconds (section 8.10)
       stamps/<step>.json            input hashes and result of each step's last run (section 3.9)
-    proxies/  renders/  cache/
+    proxies/  renders/  cache/  (cache/captions/ has one transcript per clip)
     stamps/<step>.json              the same, for the scan, which is about the whole folder
     approvals.jsonl                 requests from Claude and who approved them
     activity.jsonl                  every command run, by whom
@@ -966,6 +969,26 @@ pmag set-folder presets.formats.wide_feed.size=1350x1080 presets.formats.wide_fe
 Cuts are placed on frames of `defaults.fps`.
 
 Bitrates are starting values; task 28 tunes them on the test set.
+
+### 8.10 Captions from speech
+
+`pmag captions <outing> [--language xx] [--dry-run] [--json]` listens to every clip of the current cut and prints what was said, with the time in the reel. It hears all clips, also one whose own sound is off (`sound` of the clip is `null`), because captions describe speech that was filmed; the edit decides what is heard. Everything runs on this Mac.
+
+- **Transcriber.** `captions.Transcriber.transcribe(audio_source, start, end, language)` returns `Segment(start, end, text)` with times counted from `start`, the file's own time. `captions.TRANSCRIBERS` is the one place that names them, and settings choose one. The only one is `ffmpeg_whisper`: ffmpeg's `whisper` filter (ffmpeg 8 or later, built with whisper.cpp) with the model `ggml-large-v3-turbo-q5_0.bin`, run through `run_tool` like every other ffmpeg call. The filter writes one JSON object per line (`start` and `end` in whole milliseconds, `text`, `language`) to a temporary file, which is read back. Clips without a sound track have no words. Texts that are only a mark such as `[Music]` are dropped. The filter option names are in `FfmpegWhisper.filter`.
+- **Settings** (`~/.pocketmagpie/config.json`): `whisper_model` (default `~/.pocketmagpie/models/whisper/ggml-large-v3-turbo-q5_0.bin`), `captions_language` (`auto`, or a code such as `en`; `--language` overrides it) and `captions_transcriber` (`ffmpeg_whisper`).
+- **Missing parts.** Without the filter or the model file, the command stops with a `Fix:` line: `brew install ffmpeg-full` or `just setup`, and where the model goes, or `pmag models fetch whisper`. `just doctor` lists a missing `whisper` filter as optional.
+- **Cache.** Each clip is heard once, whole, and kept in `.pocketmagpie/cache/captions/<file id>-<model name>-<language>.json`. A transcript is speech, so it stays in that folder and in the outing's `captions.json`; both are in `.gitignore` (`.pocketmagpie/`) and nothing prints them except the command's own output.
+- **Reel time.** A segment is cut to the part of the clip that the cut uses (`in` to `out`), then moved to where the clip starts in the reel, and divided by the clip's speed. The result is a list of `{start, end, text, clip}` in reel seconds, sorted by time, in `.pocketmagpie/outings/<outing>/captions.json` with a `timing` fingerprint of the clips, their times and speeds. The command reuses the file while the fingerprint, language and model match, and makes it again when a clip is swapped, trimmed or changed in speed. Effects and sounds don't change it.
+- **Not in this task.** Putting captions on the picture. Captions become text effects through `pmag build` once the text effect exists (task 86), and Claude can place them with it, reading the times from `pmag captions --json`.
+
+**Not verified** (measure on a Mac with ffmpeg-full 9.1, then record the numbers here, and build nothing on them before):
+
+- That the filter's times count from the start of the seeked part (`-ss` before `-i`), so that they need no offset. The tests use a canned output.
+- Speed, memory and accuracy of the q5 model on the M-series Macs, and the command's time limit (now `60 s + 10 s` per second of clip, as for renders).
+- Whether `-af whisper` on a file whose video starts late gives the same times as the cut uses (`video.start`).
+- Whether `use_gpu` (the default is on) should be chosen, and whether a VAD model improves silence handling.
+
+**Follow-up for the Mac.** `pmag models fetch whisper`: download the model once from a pinned URL, check a pinned sha256 (measured, then written here), and put it at the path above. Until then the model is put there by hand. Model weights are never committed (section 15).
 
 ---
 
