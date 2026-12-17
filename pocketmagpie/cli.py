@@ -705,7 +705,7 @@ def build(
 ) -> None:
     """Make exactly the edit that is given. Without one, print the current edit.
 
-    Its keys are song_start, clips, effects, sounds and mix. A clip's `sound` is the
+    Its keys are song_start, clips, effects, insets, sounds and mix. A clip's `sound` is the
     level in dB of its own sound, which drafts read from the original file, and its
     `clean` (1 to 40) is the dB of noise taken out of that sound first. `mix` is
     {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or
@@ -724,6 +724,16 @@ def build(
     Build warns with times where a move shows past the edge of the picture.
     A clip can be `{"moment": "m3", "until": ...}` in place of `clip` and `in`: it
     starts where that moment starts, from `pmag moments`.
+    An inset is footage over the reel, on its own track: {clip, in, from, to, box,
+    speed, freeze, crops, moves}. `from` and `to` are reel times, `in` is a number or
+    "follow" (where the inset before it of the same clip ended), and `box` is {x, y,
+    width, height, scale, opacity}: x and y are the centre and width and height are
+    parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale and
+    opacity can be keys in reel times. `freeze` holds the frame at `in`. The inset fills
+    its box around the clip's subject and is over the shots and transitions, under the
+    effects. At most two insets can be on screen at once. An inset's `sound` and
+    `reverse` are refused for now. Without `insets` the ones there are stay, `[]`
+    removes them, and the printed edit shows each inset's `out` in its clip.
     """
     folder = active_folder()
     if edit_ is None:

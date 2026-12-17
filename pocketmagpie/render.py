@@ -1,5 +1,3 @@
-"""Making the video of a reel: one segment per shot, joined with the song."""
-
 import hashlib
 import json
 import math
@@ -13,7 +11,7 @@ from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
 
-from pocketmagpie import colour, effects, moves, timing, transitions
+from pocketmagpie import colour, compose, effects, moves, timing, transitions
 from pocketmagpie.assemble import (
     TOLERANCE,
     Clip,
@@ -22,7 +20,9 @@ from pocketmagpie.assemble import (
     load_revision,
     slowest,
 )
+from pocketmagpie.compose import EVEN_MIDDLE, HOLD_LAST, OUT, RGB
 from pocketmagpie.framing import Box, Mode, view
+from pocketmagpie.insets import Inset
 from pocketmagpie.machines import job, use_approval
 from pocketmagpie.presets import (
     MAX_EDGE,
@@ -71,6 +71,7 @@ def render_step(folder: Folder, *, final: bool) -> Step:
     def inputs() -> dict[str, str]:
         files = {file.id: file for file in clips(folder)}
         cut, song = load_revision(folder), song_path(folder)
+        used: list[Clip | Inset] = [*cut.clips, *cut.insets]
         found = presets(folder)
         return {
             "revision": fingerprint(cut.fingerprinted()),
@@ -78,15 +79,14 @@ def render_step(folder: Folder, *, final: bool) -> Step:
             **used_hashes(cut.sounds),
             **effects.used_hashes(cut.effects),
             **used_versions(cut.clips),
-            **moves.used_versions([use for clip in cut.clips for use in clip.moves]),
+            **moves.used_versions([use for each in used for use in each.moves]),
             "presets": fingerprint(found.model_dump(exclude={"proxy"})),
-            # How the clips are converted, and a change of the clips themselves.
             "clips": fingerprint(
                 [
                     proxy_path(folder, files[clip.file]).name
                     if clip.file in files
                     else "missing"
-                    for clip in cut.clips
+                    for clip in used
                 ]
             ),
         }
@@ -96,8 +96,6 @@ def render_step(folder: Folder, *, final: bool) -> Step:
 
 
 class Made(State):
-    """A video that a render made. Its name says what is in it."""
-
     name: str
     format: str
     revision: int
@@ -108,8 +106,6 @@ class Made(State):
 
 
 def rendered(folder: Folder, cut: str | None) -> dict[Path, Made]:
-    """Every draft and final video, with the newest first. The cut is the fingerprint of
-    `render_step`, to find the videos that show it."""
     current: set[Path] = set()
     for final in (False, True):
         step = render_step(folder, final=final)
@@ -144,10 +140,6 @@ def _place(folder: Folder, final: bool) -> Path:
 
 
 def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rendered:
-    """Make a video in each format of the project: a draft, or the final one.
-
-    `confirmed` is the fingerprint of the final that a person saw and agreed to.
-    """
     load_revision(folder)
     step = render_step(folder, final=final)
     approved = None
@@ -175,7 +167,6 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
     if not final or not (asks or confirmed is not None):
         with job(step):
             return step.run(work)
-    # Nothing that was approved or confirmed may change before it is rendered.
     with locked(step.stamps / "edit.lock"), locked(step.lock):
         approved = fingerprint(step.inputs())
         if asks:
@@ -202,7 +193,6 @@ def _render(
     *,
     final: bool,
 ) -> tuple[Path, list[str]]:
-    """`check` is called when everything was read, before the video appears."""
     song = song_path(folder)
     start = cut.settings.song.start
     if start >= load_song(folder).duration:
@@ -220,7 +210,6 @@ def _render(
         )
     bitrate = style.bitrate_mbps if final else found.draft.bitrate_mbps
 
-    # Counted from the start of the reel, so that rounding never adds up.
     ends = accumulate((clip.length for clip in cut.clips), initial=0.0)
     counts = [round(b * style.fps) - round(a * style.fps) for a, b in pairwise(ends)]
     cache = folder.state / "cache/effects"
@@ -236,6 +225,7 @@ def _render(
             warnings.append(
                 f"Effect {number}, {use.effect} is cut short at {total_frames / style.fps:.2f} s."
             )
+    layers = compose.layers_of(cut.insets, files, style.fps, total_frames, warnings)
     before = list(accumulate(counts[:-1], initial=0))
     spans = [
         (done / style.fps, (done + frames) / style.fps)
@@ -271,6 +261,7 @@ def _render(
         files,
         bitrate,
         uses,
+        layers,
     )
     segments = []
     for number, clip in enumerate(cut.clips):
@@ -462,68 +453,10 @@ def _pixels(file: File, part: Box) -> tuple[float, float]:
     return file.video.width * part[2], file.video.height * part[3]
 
 
-def _prepared(
-    folder: Folder,
-    file: File,
-    part: Box,
-    size: tuple[int, int],
-    fps: float,
-    look: Look,
-    final: bool,
-    speed: Speed,
-    span: tuple[int, int],
-    gamma: colour.Gamma | None,
-    shot_moves: Sequence[moves.Use] = (),
-    *,
-    grading: str,
-) -> tuple[str, list[int]]:
-    width, height = size
-    left, top, across, down = part
-    wide, high = _pixels(file, part)
-    scale = min(width / wide, height / high)
-    # A crop has the shape of the video. A whole picture may need bars.
-    inner = [max(1, round(edge * scale / 2)) * 2 for edge in (wide, high)]
-    # Proxies are in normal colour already.
-    convert = colour.to_rgb(folder, file) if final else colour.FROM_709
-    filters = (
-        f"setpts={timing.retime(speed, *span, fps)},fps={fps}:start_time=0,"
-        f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
-    )
-    moved = (
-        moves.stage(shot_moves, (wide, high), inner, fps, span[0])
-        if shot_moves
-        else None
-    )
-    working = moved[0] if moved else inner
-    filters += f"zscale=w={working[0]}:h={working[1]}:filter=lanczos,{convert},"
-    if gamma:
-        filters += colour.curves(gamma)
-    filters += grading
-    if look.preset and look.strength:
-        lut = colour.quote(colour.look_path(look.preset))
-        filters += (
-            f"split[plain][l];[l]lut3d={lut}[look];"
-            f"[look][plain]blend=all_mode=normal:all_opacity={look.strength},"
-        )
-    if moved:
-        filters += f"{RGB},{moved[1]},zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,"
-    return filters, inner
-
-
 def _clip_grading(folder: Folder, clip: Clip, cut: Revision) -> str:
     return colour.grade_filter(
         folder.state / "cache/grades", clip.grade, cut.settings.grade
     )
-
-
-OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
-# Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the change to
-# 8 bits makes the picture a level darker.
-RGB = "zscale=min=gbr:m=gbr:rin=full:r=full:d=none,format=gbrp"
-# In RGB, so the middle is rounded down to even, as in the chroma of `yuv420p`.
-EVEN_MIDDLE = "'trunc((ow-iw)/4)*2':'trunc((oh-ih)/4)*2'"
-# A clip can end a frame early, and then its last frame stays.
-HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
 
 
 def _timed(before: int, under: list[str]) -> str:
@@ -546,9 +479,11 @@ def _filters(
     under: list[str] | None = None,
     shot_moves: Sequence[moves.Use] = (),
     grading: str = "",
+    over: Sequence[compose.Placed] = (),
+    scene: compose.Scene | None = None,
 ) -> list[str]:
     width, height = size
-    filters, _ = _prepared(
+    filters, _ = compose.prepare(
         folder,
         file,
         part,
@@ -556,12 +491,18 @@ def _filters(
         fps,
         look,
         final,
-        speed,
-        span,
+        compose.played(speed, span, fps),
+        span[0],
         gamma,
         shot_moves,
         grading=grading,
     )
+    if over and scene:
+        stages, label = compose.stack("base", over, scene, 1, before)
+        tail = _timed(before, under) if under else "null"
+        base = f"[0:V:0]{filters}{compose.fitted(size)},{RGB}[base]"
+        graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
+        return ["-map", "[v]", "-an", *_filter_option(folder, graph, whole=True)]
     if under:
         fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
         filters += f"{fill},{RGB},{_timed(before, under)},{OUT}"
@@ -574,15 +515,15 @@ def _filters(
 LONGEST_INLINE_FILTERS = 60_000
 
 
-def _filter_option(folder: Folder, filters: str) -> list[str]:
+def _filter_option(folder: Folder, filters: str, *, whole: bool = False) -> list[str]:
     if len(filters) <= LONGEST_INLINE_FILTERS:
-        return ["-vf", filters]
+        return ["-filter_complex" if whole else "-vf", filters]
     script = folder.state / "cache/filters" / f"{fingerprint(filters)[3:27]}.txt"
     if not script.exists():
         refuse_links(script)
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(filters)
-    return ["-filter_script:v", str(script)]
+    return ["-filter_complex_script" if whole else "-filter_script:v", str(script)]
 
 
 def instance_names(uses: list[effects.Use]) -> list[str]:
@@ -610,6 +551,21 @@ class Shoot:
     files: dict[str, File]
     bitrate: float
     uses: list[effects.Use]
+    layers: list[compose.Layer]
+
+    def _scene(self) -> compose.Scene:
+        grading = colour.grade_filter(
+            self.folder.state / "cache/grades", colour.Grade(), self.cut.settings.grade
+        )
+        return compose.Scene(
+            self.folder,
+            self.name,
+            self.size,
+            self.style.fps,
+            self.cut.settings.look,
+            self.final,
+            grading,
+        )
 
     def _under(self, first: int, frames: int) -> tuple[list[str], dict[str, int]]:
         width, height = self.size
@@ -650,6 +606,7 @@ class Shoot:
     def shot(self, clip: Clip, first: int, frames: int, skip: int) -> Path:
         file = self.files[clip.file]
         under, versions = self._under(first, frames)
+        over = compose.placed(self.layers, first, frames)
         options = [
             *_filters(
                 self.folder,
@@ -666,12 +623,17 @@ class Shoot:
                 under,
                 clip.moves,
                 grading=_clip_grading(self.folder, clip, self.cut),
+                over=over,
+                scene=self._scene(),
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
         ]
         later = timing.clip_time(clip.speed, skip / self.style.fps)
-        return _segment(self.folder, clip, file, options, versions, self.final, later)
+        extra = [compose.fed(each, self.style.fps) for each in over]
+        return _segment(
+            self.folder, clip, file, options, versions, self.final, later, extra
+        )
 
     def window(
         self, clip: Clip, after: Clip, joined: Joined, first: int, shot_frames: int
@@ -693,13 +655,20 @@ class Shoot:
             (after, -joined.before if overlap else 0, "b", "" if overlap else hold_b),
         ]
         chains: list[str] = []
-        sources: list[tuple[Clip, File, float]] = []
+        sources: list[compose.Fed] = []
         for number, (each, offset, label, hold) in enumerate(shots):
             file = self.files[each.file]
             assert file.video
-            sources.append((each, file, timing.clip_time(each.speed, offset / fps)))
-            fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
-            head, _ = _prepared(
+            sources.append(
+                compose.Fed(
+                    each.in_,
+                    file,
+                    timing.clip_time(each.speed, offset / fps),
+                    each.speed,
+                )
+            )
+            fill = compose.fitted(self.size)
+            head, _ = compose.prepare(
                 self.folder,
                 file,
                 self._part(each, file),
@@ -707,8 +676,8 @@ class Shoot:
                 fps,
                 self.cut.settings.look,
                 self.final,
-                each.speed,
-                (offset, joined.frames),
+                compose.played(each.speed, (offset, joined.frames), fps),
+                offset,
                 each.gamma,
                 each.moves,
                 grading=_clip_grading(self.folder, each, self.cut),
@@ -717,10 +686,19 @@ class Shoot:
         under, versions = self._under(first, frames)
         on = transitions.Window(width, height, fps, frames, self.cache)
         graph = transitions.graph(clip.then, on)
+        over = compose.placed(self.layers, first, frames)
+        stages, label = compose.stack("window", over, self._scene(), 2, first)
+        sources += [compose.fed(each, fps) for each in over]
+        inset_chains = stages[: len(over)]
+        overlays = stages[len(over) :]
         tail = f",{_timed(first, under)}" if under else ""
-        last = f"{graph},fps={fps}:start_time=0{tail},{OUT}[v]"
+        last = [
+            f"{graph},fps={fps}:start_time=0[window]",
+            *overlays,
+            f"[{label}]null{tail},{OUT}[v]",
+        ]
         options = [
-            *("-filter_complex", ";".join([*chains, last])),
+            *("-filter_complex", ";".join([*chains, *inset_chains, *last])),
             *("-map", "[v]", "-an"),
             *self._encode(),
             *("-frames:v", str(frames)),
@@ -756,24 +734,37 @@ def _segment(
     versions: dict[str, int],
     final: bool,
     skip_seconds: float = 0,
+    extra: Sequence[compose.Fed] = (),
 ) -> Path:
-    """The video of one shot, which is kept until something about it changes."""
-    assert file.video
-    source = original(folder, file) if final else ready_proxy(folder, file)
-    if final:
-        colour.check_lut(folder, file)
-    start = _start(clip, file, skip_seconds, final)
-    content = file.id if final else source.name  # Originals can be renamed.
-    made = fingerprint(
-        [content, start, options, *([versions] if versions else [])]
-    ).removeprefix("b2:")
-    return _make_segment(
-        folder,
-        made,
-        [(source, start, clip.speed)],
-        options,
-        60 + 60 * (clip.out - clip.in_),
+    fed = [compose.Fed(clip.in_, file, skip_seconds, clip.speed), *extra]
+    return _make_fed_segment(
+        folder, fed, options, versions, final, 60 + 60 * (clip.out - clip.in_)
     )
+
+
+def _make_fed_segment(
+    folder: Folder,
+    fed: Sequence[compose.Fed],
+    options: list[str],
+    versions: dict[str, int] | dict[str, int | str],
+    final: bool,
+    timeout: float,
+) -> Path:
+    seeking: list[tuple[Path, str, Speed]] = []
+    named: list[object] = []
+    for each in fed:
+        assert each.file.video
+        if final:
+            colour.check_lut(folder, each.file)
+        path = original(folder, each.file) if final else ready_proxy(folder, each.file)
+        start = _start(each.in_, each.file, each.offset, final)
+        seeking.append((path, start, each.speed))
+        # Originals can be renamed.
+        named += [each.file.id if final else path.name, start]
+    made = fingerprint(
+        [named, options, *([versions] if versions else [])]
+    ).removeprefix("b2:")
+    return _make_segment(folder, made, seeking, options, timeout)
 
 
 def _make_segment(
@@ -823,31 +814,22 @@ def _trimmed(option: str, starts: list[float]) -> str:
     return re.sub(":start_time=0,", trim, option)
 
 
-def _start(clip: Clip, file: File, offset: float, final: bool) -> str:
+def _start(in_: float, file: File, offset: float, final: bool) -> str:
     assert file.video
     # ffmpeg counts from the start of the file, which can be before the video's. With
     # fewer decimals, the cut can start one frame late.
-    seconds = begin(clip, file.video) + (file.video.start if final else 0) + offset
+    seconds = begin(in_, file.video) + (file.video.start if final else 0) + offset
     return f"{max(0.0, seconds):.6f}"
 
 
 def _window_segment(
     folder: Folder,
-    sources: list[tuple[Clip, File, float]],
+    sources: list[compose.Fed],
     options: list[str],
     versions: dict[str, int | str],
     final: bool,
 ) -> Path:
-    named: list[object] = []
-    seeking: list[tuple[Path, str, Speed]] = []
-    for clip, file, offset in sources:
-        assert file.video
-        if final:
-            colour.check_lut(folder, file)
-        path = original(folder, file) if final else ready_proxy(folder, file)
-        start = _start(clip, file, offset, final)
-        seeking.append((path, start, clip.speed))
-        named += [file.id if final else path.name, start]
-    made = fingerprint([named, options, versions]).removeprefix("b2:")
     frames = int(options[options.index("-frames:v") + 1])
-    return _make_segment(folder, made, seeking, options, 60 + 10 * frames)
+    return _make_fed_segment(
+        folder, sources, options, versions, final, 60 + 10 * frames
+    )

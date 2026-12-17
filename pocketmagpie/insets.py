@@ -1,0 +1,94 @@
+from itertools import pairwise
+from typing import Annotated, Any
+
+from pydantic import Field
+
+from pocketmagpie import timing
+from pocketmagpie.colour import Gamma
+from pocketmagpie.framing import Box as Subject
+from pocketmagpie.framing import Crop
+from pocketmagpie.keys import Key, Keyed, check_within, frame_at
+from pocketmagpie.moves import Use as Moved
+from pocketmagpie.state import Seconds, State
+from pocketmagpie.timing import Speed
+
+MOST_AT_ONCE = 2
+POSITION = Keyed(-1, 2)
+SCALE = Keyed(0.01, 4)
+OPACITY = Keyed(0, 1)
+LONGEST_EDGE = 4
+
+KeyedNumber = float | list[Key]
+
+
+class InsetBox(State):
+    x: Annotated[KeyedNumber, POSITION] = Field(
+        default=0.5, description="Centre, from the left edge."
+    )
+    y: Annotated[KeyedNumber, POSITION] = Field(
+        default=0.5, description="Centre, from the top edge."
+    )
+    width: float = Field(gt=0, le=LONGEST_EDGE, description="Of the frame's width.")
+    height: float = Field(gt=0, le=LONGEST_EDGE, description="Of the frame's height.")
+    scale: Annotated[KeyedNumber, SCALE] = Field(default=1, description="Of the box.")
+    opacity: Annotated[KeyedNumber, OPACITY] = Field(
+        default=1, description="0 is clear, 1 is solid."
+    )
+
+    def keyed(self) -> dict[str, Any]:
+        return {
+            name: [key.model_dump() for key in value]
+            for name in ("x", "y", "scale", "opacity")
+            if isinstance(value := getattr(self, name), list)
+        }
+
+    def largest_scale(self) -> float:
+        return max(timing.values(self.scale))
+
+
+class Inset(State):
+    shot: str
+    file: str
+    in_: float = Field(alias="in")
+    out: float
+    from_: Seconds = Field(alias="from", ge=0)
+    to: Seconds
+    box: InsetBox
+    speed: Speed = 1
+    freeze: bool = False
+    crops: dict[str, Crop] = Field(default_factory=dict)
+    moves: list[Moved] = Field(default_factory=list)
+    subject: Subject | None = None
+    gamma: Gamma | None = None
+
+    def check_keys(self, fps: float) -> None:
+        check_within(self.box.keyed(), self.from_, self.to, fps, "inset's time")
+
+
+def length_of(first: int, last: int, fps: float) -> Seconds:
+    return (last - first) / fps
+
+
+def footage(speed: Speed, length: Seconds, *, freeze: bool) -> Seconds:
+    return 0 if freeze else timing.clip_time(speed, length)
+
+
+def crowded(found: list[Inset], fps: float) -> str | None:
+    edges = sorted(
+        {frame_at(edge, fps) for inset in found for edge in (inset.from_, inset.to)}
+    )
+    for first, last in pairwise(edges):
+        on = [
+            number
+            for number, inset in enumerate(found, 1)
+            if frame_at(inset.from_, fps) <= first and last <= frame_at(inset.to, fps)
+        ]
+        if len(on) > MOST_AT_ONCE:
+            names = ", ".join(map(str, on))
+            return (
+                f"Insets {names} are on screen together from {first / fps:.2f} to "
+                f"{last / fps:.2f} s, and only {MOST_AT_ONCE} can be at once until the "
+                "Mac shows how many originals a final can read together. Fix: move "
+                "one so that they don't overlap"
+            )
+    return None

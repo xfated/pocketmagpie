@@ -240,7 +240,9 @@ vertical video shows, use `pmag edit crop`.
 with `pmag sounds add`. Claude, or you, can place them in the edit with `pmag build`. See
 what an edit can use with `pmag effects`, and the cuts, dips, mixes and wipes between shots
 with `pmag transitions`. A shot can also zoom, push, pan or turn inside its own picture:
-`pmag moves` lists how. Add words to the picture with the `text` effect: any installed font
+`pmag moves` lists how. A second clip can play over the first: a picture in a picture,
+two clips side by side, or one above the other (`insets` in `pmag build`), and one can
+freeze while the other plays. Add words to the picture with the `text` effect: any installed font
 (`pmag fonts`), any size and colour, and optionally an outline, a shadow, a curve, and words
 or letters that arrive one by one. Every look is a setting and no style is applied unless you
 choose it: `pmag effects text` lists every setting.
