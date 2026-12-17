@@ -7,7 +7,7 @@ from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie.scan import Video
-from pocketmagpie.state import State
+from pocketmagpie.state import Seconds, State
 
 type Box = tuple[float, float, float, float]
 Mode = Literal["fill", "fit"]
@@ -19,8 +19,17 @@ SUREST = 0.5
 HEADROOM = 0.1
 
 
+type Kind = Literal["person", "object"]
+KINDS: tuple[Kind, ...] = ("person", "object")
+
+
 class Subject(State):
-    kind: Literal["person", "object"]
+    kind: Kind
+    box: Box
+
+
+class TrackPoint(State):
+    at: Seconds
     box: Box
 
 
@@ -77,23 +86,48 @@ def _box(found: Any) -> Box:
     return round(left, 3), round(top, 3), round(right - left, 3), round(bottom - top, 3)
 
 
-def main_subject(seconds: list[list[Subject]]) -> Box | None:
-    for kind in ("person", "object"):
-        found = [[s.box for s in second if s.kind == kind] for second in seconds]
-        around = [
-            (
-                min(left for left, _, _, _ in boxes),
-                min(top for _, top, _, _ in boxes),
-                max(left + width for left, _, width, _ in boxes),
-                max(top + height for _, top, _, height in boxes),
-            )
-            for boxes in found
-            if boxes
-        ]
+def _around(seconds: list[list[Subject]], kind: Kind) -> list[tuple[float, ...]]:
+    found = [[s.box for s in second if s.kind == kind] for second in seconds]
+    return [
+        (
+            min(left for left, _, _, _ in boxes),
+            min(top for _, top, _, _ in boxes),
+            max(left + width for left, _, width, _ in boxes),
+            max(top + height for _, top, _, height in boxes),
+        )
+        for boxes in found
+        if boxes
+    ]
+
+
+def _as_box(left: float, top: float, right: float, bottom: float) -> Box:
+    return left, top, right - left, bottom - top
+
+
+def subject_kind(seconds: list[list[Subject]]) -> Kind | None:
+    for kind in KINDS:
+        around = _around(seconds, kind)
         if around and len(around) * 2 >= len(seconds):
-            left, top, right, bottom = map(median, zip(*around, strict=True))
-            return left, top, right - left, bottom - top
+            return kind
     return None
+
+
+def main_subject(seconds: list[list[Subject]]) -> Box | None:
+    kind = subject_kind(seconds)
+    if kind is None:
+        return None
+    left, top, right, bottom = map(median, zip(*_around(seconds, kind), strict=True))
+    return _as_box(left, top, right, bottom)
+
+
+def subject_track(
+    seconds: list[list[Subject]], first: int, kind: Kind
+) -> list[TrackPoint]:
+    points = []
+    for number, second in enumerate(seconds, first):
+        if around := _around([second], kind):
+            points.append(TrackPoint(at=number + 0.5, box=_as_box(*around[0])))
+    return points
 
 
 def view(
@@ -115,3 +149,42 @@ def view(
         width,
         height,
     )
+
+
+def _average(values: list[float], reach: int) -> list[float]:
+    return [
+        sum(values[max(0, n - reach) : n + reach + 1])
+        / len(values[max(0, n - reach) : n + reach + 1])
+        for n in range(len(values))
+    ]
+
+
+def _limited(values: list[float], times: list[Seconds], speed: float) -> list[float]:
+    limited = values[:1]
+    for before, now, value in zip(times, times[1:], values[1:], strict=False):
+        reach = speed * (now - before)
+        limited.append(min(max(value, limited[-1] - reach), limited[-1] + reach))
+    return limited
+
+
+def follow_path(
+    video: Video,
+    shape: float,
+    track: list[TrackPoint],
+    crop: Crop | None,
+    mode: Mode,
+    smoothing: Seconds,
+    speed: float,
+) -> list[tuple[Seconds, float, float]]:
+    if len(track) < 2 or (mode == "fit" and not crop):
+        return []
+    boxes = [view(video, shape, point.box, crop, mode) for point in track]
+    width, height = boxes[0][2:]
+    times = [point.at for point in track]
+    reach = round(smoothing)
+    lefts = _limited(_average([box[0] for box in boxes], reach), times, speed)
+    tops = _limited(_average([box[1] for box in boxes], reach), times, speed)
+    return [
+        (at, min(max(0, left), 1 - width), min(max(0, top), 1 - height))
+        for at, left, top in zip(times, lefts, tops, strict=True)
+    ]

@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from datetime import datetime
 from itertools import accumulate, combinations, groupby, pairwise
-from math import ceil
+from math import ceil, floor
 from pathlib import Path
 from random import Random
 from typing import Any, Literal, NamedTuple, get_args
@@ -13,7 +13,15 @@ from pocketmagpie import timing
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.colour import Gamma, match, middle
 from pocketmagpie.effects import Use
-from pocketmagpie.framing import Box, Crop, main_subject
+from pocketmagpie.framing import (
+    Box,
+    Crop,
+    Subject,
+    TrackPoint,
+    main_subject,
+    subject_kind,
+    subject_track,
+)
 from pocketmagpie.presets import presets
 from pocketmagpie.project import (
     Pacing,
@@ -49,6 +57,7 @@ class Clip(State):
     why: str
     pinned: bool = False
     subject: Box | None = None
+    track: list[TrackPoint] | None = None
     crops: dict[str, Crop] = Field(default_factory=dict)
     gamma: Gamma | None = None
     sound: Decibels | None = None
@@ -205,6 +214,9 @@ def add_revision(
         goal = middle(tone for tones in shots.tones.values() if (tone := middle(tones)))
         for clip in clips:
             clip.subject = main_subject(_seconds(shots.subjects, clip))
+            clip.track = (
+                _track(shots.subjects, clip) if settings.framing.follow else None
+            )
             mine = middle(_seconds(shots.tones, clip))
             clip.gamma = (
                 match(mine, goal, settings.colour_match) if mine and goal else None
@@ -239,6 +251,15 @@ def _seconds[T](found: dict[str, list[T]], clip: Clip) -> list[T]:
     seconds = found.get(clip.file, [])
     first = min(int(clip.in_ + 1e-4), len(seconds) - 1)
     return seconds[first : ceil(clip.out - 1e-4)]
+
+
+def _track(found: dict[str, list[list[Subject]]], clip: Clip) -> list[TrackPoint]:
+    seconds = found.get(clip.file, [])
+    kind = subject_kind(_seconds(found, clip))
+    first = max(0, floor(clip.in_ - 1))
+    if kind is None:
+        return []
+    return subject_track(seconds[first : ceil(clip.out + 1)], first, kind)
 
 
 def note_edit(folder: Folder, new: Revision, command: str) -> None:
