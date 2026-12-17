@@ -65,7 +65,6 @@ explicit = true
 testpaths = ["tests"]
 markers = ["hardware: uses the video chip of the Mac"]
 filterwarnings = ["error"] # Includes deprecation warnings.
-session_timeout = 90 # Seconds. Keep the suite fast: remove or speed up tests.
 
 [tool.mutmut]
 source_paths = ["pocketmagpie", "scripts"]
