@@ -39,6 +39,6 @@ mutate base="origin/main" only=".":
     echo "Functions that no new test runs:"
     uv run --no-sync mutmut results | sed -nE 's/__mutmut_[0-9]+: no tests$//p' | sort -u
 
-# Remake the README's screenshots and demo GIF from made-up clips
+# Remake the README's screenshots and demo reel from free Pexels clips
 screenshots:
     uv run --no-sync python -m scripts.screenshots

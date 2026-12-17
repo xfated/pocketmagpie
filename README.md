@@ -19,12 +19,14 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/demo.gif" alt="A draft reel playing in PocketMagpie, with its clips and the song's energy below" width="800" />
+  <img src="docs/screenshots/demo.webp" alt="A cinematic reel made with PocketMagpie: a title over a misty ridge, letterboxed hiking shots joined by wipes and mixes" width="720" />
+  <br />
+  <sub>Seven stock clips in, this reel out: cut to the beat, with mixes, wipes, a title and a film look.</sub>
 </p>
 
 > [!NOTE]
-> PocketMagpie is young and changes quickly. It works today from the command line and the
-> app. Talking to Claude in one chat (`pmag chat`) is on the way. See [Status](#status).
+> PocketMagpie is young and changes quickly. It works from the command line, the app, and a
+> chat with Claude (`pmag chat`). See [Status](#status).
 
 ## Why PocketMagpie?
 
@@ -101,7 +103,7 @@ echo "alias pmag='uv run --project $PWD pmag'" >> ~/.zshrc && source ~/.zshrc
 **2. Open the folder and make a reel.**
 
 ```bash
-pmag open ~/Movies/"Hill walk"
+pmag open ~/Movies/"The ridge"
 pmag make-reel --song ~/Music/song.mp3 --vibe upbeat --length 30 --formats reels_vertical,square
 ```
 
@@ -146,7 +148,7 @@ says which part of which file it uses and why it was picked.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/review-dark.png" />
-  <img src="docs/screenshots/review-light.png" alt="The Review screen: a vertical draft, its clips in order, and the song's high and low energy parts" />
+  <img src="docs/screenshots/review-light.png" alt="The Review screen: a landscape draft, its clips in order, and the song's high and low energy parts" />
 </picture>
 
 ### Home: what's done, and what needs you
@@ -156,7 +158,7 @@ Claude asks for something that needs your say, it shows up here first.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.png" />
-  <img src="docs/screenshots/home-light.png" alt="The Home screen: a request from Claude, and the steps of the Hill walk project" />
+  <img src="docs/screenshots/home-light.png" alt="The Home screen: a request from Claude, and the steps of The ridge project" />
 </picture>
 
 ### Approvals: Claude asks, you decide
@@ -245,8 +247,9 @@ In its editing session, Claude works under firm rules:
 - Notes about your clips never say where they were filmed.
 - It always says no when any tool offers to send usage data.
 
-That editing session starts with `pmag chat`, which is still being built. Until then, you
-can make and edit reels with the commands above.
+Start it with `pmag chat`. It installs Claude's editing kit in `~/.pocketmagpie/editor/` and
+opens Claude Code there. Claude Code asks once whether to trust that folder, and every `pmag`
+command is refused until you say yes.
 
 ## Command cheat sheet
 
@@ -256,6 +259,7 @@ can make and edit reels with the commands above.
 | `pmag status` | Show each step and the next command to run |
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
 | `pmag app` | Open the app in Chrome |
+| `pmag chat` | Edit with Claude |
 | `pmag set key=value` | Change settings, such as `vibe=calm length=20` |
 | `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `speed`, `crop`, `pin`, `undo`, `redo` |
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
@@ -287,15 +291,21 @@ stuck. `pmag why <step>` explains what changed. If you're still stuck,
 ## Status
 
 PocketMagpie is in active development. Today you can make, edit, review and export reels
-from the command line and the app. Coming next: the `pmag chat` editing session with Claude,
-text and titles, colour grading and comments on a draft.
+from the command line, the app and `pmag chat` with Claude. Coming next: text and titles,
+colour grading and comments on a draft.
 
 ## Contributing
 
 Ideas and bug reports are welcome as [issues](https://github.com/xfated/pocketmagpie/issues).
 To work on the code, read [`CLAUDE.md`](CLAUDE.md) and [`DEPENDENCIES.md`](DEPENDENCIES.md)
-first, and run the tests with `just test`. `just screenshots` remakes the pictures above
-from made-up clips.
+first, and run the tests with `just test`. `just screenshots` remakes the reel and pictures
+above.
+
+The demo footage is free stock video from [Pexels](https://www.pexels.com/license/):
+[1](https://www.pexels.com/video/15422498/), [2](https://www.pexels.com/video/28267635/),
+[3](https://www.pexels.com/video/18206418/), [4](https://www.pexels.com/video/12976585/),
+[5](https://www.pexels.com/video/18132576/), [6](https://www.pexels.com/video/7815657/) and
+[7](https://www.pexels.com/video/4763911/). Thank you to their filmmakers.
 
 ## Licence
 
