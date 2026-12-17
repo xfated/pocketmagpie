@@ -342,7 +342,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag request-tool "<what it must do>" --why "<the idea>"` | Record a tool that doesn't exist yet (MVP) |
 | `pmag tool-requests [--built <number>]` | List the tools that were asked for, or mark one as built |
 | `pmag clean [--proxies] [--cache] [--renders]` | Free space inside `.pocketmagpie/` only |
-| `pmag docs --for-editor` | Regenerate the editor kit's command reference |
+| `pmag docs [--for-editor] [--json]` | Make the command reference from the CLI itself (every command with its arguments, options, types and defaults, and the effects with their settings) and print it. `--for-editor` writes it to the editor kit instead |
 | `pmag chat` | Start an editor session (section 4.4) |
 | `pmag app [--port 4747]` | Start the UI |
 
@@ -626,8 +626,8 @@ sheets/                         contact sheets copied here by pmag (cache)
 
 **Keeping the kit in sync (builder responsibility)**
 
-- `pmag docs --for-editor` regenerates `editor/.claude/skills/pmag-driver/commands.md` from the CLI's own help.
-- A test fails if a CLI command is missing from `commands.md` or if a skill mentions a command that no longer exists.
+- `pmag docs --for-editor` regenerates `editor/.claude/skills/pmag-driver/commands.md` from the CLI itself, and `--json` gives the path. Without `--for-editor`, `--json` gives the text as `{"text": …}`. The path is set in one place, `REFERENCE` in `cli.py`. The file is committed and never edited by hand. It names no outside engine (section 1.3).
+- A test fails, and says to run `pmag docs --for-editor`, when the committed file differs from what the CLI generates now. Another fails if a file in `editor/` (`.md` or `.json`) names a `pmag` command or subcommand that doesn't exist.
 - `pmag chat` reinstalls the kit when the repo copy is newer.
 - A token measurement script (task 44) is run by hand, not in CI.
 
