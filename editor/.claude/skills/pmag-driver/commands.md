@@ -112,6 +112,13 @@ Make exactly the edit that is given. Without one, print the current edit. Its ke
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
+### pmag fonts
+
+List the fonts installed on this Mac that text can use.
+
+- `<find>` (str): Only names with this in them.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag effects
 
 List the effects that an edit can use, or the settings of one.
@@ -602,6 +609,52 @@ Examples:
 - `{"picture": "logo"}`
 - `{"picture": "logo", "x": 0.2, "opacity": 0.5}`
 - `{"picture": "logo", "width": 0.5, "rotation": 45}`
+
+### text
+
+Words over the video, whole or as lines, words or letters that arrive and leave one by one.
+
+- `words` (required): {"description": "Use \\n for a new line.", "maxLength": 500, "minLength": 1, "title": "Words", "type": "string"}
+- `font` (required): {"description": "Installed on this Mac: pmag fonts.", "title": "Font", "type": "string"}
+- `size` (required): {"description": "Part of the video's height.", "exclusiveMinimum": 0, "maximum": 1, "title": "Size", "type": "number"}
+- `colour` (required): {"description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `x`: {"default": 0.5, "description": "Middle of the text, part of the width.", "maximum": 2, "minimum": -2, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Middle of the text, part of the height.", "maximum": 2, "minimum": -2, "title": "Y", "type": "number"}
+- `wrap`: {"default": 0.9, "description": "Widest line, part of the width.", "exclusiveMinimum": 0, "maximum": 1, "title": "Wrap", "type": "number"}
+- `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "title": "Align", "type": "string"}
+- `angle`: {"default": 0, "description": "Degrees, clockwise.", "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
+- `curve`: {"default": 0, "description": "Degrees of a circle that each line spans: 0 is straight, positive bows the middle up like an arch.", "maximum": 360, "minimum": -360, "title": "Curve", "type": "number"}
+- `spacing`: {"default": 0, "description": "Between letters, part of size.", "maximum": 2, "minimum": -0.5, "title": "Spacing", "type": "number"}
+- `outline`: {"default": 0, "description": "Width, part of size.", "maximum": 0.3, "minimum": 0, "title": "Outline", "type": "number"}
+- `outline_colour`: {"default": "black", "description": "Of the outline.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Outline Colour", "type": "string"}
+- `shadow`: {"default": 0, "description": "Strength: 0 is none, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Shadow", "type": "number"}
+- `shadow_x`: {"default": 0, "description": "Part of the height.", "maximum": 0.2, "minimum": -0.2, "title": "Shadow X", "type": "number"}
+- `shadow_y`: {"default": 0.02, "description": "Part of the height.", "maximum": 0.2, "minimum": -0.2, "title": "Shadow Y", "type": "number"}
+- `shadow_blur`: {"default": 0.01, "description": "Of the shadow, part of the height.", "maximum": 0.1, "minimum": 0, "title": "Shadow Blur", "type": "number"}
+- `shadow_colour`: {"default": "black", "description": "Of the shadow.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Shadow Colour", "type": "string"}
+- `piece`: {"default": "all", "description": "What arrives and leaves as one. The check that the text fits its time counts letters in an approximate way, so it can be off by a mark.", "enum": ["all", "line", "word", "letter"], "title": "Piece", "type": "string"}
+- `gap`: {"default": 0, "description": "Seconds between pieces.", "maximum": 60, "minimum": 0, "title": "Gap", "type": "number"}
+- `in_time`: {"default": 0, "description": "Seconds for a piece to arrive.", "maximum": 60, "minimum": 0, "title": "In Time", "type": "number"}
+- `out_time`: {"default": 0, "description": "Seconds for a piece to leave.", "maximum": 60, "minimum": 0, "title": "Out Time", "type": "number"}
+- `fade`: {"default": true, "description": "Fade while arriving and leaving.", "title": "Fade", "type": "boolean"}
+- `from_x`: {"default": 0, "description": "Arrive from here, part of the width.", "maximum": 2, "minimum": -2, "title": "From X", "type": "number"}
+- `from_y`: {"default": 0, "description": "Arrive from here, part of the height.", "maximum": 2, "minimum": -2, "title": "From Y", "type": "number"}
+- `to_x`: {"default": 0, "description": "Leave to here, part of the width.", "maximum": 2, "minimum": -2, "title": "To X", "type": "number"}
+- `to_y`: {"default": 0, "description": "Leave to here, part of the height.", "maximum": 2, "minimum": -2, "title": "To Y", "type": "number"}
+- `from_scale`: {"default": 1, "description": "Arrive at this size, 1 is its own.", "maximum": 10, "minimum": 0, "title": "From Scale", "type": "number"}
+- `to_scale`: {"default": 1, "description": "Leave at this size, 1 is its own.", "maximum": 10, "minimum": 0, "title": "To Scale", "type": "number"}
+- `from_turn`: {"default": 0, "description": "Arrive turning from here, degrees clockwise.", "maximum": 360, "minimum": -360, "title": "From Turn", "type": "number"}
+- `to_turn`: {"default": 0, "description": "Leave turning to here, degrees clockwise.", "maximum": 360, "minimum": -360, "title": "To Turn", "type": "number"}
+- `from_blur`: {"default": 0, "description": "Arrive from this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "From Blur", "type": "number"}
+- `to_blur`: {"default": 0, "description": "Leave to this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "To Blur", "type": "number"}
+- `ease`: {"default": "power2", "description": "How the movement slows down, from none to most.", "enum": ["none", "power1", "power2", "power3", "power4"], "title": "Ease", "type": "string"}
+
+Examples:
+
+- `{"words": "Hello", "font": "Helvetica", "size": 0.08, "colour": "white"}`
+- `{"words": "Slow down", "font": "Helvetica", "size": 0.08, "colour": "white", "piece": "word", "gap": 0.1, "in_time": 0.15, "from_y": 0.04}`
+- `{"words": "ARCH", "font": "Helvetica", "size": 0.1, "colour": "#ffd400", "piece": "letter", "gap": 0.03, "in_time": 0.1, "curve": 120, "outline": 0.04, "shadow": 0.6}`
+- `{"words": "The end", "font": "Helvetica", "size": 0.07, "colour": "white", "y": 0.3, "in_time": 0.1, "out_time": 0.1, "from_y": 0.03, "to_y": -0.03}`
 
 ### vignette
 

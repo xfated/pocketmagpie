@@ -88,6 +88,12 @@ older Homebrew tools that rely on them.
 
 </details>
 
+Drawing text needs three more parts that `just setup` does not install: the
+[HyperFrames](https://github.com/heygen-com/hyperframes) plugin for Claude Code, Node 22.19
+or newer, and a Chrome headless shell. They are found where they usually are, or set as
+`graphics_launcher`, `graphics_node` and `graphics_browser` in `~/.pocketmagpie/config.json`.
+Without them, a shot with text says what is missing.
+
 Commands start with `uv run` from the `pocketmagpie` folder. To type just `pmag`, add an
 alias to your shell:
 
@@ -226,7 +232,10 @@ vertical video shows, use `pmag edit crop`.
 **Your own touches.** Add a logo or watermark with `pmag pictures add`, and sound effects
 with `pmag sounds add`. Claude, or you, can place them in the edit with `pmag build`. See
 what an edit can use with `pmag effects`, and the cuts, dips, mixes and wipes between shots
-with `pmag transitions`.
+with `pmag transitions`. Add words to the picture with the `text` effect: any installed font
+(`pmag fonts`), any size and colour, and optionally an outline, a shadow, a curve, and words
+or letters that arrive one by one. Every look is a setting and no style is applied unless you
+choose it: `pmag effects text` lists every setting.
 
 **Captions.** `pmag captions` turns the speech in your clips into text, timed to the reel.
 It needs the optional speech model.
@@ -267,6 +276,7 @@ on that model. They have the same limits.
 | `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `speed`, `crop`, `pin`, `undo`, `redo` |
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag sizes` | Show the size and framing of each video |
+| `pmag fonts [<find>]` | List the installed fonts that text can use |
 | `pmag contact-sheet` | One picture of the best moments, numbered |
 | `pmag why <step>` | Explain why a step is out of date |
 
