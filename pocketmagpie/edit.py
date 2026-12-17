@@ -45,14 +45,8 @@ from pocketmagpie.song import (
     load_song,
     song_step,
 )
-from pocketmagpie.sound import (
-    LONGEST_SECONDS,
-    LOUDEST_DECIBELS,
-    QUIETEST_DECIBELS,
-    Decibels,
-    Placed,
-    check_sound,
-)
+from pocketmagpie.sound import LOUDEST_DECIBELS, QUIETEST_DECIBELS, Decibels, Placed
+from pocketmagpie.sound.library import check_sound
 from pocketmagpie.state import Folder, Seconds, State, UserError, locked
 
 LONGEST_TIME_SECONDS = 86400  # Must match `le=86400` of `Time` in song.py.
@@ -74,13 +68,8 @@ class Part(State):
     )
 
 
-class Heard(State):
-    sound: str
+class Heard(Placed):
     at: Time
-    volume: Decibels = Field(default=0, ge=QUIETEST_DECIBELS, le=LOUDEST_DECIBELS)
-    fade_in: Seconds = Field(default=0, ge=0, le=LONGEST_SECONDS)
-    fade_out: Seconds = Field(default=0, ge=0, le=LONGEST_SECONDS)
-    length: Seconds | None = Field(default=None, gt=0, le=LONGEST_SECONDS)
 
 
 class Added(State):
@@ -299,7 +288,7 @@ def _sounds(plan: Plan, beats: Beats, problems: list[str]) -> list[Placed]:
         try:
             each = Heard.model_validate(given, context=beats)
             check_sound(each.sound)
-            found.append(Placed.model_validate(each.model_dump(by_alias=True)))
+            found.append(Placed.model_validate(each.model_dump()))
         except ValidationError as error:
             problems += _wrong(error, [label])
         except UserError as error:

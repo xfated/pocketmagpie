@@ -13,7 +13,7 @@ from typing import Annotated, Any
 import typer
 from typer.core import TyperGroup
 
-from pocketmagpie import colour, edit, effects, pipeline, sound
+from pocketmagpie import colour, edit, effects, pipeline
 from pocketmagpie import outings as grouping
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
@@ -28,6 +28,7 @@ from pocketmagpie.render import render as render_reel
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import frame_sheet
 from pocketmagpie.song import add_song, analyse_song
+from pocketmagpie.sound import library
 from pocketmagpie.state import (
     Busy,
     StepStatus,
@@ -38,6 +39,7 @@ from pocketmagpie.state import (
     open_folder,
     recorded,
     request_tool,
+    tilde,
     tool_requests,
 )
 from pocketmagpie.tools import open_in_chrome
@@ -645,7 +647,7 @@ def build(
     """Make exactly the edit that is given. Without one, print the current edit.
 
     Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in
-    dB of its own sound. A sound is {sound, at, volume, fade_in, fade_out, length}, from
+    dB of its own sound, which drafts read from the original file. A sound is {sound, at, volume, fade_in, fade_out, length}, from
     `pmag sounds`.
     """
     folder = active_folder()
@@ -1165,7 +1167,7 @@ def add_lut(
 ) -> None:
     """Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused."""
     made = colour.add_lut(file.absolute(), kind, name)
-    shown = colour._tilde(made)
+    shown = tilde(made)
     if as_json:
         _print_json({"kind": kind, "name": made.stem, "file": shown})
         return
@@ -1194,7 +1196,7 @@ def list_sounds(as_json: Json = False) -> None:
 
 
 def _print_sounds(as_json: bool) -> None:
-    rows = sound.list_sounds()
+    rows = library.list_sounds()
     if as_json:
         _print_json({"sounds": rows})
         return
@@ -1212,9 +1214,9 @@ def add_sound(
     as_json: Json = False,
 ) -> None:
     """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused."""
-    made = sound.add_sound(file.absolute(), name)
+    made = library.add_sound(file.absolute(), name)
     if as_json:
-        _print_json({"name": made.stem, "file": f"~/{made.relative_to(Path.home())}"})
+        _print_json({"name": made.stem, "file": tilde(made)})
         return
     typer.echo(f"Added {made.stem}. To use it: pmag build, with sounds: [{{...}}]")
 

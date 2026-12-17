@@ -106,7 +106,7 @@ Cut the reel: choose a shot for each part of the song.
 
 ### pmag build
 
-Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in dB of its own sound. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`.
+Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`.
 
 - `<outing>` (str, required)
 - `<edit>` (str): The whole edit.

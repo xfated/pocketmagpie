@@ -1,18 +1,21 @@
 import json
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from test_render import build, cut, ffmpeg, make_trip, pmag
+from helpers import build, cut, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import pipeline, sound
+from pocketmagpie import edit, pipeline
+from pocketmagpie.analyse import Scores, Shot, Shots, load_shots
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.outings import load_outings
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_step
+from pocketmagpie.sound import Placed, library, mix
 from pocketmagpie.state import UserError, fingerprint, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -126,10 +129,11 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
 
 def test_a_sound_is_cut_at_the_end_of_the_reel_and_left_out_after_it(home, tmp_path):
     path = tone(tmp_path / "long.wav", seconds=2)
-    sound.add_sound(path, "long")
+    library.add_sound(path, "long")
     warnings = []
-    uses = [sound.Placed(sound="long", at=at) for at in (1, 2.5, 3)]
-    voices = sound.effect_voices(uses, 3, warnings)
+    uses = [Placed(sound="long", at=at) for at in (1, 2.5, 3)]
+    reel = mix.Reel(None, tmp_path, {}, [], 3)
+    voices = mix.effect_voices(SimpleNamespace(sounds=uses), reel, warnings)
     assert len(voices.chains) == 2
     assert [text.removesuffix(".") for text in warnings] == [
         "Sound 2, long is cut short at 3.00 s",
@@ -178,4 +182,78 @@ def test_a_sound_is_added_only_when_ffmpeg_reads_it_as_sound(home, tmp_path):
     [row] = listed["sounds"]
     assert (row["name"], row["length"]) == ("good_hit", pytest.approx(0.2, abs=0.02))
     with pytest.raises(UserError, match="no sound called x"):
-        sound.check_sound("x")
+        library.check_sound("x")
+
+
+def beep_file(path, at=2, seconds=6):
+    expression = f"if(between(t,{at},{at + 0.1}),sin(2*PI*1000*t),0)"
+    ffmpeg(
+        "-y", "-f", "lavfi", "-i", f"aevalsrc='{expression}':s=44100:d={seconds}", path
+    )
+    return path
+
+
+def beep_time(raw: bytes) -> float:
+    energy = np.frombuffer(raw, np.float32).astype(np.float64) ** 2
+    return float(np.sum(energy * np.arange(len(energy))) / np.sum(energy)) / RATE
+
+
+@pytest.mark.parametrize(
+    ("speed", "tolerance"),
+    [(1, 0.01), (2, 0.01), (0.75, 0.01), (0.5, 0.01), (0.25, 0.02), (0.125, 0.02)],
+)
+def test_the_sound_of_a_shot_lands_when_its_picture_does(tmp_path, speed, tolerance):
+    lands_when_its_picture_does(tmp_path, speed, tolerance)
+
+
+def lands_when_its_picture_does(tmp_path, speed, tolerance):
+    source, start, first = beep_file(tmp_path / "beep.wav"), 1, 0.5
+    end = first + 3 / speed
+    inputs, chain = mix.clip_voice(source, 44100, start, speed, first, end, 0)
+    raw = run_tool(
+        "ffmpeg", *inputs, "-af", chain, "-ac", "1", "-ar", str(RATE), "-f", "f32le"
+    )
+    expected = first + (2.05 - start) / speed
+    assert beep_time(raw) == pytest.approx(expected, abs=tolerance)
+
+
+def test_a_clip_at_normal_speed_has_no_time_stretch():
+    _, chain = mix.clip_voice(Path("/x/a.wav"), 44100, 0, 1, 0, 1, 0)
+    assert "atempo" not in chain
+
+
+def test_loud_voices_never_go_over_the_limit_and_the_mix_fades_out(tmp_path):
+    loud = tmp_path / "loud.wav"
+    ffmpeg("-y", "-f", "lavfi", "-i", "sine=f=300:d=1", "-af", "volume=0dB", loud)
+    voices = mix.Voices(
+        [*("-i", loud), *("-i", loud)],
+        ["anull", "anull"],
+        ["a", "b"],
+    )
+    raw = run_tool(
+        "ffmpeg",
+        *voices.inputs,
+        *voices.filters(1, 0),
+        *("-map", voices.output(0), "-ar", str(RATE), "-ac", "1", "-f", "f32le"),
+    )
+    samples = np.frombuffer(raw, np.float32)
+    assert np.abs(samples).max() <= 10 ** (mix.PEAK_LIMIT_DECIBELS / 20) + 0.01
+    assert np.abs(samples[-8:]).max() < 0.05
+
+
+def test_a_swapped_shot_keeps_its_sound_level(folder, monkeypatch):
+    build(folder, monkeypatch)
+    plan = {"clips": [{"clip": "c001", "in": 1, "until": 1.1, "sound": -9}]}
+    pmag("build", json.dumps(plan))
+    [outing] = load_outings(folder).outings
+    found = load_shots(folder, outing)
+    scores = Scores(steadiness=1, sharpness=1, exposure=1, motion=0)
+    other = Shot(
+        id="x1", file=list(found.lengths)[1], scores=scores, total=1, **{"in": 0}, out=1
+    )
+    Shots(shots=[other], lengths=found.lengths).save(
+        folder.state / "outings/day/shots.json"
+    )
+    swapped = edit.swap(folder, outing, 1, "x1")
+    assert swapped.clips[0].shot == "x1"
+    assert swapped.clips[0].sound == -9

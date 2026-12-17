@@ -2,6 +2,7 @@ import fcntl
 import hashlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -70,6 +71,10 @@ def refuse_links(path: Path) -> None:
             raise UserError(f"{parent} is a link. Fix: remove the link.")
 
 
+def tilde(path: Path) -> str:
+    return f"~/{path.relative_to(Path.home())}"
+
+
 def refuse_devices(path: Path) -> None:
     """Refuse a link to a device such as /dev/zero, which never ends."""
     if path.exists() and not path.is_file():
@@ -111,6 +116,25 @@ def replace_file(path: Path, content: bytes) -> None:
             raise
     if changed and path.parent.name not in ("stamps", "features"):
         note_change(path)
+
+
+def add_own_file(source: Path, target: Path) -> None:
+    refuse_links(target)
+    refuse_devices(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with (
+        source.open("rb") as read,
+        tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as file,
+    ):
+        try:
+            shutil.copyfileobj(read, file)
+            file.flush()
+            os.fsync(file.fileno())
+            os.replace(file.name, target)
+        except BaseException:
+            with suppress(OSError):
+                os.unlink(file.name)
+            raise
 
 
 # Refused unread so a wrong file can't fill memory. Real ones are tens of MB at most.
