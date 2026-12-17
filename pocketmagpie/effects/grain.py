@@ -8,17 +8,25 @@ from pocketmagpie.effects.base import (
     covered_frames,
     effect,
     enabled_on,
+    just_before_each_frame,
+    on_reel_time,
+    over_the_shot,
     shown_frames,
 )
 
 NOISE_STRENGTH = 100
-FINE_TIME_BASE = "settb=AVTB"
+SEED_STEP = 7919
+MAX_SEED = 2**31
 GrainSize = Annotated[float, Field(ge=0.0005, le=0.01)]
 
 
 def _plane_size(on: Canvas, size: float) -> tuple[int, int]:
     rows = max(1, round(1 / size))
     return max(1, round(rows * on.width / on.height)), rows
+
+
+def _noise_seed(seed: int, first_frame: int) -> int:
+    return (seed + first_frame * SEED_STEP) % MAX_SEED
 
 
 @effect(
@@ -41,18 +49,16 @@ def grain(
     if not shown:
         return "null"
     width, height = _plane_size(on, size)
-    just_before_each_frame = 0.01 / on.fps
     # ffmpeg 6.1 `noise` ignores c0_seed and only takes all_seed; luma alone gives grey grain
     noise = (
-        f"color=c=gray:s={width}x{height}:r={on.fps},format=yuv444p"
-        f",noise=alls={NOISE_STRENGTH}:allf=t+u:all_seed={seed}"
+        f"color=c=gray:s={width}x{height}:r={on.fps},format=yuvj444p"
+        f",noise=alls={NOISE_STRENGTH}:allf=t+u:all_seed={_noise_seed(seed, shown.start)}"
         f"{'' if colour else ',extractplanes=y'},format=gbrp"
         f",scale={on.width}:{on.height}:flags=bilinear"
-        f",{FINE_TIME_BASE},setpts=(N+{shown.start})/{on.fps}/TB"
-        f"-{just_before_each_frame:.9f}/TB[grain]"
+        f",{on_reel_time(on, shown)},{just_before_each_frame(on)}"
     )
     mix = (
         f"blend=all_mode=overlay:all_opacity={amount:.6f}:shortest=1:eof_action=pass"
         f":{enabled_on(covered_frames(on), on.fps)}"
     )
-    return f"null[shot];{noise};[shot][grain]{mix}"
+    return over_the_shot(noise, "grain", mix)

@@ -9,6 +9,7 @@ from pocketmagpie.song import Beats
 from pocketmagpie.state import Seconds, State
 from pocketmagpie.toolkit import Registry
 
+FINE_TIME_BASE = "settb=AVTB"
 Colour = Annotated[str, Field(pattern="^(black|white|#[0-9a-fA-F]{6})$")]
 Fraction = Annotated[float, Field(ge=0, le=1)]
 KeyedFraction = Annotated[float | list[Key], UNIT]
@@ -95,3 +96,15 @@ def shown_frames(on: Canvas) -> range:
     first = max(covered.start, on.shot_first_frame)
     stop = min(covered.stop, on.shot_first_frame + on.shot_frames)
     return range(first, max(first, stop))
+
+
+def on_reel_time(on: Canvas, shown: range) -> str:
+    return f"{FINE_TIME_BASE},setpts=(N+{shown.start})/{on.fps}/TB"
+
+
+def just_before_each_frame(on: Canvas) -> str:
+    return f"setpts=PTS-{0.01 / on.fps:.9f}/TB"
+
+
+def over_the_shot(layer: str, label: str, mix: str) -> str:
+    return f"null[shot];{layer}[{label}];[shot][{label}]{mix}"

@@ -9,13 +9,15 @@ from pocketmagpie.effects.base import (
     covered_frames,
     effect,
     enabled_on,
+    just_before_each_frame,
+    on_reel_time,
+    over_the_shot,
     shown_frames,
 )
 from pocketmagpie.keys import UNIT, Key, Keyed, expression
 
 SIZE = Keyed(0.05, 3)
 PLANE_ROWS = 48
-FINE_TIME_BASE = "settb=AVTB"
 NAMED_COLOURS = {"black": "#000000", "white": "#ffffff"}
 X_VARIABLE, Y_VARIABLE, SIZE_VARIABLE, STRENGTH_VARIABLE, GLOW_VARIABLE = range(4, 9)
 
@@ -72,7 +74,6 @@ def light_leak(
     if not shown:
         return "null"
     plane_width = max(1, round(PLANE_ROWS * on.width / on.height))
-    just_before_each_frame = 0.01 / on.fps
     glow = _glow(on, plane_width, {"x": x, "y": y, "size": size, "strength": strength})
     red, green, blue = _channels(colour)
     light = ":".join(
@@ -81,10 +82,10 @@ def light_leak(
     )
     plane = (
         f"color=c=black:s={plane_width}x{PLANE_ROWS}:r={on.fps},format=gbrp"
-        f",{FINE_TIME_BASE},setpts=(N+{shown.start})/{on.fps}/TB"
+        f",{on_reel_time(on, shown)}"
         f",geq={light}"
         f",scale={on.width}:{on.height}:flags=bilinear"
-        f",setpts=PTS-{just_before_each_frame:.9f}/TB[glow]"
+        f",{just_before_each_frame(on)}"
     )
     mix = f"blend=all_mode=screen:shortest=1:eof_action=pass:{enabled_on(covered_frames(on), on.fps)}"
-    return f"null[shot];{plane};[shot][glow]{mix}"
+    return over_the_shot(plane, "glow", mix)

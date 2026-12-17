@@ -1,3 +1,6 @@
+import itertools
+from functools import partial
+
 import numpy as np
 import pytest
 from contracts import checks
@@ -11,8 +14,7 @@ SAME_WITHIN = 0.15
 CHANNELS_APART = 5
 
 
-def grain_frames(edge: int, **settings) -> np.ndarray:
-    return look_frames("grain", edge, **settings)
+grain_frames = partial(look_frames, "grain")
 
 
 def neighbour_correlation(frame: np.ndarray) -> float:
@@ -59,3 +61,16 @@ def test_every_covered_frame_has_grain(library):
     plain = checks.run_effect("null")
     for frame in effects.covered_frames(on):
         assert np.abs(changed[frame] - plain[frame]).max() > checks.ROUNDING
+
+
+def test_each_stretch_of_a_shot_starts_with_different_grain():
+    starts = [grain_frames(256, amount=0.8, frames=1, first=n)[0] for n in (0, 12, 24)]
+    assert all((a != b).any() for a, b in itertools.combinations(starts, 2))
+    again = grain_frames(256, amount=0.8, frames=1, first=12)[0]
+    assert (again == starts[1]).all()
+
+
+@pytest.mark.parametrize("colour", [False, True])
+def test_grain_does_not_darken_the_picture(colour):
+    frames = grain_frames(256, amount=0.9, colour=colour)
+    assert abs(frames.mean() - 128) < 1
