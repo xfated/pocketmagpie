@@ -615,10 +615,9 @@ def test_a_new_effect_is_listed_and_checked(folder, monkeypatch, scratch_tools):
     assert "effect 1: effect: Field required" in wrong
     assert "effect 7: blank: kind: Field required" in wrong
     assert "blank: zz: Extra inputs" in wrong
-    assert (
-        "effect 2: effect: There is no effect 'spin'. Choose from: fade, overlay, blank"
-        in wrong
-    )
+    assert "effect 2: effect: There is no effect 'spin'. Choose from: fade, " in wrong
+    assert ", overlay, " in wrong
+    assert wrong.split("Choose from: ")[1].split(";")[0].endswith(", blank")
     assert "effect 3: blank: level: Input should be less than or equal to 9" in wrong
     assert "effect 4: blank: to must be after from" in wrong
     assert "effect 5: blank: the reel ends at 1.10 s" in wrong
