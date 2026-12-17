@@ -22,16 +22,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Start Chrome once while the other steps run
+        # On a fresh runner the first start of Chrome takes 8-17 s and the next under 1 s.
+        run: nohup google-chrome --headless=new --disable-gpu --dump-dom about:blank > /dev/null 2>&1 &
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           version: "0.13.13" # DEPENDENCIES.md says how to update it.
           checksum: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
-      - name: Probe a cold Chrome start
-        run: |
-          nproc; which google-chrome; google-chrome --version
-          time google-chrome --headless=new --disable-gpu --dump-dom about:blank > /dev/null
-          time google-chrome --headless=new --disable-gpu --dump-dom about:blank > /dev/null
       - name: Install exactly what uv.lock lists
         run: uv sync --locked
       - name: Check every locked package for known vulnerabilities
@@ -40,4 +38,4 @@ jobs:
         run: uv run --no-sync pre-commit run --all-files
       - name: Install ffmpeg and exiftool for the media tests
         run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg libimage-exiftool-perl
-      - run: uv run --no-sync pytest -q --durations=40
+      - run: uv run --no-sync pytest -q --durations=10
