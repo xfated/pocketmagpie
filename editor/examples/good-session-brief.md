@@ -66,13 +66,13 @@ pmag moments add c021 --start 150 --end 158 --tags laughing --people Jun "Jun te
 > 1. **Candlelight** (my pick, cinematic). Slow warm details for 12 s, the room filling,
 >    then the cake on the drop, ending on Mia laughing. Follows the teaser's shape.
 >
-> | # | Clip and time | What we see | Why | Until |
+> | # | Clip and time | What we see | Why | Tools |
 > | -- | -- | -- | -- | -- |
-> | 1 | c004 2.0–5.0 s | Candles being lit, close | The hook: warm, quiet | 4b |
-> | 2 | c009 1.0–4.0 s | Hands setting the table | Builds the room | 8b |
+> | 1 | c004 2.0–5.0 s | Candles being lit, close | The hook: warm, quiet | fade |
+> | 2 | c009 1.0–4.0 s | Hands setting the table | Builds the room | |
 > | ... | | | | |
-> | 11 | m1 c021 96–100 s | Mia blows out the candles | The peak, on the drop | 64b |
-> | 12 | m1 c021 100–104 s | Mia laughing, held | The landing | 72b |
+> | 11 | m1 c021 96–100 s | Mia blows out the candles | The peak, on the drop | |
+> | 12 | m1 c021 100–104 s | Mia laughing, held | The landing | |
 >
 > 2. **The table** (creative reel). Starts on the loudest laugh, cuts on every beat between
 >    faces, and slows only for the cake. Uses c021 three times, at different moments.
@@ -83,4 +83,13 @@ pmag moments add c021 --start 150 --end 158 --tags laughing --people Jun "Jun te
 
 **User:** 1, but put Jun's story before the cake.
 
-Claude moves that shot in the storyboard, says so in one line, and follows build-edit.
+**Claude** saves each idea, such as the first, and reads the sheet of each once:
+
+```
+pmag pitch add '{"title": "Candlelight", "idea": "...", "storyboard": [...]}' --json
+```
+
+The sheet shows twelve stills, numbered, each with its clip and time, and each one is what its
+line says. The three are pitches 1, 2 and 3. The user's answer becomes a new pitch, 4, with
+`"mixes": [1]` and Jun's story before the cake. Claude says so in one line, runs
+`pmag pitch choose 4`, and follows build-edit, which starts with `pmag pitch show 4 --json`.

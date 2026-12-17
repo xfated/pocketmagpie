@@ -25,14 +25,22 @@ from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
 from pocketmagpie.pictures import list_pictures
 from pocketmagpie.pictures import pictures as pictures_library
+from pocketmagpie.pitches import (
+    add_pitch,
+    choose_pitch,
+    pitch_rows,
+    send_back,
+    show_pitch,
+)
+from pocketmagpie.pitches import pitches as kept_pitches
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
 from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.render import Rendered, planned_sizes
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.scan import scan as scan_files
+from pocketmagpie.sheets import MAX_STILLS, draft_sheet, frame_sheet
 from pocketmagpie.sheets import contact_sheet as make_sheet
-from pocketmagpie.sheets import draft_sheet, frame_sheet
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.sound import library
 from pocketmagpie.state import (
@@ -57,6 +65,11 @@ _KNOWN = {
     "notes",
     "brief",
     "moments",
+    "pitch",
+    "show",
+    "choose",
+    "back",
+    "--why",
     "set",
     "add",
     "remove",
@@ -81,8 +94,9 @@ _KNOWN = {
     "--avoid",
 }
 
-_PRIVATE = {"notes", "brief", "moments"}
+_PRIVATE = {"notes", "brief", "moments", "pitch"}
 _TAKES_TEXT = {
+    "--why",
     "--tags",
     "--tag",
     "--people",
@@ -110,9 +124,15 @@ def _logged(args: list[str], commands: list[str]) -> str:
     if not _redacts(args, commands):
         return shlex.join(args)
     kept: list[str] = []
-    for previous, arg in zip(["", *args], args):
-        if (arg in _KNOWN and previous not in _TAKES_TEXT) or re.fullmatch(
-            r"[cm]\d+", arg
+    for before, previous, arg in zip(["", "", *args], ["", *args], args):
+        if (
+            (arg in _KNOWN and previous not in _TAKES_TEXT)
+            or re.fullmatch(r"[cm]\d+", arg)
+            or (
+                re.fullmatch(r"\d+", arg)
+                and before == "pitch"
+                and previous in {"show", "choose", "back"}
+            )
         ):
             kept.append(arg)
         elif "<text>" not in kept:
@@ -133,6 +153,8 @@ def _usage(args: list[str]) -> str:
             "That isn't `brief` or `brief set --<field> <text>`. Fix: quote the text, "
             "and put = between a field and text that starts with -"
         )
+    if group == "pitch":
+        return "That isn't a pitch command. Fix: pmag pitch --help, and quote the JSON"
     return (
         "That isn't `notes [list]` or `notes set <clip> <text>`. "
         "Fix: quote the text, and put -- before text that starts with -"
@@ -198,6 +220,10 @@ moments = typer.Typer(
     help="Timed, tagged moments in clips, to find and use in an edit.",
 )
 app.add_typer(moments, name="moments")
+pitches = typer.Typer(
+    cls=ListByDefault, help="Ideas for the video, each with a storyboard."
+)
+app.add_typer(pitches, name="pitch")
 edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
 app.add_typer(edits, name="edit")
 
@@ -1206,7 +1232,9 @@ def frames(
     end: Annotated[
         float | None, typer.Option(min=0, help="Stop here, not at the end.")
     ] = None,
-    count: Annotated[int, typer.Option(min=1, max=48, help="How many stills.")] = 12,
+    count: Annotated[
+        int, typer.Option(min=1, max=MAX_STILLS, help="How many stills.")
+    ] = 12,
     as_json: Json = False,
 ) -> None:
     """Make one picture of stills of a clip or of the draft, each with its time.
@@ -1556,6 +1584,105 @@ def remove_clip_moments(
     else:
         for id in removed:
             typer.echo(f"Removed {id}.")
+
+
+@pitches.command("list")
+def list_pitches(as_json: Json = False) -> None:
+    """Show every kept pitch, oldest first, with its state."""
+    rows = kept_pitches(active_folder())
+    if as_json:
+        _print_json(pitch_rows(rows))
+        return
+    for each in rows:
+        label = str(each.id)
+        if each.state != "open":
+            label += f" ({each.state.replace('_', ' ')})"
+        typer.echo(
+            f"{label} {each.title}, {each.length:g} s, {len(each.storyboard)} shots"
+        )
+
+
+@pitches.command("add")
+def add_a_pitch(
+    text: Annotated[str, typer.Argument(help="The pitch, as JSON.")],
+    as_json: Json = False,
+) -> None:
+    """Check an idea and keep it with its storyboard sheet: one still per shot.
+
+    The JSON has title, idea, shape (the kind of pacing, in words), length (seconds),
+    formats (names such as reels_vertical), song (the part of the song, if any), look,
+    left_out, unsure, needs, mixes (ids of the pitches it mixes) and storyboard. A shot
+    in the storyboard is {clip, start, end, still, see, why, text, tools}: start, end
+    and still are seconds in the clip, and tools are names from pmag effects and pmag
+    transitions. What no tool does goes in needs, as {what, shots}, with the numbers of
+    the shots, from 1, that need it. A pitch is never edited: a changed idea is a new
+    pitch. A JSON that starts with `-` goes after `--`.
+    """
+    made, sheet = add_pitch(active_folder(), text)
+    if as_json:
+        _print_json(
+            {
+                "id": made.id,
+                "file": str(sheet),
+                "shots": len(made.storyboard),
+                "needs": [need.model_dump() for need in made.needs],
+                "state": made.state,
+            }
+        )
+        return
+    needs = len(made.needs)
+    typer.echo(
+        f"Pitch {made.id}: {len(made.storyboard)} shots, {needs} need"
+        f"{'' if needs == 1 else 's'}."
+    )
+    typer.echo(sheet)
+
+
+@pitches.command("show")
+def show_a_pitch(
+    id_: Annotated[int, typer.Argument(help="The pitch.")],
+    as_json: Json = False,
+) -> None:
+    """Show the whole pitch, its shots by number, and its storyboard sheet."""
+    found, sheet = show_pitch(active_folder(), id_)
+    if as_json:
+        _print_json(found.model_dump(mode="json") | {"file": str(sheet)})
+        return
+    typer.echo(sheet)
+    for place, shot in enumerate(found.storyboard, 1):
+        typer.echo(
+            f"{place}  {shot.clip} {shot.start:g}-{shot.end:g} s  {shot.see}. {shot.why}"
+        )
+    for need in found.needs:
+        shots = ", ".join(map(str, need.shots)) or "all"
+        typer.echo(f"Needs: {need.what} (shots: {shots})")
+
+
+@pitches.command("choose")
+def choose_a_pitch(
+    id_: Annotated[int, typer.Argument(help="The pitch.")],
+    as_json: Json = False,
+) -> None:
+    """Mark the pitch that the owner chose. Only one is chosen at a time."""
+    made = choose_pitch(active_folder(), id_)
+    if as_json:
+        _print_json({"id": made.id, "state": made.state})
+    else:
+        typer.echo(f"Pitch {made.id} is chosen.")
+
+
+@pitches.command("back")
+def send_a_pitch_back(
+    id_: Annotated[int, typer.Argument(help="The pitch.")],
+    why: Annotated[str | None, typer.Option("--why", help="The owner's words.")] = None,
+    as_json: Json = False,
+) -> None:
+    """Mark the pitch as sent back, with the owner's words."""
+    made = send_back(active_folder(), id_, why)
+    if as_json:
+        _print_json({"id": made.id, "state": made.state})
+    else:
+        typer.echo(f"Pitch {made.id} is sent back.")
 
 
 @models.command()

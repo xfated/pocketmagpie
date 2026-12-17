@@ -235,3 +235,14 @@ def test_a_brief_that_breaks_a_rule_is_refused_and_nothing_is_saved(
     for a in activities(folder):
         assert "Cliffs" not in a.command + a.result
     assert not (folder.state / "brief.json").exists()
+
+
+def test_pitch_ids_are_logged_and_free_text_is_not(folder):
+    pmag("pitch", "show", "3", "--json")
+    pmag("pitch", "back", "3", "--why", "41 24")
+    pmag("notes", "set", "c001", "--", "7")
+    assert [a.command for a in activities(folder)] == [
+        "pitch show 3 --json",
+        "pitch back 3 --why <text>",
+        "notes set c001 -- <text>",
+    ]
