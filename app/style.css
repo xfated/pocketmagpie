@@ -19,6 +19,19 @@
   --text-m: 0.9375rem;
   --text-l: 1.0625rem;
   --text-xl: 1.375rem;
+  --text-xs: 0.6875rem;
+
+  --weight-medium: 500;
+  --weight-semi: 600;
+  --weight-heading: 650;
+  --weight-bold: 700;
+
+  --tracking-tight: -0.01em;
+  --tracking-caps: 0.06em;
+
+  --control: 32px;
+  --control-s: 28px;
+  --fast: 120ms;
 
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
@@ -37,8 +50,10 @@
   --good: light-dark(#17704a, #6fd09a);
   --warn: light-dark(#8a5a00, #f0b95a);
   --bad: light-dark(#b3261e, #ff8f86);
-  --shadow: light-dark(0 1px 2px rgb(20 20 10 / 6%), 0 1px 2px rgb(0 0 0 / 40%));
+  --video-back: #000;
+  --shadow: 0 1px 2px light-dark(rgb(20 20 10 / 6%), rgb(0 0 0 / 40%));
   --focus: 0 0 0 2px var(--back), 0 0 0 4px var(--accent);
+  --focus-inset: inset 0 0 0 2px var(--back), inset 0 0 0 4px var(--accent);
 
   font: var(--text-m) / 1.5 var(--font);
   color: var(--text);
@@ -62,27 +77,27 @@ body {
 h1,
 h2,
 h3 {
-  letter-spacing: -0.01em;
+  letter-spacing: var(--tracking-tight);
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
 h1 {
   font-size: var(--text-l);
-  font-weight: 650;
+  font-weight: var(--weight-heading);
   margin: 0;
   white-space: nowrap;
 }
 
 h2 {
   font-size: var(--text-l);
-  font-weight: 600;
+  font-weight: var(--weight-semi);
   margin: 0;
 }
 
 h3 {
   font-size: var(--text-m);
-  font-weight: 600;
+  font-weight: var(--weight-semi);
   margin: var(--space-5) 0 var(--space-2);
 }
 
@@ -131,22 +146,27 @@ input:not([type="checkbox"]) {
   background: var(--raised);
   border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  color: var(--text);
   box-sizing: border-box;
-  min-height: 32px;
+  color: var(--text);
+  min-height: var(--control);
   padding: var(--space-1) var(--space-3);
+}
+
+input:not([type="checkbox"]),
+select {
+  background: var(--sunken);
 }
 
 button,
 select {
   transition:
-    background-color 120ms,
-    border-color 120ms;
+    background-color var(--fast),
+    border-color var(--fast);
 }
 
 button {
   cursor: pointer;
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 
 button:hover:not(:disabled),
@@ -167,7 +187,7 @@ button.main {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
-  font-weight: 600;
+  font-weight: var(--weight-semi);
 }
 
 button.main:hover:not(:disabled) {
@@ -179,7 +199,7 @@ button.link {
   background: none;
   border: 0;
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--weight-semi);
   min-height: 0;
   padding: 0;
   text-align: left;
@@ -188,11 +208,6 @@ button.link {
 button.link:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-
-input:not([type="checkbox"]),
-select {
-  background: var(--sunken);
 }
 
 input[type="checkbox"] {
@@ -232,7 +247,7 @@ header,
 
 .heading h2 {
   font-size: var(--text-xl);
-  font-weight: 650;
+  font-weight: var(--weight-heading);
 }
 
 .heading .quiet {
@@ -249,6 +264,7 @@ header,
 }
 
 .path {
+  font-size: var(--text-s);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -270,10 +286,12 @@ nav {
 nav a {
   border-radius: var(--radius-s);
   color: var(--quiet);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   padding: var(--space-1) var(--space-3);
   text-decoration: none;
-  transition: color 120ms, background-color 120ms;
+  transition:
+    color var(--fast),
+    background-color var(--fast);
 }
 
 nav a:hover {
@@ -288,14 +306,12 @@ nav a[aria-current] {
 
 #folder {
   flex: 1 1 10rem;
-  font-size: var(--text-s);
   text-align: right;
 }
 
 #message {
   background: var(--back);
   margin: 0;
-  min-height: 1.5em;
   overflow-wrap: anywhere;
   padding: var(--space-3) 0;
   position: sticky;
@@ -304,7 +320,7 @@ nav a[aria-current] {
 }
 
 #message:empty {
-  visibility: hidden;
+  display: none;
 }
 
 main {
@@ -327,11 +343,6 @@ main {
   margin-bottom: 0;
 }
 
-#welcome h2 {
-  font-size: var(--text-xl);
-  margin-bottom: var(--space-2);
-}
-
 #others > details,
 #groups > details {
   padding: var(--space-3) var(--space-5);
@@ -339,12 +350,16 @@ main {
 
 summary {
   cursor: pointer;
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   padding: var(--space-1) 0;
 }
 
-summary:focus-visible {
-  box-shadow: var(--focus);
+#welcome h2,
+#saved h2,
+#decide h2 {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-heading);
+  margin-bottom: var(--space-3);
 }
 
 details[open] > summary {
@@ -357,22 +372,18 @@ details[open] > summary {
   justify-content: space-between;
 }
 
-.request h2 {
-  font-size: var(--text-l);
-}
-
 #next > p {
   color: var(--quiet);
   margin: 0 0 var(--space-4);
 }
 
 #recent h2 {
+  color: var(--quiet);
   font-size: var(--text-s);
-  letter-spacing: 0.06em;
+  font-weight: var(--weight-semi);
+  letter-spacing: var(--tracking-caps);
   margin-top: var(--space-6);
   text-transform: uppercase;
-  color: var(--quiet);
-  font-weight: 600;
 }
 
 #recent ul {
@@ -391,10 +402,6 @@ details[open] > summary {
   padding: var(--space-3) var(--space-4);
 }
 
-#recent .path {
-  font-size: var(--text-s);
-}
-
 /* Outing steps */
 .steps {
   display: grid;
@@ -406,22 +413,26 @@ details[open] > summary {
 }
 
 .steps li {
+  align-items: baseline;
   border-top: 3px solid var(--line);
   color: var(--quiet);
+  display: flex;
+  flex-wrap: wrap;
   font-size: var(--text-s);
   padding-top: var(--space-2);
 }
 
 .steps b {
   color: var(--text);
-  display: block;
+  flex: 0 0 100%;
   font-size: var(--text-m);
-  font-weight: 600;
+  font-weight: var(--weight-semi);
+  order: -1;
 }
 
 .steps li::before {
   display: inline-block;
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   margin-right: var(--space-1);
 }
 
@@ -454,17 +465,6 @@ details[open] > summary {
 
 .steps li:not(.ready, .stale, .failed)::before {
   content: "\00b7" / "";
-}
-
-.steps li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-}
-
-.steps b {
-  flex: 0 0 100%;
-  order: -1;
 }
 
 .work {
@@ -534,18 +534,13 @@ dd {
   min-width: 3.4rem;
 }
 
-#decide h2 {
-  font-size: var(--text-xl);
-  margin-bottom: var(--space-3);
-}
-
 #decide .tools {
   justify-content: flex-end;
   margin-top: var(--space-4);
 }
 
 #player video {
-  background: black;
+  background: var(--video-back);
   border-radius: var(--radius-m);
   display: block;
   margin-bottom: var(--space-3);
@@ -581,8 +576,8 @@ th {
   background: var(--raised);
   color: var(--quiet);
   font-size: var(--text-s);
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-weight: var(--weight-semi);
+  letter-spacing: var(--tracking-caps);
   padding-block: var(--space-2);
 }
 
@@ -612,10 +607,7 @@ td .quiet {
   overflow-wrap: anywhere;
 }
 
-td:last-child {
-  font-size: var(--text-s);
-}
-
+td:last-child,
 .heading label {
   font-size: var(--text-s);
 }
@@ -626,7 +618,7 @@ td:last-child {
   border-radius: var(--radius-pill);
   color: var(--quiet);
   font-size: var(--text-s);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   padding: 1px var(--space-3);
   white-space: nowrap;
 }
@@ -675,6 +667,10 @@ td:last-child {
   align-items: center;
 }
 
+#groups .heading select {
+  max-width: 16rem;
+}
+
 .cards {
   display: grid;
   gap: var(--space-4);
@@ -685,10 +681,6 @@ td:last-child {
 article {
   font-size: var(--text-s);
   min-width: 0;
-}
-
-article > .path {
-  font-size: var(--text-s);
 }
 
 .picture {
@@ -716,7 +708,7 @@ button.picture:hover:not(:disabled) {
 
 .picture img {
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   width: 100%;
 }
 
@@ -730,7 +722,7 @@ button.picture:hover:not(:disabled) {
 .actions button,
 .actions select {
   font-size: var(--text-s);
-  min-height: 28px;
+  min-height: var(--control-s);
   padding: 2px var(--space-2);
 }
 
@@ -757,7 +749,6 @@ button.picture:hover:not(:disabled) {
 
 .videos .path {
   flex: 1;
-  font-size: var(--text-s);
   min-width: 8rem;
 }
 
@@ -799,12 +790,6 @@ button.picture:hover:not(:disabled) {
   justify-self: start;
 }
 
-#saved h2 {
-  font-size: var(--text-xl);
-  font-weight: 650;
-  margin-bottom: var(--space-3);
-}
-
 #saved dl {
   margin: 0;
 }
@@ -819,7 +804,7 @@ button.picture:hover:not(:disabled) {
 }
 
 #draft {
-  background: black;
+  background: var(--video-back);
   border-radius: var(--radius-m);
   display: block;
   height: 42vh;
@@ -848,26 +833,19 @@ button.picture:hover:not(:disabled) {
 }
 
 #clip {
-  align-items: baseline;
-  display: flex;
   flex: 1;
-  flex-wrap: wrap;
   font-size: var(--text-s);
   gap: var(--space-1) var(--space-3);
 }
 
+#clip b,
+#clip span:not(.quiet) {
+  font-family: var(--mono);
+}
+
 #clip b {
   color: var(--text);
-  font-family: var(--mono);
-  font-weight: 600;
-}
-
-#clip span {
-  font-family: var(--mono);
-}
-
-#clip .quiet {
-  font-family: var(--font);
+  font-weight: var(--weight-semi);
 }
 
 #timeline {
@@ -900,9 +878,13 @@ button.picture:hover:not(:disabled) {
   width: 100%;
 }
 
+#clips button:focus-visible {
+  box-shadow: var(--focus-inset);
+}
+
 #clips li:not(.here) img {
   opacity: 0.6;
-  transition: opacity 120ms;
+  transition: opacity var(--fast);
 }
 
 #clips li:hover img {
@@ -915,7 +897,7 @@ button.picture:hover:not(:disabled) {
 
 #clips img {
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   width: 100%;
 }
 
@@ -937,12 +919,11 @@ button.picture:hover:not(:disabled) {
 
 .bands li {
   align-content: end;
-  background: transparent;
   border-left: 1px solid var(--line);
   color: var(--quiet);
-  font-size: 0.6875rem;
+  font-size: var(--text-xs);
   height: 7.5rem;
-  letter-spacing: 0.08em;
+  letter-spacing: var(--tracking-caps);
   padding-bottom: var(--space-1);
   text-align: center;
   text-transform: uppercase;
