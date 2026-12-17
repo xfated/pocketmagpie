@@ -9,11 +9,12 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 ## Look
 
-1. Read the warnings of `pmag render --draft --json`. A transition that fell back to a cut is
-   named there.
-2. `pmag contact-sheet --draft` shows every shot once.
-3. `pmag frames --draft --start <s> --end <s> --count 6` around the opening, each transition,
-   each effect and the ending.
+1. `pmag review-pack --json` renders the draft and gives its warnings (a transition that
+   fell back to a cut is named there), the open comments, the edit with its beats, and two
+   sheets. Read both sheets: one still of each shot, and stills at the opening, each
+   transition, each effect and the ending.
+2. `pmag frames --draft --start <s> --end <s> --count 6` only where something needs a closer
+   look.
 
 ## Check
 

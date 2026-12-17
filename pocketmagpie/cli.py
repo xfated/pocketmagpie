@@ -49,6 +49,7 @@ from pocketmagpie.render import render as render_reel
 from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.sheets import MAX_STILLS, draft_sheet, frame_sheet, scene_sheet
 from pocketmagpie.sheets import contact_sheet as make_sheet
+from pocketmagpie.sheets import review_pack as make_review_pack
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.sound import library
 from pocketmagpie.sound.timeline import sound_timeline
@@ -1222,6 +1223,27 @@ def contact_sheet(
         _print_json({"file": str(path)})
     else:
         typer.echo(path)
+
+
+@app.command("review-pack")
+def review_pack_(as_json: Json = False) -> None:
+    """Render the draft and give what judging it takes in one answer.
+
+    It has the revision, length, video, warnings, a sheet with a still of each shot, a
+    sheet with stills at the start, each transition, each effect and the end, the edit
+    with its beats, and the open comments. `pmag build` prints the edit in full.
+    """
+    pack = make_review_pack(active_folder())
+    if as_json:
+        _print_json(pack.model_dump(mode="json"))
+        return
+    typer.echo(f"Revision {pack.revision}, {pack.length:.2f} s")
+    typer.echo(pack.shots_sheet)
+    typer.echo(pack.moments_sheet.file)
+    typer.echo(pack.video)
+    for warning in pack.warnings:
+        typer.echo(warning)
+    typer.echo(f"{len(pack.open_comments)} open comments")
 
 
 @app.command("request-tool")

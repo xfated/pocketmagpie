@@ -1,21 +1,28 @@
 import math
+from itertools import accumulate
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from pocketmagpie import effects
 from pocketmagpie.analyse import clip_features, load_shots
-from pocketmagpie.assemble import load_revision
+from pocketmagpie.assemble import Revision, load_revision
 from pocketmagpie.chat import share_sheet
+from pocketmagpie.comments import comments, describe
+from pocketmagpie.edit import show
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
-from pocketmagpie.render import planned_sizes, render
+from pocketmagpie.render import PlannedSize, planned_sizes, render
 from pocketmagpie.scan import File
 from pocketmagpie.scenes import Scene, clip_scenes
 from pocketmagpie.state import Folder, Seconds, State, UserError, replace_file
 from pocketmagpie.tools import run_tool
+from pocketmagpie.transitions import CUT
+from pocketmagpie.windows import split_window
 
 SHEET_PIXELS = 1200  # Claude pays for every pixel, and can't use many more.
 CAPTION_PIXELS = 20
@@ -122,14 +129,17 @@ def scene_sheet(folder: Folder, clip: str) -> SceneSheet:
     )
 
 
+class MomentsSheet(State):
+    file: str
+    times: list[float]
+
+
 def draft_sheet(
     folder: Folder, *, start: float, end: float | None, count: int
 ) -> FrameSheet:
     [video, *_] = render(folder, final=False).files
-    [size, *_] = planned_sizes(folder, final=False)
-    fps = presets(folder).formats[size.format].fps
-    cut = load_revision(folder)
-    total = round(sum(clip.length for clip in cut.clips) * fps) / fps
+    size, fps = _draft_format(folder)
+    total = _reel_length(load_revision(folder), fps)
     end = total if end is None else min(end, total)
     first, last = math.floor(start * fps + 1e-3), math.ceil(end * fps - 1e-3) - 1
     if start > end or first > last:
@@ -138,20 +148,103 @@ def draft_sheet(
             "long. Fix: change --start or --end."
         )
     frames = np.linspace(first, last, min(count, last - first + 1)).round()
-    times = [round(float(frame) / fps, 3) for frame in frames]
+    made = _draft_stills(
+        folder, Path(video), size, fps, [int(frame) for frame in frames], "draft"
+    )
+    return FrameSheet(file=made.file, length=total, times=made.times, seconds=[])
+
+
+def _draft_format(folder: Folder) -> tuple[PlannedSize, float]:
+    [size, *_] = planned_sizes(folder, final=False)
+    return size, presets(folder).formats[size.format].fps
+
+
+def _reel_length(cut: Revision, fps: float) -> Seconds:
+    return round(sum(clip.length for clip in cut.clips) * fps) / fps
+
+
+def _draft_stills(
+    folder: Folder,
+    video: Path,
+    size: PlannedSize,
+    fps: float,
+    frames: list[int],
+    name: str,
+) -> MomentsSheet:
+    times = [round(frame / fps, 3) for frame in frames]
     columns, box = _grid(len(times), size.width, size.height)
     moments = [
-        (Path(video), max(0, (frame - 0.5) / fps), f"{time:.2f}s")
+        (video, max(0, (frame - 0.5) / fps), f"{time:.2f}s")
         for frame, time in zip(frames, times, strict=True)
     ]
     path = (
         project_folder(folder)
         / "sheets"
-        / f"draft-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}.jpg"
+        / f"{name}-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}.jpg"
     )
     replace_file(path, _jpg(_sheet(moments, columns, box)))
-    return FrameSheet(
-        file=str(share_sheet(folder, path)), length=total, times=times, seconds=[]
+    return MomentsSheet(file=str(share_sheet(folder, path)), times=times)
+
+
+class ReviewPack(State):
+    revision: str
+    length: Seconds
+    video: str
+    warnings: list[str]
+    shots_sheet: str
+    moments_sheet: MomentsSheet
+    edit: dict[str, Any]
+    open_comments: list[dict[str, Any]]
+
+
+def spread_frames(frames: list[int]) -> list[int]:
+    found = sorted(set(frames))
+    if len(found) <= MAX_STILLS:
+        return found
+    kept = np.linspace(0, len(found) - 1, MAX_STILLS).round().astype(int)
+    return [found[index] for index in kept]
+
+
+def moment_frames(cut: Revision, fps: float) -> list[int]:
+    ends = list(accumulate((clip.length for clip in cut.clips), initial=0.0))
+    cuts = [round(end * fps) for end in ends]
+    total = cuts[-1]
+    wanted = [0, total - 1]
+    for clip, border in zip(cut.clips[:-1], cuts[1:-1], strict=True):
+        then = clip.then
+        if then.transition != CUT and then.length is not None:
+            joined = split_window(then, then.length, fps)
+            wanted.append(border - joined.before + joined.frames // 2)
+    for use in cut.effects:
+        shown = effects.frames_between(use.from_, min(use.to, total / fps), fps)
+        if shown:
+            wanted.append(shown.start + len(shown) // 2)
+    return spread_frames([min(max(frame, 0), total - 1) for frame in wanted])
+
+
+def review_pack(folder: Folder) -> ReviewPack:
+    rendered = render(folder, final=False)
+    cut = load_revision(folder)
+    size, fps = _draft_format(folder)
+    stills = _draft_stills(
+        folder,
+        Path(rendered.files[0]),
+        size,
+        fps,
+        moment_frames(cut, fps),
+        "review",
+    )
+    return ReviewPack(
+        revision=f"{cut.revision}{cut.alternative}",
+        length=_reel_length(cut, fps),
+        video=rendered.files[0],
+        warnings=rendered.warnings,
+        shots_sheet=str(contact_sheet(folder, top=MAX_STILLS, draft=True)),
+        moments_sheet=stills,
+        edit=show(folder),
+        open_comments=[
+            describe(folder, each) for each in comments(folder) if each.done is None
+        ],
     )
 
 

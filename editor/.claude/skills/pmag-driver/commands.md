@@ -196,6 +196,12 @@ Make one picture with a numbered thumbnail of each shot.
 - `--draft` (bool): The shots of the current draft instead.
 - `--json` (bool): Print a short JSON result.
 
+### pmag review-pack
+
+Render the draft and give what judging it takes in one answer. It has the revision, length, video, warnings, a sheet with a still of each shot, a sheet with stills at the start, each transition, each effect and the end, the edit with its beats, and the open comments. `pmag build` prints the edit in full.
+
+- `--json` (bool): Print a short JSON result.
+
 ### pmag request-tool
 
 Record a tool that doesn't exist yet, for a builder to make.
