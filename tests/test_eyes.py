@@ -60,7 +60,7 @@ def test_a_fetched_model_is_checked_against_the_pinned_hashes(
     assert eyes.pinned()
     assert eyes.fetch_model(Config(watch_model=model), engine) is None
     [(sync, first), (fetch, second)] = commands
-    assert sync[1:4] == ["sync", "--script", "--locked"]
+    assert sync[1:4] == ["sync", "--locked", "--script"]
     assert fetch[1:4] == ["run", "--script", "--locked"]
     for options in (first, second):
         assert options["online"] is True
