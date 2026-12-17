@@ -7,12 +7,29 @@ import pytest
 from helpers import ffmpeg
 from typer.testing import CliRunner
 
-from pocketmagpie import cli, colour
+from pocketmagpie import cli, colour, state
 from pocketmagpie.cli import app
 from pocketmagpie.scan import File, library, original, scan
 from pocketmagpie.state import UserError, open_folder
 
 HOSTILE = "a\x1b]0;x\x07\x1b[2J.jpg"
+
+
+def _read_all(terminal):
+    out = b""
+    while True:
+        try:
+            chunk = os.read(terminal, 4096)
+        except OSError:
+            return out
+        if not chunk:
+            return out
+        out += chunk
+
+
+@pytest.fixture
+def hostile(folder, tmp_path):
+    (folder.root / HOSTILE).symlink_to(tmp_path / "nowhere.jpg")
 
 
 @pytest.fixture
@@ -42,16 +59,14 @@ def test_original_refuses_a_link_and_a_path_outside(folder, tmp_path):
             original(folder, File(id="x", path=path, copies=[], kind="photo"))
 
 
-def test_names_reach_the_terminal_with_control_characters_escaped(folder, tmp_path):
-    (folder.root / HOSTILE).symlink_to(tmp_path / "nowhere.jpg")
+def test_names_reach_the_terminal_with_control_characters_escaped(hostile, folder):
     result = CliRunner().invoke(app, ["open", str(folder.root)])
     result = CliRunner().invoke(app, ["scan"])
     assert "\x1b" not in result.stdout and "\x07" not in result.stdout
     assert "\\x1b]0;x\\x07\\x1b[2J" in result.stdout
 
 
-def test_a_pty_gets_no_raw_escape_from_a_file_name(folder, tmp_path):
-    (folder.root / HOSTILE).symlink_to(tmp_path / "nowhere.jpg")
+def test_a_pty_gets_no_raw_escape_from_a_file_name(hostile, folder, tmp_path):
     environment = {**os.environ, "HOME": str(tmp_path / "home")}
     code = "from pocketmagpie.cli import app; app()"
     out = b""
@@ -64,18 +79,6 @@ def test_a_pty_gets_no_raw_escape_from_a_file_name(folder, tmp_path):
     assert b"link, skipped" in out
     assert b"\x1b]0;x" not in out and b"\x1b[2J" not in out
     assert b"\\x1b]0;x\\x07\\x1b[2J" in out
-
-
-def _read_all(terminal):
-    out = b""
-    while True:
-        try:
-            chunk = os.read(terminal, 4096)
-        except OSError:
-            return out
-        if not chunk:
-            return out
-        out += chunk
 
 
 def test_filters_read_a_path_with_equals_in_a_named_option(tmp_path):
@@ -104,3 +107,38 @@ def test_docs_for_editor_is_refused_for_claude_and_changes_nothing(
     assert "Fix:" in result.stderr
     assert not reference.parent.exists()
     assert json.loads(CliRunner().invoke(app, ["docs", "--json"]).stdout)["text"]
+
+
+def test_an_ordinary_path_makes_the_plain_filter_string(tmp_path):
+    path = tmp_path / "look.cube"
+    assert colour.lut_filter(path) == f"lut3d={path}"
+    assert colour.movie_filter(path) == f"movie={path}"
+
+
+def test_the_activity_log_error_escapes_control_characters(folder, monkeypatch, capsys):
+    def refuse(self, *args):
+        raise UserError(f"no {HOSTILE}")
+
+    monkeypatch.setattr(state.Folder, "state", property(refuse))
+    CliRunner().invoke(app, ["status"])
+    assert "\x1b" not in capsys.readouterr().err
+
+
+def test_docs_for_editor_works_below_a_linked_parent_and_refuses_a_linked_file(
+    tmp_path, monkeypatch
+):
+    real = tmp_path / "real"
+    (real / "repo").mkdir(parents=True)
+    (tmp_path / "home").symlink_to(real)
+    kit = tmp_path / "home/repo/editor"
+    reference = kit / "commands.md"
+    monkeypatch.setattr(cli, "ROOT", tmp_path / "home/repo")
+    monkeypatch.setattr(cli, "KIT", kit)
+    monkeypatch.setattr(cli, "REFERENCE", reference)
+    result = CliRunner().invoke(app, ["docs", "--for-editor", "--json"])
+    assert result.exit_code == 0, result.stderr
+    assert reference.stat().st_mode & 0o777 == 0o644
+    reference.unlink()
+    reference.symlink_to(tmp_path / "elsewhere.md")
+    assert CliRunner().invoke(app, ["docs", "--for-editor"]).exit_code == 1
+    assert not (tmp_path / "elsewhere.md").exists()

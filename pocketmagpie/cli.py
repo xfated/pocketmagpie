@@ -76,7 +76,7 @@ from pocketmagpie.state import (
     open_folder,
     printable,
     recorded,
-    replace_file,
+    replace_file_below,
     request_tool,
     tilde,
     tool_requests,
@@ -986,7 +986,7 @@ def docs(
         _print_json({"text": text}) if as_json else say(text)
         return
     REFERENCE.parent.mkdir(parents=True, exist_ok=True)
-    replace_file(REFERENCE, text.encode())
+    replace_file_below(REFERENCE, text.encode(), KIT)
     path = str(REFERENCE.relative_to(ROOT))
     _print_json({"path": path}) if as_json else say(f"Wrote {path}.")
 

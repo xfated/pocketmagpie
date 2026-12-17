@@ -279,11 +279,17 @@ def check_lut(folder: Folder, file: File) -> None:
 
 
 def lut_filter(path: Path) -> str:
-    return f"lut3d=file={quote(path)}"
+    return f"lut3d={_option(path, 'file')}"
 
 
 def movie_filter(path: Path) -> str:
-    return f"movie=filename={quote(path)}"
+    return f"movie={_option(path, 'filename')}"
+
+
+def _option(path: Path, name: str) -> str:
+    if re.search(r"[=:,;\[\]'\\\s%]", str(path)):
+        return f"{name}={quote(path)}"
+    return quote(path)
 
 
 def quote(path: Path) -> str:

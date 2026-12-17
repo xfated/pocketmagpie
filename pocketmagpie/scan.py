@@ -83,7 +83,7 @@ def library(folder: Folder) -> Library:
 def scan_step(folder: Folder) -> Step:
     def inputs() -> dict[str, str]:
         files = []
-        for path in folder.media():
+        for path in folder.media_and_links()[0]:
             facts = path.stat()
             name = str(path.relative_to(folder.root))
             files.append([name, facts.st_size, facts.st_mtime_ns])
@@ -110,11 +110,8 @@ def original(folder: Folder, file: File) -> Path:
 def _scan(folder: Folder) -> tuple[ScanResult, list[Path]]:
     known = {file.id: file for file in library(folder).files}
     paths: dict[str, list[str]] = {}
-    unreadable = {}
     media, links = folder.media_and_links()
-    unreadable.update(
-        {str(path.relative_to(folder.root)): "link, skipped" for path in links}
-    )
+    unreadable = {str(path.relative_to(folder.root)): "link, skipped" for path in links}
     with ThreadPoolExecutor() as pool:
         ids = {path: pool.submit(_file_id, path) for path in media}
         for path, hashing in ids.items():

@@ -69,13 +69,15 @@ def printable(text: object) -> str:
     )
 
 
-def refuse_links(path: Path) -> None:
-    """Refuse a path that a link could lead out of `.pocketmagpie`."""
+def refuse_links(path: Path, below: Path | None = None) -> None:
+    """Refuse a path that a link could lead out of `.pocketmagpie`, or out of `below`."""
     for parent in path.parents:
         if parent.name == ".pocketmagpie":
             break
         if parent.is_symlink():
             raise UserError(f"{parent} is a link. Fix: remove the link.")
+        if parent == below:
+            break
 
 
 def refuse_devices(path: Path) -> None:
@@ -101,13 +103,20 @@ def note_change(path: Path) -> None:
         log.changed[name] = datetime.now().astimezone()
 
 
-def _write_atomically(path: Path, write: Callable[[IO[bytes]], object]) -> None:
-    refuse_links(path)
+def _write_atomically(
+    path: Path,
+    write: Callable[[IO[bytes]], object],
+    below: Path | None = None,
+    mode: int | None = None,
+) -> None:
+    refuse_links(path, below)
     refuse_devices(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
         try:
             write(file)
+            if mode is not None:
+                os.fchmod(file.fileno(), mode)
             file.flush()
             os.fsync(file.fileno())
             os.replace(file.name, path)
@@ -124,6 +133,13 @@ def replace_file(path: Path, content: bytes) -> None:
     _write_atomically(path, lambda file: file.write(content))
     if changed and path.parent.name not in ("stamps", "features", "effects"):
         note_change(path)
+
+
+def replace_file_below(path: Path, content: bytes, below: Path) -> None:
+    """Like `replace_file` for a shared file: only links inside `below` are refused."""
+    if path.is_symlink():
+        raise UserError(f"{path} is a link. Fix: remove the link.")
+    _write_atomically(path, lambda file: file.write(content), below, 0o644)
 
 
 def add_own_file(source: Path, target: Path) -> None:
@@ -332,9 +348,6 @@ class Folder:
     def state(self) -> Path:
         return self.root / ".pocketmagpie"
 
-    def media(self) -> list[Path]:
-        return self.media_and_links()[0]
-
     def media_and_links(self) -> tuple[list[Path], list[Path]]:
         def stop(error: OSError) -> None:
             raise error
@@ -444,7 +457,10 @@ def recorded(command: str) -> Iterator[None]:
             try:
                 line.append(Folder(log.root).state / "activity.jsonl")
             except (UserError, OSError) as error:
-                print(f"The activity log can't be written: {error}", file=sys.stderr)
+                print(
+                    f"The activity log can't be written: {printable(error)}",
+                    file=sys.stderr,
+                )
 
 
 PATIENCE = 5.0
