@@ -223,7 +223,9 @@ pmag save-vibe my_style        # keep these settings for every folder
 **Formats and sizes.** Pick any of `landscape_4k`, `landscape_1080`, `reels_vertical`,
 `feed_portrait` and `square`, with `pmag set formats=...`. Run `pmag sizes` to see the exact
 size and framing of each video before you render. To choose which part of a wide shot a
-vertical video shows, use `pmag edit crop`.
+vertical video shows, use `pmag edit crop`. If the subject walks across a wide shot, run
+`pmag set framing.follow=true` and the crop follows it (`framing.follow_smoothing` and
+`framing.follow_speed` tune how smoothly and how fast).
 
 **Colour.** Use a built-in look (`pmag luts list`) or add your own LUT with
 `pmag luts add`. Shot in log? Tell PocketMagpie once per camera in **Details**, or with

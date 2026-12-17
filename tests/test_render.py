@@ -773,6 +773,22 @@ def square_columns(follow, folder):
     return wide, first, last
 
 
+def test_a_following_crop_also_follows_through_a_transition(moving_square):
+    pmag("set", "framing.follow=true", "framing.follow_smoothing=0")
+    plan = [
+        {
+            "clip": "c001",
+            "in": 0.5,
+            "until": 1,
+            "then": {"transition": "mix", "length": 0.3},
+        },
+        {"clip": "c001", "in": 1.5, "until": 2},
+    ]
+    pmag("build", json.dumps({"clips": plan}))
+    [video] = pmag("render", "--draft")["files"]
+    assert picture_size(video) == "288x512"
+
+
 def test_a_following_crop_keeps_a_moving_subject_in_the_middle(moving_square):
     wide, first, last = square_columns("true", moving_square)
     assert len(first) and len(last)
