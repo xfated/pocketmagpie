@@ -249,6 +249,8 @@ In its editing session, Claude works under firm rules:
 Start it with `pmag chat`. It installs Claude's editing kit in `~/.pocketmagpie/editor/` and
 opens Claude Code there. Claude Code asks once whether to trust that folder, and every `pmag`
 command is refused until you say yes.
+At the start Claude asks which model should study your clips, and it may hand them to helpers
+on that model. They have the same limits.
 
 ## Command cheat sheet
 

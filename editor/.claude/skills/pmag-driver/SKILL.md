@@ -9,12 +9,15 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 
 ## Start
 
-1. If `pmag active` shows no folder, ask the user to choose one in the app, or to run `pmag open <path>` in their own terminal. You can't.
-2. `pmag status --json` gives each step, `next`, approvals that wait and
+1. Before the brief, ask which model studies the clips: this session's model, or a cheaper
+   one such as `haiku` or `sonnet` for the first pass, with this model checking only the
+   shortlist. The answer is for this session only. Don't save it.
+2. If `pmag active` shows no folder, ask the user to choose one in the app, or to run `pmag open <path>` in their own terminal. You can't.
+3. `pmag status --json` gives each step, `next`, approvals that wait and
    `clips_without_notes`. `pmag brief --json` gives the saved brief. An empty one means:
    follow brief before anything else. `pmag pitch --json` shows the kept pitches and which
    one is chosen.
-3. Run the steps that the ask needs, in this order: `pmag scan`, `pmag proxies`,
+4. Run the steps that the ask needs, in this order: `pmag scan`, `pmag proxies`,
    `pmag analyse`, `pmag song <file>`, `pmag assemble`, `pmag render --draft`. A step that is
    out of date says why with `pmag why <step>`.
 
@@ -24,6 +27,7 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 | -- | -- |
 | Understand what the user needs | brief |
 | Learn what each clip offers | study-clips |
+| Study many clips | study-clips, which hands batches to clip-reader |
 | Ideas for the video | pitch |
 | Make the chosen idea | build-edit |
 | Colour | grade |
