@@ -27,13 +27,10 @@ export async function refresh({ folder, recent }) {
     $("overview").hidden = true;
     return false;
   }
-  const { approvals, project, next, warnings } = found;
+  const { approvals, project, next } = found;
   const busy = project.clips.working;
   draw($("requests"), [approvals, project], () => approvals.map((request) => requestCard(request, project)));
-  draw($("next"), [next, busy, warnings], () => [
-    ...warnings.map((text) => el("p", { className: "quiet" }, text)),
-    ...(busy ? [] : [nextStep(next)]),
-  ]);
+  draw($("next"), [next, busy], () => (busy ? [] : [nextStep(next)]));
   draw($("reels"), project, () => [el("section", { className: "card" }, ...projectCard(project))]);
   return true;
 }
