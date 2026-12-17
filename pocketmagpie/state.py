@@ -22,7 +22,6 @@ from pydantic import (
     Field,
     StringConstraints,
     ValidationError,
-    model_validator,
 )
 
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".mts", ".m2ts", ".webm", ".insv"}
@@ -331,7 +330,6 @@ def open_folder(path: Path) -> Folder:
         new.save(config_path())
     if log := _log.get():
         log.root = folder.root
-    _carry_over(folder)
     return folder
 
 
@@ -339,16 +337,7 @@ def active_folder() -> Folder:
     root = config().active_folder
     if not root:
         raise UserError("No folder is open. Fix: pmag open <path>")
-    folder = Folder(root)
-    _carry_over(folder)
-    return folder
-
-
-def _carry_over(folder: Folder) -> None:
-    # legacy imports scan, which imports this module.
-    from pocketmagpie.legacy import carry_over_old_outing
-
-    carry_over_old_outing(folder)
+    return Folder(root)
 
 
 class Activity(State):
@@ -478,14 +467,6 @@ NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 
 
 class FolderSettings(State):
-    # Old folder.json files saved clock_offsets, which nothing uses any more.
-    @model_validator(mode="before")
-    @classmethod
-    def _without_clock_offsets(cls, settings: Any) -> Any:
-        if isinstance(settings, dict):
-            return {k: v for k, v in settings.items() if k != "clock_offsets"}
-        return settings
-
     colour_profiles: dict[
         str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
     ] = {}
