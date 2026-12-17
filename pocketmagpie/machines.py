@@ -1,12 +1,11 @@
-import re
 import secrets
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Annotated, Any, Self
+from typing import Self
 
-from pydantic import AwareDatetime, BeforeValidator, Field, model_validator
+from pydantic import AwareDatetime, Field
 
 from pocketmagpie.state import (
     PATIENCE,
@@ -43,14 +42,6 @@ def _now() -> datetime:
 
 
 class Record(State):
-    # Lines written before projects replaced outings name an outing.
-    @model_validator(mode="before")
-    @classmethod
-    def _without_outing(cls, line: Any) -> Any:
-        if isinstance(line, dict):
-            return {key: value for key, value in line.items() if key != "outing"}
-        return line
-
     id: str
     state: str
     at: AwareDatetime = Field(default_factory=_now)
@@ -71,18 +62,9 @@ class Record(State):
         return saved
 
 
-OLD_OUTING_COMMAND = re.compile(r"^(render) [a-z0-9][a-z0-9-]* (--final)$")
-
-
-def _without_outing_name(command: Any) -> Any:
-    if isinstance(command, str):
-        return OLD_OUTING_COMMAND.sub(r"\1 \2", command)
-    return command
-
-
 class Approval(Record):
     asked: AwareDatetime
-    command: Annotated[str, BeforeValidator(_without_outing_name)]
+    command: str
     revision: int
     inputs: str
 

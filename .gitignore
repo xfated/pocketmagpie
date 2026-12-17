@@ -73,6 +73,10 @@
 *.[sS][rR][wW]
 !/app/**/*.png
 
+# The README's screenshots, made by `just screenshots` from made-up clips only
+!/docs/screenshots/*.png
+!/docs/screenshots/demo.gif
+
 # Subtitles. Some drones write the location into them
 *.[sS][rR][tT]
 

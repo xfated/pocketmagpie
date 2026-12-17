@@ -123,12 +123,6 @@ def test_folder_settings_are_checked_and_backed_up(folder):
     assert folder_settings(folder).colour_profiles == {}
 
 
-def test_old_camera_clock_offsets_are_ignored(folder):
-    folder.state.mkdir(exist_ok=True)
-    (folder.state / "folder.json").write_text('{"clock_offsets": {"dji": 1}}')
-    assert folder_settings(folder) == FolderSettings()
-
-
 def test_every_built_in_vibe_is_valid():
     for name, settings in vibes().items():
         ProjectSettings.model_validate({"vibe": name, **settings})
