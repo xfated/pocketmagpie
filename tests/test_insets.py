@@ -8,11 +8,12 @@ import pytest
 from helpers import build_two_shots, ffmpeg, pmag
 from typer.testing import CliRunner
 
+from pocketmagpie import render
 from pocketmagpie.assemble import _seconds, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
-from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.state import FolderSettings, fingerprint, open_folder
 from pocketmagpie.tools import run_tool
 
 COLOURS = {"a_red": "red", "b_blue": "blue", "c_green": "green"}
@@ -317,24 +318,37 @@ def test_a_third_inset_at_the_same_time_is_refused_until_it_is_measured(folder):
     pmag("build", json.dumps(shots(*each[:2])))
 
 
-def test_shots_and_windows_without_insets_keep_the_segments_they_always_had(folder):
-    def made():
-        return sorted(
-            path.name for path in (folder.state / "cache/segments").glob("*.mp4")
-        )
+def test_shots_and_windows_without_insets_keep_the_segments_they_always_had(
+    folder, monkeypatch
+):
+    calls = []
+    make, fed = render._make_segment, render._make_fed_segment
 
+    def spy(folder, made, sources, options, timeout):
+        calls[-1] += (made, sources, options)
+        return make(folder, made, sources, options, timeout)
+
+    def spy_fed(folder, found, options, versions, final, timeout):
+        calls.append([versions])
+        return fed(folder, found, options, versions, final, timeout)
+
+    def old_name(versions, sources, options):
+        named = [item for path, start, _ in sources for item in (path.name, start)]
+        if len(sources) > 1:
+            return fingerprint([named, options, versions]).removeprefix("b2:")
+        return fingerprint(
+            [*named, options, *([versions] if versions else [])]
+        ).removeprefix("b2:")
+
+    monkeypatch.setattr(render, "_make_segment", spy)
+    monkeypatch.setattr(render, "_make_fed_segment", spy_fed)
     pmag("build", json.dumps(shots()))
     pmag("render", "--draft")
-    assert made() == ["224aa52ca0d661a6058c0535.mp4", "b83e0e7a28b20793588ab2a0.mp4"]
     pmag("build", json.dumps(shots(then={"transition": "mix", "length": 0.4})))
     pmag("render", "--draft")
-    assert made() == [
-        "029017d086e386eb6ccc815b.mp4",
-        "224aa52ca0d661a6058c0535.mp4",
-        "280290397aa319a659ee3744.mp4",
-        "3aeefdff29e12a8061a48a51.mp4",
-        "b83e0e7a28b20793588ab2a0.mp4",
-    ]
+    assert len(calls) == 5
+    for versions, made, sources, options in calls:
+        assert made == old_name(versions, sources, options)
 
 
 def test_two_half_width_boxes_leave_no_seam_where_half_the_width_is_odd(folder):

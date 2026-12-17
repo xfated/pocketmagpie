@@ -624,13 +624,15 @@ class Shoot:
             *("-frames:v", str(frames)),
         ]
         later = timing.clip_time(clip.speed, skip / self.style.fps)
-        fed = [
-            compose.Fed(clip.in_, file, later, clip.speed),
-            *(compose.fed(each, self.style.fps) for each in over),
-        ]
-        timeout = 60 + 60 * (clip.out - clip.in_)
-        return _make_fed_segment(
-            self.folder, fed, options, versions, self.final, timeout
+        return _segment(
+            self.folder,
+            clip,
+            file,
+            options,
+            versions,
+            self.final,
+            later,
+            [compose.fed(each, self.style.fps) for each in over],
         )
 
     def window(
@@ -731,6 +733,21 @@ def _dip_out(last: Clip, frames: int, total: int, fps: float) -> list[effects.Us
             }
         )
     ]
+
+
+def _segment(
+    folder: Folder,
+    clip: Clip,
+    file: File,
+    options: list[str],
+    versions: Mapping[str, int | str],
+    final: bool,
+    skip_seconds: float = 0,
+    over: Sequence[compose.Fed] = (),
+) -> Path:
+    fed = [compose.Fed(clip.in_, file, skip_seconds, clip.speed), *over]
+    timeout = 60 + 60 * (clip.out - clip.in_)
+    return _make_fed_segment(folder, fed, options, versions, final, timeout)
 
 
 def _make_fed_segment(
