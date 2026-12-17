@@ -337,8 +337,7 @@ def active_folder() -> Folder:
     root = config().active_folder
     if not root:
         raise UserError("No folder is open. Fix: pmag open <path>")
-    folder = Folder(root)
-    return folder
+    return Folder(root)
 
 
 class Activity(State):

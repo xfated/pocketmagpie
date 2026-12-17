@@ -18,7 +18,7 @@ START = datetime.fromisoformat("2027-03-04T22:00:00-08:00")
 
 
 @pytest.fixture
-def folder(tmp_path, monkeypatch):
+def folder(tmp_path):
     (tmp_path / "Trip").mkdir()
     return open_folder(tmp_path / "Trip")
 
