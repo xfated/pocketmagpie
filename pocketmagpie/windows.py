@@ -44,9 +44,9 @@ def last_shot_problem(clip: Clip) -> str | None:
 
 def plan(
     clips: list[Clip], counts: list[int], fps: float, lengths: dict[str, Seconds]
-) -> tuple[dict[int, Joined], dict[int, str]]:
+) -> tuple[dict[int, Joined], list[str]]:
     windows: dict[int, Joined] = {}
-    problems: dict[int, str] = {}
+    problems: list[str] = []
     taken = 0
     for border, (clip, after) in enumerate(pairwise(clips)):
         used, taken = taken, 0
@@ -56,12 +56,12 @@ def plan(
         joined = _joined(then, then.length, fps)
         label = f"Shot {clip.slot}: {then.transition} of {then.length:g} s"
         if counts[border] - used < joined.before or counts[border + 1] < joined.after:
-            problems[border] = (
+            problems.append(
                 f"{label} doesn't fit between the cuts of shots {clip.slot} and "
                 f"{after.slot}. Fix: use a shorter length or another align"
             )
         elif problem := _missing_footage(clip, after, joined, fps, lengths):
-            problems[border] = f"{label} needs {problem}"
+            problems.append(f"{label} needs {problem}")
         else:
             windows[border] = joined
             taken = joined.after
@@ -92,6 +92,8 @@ def used_versions(clips: list[Clip]) -> dict[str, str]:
     found: dict[str, str] = {}
     for clip in clips:
         name = clip.then.transition
+        if name == CUT:
+            continue
         found[f"transitions/{name}"] = str(transitions.find(name).version)
         if matte := clip.then.settings.get("matte"):
             found[f"mattes/{matte['matte']}"] = str(mattes.find(matte["matte"]).version)

@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
+from pocketmagpie.render import render_step
 from pocketmagpie.scan import library
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
@@ -80,6 +81,12 @@ def test_every_shot_has_a_then_and_the_printed_edit_builds_again(folder, monkeyp
     assert pmag("build", text)["revision"] == first["revision"]
 
 
+def test_an_edit_without_transitions_has_the_inputs_it_had_before(folder, monkeypatch):
+    two_shots(folder, monkeypatch, {"transition": "cut"})
+    found = render_step(folder, final=False).inputs()
+    assert set(found) == {"revision", "audio/song.flac", "presets", "clips"}
+
+
 def segments(folder):
     return {path.name for path in (folder.state / "cache/segments").glob("*.mp4")}
 
@@ -100,6 +107,10 @@ def test_a_window_is_its_own_segment_and_nothing_else_moves(folder, monkeypatch)
     assert blended[13] < blended[14] < blended[15] < blended[16]
     assert len(segments(folder) - shots) == 3
 
+
+def test_a_reveal_is_its_own_segment_and_keeps_the_cuts(folder, monkeypatch):
+    built = two_shots(folder, monkeypatch, {"transition": "cut"})
+    shots = segments(folder)
     revealed = two_shots(
         folder,
         monkeypatch,
@@ -111,7 +122,7 @@ def test_a_window_is_its_own_segment_and_nothing_else_moves(folder, monkeypatch)
     )
     assert revealed["cuts"] == built["cuts"]
     middles()
-    assert len(segments(folder) - shots) == 4
+    assert len(segments(folder) - shots) == 3
 
 
 def test_align_places_the_window_around_the_cut(folder, monkeypatch):
@@ -165,7 +176,15 @@ def test_too_little_spare_footage_is_refused_and_says_how_much(folder, monkeypat
     plan[0]["then"] = {"transition": "mix", "length": 0.2}
     plan[1]["in"] = 0.1
     assert pmag("build", json.dumps({"clips": plan}))["clips"] == 2
-    plan[1]["then"] = mix
+
+
+def test_the_last_shot_can_only_end_with_cut_or_dip(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    mix = {"transition": "mix", "length": 0.2}
+    plan = [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.1, "until": 1.1, "then": mix},
+    ]
     result = CliRunner().invoke(app, ["build", json.dumps({"clips": plan})])
     assert "last shot can only end with cut or dip" in result.stderr
 
@@ -237,3 +256,13 @@ def test_stills_of_the_draft_are_in_reel_time(folder, monkeypatch):
     assert Path(sheet["file"]).is_file()
     for arguments in (["frames"], ["frames", "c001", "--draft"]):
         assert CliRunner().invoke(app, arguments).exit_code != 0
+
+
+def test_a_retry_plays_each_file_from_its_start_to_where_the_seek_was():
+    chains = "[0:V:0]fps=30:start_time=0,pad;[1:V:0]fps=30:start_time=0,pad;[a][b]fps=30:start_time=0,out"
+    from pocketmagpie.render import _trimmed
+
+    found = _trimmed(chains, [1.5, 2.0])
+    assert found.count("trim=start=1.500000") == 1
+    assert found.count("trim=start=2.000000") == 1
+    assert found.count("trim") == 2

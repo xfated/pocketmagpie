@@ -28,23 +28,21 @@ class Then(State):
 
 TRANSITIONS = Registry("transition")
 find = TRANSITIONS.find
-_needs_overlap: dict[str, bool] = {}
 
 
 def transition[F: Callable[..., str]](
     *, examples: list[dict[str, Any]], version: int = 1, needs_overlap: bool = True
 ) -> Callable[[F], F]:
     def add(make: F) -> F:
-        TRANSITIONS.register(examples=examples, version=version)(make)
-        _needs_overlap[make.__name__] = needs_overlap
-        return make
+        return TRANSITIONS.register(
+            examples=examples, version=version, needs_overlap=needs_overlap
+        )(make)
 
     return add
 
 
 def needs_overlap(name: str) -> bool:
-    find(name)
-    return _needs_overlap[name]
+    return bool(find(name).extra["needs_overlap"])
 
 
 def cut_frame(frames: int) -> int:

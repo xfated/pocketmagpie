@@ -1,6 +1,6 @@
 from typing import Annotated, Any
 
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationInfo, field_validator
 
 from pocketmagpie import mattes
 from pocketmagpie.effects.base import Fraction
@@ -23,7 +23,7 @@ class MatteUse(State):
 
     @field_validator("settings")
     @classmethod
-    def _checked(cls, settings: dict[str, Any], info: Any) -> dict[str, Any]:
+    def _checked(cls, settings: dict[str, Any], info: ValidationInfo) -> dict[str, Any]:
         name = info.data.get("matte")
         return mattes.check(name, settings) if name else settings
 
@@ -49,11 +49,7 @@ def reveal(
     ] = 0,
 ) -> str:
     """Shows the next shot where a matte is white, over spare footage of both. Place it with align."""
-    drawn = mattes.find(matte.matte).make(on, **dict(_settings(matte)))
+    found = mattes.find(matte.matte)
+    drawn = found.make(on, **dict(found.settings.model_validate(matte.settings)))
     blur = f",gblur=sigma={soft * on.height / 2:.6f}" if soft else ""
     return f"{drawn}{blur},format=gbrp[m];[a][b][m]maskedmerge"
-
-
-def _settings(matte: MatteUse) -> dict[str, Any]:
-    found = mattes.find(matte.matte)
-    return dict(found.settings.model_validate(matte.settings))

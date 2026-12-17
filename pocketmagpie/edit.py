@@ -54,7 +54,7 @@ from pocketmagpie.song import (
 from pocketmagpie.sound import LOUDEST_DECIBELS, QUIETEST_DECIBELS, Decibels, Placed
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import Folder, Seconds, State, UserError, locked
-from pocketmagpie.windows import last_shot_problem
+from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
 from pocketmagpie.windows import plan as plan_windows
 
 LONGEST_TIME_SECONDS = 86400  # Must match `le=86400` of `Time` in song.py.
@@ -355,7 +355,7 @@ def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[st
     lengths = load_shots(folder).lengths
     _, refused = plan_windows(clips, counts, fps, lengths)
     last = last_shot_problem(clips[-1]) if clips else None
-    return [*refused.values(), *([last] if last else [])]
+    return [*refused, *([last] if last else [])]
 
 
 def _then(
@@ -375,7 +375,9 @@ def _then(
         problems.append(f"{label}: cut has no length")
     elif name != transitions.CUT and given.length is None:
         problems.append(f"{label}: {name} needs a length")
-    elif given.length is not None and round(given.length * fps) < 2:
+    elif (
+        given.length is not None and round(given.length * fps) < SHORTEST_WINDOW_FRAMES
+    ):
         problems.append(f"{label}: length must be at least 2 frames")
     elif not overlapping and given.align != "centre":
         problems.append(f"{label}: align is only for transitions that need both shots")

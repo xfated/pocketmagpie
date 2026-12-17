@@ -18,6 +18,7 @@ class Tool(NamedTuple):
     make: Callable[..., str]
     examples: list[dict[str, Any]]
     version: int
+    extra: dict[str, Any]
 
 
 class Registry(dict[str, Tool]):
@@ -26,7 +27,11 @@ class Registry(dict[str, Tool]):
         self.kind = kind
 
     def register[F: Callable[..., str]](
-        self, *, examples: list[dict[str, Any]], version: int = 1
+        self,
+        *,
+        examples: list[dict[str, Any]],
+        version: int = 1,
+        **extra: Any,
     ) -> Callable[[F], F]:
         def add(make: F) -> F:
             name = make.__name__
@@ -39,7 +44,7 @@ class Registry(dict[str, Tool]):
             }
             settings = create_model(name, __base__=State, **fields)
             description = " ".join((make.__doc__ or "").split())
-            self[name] = Tool(description, settings, make, examples, version)
+            self[name] = Tool(description, settings, make, examples, version, extra)
             return make
 
         return add

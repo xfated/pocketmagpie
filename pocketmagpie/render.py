@@ -4,6 +4,7 @@ import math
 import re
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from itertools import accumulate, pairwise
@@ -249,12 +250,21 @@ def _render(
             )
     footage = {id: each.video.duration for id, each in files.items() if each.video}
     windows, refused = plan(cut.clips, counts, style.fps, footage)
-    warnings += [f"{problem}. A cut is used instead." for problem in refused.values()]
+    warnings += [f"{problem}. A cut is used instead." for problem in refused]
     if problem := last_shot_problem(cut.clips[-1]):
         warnings.append(f"{problem}. A cut is used instead.")
     uses = [*cut.effects, *_dip_out(cut.clips[-1], counts[-1], total_frames, style.fps)]
     shoot = Shoot(
-        (folder, cut, name, style, (width, height), mode, final, cache, files, bitrate),
+        folder,
+        cut,
+        name,
+        style,
+        (width, height),
+        mode,
+        final,
+        cache,
+        files,
+        bitrate,
         uses,
     )
     segments = []
@@ -493,36 +503,19 @@ def _filters(
     return ["-map", "0:V:0", "-an", "-vf", filters]
 
 
+@dataclass
 class Shoot:
-    def __init__(
-        self,
-        shared: tuple[
-            Folder,
-            Revision,
-            str,
-            Format,
-            tuple[int, int],
-            Mode,
-            bool,
-            Path,
-            dict[str, File],
-            float,
-        ],
-        uses: list[effects.Use],
-    ) -> None:
-        (
-            self.folder,
-            self.cut,
-            self.name,
-            self.style,
-            self.size,
-            self.mode,
-            self.final,
-            self.cache,
-            self.files,
-            self.bitrate,
-        ) = shared
-        self.uses = uses
+    folder: Folder
+    cut: Revision
+    name: str
+    style: Format
+    size: tuple[int, int]
+    mode: Mode
+    final: bool
+    cache: Path
+    files: dict[str, File]
+    bitrate: float
+    uses: list[effects.Use]
 
     def _under(self, first: int, frames: int) -> tuple[list[str], dict[str, int]]:
         width, height = self.size
@@ -559,9 +552,6 @@ class Shoot:
         crop = clip.crops.get(self.name)
         return view(file.video, width / height, clip.subject, crop, self.mode)
 
-    def _look(self) -> Look:
-        return self.cut.settings.look
-
     def shot(self, clip: Clip, first: int, frames: int, skip: int) -> Path:
         file = self.files[clip.file]
         under, versions = self._under(first, frames)
@@ -572,7 +562,7 @@ class Shoot:
                 self._part(clip, file),
                 self.size,
                 self.style.fps,
-                self._look(),
+                self.cut.settings.look,
                 self.final,
                 clip.speed,
                 clip.gamma,
@@ -617,7 +607,7 @@ class Shoot:
                 self._part(each, file),
                 self.size,
                 fps,
-                self._look(),
+                self.cut.settings.look,
                 self.final,
                 each.speed,
                 each.gamma,
@@ -676,27 +666,54 @@ def _segment(
     made = fingerprint(
         [content, start, options, *([versions] if versions else [])]
     ).removeprefix("b2:")
+    return _make_segment(
+        folder,
+        made,
+        [(source, start, clip.speed)],
+        options,
+        60 + 60 * (clip.out - clip.in_),
+    )
+
+
+def _make_segment(
+    folder: Folder,
+    made: str,
+    sources: list[tuple[Path, str, float]],
+    options: list[str],
+    timeout: float,
+) -> Path:
     output = folder.state / "cache/segments" / f"{made[:24]}.mp4"
-    if not output.exists():
-        refuse_links(output)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        make = partial(
-            run_tool,
-            "ffmpeg",
-            *decoder(),
-            output=output,
-            folder=folder.state,
-            timeout=60 + 60 * (clip.out - clip.in_),
-        )
-        try:
-            make("-ss", start, "-i", source, *options)
-        except ToolError:
-            # The last picture can stay for seconds, as in a recording of a screen. A
-            # jump into that finds no frame, so play the file from its start.
-            slowed = float(start) / clip.speed
-            late = f":start_time=0,trim=start={slowed:.6f},setpts=PTS-STARTPTS,"
-            make("-i", source, *(o.replace(":start_time=0,", late, 1) for o in options))
+    if output.exists():
+        return output
+    refuse_links(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    make = partial(
+        run_tool, "ffmpeg", output=output, folder=folder.state, timeout=timeout
+    )
+    seeking: list[str | Path] = []
+    for path, start, _ in sources:
+        seeking += [*decoder(), "-ss", start, "-i", path]
+    try:
+        make(*seeking, *options)
+    except ToolError:
+        # The last picture can stay for seconds, as in a recording of a screen. A
+        # jump into that finds no frame, so play each file from its start.
+        slowed = [float(start) / speed for _, start, speed in sources]
+        playing = [argument for path, _, _ in sources for argument in ("-i", path)]
+        make(*playing, *(_trimmed(option, slowed) for option in options))
     return output
+
+
+def _trimmed(option: str, starts: list[float]) -> str:
+    remaining = iter(starts)
+
+    def trim(found: re.Match[str]) -> str:
+        start = next(remaining, None)
+        if start is None:
+            return found.group()
+        return f":start_time=0,trim=start={start:.6f},setpts=PTS-STARTPTS,"
+
+    return re.sub(":start_time=0,", trim, option)
 
 
 def _start(clip: Clip, file: File, offset: float, final: bool) -> str:
@@ -714,28 +731,16 @@ def _window_segment(
     versions: dict[str, int | str],
     final: bool,
 ) -> Path:
-    inputs: list[str | Path] = []
     named: list[object] = []
+    seeking: list[tuple[Path, str, float]] = []
     for clip, file, offset in sources:
         assert file.video
         if final:
             colour.check_lut(folder, file)
         path = original(folder, file) if final else ready_proxy(folder, file)
         start = _start(clip, file, offset, final)
-        inputs += [*decoder(), "-ss", start, "-i", path]
+        seeking.append((path, start, clip.speed))
         named += [file.id if final else path.name, start]
     made = fingerprint([named, options, versions]).removeprefix("b2:")
-    output = folder.state / "cache/segments" / f"{made[:24]}.mp4"
-    if not output.exists():
-        refuse_links(output)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        frames = int(options[options.index("-frames:v") + 1])
-        run_tool(
-            "ffmpeg",
-            *inputs,
-            *options,
-            output=output,
-            folder=folder.state,
-            timeout=60 + 10 * frames,
-        )
-    return output
+    frames = int(options[options.index("-frames:v") + 1])
+    return _make_segment(folder, made, seeking, options, 60 + 10 * frames)
