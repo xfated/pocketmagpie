@@ -110,9 +110,9 @@ class Revision(Head):
         if self.settings.grade.is_neutral:
             del found["settings"]["grade"]
         for inset, shown in zip(self.insets, found.get("insets", []), strict=True):
-            for name in ("reverse", "sound", "clean"):
-                if not getattr(inset, name):
-                    shown.pop(name)
+            for name in ("sound", "clean"):
+                if getattr(inset, name) is None:
+                    del shown[name]
         for clip, shown in zip(self.clips, found["clips"], strict=True):
             if clip.grade.is_neutral:
                 del shown["grade"]

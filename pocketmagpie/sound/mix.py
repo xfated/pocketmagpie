@@ -5,8 +5,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from pocketmagpie.assemble import Clip, Revision, begin
-from pocketmagpie.insets import Inset
+from pocketmagpie.assemble import Revision, begin
 from pocketmagpie.keys import expression
 from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, original
@@ -14,6 +13,7 @@ from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.sound.levels import SONG_LEVEL, Duck, SongLevel
 from pocketmagpie.sound.library import read_sound, sounds
 from pocketmagpie.state import Folder, Seconds, file_hash
+from pocketmagpie.timing import Speed
 from pocketmagpie.tools import run_tool
 
 RESTART = "asetpts=PTS-STARTPTS"
@@ -123,7 +123,19 @@ def clip_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     for clip, span in zip(cut.clips, reel.spans, strict=True):
         if clip.sound is not None:
             file = reel.files[clip.file]
-            found.append(clip_source(reel.folder, clip, file, span, warnings))
+            found.append(
+                footage_source(
+                    f"Clip {clip.slot}",
+                    reel.folder,
+                    file,
+                    clip.in_,
+                    clip.speed,
+                    clip.sound,
+                    clip.clean,
+                    span,
+                    warnings,
+                )
+            )
     return join(*found)
 
 
@@ -132,7 +144,20 @@ def inset_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     for number, inset in enumerate(cut.insets, 1):
         if inset.sound is not None and not inset.freeze and inset.from_ < reel.length:
             file = reel.files[inset.file]
-            found.append(inset_source(reel, inset, file, number, warnings))
+            span = (inset.from_, min(inset.to, reel.length))
+            found.append(
+                footage_source(
+                    f"Inset {number}",
+                    reel.folder,
+                    file,
+                    inset.in_,
+                    inset.speed,
+                    inset.sound,
+                    inset.clean,
+                    span,
+                    warnings,
+                )
+            )
     return join(*found)
 
 
@@ -303,7 +328,6 @@ def clip_voice(
     span: tuple[Seconds, Seconds],
     volume: Decibels,
     clean: Decibels | None = None,
-    reverse: bool = False,
 ) -> tuple[list[str | Path], list[str]]:
     first, end = span
     reach = (end - first) * speed + CLIP_SLACK_SECONDS
@@ -318,63 +342,34 @@ def clip_voice(
     chain = [
         *_clean(clean),
         *play(speed, rate, end - first),
-        *(["areverse"] if reverse else []),
         f"volume={volume:g}dB",
         _delay(first),
     ]
     return inputs, chain
 
 
-def clip_source(
+def footage_source(
+    label: str,
     folder: Folder,
-    clip: Clip,
     file: File,
+    in_: Seconds,
+    speed: Speed,
+    sound: Decibels,
+    clean: Decibels | None,
     span: tuple[Seconds, Seconds],
     warnings: list[str],
 ) -> Voices:
     assert file.video
-    assert clip.sound is not None
     source = original(folder, file)
     rate = sound_rate(source)
     if rate is None:
-        warnings.append(f"Clip {clip.slot} has no sound of its own.")
+        warnings.append(f"{label} has no sound of its own.")
         return Voices([])
-    if isinstance(clip.speed, list):
-        warnings.append(f"Clip {clip.slot} has keyed speed, so its sound is left out.")
+    if isinstance(speed, list):
+        warnings.append(f"{label} has keyed speed, so its sound is left out.")
         return Voices([])
-    start = begin(clip.in_, file.video) + file.video.start
-    inputs, chain = clip_voice(
-        source, rate, start, clip.speed, span, clip.sound, clip.clean
-    )
-    voice = Voice(inputs, chain, file.id)
-    return Voices([voice], keys=(voice,))
-
-
-def inset_source(
-    reel: Reel, inset: Inset, file: File, number: int, warnings: list[str]
-) -> Voices:
-    assert file.video
-    assert inset.sound is not None
-    source = original(reel.folder, file)
-    rate = sound_rate(source)
-    if rate is None:
-        warnings.append(f"Inset {number} has no sound of its own.")
-        return Voices([])
-    if isinstance(inset.speed, list):
-        warnings.append(f"Inset {number} has keyed speed, so its sound is left out.")
-        return Voices([])
-    start = begin(inset.in_, file.video) + file.video.start
-    span = (inset.from_, min(inset.to, reel.length))
-    inputs, chain = clip_voice(
-        source,
-        rate,
-        start,
-        inset.speed,
-        span,
-        inset.sound,
-        inset.clean,
-        inset.reverse,
-    )
+    start = begin(in_, file.video) + file.video.start
+    inputs, chain = clip_voice(source, rate, start, speed, span, sound, clean)
     voice = Voice(inputs, chain, file.id)
     return Voices([voice], keys=(voice,))
 

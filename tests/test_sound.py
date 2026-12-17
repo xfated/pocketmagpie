@@ -12,7 +12,6 @@ from pocketmagpie import edit, render
 from pocketmagpie.analyse import Scores, Shot, Shots, load_shots
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
-from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import make_proxies
@@ -495,7 +494,7 @@ TONE_INSET = {
 }
 
 
-def inset_plan(*insets, **mix):
+def plan_with_insets(*insets, **mix):
     clips = [
         {"clip": "c001", "in": 1, "until": 0.5},
         {"clip": "c002", "in": 0.5, "until": 1.1},
@@ -518,7 +517,7 @@ def test_a_tone_inset_over_silent_shots_is_heard_only_for_its_frames(
 ):
     build_two_shots(folder, monkeypatch)
     quiet_song(folder)
-    pmag("build", inset_plan(TONE_INSET | {"sound": 0}))
+    pmag("build", plan_with_insets(TONE_INSET | {"sound": 0}))
     video = pmag("render", "--draft")["files"][0]
     assert rms(video, 0.02, 0.15) < 0.002
     assert rms(video, 0.27, 0.53) > 0.03
@@ -528,55 +527,9 @@ def test_a_tone_inset_over_silent_shots_is_heard_only_for_its_frames(
 def test_a_frozen_inset_is_silent(folder, home, monkeypatch):
     build_two_shots(folder, monkeypatch)
     quiet_song(folder)
-    pmag("build", inset_plan(TONE_INSET | {"sound": 0, "freeze": True}))
+    pmag("build", plan_with_insets(TONE_INSET | {"sound": 0, "freeze": True}))
     video = pmag("render", "--draft")["files"][0]
     assert rms(video, 0.27, 0.53) < 0.002
-
-
-def test_a_reversed_inset_plays_its_sound_backwards(
-    folder, home, monkeypatch, tmp_path
-):
-    build_two_shots(folder, monkeypatch)
-    found = load_revision(folder)
-    file = next(
-        file for file in scanned(folder).files if file.id == found.clips[1].file
-    )
-    assert file.video
-    source = tmp_path / "beep.wav"
-    beep_at = file.video.start + 0.5
-    beep = f"aevalsrc='if(between(t,{beep_at},{beep_at + 0.1}),sin(2*PI*1000*t),0)':s=44100:d=3"
-    ffmpeg("-f", "lavfi", "-i", beep, source)
-    monkeypatch.setattr(mix, "original", lambda folder, file: source)
-
-    def heard_at(reverse):
-        inset = Inset.model_validate(
-            {
-                "shot": "c002",
-                "file": file.id,
-                "in": 0,
-                "out": 1,
-                "from": 0,
-                "to": 1,
-                "box": {"width": 0.5, "height": 0.5},
-                "sound": 0,
-                "reverse": reverse,
-            }
-        )
-        reel = mix.Reel(folder, source, {file.id: file}, [(0, 1)], 1, 30)
-        voice = mix.inset_voices(
-            found.model_copy(update={"insets": [inset]}), reel, []
-        ).each[0]
-        raw = run_tool(
-            "ffmpeg",
-            *voice.inputs,
-            *("-filter_complex", f"[0:a]{','.join(voice.chain)}[out]"),
-            *("-map", "[out]", "-ac", "1", "-ar", "44100", "-f", "f32le"),
-        )
-        energy = np.frombuffer(raw, np.float32).astype(np.float64) ** 2
-        return np.sum(energy * np.arange(len(energy))) / np.sum(energy) / 44100
-
-    assert heard_at(False) == pytest.approx(0.55, abs=0.02)
-    assert heard_at(True) == pytest.approx(0.45, abs=0.02)
 
 
 def test_inset_sound_is_part_of_the_key_that_ducks_the_song(folder, home, monkeypatch):
@@ -584,14 +537,20 @@ def test_inset_sound_is_part_of_the_key_that_ducks_the_song(folder, home, monkey
     sine_song(folder)
     pmag("set", "song.fade_out=0")
     loud = TONE_INSET | {"from": 0.7, "to": 1.1, "sound": 0}
-    pmag("build", inset_plan(loud))
+    pmag("build", plan_with_insets(loud))
     plain = pmag("render", "--draft")["files"][0]
-    pmag("build", inset_plan(loud, duck=DUCK))
+    pmag("build", plan_with_insets(loud, duck=DUCK))
     ducked = pmag("render", "--draft")["files"][0]
     assert song_level(ducked, 0.05, 0.4) == pytest.approx(
         song_level(plain, 0.05, 0.4), rel=0.1
     )
     assert song_level(ducked, 0.85, 1.05) < 0.5 * song_level(plain, 0.85, 1.05)
+
+
+def inset_reel(folder, spans, length):
+    files = {file.id: file for file in scanned(folder).files}
+    song = folder.state / "project/audio/song.flac"
+    return mix.Reel(folder, song, files, spans, length, 30)
 
 
 def test_two_insets_and_a_shot_are_heard_at_once(folder, home, monkeypatch):
@@ -600,19 +559,11 @@ def test_two_insets_and_a_shot_are_heard_at_once(folder, home, monkeypatch):
         TONE_INSET | {"sound": 0, "box": {"x": x, "width": 0.4, "height": 0.4}}
         for x in (0.25, 0.75)
     ]
-    plan = json.loads(inset_plan(*each))
+    plan = json.loads(plan_with_insets(*each))
     plan["clips"][1]["sound"] = 0
     pmag("build", json.dumps(plan))
     found = load_revision(folder)
-    files = {file.id: file for file in scanned(folder).files}
-    reel = mix.Reel(
-        folder,
-        folder.state / "project/audio/song.flac",
-        files,
-        [(0, 0.5), (0.5, 1.1)],
-        1.1,
-        30,
-    )
+    reel = inset_reel(folder, [(0, 0.5), (0.5, 1.1)], 1.1)
     voices = mix.voices(found, reel, [])
     assert len(voices.each) == 4
     assert len(voices.keys) == 3
@@ -620,19 +571,23 @@ def test_two_insets_and_a_shot_are_heard_at_once(folder, home, monkeypatch):
 
 def test_a_cut_without_inset_sound_keeps_the_names_it_had(folder, home, monkeypatch):
     build_two_shots(folder, monkeypatch)
-    pmag("build", inset_plan(TONE_INSET))
-    found = load_revision(folder)
-    [shown] = found.fingerprinted()["insets"]
-    assert not {"sound", "clean", "reverse"} & shown.keys()
-    files = {file.id: file for file in scanned(folder).files}
-    reel = mix.Reel(
-        folder,
-        folder.state / "project/audio/song.flac",
-        files,
-        [(0, 0.5), (0.5, 1.1)],
-        1.1,
-        30,
-    )
-    assert len(mix.voices(found, reel, []).each) == 1
-    found.insets[0].sound = -3
-    assert found.fingerprinted()["insets"][0]["sound"] == -3
+    pmag("build", plan_with_insets(TONE_INSET))
+    [shown] = load_revision(folder).fingerprinted()["insets"]
+    assert not {"sound", "clean"} & shown.keys()
+
+
+def test_an_inset_without_sound_adds_no_voice(folder, home, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    pmag("build", plan_with_insets(TONE_INSET))
+    reel = inset_reel(folder, [(0, 0.5), (0.5, 1.1)], 1.1)
+    assert len(mix.voices(load_revision(folder), reel, []).each) == 1
+
+
+def test_an_inset_at_0_db_differs_from_one_without_sound(folder, home, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    pmag("build", plan_with_insets(TONE_INSET))
+    silent = load_revision(folder).fingerprinted()
+    pmag("build", plan_with_insets(TONE_INSET | {"sound": 0}))
+    unity = load_revision(folder).fingerprinted()
+    assert unity["insets"][0]["sound"] == 0
+    assert unity != silent

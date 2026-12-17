@@ -65,6 +65,11 @@ from pocketmagpie.state import Folder, Seconds, State, UserError, locked
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
 from pocketmagpie.windows import plan as plan_windows
 
+Level = Annotated[
+    Decibels, Field(ge=QUIETEST_DECIBELS, le=LOUDEST_DECIBELS, strict=True)
+]
+Cleaning = Annotated[Decibels, Field(ge=1, le=40, strict=True)]
+
 SLOWEST_SPEED = 0.01
 FASTEST_SPEED = 100
 LONGEST_TIME_SECONDS = 86400  # Must match `le=86400` of `Time` in song.py.
@@ -119,18 +124,12 @@ class Part(State):
     why: str = ""
     crops: dict[str, Crop] = Field(default_factory=dict)
     grade: Grade = Field(default_factory=Grade)
-    sound: Decibels | None = Field(
+    sound: Level | None = Field(
         default=None,
-        ge=QUIETEST_DECIBELS,
-        le=LOUDEST_DECIBELS,
-        strict=True,
         description="The level in dB of the shot's own sound. Left out: no sound.",
     )
-    clean: Decibels | None = Field(
+    clean: Cleaning | None = Field(
         default=None,
-        ge=1,
-        le=40,
-        strict=True,
         description="The dB of noise taken out of the shot's own sound. Left out: none.",
     )
     then: Given = Field(default_factory=Given)
@@ -153,18 +152,12 @@ class Laid(State):
     reverse: bool = Field(default=False, strict=True)
     crops: dict[str, Crop] = Field(default_factory=dict)
     moves: list[Moving] = Field(default_factory=list)
-    sound: Decibels | None = Field(
+    sound: Level | None = Field(
         default=None,
-        ge=QUIETEST_DECIBELS,
-        le=LOUDEST_DECIBELS,
-        strict=True,
         description="The level in dB of the inset's own sound. Left out: no sound.",
     )
-    clean: Decibels | None = Field(
+    clean: Cleaning | None = Field(
         default=None,
-        ge=1,
-        le=40,
-        strict=True,
         description="The dB of noise taken out of the inset's own sound. Left out: none.",
     )
     out: float | None = Field(

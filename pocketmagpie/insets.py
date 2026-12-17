@@ -57,7 +57,6 @@ class Inset(State):
     box: InsetBox
     speed: Speed = 1
     freeze: bool = False
-    reverse: bool = False
     sound: Decibels | None = None
     clean: Decibels | None = None
     crops: dict[str, Crop] = Field(default_factory=dict)
