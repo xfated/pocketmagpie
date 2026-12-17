@@ -781,3 +781,25 @@ def test_what_build_printed_after_a_keyed_shot_builds_again(folder, last):
     built(folder, plan)
     again = pmag("build", json.dumps({"clips": printed(folder)["clips"]}), "--json")
     assert again.exit_code == 0, again.stderr
+
+
+def test_a_shot_can_start_where_a_moment_starts(folder):
+    saved = pmag(
+        "moments", "add", "c002", "--start", 3, "--end", 5, "--tags", "x", "Sea."
+    )
+    assert saved.exit_code == 0, saved.stderr
+    built(folder, {"clips": [{"moment": "m1", "until": 2}]})
+    (shot,) = now(folder).clips
+    assert (shot.shot, shot.in_) == ("c002", 3)
+    before = now(folder)
+    for clip, problem in (
+        ({"moment": "m9", "until": 2}, "there is no moment m9"),
+        ({"moment": "Secretword", "until": 2}, "there is no such moment"),
+        ({"moment": "m1", "in": 0, "until": 2}, "not both"),
+        ({"moment": "m1", "clip": "c001", "until": 2}, "not both"),
+    ):
+        result = pmag("build", json.dumps({"clips": [clip]}))
+        assert result.exit_code == 1
+        assert problem in result.stderr
+        assert "Secretword" not in result.stderr
+        assert now(folder) == before

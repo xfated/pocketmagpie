@@ -39,7 +39,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 ## Reading what comes back
 
 - Add `--json` and keep lists short, such as `pmag shots --top 10 --json` and
-  `pmag notes list --missing --json`.
+  `pmag notes list --missing --json` and `pmag moments list --tag laughing --json`. If
+  `left_out` appears, narrow with more filters.
 - A sheet is the `file` in the answer. Read it once, and keep what you saw in a note.
 - An error ends with `Fix: ...`. Run the fix if it is a `pmag` command inside the ask.
   Otherwise tell the user.

@@ -39,6 +39,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.colour import look_path
 from pocketmagpie.framing import Crop
 from pocketmagpie.keys import Key, Keyed, frame_at
+from pocketmagpie.moments import moment_sources
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import change_settings, project_folder, project_settings
@@ -405,6 +406,31 @@ def _then(
     return None
 
 
+def _with_moment(
+    each: Any,
+    sources: dict[str, tuple[str, Seconds]],
+    label: str,
+    problems: list[str],
+) -> Any:
+    if not isinstance(each, dict) or "moment" not in each:
+        return each
+    rest = {key: value for key, value in each.items() if key != "moment"}
+    if "clip" in rest or "in" in rest:
+        problems.append(f"{label}: give moment, or clip and in, not both")
+        return None
+    id = each["moment"]
+    if not isinstance(id, str) or id not in sources:
+        what = (
+            f"moment {id}"
+            if isinstance(id, str) and re.fullmatch(r"m\d+", id)
+            else "such moment"
+        )
+        problems.append(f"{label}: there is no {what}. Fix: pmag moments list")
+        return None
+    clip, start = sources[id]
+    return {**rest, "clip": clip, "in": start}
+
+
 def _clips(
     folder: Folder, plan: Plan, beats: Beats, problems: list[str]
 ) -> tuple[list[Clip], list[float]]:
@@ -417,9 +443,17 @@ def _clips(
     cuts: list[float] = []
     last = 0.0
     earlier: tuple[str, float] | None = None
+    sources = (
+        moment_sources(folder)
+        if any(isinstance(each, dict) and "moment" in each for each in plan.clips or [])
+        else {}
+    )
     for number, each in enumerate(plan.clips or [], 1):
         label = f"Shot {number}"
         before, earlier = earlier, None
+        each = _with_moment(each, sources, label, problems)
+        if each is None:
+            continue
         try:
             part = Part.model_validate(each, context=beats)
         except ValidationError as error:

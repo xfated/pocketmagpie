@@ -106,7 +106,7 @@ Turn the speech in the cut's clips into text, with its time in the reel. Every c
 
 ### pmag build
 
-Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how it goes into the next shot: {transition, length, align, settings}, from `pmag transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time or beat inside the shot, so the shot slows into a moment and speeds out of it. `until` still fixes the cut, and build works out `out` from the speed. A keyed speed refuses `sound`. A clip's `in` can be "follow": where the shot before it ended, in the same clip.
+Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how it goes into the next shot: {transition, length, align, settings}, from `pmag transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time or beat inside the shot, so the shot slows into a moment and speeds out of it. `until` still fixes the cut, and build works out `out` from the speed. A keyed speed refuses `sound`. A clip's `in` can be "follow": where the shot before it ended, in the same clip. A clip can be `{"moment": "m3", "until": ...}` in place of `clip` and `in`: it starts where that moment starts, from `pmag moments`.
 
 - `<edit>` (str): The whole edit.
 - `--dry-run` (bool): Show what it would do, and change nothing.
@@ -322,6 +322,38 @@ Keep what was seen in a clip, in place of its old note. A text that starts with 
 
 - `<clip>` (str, required): Such as c014.
 - `<text>` (str, required): One paragraph of 1 to 1,500 characters.
+- `--json` (bool): Print a short JSON result.
+
+### pmag moments
+
+Timed, tagged moments in clips, to find and use in an edit.
+
+### pmag moments list
+
+Show the moments, oldest clip first. Each filter keeps a moment that matches any of its values. Give several filters, and a moment must match all of them.
+
+- `--tag` (list[str]): Only moments with this tag.
+- `--clip` (list[str]): Only moments of this clip.
+- `--person` (list[str]): Only moments with this person.
+- `--json` (bool): Print a short JSON result.
+
+### pmag moments add
+
+Keep a moment of a clip: its time, tags and what happens. Tags are your own words, from the brief. People are named as in the brief. A text that starts with `-` goes after `--`.
+
+- `<clip>` (str, required): Such as c014.
+- `<text>` (str, required): One paragraph of 1 to 500 characters.
+- `--start` (float, required): Seconds into the clip.
+- `--end` (float, required): Seconds into the clip.
+- `--tags` (str, required): Comma-separated, such as laughing,toast.
+- `--people` (str): Comma-separated names from the brief.
+- `--json` (bool): Print a short JSON result.
+
+### pmag moments remove
+
+Delete moments by id. Their ids are not used again.
+
+- `<ids>` (list[str], repeatable, required): Such as m7.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit
