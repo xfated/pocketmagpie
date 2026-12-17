@@ -35,7 +35,7 @@ from pocketmagpie.assemble import (
     load_revision,
     reel_starts,
 )
-from pocketmagpie.cli import parse_changes
+from pocketmagpie.cli import logged, parse_changes
 from pocketmagpie.comments import add_comment, comments, reopen_comment
 from pocketmagpie.machines import answer as answer_request
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
@@ -565,7 +565,7 @@ def _comment(asked: NewComment) -> dict[str, Any]:
     part = [] if asked.end is None else ["--to", str(asked.end)]
     of = ["--revision", str(asked.revision), "--alternative", asked.alternative]
     words = ["comment", "--at", str(asked.start), *part, *of, "--", asked.text]
-    with recorded(shlex.join(words)):
+    with recorded(logged(words)):
         add_comment(
             folder,
             asked.text,
@@ -583,7 +583,7 @@ class Reopen(InFolder):
 
 def _reopen(asked: Reopen) -> dict[str, Any]:
     folder = asked.open()
-    with recorded(shlex.join(["comments", "--reopen", str(asked.id)])):
+    with recorded(logged(["comments", "--reopen", str(asked.id)])):
         reopen_comment(folder, asked.id)
     return {}
 

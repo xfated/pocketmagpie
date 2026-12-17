@@ -25,6 +25,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Tone
+from pocketmagpie.comments import comments, finish_comment
 from pocketmagpie.machines import Approval
 from pocketmagpie.presets import presets
 from pocketmagpie.project import (
@@ -426,6 +427,21 @@ def test_a_draft_and_a_final_belong_to_the_cut_that_made_them(address, trip):
     assert (found, cut["revision"]) == ([(draft.name, False), (final.name, False)], 7)
 
 
+def test_a_part_comment_on_an_older_revision_is_saved_with_both_and_can_be_reopened(
+    address, trip
+):
+    add_cut(trip, 1)
+    add_cut(trip, 2)
+    body = {"folder": str(trip.root), "text": "x", "start": 0.5, "end": 2.0}
+    body |= {"alternative": "a", "revision": 1}
+    assert post(address, "comment", **body)[0] == 200
+    [saved] = comments(trip)
+    assert (saved.start, saved.end, saved.revision) == (0.5, 2.0, 1)
+    finish_comment(trip, saved.id, "Done")
+    assert post(address, "reopen", folder=str(trip.root), id=saved.id)[0] == 200
+    assert comments(trip)[0].done is None
+
+
 def wait_for(check):
     end = time.monotonic() + 5
     while not check():
@@ -747,7 +763,7 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
         for line in activities(folder)
         if line.command.startswith("comment ")
     ]
-    assert recorded[-1].endswith("-- '- too long on the boats'")
+    assert recorded[-1] == "comment --at 3.5 --revision 1 --alternative a -- <text>"
     done = ["--done", "1", "--note", "Cut it shorter"]
     assert CliRunner().invoke(app, [*read, *done]).exit_code == 0
     expect(listed).to_contain_text("Done: Cut it shorter")

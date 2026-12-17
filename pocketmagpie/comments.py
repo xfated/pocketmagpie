@@ -4,9 +4,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, ValidationError
 
-from pocketmagpie.assemble import Head, load_revision, reel_starts
+from pocketmagpie.assemble import Clip, Head, Revision, load_revision, reel_starts
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import library
 from pocketmagpie.state import Folder, State, UserError, actor, locked
@@ -55,6 +55,20 @@ def _words(text: str) -> str:
     return text.strip()
 
 
+def _watched(folder: Folder, revision: int | None, alternative: str | None) -> Revision:
+    if revision is None:
+        return load_revision(folder)
+    letter = alternative or load_revision(folder).alternative
+    head = Head.model_validate({"alternative": letter, "revision": revision})
+    try:
+        return load_revision(folder, head)
+    except (UserError, OSError) as error:
+        raise UserError(
+            f"There is no revision {revision}{letter}. "
+            "Fix: leave out --revision to comment on the current one"
+        ) from error
+
+
 def add_comment(
     folder: Folder,
     text: str,
@@ -65,13 +79,7 @@ def add_comment(
 ) -> Comment:
     if alternative not in (None, "a", "b", "c") or (alternative and revision is None):
         raise UserError("Say which revision, and as alternative a, b or c.")
-    if revision is None:
-        cut = load_revision(folder)
-    else:
-        head = Head.model_validate(
-            {"alternative": alternative or "a", "revision": revision}
-        )
-        cut = load_revision(folder, head)
+    cut = _watched(folder, revision, alternative)
     length = sum(clip.length for clip in cut.clips)
     last = start if end is None else end
     if not 0 <= start <= last <= length:
@@ -109,26 +117,47 @@ def _mark(folder: Folder, number: int, note: str | None) -> Comment:
         raise UserError(f"There is no comment {number}. Fix: pmag comments")
 
 
+CLIP_EDGE_SECONDS = 1e-3
+
+
+def _clip_ids(folder: Folder) -> dict[str, str | None]:
+    try:
+        return {
+            file.id: file.clip for file in library(folder).files if not file.missing
+        }
+    except (UserError, OSError, ValidationError):
+        return {}
+
+
+def _clips_under(
+    clips: list[Clip], start: float, end: float
+) -> Iterator[tuple[Clip, float]]:
+    for clip, first in reel_starts(clips):
+        starts_in_time = first <= max(
+            end - CLIP_EDGE_SECONDS, start + CLIP_EDGE_SECONDS
+        )
+        ends_after = start + CLIP_EDGE_SECONDS < first + clip.length
+        if starts_in_time and (ends_after or clip is clips[-1]):
+            yield clip, first
+
+
 def describe(folder: Folder, comment: Comment) -> dict[str, Any]:
     head = Head(alternative=comment.alternative, revision=comment.revision)
     try:
         clips = load_revision(folder, head).clips
     except UserError:
         clips = []
-    ids = {file.id: file.clip for file in library(folder).files if not file.missing}
+    ids = _clip_ids(folder)
     end = comment.start if comment.end is None else comment.end
-    found = []
-    for clip, first in reel_starts(clips):
-        # A part that ends where a clip starts isn't about that clip.
-        reaches = first <= max(end - 1e-3, comment.start)
-        if reaches and (comment.start < first + clip.length or clip is clips[-1]):
-            inside = max(comment.start, first) - first
-            found.append(
-                {
-                    "slot": clip.slot,
-                    "shot": clip.shot,
-                    "clip": ids.get(clip.file),
-                    "second": round(clip.in_ + clip_time(clip.speed, inside), 3),
-                }
-            )
+    found = [
+        {
+            "slot": clip.slot,
+            "shot": clip.shot,
+            "clip": ids.get(clip.file),
+            "second": round(
+                clip.in_ + clip_time(clip.speed, max(comment.start, first) - first), 3
+            ),
+        }
+        for clip, first in _clips_under(clips, comment.start, end)
+    ]
     return comment.model_dump(mode="json") | {"clips": found}

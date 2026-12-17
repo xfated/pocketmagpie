@@ -9,7 +9,9 @@ description: Turn the user's comments on a draft into changes, and say what chan
 
 1. Start from `pmag comments --json`, open ones first. A comment can also come in the chat:
    save it with `pmag comment "<words>" --at <seconds>` so that it is listed, and use its
-   `clips`.
+   `clips`. Add `--revision <number>` (and `--alternative <letter>` if it isn't the current
+   alternative) for the draft that the user watched, which the user's words say;
+   without them it is the current revision.
 2. `clips` says where it is: the place (`slot`) and `second` of that clip on screen, for the
    revision that was watched. The edit may have changed since, so check it against the
    current one: `pmag build` prints the edit. The text says what the user wants of the video.

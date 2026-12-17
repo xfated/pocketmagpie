@@ -15,7 +15,7 @@ from pocketmagpie.comments import (
 from pocketmagpie.keys import Key
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Library
-from pocketmagpie.state import UserError, open_folder
+from pocketmagpie.state import UserError, activities, open_folder
 
 
 def clip(slot, start, out, speed=1.0):
@@ -44,39 +44,95 @@ def folder(tmp_path):
         File(id="f2", path="b.mp4", copies=[], kind="video", clip="c002", missing=True),
     ]
     Library(files=files).save(folder.state / "library.json")
-    # Two seconds, then three more at half speed.
-    add_revision(folder, None, "build", [clip(1, 0, 2), clip(2, 4, 5.5, 0.5)])
+    two_seconds = clip(1, 0, 2)
+    three_seconds_at_half_speed = clip(2, 4, 5.5, 0.5)
+    add_revision(folder, None, "build", [two_seconds, three_seconds_at_half_speed])
     return folder
 
 
-def test_a_comment_keeps_its_moment_and_can_be_done_and_opened_again(folder):
-    with pytest.raises(UserError, match="from 0 to 5.00"):
-        add_comment(folder, "late", 5.1)
-    with pytest.raises(UserError, match="Write something"):
-        add_comment(folder, "  ", 1)
+def pmag(*args):
+    return CliRunner().invoke(app, args)
 
-    made = add_comment(folder, " the sky ", 3.0)
-    shown = describe(folder, made)
-    assert (shown["text"], shown["revision"]) == ("the sky", 1)
+
+def test_a_comment_keeps_its_moment_text_and_revision(folder):
+    shown = describe(folder, add_comment(folder, " the sky ", 3.0))
+    assert (shown["text"], shown["start"], shown["revision"]) == ("the sky", 3.0, 1)
+
+
+def test_a_moment_says_the_clip_and_second_on_screen(folder):
+    shown = describe(folder, add_comment(folder, "the sky", 3.0))
     assert [(c["slot"], c["clip"], c["second"]) for c in shown["clips"]] == [
         (2, None, 4.5)
     ]
-    part = add_comment(folder, "both", 1, 5, revision=1)
-    assert slots(describe(folder, part)) == [1, 2]
-    assert describe(folder, part)["clips"][0]["clip"] == "c001"
-    assert slots(describe(folder, add_comment(folder, "the end", 5))) == [2]
-    assert slots(describe(folder, add_comment(folder, "first", 1, 2))) == [1]
-    with pytest.raises(UserError, match="which revision"):
-        add_comment(folder, "x", 1, revision=1, alternative="z")
-    with pytest.raises(UserError, match="which revision"):
-        add_comment(folder, "x", 1, alternative="b")
 
-    finish_comment(folder, made.id, "Graded it")
-    assert comments(folder)[0].done.note == "Graded it"
-    reopen_comment(folder, made.id)
-    assert comments(folder)[0].done is None
-    with pytest.raises(UserError, match="no comment 9"):
-        finish_comment(folder, 9, "x")
+
+def test_a_part_names_every_clip_that_it_covers(folder):
+    shown = describe(folder, add_comment(folder, "both", 1, 5))
+    assert slots(shown) == [1, 2]
+    assert shown["clips"][0]["clip"] == "c001"
+
+
+def test_the_end_of_the_reel_is_about_the_last_clip(folder):
+    assert slots(describe(folder, add_comment(folder, "the end", 5))) == [2]
+
+
+def test_a_part_that_ends_where_a_clip_starts_is_not_about_that_clip(folder):
+    assert slots(describe(folder, add_comment(folder, "first", 1, 2))) == [1]
+
+
+def test_a_moment_at_zero_is_allowed(folder):
+    assert slots(describe(folder, add_comment(folder, "start", 0))) == [1]
+
+
+def test_a_boundary_made_of_float_sums_still_starts_the_next_clip(folder):
+    add_revision(
+        folder, None, "small", [clip(1, 0, 0.1), clip(2, 0, 0.2), clip(3, 0, 1)]
+    )
+    assert slots(describe(folder, add_comment(folder, "x", 0.3))) == [3]
+    assert slots(describe(folder, add_comment(folder, "y", 0.1, 0.3))) == [2]
+
+
+def test_a_moment_past_the_reel_is_refused(folder):
+    with pytest.raises(UserError, match="from 0 to 5.00"):
+        add_comment(folder, "late", 5.1)
+
+
+@pytest.mark.parametrize("text", ["  ", "x" * 1001])
+def test_text_of_no_use_or_too_long_is_refused(folder, text):
+    with pytest.raises(UserError, match="Write something"):
+        add_comment(folder, text, 1)
+
+
+def test_a_thousand_characters_are_allowed(folder):
+    assert len(add_comment(folder, "x" * 1000, 1).text) == 1000
+
+
+@pytest.mark.parametrize(
+    "which", [{"revision": 1, "alternative": "z"}, {"alternative": "b"}]
+)
+def test_an_unknown_alternative_or_one_without_a_revision_is_refused(folder, which):
+    with pytest.raises(UserError, match="which revision"):
+        add_comment(folder, "x", 1, **which)
+
+
+def test_a_comment_on_an_older_revision_is_about_that_revision(folder):
+    add_revision(folder, None, "shorter", [clip(1, 0, 1)])
+    older = add_comment(folder, "old", 3.0, revision=1)
+    assert (older.alternative, older.revision) == ("a", 1)
+    assert slots(describe(folder, older)) == [2]
+    with pytest.raises(UserError, match="from 0 to 1.00"):
+        add_comment(folder, "newer", 3.0)
+
+
+def test_a_revision_without_an_alternative_is_of_the_alternative_being_watched(folder):
+    add_revision(folder, None, "other", [clip(1, 0, 1)], alternative="b")
+    made = add_comment(folder, "x", 0.5, revision=1)
+    assert (made.alternative, made.revision) == ("b", 1)
+
+
+def test_a_revision_that_does_not_exist_is_refused_with_a_fix(folder):
+    with pytest.raises(UserError, match="no revision 7.*Fix:"):
+        add_comment(folder, "x", 1, revision=7)
 
 
 def test_the_second_of_a_clip_follows_its_speed_ramp(folder):
@@ -86,25 +142,77 @@ def test_the_second_of_a_clip_follows_its_speed_ramp(folder):
     assert describe(folder, made)["clips"][0]["second"] == pytest.approx(1.5)
 
 
+def test_a_comment_can_be_done_and_opened_again(folder):
+    made = add_comment(folder, "the sky", 3.0)
+    finish_comment(folder, made.id, "Graded it")
+    assert comments(folder)[0].done.note == "Graded it"
+    reopen_comment(folder, made.id)
+    assert comments(folder)[0].done is None
+
+
+def test_a_comment_that_is_not_there_cannot_be_finished(folder):
+    with pytest.raises(UserError, match="no comment 9"):
+        finish_comment(folder, 9, "x")
+
+
 def test_a_revision_that_cannot_be_read_has_no_clips(folder):
     made = add_comment(folder, "x", 1)
     (project_folder(folder) / "edits/a/r0001.json").write_text("{")
     assert describe(folder, made)["clips"] == []
 
 
-def test_comments_are_added_and_listed_with_open_ones_first_by_the_cli(folder):
-    def pmag(*args):
-        return CliRunner().invoke(app, args)
+def test_a_library_that_cannot_be_read_gives_clips_without_ids(folder):
+    made = add_comment(folder, "x", 1)
+    (folder.state / "library.json").write_text("{")
+    assert [(c["slot"], c["clip"]) for c in describe(folder, made)["clips"]] == [
+        (1, None)
+    ]
+    assert pmag("comment", "y", "--at", "1", "--json").exit_code == 0
+    assert pmag("comments", "--json").exit_code == 0
 
+
+def test_a_comment_is_added_and_listed_by_the_cli_with_open_ones_first(folder):
     assert pmag("comment", "--at", "1", "--", "- hold on").exit_code == 0
     assert pmag("comment", "again", "--at", "1", "--to", "3", "--json").exit_code == 0
-    refused = pmag("comments", "--done", "1")
-    assert refused.exit_code != 0 and "--note" in refused.output
-    assert comments(folder)[0].done is None
-
     pmag("comments", "--done", "1", "--note", "Held")
     listed = json.loads(pmag("comments", "--json").stdout)["comments"]
     assert [(c["id"], c["text"]) for c in listed] == [(2, "again"), (1, "- hold on")]
     assert listed[1]["done"]["note"] == "Held"
+
+
+def test_a_comment_is_reopened_by_the_cli(folder):
+    add_comment(folder, "x", 1)
+    pmag("comments", "--done", "1", "--note", "Held")
     assert pmag("comments", "--reopen", "1").exit_code == 0
     assert comments(folder)[0].done is None
+
+
+def test_done_needs_a_note(folder):
+    add_comment(folder, "x", 1)
+    refused = pmag("comments", "--done", "1")
+    assert refused.exit_code != 0 and "--note" in refused.output
+    assert comments(folder)[0].done is None
+
+
+def test_a_note_without_done_is_refused(folder):
+    refused = pmag("comments", "--note", "Held")
+    assert refused.exit_code != 0 and "Fix:" in refused.output
+
+
+def test_done_and_reopen_together_are_refused(folder):
+    add_comment(folder, "x", 1)
+    refused = pmag("comments", "--done", "1", "--note", "Held", "--reopen", "1")
+    assert refused.exit_code != 0 and "Fix:" in refused.output
+    assert comments(folder)[0].done is None
+
+
+def test_a_comment_without_clips_does_not_name_a_slot(folder):
+    add_comment(folder, "x", 1)
+    (project_folder(folder) / "edits/a/r0001.json").write_text("{")
+    assert "slot" not in pmag("comments").output
+
+
+def test_the_text_of_a_comment_is_not_logged(folder):
+    pmag("comment", "--at", "1", "--", "- the lake house")
+    pmag("comments", "--done", "1", "--note", "the lake house")
+    assert all("lake" not in line.command for line in activities(folder))

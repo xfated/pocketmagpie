@@ -169,7 +169,7 @@ function follow() {
   $("playhead").style.left = `${(100 * at) / now.length}%`;
   $("clock").textContent = `${at.toFixed(1)} / ${now.length.toFixed(1)} s`;
   $("moment").textContent = part ? `From ${seconds(part[0])} to ${seconds(part[1])}` : `At ${seconds(at)}`;
-  [...$("clips").children].forEach((part, n) => part.classList.toggle("here", now.clips[n] === clip));
+  [...$("clips").children].forEach((item, n) => item.classList.toggle("here", now.clips[n] === clip));
   draw($("clip"), clip, () => facts(clip));
 }
 
@@ -223,7 +223,7 @@ document.addEventListener("keydown", (event) => {
     video.pause();
     $("words").focus();
   };
-  const act = { " ": toggle, ArrowLeft: () => step(-1), ArrowRight: () => step(1), c: write }[key];
+  const act = { " ": toggle, ArrowLeft: () => step(-1), ArrowRight: () => step(1), c: write, C: write }[key];
   if (!act) return;
   event.preventDefault(); // Space would also press the button that has the focus.
   act();
@@ -233,7 +233,10 @@ const at = (x) => {
   return Math.max(0, Math.min(((x - left) / width) * now.length, now.length));
 };
 let pressed = null;
-$("timeline").addEventListener("pointerdown", ({ clientX }) => (pressed = clientX));
+$("timeline").addEventListener("pointerdown", ({ clientX, button }) => {
+  if (button === 0) pressed = clientX;
+});
+window.addEventListener("pointercancel", () => (pressed = null));
 window.addEventListener("pointerup", ({ clientX }) => {
   if (pressed === null || !now) return;
   const from = pressed;
