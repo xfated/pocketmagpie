@@ -1,6 +1,8 @@
+import re
+
 import numpy as np
 import pytest
-from looks import look_frames
+from looks import look_frames, made_filter
 
 EDGE = 64
 FRAMES = 30
@@ -54,3 +56,36 @@ def test_a_glitch_swaps_two_strips_of_amount_and_splits_red_and_blue():
     outside[np.isin(np.arange(EDGE) // strip, green_rows // strip)] = False
     for channel in (0, 2):
         assert (out[outside][..., channel] != plain[outside][..., channel]).any()
+
+
+@pytest.mark.parametrize("amount", [0.3, 0.5])
+def test_the_split_stays_in_the_range_of_rgbashift_and_is_the_same_part_at_two_sizes(
+    amount,
+):
+    def split_of(width: int) -> list[int]:
+        text = made_filter(
+            "glitch", width, width * 9 // 16, rate=30, amount=amount, seed=2
+        )
+        return [int(number) for number in re.findall(r" [rb]h (-?\d+)", text)]
+
+    draft, final = split_of(640), split_of(3840)
+    assert max(abs(pixels) for pixels in final) <= 255
+    assert final[0] / 3840 == pytest.approx(draft[0] / 640, abs=1 / 640)
+
+
+def test_draft_and_final_swap_the_same_strips_as_parts_of_the_frame():
+    def rows_of(height: int) -> list[float]:
+        text = made_filter(
+            "glitch", height * 16 // 9, height, rate=30, strips=5, amount=0.37, seed=2
+        )
+        return [int(row) / height for row in re.findall(r" y[12] (\d+)", text)]
+
+    draft, final = rows_of(360), rows_of(1080)
+    assert draft == pytest.approx(final, abs=1 / 360)
+
+
+def test_no_two_strips_share_a_slot():
+    text = made_filter("glitch", 640, 360, rate=30, strips=8, amount=0.5, seed=2)
+    for line in text.split(";"):
+        rows = re.findall(r" y[12] (\d+)", line)
+        assert len(rows) == len(set(rows))

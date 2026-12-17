@@ -8,15 +8,9 @@ from pocketmagpie.effects.base import (
     enabled_on,
     shown_frames,
 )
-from pocketmagpie.keys import Key, Keyed, sendcmd_script
+from pocketmagpie.keys import Key, Keyed, first_value, scaled, sendcmd_script
 
 AMOUNT = Keyed(0, 0.1)
-
-
-def _sigma(amount: float | list[Key], height: int) -> float | list[Key]:
-    if isinstance(amount, list):
-        return [key.model_copy(update={"value": key.value * height}) for key in amount]
-    return amount * height
 
 
 @effect(examples=[{"amount": 0.01}, {"amount": 0.05}])
@@ -32,9 +26,9 @@ def blur(
     shown = shown_frames(on)
     if not shown:
         return "null"
-    sigma = _sigma(amount, on.height)
+    sigma = scaled(amount, on.height)
     name = f"gblur@{on.instance}"
-    first = sigma[0].value if isinstance(sigma, list) else sigma
+    first = first_value(sigma)
     blurred = f"{name}=sigma={first:.6f}:sigmaV={first:.6f}:{enabled_on(shown, on.fps)}"
     if not isinstance(sigma, list):
         return blurred

@@ -5,7 +5,9 @@ from pydantic import Field
 
 from pocketmagpie.effects.base import Canvas, effect, shown_frames
 
-SPLIT_SHARE = 0.25
+# 0.5 * 0.13 * 3840 stays inside the -255..255 that rgbashift accepts
+SPLIT_PER_AMOUNT = 0.13
+RGBASHIFT_RANGE = 255
 
 
 def _glitch_frames(on: Canvas, rate: float, seed: int) -> set[int]:
@@ -16,35 +18,48 @@ def _glitch_frames(on: Canvas, rate: float, seed: int) -> set[int]:
     }
 
 
-def _strip_height(on: Canvas, strips: int, amount: float) -> int:
-    return max(1, int(amount * on.height / strips))
+def _slots(strips: int, amount: float) -> int:
+    return int(strips / amount)
 
 
-def _swaps(on: Canvas, frame: int, seed: int, strips: int, height: int) -> list[str]:
-    rng = random.Random(f"{seed}:{frame}:strips")
-    slots = on.height // height
+def _slot_rows(on: Canvas, slot: int, slots: int) -> int:
+    return slot * on.height // slots
+
+
+def _swap_name(on: Canvas, strip: int) -> str:
+    return f"swaprect@{on.instance}s{strip}"
+
+
+def _swaps(on: Canvas, frame: int, seed: int, strips: int, amount: float) -> list[str]:
+    slots = _slots(strips, amount)
+    drawn = random.Random(f"{seed}:{frame}:strips").sample(range(slots), 2 * strips)
     commands = []
     for strip in range(strips):
-        source, target = rng.sample(range(slots), 2)
-        name = f"swaprect@{on.instance}s{strip}"
+        source, target = drawn[2 * strip : 2 * strip + 2]
+        name = _swap_name(on, strip)
         commands += [
-            f"{name} y1 {source * height}",
-            f"{name} y2 {target * height}",
+            f"{name} y1 {_slot_rows(on, source, slots)}",
+            f"{name} y2 {_slot_rows(on, target, slots)}",
             f"{name} enable 1",
         ]
     return commands
 
 
+def _split_name(on: Canvas) -> str:
+    return f"rgbashift@{on.instance}"
+
+
 def _split(on: Canvas, frame: int, seed: int, amount: float) -> list[str]:
     way = random.Random(f"{seed}:{frame}:split").choice([-1, 1])
-    pixels = way * max(1, round(amount * on.width * SPLIT_SHARE))
-    name = f"rgbashift@{on.instance}"
+    size = max(1, round(amount * on.width * SPLIT_PER_AMOUNT))
+    pixels = way * min(RGBASHIFT_RANGE, size)
+    name = _split_name(on)
     return [f"{name} rh {pixels}", f"{name} bh {-pixels}", f"{name} enable 1"]
 
 
 def _end(on: Canvas, strips: int) -> list[str]:
-    names = [f"swaprect@{on.instance}s{strip}" for strip in range(strips)]
-    return [f"{name} enable 0" for name in [*names, f"rgbashift@{on.instance}"]]
+    names = [_swap_name(on, strip) for strip in range(strips)]
+    return [f"{name} enable 0" for name in [*names, _split_name(on)]]
 
 
 @effect(
@@ -74,12 +89,12 @@ def glitch(
     glitched = _glitch_frames(on, rate, seed)
     if not glitched or not amount:
         return "null"
-    height = _strip_height(on, strips, amount)
+    height = max(1, on.height // _slots(strips, amount))
     lines = []
     for frame in range(shown.start, shown.stop + 1):
         if frame in glitched:
             commands = [
-                *_swaps(on, frame, seed, strips, height),
+                *_swaps(on, frame, seed, strips, amount),
                 *_split(on, frame, seed, amount),
             ]
         elif frame - 1 in glitched:
@@ -88,9 +103,8 @@ def glitch(
             continue
         lines.append(f"{(frame - 0.5) / on.fps:.6f} {', '.join(commands)}")
     swaps = ",".join(
-        f"swaprect@{on.instance}s{strip}=w={on.width}:h={height}"
-        f":x1=0:y1=0:x2=0:y2=0:enable=0"
+        f"{_swap_name(on, strip)}=w={on.width}:h={height}:x1=0:y1=0:x2=0:y2=0:enable=0"
         for strip in range(strips)
     )
-    split = f"rgbashift@{on.instance}=enable=0"
+    split = f"{_split_name(on)}=enable=0"
     return f"sendcmd=c='{';'.join(lines)}',{swaps},{split}"

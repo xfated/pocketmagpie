@@ -33,3 +33,9 @@ def look_frames(
     command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
     raw = subprocess.run(command, check=True, capture_output=True).stdout
     return np.frombuffer(raw, np.uint8).reshape(frames, edge, edge, 3).astype(float)
+
+
+def made_filter(name: str, width: int, height: int, **settings) -> str:
+    tool = effects.EFFECTS[name]
+    on = effects.Canvas(width, height, FPS, 0, SECONDS, None, 0, FPS, name)
+    return tool.make(on, **dict(tool.settings.model_validate(settings)))

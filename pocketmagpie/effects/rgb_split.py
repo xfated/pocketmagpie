@@ -4,7 +4,7 @@ from typing import Annotated
 from pydantic import Field
 
 from pocketmagpie.effects.base import Canvas, effect, enabled_on, shown_frames
-from pocketmagpie.keys import Key, Keyed, sendcmd_script
+from pocketmagpie.keys import Key, Keyed, first_value, scaled, sendcmd_script
 
 AMOUNT = Keyed(0, 0.05)
 MOVES = {
@@ -15,13 +15,9 @@ MOVES = {
 }
 
 
-def _pixels(amount: float | list[Key], width: int, factor: float) -> float | list[Key]:
-    if isinstance(amount, list):
-        return [
-            key.model_copy(update={"value": key.value * width * factor})
-            for key in amount
-        ]
-    return amount * width * factor
+def _bounds(on: Canvas, factor: float) -> Keyed:
+    far = AMOUNT.high * on.width * factor
+    return Keyed(min(0, far), max(0, far))
 
 
 @effect(examples=[{"amount": 0.02}, {"amount": 0.03, "angle": 90}])
@@ -43,21 +39,23 @@ def rgb_split(
         return "null"
     name = f"rgbashift@{on.instance}"
     turn = math.radians(angle)
-    moves = {
-        option: _pixels(amount, on.width, sign * direction(turn) / 2)
+    factors = {
+        option: sign * direction(turn) / 2
         for option, (sign, direction) in MOVES.items()
     }
-    start = {
-        option: value[0].value if isinstance(value, list) else value
-        for option, value in moves.items()
+    moves = {
+        option: scaled(amount, on.width * factor) for option, factor in factors.items()
     }
-    options = ":".join(f"{option}={round(value)}" for option, value in start.items())
+    options = ":".join(
+        f"{option}={round(first_value(value))}" for option, value in moves.items()
+    )
     shifted = f"{name}={options}:{enabled_on(shown, on.fps)}"
     if not isinstance(amount, list):
         return shifted
-    bounds = Keyed(-AMOUNT.high * on.width, AMOUNT.high * on.width)
     sent = ";".join(
-        sendcmd_script(value, on.fps, shown, name, [option], bounds=bounds)
+        sendcmd_script(
+            value, on.fps, shown, name, [option], bounds=_bounds(on, factors[option])
+        )
         for option, value in moves.items()
         if isinstance(value, list)
     )
