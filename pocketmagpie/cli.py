@@ -21,7 +21,7 @@ from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
 from pocketmagpie.machines import answer
-from pocketmagpie.notes import clip_notes, set_note
+from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
 from pocketmagpie.pictures import list_pictures
 from pocketmagpie.pictures import pictures as pictures_library
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
@@ -35,6 +35,7 @@ from pocketmagpie.sheets import draft_sheet, frame_sheet
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.sound import library
 from pocketmagpie.state import (
+    Brief,
     StepStatus,
     UserError,
     active_folder,
@@ -51,15 +52,32 @@ from pocketmagpie.tools import open_in_chrome
 
 ROOT = Path(__file__).parents[1]
 REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
-_KNOWN = {"notes", "set", "list", "--json", "--missing", "--"}
+_KNOWN = {
+    "notes",
+    "brief",
+    "set",
+    "list",
+    "--json",
+    "--missing",
+    "--",
+    "--occasion",
+    "--audience",
+    "--person",
+    "--good-moments",
+    "--mood",
+    "--length",
+    "--formats",
+    "--song",
+    "--avoid",
+}
 
 
 def _redacts(args: list[str], commands: list[str]) -> bool:
-    """Whether the log keeps only known words: with `notes`, or a command not known."""
+    """Whether the log keeps only known words: with `notes` or `brief`, or a command not known."""
     first = (args[1:2] if args[:1] == ["--"] else args[:1]) or [
         ""
     ]  # As Click reads it.
-    return "notes" in args or first[0] not in commands
+    return bool({"notes", "brief"} & set(args)) or first[0] not in commands
 
 
 def _logged(args: list[str], commands: list[str]) -> str:
@@ -73,6 +91,18 @@ def _logged(args: list[str], commands: list[str]) -> str:
         elif "<text>" not in kept:
             kept.append("<text>")
     return shlex.join(kept).replace("'<text>'", "<text>")
+
+
+def _usage(args: list[str]) -> str:
+    if "brief" in args:
+        return (
+            "That isn't `brief` or `brief set --<field> <text>`. Fix: quote the text, "
+            "and put = between a field and text that starts with -"
+        )
+    return (
+        "That isn't `notes [list]` or `notes set <clip> <text>`. "
+        "Fix: quote the text, and put -- before text that starts with -"
+    )
 
 
 class Commands(TyperGroup):
@@ -92,11 +122,7 @@ class Commands(TyperGroup):
                 except typer.TyperException as error:
                     if not _redacts(ctx.obj, ctx.command.list_commands(ctx)):
                         raise
-                    # Its message could have the text of the note.
-                    raise UserError(
-                        "That isn't `notes [list]` or `notes set <clip> <text>`. "
-                        "Fix: quote the text, and put -- before text that starts with -"
-                    ) from error
+                    raise UserError(_usage(ctx.obj)) from error
         except (UserError, OSError) as error:
             typer.echo(error, err=True)
             raise typer.Exit(getattr(error, "code", 1)) from None
@@ -126,6 +152,11 @@ pictures = typer.Typer(
     help="Your own pictures, such as a logo, to put over the video with `pmag build`.",
 )
 app.add_typer(pictures, name="pictures")
+briefs = typer.Typer(
+    invoke_without_command=True,
+    help="What the owner wants from this folder's video, as they confirmed it.",
+)
+app.add_typer(briefs, name="brief")
 notes = typer.Typer(cls=ListByDefault, help="What was seen in each clip.")
 app.add_typer(notes, name="notes")
 edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
@@ -1296,6 +1327,87 @@ def add_picture(
         f"Added {made.stem}. To use it: pmag build, with effects: "
         f'[{{"effect": "overlay", "settings": {{"picture": "{made.stem}"}}}}]'
     )
+
+
+@briefs.callback()
+def show_brief(context: typer.Context, as_json: Json = False) -> None:
+    """Show the brief the owner confirmed, field by field."""
+    if context.invoked_subcommand:
+        if as_json:
+            raise typer.BadParameter(f"put --json after {context.invoked_subcommand}")
+        return
+    _print_brief(brief(active_folder()), as_json)
+
+
+def _print_brief(found: Brief, as_json: bool) -> None:
+    if as_json:
+        _print_json(found.model_dump(mode="json", exclude={"actor"}))
+    elif found.at is None:
+        typer.echo(
+            "No brief yet. Agree one with the owner, then save it with pmag brief set."
+        )
+    else:
+        for field, value in found.model_dump(exclude={"actor", "at"}).items():
+            shown = ", ".join(value) if isinstance(value, list) else value
+            typer.echo(f"{field.replace('_', ' ')}  {shown or '-'}")
+
+
+@briefs.command("set")
+def set_brief_(
+    occasion: Annotated[
+        str | None, typer.Option(help="Such as Mia's 8th birthday. Never a place.")
+    ] = None,
+    audience: Annotated[str | None, typer.Option(help="Who will watch it.")] = None,
+    person: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="Someone who must appear, as the owner names them. Repeat for each. "
+            "Replaces the list; `--person ''` empties it."
+        ),
+    ] = None,
+    good_moments: Annotated[
+        str | None,
+        typer.Option(
+            help="What counts as a good moment, such as real laughs, the cake."
+        ),
+    ] = None,
+    mood: Annotated[str | None, typer.Option(help="The feel of the video.")] = None,
+    length: Annotated[
+        str | None,
+        typer.Option(help="In the owner's words. `pmag set length=` sets the reel."),
+    ] = None,
+    formats: Annotated[
+        str | None,
+        typer.Option(help="In the owner's words. `pmag set formats=` sets the sizes."),
+    ] = None,
+    song: Annotated[str | None, typer.Option(help="The song to use, if any.")] = None,
+    avoid: Annotated[
+        str | None,
+        typer.Option(help="People, moments or effects to leave out."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Change the fields given, and keep the rest. `''` empties a field.
+
+    A text that starts with `-` goes after `=`, as in `--mood=-`.
+    """
+    given = {
+        "occasion": occasion,
+        "audience": audience,
+        "people": person,
+        "good_moments": good_moments,
+        "mood": mood,
+        "length": length,
+        "formats": formats,
+        "song": song,
+        "avoid": avoid,
+    }
+    changes = {name: value for name, value in given.items() if value is not None}
+    made = set_brief(active_folder(), changes)
+    if as_json:
+        _print_brief(made, True)
+    else:
+        typer.echo("Saved the brief.")
 
 
 @notes.command("list")

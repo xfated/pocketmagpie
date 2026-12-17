@@ -7,7 +7,7 @@ description: Two or three ideas for the video that really differ, honest about t
 
 ## Read first
 
-- The brief the user confirmed (brief), the craft skill and the taste skill.
+- The brief the user confirmed: `pmag brief --json` (brief), the craft skill and the taste skill.
 - The clip notes (study-clips).
 - The song: `pmag song --json` gives its `duration`, `bars` and the energy `bands` of each bar.
 - What the tools can do: `pmag effects --json`, `pmag transitions --json`,

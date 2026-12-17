@@ -8,6 +8,9 @@ description: Ask until the need is clear, from an inspiration video if there is 
 Look at no footage until the user has confirmed the brief. A wrong brief wastes every sheet
 after it.
 
+Run `pmag brief --json` first. If it has a brief, play it back and ask whether it still
+holds, rather than asking everything again.
+
 ## 1. An inspiration video
 
 Ask first: "Is there a video you'd like this to feel like?"
@@ -40,7 +43,21 @@ Keep asking while an answer would change the pitch. Stop when it wouldn't.
 Write the brief in five to eight short lines, with the reference's parts to take, and ask
 "Is this right?" Change it until the user says yes.
 
-Keep the brief in the conversation, and repeat it at the top of each pitch. Then go on to study-clips, with a list of what to look for.
+Once the user says yes, save it with one command:
+
+```
+pmag brief set --occasion "..." --audience "..." --person Mia --person Jun \
+  --good-moments "..." --mood "..." --length "45 s" --formats "vertical" \
+  --song "song.m4a" --avoid "..."
+```
+
+Set the length and formats in the settings too, with `pmag set`. Change a field later with
+`pmag brief set --<field>`. Repeat the brief at the top of each pitch.
+
+Each `--person` is one name, as the user says it. Notes and moments use the same names. The
+brief never names a place, like notes.
+
+Then go on to study-clips, with a list of what to look for.
 
 ## The list of what to look for
 
