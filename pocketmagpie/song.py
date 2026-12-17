@@ -21,6 +21,7 @@ from pocketmagpie.state import (
     State,
     Step,
     UserError,
+    actor,
     file_hash,
     locked,
     note_change,
@@ -137,6 +138,12 @@ def add_song(folder: Folder, source: Path) -> None:
     source = source.expanduser().resolve()
     if not source.is_file():
         raise UserError(f"{source} is not a file.")
+    if actor() == "claude" and not source.is_relative_to(folder.root):
+        # Links are resolved first, so a link inside the folder to a file outside is refused.
+        raise UserError(
+            "Claude takes a song only from a file inside the open folder. "
+            "Fix: ask the user to run pmag song <file> in their own terminal."
+        )
     probed = probe_sound(source)
     track = best_track(probed)
     if not track:

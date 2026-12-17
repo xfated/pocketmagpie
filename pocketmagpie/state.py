@@ -238,6 +238,16 @@ def _changed_requests() -> Iterator[list[ToolRequest]]:
         ToolRequests(requests=requests).save(path)
 
 
+def refuse_claude_import(plural: str) -> None:
+    # An editor session that imported pictures, sounds or LUTs from anywhere on this Mac could
+    # then look at a private file through pmag frames, which sends it to the model.
+    if actor() == "claude":
+        raise UserError(
+            f"Only the user adds {plural}, from files on their Mac. "
+            f"Fix: ask them to run pmag {plural} add <file> in their own terminal."
+        )
+
+
 def request_tool(what: str, why: str) -> ToolRequest:
     if not all(0 < len(text.strip()) <= 1000 for text in (what, why)):
         raise UserError("Say what and why, each in at most 1000 characters.")

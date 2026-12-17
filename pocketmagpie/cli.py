@@ -523,7 +523,7 @@ def song(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project, and find its beats and bars."""
+    """Copy a song into the project, and find its beats and bars. Claude can use only a file inside the open folder."""
     folder = active_folder()
     if dry_run:
         given = "song" if file or downbeat_offset is not None else None
@@ -1578,7 +1578,7 @@ def add_lut(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused."""
+    """Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused. Only a person can do this."""
     made = colour.add_lut(file.absolute(), kind, name)
     shown = tilde(made)
     if as_json:
@@ -1626,7 +1626,7 @@ def add_sound(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused."""
+    """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Only a person can do this."""
     made = library.sounds.add(file.absolute(), name)
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
@@ -1671,7 +1671,7 @@ def add_picture(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused."""
+    """Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused. Only a person can do this."""
     made = pictures_library.add(file.absolute(), name)
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})

@@ -58,7 +58,7 @@ List the best moments that were found.
 
 ### pmag song
 
-Copy a song into the project, and find its beats and bars.
+Copy a song into the project, and find its beats and bars. Claude can use only a file inside the open folder.
 
 - `<file>` (path): An audio file, or a video with sound.
 - `--downbeat-offset` (int range): Beats to move the start of every bar by.
@@ -313,7 +313,7 @@ List the built-in looks, your own, and the conversions.
 
 ### pmag luts add
 
-Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused.
+Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused. Only a person can do this.
 
 - `<file>` (path, required): A 3D .cube file. It is only read.
 - `--kind` (Kind, required): look goes on normal colour. conversion turns log into it.
@@ -334,7 +334,7 @@ List your sound effects with their lengths.
 
 ### pmag sounds add
 
-Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused.
+Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Only a person can do this.
 
 - `<file>` (path, required): An audio file. It is only read.
 - `--name` (str): Letters, digits and _. The file's name, if left out.
@@ -354,7 +354,7 @@ List your pictures with their sizes.
 
 ### pmag pictures add
 
-Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused.
+Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused. Only a person can do this.
 
 - `<file>` (path, required): A PNG, JPEG or WebP picture. It is only read.
 - `--name` (str): Letters, digits, _ and -. The file's name, if left out.
