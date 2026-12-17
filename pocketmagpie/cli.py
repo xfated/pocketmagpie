@@ -46,7 +46,7 @@ from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.render import Rendered, planned_sizes
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.scan import scan as scan_files
-from pocketmagpie.sheets import MAX_STILLS, draft_sheet, frame_sheet
+from pocketmagpie.sheets import MAX_STILLS, draft_sheet, frame_sheet, scene_sheet
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.sound import library
@@ -552,14 +552,14 @@ def set_folder(
         typer.Argument(
             metavar="[key=value]...",
             help="Such as colour_profiles.<camera>=dlog "
-            "presets.defaults.formats=square. "
+            "presets.defaults.formats=square scenes.threshold=0.4. "
             "null clears a setting. Shows the settings, if left out.",
         ),
     ] = None,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Change the settings of the folder: camera colours, and presets."""
+    """Change the settings of the folder: camera colours, presets, and how scenes are found."""
     folder = active_folder()
     found = change_folder(
         folder, parse_changes(changes or []), save=bool(changes) and not dry_run
@@ -1241,6 +1241,37 @@ def tool_requests_(
         typer.echo(f"{each.id} ({state}): {each.what}\n  For: {each.why}")
     if not found:
         typer.echo("No tools were asked for.")
+
+
+@app.command()
+def scenes(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    as_json: Json = False,
+) -> None:
+    """List the scenes of a clip, with one picture that holds a numbered still of each.
+
+    Each scene has its start, end and still time. A scene starts where the picture
+    changes at least scenes.threshold, and lasts at least scenes.min_seconds
+    (pmag set-folder). The defaults are placeholders and are not measured yet. A scene
+    list is a suggestion: confirm it from the stills. The picture shows at most 48
+    stills; every scene is listed. Look closer at a scene with
+    pmag frames <clip> --start <start> --end <end>.
+    """
+    made = scene_sheet(active_folder(), clip)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    typer.echo(made.file)
+    for scene in made.scenes:
+        typer.echo(
+            f"{scene.scene}  {scene.start:g}-{scene.end:g} s  still {scene.still:g} s"
+        )
+    if made.stills < len(made.scenes):
+        typer.echo(
+            f"The picture stops at scene {made.stills}. Fix: raise scenes.min_seconds "
+            f"or scenes.threshold, or pmag frames {clip} --start "
+            f"{made.scenes[made.stills].start:g}"
+        )
 
 
 @app.command()
