@@ -241,6 +241,11 @@ def request_tool(what: str, why: str) -> ToolRequest:
 
 
 def mark_built(number: int) -> ToolRequest:
+    if actor() == "claude":
+        raise UserError(
+            "A builder marks a tool as built, not an editor session. "
+            "Fix: ask the user to tell the builder."
+        )
     with _changed_requests() as requests:
         for found in requests:
             if found.id == number:
@@ -352,6 +357,12 @@ def config() -> Config:
 
 
 def open_folder(path: Path) -> Folder:
+    # An editor session that chose folders could read, and write beside, any folder on this Mac.
+    if actor() == "claude":
+        raise UserError(
+            "Only the user chooses the folder. Fix: ask them to choose it in the app, "
+            "or to run pmag open <path> in their own terminal."
+        )
     folder = Folder(path.expanduser().resolve())
     with locked(config_lock()):
         new = config()
