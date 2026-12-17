@@ -940,7 +940,7 @@ def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
 
     page.get_by_text("Sent back (1)").click()
     page.locator("#ideas > details").get_by_role("button", name="Choose").click()
-    expect(columns).to_have_count(2)
+    expect(page.locator("#ideas > .columns > section")).to_have_count(2)
     assert [each.state for each in pitches(folder)] == ["chosen", "open"]
 
     path = project_folder(folder) / "pitches/pitches.json"
