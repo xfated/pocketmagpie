@@ -24,6 +24,7 @@ def _moments(folder: Folder) -> Moments:
 
 
 def _tags(tags: str) -> list[str]:
+    checked_text(tags, len(tags), "Tags")
     found = [tag.strip().lower() for tag in tags.split(",")]
     found = [checked_text(tag, TAG_LENGTH, "A tag", minimum=1) for tag in found if tag]
     if not found:
@@ -63,6 +64,7 @@ def add_moment(
     if not file.video:
         raise UserError(f"{clip} is a photo. Fix: pick a video clip")
     duration = file.video.duration
+    start, end = round(start, 3), round(end, 3)
     if not 0 <= start < end <= duration:
         raise UserError(
             f"A moment is between 0 and {duration:.2f} s, and starts before it ends."
@@ -75,8 +77,8 @@ def add_moment(
         made = Moment(
             id=f"m{saved.next_number}",
             file=file.id,
-            start=round(start, 3),
-            end=round(end, 3),
+            start=start,
+            end=end,
             tags=kept_tags,
             people=kept_people,
             text=kept_text,

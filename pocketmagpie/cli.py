@@ -81,22 +81,25 @@ _KNOWN = {
     "--avoid",
 }
 
-
 _PRIVATE = {"notes", "brief", "moments"}
-_TAKES_ID = {
-    "set",
-    "add",
-    "remove",
+_TAKES_TEXT = {
+    "--tags",
+    "--tag",
+    "--people",
+    "--person",
     "--clip",
-    "--json",
-    "--missing",
-    "notes",
-    "moments",
+    "--occasion",
+    "--audience",
+    "--good-moments",
+    "--mood",
+    "--length",
+    "--formats",
+    "--song",
+    "--avoid",
 }
 
 
 def _redacts(args: list[str], commands: list[str]) -> bool:
-    """Whether the log keeps only known words: with `notes` or `brief`, or a command not known."""
     first = (args[1:2] if args[:1] == ["--"] else args[:1]) or [
         ""
     ]  # As Click reads it.
@@ -104,34 +107,28 @@ def _redacts(args: list[str], commands: list[str]) -> bool:
 
 
 def _logged(args: list[str], commands: list[str]) -> str:
-    """The command for the log. Only words that are known, when it may have a note or the brief."""
     if not _redacts(args, commands):
         return shlex.join(args)
-    strict = "moments" in args
     kept: list[str] = []
-    chained = False
-    previous = ""
-    for arg in args:
-        is_id = bool(re.fullmatch(r"[cm]\d+" if strict else r"c\d+", arg)) and (
-            not strict or previous in _TAKES_ID or (chained and "remove" in args)
-        )
-        chained = is_id
-        if arg in _KNOWN or is_id:
+    for previous, arg in zip(["", *args], args):
+        if (arg in _KNOWN and previous not in _TAKES_TEXT) or re.fullmatch(
+            r"[cm]\d+", arg
+        ):
             kept.append(arg)
         elif "<text>" not in kept:
             kept.append("<text>")
-        previous = arg
     return shlex.join(kept).replace("'<text>'", "<text>")
 
 
 def _usage(args: list[str]) -> str:
-    if "moments" in args:
+    group = next((arg for arg in args if arg in _PRIVATE), "notes")
+    if group == "moments":
         return (
             "That isn't `moments [list]`, `moments add <clip> ... <text>` or "
             "`moments remove <id>`. Fix: quote the text, and put -- before text "
             "that starts with -"
         )
-    if "brief" in args:
+    if group == "brief":
         return (
             "That isn't `brief` or `brief set --<field> <text>`. Fix: quote the text, "
             "and put = between a field and text that starts with -"

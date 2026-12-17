@@ -12,8 +12,8 @@ Looking costs tokens, so look once and keep what you saw as a note.
 Start with `pmag brief --json` and the brief's list of what to look for (brief). Look for
 those moments, not for everything.
 
-1. `pmag notes list --json` and `pmag moments list --json`. Plan from the notes and moments that exist. Don't look at those clips again
-   unless you are choosing a moment in one.
+1. `pmag notes list --json` and `pmag moments list --json`. Plan from the notes and moments
+   that exist. Don't look at those clips again unless you are choosing a moment in one.
 2. `pmag contact-sheet --top 20` shows the best moments of every clip on one sheet. It is the
    cheapest first look.
 3. For a clip without a note, `pmag frames <clip> --json`, read the sheet, then

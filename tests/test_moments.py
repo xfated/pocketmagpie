@@ -154,6 +154,9 @@ def test_moments_are_saved_listed_by_tag_clip_and_person_and_removed(folder):
         (("c001", 1, 2, "a", "One.\nTwo."), "one paragraph"),
         (("c001", 1, 2, "a", "At 41.40338, 2.17403."), "where a clip was filmed"),
         (("c001", 1, 2, "41.40338 2.17403", "Sea."), "where a clip was filmed"),
+        (("c001", 1, 2, "41.40338,2.17403", "Sea."), "where a clip was filmed"),
+        (("c001", 1, 2, "N 41.40338,E 2.17403", "Sea."), "where a clip was filmed"),
+        (("c001", 1.0001, 1.0004, "a", "Sea."), "starts before it ends"),
         (("c001", 1, 2, " , ", "Sea."), "at least one tag"),
         (("c001", 1, 2, "x" * 41, "Sea."), "1 to 40"),
         (
@@ -201,9 +204,16 @@ def test_moment_text_that_cannot_be_parsed_is_not_logged(folder):
         ("moments", "add", "c001", "--start", "x", "--end", "2", "--tags", "t", place),
         ("moments", "Secretword"),
         ("moments", "remove", "Secretword"),
+        ("moments", "add", "c001", "--tags", "Secretword", "--tags", "brief"),
     ):
         result = pmag(*args)
         assert result.exit_code == 1
         assert "Secretword" not in result.stderr
     logged = [a.command for a in activities(folder) if a.command.startswith("moments")]
     assert all("Secretword" not in c and "41" not in c for c in logged)
+
+
+def test_a_known_word_given_as_a_tag_is_not_logged_as_one(folder):
+    assert add("c001", 1, 2, "list", "Sea.").exit_code == 0
+    logged = [a.command for a in activities(folder) if a.command.startswith("moments")]
+    assert logged == ["moments add c001 --start <text> --end --tags --json --"]
