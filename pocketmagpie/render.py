@@ -1,7 +1,10 @@
 """Making the video of a reel: one segment per shot, joined with the song."""
 
+import hashlib
+import json
 import math
 import re
+from collections import Counter
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -503,6 +506,18 @@ def _filters(
     return ["-map", "0:V:0", "-an", "-vf", filters]
 
 
+def instance_names(uses: list[effects.Use]) -> list[str]:
+    seen: Counter[str] = Counter()
+    names = []
+    for use in uses:
+        digest = hashlib.sha1(
+            json.dumps(use.model_dump(by_alias=True), sort_keys=True).encode()
+        ).hexdigest()[:8]
+        names.append(f"effect{digest}{seen[digest]}")
+        seen[digest] += 1
+    return names
+
+
 @dataclass
 class Shoot:
     folder: Folder
@@ -531,9 +546,10 @@ class Shoot:
                     self.cache,
                     first,
                     frames,
+                    f"effect{number}",
                 ),
             )
-            for use in self.uses
+            for number, use in enumerate(self.uses)
         ]
         touching = [(use, c) for use, c in canvases if effects.touches(c)]
         under = [effects.filters(use, canvas) for use, canvas in touching]

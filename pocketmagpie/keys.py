@@ -1,4 +1,5 @@
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Annotated, Any, Literal
@@ -123,29 +124,51 @@ def _bezier_y(curve: list[float], x: float) -> float:
     return point((low + high) / 2, y1, y2)
 
 
-def _bezier_ease(curve: list[float], progress: str) -> str:
+def _bezier_pieces(curve: list[float]) -> list[float]:
     heights = [_bezier_y(curve, n / BEZIER_PIECES) for n in range(BEZIER_PIECES + 1)]
+    return [after - before for before, after in pairwise(heights)]
+
+
+def _bezier_ease(curve: list[float], progress: str) -> str:
     steps = (
-        f"{after - before:.6f}*min(1,max(0,{BEZIER_PIECES}*ld(0)-{n}))"
-        for n, (before, after) in enumerate(pairwise(heights))
+        f"{rise:.6f}*min(1,max(0,{BEZIER_PIECES}*ld(0)-{n}))"
+        for n, rise in enumerate(_bezier_pieces(curve))
     )
     return f"(st(0,{progress});{'+'.join(steps)})"
+
+
+def _bezier_value(curve: list[float], progress: float) -> float:
+    return sum(
+        rise * min(1, max(0, BEZIER_PIECES * progress - n))
+        for n, rise in enumerate(_bezier_pieces(curve))
+    )
+
+
+NAMED_EASES: dict[str, tuple[Callable[[float], float], str]] = {
+    "linear": (lambda p: p, "{p}"),
+    "cubic-in": (lambda p: p**3, "pow({p},3)"),
+    "cubic-out": (lambda p: 1 - (1 - p) ** 3, "(1-pow(1-{p},3))"),
+    "cubic-in-out": (
+        lambda p: 4 * p**3 if p < 0.5 else 1 - (2 - 2 * p) ** 3 / 2,
+        "if(lt({p},0.5),4*pow({p},3),1-pow(2-2*{p},3)/2)",
+    ),
+}
 
 
 def _eased(ease: Ease, progress: str) -> str:
     if isinstance(ease, list):
         return _bezier_ease(ease, progress)
-    match ease:
-        case "cubic-in":
-            return f"pow({progress},3)"
-        case "cubic-out":
-            return f"(1-pow(1-{progress},3))"
-        case "cubic-in-out":
-            return (
-                f"if(lt({progress},0.5),4*pow({progress},3),1-pow(2-2*{progress},3)/2)"
-            )
-        case _:
-            return progress
+    return NAMED_EASES[ease][1].format(p=progress)
+
+
+def _eased_value(ease: Ease, progress: float) -> float:
+    if isinstance(ease, list):
+        return _bezier_value(ease, progress)
+    return NAMED_EASES[ease][0](progress)
+
+
+def _overshoots(ease: Ease) -> bool:
+    return isinstance(ease, list)
 
 
 def _segment(
@@ -157,7 +180,7 @@ def _segment(
     progress = f"min(1,max(0,({variable}-{start:.6f})/{end - start:.6f}))"
     eased = _eased(after.ease, progress)
     moved = f"{before.value:.6f}+({after.value - before.value:.6f})*{eased}"
-    if isinstance(after.ease, list):
+    if _overshoots(after.ease):
         return f"min({bounds.high:.6f},max({bounds.low:.6f},{moved}))"
     return moved
 
@@ -178,3 +201,50 @@ def expression(
         moved = _segment(before, after, span, bounds, variable)
         text = f"if(lt({variable},{times[number] - half_frame:.6f}),{moved},{text})"
     return f"if(lt({variable},{times[0] - half_frame:.6f}),{keys[0].value:.6f},{text})"
+
+
+def _value_on_frame(
+    keys: list[Key], times: list[float], fps: float, bounds: Keyed, frame: int
+) -> float:
+    now = frame / fps
+    half_frame = 0.5 / fps
+    if now < times[0] - half_frame:
+        return keys[0].value
+    for number in range(1, len(keys)):
+        start, end = times[number - 1], times[number]
+        if end <= start or now >= end - half_frame:
+            continue
+        before, after = keys[number - 1], keys[number]
+        if after.ease == "hold":
+            return before.value
+        progress = min(1, max(0, (now - start) / (end - start)))
+        moved = before.value + (after.value - before.value) * _eased_value(
+            after.ease, progress
+        )
+        if _overshoots(after.ease):
+            return min(bounds.high, max(bounds.low, moved))
+        return moved
+    return keys[-1].value
+
+
+def sendcmd_script(
+    keys: list[Key],
+    fps: float,
+    frames: range,
+    target: str,
+    options: list[str],
+    *,
+    bounds: Keyed,
+) -> str:
+    times = [frame_at(key.at, fps) / fps for key in keys]
+    lines: list[str] = []
+    sent: str | None = None
+    for frame in frames:
+        value = f"{_value_on_frame(keys, times, fps, bounds, frame):.6f}"
+        if value == sent:
+            continue
+        sent = value
+        when = (frame - 0.5) / fps
+        sends = ", ".join(f"{target} {option} {value}" for option in options)
+        lines.append(f"{when:.6f} {sends}")
+    return ";".join(lines)

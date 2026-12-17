@@ -23,6 +23,7 @@ class Canvas(NamedTuple):
     cache: Path
     shot_first_frame: int
     shot_frames: int
+    instance: str
 
 
 class Use(State):
