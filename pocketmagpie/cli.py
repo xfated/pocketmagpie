@@ -594,8 +594,19 @@ def _tool_facts(registry: Registry, name: str) -> dict[str, Any]:
     }
 
 
-def _show_tool(shown: dict[str, Any]) -> list[str]:
-    lines = [f"{shown['name']}: {shown['description']}"]
+def _descriptions(registry: Registry) -> dict[str, str]:
+    return {name: found.description for name, found in registry.items()}
+
+
+def _print_listing(shown: dict[str, Any], lines: list[str], as_json: bool) -> None:
+    if as_json:
+        _print_json(shown)
+    else:
+        typer.echo("\n".join(lines))
+
+
+def _tool_lines(name: str, shown: dict[str, Any]) -> list[str]:
+    lines = [f"{name}: {shown['description']}"]
     return lines + [
         f"  {each}: {json.dumps(facts)}" for each, facts in shown["settings"].items()
     ]
@@ -606,21 +617,14 @@ def effects_(
     name: Annotated[str | None, typer.Argument(help="Show its settings.")] = None,
     as_json: Json = False,
 ) -> None:
-    """List the effects that `build` can add, or the settings of one."""
+    """List the effects that an edit can use, or the settings of one."""
     if name is None:
         shown: dict[str, Any] = {"effects": _descriptions(effects.EFFECTS)}
         lines = [f"{each}: {text}" for each, text in shown["effects"].items()]
     else:
         shown = _tool_facts(effects.EFFECTS, name)
-        lines = _show_tool(shown | {"name": name})
-    if as_json:
-        _print_json(shown)
-    else:
-        typer.echo("\n".join(lines))
-
-
-def _descriptions(registry: Registry) -> dict[str, str]:
-    return {name: found.description for name, found in registry.items()}
+        lines = _tool_lines(name, shown)
+    _print_listing(shown, lines, as_json)
 
 
 @app.command("transitions")
@@ -629,7 +633,6 @@ def transitions_(
     as_json: Json = False,
 ) -> None:
     """List the transitions and mattes that an edit can use, or the settings of one."""
-    registries = (transitions.TRANSITIONS, mattes.MATTES)
     if name is None:
         shown: dict[str, Any] = {
             "transitions": _descriptions(transitions.TRANSITIONS),
@@ -641,13 +644,17 @@ def transitions_(
             for each, text in found.items()
         ]
     else:
-        registry = next((r for r in registries if name in r), transitions.TRANSITIONS)
+        registry = next(
+            (r for r in (transitions.TRANSITIONS, mattes.MATTES) if name in r), None
+        )
+        if registry is None:
+            known = ", ".join([*transitions.TRANSITIONS, *mattes.MATTES])
+            raise UserError(
+                f"There is no transition or matte {name!r}. Choose from: {known}"
+            )
         shown = _tool_facts(registry, name)
-        lines = _show_tool(shown | {"name": name})
-    if as_json:
-        _print_json(shown)
-    else:
-        typer.echo("\n".join(lines))
+        lines = _tool_lines(name, shown)
+    _print_listing(shown, lines, as_json)
 
 
 TOOL_SECTIONS = [
@@ -674,7 +681,7 @@ def _tool_section(title: str, registry: Registry) -> list[str]:
         ]
         lines += ["", "Examples:", ""]
         lines += [f"- `{json.dumps(example)}`" for example in facts["examples"]]
-        lines += [""]
+        lines.append("")
     return lines
 
 

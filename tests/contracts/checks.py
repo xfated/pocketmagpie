@@ -23,7 +23,7 @@ ROUNDING = 3
 
 def decode(args: list[str]) -> np.ndarray:
     command = [find_tool("ffmpeg"), "-v", "error", *args]
-    command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    command += ["-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
     raw = subprocess.run(command, check=True, capture_output=True).stdout
     return np.frombuffer(raw, np.uint8).reshape(-1, EDGE, EDGE, 3).astype(int)
 
@@ -108,6 +108,7 @@ def check_matte_opens_from_black_to_white(
     assert frames.shape == (WINDOW_FRAMES, EDGE, EDGE, 3)
     assert frames[0].max() <= ROUNDING and frames[-1].min() >= 255 - ROUNDING
     assert (frames[..., 0] == frames[..., 1]).all()
+    assert (frames[..., 0] == frames[..., 2]).all()
 
 
 def make_picture(path: Path) -> None:

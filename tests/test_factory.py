@@ -1,9 +1,11 @@
 import pytest
 from contracts import checks
+from typer.testing import CliRunner
 
 from pocketmagpie import effects, mattes, transitions
+from pocketmagpie.cli import app
+from pocketmagpie.effects.base import enabled_on
 from pocketmagpie.state import UserError
-from pocketmagpie.toolkit import Registry
 
 LAST = checks.WINDOW_FRAMES - 1
 
@@ -35,23 +37,14 @@ def test_a_name_is_used_once_and_has_only_lower_case_letters(scratch_tools):
 def test_an_unknown_tool_is_refused_with_the_choices():
     with pytest.raises(UserError, match="no transition 'x'.*Choose from"):
         transitions.find("x")
-    assert isinstance(effects.EFFECTS, Registry)
 
 
 def test_each_kind_finds_its_modules_by_itself():
     assert {"fade", "overlay"} <= set(effects.EFFECTS)
 
 
-def test_a_transition_says_if_it_needs_both_shots_at_once(scratch_tools):
-    @transitions.transition(examples=[{}], needs_overlap=True)
-    def blend(on):
-        return "[a][b]blend=all_mode=average"
-
-    assert transitions.find("blend").facts == {"needs_overlap": True}
-
-
 def blank(on):
-    return f"lutrgb=r=0:g=0:b=0:{effects.base.enabled_on(effects.covered_frames(on), on.fps)}"
+    return f"lutrgb=r=0:g=0:b=0:{enabled_on(effects.covered_frames(on), on.fps)}"
 
 
 def test_an_effect_that_changes_outside_its_time_fails_the_contract(
@@ -71,7 +64,7 @@ def test_an_effect_that_changes_outside_its_time_fails_the_contract(
 def test_a_transition_that_does_not_start_on_the_first_shot_fails_the_contract(
     scratch_tools, library
 ):
-    @transitions.transition(examples=[{}], needs_overlap=True)
+    @transitions.transition(examples=[{}])
     def slide(on):
         position = f"T*{checks.FPS}/{LAST}"
         return f"[a][b]blend=all_expr='A*(1-{position})+B*{position}'"
@@ -80,7 +73,7 @@ def test_a_transition_that_does_not_start_on_the_first_shot_fails_the_contract(
         transitions.find("slide"), {}, library
     )
 
-    @transitions.transition(examples=[{}], needs_overlap=True)
+    @transitions.transition(examples=[{}])
     def average(on):
         return "[a][b]blend=all_mode=average"
 
@@ -103,3 +96,21 @@ def test_a_matte_that_does_not_open_from_black_to_white_fails_the_contract(
         checks.check_matte_opens_from_black_to_white(
             mattes.find("grey"), {"to": 0.5}, library
         )
+
+
+def test_a_new_version_of_a_tool_makes_the_render_stale(scratch_tools):
+    @effects.effect(examples=[{}], version=1)
+    def calm(on):
+        return "null"
+
+    use = effects.Use.model_validate(
+        {"effect": "calm", "from": 0, "to": 1, "settings": {}}
+    )
+    before = effects.used_hashes([use])
+    effects.EFFECTS["calm"] = effects.EFFECTS["calm"]._replace(version=2)
+    assert effects.used_hashes([use]) != before
+
+
+def test_an_unknown_name_in_pmag_transitions_lists_the_choices():
+    result = CliRunner().invoke(app, ["transitions", "nope"])
+    assert result.exit_code != 0 and "no transition or matte 'nope'" in result.output

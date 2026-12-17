@@ -6,7 +6,7 @@ from pydantic import Field
 
 from pocketmagpie.pictures import pictures
 from pocketmagpie.state import Seconds, State
-from pocketmagpie.toolkit import Registry, Tool
+from pocketmagpie.toolkit import Registry
 
 Colour = Annotated[str, Field(pattern="^(black|white|#[0-9a-fA-F]{6})$")]
 Fraction = Annotated[float, Field(ge=0, le=1)]
@@ -28,15 +28,14 @@ class Use(State):
     effect: str
     from_: Seconds = Field(alias="from", ge=0)
     to: Seconds
-    settings: dict[str, Any]  # With the defaults, so that old revisions stay the same.
+    settings: dict[str, Any]
 
 
 EFFECTS = Registry("effect")
 effect = EFFECTS.register
 
 
-def find(name: str) -> Tool:
-    return EFFECTS.find(name)
+find = EFFECTS.find
 
 
 def picture_of(name: str, settings: dict[str, Any]) -> str | None:
@@ -55,7 +54,8 @@ def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:
 
 def used_hashes(uses: list[Use]) -> dict[str, str]:
     named = (picture_of(use.effect, use.settings) for use in uses)
-    return pictures.hashes({name for name in named if name})
+    versions = {f"effects/{use.effect}": str(find(use.effect).version) for use in uses}
+    return versions | pictures.hashes({name for name in named if name})
 
 
 def filters(use: Use, on: Canvas) -> str:

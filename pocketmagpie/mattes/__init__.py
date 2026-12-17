@@ -1,8 +1,7 @@
-import sys
-
 from pocketmagpie import toolkit
-from pocketmagpie.mattes.base import MATTES, Window, find, matte
+from pocketmagpie.mattes.base import MATTES, find, matte
+from pocketmagpie.transitions.base import Window
 
-toolkit.load_tools(sys.modules[__name__])
+toolkit.load_tools(__name__)
 
 __all__ = ["MATTES", "Window", "find", "matte"]

@@ -1,5 +1,3 @@
-import sys
-
 from pocketmagpie import toolkit
 from pocketmagpie.effects.base import (
     EFFECTS,
@@ -15,7 +13,7 @@ from pocketmagpie.effects.base import (
     used_hashes,
 )
 
-toolkit.load_tools(sys.modules[__name__])
+toolkit.load_tools(__name__)
 
 __all__ = [
     "EFFECTS",

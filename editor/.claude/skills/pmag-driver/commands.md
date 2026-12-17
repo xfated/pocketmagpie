@@ -114,7 +114,7 @@ Make exactly the edit that is given. Without one, print the current edit. Its ke
 
 ### pmag effects
 
-List the effects that `build` can add, or the settings of one.
+List the effects that an edit can use, or the settings of one.
 
 - `<name>` (str): Show its settings.
 - `--json` (bool): Print a short JSON result.

@@ -64,6 +64,8 @@ explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Test files with the same name in different folders, such as tests/effects/test_text.py and
+# tests/mattes/test_text.py, need importlib mode, which also stops tests/ going on sys.path.
 pythonpath = ["tests"]
 addopts = "--import-mode=importlib"
 markers = ["hardware: uses the video chip of the Mac"]

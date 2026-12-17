@@ -45,9 +45,7 @@ def _faded(on: Canvas, fade_in: float, fade_out: float) -> str:
     return fades
 
 
-@effect(
-    examples=[{"picture": "logo"}, {"picture": "logo", "x": 0.2, "opacity": 0.5}],
-)
+@effect(examples=[{"picture": "logo"}, {"picture": "logo", "x": 0.2, "opacity": 0.5}])
 def overlay(
     on: Canvas,
     picture: Annotated[

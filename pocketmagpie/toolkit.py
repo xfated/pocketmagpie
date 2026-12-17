@@ -3,7 +3,6 @@ import pkgutil
 import re
 from collections.abc import Callable
 from importlib import import_module
-from types import ModuleType
 from typing import Any, NamedTuple
 
 from pydantic import create_model
@@ -19,7 +18,6 @@ class Tool(NamedTuple):
     make: Callable[..., str]
     examples: list[dict[str, Any]]
     version: int
-    facts: dict[str, Any]
 
 
 class Registry(dict[str, Tool]):
@@ -28,7 +26,7 @@ class Registry(dict[str, Tool]):
         self.kind = kind
 
     def register[F: Callable[..., str]](
-        self, *, examples: list[dict[str, Any]], version: int = 1, **facts: Any
+        self, *, examples: list[dict[str, Any]], version: int = 1
     ) -> Callable[[F], F]:
         def add(make: F) -> F:
             name = make.__name__
@@ -41,7 +39,7 @@ class Registry(dict[str, Tool]):
             }
             settings = create_model(name, __base__=State, **fields)
             description = " ".join((make.__doc__ or "").split())
-            self[name] = Tool(description, settings, make, examples, version, facts)
+            self[name] = Tool(description, settings, make, examples, version)
             return make
 
         return add
@@ -53,7 +51,8 @@ class Registry(dict[str, Tool]):
         return self[name]
 
 
-def load_tools(package: ModuleType) -> None:
+def load_tools(package_name: str) -> None:
+    package = import_module(package_name)
     for module in pkgutil.iter_modules(package.__path__):
         if module.name != "base":
-            import_module(f"{package.__name__}.{module.name}")
+            import_module(f"{package_name}.{module.name}")

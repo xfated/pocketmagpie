@@ -1,8 +1,7 @@
-from collections.abc import Callable
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
-from pocketmagpie.toolkit import Registry, Tool
+from pocketmagpie.toolkit import Registry
 
 
 class Window(NamedTuple):
@@ -14,15 +13,5 @@ class Window(NamedTuple):
 
 
 TRANSITIONS = Registry("transition")
-
-
-def transition(
-    *, examples: list[dict[str, Any]], needs_overlap: bool, version: int = 1
-) -> Callable[[Callable[..., str]], Callable[..., str]]:
-    return TRANSITIONS.register(
-        examples=examples, version=version, needs_overlap=needs_overlap
-    )
-
-
-def find(name: str) -> Tool:
-    return TRANSITIONS.find(name)
+transition = TRANSITIONS.register
+find = TRANSITIONS.find

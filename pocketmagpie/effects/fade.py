@@ -5,9 +5,7 @@ from pydantic import Field
 from pocketmagpie.effects.base import Canvas, Colour, covered_frames, effect, enabled_on
 
 
-@effect(
-    examples=[{"way": "in"}, {"way": "out", "colour": "white"}],
-)
+@effect(examples=[{"way": "in"}, {"way": "out", "colour": "white"}])
 def fade(
     on: Canvas,
     way: Annotated[Literal["in", "out"], Field(description="In or out.")],
