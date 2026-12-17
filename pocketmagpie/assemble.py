@@ -9,6 +9,7 @@ from typing import Any, Literal, NamedTuple, get_args
 import numpy as np
 from pydantic import AwareDatetime, Field
 
+from pocketmagpie import timing
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.colour import Gamma, match, middle
 from pocketmagpie.effects import Use
@@ -25,6 +26,7 @@ from pocketmagpie.scan import Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
 from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
+from pocketmagpie.timing import Speed
 from pocketmagpie.transitions import Then
 
 HISTORY = "history.jsonl"
@@ -43,7 +45,7 @@ class Clip(State):
     file: str
     in_: float = Field(alias="in")
     out: float
-    speed: float = Field(default=1, gt=0)
+    speed: Speed = 1
     why: str
     pinned: bool = False
     subject: Box | None = None
@@ -54,7 +56,7 @@ class Clip(State):
 
     @property
     def length(self) -> float:
-        return (self.out - self.in_) / self.speed
+        return timing.reel_time(self.speed, self.out - self.in_)
 
 
 def reel_starts(clips: list[Clip]) -> list[tuple[Clip, float]]:

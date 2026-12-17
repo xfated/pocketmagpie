@@ -13,7 +13,7 @@ from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
 
-from pocketmagpie import colour, effects, transitions
+from pocketmagpie import colour, effects, timing, transitions
 from pocketmagpie.assemble import (
     TOLERANCE,
     Clip,
@@ -51,6 +51,7 @@ from pocketmagpie.state import (
     locked,
     refuse_links,
 )
+from pocketmagpie.timing import Speed
 from pocketmagpie.tools import ToolError, run_tool
 from pocketmagpie.windows import (
     Joined,
@@ -246,7 +247,7 @@ def _render(
         file = files[clip.file]
         assert file.video
         # The format can have been chosen after the cut.
-        if clip.speed < slowest(file.video, style.fps) / TOLERANCE:
+        if timing.slowest(clip.speed) < slowest(file.video, style.fps) / TOLERANCE:
             warnings.append(
                 f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
                 f"of {name}, so some are shown twice."
@@ -441,7 +442,8 @@ def _prepared(
     fps: float,
     look: Look,
     final: bool,
-    speed: float,
+    speed: Speed,
+    span: tuple[int, int],
     gamma: colour.Gamma | None,
 ) -> tuple[str, list[int]]:
     width, height = size
@@ -453,7 +455,7 @@ def _prepared(
     # Proxies are in normal colour already.
     convert = colour.to_rgb(folder, file) if final else colour.FROM_709
     filters = (
-        f"setpts=PTS/{speed},fps={fps}:start_time=0,"
+        f"setpts={timing.retime(speed, *span, fps)},fps={fps}:start_time=0,"
         f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
         f"zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,{convert},"
     )
@@ -491,19 +493,37 @@ def _filters(
     fps: float,
     look: Look,
     final: bool,
-    speed: float,
+    speed: Speed,
+    span: tuple[int, int],
     gamma: colour.Gamma | None = None,
     before: int = 0,
     under: list[str] | None = None,
 ) -> list[str]:
     width, height = size
-    filters, _ = _prepared(folder, file, part, size, fps, look, final, speed, gamma)
+    filters, _ = _prepared(
+        folder, file, part, size, fps, look, final, speed, span, gamma
+    )
     if under:
         fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
         filters += f"{fill},{RGB},{_timed(before, under)},{OUT}"
     else:
         filters += f"{OUT},pad={width}:{height}:-1:-1,{HOLD_LAST}"
-    return ["-map", "0:V:0", "-an", "-vf", filters]
+    return ["-map", "0:V:0", "-an", *_filter_option(folder, filters)]
+
+
+# One argument can be 128 KiB at most on Linux, and a chain of keyed speed grows with the shot.
+LONGEST_INLINE_FILTERS = 60_000
+
+
+def _filter_option(folder: Folder, filters: str) -> list[str]:
+    if len(filters) <= LONGEST_INLINE_FILTERS:
+        return ["-vf", filters]
+    script = folder.state / "cache/filters" / f"{fingerprint(filters)[3:27]}.txt"
+    if not script.exists():
+        refuse_links(script)
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text(filters)
+    return ["-filter_script:v", str(script)]
 
 
 def instance_names(uses: list[effects.Use]) -> list[str]:
@@ -581,6 +601,7 @@ class Shoot:
                 self.cut.settings.look,
                 self.final,
                 clip.speed,
+                (skip, frames),
                 clip.gamma,
                 first,
                 under,
@@ -588,7 +609,7 @@ class Shoot:
             *self._encode(),
             *("-frames:v", str(frames)),
         ]
-        later = skip / self.style.fps * clip.speed
+        later = timing.clip_time(clip.speed, skip / self.style.fps)
         return _segment(self.folder, clip, file, options, versions, self.final, later)
 
     def window(
@@ -615,7 +636,7 @@ class Shoot:
         for number, (each, offset, label, hold) in enumerate(shots):
             file = self.files[each.file]
             assert file.video
-            sources.append((each, file, offset / fps * each.speed))
+            sources.append((each, file, timing.clip_time(each.speed, offset / fps)))
             fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
             head, _ = _prepared(
                 self.folder,
@@ -626,6 +647,7 @@ class Shoot:
                 self.cut.settings.look,
                 self.final,
                 each.speed,
+                (offset, joined.frames),
                 each.gamma,
             )
             chains.append(f"[{number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]")
@@ -694,7 +716,7 @@ def _segment(
 def _make_segment(
     folder: Folder,
     made: str,
-    sources: list[tuple[Path, str, float]],
+    sources: list[tuple[Path, str, Speed]],
     options: list[str],
     timeout: float,
 ) -> Path:
@@ -714,10 +736,16 @@ def _make_segment(
     except ToolError:
         # The last picture can stay for seconds, as in a recording of a screen. A
         # jump into that finds no frame, so play each file from its start.
-        slowed = [float(start) / speed for _, start, speed in sources]
+        slowed = [float(start) / _plain(speed) for _, start, speed in sources]
         playing = [argument for path, _, _ in sources for argument in ("-i", path)]
         make(*playing, *(_trimmed(option, slowed) for option in options))
     return output
+
+
+def _plain(speed: Speed) -> float:
+    if isinstance(speed, list):
+        raise ToolError("A shot with keyed speed can't be played from the file's start")
+    return speed
 
 
 def _trimmed(option: str, starts: list[float]) -> str:
@@ -748,7 +776,7 @@ def _window_segment(
     final: bool,
 ) -> Path:
     named: list[object] = []
-    seeking: list[tuple[Path, str, float]] = []
+    seeking: list[tuple[Path, str, Speed]] = []
     for clip, file, offset in sources:
         assert file.video
         if final:

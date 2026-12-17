@@ -7,7 +7,7 @@ from typing import NamedTuple, Protocol
 
 from pydantic import Field
 
-from pocketmagpie import colour
+from pocketmagpie import colour, timing
 from pocketmagpie.assemble import Clip, load_revision, reel_starts
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Video, library, original
@@ -24,6 +24,7 @@ from pocketmagpie.state import (
     fingerprint,
     tilde,
 )
+from pocketmagpie.timing import Speed
 from pocketmagpie.tools import run_tool
 
 DEFAULT_MODEL = Path("~/.pocketmagpie/models/whisper/ggml-large-v3-turbo-q5_0.bin")
@@ -216,7 +217,15 @@ def _cache_path(
 
 
 def _timing(clips: list[Clip]) -> str:
-    return fingerprint([[c.slot, c.file, c.in_, c.out, c.speed] for c in clips])
+    return fingerprint(
+        [[c.slot, c.file, c.in_, c.out, _speed_fingerprint(c.speed)] for c in clips]
+    )
+
+
+def _speed_fingerprint(speed: Speed) -> object:
+    if isinstance(speed, list):
+        return [key.model_dump() for key in speed]
+    return speed
 
 
 def _captions_path(folder: Folder) -> Path:
@@ -255,7 +264,7 @@ def to_reel(clips: list[Clip], heard: dict[str, list[Segment]]) -> list[Caption]
 
 def _place(clip: Clip, reel_start: Seconds, segments: list[Segment]) -> list[Caption]:
     def reel_time(t: Seconds) -> Seconds:
-        return round(reel_start + (t - clip.in_) / clip.speed, 3)
+        return round(reel_start + timing.reel_time(clip.speed, t - clip.in_), 3)
 
     found = []
     for segment in segments:

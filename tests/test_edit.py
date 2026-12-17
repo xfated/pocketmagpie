@@ -14,6 +14,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Tone
+from pocketmagpie.edit import Part
 from pocketmagpie.framing import Crop, Subject, main_subject
 from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
@@ -676,3 +677,107 @@ def test_build_names_every_wrong_shot_and_saves_nothing(folder):
         ("[1]", "isn't JSON that build can read"),
     ):
         assert message in refused(plan)
+
+
+def slow_second_file(folder):
+    footage = Library.load(folder.state / "library.json")
+    footage.files[1].video.fps = 60
+    footage.save(folder.state / "library.json")
+
+
+def test_keyed_speed_keeps_the_cut_and_follow_starts_where_the_shot_before_ended(
+    folder,
+):
+    slow_second_file(folder)
+    ramp = [{"at": 0, "value": 1}, {"at": 2, "value": 0.5}]
+    plan = {
+        "clips": [
+            {"clip": "c002", "in": 0, "until": 2, "speed": ramp},
+            {"clip": "c002", "in": "follow", "until": 3},
+        ]
+    }
+    assert built(folder, plan)["cuts"] == [2, 3]
+    first, second = now(folder).clips
+    assert (first.in_, first.out, first.length) == (0, 1.5, pytest.approx(2))
+    assert [key.at for key in first.speed] == [0, 2]
+    assert (second.in_, second.out) == (1.5, 2.5)
+    later = {
+        "clips": [
+            {
+                **plan["clips"][0],
+                "until": 3,
+                "speed": [{"at": 2, "value": 1}, {"at": 3, "value": 0.5}],
+            }
+        ]
+    }
+    assert built(folder, later)["cuts"] == [3]
+    assert now(folder).clips[0].speed[0].at == 2
+    shown = printed(folder)["clips"][0]["speed"]
+    assert [key["at"] for key in shown] == ["4b", "6b"]
+
+
+def test_build_refuses_what_keyed_speed_and_follow_cannot_do(folder):
+    slow_second_file(folder)
+    before = now(folder)
+
+    def refused(*clips):
+        result = pmag("build", json.dumps({"clips": list(clips)}))
+        assert result.exit_code == 1, result.stdout
+        assert now(folder) == before
+        return result.stderr
+
+    def keys(*values):
+        return [{"at": n, "value": value} for n, value in enumerate(values)]
+
+    def shot(clip="c002", start=0, until=2, **more):
+        return {"clip": clip, "in": start, "until": until, **more}
+
+    assert "slowest speed of c002 is 0.5" in refused(shot(speed=keys(1, 0.4)))
+    assert "sound is not allowed with keyed speed" in refused(
+        shot(speed=keys(1, 0.6), sound=-6)
+    )
+    assert "speed key 4 (at 3) is outside the shot, 0 to 2" in refused(
+        shot(speed=keys(1, 1, 1, 1))
+    )
+    assert "in follow needs a shot before it" in refused(shot(start="follow"))
+    assert "but the shot before is of c001, not c002" in refused(
+        shot("c001"), shot(start="follow", until=3)
+    )
+    assert "(4.00 s of footage is missing)" in refused(
+        shot(start=8, until=3, speed=keys(2, 2))
+    )
+    assert "cut is" not in refused(shot(speed=keys(1, 0.6)), shot(speed=keys(0.4)))
+
+
+def test_a_plain_speed_above_the_keyed_limit_still_prints_but_a_key_is_bounded():
+    shot = {"clip": "c001", "in": 0, "until": 1}
+    assert Part.model_validate({**shot, "speed": 150}).speed == 150
+    with pytest.raises(ValueError, match="outside 0.01 to 100"):
+        Part.model_validate({**shot, "speed": [{"at": 0, "value": 150}]})
+    with pytest.raises(ValueError, match="greater than 0"):
+        Part.model_validate({**shot, "speed": 0})
+
+
+@pytest.mark.parametrize("last", [0.1013, 0.1371, 0.1555, 0.1777])
+def test_what_build_printed_after_a_keyed_shot_builds_again(folder, last):
+    footage = Library.load(folder.state / "library.json")
+    footage.files[1].video.fps = 300
+    footage.save(folder.state / "library.json")
+    ramp = [
+        {"at": 0, "value": 0.1011},
+        {"at": 3.3333333, "value": last, "ease": [0.3, 0.1, 0.7, 0.9]},
+    ]
+    plan = {
+        "clips": [
+            {"clip": "c002", "in": 0, "until": 3.3333333, "speed": ramp},
+            {
+                "clip": "c002",
+                "in": "follow",
+                "until": 4.1,
+                "speed": [{"at": 3.3333333, "value": 0.7}, {"at": 4.1, "value": 1}],
+            },
+        ]
+    }
+    built(folder, plan)
+    again = pmag("build", json.dumps({"clips": printed(folder)["clips"]}), "--json")
+    assert again.exit_code == 0, again.stderr
