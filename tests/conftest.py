@@ -101,7 +101,19 @@ def scratch_tools():
 
 
 @pytest.fixture
-def library(tmp_path, monkeypatch):
+def drawn(monkeypatch):
+    from helpers import stand_in_layer
+
+    from pocketmagpie.layers import text
+
+    found: list[tuple[int, int, int]] = []
+    monkeypatch.setattr(text, "installed_font", lambda name: (name, name))
+    monkeypatch.setattr(text, "_render", stand_in_layer(found))
+    return found
+
+
+@pytest.fixture
+def library(tmp_path, monkeypatch, drawn):
     from contracts.checks import make_picture
 
     monkeypatch.setenv("HOME", str(tmp_path / "home"))

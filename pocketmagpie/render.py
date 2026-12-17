@@ -376,6 +376,33 @@ def _plan(
     )
 
 
+def frame_options(
+    folder: Folder,
+    cut: Revision,
+    planned: PlannedSize,
+    clip: Clip,
+    file: File,
+    size: tuple[int, int],
+) -> list[str]:
+    assert file.video
+    width, height = size
+    crop = clip.crops.get(planned.format)
+    part = view(file.video, width / height, clip.subject, crop, planned.mode)
+    return _filters(
+        folder,
+        file,
+        part,
+        size,
+        presets(folder).formats[planned.format].fps,
+        cut.settings.look,
+        False,
+        1,
+        (0, 0),
+        clip.gamma,
+        grading=_clip_grading(folder, clip, cut),
+    )
+
+
 def planned_sizes(folder: Folder, *, final: bool) -> list[PlannedSize]:
     cut = load_revision(folder)
     found = presets(folder)
@@ -445,6 +472,8 @@ def _prepared(
     speed: Speed,
     span: tuple[int, int],
     gamma: colour.Gamma | None,
+    *,
+    grading: str,
 ) -> tuple[str, list[int]]:
     width, height = size
     left, top, across, down = part
@@ -461,6 +490,7 @@ def _prepared(
     )
     if gamma:
         filters += colour.curves(gamma)
+    filters += grading
     if look.preset and look.strength:
         lut = colour.quote(colour.look_path(look.preset))
         filters += (
@@ -468,6 +498,12 @@ def _prepared(
             f"[look][plain]blend=all_mode=normal:all_opacity={look.strength},"
         )
     return filters, inner
+
+
+def _clip_grading(folder: Folder, clip: Clip, cut: Revision) -> str:
+    return colour.grade_filter(
+        folder.state / "cache/grades", clip.grade, cut.settings.grade
+    )
 
 
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
@@ -498,10 +534,11 @@ def _filters(
     gamma: colour.Gamma | None = None,
     before: int = 0,
     under: list[str] | None = None,
+    grading: str = "",
 ) -> list[str]:
     width, height = size
     filters, _ = _prepared(
-        folder, file, part, size, fps, look, final, speed, span, gamma
+        folder, file, part, size, fps, look, final, speed, span, gamma, grading=grading
     )
     if under:
         fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
@@ -605,6 +642,7 @@ class Shoot:
                 clip.gamma,
                 first,
                 under,
+                grading=_clip_grading(self.folder, clip, self.cut),
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
@@ -649,6 +687,7 @@ class Shoot:
                 each.speed,
                 (offset, joined.frames),
                 each.gamma,
+                grading=_clip_grading(self.folder, each, self.cut),
             )
             chains.append(f"[{number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]")
         under, versions = self._under(first, frames)

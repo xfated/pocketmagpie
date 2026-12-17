@@ -9,14 +9,42 @@ Looking costs tokens, so look once and keep what you saw as a note.
 
 ## The order
 
-1. `pmag notes list --json`. Plan from the notes that exist. Don't look at those clips again
-   unless you are choosing a moment in one.
+Start with `pmag brief --json` and the brief's list of what to look for (brief). Look for
+those moments, not for everything.
+
+1. `pmag notes list --json` and `pmag moments list --json`. Plan from the notes and moments
+   that exist. Don't look at those clips again unless you are choosing a moment in one.
 2. `pmag contact-sheet --top 20` shows the best moments of every clip on one sheet. It is the
    cheapest first look.
-3. For a clip without a note, `pmag frames <clip> --json`, read the sheet, then
+3. For a clip with sound and without a note, `pmag sound-timeline <clip> --json` first. Its
+   `events` say where laughter, cheering, applause, music and speech are, and `loudness`
+   where it gets loud. Look at stills only around those times:
+   `pmag frames <clip> --start <s> --end <s> --count 8`, then save the moment with
+   `pmag moments add`. On a computer that is not a Mac it gives an error: go on with frames.
+4. For a clip without a note, `pmag frames <clip> --json`, read the sheet, then
    `pmag notes set <clip> "<note>"`.
-4. Before you use a moment, look closer: `pmag frames <clip> --start <s> --end <s> --count 8`
+5. A long clip can hold several scenes. `pmag scenes <clip> --json` lists them, each with its
+   start and end, on one sheet with a still for each. Read that sheet first. The cuts are
+   suggestions, because the settings behind them are not measured yet: confirm each one from
+   the stills, and look again where a pan may hide a change or a flash may make a false one.
+   Then look only at the scenes the brief needs, with
+   `pmag frames <clip> --start <start> --end <end> --count 12`, and say in the note where each
+   scene starts.
+6. Before you use a moment, look closer: `pmag frames <clip> --start <s> --end <s> --count 8`
    over two or three seconds.
+
+## Many clips: batches
+
+When many clips have no note:
+
+1. Split them into batches of a few clips each.
+2. Start one `clip-reader` per batch, all in one turn so they run side by side. Give each the
+   look-for list and its clip names. Pass `model` only when the user picked a cheaper model.
+   Each reader reads the brief with `pmag brief --json` and saves a note and its timed moments
+   for every clip (see "What a moment says").
+3. Start no other kind of subagent.
+4. Wait for every report, then run `pmag notes list --json` and `pmag moments list --json`
+   and check the shortlist up close yourself (step 5 above).
 
 ## What a note says
 
@@ -26,10 +54,20 @@ One paragraph, at most 1,500 characters:
 - Light and colour: time of day, too dark or too bright, flat grey footage that needs a
   conversion.
 - The camera: still, handheld, panning, from a vehicle. Say how sure you are.
-- The good moments, with their times, and the parts to avoid, with why.
+- The parts to avoid, with why.
 - Speech or sound worth keeping.
 
 No place, landmark, street or sign that tells where it is, even when you can read it.
+
+## What a moment says
+
+Save each moment that fits the brief with
+`pmag moments add <clip> --start <s> --end <s> --tags <tags> [--people <names>] "<what happens>"`,
+such as `pmag moments add c012 --start 41 --end 45 --tags laughing,toast --people Sam "Everyone
+turns to Sam as he raises a glass"`. Tags are your own words, from the brief's list of what to
+look for. Name people only as the brief's `people` names them. The note stays one paragraph on
+the clip as a whole. A helper that studies some clips saves its own moments, and needs no other
+command.
 
 ## What stills can't show
 
@@ -38,4 +76,10 @@ No place, landmark, street or sign that tells where it is, even when you can rea
   `light`, `black` and `white`. Low steadiness can come from things passing close to the
   camera, not from shake. Check on a close sheet before you drop a clip for it.
 - `pmag shots --json` gives each moment a `total` score. A low score is a hint, not a
-  verdict.
+  verdict. It scores sharpness and steadiness, not expression: a blurry laugh can be the
+  best shot of the party.
+- `peak` is how sure the classifier is, not how good the moment is. It can miss quiet
+  laughs and take a loud room for cheering, so check the stills before you save a moment. How sure
+  it must be is a first guess that has not been measured yet. A
+  sudden jump in `loudness` with no event is worth a look too. For the words, use
+  `pmag captions` after the cut.

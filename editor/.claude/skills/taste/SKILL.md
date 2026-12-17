@@ -13,8 +13,8 @@ There is no fixed style. What the user likes is kept in the project, so read it 
 
 ## Learning it
 
-- If nothing tells you, ask at most two short questions before pitching, such as the mood and
-  the length.
+- Ask about the video itself with the brief skill. Taste is what carries over between
+  videos.
 - When the user settles on pacing or a look they like, offer to keep it as a vibe with
   `pmag save-vibe <name>`, so that every folder can start from it.
 - Notice what the user changes in your drafts. Say once what you think it shows, and use it
