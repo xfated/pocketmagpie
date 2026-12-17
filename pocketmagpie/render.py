@@ -42,6 +42,7 @@ from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import used_hashes
 from pocketmagpie.state import (
     Folder,
+    Seconds,
     State,
     Step,
     UserError,
@@ -60,6 +61,8 @@ from pocketmagpie.windows import (
     used_versions,
     window_frames,
 )
+
+REVERSED_PIECE_FRAMES = 64
 
 
 class Rendered(State):
@@ -276,8 +279,9 @@ def _render(
         skip = windows[number - 1].after if number - 1 in windows else 0
         tail = windows[number].before if number in windows else 0
         shown = counts[number] - skip - tail
-        if shown > 0:
-            segments.append(shoot.shot(clip, before[number] + skip, shown, skip))
+        for done, frames in _pieces_of_shot(shown, clip.reverse):
+            first = before[number] + skip + done
+            segments.append(shoot.shot(clip, first, frames, skip + done))
         if number in windows:
             first = before[number] + counts[number] - tail
             after = cut.clips[number + 1]
@@ -328,6 +332,11 @@ def _render(
                 f"try again. {error}"
             ) from error
     return output, warnings
+
+
+def _pieces_of_shot(frames: int, reverse: bool) -> list[tuple[int, int]]:
+    step = REVERSED_PIECE_FRAMES if reverse else max(1, frames)
+    return [(done, min(step, frames - done)) for done in range(0, frames, step)]
 
 
 def _files_of_cut(folder: Folder, cut: Revision) -> dict[str, File]:
@@ -434,6 +443,26 @@ def _pixels(file: File, part: Box) -> tuple[float, float]:
     return file.video.width * part[2], file.video.height * part[3]
 
 
+def _play(
+    speed: Speed, span: tuple[int, int], fps: float, *, reverse: bool, freeze: bool
+) -> str:
+    first, frames = span
+    if freeze:
+        return f"fps={fps}:start_time=0,trim=end_frame=1,setpts=PTS-STARTPTS,"
+    retime = f"setpts={timing.retime(speed, first, frames, fps, reverse)}"
+    if not reverse:
+        return f"{retime},fps={fps}:start_time=0,"
+    return f"{retime},fps={fps}:start_time=0,{HOLD_LAST},trim=end_frame={frames},"
+
+
+def _seek(clip: Clip, span: tuple[int, int], fps: float) -> Seconds:
+    if clip.freeze:
+        return 0.0
+    first, frames = span
+    footage = clip.out - clip.in_
+    return timing.seek(clip.speed, first, frames, fps, clip.reverse, footage)
+
+
 def _prepared(
     folder: Folder,
     file: File,
@@ -445,6 +474,9 @@ def _prepared(
     speed: Speed,
     span: tuple[int, int],
     gamma: colour.Gamma | None,
+    *,
+    reverse: bool = False,
+    freeze: bool = False,
 ) -> tuple[str, list[int]]:
     width, height = size
     left, top, across, down = part
@@ -455,7 +487,7 @@ def _prepared(
     # Proxies are in normal colour already.
     convert = colour.to_rgb(folder, file) if final else colour.FROM_709
     filters = (
-        f"setpts={timing.retime(speed, *span, fps)},fps={fps}:start_time=0,"
+        f"{_play(speed, span, fps, reverse=reverse, freeze=freeze)}"
         f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
         f"zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,{convert},"
     )
@@ -470,14 +502,26 @@ def _prepared(
     return filters, inner
 
 
+# A clip can end a frame early, and then its last frame stays.
+HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
+# `reverse` holds every frame it is given in memory, so it comes after the scaling and
+# is given a piece of a shot.
+BACKWARDS = "reverse,setpts=PTS-STARTPTS"
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
 # Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the change to
 # 8 bits makes the picture a level darker.
 RGB = "zscale=min=gbr:m=gbr:rin=full:r=full:d=none,format=gbrp"
 # In RGB, so the middle is rounded down to even, as in the chroma of `yuv420p`.
 EVEN_MIDDLE = "'trunc((ow-iw)/4)*2':'trunc((oh-ih)/4)*2'"
-# A clip can end a frame early, and then its last frame stays.
-HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
+
+
+def _backwards(reverse: bool) -> str:
+    return f"{BACKWARDS}," if reverse else ""
+
+
+def _fill(size: tuple[int, int], *, reverse: bool) -> str:
+    width, height = size
+    return f"pad={width}:{height}:{EVEN_MIDDLE},{_backwards(reverse)}{HOLD_LAST}"
 
 
 def _timed(before: int, under: list[str]) -> str:
@@ -498,16 +542,29 @@ def _filters(
     gamma: colour.Gamma | None = None,
     before: int = 0,
     under: list[str] | None = None,
+    *,
+    reverse: bool = False,
+    freeze: bool = False,
 ) -> list[str]:
     width, height = size
     filters, _ = _prepared(
-        folder, file, part, size, fps, look, final, speed, span, gamma
+        folder,
+        file,
+        part,
+        size,
+        fps,
+        look,
+        final,
+        speed,
+        span,
+        gamma,
+        reverse=reverse,
+        freeze=freeze,
     )
     if under:
-        fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
-        filters += f"{fill},{RGB},{_timed(before, under)},{OUT}"
+        filters += f"{_fill(size, reverse=reverse)},{RGB},{_timed(before, under)},{OUT}"
     else:
-        filters += f"{OUT},pad={width}:{height}:-1:-1,{HOLD_LAST}"
+        filters += f"{OUT},pad={width}:{height}:-1:-1,{_backwards(reverse)}{HOLD_LAST}"
     return ["-map", "0:V:0", "-an", *_filter_option(folder, filters)]
 
 
@@ -605,11 +662,13 @@ class Shoot:
                 clip.gamma,
                 first,
                 under,
+                reverse=clip.reverse,
+                freeze=clip.freeze,
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
         ]
-        later = timing.clip_time(clip.speed, skip / self.style.fps)
+        later = _seek(clip, (skip, frames), self.style.fps)
         return _segment(self.folder, clip, file, options, versions, self.final, later)
 
     def window(
@@ -628,16 +687,24 @@ class Shoot:
             f",tpad=start={joined.before}:start_mode=clone,{frame_count}"
         )
         shots = [
-            (clip, shot_frames - joined.before, "a", "" if overlap else hold_a),
-            (after, -joined.before if overlap else 0, "b", "" if overlap else hold_b),
+            (
+                (clip, shot_frames - joined.before, "a"),
+                joined.frames if overlap else joined.before,
+                "" if overlap else hold_a,
+            ),
+            (
+                (after, -joined.before if overlap else 0, "b"),
+                joined.frames if overlap else joined.after,
+                "" if overlap else hold_b,
+            ),
         ]
         chains: list[str] = []
         sources: list[tuple[Clip, File, float]] = []
-        for number, (each, offset, label, hold) in enumerate(shots):
+        for number, ((each, offset, label), played, hold) in enumerate(shots):
             file = self.files[each.file]
             assert file.video
-            sources.append((each, file, timing.clip_time(each.speed, offset / fps)))
-            fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
+            span = (offset, played)
+            sources.append((each, file, _seek(each, span, fps)))
             head, _ = _prepared(
                 self.folder,
                 file,
@@ -647,9 +714,12 @@ class Shoot:
                 self.cut.settings.look,
                 self.final,
                 each.speed,
-                (offset, joined.frames),
+                span,
                 each.gamma,
+                reverse=each.reverse,
+                freeze=each.freeze,
             )
+            fill = _fill(self.size, reverse=each.reverse)
             chains.append(f"[{number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]")
         under, versions = self._under(first, frames)
         on = transitions.Window(width, height, fps, frames, self.cache)

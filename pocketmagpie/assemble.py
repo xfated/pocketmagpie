@@ -46,6 +46,8 @@ class Clip(State):
     in_: float = Field(alias="in")
     out: float
     speed: Speed = 1
+    freeze: bool = False
+    reverse: bool = False
     why: str
     pinned: bool = False
     subject: Box | None = None
@@ -100,6 +102,9 @@ class Revision(Head):
         for clip in found["clips"]:
             if clip["sound"] is None:
                 del clip["sound"]
+            for name in ("freeze", "reverse"):
+                if not clip[name]:
+                    del clip[name]
             if clip["then"] == Then().model_dump():
                 del clip["then"]
         return found

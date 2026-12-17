@@ -218,7 +218,11 @@ def _cache_path(
 
 def _timing(clips: list[Clip]) -> str:
     return fingerprint(
-        [[c.slot, c.file, c.in_, c.out, _speed_fingerprint(c.speed)] for c in clips]
+        [
+            [c.slot, c.file, c.in_, c.out, _speed_fingerprint(c.speed)]
+            + ([c.freeze, c.reverse] if c.freeze or c.reverse else [])
+            for c in clips
+        ]
     )
 
 
@@ -266,6 +270,8 @@ def _place(clip: Clip, reel_start: Seconds, segments: list[Segment]) -> list[Cap
     def reel_time(t: Seconds) -> Seconds:
         return round(reel_start + timing.reel_time(clip.speed, t - clip.in_), 3)
 
+    if clip.freeze or clip.reverse:
+        return []
     found = []
     for segment in segments:
         first, last = max(segment.start, clip.in_), min(segment.end, clip.out)

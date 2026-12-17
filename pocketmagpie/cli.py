@@ -636,6 +636,10 @@ def assemble(
             times += " at keyed speed"
         elif clip.speed != 1:
             times += f" at {clip.speed:.3g}x"
+        if clip.freeze:
+            times += " frozen"
+        if clip.reverse:
+            times += " reversed"
         typer.echo(f"{clip.slot:3}  {clip.shot}  {times}  {clip.why}")
     typer.echo(f"Revision {cut.revision}: {len(cut.clips)} clips, {length:.1f} s.")
     if alternatives > 1:
@@ -704,6 +708,10 @@ def build(
     speed refuses `sound`. A clip's `in` can be "follow": where the shot before it
     ended, in the same clip. A clip can be `{"moment": "m3", "until": ...}` in place of
     `clip` and `in`: it starts where that moment starts, from `pmag moments`.
+    `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and
+    `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to
+    `in`, with its sound backwards too. A freeze in the middle of a moving shot is three
+    shots of one clip, the last two with `"in": "follow"`.
     """
     folder = active_folder()
     if edit_ is None:
