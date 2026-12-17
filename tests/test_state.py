@@ -452,14 +452,21 @@ def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):
 
 
 def test_the_data_is_flushed_to_disk_before_the_rename(tmp_path, monkeypatch):
-    steps = []
-    real_replace = os.replace
-    monkeypatch.setattr(os, "fsync", lambda _: steps.append("fsync"))
-    monkeypatch.setattr(
-        os, "replace", lambda *a: (steps.append("replace"), real_replace(*a))
-    )
+    calls = []
+
+    def record(name):
+        real = getattr(os, name)
+
+        def wrapper(*args):
+            calls.append(name)
+            return real(*args)
+
+        monkeypatch.setattr(os, name, wrapper)
+
+    record("fsync")
+    record("replace")
     Config().save(tmp_path / "config.json")
-    assert steps == ["fsync", "replace"]
+    assert calls == ["fsync", "replace"]
 
 
 def test_a_huge_state_file_is_refused_unread(tmp_path, monkeypatch):

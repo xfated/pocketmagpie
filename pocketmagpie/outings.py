@@ -37,8 +37,8 @@ from pocketmagpie.state import (
 GAP_HOURS = 3
 MAX_GAP_HOURS = 24 * 365
 
-# Also a folder name, so it must not lead anywhere else.
 MAX_ID_LENGTH = 64
+# Also a folder name, so it must not lead anywhere else.
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
 
 
@@ -418,11 +418,11 @@ def _used_ids(folder: Folder, outings: list[Outing]) -> set[str]:
 
 
 def _free_id(wanted: str, used: set[str]) -> str:
-    def numbered(number: int) -> str:
+    def with_number(number: int) -> str:
         suffix = f"-{number}"
         return wanted[: MAX_ID_LENGTH - len(suffix)].rstrip("-") + suffix
 
-    names = chain([wanted], map(numbered, count(2)))
+    names = chain([wanted], map(with_number, count(2)))
     return next(name for name in names if name not in used)
 
 
@@ -458,12 +458,8 @@ def clip_notes(
     return [row for row in rows if row["note"] is None or not missing]
 
 
-# Notes never say where a clip was filmed. Two long decimal numbers (3 or more decimals)
-# with up to 4 separators between them, such as `41.40338, 2.17403`, `-33.9 and 151.2093`
-# or `41.40338 north 2.17403`, are refused. Arabic and full-width decimal marks count as
-# dots. So are a degree sign, a compass letter next to a number, and degrees, minutes and
-# seconds written with letters. Words or units between the numbers (`1.2345 s to 2.5000 s`)
-# make them two measurements.
+# Notes never say where a clip was filmed: refuse anything that looks like coordinates.
+# Words or units between two numbers (1.2345 s to 2.5000 s) make them two measurements.
 _DOT = r"[.,\u066b\uff0e\uff0c]"
 _NUMBER = rf"[-+]?\d+{_DOT}\d{{3,}}"
 _JOINER = r"(?:[\s,;:/|\\\-_\u2010\u2011\u2013\u2014\u2212\uff0c&]|(?i:and|north|south|east|west))"

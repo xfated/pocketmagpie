@@ -113,8 +113,7 @@ def replace_file(path: Path, content: bytes) -> None:
         note_change(path)
 
 
-# Refused unread, so that a wrong file cannot fill the memory. The largest real ones, the
-# shots of a day-long outing, are tens of MB.
+# Refused unread so a wrong file can't fill memory. Real ones are tens of MB at most.
 MAX_STATE_FILE_BYTES = 256 * 1024 * 1024
 
 
@@ -129,8 +128,8 @@ class State(BaseModel):
         try:
             if path.stat().st_size > MAX_STATE_FILE_BYTES:
                 raise UserError(
-                    f"{path} is too big to read (over {MAX_STATE_FILE_BYTES >> 20} MB). "
-                    "Fix: delete it and run the step that makes it again."
+                    f"{path} is too big to read. Fix: restore it from a backup, "
+                    "or move it away and run the step that makes it again."
                 )
             return cls.model_validate_json(path.read_bytes())
         except OSError as error:
