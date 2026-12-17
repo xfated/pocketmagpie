@@ -1,9 +1,11 @@
+import random
+
 import pytest
 from contracts.checks import decode, decode_gray, source
 from pydantic import ValidationError
 
 from pocketmagpie import edit, effects
-from pocketmagpie.keys import UNIT, Key, Keyed, commands, expression
+from pocketmagpie.keys import UNIT, Key, Keyed, expression, sendcmd_script
 from pocketmagpie.song import Beats
 
 FPS = 30
@@ -152,16 +154,10 @@ def blurred(filters: str, frames: int = 30) -> list:
     return decode([*source("a", frames), "-vf", chain]).tolist()
 
 
-def sigma_keys(value):
-    return [
-        Key(at=10 / FPS, value=2),
-        Key(at=20 / FPS, value=value, ease="hold"),
-    ]
-
-
 def keyed_blur(name, value):
-    sent = commands(
-        sigma_keys(value),
+    keys = [Key(at=10 / FPS, value=2), Key(at=20 / FPS, value=value, ease="hold")]
+    sent = sendcmd_script(
+        keys,
         FPS,
         range(30),
         f"gblur@{name}",
@@ -171,14 +167,18 @@ def keyed_blur(name, value):
     return f"sendcmd=c='{sent}',gblur@{name}=sigma=2:sigmaV=2"
 
 
-def test_a_blur_keyed_by_commands_equals_a_plain_blur_from_the_key_on():
+def plain_blur(sigma):
+    return f"gblur=sigma={sigma}:sigmaV={sigma}"
+
+
+def test_a_blur_keyed_by_sendcmd_equals_a_plain_blur_from_the_key_on():
     keyed = blurred(keyed_blur("effect0", 8))
-    assert keyed[20:] == blurred("gblur=sigma=8:sigmaV=8")[20:]
-    assert keyed[:20] == blurred("gblur=sigma=2:sigmaV=2")[:20]
+    assert keyed[20:] == blurred(plain_blur(8))[20:]
+    assert keyed[:20] == blurred(plain_blur(2))[:20]
 
 
-def test_commands_go_on_the_frame_of_each_key_and_only_where_the_value_changes():
-    sent = commands(
+def test_sendcmd_lines_go_on_the_frame_of_each_key_and_only_where_the_value_changes():
+    sent = sendcmd_script(
         [Key(at=0.5, value=0), Key(at=1, value=1)],
         FPS,
         range(10, 40),
@@ -187,12 +187,36 @@ def test_commands_go_on_the_frame_of_each_key_and_only_where_the_value_changes()
         bounds=Keyed(0, 1),
     )
     lines = sent.split(";")
-    assert lines[0].startswith(f"{(10 - 0.5) / FPS:.6f} gblur@x sigma 0.000000")
+    assert lines[0] == f"{(10 - 0.5) / FPS:.6f} gblur@x sigma 0.000000"
     assert len({line.split()[0] for line in lines}) == len(lines) == 16
 
 
 def test_two_uses_of_one_tool_do_not_move_each_other():
     both = f"{keyed_blur('effect0', 8)},{keyed_blur('effect1', 2)}"
     moved = blurred(both)
-    assert moved[25] == blurred("gblur=sigma=8:sigmaV=8,gblur=sigma=2:sigmaV=2")[25]
-    assert moved[25] != blurred("gblur=sigma=8:sigmaV=8,gblur=sigma=8:sigmaV=8")[25]
+    assert moved[25] == blurred(f"{plain_blur(8)},{plain_blur(2)}")[25]
+    assert moved[25] != blurred(f"{plain_blur(8)},{plain_blur(8)}")[25]
+
+
+def test_sendcmd_and_expression_give_the_same_value_for_every_ease():
+    rng = random.Random(7)
+    eases = ["linear", "cubic-in", "cubic-out", "cubic-in-out", "hold"]
+    for _ in range(20):
+        ease = rng.choice(
+            eases
+            + [[rng.random(), rng.uniform(-1, 2), rng.random(), rng.uniform(-1, 2)]]
+        )
+        keys = [
+            Key(at=5 / FPS, value=rng.random()),
+            Key(at=25 / FPS, value=rng.random(), ease=ease),
+        ]
+        sent = sendcmd_script(keys, FPS, range(31), "x", ["v"], bounds=UNIT)
+        sent_values = {}
+        for line in sent.split(";"):
+            when, value = line.split(" ", 1)[0], line.rsplit(" ", 1)[1]
+            sent_values[round(float(when) * FPS + 0.5)] = float(value)
+        drawn = decode_gray(f"255*({expression(keys, FPS, UNIT, variable='T')})", 31)
+        held = 0.0
+        for frame in range(31):
+            held = sent_values.get(frame, held)
+            assert abs(held - drawn[frame] / 255) < 0.005

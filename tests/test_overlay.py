@@ -149,7 +149,7 @@ def test_an_unknown_picture_is_refused_with_a_fix(folder, home, monkeypatch):
 
 def test_the_filter_places_a_picture_by_fractions_of_the_video(home, tmp_path):
     add(solid(tmp_path / "logo.png", size="32x16"), "--name", "logo")
-    canvas = effects.Canvas(1000, 500, 25, 1, 2, tmp_path / "cache", 0, 100)
+    canvas = effects.Canvas(1000, 500, 25, 1, 2, tmp_path / "cache", 0, 100, "effect")
     text = effects.find("overlay").make(
         canvas, "logo", 0.85, 0.1, 0.2, 0.5, 0.25, 0.5, 0
     )
@@ -270,7 +270,7 @@ def test_a_removed_picture_is_an_error_when_rendering(
     with pytest.raises(UserError, match="no picture called logo"):
         effects.filters(
             effects.Use.model_validate(overlay() | {"settings": {"picture": "logo"}}),
-            effects.Canvas(720, 1280, 30, 0, 1, tmp_path, 0, 30),
+            effects.Canvas(720, 1280, 30, 0, 1, tmp_path, 0, 30, "effect"),
         )
 
 
@@ -344,7 +344,9 @@ def test_an_overlay_is_over_the_frames_that_a_fade_covers(
     add(solid(tmp_path / "white.png", colour="white"), "--name", "logo")
     reel = set()
     for before, count in SHOTS:
-        on = effects.Canvas(32, 32, fps, start, end, tmp_path / "cache", before, count)
+        on = effects.Canvas(
+            32, 32, fps, start, end, tmp_path / "cache", before, count, "effect"
+        )
         over = effects.find("overlay").make(on, "logo", 0.5, 0.5, 1)
         picture = span_frames(fps, start, end, before, count, over, "color=black")
         shown = {before + i for i, value in enumerate(picture) if value > 128}
@@ -357,7 +359,7 @@ def test_an_overlay_is_over_the_frames_that_a_fade_covers(
 
 def test_a_picture_is_clear_on_its_first_and_last_frame_when_it_fades(home, tmp_path):
     add(solid(tmp_path / "white.png", colour="white"), "--name", "logo")
-    on = effects.Canvas(32, 32, 30, 0.2, 1.0, tmp_path / "cache", 0, 40)
+    on = effects.Canvas(32, 32, 30, 0.2, 1.0, tmp_path / "cache", 0, 40, "effect")
     text = effects.find("overlay").make(on, "logo", 0.5, 0.5, 1, 1, 0.2, 0.2)
     values = span_frames(30, 0.2, 1.0, 0, 40, text, "color=black")
     shown = [i for i, value in enumerate(values) if value > 0]
@@ -396,7 +398,7 @@ def test_only_picture_files_are_in_the_library_and_names_keep_dashes(home, tmp_p
 
 def test_the_copy_in_the_cache_is_named_by_its_own_bytes(home, tmp_path):
     add(solid(tmp_path / "logo.png"))
-    canvas = effects.Canvas(100, 100, 25, 0, 1, tmp_path / "cache", 0, 25)
+    canvas = effects.Canvas(100, 100, 25, 0, 1, tmp_path / "cache", 0, 25, "effect")
     effects.find("overlay").make(canvas, "logo")
     [copy] = (tmp_path / "cache").iterdir()
     stored = home / ".pocketmagpie/pictures/logo.png"

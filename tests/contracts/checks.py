@@ -75,7 +75,7 @@ def cache_state(cache: Path) -> dict[str, int]:
 
 def effect_canvas(cache: Path) -> effects.Canvas:
     return effects.Canvas(
-        EDGE, EDGE, FPS, EFFECT_FROM, EFFECT_TO, cache, 0, CLIP_FRAMES
+        EDGE, EDGE, FPS, EFFECT_FROM, EFFECT_TO, cache, 0, CLIP_FRAMES, "effect"
     )
 
 
