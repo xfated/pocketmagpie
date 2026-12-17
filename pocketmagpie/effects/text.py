@@ -1,0 +1,216 @@
+import unicodedata
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, Field
+
+from pocketmagpie import colour as colours
+from pocketmagpie.effects.base import (
+    Canvas,
+    Colour,
+    covered_frames,
+    effect,
+    just_before_each_frame,
+    on_reel_time,
+    over_the_shot,
+    shown_frames,
+)
+from pocketmagpie.layers import text as drawing
+from pocketmagpie.state import Seconds, UserError
+
+Alignment = Literal["left", "middle", "right"]
+Piece = Literal["all", "line", "word", "letter"]
+Ease = Literal["none", "power1", "power2", "power3", "power4"]
+Part = Annotated[float, Field(ge=-2, le=2)]
+Duration = Annotated[Seconds, Field(ge=0, le=60)]
+Degrees = Annotated[float, Field(ge=-360, le=360)]
+Blur = Annotated[float, Field(ge=0, le=0.1)]
+Scale = Annotated[float, Field(ge=0, le=10)]
+SEAMS = {"Mn", "Me", "Cf"}
+
+
+def _some_words(words: str) -> str:
+    if not words.strip():
+        raise ValueError("words are only spaces")
+    return words
+
+
+def _installed(name: str) -> str:
+    try:
+        drawing.installed_font(name)
+    except UserError as error:
+        raise ValueError(str(error)) from None
+    return name
+
+
+def pieces_of(words: str, piece: Piece) -> int:
+    letters = "".join(words.split())
+    return {
+        "all": 1,
+        "line": words.count("\n") + 1,
+        "word": len(words.split()),
+        "letter": sum(unicodedata.category(c) not in SEAMS for c in letters),
+    }[piece]
+
+
+def _refuse_if_too_long(
+    on: Canvas, pieces: int, in_time: float, out_time: float, gap: float
+) -> None:
+    needed = in_time + out_time + (pieces - 1) * gap
+    available = len(covered_frames(on)) / on.fps
+    if needed > available + 1e-6:
+        raise UserError(
+            f"The text is too long for its time: in_time, out_time and the gaps "
+            f"between {pieces} pieces need {needed:.2f} s, and the effect has "
+            f"{available:.2f} s. Fix: make the effect longer, or these times shorter"
+        )
+
+
+@effect(
+    examples=[
+        {"words": "Hello", "font": "Helvetica", "size": 0.08, "colour": "white"},
+        {
+            "words": "Slow down",
+            "font": "Helvetica",
+            "size": 0.08,
+            "colour": "white",
+            "piece": "word",
+            "gap": 0.1,
+            "in_time": 0.15,
+            "from_y": 0.04,
+        },
+        {
+            "words": "ARCH",
+            "font": "Helvetica",
+            "size": 0.1,
+            "colour": "#ffd400",
+            "piece": "letter",
+            "gap": 0.03,
+            "in_time": 0.1,
+            "curve": 120,
+            "outline": 0.04,
+            "shadow": 0.6,
+        },
+        {
+            "words": "The end",
+            "font": "Helvetica",
+            "size": 0.07,
+            "colour": "white",
+            "y": 0.3,
+            "in_time": 0.1,
+            "out_time": 0.1,
+            "from_y": 0.03,
+            "to_y": -0.03,
+        },
+    ]
+)
+def text(
+    on: Canvas,
+    words: Annotated[
+        str,
+        Field(min_length=1, max_length=500, description="Use \\n for a new line."),
+        AfterValidator(_some_words),
+    ],
+    font: Annotated[
+        str,
+        Field(description="Installed on this Mac: pmag fonts."),
+        AfterValidator(_installed),
+    ],
+    size: Annotated[
+        float, Field(gt=0, le=1, description="Part of the video's height.")
+    ],
+    colour: Annotated[Colour, Field(description="black, white or #rrggbb.")],
+    x: Annotated[
+        Part, Field(description="Middle of the text, part of the width.")
+    ] = 0.5,
+    y: Annotated[
+        Part, Field(description="Middle of the text, part of the height.")
+    ] = 0.5,
+    wrap: Annotated[
+        float, Field(gt=0, le=1, description="Widest line, part of the width.")
+    ] = 0.9,
+    align: Annotated[Alignment, Field(description="Of the lines.")] = "middle",
+    angle: Annotated[Degrees, Field(description="Degrees, clockwise.")] = 0,
+    curve: Annotated[
+        Degrees,
+        Field(
+            description="Degrees of a circle that each line spans: 0 is straight, "
+            "positive bows the middle up like an arch."
+        ),
+    ] = 0,
+    spacing: Annotated[
+        float, Field(ge=-0.5, le=2, description="Between letters, part of size.")
+    ] = 0,
+    outline: Annotated[
+        float, Field(ge=0, le=0.3, description="Width, part of size.")
+    ] = 0,
+    outline_colour: Annotated[Colour, Field(description="Of the outline.")] = "black",
+    shadow: Annotated[
+        float, Field(ge=0, le=1, description="Strength: 0 is none, 1 is solid.")
+    ] = 0,
+    shadow_x: Annotated[
+        float, Field(ge=-0.2, le=0.2, description="Part of the width.")
+    ] = 0,
+    shadow_y: Annotated[
+        float, Field(ge=-0.2, le=0.2, description="Part of the height.")
+    ] = 0.02,
+    shadow_blur: Annotated[
+        Blur, Field(description="Of the shadow, part of the height.")
+    ] = 0.01,
+    shadow_colour: Annotated[Colour, Field(description="Of the shadow.")] = "black",
+    piece: Annotated[
+        Piece, Field(description="What arrives and leaves as one.")
+    ] = "all",
+    gap: Annotated[Duration, Field(description="Seconds between pieces.")] = 0,
+    in_time: Annotated[
+        Duration, Field(description="Seconds for a piece to arrive.")
+    ] = 0,
+    out_time: Annotated[
+        Duration, Field(description="Seconds for a piece to leave.")
+    ] = 0,
+    fade: Annotated[bool, Field(description="Fade while arriving and leaving.")] = True,
+    from_x: Annotated[
+        Part, Field(description="Arrive from here, part of the width.")
+    ] = 0,
+    from_y: Annotated[
+        Part, Field(description="Arrive from here, part of the height.")
+    ] = 0,
+    to_x: Annotated[Part, Field(description="Leave to here, part of the width.")] = 0,
+    to_y: Annotated[Part, Field(description="Leave to here, part of the height.")] = 0,
+    from_scale: Annotated[
+        Scale, Field(description="Arrive at this size, 1 is its own.")
+    ] = 1,
+    to_scale: Annotated[
+        Scale, Field(description="Leave at this size, 1 is its own.")
+    ] = 1,
+    from_turn: Annotated[
+        Degrees, Field(description="Arrive turning from here, degrees clockwise.")
+    ] = 0,
+    to_turn: Annotated[
+        Degrees, Field(description="Leave turning to here, degrees clockwise.")
+    ] = 0,
+    from_blur: Annotated[
+        Blur, Field(description="Arrive from this blur, part of the height.")
+    ] = 0,
+    to_blur: Annotated[
+        Blur, Field(description="Leave to this blur, part of the height.")
+    ] = 0,
+    ease: Annotated[
+        Ease, Field(description="How the movement slows down, from none to most.")
+    ] = "power2",
+) -> str:
+    """Words over the video, whole or as lines, words or letters that arrive and leave one by one."""
+    given = {**locals()}
+    del given["on"]
+    _refuse_if_too_long(on, pieces_of(words, piece), in_time, out_time, gap)
+    shown = shown_frames(on)
+    if not shown:
+        return "null"
+    covered = covered_frames(on)
+    made = drawing.layer(given, (on.width, on.height), on.fps, len(covered), on.cache)
+    start, stop = shown.start - covered.start, shown.stop - covered.start
+    source = (
+        f"movie={colours.quote(made)},trim=start_frame={start}:end_frame={stop}"
+        f",format=gbrap,{on_reel_time(on, shown)},{just_before_each_frame(on)}"
+    )
+    mix = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
+    return over_the_shot(source, "text", mix)

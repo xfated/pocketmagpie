@@ -1,12 +1,23 @@
 import shutil
 import socket
+import stat
 import subprocess
 import threading
 from pathlib import Path
 
 import pytest
 
-from pocketmagpie.tools import ToolError, find_tool, run_tool, stop
+from pocketmagpie import tools
+from pocketmagpie.state import UserError
+from pocketmagpie.tools import (
+    ToolError,
+    find_tool,
+    node_version,
+    remote_addresses,
+    run_program,
+    run_tool,
+    stop,
+)
 
 CLIP = Path(__file__).parent / "synthetic/landscape.mp4"
 COPY = ("-i", CLIP, "-c", "copy")
@@ -161,3 +172,97 @@ def test_joined_videos_can_have_any_name_but_list_no_others(tmp_path):
     (folder / "list.m3u8").write_text(f"#EXTM3U\n#EXTINF:1,\n{ours}\n")
     with pytest.raises(ToolError, match="Invalid data"):
         run_tool("ffmpeg", *raw, join=[folder / "list.m3u8"])
+
+
+def script(path, text):
+    path.write_text("#!/bin/sh\n" + text)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
+
+
+def test_connections_to_other_machines_are_found():
+    listed = """p1
+n192.168.1.18:61649->104.16.8.34:443
+n127.0.0.1:61433->127.0.0.1:61431
+n[::1]:5000->[::1]:6000
+n*:5353
+n[2001:db8::1]:50000->[2a00:1450::2]:443"""
+    assert remote_addresses(listed) == ["104.16.8.34", "2a00:1450::2"]
+    assert remote_addresses("n127.0.0.1:1->127.0.0.1:2") == []
+
+
+def test_the_engine_is_stopped_when_it_fails_connects_or_takes_too_long(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(tools, "LOOK_EVERY_SECONDS", 0.01)
+    monkeypatch.setattr(tools, "_below", lambda root: {})
+    calls = []
+    remote = []
+    monkeypatch.setattr(tools, "_remote", lambda root: calls.append(root) or remote)
+
+    def run(text, timeout=30):
+        program = [script(tmp_path / "p", text)]
+        run_program(program, env={}, cwd=tmp_path, timeout=timeout)
+
+    run("exit 0")
+    with pytest.raises(UserError, match="could not be drawn: boom"):
+        run("echo boom >&2; pwd > where; exit 3")
+    with pytest.raises(UserError, match=r"drawn: b{400}$"):
+        run("printf a; head -c 400 /dev/zero | tr '\\0' b; exit 3")
+    assert (tmp_path / "where").read_text().strip() == str(tmp_path.resolve())
+    with pytest.raises(UserError, match="more than 0 s"):
+        run("sleep 30", timeout=0.2)
+    remote.append("8.8.8.8")
+    with pytest.raises(UserError, match="connection to 8.8.8.8, so it was stopped"):
+        run("sleep 30")
+    assert calls[0] > 0
+
+
+def test_only_the_programs_below_the_launcher_are_watched(monkeypatch):
+    table = " 1 0 init\n 7 1 npm exec x y\n 8 7 node a b\n 9 8 chrome --headless\n 5 4 other\n"
+    seen, failing, timeouts = [], [], []
+
+    def ps(name, command, timeout):
+        seen.append(command)
+        timeouts.append(timeout)
+        if name == "lsof" and failing:
+            raise ToolError("none")
+        return table.encode() if name == "ps" else b"p9\nn1.1.1.1:5->8.8.8.8:443\n"
+
+    monkeypatch.setattr(tools, "_run", ps)
+    assert tools._below(7) == {8: "node a b", 9: "chrome --headless"}
+    assert tools._remote(7) == ["8.8.8.8"]
+    assert seen[-1][-2:] == ["-p", "8,9"] and seen[-1][0] == "/usr/sbin/lsof"
+    assert tools._remote(9) == []
+    assert tools._remote(1) == ["8.8.8.8"]
+    assert seen[-1][-1] == "8,9"
+    table = " 7 1 npm exec x y\n"
+    assert tools._remote(1) == []
+    table = " 1 0 init\n 8 1 node\n"
+    failing.append(1)
+    assert tools._remote(1) == []
+    assert set(timeouts) == {30}
+    assert seen[0] == ["/bin/ps", "-axo", "pid=,ppid=,command="]
+
+
+def test_what_the_engine_started_is_stopped_with_it(monkeypatch):
+    main = subprocess.Popen(["sleep", "30"])
+    other = subprocess.Popen(["sleep", "30"])
+    below = {other.pid: "sleep 30"}
+    monkeypatch.setattr(tools, "_below", lambda root: below if root == main.pid else {})
+    tools._stop(main)
+    assert (main.returncode, other.wait(5)) == (-9, -9)
+
+
+def test_the_version_of_node_is_read(tmp_path, monkeypatch):
+    node = script(tmp_path / "node", "echo v22.19.3")
+    assert node_version(node) == (22, 19)
+    seen = []
+
+    def run(*args, **options):
+        seen.append((args, options))
+        return b"v1.2.3"
+
+    monkeypatch.setattr(tools, "_run", run)
+    assert node_version(node) == (1, 2)
+    assert seen == [(("node", [node, "--version"]), {"timeout": 30})]

@@ -194,6 +194,9 @@ class Config(State):
     captions_language: str = Field(default=AUTO_LANGUAGE, pattern=LANGUAGE_PATTERN)
     captions_transcriber: str = DEFAULT_TRANSCRIBER
     captions_queue: Seconds | None = Field(default=None, gt=0)
+    graphics_launcher: Path | None = None
+    graphics_node: Path | None = None
+    graphics_browser: Path | None = None
 
     def save(self, path: Path) -> None:
         # Defaults stay out of the file, so that an older build still loads it.

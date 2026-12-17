@@ -98,3 +98,13 @@ def test_the_example_pitch_is_one_that_pitch_add_reads():
             tool in effects.EFFECTS or tool in transitions.TRANSITIONS
             for tool in shot.tools
         )
+
+
+def test_the_text_presets_are_settings_that_text_reads(drawn):
+    text = (SKILLS / "build-edit/SKILL.md").read_text()
+    section = text.split("## Text presets")[1].split("\n## ")[0]
+    presets = [json.loads(found) for found in re.findall(r"`(\{.+?\})`", section)]
+    assert len(presets) >= 4
+    required = {"words": "Hi", "font": "Helvetica", "size": 0.1, "colour": "white"}
+    for preset in presets:
+        effects.check("text", required | preset)

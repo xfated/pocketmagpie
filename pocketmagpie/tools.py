@@ -1,9 +1,12 @@
 """Files may come from other people, so every call goes through `run_tool`, which limits what a tool can reach."""
 
+import ipaddress
+import os
 import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import Sequence
 from contextvars import ContextVar
 from pathlib import Path
@@ -147,3 +150,103 @@ def show_in_finder(path: Path) -> None:
 
 def open_in_chrome(url: str) -> None:
     _run("open", ["open", "-a", "Google Chrome", url], timeout=30)
+
+
+LOOK_EVERY_SECONDS = 0.25
+LOOK_UP_SECONDS = 30
+
+
+def node_version(node: Path) -> tuple[int, int]:
+    shown = _run("node", [node, "--version"], timeout=LOOK_UP_SECONDS).decode()
+    major, minor = shown.strip().removeprefix("v").split(".")[:2]
+    return int(major), int(minor)
+
+
+def run_program(
+    command: list[str | Path], *, env: dict[str, str], cwd: Path, timeout: float
+) -> None:
+    """Run the engine that draws a layer, and stop it if it connects to another machine."""
+    log = cwd / "log.txt"
+    with log.open("w") as out:
+        process = subprocess.Popen(
+            command, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT
+        )
+        started = time.monotonic()
+        try:
+            while process.poll() is None:
+                if remote := _remote(process.pid):
+                    raise UserError(
+                        f"The text layer opened a connection to {', '.join(remote)}, so "
+                        "it was stopped. Nothing may leave this Mac."
+                    )
+                if time.monotonic() - started > timeout:
+                    raise UserError(f"The text layer took more than {timeout:.0f} s.")
+                time.sleep(LOOK_EVERY_SECONDS)
+        except BaseException:
+            _stop(process)
+            raise
+    if process.returncode:
+        raise UserError(
+            f"The text layer could not be drawn: {log.read_text()[-400:].strip()}"
+        )
+
+
+def _below(root: int) -> dict[int, str]:
+    table = _run(
+        "ps", ["/bin/ps", "-axo", "pid=,ppid=,command="], timeout=LOOK_UP_SECONDS
+    )
+    parent, command = {}, {}
+    for line in table.decode().splitlines():
+        pid, up, *rest = line.split(None, 2)
+        parent[int(pid)] = int(up)
+        command[int(pid)] = "".join(rest)
+    found: set[int] = set()
+    while more := {pid for pid, up in parent.items() if up in found | {root}} - found:
+        found |= more
+    return {pid: command[pid] for pid in found}
+
+
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    below = _below(process.pid)
+    process.kill()
+    for pid in below:
+        try:
+            os.kill(pid, 9)
+        except ProcessLookupError:
+            pass
+    process.wait()
+
+
+def _remote(root: int) -> list[str]:
+    # `npm exec` looks up the package once, on its own, so it is not watched.
+    below = {
+        p for p, command in _below(root).items() if not command.startswith("npm exec ")
+    }
+    if not below:
+        return []
+    pids = ",".join(map(str, below))
+    command: list[str | Path] = [
+        "/usr/sbin/lsof",
+        "-nP",
+        "-a",
+        "-i",
+        "-F",
+        "n",
+        "-p",
+        pids,
+    ]
+    try:  # lsof ends with an error when none of them has a connection.
+        listed = _run("lsof", command, LOOK_UP_SECONDS)
+    except ToolError:
+        return []
+    return remote_addresses(listed.decode())
+
+
+def remote_addresses(listed: str) -> list[str]:
+    found = set()
+    for line in listed.splitlines():
+        if line.startswith("n") and "->" in line:
+            host = line.split("->")[1].rsplit(":", 1)[0].strip("[]")
+            if not ipaddress.ip_address(host).is_loopback:
+                found.add(host)
+    return sorted(found)

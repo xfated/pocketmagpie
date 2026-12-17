@@ -27,6 +27,7 @@ from pocketmagpie.comments import (
     finish_comment,
     reopen_comment,
 )
+from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import answer
 from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
@@ -760,6 +761,20 @@ def _tool_lines(name: str, shown: dict[str, Any]) -> list[str]:
     return lines + [
         f"  {each}: {json.dumps(facts)}" for each, facts in shown["settings"].items()
     ]
+
+
+def _font_listing(find: str) -> tuple[dict[str, Any], list[str]]:
+    names = text_layer.font_names(find)
+    return {"fonts": names}, names or ["No font has that in its name."]
+
+
+@app.command()
+def fonts(
+    find: Annotated[str, typer.Argument(help="Only names with this in them.")] = "",
+    as_json: Json = False,
+) -> None:
+    """List the fonts installed on this Mac that text can use."""
+    _print_listing(*_font_listing(find), as_json)
 
 
 @app.command("effects")

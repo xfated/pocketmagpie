@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -81,3 +82,26 @@ def build_two_shots(folder, monkeypatch, **more):
         {"clip": "c002", "in": 0.5, "until": 1.1},
     ]
     return pmag("build", json.dumps({"clips": plan} | more))
+
+
+PRORES_4444 = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"]
+LAYER_START_LEVEL, LAYER_LEVEL_STEP = 100, 4
+
+
+def stand_in_layer(drawn):
+    """Draws a layer whose frames are one step brighter each, of the size the page says."""
+
+    def draw(work, fps, engine):
+        page = (work / "index.html").read_text()
+        wide, high, length = (
+            re.search(rf'data-{name}="([\d.]+)"', page)[1]
+            for name in ["width", "height", "duration"]
+        )
+        frames = round(float(length) * float(fps))
+        drawn.append((int(wide), int(high), frames))
+        look = f"color=s={wide}x{high}:r={fps},format=gray"
+        look += f",geq=lum='{LAYER_START_LEVEL}+{LAYER_LEVEL_STEP}*N'"
+        layer = work / "layer.mov"
+        ffmpeg("-f", "lavfi", "-i", look, "-frames:v", frames, *PRORES_4444, layer)
+
+    return draw
