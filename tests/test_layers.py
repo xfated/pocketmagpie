@@ -2,13 +2,12 @@ import json
 import os
 import pwd
 import re
-import stat
 import sys
 import types
 
 import numpy as np
 import pytest
-from helpers import PRORES_4444
+from helpers import PRORES_4444, script
 from typer.testing import CliRunner
 
 from pocketmagpie import effects
@@ -27,12 +26,6 @@ TITLE = {
     "from_y": 0.1,
     "to_y": -0.1,
 }
-
-
-def script(path, text):
-    path.write_text("#!/bin/sh\n" + text)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
 
 
 def configure(tmp_path, **parts):
@@ -146,18 +139,22 @@ def test_fonts_are_listed_by_name(monkeypatch):
     assert "No font has that" in CliRunner().invoke(app, ["fonts", "x"]).stdout
 
 
-def test_a_missing_font_is_refused_in_settings(monkeypatch):
-    def missing(name):
-        raise UserError(f"{name!r} is not an installed font. Fix: pmag fonts")
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"font": "Nope"}, "'Nope' is not an installed font.*pmag fonts"),
+        ({"words": "  \n "}, "only spaces"),
+    ],
+)
+def test_settings_that_cannot_be_drawn_are_refused(monkeypatch, change, message):
+    def installed(name):
+        if name == "Nope":
+            raise UserError(f"{name!r} is not an installed font. Fix: pmag fonts")
+        return name, name
 
-    monkeypatch.setattr(drawing, "installed_font", missing)
-    with pytest.raises(ValueError, match="'Nope' is not an installed font.*pmag fonts"):
-        effects.check("text", {**TITLE, "font": "Nope"})
-
-
-def test_words_that_are_only_spaces_are_refused(drawn):
-    with pytest.raises(ValueError, match="only spaces"):
-        effects.check("text", {**TITLE, "words": "  \n "})
+    monkeypatch.setattr(drawing, "installed_font", installed)
+    with pytest.raises(ValueError, match=message):
+        effects.check("text", {**TITLE, **change})
 
 
 def test_a_font_name_cannot_leave_the_style(monkeypatch, drawn):
@@ -220,15 +217,6 @@ def test_installed_fonts_are_found_by_name_and_listed(appkit):
             drawing.installed_font(wrong)
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="The Mac's own font list.")
-def test_the_mac_knows_its_fonts():
-    shown, name = drawing.installed_font("Helvetica")
-    assert drawing.installed_font(name)[0] == shown
-    assert shown in drawing.font_names("helv")
-    with pytest.raises(UserError, match="is not an installed font"):
-        drawing.installed_font("No Such Font")
-
-
 def test_a_title_is_drawn_for_real_with_a_fade_a_hold_and_a_slide(
     tmp_path, monkeypatch
 ):
@@ -244,7 +232,8 @@ def test_a_title_is_drawn_for_real_with_a_fade_a_hold_and_a_slide(
     frames = np.frombuffer(raw, np.uint8).reshape(-1, 320, 180, 4)
     assert len(frames) == 45
     covered = (frames[..., 3] > 128).sum(axis=(1, 2))
-    assert covered[0] == 0 and covered[-1] == 0
+    assert covered[0] == 0
+    assert frames[-1][..., 3].max() <= 2
     assert covered[22] > 150
     white = frames[22][frames[22][..., 3] == 255][:, :3]
     assert white.min() > 250

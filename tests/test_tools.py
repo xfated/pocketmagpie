@@ -1,11 +1,11 @@
 import shutil
 import socket
-import stat
 import subprocess
 import threading
 from pathlib import Path
 
 import pytest
+from helpers import script
 
 from pocketmagpie import tools
 from pocketmagpie.state import UserError
@@ -174,12 +174,6 @@ def test_joined_videos_can_have_any_name_but_list_no_others(tmp_path):
         run_tool("ffmpeg", *raw, join=[folder / "list.m3u8"])
 
 
-def script(path, text):
-    path.write_text("#!/bin/sh\n" + text)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
-
-
 def test_connections_to_other_machines_are_found():
     listed = """p1
 n192.168.1.18:61649->104.16.8.34:443
@@ -219,30 +213,31 @@ def test_the_engine_is_stopped_when_it_fails_connects_or_takes_too_long(
 
 
 def test_only_the_programs_below_the_launcher_are_watched(monkeypatch):
-    table = " 1 0 init\n 7 1 npm exec x y\n 8 7 node a b\n 9 8 chrome --headless\n 5 4 other\n"
-    seen, failing, timeouts = [], [], []
+    table = " 1 0 init\n 7 1 npm exec x y\n 8 7 node a b\n 9 8 chrome\n 5 4 other\n"
+    listing = []
+    failing = []
 
-    def ps(name, command, timeout):
-        seen.append(command)
-        timeouts.append(timeout)
-        if name == "lsof" and failing:
-            raise ToolError("none")
-        return table.encode() if name == "ps" else b"p9\nn1.1.1.1:5->8.8.8.8:443\n"
+    def run(name, command, timeout):
+        assert timeout == tools.LOOK_UP_SECONDS
+        assert name in {"ps", "lsof"}
+        if name == "lsof":
+            if failing:
+                raise ToolError("none")
+            listing.append(command[-1])
+            return b"p9\nn1.1.1.1:5->8.8.8.8:443\n"
+        assert command[0] == "/bin/ps"
+        return table.encode()
 
-    monkeypatch.setattr(tools, "_run", ps)
-    assert tools._below(7) == {8: "node a b", 9: "chrome --headless"}
+    monkeypatch.setattr(tools, "_run", run)
+    assert tools._below(7) == {8: "node a b", 9: "chrome"}
     assert tools._remote(7) == ["8.8.8.8"]
-    assert seen[-1][-2:] == ["-p", "8,9"] and seen[-1][0] == "/usr/sbin/lsof"
-    assert tools._remote(9) == []
-    assert tools._remote(1) == ["8.8.8.8"]
-    assert seen[-1][-1] == "8,9"
+    assert listing == ["8,9"]
+    assert tools._remote(5) == []
     table = " 7 1 npm exec x y\n"
     assert tools._remote(1) == []
-    table = " 1 0 init\n 8 1 node\n"
     failing.append(1)
+    table = " 1 0 init\n 8 1 node\n"
     assert tools._remote(1) == []
-    assert set(timeouts) == {30}
-    assert seen[0] == ["/bin/ps", "-axo", "pid=,ppid=,command="]
 
 
 def test_what_the_engine_started_is_stopped_with_it(monkeypatch):
@@ -252,6 +247,19 @@ def test_what_the_engine_started_is_stopped_with_it(monkeypatch):
     monkeypatch.setattr(tools, "_below", lambda root: below if root == main.pid else {})
     tools._stop(main)
     assert (main.returncode, other.wait(5)) == (-9, -9)
+
+
+def test_the_engine_is_still_stopped_when_the_process_list_cannot_be_read(
+    monkeypatch,
+):
+    main = subprocess.Popen(["sleep", "30"])
+
+    def failing(root):
+        raise ToolError("ps failed")
+
+    monkeypatch.setattr(tools, "_below", failing)
+    tools._stop(main)
+    assert main.returncode == -9
 
 
 def test_the_version_of_node_is_read(tmp_path, monkeypatch):

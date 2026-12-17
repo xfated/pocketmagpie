@@ -165,7 +165,8 @@ def node_version(node: Path) -> tuple[int, int]:
 def run_program(
     command: list[str | Path], *, env: dict[str, str], cwd: Path, timeout: float
 ) -> None:
-    """Run the engine that draws a layer, and stop it if it connects to another machine."""
+    # Nothing may leave this Mac, so any connection to another machine stops the engine.
+    # The launcher's own `npm exec` reaches the package registry once at the start, so it is not watched.
     log = cwd / "log.txt"
     with log.open("w") as out:
         process = subprocess.Popen(
@@ -207,7 +208,10 @@ def _below(root: int) -> dict[int, str]:
 
 
 def _stop(process: subprocess.Popen[bytes]) -> None:
-    below = _below(process.pid)
+    try:
+        below = _below(process.pid)
+    except ToolError:
+        below = {}
     process.kill()
     for pid in below:
         try:
@@ -218,7 +222,6 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
 
 
 def _remote(root: int) -> list[str]:
-    # `npm exec` looks up the package once, on its own, so it is not watched.
     below = {
         p for p, command in _below(root).items() if not command.startswith("npm exec ")
     }

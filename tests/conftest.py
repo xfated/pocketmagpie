@@ -102,7 +102,6 @@ def scratch_tools():
 
 @pytest.fixture
 def drawn(monkeypatch):
-    """The size and number of frames of each text layer that was drawn."""
     from helpers import stand_in_layer
 
     from pocketmagpie.layers import text

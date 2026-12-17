@@ -234,8 +234,8 @@ with `pmag sounds add`. Claude, or you, can place them in the edit with `pmag bu
 what an edit can use with `pmag effects`, and the cuts, dips, mixes and wipes between shots
 with `pmag transitions`. Add words to the picture with the `text` effect: any installed font
 (`pmag fonts`), any size and colour, and optionally an outline, a shadow, a curve, and words
-or letters that arrive one by one. Nothing is chosen for you: `pmag effects text` lists every
-setting.
+or letters that arrive one by one. Every look is a setting and no style is applied unless you
+choose it: `pmag effects text` lists every setting.
 
 **Captions.** `pmag captions` turns the speech in your clips into text, timed to the reel.
 It needs the optional speech model.

@@ -621,11 +621,11 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `outline`: {"default": 0, "description": "Width, part of size.", "maximum": 0.3, "minimum": 0, "title": "Outline", "type": "number"}
 - `outline_colour`: {"default": "black", "description": "Of the outline.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Outline Colour", "type": "string"}
 - `shadow`: {"default": 0, "description": "Strength: 0 is none, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Shadow", "type": "number"}
-- `shadow_x`: {"default": 0, "description": "Part of the width.", "maximum": 0.2, "minimum": -0.2, "title": "Shadow X", "type": "number"}
+- `shadow_x`: {"default": 0, "description": "Part of the height.", "maximum": 0.2, "minimum": -0.2, "title": "Shadow X", "type": "number"}
 - `shadow_y`: {"default": 0.02, "description": "Part of the height.", "maximum": 0.2, "minimum": -0.2, "title": "Shadow Y", "type": "number"}
 - `shadow_blur`: {"default": 0.01, "description": "Of the shadow, part of the height.", "maximum": 0.1, "minimum": 0, "title": "Shadow Blur", "type": "number"}
 - `shadow_colour`: {"default": "black", "description": "Of the shadow.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Shadow Colour", "type": "string"}
-- `piece`: {"default": "all", "description": "What arrives and leaves as one.", "enum": ["all", "line", "word", "letter"], "title": "Piece", "type": "string"}
+- `piece`: {"default": "all", "description": "What arrives and leaves as one. The check that the text fits its time counts letters in an approximate way, so it can be off by a mark.", "enum": ["all", "line", "word", "letter"], "title": "Piece", "type": "string"}
 - `gap`: {"default": 0, "description": "Seconds between pieces.", "maximum": 60, "minimum": 0, "title": "Gap", "type": "number"}
 - `in_time`: {"default": 0, "description": "Seconds for a piece to arrive.", "maximum": 60, "minimum": 0, "title": "In Time", "type": "number"}
 - `out_time`: {"default": 0, "description": "Seconds for a piece to leave.", "maximum": 60, "minimum": 0, "title": "Out Time", "type": "number"}

@@ -1,5 +1,6 @@
 import json
 import re
+import stat
 import subprocess
 from pathlib import Path
 
@@ -89,8 +90,6 @@ LAYER_START_LEVEL, LAYER_LEVEL_STEP = 100, 4
 
 
 def stand_in_layer(drawn):
-    """Draws a layer whose frames are one step brighter each, of the size the page says."""
-
     def draw(work, fps, engine):
         page = (work / "index.html").read_text()
         wide, high, length = (
@@ -105,3 +104,9 @@ def stand_in_layer(drawn):
         ffmpeg("-f", "lavfi", "-i", look, "-frames:v", frames, *PRORES_4444, layer)
 
     return draw
+
+
+def script(path, text):
+    path.write_text("#!/bin/sh\n" + text)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path

@@ -52,6 +52,7 @@ def test_the_page_has_only_the_settings_as_data_and_the_size_of_the_layer(drawn)
     assert 'src: local("DejaVu Sans");' in html
     assert 'data-duration="1.500000" data-width="360" data-height="640"' in html
     assert 'data-fps="30.000000"' in html
+    assert "LAST = 1.466667" in html
 
 
 def test_text_is_laid_over_exactly_the_frames_of_its_effect_across_a_cut(
@@ -85,18 +86,19 @@ def test_an_effect_that_is_not_over_the_shot_draws_nothing(tmp_path, drawn):
 
 def test_text_too_long_for_its_effect_is_refused_with_the_seconds(tmp_path, drawn):
     on = canvas(tmp_path, start=0, end=10)
-    with pytest.raises(UserError, match=r"3 pieces need 0\.60 s.*has 0\.33 s"):
+    with pytest.raises(UserError, match=r"3 pieces need 0\.60 s.*has 0\.30 s"):
         make(on, words="a b c", piece="word", gap=0.2, in_time=0.2)
     assert drawn == []
-    make(on, words="a b c", piece="word", gap=0.1, in_time=0.1)
-    make(on, words="a b", gap=0.2, in_time=0.2)
-    make(on, in_time=0.3333338)
+    make(on, in_time=0.3)
+    make(on, gap=0.2, in_time=0.2)
+    with pytest.raises(UserError, match="need 0.40 s"):
+        make(on, in_time=0.1, out_time=0.3)
     with pytest.raises(UserError, match="need 0.34 s"):
         make(on, in_time=0.34)
-    with pytest.raises(UserError, match=r"2 pieces need 0\.40 s.*has 0\.33 s"):
-        make(on, words="a\nb", piece="line", gap=0.2, in_time=0.1, out_time=0.1)
+    with pytest.raises(UserError, match=r"2 pieces need"):
+        make(on, words="a\nb", piece="line", gap=0.2, in_time=0.2)
     with pytest.raises(UserError, match=r"3 pieces need"):
-        make(on, words="ab é", piece="letter", gap=0.2)
+        make(on, words="ab \u00e9", piece="letter", gap=0.2)
 
 
 @pytest.fixture(scope="module")
@@ -128,20 +130,42 @@ def opacities(page):
     )
 
 
-def test_words_arrive_one_after_another_and_the_last_is_gone_at_the_end(chrome, drawn):
+LAST_FRAME = 59 / 30
+
+
+@pytest.mark.parametrize("fade", [True, False])
+def test_words_arrive_one_after_another_and_the_last_is_gone_at_the_end(
+    chrome, drawn, fade
+):
     page = opened(
-        chrome, drawn, words="one two", piece="word", gap=0.5, in_time=0.2, out_time=0.2
+        chrome,
+        drawn,
+        words="one two",
+        piece="word",
+        gap=0.5,
+        in_time=0.2,
+        out_time=0.2,
+        fade=fade,
     )
     seek(page, 0.3)
     first, second = opacities(page)
     assert first == 1 and second == 0
     seek(page, 0.8)
     assert opacities(page) == [1, 1]
-    seek(page, 1.5)
+    seek(page, 1.4)
     first, second = opacities(page)
-    assert 0 < first < 1 and second == 1
-    seek(page, 2.0)
+    assert (0 < first < 1 if fade else first == 1) and second == 1
+    seek(page, LAST_FRAME)
     assert opacities(page) == pytest.approx([0, 0])
+    page.close()
+
+
+def test_a_piece_shows_on_the_frame_where_it_starts_despite_rounding(chrome, drawn):
+    page = opened(chrome, drawn, words="a b c d", piece="word", gap=0.1)
+    seek(page, 9 / 30)
+    assert opacities(page) == [1, 1, 1, 1]
+    seek(page, 8 / 30)
+    assert opacities(page) == [1, 1, 1, 0]
     page.close()
 
 

@@ -22,8 +22,7 @@ OFF = {
     "HYPERFRAMES_NO_UPDATE_CHECK": "1",
     "HYPERFRAMES_NO_AUTO_INSTALL": "1",
 }
-# `<` can't end the script and `&` can't start an entity. Everything else that is not
-# ASCII, such as line separators, is already escaped by `json.dumps`.
+# Keeps the words from ending the script or starting an entity in the page.
 SCRIPT_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026"}
 NTSC_DENOMINATOR = 1001
 ANY_POINT_SIZE = 12
@@ -40,27 +39,29 @@ def tools() -> Tools:
     plugins = Path.home() / ".claude/plugins/cache/hyperframes/hyperframes"
     which = shutil.which("node")
     browsers = sorted(Path.home().glob(BROWSERS))
-    found = {
-        "graphics_launcher": saved.graphics_launcher
-        or plugins / VERSION / "hyperframes/scripts/plugin-cli.mjs",
-        "graphics_node": saved.graphics_node or (Path(which) if which else None),
-        "graphics_browser": saved.graphics_browser
-        or (browsers[-1] if browsers else None),
-    }
-    for key, path in found.items():
+    launcher = saved.graphics_launcher or (
+        plugins / VERSION / "hyperframes/scripts/plugin-cli.mjs"
+    )
+    node = saved.graphics_node or (Path(which) if which else None)
+    browser = saved.graphics_browser or (browsers[-1] if browsers else None)
+    for key, path in [
+        ("graphics_launcher", launcher),
+        ("graphics_node", node),
+        ("graphics_browser", browser),
+    ]:
         if path is None or not path.is_file():
             raise UserError(
                 f"Drawing text needs {key.removeprefix('graphics_')}, which is "
                 f"missing. Fix: put its path as {key} in ~/.pocketmagpie/config.json"
             )
-    launcher, node, browser = (path for path in found.values() if path)
+    assert node and browser
     if (now := node_version(node)) < NODE_FROM:
         raise UserError(
             f"Node {now[0]}.{now[1]} is too old for drawing text, which needs "
             f"{NODE_FROM[0]}.{NODE_FROM[1]} or newer. Fix: put a newer one as "
             "graphics_node in ~/.pocketmagpie/config.json"
         )
-    return Tools(node, launcher, browser)
+    return Tools(node=node, launcher=launcher, browser=browser)
 
 
 def installed_font(name: str) -> tuple[str, str]:
@@ -90,10 +91,18 @@ def _css_string(name: str) -> str:
     return re.sub(r'[\\"<>&\n]', lambda found: f"\\{ord(found[0]):x} ", name)
 
 
-def page(settings: dict[str, Any], width: int, height: int, fps: float, n: int) -> str:
+def _script_safe(settings: dict[str, Any]) -> str:
     data = json.dumps(settings)
     for char, escaped in SCRIPT_ESCAPES.items():
         data = data.replace(char, escaped)
+    return data
+
+
+def _filled(template: str, values: dict[str, str]) -> str:
+    return re.sub(r"__([A-Z]+)__", lambda found: values[found[1]], template)
+
+
+def page(settings: dict[str, Any], width: int, height: int, fps: float, n: int) -> str:
     names = dict.fromkeys(installed_font(settings["font"]))
     values = {
         "FONT": ", ".join(f'local("{_css_string(name)}")' for name in names),
@@ -101,10 +110,10 @@ def page(settings: dict[str, Any], width: int, height: int, fps: float, n: int) 
         "HEIGHT": str(height),
         "FPS": f"{fps:.6f}",
         "DURATION": f"{n / fps:.6f}",
-        "SETTINGS": data,
+        "LAST": f"{(n - 1) / fps:.6f}",
+        "SETTINGS": _script_safe(settings),
     }
-    # One pass, so that words that look like a place are left as they are.
-    return re.sub(r"__([A-Z]+)__", lambda found: values[found[1]], PAGE.read_text())
+    return _filled(PAGE.read_text(), values)
 
 
 def layer(

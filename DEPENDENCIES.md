@@ -14,7 +14,7 @@ are covered by the automatic checks below.
 | typer, rich | Commands and progress bars | FastAPI, Textualize | MIT | Many edge cases |
 | starlette, uvicorn | Local web server | Kludex | BSD | Security |
 | pyobjc (Vision, Quartz, AppKit) | Apple's face and person detection, and the installed fonts | Ronald Oussoren | MIT | System interface |
-| HyperFrames 0.10.46 | Draws text as a transparent layer, behind `pmag` | HeyGen | Apache 2.0; run as a separate program through its pinned launcher, with Node 22.19 or newer. Not installed by `uv` | Drawing text in a browser engine |
+| HyperFrames 0.10.46 | Draws text as a transparent layer, behind `pmag`; run as a separate program through its pinned launcher, with Node 22.19 or newer. Not installed by `uv` | HeyGen | Apache 2.0 | Drawing text in a browser engine |
 | **Development** | | | | |
 | pytest, pytest-timeout, pytest-xdist | Tests, on every core | pytest-dev | MIT | Standard tool |
 | mutmut | Finding rules that no test protects | Anders Hovmöller | BSD | Large |

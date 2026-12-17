@@ -56,7 +56,7 @@ def _refuse_if_too_long(
     on: Canvas, pieces: int, in_time: float, out_time: float, gap: float
 ) -> None:
     needed = in_time + out_time + (pieces - 1) * gap
-    available = len(covered_frames(on)) / on.fps
+    available = (len(covered_frames(on)) - 1) / on.fps
     if needed > available + 1e-6:
         raise UserError(
             f"The text is too long for its time: in_time, out_time and the gaps "
@@ -148,7 +148,7 @@ def text(
         float, Field(ge=0, le=1, description="Strength: 0 is none, 1 is solid.")
     ] = 0,
     shadow_x: Annotated[
-        float, Field(ge=-0.2, le=0.2, description="Part of the width.")
+        float, Field(ge=-0.2, le=0.2, description="Part of the height.")
     ] = 0,
     shadow_y: Annotated[
         float, Field(ge=-0.2, le=0.2, description="Part of the height.")
@@ -158,7 +158,12 @@ def text(
     ] = 0.01,
     shadow_colour: Annotated[Colour, Field(description="Of the shadow.")] = "black",
     piece: Annotated[
-        Piece, Field(description="What arrives and leaves as one.")
+        Piece,
+        Field(
+            description="What arrives and leaves as one. The check that the text "
+            "fits its time counts letters in an approximate way, so it can be off "
+            "by a mark."
+        ),
     ] = "all",
     gap: Annotated[Duration, Field(description="Seconds between pieces.")] = 0,
     in_time: Annotated[
@@ -199,14 +204,16 @@ def text(
     ] = "power2",
 ) -> str:
     """Words over the video, whole or as lines, words or letters that arrive and leave one by one."""
-    given = {**locals()}
-    del given["on"]
+    settings = {**locals()}
+    del settings["on"]
     _refuse_if_too_long(on, pieces_of(words, piece), in_time, out_time, gap)
     shown = shown_frames(on)
     if not shown:
         return "null"
     covered = covered_frames(on)
-    made = drawing.layer(given, (on.width, on.height), on.fps, len(covered), on.cache)
+    made = drawing.layer(
+        settings, (on.width, on.height), on.fps, len(covered), on.cache
+    )
     start, stop = shown.start - covered.start, shown.stop - covered.start
     source = (
         f"movie={colours.quote(made)},trim=start_frame={start}:end_frame={stop}"
