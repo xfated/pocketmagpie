@@ -38,6 +38,11 @@ The values here are made up. Only the keys are fixed.
 - `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
   need spare footage on both sides of the cut, and `build` says how much is missing. The last
   shot can only cut or dip.
+- `freeze: true` holds the frame at `in` for the whole shot, silent, and refuses `speed` and
+  `sound`. A freeze in the middle of a moving shot is three shots of one clip: play, freeze
+  with `"in": "follow"`, play on with `"in": "follow"`. `reverse: true` plays the shot's part
+  backwards, from `out` to `in`, with its sound backwards too, and works with `speed`.
+  `edit trim` and `edit speed` refuse a frozen shot, and `edit trim` a reversed one.
 - Send only `clips`, or only `effects`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
   `keyed` can move over time with keys.

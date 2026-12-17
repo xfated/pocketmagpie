@@ -90,7 +90,7 @@ def song_voice(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
 def clip_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     found = [Voices([])]
     for clip, span in zip(cut.clips, reel.spans, strict=True):
-        if clip.sound is not None:
+        if clip.sound is not None and not clip.freeze:
             file = reel.files[clip.file]
             found.append(clip_source(reel.folder, clip, file, span, warnings))
     return join(*found)
@@ -223,9 +223,15 @@ def clip_voice(
     speed: float,
     span: tuple[Seconds, Seconds],
     volume: Decibels,
+    reverse: bool = False,
 ) -> tuple[list[str | Path], list[str]]:
     first, end = span
     reach = (end - first) * speed + CLIP_SLACK_SECONDS
+    if reverse:
+        # The slack is read before the part, so that after reversing it follows it.
+        begin_at = max(0.0, start - CLIP_SLACK_SECONDS)
+        reach = start + (end - first) * speed - begin_at
+        start = begin_at
     inputs: list[str | Path] = [
         "-ss",
         f"{start:.6f}",
@@ -234,7 +240,13 @@ def clip_voice(
         "-i",
         source,
     ]
-    chain = [*play(speed, rate, end - first), f"volume={volume:g}dB", _delay(first)]
+    backwards = ["areverse"] if reverse else []
+    chain = [
+        *backwards,
+        *play(speed, rate, end - first),
+        f"volume={volume:g}dB",
+        _delay(first),
+    ]
     return inputs, chain
 
 
@@ -256,7 +268,9 @@ def clip_source(
         warnings.append(f"Clip {clip.slot} has keyed speed, so its sound is left out.")
         return Voices([])
     start = begin(clip, file.video) + file.video.start
-    inputs, chain = clip_voice(source, rate, start, clip.speed, span, clip.sound)
+    inputs, chain = clip_voice(
+        source, rate, start, clip.speed, span, clip.sound, clip.reverse
+    )
     return Voices([Voice(inputs, chain, file.id)])
 
 

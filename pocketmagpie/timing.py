@@ -79,13 +79,30 @@ def shifted(speed: Speed, by: Seconds) -> Speed:
 
 
 def _pieces(
-    speed: Speed, first: int, frames: int, fps: float
+    speed: Speed, first: int, frames: int, fps: float, reverse: bool
 ) -> list[tuple[float, float, float]]:
-    base = clip_time(speed, first / fps)
-    ends = [
-        (clip_time(speed, (first + n) / fps) - base, n / fps) for n in range(frames + 1)
-    ]
+    if reverse:
+        top = first + frames
+        base = clip_time(speed, top / fps)
+        ends = [
+            (base - clip_time(speed, (top - n) / fps), n / fps)
+            for n in range(frames + 1)
+        ]
+    else:
+        base = clip_time(speed, first / fps)
+        ends = [
+            (clip_time(speed, (first + n) / fps) - base, n / fps)
+            for n in range(frames + 1)
+        ]
     return [(c0, r0, (r1 - r0) / (c1 - c0)) for (c0, r0), (c1, r1) in pairwise(ends)]
+
+
+def seek(
+    speed: Speed, first: int, frames: int, fps: float, reverse: bool, footage: Seconds
+) -> Seconds:
+    if reverse:
+        return footage - clip_time(speed, (first + frames) / fps)
+    return clip_time(speed, first / fps)
 
 
 def _tree(pieces: list[tuple[float, float, float]], low: int, high: int) -> str:
@@ -99,8 +116,10 @@ def _tree(pieces: list[tuple[float, float, float]], low: int, high: int) -> str:
     )
 
 
-def retime(speed: Speed, first: int, frames: int, fps: float) -> str:
+def retime(
+    speed: Speed, first: int, frames: int, fps: float, reverse: bool = False
+) -> str:
     if not isinstance(speed, list):
         return f"PTS/{speed}"
-    pieces = _pieces(speed, first, max(1, frames), fps)
+    pieces = _pieces(speed, first, max(1, frames), fps, reverse)
     return f"'({_tree(pieces, 0, len(pieces))})/TB'"

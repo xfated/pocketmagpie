@@ -96,6 +96,8 @@ class Part(State):
         Annotated[float, Field(strict=True, gt=0)] | list[Key],
         Keyed(SLOWEST_SPEED, FASTEST_SPEED, plain_too=False),
     ] = 1
+    freeze: bool = Field(default=False, strict=True)
+    reverse: bool = Field(default=False, strict=True)
     why: str = ""
     crops: dict[str, Crop] = Field(default_factory=dict)
     sound: Decibels | None = Field(
@@ -172,6 +174,8 @@ def show(folder: Folder) -> dict[str, Any]:
                     "in": clip.in_,
                     "until": round(total, 6),
                     "speed": timing.shifted(clip.speed, began),
+                    "freeze": clip.freeze,
+                    "reverse": clip.reverse,
                     "why": clip.why,
                     "crops": clip.crops,
                     "sound": clip.sound,
@@ -452,7 +456,7 @@ def _clips(
                 problems.append(
                     f"{label}: the slowest speed of {part.clip} is {limit:.3g}"
                 )
-            elif out > end + 1e-4:
+            elif out > end + 1e-4 and not part.freeze:
                 room = timing.reel_time(speed, max(0, end - start))
                 most = int((last + room) * fps) / fps
                 problems.append(
@@ -460,7 +464,10 @@ def _clips(
                     f"{most:.2f} ({out - end:.2f} s of footage is missing)"
                 )
             else:
-                times: dict[str, Any] = {"in": start, "out": min(out, end)}
+                times: dict[str, Any] = {
+                    "in": start,
+                    "out": out if part.freeze else min(out, end),
+                }
                 clips.append(
                     Clip(
                         slot=number,
@@ -468,6 +475,8 @@ def _clips(
                         file=file.id,
                         **times,
                         speed=speed,
+                        freeze=part.freeze,
+                        reverse=part.reverse,
                         why=part.why,
                         pinned=True,
                         crops=part.crops,
@@ -475,7 +484,8 @@ def _clips(
                         then=then,
                     )
                 )
-                earlier = (part.clip, clips[-1].out)
+                ended = start if part.freeze or part.reverse else clips[-1].out
+                earlier = (part.clip, ended)
         cuts.append(cut)
         last = max(last, cut)
     return clips, cuts
@@ -488,6 +498,16 @@ def _part_problem(
     end: Seconds,
     before: tuple[str, float] | None,
 ) -> str | None:
+    if part.freeze:
+        if part.reverse:
+            return f"{label}: freeze and reverse can't be used together"
+        if "speed" in part.model_fields_set:
+            return f"{label}: speed is not allowed with freeze. Fix: leave out speed"
+        if part.sound is not None:
+            return (
+                f"{label}: sound is not allowed with freeze, because a frozen shot is "
+                "silent. Fix: leave out sound"
+            )
     if isinstance(part.speed, list):
         for number, key in enumerate(part.speed, 1):
             if not start - 1e-6 <= key.at <= end + 1e-6:
@@ -543,6 +563,24 @@ def _plain_speed(clip: Clip, number: int) -> float:
     return clip.speed
 
 
+def _cannot_change(number: int, way: str) -> UserError:
+    return UserError(
+        f"Clip {number} is {way}, which this command can't change. "
+        "Fix: change the shot with pmag build"
+    )
+
+
+def _not_frozen(clip: Clip, number: int) -> None:
+    if clip.freeze:
+        raise _cannot_change(number, "frozen")
+
+
+def _forward(clip: Clip, number: int) -> None:
+    _not_frozen(clip, number)
+    if clip.reverse:
+        raise _cannot_change(number, "reversed")
+
+
 def swap(folder: Folder, number: int, shot: str) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
         old, found = _clip(clips, number), load_shots(folder)
@@ -565,6 +603,8 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "in_": start,
             "pinned": True,
             "speed": 1,
+            "freeze": False,
+            "reverse": False,
             "crops": {},
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
@@ -599,6 +639,7 @@ def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Rev
 
     def change(clips: list[Clip]) -> list[Clip]:
         old = _clip(clips, number)
+        _forward(old, number)
         rate = _plain_speed(old, number)
         in_ = old.in_ + (seconds(start) if start else 0) * rate
         out = old.out + (seconds(end) if end else 0) * rate
@@ -629,6 +670,7 @@ def speed(folder: Folder, number: int, value: float) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
         old = _clip(clips, number)
         _plain_speed(old, number)
+        _not_frozen(old, number)
         files = {file.id: file.video for file in videos(folder)}
         if not (video := files.get(old.file)):
             raise UserError(f"The file of clip {number} is gone. Fix: pmag assemble")
