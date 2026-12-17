@@ -327,7 +327,7 @@ This table is the single source for command names; the editor kit's command refe
 
 **To come with the MVP** (names may change): `pitch`, `fonts`, `edit grade`, `luts` and `comments`.
 
-**To come after the MVP:** `transitions`, `mattes` and `frames --draft` (section 3.14).
+**To come after the MVP:** `transitions` (which lists the mattes too) and `frames --draft` (section 3.14).
 
 The command is `pmag` (short for PocketMagpie); `pocketmagpie` works too.
 
@@ -500,7 +500,7 @@ Effects are part of the edit that `pmag build` takes:
 
 **Masks (not built).** Putting text behind a person needs a mask of the people in each frame. This would use Apple Vision person segmentation on the Mac, and it is **not verified**: its edges, its speed and how it holds up between frames must be measured and recorded here before anything is built on it.
 
-**Text** is the first new effect. Its settings are the words, font, size, colour, position and angle, a curve, a shadow or outline, when each piece appears and leaves, and how it moves, fades, scales or blurs. A piece is a line, a word or a letter. Its numbers, such as size, place, angle, opacity and blur, can be keyed (section 3.13). **Presets** are named sets of these settings, such as words that rise one by one. Claude can start from one and change any value in it.
+**Text** is the first new effect. Its settings are the words, font, size, colour, position and angle, a curve, a shadow or outline, when each piece appears and leaves, and how it moves, fades, scales or blurs. A piece is a line, a word or a letter. Its numbers, such as size, place, angle, opacity and blur, can be keyed once keys on a layer are measured (section 3.13). **Presets** are named sets of these settings, such as words that rise one by one. Claude can start from one and change any value in it.
 
 **How text is drawn (changed).** HyperFrames draws text as a transparent layer (section 1.3). The layer covers only the effect's frames, renders at the draft or final size, and is composited into the shots under it, so drafts and finals still use the same code. This depends on the items still open in section 1.3.
 
@@ -522,12 +522,11 @@ The toolbox grows one tool at a time, and several builder sessions add tools at 
 
 | Kind | Gets | Gives | In the edit | Listed by |
 | --- | --- | --- | --- | --- |
-| effect | the frames of the reel under it, in RGB, with `t` in seconds of the reel | the same frames, at the same size and count | `effects` (section 3.10) | `pmag effects` |
-| transition | the frames of two shots over its window, and its progress from 0 to 1 | the frames of the window | `transitions` (section 3.14) | `pmag transitions` |
-| matte | the size of the video and its progress from 0 to 1 | a grey picture per frame: white shows the next shot, black the one before | inside a transition's settings | `pmag mattes` |
-| layer | settings only | a transparent video, made once in the cache and named by a hash of everything in it | never by itself: an effect or a matte uses it | not listed |
+| effect | a canvas (size, frame rate, its times, the shot's frames) and its settings | ffmpeg filter text for the frames under it, in RGB with `t` in seconds of the reel, keeping their size and count | `effects` (section 3.10) | `pmag effects` |
+| transition | a canvas for its window and its settings | filter text that takes the two shots, `[a]` and `[b]`, and gives the frames of the window | `transitions` (section 3.14) | `pmag transitions` |
+| matte | a canvas for its window and its settings | filter text that gives a grey picture per frame: white shows the next shot, black the one before | inside a transition's settings | `pmag transitions` |
 
-- A layer is drawn graphics, such as text, and never footage (section 1.3). The text effect and the text matte use the same text layer, so text looks the same in both.
+- **Layers** are shared helpers, not a kind. A layer is drawn graphics, such as text, and never footage (section 1.3). It is a transparent video made once in the cache, named by a hash of everything in it. The text effect and the text matte use the same text layer, so text looks the same in both. Layers live in `pocketmagpie/layers/`.
 - A new kind is rare and gets its own issue. It adds a row here, a list command and a part of the edit.
 
 **One tool, one file.** A tool is one function in `pocketmagpie/<kind>s/<name>.py`, registered by its kind's decorator. Each kind's package finds its modules by itself. So a new tool changes no shared list, no CLI code, no renderer and no README table. What tools of a kind share is in that package's `base.py`: its canvas, frame maths, keys (section 3.13) and quoting. Only a change to the kind touches it.
@@ -540,7 +539,7 @@ The toolbox grows one tool at a time, and several builder sessions add tools at 
 - **Keys:** which numbers can move over time (section 3.13).
 - **Library files:** which settings name a picture, sound or font from your library. Their hashes go into the render's fingerprint, so changing the file under a name makes the video again.
 - **Examples:** one or more complete sets of settings. The contract tests use them, and `pmag docs` prints them for the editor.
-- **Version:** a whole number. It goes up when the same settings give a different picture, so cached segments are made again.
+- **Version:** a whole number, 1 at first, in the fingerprint of every segment that uses the tool. It goes up when the same settings give a different picture, so cached segments are made again.
 
 **Rules every tool keeps.** The contract tests check them all.
 
@@ -556,19 +555,19 @@ The toolbox grows one tool at a time, and several builder sessions add tools at 
 - it is listed, and it and every setting have a description;
 - its examples are valid and come back the same after saving;
 - on a synthetic clip, it keeps the size and frame count, changes nothing outside its time, and renders the second time from the cache;
-- a transition shows only the shot before at progress 0 and only the next shot at 1. A matte is black at 0 and white at 1;
+- a transition shows only the shot before on its first frame and only the next shot on its last. A matte is black on its first frame and white on its last;
 - a key changes the picture on the frame at its time.
 
 A tool's own behaviour is tested in `tests/<kind>s/test_<name>.py`.
 
-**The editor kit.** The list commands and `pmag docs --for-editor` read the registries. So a new tool, with its settings and examples, reaches the editor kit when the reference is made again, without writing anything by hand.
+**The editor kit.** The list commands and `pmag docs --for-editor` read the registries. So a new tool, with its settings and examples, reaches the editor kit's generated reference when it is made again. An editor skill changes only when its advice on when to use a tool changes.
 
 **Building tools at the same time**
 
-1. The factory itself is one issue (task 74). It moves `fade` and `overlay` into `pocketmagpie/effects/`, and adds the transition, matte and layer kinds, keys and the contract tests. Nothing else is built on these files while it is open.
-2. After it, each tool is its own issue and branch, and touches only its own module, its test and, where it has measurements, its part of this README. Many can run at once.
+1. The factory itself is one issue (task 74). It moves `fade` and `overlay` into `pocketmagpie/effects/`, adds the transition and matte kinds and the contract tests, and makes the CI time limit sum every registry. Test files with the same name in different folders need pytest's `importlib` import mode, which it sets. Nothing else is built on these files while it is open.
+2. After it, each tool is its own issue and branch, and touches only its own module, its test and, where it has measurements, its part of this README. Many can run at once. Tools after the first ones of section 3.14 are listed by `pmag effects` and `pmag transitions`, not in a README table.
 3. A change to a kind's `base.py`, to the edit file or to the renderer is its own PR, and the tools wait for it.
-4. The CI time limit counts every registered tool of every kind, at 3 s each.
+4. The CI time limit is 30 s plus 3 s for each command and each registered tool of every kind.
 
 ### 3.13 Keys: settings that move
 
@@ -582,11 +581,12 @@ A number setting that a tool marks as keyed can be one number, or a list of keys
 
 - `at` is a time in the reel, like `from`, in seconds or as a beat. Inside a transition or a matte, `at` is a part of the window from 0 to 1, so the move keeps its shape when the transition gets longer or shorter.
 - Before the first key the value is the first value, and after the last key it is the last.
-- `ease` shapes the move into its key. It is `linear` (the default), `hold` (jump at the key), one of `sine`, `cubic`, `expo` and `back` with `-in`, `-out` or `-in-out`, or a curve `[x1, y1, x2, y2]` as in CSS `cubic-bezier`.
-- Every key's value is checked against the setting's range. Keys out of order, two at the same time and a key outside the effect's time are refused, and the message names the key.
+- `ease` shapes the move into its key. It is `linear` (the default), `hold` (jump at the key), `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]` as in CSS `cubic-bezier`. More named eases come when an idea needs them.
+- Every key's value is checked against the setting's range. A curve that overshoots is held inside the range between keys. Keys out of order, two at the same time and a key outside the effect's time are refused, and the message names the key.
 - A key's value is exact on the frame at its time, with the same frame rules as an effect's `from`.
 - Names, words, colours and choices are never keyed. To change one, split the effect in two.
-- The engine turns keys into a value for each frame. For an ffmpeg filter, this is an expression in `t`. For a layer, it is the layer's own animation. A tool keys only what its filter can change per frame, and its contract test proves it.
+- The engine turns keys into a value for each frame. For an ffmpeg filter, this is an expression in `t`. A tool keys only what its filter can change per frame, and its contract test proves it.
+- **Keys on a layer, such as text, are not verified.** They would become the layer's own animation, and section 1.3 has measured a mark on one frame only. Alignment at other frames, and a layer for part of a reel, must be measured and recorded there first.
 - Later, a shot's own zoom, position and rotation use the same keys.
 
 ### 3.14 Transitions
@@ -600,17 +600,18 @@ A number setting that a tool marks as keyed can be one number, or a list of keys
    "settings": {"matte": {"matte": "text",
                           "settings": {"words": "TRAVEL",
                                        "size": [{"at": 0, "value": 0.3},
-                                                {"at": 1, "value": 30, "ease": "cubic-in"}]}}}}]}
+                                                {"at": 1, "value": 20, "ease": "cubic-in"}]}}}}]}
 ```
 
-- `cut` is the cut after that shot. `length` is in seconds or beats, such as `"1 beat"`, and is at least 2 frames.
+- `cut` is the cut after that shot, counted from 1 like the shots. `length` is in seconds or beats, such as `"1 beat"`, and is at least 2 frames.
+- Text size is a part of the frame's height and may be far above 1, so letters can grow until the next shot fills the frame.
 - `align` places the window: `centre` (the default) puts half before the cut and half after it, `before` ends it at the cut, and `after` starts it there. A transition never moves a cut, so the reel keeps its length and its cuts stay on the beat.
-- **Spare footage.** Over the window, the shot before plays on past its end and the next shot starts before its beginning, both at their own speeds. If a clip has too little, `build` refuses and says how much is missing. The fix is another `align`, a shorter `length` or a trim.
+- **Spare footage.** Over the window, the shot before plays on past its end and the next shot starts before its beginning, both at their own speeds. If a clip has too little, `build` refuses and says how much is missing. The fix is another `align`, a shorter `length` or a trim. Two windows that overlap on one short shot are refused too.
 - A cut has at most one transition. `build` without `transitions` keeps them, and `[]` removes them. Every other command keeps a transition on its cut number. If a change leaves too little footage, or the cut is gone, the transition stays in the edit and is left out of the video with a warning, which `pmag status` shows too.
 - **Effects** under the window are drawn after the transition, over what it shows, so a title over the cut stays still while the shots change.
 - **Sound** is not part of a transition. A whoosh is a sound effect at the cut (section 3.10).
 
-**Render.** The window is its own segment. Both shots go through their usual chain (speed, crop, framing, colour and look), then the transition, then the effects under the window. The shots on each side get shorter by the window. Segments are still joined without encoding again, and the window's segment is made again only when one of its two shots, the transition or an effect under it changes.
+**Render.** The window is its own segment. Both shots go through their usual chain (speed, crop, framing, colour and look), then the transition, then the effects under the window. The segment of each shot ends or starts at the window instead of the cut, and the window's segment reads the spare footage from the clips. Segments are still joined without encoding again, and the window's segment is made again only when one of its two shots, the transition or an effect under it changes.
 
 **The first tools**
 
@@ -625,10 +626,10 @@ A number setting that a tool marks as keyed can be one number, or a list of keys
 | matte | `text` | The words of a text layer, so the next shot shows inside the letters |
 | matte | `picture` | The brightness of a picture from `pmag pictures`, opened from dark to light |
 
-- The `text` matte depends on the text effect (task 61) and on what section 1.3 still lists as open, a layer for part of a reel. It is built after those are measured.
+- The `text` matte depends on the text effect (task 61), and on keys on a layer and a layer for part of a reel, which section 1.3 still lists as open. It is built after those are measured.
 - A `person` matte waits for masks (section 3.10, not verified).
 
-**Seeing a transition.** `pmag frames --draft --start <s> --end <s> [--count 12]` makes one image of stills of the newest draft, each with its reel time, like `pmag frames` for a clip. Claude checks a transition on stills close together, and the sheet is kept, so it looks once.
+**Seeing a transition.** `pmag frames --draft --start <s> --end <s> [--count 12] [--json]` takes no clip. It makes one image of stills of the newest draft of the current revision, each with its reel time, like `pmag frames` does for a clip. Claude checks a transition on stills close together, and the sheet is kept, so it looks once.
 
 ---
 
@@ -1138,7 +1139,8 @@ pocketmagpie/
   CLAUDE.md                   builder rules (section 13)
   pyproject.toml              package `pocketmagpie`; console scripts `pmag` and `pocketmagpie`
   pocketmagpie/               engine, CLI, server, presets.json, vibes.json
-    effects/ transitions/ mattes/ layers/   one file per tool, and base.py for the kind (section 3.12)
+    effects/ transitions/ mattes/   one file per tool, and base.py for the kind (section 3.12)
+    layers/                   shared drawn graphics, such as text
   app/                        UI (index.html, app.js, style.css, vendored libs)
   scripts/fetch_luts.py       downloads DJI conversion LUTs into ~/.pocketmagpie/luts/ (never committed)
   luts/looks/                 creative looks made for this project only (MIT)
@@ -1279,7 +1281,7 @@ The aim is elaborate edits: motion graphics, many transitions, masks and overlay
 | 72 | Overlays and masks, with text behind people |
 | 73 | Motion graphics |
 
-**Order.** 74 first, alone. Then 75 and 61 side by side, and 69 after 75. Once 74 is in, every transition and matte of section 3.14 is its own issue and can be built at the same time as the others.
+**Order.** 74 first, alone. Then 75, and 69 after it. Task 61 goes on as it is and moves into `effects/` when 74 lands; its keyed numbers come after 75 and the open items of section 1.3. Once 74 is in, every transition and matte of section 3.14 is its own issue and can be built at the same time as the others.
 
 Also after the MVP: 27 (clean-up) and 28 (timings).
 
