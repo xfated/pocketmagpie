@@ -3,10 +3,12 @@ import * as activity from "./activity.js";
 import * as details from "./details.js";
 import * as exports from "./exports.js";
 import * as home from "./home.js";
+import * as pitches from "./pitches.js";
 import * as review from "./review.js";
 
 const SCREENS = {
   home: { refresh: home.refresh, live: true },
+  pitches: { refresh: pitches.refresh, live: true },
   review: { refresh: review.refresh, live: true },
   exports: { refresh: exports.refresh, live: true },
   details: { refresh: details.refresh },

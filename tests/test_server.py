@@ -29,6 +29,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, Tone
 from pocketmagpie.comments import comments, finish_comment
 from pocketmagpie.machines import Approval
+from pocketmagpie.pitches import pitches
 from pocketmagpie.presets import presets
 from pocketmagpie.project import (
     ProjectSettings,
@@ -865,4 +866,79 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     expect(page.locator("#review-empty")).to_contain_text("r0001.json")
     page.get_by_label("Draft").select_option(index=0)
     expect(video).to_have_attribute("src", re.compile("-r1b-draft-"))
+    assert errors == []
+
+
+def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
+    for name in ("landscape.mp4", "late_start.mp4"):
+        shutil.copy(SYNTHETIC / name, folder.root)
+    tiny = {"long_edge": 160}
+    FolderSettings(presets={"proxy": tiny, "draft": tiny}).save(
+        folder.state / "folder.json"
+    )
+    scan(folder)
+    make_proxies(folder)
+    [first, second] = [file.clip for file in library(folder).files]
+    shots = [
+        {"clip": first, "start": 0, "end": 0.5, "see": "Waves", "why": "Opens"},
+        {
+            "clip": second,
+            "start": 0.2,
+            "end": 0.8,
+            "still": 0.5,
+            "see": "People",
+            "why": "Turns",
+            "text": "Hello",
+            "tools": ["fade"],
+        },
+    ]
+    for title in ("Tide", "Wind"):
+        draft = {
+            "title": title,
+            "idea": f"{title} idea.",
+            "shape": "slow",
+            "length": 20,
+            "formats": ["reels_vertical"],
+            "storyboard": shots,
+        }
+        text = json.dumps(draft)
+        assert CliRunner().invoke(app, ["pitch", "add", text]).exit_code == 0
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#pitches")
+    columns = page.locator("#ideas .columns > section")
+    expect(columns).to_have_count(2)
+    expect(columns.first).to_contain_text("Pitch 1: Tide")
+    expect(page.locator("#ideas img")).to_have_count(4)
+    for n in range(4):
+        picture = page.locator("#ideas img").nth(n)
+        expect(picture).to_have_js_property("complete", True)
+        assert picture.evaluate("image => image.naturalWidth") > 0
+
+    def last_pitch_line():
+        lines = [
+            line.command
+            for line in activities(folder)
+            if line.command.startswith("pitch ")
+        ]
+        return lines[-1]
+
+    columns.nth(1).get_by_role("button", name="Choose").click()
+    expect(columns.nth(1)).to_contain_text("Chosen. Claude sees it in the chat.")
+    assert [each.state for each in pitches(folder)] == ["open", "chosen"]
+    assert last_pitch_line() == "pitch choose 2"
+
+    columns.first.get_by_text("Send back…").click()
+    page.wait_for_timeout(200)  # Four more answers, polled every 50 ms.
+    columns.first.get_by_label("Your words (optional)").fill("Too slow")
+    columns.first.get_by_role("button", name="Send back", exact=True).click()
+    expect(page.locator("#ideas > details")).to_contain_text("Sent back (1)")
+    expect(page.locator("#ideas > details")).to_contain_text("Your words: Too slow")
+    [one, two] = pitches(folder)
+    assert (one.state, one.answer, two.state) == ("sent_back", "Too slow", "chosen")
+    assert last_pitch_line() == "pitch back 1 --why <text>"
+
+    path = project_folder(folder) / "pitches/pitches.json"
+    path.write_text("{")
+    expect(page.locator("#pitches")).to_contain_text("pitches.json")
     assert errors == []

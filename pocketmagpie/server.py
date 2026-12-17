@@ -38,6 +38,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.cli import logged, parse_changes
 from pocketmagpie.comments import add_comment, comments, reopen_comment
 from pocketmagpie.machines import answer as answer_request
+from pocketmagpie.pitches import choose_pitch, pitches, send_back, still_time
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
 from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
@@ -155,6 +156,9 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/review", _review),
             _post("/api/comment", NewComment, _comment),
             _post("/api/reopen", Reopen, _reopen),
+            Route("/api/pitches", _pitches),
+            _post("/api/pitch/choose", Choose, _choose_pitch),
+            _post("/api/pitch/back", SendBack, _send_back),
             Route("/api/details", _details),
             _post("/api/set-folder", FolderChanges, _set_folder),
             _post("/api/set", Changes, _set_project),
@@ -280,6 +284,29 @@ def _review(request: Request) -> Response:
     return JSONResponse(shown)
 
 
+def _pitches(request: Request) -> Response:
+    folder = active_folder()
+    try:
+        shown = _pitch_cards(folder)
+    except (UserError, OSError, ValidationError) as error:
+        shown = {"error": str(error)}
+    return JSONResponse(shown)
+
+
+def _pitch_cards(folder: Folder) -> dict[str, Any]:
+    kept = pitches(folder)
+    files = {file.clip: file.id for file in library(folder).files}
+    cards = []
+    for each in kept:
+        card = each.model_dump(mode="json")
+        for shot, made in zip(each.storyboard, card["storyboard"], strict=True):
+            made["file"] = files.get(shot.clip)
+            made["at"] = still_time(shot)
+        cards.append(card)
+    chosen = next((each.id for each in kept if each.state == "chosen"), None)
+    return {"pitches": cards, "chosen": chosen}
+
+
 def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
     found = pipeline.current_cut(folder)
     videos = rendered(folder, found and found[1]).values()
@@ -363,6 +390,31 @@ class InFolder(State):
         if folder.root != self.folder:
             raise UserError("Another folder was opened. Fix: reload the page.")
         return folder
+
+
+class Choose(InFolder):
+    id: int
+
+
+def _choose_pitch(asked: Choose) -> dict[str, Any]:
+    folder = asked.open()
+    with recorded(logged(["pitch", "choose", str(asked.id)])):
+        choose_pitch(folder, asked.id)
+    return {}
+
+
+class SendBack(InFolder):
+    id: int
+    why: str | None
+
+
+def _send_back(asked: SendBack) -> dict[str, Any]:
+    folder = asked.open()
+    why = asked.why if asked.why and asked.why.strip() else None
+    words = ["pitch", "back", str(asked.id)] + ([] if why is None else ["--why", why])
+    with recorded(logged(words)):
+        send_back(folder, asked.id, why)
+    return {}
 
 
 class Answer(InFolder):
