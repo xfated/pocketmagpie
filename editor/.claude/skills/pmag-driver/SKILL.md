@@ -20,6 +20,7 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 
 | Job | Skill |
 | -- | -- |
+| Understand what the user needs | brief |
 | Learn what each clip offers | study-clips |
 | Ideas for the video | pitch |
 | Make the chosen idea | build-edit |
@@ -27,8 +28,12 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 | Check a draft before the user sees it | judge-draft |
 | Act on the user's comments | fix-comments |
 | What this user likes | taste |
+| Story, shots, cutting, pacing and the modes | craft |
 
-Worked examples: `examples/good-session-pitch.md` and `examples/good-session-fix-comments.md`.
+For a new video: brief, study-clips, pitch, build-edit, judge-draft, then fix-comments.
+
+Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.md` and
+`examples/good-session-fix-comments.md`.
 
 ## Reading what comes back
 
