@@ -9,6 +9,7 @@ from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop
 from pocketmagpie.keys import Key, Keyed, check_within, frame_at
 from pocketmagpie.moves import Use as Moved
+from pocketmagpie.sound import Decibels
 from pocketmagpie.state import Seconds, State
 from pocketmagpie.timing import Speed
 
@@ -56,6 +57,9 @@ class Inset(State):
     box: InsetBox
     speed: Speed = 1
     freeze: bool = False
+    reverse: bool = False
+    sound: Decibels | None = None
+    clean: Decibels | None = None
     crops: dict[str, Crop] = Field(default_factory=dict)
     moves: list[Moved] = Field(default_factory=list)
     subject: Subject | None = None
