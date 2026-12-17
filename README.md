@@ -523,7 +523,7 @@ The toolbox grows one tool at a time, and several builder sessions add tools at 
 | Kind | Gets | Gives | In the edit | Listed by |
 | --- | --- | --- | --- | --- |
 | effect | a canvas (size, frame rate, its times, the shot's frames) and its settings | ffmpeg filter text for the frames under it, in RGB with `t` in seconds of the reel, keeping their size and count | `effects` (section 3.10) | `pmag effects` |
-| transition | a canvas for its window and its settings | filter text that takes the two shots, `[a]` and `[b]`, and gives the frames of the window | `transitions` (section 3.14) | `pmag transitions` |
+| transition | a canvas for its window and its settings | filter text that takes the two shots, `[a]` and `[b]`, and gives the frames of the window | `then` of each shot (section 3.14) | `pmag transitions` |
 | matte | a canvas for its window and its settings | filter text that gives a grey picture per frame: white shows the next shot, black the one before | inside a transition's settings | `pmag transitions` |
 
 - **Layers** are shared helpers, not a kind. A layer is drawn graphics, such as text, and never footage (section 1.3). It is a transparent video made once in the cache, named by a hash of everything in it. The text effect and the text matte use the same text layer, so text looks the same in both. Layers live in `pocketmagpie/layers/`.
@@ -555,7 +555,7 @@ The toolbox grows one tool at a time, and several builder sessions add tools at 
 - it is listed, and it and every setting have a description;
 - its examples are valid and come back the same after saving;
 - on a synthetic clip, it keeps the size and frame count, changes nothing outside its time, and renders the second time from the cache;
-- a transition shows only the shot before on its first frame and only the next shot on its last. A matte is black on its first frame and white on its last;
+- a transition shows only the shot before on its first frame and only the next shot on its last. One that says it needs no overlap reads no spare footage. A matte is black on its first frame and white on its last;
 - a key changes the picture on the frame at its time.
 
 A tool's own behaviour is tested in `tests/<kind>s/test_<name>.py`.
@@ -591,25 +591,32 @@ A number setting that a tool marks as keyed can be one number, or a list of keys
 
 ### 3.14 Transitions
 
-**A transition** joins two shots at a cut. For a short window both shots play, and the transition decides what each frame shows. It needs no fixed styles: a dissolve, a wipe, a push and text that opens onto the next shot are all settings of a few general tools.
+**The reel is a chain:** shot, transition, shot, transition, shot. Every border between two shots has exactly one transition, and the plain cut is one of them. So an edit always has the same shape, and a model writes a reel the same way every time. A dissolve, a dip to black, a wipe, a push and text that opens onto the next shot are all settings of a few general tools, never fixed styles.
+
+Each shot says how it goes into the next one with `then`:
 
 ```json
-{"transitions": [
-  {"transition": "mix", "cut": 2, "length": 0.5},
-  {"transition": "reveal", "cut": 3, "length": "2 beats", "align": "before",
-   "settings": {"matte": {"matte": "text",
-                          "settings": {"words": "TRAVEL",
-                                       "size": [{"at": 0, "value": 0.3},
-                                                {"at": 1, "value": 20, "ease": "cubic-in"}]}}}}]}
+{"clips": [
+  {"clip": "c014", "in": 3.2, "until": "4b"},
+  {"clip": "c002", "in": 0.5, "until": "8b", "then": {"transition": "mix", "length": 0.5}},
+  {"clip": "c021", "in": 1.0, "until": "12b",
+   "then": {"transition": "reveal", "length": "2 beats", "align": "before",
+            "settings": {"matte": {"matte": "text",
+                                   "settings": {"words": "TRAVEL",
+                                                "size": [{"at": 0, "value": 0.3},
+                                                         {"at": 1, "value": 20, "ease": "cubic-in"}]}}}}},
+  {"clip": "c030", "in": 0.0, "until": "16b", "then": {"transition": "dip", "length": 1, "settings": {"colour": "black"}}}]}
 ```
 
-- `cut` is the cut after that shot, counted from 1 like the shots. `length` is in seconds or beats, such as `"1 beat"`, and is at least 2 frames.
+- `then` left out is `{"transition": "cut"}`, which has no length. The edit that `pmag build` prints always shows `then`, cut included, so nothing is implied.
+- The last shot's `then` goes to the end of the reel. Only `cut` and `dip` (out to a colour) are allowed there. A fade in at the start stays the `fade` effect.
+- **Two shapes of transition.** Some play the two shots one after the other inside their own times, such as `cut` and `dip` (the shot before fades out to a colour, the next fades in from it). Others need both shots at once for a short window, such as `mix`, `reveal`, `push` and `zoom`. Each transition says which shape it has, and the contract tests check it.
+- `length` is in seconds or beats, such as `"1 beat"`, and is at least 2 frames for every transition but `cut`.
 - Text size is a part of the frame's height and may be far above 1, so letters can grow until the next shot fills the frame.
-- `align` places the window: `centre` (the default) puts half before the cut and half after it, `before` ends it at the cut, and `after` starts it there. A transition never moves a cut, so the reel keeps its length and its cuts stay on the beat.
-- **Spare footage.** Over the window, the shot before plays on past its end and the next shot starts before its beginning, both at their own speeds. If a clip has too little, `build` refuses and says how much is missing. The fix is another `align`, a shorter `length` or a trim. Two windows that overlap on one short shot are refused too.
-- A cut has at most one transition. `build` without `transitions` keeps them, and `[]` removes them. Every other command keeps a transition on its cut number. If a change leaves too little footage, or the cut is gone, the transition stays in the edit and is left out of the video with a warning, which `pmag status` shows too.
-- **Effects** under the window are drawn after the transition, over what it shows, so a title over the cut stays still while the shots change.
-- **Sound** is not part of a transition. A whoosh is a sound effect at the cut (section 3.10).
+- `align` is only for transitions that need both shots. It places the window: `centre` (the default) puts half before the cut and half after it, `before` ends it at the cut, and `after` starts it there. A transition never moves a cut, so the reel keeps its length and its cuts stay on the beat.
+- **Spare footage.** Over a window, the shot before plays on past its end and the next shot starts before its beginning, both at their own speeds. If a clip has too little, `build` refuses and says how much is missing. The fix is another `align`, a shorter `length` or a trim. Two windows that overlap on one short shot are refused too.
+- **The transition belongs to the shot before it,** so it moves with that shot and is never left without a border. `edit move` takes it along, `edit swap` keeps it, and `build` without `clips` keeps them all. A new cut from `assemble` keeps the `then` of each pinned shot, and gives the others a `cut`. If a change leaves too little footage, the transition stays in the edit and the video uses a cut there, with a warning that `pmag status` shows too.
+- **Only pictures are in the chain.** Everything that can cross a border is on its own track in reel time: the song, sounds of clips and sound effects (section 3.10), effects such as text and overlays, and captions. So a title over a cut stays still while the shots change, and a whoosh is a sound effect at the cut, not part of the transition. Effects under a window are drawn after the transition, over what it shows.
 
 **Render.** The window is its own segment. Both shots go through their usual chain (speed, crop, framing, colour and look), then the transition, then the effects under the window. The segment of each shot ends or starts at the window instead of the cut, and the window's segment reads the spare footage from the clips. Segments are still joined without encoding again, and the window's segment is made again only when one of its two shots, the transition or an effect under it changes.
 
@@ -617,7 +624,9 @@ A number setting that a tool marks as keyed can be one number, or a list of keys
 
 | Kind | Name | Does |
 | --- | --- | --- |
-| transition | `mix` | Blends one shot into the next, or through a colour |
+| transition | `cut` | The next shot starts on the next frame. The default |
+| transition | `dip` | The shot before fades out to a colour and the next fades in from it, with no overlap |
+| transition | `mix` | Blends one shot into the next |
 | transition | `reveal` | Shows the next shot where a matte is white, with a soft or coloured edge |
 | transition | `push` | Both shots slide together in one direction, with motion blur |
 | transition | `zoom` | The shot before zooms into a point and the next comes out of it, with motion blur |
