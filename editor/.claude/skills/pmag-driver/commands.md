@@ -114,7 +114,14 @@ Make exactly the edit that is given. Without one, print the current edit. Its ke
 
 ### pmag effects
 
-List the effects that `build` can add, or the settings of one.
+List the effects that an edit can use, or the settings of one.
+
+- `<name>` (str): Show its settings.
+- `--json` (bool): Print a short JSON result.
+
+### pmag transitions
+
+List the transitions and mattes that an edit can use, or the settings of one.
 
 - `<name>` (str): Show its settings.
 - `--json` (bool): Print a short JSON result.
@@ -405,7 +412,7 @@ Go back to any revision, with its settings.
 
 ## Effects
 
-Settings of each effect that `pmag build` can add.
+Settings of each effect that an edit can use.
 
 ### fade
 
@@ -413,6 +420,11 @@ Fade in from a colour, or out to it.
 
 - `way` (required): {"description": "In or out.", "enum": ["in", "out"], "title": "Way", "type": "string"}
 - `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+
+Examples:
+
+- `{"way": "in"}`
+- `{"way": "out", "colour": "white"}`
 
 ### overlay
 
@@ -426,3 +438,8 @@ Put a picture from `pmag pictures` over the video, in its own shape and colours.
 - `fade_in`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade In", "type": "number"}
 - `fade_out`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade Out", "type": "number"}
 - `rotation`: {"default": 0, "description": "Degrees, clockwise.", "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
+
+Examples:
+
+- `{"picture": "logo"}`
+- `{"picture": "logo", "x": 0.2, "opacity": 0.5}`

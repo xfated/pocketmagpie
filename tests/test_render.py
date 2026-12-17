@@ -355,7 +355,7 @@ def test_clips_with_missing_frames(folder):
         ]
         times = {"in": start, "out": 9, "speed": speed}
         clip = Clip(slot=1, shot="s", file=file.id, **times, why="")
-        segment = render._segment(folder, clip, file, options, final=True)
+        segment = render._segment(folder, clip, file, options, {}, final=True)
         raw = run_tool("ffmpeg", "-i", segment, "-pix_fmt", "gray", "-f", "rawvideo")
         return np.frombuffer(raw, np.uint8).reshape(6, -1).mean(axis=1)
 
@@ -568,10 +568,8 @@ def test_an_effect_does_not_move_the_bars_of_a_shot(folder, monkeypatch):
     assert abs(column() - without).max() < 8
 
 
-def test_a_new_effect_is_listed_and_checked(folder, monkeypatch):
-    monkeypatch.setattr(effects, "EFFECTS", dict(effects.EFFECTS))
-
-    @effects.effect
+def test_a_new_effect_is_listed_and_checked(folder, monkeypatch, scratch_tools):
+    @effects.effect(examples=[{"kind": "a"}])
     def blank(
         on, kind: str, level: Annotated[int, Field(ge=0, le=9, description="How.")] = 3
     ):

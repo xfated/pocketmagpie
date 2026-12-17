@@ -309,7 +309,8 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag save-vibe <name>` | Keep the pacing, weights, look and fade of the project as a vibe for every folder |
 | `pmag build ['<json>'] [--dry-run]` | Make exactly the edit that is given (section 3.4). Without JSON, print the current edit in the same form, in full |
 | `pmag captions [--language xx] [--dry-run]` | Turn the speech of the cut's clips into text with its time in the reel (section 8.10) |
-| `pmag effects [<name>]` | List the effects that `build` can add, or the settings of one |
+| `pmag effects [<name>]` | List the effects that an edit can use, or the settings of one |
+| `pmag transitions [<name>]` | List the transitions and mattes that an edit can use, or the settings of one |
 | `pmag sounds [--json]` | List your sound effects with their lengths. `pmag sounds add <file> [--name NAME]` checks that ffmpeg reads an audio file as sound (at most 500 MB) and copies it to `~/.pocketmagpie/sounds/`. Names are `[a-z0-9_]`, 1 to 40 long, and never reused |
 | `pmag pictures [--json]` | List your pictures with their sizes. `pmag pictures add <file> [--name NAME]` checks that ffprobe reads a PNG, JPEG or WebP file as one still picture (at most 50 MB and 8192 pixels on a side) and stores it as our own PNG in `~/.pocketmagpie/pictures/`, so a render only ever reads that PNG. Conversion reads the file only as the format that was checked. Names are `[a-z0-9_-]`, 1 to 40 long, and never reused |
 | `pmag assemble [--alternatives 3]` | Build the cut from settings. With `--alternatives`, also the others, to choose from with `edit pick` |
@@ -464,7 +465,7 @@ Each machine's table drives its tests: one test per allowed move, and one per fo
 
 **An edit** is a revision with a list of clips and a list of effects. Claude can write all of it at once, or change one part. Cuts are given as times or as beats, and the app puts them on exact frames. Cutting on the beat is a choice, not a rule.
 
-**An effect** is a function with one job: video in, settings, video out. It has a name, a one-line description and checked settings. `pmag effects` lists them all, so Claude knows what it can use. Adding one means adding one function, without changing the renderer. Drafts and finals use the same code, so they differ only in size and quality. Effects are drawn into each shot after its look (section 8.7), with their times counted in the reel. So a title can cross a cut, and a change remakes only the shots under it.
+**An effect** is a function with one job: video in, settings, video out. It has a name, a one-line description and checked settings. `pmag effects` lists them all, so Claude knows what it can use. Adding one means adding one function with its examples, without changing the renderer. Drafts and finals use the same code, so they differ only in size and quality. Effects are drawn into each shot after its look (section 8.7), with their times counted in the reel. So a title can cross a cut, and a change remakes only the shots under it.
 
 Effects are part of the edit that `pmag build` takes:
 
@@ -529,7 +530,7 @@ The toolbox grows one tool at a time, and several builder sessions add tools at 
 - **Layers** are shared helpers, not a kind. A layer is drawn graphics, such as text, and never footage (section 1.3). It is a transparent video made once in the cache, named by a hash of everything in it. The text effect and the text matte use the same text layer, so text looks the same in both. Layers live in `pocketmagpie/layers/`.
 - A new kind is rare and gets its own issue. It adds a row here, a list command and a part of the edit.
 
-**One tool, one file.** A tool is one function in `pocketmagpie/<kind>s/<name>.py`, registered by its kind's decorator. Each kind's package finds its modules by itself. So a new tool changes no shared list, no CLI code, no renderer and no README table. What tools of a kind share is in that package's `base.py`: its canvas, frame maths, keys (section 3.13) and quoting. Only a change to the kind touches it.
+**One tool, one file.** A tool is one function in `pocketmagpie/<kind>s/<name>.py`, registered by its kind's decorator, which also takes its examples and version. Each kind's package finds its modules by itself. So a new tool changes no shared list, no CLI code, no renderer and no README table. What tools of a kind share is in that package's `base.py`: its canvas, frame maths, keys (section 3.13) and quoting. Only a change to the kind touches it.
 
 **What a tool says about itself**
 
@@ -1148,6 +1149,7 @@ pocketmagpie/
   CLAUDE.md                   builder rules (section 13)
   pyproject.toml              package `pocketmagpie`; console scripts `pmag` and `pocketmagpie`
   pocketmagpie/               engine, CLI, server, presets.json, vibes.json
+    toolkit.py                the registry that every kind of tool uses (section 3.12)
     effects/ transitions/ mattes/   one file per tool, and base.py for the kind (section 3.12)
     layers/                   shared drawn graphics, such as text
   app/                        UI (index.html, app.js, style.css, vendored libs)

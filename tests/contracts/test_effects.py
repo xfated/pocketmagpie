@@ -1,0 +1,27 @@
+import pytest
+
+from contracts import checks
+from pocketmagpie import effects
+
+NAMES = list(effects.EFFECTS)
+EXAMPLES = [
+    (name, n) for name in NAMES for n in range(len(effects.EFFECTS[name].examples))
+]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_an_effect_is_listed_and_described(name):
+    checks.check_listed_and_described("effects", "effects", effects.EFFECTS, name)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_the_examples_of_an_effect_are_valid_and_the_same_after_saving(name, library):
+    checks.check_examples_are_valid_and_stable(effects.EFFECTS[name])
+    for example in effects.EFFECTS[name].examples:
+        effects.check(name, example)
+
+
+@pytest.mark.parametrize(("name", "number"), EXAMPLES)
+def test_an_effect_keeps_its_time_and_its_cache(name, number, library):
+    tool = effects.EFFECTS[name]
+    checks.check_effect_keeps_its_time(tool, tool.examples[number], library)

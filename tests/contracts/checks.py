@@ -1,0 +1,116 @@
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from helpers import ffmpeg
+from typer.testing import CliRunner
+
+from pocketmagpie import effects, transitions
+from pocketmagpie.cli import app
+from pocketmagpie.toolkit import Registry, Tool
+from pocketmagpie.tools import find_tool
+
+EDGE = 64
+FPS = 30
+CLIP_FRAMES = 30
+WINDOW_FRAMES = 12
+EFFECT_FROM, EFFECT_TO = 10 / FPS, 20 / FPS
+SOURCES = {"a": "testsrc2", "b": "rgbtestsrc"}
+ROUNDING = 3
+
+
+def decode(args: list[str]) -> np.ndarray:
+    command = [find_tool("ffmpeg"), "-v", "error", *args]
+    command += ["-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    raw = subprocess.run(command, check=True, capture_output=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(-1, EDGE, EDGE, 3).astype(int)
+
+
+def source(name: str, frames: int = CLIP_FRAMES) -> list[str]:
+    size = f"s={EDGE}x{EDGE}:r={FPS}:d={frames / FPS:.6f}"
+    return ["-f", "lavfi", "-i", f"{SOURCES[name]}={size}"]
+
+
+def listing(command: str, key: str) -> dict[str, str]:
+    result = CliRunner().invoke(app, [command, "--json"])
+    return json.loads(result.stdout)[key]
+
+
+def check_listed_and_described(
+    command: str, key: str, registry: Registry, name: str
+) -> None:
+    tool = registry[name]
+    assert listing(command, key)[name] == tool.description != ""
+    for setting, facts in tool.settings.model_json_schema()["properties"].items():
+        assert facts.get("description"), f"{name}.{setting} has no description"
+    assert tool.examples and tool.version >= 1
+
+
+def check_examples_are_valid_and_stable(tool: Tool) -> None:
+    for example in tool.examples:
+        saved = tool.settings.model_validate(example).model_dump(mode="json")
+        assert tool.settings.model_validate(saved).model_dump(mode="json") == saved
+
+
+def settings_of(tool: Tool, example: dict[str, Any]) -> dict[str, Any]:
+    return dict(tool.settings.model_validate(example))
+
+
+def cache_state(cache: Path) -> dict[str, int]:
+    return {str(path): path.stat().st_mtime_ns for path in sorted(cache.rglob("*"))}
+
+
+def check_effect_keeps_its_time(tool: Tool, example: dict[str, Any], cache: Path):
+    on = effects.Canvas(EDGE, EDGE, FPS, EFFECT_FROM, EFFECT_TO, cache, 0, CLIP_FRAMES)
+
+    def run(filter_text: str) -> np.ndarray:
+        chain = f"fps={FPS},format=gbrp,setpts=PTS+0,{filter_text},setpts=PTS-STARTPTS"
+        return decode([*source("a"), "-vf", chain])
+
+    changed = run(tool.make(on, **settings_of(tool, example)))
+    plain = run("null")
+    covered = list(effects.covered_frames(on))
+    outside = [n for n in range(CLIP_FRAMES) if n not in covered]
+    assert changed.shape == plain.shape == (CLIP_FRAMES, EDGE, EDGE, 3)
+    assert np.abs(changed[outside] - plain[outside]).max() <= ROUNDING
+    assert np.abs(changed[covered] - plain[covered]).max() > ROUNDING
+    kept = cache_state(cache)
+    assert (run(tool.make(on, **settings_of(tool, example))) == changed).all()
+    assert cache_state(cache) == kept
+
+
+def window_of(cache: Path) -> transitions.Window:
+    return transitions.Window(EDGE, EDGE, FPS, WINDOW_FRAMES, cache)
+
+
+def check_transition_goes_from_one_shot_to_the_next(
+    tool: Tool, example: dict[str, Any], cache: Path
+) -> None:
+    on = window_of(cache)
+    graph = tool.make(on, **settings_of(tool, example))
+    inputs = [*source("a", WINDOW_FRAMES), *source("b", WINDOW_FRAMES)]
+    prefix = "[0:v]format=gbrp,fps=30[a];[1:v]format=gbrp,fps=30[b];"
+    frames = decode([*inputs, "-filter_complex", prefix + graph])
+    shot_before = decode([*source("a", WINDOW_FRAMES), "-vf", "format=gbrp"])
+    next_shot = decode([*source("b", WINDOW_FRAMES), "-vf", "format=gbrp"])
+    assert frames.shape == (WINDOW_FRAMES, EDGE, EDGE, 3)
+    assert np.abs(frames[0] - shot_before[0]).max() <= ROUNDING
+    assert np.abs(frames[-1] - next_shot[-1]).max() <= ROUNDING
+
+
+def check_matte_opens_from_black_to_white(
+    tool: Tool, example: dict[str, Any], cache: Path
+) -> None:
+    graph = tool.make(window_of(cache), **settings_of(tool, example))
+    frames = decode(["-filter_complex", graph])
+    assert frames.shape == (WINDOW_FRAMES, EDGE, EDGE, 3)
+    assert frames[0].max() <= ROUNDING and frames[-1].min() >= 255 - ROUNDING
+    assert (frames[..., 0] == frames[..., 1]).all()
+    assert (frames[..., 0] == frames[..., 2]).all()
+
+
+def make_picture(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg("-f", "lavfi", "-i", "color=red:s=16x16", "-frames:v", "1", path)
