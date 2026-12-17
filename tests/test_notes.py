@@ -11,7 +11,6 @@ from pocketmagpie.state import activities, open_folder
 
 @pytest.fixture
 def folder(tmp_path):
-    """Two outings, of two clips and of one."""
     (tmp_path / "Trip").mkdir()
     folder = open_folder(tmp_path / "Trip")
     facts = {"rotation": 0, "fps": 30, "nominal_fps": 30, "start": 0, "bit_depth": 8}
@@ -53,20 +52,20 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
     assert [c["clip"] for c in listed("day", "--missing")] == ["c001"]
     assert '"clips_without_notes": 2' in pmag("status", "--json").stdout
     assert any(a.command == "notes set c002 <text>" for a in activities(folder))
-    assert any(a.command == "status --json" for a in activities(folder))  # Known.
+    assert any(a.command == "status --json" for a in activities(folder))
 
     library = Library.load(folder.state / "library.json")
-    library.files[1].id = "b2"  # The clip changed.
+    library.files[1].id = "b2"
     library.save(folder.state / "library.json")
     outings = folder.state / "outings.json"
     outings.write_text(outings.read_text().replace('"b"', '"b2"'))
     assert [c["note"] for c in listed("day")] == [None, None]
     old = json.loads((folder.state / "notes.json").read_text())["notes"]
-    assert old["b"]["text"] == "Waves at dusk."  # Kept, and by whom.
+    assert old["b"]["text"] == "Waves at dusk."
     assert old["b"]["actor"] == "you-terminal"
     assert pmag("notes", "set", "c001", "Prices 3.14159 and 2.5.").exit_code == 0
     assert pmag("notes", "set", "c001", "x" * 1500).exit_code == 0
-    assert pmag("notes", "set", "--json", "c001", "c").exit_code == 0  # The shortest.
+    assert pmag("notes", "set", "--json", "c001", "c").exit_code == 0
     assert activities(folder)[-1].command == "notes set --json c001 <text>"
     assert (
         pmag(
@@ -75,7 +74,7 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
         == 0
     )
     assert pmag("notes", "set", "c001", "Cliffs at 41.40338, 2.17403.").exit_code == 1
-    nothing = pmag("notes", "Cliffs")  # A note, where an outing is asked for.
+    nothing = pmag("notes", "Cliffs")
     assert nothing.exit_code == 1
     assert "Cliffs" not in nothing.stderr
     assert "Choose from: day, night" in nothing.stderr
@@ -86,7 +85,7 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
     assert '"clips_without_notes": null' in pmag("status", "--json").stdout
     (folder.state / "outings.json").unlink()
     assert pmag("notes", "day").exit_code == 1
-    assert activities(folder)[-1].command == "notes <text>"  # No outing is known.
+    assert activities(folder)[-1].command == "notes <text>"
     assert '"clips_without_notes": 0' in pmag("status", "--json").stdout
 
 
@@ -156,5 +155,5 @@ def test_text_that_cannot_be_parsed_is_not_logged(folder):
         "notes set c001 <text>",
     ]
     assert not any("Cliffs" in a.result or "33.8" in a.result for a in logged)
-    pmag("--", "--", "status", place)  # Click reads the second -- as the command.
+    pmag("--", "--", "status", place)
     assert not any("Cliffs" in a.command + a.result for a in activities(folder))

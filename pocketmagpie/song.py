@@ -1,5 +1,3 @@
-"""The song of an outing: its beats, its bars and how loud each bar is."""
-
 import json
 import math
 from itertools import pairwise
@@ -19,6 +17,7 @@ from pydantic import (
 from pocketmagpie.outings import Outing, outing_folder, outing_settings
 from pocketmagpie.state import (
     Folder,
+    Seconds,
     State,
     Step,
     UserError,
@@ -34,51 +33,42 @@ Samples = NDArray[np.float32]
 
 RATE = 22050  # Samples per second that beat_this expects.
 PEAKS_PER_SECOND = 50
-LONGEST = 60 * 60  # Seconds of a song to use. They are all held in memory.
+LONGEST_SECONDS = 60 * 60
 
 
 class Bar(State):
     start: float
     end: float
-    energy: float  # Root mean square of the samples.
+    energy: float
     band: Band
 
 
 class Song(State):
-    """`beats.json`. Times are in seconds from the start of `audio/song.flac`."""
-
     duration: float
     beats: list[float]
     downbeats: list[float]
-    # From the start of the song to its end, without gaps.
     bars: list[Bar] = Field(min_length=1)
 
 
 class Waveform(State):
-    """`waveform.json`: the loudest sample, from 0 to 1, in each piece of the song."""
-
     peaks_per_second: int
     peaks: list[float]
 
 
 class Beats(NamedTuple):
-    """What a `Time` needs to be given or written as a beat of the reel."""
-
-    times: list[float]  # Seconds in the reel. The first one is beat 0.
+    times: list[Seconds]
     fps: float
 
     @classmethod
     def counted(cls, song: Song, start: float) -> list[float]:
-        """The beats of the song that count in a reel that starts here."""
         return [b for b in song.beats if b >= start - 0.1 - 1e-9]
 
     @classmethod
     def of(cls, song: Song, start: float, fps: float) -> "Beats":
-        """The beats of a reel that starts here in the song."""
         return cls([max(0, b - start) for b in cls.counted(song, start)], fps)
 
     def time(self, number: float) -> float:
-        if not 0 <= number <= len(self.times) - 1:  # Also when it isn't a number.
+        if not 0 <= number <= len(self.times) - 1:
             last = len(self.times) - 1
             raise ValueError(
                 f"the reel has beats 0b to {last}b"
@@ -90,7 +80,6 @@ class Beats(NamedTuple):
         return self.times[whole] + (number - whole) * (after - self.times[whole])
 
     def name(self, time: float) -> str | None:
-        """`4b` or `4.5b`, if a beat or the middle of two is on the same frame."""
         for half in range(2 * len(self.times) - 1):
             if round(self.time(half / 2) * self.fps) == round(time * self.fps):
                 return f"{half / 2:g}b"
@@ -113,7 +102,6 @@ def _write_time(value: float, info: SerializationInfo) -> float | str:
     return (info.context and info.context.name(value)) or value
 
 
-# Seconds in the reel. With `Beats` as context, `"4b"` is read and written too.
 Time = Annotated[
     float,
     Field(ge=0, le=86400),
@@ -146,7 +134,6 @@ def song_step(folder: Folder, outing: Outing) -> Step:
 
 
 def add_song(folder: Folder, outing: Outing, source: Path) -> None:
-    """Copy the sound of an audio file or a video. It stays lossless, without tags."""
     source = source.expanduser().resolve()
     if not source.is_file():
         raise UserError(f"{source} is not a file.")
@@ -188,7 +175,15 @@ def analyse_song(folder: Folder, outing: Outing) -> Song:
 
     def work() -> tuple[Song, list[Path]]:
         raw = run_tool(
-            "ffmpeg", "-t", str(LONGEST), "-i", path, "-ar", str(RATE), "-f", "f32le"
+            "ffmpeg",
+            "-t",
+            str(LONGEST_SECONDS),
+            "-i",
+            path,
+            "-ar",
+            str(RATE),
+            "-f",
+            "f32le",
         )
         samples = np.frombuffer(raw, np.float32).reshape(-1, 2).mean(axis=1)
         beats, downbeats = find_beats(samples)
@@ -205,7 +200,6 @@ def analyse_song(folder: Folder, outing: Outing) -> Song:
 
 
 def find_beats(samples: Samples) -> tuple[list[float], list[float]]:
-    """The beats, and the ones that start a bar."""
     # Imported here because loading torch would slow down every other command.
     from beat_this.inference import Audio2Beats
 
@@ -220,14 +214,12 @@ def find_beats(samples: Samples) -> tuple[list[float], list[float]]:
 
 
 def shift(beats: list[float], downbeats: list[float], offset: int) -> list[float]:
-    """Start every bar this many beats later, or earlier if it is negative."""
     places = sorted(
         {
             min(range(len(beats)), key=lambda place: abs(beats[place] - downbeat))
             for downbeat in downbeats  # Not always exactly on a beat.
         }
     )
-    # Add the bars that the shift brings into the song at either end.
     first, last = (
         (places[1] - places[0], places[-1] - places[-2]) if places[1:] else (4, 4)
     )
@@ -241,7 +233,6 @@ def shift(beats: list[float], downbeats: list[float], offset: int) -> list[float
 
 def measure(samples: Samples, beats: list[float], downbeats: list[float]) -> Song:
     duration = len(samples) / RATE
-    # Less than half a beat before the first bar or after the last one isn't a bar.
     short = min((b - a for a, b in pairwise(beats)), default=0) / 2
     inner = [d for d in downbeats if short < d < duration - short]
     edges = [0, *inner, round(duration, 3)]
@@ -264,7 +255,6 @@ def measure(samples: Samples, beats: list[float], downbeats: list[float]) -> Son
 
 
 def _band(energy: float, energies: list[float]) -> Band:
-    """Which third of the bars it is in. Bars that are equally loud get the same band."""
     quieter = sum(other < energy for other in energies)
     equal = energies.count(energy)
     rank = (quieter + equal / 2) / len(energies)

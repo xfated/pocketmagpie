@@ -25,7 +25,6 @@ def test_the_subject_is_the_people_or_else_the_object():
     assert main_subject([pair, [thing]]) == pytest.approx((0.1, 0.2, 0.6, 0.5))
     jump = [person(0.8, 0.8, 0.2, 0.2)]
     assert main_subject([pair, pair, jump]) == pytest.approx((0.1, 0.2, 0.6, 0.5))
-    # They only pass by.
     assert main_subject([pair, [thing], [thing]]) == (0, 0, 0.5, 0.5)
     assert main_subject([[], [], [thing]]) is None
     assert main_subject([]) is None
@@ -35,18 +34,17 @@ def test_the_subject_is_the_people_or_else_the_object():
     ("subject", "crop", "expected"),
     [
         (None, None, (0, 0.25, 1, 0.5)),
-        ((0.2, 0.3, 0.2, 0.2), None, (0, 0.15, 1, 0.5)),  # In the middle.
-        ((0.2, 0.2, 0.2, 0.7), None, (0, 0.15, 1, 0.5)),  # Too tall: from the head.
-        ((0.2, 0.9, 0.2, 0.1), None, (0, 0.5, 1, 0.5)),  # At the edge.
+        ((0.2, 0.3, 0.2, 0.2), None, (0, 0.15, 1, 0.5)),
+        ((0.2, 0.2, 0.2, 0.7), None, (0, 0.15, 1, 0.5)),
+        ((0.2, 0.9, 0.2, 0.1), None, (0, 0.5, 1, 0.5)),
         ((0.2, 0.3, 0.2, 0.2), Crop(y=0.7), (0, 0.45, 1, 0.5)),
-        # Closer, around the subject, with your x.
         ((0.2, 0.4, 0.2, 0.1), Crop(x=0.6, zoom=2), (0.35, 0.325, 0.5, 0.25)),
         ((0.2, 0.1, 0.2, 0.8), Crop(y=0.6), (0, 0.35, 1, 0.5)),
         (None, Crop(x=0.95, y=0, zoom=2), (0.5, 0, 0.5, 0.25)),
     ],
 )
 def test_a_crop_is_around_the_subject_or_where_you_want_it(subject, crop, expected):
-    shape = 1080 / 960  # Half as high as the clip.
+    shape = 1080 / 960
     assert view(TALL, shape, subject, crop, "fill") == pytest.approx(expected)
 
 
@@ -59,7 +57,7 @@ def test_a_whole_picture_fits_unless_you_crop_it():
 def test_apple_vision_finds_what_stands_out(monkeypatch):
     picture = np.full((360, 640, 3), 60, np.uint8)
     cv2.circle(picture, (160, 100), 70, (255, 40, 20), -1)
-    monkeypatch.setattr(framing, "SUREST", 0.1)  # A disc isn't much of an object.
+    monkeypatch.setattr(framing, "SUREST", 0.1)
     [found] = find_subjects(picture)
     assert found.kind == "object"
     assert found.box == pytest.approx((0.14, 0.08, 0.22, 0.39), abs=0.06)

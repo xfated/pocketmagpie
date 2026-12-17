@@ -1,5 +1,3 @@
-/** The Details screen: what is saved in the folder, and forms to change settings. */
-
 import { $, ask, askAndWait, count, day, drawAll, el, named, say, shownFolder, time, title, who } from "./common.js";
 
 const LABELS = {
@@ -185,10 +183,8 @@ async function send(path, details, done) {
   refresh();
 }
 
-/** What you typed and didn't save yet, so that it stays when something else is saved. */
 const typed = new Map();
 
-/** A field for each setting. Only what you changed is saved, as `pmag set` takes it. */
 function form(place, values, choices, save) {
   const inputs = fields(values).map(([name, value]) => field(place, name, value, choices[name]));
   const onsubmit = async (event) => {
@@ -198,7 +194,7 @@ function form(place, values, choices, save) {
     const card = event.target.closest("section");
     if (!(await save(changes))) return;
     for (const { key } of inputs) typed.delete(key);
-    card.drawn = null; // An emptied field shows its value again, also if that is the same.
+    card.drawn = null;
     say("Saved the settings.");
     refresh();
   };
@@ -210,7 +206,6 @@ function form(place, values, choices, save) {
   );
 }
 
-/** The path and value of every setting, such as `["song.start", 5]`. */
 const fields = (values, place = "") =>
   Object.entries(values).flatMap(([name, value]) =>
     value && typeof value === "object" && !Array.isArray(value)

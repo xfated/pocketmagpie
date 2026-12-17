@@ -1,10 +1,8 @@
-/** The Outings screen: which clips belong together. */
-
 import { $, askAndWait, clock, count, day, el, say, title } from "./common.js";
 import { play } from "./reel.js";
 
 const UNGROUPED = { id: "ungrouped", label: "Ungrouped" };
-let shown; // The outings on the screen, as the server sent them.
+let shown;
 
 async function change(name, details, done) {
   const { version } = shown;
@@ -49,14 +47,12 @@ function show(result) {
   $("groups").replaceChildren(...sections);
 }
 
-// For menus and messages. Two outings can have the same day or the same label.
 const fullTitle = (outing) =>
   outing === UNGROUPED
     ? outing.label
     : [title(outing), outing.label ? day(outing.date) : outing.files.map(clock).find(Boolean)]
         .filter(Boolean)
         .join(", ");
-/** The first and the last time, with the last day if it is another one. */
 function span(files) {
   const timed = files.filter((file) => file.taken);
   const [first, last] = [timed[0], timed.at(-1)];
@@ -102,7 +98,6 @@ function outingSection(outing) {
   return section(title(outing), facts.filter(Boolean).join(" · "), "", tools, cards);
 }
 
-/** Replace the heading with a form until the new name is saved or cancelled. */
 function rename(button, outing) {
   const heading = button.parentElement;
   const before = [...heading.children];
@@ -137,7 +132,6 @@ function rename(button, outing) {
   input.select();
 }
 
-/** A menu that does something with the chosen outing. */
 function picker(label, outings, choose) {
   const options = outings.map((outing) => el("option", {}, fullTitle(outing)));
   const first = el("option", { disabled: true, selected: true }, label);
@@ -150,7 +144,7 @@ function picker(label, outings, choose) {
 }
 
 function card(file, outing, place) {
-  const name = file.clip ?? file.path; // Photos have no clip id.
+  const name = file.clip ?? file.path;
   const targets = shown.outings.filter((other) => other !== outing);
   if (outing) targets.push(UNGROUPED);
   const move = (to) =>
@@ -219,7 +213,6 @@ $("regroup").addEventListener("submit", (event) => {
   change("regroup", { gap_hours: $("regroup").gap.valueAsNumber, keep: false }, "");
 });
 $("keep").addEventListener("click", () =>
-  // The gap of the preview, because the field may have changed since.
   change("regroup", { gap_hours: shown.gap_hours, keep: true }, "Saved the new grouping."),
 );
 $("cancel").addEventListener("click", refresh);

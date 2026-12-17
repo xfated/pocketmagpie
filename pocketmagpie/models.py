@@ -1,5 +1,3 @@
-"""The model weights that PocketMagpie downloads."""
-
 import hashlib
 import socket
 from http.client import HTTPException
@@ -16,12 +14,10 @@ BEAT_MODEL_SHA256 = "8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8e
 
 
 def beat_model() -> Path:
-    """The beat_this weights, downloaded if missing and always verified.
-
-    Pass this path to beat_this. Given only a model name, it downloads the file itself
-    and loads it in a way that can run code hidden in the file.
-    """
-    socket.setdefaulttimeout(60)  # Otherwise a silent server would hang this forever.
+    # beat_this given only a model name downloads the file itself and loads it in a way
+    # that can run code hidden in the file, so the verified path is passed instead.
+    # Without a timeout, a silent server would hang the download forever.
+    socket.setdefaulttimeout(60)
     try:
         return _beat_model()
     except (OSError, RuntimeError, ValueError, HTTPException) as error:

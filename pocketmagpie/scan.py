@@ -1,5 +1,3 @@
-"""Indexing the files in a folder: what they are, and when and how they were shot."""
-
 import hashlib
 import json
 import re
@@ -15,6 +13,7 @@ from pocketmagpie.state import (
     AUDIO,
     PHOTO,
     Folder,
+    Seconds,
     State,
     Step,
     UserError,
@@ -31,15 +30,13 @@ PROBE = (
 
 
 class Video(State):
-    """How a clip was recorded. Sizes are as displayed, after the rotation."""
-
     width: int = Field(gt=0)
     height: int = Field(gt=0)
     rotation: int
     fps: float = Field(gt=0)  # The average. The nominal rate isn't reliable.
     nominal_fps: float
-    start: float  # Seconds from the start of the file to the first video frame.
-    # A longer one is a mistake in the file, and would fill the disk.
+    start: Seconds
+    # Files can state a wrong duration; a longer one would fill the disk.
     duration: float = Field(gt=0, le=24 * 60 * 60)
     bit_depth: int
     primaries: str | None
@@ -53,19 +50,17 @@ class Video(State):
 
 class File(State):
     id: str = Field(pattern="^[a-z0-9_]+$")  # Part of file names.
-    path: str  # Relative to the active folder.
-    copies: list[str]  # Exact duplicates, which are ignored.
+    path: str
+    copies: list[str]
     missing: bool = False
     kind: Literal["video", "photo", "audio"]
     camera: str | None = None
-    taken: AwareDatetime | None = None  # With the local time zone.
+    taken: AwareDatetime | None = None
     clip: str | None = Field(default=None, pattern="^c[0-9]+$")
     video: Video | None = None
 
 
 class Library(State):
-    """`library.json`"""
-
     files: list[File]
 
 
@@ -98,12 +93,10 @@ def scan_step(folder: Folder) -> Step:
 
 
 def scan(folder: Folder) -> ScanResult:
-    """Index new files, and update the paths of files that moved."""
     return scan_step(folder).run(lambda: _scan(folder))
 
 
 def original(folder: Folder, file: File) -> Path:
-    """The path to read a file from, after checking that it is still the same file."""
     path = folder.root / file.path
     if not path.is_file() or _file_id(path) != file.id:
         raise UserError(f"{file.path} changed since the last scan. Fix: pmag scan")
@@ -112,7 +105,7 @@ def original(folder: Folder, file: File) -> Path:
 
 def _scan(folder: Folder) -> tuple[ScanResult, list[Path]]:
     known = {file.id: file for file in library(folder).files}
-    paths: dict[str, list[str]] = {}  # Several paths with one id are duplicates.
+    paths: dict[str, list[str]] = {}
     unreadable = {}
     with ThreadPoolExecutor() as pool:
         ids = {path: pool.submit(_file_id, path) for path in folder.media()}
@@ -158,7 +151,6 @@ def _scan(folder: Folder) -> tuple[ScanResult, list[Path]]:
 
 
 def _file_id(path: Path) -> str:
-    """A hash of the size, and of 1 MB at the start, middle and end."""
     size = path.stat().st_size
     digest = hashlib.blake2b(str(size).encode(), digest_size=6)
     with path.open("rb") as file:
@@ -169,7 +161,6 @@ def _file_id(path: Path) -> str:
 
 
 def _name_clips(files: list[File]) -> None:
-    """Give new clips the next short ids, in the order they were shot."""
     last = max((int(file.clip[1:]) for file in files if file.clip), default=0)
     unnamed = [file for file in files if file.kind == "video" and not file.clip]
     unnamed.sort(key=lambda file: (file.taken is None, file.taken or 0, file.path))
@@ -214,7 +205,6 @@ def _taken(facts: dict[str, Any], is_photo: bool) -> datetime | None:
 
 
 def _read_video(path: Path) -> Video | None:
-    """The facts of the first video track, or None if there is only sound and a cover."""
     show = ["-select_streams", "V:0", "-show_entries", PROBE, "-of", "json"]
     probed = json.loads(run_tool("ffprobe", *show, path))
     if not probed["streams"]:

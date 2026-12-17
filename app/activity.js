@@ -1,5 +1,3 @@
-/** The Activity screen: every command, by whom, and what came of it. */
-
 import { $, ask, day, draw, el, time, who, why } from "./common.js";
 
 let shown = [];

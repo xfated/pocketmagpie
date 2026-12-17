@@ -1,5 +1,3 @@
-/** The Home screen: the folder, what Claude asks, and how far each outing is. */
-
 import { $, ask, askAndWait, count, day, draw, drawAll, el, say, shownFolder, time, title, why } from "./common.js";
 import { confirmCut, copies, version, work } from "./reel.js";
 
@@ -68,7 +66,7 @@ function nextStep(next) {
       ".",
     );
   }
-  if (next.startsWith("pmag proxies ")) return null; // Its outing has a button.
+  if (next.startsWith("pmag proxies ")) return null;
   return el("p", {}, "Next, in a terminal: ", el("code", {}, next));
 }
 
@@ -95,11 +93,9 @@ function outingCard(outing) {
   ];
 }
 
-/** Why the outing isn't further: the steps that need something, and failed renders. */
 function problems(steps, jobs) {
   const found = ["proxies", "analyse", "song", "assemble"].flatMap((name) => {
     const { status, reason } = steps[name];
-    // Copies that are out of date have a button, which says enough.
     if (status !== "failed" && (status !== "stale" || name === "proxies")) return [];
     const className = status === "failed" ? "failed" : "quiet";
     return el("p", { className }, `${STEPS[name]}: ${why(reason)}`);
@@ -127,7 +123,6 @@ function requestCard(request) {
   );
 }
 
-/** An approval counts until it is used, also after the cut changed and came back. */
 function allowedCard({ id, command, revision }) {
   const takeBack = async () => {
     const change = { folder: shownFolder(), id, approve: false };

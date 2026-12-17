@@ -46,8 +46,7 @@ def test_scan_records_how_each_clip_was_shot(folder):
     tags = [part for tag in tags for part in ("-metadata", tag)]
     keep = ("-movflags", "use_metadata_tags")
     convert(folder, "variable_rate.mp4", "dated.mov", *keep, *tags)
-    convert(folder, "late_start.mp4", "late.MTS")  # The file itself starts at 1.4 s.
-    # Has no length for each track, and pixels that are not square.
+    convert(folder, "late_start.mp4", "late.MTS")
     convert(folder, "wide.mp4", "wide.mkv", "-aspect", "4:1")
     convert(folder, "landscape.mp4", "sound.mp4", "-vn")
     add(folder, "clicks.flac")
@@ -70,7 +69,6 @@ def test_scan_records_how_each_clip_was_shot(folder):
     assert (dated.video.fps, dated.video.nominal_fps) == (27, 30)
     assert dated.taken.isoformat() == "2027-03-04T10:00:00-08:00"
     assert (found["sound.mp4"].video, found["sound.mp4"].camera) == (None, None)
-    # Numbered in the order they were shot, and then by name.
     clips = {file.clip: path for path, file in found.items() if file.clip}
     assert len(clips) == 5
     assert (clips["c001"], clips["c005"]) == ("dated.mov", "wide.mkv")
@@ -134,7 +132,7 @@ def test_ids_survive_moves_and_files_that_go_away(folder, monkeypatch):
     )
     result = scan(folder)
     after = files(folder)
-    assert reads == ["a.mp4"]  # Files that are already known are not read again.
+    assert reads == ["a.mp4"]
     assert (result.new, result.missing, result.videos) == (1, 1, 2)
     assert after["sub/new.mp4"].id == before["b.mp4"].id
     assert after["sub/new.mp4"].clip == "c001"

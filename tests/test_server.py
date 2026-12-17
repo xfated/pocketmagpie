@@ -60,7 +60,6 @@ VIDEO = Video(fps=30, nominal_fps=30, **FACTS)
 
 @pytest.fixture
 def address(monkeypatch):
-    """A running server."""
     monkeypatch.setenv("PMAG_ACTOR", "you-terminal")
     listener = server.listen(0)
     running = server.create(listener, "key")
@@ -79,7 +78,6 @@ window.setTimeout = (run, ms, ...rest) => wait(run, ms === 1000 ? 50 : ms, ...re
 
 @pytest.fixture(scope="session")
 def browser():
-    """Starting Chrome takes seconds, so it is shared. Each test gets its own page."""
     with (
         sync_playwright() as playwright,
         # No computer of CI has a graphics chip, and no test needs one.
@@ -90,7 +88,6 @@ def browser():
 
 @pytest.fixture
 def chrome(browser):
-    """A new page, and the errors that it raised."""
     with browser.new_context() as context:
         # The page asks for news once a second, and a test would wait for each ask.
         context.add_init_script(FAST_POLL)
@@ -107,7 +104,6 @@ def folder(tmp_path, monkeypatch):
 
 
 def ask(address, path, method="GET", body=None, **headers):
-    """The status, headers and body of the answer. `_` stands for `-` in a header."""
     connection = http.client.HTTPConnection(address, timeout=10)
     headers = {name.replace("_", "-"): value for name, value in headers.items()}
     connection.request(method, path, body, headers)
@@ -163,19 +159,19 @@ def test_only_our_own_page_can_change_anything(address, folder, tmp_path, monkey
     both = {"folder": str(chosen), "recent": [str(chosen), str(folder.root)]}
     assert (code, json.loads(body)) == (200, both)
     assert active_folder().root == chosen
-    monkeypatch.setattr(server, "choose_folder", lambda: None)  # Cancelled.
+    monkeypatch.setattr(server, "choose_folder", lambda: None)
     _, _, body = ask(address, "/api/folder/choose", "POST", **ours)
     assert json.loads(body) == both
     assert post(address, "folder/open", path=str(folder.root))[0] == 200
     assert active_folder() == folder
     assert activities(folder)[-1].command == f"open {folder.root}"
-    found = status(address)  # Nothing was done in this folder yet.
+    found = status(address)
     assert (found["outings"], found["next"]) == ([], "pmag scan")
 
 
 def test_a_problem_the_user_can_fix_is_explained(address, folder):
     folder.root.rename(folder.root.with_name("Gone"))
-    assert ask(address, "/api/folder")[0] == 200  # So that you can choose another.
+    assert ask(address, "/api/folder")[0] == 200
     status, _, body = ask(address, "/api/status")
     assert status == 400
     assert "is not a folder" in json.loads(body)["error"]
@@ -187,12 +183,10 @@ def test_the_page_is_served_and_cannot_be_framed(address, tmp_path, monkeypatch)
     assert (status, b"PocketMagpie" in body) == (200, True)
     assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
     assert headers["Cache-Control"] == "no-cache"
-    # No folder is open yet.
     assert json.loads(ask(address, "/api/folder")[2]) == {"folder": None, "recent": []}
 
 
 def add_clip(folder, file_id="f_a"):
-    """Index a clip whose proxy is ten known bytes, and return the proxy's path."""
     facts = {"path": "a.mp4", "copies": [], "kind": "video", "video": VIDEO}
     file = File(id=file_id, **facts)
     Library(files=[file]).save(folder.state / "library.json")
@@ -229,7 +223,6 @@ def test_only_proxies_are_served(address, folder, tmp_path):
 
 
 def test_the_folder_dialog_returns_the_path_or_nothing(tmp_path, monkeypatch):
-    # A space at the end is part of the name.
     monkeypatch.setattr(tools, "_run", lambda *_, **__: b"/Movies/Trip /\n")
     assert str(tools.choose_folder()) == "/Movies/Trip "
 
@@ -242,7 +235,6 @@ def test_the_folder_dialog_returns_the_path_or_nothing(tmp_path, monkeypatch):
 
 @pytest.fixture
 def outings(folder):
-    """Two outings on one day, a photo without a time, and a duplicate."""
     start = datetime.fromisoformat("2027-03-04T09:00:00-08:00")
     facts = {"copies": [], "kind": "video", "video": VIDEO}
     files = [
@@ -269,14 +261,12 @@ def hours(number):
 
 
 def grouped(folder):
-    """The label or id of each outing, and its files."""
     saved = load_outings(folder)
     found = {o.label or o.id: [e.id for e in o.files] for o in saved.outings}
     return found | {"-": [entry.id for entry in saved.ungrouped]}
 
 
 def post(address, name, /, **details):
-    """Ask for a change the way the page does."""
     headers = {"Origin": f"http://{address}", "Pmag_Key": "key"}
     body = json.dumps(details)
     status, _, answer = ask(address, f"/api/{name}", "POST", body=body, **headers)
@@ -314,7 +304,7 @@ def test_the_page_gets_the_facts_it_shows(address, outings):
 def test_a_change_to_outings_that_moved_on_is_refused(address, outings):
     version = json.loads(ask(address, "/api/outings")[2])["version"]
     merge = {"outing": "2027-03-04", "others": ["2027-03-04-2"]}
-    assert change(address, "merge", **merge)[0] == 400  # No version.
+    assert change(address, "merge", **merge)[0] == 400
     status, shown = change(address, "merge", version=version, **merge)
     assert (status, len(shown["outings"])) == (200, 1)
     stamp = Stamp.load(outings.state / "stamps/outings.json")
@@ -343,7 +333,6 @@ def test_scan_finds_the_first_outings_and_thumbnails(address, folder):
 
 
 def add_cut(folder, revision):
-    """Cut the first outing. The shot is its first clip."""
     clip = Clip(slot=1, shot="c001_w01", file="f_1", **{"in": 0.5, "out": 2}, why="")
     clip.speed = 0.5
     head = Head(alternative="a", revision=revision)
@@ -356,7 +345,6 @@ def add_cut(folder, revision):
 
 
 def request(folder):
-    """Claude asks to render the final video."""
     env = {"PMAG_ACTOR": "claude"}
     command = ["render", "2027-03-04", "--final"]
     assert CliRunner().invoke(app, command, env=env).exit_code == 4
@@ -381,16 +369,16 @@ def test_a_request_shows_the_cut_that_it_is_for(address, outings):
         "shots": [{"file": "f_1", "clip": "c001", "at": 1.25}],
     }
     assert asked["outing"]["id"] == "2027-03-04"
-    add_cut(outings, 2)  # Now the request is for an older cut.
+    add_cut(outings, 2)
     assert status(address)["approvals"] == []
     details = {"id": asked["id"], "approve": False}
-    other = str(outings.root.parent)  # The page shows a folder that isn't open now.
+    other = str(outings.root.parent)
     assert post(address, "approvals", folder=other, **details)[0] == 400
     root = str(outings.root)
     assert post(address, "approvals", folder=root, **details)[0] == 200
     last = Approval.load_lines(outings.state / "approvals.jsonl")[-1]
     assert (last.state, last.actor) == ("declined", "you-ui")
-    render = ["render", "2027-03-04"]  # It fails, because the clip has no proxy.
+    render = ["render", "2027-03-04"]
     assert CliRunner().invoke(app, render).exit_code == 1
     jobs = [[job["state"] for job in o["jobs"]] for o in status(address)["outings"]]
     assert jobs == [["failed"], []]
@@ -468,7 +456,7 @@ def test_a_video_stays_with_its_reel_when_names_change(address, outings):
     final = exports / "2027-03-04-square-r1-0123abcd.mp4"
     renders.mkdir()
     exports.mkdir()
-    (exports / "gone-square-r1-0123abcd.mp4").symlink_to("nothing")  # Not ours.
+    (exports / "gone-square-r1-0123abcd.mp4").symlink_to("nothing")
     [day, _] = load_outings(outings).outings
     for made, at in ((draft, 3), (final, 2)):
         made.touch()
@@ -481,7 +469,7 @@ def test_a_video_stays_with_its_reel_when_names_change(address, outings):
         assert change(address, name, version=version, **details)[0] == 200
 
     move("rename", outing="2027-03-04", label="Beach")
-    move("split", outing="beach", file="c002")  # The new outing gets the free id.
+    move("split", outing="beach", file="c002")
     add_cut(outings, 7)
     reels = {o["id"]: o for o in status(address)["outings"]}
     assert reels["2027-03-04"]["cut"]["revision"] == 7
@@ -524,7 +512,7 @@ def test_proxies_are_made_and_can_be_stopped(address, outings, monkeypatch):
     half = {"ready": 1, "total": 2, "working": True}
     wait_for(lambda: first()["clips"] == half)
     assert first()["ours"] is True
-    assert post(address, "proxies", **outing)[0] == 400  # Only one at a time.
+    assert post(address, "proxies", **outing)[0] == 400
     assert post(address, "stop", **outing)[0] == 200
     working.join()
     assert answers == [(400, {"error": "Stopped."})]
@@ -544,7 +532,6 @@ def test_outings_are_changed_in_chrome(address, outings, chrome):
     page.goto(f"http://{address}/#key=key")
     page.get_by_role("link", name="Outings", exact=True).click()
     first, second = (page.locator("#outings section").nth(n) for n in range(2))
-    # The name of the file is shown as text.
     expect(first.locator(".path").nth(1)).to_have_text(
         "<img src=x onerror=alert(1)>.mp4"
     )
@@ -578,12 +565,11 @@ def test_outings_are_changed_in_chrome(address, outings, chrome):
 
     page.reload()
     expect(page.locator("#outings h2")).to_have_text(["Ocean Beach", "Ungrouped"])
-    # A new grouping is only shown until it is saved.
     page.get_by_label("Start a new outing").fill("0.5")
     page.get_by_role("button", name="Preview").click()
     expect(page.locator("#outings h2")).to_have_count(3)
     assert grouped(outings) == changed
-    page.get_by_label("Start a new outing").fill("100")  # Not previewed.
+    page.get_by_label("Start a new outing").fill("100")
     page.get_by_role("button", name="Save this grouping").click()
     expect(page.get_by_role("status")).to_have_text("Saved the new grouping.")
     expect(page.locator("#preview")).to_be_hidden()
@@ -600,14 +586,14 @@ def test_claude_is_answered_in_chrome(address, outings, chrome, monkeypatch):
 
     monkeypatch.setattr("pocketmagpie.proxies._make", make)
     page, errors = chrome
-    page.goto(f"http://{address}")  # By hand, so without the key.
+    page.goto(f"http://{address}")
     page.get_by_role("button", name="Make playable copies").first.click()
     expect(page.get_by_role("status")).to_contain_text("can only look")
 
     page.goto(f"http://{address}/#key=key")
     page.reload()
     assert page.url == f"http://{address}/"
-    request(outings)  # The page shows it by itself.
+    request(outings)
     page.get_by_role("button", name="Look and decide…").click()
     dialog = page.locator("#decide")
     expect(dialog).to_contain_text("alternative a, revision 1, 1 shot, 3.0 s")
@@ -615,7 +601,6 @@ def test_claude_is_answered_in_chrome(address, outings, chrome, monkeypatch):
     add_cut(outings, 2)
     request(outings)
     expect(page.locator("#requests")).to_contain_text("revision 2")
-    # It still answers what it shows.
     still = dialog.locator("video")
     expect(still).to_have_attribute("src", "/video/f_1#t=1.25")
     dialog.get_by_role("button", name="Approve once").click()
@@ -624,7 +609,6 @@ def test_claude_is_answered_in_chrome(address, outings, chrome, monkeypatch):
     lines = Approval.load_lines(outings.state / "approvals.jsonl")
     assert [line.revision for line in lines if line.state == "approved"] == [1]
 
-    # The cut is another one now, but an undo would make the approval count again.
     allowed = page.locator("#requests section", has_text="(revision 1)")
     allowed.get_by_role("button", name="Take back").click()
     expect(allowed).to_have_count(0)
@@ -641,10 +625,9 @@ def test_claude_is_answered_in_chrome(address, outings, chrome, monkeypatch):
     page.get_by_role("button", name="Stop", exact=True).click()
     expect(page.get_by_role("status")).to_have_text("Stopped.")
 
-    # You confirm a final of your own in the same way.
     page.get_by_role("link", name="Exports").click()
     reel = page.locator("#made section")
-    expect(reel).to_have_count(1)  # The other outing has no cut.
+    expect(reel).to_have_count(1)
     reel.get_by_role("button", name="Render final…").click()
     expect(dialog).to_contain_text("revision 2")
     dialog.get_by_role("button", name="Not now").click()
@@ -727,7 +710,6 @@ def test_settings_are_changed_in_chrome(address, outings, chrome):
         "set 2027-03-04 look.preset=null formats=feed_portrait,square"
     )
 
-    # A wrong value is explained, and what you typed stays.
     expect(card).to_contain_text("revision 2")
     card.get_by_label("Strength of the look").fill("7")
     save.click()
@@ -737,7 +719,6 @@ def test_settings_are_changed_in_chrome(address, outings, chrome):
     card.get_by_label("as a vibe named").fill("mine")
     card.get_by_role("button", name="Save as vibe").click()
     expect(message).to_contain_text("Saved the vibe.")
-    # What you typed elsewhere stays.
     expect(card.get_by_label(re.compile("^Vibe"))).to_contain_text("mine")
     expect(card.get_by_label("Strength of the look")).to_have_value("7")
     assert config().vibes["mine"]["look"]["preset"] is None
@@ -757,7 +738,7 @@ def test_settings_are_changed_in_chrome(address, outings, chrome):
     card.get_by_text("Settings", exact=True).click()
     length = card.get_by_label("Length, in seconds")
     length.fill("12")
-    length.fill("30")  # Put back, so the restored length must show.
+    length.fill("30")
     card.get_by_role("button", name="Restore b, 1").click()
     expect(message).to_have_text("Went back to alternative b, 1.")
     expect(length).to_have_value("25")
@@ -772,7 +753,6 @@ def test_settings_are_changed_in_chrome(address, outings, chrome):
     folder_card.get_by_role("button", name="Save").last.click()
     expect(message).to_have_text("Saved the settings.")
     assert presets(outings).formats["square"].long_edge == 720
-    # An emptied field shows its value again, also if that didn't change.
     high = folder_card.get_by_label("draft, long edge")
     high.fill("")
     folder_card.get_by_label("dji").first.fill("-1")
@@ -780,7 +760,6 @@ def test_settings_are_changed_in_chrome(address, outings, chrome):
     expect(high).to_have_value("1280")
     expect(folder_card.get_by_label("dji").first).to_have_value("-1")
     assert folder_settings(outings).clock_offsets == {}
-    # The file says nothing about its colour, until you do.
     expect(card).to_contain_text("c001: there is so little contrast")
     folder_card.get_by_label("dji").last.select_option("dlog")
     folder_card.get_by_role("button", name="Save").nth(2).click()
@@ -794,9 +773,7 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
 ):
     for name in ("landscape.mp4", "late_start.mp4"):
         shutil.copy(SYNTHETIC / name, folder.root)
-    tiny = {
-        "long_edge": 160
-    }  # The timeline doesn't depend on the size of the pictures.
+    tiny = {"long_edge": 160}
     FolderSettings(presets={"proxy": tiny, "draft": tiny}).save(
         folder.state / "folder.json"
     )
@@ -813,7 +790,6 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     analyse(folder, outing)
     add_song(folder, outing, SYNTHETIC / "clicks.flac")
     analyse_song(folder, outing)
-    # It starts on the third beat of a bar.
     change_settings(
         folder, outing, {"length": 4, "song": {"start": 1}, "formats": ["square"]}
     )
@@ -840,7 +816,6 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     ]
     assert len(song["peaks"]) == 4 * song["peaks_per_second"]
 
-    # Without an outing in the address, a chosen draft and the video stay too.
     page.get_by_role("link", name="Review").click()
     page.get_by_role("button", name="Play", exact=True).click()
     page.wait_for_timeout(200)  # Two more answers, polled every 50 ms.
@@ -849,7 +824,6 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     video.evaluate("video => (video.currentTime = 0)")
 
     assert json.loads(ask(address, "/api/review?id=other")[2])["drafts"] == []
-    # The pictures on the timeline, also of a moment after the end.
     still = f"/still/{cut.clips[0].file}?at="
     for at in ("0", "99"):
         assert ask(address, still + at)[2].startswith(b"\xff\xd8")
@@ -870,7 +844,6 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     expect(page.locator("#decide")).to_contain_text("alternative a, revision 1")
     page.get_by_role("button", name="Not now").click()
 
-    # Another program switches to the other alternative, which has its own drafts.
     edit.pick(folder, outing, "b")
     older = page.locator("#review")
     expect(older).to_contain_text("This draft is of an earlier cut.")
@@ -891,7 +864,6 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     page.get_by_label("Draft").select_option(index=1)
     expect(video).to_have_attribute("src", re.compile("-r1-draft-"))
     expect(older).to_contain_text("This draft is of an earlier cut.")
-    # Play from just before the end, rather than wait for all of it.
     video.evaluate("video => (video.currentTime = video.duration - 0.2)")
     page.locator("body").press(" ")
     expect(page.get_by_role("button", name="Pause")).to_be_visible()
@@ -900,7 +872,6 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     broken = outing_folder(folder, outing) / "edits/a/r0001.json"
     broken.write_text("{")
     expect(page.locator("#review-empty")).to_contain_text("r0001.json")
-    # The other drafts can still be chosen.
     page.get_by_label("Draft").select_option(index=0)
     expect(video).to_have_attribute("src", re.compile("-r1b-draft-"))
     assert errors == []

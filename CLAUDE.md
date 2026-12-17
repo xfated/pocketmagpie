@@ -21,3 +21,36 @@ work on an issue, use the `pmag-task` skill.
 - Before adding a package, read `DEPENDENCIES.md`.
 - Outside engines such as HyperFrames: follow section 1.3. They go behind `pmag`, and you always
   refuse their usage reports.
+
+## No code comments
+
+Code explains itself through names, types and small functions. A comment, docstring or
+`/** */` block is allowed only when it records something the code can't show, because the
+reason lives outside the code:
+
+1. An outside tool, file format, device or platform behaves in a way you would not guess:
+   "Files can state a wrong duration", "Vision counts from the bottom".
+2. A number was measured or chosen against something outside the code, and the comment says
+   what: "on nine real iPhone clips".
+3. A security or privacy limit: what is refused and what it protects.
+4. An infra decision: CI, the lockfile, a pinned version, a package setting or a workaround
+   for a library, and why. A deferred import that keeps other commands fast counts too.
+5. Two places that must change together but can't share code, such as a test and a timing in
+   the app.
+
+Everything else goes:
+
+- Units, meaning and purpose go into the name: `CHUNK_SECONDS`, a type alias such as
+  `Seconds`, or a function named for what it does.
+- A comment that explains the next lines becomes a function with that name.
+- Module, class and function docstrings that restate the name go. Keep text that the program
+  reads: typer command help and effect docstrings (`pmag --help`, `pmag docs` and the
+  editor kit read them), and pydantic field descriptions.
+- Field names of saved state are a file format. Don't rename them to drop a comment: use a
+  type alias, or keep the comment if it is a case above.
+- A test name says what it checks.
+
+This applies to Python, JS, shell and config files. Section headers in config files may
+stay.
+
+When you touch a file, clean up its comments by these rules.

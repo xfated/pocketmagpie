@@ -76,12 +76,11 @@ def test_an_outing_can_be_saved_as_a_vibe(folder, outing, tmp_path, monkeypatch)
     assert (home / "config.bak.json").read_bytes() == before
     calm = vibes()["calm"]
     mine = calm | {"pacing": calm["pacing"] | {"high": "3 beats"}}
-    assert vibes()["mine"] == mine  # Not the length, which vibes leave alone.
+    assert vibes()["mine"] == mine
     assert config().active_folder == folder.root
     refused = CliRunner().invoke(app, ["save-vibe", "day", "My vibe"])
     assert (refused.exit_code, "a-z, 0-9 and _" in refused.stderr) == (1, True)
 
-    # Neither may save what it read before the other was done.
     monkeypatch.setattr(state, "PATIENCE", 0)
     with open(home / "config.lock") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -111,7 +110,7 @@ def test_folder_settings_are_checked_and_backed_up(folder):
     changed["defaults"] = {"formats": ["square", "feed_portrait"]}
     both = FolderSettings(clock_offsets={"dji": -1.5}, presets=changed)
     assert folder_settings(folder) == both
-    set_folder(f"{square}=720")  # Nothing new, so the backup stays.
+    set_folder(f"{square}=720")
     assert (folder.state / "folder.bak.json").read_bytes() == first
 
     for change, message in {

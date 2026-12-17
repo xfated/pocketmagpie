@@ -1,5 +1,3 @@
-"""Finding who or what a clip shows, and the part of the picture that shows it."""
-
 import sys
 from statistics import median
 from typing import Any, Literal
@@ -11,14 +9,13 @@ from pydantic import Field
 from pocketmagpie.scan import Video
 from pocketmagpie.state import State
 
-# Left, top, width and height, as parts of the picture.
 type Box = tuple[float, float, float, float]
 
 # On nine real clips, people who were smaller than this were passers-by, and objects
 # that were less sure were patches of sky or water.
 SMALLEST = 0.06
 SUREST = 0.5
-HEADROOM = 0.1  # Of the height of the crop.
+HEADROOM = 0.1
 
 
 class Subject(State):
@@ -27,18 +24,12 @@ class Subject(State):
 
 
 class Crop(State):
-    """Your choice for a clip in one format. What you leave out is automatic."""
-
-    x: float | None = Field(default=None, ge=0, le=1)  # The middle of the crop.
+    x: float | None = Field(default=None, ge=0, le=1)
     y: float | None = Field(default=None, ge=0, le=1)
     zoom: float = Field(default=1, ge=1, le=10)
 
 
 def find_subjects(picture: NDArray[np.uint8]) -> list[Subject]:
-    """The people and the objects that stand out in an RGB picture.
-
-    Apple Vision finds them. On other systems there are none.
-    """
     if sys.platform != "darwin":
         return []
     # Imported here because they take long to load.
@@ -86,8 +77,6 @@ def _box(found: Any) -> Box:
 
 
 def main_subject(seconds: list[list[Subject]]) -> Box | None:
-    """Where the people are, or else the objects, if they are there at least half of the
-    time. The middle value of each edge, because single boxes jump."""
     for kind in ("person", "object"):
         found = [[s.box for s in second if s.kind == kind] for second in seconds]
         around = [
@@ -109,7 +98,6 @@ def main_subject(seconds: list[list[Subject]]) -> Box | None:
 def view(
     video: Video, shape: float, subject: Box | None, crop: Crop | None, mode: str
 ) -> Box:
-    """The part of the picture that a format of this shape (width ÷ height) shows."""
     if mode == "fit" and not crop:
         return 0, 0, 1, 1
     crop = crop or Crop()
@@ -119,7 +107,6 @@ def view(
     x = left + across / 2 if crop.x is None else crop.x
     y = top + down / 2 if crop.y is None else crop.y
     if crop.y is None and subject and down > height:
-        # People who are too tall: their heads, with some room above.
         y = top + height * (0.5 - HEADROOM)
     return (
         min(max(0, x - width / 2), 1 - width),

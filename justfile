@@ -22,7 +22,6 @@ test:
 # Break the functions this branch changed, and show each break its new tests don't catch
 mutate base="origin/main" only=".":
     #!/usr/bin/env bash
-    # For a big change, name the functions: just mutate origin/main 'state.x_(locked|recorded)__'
     # mutmut skips functions with decorators, so keep logic out of the pmag commands.
     set -euo pipefail
     picked=$(uv run --no-sync python scripts/changed.py {{base}})

@@ -1,23 +1,21 @@
-/** The Review screen: plays a draft of a reel, with its clips and its song on a timeline. */
-
 import { $, ask, day, draw, el, time, title } from "./common.js";
 import { exportFinal, work } from "./reel.js";
 
 const video = $("draft");
-let now = null; // The timeline of the draft that shows.
-let outing = null; // Whose draft that is.
-let wanted = null; // An earlier draft that was picked. Without one, the newest plays.
+let now = null;
+let outing = null;
+let wanted = null;
 
 const address = () => location.hash.split("/")[1];
 
 export async function refresh() {
   const asked = location.hash;
   const id = address();
-  if ((id ?? outing) !== outing) leave(); // An address without one keeps it.
+  if ((id ?? outing) !== outing) leave();
   const query = new URLSearchParams({ ...(id && { id }), ...(wanted && { video: wanted }) });
   const found = await ask(`/api/review?${query}`);
   if (!found) return false;
-  if (location.hash !== asked) return true; // Another outing was chosen meanwhile.
+  if (location.hash !== asked) return true;
   outing = found.id;
   draw($("review-which"), [found.outings, found.id, found.drafts, found.shown, found.newest], () => which(found));
   now = found.timeline ?? null;
@@ -42,7 +40,6 @@ export async function refresh() {
   return true;
 }
 
-/** Nothing of the last outing may stay while the next one is asked for. */
 function leave() {
   wanted = null;
   now = null;
@@ -89,7 +86,6 @@ function empty({ id, error, shown, clips }) {
   return [el("p", { className: "card" }, "There is no draft yet. ", why)];
 }
 
-/** Play from the same moment as the draft before. */
 function show(name) {
   const source = `/made/${encodeURIComponent(name)}`;
   if (video.getAttribute("src") === source) return;
@@ -105,7 +101,6 @@ const wide = (part, length) => {
 };
 
 function card(clip) {
-  // The timeline knows where the mouse clicked. The keyboard goes to the start.
   const onclick = ({ detail }) => detail || seek(clip.start);
   const src = `/still/${clip.file}?at=${(clip.in + clip.out) / 2}`;
   const shown = el("button", { onclick, ariaLabel: `Clip ${clip.slot}, ${clip.shot}` }, el("img", { src, alt: "" }));
@@ -133,7 +128,6 @@ function wave({ peaks, peaks_per_second: rate, beats, downbeats }) {
   );
 }
 
-/** Show where the draft is, and the clip that plays there. */
 function follow() {
   if (!now) return;
   const at = Math.min(video.currentTime, now.length);
@@ -158,7 +152,6 @@ function seek(at) {
   follow();
 }
 
-/** To the beat before or after this moment. */
 function step(by) {
   const beats = now.song ? now.song.beats : now.clips.map(({ start }) => start);
   const at = video.currentTime;
@@ -173,7 +166,6 @@ function animate() {
   if (!video.paused) requestAnimationFrame(animate);
 }
 
-/** The final of this cut, after the same question as in Exports. */
 async function finish() {
   const status = await ask("/api/status");
   const found = status?.outings.find(({ id }) => id === outing);

@@ -57,7 +57,6 @@ def test_only_new_and_changed_functions_are_picked(tmp_path, monkeypatch):
     git("commit", "-m", "a")
     assert pick("main") == ([], [])
 
-    # The last line of `load` is removed. Functions next to it, or with its name, stay.
     code = CODE.replace("    print(a)\n", "").replace("async ", "async  ")
     (tmp_path / "pocketmagpie/__init__.py").write_text(code)
     (tmp_path / "pocketmagpie/gone.py").rename(tmp_path / "scripts/new.py")

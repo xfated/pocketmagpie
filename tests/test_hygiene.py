@@ -9,15 +9,13 @@ MB = 1024 * 1024
 
 
 def test_rejects_forbidden_files_even_when_forced(tmp_path, monkeypatch, capsys):
-    """Staged content counts, from any folder, whatever the name."""
-
     def git(*args):
         subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
 
     (tmp_path / "sub").mkdir()
     monkeypatch.chdir(tmp_path / "sub")
     with pytest.raises(subprocess.CalledProcessError):
-        hygiene.main()  # Not a repo, so there is nothing to check.
+        hygiene.main()
 
     git("init", "-q")
     git("config", "core.ignorecase", "false")  # As on Linux.

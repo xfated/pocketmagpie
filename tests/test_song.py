@@ -45,7 +45,6 @@ def test_beats_and_bars_of_the_generated_song():
 
 
 def test_a_song_from_a_video(folder, monkeypatch, tmp_path):
-    # The second track is the default one, and the file says where it was shot.
     video = tmp_path / "party.mov"
     tones = [
         "-f",
@@ -83,8 +82,7 @@ def test_a_song_from_a_video(folder, monkeypatch, tmp_path):
     copy = folder.state / "outings/day/audio/song.flac"
     assert b"Home" not in copy.read_bytes()
     raw = run_tool("ffmpeg", "-i", copy, "-ac", "1", "-f", "f32le")
-    spectrum = np.abs(np.fft.rfft(np.frombuffer(raw, np.float32)[:48000]))  # 1 s
-    # As loud as the source, although that is mono.
+    spectrum = np.abs(np.fft.rfft(np.frombuffer(raw, np.float32)[:48000]))
     loudest = Waveform.load(folder.state / "outings/day/waveform.json").peaks[50]
     assert loudest == pytest.approx(0.125, abs=0.01)
     assert spectrum.argmax() == pytest.approx(900, abs=1)
@@ -127,7 +125,7 @@ def test_mistakes_are_explained(folder, args, problem):
 
 
 def test_only_the_first_hour_of_a_song_is_used(folder, monkeypatch):
-    monkeypatch.setattr(song, "LONGEST", 10)
+    monkeypatch.setattr(song, "LONGEST_SECONDS", 10)
     monkeypatch.setattr(song, "find_beats", lambda samples: ([0.5, 1, 1.5], [0.5]))
     pmag(CLICKS)
     outing = pipeline.load_outings(folder).outings[0]
@@ -153,7 +151,7 @@ def test_shift_moves_bars_by_whole_beats():
     assert song.shift(beats, [1, 5], 1) == [2, 6]
     assert song.shift(beats, [1, 5], -1) == [4]
     assert song.shift(beats, [1, 5], 2) == [3]
-    pickup = list(range(16))  # Three beats before the first whole bar.
+    pickup = list(range(16))
     assert song.shift(pickup, [3, 7, 11], 2) == [1, 5, 9, 13]
     assert song.shift(pickup, [3, 7, 11], 4) == [3, 7, 11, 15]
     assert song.shift(pickup, [3, 7, 11], -2) == [1, 5, 9, 13]
@@ -198,6 +196,6 @@ def test_beats_are_read_and_named_between_and_at_the_ends():
     with pytest.raises(ValueError, match="the reel has no beats"):
         song.Beats([], 30).time(0)
     ticks = song.Song.model_construct(beats=[0.2, 0.7, 1.5])
-    assert song.Beats.counted(ticks, 0.8) == [0.7, 1.5]  # 0.1 s before still counts
-    with pytest.raises(ValidationError):  # A beat needs the beats to be read.
+    assert song.Beats.counted(ticks, 0.8) == [0.7, 1.5]
+    with pytest.raises(ValidationError):
         TypeAdapter(song.Time).validate_python("1b")

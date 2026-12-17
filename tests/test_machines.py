@@ -41,7 +41,6 @@ def test_every_move_is_allowed_or_refused():
 
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
-    """An outing with a cut, whose renders are only counted."""
     (tmp_path / "Trip").mkdir()
     folder = open_folder(tmp_path / "Trip")
     Library(files=[]).save(folder.state / "library.json")
@@ -78,7 +77,6 @@ def pmag(*args, claude=False):
 
 
 def ask(outing="day"):
-    """Claude renders the final. Returns the exit code and the waiting request."""
     result = pmag("render", outing, "--final", claude=True)
     waiting = json.loads(pmag("status", "--json").stdout)["approvals"]
     mine = [request["id"] for request in waiting if request["outing"] == outing]
@@ -87,10 +85,10 @@ def ask(outing="day"):
 
 def test_claude_renders_a_final_once_for_each_approval(folder):
     made = folder.root / "made"
-    assert pmag("render", "day", claude=True).exit_code == 0  # A draft is free.
+    assert pmag("render", "day", claude=True).exit_code == 0
     made.write_text("")
     code, request = ask()
-    assert (code, ask()) == (4, (4, request))  # The same request again.
+    assert (code, ask()) == (4, (4, request))
     assert f"pmag approve {request}" in pmag("status").stdout
 
     refused = pmag("approve", request, claude=True)
@@ -99,13 +97,13 @@ def test_claude_renders_a_final_once_for_each_approval(folder):
 
     approved = json.loads(pmag("approve", request, "--json").stdout)
     assert (approved["state"], approved["actor"]) == ("approved", "you-terminal")
-    code, other = ask("two")  # It is for one outing,
+    code, other = ask("two")
     assert code == 4
     cut(folder, "day", 2)
-    assert ask()[0] == 4  # and for one cut.
+    assert ask()[0] == 4
     waiting = json.loads(pmag("status", "--json", claude=True).stdout)["approvals"]
     assert [(each["outing"], each["state"], each["revision"]) for each in waiting] == [
-        ("day", "approved", 1),  # It can still be used, after an undo.
+        ("day", "approved", 1),
         ("day", "pending", 2),
         ("two", "pending", 1),
     ]
@@ -120,14 +118,14 @@ def test_claude_renders_a_final_once_for_each_approval(folder):
         ("approved", "you-terminal"),
         ("used", "claude"),
     ]
-    code, again = ask()  # It was used.
+    code, again = ask()
     assert (code, made.read_text(), again != request) == (4, "f", True)
     assert pmag("approve", request).exit_code == 1
 
     assert pmag("approve", again, "--decline").exit_code == 0
     assert "declined" in pmag("render", "day", "--final", claude=True).stderr
     assert "no request 'x'" in pmag("approve", "x").stderr
-    assert pmag("render", "day", "--final").exit_code == 0  # You need no approval.
+    assert pmag("render", "day", "--final").exit_code == 0
     pmag("approve", other)
     assert ask("two")[0] == 0
 
@@ -147,7 +145,7 @@ def test_an_approval_can_be_taken_back_until_it_is_used(folder):
     log = folder.state / "approvals.jsonl"
     approved = Approval.load_lines(log)[-1]
     facts = approved.model_dump(include={"outing", "command", "revision", "inputs"})
-    with ThreadPoolExecutor() as pool:  # Both at the same moment.
+    with ThreadPoolExecutor() as pool:
         with locked(folder.state / "stamps/approvals.lock"):
             back = pool.submit(machines.answer, folder, other, approve=False)
             use = pool.submit(machines.use_approval, folder, **facts)
@@ -170,7 +168,6 @@ def test_requests_expire_and_failed_renders_use_the_approval_up(folder, monkeypa
     pmag("approve", newer)
 
     def fail(*args, **options):
-        # Nothing that was approved can change now.
         assert machines.is_locked(folder.state / "outings/day/stamps/edit.lock")
         raise OSError("full")
 
@@ -211,7 +208,6 @@ def test_the_state_of_a_render(folder, monkeypatch):
     assert states() == [("day", "draft", "cancelled"), ("day", "final", "failed")]
     assert "Last final of day: failed (ZeroDivisionError" in pmag("status").stdout
 
-    # As after a crash.
     log, lock = (
         folder.state / "outings/day/jobs.jsonl",
         folder.state / "outings/day/stamps/render.lock",
@@ -232,7 +228,7 @@ def test_the_state_of_a_render(folder, monkeypatch):
     pmag("outings", "rename", "two", "day")
     assert {outing for outing, _, _ in states()} == {"lake"}
 
-    def rename(lock):  # While the render waits for its turn.
+    def rename(lock):
         (folder.state / "outings/day").rename(folder.state / "outings/sea")
         raise UserError("It has a new name.")
 

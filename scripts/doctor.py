@@ -1,6 +1,4 @@
-"""Check that this Mac has everything PocketMagpie needs (README section 6).
-
-Runs before the project is installed, so it uses only the standard library. The
+"""Runs before the project is installed, so it uses only the standard library. The
 `doctor` recipe checks for uv first, because uv is what runs this script.
 """
 
@@ -24,7 +22,6 @@ def ffmpeg_output(ffmpeg: str, *args: str) -> str:
 
 
 def problems() -> Iterator[str]:
-    """One line per problem, each with its fix."""
     if platform.system() != "Darwin" or platform.machine() != "arm64":
         yield "This is not a Mac with Apple silicon, which PocketMagpie requires."
     elif int(platform.mac_ver()[0].split(".")[0]) < 15:

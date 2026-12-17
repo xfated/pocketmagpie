@@ -21,7 +21,6 @@ cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
 
 
 def second(shift=lambda n: 0, blur=0, light=1.0, shape=(180, 320)):
-    """Ten frames of a scene that moves `shift(n)` pixels to the side."""
     scene = np.random.default_rng(1).integers(0, 230, (30, 60), np.uint8)
     scene = cv2.resize(scene, (800, 400), interpolation=cv2.INTER_NEAREST)
     if blur:
@@ -51,9 +50,9 @@ def test_scores_tell_good_seconds_from_bad_ones():
     white = measure(np.full((10, 180, 320), 255, np.uint8))
     assert (white.exposure, white.sharpness) == (0, 0)
     noise = np.random.default_rng(1).integers(0, 2, (10, 180, 320), np.uint8) * 255
-    harsh = measure(noise)  # Only black and white, so no detail in the light or dark.
+    harsh = measure(noise)
     assert (harsh.exposure, harsh.sharpness) == (0, 1)
-    assert measure(second()[:1]).steadiness == 1  # A clip of one frame.
+    assert measure(second()[:1]).steadiness == 1
 
 
 def clip(duration):
@@ -89,7 +88,6 @@ def test_the_best_windows_do_not_overlap():
     ]
     [whole] = best_windows(clip(0.8), features(0.6))
     assert (whole.in_, whole.out) == (0, 0.8)
-    # The file says that it is shorter than it is.
     [first, _] = best_windows(clip(0.5), features(*[0.5] * 8))
     assert (first.in_, first.out) == (0, 4)
 
@@ -125,7 +123,7 @@ def test_clips_are_measured_once(folder, monkeypatch):
     assert "Fix: pmag proxies" in pmag("analyse", "day").stderr
     pmag("proxies")
     assert pipeline.status(folder).next == "pmag analyse day"
-    monkeypatch.setattr(analyse, "CHUNK", 3)  # The clips are 4 s and 1 s long.
+    monkeypatch.setattr(analyse, "CHUNK_SECONDS", 3)
     result = json.loads(pmag("analyse", "day", "--json").stdout)
     assert result["warnings"] == []
     found = result["shots"]
@@ -134,7 +132,7 @@ def test_clips_are_measured_once(folder, monkeypatch):
         ("c002_w01", 0, 1),
     ]
     totals = [shot["total"] for shot in found]
-    assert totals[0] > totals[1]  # The best first.
+    assert totals[0] > totals[1]
     [long, _] = sorted(
         (folder.state / "cache/features").iterdir(), key=lambda p: -p.stat().st_size
     )
@@ -147,7 +145,7 @@ def test_clips_are_measured_once(folder, monkeypatch):
     monkeypatch.setattr(analyse, "measure", lambda *_: pytest.fail("measured again"))
     assert pmag("analyse", "day").exit_code == 0
     assert len(pmag("shots", "day", "--top", "1").stdout.splitlines()) == 1
-    monkeypatch.setattr(analyse, "VERSION", 99)
+    monkeypatch.setattr(analyse, "MEASURING_VERSION", 99)
     step = pipeline.status(folder).outings["day"]["analyse"]
     assert (step.status, step.reason) == ("stale", "changed: c001, c002")
 
@@ -156,7 +154,7 @@ def test_a_pan_scores_the_same_at_every_frame_rate(folder, monkeypatch):
     for path in folder.root.glob("*.mp4"):
         path.unlink()
     noise = "nullsrc=s=40x12,geq=lum='mod(X*X*7+Y*Y*13+X*Y*5,40)+100':cb=128:cr=128,format=yuv444p"
-    for rate in (25, 30):  # 6 and 5 whole pixels per frame.
+    for rate in (25, 30):
         pan = f"{noise},loop=-1:1,scale=1280:384:flags=neighbor,fps={rate}"
         pan += ",crop=640:360:x='150*t':y=0,trim=duration=2"
         subprocess.run(

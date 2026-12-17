@@ -1,5 +1,3 @@
-"""Finding the best moments of each clip, by measuring every second of its proxy."""
-
 from collections.abc import Iterator
 from itertools import count, pairwise
 from pathlib import Path
@@ -15,22 +13,20 @@ from pocketmagpie.outings import Outing, outing_folder
 from pocketmagpie.presets import fit
 from pocketmagpie.proxies import clips, proxy_fps, proxy_path, ready_proxy
 from pocketmagpie.scan import File
-from pocketmagpie.state import Folder, State, Step, UserError
+from pocketmagpie.state import Folder, Seconds, State, Step, UserError
 from pocketmagpie.tools import ToolError, run_tool
 
 Frames = NDArray[np.uint8]
 
-VERSION = 5  # Raise it when the measuring changes, so that clips are measured again.
-FPS = 10  # About how many frames of each second to measure.
+MEASURING_VERSION = 5
+TARGET_FPS = 10
 LONG_EDGE = 320
 SUBJECT_EDGE = 640  # Small people are missed in smaller pictures.
-CHUNK = 60  # Seconds of video to hold in memory at once.
-WINDOW = 4  # Seconds.
+CHUNK_SECONDS = 60
+WINDOW_SECONDS = 4
 
 
 class Scores(State):
-    """From 0 to 1. More is better, except for `motion`, where it is only more."""
-
     steadiness: float
     sharpness: float
     exposure: float
@@ -44,31 +40,24 @@ class Scores(State):
 
 
 class Features(State):
-    """The scores of each whole second of a clip, or of all of a shorter clip."""
-
     seconds: list[Scores] = Field(min_length=1)
-    length: float  # Of the proxy, which is shorter if the clip was cut off.
-    subjects: list[list[Subject]]  # What a picture of each second shows.
-    tones: list[Tone]  # The same for its light and colour.
+    length: Seconds
+    subjects: list[list[Subject]]
+    tones: list[Tone]
 
 
 class Shot(State):
-    """A good moment. Times are in seconds from the first frame of the clip."""
-
     id: str
     file: str
-    in_: float = Field(alias="in")
-    out: float
+    in_: Seconds = Field(alias="in")
+    out: Seconds
     scores: Scores
     total: float
 
 
 class Shots(State):
-    """`shots.json`, the best first."""
-
     shots: list[Shot]
-    lengths: dict[str, float]  # How many seconds of each file can be played.
-    # What each second of a file shows, because a clip can be moved within its file.
+    lengths: dict[str, Seconds]
     subjects: dict[str, list[list[Subject]]] = Field(default_factory=dict)
     tones: dict[str, list[Tone]] = Field(default_factory=dict)
 
@@ -89,8 +78,6 @@ def analyse_step(folder: Folder, outing: Outing) -> Step:
 
 
 def analyse(folder: Folder, outing: Outing) -> Shots:
-    """Measure the clips that are new, and list the best moments of all of them."""
-
     def work() -> tuple[Shots, list[Path]]:
         measured = [
             (file, clip_features(folder, file)) for file in clips(folder, outing)
@@ -114,10 +101,9 @@ def analyse(folder: Folder, outing: Outing) -> Shots:
 
 
 def best_windows(file: File, features: Features) -> list[Shot]:
-    """The best windows that don't overlap, the best first."""
     assert file.video
     seconds, duration = features.seconds, file.video.duration
-    length = min(WINDOW, len(seconds))
+    length = min(WINDOW_SECONDS, len(seconds))
     windows = [
         (start, _average(seconds[start : start + length]))
         for start in range(len(seconds) - length + 1)
@@ -142,13 +128,11 @@ def best_windows(file: File, features: Features) -> list[Shot]:
 
 
 def measure(frames: Frames, fps: float) -> Scores:
-    """Score grey frames that are evenly spaced in time."""
     size = max(frames.shape[1:])
     light = frames / 255
     clipped = np.mean((frames < 4) | (frames > 251))
     exposure = (1 - abs(light.mean() - 0.45) / 0.55) * (1 - clipped)
     detail = np.mean([cv2.Laplacian(frame, cv2.CV_64F).var() for frame in frames])
-    # How far the picture moves from frame to frame, in picture sizes per second.
     speeds = [_shift(a, b) * fps / size for a, b in pairwise(frames)]
     shake = np.abs(np.diff(speeds, axis=0)).sum(axis=1).mean() if len(speeds) > 1 else 0
     change = np.abs(np.diff(light, axis=0)).mean() if len(frames) > 1 else 0
@@ -163,7 +147,6 @@ def measure(frames: Frames, fps: float) -> Scores:
 
 
 def _shift(before: Frames, after: Frames) -> NDArray[np.float64]:
-    """How far most of the picture moved, in pixels."""
     points = cv2.goodFeaturesToTrack(before, 200, 0.01, 8)
     if points is None:
         return np.zeros(2)
@@ -185,18 +168,17 @@ def _average(seconds: list[Scores]) -> Scores:
 
 
 def _features_path(folder: Folder, file: File) -> Path:
-    name = f"{proxy_path(folder, file).stem}-{VERSION}.json"
+    name = f"{proxy_path(folder, file).stem}-{MEASURING_VERSION}.json"
     return folder.state / "cache/features" / name
 
 
 def clip_features(folder: Folder, file: File) -> Features:
-    """What was measured in a clip. Measures it first, if it is new."""
     path = _features_path(folder, file)
     if path.exists():
         return Features.load(path)
     proxy = ready_proxy(folder, file)
     rate = proxy_fps(folder, file)
-    step = max(1, round(rate / FPS))  # Whole, or the picture seems to move unevenly.
+    step = max(1, round(rate / TARGET_FPS))
     fps = rate / step
     try:
         seconds = [measure(frames, fps) for frames in _seconds(proxy, file, step, fps)]
@@ -215,13 +197,12 @@ def clip_features(folder: Folder, file: File) -> Features:
 
 
 def _seconds(proxy: Path, file: File, step: int, fps: float) -> Iterator[Frames]:
-    """Every `step`th frame, small and grey, of each second. `fps` is what that gives."""
     assert file.video
     width, height = fit(file.video.width, file.video.height, LONG_EDGE)
     small = f"framestep={step},scale={width}:{height}:flags=area"
     raw = ["-vf", small, "-pix_fmt", "gray", "-f", "rawvideo"]
-    for start in count(0, CHUNK):
-        part = ["-ss", str(start), "-t", str(CHUNK)]
+    for start in count(0, CHUNK_SECONDS):
+        part = ["-ss", str(start), "-t", str(CHUNK_SECONDS)]
         data = run_tool("ffmpeg", *part, "-i", proxy, *raw)
         frames = np.frombuffer(data, np.uint8).reshape(-1, height, width)
         whole = int(len(frames) / fps + 0.01)  # The last one can miss a hair.
@@ -229,20 +210,19 @@ def _seconds(proxy: Path, file: File, step: int, fps: float) -> Iterator[Frames]
             yield frames
         for second in range(whole):
             yield frames[round(second * fps) : round((second + 1) * fps)]
-        if whole < CHUNK:  # Files can state a wrong duration, so it isn't used.
+        if whole < CHUNK_SECONDS:  # Files can state a wrong duration, so it isn't used.
             return
 
 
 def _pictures(proxy: Path, file: File) -> Iterator[Frames]:
-    """One picture in colour of each second."""
     assert file.video
     width, height = fit(file.video.width, file.video.height, SUBJECT_EDGE)
     small = f"fps=1:round=down,scale={width}:{height}:flags=area"
     raw = ["-vf", small, "-pix_fmt", "rgb24", "-f", "rawvideo"]
-    for start in count(0, CHUNK):
-        part = ["-ss", str(start), "-t", str(CHUNK)]
+    for start in count(0, CHUNK_SECONDS):
+        part = ["-ss", str(start), "-t", str(CHUNK_SECONDS)]
         data = run_tool("ffmpeg", *part, "-i", proxy, *raw)
         pictures = np.frombuffer(data, np.uint8).reshape(-1, height, width, 3)
         yield from pictures
-        if len(pictures) < CHUNK:
+        if len(pictures) < CHUNK_SECONDS:
             return

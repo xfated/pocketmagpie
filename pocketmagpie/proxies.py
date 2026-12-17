@@ -1,5 +1,3 @@
-"""Small copies of the clips, with a constant frame rate and normal colour."""
-
 import tempfile
 from pathlib import Path
 
@@ -21,7 +19,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import run_tool
 
-THUMBNAIL = 480  # Pixels along the long edge.
+THUMBNAIL_PIXELS = 480
 
 
 class ProxiesResult(State):
@@ -31,21 +29,18 @@ class ProxiesResult(State):
 
 
 def clips(folder: Folder, outing: Outing) -> list[File]:
-    """The videos of an outing, in its order, without the missing ones."""
     found = {file.id: file for file in library(folder).files}
     files = [found[entry.id] for entry in outing.files if entry.id in found]
     return [file for file in files if file.video and not file.missing]
 
 
 def proxy_fps(folder: Folder, file: File) -> float:
-    """The rate of the clip, or the nominal one if some frames are missing."""
     assert file.video
     fastest = max(file.video.fps, file.video.nominal_fps)
     return min(round(fastest, 3), presets(folder).proxy.max_fps)
 
 
 def proxy_path(folder: Folder, file: File) -> Path:
-    """Named after the clip and how it is converted, so a change makes a new file."""
     settings = fingerprint(_options(folder, file)).removeprefix("b2:")[:12]
     return folder.state / "proxies" / f"{file.id}-{settings}.mp4"
 
@@ -68,11 +63,10 @@ def proxies_step(folder: Folder, outing: Outing) -> Step:
 class Progress(State):
     ready: int
     total: int
-    working: bool  # On the video of this outing: proxies, analysis or a render.
+    working: bool
 
 
 def progress(folder: Folder, outing: Outing) -> Progress:
-    """How many clips have a proxy, also while another program makes them."""
     files = clips(folder, outing)
     return Progress(
         ready=sum(proxy_path(folder, file).exists() for file in files),
@@ -82,8 +76,6 @@ def progress(folder: Folder, outing: Outing) -> Progress:
 
 
 def make_proxies(folder: Folder, outing: Outing) -> ProxiesResult:
-    """Make the proxies that don't exist yet."""
-
     def work() -> tuple[ProxiesResult, list[Path]]:
         files = clips(folder, outing)
         failed, made = [], 0
@@ -93,7 +85,7 @@ def make_proxies(folder: Folder, outing: Outing) -> ProxiesResult:
             try:
                 _make(folder, file)
                 made += 1
-            except UserError as error:  # Still make the others.
+            except UserError as error:
                 failed.append(f"{file.clip} ({file.path}): {error}")
         if failed:
             raise UserError(
@@ -109,16 +101,14 @@ def make_proxies(folder: Folder, outing: Outing) -> ProxiesResult:
 
 
 def thumbnail(folder: Folder, file: File) -> Path:
-    """A small picture from the middle of a clip. It doesn't need the proxy."""
     assert file.video
-    # The name of the proxy changes when the colour settings do.
     path = folder.state / "cache/thumbnails" / f"{proxy_path(folder, file).stem}.jpg"
     if path.exists():
         return path
     source = original(folder, file)
     colour.check_lut(folder, file)
     refuse_links(path)
-    width, height = fit(file.video.width, file.video.height, THUMBNAIL)
+    width, height = fit(file.video.width, file.video.height, THUMBNAIL_PIXELS)
     filters = f"zscale=w={width}:h={height},{colour.to_rgb(folder, file)},format=bgr24"
     raw = run_tool(
         "ffmpeg",
@@ -133,16 +123,15 @@ def thumbnail(folder: Folder, file: File) -> Path:
 
 
 def still(folder: Folder, file: File, at: float) -> Path:
-    """A small picture of the moment nearest to this time, from the proxy."""
     assert file.video
     proxy = ready_proxy(folder, file)
-    last = max(0, file.video.duration - 0.2)  # After the last frame is nothing.
+    last = max(0, file.video.duration - 0.2)
     at = round(min(max(0.0, at), last), 1)
     path = folder.state / "cache/thumbnails" / f"{proxy.stem}-{at}.jpg"
     if path.exists():
         return path
     refuse_links(path)
-    width, height = fit(file.video.width, file.video.height, THUMBNAIL)
+    width, height = fit(file.video.width, file.video.height, THUMBNAIL_PIXELS)
     show = ["-frames:v", "1", "-vf", f"scale={width}:{height}"]
     show += ["-pix_fmt", "bgr24", "-f", "rawvideo"]
     raw = run_tool("ffmpeg", "-ss", f"{at:.1f}", "-i", proxy, *show)
@@ -154,7 +143,6 @@ def still(folder: Folder, file: File, at: float) -> Path:
 def _save_picture(raw: bytes, width: int, height: int, path: Path) -> Path:
     picture = np.frombuffer(raw, np.uint8).reshape(height, width, 3)
     path.parent.mkdir(parents=True, exist_ok=True)
-    # In one move, because the page can ask for the same picture twice at once.
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as new:
         new.write(cv2.imencode(".jpg", picture)[1].tobytes())
     Path(new.name).replace(path)
@@ -171,7 +159,6 @@ def _options(folder: Folder, file: File) -> list[str]:
         f"zscale=w={width}:h={height}:filter=lanczos,{colour.to_rgb(folder, file)},"
         "zscale=m=709:r=limited,setsar=1,format=yuv420p"
     )
-    # Half a second between keyframes, so that jumping to any time is fast.
     encoder = h264(preset.bitrate_mbps, keyframe_every=max(1, round(fps / 2)))
     return ["-map", "0:V:0", "-an", "-vf", filters, *encoder]
 

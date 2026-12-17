@@ -1,5 +1,3 @@
-"""Print what `just mutate` needs: the new and changed functions, then the tests."""
-
 import ast
 import subprocess
 import sys
@@ -10,7 +8,6 @@ FOLDERS = ("pocketmagpie", "scripts", "tests")
 
 
 def functions(code: str) -> Iterator[tuple[str, str]]:
-    """The name of each function, or class and name of a method, and its source."""
     lines = code.splitlines()
     for node in ast.parse(code).body:
         owner = f"{node.name}." if isinstance(node, ast.ClassDef) else ""
@@ -26,7 +23,6 @@ def git(*args: str) -> str:
 
 
 def changed(base: str) -> Iterator[tuple[Path, str]]:
-    """The functions that the branch's start didn't have, so moving one is no change."""
     start = git("merge-base", base, "HEAD").strip()
     paths = git("ls-tree", "-rz", "--name-only", start, *FOLDERS).split("\0")
     old = {
@@ -43,7 +39,6 @@ def changed(base: str) -> Iterator[tuple[Path, str]]:
 
 
 def pick(base: str) -> tuple[list[str], list[str]]:
-    """mutmut's names of the functions, and pytest's of the tests."""
     found, tests = [], []
     for file, name in changed(base):
         owner, _, method = name.rpartition(".")

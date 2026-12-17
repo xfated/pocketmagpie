@@ -1,5 +1,3 @@
-"""One picture of many numbered stills: of the shots, or of any part of a clip."""
-
 import math
 from pathlib import Path
 
@@ -15,19 +13,17 @@ from pocketmagpie.render import render
 from pocketmagpie.state import Folder, State, UserError, replace_file
 from pocketmagpie.tools import run_tool
 
-SIZE = 1200  # Pixels. Claude pays for every pixel, and can't use many more.
-CAPTION = 20  # Pixels above each thumbnail.
-GAP = 4  # Pixels between the stills of a clip.
+SHEET_PIXELS = 1200  # Claude pays for every pixel, and can't use many more.
+CAPTION_PIXELS = 20
+GAP_PIXELS = 4
 
 Picture = NDArray[np.uint8]
 
 
 class FrameSheet(State):
-    """Where the stills are, their times, and what was measured in those seconds."""
-
     file: str
-    length: float  # Of the clip.
-    times: list[float]  # Of the stills, in the order of their numbers.
+    length: float
+    times: list[float]
     seconds: list[dict[str, float]]
 
 
@@ -40,7 +36,6 @@ def frame_sheet(
     end: float | None,
     count: int,
 ) -> FrameSheet:
-    """Show stills of a clip, or of a part of it, spread evenly from end to end."""
     files = {file.clip: file for file in clips(folder, outing)}
     if clip not in files:
         raise UserError(f"{clip} isn't a clip of {outing.id}. Fix: pick one of "
@@ -52,7 +47,6 @@ def frame_sheet(
     fps = proxy_fps(folder, file)
     length = min(file.video.duration, features.length)
     end = length if end is None else min(end, length)
-    # The frames that are on screen from `start` up to `end`, at least one.
     first = math.floor(start * fps + 1e-3)
     if start > end or first >= math.ceil(length * fps - 1e-3):
         raise UserError(
@@ -63,9 +57,8 @@ def frame_sheet(
     frames = np.linspace(first, last, min(count, last - first + 1)).round()
     times = [round(float(frame) / fps, 3) for frame in frames]
     width, height = file.video.width, file.video.height
-    # About as high as wide, and no still wider than a third of the sheet.
     columns = max(3, math.ceil(math.sqrt(len(times) * height / width)))
-    cell = SIZE // columns - GAP
+    cell = SHEET_PIXELS // columns - GAP_PIXELS
     box = cell, round(cell * height / width)
     # Half a frame early, so that rounding doesn't skip to the next one.
     moments = [
@@ -89,7 +82,6 @@ def frame_sheet(
 
 
 def contact_sheet(folder: Folder, outing: Outing, *, top: int, draft: bool) -> Path:
-    """Show the best shots, or the shots of the current draft in their order."""
     moments: list[tuple[Path, float, str]] = []
     if draft:
         [video, *_] = render(folder, outing, final=False).files
@@ -111,7 +103,7 @@ def contact_sheet(folder: Folder, outing: Outing, *, top: int, draft: bool) -> P
         outing_folder(folder, outing) / "sheets" / f"{'draft' if draft else 'top'}.jpg"
     )
     columns = math.ceil(math.sqrt(len(moments)))
-    side = SIZE // columns - CAPTION
+    side = SHEET_PIXELS // columns - CAPTION_PIXELS
     replace_file(path, _jpg(_sheet(moments, columns, (side, side))))
     return path
 
@@ -124,32 +116,30 @@ def _jpg(picture: Picture) -> bytes:
 def _sheet(
     moments: list[tuple[Path, float, str]], columns: int, box: tuple[int, int]
 ) -> Picture:
-    """A grid as wide as `SIZE`, with each picture in a box of this width and height."""
     width, height = box
-    cell = SIZE // columns
+    cell = SHEET_PIXELS // columns
     rows = math.ceil(len(moments) / columns)
-    sheet = np.zeros((rows * (CAPTION + height), SIZE, 3), np.uint8)
+    sheet = np.zeros((rows * (CAPTION_PIXELS + height), SHEET_PIXELS, 3), np.uint8)
     for place, (video, time, caption) in enumerate(moments):
         row, column = divmod(place, columns)
-        y, x = row * (CAPTION + height), column * cell
+        y, x = row * (CAPTION_PIXELS + height), column * cell
         cv2.putText(
             sheet,
             f"{place + 1}  {caption}",
-            (x + 4, y + CAPTION - 5),
+            (x + 4, y + CAPTION_PIXELS - 5),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.45,
             (255, 255, 255),
             1,
             cv2.LINE_AA,
         )
-        sheet[y + CAPTION : y + CAPTION + height, x : x + width] = _thumbnail(
-            video, time, box
+        sheet[y + CAPTION_PIXELS : y + CAPTION_PIXELS + height, x : x + width] = (
+            _thumbnail(video, time, box)
         )
     return sheet
 
 
 def _thumbnail(video: Path, time: float, size: tuple[int, int]) -> Picture:
-    """The picture at this time, in the middle of a black box."""
     width, height = size
     fit = f"scale={width}:{height}:force_original_aspect_ratio=decrease"
     fit += f",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
