@@ -1,10 +1,10 @@
 # Building PocketMagpie
 
 The spec lives in Linear, in the [PocketMagpie spec](https://linear.app/xfated/document/pocketmagpie-spec-4eeb8aaa265c)
-document and its numbered pages. Code lives here. For each issue, read section 1 and the
+document and its numbered pages. For each issue, read section 1 and the
 sections the issue names. To work on an issue, use the `pmag-task` skill.
 
-- Spec in Linear, code in git. Never add a spec, design doc or plan to the repo, and never
+- Never add a spec, design doc or plan to the repo, and never
   open a PR that only changes the spec: edit the Linear page instead. `README.md` holds
   setup only.
 

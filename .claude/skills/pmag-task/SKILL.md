@@ -15,7 +15,7 @@ description: The steps for building one PocketMagpie issue, from branch to merge
 6. Correct the spec pages in Linear where they no longer match, and name them in the PR.
 7. Commit. Have two fresh reviewers check a code change, one for correctness and one for
    simplicity. A change to docs or config needs only the simplicity reviewer, who also
-   checks that the text is true. Spec changes go to Linear, not to a PR. Fix what they can reproduce. Group related small
-   changes into one PR.
+   checks that the text is true. Fix what they can reproduce. Group related small changes
+   into one PR.
 8. Rebase on `main`, run the tests again, and open a PR that names the issue. It squash-merges
    when the `test` check passes. Then close the issue.
