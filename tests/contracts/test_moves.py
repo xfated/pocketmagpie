@@ -61,6 +61,7 @@ def test_a_key_lands_on_its_frame(name):
             {"at": 10 / checks.FPS, "value": value},
         ]
         view = tool.make(on, **dict(tool.settings.model_validate({setting: keys})))
+        constant = tool.make(on, **dict(tool.settings.model_validate({setting: value})))
         moved = view.pose_on_frame(10)
-        assert value in moved
+        assert moved == pytest.approx(constant.pose_on_frame(10))
         assert view.pose_on_frame(9) != moved
