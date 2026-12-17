@@ -1062,13 +1062,7 @@ def chat_(
     updated = chat.install_kit(dry_run=dry_run)
     kit = tilde(chat.installed_kit())
     if as_json:
-        _print_json(
-            {
-                "kit": kit,
-                "updated": updated,
-                "command": chat.COMMAND,
-            }
-        )
+        _print_json({"kit": kit, "updated": updated, "command": chat.COMMAND})
         return
     if dry_run:
         typer.echo(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
