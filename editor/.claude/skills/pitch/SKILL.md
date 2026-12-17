@@ -16,6 +16,7 @@ description: Two or three ideas for the video that really differ, honest about t
 ## Each pitch
 
 - One line: the idea, and its mode (craft).
+- How it opens and how it ends, and which clips carry it.
 - Which parts follow the reference, if there is one.
 - Pacing, and where it changes with the song.
 - The look, transitions and effects, by their names in the tools.

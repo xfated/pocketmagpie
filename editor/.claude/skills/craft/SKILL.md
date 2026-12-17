@@ -10,7 +10,7 @@ footage and the user's comments, and the pitch says why.
 
 ## Story
 
-- **A hook.** The first two seconds decide whether anyone keeps watching. Open on the
+- **A hook.** The first moments decide whether anyone keeps watching. Open on the
   strongest image or the most curious one, not on the first clip filmed.
 - **A shape.** Build, peak and land. Even 15 seconds has a beginning, a high point and an
   end that feels chosen.
@@ -49,13 +49,13 @@ footage and the user's comments, and the pitch says why.
 
 - One grade for the reel first, so clips feel like one place and one day (grade).
 - A change of look marks a change of part, such as night after day, or the past.
-- An effect that doesn't serve the idea makes the reel look cheaper. When unsure, leave it
-  out.
+- Ask what each effect does for the idea. One that does nothing makes the reel look
+  cheaper.
 
 ## Text and sound
 
 - Text says what the pictures can't: a name, a date, a line someone said. Keep it short and
-  on screen long enough to read twice.
+  on screen long enough to read.
 - Real sound, such as laughter, a cheer or a line of speech, often beats any effect. Lower
   the song under it.
 - A sound effect should sell a cut or a movement, not fill space.
@@ -63,6 +63,7 @@ footage and the user's comments, and the pitch says why.
 ## The modes
 
 The brief or the reference picks one, and a pitch can say why another would work better.
+The table shows how each mode usually leans, not what it must do.
 
 | | Cinematic | Creative reel | Simple and clean |
 | -- | -- | -- | -- |
