@@ -3,6 +3,7 @@ import signal
 import socket
 import subprocess
 import sys
+from importlib.metadata import version as package_version
 
 import pytest
 from typer.testing import CliRunner
@@ -311,10 +312,10 @@ def test_claude_runs_in_the_folder_and_environment_given(tmp_path, monkeypatch):
 
 def test_python_dash_m_pocketmagpie_runs_the_cli():
     result = subprocess.run(
-        [sys.executable, "-m", "pocketmagpie", "chat", "--help"],
+        [sys.executable, "-m", "pocketmagpie", "--version"],
         capture_output=True,
         text=True,
         check=False,
     )
     assert result.returncode == 0
-    assert "--port" in result.stdout
+    assert result.stdout.strip() == package_version("pocketmagpie")
