@@ -70,7 +70,7 @@ def test_loudness_has_one_value_a_second_from_real_ffmpeg(tmp_path):
         ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=2.5", str(wav)],
         check=True,
     )
-    found = loudness(wav, tmp_path)
+    found = loudness(wav, tmp_path, 2.5)
     assert len(found) == 3
     assert all(-30 < each < -10 for each in found)
 
@@ -145,6 +145,44 @@ def test_a_start_after_the_end_names_the_length(folder):
         sound_timeline(folder, "c002", 9, None, 0.5, Fake())
 
 
+def test_a_start_equal_to_the_end_is_refused(folder):
+    with pytest.raises(UserError, match="no sound from 1 to 1 s"):
+        sound_timeline(folder, "c002", 1, 1, 0.5, Fake())
+
+
+def test_a_classifier_that_hears_nothing_in_a_clip_with_sound_is_not_cached(folder):
+    class Deaf(Fake):
+        def classify(self, wav):
+            return []
+
+    with pytest.raises(UserError, match="heard nothing"):
+        sound_timeline(folder, "c002", 0, None, 0.5, Deaf())
+    assert not list((folder.state / "cache/sounds").glob("*.json"))
+
+
+def test_changing_the_groups_or_silence_level_hears_the_clip_again(folder, monkeypatch):
+    fake = Fake()
+    sound_timeline(folder, "c002", 0, None, 0.5, fake)
+    monkeypatch.setattr(timeline, "SILENCE_LUFS", -60)
+    sound_timeline(folder, "c002", 0, None, 0.5, fake)
+    monkeypatch.setitem(timeline.GROUPS, "music", ("music", "singing"))
+    sound_timeline(folder, "c002", 0, None, 0.5, fake)
+    assert fake.calls == 3
+
+
+def test_a_clip_says_whether_it_has_a_sound_track(folder):
+    assert not sound_timeline(folder, "c001", 0, None, 0.5, Fake()).has_sound
+    assert sound_timeline(folder, "c002", 0, None, 0.5, Fake()).has_sound
+
+
+def test_plain_output_says_when_there_is_no_sound_track(folder, monkeypatch):
+    monkeypatch.setitem(timeline.CLASSIFIERS, "fake", lambda: Fake())
+    Config(active_folder=folder.root, sound_classifier="fake").save(config_path())
+    result = CliRunner().invoke(app, ["sound-timeline", "c001"])
+    assert "No sound track." in result.stdout
+    assert "Loudness" not in result.stdout
+
+
 def test_the_apple_classifier_needs_a_mac(monkeypatch):
     monkeypatch.setattr(timeline.sys, "platform", "linux")
     with pytest.raises(UserError, match="need a Mac"):
@@ -152,12 +190,12 @@ def test_the_apple_classifier_needs_a_mac(monkeypatch):
 
 
 def test_cli_json_shape_and_min_confidence_option(folder, monkeypatch):
-    monkeypatch.setitem(timeline.CLASSIFIERS, "fake", lambda settings: Fake())
+    monkeypatch.setitem(timeline.CLASSIFIERS, "fake", lambda: Fake())
     Config(active_folder=folder.root, sound_classifier="fake").save(config_path())
     shown = pmag("sound-timeline", "c002")
     assert set(shown) == {
         *("clip", "length", "start", "end", "classifier", "min_confidence"),
-        *("heard", "loudness", "events"),
+        *("has_sound", "heard", "loudness", "events"),
     }
     assert shown["min_confidence"] == 0.5
     assert [e["label"] for e in shown["events"]] == ["laughter", "music"]

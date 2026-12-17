@@ -1362,6 +1362,9 @@ def sound_timeline_(
     if as_json:
         _print_json(found.model_dump(mode="json"))
         return
+    if not found.has_sound:
+        typer.echo("No sound track.")
+        return
     for each in found.events:
         typer.echo(f"{each.start:g}-{each.end:g} s  {each.label}  {each.peak:.2f}")
     levels = " ".join("-" if x is None else f"{x:g}" for x in found.loudness)
