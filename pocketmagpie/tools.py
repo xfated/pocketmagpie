@@ -196,10 +196,20 @@ def node_version(node: Path) -> tuple[int, int]:
 
 
 def run_program(
-    command: list[str | Path], *, env: dict[str, str], cwd: Path, timeout: float
+    command: list[str | Path],
+    *,
+    env: dict[str, str],
+    cwd: Path,
+    timeout: float,
+    what: str,
+    failure: str,
+    exempt_launcher: str | None = None,
+    online: bool = False,
 ) -> None:
-    # Nothing may leave this Mac, so any connection to another machine stops the engine.
-    # The launcher's own `npm exec` reaches the package registry once at the start, so it is not watched.
+    # Nothing may leave this Mac, so any connection to another machine stops the program.
+    # `online` is only for downloading a model that was asked for.
+    # A launcher such as `npm exec` may reach a package registry once at the start, so
+    # a program that starts with `exempt_launcher` is not watched.
     log = cwd / "log.txt"
     with log.open("w") as out:
         process = subprocess.Popen(
@@ -208,21 +218,28 @@ def run_program(
         started = time.monotonic()
         try:
             while process.poll() is None:
-                if remote := _remote(process.pid):
+                if not online and (remote := _remote(process.pid, exempt_launcher)):
                     raise UserError(
-                        f"The text layer opened a connection to {', '.join(remote)}, so "
+                        f"The {what} opened a connection to {', '.join(remote)}, so "
                         "it was stopped. Nothing may leave this Mac."
                     )
                 if time.monotonic() - started > timeout:
-                    raise UserError(f"The text layer took more than {timeout:.0f} s.")
+                    raise UserError(f"The {what} took more than {timeout:.0f} s.")
                 time.sleep(LOOK_EVERY_SECONDS)
         except BaseException:
             _stop(process)
             raise
     if process.returncode:
-        raise UserError(
-            f"The text layer could not be drawn: {log.read_text()[-400:].strip()}"
-        )
+        raise UserError(f"The {what} {failure}: {_without_folder(log, cwd)}")
+
+
+def _without_folder(log: Path, cwd: Path) -> str:
+    text = log.read_text()
+    for parent in cwd.parents:
+        if parent.name == ".pocketmagpie":
+            for root in {parent.parent, parent.parent.resolve()}:
+                text = text.replace(str(root), "<folder>")
+    return text[-400:].strip()
 
 
 def _below(root: int) -> dict[int, str]:
@@ -254,9 +271,11 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
     process.wait()
 
 
-def _remote(root: int) -> list[str]:
+def _remote(root: int, exempt_launcher: str | None = None) -> list[str]:
     below = {
-        p for p, command in _below(root).items() if not command.startswith("npm exec ")
+        p
+        for p, command in _below(root).items()
+        if not (exempt_launcher and command.startswith(exempt_launcher))
     }
     if not below:
         return []

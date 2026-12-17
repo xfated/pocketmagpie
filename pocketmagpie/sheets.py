@@ -1,5 +1,6 @@
 import math
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -124,14 +125,26 @@ def scene_sheet(folder: Folder, clip: str) -> SceneSheet:
     )
 
 
-def draft_sheet(
-    folder: Folder, *, start: float, end: float | None, count: int
-) -> FrameSheet:
+class DraftVideo(NamedTuple):
+    video: Path
+    size: PlannedSize
+    fps: float
+    length: Seconds
+
+
+def newest_draft(folder: Folder) -> DraftVideo:
     [video, *_] = render(folder, final=False).files
     [size, *_] = planned_sizes(folder, final=False)
     fps = presets(folder).formats[size.format].fps
     cut = load_revision(folder)
     total = round(sum(clip.length for clip in cut.clips) * fps) / fps
+    return DraftVideo(Path(video), size, fps, total)
+
+
+def draft_sheet(
+    folder: Folder, *, start: float, end: float | None, count: int
+) -> FrameSheet:
+    video, size, fps, total = newest_draft(folder)
     end = total if end is None else min(end, total)
     first, last = math.floor(start * fps + 1e-3), math.ceil(end * fps - 1e-3) - 1
     if start > end or first > last:
@@ -143,7 +156,7 @@ def draft_sheet(
     times = [round(float(frame) / fps, 3) for frame in frames]
     columns, box = _grid(len(times), size.width, size.height)
     moments = [
-        (Path(video), max(0, (frame - 0.5) / fps), f"{time:.2f}s")
+        (video, max(0, (frame - 0.5) / fps), f"{time:.2f}s")
         for frame, time in zip(frames, times, strict=True)
     ]
     path = (
