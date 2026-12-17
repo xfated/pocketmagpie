@@ -35,7 +35,8 @@ from pocketmagpie.assemble import (
     load_revision,
     reel_starts,
 )
-from pocketmagpie.cli import parse_changes
+from pocketmagpie.cli import logged, parse_changes
+from pocketmagpie.comments import add_comment, comments, reopen_comment
 from pocketmagpie.machines import answer as answer_request
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
 from pocketmagpie.project import project_folder, project_settings
@@ -151,6 +152,8 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/reveal", VideoName, _reveal),
             _post("/api/stop", InFolder, _stop),
             Route("/api/review", _review),
+            _post("/api/comment", NewComment, _comment),
+            _post("/api/reopen", Reopen, _reopen),
             Route("/api/details", _details),
             _post("/api/set-folder", FolderChanges, _set_folder),
             _post("/api/set", Changes, _set_project),
@@ -282,11 +285,15 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
     newest = next((v for v in drafts if v.current), drafts[0] if drafts else None)
     shown = next((v for v in drafts if v.name == wanted), newest)
     jobs = pipeline.status(folder).jobs
-    timeline, broken = None, {}
+    errors, timeline, remarks = [], None, []
     try:
         timeline = shown and _timeline(folder, shown)
     except (UserError, OSError, ValidationError) as error:
-        broken = {"error": str(error)}
+        errors.append(str(error))
+    try:
+        remarks = [each.model_dump(mode="json") for each in comments(folder)]
+    except (UserError, OSError, ValidationError) as error:
+        errors.append(str(error))
     return {
         "jobs": [j.model_dump(mode="json") for j in jobs],
         "clips": progress(folder).model_dump(),
@@ -295,7 +302,8 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         "shown": shown and shown.name,
         "newest": newest and newest.name,
         "timeline": timeline,
-        **broken,
+        "comments": remarks,
+        **({"error": " ".join(errors)} if errors else {}),
     }
 
 
@@ -541,6 +549,42 @@ def _restore(asked: Restore) -> dict[str, Any]:
     to = [str(asked.revision), "--alternative", asked.alternative]
     with recorded(shlex.join(["edit", "restore", *to])):
         edit.restore(folder, asked.revision, asked.alternative)
+    return {}
+
+
+class NewComment(InFolder):
+    text: str
+    start: float
+    end: float | None
+    alternative: str
+    revision: int
+
+
+def _comment(asked: NewComment) -> dict[str, Any]:
+    folder = asked.open()
+    part = [] if asked.end is None else ["--to", str(asked.end)]
+    of = ["--revision", str(asked.revision), "--alternative", asked.alternative]
+    words = ["comment", "--at", str(asked.start), *part, *of, "--", asked.text]
+    with recorded(logged(words)):
+        add_comment(
+            folder,
+            asked.text,
+            asked.start,
+            asked.end,
+            asked.revision,
+            asked.alternative,
+        )
+    return {}
+
+
+class Reopen(InFolder):
+    id: int
+
+
+def _reopen(asked: Reopen) -> dict[str, Any]:
+    folder = asked.open()
+    with recorded(logged(["comments", "--reopen", str(asked.id)])):
+        reopen_comment(folder, asked.id)
     return {}
 
 

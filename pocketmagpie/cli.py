@@ -20,6 +20,13 @@ from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
+from pocketmagpie.comments import (
+    add_comment,
+    comments,
+    describe,
+    finish_comment,
+    reopen_comment,
+)
 from pocketmagpie.machines import answer
 from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
@@ -92,10 +99,21 @@ _KNOWN = {
     "--formats",
     "--song",
     "--avoid",
+    "comment",
+    "comments",
+    "--at",
+    "--to",
+    "--revision",
+    "--alternative",
+    "--done",
+    "--reopen",
+    "--note",
 }
 
-_PRIVATE = {"notes", "brief", "moments", "pitch"}
+_PRIVATE = {"notes", "brief", "moments", "pitch", "comment", "comments"}
+_NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
 _TAKES_TEXT = {
+    "--note",
     "--why",
     "--tags",
     "--tag",
@@ -128,6 +146,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
         if (
             (arg in _KNOWN and previous not in _TAKES_TEXT)
             or re.fullmatch(r"[cm]\d+", arg)
+            or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
             or (
                 re.fullmatch(r"\d+", arg)
                 and before == "pitch"
@@ -138,6 +157,11 @@ def _logged(args: list[str], commands: list[str]) -> str:
         elif "<text>" not in kept:
             kept.append("<text>")
     return shlex.join(kept).replace("'<text>'", "<text>")
+
+
+def logged(args: list[str]) -> str:
+    root = typer.main.get_command(app)
+    return _logged(args, list(root.commands))  # type: ignore[attr-defined]
 
 
 def _usage(args: list[str]) -> str:
@@ -152,6 +176,11 @@ def _usage(args: list[str]) -> str:
         return (
             "That isn't `brief` or `brief set --<field> <text>`. Fix: quote the text, "
             "and put = between a field and text that starts with -"
+        )
+    if group in {"comment", "comments"}:
+        return (
+            "That isn't `comment <text> --at <seconds>` or `comments`. "
+            "Fix: quote the text, and put -- before text that starts with -"
         )
     if group == "pitch":
         return "That isn't a pitch command. Fix: pmag pitch --help, and quote the JSON"
@@ -1683,6 +1712,74 @@ def send_a_pitch_back(
         _print_json({"id": made.id, "state": made.state})
     else:
         typer.echo(f"Pitch {made.id} is sent back.")
+
+
+@app.command("comment")
+def comment_(
+    words: Annotated[str, typer.Argument(help="1 to 1,000 characters.")],
+    at: Annotated[float, typer.Option(help="Seconds of the reel.")],
+    to: Annotated[float | None, typer.Option(help="The end, for a part.")] = None,
+    revision: Annotated[
+        int | None, typer.Option(help="Of the draft. Otherwise the current one.")
+    ] = None,
+    alternative: Annotated[str | None, typer.Option(help="Of that revision.")] = None,
+    as_json: Json = False,
+) -> None:
+    """Leave a comment at a moment, or on a part, of a draft.
+
+    A text that starts with `-` goes after `--`.
+    """
+    folder = active_folder()
+    made = add_comment(folder, words, at, to, revision, alternative)
+    if as_json:
+        _print_json(describe(folder, made))
+    else:
+        typer.echo(f"Comment {made.id} is saved.")
+
+
+@app.command("comments")
+def comments_(
+    done: Annotated[int | None, typer.Option(help="Mark this one as done.")] = None,
+    note: Annotated[
+        str, typer.Option(help="With --done: what changed, in 1 to 1,000 characters.")
+    ] = "",
+    reopen: Annotated[int | None, typer.Option(help="Open this one again.")] = None,
+    as_json: Json = False,
+) -> None:
+    """List the comments on the drafts, the open ones first.
+
+    Each has the clips that it is about, with the second of each clip on screen at its
+    start. They are for the revision that was watched.
+    """
+    folder = active_folder()
+    if done is not None and reopen is not None:
+        raise UserError("Choose one. Fix: use --done or --reopen, not both")
+    if note and done is None:
+        raise UserError("A note goes with --done. Fix: add --done <number>")
+    if done is not None:
+        if not note:
+            raise UserError('Say what changed. Fix: add --note "..."')
+        finish_comment(folder, done, note)
+    if reopen is not None:
+        reopen_comment(folder, reopen)
+    found = sorted(comments(folder), key=lambda each: each.done is not None)
+    shown = [describe(folder, each) for each in found]
+    if as_json:
+        _print_json({"comments": shown})
+        return
+    for each in shown:
+        end = "" if each["end"] is None else f" to {each['end']:.1f}"
+        slots = ", ".join(str(clip["slot"]) for clip in each["clips"])
+        place = f", slot {slots}" if slots else ""
+        typer.echo(
+            f"{each['id']} ({'done' if each['done'] else 'open'}) at "
+            f"{each['start']:.1f}{end} s of revision {each['revision']}"
+            f"{each['alternative']}{place}: {each['text']}"
+        )
+        if each["done"]:
+            typer.echo(f"  Done: {each['done']['note']}")
+    if not shown:
+        typer.echo("No comments.")
 
 
 @models.command()

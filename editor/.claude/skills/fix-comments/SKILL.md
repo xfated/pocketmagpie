@@ -7,10 +7,16 @@ description: Turn the user's comments on a draft into changes, and say what chan
 
 ## For each comment
 
-1. Find the moment. `pmag build` prints the edit, and `pmag build '<that edit>' --dry-run --json`
-   gives the `cuts` in seconds, so you can tell which shot plays at the user's time.
-2. If the comment isn't clear from the edit, look at a frame sheet of the draft around it.
-3. Make the smallest change that answers it:
+1. Start from `pmag comments --json`, open ones first. A comment can also come in the chat:
+   save it with `pmag comment "<words>" --at <seconds>` so that it is listed, and use its
+   `clips`. Add `--revision <number>` (and `--alternative <letter>` if it isn't the current
+   alternative) for the draft that the user watched, which the user's words say;
+   without them it is the current revision.
+2. `clips` says where it is: the place (`slot`) and `second` of that clip on screen, for the
+   revision that was watched. The edit may have changed since, so check it against the
+   current one: `pmag build` prints the edit. The text says what the user wants of the video.
+3. If the comment isn't clear from the edit, look at a frame sheet of the draft around it.
+4. Make the smallest change that answers it:
    - another shot: `pmag edit swap <number> <shot>`;
    - longer or shorter: `pmag edit trim <number> --out <change>`;
    - order: `pmag edit move <number> --to <number>`;
@@ -20,7 +26,9 @@ description: Turn the user's comments on a draft into changes, and say what chan
    - transitions, effects and sounds: `pmag build` with the whole `clips`, `effects` or
      `sounds` list, changed. A list replaces the old one, so a list of one shot makes a
      one-shot reel.
-4. Say in one line what changed, such as "At 0:12, shot 4 ends a beat earlier."
+5. After the fix, `pmag comments --done <number> --note "<one line on what changed>"`.
+   Mark done only what really changed. Then say in one line what changed, such as "At 0:12,
+   shot 4 ends a beat earlier."
 
 ## Rules
 

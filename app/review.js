@@ -1,9 +1,12 @@
-import { $, ask, draw, el, time } from "./common.js";
+import { $, ask, draw, el, shownFolder, time } from "./common.js";
 import { exportFinal, work } from "./reel.js";
 
 const video = $("draft");
 let now = null;
 let wanted = null;
+let part = null;
+let drafts = [];
+let newest = null;
 
 export async function refresh() {
   const asked = location.hash;
@@ -20,7 +23,9 @@ export async function refresh() {
     video.load();
     return true;
   }
-  const { drafts, shown, jobs, clips, ours } = found;
+  const { shown, jobs, clips, ours } = found;
+  drafts = found.drafts;
+  newest = found.newest;
   show(shown);
   const current = drafts.find(({ name }) => name === shown).current;
   draw($("draft-work"), [jobs, clips, ours, current], () => [
@@ -30,6 +35,7 @@ export async function refresh() {
   $("export").hidden = !current;
   draw($("clips"), now.clips, () => now.clips.map(card));
   draw($("song"), now.song, () => (now.song ? [bands(now.song), wave(now.song)] : []));
+  draw($("comments"), found.comments, () => found.comments.map(remark));
   follow();
   return true;
 }
@@ -61,9 +67,12 @@ function empty({ error, shown, clips }) {
   return [el("p", { className: "card" }, "There is no draft yet. ", why)];
 }
 
+const made = (name) => `/made/${encodeURIComponent(name)}`;
+
 function show(name) {
-  const source = `/made/${encodeURIComponent(name)}`;
+  const source = made(name);
   if (video.getAttribute("src") === source) return;
+  choose(null);
   const { currentTime, paused } = video;
   video.src = source;
   video.currentTime = currentTime;
@@ -78,7 +87,7 @@ const wide = (part, length) => {
 function card(clip) {
   const onclick = ({ detail }) => detail || seek(clip.start);
   const src = `/still/${clip.file}?at=${(clip.in + clip.out) / 2}`;
-  const shown = el("button", { onclick, ariaLabel: `Clip ${clip.slot}, ${clip.shot}` }, el("img", { src, alt: "" }));
+  const shown = el("button", { onclick, ariaLabel: `Clip ${clip.slot}, ${clip.shot}` }, el("img", { src, alt: "", draggable: false }));
   return wide(el("li", {}, shown), clip.length);
 }
 
@@ -103,13 +112,64 @@ function wave({ peaks, peaks_per_second: rate, beats, downbeats }) {
   );
 }
 
+const seconds = (at) => `${at.toFixed(1)} s`;
+
+const moment = () => part ?? [Math.min(video.currentTime, now.length), null];
+
+function choose(chosen) {
+  part = chosen;
+  $("part").hidden = !part;
+  if (!part) return;
+  const [start, end] = part;
+  $("part").style.left = `${(100 * start) / now.length}%`;
+  $("part").style.width = `${(100 * (end - start)) / now.length}%`;
+}
+
+function remark({ id, start, end, revision, alternative, text, done }) {
+  const about = end === null ? seconds(start) : `${seconds(start)} to ${seconds(end)}`;
+  const go = () => {
+    const draft = drafts.find((each) => each.revision === revision && each.alternative === alternative);
+    if (draft) {
+      wanted = draft.name === newest ? null : draft.name;
+      show(draft.name);
+    }
+    video.pause();
+    video.currentTime = start;
+    refresh();
+  };
+  const reopen = () => ask("/api/reopen", { folder: shownFolder(), id }).then(refresh);
+  return el(
+    "li",
+    { className: done ? "done" : "" },
+    el("button", { className: "link", onclick: go }, about),
+    el("span", { className: "quiet" }, `Revision ${revision}${alternative === "a" ? "" : alternative}`),
+    el("span", { className: "words" }, text),
+    done ? el("span", { className: "quiet" }, `Done: ${done.note}`) : el("b", {}, "Open"),
+    done && el("button", { onclick: reopen }, "Open again"),
+  );
+}
+
+async function comment(event) {
+  event.preventDefault();
+  const draft = drafts.find(({ name }) => video.getAttribute("src") === made(name));
+  if (!draft) return;
+  const [start, end] = moment();
+  const about = { text: $("words").value, start, end, alternative: draft.alternative, revision: draft.revision };
+  if (!(await ask("/api/comment", { folder: shownFolder(), ...about }))) return;
+  $("comment").reset();
+  choose(null);
+  $("words").blur();
+  refresh();
+}
+
 function follow() {
   if (!now) return;
   const at = Math.min(video.currentTime, now.length);
   const clip = now.clips.findLast(({ start }) => start <= at + 1e-3) ?? now.clips[0];
   $("playhead").style.left = `${(100 * at) / now.length}%`;
   $("clock").textContent = `${at.toFixed(1)} / ${now.length.toFixed(1)} s`;
-  [...$("clips").children].forEach((part, n) => part.classList.toggle("here", now.clips[n] === clip));
+  $("moment").textContent = part ? `From ${seconds(part[0])} to ${seconds(part[1])}` : `At ${seconds(at)}`;
+  [...$("clips").children].forEach((item, n) => item.classList.toggle("here", now.clips[n] === clip));
   draw($("clip"), clip, () => facts(clip));
 }
 
@@ -159,13 +219,38 @@ document.addEventListener("keydown", (event) => {
   const { key, target, ctrlKey, metaKey, altKey } = event;
   if ($("review").hidden || !now || ctrlKey || metaKey || altKey) return;
   if (target.closest("input, select, textarea, dialog")) return;
-  const act = { " ": toggle, ArrowLeft: () => step(-1), ArrowRight: () => step(1) }[key];
+  const write = () => {
+    video.pause();
+    $("words").focus();
+  };
+  const act = { " ": toggle, ArrowLeft: () => step(-1), ArrowRight: () => step(1), c: write, C: write }[key];
   if (!act) return;
   event.preventDefault(); // Space would also press the button that has the focus.
   act();
 });
-$("timeline").addEventListener("click", ({ detail, clientX }) => {
-  if (!detail) return;
+const at = (x) => {
   const { left, width } = $("timeline").getBoundingClientRect();
-  seek(((clientX - left) / width) * now.length);
+  return Math.max(0, Math.min(((x - left) / width) * now.length, now.length));
+};
+let pressed = null;
+$("timeline").addEventListener("pointerdown", ({ clientX, button }) => {
+  if (button === 0) pressed = clientX;
 });
+window.addEventListener("pointercancel", () => (pressed = null));
+window.addEventListener("pointerup", ({ clientX }) => {
+  if (pressed === null || !now) return;
+  const from = pressed;
+  pressed = null;
+  if (Math.abs(clientX - from) < 5) {
+    choose(null);
+    seek(at(clientX));
+    return;
+  }
+  const chosen = [at(from), at(clientX)].sort((a, b) => a - b);
+  video.pause();
+  seek(chosen[0]);
+  choose(chosen);
+  follow();
+  $("words").focus();
+});
+$("comment").addEventListener("submit", comment);
