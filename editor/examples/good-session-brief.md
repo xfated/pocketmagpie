@@ -53,8 +53,9 @@ the cake and candles, hands and table details in warm light, Mia's face close. I
 `pmag song song.m4a --json`, `pmag notes list --json` and `pmag contact-sheet --top 20`.
 Twelve clips have no note, so it starts three clip-reader runs on haiku, one for each four
 clips from `c001` to `c012`; each saves a note and timed moments for its clips. Clip `c021` is
-four minutes long, so it checks that one itself, in parts with
-`pmag frames c021 --start 0 --end 60 --count 12` and so on, and keeps one note and two moments:
+four minutes long, so it checks that one itself.
+It reads it in parts with `pmag frames c021 --start 0 --end 60 --count 12` and so on, and
+keeps one note and two moments:
 
 ```
 pmag notes set c021 "Long handheld clip in a dim room, warm light. 0-70 s guests talk at the

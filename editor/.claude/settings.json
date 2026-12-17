@@ -9,6 +9,7 @@
       "Agent(Explore)",
       "Agent(Plan)",
       "Agent(fork)",
+      "Agent(claude)",
       "Edit",
       "Write",
       "NotebookEdit",

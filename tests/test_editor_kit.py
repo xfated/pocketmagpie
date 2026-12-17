@@ -33,15 +33,23 @@ def front_matter_keys(text: str) -> dict[str, str]:
     return dict(re.findall(r"^(\w+):[ ]*(.*)$", block, re.MULTILINE))
 
 
-@pytest.mark.parametrize("agent", sorted(AGENTS.glob("*.md")) or [None])
+def test_the_kit_has_a_subagent():
+    assert list(AGENTS.glob("*.md"))
+
+
+@pytest.mark.parametrize(
+    "agent", sorted(AGENTS.glob("*.md")), ids=lambda path: path.stem
+)
 def test_each_subagent_keeps_the_kit_limits(agent):
-    assert agent, "the kit needs at least one subagent"
     keys = front_matter_keys(agent.read_text())
-    assert keys["name"] == agent.stem
-    assert "Use " in keys["description"]
-    assert set(keys) <= {"name", "description", "tools", "model", "skills", "maxTurns"}
-    assert {tool.strip() for tool in keys["tools"].split(",")} <= {"Bash", "Read"}
-    assert keys["model"] == "inherit"
+    assert keys.get("name") == agent.stem
+    assert "Use " in keys.get("description", "")
+    assert set(keys) <= {"name", "description", "tools", "model", "maxTurns"}
+    assert {tool.strip() for tool in keys.get("tools", "").split(",")} <= {
+        "Bash",
+        "Read",
+    }
+    assert keys.get("model") == "inherit"
     assert agent.stem in (SKILLS / "study-clips/SKILL.md").read_text()
 
 
@@ -54,6 +62,7 @@ def test_the_session_can_start_only_the_kit_subagents():
         "Agent(Explore)",
         "Agent(Plan)",
         "Agent(fork)",
+        "Agent(claude)",
     } <= set(permissions["deny"])
     assert permissions["allow"] == ["Bash(pmag *)"]
 
