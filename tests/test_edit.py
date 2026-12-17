@@ -803,3 +803,55 @@ def test_a_shot_can_start_where_a_moment_starts(folder):
         assert problem in result.stderr
         assert "Secretword" not in result.stderr
         assert now(folder) == before
+
+
+@pytest.mark.parametrize(
+    ("command", "said"),
+    [
+        (["swap", 2, "d1"], "Swapped clip 2 for d1."),
+        (["move", 2, "--to", 4], "Moved clip 2 to place 4."),
+        (["trim", 1, "--in", "+0.5"], "Trimmed clip 1."),
+        (["pace", "low", "1 bar"], "Cut the low energy parts every 1 bar."),
+        (["hero", "d1"], "Made d1 a hero shot."),
+        (["look", "warm_film"], "Changed the look to warm_film."),
+        (["look", "null"], "Took the look away."),
+        (["speed", 1, 2], "Set clip 1 to 2x."),
+        (["crop", 1, "--format", "square"], "Changed the square crop of clip 1."),
+        (["pin", 2], "Pinned clip 2."),
+        (["unpin", 1], "Let go of clip 1."),
+        (["pick", "a"], "Switched to alternative a."),
+        (["undo"], "Went back one revision."),
+        (["redo"], "Went forward one revision."),
+        (["restore", 1], "Went back to revision 1."),
+    ],
+)
+def test_each_edit_says_what_it_changed(folder, command, said):
+    pmag("edit swap", 3, "c1")
+    if command == ["redo"]:
+        pmag("edit undo")
+    result = pmag(f"edit {command[0]}", *command[1:])
+    assert result.exit_code == 0, result.stderr
+    assert f"{said} Now at a, revision " in result.stdout
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["song", "nope.mp3"],
+        ["set-folder", "x=1"],
+        ["comment", "hi", "--at", "999"],
+        ["moments", "add", "c001", "hi", "--start", "1", "--end", "0", "--tags", "a"],
+        ["edit", "restore", "99"],
+        ["build", '{"clips": []}'],
+    ],
+)
+def test_a_refusal_always_gives_a_fix(folder, args):
+    result = pmag(args[0], *args[1:])
+    assert result.exit_code == 1
+    assert "Fix:" in result.stderr
+
+
+def test_a_command_that_looks_for_the_folder_twice_names_it_once(folder):
+    result = pmag("edit hero", "d1", "--dry-run")
+    assert result.exit_code == 0, result.stderr
+    assert result.stdout.count("Folder:") == 1

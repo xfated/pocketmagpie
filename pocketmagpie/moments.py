@@ -67,7 +67,8 @@ def add_moment(
     start, end = round(start, 3), round(end, 3)
     if not 0 <= start < end <= duration:
         raise UserError(
-            f"A moment is between 0 and {duration:.2f} s, and starts before it ends."
+            f"A moment is between 0 and {duration:.2f} s, and starts before it ends. "
+            "Fix: change --start and --end"
         )
     kept_tags = _tags(tags)
     kept_text = checked_text(text, MOMENT_LENGTH, "A moment", minimum=1)

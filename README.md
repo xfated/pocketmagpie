@@ -107,6 +107,10 @@ pmag open ~/Movies/"The ridge"
 pmag make-reel --song ~/Music/song.mp3 --vibe upbeat --length 30 --formats reels_vertical,square
 ```
 
+`pmag open` says which folder it works on, how many videos the last scan found, and what
+to run next. `pmag active` shows that folder again with the settings in use, and every other
+command starts with a `Folder:` line, so you can check each time that it works on the right one.
+
 `make-reel` runs every step for you: it makes small playable copies of your clips, finds
 their best moments, studies the song, cuts the reel and renders a draft of each format.
 
@@ -259,6 +263,7 @@ on that model. They have the same limits.
 | Command | What it does |
 | --- | --- |
 | `pmag open <folder>` | Choose the folder to work on |
+| `pmag active` | Show the folder and the settings in use |
 | `pmag status` | Show each step and the next command to run |
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
 | `pmag app` | Open the app in Chrome |

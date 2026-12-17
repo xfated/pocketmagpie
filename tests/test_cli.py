@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import models
 from pocketmagpie.cli import app
+from pocketmagpie.state import active_folder, activities
 
 ROOT = Path(__file__).parents[1]
 
@@ -134,3 +135,126 @@ def test_claude_can_not_choose_a_folder_or_mark_a_tool_built(tmp_path, monkeypat
 
 def test_completion_is_not_offered():
     assert "--install-completion" not in CliRunner().invoke(app, ["--help"]).stdout
+
+
+def run(*args):
+    return CliRunner().invoke(app, [*map(str, args)])
+
+
+def test_a_word_that_is_not_a_command_says_so_and_how_to_go_on(tmp_path):
+    result = run("zzzz")
+    assert result.exit_code == 1
+    assert "'zzzz' isn't a pmag command. Fix: pmag --help" in result.stderr
+    assert "notes" not in result.stderr
+    assert "Usage:" not in result.stderr
+
+
+def test_a_folder_that_is_not_a_command_is_offered_to_open(tmp_path):
+    result = run(tmp_path)
+    assert f"Fix: pmag open {tmp_path}" in result.stderr
+    assert "notes" not in result.stderr
+
+
+def test_a_word_close_to_a_command_gets_the_suggestion():
+    assert "Did you mean 'status'?" in run("statuss").stderr
+
+
+def test_a_word_that_is_not_an_option_says_so():
+    result = run("--bogus")
+    assert result.exit_code == 1
+    assert "'--bogus' isn't a pmag option. Fix: pmag --help" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("args", "sentence"),
+    [
+        (["open"], "Missing argument 'path'"),
+        (["edit", "trim"], "Missing argument 'clip'"),
+        (["frames", "c1", "--count", "x"], "valid integer"),
+        (["edit", "undo", "extra"], "unexpected extra argument"),
+    ],
+)
+def test_wrong_input_is_one_line_with_a_fix(args, sentence):
+    result = run(*args)
+    assert result.exit_code == 1
+    assert sentence in result.stderr
+    assert f"Fix: pmag {' '.join(args[:1])}" in result.stderr
+    assert len(result.stderr.strip().splitlines()) == 1
+
+
+def test_a_word_that_is_not_a_command_is_still_not_logged(tmp_path):
+    run("open", tmp_path)
+    run("secretword", "moresecret")
+    lines = (tmp_path / ".pocketmagpie/activity.jsonl").read_text()
+    assert "secretword" not in lines
+    assert "moresecret" not in lines
+    assert "<text>" in lines
+
+
+def test_a_group_usage_is_given_only_when_that_group_was_typed():
+    assert "That isn't `moments [list]`" in run("moments", "add", "c1").stderr
+    assert "moments" not in run("zzzz").stderr
+
+
+@pytest.fixture
+def opened(tmp_path):
+    (tmp_path / "Trip").mkdir()
+    run("open", tmp_path / "Trip")
+
+
+@pytest.mark.parametrize(
+    ("command", "said"),
+    [
+        (["sounds"], "No sounds yet. Fix: pmag sounds add <file>"),
+        (["pictures"], "No pictures yet. Fix: pmag pictures add <file>"),
+        (["moments"], "No moments yet. Fix: pmag moments add"),
+        (["pitch"], "No pitches yet. Fix: pmag pitch add"),
+    ],
+)
+def test_an_empty_list_says_so_and_how_to_fill_it(opened, command, said):
+    assert said in run(*command).stdout
+
+
+def test_set_and_set_folder_say_what_they_changed(opened):
+    assert "Changed length=20." in run("set", "length=20").stdout
+    assert "Would change length=30." in run("set", "length=30", "--dry-run").stdout
+    assert (
+        "Changed colour_profiles.cam=dlog."
+        in run("set-folder", "colour_profiles.cam=dlog").stdout
+    )
+    assert "Changed" not in run("set").stdout
+
+
+def test_a_wrong_command_in_a_group_names_the_group(opened):
+    assert (
+        "No such command 'bogus'. Fix: pmag luts --help" in run("luts", "bogus").stderr
+    )
+
+
+def test_the_word_after_two_dashes_is_the_one_named():
+    assert "'zzzz' isn't a pmag command" in run("--", "zzzz").stderr
+
+
+def test_nothing_after_two_dashes_is_not_the_current_folder():
+    result = run("--")
+    assert "Fix: pmag --help" in result.stderr
+    assert "open" not in result.stderr
+
+
+def test_a_name_too_long_for_the_disk_is_not_a_folder():
+    assert "Fix: pmag --help" in run("a" * 5000).stderr
+
+
+def test_a_command_that_could_not_be_used_is_logged_without_what_was_typed(opened):
+    run("secretword")
+    run("edit", "undo", "extra")
+    run("notes", "secretword")
+    done = [each.result for each in activities(active_folder())]
+    assert done[-3:] == [
+        "Misuse: That isn't a pmag command.",
+        "Misuse: Got unexpected extra argument(s) (extra). Fix: pmag edit undo --help",
+        (
+            "Misuse: That isn't `notes [list]` or `notes set <clip> <text>`. "
+            "Fix: quote the text, and put -- before text that starts with -"
+        ),
+    ]

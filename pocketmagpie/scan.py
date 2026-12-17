@@ -80,6 +80,14 @@ def library(folder: Folder) -> Library:
     return Library.load(path) if path.exists() else Library(files=[])
 
 
+def scanned_videos(folder: Folder) -> int | None:
+    if not (folder.state / "library.json").exists():
+        return None
+    return sum(
+        file.kind == "video" and not file.missing for file in library(folder).files
+    )
+
+
 def scan_step(folder: Folder) -> Step:
     def inputs() -> dict[str, str]:
         files = []

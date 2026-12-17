@@ -136,7 +136,9 @@ def song_step(folder: Folder) -> Step:
 def add_song(folder: Folder, source: Path) -> None:
     source = source.expanduser().resolve()
     if not source.is_file():
-        raise UserError(f"{source} is not a file.")
+        raise UserError(
+            f"{source} is not a file. Fix: give an audio file, or a video with sound"
+        )
     show = ["-select_streams", "a", "-of", "json", "-show_entries"]
     show += ["stream=codec_name,channels:stream_disposition=default:format=duration"]
     probed = json.loads(run_tool("ffprobe", *show, source))

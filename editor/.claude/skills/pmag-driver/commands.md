@@ -11,7 +11,7 @@ Choose the folder of videos to work on. Only a person can do this.
 
 ### pmag active
 
-Print the folder you are working on.
+Show the folder you are working on, and the settings in use.
 
 - `--json` (bool): Print a short JSON result.
 

@@ -133,7 +133,7 @@ def test_text_that_cannot_be_parsed_is_not_logged(folder):
     ):
         result = pmag(*args)
         assert result.exit_code == 1
-        assert "Fix:" in result.stderr
+        assert "Fix:" in result.stderr or "Did you mean" in result.stderr
         assert "Cliffs" not in result.stderr
         assert "33.8" not in result.stderr
     logged = activities(folder)
@@ -185,7 +185,7 @@ def test_the_brief_is_empty_until_set_and_set_changes_only_the_fields_given(fold
         "--person",
         "Mia",
     )
-    assert first.stdout.strip() == "Saved the brief."
+    assert first.stdout.splitlines()[-1] == "Saved the brief."
     warm = brief_json("set", "--mood", "warm")
     assert warm["occasion"] == "Mia's birthday"
     assert warm["people"] == ["Mia", "Jun"]

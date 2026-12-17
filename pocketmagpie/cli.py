@@ -5,6 +5,8 @@ import re
 import secrets
 import shlex
 from collections.abc import Callable
+from contextlib import suppress
+from contextvars import ContextVar
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
@@ -46,15 +48,18 @@ from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.render import Rendered, planned_sizes
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.scan import scan as scan_files
+from pocketmagpie.scan import scanned_videos
 from pocketmagpie.sheets import MAX_STILLS, draft_sheet, frame_sheet
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.sound import library
 from pocketmagpie.state import (
     Brief,
+    Config,
+    Folder,
     StepStatus,
     UserError,
-    active_folder,
+    config,
     mark_built,
     merge_settings,
     open_folder,
@@ -63,6 +68,7 @@ from pocketmagpie.state import (
     tilde,
     tool_requests,
 )
+from pocketmagpie.state import active_folder as chosen_folder
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import open_in_chrome
 
@@ -131,11 +137,13 @@ _TAKES_TEXT = {
 }
 
 
+def _first_word(args: list[str]) -> str:
+    words = args[1:] if args[:1] == ["--"] else args  # As Click reads it.
+    return words[0] if words else ""
+
+
 def _redacts(args: list[str], commands: list[str]) -> bool:
-    first = (args[1:2] if args[:1] == ["--"] else args[:1]) or [
-        ""
-    ]  # As Click reads it.
-    return bool(_PRIVATE & set(args)) or first[0] not in commands
+    return bool(_PRIVATE & set(args)) or _first_word(args) not in commands
 
 
 def _logged(args: list[str], commands: list[str]) -> str:
@@ -190,26 +198,88 @@ def _usage(args: list[str]) -> str:
     )
 
 
+class Misuse(UserError):
+    """`logged` leaves out what was typed, because the log is kept. `shown` may repeat it."""
+
+    def __init__(self, logged: str, shown: str) -> None:
+        super().__init__(logged)
+        self.shown = shown
+
+
+def _is_folder(word: str) -> bool:
+    with suppress(OSError):
+        return bool(word) and Path(word).expanduser().is_dir()
+    return False
+
+
+def _not_a_command(word: str, error: typer.TyperException) -> Misuse:
+    if word.startswith("-"):
+        message = f"'{word}' isn't a pmag option. Fix: pmag --help"
+        return Misuse(message, message)
+    start = f"'{word}' isn't a pmag command."
+    if _is_folder(word):
+        fix = f"Fix: pmag open {shlex.quote(word)}"
+    elif "Did you mean" in error.format_message():
+        fix = "Did you mean" + error.format_message().partition("Did you mean")[2]
+    else:
+        fix = "Fix: pmag --help"
+    return Misuse("That isn't a pmag command.", f"{start} {fix}")
+
+
+def _misuse(
+    args: list[str], commands: list[str], error: typer.TyperException
+) -> Misuse:
+    if _PRIVATE & set(args):
+        message = _usage(args)
+        return Misuse(message, message)
+    word = _first_word(args)
+    if word not in commands:
+        return _not_a_command(word, error)
+    context = getattr(error, "ctx", None)
+    path = context.command_path.split(maxsplit=1)[1:] if context else []
+    message = f"{error.format_message().rstrip('.')}. Fix: {' '.join(['pmag', *path, '--help'])}"
+    return Misuse(message, message)
+
+
+announced: ContextVar[bool] = ContextVar("announced", default=False)
+printing_json: ContextVar[bool] = ContextVar("printing_json", default=False)
+
+
+def active_folder(announce: bool = True) -> Folder:
+    folder = chosen_folder()
+    if announce and not announced.get() and not printing_json.get():
+        typer.echo(f"Folder: {tilde(folder.root)}")
+        announced.set(True)
+    return folder
+
+
 class Commands(TyperGroup):
     """Logs each command, and prints a problem that the user can fix as one line."""
 
     def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
         ctx.obj = list(args)
-        return super().parse_args(ctx, args)
+        try:
+            return super().parse_args(ctx, args)
+        except typer.TyperException as error:
+            shown = _misuse(ctx.obj, self.list_commands(ctx), error).shown
+            typer.echo(shown, err=True)
+            raise typer.Exit(1) from None
 
     def invoke(self, ctx: Any) -> Any:
         if "--help" in takewhile(lambda arg: arg != "--", ctx.obj):
             return super().invoke(ctx)
+        announced.set(False)
+        printing_json.set("--json" in takewhile(lambda arg: arg != "--", ctx.obj))
         try:
             with recorded(_logged(ctx.obj, ctx.command.list_commands(ctx))):
                 try:
                     return super().invoke(ctx)
                 except typer.TyperException as error:
-                    if not _redacts(ctx.obj, ctx.command.list_commands(ctx)):
-                        raise
-                    raise UserError(_usage(ctx.obj)) from error
+                    raise _misuse(
+                        ctx.obj, ctx.command.list_commands(ctx), error
+                    ) from error
         except (UserError, OSError) as error:
-            typer.echo(error, err=True)
+            typer.echo(getattr(error, "shown", error), err=True)
             raise typer.Exit(getattr(error, "code", 1)) from None
 
 
@@ -335,20 +405,69 @@ def _print_steps_to_run(
 @app.command("open")
 def open_(path: Path, as_json: Json = False) -> None:
     """Choose the folder of videos to work on. Only a person can do this."""
-    _print_folder(open_folder(path).root, as_json)
+    before = config().active_folder
+    root = open_folder(path).root
+    videos = scanned_videos(Folder(root))
+    again = before == root
+    if as_json:
+        _print_json(
+            {
+                "active_folder": str(root),
+                "already_active": again,
+                "videos": videos,
+                "next": NEXT_AFTER_OPEN,
+            }
+        )
+        return
+    typer.echo(f"{'Already working on' if again else 'Now working on'} {tilde(root)}.")
+    if videos is None:
+        typer.echo("Not scanned yet.")
+    else:
+        typer.echo(
+            f"The last scan found {videos} video file{'' if videos == 1 else 's'}."
+        )
+    typer.echo("Next: pmag app to watch and choose, or pmag chat to edit with Claude.")
+
+
+NEXT_AFTER_OPEN = ["pmag app", "pmag chat"]
+
+
+def _setup(root: Path) -> dict[str, Any]:
+    saved = config()
+    return {
+        "active_folder": str(root),
+        "recent_folders": [str(each) for each in saved.recent_folders],
+        "saved_vibes": list(saved.vibes),
+        "captions_language": saved.captions_language,
+        "captions_transcriber": saved.captions_transcriber,
+        "whisper_model": saved.whisper_model and str(saved.whisper_model),
+    }
+
+
+def _setup_line(label: str, value: Any, default: Any = None) -> str:
+    if value == default:
+        return f"{label}: {default} (default)" if default else f"{label}: default"
+    return f"{label}: {value}"
 
 
 @app.command()
 def active(as_json: Json = False) -> None:
-    """Print the folder you are working on."""
-    _print_folder(active_folder().root, as_json)
-
-
-def _print_folder(root: Path, as_json: bool) -> None:
+    """Show the folder you are working on, and the settings in use."""
+    setup = _setup(active_folder().root)
     if as_json:
-        _print_json({"active_folder": str(root)})
-    else:
-        typer.echo(root)
+        _print_json(setup)
+        return
+    saved = Config()
+    recent = ", ".join(tilde(Path(each)) for each in setup["recent_folders"])
+    vibes_ = ", ".join(setup["saved_vibes"])
+    typer.echo(f"Recent folders: {recent or 'none'}")
+    typer.echo(f"Saved vibes: {vibes_ or 'none'}")
+    for label, name in (
+        ("Captions language", "captions_language"),
+        ("Captions transcriber", "captions_transcriber"),
+        ("Whisper model", "whisper_model"),
+    ):
+        typer.echo(_setup_line(label, setup[name], getattr(saved, name)))
 
 
 @app.command()
@@ -358,7 +477,6 @@ def status(as_json: Json = False) -> None:
     if as_json:
         _print_json(result.model_dump(mode="json"))
         return
-    typer.echo(result.folder)
     _print_steps(result.steps, "  ")
     _print_steps(result.project, "  ")
     for heard in result.sounds:
@@ -539,6 +657,7 @@ def set_(
             {"settings": found.model_dump(), "revision": revision, "vibes": names}
         )
         return
+    _print_changed(changes, dry_run)
     _print_settings(found.model_dump())
     typer.echo(f"Vibes: {', '.join(names)}")
     if cut:
@@ -568,7 +687,13 @@ def set_folder(
     if as_json:
         _print_json(used)
         return
+    _print_changed(changes, dry_run)
     _print_settings(used)
+
+
+def _print_changed(changes: list[str] | None, dry_run: bool) -> None:
+    if changes:
+        typer.echo(f"{'Would change' if dry_run else 'Changed'} {' '.join(changes)}.")
 
 
 def _print_settings(settings: dict[str, Any], place: str = "") -> None:
@@ -702,7 +827,7 @@ def build(
     ended, in the same clip. A clip can be `{"moment": "m3", "until": ...}` in place of
     `clip` and `in`: it starts where that moment starts, from `pmag moments`.
     """
-    folder = active_folder()
+    folder = active_folder(announce=edit_ is not None)
     if edit_ is None:
         # Never cut short: building from half a list would lose shots.
         typer.echo(json.dumps(edit.show(folder)))
@@ -901,7 +1026,7 @@ def docs(
     _print_json({"path": path}) if as_json else typer.echo(f"Wrote {path}.")
 
 
-def _edited(as_json: bool, edit: Callable[..., Revision], *args: Any) -> None:
+def _edited(as_json: bool, edit: Callable[..., Revision], *args: Any, did: str) -> None:
     folder = active_folder()
     cut = edit(folder, *args)
     length = round(sum(clip.length for clip in cut.clips), 3)
@@ -910,7 +1035,7 @@ def _edited(as_json: bool, edit: Callable[..., Revision], *args: Any) -> None:
         _print_json({**head, "clips": len(cut.clips), "length": length})
         return
     where = f"{cut.alternative}, revision {cut.revision}"
-    typer.echo(f"Now at {where}: {len(cut.clips)} clips, {length:.1f} s.")
+    typer.echo(f"{did} Now at {where}: {len(cut.clips)} clips, {length:.1f} s.")
 
 
 Number = Annotated[int, typer.Argument(help="The number of the clip in the reel.")]
@@ -919,7 +1044,7 @@ Number = Annotated[int, typer.Argument(help="The number of the clip in the reel.
 @edits.command("swap")
 def edit_swap(clip: Number, shot: str, as_json: Json = False) -> None:
     """Show another shot for as long as this one, and pin it."""
-    _edited(as_json, edit.swap, clip, shot)
+    _edited(as_json, edit.swap, clip, shot, did=f"Swapped clip {clip} for {shot}.")
 
 
 @edits.command("move")
@@ -929,7 +1054,7 @@ def edit_move(
     as_json: Json = False,
 ) -> None:
     """Put a clip at another place."""
-    _edited(as_json, edit.move, clip, to)
+    _edited(as_json, edit.move, clip, to, did=f"Moved clip {clip} to place {to}.")
 
 
 @edits.command("trim")
@@ -944,7 +1069,7 @@ def edit_trim(
     """Move the start or the end of a clip, and pin it. Later clips move along."""
     if not in_ and not out:
         raise typer.BadParameter("say how much, with --in or --out")
-    _edited(as_json, edit.trim, clip, in_, out)
+    _edited(as_json, edit.trim, clip, in_, out, did=f"Trimmed clip {clip}.")
 
 
 @edits.command("pace")
@@ -957,7 +1082,13 @@ def edit_pace(
     """Cut the low, mid or high energy parts more or less often."""
     if dry_run:
         return set_([f"pacing.{band}={pace}"], dry_run, as_json)
-    _edited(as_json, edit.pace, band, pace)
+    _edited(
+        as_json,
+        edit.pace,
+        band,
+        pace,
+        did=f"Cut the {band} energy parts every {pace}.",
+    )
 
 
 @edits.command("hero")
@@ -975,7 +1106,7 @@ def edit_hero(
         folder = active_folder()
         [(name, heroes)] = edit.with_hero(folder, shot, at).items()
         return set_([f"{name}={','.join(heroes)}"], dry_run, as_json)
-    _edited(as_json, edit.hero, shot, at)
+    _edited(as_json, edit.hero, shot, at, did=f"Made {shot} a hero shot.")
 
 
 @edits.command("look")
@@ -986,7 +1117,8 @@ def edit_look(
 ) -> None:
     """Change the colours."""
     name = None if preset == "null" else preset
-    _edited(as_json, edit.look, name, strength)
+    did = f"Changed the look to {name}." if name else "Took the look away."
+    _edited(as_json, edit.look, name, strength, did=did)
 
 
 @edits.command("speed")
@@ -996,7 +1128,7 @@ def edit_speed(
     as_json: Json = False,
 ) -> None:
     """Play a clip slower or faster, and pin it. It keeps its length in the reel."""
-    _edited(as_json, edit.speed, clip, speed)
+    _edited(as_json, edit.speed, clip, speed, did=f"Set clip {clip} to {speed:g}x.")
 
 
 @edits.command("crop")
@@ -1014,37 +1146,51 @@ def edit_crop(
 ) -> None:
     """Choose which part of a clip one format shows, and pin the clip. Without --x,
     --y and --zoom, the app chooses again."""
-    _edited(as_json, edit.crop, clip, format, x, y, zoom)
+    _edited(
+        as_json,
+        edit.crop,
+        clip,
+        format,
+        x,
+        y,
+        zoom,
+        did=f"Changed the {format} crop of clip {clip}.",
+    )
 
 
 @edits.command("pin")
 def edit_pin(clip: Number, as_json: Json = False) -> None:
     """Keep a clip when the reel is cut again."""
-    _edited(as_json, edit.pin, clip, True)
+    _edited(as_json, edit.pin, clip, True, did=f"Pinned clip {clip}.")
 
 
 @edits.command("unpin")
 def edit_unpin(clip: Number, as_json: Json = False) -> None:
     """Let a clip go."""
-    _edited(as_json, edit.pin, clip, False)
+    _edited(as_json, edit.pin, clip, False, did=f"Let go of clip {clip}.")
 
 
 @edits.command("pick")
 def edit_pick(alternative: str, as_json: Json = False) -> None:
     """Switch to another alternative."""
-    _edited(as_json, edit.pick, alternative)
+    _edited(
+        as_json,
+        edit.pick,
+        alternative,
+        did=f"Switched to alternative {alternative}.",
+    )
 
 
 @edits.command("undo")
 def edit_undo(as_json: Json = False) -> None:
     """Go back to the revision before this one, with its settings."""
-    _edited(as_json, edit.undo)
+    _edited(as_json, edit.undo, did="Went back one revision.")
 
 
 @edits.command("redo")
 def edit_redo(as_json: Json = False) -> None:
     """Go to the revision after this one."""
-    _edited(as_json, edit.redo)
+    _edited(as_json, edit.redo, did="Went forward one revision.")
 
 
 @edits.command("restore")
@@ -1056,7 +1202,13 @@ def edit_restore(
     as_json: Json = False,
 ) -> None:
     """Go back to any revision, with its settings."""
-    _edited(as_json, edit.restore, revision, alternative)
+    _edited(
+        as_json,
+        edit.restore,
+        revision,
+        alternative,
+        did=f"Went back to revision {revision}.",
+    )
 
 
 @app.command()
@@ -1362,6 +1514,8 @@ def _print_sounds(as_json: bool) -> None:
         return
     for row in rows:
         typer.echo(f"{row['name']:<20} {row['length']:>8.2f} s  {row['file']}")
+    if not rows:
+        typer.echo("No sounds yet. Fix: pmag sounds add <file>")
 
 
 @sounds.command("add")
@@ -1405,6 +1559,8 @@ def _print_pictures(as_json: bool) -> None:
     for row in rows:
         size = f"{row['width']}x{row['height']}"
         typer.echo(f"{row['name']:<20} {size:>11}  {row['file']}")
+    if not rows:
+        typer.echo("No pictures yet. Fix: pmag pictures add <file>")
 
 
 @pictures.command("add")
@@ -1575,6 +1731,8 @@ def list_moments(
         typer.echo(
             f"{row['id']}  {row['clip']}  {span}  [{tags}]{people}  {row['text']}"
         )
+    if not rows:
+        typer.echo("No moments yet. Fix: pmag moments add")
 
 
 @moments.command("add")
@@ -1629,6 +1787,8 @@ def list_pitches(as_json: Json = False) -> None:
         typer.echo(
             f"{label} {each.title}, {each.length:g} s, {len(each.storyboard)} shots"
         )
+    if not rows:
+        typer.echo("No pitches yet. Fix: pmag pitch add")
 
 
 @pitches.command("add")
