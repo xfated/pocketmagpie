@@ -20,6 +20,7 @@ from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.song import Bar, Song, load_song, song_path, song_step
 from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.steady import Steady
 
 BEAT = 0.5
 
@@ -803,3 +804,53 @@ def test_a_shot_can_start_where_a_moment_starts(folder):
         assert problem in result.stderr
         assert "Secretword" not in result.stderr
         assert now(folder) == before
+
+
+def test_steady_is_built_printed_kept_by_trim_and_cleared_by_a_swap(folder):
+    steady = {"smoothing": 1.5, "edges": "follow"}
+    plan = {
+        "clips": [
+            {"clip": "c001", "in": 1, "until": 3, "steady": steady},
+            {"clip": "c002", "in": 0, "until": 5},
+        ]
+    }
+    built(folder, plan)
+    first, second = now(folder).clips
+    assert first.steady == Steady(smoothing=1.5, edges="follow")
+    assert second.steady is None
+    assert printed(folder)["clips"][0]["steady"] == steady
+    assert "steady" not in printed(folder)["clips"][1]
+    assert edit(folder, "trim", 1, "--out", "-0.5").clips[0].steady == first.steady
+    assert edit(folder, "swap", 1, "d1").clips[0].steady is None
+
+
+def test_build_refuses_a_steady_that_is_out_of_range_unknown_or_incomplete(folder):
+    def refused(steady):
+        plan = {"clips": [{"clip": "c001", "in": 1, "until": 3, "steady": steady}]}
+        result = pmag("build", json.dumps(plan))
+        assert result.exit_code == 1, result.stdout
+        return result.stderr
+
+    assert "smoothing" in refused({"smoothing": 0.05, "edges": "zoom"})
+    assert "smoothing" in refused({"smoothing": 6, "edges": "zoom"})
+    assert "smoothing" in refused({"smoothing": "1", "edges": "zoom"})
+    assert "edges" in refused({"smoothing": 1, "edges": "stretch"})
+    assert "edges" in refused({"smoothing": 1})
+    assert "smoothing" in refused({"edges": "zoom"})
+    assert "strength" in refused({"smoothing": 1, "edges": "zoom", "strength": 1})
+
+
+def test_a_shot_without_steady_keeps_its_fingerprint(folder):
+    cut = now(folder)
+    assert all("steady" not in clip for clip in cut.fingerprinted()["clips"])
+    with_steady = cut.model_copy(
+        update={
+            "clips": [
+                cut.clips[0].model_copy(
+                    update={"steady": Steady(smoothing=1, edges="zoom")}
+                ),
+                *cut.clips[1:],
+            ]
+        }
+    )
+    assert with_steady.fingerprinted()["clips"][0]["steady"]["edges"] == "zoom"

@@ -13,7 +13,7 @@ from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
 
-from pocketmagpie import colour, effects, timing, transitions
+from pocketmagpie import colour, effects, steady, timing, transitions
 from pocketmagpie.assemble import (
     TOLERANCE,
     Clip,
@@ -51,6 +51,7 @@ from pocketmagpie.state import (
     locked,
     refuse_links,
 )
+from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import Speed
 from pocketmagpie.tools import ToolError, run_tool
 from pocketmagpie.windows import (
@@ -258,6 +259,7 @@ def _render(
     if problem := last_shot_problem(cut.clips[-1]):
         warnings.append(f"{problem}. A cut is used instead.")
     uses = [*cut.effects, *_dip_out(cut.clips[-1], counts[-1], total_frames, style.fps)]
+    readings = [_reading(n, cut.clips, counts, windows) for n in range(len(cut.clips))]
     shoot = Shoot(
         folder,
         cut,
@@ -270,6 +272,7 @@ def _render(
         files,
         bitrate,
         uses,
+        readings,
     )
     segments = []
     for number, clip in enumerate(cut.clips):
@@ -277,12 +280,11 @@ def _render(
         tail = windows[number].before if number in windows else 0
         shown = counts[number] - skip - tail
         if shown > 0:
-            segments.append(shoot.shot(clip, before[number] + skip, shown, skip))
+            segments.append(shoot.shot(number, before[number] + skip, shown, skip))
         if number in windows:
             first = before[number] + counts[number] - tail
-            after = cut.clips[number + 1]
             segments.append(
-                shoot.window(clip, after, windows[number], first, counts[number])
+                shoot.window(number, windows[number], first, counts[number])
             )
 
     audio = presets(folder).audio
@@ -328,6 +330,27 @@ def _render(
                 f"try again. {error}"
             ) from error
     return output, warnings
+
+
+def _reading(
+    number: int, clips: list[Clip], counts: list[int], windows: dict[int, Joined]
+) -> Reading:
+    earlier, later = windows.get(number - 1), windows.get(number)
+    lead = (
+        earlier.before
+        if earlier and transitions.needs_overlap(clips[number - 1].then.transition)
+        else 0
+    )
+    skip = earlier.after if earlier else 0
+    tail = later.before if later else 0
+    ends = []
+    if counts[number] - skip - tail > 0:
+        ends.append(counts[number] - tail)
+    if later:
+        ends.append(counts[number] - later.before + later.frames)
+    if earlier:
+        ends.append(earlier.frames - lead)
+    return Reading(-lead, max(ends, default=0))
 
 
 def _files_of_cut(folder: Folder, cut: Revision) -> dict[str, File]:
@@ -445,6 +468,7 @@ def _prepared(
     speed: Speed,
     span: tuple[int, int],
     gamma: colour.Gamma | None,
+    stabilising: Stabilising | None = None,
 ) -> tuple[str, list[int]]:
     width, height = size
     left, top, across, down = part
@@ -453,9 +477,14 @@ def _prepared(
     # A crop has the shape of the video. A whole picture may need bars.
     inner = [max(1, round(edge * scale / 2)) * 2 for edge in (wide, high)]
     # Proxies are in normal colour already.
-    convert = colour.to_rgb(folder, file) if final else colour.FROM_709
-    filters = (
-        f"setpts={timing.retime(speed, *span, fps)},fps={fps}:start_time=0,"
+    convert = (
+        colour.to_rgb(folder, file) if final and not stabilising else colour.FROM_709
+    )
+    retime = stabilising.retime if stabilising else timing.retime(speed, *span, fps)
+    filters = f"setpts={retime},fps={fps}:start_time=0,"
+    if stabilising:
+        filters += _stabilised(folder, file, stabilising, span[0], final)
+    filters += (
         f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
         f"zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,{convert},"
     )
@@ -468,6 +497,17 @@ def _prepared(
             f"[look][plain]blend=all_mode=normal:all_opacity={look.strength},"
         )
     return filters, inner
+
+
+def _stabilised(
+    folder: Folder, file: File, stabilising: Stabilising, offset: int, final: bool
+) -> str:
+    before = f"{colour.to_rgb(folder, file)},{steady.EIGHT_BIT_709}," if final else ""
+    skipped = offset - stabilising.reading.first
+    return (
+        f"{before}{stabilising.transform()},"
+        f"trim=start_frame={skipped},setpts=PTS-STARTPTS,"
+    )
 
 
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
@@ -498,10 +538,11 @@ def _filters(
     gamma: colour.Gamma | None = None,
     before: int = 0,
     under: list[str] | None = None,
+    stabilising: Stabilising | None = None,
 ) -> list[str]:
     width, height = size
     filters, _ = _prepared(
-        folder, file, part, size, fps, look, final, speed, span, gamma
+        folder, file, part, size, fps, look, final, speed, span, gamma, stabilising
     )
     if under:
         fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
@@ -551,6 +592,30 @@ class Shoot:
     files: dict[str, File]
     bitrate: float
     uses: list[effects.Use]
+    readings: list[Reading]
+
+    def _stabilising(self, number: int) -> Stabilising | None:
+        clip = self.cut.clips[number]
+        if clip.steady is None:
+            return None
+        file, reading, fps = (
+            self.files[clip.file],
+            self.readings[number],
+            self.style.fps,
+        )
+        source = (
+            original(self.folder, file)
+            if self.final
+            else ready_proxy(self.folder, file)
+        )
+        start = _start(
+            clip, file, timing.clip_time(clip.speed, reading.first / fps), self.final
+        )
+        content = file.id if self.final else source.name
+        trace = steady.trace_path(
+            self.folder.state / "cache", content, start, reading, clip.speed, fps
+        )
+        return Stabilising(clip.steady, reading, trace, source, start, clip.speed, fps)
 
     def _under(self, first: int, frames: int) -> tuple[list[str], dict[str, int]]:
         width, height = self.size
@@ -588,8 +653,10 @@ class Shoot:
         crop = clip.crops.get(self.name)
         return view(file.video, width / height, clip.subject, crop, self.mode)
 
-    def shot(self, clip: Clip, first: int, frames: int, skip: int) -> Path:
+    def shot(self, number: int, first: int, frames: int, skip: int) -> Path:
+        clip = self.cut.clips[number]
         file = self.files[clip.file]
+        stabilising = self._stabilising(number)
         under, versions = self._under(first, frames)
         options = [
             *_filters(
@@ -605,16 +672,19 @@ class Shoot:
                 clip.gamma,
                 first,
                 under,
+                stabilising,
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
         ]
-        later = timing.clip_time(clip.speed, skip / self.style.fps)
-        return _segment(self.folder, clip, file, options, versions, self.final, later)
+        read_from = stabilising.reading.first if stabilising else skip
+        later = timing.clip_time(clip.speed, read_from / self.style.fps)
+        return _segment(
+            self.folder, clip, file, options, versions, self.final, later, stabilising
+        )
 
-    def window(
-        self, clip: Clip, after: Clip, joined: Joined, first: int, shot_frames: int
-    ) -> Path:
+    def window(self, number: int, joined: Joined, first: int, shot_frames: int) -> Path:
+        clip = self.cut.clips[number]
         name, frames = clip.then.transition, joined.frames
         overlap = transitions.needs_overlap(name)
         fps, (width, height) = self.style.fps, self.size
@@ -628,15 +698,26 @@ class Shoot:
             f",tpad=start={joined.before}:start_mode=clone,{frame_count}"
         )
         shots = [
-            (clip, shot_frames - joined.before, "a", "" if overlap else hold_a),
-            (after, -joined.before if overlap else 0, "b", "" if overlap else hold_b),
+            (number, shot_frames - joined.before, "a", "" if overlap else hold_a),
+            (
+                number + 1,
+                -joined.before if overlap else 0,
+                "b",
+                "" if overlap else hold_b,
+            ),
         ]
         chains: list[str] = []
         sources: list[tuple[Clip, File, float]] = []
-        for number, (each, offset, label, hold) in enumerate(shots):
+        stabilised: list[Stabilising] = []
+        for input_number, (clip_number, offset, label, hold) in enumerate(shots):
+            each = self.cut.clips[clip_number]
             file = self.files[each.file]
             assert file.video
-            sources.append((each, file, timing.clip_time(each.speed, offset / fps)))
+            stabilising = self._stabilising(clip_number)
+            read = stabilising.reading.first if stabilising else offset
+            sources.append((each, file, timing.clip_time(each.speed, read / fps)))
+            if stabilising:
+                stabilised.append(stabilising)
             fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
             head, _ = _prepared(
                 self.folder,
@@ -649,8 +730,11 @@ class Shoot:
                 each.speed,
                 (offset, joined.frames),
                 each.gamma,
+                stabilising,
             )
-            chains.append(f"[{number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]")
+            chains.append(
+                f"[{input_number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]"
+            )
         under, versions = self._under(first, frames)
         on = transitions.Window(width, height, fps, frames, self.cache)
         graph = transitions.graph(clip.then, on)
@@ -663,7 +747,12 @@ class Shoot:
             *("-frames:v", str(frames)),
         ]
         return _window_segment(
-            self.folder, sources, options, versions | used_versions([clip]), self.final
+            self.folder,
+            sources,
+            options,
+            versions | used_versions([clip]),
+            self.final,
+            stabilised,
         )
 
 
@@ -693,6 +782,7 @@ def _segment(
     versions: dict[str, int],
     final: bool,
     skip_seconds: float = 0,
+    stabilising: Stabilising | None = None,
 ) -> Path:
     """The video of one shot, which is kept until something about it changes."""
     assert file.video
@@ -710,6 +800,7 @@ def _segment(
         [(source, start, clip.speed)],
         options,
         60 + 60 * (clip.out - clip.in_),
+        [stabilising] if stabilising else [],
     )
 
 
@@ -719,15 +810,40 @@ def _make_segment(
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
     timeout: float,
+    stabilised: list[Stabilising],
 ) -> Path:
     output = folder.state / "cache/segments" / f"{made[:24]}.mp4"
     if output.exists():
         return output
     refuse_links(output)
     output.parent.mkdir(parents=True, exist_ok=True)
+    for stabilising in stabilised:
+        _measure(stabilising, timeout)
     make = partial(
         run_tool, "ffmpeg", output=output, folder=folder.state, timeout=timeout
     )
+    _play(make, sources, options)
+    return output
+
+
+def _measure(stabilising: Stabilising, timeout: float) -> None:
+    if stabilising.trace.exists():
+        return
+    source = [(stabilising.source, stabilising.start, stabilising.speed)]
+    with steady.writing(stabilising.trace) as result:
+        options = [
+            *("-map", "0:V:0", "-an"),
+            *("-vf", stabilising.measuring_filters(result)),
+            *("-frames:v", str(stabilising.reading.frames), "-f", "null"),
+        ]
+        _play(partial(run_tool, "ffmpeg", timeout=timeout), source, options)
+
+
+def _play(
+    make: Callable[..., object],
+    sources: list[tuple[Path, str, Speed]],
+    options: list[str],
+) -> None:
     seeking: list[str | Path] = []
     for path, start, _ in sources:
         seeking += [*decoder(), "-ss", start, "-i", path]
@@ -739,7 +855,6 @@ def _make_segment(
         slowed = [float(start) / _plain(speed) for _, start, speed in sources]
         playing = [argument for path, _, _ in sources for argument in ("-i", path)]
         make(*playing, *(_trimmed(option, slowed) for option in options))
-    return output
 
 
 def _plain(speed: Speed) -> float:
@@ -774,6 +889,7 @@ def _window_segment(
     options: list[str],
     versions: dict[str, int | str],
     final: bool,
+    stabilised: list[Stabilising],
 ) -> Path:
     named: list[object] = []
     seeking: list[tuple[Path, str, Speed]] = []
@@ -787,4 +903,4 @@ def _window_segment(
         named += [file.id if final else path.name, start]
     made = fingerprint([named, options, versions]).removeprefix("b2:")
     frames = int(options[options.index("-frames:v") + 1])
-    return _make_segment(folder, made, seeking, options, 60 + 10 * frames)
+    return _make_segment(folder, made, seeking, options, 60 + 10 * frames, stabilised)

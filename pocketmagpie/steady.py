@@ -1,0 +1,106 @@
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal, NamedTuple
+
+from pydantic import Field
+
+from pocketmagpie import colour, timing
+from pocketmagpie.state import Seconds, State, fingerprint, refuse_links
+from pocketmagpie.timing import Speed
+
+type Edges = Literal["zoom", "follow", "black"]
+
+DETECT_FILTER = "vidstabdetect"
+OPTIMAL_ZOOM: dict[Edges, int] = {"black": 0, "zoom": 1, "follow": 2}
+# vidstabtransform and vidstabdetect work only on 8-bit pictures. In a final, ffmpeg would
+# turn a 10-bit original into 8 bits before the tone mapping, and that bands the sky.
+EIGHT_BIT_709 = "zscale=m=709:r=full,format=yuv444p"
+
+
+class Steady(State):
+    smoothing: Seconds = Field(
+        ge=0.1,
+        le=5,
+        strict=True,
+        description="Seconds of the shot, as it plays in the reel, over which the "
+        "camera's path is smoothed. More removes slower sway but follows the "
+        "camera less.",
+    )
+    edges: Edges = Field(
+        description="What shows where the picture was moved: zoom enlarges the whole "
+        "shot a fixed amount, follow enlarges it only as much as each moment needs, "
+        "black leaves black edges.",
+    )
+
+
+class Reading(NamedTuple):
+    first: int
+    last: int
+
+    @property
+    def frames(self) -> int:
+        return self.last - self.first
+
+
+@dataclass(frozen=True)
+class Stabilising:
+    steady: Steady
+    reading: Reading
+    trace: Path
+    source: Path
+    start: str
+    speed: Speed
+    fps: float
+
+    @property
+    def retime(self) -> str:
+        return timing.retime(
+            self.speed, self.reading.first, self.reading.frames, self.fps
+        )
+
+    def transform(self) -> str:
+        return transform_filter(self.steady, self.fps, self.trace)
+
+    def measuring_filters(self, result: Path) -> str:
+        return (
+            f"setpts={self.retime},fps={self.fps}:start_time=0,"
+            f"{DETECT_FILTER}=result={colour.quote(result)}"
+        )
+
+
+def smoothing_frames(smoothing: Seconds, fps: float) -> int:
+    return max(1, round(smoothing * fps / 2))
+
+
+def transform_filter(steady: Steady, fps: float, trace: Path) -> str:
+    return (
+        f"vidstabtransform=input={colour.quote(trace)}"
+        f":smoothing={smoothing_frames(steady.smoothing, fps)}"
+        f":optzoom={OPTIMAL_ZOOM[steady.edges]}:crop=black:interpol=bicubic"
+    )
+
+
+def trace_path(
+    cache: Path,
+    content: str,
+    start: str,
+    reading: Reading,
+    speed: Speed,
+    fps: float,
+) -> Path:
+    retime = timing.retime(speed, reading.first, reading.frames, fps)
+    made = fingerprint([content, start, reading.frames, retime, fps, DETECT_FILTER])
+    return cache / "steady" / f"{made.removeprefix('b2:')[:24]}.trf"
+
+
+@contextmanager
+def writing(trace: Path) -> Iterator[Path]:
+    refuse_links(trace)
+    trace.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".partial-", dir=trace.parent) as work:
+        result = Path(work, trace.name)
+        yield result
+        result.replace(trace)

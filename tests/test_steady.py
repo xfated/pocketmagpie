@@ -1,0 +1,211 @@
+import json
+import shutil
+from pathlib import Path
+
+import numpy as np
+import pytest
+from helpers import CLICKS, ffmpeg, pmag
+
+from pocketmagpie import render
+from pocketmagpie.assemble import Clip
+from pocketmagpie.project import Look
+from pocketmagpie.proxies import make_proxies
+from pocketmagpie.scan import library, scan
+from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.steady import Reading, Steady, smoothing_frames, transform_filter
+from pocketmagpie.tools import run_tool
+from pocketmagpie.transitions import Then
+from pocketmagpie.windows import Joined
+
+WIDTH, HEIGHT = 180, 320
+STEADY = {"smoothing": 1, "edges": "zoom"}
+
+
+def shaking_clip(path):
+    shake = "crop=320:240:'80+7*sin(n/2.3)':'60+7*cos(n/3.1)'"
+    scene = "128+60*sin(X/9)+60*sin(Y/7+X/23)"
+    source = f"color=s=480x360:r=30,format=gray,geq=lum='{scene}',{shake}"
+    ffmpeg("-f", "lavfi", "-i", source, "-t", 3, "-pix_fmt", "yuv420p", path)
+
+
+@pytest.fixture(scope="module")
+def shaking(tmp_path_factory):
+    made = tmp_path_factory.mktemp("Shaking")
+    shaking_clip(made / "shaking.mp4")
+    folder = open_folder(made)
+    scan(folder)
+    FolderSettings(presets={"draft": {"long_edge": HEIGHT}}).save(
+        folder.state / "folder.json"
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+        patch.setattr("pocketmagpie.presets.HARDWARE", False)
+        make_proxies(folder)
+    return made
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch, shaking):
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    folder = open_folder(shutil.copytree(shaking, tmp_path / "Shaking"))
+    pmag("song", CLICKS)
+    lengths = {file.id: file.video.duration for file in library(folder).files}
+    (folder.state / "project/shots.json").write_text(
+        json.dumps({"shots": [], "lengths": lengths})
+    )
+    pmag("set", "look.preset=null")
+    return folder
+
+
+def build(clips):
+    return pmag("build", json.dumps({"clips": clips}))
+
+
+def shot(until, start=0, **more):
+    return {"clip": "c001", "in": start, "until": until, **more}
+
+
+def frames_of(kind):
+    [video] = pmag("render", f"--{kind}")["files"]
+    shown = [
+        "-select_streams",
+        "v",
+        "-show_entries",
+        "stream=width,height",
+        "-of",
+        "json",
+    ]
+    [facts] = json.loads(run_tool("ffprobe", *shown, Path(video)))["streams"]
+    raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")
+    shape = (-1, facts["height"], facts["width"])
+    return np.frombuffer(raw, np.uint8).reshape(shape).astype(float)
+
+
+def draft_frames():
+    return frames_of("draft")
+
+
+def shaking_of(frames):
+    return np.abs(np.diff(frames, axis=0)).mean()
+
+
+def traces(folder):
+    return sorted((folder.state / "cache/steady").glob("*.trf"))
+
+
+def segments(folder):
+    return set((folder.state / "cache/segments").iterdir())
+
+
+def test_a_steady_shot_moves_less_from_frame_to_frame(folder):
+    build([shot(2)])
+    plain = draft_frames()
+    build([shot(2, steady=STEADY)])
+    steadied = draft_frames()
+    assert len(steadied) == len(plain) == 60
+    assert shaking_of(steadied[3:-3]) < 0.5 * shaking_of(plain[3:-3])
+
+
+def test_another_smoothing_makes_the_shot_again_but_measures_nothing_again(folder):
+    build([shot(1, steady=STEADY), shot(2, 1)])
+    draft_frames()
+    [trace], made = traces(folder), segments(folder)
+    stamp = trace.stat().st_mtime_ns
+    draft_frames()
+    assert segments(folder) == made
+
+    build([shot(1, steady={**STEADY, "smoothing": 2}), shot(2, 1)])
+    draft_frames()
+    assert traces(folder) == [trace]
+    assert trace.stat().st_mtime_ns == stamp
+    assert len(segments(folder) - made) == 1
+
+    build([shot(1, steady={**STEADY, "edges": "black"}), shot(2, 1)])
+    draft_frames()
+    assert traces(folder) == [trace]
+
+
+@pytest.mark.parametrize("align", ["centre", "before", "after"])
+def test_a_dissolve_from_and_into_a_steady_shot_has_every_frame(folder, align):
+    then = {"transition": "mix", "length": 0.2, "align": align}
+    clips = [shot(1, 1, then=then), shot(2, 0.5)]
+    build(clips)
+    plain = draft_frames()
+    build([{**clips[0], "steady": STEADY}, {**clips[1], "steady": STEADY}])
+    steadied = draft_frames()
+    assert len(steadied) == len(plain) == 60
+    assert len(traces(folder)) == 2
+
+
+def test_a_shot_without_steady_has_no_stabilising_in_its_filters(folder):
+    file = library(folder).files[0]
+    made = render._filters(
+        folder, file, (0, 0, 1, 1), (WIDTH, HEIGHT), 30, Look(), False, 1, (0, 30)
+    )
+    assert "vidstab" not in made[-1]
+
+
+@pytest.mark.parametrize(
+    ("smoothing", "fps", "frames"),
+    [(1, 30, 15), (0.1, 24, 1), (0.1, 10, 1), (2, 25, 25)],
+)
+def test_smoothing_is_seconds_of_the_reel_and_vidstab_wants_frames_on_each_side(
+    smoothing, fps, frames
+):
+    assert smoothing_frames(smoothing, fps) == frames
+
+
+@pytest.mark.parametrize(("edges", "zoom"), [("zoom", 1), ("follow", 2), ("black", 0)])
+def test_the_edges_choose_how_vidstab_zooms(edges, zoom):
+    steady = Steady(smoothing=1, edges=edges)
+    found = transform_filter(steady, 30, Path("/cache/a.trf"))
+    assert found == (
+        "vidstabtransform=input=/cache/a.trf:smoothing=15"
+        f":optzoom={zoom}:crop=black:interpol=bicubic"
+    )
+
+
+def clip(then="cut"):
+    return Clip(
+        slot=1,
+        shot="s",
+        file="f",
+        **{"in": 0},
+        out=1,
+        why="",
+        then=Then(transition=then),
+    )
+
+
+@pytest.mark.parametrize(
+    ("number", "counts", "windows", "expected"),
+    [
+        (0, [30, 30, 30], {}, Reading(0, 30)),
+        (0, [30, 30, 30], {0: Joined(10, 4)}, Reading(0, 36)),
+        (1, [30, 30, 30], {0: Joined(10, 4)}, Reading(-4, 30)),
+        (1, [30, 30, 30], {0: Joined(10, 4), 1: Joined(8, 2)}, Reading(-4, 36)),
+        (2, [30, 30, 30], {1: Joined(8, 2)}, Reading(-2, 30)),
+        (1, [30, 6, 30], {0: Joined(10, 4)}, Reading(-4, 6)),
+    ],
+)
+def test_what_a_clip_reads_covers_its_shot_and_both_windows(
+    number, counts, windows, expected
+):
+    clips = [clip("mix"), clip("mix"), clip()]
+    assert render._reading(number, clips, counts, windows) == expected
+
+
+def test_a_window_that_holds_instead_of_overlapping_reads_nothing_before_the_shot():
+    clips = [clip("dip"), clip()]
+    assert render._reading(1, clips, [30, 30], {0: Joined(10, 5)}) == Reading(0, 30)
+
+
+def test_a_final_steadies_the_original_and_keeps_its_colour(folder):
+    build([shot(2)])
+    plain = frames_of("final")
+    build([shot(2, steady=STEADY)])
+    steadied = frames_of("final")
+    assert len(steadied) == len(plain) == 60
+    assert shaking_of(steadied[3:-3]) < 0.5 * shaking_of(plain[3:-3])
+    assert steadied.mean() == pytest.approx(plain.mean(), abs=3)
+    assert len(traces(folder)) == 1

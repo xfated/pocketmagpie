@@ -56,6 +56,7 @@ from pocketmagpie.song import (
 from pocketmagpie.sound import LOUDEST_DECIBELS, QUIETEST_DECIBELS, Decibels, Placed
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import Folder, Seconds, State, UserError, locked
+from pocketmagpie.steady import Steady
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
 from pocketmagpie.windows import plan as plan_windows
 
@@ -105,6 +106,11 @@ class Part(State):
         le=LOUDEST_DECIBELS,
         strict=True,
         description="The level in dB of the shot's own sound. Left out: no sound.",
+    )
+    steady: Steady | None = Field(
+        default=None,
+        description="Smooths out the shake of a handheld shot. Left out: the shot "
+        "is shown as it was filmed. The first render measures the shot once.",
     )
     then: Given = Field(default_factory=Given)
 
@@ -176,6 +182,7 @@ def show(folder: Folder) -> dict[str, Any]:
                     "why": clip.why,
                     "crops": clip.crops,
                     "sound": clip.sound,
+                    "steady": clip.steady,
                 }
             )
         )
@@ -506,6 +513,7 @@ def _clips(
                         pinned=True,
                         crops=part.crops,
                         sound=part.sound,
+                        steady=part.steady,
                         then=then,
                     )
                 )
@@ -600,6 +608,7 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "pinned": True,
             "speed": 1,
             "crops": {},
+            "steady": None,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
         clips[number - 1] = old.model_copy(update=facts)

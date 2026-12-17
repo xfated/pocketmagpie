@@ -26,6 +26,7 @@ from pocketmagpie.scan import Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
 from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
+from pocketmagpie.steady import Steady
 from pocketmagpie.timing import Speed
 from pocketmagpie.transitions import Then
 
@@ -52,6 +53,7 @@ class Clip(State):
     crops: dict[str, Crop] = Field(default_factory=dict)
     gamma: Gamma | None = None
     sound: Decibels | None = None
+    steady: Steady | None = None
     then: Then = Field(default_factory=Then)
 
     @property
@@ -100,6 +102,8 @@ class Revision(Head):
         for clip in found["clips"]:
             if clip["sound"] is None:
                 del clip["sound"]
+            if clip["steady"] is None:
+                del clip["steady"]
             if clip["then"] == Then().model_dump():
                 del clip["then"]
         return found
