@@ -39,7 +39,7 @@ MAX_GAP_HOURS = 24 * 365
 
 # Also a folder name, so it must not lead anywhere else.
 MAX_ID_LENGTH = 64
-Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=MAX_ID_LENGTH)]
+Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
 
 
 class Entry(State):
