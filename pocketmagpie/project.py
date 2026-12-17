@@ -6,7 +6,6 @@ from typing import Annotated, Any, Literal
 from pydantic import BeforeValidator, Field, ValidationError
 
 from pocketmagpie.framing import Mode
-
 from pocketmagpie.state import (
     NAME_PATTERN,
     Folder,

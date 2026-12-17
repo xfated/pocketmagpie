@@ -20,7 +20,6 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.framing import Box, Mode, view
 from pocketmagpie.machines import job, use_approval
-from pocketmagpie.project import Look, project_folder, project_name
 from pocketmagpie.presets import (
     MAX_EDGE,
     MIN_EDGE,
@@ -31,6 +30,7 @@ from pocketmagpie.presets import (
     h264,
     presets,
 )
+from pocketmagpie.project import Look, project_folder, project_name
 from pocketmagpie.proxies import clips, proxy_path, ready_proxy
 from pocketmagpie.scan import File, original
 from pocketmagpie.song import load_song, song_path

@@ -145,7 +145,6 @@ Make the video of the reel: a quick draft, or the final one.
 
 Show the width, height and framing of each video that render would make.
 
-- `<outing>` (str, required)
 - `--final, --draft` (bool, default True): The sizes of the final videos.
 - `--json` (bool): Print a short JSON result.
 
