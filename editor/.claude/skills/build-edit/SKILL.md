@@ -54,6 +54,18 @@ The values here are made up. Only the keys are fixed.
 - `build` saves nothing when a shot is wrong, and says what to fix. Its answer lists the
   `cuts` and the `bars`.
 
+## Camera moves
+
+`pmag motion <clip> --start <s> --end <s> --json` gives the camera moves of a clip, and the
+`entry` and `exit` move of every shot in `pmag shots --json`.
+
+- Cut on a `boundary`, where one move ends, and not in the middle of a pan or push.
+- Join a shot that ends in a move to one that starts in the same direction: `pan_right` into
+  `pan_right`, not into `pan_left`. A `static` shot can join any.
+- Avoid `jolt`, unless it is the beat. Windows are not moved to boundaries for you: change
+  `in` with `pmag edit trim`.
+- Check a doubtful move with `pmag frames`.
+
 ## Moving inside a shot
 
 A shot's `moves` are `[{"move", "settings"}]`, drawn in order inside its own picture.

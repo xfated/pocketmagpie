@@ -182,6 +182,7 @@ class State(BaseModel):
 
 DEFAULT_TRANSCRIBER = "ffmpeg_whisper"
 DEFAULT_SOUND_CLASSIFIER = "apple_sound_analysis"
+DEFAULT_WATCHER = "local"
 AUTO_LANGUAGE = "auto"
 LANGUAGE_PATTERN = r"^(auto|[a-z]{2,3})$"
 
@@ -200,6 +201,8 @@ class Config(State):
     graphics_browser: Path | None = None
     sound_classifier: str = DEFAULT_SOUND_CLASSIFIER
     sound_min_confidence: float = Field(default=0.5, ge=0, le=1)
+    watcher: str = DEFAULT_WATCHER
+    watch_model: Path | None = None
 
     def save(self, path: Path) -> None:
         # Defaults stay out of the file, so that an older build still loads it.
@@ -495,6 +498,22 @@ def fingerprint(value: object) -> str:
     return "b2:" + hashlib.blake2b(data, digest_size=16).hexdigest()
 
 
+def short_fingerprint(value: object, length: int = 12) -> str:
+    return fingerprint(value).removeprefix("b2:")[:length]
+
+
+def clamp_range(
+    start: Seconds, end: Seconds | None, length: Seconds, nothing: str, name: str
+) -> tuple[Seconds, Seconds]:
+    end = length if end is None else min(end, length)
+    if start >= end:
+        raise UserError(
+            f"There is {nothing} from {start:g} to {end:g} s. {name} is "
+            f"{length:.2f} s long. Fix: change --start or --end."
+        )
+    return start, end
+
+
 def file_hash(path: Path) -> str:
     refuse_devices(path)
     with path.open("rb") as file:
@@ -529,12 +548,65 @@ class SceneSettings(State):
     min_seconds: Seconds = Field(default=3, ge=1, description="The shortest scene.")
 
 
+class MotionSettings(State):
+    pan: float = Field(
+        default=0.05,
+        gt=0,
+        description="How fast the picture must slide, in parts of its long edge "
+        "per second, to count as a pan or tilt.",
+    )
+    zoom: float = Field(
+        default=0.05,
+        gt=0,
+        description="How fast the picture must grow or shrink, as a log of its "
+        "size per second, to count as a push in or pull out.",
+    )
+    jolt: float = Field(
+        default=0.15,
+        gt=0,
+        description="How much the slide must change from frame to frame, per "
+        "second, for a step to be a jolt.",
+    )
+    subject_shift: float = Field(
+        default=0.15,
+        gt=0,
+        description="How far a subject must move across the frame, in parts of "
+        "the frame, to count as moving left, right, up or down.",
+    )
+    subject_grow: float = Field(
+        default=1.3,
+        gt=1,
+        description="How much taller a subject must get, as a ratio, to count as "
+        "coming closer. Its inverse counts as moving away.",
+    )
+
+
+class WatchSettings(State):
+    top: int = Field(
+        default=20, ge=1, le=100, description="How many of the best windows to watch."
+    )
+    margin: Seconds = Field(
+        default=1, ge=0, description="Added on each side of a window."
+    )
+    max_seconds: Seconds = Field(
+        default=20, ge=1, description="The longest part watched at once."
+    )
+    long_edge: int = Field(
+        default=480, ge=16, le=1920, description="The long side of the small copy."
+    )
+    fps: float = Field(
+        default=2, gt=0, le=30, description="Frames a second of the small copy."
+    )
+
+
 class FolderSettings(State):
     colour_profiles: dict[
         str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
     ] = {}
     presets: dict[str, Any] = {}
     scenes: SceneSettings = SceneSettings()
+    motion: MotionSettings = MotionSettings()
+    watch: WatchSettings = WatchSettings()
 
 
 def folder_settings(folder: Folder) -> FolderSettings:
