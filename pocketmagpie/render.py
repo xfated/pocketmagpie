@@ -5,7 +5,7 @@ import json
 import math
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
@@ -13,7 +13,7 @@ from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
 
-from pocketmagpie import colour, effects, timing, transitions
+from pocketmagpie import colour, effects, moves, timing, transitions
 from pocketmagpie.assemble import (
     TOLERANCE,
     Clip,
@@ -78,6 +78,7 @@ def render_step(folder: Folder, *, final: bool) -> Step:
             **used_hashes(cut.sounds),
             **effects.used_hashes(cut.effects),
             **used_versions(cut.clips),
+            **moves.used_versions([use for clip in cut.clips for use in clip.moves]),
             "presets": fingerprint(found.model_dump(exclude={"proxy"})),
             # How the clips are converted, and a change of the clips themselves.
             "clips": fingerprint(
@@ -445,6 +446,7 @@ def _prepared(
     speed: Speed,
     span: tuple[int, int],
     gamma: colour.Gamma | None,
+    shot_moves: Sequence[moves.Use] = (),
 ) -> tuple[str, list[int]]:
     width, height = size
     left, top, across, down = part
@@ -457,8 +459,18 @@ def _prepared(
     filters = (
         f"setpts={timing.retime(speed, *span, fps)},fps={fps}:start_time=0,"
         f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
-        f"zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,{convert},"
     )
+    if shot_moves:
+        (moved_width, moved_height), perspective = moves.stage(
+            shot_moves, (wide, high), inner, fps, span[0]
+        )
+        filters += (
+            f"zscale=w={moved_width}:h={moved_height}:filter=lanczos,{convert},"
+            f"format=gbrp16le,{perspective},"
+            f"zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,format=gbrpf32le,"
+        )
+    else:
+        filters += f"zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,{convert},"
     if gamma:
         filters += colour.curves(gamma)
     if look.preset and look.strength:
@@ -498,10 +510,11 @@ def _filters(
     gamma: colour.Gamma | None = None,
     before: int = 0,
     under: list[str] | None = None,
+    shot_moves: Sequence[moves.Use] = (),
 ) -> list[str]:
     width, height = size
     filters, _ = _prepared(
-        folder, file, part, size, fps, look, final, speed, span, gamma
+        folder, file, part, size, fps, look, final, speed, span, gamma, shot_moves
     )
     if under:
         fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
@@ -605,6 +618,7 @@ class Shoot:
                 clip.gamma,
                 first,
                 under,
+                clip.moves,
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
@@ -649,6 +663,7 @@ class Shoot:
                 each.speed,
                 (offset, joined.frames),
                 each.gamma,
+                each.moves,
             )
             chains.append(f"[{number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]")
         under, versions = self._under(first, frames)

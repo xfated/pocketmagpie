@@ -232,6 +232,15 @@ def _value_on_frame(
     return keys[-1].value
 
 
+def on_frames(
+    keys: float | list[Key], fps: float, bounds: Keyed
+) -> Callable[[int], float]:
+    if not isinstance(keys, list):
+        return lambda _: keys
+    times = [frame_at(key.at, fps) / fps for key in keys]
+    return lambda frame: _value_on_frame(keys, times, fps, bounds, frame)
+
+
 def value_at(keys: list[Key], at: Seconds) -> float:
     if at <= keys[0].at:
         return keys[0].value

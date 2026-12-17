@@ -222,7 +222,8 @@ vertical video shows, use `pmag edit crop`.
 **Your own touches.** Add a logo or watermark with `pmag pictures add`, and sound effects
 with `pmag sounds add`. Claude, or you, can place them in the edit with `pmag build`. See
 what an edit can use with `pmag effects`, and the cuts, dips, mixes and wipes between shots
-with `pmag transitions`.
+with `pmag transitions`. A shot can also zoom, push, pan or turn inside its own picture:
+`pmag moves` lists how.
 
 **Captions.** `pmag captions` turns the speech in your clips into text, timed to the reel.
 It needs the optional speech model.

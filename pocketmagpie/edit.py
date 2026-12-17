@@ -14,7 +14,7 @@ from pydantic import (
     field_validator,
 )
 
-from pocketmagpie import effects, timing, transitions
+from pocketmagpie import effects, moves, timing, transitions
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     LETTERS,
@@ -86,6 +86,20 @@ class Given(transitions.Then):
     length: Length | None = None
 
 
+class Moving(State):
+    move: str
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("move")
+    @classmethod
+    def _known(cls, name: str) -> str:
+        try:
+            moves.find(name)
+        except UserError as error:
+            raise ValueError(str(error)) from None
+        return name
+
+
 class Part(State):
     clip: str
     in_: Annotated[float, Field(ge=0, strict=True)] | Literal["follow"] = Field(
@@ -106,6 +120,7 @@ class Part(State):
         description="The level in dB of the shot's own sound. Left out: no sound.",
     )
     then: Given = Field(default_factory=Given)
+    moves: list[Moving] = Field(default_factory=list)
 
 
 class Heard(Placed):
@@ -151,6 +166,7 @@ class Built(State):
     sounds: int
     cuts: list[Seconds]
     bars: list[int]
+    warnings: list[str] = Field(default_factory=list)
 
 
 def show(folder: Folder) -> dict[str, Any]:
@@ -175,6 +191,7 @@ def show(folder: Folder) -> dict[str, Any]:
                     "why": clip.why,
                     "crops": clip.crops,
                     "sound": clip.sound,
+                    "moves": [_shown(use, began) for use in clip.moves],
                 }
             )
         )
@@ -204,6 +221,14 @@ def show(folder: Folder) -> dict[str, Any]:
         song_start=start, clips=given, effects=added or None, sounds=heard or None
     )
     return plan.model_dump(exclude_none=True)
+
+
+def _shown(use: moves.Use, began: float) -> dict[str, Any]:
+    found = moves.find(use.move).settings.model_validate(use.settings)
+    settings = moves.shifted(
+        found.model_dump(mode="json", exclude_defaults=True), began
+    )
+    return {"move": use.move, "settings": settings}
 
 
 def _printed(then: transitions.Then) -> dict[str, Any]:
@@ -266,6 +291,7 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
             sounds=len(placed if placed is not None else old.sounds if old else []),
             cuts=cuts,
             bars=bars,
+            warnings=_edges(folder, clips, cuts),
         )
         if dry_run:
             return built
@@ -367,6 +393,26 @@ def _sounds(plan: Plan, beats: Beats, problems: list[str]) -> list[Placed]:
     return found
 
 
+def _edges(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
+    found = presets(folder)
+    names = project_settings(folder).formats or found.defaults.formats
+    fps = output_fps(folder, project_settings(folder))
+    warnings = []
+    for (number, clip), began in zip(enumerate(clips, 1), (0.0, *cuts), strict=False):
+        if not clip.moves:
+            continue
+        frames = round(clip.length * fps)
+        for name in (name for name in names if name in found.formats):
+            shape = found.formats[name].shape()
+            for first, last in moves.edges(clip.moves, shape, fps, frames):
+                warnings.append(
+                    f"Shot {number}: a move shows past the edge of the picture in "
+                    f"{name} from {began + first:.2f} to {began + last:.2f} s. Fix: "
+                    "zoom in more there"
+                )
+    return warnings
+
+
 def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
     fps = output_fps(folder, project_settings(folder))
     edges = [round(cut * fps) for cut in (0.0, *cuts)]
@@ -428,6 +474,7 @@ def _clips(
         cut = round(round(part.until * fps) / fps, 6)
         length = cut - last
         then = _then(part.then, label, output, problems)
+        moved = _moves(part, label, (last, cut), beats, problems)
         file = files.get(part.clip)
         follow = before[1] if before else 0.0
         unknown = [name for name in part.crops if name not in formats.formats]
@@ -436,7 +483,7 @@ def _clips(
             problems.append(f"{label}: {part.clip} isn't one of {names}")
         elif unknown:
             problems.append(f"{label}: there is no format {unknown[0]!r}")
-        elif then is None:
+        elif then is None or moved is None:
             pass
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
@@ -473,12 +520,37 @@ def _clips(
                         crops=part.crops,
                         sound=part.sound,
                         then=then,
+                        moves=moved,
                     )
                 )
                 earlier = (part.clip, clips[-1].out)
         cuts.append(cut)
         last = max(last, cut)
     return clips, cuts
+
+
+def _moves(
+    part: Part,
+    label: str,
+    span: tuple[Seconds, Seconds],
+    beats: Beats,
+    problems: list[str],
+) -> list[moves.Use] | None:
+    found = []
+    for number, each in enumerate(part.moves, 1):
+        place = f"{label}: move {number}"
+        try:
+            settings = moves.check(each.move, each.settings, beats=beats, within=span)
+        except ValidationError as error:
+            problems += _wrong(error, [place, each.move])
+            return None
+        except ValueError as error:
+            problems.append(f"{place}: {each.move}: {error}")
+            return None
+        found.append(
+            moves.Use(move=each.move, settings=moves.shifted(settings, -span[0]))
+        )
+    return found
 
 
 def _part_problem(

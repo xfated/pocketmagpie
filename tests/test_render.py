@@ -730,3 +730,30 @@ def test_a_long_filter_chain_goes_in_a_script_in_the_cache(folder):
     assert "-vf" not in long
     assert len(script.read_text()) > 100_000
     assert render._filters(*args, keys, (0, 2500)) == long
+
+
+def frame_means(folder):
+    [video] = pmag("render", "--draft")["files"]
+    raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")
+    return video, np.frombuffer(raw, np.uint8).reshape(33, -1).mean(axis=1)
+
+
+def test_a_move_is_drawn_inside_its_shot_and_leaves_other_shots_alone(
+    folder, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    plain_video, plain = frame_means(folder)
+    shrink = [{"at": 0.5, "value": 1}, {"at": 0.8, "value": 0.5, "ease": "hold"}]
+    move = {"move": "frame", "settings": {"zoom": shrink}}
+    plan = [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.5, "until": 1.1, "moves": [move]},
+    ]
+    warned = pmag("build", json.dumps({"clips": plan}))["warnings"]
+    assert warned and "from 0.80 to 1.10 s" in warned[0]
+    moved_video, moved = frame_means(folder)
+    assert moved_video != plain_video
+    assert moved.shape == plain.shape
+    assert (moved[:15] == plain[:15]).all()
+    assert abs(moved[15:24] - plain[15:24]).max() <= 1
+    assert moved[24:].mean() < plain[24:].mean() * 0.8

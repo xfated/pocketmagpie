@@ -14,6 +14,7 @@ from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.colour import Gamma, match, middle
 from pocketmagpie.effects import Use
 from pocketmagpie.framing import Box, Crop, main_subject
+from pocketmagpie.moves import Use as Moved
 from pocketmagpie.presets import presets
 from pocketmagpie.project import (
     Pacing,
@@ -53,6 +54,7 @@ class Clip(State):
     gamma: Gamma | None = None
     sound: Decibels | None = None
     then: Then = Field(default_factory=Then)
+    moves: list[Moved] = Field(default_factory=list)
 
     @property
     def length(self) -> float:
@@ -102,6 +104,8 @@ class Revision(Head):
                 del clip["sound"]
             if clip["then"] == Then().model_dump():
                 del clip["then"]
+            if not clip["moves"]:
+                del clip["moves"]
         return found
 
 
