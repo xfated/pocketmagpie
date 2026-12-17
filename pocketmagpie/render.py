@@ -64,6 +64,7 @@ def render_step(folder: Folder, *, final: bool) -> Step:
             "revision": fingerprint(cut.fingerprinted()),
             "audio/song.flac": file_hash(song) if song.exists() else "missing",
             **used_hashes(cut.sounds),
+            **effects.used_hashes(cut.effects),
             "presets": fingerprint(found.model_dump(exclude={"proxy"})),
             # How the clips are converted, and a change of the clips themselves.
             "clips": fingerprint(

@@ -1,0 +1,111 @@
+import re
+from collections.abc import Callable, Collection
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+
+from pocketmagpie.state import (
+    UserError,
+    add_own_file,
+    file_hash,
+    locked,
+    refuse_devices,
+)
+
+MISSING = "missing"
+
+
+@dataclass(frozen=True)
+class Library[Facts]:
+    kind: str
+    folder_name: str
+    suffixes: Collection[str]
+    most_bytes: int
+    name_rule: str
+    name_help: str
+    read: Callable[[Path], Facts]
+
+    @property
+    def folder(self) -> Path:
+        return Path.home() / ".pocketmagpie" / self.folder_name
+
+    def _found(self) -> dict[str, Path]:
+        found: dict[str, Path] = {}
+        for path in sorted(self.folder.glob("*.*")):
+            found.setdefault(path.stem, path)
+        return found
+
+    def path(self, name: str) -> Path | None:
+        return self._found().get(name)
+
+    def names(self) -> list[str]:
+        return sorted(self._found())
+
+    def check(self, name: str) -> Path:
+        found = self.path(name)
+        if found is None:
+            raise UserError(
+                f"There is no {self.kind} called {name}. Fix: choose from "
+                f"{', '.join(self.names()) or 'none yet'} (pmag {self.folder_name} "
+                f"list), or pmag {self.folder_name} add <file>"
+            )
+        return found
+
+    def entries(self) -> list[tuple[str, Path, Facts]]:
+        rows = []
+        for name, path in self._found().items():
+            try:
+                rows.append((name, path, self.read(path)))
+            except UserError:
+                continue
+        return rows
+
+    def add(self, source: Path, name: str | None) -> Path:
+        name = name or re.sub(r"[^a-z0-9_]", "_", source.stem.lower())[:40]
+        if not source.is_file():
+            raise UserError(
+                f"{source.name} is not a file. Fix: give the path of a {self.kind}"
+            )
+        refuse_devices(source)
+        suffix = source.suffix.lower()
+        if suffix not in self.suffixes:
+            raise UserError(
+                f"{source.name} is not a {self.kind} file. Fix: use one of "
+                f"{', '.join(sorted(self.suffixes))}"
+            )
+        if source.stat().st_size > self.most_bytes:
+            raise UserError(
+                f"{source.name} is too large (over {self.most_bytes // 2**20} MB) "
+                f"for a {self.kind}"
+            )
+        if not re.fullmatch(self.name_rule, name):
+            raise UserError(
+                f"The name {name!r} is not allowed. Fix: --name with 1 to 40 "
+                f"{self.name_help}"
+            )
+        self.read(source)
+        target = self.folder / f"{name}{suffix}"
+        with locked(self.folder.parent / f"{self.folder_name}.lock"):
+            if self.path(name):
+                raise UserError(
+                    f"The name {name} is already used. Fix: choose another --name"
+                )
+            add_own_file(source, target)
+        return target
+
+    def hashes(self, names: set[str]) -> dict[str, str]:
+        found = {}
+        for name in sorted(names):
+            path = self.path(name)
+            found[f"{self.folder_name}/{name}"] = hash_of(path) if path else MISSING
+        return found
+
+
+@cache
+def _hash_at(path: Path, modified: int, size: int) -> str:
+    return file_hash(path)
+
+
+def hash_of(path: Path) -> str:
+    found = path.stat()
+    return _hash_at(path, found.st_mtime_ns, found.st_size)

@@ -13,13 +13,17 @@ README section 1.3 still lists as open.
 """
 
 import inspect
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import Field, create_model
 
-from pocketmagpie.state import State, UserError
+from pocketmagpie import colour
+from pocketmagpie.library import hash_of
+from pocketmagpie.pictures import PICTURE_NAME, check_picture, picture_hashes
+from pocketmagpie.state import State, UserError, refuse_links
 
 Colour = Annotated[str, Field(pattern="^(black|white|#[0-9a-fA-F]{6})$")]
 
@@ -73,7 +77,19 @@ def find(name: str) -> Effect:
 
 def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:
     """The settings with the defaults filled in. Raises `ValidationError`."""
-    return find(name).settings.model_validate(settings).model_dump(mode="json")
+    found = find(name).settings.model_validate(settings)
+    if picture := getattr(found, "picture", None):
+        check_picture(picture)
+    return found.model_dump(mode="json")
+
+
+def used_hashes(uses: list[Use]) -> dict[str, str]:
+    names = {
+        use.settings["picture"]
+        for use in uses
+        if "picture" in find(use.effect).settings.model_fields
+    }
+    return picture_hashes(names)
 
 
 def filters(use: Use, on: Canvas) -> str:
@@ -96,3 +112,63 @@ def fade(
         f":color={colour.replace('#', '0x')}"
         f":enable='gte(t,{on.start - frame / 2:.6f})*lt(t,{on.end - frame / 2:.6f})'"
     )
+
+
+Fraction = Annotated[float, Field(ge=0, le=1)]
+
+
+def _picture_in_cache(name: str, cache: Path) -> Path:
+    source = check_picture(name)
+    target = cache / f"{hash_of(source).removeprefix('b2:')}{source.suffix.lower()}"
+    if not target.exists():
+        refuse_links(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+    return target
+
+
+@effect
+def overlay(
+    on: Canvas,
+    picture: Annotated[
+        str, Field(pattern=PICTURE_NAME, description="A name from `pmag pictures`.")
+    ],
+    x: Annotated[Fraction, Field(description="Centre, from the left edge.")] = 0.5,
+    y: Annotated[Fraction, Field(description="Centre, from the top edge.")] = 0.5,
+    width: Annotated[
+        float, Field(ge=0.01, le=1, description="Of the video's width.")
+    ] = 0.25,
+    opacity: Annotated[Fraction, Field(description="0 is clear, 1 is solid.")] = 1,
+    fade_in: Annotated[float, Field(ge=0, description="Seconds.")] = 0,
+    fade_out: Annotated[float, Field(ge=0, description="Seconds.")] = 0,
+    rotation: Annotated[
+        float, Field(ge=-360, le=360, description="Degrees, clockwise.")
+    ] = 0,
+) -> str:
+    """Put a picture from `pmag pictures` over the video, in its own shape and colours."""
+    path = colour.quote(_picture_in_cache(picture, on.cache))
+    frames = round((on.end - on.start) * on.fps) + 2
+    half = 0.5 / on.fps
+    turn = f"{rotation:.6f}*PI/180"
+    spin = (
+        f",rotate=a={turn}:c=none:ow=rotw({turn}):oh=roth({turn})" if rotation else ""
+    )
+    fades = ""
+    if fade_in:
+        fades += f",fade=t=in:st={on.start:.6f}:d={fade_in:.6f}:alpha=1"
+    if fade_out:
+        fades += f",fade=t=out:st={on.end - fade_out:.6f}:d={fade_out:.6f}:alpha=1"
+    see = f",colorchannelmixer=aa={opacity:.6f}" if opacity < 1 else ""
+    # Half a frame early, so that rounding never shows the picture one frame late.
+    first = on.start - half
+    # A still has the time base 1/25, which rounds the times of the frames.
+    source = (
+        f"movie={path},scale={max(1, round(on.width * width))}:-1,format=gbrap{spin}"
+        f",loop=loop={frames}:size=1,settb=AVTB,setpts=(N/{on.fps}+{first:.6f})/TB"
+        f"{fades}{see}[picture]"
+    )
+    place = (
+        f"overlay=x='main_w*{x:.6f}-overlay_w/2':y='main_h*{y:.6f}-overlay_h/2'"
+        f":format=gbrp:enable='gte(t,{first:.6f})*lt(t,{on.end - half:.6f})'"
+    )
+    return f"null[shot];{source};[shot][picture]{place}"
