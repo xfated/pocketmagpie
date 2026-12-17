@@ -29,6 +29,7 @@ from pocketmagpie.proxies import clips, make_proxies, proxies_step
 from pocketmagpie.render import Rendered, render, render_step
 from pocketmagpie.scan import scan, scan_step
 from pocketmagpie.song import add_song, analyse_song, song_step
+from pocketmagpie.sound import Mix
 from pocketmagpie.state import (
     Activity,
     Folder,
@@ -185,8 +186,28 @@ def _sound_lines(folder: Folder) -> list[str]:
         own = [
             f"clip {c.slot}: {c.sound:g} dB" for c in cut.clips if c.sound is not None
         ]
-        return own + [f"{use.sound} at {use.at:g} s" for use in cut.sounds]
+        cleaned = [
+            f"clip {c.slot}: {c.clean:g} dB of noise taken out"
+            for c in cut.clips
+            if c.clean is not None
+        ]
+        heard = [f"{use.sound} at {use.at:g} s" for use in cut.sounds]
+        return own + cleaned + heard + _mix_lines(cut.mix)
     return []
+
+
+def _mix_lines(found: Mix) -> list[str]:
+    lines = []
+    if found.song_volume != 0:
+        level = found.song_volume
+        keyed = "keyed" if isinstance(level, list) else f"{level:g} dB"
+        lines.append(f"song level: {keyed}")
+    if found.duck:
+        duck = found.duck
+        lines.append(
+            f"song ducked: threshold {duck.threshold:g} dB, ratio {duck.ratio:g}"
+        )
+    return lines
 
 
 def _clips_without_notes(folder: Folder) -> int | None:

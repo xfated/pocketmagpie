@@ -38,6 +38,13 @@ The values here are made up. Only the keys are fixed.
 - A shot can be `{"moment": "m7", "until": "8b"}`: it starts where the moment starts.
 - `why` says why the shot is there. The app shows it, and it helps the next change.
 - `sound` is the level in dB of the clip's own sound. Left out, the clip is silent.
+- `clean` (1 to 40, with `sound`) is the dB of noise taken out of the clip's own sound
+  before its level. You cannot listen, so ask the user how a draft sounds.
+- `mix` is `{"song_volume": ..., "duck": {...}}`. `song_volume` is the song's level in dB
+  (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by hand
+  for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release"}` and lowers
+  the song by itself while the clips' own sound is loud. Send `"mix": {}` to clear it. No
+  value is measured on real speech yet, so choose with the user.
 - `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
   need spare footage on both sides of the cut, and `build` says how much is missing. The last
   shot can only cut or dip.
@@ -46,7 +53,7 @@ The values here are made up. Only the keys are fixed.
   with `"in": "follow"`, play on with `"in": "follow"`. `reverse: true` plays the shot's part
   backwards, from `out` to `in`, with its sound backwards too, and works with `speed`.
   `edit trim` and `edit speed` refuse a frozen shot, and `edit trim` a reversed one.
-- Send only `clips`, or only `effects`, to keep the other part as it is.
+- Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
   `keyed` can move over time with keys.
 - `build` saves nothing when a shot is wrong, and says what to fix. Its answer lists the

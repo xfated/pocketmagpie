@@ -245,7 +245,7 @@ def _render(
         for done, frames in zip(before, counts, strict=True)
     ]
     length = sum(counts) / style.fps
-    reel = mix.Reel(folder, song, files, spans, length)
+    reel = mix.Reel(folder, song, files, spans, length, style.fps)
     voices = mix.voices(cut, reel, warnings)
     for clip in cut.clips:
         file = files[clip.file]

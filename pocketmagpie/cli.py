@@ -706,8 +706,13 @@ def build(
 ) -> None:
     """Make exactly the edit that is given. Without one, print the current edit.
 
-    Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in
-    dB of its own sound, which drafts read from the original file. A sound is {sound,
+    Its keys are song_start, clips, effects, sounds and mix. A clip's `sound` is the
+    level in dB of its own sound, which drafts read from the original file, and its
+    `clean` (1 to 40) is the dB of noise taken out of that sound first. `mix` is
+    {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or
+    keys in reel time, and duck is {threshold, ratio, attack, release} that lowers the
+    song while shots with sound are loud. Left out, `mix` is kept as it was, and `{}`
+    clears it. A sound is {sound,
     at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how
     it goes into the next shot: {transition, length, align, settings}, from `pmag
     transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's
