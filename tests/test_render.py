@@ -14,12 +14,11 @@ from pocketmagpie import effects, pipeline, render
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.colour import FROM_709, to_rgb
-from pocketmagpie.outings import (
-    Look,
-    OutingSettings,
-    load_outings,
-)
 from pocketmagpie.presets import presets
+from pocketmagpie.project import (
+    Look,
+    ProjectSettings,
+)
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import File, Video, library
 from pocketmagpie.sound import mix
@@ -38,8 +37,7 @@ def trip(tmp_path_factory):
         patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
         patch.setattr("pocketmagpie.presets.HARDWARE", False)
         folder = open_folder(made)
-        [outing] = pipeline.load_outings(folder).outings
-        make_proxies(folder, outing)
+        make_proxies(folder)
     return made
 
 
@@ -75,10 +73,9 @@ def test_a_reel_shows_the_right_frames_at_the_right_times(
         "pocketmagpie.song.find_beats", lambda samples: ([0.5, 1, 1.5], [0.5])
     )
     pmag("song", CLICKS)
-    [outing] = pipeline.load_outings(folder).outings
 
     def status(final):
-        return render.render_step(folder, outing, final=final).status(needs={})
+        return render.render_step(folder, final=final).status(needs={})
 
     expected = [
         *range(50, 65),
@@ -128,7 +125,7 @@ def test_a_reel_shows_the_right_frames_at_the_right_times(
     FolderSettings(presets=changed).save(folder.state / "folder.json")
     assert status(final=True).reason == "changed: presets"
     assert later != [path]  # Exports are kept.
-    song = folder.state / "outings/day/audio/song.flac"
+    song = folder.state / "project/audio/song.flac"
     ffmpeg("-y", "-f", "lavfi", "-i", "sine=f=900:d=4", song)
     assert pmag("render", "--final")["files"] not in ([path], later)
     assert set((folder.state / "cache/segments").iterdir()) == segments
@@ -172,7 +169,7 @@ def test_a_final_is_not_exported_if_a_preset_changes(folder, monkeypatch):
 
     def final():
         env = {"PMAG_ACTOR": "claude"}
-        return CliRunner().invoke(app, ["render", "day", "--final"], env=env).stderr
+        return CliRunner().invoke(app, ["render", "--final"], env=env).stderr
 
     pmag_approve = ["approve", final().split()[-1]]
     assert CliRunner().invoke(app, pmag_approve).exit_code == 0
@@ -187,17 +184,16 @@ def test_a_final_is_not_exported_if_a_preset_changes(folder, monkeypatch):
     assert "changed during the render" in final()
     # The same for what a person confirmed in the app.
     monkeypatch.setenv("PMAG_ACTOR", "you-ui")
-    [day] = load_outings(folder).outings
-    _, seen = pipeline.current_cut(folder, day)
+    _, seen = pipeline.current_cut(folder)
     with pytest.raises(UserError, match="changed after you saw it"):
-        render.render(folder, day, final=True, confirmed="")
+        render.render(folder, final=True, confirmed="")
     settings["presets"]["formats"]["square"]["long_edge"] = 160
     FolderSettings.model_validate(settings).save(folder.state / "folder.json")
     with pytest.raises(UserError, match="changed after you saw it"):
-        render.render(folder, day, final=True, confirmed=seen)
-    _, seen = pipeline.current_cut(folder, day)
+        render.render(folder, final=True, confirmed=seen)
+    _, seen = pipeline.current_cut(folder)
     with pytest.raises(UserError, match="changed during the render"):
-        render.render(folder, day, final=True, confirmed=seen)
+        render.render(folder, final=True, confirmed=seen)
     assert not (folder.root / "Exports").exists()
 
 
@@ -205,7 +201,7 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     file = next(f for f in library(folder).files if f.path == "a.mp4")
 
     def colour(gamma=None, **look):
-        settings = OutingSettings.model_validate({"look": look}).look
+        settings = ProjectSettings.model_validate({"look": look}).look
         options = render._filters(
             folder, file, SQUARE, (64, 64), 30, settings, False, 1, gamma
         )
@@ -249,7 +245,7 @@ def test_own_luts_change_the_colours_as_they_say(folder, cube):
     assert "muted_film" in text and "built in" in text
 
     def green(preset, final):
-        look = OutingSettings.model_validate(
+        look = ProjectSettings.model_validate(
             {"look": {"preset": preset, "strength": 1}}
         )
         options = render._filters(
@@ -317,13 +313,13 @@ def test_the_chosen_part_is_shown_or_the_whole_picture_with_bars(folder):
 
 def test_problems_say_how_to_fix_them(folder):
     def error(*args):
-        return CliRunner().invoke(app, ["render", "day", *args]).stderr
+        return CliRunner().invoke(app, ["render", *args]).stderr
 
-    assert "Fix: pmag song day" in error()
+    assert "Fix: pmag song <file>" in error()
     shutil.rmtree(folder.state / "proxies")
     beats = {"duration": 9, "beats": [], "downbeats": []}
     bar = {"start": 0, "end": 9, "energy": 1, "band": "high"}
-    path = folder.state / "outings/day/beats.json"
+    path = folder.state / "project/beats.json"
     path.write_text(json.dumps({**beats, "bars": [bar]}))
     (path.parent / "audio").mkdir(exist_ok=True)
     (path.parent / "audio/song.flac").touch()
@@ -337,8 +333,8 @@ def test_problems_say_how_to_fix_them(folder):
     pipeline.scan(folder)
     cut(folder, {})
     assert "The files of s2 are gone" in error()
-    (folder.state / "outings/day/edits/head.json").unlink()
-    assert "Fix: pmag assemble day" in error()
+    (folder.state / "project/edits/head.json").unlink()
+    assert "Fix: pmag assemble" in error()
 
 
 def test_clips_with_missing_frames(folder):
@@ -391,14 +387,14 @@ def test_contact_sheets(folder, monkeypatch):
             "total": 1,
         }
         for id, path, a, b in (
-            ("s0", "taken out of the outing", 1, 2),
+            ("s0", "taken out of the project", 1, 2),
             ("s1", "a.mp4", 1, 2),
             ("s2", "b.mov", 0, 1),
             ("s4", "a.mp4", 9, 10),
             ("s3", "a.mp4", 0, 1),
         )
     ]
-    path = folder.state / "outings/day/shots.json"
+    path = folder.state / "project/shots.json"
     path.write_text(json.dumps({"shots": shots, "lengths": {}}))
     levels, picture = sheet("--top", "3")
     # There is nothing at 9 s, so the last one shows the start.
@@ -406,7 +402,7 @@ def test_contact_sheets(folder, monkeypatch):
     assert picture[:20, :300].max() > 200  # The number, the shot and its score.
     assert picture[300, 5].max() < 5  # All of the tall picture, with black beside it.
 
-    path = folder.state / "outings/day/sheets/top.jpg"
+    path = folder.state / "project/sheets/top.jpg"
     path.unlink()
     path.symlink_to(folder.root / "a.mp4")
     before = (folder.root / "a.mp4").read_bytes()
@@ -419,9 +415,7 @@ def test_contact_sheets(folder, monkeypatch):
     assert sheet("--draft")[0] == pytest.approx([57, 152, 104, 0], abs=3)
     assert not (folder.root / "Exports").exists()
     shutil.rmtree(folder.state / "proxies")
-    assert (
-        "Fix: pmag proxies" in CliRunner().invoke(app, ["contact-sheet", "day"]).stderr
-    )
+    assert "Fix: pmag proxies" in CliRunner().invoke(app, ["contact-sheet"]).stderr
 
 
 def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch):
@@ -451,9 +445,9 @@ def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch)
     assert (short["times"], [s["second"] for s in short["seconds"]]) == ([1], [1])
     # Twelve tall stills go five to a row, so that the sheet is about square.
     assert frames()[1].shape == (1320, 1200, 3)
-    past = CliRunner().invoke(app, ["frames", "day", "c001", "--start", "3"])
+    past = CliRunner().invoke(app, ["frames", "c001", "--start", "3"])
     assert "Fix: change --start or --end." in past.stderr
-    missing = CliRunner().invoke(app, ["frames", "day", "c009"])
+    missing = CliRunner().invoke(app, ["frames", "c009"])
     assert "c001, c002" in missing.stderr
 
 
@@ -520,11 +514,11 @@ def test_an_effect_changes_only_its_own_time(folder, monkeypatch):
         {"effect": "fade", "from": 0.9, "to": 1, "settings": {"way": "in"}},
     ]
     first = pmag("build", json.dumps({"effects": both}))
-    text = CliRunner().invoke(app, ["build", "day"]).stdout
+    text = CliRunner().invoke(app, ["build"]).stdout
     assert pmag("build", text)["revision"] == first["revision"]  # Frames, so no change.
-    trim = CliRunner().invoke(app, ["edit", "trim", "day", "2", "--out", "-0.1"])
+    trim = CliRunner().invoke(app, ["edit", "trim", "2", "--out", "-0.1"])
     assert trim.exit_code == 0
-    cut = load_revision(folder, load_outings(folder).outings[0])
+    cut = load_revision(folder)
     # Times are put on frames: 0.99 is frame 30.
     assert [(use.from_, use.to) for use in cut.effects] == [
         (0, 0.3),
@@ -537,7 +531,7 @@ def test_an_effect_changes_only_its_own_time(folder, monkeypatch):
     assert "Effect 2, fade is cut short at 1.00 s" in short
     assert "Effect 3, fade is left out: it starts after the reel ends" in left
     assert "Effect 4, fade is cut short at 1.00 s" in edge  # A frame before the end.
-    text = CliRunner().invoke(app, ["build", "day"]).stdout
+    text = CliRunner().invoke(app, ["build"]).stdout
     [_, second, _, last] = json.loads(text)["effects"]  # Without the third.
     assert second["to"] == "0b"  # 1 s
     assert last == {
@@ -596,7 +590,7 @@ def test_a_new_effect_is_listed_and_checked(folder, monkeypatch):
     )
     assert (result["length"], result["cuts"]) == (1.1, [0.5, 1.1])
     # What is printed leaves the defaults out, and builds the same edit.
-    text = CliRunner().invoke(app, ["build", "day"]).stdout
+    text = CliRunner().invoke(app, ["build"]).stdout
     assert json.loads(text)["effects"] == [
         {"effect": "blank", "to": 0.5, "settings": K}
     ]
@@ -605,7 +599,7 @@ def test_a_new_effect_is_listed_and_checked(folder, monkeypatch):
 
     def refused(*added):
         plan = json.dumps({"effects": list(added)})
-        return CliRunner().invoke(app, ["build", "day", plan]).stderr
+        return CliRunner().invoke(app, ["build", plan]).stderr
 
     wrong = refused(
         {"from": 1},
@@ -638,7 +632,7 @@ def test_a_new_effect_is_listed_and_checked(folder, monkeypatch):
             "effects": [{"effect": "blank", "to": 5, "settings": K}, {"effect": "x"}],
         }
     )
-    mixed = CliRunner().invoke(app, ["build", "day", both]).stderr
+    mixed = CliRunner().invoke(app, ["build", both]).stderr
     assert (
         "Shot 1: c9 isn't one of" in mixed
         and "effect 2: effect: There is no effect 'x'" in mixed
@@ -647,8 +641,8 @@ def test_a_new_effect_is_listed_and_checked(folder, monkeypatch):
     beat = {"effect": "blank", "settings": K, "from": "0b"}  # The song's beat at 1 s.
     one = {"effect": "blank", "settings": K, "from": 1, "to": 1.1 + 0.4 / 30}  # In.
     dry = CliRunner().invoke(
-        app, ["build", "day", "--dry-run", json.dumps({"effects": [beat, one]})]
+        app, ["build", "--dry-run", json.dumps({"effects": [beat, one]})]
     )
     assert dry.exit_code == 0, dry.stderr
     assert "Fix:" not in refused()  # Without effects, it takes them away.
-    assert load_revision(folder, load_outings(folder).outings[0]).effects == []
+    assert load_revision(folder).effects == []

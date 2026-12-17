@@ -14,7 +14,7 @@ from pydantic import (
     ValidationInfo,
 )
 
-from pocketmagpie.outings import Outing, outing_folder, outing_settings
+from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.state import (
     Folder,
     Seconds,
@@ -110,30 +110,30 @@ Time = Annotated[
 ]
 
 
-def song_path(folder: Folder, outing: Outing) -> Path:
-    return outing_folder(folder, outing) / "audio/song.flac"
+def song_path(folder: Folder) -> Path:
+    return project_folder(folder) / "audio/song.flac"
 
 
-def load_song(folder: Folder, outing: Outing) -> Song:
-    path = outing_folder(folder, outing) / "beats.json"
+def load_song(folder: Folder) -> Song:
+    path = project_folder(folder) / "beats.json"
     if not path.exists():
-        raise UserError(f"There is no song. Fix: pmag song {outing.id} <file>")
+        raise UserError("There is no song. Fix: pmag song <file>")
     return Song.load(path)
 
 
-def song_step(folder: Folder, outing: Outing) -> Step:
+def song_step(folder: Folder) -> Step:
     def inputs() -> dict[str, str]:
-        path = song_path(folder, outing)
-        offset = outing_settings(folder, outing).song.downbeat_offset
+        path = song_path(folder)
+        offset = project_settings(folder).song.downbeat_offset
         return {
             "audio/song.flac": file_hash(path) if path.exists() else "missing",
             "song.downbeat_offset": str(offset),
         }
 
-    return Step("song", outing_folder(folder, outing) / "stamps", inputs)
+    return Step("song", project_folder(folder) / "stamps", inputs)
 
 
-def add_song(folder: Folder, outing: Outing, source: Path) -> None:
+def add_song(folder: Folder, source: Path) -> None:
     source = source.expanduser().resolve()
     if not source.is_file():
         raise UserError(f"{source} is not a file.")
@@ -152,8 +152,8 @@ def add_song(folder: Folder, outing: Outing, source: Path) -> None:
     _, number, channels = min(tracks)
     # ffmpeg's own change from mono to stereo makes it quieter.
     stereo = ["-af", "pan=stereo|c0=c0|c1=c0"] if channels == 1 else ["-ac", "2"]
-    output = song_path(folder, outing)
-    with locked(song_step(folder, outing).lock):
+    output = song_path(folder)
+    with locked(song_step(folder).lock):
         refuse_links(output)
         output.parent.mkdir(parents=True, exist_ok=True)
         before = file_hash(output) if output.exists() else None
@@ -168,10 +168,10 @@ def add_song(folder: Folder, outing: Outing, source: Path) -> None:
             note_change(output)
 
 
-def analyse_song(folder: Folder, outing: Outing) -> Song:
-    path = song_path(folder, outing)
+def analyse_song(folder: Folder) -> Song:
+    path = song_path(folder)
     if not path.exists():
-        raise UserError(f"No song yet. Fix: pmag song {outing.id} <file>")
+        raise UserError("No song yet. Fix: pmag song <file>")
 
     def work() -> tuple[Song, list[Path]]:
         raw = run_tool(
@@ -187,16 +187,14 @@ def analyse_song(folder: Folder, outing: Outing) -> Song:
         )
         samples = np.frombuffer(raw, np.float32).reshape(-1, 2).mean(axis=1)
         beats, downbeats = find_beats(samples)
-        offset = outing_settings(folder, outing).song.downbeat_offset
+        offset = project_settings(folder).song.downbeat_offset
         song = measure(samples, beats, shift(beats, downbeats, offset))
-        made = [
-            outing_folder(folder, outing) / n for n in ("beats.json", "waveform.json")
-        ]
+        made = [project_folder(folder) / n for n in ("beats.json", "waveform.json")]
         song.save(made[0])
         waveform(samples).save(made[1])
         return song, made
 
-    return song_step(folder, outing).run(work)
+    return song_step(folder).run(work)
 
 
 def find_beats(samples: Samples) -> tuple[list[float], list[float]]:

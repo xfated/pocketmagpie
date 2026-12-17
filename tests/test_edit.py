@@ -15,13 +15,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Tone
 from pocketmagpie.framing import Crop, Subject, main_subject
-from pocketmagpie.outings import (
-    Entry,
-    Outing,
-    Outings,
-    change_settings,
-    outing_settings,
-)
+from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.song import Bar, Song, load_song, song_path, song_step
 from pocketmagpie.state import FolderSettings, open_folder
@@ -49,10 +43,7 @@ def folder(tmp_path):
         for number, id in enumerate(ids, 1)
     ]
     Library(files=files).save(folder.state / "library.json")
-    entries = [Entry(id=file.id, path=file.path) for file in files]
-    outing = Outing(id="day", label="", date="2027-03-04", files=entries)
-    Outings(outings=[outing], ungrouped=[]).save(folder.state / "outings.json")
-    place = folder.state / "outings/day"
+    place = folder.state / "project"
     shots = []
     for number, id in enumerate(ids):
         quality = 0.9 - number / 10
@@ -68,7 +59,7 @@ def folder(tmp_path):
     beats = [BEAT * n for n in range(32)]
     tune = Song(duration=16, beats=beats, downbeats=beats[::4], bars=bars)
     tune.save(place / "beats.json")
-    song_step(folder, outing).run(lambda: (None, []))
+    song_step(folder).run(lambda: (None, []))
     pmag("set", "length=12")
     assert pmag("assemble").exit_code == 0
     return folder
@@ -76,7 +67,7 @@ def folder(tmp_path):
 
 def pmag(command, *args):
     words = command.split()
-    return CliRunner().invoke(app, [*words, "day", *map(str, args)])
+    return CliRunner().invoke(app, [*words, *map(str, args)])
 
 
 def edit(folder, command, *args):
@@ -86,11 +77,7 @@ def edit(folder, command, *args):
 
 
 def now(folder):
-    return load_revision(folder, day(folder))
-
-
-def day(folder):
-    return Outings.load(folder.state / "outings.json").find("day")
+    return load_revision(folder)
 
 
 def lengths(cut):
@@ -124,8 +111,8 @@ def test_each_edit_is_a_revision_and_nothing_else_changes(folder):
     look = edit(folder, "look", "warm_film", "--strength", 0.2)
     assert look.settings.look.model_dump() == {"preset": "warm_film", "strength": 0.2}
     assert edit(folder, "look", "null").settings.look.strength == 0.2
-    assert assemble_step(folder, day(folder)).status(needs={}).status == "ready"
-    history = (folder.state / "outings/day/history.jsonl").read_text().splitlines()
+    assert assemble_step(folder).status(needs={}).status == "ready"
+    history = (folder.state / "project/history.jsonl").read_text().splitlines()
     commands = [json.loads(line)["command"] for line in history]
     assert commands == [
         "assemble",
@@ -177,7 +164,7 @@ def test_an_edit_cannot_outlast_the_song_or_the_clip(folder):
     pmag("set", "length=16")
     result = pmag("edit trim", 1, "--out", "+0.5")
     assert "longer than the song" in result.stderr
-    shots = folder.state / "outings/day/shots.json"
+    shots = folder.state / "project/shots.json"
     found = Shots.load(shots)
     found.lengths["d"] = 3.5
     found.save(shots)
@@ -185,9 +172,9 @@ def test_an_edit_cannot_outlast_the_song_or_the_clip(folder):
     found.lengths["d"] = 4.5
     found.save(shots)
     assert edit(folder, "swap", 1, "d1").clips[0].out == 4.5
-    outings = Outings.load(folder.state / "outings.json")
-    del outings.outings[0].files[3]
-    outings.save(folder.state / "outings.json")
+    library = Library.load(folder.state / "library.json")
+    library.files[3].missing = True
+    library.save(folder.state / "library.json")
     assert "no shot 'd1'" in pmag("edit swap", 2, "d1").stderr
 
 
@@ -222,9 +209,9 @@ def test_a_clip_is_only_as_slow_as_its_frame_rate_allows(folder):
     edit(folder, "swap", 1, "c1")
     edit(folder, "trim", 1, "--in", "-3")
     edit(folder, "trim", 1, "--out", "-3.833333")
-    shots = Shots.load(folder.state / "outings/day/shots.json")
+    shots = Shots.load(folder.state / "project/shots.json")
     shots.lengths["c"] = 3.166667
-    shots.save(folder.state / "outings/day/shots.json")
+    shots.save(folder.state / "project/shots.json")
     edit(folder, "speed", 1, 0.25)
     whole = edit(folder, "speed", 1, 1).clips[0]
     assert (whole.in_, whole.out) == (0, 3.166667)
@@ -238,7 +225,7 @@ def test_a_clip_is_only_as_slow_as_its_frame_rate_allows(folder):
 
 
 def test_colours_are_matched_to_the_typical_clip(folder):
-    place = folder.state / "outings/day/shots.json"
+    place = folder.state / "project/shots.json"
     shots = Shots.load(place)
     levels = {"a": [0.3] * 8 + [0.4] * 9, "b": [0.4] * 90, "c": [0.4], "d": [0.46]}
     shots.tones = {
@@ -261,7 +248,7 @@ def test_colours_are_matched_to_the_typical_clip(folder):
 
 
 def test_a_crop_is_yours_or_around_the_subject(folder):
-    place = folder.state / "outings/day/shots.json"
+    place = folder.state / "project/shots.json"
     shots = Shots.load(place)
     people = [Subject(kind="person", box=(n / 10, 0, 0.1, 0.5)) for n in range(10)]
     shots.subjects = {"c": [[person] for person in people]}
@@ -305,50 +292,50 @@ def test_slow_motion_files_are_slowed(folder):
 
 
 def test_a_failed_command_leaves_the_cut_as_it_was(folder):
-    cut, place = now(folder), folder.state / "outings/day"
+    cut, place = now(folder), folder.state / "project"
     (place / "history.jsonl").unlink()
     (place / "history.jsonl").mkdir()
-    for command in ("edit swap day 1 d1", "set day length=8"):
+    for command in ("edit swap 1 d1", "set length=8"):
         assert CliRunner().invoke(app, command.split()).exit_code != 0
     assert now(folder) == cut
     assert len(list(place.glob("edits/a/*"))) == 1
 
 
 def test_an_edit_never_hides_what_changed_since_the_cut(folder, monkeypatch):
-    change_settings(folder, day(folder), {"length": 10})
-    assert "Fix: pmag assemble day" in pmag("edit pin", 2).stderr
-    tune = load_song(folder, day(folder))
-    (folder.state / "outings/day/audio").mkdir()
-    song_path(folder, day(folder)).touch()
-    beats = folder.state / "outings/day/beats.json"
-    song_step(folder, day(folder)).run(lambda: (None, [beats]))
+    change_settings(folder, {"length": 10})
+    assert "Fix: pmag assemble" in pmag("edit pin", 2).stderr
+    tune = load_song(folder)
+    (folder.state / "project/audio").mkdir()
+    song_path(folder).touch()
+    beats = folder.state / "project/beats.json"
+    song_step(folder).run(lambda: (None, [beats]))
     pmag("assemble")
     moved = edit(folder, "move", 1, "--to", 3)
-    change_settings(folder, day(folder), {"song": {"downbeat_offset": 1}})
+    change_settings(folder, {"song": {"downbeat_offset": 1}})
 
-    def analyse(folder, outing):
-        offset = outing_settings(folder, outing).song.downbeat_offset
+    def analyse(folder):
+        offset = project_settings(folder).song.downbeat_offset
         other = tune.model_copy(update={"downbeats": [BEAT * offset]})
-        song_step(folder, outing).run(lambda: (other.save(beats), [beats]))
+        song_step(folder).run(lambda: (other.save(beats), [beats]))
 
     monkeypatch.setattr("pocketmagpie.assemble.analyse_song", analyse)
     assert pmag("assemble").exit_code == 0
-    assert load_song(folder, day(folder)).downbeats == [BEAT]
+    assert load_song(folder).downbeats == [BEAT]
     assert edit(folder, "undo") == moved
-    analyse(folder, day(folder))
-    assert load_song(folder, day(folder)).downbeats == [0]
-    assert assemble_step(folder, day(folder)).status(needs={}).status == "ready"
+    analyse(folder)
+    assert load_song(folder).downbeats == [0]
+    assert assemble_step(folder).status(needs={}).status == "ready"
 
 
 def test_undo_does_not_outlast_a_shorter_song(folder):
-    place = folder.state / "outings/day"
+    place = folder.state / "project"
     pmag("set", "length=6")
-    tune = load_song(folder, day(folder))
+    tune = load_song(folder)
     tune.model_copy(update={"duration": 9}).save(place / "beats.json")
     result = pmag("edit undo")
     assert "longer than the song" in result.stderr
     assert (now(folder).revision, now(folder).settings.length) == (2, 6)
-    assert outing_settings(folder, day(folder)).length == 6
+    assert project_settings(folder).length == 6
     tune.model_copy(update={"duration": 3}).save(place / "beats.json")
     assert sum(lengths(edit(folder, "trim", 1, "--out", "-0.5"))) == 5.5
     tune.model_copy(update={"duration": 12}).save(place / "beats.json")
@@ -389,9 +376,9 @@ def test_pinned_clips_stay_when_the_reel_is_cut_again(folder):
 def test_pinned_clips_that_outlast_the_song_are_refused(folder):
     for number in range(1, 7):
         edit(folder, "pin", number)
-    assert "pmag edit unpin day" in pmag("set", "song.start=6").stderr
+    assert "pmag edit unpin" in pmag("set", "song.start=6").stderr
     assert now(folder).revision == 7
-    assert assemble_step(folder, day(folder)).status(needs={}).status == "ready"
+    assert assemble_step(folder).status(needs={}).status == "ready"
     edit(folder, "unpin", 1)
     assert pmag("set", "song.start=6").exit_code == 0
     assert sum(lengths(now(folder))) == pytest.approx(10)
@@ -401,15 +388,15 @@ def test_undo_and_redo_restore_the_settings_of_that_revision(folder):
     original = now(folder)
     paced = edit(folder, "pace", "high", "1 beat")
     edit(folder, "swap", 1, "d1")
-    change_settings(folder, day(folder), {"song": {"fade_out": 3}})
+    change_settings(folder, {"song": {"fade_out": 3}})
     edit(folder, "undo")
     assert edit(folder, "undo") == original
-    settings = outing_settings(folder, day(folder))
+    settings = project_settings(folder)
     assert settings.pacing == original.settings.pacing
     assert settings.song.fade_out == 3
     assert "settings.song" in pmag("why", "assemble").stdout
     assert edit(folder, "redo") == paced
-    assert outing_settings(folder, day(folder)).pacing.high == "1 beat"
+    assert project_settings(folder).pacing.high == "1 beat"
     edit(folder, "undo")
     other = edit(folder, "swap", 1, "c1")
     assert (other.revision, other.parent) == (4, 1)
@@ -421,11 +408,11 @@ def test_undo_and_redo_restore_the_settings_of_that_revision(folder):
 def test_alternatives_are_other_cuts_around_the_same_pins(folder, monkeypatch):
     pinned = edit(folder, "swap", 1, "d1").clips[0]
     shown = pmag("assemble", "--alternatives", 3).stdout
-    assert "pmag edit pick day b" in shown
+    assert "pmag edit pick b" in shown
     first = now(folder)
     assert first.alternative == "a"
-    (folder.state / "outings/day/edits/b/r0001.json").unlink()
-    (folder.state / "outings/day/edits/c/r0001.json").unlink()
+    (folder.state / "project/edits/b/r0001.json").unlink()
+    (folder.state / "project/edits/c/r0001.json").unlink()
     with monkeypatch.context() as patch:
         later = iter([assembler.fill])
         patch.setattr(assembler, "fill", lambda *args: next(later)(*args))
@@ -444,7 +431,7 @@ def test_alternatives_are_other_cuts_around_the_same_pins(folder, monkeypatch):
     pmag("assemble", "--alternatives", 2)
     assert now(folder) == changed
     assert [edit(folder, "pick", x).revision for x in "ab"] == [4, 2]
-    assert assemble_step(folder, day(folder)).status(needs={}).status == "ready"
+    assert assemble_step(folder).status(needs={}).status == "ready"
 
 
 def test_hero_shots_are_added_one_by_one(folder):
@@ -463,7 +450,7 @@ def test_hero_shots_are_added_one_by_one(folder):
         assert message in pmag("edit hero", *wrong.split()).stderr
     assert "can't be excluded" in pmag("set", "exclude=b1,c1").stderr
     assert now(folder) == cut
-    place = folder.state / "outings/day/shots.json"
+    place = folder.state / "project/shots.json"
     found = Shots.load(place)
     fewer = [shot for shot in found.shots if shot.id != "c1"]
     found.model_copy(update={"shots": fewer}).save(place)
@@ -476,7 +463,7 @@ def test_hero_shots_are_added_one_by_one(folder):
 
 
 def test_slots_fit_the_clips_that_you_allow(folder):
-    path = folder.state / "outings/day/shots.json"
+    path = folder.state / "project/shots.json"
     shots = Shots.load(path)
     shots.lengths.update(b=3, c=3, d=3.0000006)
     shots.save(path)
@@ -497,17 +484,17 @@ def test_ratings_can_be_cleared_and_undone(folder):
     assert now(folder).settings.ratings == {"b1": 5}
     edit(folder, "undo")
     edit(folder, "undo")
-    assert outing_settings(folder, day(folder)).ratings == {"a1": 1}
+    assert project_settings(folder).ratings == {"a1": 1}
     pmag("set", "ratings=null")
     assert now(folder).settings.ratings == {}
-    assert assemble_step(folder, day(folder)).status(needs={}).status == "ready"
+    assert assemble_step(folder).status(needs={}).status == "ready"
 
 
 def test_pick_goes_to_the_newest_revision_of_an_alternative(folder):
     cut = now(folder)
     for number in (1, 2):
         new = {"alternative": "b", "revision": number, "command": "assemble"}
-        path = folder.state / f"outings/day/edits/b/r000{number}.json"
+        path = folder.state / f"project/edits/b/r000{number}.json"
         Revision.model_validate(cut.model_dump(by_alias=True) | new).save(path)
     picked = edit(folder, "pick", "b")
     assert (picked.alternative, picked.revision) == ("b", 2)
@@ -538,9 +525,9 @@ def printed(folder):
 
 
 def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
-    tune = load_song(folder, day(folder))
+    tune = load_song(folder)
     beats = [round(0.51 * n + 0.013, 3) for n in range(31)]
-    path = folder.state / "outings/day/beats.json"
+    path = folder.state / "project/beats.json"
     tune.model_copy(update={"beats": beats, "downbeats": beats[::4]}).save(path)
     footage = Library.load(folder.state / "library.json")
     footage.files[1].video.fps = 60
@@ -573,7 +560,7 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
     )
     assert cut.clips[2].crops["square"].x == 0.4
     assert (cut.settings.song.start, cut.settings.length) == (1, 4.366667)
-    assert assemble_step(folder, day(folder)).status(needs={}).status == "ready"
+    assert assemble_step(folder).status(needs={}).status == "ready"
     assert built(folder, plan)["revision"] == 2
 
     edit_now = printed(folder)
@@ -595,7 +582,7 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
     edit(folder, "undo")
     assert now(folder).clips == cut.clips
     edit(folder, "undo")
-    assert outing_settings(folder, day(folder)).length == 12
+    assert project_settings(folder).length == 12
     assert now(folder) == before
 
     short = {"song_start": 1.053, "clips": [{"clip": "c004", "in": 0, "until": 1}]}
@@ -629,16 +616,16 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
     footage.save(library)
     asked = []
     monkeypatch.setattr("pocketmagpie.edit.analyse_song", lambda *a: asked.append(a))
-    (folder.state / "outings/day/audio").mkdir()
-    song_path(folder, day(folder)).touch()
+    (folder.state / "project/audio").mkdir()
+    song_path(folder).touch()
     built(folder, short, "--dry-run")
-    assert asked == [(folder, day(folder))]
-    (folder.state / "outings/day/edits/head.json").unlink()
+    assert asked == [(folder,)]
+    (folder.state / "project/edits/head.json").unlink()
     assert built(folder, short, "--dry-run")["alternative"] == "a"
 
 
 def test_a_stopped_build_leaves_the_settings_as_they_were(folder, monkeypatch):
-    before = outing_settings(folder, day(folder))
+    before = project_settings(folder)
 
     def stop(*args):
         raise KeyboardInterrupt
@@ -646,17 +633,17 @@ def test_a_stopped_build_leaves_the_settings_as_they_were(folder, monkeypatch):
     monkeypatch.setattr("pocketmagpie.edit.add_revision", stop)
     plan = {"song_start": 1.0, "clips": [{"clip": "c001", "in": 0, "until": 2}]}
     assert pmag("build", json.dumps(plan)).exit_code != 0
-    assert outing_settings(folder, day(folder)) == before
+    assert project_settings(folder) == before
 
 
 def test_build_names_every_wrong_shot_and_saves_nothing(folder):
-    before = now(folder), outing_settings(folder, day(folder))
+    before = now(folder), project_settings(folder)
 
     def refused(plan):
         text = plan if isinstance(plan, str) else json.dumps(plan)
         result = pmag("build", text)
         assert result.exit_code == 1, result.stdout
-        assert (now(folder), outing_settings(folder, day(folder))) == before
+        assert (now(folder), project_settings(folder)) == before
         return result.stderr
 
     def shot(clip="c001", start=0, until=2, **more):

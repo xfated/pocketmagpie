@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Self
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, ConfigDict, Field
 
 from pocketmagpie.state import (
     PATIENCE,
@@ -42,11 +42,12 @@ def _now() -> datetime:
 
 
 class Record(State):
+    model_config = ConfigDict(extra="ignore")
+
     id: str
     state: str
     at: AwareDatetime = Field(default_factory=_now)
     actor: str = Field(default_factory=actor)
-    outing: str
     reason: str = ""
 
     def move(self, moves: Moves, state: str, reason: str = "") -> Self:
@@ -84,9 +85,7 @@ def approvals(folder: Folder) -> list[Approval]:
     ]
 
 
-def use_approval(
-    folder: Folder, *, outing: str, command: str, revision: int, inputs: str
-) -> None:
+def use_approval(folder: Folder, *, command: str, revision: int, inputs: str) -> None:
     path = folder.state / "approvals.jsonl"
     with locked(folder.state / "stamps/approvals.lock"):
         for request in approvals(folder):
@@ -106,7 +105,6 @@ def use_approval(
                 id=secrets.token_hex(3),
                 state="pending",
                 asked=_now(),
-                outing=outing,
                 command=command,
                 revision=revision,
                 inputs=inputs,
@@ -141,8 +139,7 @@ def _files(step: Step) -> tuple[Path, Path]:
 @contextmanager
 def job(step: Step) -> Iterator[None]:
     path, running = _files(step)
-    outing = step.stamps.parent.name
-    now = Job(id=secrets.token_hex(3), state="queued", outing=outing, step=step.name)
+    now = Job(id=secrets.token_hex(3), state="queued", step=step.name)
 
     def save(job: Job) -> Job:
         return job.write(path) if path.parent.exists() else job
@@ -167,7 +164,7 @@ def last_job(step: Step) -> Job | None:
     found = [line for line in lines if line.step == step.name]
     if not found:
         return None
-    last = found[-1].model_copy(update={"outing": step.stamps.parent.name})
+    last = found[-1]
     if last.state == "running":
         newest = [line for line in lines if line.state == "running"][-1]
         alive = last.id == newest.id and is_locked(running)

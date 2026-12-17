@@ -19,8 +19,8 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.framing import Box, view
 from pocketmagpie.machines import job, use_approval
-from pocketmagpie.outings import Look, Outing, outing_folder
 from pocketmagpie.presets import Format, check_formats, decoder, h264, presets
+from pocketmagpie.project import Look, project_folder, project_name
 from pocketmagpie.proxies import clips, proxy_path, ready_proxy
 from pocketmagpie.scan import File, original
 from pocketmagpie.song import load_song, song_path
@@ -45,10 +45,10 @@ class Rendered(State):
     warnings: list[str]
 
 
-def render_step(folder: Folder, outing: Outing, *, final: bool) -> Step:
+def render_step(folder: Folder, *, final: bool) -> Step:
     def inputs() -> dict[str, str]:
-        files = {file.id: file for file in clips(folder, outing)}
-        cut, song = load_revision(folder, outing), song_path(folder, outing)
+        files = {file.id: file for file in clips(folder)}
+        cut, song = load_revision(folder), song_path(folder)
         found = presets(folder)
         return {
             "revision": fingerprint(cut.fingerprinted()),
@@ -67,14 +67,13 @@ def render_step(folder: Folder, outing: Outing, *, final: bool) -> Step:
         }
 
     name = "final" if final else "draft"
-    return Step(name, outing_folder(folder, outing) / "stamps", inputs)
+    return Step(name, project_folder(folder) / "stamps", inputs)
 
 
 class Made(State):
     """A video that a render made. Its name says what is in it."""
 
     name: str
-    outing: str  # The id now if it is current, or else at the time of the render.
     format: str
     revision: int
     alternative: str
@@ -83,37 +82,34 @@ class Made(State):
     current: bool  # It shows the cut as it is now.
 
 
-def rendered(folder: Folder, cuts: list[tuple[Outing, str]]) -> dict[Path, Made]:
-    """Every draft and final video, with the newest first. The cuts are fingerprints of
-    `render_step`, to find the videos that show them."""
-    current = {}
-    for outing, inputs in cuts:
-        for final in (False, True):
-            step = render_step(folder, outing, final=final)
-            if (stamp := step.stamp()) and fingerprint(stamp.inputs) == inputs:
-                for output in stamp.outputs:
-                    current[(step.stamps.parent / output).resolve()] = outing.id
+def rendered(folder: Folder, cut: str | None) -> dict[Path, Made]:
+    """Every draft and final video, with the newest first. The cut is the fingerprint of
+    `render_step`, to find the videos that show it."""
+    current: set[Path] = set()
+    for final in (False, True):
+        step = render_step(folder, final=final)
+        if cut and (stamp := step.stamp()) and fingerprint(stamp.inputs) == cut:
+            current |= {
+                (step.stamps.parent / output).resolve() for output in stamp.outputs
+            }
     found = {}
     for place, kind in ((_place(folder, False), "-draft"), (_place(folder, True), "")):
         name = re.compile(
-            f"(.+)-([a-z0-9_]+)-r([0-9]+)([a-z]?){kind}-[0-9a-f]{{8}}[.]mp4"
+            f".+-([a-z0-9_]+)-r([0-9]+)([a-z]?){kind}-[0-9a-f]{{8}}[.]mp4"
         )
         for path in place.glob("*.mp4"):
             parts = name.fullmatch(path.name)
             if not parts or path.is_symlink():
                 continue
             with suppress(FileNotFoundError):  # It was deleted just now.
-                owner = current.get(path.resolve())
                 found[path] = Made(
                     name=path.name,
-                    # An id can be used again after a rename, so the stamp goes first.
-                    outing=owner or parts[1],
-                    format=parts[2],
-                    revision=int(parts[3]),
-                    alternative=parts[4] or "a",
+                    format=parts[1],
+                    revision=int(parts[2]),
+                    alternative=parts[3] or "a",
                     final=not kind,
                     at=datetime.fromtimestamp(path.stat().st_mtime).astimezone(),
-                    current=owner is not None,
+                    current=path.resolve() in current,
                 )
     return dict(sorted(found.items(), key=lambda item: item[1].at, reverse=True))
 
@@ -122,15 +118,13 @@ def _place(folder: Folder, final: bool) -> Path:
     return folder.root / "Exports" if final else folder.state / "renders"
 
 
-def render(
-    folder: Folder, outing: Outing, *, final: bool, confirmed: str | None = None
-) -> Rendered:
-    """Make a video in each format of the outing: a draft, or the final one.
+def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rendered:
+    """Make a video in each format of the project: a draft, or the final one.
 
     `confirmed` is the fingerprint of the final that a person saw and agreed to.
     """
-    load_revision(folder, outing)  # Without a cut, nothing starts.
-    step = render_step(folder, outing, final=final)
+    load_revision(folder)  # Without a cut, nothing starts.
+    step = render_step(folder, final=final)
     approved = None
 
     def check() -> None:
@@ -141,13 +135,13 @@ def render(
             )
 
     def work() -> tuple[Rendered, list[Path]]:
-        cut = load_revision(folder, outing)
+        cut = load_revision(folder)
         found = presets(folder)
         paths, warnings = [], []
         names = cut.settings.formats or found.defaults.formats
         check_formats(found, names)
         for name in names:
-            path, warning = _render(folder, outing, cut, name, check, final=final)
+            path, warning = _render(folder, cut, name, check, final=final)
             paths.append(path)
             warnings += warning
         return Rendered(files=[str(path) for path in paths], warnings=warnings), paths
@@ -162,9 +156,8 @@ def render(
         if asks:
             use_approval(
                 folder,
-                outing=outing.id,
-                command=f"render {outing.id} --final",
-                revision=load_revision(folder, outing).revision,
+                command="render --final",
+                revision=load_revision(folder).revision,
                 inputs=approved,
             )
         elif approved != confirmed:
@@ -178,7 +171,6 @@ def render(
 
 def _render(
     folder: Folder,
-    outing: Outing,
     cut: Revision,
     name: str,
     check: Callable[[], None],
@@ -186,16 +178,16 @@ def _render(
     final: bool,
 ) -> tuple[Path, list[str]]:
     """`check` is called when everything was read, before the video appears."""
-    song = song_path(folder, outing)
+    song = song_path(folder)
     start = cut.settings.song.start
-    if start >= load_song(folder, outing).duration:
+    if start >= load_song(folder).duration:
         raise UserError(f"The song ends before {start} s. Fix: choose an earlier start")
-    files = {file.id: file for file in clips(folder, outing)}
+    files = {file.id: file for file in clips(folder)}
     gone = [clip.shot for clip in cut.clips if clip.file not in files]
     if gone:
         raise UserError(
             f"The files of {', '.join(gone)} are gone. Fix: put them back, or: "
-            f"pmag assemble {outing.id}"
+            f"pmag assemble"
         )
     style = presets(folder).formats[name]
     mode = cut.settings.framing.default_mode
@@ -303,7 +295,10 @@ def _render(
     # The name says what is in it, so a video with this name is never replaced.
     short = made.removeprefix("b2:")[:8]
     letter = "" if cut.alternative == "a" else cut.alternative
-    output = place / f"{outing.id}-{name}-r{cut.revision}{letter}{kind}-{short}.mp4"
+    output = (
+        place
+        / f"{project_name(folder)}-{name}-r{cut.revision}{letter}{kind}-{short}.mp4"
+    )
     check()
     if not output.exists():
         refuse_links(output)

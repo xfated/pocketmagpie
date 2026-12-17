@@ -32,9 +32,9 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.colour import look_path
 from pocketmagpie.framing import Crop
-from pocketmagpie.outings import Outing, change_settings, outing_folder, outing_settings
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import check_formats, presets
+from pocketmagpie.project import change_settings, project_folder, project_settings
 from pocketmagpie.proxies import clips as videos
 from pocketmagpie.scan import library
 from pocketmagpie.song import (
@@ -113,18 +113,16 @@ class Built(State):
     bars: list[int]
 
 
-def show(folder: Folder, outing: Outing) -> dict[str, Any]:
-    cut = load_revision(folder, outing)
+def show(folder: Folder) -> dict[str, Any]:
+    cut = load_revision(folder)
     names = {file.id: file.clip for file in library(folder).files}
     start = cut.settings.song.start
     fps = presets(folder).defaults.fps
-    beats = Beats.of(load_song(folder, outing), start, fps)
+    beats = Beats.of(load_song(folder), start, fps)
     parts, total = [], 0.0
     for clip in cut.clips:
         if clip.file not in names:
-            raise UserError(
-                f"The file of clip {clip.slot} is gone. Fix: pmag assemble {outing.id}"
-            )
+            raise UserError(f"The file of clip {clip.slot} is gone. Fix: pmag assemble")
         total += clip.length
         parts.append(
             Part.model_validate(
@@ -163,19 +161,19 @@ def show(folder: Folder, outing: Outing) -> dict[str, Any]:
     return plan.model_dump(exclude_none=True)
 
 
-def build(folder: Folder, outing: Outing, text: str, dry_run: bool) -> Built:
-    step = assemble_step(folder, outing)
+def build(folder: Folder, text: str, dry_run: bool) -> Built:
+    step = assemble_step(folder)
     with locked(step.lock):
-        if song_step(folder, outing).status(needs={}).status != "ready":
-            analyse_song(folder, outing)
-        song, fps = load_song(folder, outing), presets(folder).defaults.fps
-        settings = outing_settings(folder, outing)
+        if song_step(folder).status(needs={}).status != "ready":
+            analyse_song(folder)
+        song, fps = load_song(folder), presets(folder).defaults.fps
+        settings = project_settings(folder)
         plan, beats = _plan(text, settings.song.start, song, fps)
         start = settings.song.start if plan.song_start is None else plan.song_start
-        old = last_revision(folder, outing)
+        old = last_revision(folder)
         problems: list[str] = []
         if plan.clips is not None:
-            clips, cuts = _clips(folder, outing, plan, beats, problems)
+            clips, cuts = _clips(folder, plan, beats, problems)
         elif old:
             clips = old.clips
             cuts = [round(t, 6) for t in accumulate(clip.length for clip in clips)]
@@ -189,7 +187,7 @@ def build(folder: Folder, outing: Outing, text: str, dry_run: bool) -> Built:
             raise UserError("; ".join(problems))
         if length < 1:
             raise UserError("The reel would be shorter than a second.")
-        if _outlasts_song(folder, outing, clips, start):
+        if _outlasts_song(folder, clips, start):
             raise UserError(
                 f"The reel is {length:.2f} s from {start:g} s, but the song ends at "
                 f"{song.duration:.2f} s. Fix: make it shorter, or start earlier"
@@ -215,19 +213,19 @@ def build(folder: Folder, outing: Outing, text: str, dry_run: bool) -> Built:
         changes: dict[str, Any] = {"song": {"start": start}}
         if plan.clips is not None:
             changes["length"] = length
-        change_settings(folder, outing, changes)
+        change_settings(folder, changes)
 
         def work() -> tuple[Revision, list[Path]]:
             new = add_revision(
-                folder, outing, old, "build", clips, effects=added, sounds=placed
+                folder, old, "build", clips, effects=added, sounds=placed
             )
             head = step.stamps.parent / "edits/head.json"
-            return new, [head, revision_path(folder, outing, new)]
+            return new, [head, revision_path(folder, new)]
 
         try:
             new = step.run(work)
         except BaseException:
-            settings.save(outing_folder(folder, outing) / "outing.json")
+            settings.save(project_folder(folder) / "project.json")
             raise
         update = {"alternative": new.alternative, "revision": new.revision}
         return built.model_copy(update=update)
@@ -244,7 +242,7 @@ def _plan(text: str, start: float, song: Song, fps: float) -> tuple[Plan, Beats]
         raise UserError("; ".join(_wrong(error, []))) from None
     except (ValueError, AttributeError):
         raise UserError(
-            "The edit isn't JSON that build can read. Fix: see pmag build <outing>"
+            "The edit isn't JSON that build can read. Fix: see pmag build"
         ) from None
 
 
@@ -301,12 +299,12 @@ def _sounds(plan: Plan, beats: Beats, problems: list[str]) -> list[Placed]:
 
 
 def _clips(
-    folder: Folder, outing: Outing, plan: Plan, beats: Beats, problems: list[str]
+    folder: Folder, plan: Plan, beats: Beats, problems: list[str]
 ) -> tuple[list[Clip], list[float]]:
     fps = beats.fps
-    files = {file.clip: file for file in videos(folder, outing)}
-    lengths = load_shots(folder, outing).lengths
-    output = output_fps(folder, outing_settings(folder, outing))
+    files = {file.clip: file for file in videos(folder)}
+    lengths = load_shots(folder).lengths
+    output = output_fps(folder, project_settings(folder))
     formats = presets(folder)
     clips: list[Clip] = []
     cuts: list[float] = []
@@ -365,18 +363,17 @@ def _clips(
 
 def _edit(
     folder: Folder,
-    outing: Outing,
     command: str,
     change: Callable[[list[Clip]], list[Clip]],
 ) -> Revision:
-    with locked(assemble_step(folder, outing).lock):
-        old = load_revision(folder, outing)
-        if not same_cut(old.settings, outing_settings(folder, outing)):
+    with locked(assemble_step(folder).lock):
+        old = load_revision(folder)
+        if not same_cut(old.settings, project_settings(folder)):
             raise UserError(
                 "Settings that need other clips changed since this cut. "
-                f"Fix: pmag assemble {outing.id}"
+                "Fix: pmag assemble"
             )
-        return add_revision(folder, outing, old, command, change([*old.clips]))
+        return add_revision(folder, old, command, change([*old.clips]))
 
 
 def _clip(clips: list[Clip], number: int) -> Clip:
@@ -385,14 +382,14 @@ def _clip(clips: list[Clip], number: int) -> Clip:
     return clips[number - 1]
 
 
-def swap(folder: Folder, outing: Outing, number: int, shot: str) -> Revision:
+def swap(folder: Folder, number: int, shot: str) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
-        old, found = _clip(clips, number), load_shots(folder, outing)
-        here = {file.id for file in videos(folder, outing)}
+        old, found = _clip(clips, number), load_shots(folder)
+        here = {file.id for file in videos(folder)}
         shots = [each for each in found.shots if each.file in here]
         new = next((each for each in shots if each.id == shot), None)
         if not new:
-            raise UserError(f"There is no shot {shot!r}. Fix: pmag shots {outing.id}")
+            raise UserError(f"There is no shot {shot!r}. Fix: pmag shots")
         length = old.length
         room = found.lengths[new.file] - length
         if room < 0:
@@ -413,23 +410,21 @@ def swap(folder: Folder, outing: Outing, number: int, shot: str) -> Revision:
         clips[number - 1] = old.model_copy(update=facts)
         return clips
 
-    return _edit(folder, outing, f"edit swap {number} {shot}", change)
+    return _edit(folder, f"edit swap {number} {shot}", change)
 
 
-def move(folder: Folder, outing: Outing, number: int, to: int) -> Revision:
+def move(folder: Folder, number: int, to: int) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
         _clip(clips, to)
         clips.remove(clip := _clip(clips, number))
         clips.insert(to - 1, clip)
         return clips
 
-    return _edit(folder, outing, f"edit move {number} --to {to}", change)
+    return _edit(folder, f"edit move {number} --to {to}", change)
 
 
-def trim(
-    folder: Folder, outing: Outing, number: int, start: str | None, end: str | None
-) -> Revision:
-    song, fps = load_song(folder, outing), presets(folder).defaults.fps
+def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Revision:
+    song, fps = load_song(folder), presets(folder).defaults.fps
 
     def seconds(amount: str) -> float:
         match = re.fullmatch(r"([+-]?[0-9]+(?:\.[0-9]+)?)(s|beats?)?", amount)
@@ -450,7 +445,7 @@ def trim(
             out = in_ + length * old.speed
         else:
             in_ = out - length * old.speed
-        limit = load_shots(folder, outing).lengths.get(old.file, 0)
+        limit = load_shots(folder).lengths.get(old.file, 0)
         if in_ < -1e-6 or out > limit + 1e-6 or length < SHORTEST_SECONDS:
             raise UserError(
                 f"Clip {number} would be {in_:.2f}-{out:.2f} s of a file of "
@@ -458,25 +453,23 @@ def trim(
             )
         new = {"in_": round(max(0, in_), 6), "out": round(out, 6), "pinned": True}
         clips[number - 1] = old.model_copy(update=new)
-        first = outing_settings(folder, outing).song.start
+        first = project_settings(folder).song.start
         longer = length > old.length + 1e-3
-        if longer and _outlasts_song(folder, outing, clips, first):
+        if longer and _outlasts_song(folder, clips, first):
             raise UserError("The reel would be longer than the song. Fix: trim less")
         return clips
 
     options = [f" --in {start}" if start else "", f" --out {end}" if end else ""]
-    return _edit(folder, outing, f"edit trim {number}{''.join(options)}", change)
+    return _edit(folder, f"edit trim {number}{''.join(options)}", change)
 
 
-def speed(folder: Folder, outing: Outing, number: int, value: float) -> Revision:
+def speed(folder: Folder, number: int, value: float) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
         old = _clip(clips, number)
-        files = {file.id: file.video for file in videos(folder, outing)}
+        files = {file.id: file.video for file in videos(folder)}
         if not (video := files.get(old.file)):
-            raise UserError(
-                f"The file of clip {number} is gone. Fix: pmag assemble {outing.id}"
-            )
-        fps = output_fps(folder, outing_settings(folder, outing))
+            raise UserError(f"The file of clip {number} is gone. Fix: pmag assemble")
+        fps = output_fps(folder, project_settings(folder))
         limit = slowest(video, fps)
         if not value >= limit / TOLERANCE:
             raise UserError(
@@ -485,7 +478,7 @@ def speed(folder: Folder, outing: Outing, number: int, value: float) -> Revision
                 "or more"
             )
         shown = old.length * value
-        end = load_shots(folder, outing).lengths[old.file]
+        end = load_shots(folder).lengths[old.file]
         if shown > end + 1e-4:
             raise UserError(
                 f"Clip {number} would need {shown:.2f} s of footage, which its file "
@@ -497,12 +490,11 @@ def speed(folder: Folder, outing: Outing, number: int, value: float) -> Revision
         clips[number - 1] = old.model_copy(update={**new, "pinned": True})
         return clips
 
-    return _edit(folder, outing, f"edit speed {number} {value:g}", change)
+    return _edit(folder, f"edit speed {number} {value:g}", change)
 
 
 def crop(
     folder: Folder,
-    outing: Outing,
     number: int,
     format: str,
     x: float | None,
@@ -524,48 +516,42 @@ def crop(
 
     options = "".join(f" --{name} {value:g}" for name, value in new.items())
     command = f"edit crop {number} --format {format}{options}"
-    return _edit(folder, outing, command, change)
+    return _edit(folder, command, change)
 
 
-def _outlasts_song(
-    folder: Folder, outing: Outing, clips: list[Clip], start: float
-) -> bool:
+def _outlasts_song(folder: Folder, clips: list[Clip], start: float) -> bool:
     total = sum(clip.length for clip in clips)
     frame = 1 / presets(folder).defaults.fps
-    return start + total > load_song(folder, outing).duration + frame
+    return start + total > load_song(folder).duration + frame
 
 
-def pin(folder: Folder, outing: Outing, number: int, pinned: bool = True) -> Revision:
+def pin(folder: Folder, number: int, pinned: bool = True) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
         new = _clip(clips, number).model_copy(update={"pinned": pinned})
         clips[number - 1] = new
         return clips
 
     command = f"edit {'pin' if pinned else 'unpin'} {number}"
-    return _edit(folder, outing, command, change)
+    return _edit(folder, command, change)
 
 
-def pace(folder: Folder, outing: Outing, band: str, value: str) -> Revision:
+def pace(folder: Folder, band: str, value: str) -> Revision:
     changes = {"pacing": {band: value}}
-    return _set(folder, outing, changes, f'edit pace {band} "{value}"')
+    return _set(folder, changes, f'edit pace {band} "{value}"')
 
 
-def with_hero(
-    folder: Folder, outing: Outing, shot: str, at: str | None
-) -> dict[str, list[str]]:
-    heroes = outing_settings(folder, outing).hero_shots
+def with_hero(folder: Folder, shot: str, at: str | None) -> dict[str, list[str]]:
+    heroes = project_settings(folder).hero_shots
     others = [hero for hero in heroes if hero.partition("@")[0] != shot]
     return {"hero_shots": [f"{shot}@{at}" if at else shot, *others]}
 
 
-def hero(folder: Folder, outing: Outing, shot: str, at: str | None) -> Revision:
+def hero(folder: Folder, shot: str, at: str | None) -> Revision:
     command = f"edit hero {shot}" + (f" --at {at}" if at else "")
-    return _set(folder, outing, with_hero(folder, outing, shot, at), command)
+    return _set(folder, with_hero(folder, shot, at), command)
 
 
-def look(
-    folder: Folder, outing: Outing, preset: str | None, strength: float | None
-) -> Revision:
+def look(folder: Folder, preset: str | None, strength: float | None) -> Revision:
     if preset:
         look_path(preset)
     command = f"edit look {preset or 'null'}"
@@ -573,27 +559,23 @@ def look(
     if strength is not None:
         changes["strength"] = strength
         command += f" --strength {strength:g}"
-    return _set(folder, outing, {"look": changes}, command)
+    return _set(folder, {"look": changes}, command)
 
 
-def _set(
-    folder: Folder, outing: Outing, changes: dict[str, Any], command: str
-) -> Revision:
-    old = load_revision(folder, outing)
-    return set_settings(folder, outing, changes, command)[1] or old
+def _set(folder: Folder, changes: dict[str, Any], command: str) -> Revision:
+    old = load_revision(folder)
+    return set_settings(folder, changes, command)[1] or old
 
 
-def undo(folder: Folder, outing: Outing) -> Revision:
-    return _go(folder, outing, "edit undo", lambda here: here.parent)
+def undo(folder: Folder) -> Revision:
+    return _go(folder, "edit undo", lambda here: here.parent)
 
 
-def redo(folder: Folder, outing: Outing) -> Revision:
+def redo(folder: Folder) -> Revision:
     def after(here: Revision) -> int | None:
-        numbers = revision_numbers(folder, outing, here.alternative)
+        numbers = revision_numbers(folder, here.alternative)
         later = [
-            load_revision(
-                folder, outing, Head(alternative=here.alternative, revision=number)
-            )
+            load_revision(folder, Head(alternative=here.alternative, revision=number))
             for number in numbers
             if number > here.revision
         ]
@@ -601,35 +583,32 @@ def redo(folder: Folder, outing: Outing) -> Revision:
             (new.revision for new in later if new.parent == here.revision), default=None
         )
 
-    return _go(folder, outing, "edit redo", after)
+    return _go(folder, "edit redo", after)
 
 
-def pick(folder: Folder, outing: Outing, alternative: str) -> Revision:
+def pick(folder: Folder, alternative: str) -> Revision:
     def newest(here: Revision) -> int | None:
         if alternative == here.alternative:
             return here.revision
-        numbers = revision_numbers(folder, outing, alternative)
+        numbers = revision_numbers(folder, alternative)
         return max(numbers, default=None)
 
-    return _go(folder, outing, f"edit pick {alternative}", newest, alternative)
+    return _go(folder, f"edit pick {alternative}", newest, alternative)
 
 
-def restore(
-    folder: Folder, outing: Outing, revision: int, alternative: str | None = None
-) -> Revision:
+def restore(folder: Folder, revision: int, alternative: str | None = None) -> Revision:
     def known(here: Revision) -> int | None:
         place = alternative or here.alternative
-        numbers = revision_numbers(folder, outing, place)
+        numbers = revision_numbers(folder, place)
         return revision if revision in numbers else None
 
     command = f"edit restore {revision}"
     command += f" --alternative {alternative}" if alternative else ""
-    return _go(folder, outing, command, known, alternative)
+    return _go(folder, command, known, alternative)
 
 
 def _go(
     folder: Folder,
-    outing: Outing,
     command: str,
     find: Callable[[Revision], int | None],
     alternative: str | None = None,
@@ -638,23 +617,23 @@ def _go(
         raise UserError(
             f"There is no alternative {alternative!r}. Choose from: {', '.join(LETTERS)}"
         )
-    with locked(assemble_step(folder, outing).lock):
-        here = load_revision(folder, outing)
+    with locked(assemble_step(folder).lock):
+        here = load_revision(folder)
         number = find(here)
         if number is None:
             raise UserError(f"There is no revision to go to with {command}.")
         place = {"alternative": alternative or here.alternative, "revision": number}
         head = Head.model_validate(place)
-        new = load_revision(folder, outing, head)
-        if _outlasts_song(folder, outing, new.clips, new.settings.song.start):
+        new = load_revision(folder, head)
+        if _outlasts_song(folder, new.clips, new.settings.song.start):
             raise UserError(
                 f"Revision {number} is longer than the song is now. Fix: add its song "
-                f"again with: pmag song {outing.id} <file>"
+                f"again with: pmag song <file>"
             )
-        note_edit(folder, outing, new, command)
+        note_edit(folder, new, command)
         old, wanted = here.settings.model_dump(), new.settings.model_dump()
-        change_settings(folder, outing, _different(old, wanted))
-        move_head(folder, outing, new)
+        change_settings(folder, _different(old, wanted))
+        move_head(folder, new)
         return new
 
 

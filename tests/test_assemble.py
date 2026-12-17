@@ -11,9 +11,9 @@ from pocketmagpie import pipeline, song
 from pocketmagpie.analyse import Scores, Shot, analyse
 from pocketmagpie.assemble import Clip, Slot, assemble, cut_points, load_revision
 from pocketmagpie.cli import app
-from pocketmagpie.outings import Entry, Outing, Outings, OutingSettings
+from pocketmagpie.project import ProjectSettings
 from pocketmagpie.proxies import make_proxies
-from pocketmagpie.scan import library
+from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song
 from pocketmagpie.state import FolderSettings, UserError, config, open_folder
 from pocketmagpie.tools import find_tool
@@ -34,7 +34,7 @@ def music(bands, beat=0.5, first=0.0):
 
 
 def cuts(tune, longest=60, fps=30, **settings):
-    changed = OutingSettings.model_validate(settings)
+    changed = ProjectSettings.model_validate(settings)
     slots = cut_points(tune, changed, fps, longest)
     assert [s.end for s in slots[:-1]] == [s.start for s in slots[1:]]
     return [*(slot.start for slot in slots), slots[-1].end]
@@ -43,7 +43,7 @@ def cuts(tune, longest=60, fps=30, **settings):
 def test_louder_bars_have_more_cuts():
     tune = music(["low", "low", "low", "mid", "mid", "high"])
     assert cuts(tune) == [0, 4, 6, 8, 10, 11, 12]
-    slots = cut_points(tune, OutingSettings(), 30, longest=60)
+    slots = cut_points(tune, ProjectSettings(), 30, longest=60)
     assert [s.band for s in slots] == ["low", "low", "mid", "mid", "high", "high"]
     pacing = {"low": "1 bar", "mid": "3 beats", "high": "1 beat"}
     expected = [0, 2, 4, 6, 7.5, 8, 9.5, 10, 10.5, 11, 11.5, 12]
@@ -94,7 +94,7 @@ def slot(band, length=2):
 
 
 def fill(slots, shots, durations, tune=None, letter="a", slow=None, **settings):
-    found = OutingSettings.model_validate(settings)
+    found = ProjectSettings.model_validate(settings)
     tune = tune or music(["mid"])
     return engine.fill(slots, shots, durations, found, tune, letter, slow)
 
@@ -280,62 +280,58 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
     tiny = {"long_edge": 160}
     small = {"proxy": tiny, "draft": tiny}
     FolderSettings(presets=small).save(folder.state / "folder.json")
-    pipeline.scan(folder)
-    files = [Entry(id=file.id, path=file.path) for file in library(folder).files]
-    outing = Outing(id="day", label="", date="2027-03-04", files=files)
-    Outings(outings=[outing], ungrouped=[]).save(folder.state / "outings.json")
-    pipeline.scan(folder)
+    scan(folder)
 
     def pmag(*args):
-        return CliRunner().invoke(app, [args[0], "day", *map(str, args[1:])])
+        return CliRunner().invoke(app, [*map(str, args)])
 
-    assert "Fix: pmag analyse day" in pmag("assemble").stderr
+    assert "Fix: pmag analyse" in pmag("assemble").stderr
     pmag("proxies")
     pmag("analyse")
-    assert "Fix: pmag song day <file>" in pmag("assemble").stderr
+    assert "Fix: pmag song <file>" in pmag("assemble").stderr
     grid = [n / 2 for n in range(1, 32)]
     monkeypatch.setattr(song, "find_beats", lambda samples: (grid, grid[::4]))
     pmag("song", FIXTURES / "clicks.flac")
-    assert pipeline.status(folder).next == "pmag assemble day"
+    assert pipeline.status(folder).next == "pmag assemble"
 
     first = json.loads(pmag("assemble", "--json").stdout)
     assert (first["revision"], first["length"]) == (1, pytest.approx(16.25, abs=0.1))
-    assert pipeline.status(folder).next == "pmag render day"
+    assert pipeline.status(folder).next == "pmag render"
     assert json.loads(pmag("assemble", "--json").stdout) == first
 
-    settings = folder.state / "outings/day/outing.json"
+    settings = folder.state / "project/project.json"
     changes = {"length": 5, "song": {"start": 0.25}, "pacing": {"low": "1 bar"}}
-    OutingSettings.model_validate(changes).save(settings)
-    step = pipeline.status(folder).outings["day"]["assemble"]
+    ProjectSettings.model_validate(changes).save(settings)
+    step = pipeline.status(folder).project["assemble"]
     assert (step.status, step.reason) == (
         "stale",
         "changed: settings.length, settings.pacing, settings.song",
     )
     assert "Revision 2: " in pmag("assemble").stdout
-    cut = load_revision(folder, outing)
+    cut = load_revision(folder)
     assert (cut.revision, cut.parent, cut.settings.length) == (2, 1, 5)
     pmag("render")
     before = pipeline.status(folder), (settings.parent / "beats.json").read_bytes()
     for _ in range(2):
         late = ["song.start=99", "song.downbeat_offset=2"]
-        assert "pmag set <outing> song.start=0" in pmag("set", *late).stderr
+        assert "pmag set song.start=0" in pmag("set", *late).stderr
     after = pipeline.status(folder), (settings.parent / "beats.json").read_bytes()
     assert after == before
-    assert OutingSettings.load(settings) == cut.settings
+    assert ProjectSettings.load(settings) == cut.settings
     assert json.loads(pmag("set", "length=5.0", "--json").stdout)["revision"] is None
-    OutingSettings(length=6).save(settings)
+    ProjectSettings(length=6).save(settings)
     assert json.loads(pmag("set", "length=6", "--json").stdout)["revision"] == 3
-    OutingSettings.model_validate(changes).save(settings)
+    ProjectSettings.model_validate(changes).save(settings)
     assert "Revision 4: " in pmag("assemble").stdout
-    edits = folder.state / "outings/day/edits"
+    edits = folder.state / "project/edits"
     (edits / "a/r0004.json").rename(edits / "a/r0001 copy.json")
     assert pmag("set", "length=5").exit_code == 0
     assert "Revision 4: " in pmag("assemble").stdout
     for number, change in enumerate(["look.strength=0", "song.downbeat_offset=1"], 5):
         assert f"New revision: {number}." in pmag("set", change).stdout
-    assert pipeline.status(folder).next == "pmag render day"
+    assert pipeline.status(folder).next == "pmag render"
     (edits / "head.json").unlink()
-    assert pipeline.status(folder).next == "pmag assemble day"
+    assert pipeline.status(folder).next == "pmag assemble"
 
 
 def test_only_the_part_that_is_left_of_a_clip_is_used(tmp_path, monkeypatch):
@@ -348,14 +344,11 @@ def test_only_the_part_that_is_left_of_a_clip_is_used(tmp_path, monkeypatch):
     subprocess.run(command, check=True)
     shutil.copy(clip, folder.root / "whole.mp4")
     clip.write_bytes(clip.read_bytes()[: clip.stat().st_size // 2])
-    pipeline.scan(folder)
+    scan(folder)
     file, whole = sorted(library(folder).files, key=lambda file: file.path)
     assert file.video.duration == 8  # What it says, but not what is in it.
-    files = [Entry(id=file.id, path=file.path) for file in (file, whole)]
-    outing = Outing(id="day", label="", date="2027-03-04", files=files)
-    Outings(outings=[outing], ungrouped=[]).save(folder.state / "outings.json")
-    make_proxies(folder, outing)
-    lengths = analyse(folder, outing).lengths
+    make_proxies(folder)
+    lengths = analyse(folder).lengths
     left = lengths[file.id]
     raw = subprocess.run(
         [find_tool("ffmpeg"), "-v", "quiet", "-i", clip, "-f", "framecrc", "-"],
@@ -365,9 +358,9 @@ def test_only_the_part_that_is_left_of_a_clip_is_used(tmp_path, monkeypatch):
     frames = sum(not line.startswith(b"#") for line in raw.splitlines())
     assert lengths == pytest.approx({file.id: frames / 10, whole.id: 8}, abs=0.01)
     assert 3 <= left <= 5
-    music(["low"] * 6).save(folder.state / "outings/day/beats.json")
-    song.song_step(folder, outing).run(lambda: (None, []))
-    cut = assemble(folder, outing)
+    music(["low"] * 6).save(folder.state / "project/beats.json")
+    song.song_step(folder).run(lambda: (None, []))
+    cut = assemble(folder)
     assert max(clip.out for clip in cut.clips if clip.file == file.id) <= left
 
 
@@ -435,7 +428,6 @@ def test_one_command_makes_a_reel_and_changes_no_original(tmp_path, monkeypatch)
     assert ["-square-" in path for path in made["files"]] == [True, False]
     assert "broken.mp4 can't be read" in made["warnings"][0]
     assert originals() == before
-    [outing] = pipeline.load_outings(folder).outings
-    finals = map(Path, pmag("render", outing.id, "--final")["files"])
+    finals = map(Path, pmag("render", "--final")["files"])
     assert {*originals()} - {*before} == {trip / "Exports", *finals}
     assert before.items() <= originals().items()

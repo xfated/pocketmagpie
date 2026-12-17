@@ -11,8 +11,7 @@ from typer.testing import CliRunner
 from pocketmagpie import analyse, pipeline
 from pocketmagpie.analyse import Features, Scores, best_windows
 from pocketmagpie.cli import app
-from pocketmagpie.outings import Entry, Outing, Outings
-from pocketmagpie.scan import File, Video, library
+from pocketmagpie.scan import File, Video, scan
 from pocketmagpie.state import open_folder
 from pocketmagpie.tools import find_tool
 
@@ -107,11 +106,7 @@ def folder(tmp_path, monkeypatch):
     folder = open_folder(tmp_path / "Trip")
     for name in ("variable_rate.mp4", "wide.mp4"):
         shutil.copy(FIXTURES / name, folder.root)
-    pipeline.scan(folder)
-    files = [Entry(id=file.id, path=file.path) for file in library(folder).files]
-    outing = Outing(id="day", label="", date="2027-03-04", files=files)
-    Outings(outings=[outing], ungrouped=[]).save(folder.state / "outings.json")
-    pipeline.scan(folder)
+    scan(folder)
     return folder
 
 
@@ -120,11 +115,11 @@ def pmag(*args):
 
 
 def test_clips_are_measured_once(folder, monkeypatch):
-    assert "Fix: pmag proxies" in pmag("analyse", "day").stderr
+    assert "Fix: pmag proxies" in pmag("analyse").stderr
     pmag("proxies")
-    assert pipeline.status(folder).next == "pmag analyse day"
+    assert pipeline.status(folder).next == "pmag analyse"
     monkeypatch.setattr(analyse, "CHUNK_SECONDS", 3)
-    result = json.loads(pmag("analyse", "day", "--json").stdout)
+    result = json.loads(pmag("analyse", "--json").stdout)
     assert result["warnings"] == []
     found = result["shots"]
     assert sorted((shot["id"], shot["in"], shot["out"]) for shot in found) == [
@@ -137,16 +132,16 @@ def test_clips_are_measured_once(folder, monkeypatch):
         (folder.state / "cache/features").iterdir(), key=lambda p: -p.stat().st_size
     )
     assert len(Features.load(long).seconds) == 4
-    seen = analyse.load_shots(folder, pipeline.load_outings(folder).outings[0])
+    seen = analyse.load_shots(folder)
     assert sorted(map(len, seen.subjects.values())) == [1, 4]
     assert sorted(map(len, seen.tones.values())) == [1, 4]
-    assert pipeline.status(folder).next == "pmag song day <file>"
+    assert pipeline.status(folder).next == "pmag song <file>"
 
     monkeypatch.setattr(analyse, "measure", lambda *_: pytest.fail("measured again"))
-    assert pmag("analyse", "day").exit_code == 0
-    assert len(pmag("shots", "day", "--top", "1").stdout.splitlines()) == 1
+    assert pmag("analyse").exit_code == 0
+    assert len(pmag("shots", "--top", "1").stdout.splitlines()) == 1
     monkeypatch.setattr(analyse, "MEASURING_VERSION", 99)
-    step = pipeline.status(folder).outings["day"]["analyse"]
+    step = pipeline.status(folder).project["analyse"]
     assert (step.status, step.reason) == ("stale", "changed: c001, c002")
 
 
@@ -162,14 +157,9 @@ def test_a_pan_scores_the_same_at_every_frame_rate(folder, monkeypatch):
             + ["-pix_fmt", "yuv420p", folder.root / f"{rate}.mp4"],
             check=True,
         )
-    pipeline.scan(folder)
-    files = [
-        Entry(id=f.id, path=f.path) for f in library(folder).files if not f.missing
-    ]
-    outing = Outing(id="day", label="", date="2027-03-04", files=files)
-    Outings(outings=[outing], ungrouped=[]).save(folder.state / "outings.json")
+    scan(folder)
     pmag("proxies")
-    scores = [shot.scores for shot in analyse.analyse(folder, outing).shots]
+    scores = [shot.scores for shot in analyse.analyse(folder).shots]
     assert len(scores) == 2
     assert min(score.steadiness for score in scores) > 0.8
     assert max(s.motion for s in scores) - min(s.motion for s in scores) < 0.15

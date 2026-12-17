@@ -1,6 +1,5 @@
 import json
 import os
-import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
@@ -10,15 +9,8 @@ from typer.testing import CliRunner
 from pocketmagpie import cli, pipeline, state
 from pocketmagpie.assemble import assemble_step
 from pocketmagpie.cli import app
-from pocketmagpie.outings import (
-    Entry,
-    Outing,
-    Outings,
-    change_settings,
-    load_outings,
-    rename,
-)
-from pocketmagpie.scan import File, Library, scan_step
+from pocketmagpie.project import change_settings
+from pocketmagpie.scan import scan_step
 from pocketmagpie.song import song_step
 from pocketmagpie.state import (
     Busy,
@@ -203,40 +195,37 @@ def test_status_says_to_scan_until_the_files_are_known(pmag, folder):
 
 
 @pytest.fixture
-def outing(pmag, folder):
+def active(pmag, folder):
     pmag("open", folder.root)
-    outing = Outing(id="day", label="", date="2027-03-04", files=[])
-    Outings(outings=[outing], ungrouped=[]).save(folder.state / "outings.json")
-    return outing
 
 
-def test_every_command_is_logged(pmag, folder, outing, monkeypatch):
+def test_every_command_is_logged(pmag, folder, active, monkeypatch):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
-    pmag("outings", "rename", "day", "Ocean Beach")
-    assert pmag("outings", "rename", "lake", "x").exit_code == 1
+    pmag("set", "length=20")
+    assert pmag("set", "length=0").exit_code == 1
     pmag("status", "--help")
     with (folder.state / "activity.jsonl").open("a") as file:
         file.write("half a li")
     monkeypatch.setenv("PMAG_ACTOR", "Claude")
     assert "PMAG_ACTOR is 'Claude'" in pmag("status").stderr
     monkeypatch.delenv("PMAG_ACTOR")
-    assert pmag("outings", "rename", "lake", "--", "--help").exit_code == 1
-    assert pmag("outings", "rename", "lake", "\udcff").exit_code == 1
+    assert pmag("set", "--", "--help").exit_code == 1
+    assert pmag("set", "\udcff").exit_code == 1
     with monkeypatch.context() as patch:
         patch.setattr(pipeline, "status", lambda folder: os.stat("/dev/null/x"))
         assert pmag("status").exit_code == 1
-    opened, renamed, failed, _, odd, broken = activities(folder)
-    assert odd.command == r"outings rename lake '\udcff'"
+    opened, setting, failed, _, odd, broken = activities(folder)
+    assert odd.command == r"set '\udcff'"
     assert broken.result.startswith("NotADirectoryError")
     assert (opened.actor, opened.command) == ("you-terminal", f"open {folder.root}")
-    assert (renamed.actor, renamed.result) == ("claude", "ok")
-    assert renamed.command == "outings rename day 'Ocean Beach'"
-    assert next(iter(renamed.changed)) == "outings.json"
-    assert (failed.changed, failed.result[:27]) == ({}, "UserError: No single outing")
+    assert (setting.actor, setting.result) == ("claude", "ok")
+    assert setting.command == "set length=20"
+    assert next(iter(setting.changed)) == "project/project.json"
+    assert (failed.changed, failed.result[:27]) == ({}, "UserError: The setting leng")
 
 
 @pytest.mark.parametrize("link", [os.symlink, os.link])
-def test_the_log_is_never_written_through_a_link(pmag, folder, outing, link, tmp_path):
+def test_the_log_is_never_written_through_a_link(pmag, folder, active, link, tmp_path):
     other = tmp_path / "original"
     other.write_text("safe")
     (folder.state / "activity.jsonl").unlink()
@@ -246,122 +235,92 @@ def test_the_log_is_never_written_through_a_link(pmag, folder, outing, link, tmp
     assert other.read_text() == "safe"
 
 
-def test_why_names_the_command_that_changed_something(pmag, folder, outing):
-    place = folder.state / "outings/day"
+def test_why_names_the_command_that_changed_something(pmag, folder, active):
+    place = folder.state / "project"
     place.mkdir(parents=True)
     with recorded("too early"):
         (place / "shots.json").write_text("{}")
         note_change(place / "shots.json")
-        assemble_step(folder, outing).run(lambda: (None, []))
+        assemble_step(folder).run(lambda: (None, []))
 
         def work():
-            change_settings(folder, outing, {"pacing": {"low": "1 bar"}})
+            change_settings(folder, {"pacing": {"low": "1 bar"}})
             return None, []
 
-        song_step(folder, outing).run(work)
+        song_step(folder).run(work)
     with pytest.MonkeyPatch.context() as patch, recorded("other"):
-        change_settings(folder, outing, {"song": {"downbeat_offset": 2}})
+        change_settings(folder, {"song": {"downbeat_offset": 2}})
         patch.setenv("PMAG_ACTOR", "claude")
-        with recorded("set day song.start=5"):
-            change_settings(folder, outing, {"song": {"start": 5}})
+        with recorded("set song.start=5"):
+            change_settings(folder, {"song": {"start": 5}})
     (place / "shots.json").write_text("{ }")
-    answer = json.loads(pmag("why", "day", "assemble", "--json").stdout)
+    answer = json.loads(pmag("why", "assemble", "--json").stdout)
     assert (answer["actor"], answer["status"]) == ("you-terminal", "blocked")
     causes = {cause["input"]: cause["command"] for cause in answer["causes"]}
-    last = "set day song.start=5"
+    last = "set song.start=5"
     assert causes == {
         "settings.pacing": "too early",
         "settings.song": last,
         "shots.json": None,
     }
-    shown = pmag("why", "day", "assemble").stdout
+    shown = pmag("why", "assemble").stdout
     assert "shots.json changed, but the log doesn't show how" in shown
     assert f"by claude: pmag {last}" in shown
     assert "It last ran at 20" in shown
-    shown = pmag("why", "day", "song").stdout
+    shown = pmag("why", "song").stdout
     assert "song.downbeat_offset changed at" in shown
-    assert pmag("why", "day", "draft").stdout.count("\n") == 1
-    assert "Choose from: scan, outings" in pmag("why", "day", "sing").stderr
+    assert pmag("why", "draft").stdout.count("\n") == 1
+    assert "Choose from: scan, proxies" in pmag("why", "sing").stderr
     with recorded("scan"):
         library = folder.state / "library.json"
         scan_step(folder).run(lambda: (note_change(library), []))
     (folder.root / "new.mp4").write_text("")
-    assert "doesn't show how" in pmag("why", "day", "scan").stdout
-
-    pmag("outings", "rename", "day", "lake")
-    pmag("outings", "rename", "lake", "Lake!")
-    with recorded("new day"):
-        both = [*load_outings(folder).outings, outing]
-        Outings(outings=both, ungrouped=[]).save(folder.state / "outings.json")
-        change_settings(folder, outing, {"song": {"start": 7}})
-    assert f"claude: pmag {last}" in pmag("why", "lake", "assemble").stdout
+    assert "doesn't show how" in pmag("why", "scan").stdout
 
 
-def test_why_blames_a_command_for_clips_only_if_it_moved_them(pmag, folder, outing):
-    files = [Entry(id=f"f_{n}", path=f"{n}.mp4") for n in range(2)]
-    days = [
-        Outing(id=id, label="", date="2027-03-04", files=[file])
-        for id, file in zip(("day", "two"), files, strict=True)
-    ]
-    Outings(outings=days, ungrouped=[]).save(folder.state / "outings.json")
-    facts = {"copies": [], "kind": "video", "camera": "phone"}
-    library = [
-        File(**entry.model_dump(), **facts, clip=f"c00{n}")
-        for n, entry in enumerate(files)
-    ]
-    Library(files=library).save(folder.state / "library.json")
+def test_why_blames_a_command_for_clips_only_if_it_changed_the_library(
+    pmag, folder, active
+):
     since = datetime.now().astimezone()
 
-    def cause(name, outing="two"):
-        return pipeline._cause(activities(folder), outing, name, since).command
+    def cause(name):
+        return pipeline._cause(activities(folder), name, since).command
 
-    pmag("outings", "rename", "day", "lake")
-    assert (cause("c001"), cause("clips"), cause("c001", "lake")) == (None, None, None)
-    pmag("outings", "merge", "two", "lake")
-    assert (cause("c001"), cause("clips")) == ("outings merge two lake",) * 2
+    pmag("set", "length=5")
+    assert (cause("c001"), cause("clips")) == (None, None)
+    with recorded("scan"):
+        note_change(folder.state / "library.json")
+    assert (cause("c001"), cause("clips")) == ("scan", "scan")
 
 
 def test_only_one_command_at_a_time_changes_something(
-    pmag, folder, outing, monkeypatch
+    pmag, folder, active, monkeypatch
 ):
     monkeypatch.setattr(state, "PATIENCE", 0)
-    edit, video = (
-        folder.state / f"outings/day/stamps/{n}.lock" for n in ("edit", "video")
-    )
-    for lock in (folder.state / "stamps/edit.lock", video):
-        with ThreadPoolExecutor(1) as other:
-            holding = locked(lock)
-            other.submit(holding.__enter__).result()
-            result = pmag("outings", "rename", "day", "lake")
-            assert (result.exit_code, "still working" in result.stderr) == (3, True)
-            other.submit(holding.__exit__, None, None, None).result()
+    edit = folder.state / "project/stamps/edit.lock"
+    with ThreadPoolExecutor(1) as other:
+        holding = locked(edit)
+        other.submit(holding.__enter__).result()
+        result = pmag("set", "length=5")
+        assert (result.exit_code, "still working" in result.stderr) == (3, True)
+        other.submit(holding.__exit__, None, None, None).result()
     with locked(edit), locked(edit):
         pass
-    monkeypatch.setattr(state, "PATIENCE", 5)
-    with ThreadPoolExecutor(1) as other:
-        with locked(edit):
-            waiting = other.submit(change_settings, folder, outing, {"length": 5})
-            time.sleep(0.1)
-            rename(folder, "day", "lake")
-        assert "has a new name" in str(waiting.exception())
-    assert not edit.exists()
+    assert pmag("set", "length=5").exit_code == 0
 
 
-def test_a_busy_outing_and_another_folder_while_a_command_runs(
-    pmag, folder, outing, tmp_path, monkeypatch
+def test_a_busy_command_and_another_folder_while_a_command_runs(
+    pmag, folder, active, tmp_path, monkeypatch
 ):
-    def busy(folder, outing):
+    def busy(folder):
         (tmp_path / "other").mkdir()
         new = Config(active_folder=tmp_path / "other")
         new.save(tmp_path / "home/.pocketmagpie/config.json")
         raise Busy("busy")
 
     monkeypatch.setattr(cli, "make_proxies", busy)
-    assert pmag("proxies", "day").exit_code == 3
-    assert activities(folder)[-1].command == "proxies day"
-    with pytest.raises(UserError, match="a: busy\nb: bad") as mixed:
-        cli._fail({"a": Busy("busy"), "b": UserError("bad")})
-    assert mixed.value.code == 1
+    assert pmag("proxies").exit_code == 3
+    assert activities(folder)[-1].command == "proxies"
 
 
 def test_a_long_reason_is_cut(folder):
@@ -382,42 +341,29 @@ def test_json_is_cut_to_a_short_length(capsys):
     shown = json.loads(text)
     assert len(shown["warnings"]) + shown["left_out"].pop("warnings") == 300
     assert (shown["made"], shown["few"], shown["left_out"]) == (2, {"a": 1}, {})
-    cli._print_json({"outings": {str(n): {"song": "x" * 50} for n in range(400)}})
+    cli._print_json({"clips": {str(n): {"song": "x" * 50} for n in range(400)}})
     shown = json.loads(capsys.readouterr().out)
-    assert shown["outings"]["0"] == {"song": "x" * 50}
+    assert shown["clips"]["0"] == {"song": "x" * 50}
     cli._print_json({"bands": "low " * 3000})
     assert len(capsys.readouterr().out) < cli.LIMIT
-
-
-def test_options_before_a_subcommand_are_refused(pmag, folder, outing):
-    result = pmag("outings", "--dry-run", "rename", "day", "lake")
-    assert (result.exit_code, "after rename" in result.stderr) == (2, True)
-    assert load_outings(folder).outings == [outing]
 
 
 @pytest.mark.parametrize(
     "command",
     [
         "scan",
-        "outings",
-        "outings --regroup --yes",
-        "outings rename day lake",
-        "outings merge day other",
         "proxies",
-        "analyse day",
-        "song day tune.mp3",
-        "assemble day",
-        "render day --final",
-        "make-reel day --length 5",
+        "analyse",
+        "song tune.mp3",
+        "assemble",
+        "render --final",
+        "make-reel --length 5",
     ],
 )
-def test_a_dry_run_changes_nothing(pmag, folder, outing, command):
-    other = outing.model_copy(update={"id": "other"})
-    both = Outings(outings=[outing, other], ungrouped=[])
-    both.save(folder.state / "outings.json")
+def test_a_dry_run_changes_nothing(pmag, folder, active, command):
     (folder.root / "a.mov").write_bytes(b"not a video")
-    (folder.state / "outings/day").mkdir(parents=True)
-    (folder.state / "outings/day/notes.md").write_text("mine")
+    (folder.state / "project").mkdir(parents=True)
+    (folder.state / "project/notes.md").write_text("mine")
 
     def saved():
         files = [path for path in folder.root.rglob("*") if path.is_file()]
@@ -428,15 +374,8 @@ def test_a_dry_run_changes_nothing(pmag, folder, outing, command):
     assert (result.exit_code, result.stderr) == (0, "")
     assert {p: v for p, v in saved().items() if p.suffix != ".lock"} == before
     if command == "scan":
-        shown = "It would run:\n  scan: missing (never run)\n  outings: blocked"
+        shown = "It would run:\n  scan: missing (never run)"
         assert result.stdout.startswith(shown)
-
-
-def test_a_folder_called_outings_is_locked_inside_itself(tmp_path):
-    (tmp_path / "outings").mkdir()
-    folder = Folder(tmp_path / "outings")
-    with locked(folder.state / "stamps/edit.lock"):
-        assert [path.name for path in tmp_path.iterdir()] == ["outings"]
 
 
 def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):

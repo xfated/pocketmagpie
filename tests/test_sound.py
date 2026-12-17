@@ -8,11 +8,10 @@ import pytest
 from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import edit, pipeline, render
+from pocketmagpie import edit, render
 from pocketmagpie.analyse import Scores, Shot, Shots, load_shots
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
-from pocketmagpie.outings import load_outings
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_step
@@ -30,8 +29,7 @@ def trip(tmp_path_factory):
         patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
         patch.setattr("pocketmagpie.presets.HARDWARE", False)
         folder = open_folder(made)
-        [outing] = pipeline.load_outings(folder).outings
-        make_proxies(folder, outing)
+        make_proxies(folder)
     return made
 
 
@@ -73,7 +71,7 @@ def levels(video: str) -> dict[str, float]:
 
 
 def quiet_song(folder):
-    song = folder.state / "outings/day/audio/song.flac"
+    song = folder.state / "project/audio/song.flac"
     ffmpeg("-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "3", song)
 
 
@@ -96,12 +94,12 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
 
     refused = CliRunner().invoke(
         app,
-        ["build", "day", json.dumps(plan | {"sounds": [{"sound": "nope", "at": 1}]})],
+        ["build", json.dumps(plan | {"sounds": [{"sound": "nope", "at": 1}]})],
     )
     assert "There is no sound called nope" in refused.stderr
 
     assert pmag("build", json.dumps(plan))["sounds"] == 2
-    shown = json.loads(CliRunner().invoke(app, ["build", "day"]).stdout)
+    shown = json.loads(CliRunner().invoke(app, ["build"]).stdout)
     assert [use["at"] for use in shown["sounds"]] == [0.2, 5]
     drafted = pmag("render", "--draft")
     assert (
@@ -146,19 +144,18 @@ def test_a_sound_is_cut_at_the_end_of_the_reel_and_left_out_after_it(home, tmp_p
 
 def test_a_cut_without_sound_has_the_fingerprint_it_had_before(folder, monkeypatch):
     build_two_shots(folder, monkeypatch)
-    [outing] = load_outings(folder).outings
-    found = load_revision(folder, outing)
+    found = load_revision(folder)
     assert "sounds" not in found.fingerprinted()
     assert all("sound" not in clip for clip in found.fingerprinted()["clips"])
     assert not [
         key
-        for key in render_step(folder, outing, final=True).inputs()
+        for key in render_step(folder, final=True).inputs()
         if key.startswith("sounds/")
     ]
     found.clips[0].sound = -6
     assert found.fingerprinted()["clips"][0]["sound"] == -6
     assert fingerprint(found.fingerprinted()) != fingerprint(
-        load_revision(folder, outing).fingerprinted()
+        load_revision(folder).fingerprinted()
     )
 
 
@@ -275,16 +272,15 @@ def test_a_swapped_shot_keeps_its_sound_level(folder, monkeypatch):
     build_two_shots(folder, monkeypatch)
     plan = {"clips": [{"clip": "c001", "in": 1, "until": 1.1, "sound": -9}]}
     pmag("build", json.dumps(plan))
-    [outing] = load_outings(folder).outings
-    found = load_shots(folder, outing)
+    found = load_shots(folder)
     scores = Scores(steadiness=1, sharpness=1, exposure=1, motion=0)
     other = Shot(
         id="x1", file=list(found.lengths)[1], scores=scores, total=1, **{"in": 0}, out=1
     )
     Shots(shots=[other], lengths=found.lengths).save(
-        folder.state / "outings/day/shots.json"
+        folder.state / "project/shots.json"
     )
-    swapped = edit.swap(folder, outing, 1, "x1")
+    swapped = edit.swap(folder, 1, "x1")
     assert swapped.clips[0].shot == "x1"
     assert swapped.clips[0].sound == -9
 
@@ -300,8 +296,7 @@ def test_a_draft_of_a_cut_without_sound_has_the_name_it_had_before(folder, monke
 
     monkeypatch.setattr(render, "_segment", remember)
     drafted = Path(pmag("render", "--draft")["files"][0])
-    [outing] = load_outings(folder).outings
-    found = load_revision(folder, outing)
+    found = load_revision(folder)
     length, song = 33 / 30, found.settings.song
     fade = min(song.fade_out, length)
     options = [
@@ -310,7 +305,7 @@ def test_a_draft_of_a_cut_without_sound_has_the_name_it_had_before(folder, monke
         *("-c:a", "aac", "-b:a", f"{presets(folder).audio.bitrate_kbps}k"),
         *("-movflags", "+faststart"),
     ]
-    song_hash = file_hash(folder.state / "outings/day/audio/song.flac")
+    song_hash = file_hash(folder.state / "project/audio/song.flac")
     sources = [song_hash, *(path.name for path in made)]
     old = fingerprint([*sources, *map(str, options), song.start])
     assert drafted.stem.endswith(old.removeprefix("b2:")[:8])
