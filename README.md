@@ -235,7 +235,8 @@ what an edit can use with `pmag effects`, and the cuts, dips, mixes and wipes be
 with `pmag transitions`. Add words to the picture with the `text` effect: any installed font
 (`pmag fonts`), any size and colour, and optionally an outline, a shadow, a curve, and words
 or letters that arrive one by one. Every look is a setting and no style is applied unless you
-choose it: `pmag effects text` lists every setting.
+choose it: `pmag effects text` lists every setting. A shot can also zoom, push, pan or
+turn inside its own picture: `pmag moves` lists how.
 
 **Captions.** `pmag captions` turns the speech in your clips into text, timed to the reel.
 It needs the optional speech model.

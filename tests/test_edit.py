@@ -803,3 +803,67 @@ def test_a_shot_can_start_where_a_moment_starts(folder):
         assert problem in result.stderr
         assert "Secretword" not in result.stderr
         assert now(folder) == before
+
+
+def test_moves_are_kept_from_the_shot_in_seconds_from_its_start(folder):
+    push = {"zoom": [{"at": 2, "value": 1}, {"at": "6b", "value": 1.4}]}
+    plan = {
+        "clips": [
+            {"clip": "c001", "in": 0, "until": 2},
+            {
+                "clip": "c002",
+                "in": 0,
+                "until": 4,
+                "moves": [{"move": "frame", "settings": push}],
+            },
+        ]
+    }
+    assert built(folder, plan)["warnings"] == []
+    saved = now(folder).clips[1].moves[0]
+    assert [key["at"] for key in saved.settings["zoom"]] == [0, 1]
+    assert saved.settings["rotation"] == 0
+    shown = printed(folder)["clips"][1]["moves"]
+    assert [key["at"] for key in shown[0]["settings"]["zoom"]] == [2, 3]
+    assert built(folder, printed(folder))["revision"] == 2
+    assert edit(folder, "swap", 2, "d1").clips[1].moves == [saved]
+    assert edit(folder, "move", 2, "--to", 1).clips[0].moves == [saved]
+    assert built(folder, {"song_start": 0})["revision"] == 4
+    assert now(folder).clips[0].moves == [saved]
+
+
+def test_build_refuses_a_move_that_is_not_right_for_its_shot(folder):
+    before = now(folder)
+
+    def refused(*moves):
+        plan = {"clips": [{"clip": "c001", "in": 0, "until": 2, "moves": list(moves)}]}
+        result = pmag("build", json.dumps(plan))
+        assert result.exit_code == 1, result.stdout
+        assert now(folder) == before
+        return result.stderr
+
+    late = [{"at": 0, "value": 1}, {"at": 3, "value": 2}]
+    assert "zoom: key 2 (at 3) is outside the shot, 0 to 2" in refused(
+        {"move": "frame", "settings": {"zoom": late}}
+    )
+    assert "There is no move 'wobble'" in refused({"move": "wobble"})
+    assert "zoom" in refused({"move": "frame", "settings": {"zoom": 9}})
+
+
+def test_build_warns_with_times_where_a_move_shows_past_the_edge(folder):
+    out = [{"at": 1, "value": 1}, {"at": 3, "value": 0.5}]
+    move = {"move": "frame", "settings": {"zoom": out}}
+    plan = {
+        "clips": [
+            {"clip": "c001", "in": 0, "until": 1},
+            {"clip": "c002", "in": 0, "until": 3, "moves": [move]},
+        ]
+    }
+    [warning] = built(folder, plan, "--dry-run")["warnings"]
+    assert warning.startswith("Shot 2: a move shows past the edge of the picture in ")
+    assert " from 1." in warning and warning.endswith(
+        " to 3.00 s. Fix: zoom in more there"
+    )
+
+
+def test_a_shot_without_moves_has_the_fingerprint_it_had_before(folder):
+    assert "moves" not in now(folder).fingerprinted()["clips"][0]

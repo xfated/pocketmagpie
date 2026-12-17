@@ -52,6 +52,17 @@ The values here are made up. Only the keys are fixed.
 - `build` saves nothing when a shot is wrong, and says what to fix. Its answer lists the
   `cuts` and the `bars`.
 
+## Moving inside a shot
+
+A shot's `moves` are `[{"move", "settings"}]`, drawn in order inside its own picture.
+`pmag moves frame` gives the settings: `zoom`, `x`, `y` (the centre of the view) and
+`rotation`, each a number or keys. Keys' `at` is a time in the reel inside the shot.
+
+- **Punch-in on the beat:** `{"move": "frame", "settings": {"zoom": [{"at": "3b", "value": 1}, {"at": "4b", "value": 1.3, "ease": "hold"}]}}` jumps to 1.3 on the beat at 4b.
+- **Slow push:** `{"move": "frame", "settings": {"zoom": [{"at": 8.0, "value": 1}, {"at": 11.0, "value": 1.15}]}}` over the whole shot.
+- A zoom below 1, a centre near an edge or a turn shows black past the picture. `build`
+  lists those times in `warnings`: zoom in more there. A move is never added for you.
+
 ## Speech and captions
 
 `pmag captions --json` gives what is said, with its time in the reel. Show it, or any title,

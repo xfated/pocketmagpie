@@ -14,7 +14,16 @@ import typer
 from typer.core import TyperGroup
 
 from pocketmagpie import captions as speech
-from pocketmagpie import chat, colour, edit, effects, mattes, pipeline, transitions
+from pocketmagpie import (
+    chat,
+    colour,
+    edit,
+    effects,
+    mattes,
+    moves,
+    pipeline,
+    transitions,
+)
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision
@@ -711,7 +720,10 @@ def build(
     `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and
     `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to
     `in`, with its sound backwards too. A freeze in the middle of a moving shot is three
-    shots of one clip, the last two with `"in": "follow"`.
+    shots of one clip, the last two with `"in": "follow"`. A clip's `moves` are
+    `[{move, settings}]` from `pmag moves`, drawn in order inside the shot's picture:
+    keys are times in the reel inside the shot. Build warns with times where a move
+    shows past the edge of the picture.
     """
     folder = active_folder()
     if edit_ is None:
@@ -724,6 +736,8 @@ def build(
         return
     done = "It would be" if dry_run else f"Revision {built.revision}:"
     typer.echo(f"{done} {built.clips} clips, {built.length:.1f} s.")
+    for warning in built.warnings:
+        typer.echo(f"  {warning}")
 
 
 KEYED_NOTE = (
@@ -802,6 +816,21 @@ def effects_(
     _print_listing(shown, lines, as_json)
 
 
+@app.command("moves")
+def moves_(
+    name: Annotated[str | None, typer.Argument(help="Show its settings.")] = None,
+    as_json: Json = False,
+) -> None:
+    """List the moves that a shot can have, or the settings of one."""
+    if name is None:
+        shown: dict[str, Any] = {"moves": _descriptions(moves.MOVES)}
+        lines = [f"{each}: {text}" for each, text in shown["moves"].items()]
+    else:
+        shown = _tool_facts(moves.MOVES, name)
+        lines = _tool_lines(name, shown)
+    _print_listing(shown, lines, as_json)
+
+
 @app.command("transitions")
 def transitions_(
     name: Annotated[str | None, typer.Argument(help="Show its settings.")] = None,
@@ -836,6 +865,7 @@ TOOL_SECTIONS = [
     ("Effects", effects.EFFECTS),
     ("Transitions", transitions.TRANSITIONS),
     ("Mattes", mattes.MATTES),
+    ("Moves", moves.MOVES),
 ]
 
 
@@ -848,7 +878,8 @@ def _tool_section(title: str, registry: Registry) -> list[str]:
     ]
     tools = {name: _tool_facts(registry, name) for name in registry}
     if any("keyed" in facts for facts in tools.values()):
-        lines += [KEYED_NOTE, ""]
+        inside = "the shot" if registry.kind == "move" else "the effect's time"
+        lines += [KEYED_NOTE.replace("the effect's time", inside), ""]
     for name, facts in tools.items():
         lines += [f"### {name}", "", facts["description"], ""]
         lines += [
