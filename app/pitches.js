@@ -103,7 +103,7 @@ function buttons({ id, state }) {
   return el(
     "div",
     { className: "work" },
-    state !== "chosen" && el("button", { className: "main", onclick: choose }, "Choose"),
+    state !== "chosen" && el("button", { className: state === "open" ? "main" : "", onclick: choose }, "Choose"),
     state !== "sent_back" &&
       el(
         "details",

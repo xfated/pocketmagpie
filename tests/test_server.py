@@ -938,6 +938,11 @@ def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
     assert (one.state, one.answer, two.state) == ("sent_back", "Too slow", "chosen")
     assert last_pitch_line() == "pitch back 1 --why <text>"
 
+    page.get_by_text("Sent back (1)").click()
+    page.locator("#ideas > details").get_by_role("button", name="Choose").click()
+    expect(columns.first).to_contain_text("Chosen. Claude sees it in the chat.")
+    assert [each.state for each in pitches(folder)] == ["chosen", "open"]
+
     path = project_folder(folder) / "pitches/pitches.json"
     path.write_text("{")
     expect(page.locator("#pitches")).to_contain_text("pitches.json")
