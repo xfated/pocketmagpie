@@ -1,0 +1,374 @@
+import json
+import shutil
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from helpers import build_two_shots, ffmpeg, pmag
+from typer.testing import CliRunner
+
+from pocketmagpie import render
+from pocketmagpie.assemble import _seconds, load_revision
+from pocketmagpie.cli import app
+from pocketmagpie.proxies import make_proxies
+from pocketmagpie.scan import scan
+from pocketmagpie.state import FolderSettings, fingerprint, open_folder
+from pocketmagpie.tools import run_tool
+
+COLOURS = {"a_red": "red", "b_blue": "blue", "c_green": "green"}
+FPS = 30
+LONG_EDGE = 320
+
+
+def solid(path, colour):
+    ffmpeg(
+        *("-f", "lavfi", "-i", f"color=c={colour}:s=320x240:r={FPS}:d=3"),
+        *("-pix_fmt", "yuv420p", path),
+    )
+
+
+def ramp(path):
+    look = f"color=s=320x240:r={FPS}:d=3,format=gray,geq=lum='20+N'"
+    ffmpeg("-f", "lavfi", "-i", look, "-pix_fmt", "yuv420p", path)
+
+
+@pytest.fixture(scope="module")
+def trip(tmp_path_factory):
+    made = tmp_path_factory.mktemp("Trip")
+    for name, colour in COLOURS.items():
+        solid(made / f"{name}.mp4", colour)
+    ramp(made / "d_ramp.mp4")
+    folder = open_folder(made)
+    scan(folder)
+    FolderSettings(presets={"draft": {"long_edge": LONG_EDGE}}).save(
+        folder.state / "folder.json"
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+        patch.setattr("pocketmagpie.presets.HARDWARE", False)
+        make_proxies(folder)
+    return made
+
+
+@pytest.fixture
+def folder(tmp_path, trip, monkeypatch):
+    folder = open_folder(shutil.copytree(trip, tmp_path / "Trip"))
+    build_two_shots(folder, monkeypatch)
+    return folder
+
+
+RED, BLUE, GREEN, RAMP = "c001", "c002", "c003", "c004"
+
+
+def shots(*insets, then=None):
+    first = {"clip": RED, "in": 1, "until": 0.5}
+    if then:
+        first["then"] = then
+    return {
+        "clips": [first, {"clip": BLUE, "in": 0.5, "until": 1.1}],
+        "insets": list(insets),
+    }
+
+
+def box(x, y, width, height, **more):
+    return {"x": x, "y": y, "width": width, "height": height, **more}
+
+
+def draft_frames():
+    [video] = pmag("render", "--draft")["files"]
+    raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "rgb24", "-f", "rawvideo")
+    width, height = 180, LONG_EDGE
+    return np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3)
+
+
+def named_colour(pixel):
+    level = np.asarray(pixel, int)
+    strongest = int(level.argmax())
+    if level[strongest] < 100 or sorted(level)[-2] > 80:
+        return "other"
+    return ["red", "green", "blue"][strongest]
+
+
+def seen(frames, number, x, y):
+    height, width = frames.shape[1:3]
+    return named_colour(frames[number, int(y * height), int(x * width)])
+
+
+def test_side_by_side_top_and_bottom_and_picture_in_picture_fill_their_boxes(folder):
+    pmag(
+        "build",
+        json.dumps(
+            shots(
+                {
+                    "clip": GREEN,
+                    "in": 0,
+                    "from": 0.2,
+                    "to": 0.8,
+                    "box": box(0.25, 0.5, 0.5, 1),
+                },
+            )
+        ),
+    )
+    frames = draft_frames()
+    assert len(frames) == 33
+    for number in (0, 5, 24, 32):
+        assert seen(frames, number, 0.25, 0.5) == ("red", "blue")[number > 14]
+    assert [seen(frames, n, 0.25, 0.5) for n in (6, 12, 20, 23)] == ["green"] * 4
+    assert [seen(frames, n, 0.75, 0.5) for n in (6, 12, 20)] == ["red", "red", "blue"]
+
+    top_and_bottom = shots(
+        {"clip": GREEN, "in": 0, "from": 0.2, "to": 0.8, "box": box(0.5, 0.25, 1, 0.5)},
+        {"clip": RAMP, "in": 0, "from": 0.2, "to": 0.8, "box": box(0.5, 0.75, 1, 0.5)},
+    )
+    pmag("build", json.dumps(top_and_bottom))
+    frames = draft_frames()
+    assert seen(frames, 12, 0.5, 0.2) == "green"
+    assert frames[12, int(0.75 * LONG_EDGE), 90].std() < 5
+    assert 20 < frames[12, int(0.75 * LONG_EDGE), 90].mean() < 120
+
+    small = box(0.8, 0.2, 0.3, 0.2)
+    pmag(
+        "build",
+        json.dumps(
+            shots({"clip": GREEN, "in": 0, "from": 0.2, "to": 0.8, "box": small})
+        ),
+    )
+    frames = draft_frames()
+    assert seen(frames, 12, 0.8, 0.2) == "green"
+    assert seen(frames, 12, 0.5, 0.5) == "red"
+    assert seen(frames, 12, 0.8, 0.45) == "red"
+
+
+def test_a_box_is_a_part_of_the_frame_at_any_size(folder):
+    plan = shots(
+        {"clip": GREEN, "in": 0, "from": 0, "to": 0.5, "box": box(0.25, 0.5, 0.5, 1)}
+    )
+    pmag("build", json.dumps(plan))
+    FolderSettings(presets={"draft": {"long_edge": 480}}).save(
+        folder.state / "folder.json"
+    )
+    [video] = pmag("render", "--draft")["files"]
+    raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "rgb24", "-f", "rawvideo")
+    frames = np.frombuffer(raw, np.uint8).reshape(-1, 480, 270, 3)
+    assert named_colour(frames[5, 240, 67]) == "green"
+    assert named_colour(frames[5, 240, 202]) == "red"
+    left_edge = [named_colour(frames[5, 240, x]) for x in (130, 140)]
+    assert left_edge == ["green", "red"]
+
+
+def test_one_inset_can_stop_while_another_plays_and_follow_carries_on(folder):
+    play = {
+        "clip": RAMP,
+        "in": 0.5,
+        "from": 0.1,
+        "to": 0.5,
+        "box": box(0.25, 0.5, 0.5, 1),
+    }
+    pause = {
+        "clip": RAMP,
+        "in": "follow",
+        "freeze": True,
+        "from": 0.5,
+        "to": 0.9,
+        "box": box(0.25, 0.5, 0.5, 1),
+    }
+    keeps_going = {
+        "clip": RAMP,
+        "in": 2,
+        "from": 0.1,
+        "to": 0.9,
+        "box": box(0.75, 0.5, 0.5, 1),
+    }
+    built = pmag("build", json.dumps(shots(play, pause, keeps_going)))
+    assert built["insets"] == 3
+    frames = draft_frames()
+    left = frames[:, 100:220, 20:70].mean(axis=(1, 2, 3))
+    right = frames[:, 100:220, 110:160].mean(axis=(1, 2, 3))
+    assert left[4] < left[8] < left[13]
+    held = left[16:26]
+    assert held.max() - held.min() < 2
+    assert held.mean() == pytest.approx(left[14], abs=8)
+    assert right[5] < right[15] < right[25]
+    printed = json.loads(CliRunner().invoke(app, ["build"]).stdout)["insets"]
+    assert [each["out"] for each in printed] == pytest.approx([0.9, 0.9, 2.8])
+    assert printed[1]["in"] == pytest.approx(0.9)
+
+
+def test_insets_cross_a_cut_and_the_window_of_a_transition(folder):
+    mix = {"transition": "mix", "length": 0.4}
+    inset = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 0.2,
+        "to": 0.9,
+        "box": box(0.25, 0.5, 0.5, 1),
+    }
+    pmag("build", json.dumps(shots(inset, then=mix)))
+    frames = draft_frames()
+    assert [seen(frames, n, 0.25, 0.5) for n in range(6, 27)] == ["green"] * 21
+    assert seen(frames, 20, 0.75, 0.5) in ("other", "blue", "red")
+    assert seen(frames, 4, 0.25, 0.5) == "red"
+    assert seen(frames, 28, 0.25, 0.5) == "blue"
+
+
+def test_an_inset_remakes_only_the_shots_under_it(folder):
+    def made():
+        return {path.name for path in (folder.state / "cache/segments").glob("*.mp4")}
+
+    pmag("build", json.dumps(shots()))
+    pmag("render", "--draft")
+    plain = made()
+    inset = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 0.6,
+        "to": 0.9,
+        "box": box(0.25, 0.5, 0.5, 1),
+    }
+    pmag("build", json.dumps(shots(inset)))
+    pmag("render", "--draft")
+    after = made()
+    assert len(after - plain) == 1
+    pmag("render", "--draft")
+    assert made() == after
+    moved = inset | {"in": 1}
+    pmag("build", json.dumps(shots(moved)))
+    pmag("render", "--draft")
+    assert len(made() - after) == 1
+
+
+@pytest.fixture
+def faded_in(folder):
+    inset = {
+        "clip": GREEN,
+        "in": 0.5,
+        "from": 0.2,
+        "to": 0.8,
+        "speed": 2,
+        "box": box(
+            0.5,
+            0.5,
+            0.5,
+            0.5,
+            opacity=[{"at": 0.2, "value": 0}, {"at": 0.4, "value": 1}],
+        ),
+    }
+    return pmag("build", json.dumps(shots(inset)))
+
+
+def test_the_printed_edit_shows_where_each_inset_ends_in_its_clip(faded_in):
+    [shown] = json.loads(CliRunner().invoke(app, ["build"]).stdout)["insets"]
+    assert shown["out"] == pytest.approx(1.7)
+
+
+def test_the_printed_edit_builds_again_to_the_same_revision(faded_in):
+    printed = CliRunner().invoke(app, ["build"]).stdout
+    assert pmag("build", printed)["revision"] == faded_in["revision"]
+
+
+def test_insets_stay_until_an_empty_list_removes_them(folder, faded_in):
+    kept = pmag("build", json.dumps({"effects": []}))
+    assert load_revision(folder).insets and kept["insets"] == 1
+    removed = pmag("build", json.dumps({"insets": []}))
+    assert removed["insets"] == 0
+    assert load_revision(folder).insets == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "says"),
+    [
+        ({"clip": GREEN, "in": 2.5, "to": 0.9}, "0.20 s of footage is missing"),
+        ({"clip": GREEN, "in": 0, "sound": -6}, "sound is not built for insets"),
+        ({"clip": GREEN, "in": 0, "reverse": True}, "reverse is not built for insets"),
+        ({"clip": GREEN, "in": "follow"}, "in follow needs an inset before it"),
+        ({"clip": GREEN, "in": 0, "freeze": True, "speed": 2}, "speed is not allowed"),
+        ({"clip": "c099", "in": 0}, "isn't one of"),
+        (
+            {
+                "clip": GREEN,
+                "in": 0,
+                "speed": [{"at": 0.1, "value": 1}, {"at": 0.5, "value": 2}],
+            },
+            "speed key 1 (at 0.1) is outside the inset",
+        ),
+    ],
+)
+def test_an_inset_that_cannot_be_made_is_refused_with_the_reason(folder, changes, says):
+    inset = {"from": 0.2, "to": 0.8, "box": box(0.5, 0.5, 0.5, 0.5)} | changes
+    result = CliRunner().invoke(app, ["build", json.dumps(shots(inset))])
+    assert result.exit_code != 0
+    assert says in result.output + result.stderr
+
+
+def test_a_third_inset_at_the_same_time_is_refused_until_it_is_measured(folder):
+    each = [
+        {
+            "clip": GREEN,
+            "in": 0,
+            "from": 0.2 * n,
+            "to": 0.2 * n + 0.5,
+            "box": box(0.5, 0.5, 0.3, 0.3),
+        }
+        for n in range(3)
+    ]
+    result = CliRunner().invoke(app, ["build", json.dumps(shots(*each))])
+    assert result.exit_code != 0
+    assert "only 2 can be at once" in result.output + result.stderr
+    pmag("build", json.dumps(shots(*each[:2])))
+
+
+def test_shots_and_windows_without_insets_keep_the_segments_they_always_had(
+    folder, monkeypatch
+):
+    calls = []
+    make, fed = render._make_segment, render._make_fed_segment
+
+    def spy(folder, made, sources, options, timeout):
+        calls[-1] += (made, sources, options)
+        return make(folder, made, sources, options, timeout)
+
+    def spy_fed(folder, found, options, versions, final, timeout):
+        calls.append([versions])
+        return fed(folder, found, options, versions, final, timeout)
+
+    def old_name(versions, sources, options):
+        named = [item for path, start, _ in sources for item in (path.name, start)]
+        if len(sources) > 1:
+            return fingerprint([named, options, versions]).removeprefix("b2:")
+        return fingerprint(
+            [*named, options, *([versions] if versions else [])]
+        ).removeprefix("b2:")
+
+    monkeypatch.setattr(render, "_make_segment", spy)
+    monkeypatch.setattr(render, "_make_fed_segment", spy_fed)
+    pmag("build", json.dumps(shots()))
+    pmag("render", "--draft")
+    pmag("build", json.dumps(shots(then={"transition": "mix", "length": 0.4})))
+    pmag("render", "--draft")
+    assert len(calls) == 5
+    for versions, made, sources, options in calls:
+        assert made == old_name(versions, sources, options)
+
+
+def test_two_half_width_boxes_leave_no_seam_where_half_the_width_is_odd(folder):
+    FolderSettings(presets={"draft": {"long_edge": 316}}).save(
+        folder.state / "folder.json"
+    )
+    halves = [
+        {"clip": GREEN, "in": 0, "from": 0.1, "to": 0.4, "box": box(x, 0.5, 0.5, 1)}
+        for x in (0.25, 0.75)
+    ]
+    pmag("build", json.dumps(shots(*halves)))
+    [video] = pmag("render", "--draft")["files"]
+    raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "rgb24", "-f", "rawvideo")
+    frames = np.frombuffer(raw, np.uint8).reshape(-1, 316, 178, 3)
+    red = (frames[8, :, :, 0] > 100) & (frames[8, :, :, 1] < 80)
+    assert not red.any()
+
+
+@pytest.mark.parametrize("second", [1.0, 2.0])
+def test_a_frozen_inset_on_a_whole_second_still_finds_its_second_of_analysis(second):
+    found = {"c001": ["zero", "one", "two", "three"]}
+    frozen = SimpleNamespace(file="c001", in_=second, out=second)
+    assert _seconds(found, frozen) == [found["c001"][int(second)]]

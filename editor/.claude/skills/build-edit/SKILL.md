@@ -77,6 +77,28 @@ A shot's `moves` are `[{"move", "settings"}]`, drawn in order inside its own pic
 - A zoom below 1, a centre near an edge or a turn shows black past the picture. `build`
   lists those times in `warnings`: zoom in more there. A move is never added for you.
 
+## Footage over footage
+
+An inset is a second clip on its own track over the shots, in `insets` next to `effects`.
+It has `clip`, `in` (seconds, or `"follow"`), `from` and `to` (reel times or beats), a `box`
+and, as on a shot, `speed`, `freeze`, `crops` and `moves`. `box` is `x` and `y` (the centre),
+`width` and `height` (parts of the frame, so its shape is fixed), `scale` and `opacity`. `x`,
+`y`, `scale` and `opacity` can be keys in reel times. The clip fills the box around its
+subject and is never stretched. Insets are over the shots and transitions, and effects such
+as text are over the insets. No layout is built in: these are all just boxes.
+
+- **Side by side:** two insets with `"box": {"x": 0.25, "y": 0.5, "width": 0.5, "height": 1}` and `"box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}`.
+- **Top and bottom:** `"box": {"x": 0.5, "y": 0.25, "width": 1, "height": 0.5}` and the same with `"y": 0.75`.
+- **Picture in a picture:** `{"clip": "c021", "in": 2.0, "from": "8b", "to": "12b", "box": {"x": 0.8, "y": 0.2, "width": 0.3, "height": 0.2}}`.
+- **A pause:** play, then freeze with `follow`, so the clip stops on the frame where it was:
+  `{"clip": "c030", "in": 4.0, "from": "8b", "to": "10b", "box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}}` and
+  `{"clip": "c030", "in": "follow", "freeze": true, "from": "10b", "to": "12b", "box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}}`.
+  The other inset keeps playing while this one holds.
+- Fade an inset in or out with `opacity` keys. Send only `insets` to keep the shots as they are,
+  and `"insets": []` to remove them. `pmag build` prints each inset's `out` in its clip.
+- At most two insets can be on screen at the same time, a clip that is too short is refused
+  with how much is missing, and an inset's own `sound` and `reverse` are refused for now.
+
 ## Speech and captions
 
 `pmag captions --json` gives what is said, with its time in the reel. Show it, or any title,
