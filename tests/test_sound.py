@@ -401,7 +401,7 @@ def test_clean_takes_noise_out_of_the_sound_of_a_shot(tmp_path):
     ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=3:c=white:a=0.004:r=44100", source)
 
     def level(clean):
-        inputs, chain = mix.clip_voice(source, 44100, 0, 1, (0, 2), 0, clean)
+        inputs, chain = mix.clip_voice(source, 44100, 0, 1, (0, 2), 0, clean=clean)
         raw = run_tool(
             "ffmpeg",
             *inputs,

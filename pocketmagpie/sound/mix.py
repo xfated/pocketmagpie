@@ -9,7 +9,8 @@ from pocketmagpie.assemble import Clip, Revision, begin
 from pocketmagpie.keys import Key, expression
 from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, original
-from pocketmagpie.sound import SONG_LEVEL, Decibels, Duck, Placed
+from pocketmagpie.sound import Decibels, Placed
+from pocketmagpie.sound.levels import SONG_LEVEL, Duck
 from pocketmagpie.sound.library import read_sound, sounds
 from pocketmagpie.state import Folder, Seconds, file_hash
 from pocketmagpie.tools import run_tool
@@ -269,6 +270,7 @@ def clip_voice(
     speed: float,
     span: tuple[Seconds, Seconds],
     volume: Decibels,
+    *,
     reverse: bool = False,
     clean: Decibels | None = None,
 ) -> tuple[list[str | Path], list[str]]:
@@ -316,7 +318,14 @@ def clip_source(
         return Voices([])
     start = begin(clip, file.video) + file.video.start
     inputs, chain = clip_voice(
-        source, rate, start, clip.speed, span, clip.sound, clip.reverse, clip.clean
+        source,
+        rate,
+        start,
+        clip.speed,
+        span,
+        clip.sound,
+        reverse=clip.reverse,
+        clean=clip.clean,
     )
     return Voices([Voice(inputs, chain, file.id, keys_duck=True)])
 

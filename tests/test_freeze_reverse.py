@@ -194,7 +194,9 @@ def test_a_reversed_sound_plays_backwards_and_lands_with_its_picture(tmp_path):
 
     source = beep_file(tmp_path / "beep.wav")
     start, first, end = 1, 0.5, 3.5
-    inputs, chain = mix.clip_voice(source, 44100, start, 1, (first, end), 0, True)
+    inputs, chain = mix.clip_voice(
+        source, 44100, start, 1, (first, end), 0, reverse=True
+    )
     assert "areverse" in chain
     raw = run_tool(
         "ffmpeg",

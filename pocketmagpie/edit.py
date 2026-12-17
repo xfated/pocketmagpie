@@ -57,9 +57,9 @@ from pocketmagpie.sound import (
     LOUDEST_DECIBELS,
     QUIETEST_DECIBELS,
     Decibels,
-    Mix,
     Placed,
 )
+from pocketmagpie.sound.levels import Mix
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import Folder, Seconds, State, UserError, locked
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem

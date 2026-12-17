@@ -25,7 +25,8 @@ from pocketmagpie.project import (
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
-from pocketmagpie.sound import Decibels, Mix, Placed
+from pocketmagpie.sound import Decibels, Placed
+from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
 from pocketmagpie.timing import Speed
 from pocketmagpie.transitions import Then
