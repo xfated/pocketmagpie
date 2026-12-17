@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -10,7 +11,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import scan as scanning
 from pocketmagpie.cli import app
-from pocketmagpie.scan import library, scan
+from pocketmagpie.scan import File, library, original, scan
 from pocketmagpie.state import UserError, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -179,6 +180,24 @@ def test_a_damaged_library_is_refused(folder, name, value):
     (folder.state / "library.json").write_text(json.dumps({"files": [file]}))
     with pytest.raises(UserError, match=f"broken at files.0.{name}"):
         scan(folder)
+
+
+@pytest.mark.parametrize("where", ["absolute", "dots", "linked folder"])
+def test_a_path_outside_the_folder_is_not_read(folder, tmp_path, where):
+    outside = tmp_path / "Outside"
+    outside.mkdir()
+    target = outside / "wide.mp4"
+    shutil.copy(CLIPS / "wide.mp4", target)
+    (folder.root / "link").symlink_to(outside, target_is_directory=True)
+    path = {
+        "absolute": str(target),
+        "dots": os.path.relpath(target, folder.root),
+        "linked folder": "link/wide.mp4",
+    }[where]
+    file = File(id=scanning._file_id(target), path=path, copies=[], kind="video")
+    assert (folder.root / path).is_file()
+    with pytest.raises(UserError, match="outside the folder"):
+        original(folder, file)
 
 
 def test_an_unreadable_file_is_reported_and_tried_again(folder):

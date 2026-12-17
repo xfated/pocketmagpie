@@ -98,6 +98,10 @@ def scan(folder: Folder) -> ScanResult:
 
 def original(folder: Folder, file: File) -> Path:
     path = folder.root / file.path
+    if not path.parent.resolve().is_relative_to(folder.root.resolve()):
+        raise UserError(
+            f"{file.path} is outside the folder, so it is not read. Fix: pmag scan"
+        )
     if not path.is_file() or _file_id(path) != file.id:
         raise UserError(f"{file.path} changed since the last scan. Fix: pmag scan")
     return path
