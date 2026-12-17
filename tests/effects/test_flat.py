@@ -39,6 +39,6 @@ def test_two_sizes_cover_the_same_part():
             ]
             == 255
         ).mean()
-        for edge in (64, 128)
+        for edge in (EDGE, 2 * EDGE)
     ]
     assert shares[0] == pytest.approx(shares[1], abs=0.03)

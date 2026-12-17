@@ -6,19 +6,14 @@ from pocketmagpie.effects.base import (
     Canvas,
     Colour,
     KeyedFraction,
+    colour_channels,
     covered_frames,
     effect,
     enabled_on,
 )
 from pocketmagpie.keys import UNIT, WIDTH, Key, expression
 
-NAMED_COLOURS = {"black": "#000000", "white": "#ffffff"}
 COVER = "st(1,{opacity}*between(X+0.5,({x}-{width}/2)*{frame_width},({x}+{width}/2)*{frame_width})*between(Y+0.5,({y}-{height}/2)*{frame_height},({y}+{height}/2)*{frame_height}))"
-
-
-def _channels(colour: str) -> list[int]:
-    hexed = NAMED_COLOURS.get(colour, colour).removeprefix("#")
-    return [int(hexed[n : n + 2], 16) for n in (0, 2, 4)]
 
 
 @effect(
@@ -69,6 +64,6 @@ def flat(
     )
     mixed = ":".join(
         f"{plane}='{cover};{plane}(X,Y)*(1-ld(1))+{level}*ld(1)'"
-        for plane, level in zip("rgb", _channels(colour), strict=True)
+        for plane, level in zip("rgb", colour_channels(colour), strict=True)
     )
     return f"format=gbrp,geq={mixed}:{enabled_on(covered_frames(on), on.fps)}"
