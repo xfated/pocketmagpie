@@ -79,6 +79,24 @@ def test_claude_can_take_a_song_only_from_inside_the_open_folder(
     assert not song_path(folder).exists()
 
 
+def test_claude_learns_nothing_about_paths_outside_the_open_folder(
+    folder, outside, monkeypatch
+):
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    (folder.root / "link.wav").symlink_to(outside / "memo.wav")
+    messages = {
+        pmag("song", path).stderr
+        for path in (
+            outside / "memo.wav",
+            outside / "missing.wav",
+            folder.root / "link.wav",
+            folder.root / "../private/missing.wav",
+        )
+    }
+    assert len(messages) == 1
+    assert "inside the open folder" in messages.pop()
+
+
 def test_a_link_inside_the_folder_to_a_file_outside_is_refused(
     folder, outside, monkeypatch
 ):

@@ -129,9 +129,26 @@ def test_the_session_may_run_only_pmag_and_may_not_approve():
     permissions = json.loads(SETTINGS.read_text())["permissions"]
     assert permissions["defaultMode"] == "dontAsk"
     assert permissions["allow"] == ["Bash(pmag *)"]
-    assert {"Bash(pmag approve *)", "Bash(pmag -* approve *)"} <= set(
-        permissions["deny"]
-    )
-    assert {"Edit", "Write", "NotebookEdit"} <= set(permissions["deny"])
+    assert permissions["deny"] == [
+        "Bash(pmag approve *)",
+        "Bash(pmag -* approve *)",
+        "Agent(general-purpose)",
+        "Agent(Explore)",
+        "Agent(Plan)",
+        "Agent(fork)",
+        "Agent(claude)",
+        "Agent(claude-code-guide)",
+        "Agent(statusline-setup)",
+        "Edit",
+        "Write",
+        "NotebookEdit",
+        "WebFetch",
+        "WebSearch",
+    ]
+    assert permissions["blockReadsOutsideWorkingDirectories"] is True
+    assert permissions["blockWritesOutsideWorkingDirectories"] is True
     assert permissions["disableBypassPermissionsMode"] == "disable"
-    assert json.loads(SETTINGS.read_text())["env"] == {"PMAG_ACTOR": "claude"}
+    settings = json.loads(SETTINGS.read_text())
+    assert settings["env"] == {"PMAG_ACTOR": "claude"}
+    assert settings["autoMemoryEnabled"] is False
+    assert settings["disableBundledSkills"] is True

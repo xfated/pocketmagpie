@@ -8,7 +8,7 @@ from pathlib import Path
 
 from pocketmagpie import tools
 from pocketmagpie.project import project_name
-from pocketmagpie.state import Folder, UserError, actor, replace_file
+from pocketmagpie.state import Folder, UserError, actor, refuse_claude, replace_file
 
 KIT = Path(__file__).parents[1] / "editor"
 SHEETS = "sheets"
@@ -95,12 +95,11 @@ def install_kit(*, dry_run: bool = False) -> bool:
     return updated
 
 
-def refuse_claude() -> None:
-    if actor() == "claude":
-        raise UserError(
-            "Claude can't start another editor session. Fix: ask the user to run "
-            "pmag chat in their own terminal."
-        )
+def refuse_claude_session() -> None:
+    refuse_claude(
+        "Claude can't start another editor session. Fix: ask the user to run "
+        "pmag chat in their own terminal."
+    )
 
 
 def port_in_use(port: int) -> bool:

@@ -219,7 +219,7 @@ class ToolRequest(State):
     at: AwareDatetime
     what: str
     why: str
-    actor: str = "you-terminal"
+    actor: str = "unknown"
     built: AwareDatetime | None = None
 
 
@@ -242,14 +242,18 @@ def _changed_requests() -> Iterator[list[ToolRequest]]:
         ToolRequests(requests=requests).save(path)
 
 
+def refuse_claude(message: str) -> None:
+    if actor() == "claude":
+        raise UserError(message)
+
+
 def refuse_claude_import(plural: str) -> None:
     # An editor session that imported pictures, sounds or LUTs from anywhere on this Mac could
     # then look at a private file through pmag frames, which sends it to the model.
-    if actor() == "claude":
-        raise UserError(
-            f"Only the user adds {plural}, from files on their Mac. "
-            f"Fix: ask them to run pmag {plural} add <file> in their own terminal."
-        )
+    refuse_claude(
+        f"Only the user adds {plural}, from files on their Mac. "
+        f"Fix: ask them to run pmag {plural} add <file> in their own terminal."
+    )
 
 
 def request_tool(what: str, why: str) -> ToolRequest:
@@ -266,11 +270,10 @@ def request_tool(what: str, why: str) -> ToolRequest:
 
 
 def mark_built(number: int) -> ToolRequest:
-    if actor() == "claude":
-        raise UserError(
-            "A builder marks a tool as built, not an editor session. "
-            "Fix: ask the user to tell the builder."
-        )
+    refuse_claude(
+        "A builder marks a tool as built, not an editor session. "
+        "Fix: ask the user to tell the builder."
+    )
     with _changed_requests() as requests:
         for found in requests:
             if found.id == number:
@@ -383,11 +386,10 @@ def config() -> Config:
 
 def open_folder(path: Path) -> Folder:
     # An editor session that chose folders could read, and write beside, any folder on this Mac.
-    if actor() == "claude":
-        raise UserError(
-            "Only the user chooses the folder. Fix: ask them to choose it in the app, "
-            "or to run pmag open <path> in their own terminal."
-        )
+    refuse_claude(
+        "Only the user chooses the folder. Fix: ask them to choose it in the app, "
+        "or to run pmag open <path> in their own terminal."
+    )
     folder = Folder(path.expanduser().resolve())
     with locked(config_lock()):
         new = config()

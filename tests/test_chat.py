@@ -223,21 +223,18 @@ def test_files_the_kit_did_not_install_under_claude_are_removed(kit, tmp_path):
     assert json.loads(run_chat("--json").stdout)["updated"] is False
 
 
-def test_a_stray_claude_md_is_replaced_by_the_kit_one(kit, tmp_path):
+@pytest.mark.parametrize(("kit_has_one", "expected"), [(True, "one"), (False, None)])
+def test_a_stray_claude_md_is_replaced_or_removed_to_match_the_kit(
+    kit, tmp_path, kit_has_one, expected
+):
+    if not kit_has_one:
+        (kit / "CLAUDE.md").unlink()
     run_chat("--json")
     installed = tmp_path / "home/.pocketmagpie/editor"
     (installed / "CLAUDE.md").write_text("planted")
     run_chat("--json")
-    assert (installed / "CLAUDE.md").read_text() == "one"
-
-
-def test_a_stray_claude_md_is_removed_when_the_kit_has_none(kit, tmp_path):
-    (kit / "CLAUDE.md").unlink()
-    run_chat("--json")
-    installed = tmp_path / "home/.pocketmagpie/editor"
-    (installed / "CLAUDE.md").write_text("planted")
-    run_chat("--json")
-    assert not (installed / "CLAUDE.md").exists()
+    found = installed / "CLAUDE.md"
+    assert (found.read_text() if found.exists() else None) == expected
 
 
 def test_a_dry_run_reports_strays_without_removing_them(kit, tmp_path):

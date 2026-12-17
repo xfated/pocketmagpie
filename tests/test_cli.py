@@ -144,6 +144,15 @@ def test_a_tool_request_records_who_asked_and_shows_it(monkeypatch):
     assert "by claude" in CliRunner().invoke(app, ["tool-requests"]).stdout
 
 
+def test_an_old_tool_request_without_an_actor_is_from_unknown(tmp_path):
+    config = tmp_path / "home/.pocketmagpie"
+    config.mkdir(parents=True)
+    old = {"id": 1, "at": "2026-01-01T00:00:00+00:00", "what": "Blur", "why": "Soft"}
+    (config / "tool_requests.json").write_text(json.dumps({"requests": [old]}))
+    listed = json.loads(CliRunner().invoke(app, ["tool-requests", "--json"]).stdout)
+    assert listed["requests"][0]["actor"] == "unknown"
+
+
 def test_claude_can_not_choose_a_folder_or_mark_a_tool_built(tmp_path, monkeypatch):
     def pmag(*args):
         return CliRunner().invoke(app, args)

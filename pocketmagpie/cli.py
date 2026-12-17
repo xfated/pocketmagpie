@@ -1214,7 +1214,7 @@ def chat_(
     as_json: Json = False,
 ) -> None:
     """Start the app and Claude Code in the editor kit, to edit with Claude. Only a person can do this."""
-    chat.refuse_claude()
+    chat.refuse_claude_session()
     updated = chat.install_kit(dry_run=dry_run)
     kit = tilde(chat.installed_kit())
     if as_json:
