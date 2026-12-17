@@ -1,0 +1,198 @@
+import json
+import shutil
+from pathlib import Path
+
+import cv2
+import pytest
+from helpers import make_trip
+from typer.testing import CliRunner
+
+from pocketmagpie.cli import app
+from pocketmagpie.proxies import make_proxies
+from pocketmagpie.scan import File, Library, Video, library
+from pocketmagpie.state import activities, open_folder
+
+cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
+
+
+@pytest.fixture(scope="module")
+def trip(tmp_path_factory):
+    made = make_trip(tmp_path_factory.mktemp("Trip"), 192)
+    with pytest.MonkeyPatch.context() as patch:  # Nothing of the person's own.
+        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+        patch.setattr("pocketmagpie.presets.HARDWARE", False)
+        make_proxies(open_folder(made))
+    return made
+
+
+@pytest.fixture
+def folder(tmp_path, trip):
+    return open_folder(shutil.copytree(trip, tmp_path / "Trip"))
+
+
+@pytest.fixture
+def listed_folder(tmp_path):
+    (tmp_path / "Trip").mkdir()
+    folder = open_folder(tmp_path / "Trip")
+    facts = {"rotation": 0, "fps": 30, "nominal_fps": 30, "start": 0, "bit_depth": 8}
+    colours = dict.fromkeys(("primaries", "transfer", "matrix"))
+    video = Video(width=1920, height=1080, duration=7.504, **facts, **colours)
+    files = [
+        File(id=id, path=f"{id}.mp4", copies=[], kind="video", video=video, clip=clip)
+        for id, clip in (("a", "c001"), ("b", "c002"))
+    ]
+    Library(files=files).save(folder.state / "library.json")
+    return folder
+
+
+def run(*args):
+    return CliRunner().invoke(app, [*map(str, args)])
+
+
+def pitch(**changes):
+    shots = [
+        {
+            "clip": "c001",
+            "start": 0.5,
+            "end": 1.5,
+            "still": 1.0,
+            "see": "A",
+            "why": "x",
+        },
+        {
+            "clip": "c002",
+            "start": 0,
+            "end": 1,
+            "see": "B",
+            "why": "y",
+            "tools": ["fade"],
+        },
+        {"clip": "c001", "start": 2, "end": 3, "see": "C", "why": "z"},
+    ]
+    draft = {
+        "title": "Tide",
+        "idea": "Waves, then people.",
+        "shape": "slow, then fast",
+        "length": 30,
+        "formats": ["reels_vertical"],
+        "storyboard": shots,
+    }
+    return draft | changes
+
+
+def add(draft, *more):
+    return run("pitch", "add", *more, json.dumps(draft), "--json")
+
+
+def added(draft):
+    result = add(draft)
+    assert result.exit_code == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def proxy_level(folder, number, time):
+    [proxy] = (folder.state / "proxies").glob(
+        f"{library(folder).files[number].id}-*.mp4"
+    )
+    video = cv2.VideoCapture(str(proxy))
+    video.set(cv2.CAP_PROP_POS_FRAMES, round(time * video.get(cv2.CAP_PROP_FPS)))
+    frame = video.read()[1]
+    height, width = frame.shape[:2]
+    return frame[
+        height // 2 - 4 : height // 2 + 4, width // 2 - 4 : width // 2 + 4
+    ].mean()
+
+
+def test_a_pitch_is_kept_with_one_still_per_shot_in_order(folder):
+    made = added(pitch())
+    assert (made["id"], made["shots"], made["needs"], made["state"]) == (
+        1,
+        3,
+        [],
+        "open",
+    )
+    picture = cv2.imread(made["file"])
+    cell = 1200 // 3
+    assert picture.shape[1] == 1200
+    side = cell - 20
+    middle = 20 + side // 2
+    shown = [
+        picture[middle - 4 : middle + 4, n * cell + side // 2].mean() for n in range(3)
+    ]
+    expected = [proxy_level(folder, *at) for at in ((0, 1.0), (1, 0.5), (0, 2.5))]
+    assert shown == pytest.approx(expected, abs=3)
+    assert picture[:20, :300].max() > 200
+    assert b"Exif" not in Path(made["file"]).read_bytes()
+    kept = json.loads(run("pitch", "show", 1, "--json").stdout)
+    assert [shot["why"] for shot in kept["storyboard"]] == ["x", "y", "z"]
+    assert kept["file"] == made["file"]
+
+
+def test_several_pitches_are_kept_and_one_is_chosen_at_a_time(folder):
+    for changes in ({}, {"title": "Two"}, {"title": "Mix", "mixes": [1, 2]}):
+        added(pitch(**changes))
+
+    def state():
+        return json.loads(run("pitch", "--json").stdout)
+
+    kept = state()
+    assert [p["state"] for p in kept["pitches"]] == ["open"] * 3
+    assert kept["chosen"] is None
+    assert kept["pitches"][2]["mixes"] == [1, 2]
+    assert (kept["pitches"][0]["shots"], kept["pitches"][0]["needs"]) == (3, 0)
+    assert run("pitch", "choose", 1).exit_code == 0
+    assert run("pitch", "choose", 2).stdout.strip() == "Pitch 2 is chosen."
+    kept = state()
+    assert [p["state"] for p in kept["pitches"]] == ["open", "chosen", "open"]
+    assert kept["chosen"] == 2
+    assert run("pitch", "back", 3, "--why", "Too slow", "--json").exit_code == 0
+    third = json.loads(run("pitch", "show", 3, "--json").stdout)
+    assert (third["state"], third["answer"]) == ("sent_back", "Too slow")
+    assert add(pitch(mixes=[9])).exit_code == 1
+    for result in (add(pitch(mixes=[9])), run("pitch", "choose", 9)):
+        assert "Fix: pmag pitch" in result.stderr
+    assert "1  c001 0.5-1.5 s" in run("pitch", "show", 1).stdout
+    assert "2 (chosen) Two, 30 s, 3 shots" in run("pitch").stdout
+
+
+def test_a_shot_names_only_tools_that_exist_and_the_rest_are_needs(folder):
+    shots = pitch()["storyboard"]
+    shots[1]["tools"] = ["fade", "mix"]
+    assert add(pitch(storyboard=shots)).exit_code == 0
+    shots[1]["tools"] = ["word_by_word"]
+    refused = add(pitch(storyboard=shots))
+    assert refused.exit_code == 1
+    assert "needs" in refused.stderr
+    need = {"what": "Text that appears word by word", "shots": [2]}
+    made = added(pitch(storyboard=shots, needs=[need]))
+    assert made["needs"] == [need]
+    assert add(pitch(needs=[{"what": "x", "shots": [7]}])).exit_code == 1
+
+
+def test_a_pitch_is_refused_when_a_shot_is_outside_its_clip_or_names_a_place(
+    listed_folder,
+):
+    def changed(index, **more):
+        shots = pitch()["storyboard"]
+        shots[index] |= more
+        return pitch(storyboard=shots)
+
+    bad = [
+        changed(0, end=8),
+        changed(0, clip="c009"),
+        changed(0, still=2),
+        changed(0, why="41.40338, 2.17403"),
+        pitch(formats=["nope"]),
+    ]
+    for draft in bad:
+        result = add(draft)
+        assert result.exit_code == 1
+        assert "Fix:" in result.stderr or "Choose from" in result.stderr
+    assert not (listed_folder.state / "project/pitches/pitches.json").exists()
+    commands = [a.command for a in activities(listed_folder)]
+    assert not any("Waves" in c or "41.4" in c for c in commands)
+    assert "pitch add <text> --json" in commands
+    nothing = add(pitch(title="Waves"))
+    assert nothing.exit_code == 1
+    assert "pmag proxies" in nothing.stderr
+    assert not (listed_folder.state / "project/pitches/pitches.json").exists()

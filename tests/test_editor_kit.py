@@ -6,6 +6,7 @@ import pytest
 from pocketmagpie import effects, transitions
 from pocketmagpie.cli import ROOT
 from pocketmagpie.edit import Added, Heard, Part, Plan
+from pocketmagpie.pitches import PitchDraft
 from pocketmagpie.song import Beats
 
 SKILLS = ROOT / "editor/.claude/skills"
@@ -43,3 +44,14 @@ def test_the_example_edit_is_one_that_build_reads():
         effects.check(use["effect"], Added.model_validate(use, context=beats).settings)
     for use in example["sounds"]:
         Heard.model_validate(use, context=beats)
+
+
+def test_the_example_pitch_is_one_that_pitch_add_reads():
+    text = (SKILLS / "pitch/SKILL.md").read_text()
+    [block] = re.findall(r"```json\n(.+?)\n```", text, re.DOTALL)
+    pitch = PitchDraft.model_validate_json(block)
+    for shot in pitch.storyboard:
+        assert all(
+            tool in effects.EFFECTS or tool in transitions.TRANSITIONS
+            for tool in shot.tools
+        )
