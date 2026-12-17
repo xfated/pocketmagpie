@@ -1,0 +1,147 @@
+import pytest
+from contracts.checks import decode_gray
+from pydantic import ValidationError
+
+from pocketmagpie import edit, effects
+from pocketmagpie.keys import UNIT, Key, expression
+from pocketmagpie.song import Beats
+
+FPS = 30
+
+
+def put(*keys, name="opacity"):
+    return {"picture": "logo", name: list(keys)}
+
+
+def refused(settings, **kwargs):
+    with pytest.raises((ValidationError, ValueError)) as caught:
+        effects.check("overlay", settings, **kwargs)
+    return str(caught.value)
+
+
+def values(keys, frames=31):
+    keys = [Key.model_validate(key) for key in keys]
+    return [
+        round(v / 255, 2)
+        for v in decode_gray(
+            f"255*({expression(keys, FPS, UNIT, variable='T')})", frames
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (
+            put({"at": 2, "value": 0}, {"at": 1, "value": 1}),
+            "key 2 (at 1): out of order",
+        ),
+        (
+            put({"at": 1, "value": 0}, {"at": 1, "value": 1}),
+            "key 2 (at 1): at the same time as key 1",
+        ),
+        (put({"at": 1, "value": 2}), "key 1 (at 1): value 2 is outside 0 to 1"),
+        (put({"at": 1, "value": 1, "ease": "bounce"}), "ease"),
+        (put({"at": 1, "value": 1, "ease": [2, 0, 1, 1]}), "x1 and x2"),
+        ({"picture": "logo", "x": 3}, "must be from 0 to 1"),
+    ],
+)
+def test_wrong_keys_are_refused_with_the_key_named(library, settings, message):
+    assert message in refused(settings)
+
+
+def test_keys_outside_the_effects_time_are_refused_with_the_key_named(library):
+    settings = put({"at": 1, "value": 0}, {"at": 5, "value": 1})
+    assert "opacity: key 2 (at 5) is outside the effect's time, 1 to 4" in refused(
+        settings, within=(1, 4, FPS)
+    )
+    assert (
+        effects.check("overlay", settings, within=(1, 5, FPS))["opacity"][1]["at"] == 5
+    )
+
+
+def test_a_key_on_the_same_frame_as_the_effects_edge_is_inside_it(library):
+    beats = Beats([0, 0.517, 1.034, 1.551, 2.068], FPS)
+    settings = put({"at": "1b", "value": 0.2}, {"at": "3b", "value": 0.8}, name="x")
+    first, last = 16 / FPS, 47 / FPS
+    saved = effects.check("overlay", settings, beats=beats, within=(first, last, FPS))
+    assert [key["value"] for key in saved["x"]] == [0.2, 0.8]
+
+
+def test_a_key_may_be_a_beat(library):
+    beats = Beats([0, 0.5, 1.0], FPS)
+    saved = effects.check("overlay", put({"at": "1b", "value": 0.5}), beats=beats)
+    assert saved["opacity"] == [{"at": 0.5, "value": 0.5, "ease": "linear"}]
+
+
+def test_a_number_still_gives_the_same_settings(library):
+    saved = effects.check("overlay", {"picture": "logo", "opacity": 0.5})
+    assert saved["opacity"] == 0.5
+
+
+def test_each_ease_moves_into_its_key_and_is_exact_on_the_frame_of_the_key():
+    start, end = 10, 20
+
+    def moved(ease):
+        return values(
+            [
+                {"at": start / FPS, "value": 0.2},
+                {"at": end / FPS, "value": 0.8, "ease": ease},
+            ]
+        )
+
+    for ease in ["linear", "hold", "cubic-in", "cubic-out", "cubic-in-out"]:
+        found = moved(ease)
+        assert found[: start + 1] == [0.2] * (start + 1)
+        assert found[end:] == [0.8] * (31 - end)
+    assert moved("linear")[15] == 0.5
+    assert moved("hold")[19] == 0.2
+    assert moved("cubic-in")[15] < 0.3
+    assert moved("cubic-out")[15] > 0.7
+    assert moved("cubic-in-out")[15] == 0.5
+
+
+def test_a_curve_that_overshoots_is_held_inside_the_range():
+    found = values(
+        [
+            {"at": 0, "value": 0},
+            {"at": 1, "value": 1, "ease": [0.3, 2, 0.7, 2]},
+        ]
+    )
+    assert max(found) == 1
+    assert found[-1] == 1
+
+
+def planned(use, length=3):
+    problems = []
+    found = edit._effects(edit.Plan(effects=[use]), length, BEATS, problems)
+    return found, problems
+
+
+BEATS = Beats([0, 0.517, 1.034, 1.551, 2.068], FPS)
+
+
+def test_keys_on_the_beats_that_bound_an_effect_are_inside_it(library):
+    keys = [{"at": "1b", "value": 0.2}, {"at": "3b", "value": 0.8}]
+    use = {
+        "effect": "overlay",
+        "from": "1b",
+        "to": "3b",
+        "settings": put(*keys, name="x"),
+    }
+    found, problems = planned(use)
+    assert problems == []
+    assert (found[0].from_, found[0].to) == pytest.approx(
+        (16 / FPS, 47 / FPS), abs=1e-6
+    )
+
+
+def test_from_and_to_fall_on_the_same_frame_as_a_key_at_that_time(library):
+    use = {
+        "effect": "overlay",
+        "from": 0.25,
+        "to": 0.75,
+        "settings": {"picture": "logo"},
+    }
+    found, _ = planned(use)
+    assert (found[0].from_, found[0].to) == pytest.approx((7 / FPS, 22 / FPS), abs=1e-6)

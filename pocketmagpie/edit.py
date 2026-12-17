@@ -38,6 +38,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.colour import look_path
 from pocketmagpie.framing import Crop
+from pocketmagpie.keys import frame_at
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import change_settings, project_folder, project_settings
@@ -310,25 +311,35 @@ def _effects(
     found = []
     for number, given in enumerate(plan.effects or [], 1):
         label = f"effect {number}"
-        place = [label]
         try:
             each = Added.model_validate(given, context=beats)
-            place.append(each.effect)
-            settings = effects.check(each.effect, each.settings)
         except ValidationError as error:
-            problems += _wrong(error, place)
+            problems += _wrong(error, [label])
             continue
-        first = 0 if each.from_ is None else round(each.from_ * beats.fps)
-        last = round((length if each.to is None else each.to) * beats.fps)
+        first = 0 if each.from_ is None else frame_at(each.from_, beats.fps)
+        last = frame_at(length if each.to is None else each.to, beats.fps)
         if not 0 <= first < last:
             problems.append(f"{label}: {each.effect}: to must be after from")
-        elif last > round(length * beats.fps):
+        elif last > frame_at(length, beats.fps):
             problems.append(f"{label}: {each.effect}: the reel ends at {length:.2f} s")
         else:
             times = {
                 "from": round(first / beats.fps, 6),
                 "to": round(last / beats.fps, 6),
             }
+            try:
+                settings = effects.check(
+                    each.effect,
+                    each.settings,
+                    beats=beats,
+                    within=(times["from"], times["to"], beats.fps),
+                )
+            except ValidationError as error:
+                problems += _wrong(error, [label, each.effect])
+                continue
+            except ValueError as error:
+                problems.append(f"{label}: {each.effect}: {error}")
+                continue
             found.append(effects.Use(effect=each.effect, settings=settings, **times))
     return found
 
