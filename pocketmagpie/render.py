@@ -9,7 +9,7 @@ from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
 
-from pocketmagpie import colour, effects
+from pocketmagpie import colour, effects, transitions
 from pocketmagpie.assemble import (
     TOLERANCE,
     Clip,
@@ -48,6 +48,13 @@ from pocketmagpie.state import (
     refuse_links,
 )
 from pocketmagpie.tools import ToolError, run_tool
+from pocketmagpie.windows import (
+    Joined,
+    last_shot_problem,
+    plan,
+    used_versions,
+    window_frames,
+)
 
 
 class Rendered(State):
@@ -65,6 +72,7 @@ def render_step(folder: Folder, *, final: bool) -> Step:
             "audio/song.flac": file_hash(song) if song.exists() else "missing",
             **used_hashes(cut.sounds),
             **effects.used_hashes(cut.effects),
+            **used_versions(cut.clips),
             "presets": fingerprint(found.model_dump(exclude={"proxy"})),
             # How the clips are converted, and a change of the clips themselves.
             "clips": fingerprint(
@@ -222,7 +230,6 @@ def _render(
             warnings.append(
                 f"Effect {number}, {use.effect} is cut short at {total_frames / style.fps:.2f} s."
             )
-    segments = []
     before = list(accumulate(counts[:-1], initial=0))
     spans = [
         (done / style.fps, (done + frames) / style.fps)
@@ -231,9 +238,7 @@ def _render(
     length = sum(counts) / style.fps
     reel = mix.Reel(folder, song, files, spans, length)
     voices = mix.voices(cut, reel, warnings)
-    for clip, frames, done, (first, end) in zip(
-        cut.clips, counts, before, spans, strict=True
-    ):
+    for clip in cut.clips:
         file = files[clip.file]
         assert file.video
         # The format can have been chosen after the cut.
@@ -242,40 +247,29 @@ def _render(
                 f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
                 f"of {name}, so some are shown twice."
             )
-        crop = clip.crops.get(name)
-        canvases = [
-            (
-                use,
-                effects.Canvas(
-                    width, height, style.fps, use.from_, use.to, cache, done, frames
-                ),
+    footage = {id: each.video.duration for id, each in files.items() if each.video}
+    windows, refused = plan(cut.clips, counts, style.fps, footage)
+    warnings += [f"{problem}. A cut is used instead." for problem in refused.values()]
+    if problem := last_shot_problem(cut.clips[-1]):
+        warnings.append(f"{problem}. A cut is used instead.")
+    uses = [*cut.effects, *_dip_out(cut.clips[-1], counts[-1], total_frames, style.fps)]
+    shoot = Shoot(
+        (folder, cut, name, style, (width, height), mode, final, cache, files, bitrate),
+        uses,
+    )
+    segments = []
+    for number, clip in enumerate(cut.clips):
+        skip = windows[number - 1].after if number - 1 in windows else 0
+        tail = windows[number].before if number in windows else 0
+        shown = counts[number] - skip - tail
+        if shown > 0:
+            segments.append(shoot.shot(clip, before[number] + skip, shown, skip))
+        if number in windows:
+            first = before[number] + counts[number] - tail
+            after = cut.clips[number + 1]
+            segments.append(
+                shoot.window(clip, after, windows[number], first, counts[number])
             )
-            for use in cut.effects
-        ]
-        touching = [
-            (use, canvas) for use, canvas in canvases if effects.touches(canvas)
-        ]
-        under = [effects.filters(use, canvas) for use, canvas in touching]
-        versions = {use.effect: effects.find(use.effect).version for use, _ in touching}
-        options = [
-            *_filters(
-                folder,
-                file,
-                view(file.video, width / height, clip.subject, crop, mode),
-                (width, height),
-                style.fps,
-                cut.settings.look,
-                final,
-                clip.speed,
-                clip.gamma,
-                done,
-                under,
-            ),
-            # Without B-frames, so that joined segments keep even times.
-            *(*h264(bitrate, keyframe_every=round(style.fps * 2)), "-bf", "0"),
-            *("-frames:v", str(frames)),
-        ]
-        segments.append(_segment(folder, clip, file, options, versions, final=final))
 
     audio = presets(folder).audio
     loudness_filter = mix.loudness(voices, length, audio.loudness_lufs) if final else ""
@@ -426,7 +420,7 @@ def _pixels(file: File, part: Box) -> tuple[float, float]:
     return file.video.width * part[2], file.video.height * part[3]
 
 
-def _filters(
+def _prepared(
     folder: Folder,
     file: File,
     part: Box,
@@ -435,10 +429,8 @@ def _filters(
     look: Look,
     final: bool,
     speed: float,
-    gamma: colour.Gamma | None = None,
-    before: int = 0,  # Frames of the reel before this shot, for the effects.
-    under: list[str] | None = None,  # The filters of the effects over it.
-) -> list[str]:
+    gamma: colour.Gamma | None,
+) -> tuple[str, list[int]]:
     width, height = size
     left, top, across, down = part
     wide, high = _pixels(file, part)
@@ -460,22 +452,209 @@ def _filters(
             f"split[plain][l];[l]lut3d={lut}[look];"
             f"[look][plain]blend=all_mode=normal:all_opacity={look.strength},"
         )
-    # A clip can end a frame early, and then its last frame stays.
-    fill = f"pad={width}:{height}:-1:-1,tpad=stop=-1:stop_mode=clone"
-    out = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
+    return filters, inner
+
+
+OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
+# Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the change to
+# 8 bits makes the picture a level darker.
+RGB = "zscale=min=gbr:m=gbr:rin=full:r=full:d=none,format=gbrp"
+# In RGB, so the middle is rounded down to even, as in the chroma of `yuv420p`.
+EVEN_MIDDLE = "'trunc((ow-iw)/4)*2':'trunc((oh-ih)/4)*2'"
+# A clip can end a frame early, and then its last frame stays.
+HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
+
+
+def _timed(before: int, under: list[str]) -> str:
+    # After `fps`, a unit of PTS is a frame, so whole numbers are exact. Seconds aren't.
+    return f"setpts=PTS+{before},{','.join(under)},setpts=PTS-STARTPTS"
+
+
+def _filters(
+    folder: Folder,
+    file: File,
+    part: Box,
+    size: tuple[int, int],
+    fps: float,
+    look: Look,
+    final: bool,
+    speed: float,
+    gamma: colour.Gamma | None = None,
+    before: int = 0,
+    under: list[str] | None = None,
+) -> list[str]:
+    width, height = size
+    filters, _ = _prepared(folder, file, part, size, fps, look, final, speed, gamma)
     if under:
-        # Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the
-        # change to 8 bits makes the picture a level darker.
-        rgb = "zscale=min=gbr:m=gbr:rin=full:r=full:d=none,format=gbrp"
-        # After `fps`, a unit of PTS is a frame, so whole numbers are exact. Seconds aren't.
-        timed = f"setpts=PTS+{before},{','.join(under)},setpts=PTS-STARTPTS"
-        # In RGB, so the middle is rounded down to even, as in the chroma of `yuv420p`.
-        even = "'trunc((ow-iw)/4)*2':'trunc((oh-ih)/4)*2'"
-        fill = fill.replace("-1:-1", even)
-        filters += f"{fill},{rgb},{timed},{out}"
+        fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
+        filters += f"{fill},{RGB},{_timed(before, under)},{OUT}"
     else:
-        filters += f"{out},{fill}"
+        filters += f"{OUT},pad={width}:{height}:-1:-1,{HOLD_LAST}"
     return ["-map", "0:V:0", "-an", "-vf", filters]
+
+
+class Shoot:
+    def __init__(
+        self,
+        shared: tuple[
+            Folder,
+            Revision,
+            str,
+            Format,
+            tuple[int, int],
+            Mode,
+            bool,
+            Path,
+            dict[str, File],
+            float,
+        ],
+        uses: list[effects.Use],
+    ) -> None:
+        (
+            self.folder,
+            self.cut,
+            self.name,
+            self.style,
+            self.size,
+            self.mode,
+            self.final,
+            self.cache,
+            self.files,
+            self.bitrate,
+        ) = shared
+        self.uses = uses
+
+    def _under(self, first: int, frames: int) -> tuple[list[str], dict[str, int]]:
+        width, height = self.size
+        canvases = [
+            (
+                use,
+                effects.Canvas(
+                    width,
+                    height,
+                    self.style.fps,
+                    use.from_,
+                    use.to,
+                    self.cache,
+                    first,
+                    frames,
+                ),
+            )
+            for use in self.uses
+        ]
+        touching = [(use, c) for use, c in canvases if effects.touches(c)]
+        under = [effects.filters(use, canvas) for use, canvas in touching]
+        return under, {
+            use.effect: effects.find(use.effect).version for use, _ in touching
+        }
+
+    def _encode(self) -> list[str]:
+        # Without B-frames, so that joined segments keep even times.
+        keyframes = round(self.style.fps * 2)
+        return [*h264(self.bitrate, keyframe_every=keyframes), "-bf", "0"]
+
+    def _part(self, clip: Clip, file: File) -> Box:
+        assert file.video
+        width, height = self.size
+        crop = clip.crops.get(self.name)
+        return view(file.video, width / height, clip.subject, crop, self.mode)
+
+    def _look(self) -> Look:
+        return self.cut.settings.look
+
+    def shot(self, clip: Clip, first: int, frames: int, skip: int) -> Path:
+        file = self.files[clip.file]
+        under, versions = self._under(first, frames)
+        options = [
+            *_filters(
+                self.folder,
+                file,
+                self._part(clip, file),
+                self.size,
+                self.style.fps,
+                self._look(),
+                self.final,
+                clip.speed,
+                clip.gamma,
+                first,
+                under,
+            ),
+            *self._encode(),
+            *("-frames:v", str(frames)),
+        ]
+        later = skip / self.style.fps * clip.speed
+        return _segment(self.folder, clip, file, options, versions, self.final, later)
+
+    def window(
+        self, clip: Clip, after: Clip, joined: Joined, first: int, shot_frames: int
+    ) -> Path:
+        name, frames = clip.then.transition, joined.frames
+        overlap = transitions.needs_overlap(name)
+        fps, (width, height) = self.style.fps, self.size
+        frame_count = f"setpts=N/({fps}*TB)"
+        hold_a = (
+            f",trim=end_frame={joined.before},{frame_count}"
+            f",tpad=stop={joined.after}:stop_mode=clone"
+        )
+        hold_b = (
+            f",trim=end_frame={joined.after},{frame_count}"
+            f",tpad=start={joined.before}:start_mode=clone,{frame_count}"
+        )
+        shots = [
+            (clip, shot_frames - joined.before, "a", "" if overlap else hold_a),
+            (after, -joined.before if overlap else 0, "b", "" if overlap else hold_b),
+        ]
+        chains: list[str] = []
+        sources: list[tuple[Clip, File, float]] = []
+        for number, (each, offset, label, hold) in enumerate(shots):
+            file = self.files[each.file]
+            assert file.video
+            sources.append((each, file, offset / fps * each.speed))
+            fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
+            head, _ = _prepared(
+                self.folder,
+                file,
+                self._part(each, file),
+                self.size,
+                fps,
+                self._look(),
+                self.final,
+                each.speed,
+                each.gamma,
+            )
+            chains.append(f"[{number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]")
+        under, versions = self._under(first, frames)
+        on = transitions.Window(width, height, fps, frames, self.cache)
+        graph = transitions.graph(clip.then, on)
+        tail = f",{_timed(first, under)}" if under else ""
+        last = f"{graph},fps={fps}:start_time=0{tail},{OUT}[v]"
+        options = [
+            *("-filter_complex", ";".join([*chains, last])),
+            *("-map", "[v]", "-an"),
+            *self._encode(),
+            *("-frames:v", str(frames)),
+        ]
+        return _window_segment(
+            self.folder, sources, options, versions | used_versions([clip]), self.final
+        )
+
+
+def _dip_out(last: Clip, frames: int, total: int, fps: float) -> list[effects.Use]:
+    then = last.then
+    if then.transition != "dip" or then.length is None:
+        return []
+    covered = min(window_frames(then.length, fps), frames)
+    fade = {"way": "out", "colour": then.settings["colour"]}
+    return [
+        effects.Use.model_validate(
+            {
+                "effect": "fade",
+                "from": round((total - covered) / fps, 6),
+                "to": round(total / fps, 6),
+                "settings": fade,
+            }
+        )
+    ]
 
 
 def _segment(
@@ -484,17 +663,15 @@ def _segment(
     file: File,
     options: list[str],
     versions: dict[str, int],
-    *,
     final: bool,
+    skip_seconds: float = 0,
 ) -> Path:
     """The video of one shot, which is kept until something about it changes."""
     assert file.video
     source = original(folder, file) if final else ready_proxy(folder, file)
     if final:
         colour.check_lut(folder, file)
-    # ffmpeg counts from the start of the file, which can be before the video's. With
-    # fewer decimals, the cut can start one frame late.
-    start = f"{begin(clip, file.video) + (file.video.start if final else 0):.6f}"
+    start = _start(clip, file, skip_seconds, final)
     content = file.id if final else source.name  # Originals can be renamed.
     made = fingerprint(
         [content, start, options, *([versions] if versions else [])]
@@ -519,4 +696,46 @@ def _segment(
             slowed = float(start) / clip.speed
             late = f":start_time=0,trim=start={slowed:.6f},setpts=PTS-STARTPTS,"
             make("-i", source, *(o.replace(":start_time=0,", late, 1) for o in options))
+    return output
+
+
+def _start(clip: Clip, file: File, offset: float, final: bool) -> str:
+    assert file.video
+    # ffmpeg counts from the start of the file, which can be before the video's. With
+    # fewer decimals, the cut can start one frame late.
+    seconds = begin(clip, file.video) + (file.video.start if final else 0) + offset
+    return f"{max(0.0, seconds):.6f}"
+
+
+def _window_segment(
+    folder: Folder,
+    sources: list[tuple[Clip, File, float]],
+    options: list[str],
+    versions: dict[str, int | str],
+    final: bool,
+) -> Path:
+    inputs: list[str | Path] = []
+    named: list[object] = []
+    for clip, file, offset in sources:
+        assert file.video
+        if final:
+            colour.check_lut(folder, file)
+        path = original(folder, file) if final else ready_proxy(folder, file)
+        start = _start(clip, file, offset, final)
+        inputs += [*decoder(), "-ss", start, "-i", path]
+        named += [file.id if final else path.name, start]
+    made = fingerprint([named, options, versions]).removeprefix("b2:")
+    output = folder.state / "cache/segments" / f"{made[:24]}.mp4"
+    if not output.exists():
+        refuse_links(output)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        frames = int(options[options.index("-frames:v") + 1])
+        run_tool(
+            "ffmpeg",
+            *inputs,
+            *options,
+            output=output,
+            folder=folder.state,
+            timeout=60 + 10 * frames,
+        )
     return output

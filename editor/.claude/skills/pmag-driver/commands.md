@@ -106,7 +106,7 @@ Turn the speech in the cut's clips into text, with its time in the reel. Every c
 
 ### pmag build
 
-Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`.
+Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how it goes into the next shot: {transition, length, align, settings}, from `pmag transitions`. Left out, it is a cut. The last shot can only cut or dip.
 
 - `<edit>` (str): The whole edit.
 - `--dry-run` (bool): Show what it would do, and change nothing.
@@ -199,10 +199,11 @@ List the tools that were asked for, the open ones first.
 
 ### pmag frames
 
-Make one picture of stills of a clip, or of a part of it, each with its time.
+Make one picture of stills of a clip or of the draft, each with its time. With --draft, the stills are of the reel, so that a transition can be checked.
 
-- `<clip>` (str, required): Such as c014.
-- `--start` (float range): Seconds into the clip.
+- `<clip>` (str): Such as c014. Left out with --draft.
+- `--draft` (bool): Show the newest draft of the current revision, in seconds of the reel.
+- `--start` (float range): Seconds into the clip, or the reel.
 - `--end` (float range): Stop here, not at the end.
 - `--count` (int range, default 12): How many stills.
 - `--json` (bool): Print a short JSON result.
@@ -443,3 +444,76 @@ Examples:
 
 - `{"picture": "logo"}`
 - `{"picture": "logo", "x": 0.2, "opacity": 0.5}`
+
+## Transitions
+
+Settings of each transition that an edit can use.
+
+### cut
+
+The next shot starts on the next frame. The default, and the only one with no length.
+
+
+Examples:
+
+- `{}`
+
+### dip
+
+The shot before fades out to a colour and the next fades in from it, with no overlap, so it has no align.
+
+- `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+
+Examples:
+
+- `{}`
+- `{"colour": "white"}`
+
+### mix
+
+Blends one shot into the next, over spare footage of both. Place it with align.
+
+
+Examples:
+
+- `{}`
+
+### reveal
+
+Shows the next shot where a matte is white, over spare footage of both. Place it with align.
+
+- `matte` (required): {"$ref": "#/$defs/MatteUse", "description": "{matte, settings} of a matte from `pmag transitions`."}
+- `soft`: {"default": 0, "description": "How soft the edge is, as a part of the frame's height.", "maximum": 1, "minimum": 0, "title": "Soft", "type": "number"}
+
+Examples:
+
+- `{"matte": {"matte": "wipe"}}`
+- `{"matte": {"matte": "shape", "settings": {"shape": "box"}}, "soft": 0.1}`
+
+## Mattes
+
+Settings of each matte that an edit can use.
+
+### shape
+
+A circle or a box that grows from a point.
+
+- `shape`: {"default": "circle", "description": "What grows from the point.", "enum": ["circle", "box"], "title": "Shape", "type": "string"}
+- `x`: {"default": 0.5, "description": "Its point, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Its point, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"shape": "box", "x": 0.2, "y": 0.8}`
+
+### wipe
+
+A straight edge at any angle.
+
+- `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the edge moves: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"angle": 45}`

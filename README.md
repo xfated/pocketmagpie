@@ -304,12 +304,14 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag notes [--missing]` | Every clip of the project with its name, length and note, or `null`. `--missing` shows only the clips without a note. The `--json` list is never cut, because a director works through all of it |
 | `pmag notes set <clip> "<text>"` | Keep what was seen in a clip, in place of its old note. One paragraph of 1 to 1,500 characters. It refuses line breaks, control characters, `°`, a compass letter (N, S, E, W) next to a number, and two numbers with 3 or more decimals up to 4 separators apart (`41.403, 2.174`), because notes never say where a clip was filmed; the refusal names which rule tripped. Any parse error under `pmag notes` gives a fixed message, and the log has `<text>` for words it doesn't know. This is a guard, not a promise: the editor's rules say it in words too |
 | `pmag frames <clip> [--start s] [--end s] [--count 12]` | Make one image of stills of a clip, or of a part of it, each with its time, and give what was measured in those seconds. A short part with many stills shows camera movement and shake |
+| `pmag frames --draft [--start s] [--end s] [--count 12]` | The same for the newest draft of the current revision, with no clip and in seconds of the reel, so that a transition can be checked on stills close together (section 3.14) |
 | `pmag set [key=value …]` | Change the settings of the project, such as `vibe=calm pacing.high="1 beat" ratings.c014_w02=5`, or show them. `null` clears a setting, and commas separate shots and formats. If there is a cut, this makes a new revision. A change of the look, the formats, the framing or the fade-out keeps the clips; other changes cut the reel again. If the cut fails, the old settings stay. With `--dry-run`, it shows what they would become |
 | `pmag set-folder [key=value …]` | The same for the folder, such as `colour_profiles.<camera>=dlog presets.defaults.formats=square` |
 | `pmag save-vibe <name>` | Keep the pacing, weights, look and fade of the project as a vibe for every folder |
 | `pmag build ['<json>'] [--dry-run]` | Make exactly the edit that is given (section 3.4). Without JSON, print the current edit in the same form, in full |
 | `pmag captions [--language xx] [--dry-run]` | Turn the speech of the cut's clips into text with its time in the reel (section 8.10) |
 | `pmag effects [<name>]` | List the effects that an edit can use, or the settings of one |
+| `pmag transitions [<name>]` | List the transitions and the mattes that an edit can use, or the settings of one (section 3.14) |
 | `pmag transitions [<name>]` | List the transitions and mattes that an edit can use, or the settings of one |
 | `pmag sounds [--json]` | List your sound effects with their lengths. `pmag sounds add <file> [--name NAME]` checks that ffmpeg reads an audio file as sound (at most 500 MB) and copies it to `~/.pocketmagpie/sounds/`. Names are `[a-z0-9_]`, 1 to 40 long, and never reused |
 | `pmag pictures [--json]` | List your pictures with their sizes. `pmag pictures add <file> [--name NAME]` checks that ffprobe reads a PNG, JPEG or WebP file as one still picture (at most 50 MB and 8192 pixels on a side) and stores it as our own PNG in `~/.pocketmagpie/pictures/`, so a render only ever reads that PNG. Conversion reads the file only as the format that was checked. Names are `[a-z0-9_-]`, 1 to 40 long, and never reused |
@@ -327,8 +329,6 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag app [--port 4747]` | Start the UI |
 
 **To come with the MVP** (names may change): `pitch`, `fonts`, `edit grade`, `luts` and `comments`.
-
-**To come after the MVP:** `transitions` (which lists the mattes too) and `frames --draft` (section 3.14).
 
 The command is `pmag` (short for PocketMagpie); `pocketmagpie` works too.
 
@@ -540,6 +540,7 @@ The toolbox grows one tool at a time, and several builder sessions add tools at 
 - **Keys:** which numbers can move over time (section 3.13).
 - **Library files:** which settings name a picture, sound or font from your library. Their hashes go into the render's fingerprint, so changing the file under a name makes the video again.
 - **Examples:** one or more complete sets of settings. The contract tests use them, and `pmag docs` prints them for the editor.
+- **Overlap (transitions):** whether it needs both shots at once, as `needs_overlap`, which says if the renderer reads spare footage for it (section 3.14).
 - **Version:** a whole number, 1 at first, in the fingerprint of every segment that uses the tool. It goes up when the same settings give a different picture, so cached segments are made again.
 
 **Rules every tool keeps.** The contract tests check them all.
@@ -609,26 +610,26 @@ Each shot says how it goes into the next one with `then`:
   {"clip": "c030", "in": 0.0, "until": "16b", "then": {"transition": "dip", "length": 1, "settings": {"colour": "black"}}}]}
 ```
 
-- `then` left out is `{"transition": "cut"}`, which has no length. The edit that `pmag build` prints always shows `then`, cut included, so nothing is implied.
-- The last shot's `then` goes to the end of the reel. Only `cut` and `dip` (out to a colour) are allowed there. A fade in at the start stays the `fade` effect.
-- **Two shapes of transition.** Some play the two shots one after the other inside their own times, such as `cut` and `dip` (the shot before fades out to a colour, the next fades in from it). Others need both shots at once for a short window, such as `mix`, `reveal`, `push` and `zoom`. Each transition says which shape it has, and the contract tests check it.
+- `then` left out is `{"transition": "cut"}`, which has no length. The edit that `pmag build` prints always shows `then`, cut included, so nothing is implied. It shows `length` in seconds, `align` for a transition that needs both shots, and the settings that are not their defaults. `build` checks `then` against `pmag transitions` and names what is wrong, such as a `length` on a `cut`, a missing `length`, an `align` on a `dip` or a matte that doesn't exist.
+- The last shot's `then` goes to the end of the reel. Only `cut` and `dip` (out to a colour) are allowed there: `build` refuses anything else, and a render shows a cut with a warning if a move leaves another transition last. A `dip` there fades the shot out over its whole `length`, drawn as a `fade` effect on the last frames of the reel. A fade in at the start stays the `fade` effect.
+- **Two shapes of transition.** Some play the two shots one after the other inside their own times, such as `cut` and `dip` (the shot before fades out to a colour, the next fades in from it). Others need both shots at once for a short window, such as `mix`, `reveal`, `push` and `zoom`. Each transition says which shape it has (`needs_overlap`, which the contract tests check: one that needs none reads no spare footage). A `dip` takes the first half of its `length` from the end of the shot before and the rest from the start of the next shot, so it has no `align`.
 - `length` is in seconds or beats, such as `"1 beat"`, and is at least 2 frames for every transition but `cut`.
 - Text size is a part of the frame's height and may be far above 1, so letters can grow until the next shot fills the frame.
 - `align` is only for transitions that need both shots. It places the window: `centre` (the default) puts half before the cut and half after it, `before` ends it at the cut, and `after` starts it there. A transition never moves a cut, so the reel keeps its length and its cuts stay on the beat.
-- **Spare footage.** Over a window, the shot before plays on past its end and the next shot starts before its beginning, both at their own speeds. If a clip has too little, `build` refuses and says how much is missing. The fix is another `align`, a shorter `length` or a trim. Two windows that overlap on one short shot are refused too.
-- **The transition belongs to the shot before it,** so it moves with that shot and is never left without a border. `edit move` takes it along, `edit swap` keeps it, and `build` without `clips` keeps them all. A new cut from `assemble` keeps the `then` of each pinned shot, and gives the others a `cut`. If a change leaves too little footage, the transition stays in the edit and the video uses a cut there, with a warning that `pmag status` shows too.
+- **Spare footage.** Over a window, the shot before plays on past its end and the next shot starts before its beginning, both at their own speeds. If a clip has too little, `build` refuses and says how much is missing. The fix is another `align`, a shorter `length` or a trim. Two windows that overlap on one short shot are refused too. The length of a window is counted in frames of the output, at least 2, and a transition that needs both shots is measured at each format's frame rate when it is rendered.
+- **The transition belongs to the shot before it,** so it moves with that shot and is never left without a border. `edit move` takes it along, `edit swap` keeps it, and `build` without `clips` keeps them all. A new cut from `assemble` keeps the `then` of each pinned shot, and gives the others a `cut`. If a change leaves too little footage (a trim, a speed or a swap), the transition stays in the edit and the video uses a cut there, with a warning from `pmag render`. Showing that warning in `pmag status` is not built yet.
 - **Only pictures are in the chain.** Everything that can cross a border is on its own track in reel time: the song, sounds of clips and sound effects (section 3.10), effects such as text and overlays, and captions. So a title over a cut stays still while the shots change, and a whoosh is a sound effect at the cut, not part of the transition. Effects under a window are drawn after the transition, over what it shows.
 
 **Render.** The window is its own segment. Both shots go through their usual chain (speed, crop, framing, colour and look), then the transition, then the effects under the window. The segment of each shot ends or starts at the window instead of the cut, and the window's segment reads the spare footage from the clips. Segments are still joined without encoding again, and the window's segment is made again only when one of its two shots, the transition or an effect under it changes.
 
-**The first tools**
+**The first tools.** Built so far: `cut`, `dip`, `mix`, `reveal`, `wipe` and `shape`. The rest are listed here to be built one at a time.
 
 | Kind | Name | Does |
 | --- | --- | --- |
 | transition | `cut` | The next shot starts on the next frame. The default |
 | transition | `dip` | The shot before fades out to a colour and the next fades in from it, with no overlap |
 | transition | `mix` | Blends one shot into the next |
-| transition | `reveal` | Shows the next shot where a matte is white, with a soft or coloured edge |
+| transition | `reveal` | Shows the next shot where a matte is white, with a soft edge (a coloured edge is not built) |
 | transition | `push` | Both shots slide together in one direction, with motion blur |
 | transition | `zoom` | The shot before zooms into a point and the next comes out of it, with motion blur |
 | matte | `wipe` | A straight edge at any angle |
@@ -639,7 +640,11 @@ Each shot says how it goes into the next one with `then`:
 - The `text` matte depends on the text effect (task 61), and on keys on a layer and a layer for part of a reel, which section 1.3 still lists as open. It is built after those are measured.
 - A `person` matte waits for masks (section 3.10, not verified).
 
-**Seeing a transition.** `pmag frames --draft --start <s> --end <s> [--count 12] [--json]` takes no clip. It makes one image of stills of the newest draft of the current revision, each with its reel time, like `pmag frames` does for a clip. Claude checks a transition on stills close together, and the sheet is kept, so it looks once.
+**Not built yet.** Keys inside a transition or a matte (section 3.13), `push`, `zoom`, `picture`, the coloured edge of `reveal`, and the `text` and `person` mattes.
+
+**Measured (December 2026, ffmpeg 6.1, synthetic clips).** A window of 6 frames at 30 fps over a cut showed the shot before on its first frame and the next shot on its last, and every frame outside it matched the same reel with a cut, within 1.5 levels. `blend` counts its frames from 1, so `mix` uses the time of the frame.
+
+**Seeing a transition.** `pmag frames --draft --start <s> --end <s> [--count 12] [--json]` takes no clip. It makes one image of stills of the newest draft of the current revision (a draft is made first if the current revision has none), each with its reel time, like `pmag frames` does for a clip. Claude checks a transition on stills close together, and the sheet is kept, so it looks once.
 
 ---
 
@@ -970,7 +975,7 @@ Next to `shots`, `shots.json` has the subjects of each second of each file, beca
 }
 ```
 
-A revision doesn't name the project. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why`, `pinned`, `subject`, `crops`, `gamma` (section 8.7) and `sound` (a level in dB, or `null`) are written for each clip, and the effects with their settings and times, and the sounds (section 3.10). A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `grade`, `note` and `formats` come with the tasks that use them.
+A revision doesn't name the project. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why`, `pinned`, `subject`, `crops`, `gamma` (section 8.7), `sound` (a level in dB, or `null`) and `then` (section 3.14) are written for each clip, and the effects with their settings and times, and the sounds (section 3.10). A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `grade`, `note` and `formats` come with the tasks that use them.
 
 Times follow section 8.3. Crops are fractions of the source frame. `crops` has only yours; the rest follows from `subject` when the reel is rendered. `null` means automatic.
 

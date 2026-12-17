@@ -25,6 +25,7 @@ from pocketmagpie.scan import Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
 from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
+from pocketmagpie.transitions import Then
 
 HISTORY = "history.jsonl"
 SHORTEST_SECONDS = 0.25
@@ -49,6 +50,7 @@ class Clip(State):
     crops: dict[str, Crop] = Field(default_factory=dict)
     gamma: Gamma | None = None
     sound: Decibels | None = None
+    then: Then = Field(default_factory=Then)
 
     @property
     def length(self) -> float:
@@ -88,14 +90,16 @@ class Revision(Head):
     sounds: list[Placed] = Field(default_factory=list)
 
     def fingerprinted(self) -> dict[str, Any]:
-        """What the fingerprint of a cut is made of. A revision without sound has the
-        same one as before sound existed."""
+        """What the fingerprint of a cut is made of. A revision without sound or
+        transitions has the same one as before they existed."""
         found = self.model_dump()
         if not found["sounds"]:
             del found["sounds"]
         for clip in found["clips"]:
             if clip["sound"] is None:
                 del clip["sound"]
+            if clip["then"] == Then().model_dump():
+                del clip["then"]
         return found
 
 
