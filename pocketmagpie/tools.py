@@ -1,5 +1,6 @@
 """Files may come from other people, so every call goes through `run_tool`, which limits what a tool can reach."""
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -147,3 +148,18 @@ def show_in_finder(path: Path) -> None:
 
 def open_in_chrome(url: str) -> None:
     _run("open", ["open", "-a", "Google Chrome", url], timeout=30)
+
+
+class Detached:
+    def __init__(self, command: list[str]) -> None:
+        self._process = subprocess.Popen(
+            command, env=dict(os.environ), start_new_session=True
+        )
+
+    def stop(self) -> None:
+        self._process.terminate()
+        self._process.wait()
+
+
+def run_attached(command: list[str], cwd: Path, env: dict[str, str]) -> int:
+    return subprocess.run(command, cwd=cwd, env=env, check=False).returncode

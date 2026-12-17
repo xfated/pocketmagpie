@@ -1,10 +1,11 @@
 import json
-from pathlib import Path
+import signal
+import socket
 
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import chat
+from pocketmagpie import chat, tools
 from pocketmagpie.cli import app
 from pocketmagpie.state import Folder
 
@@ -57,24 +58,131 @@ def test_a_dry_run_changes_nothing(kit, tmp_path):
     assert not (tmp_path / "home/.pocketmagpie").exists()
 
 
-def test_claude_is_started_in_the_kit_as_the_spec_says(kit, tmp_path, monkeypatch):
-    seen = {}
+class Started:
+    def __init__(self):
+        self.apps = []
+        self.checked = []
+        self.claudes = []
+        self.events = []
+        self.sigint_during_claude = None
 
-    def fake_exec(file, command, env):
-        seen.update(command=command, cwd=Path.cwd(), actor=env["PMAG_ACTOR"])
-        raise SystemExit(3)
+
+@pytest.fixture
+def started(kit, tmp_path, monkeypatch):
+    seen = Started()
+
+    class FakeApp:
+        def __init__(self, command):
+            seen.apps.append(command)
+
+        def stop(self):
+            seen.events.append("stop")
+
+    def fake_run(command, cwd, env):
+        seen.events.append("claude")
+        seen.claudes.append((command, cwd, env))
+        seen.sigint_during_claude = signal.getsignal(signal.SIGINT)
+        return 3
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(chat.shutil, "which", lambda name: "/bin/claude")
-    monkeypatch.setattr(chat.os, "execvpe", fake_exec)
+    monkeypatch.setattr(chat, "port_in_use", lambda port: seen.checked.append(port))
+    monkeypatch.setattr(chat.tools, "Detached", FakeApp)
+    monkeypatch.setattr(chat.tools, "run_attached", fake_run)
+    return seen
+
+
+def test_claude_is_started_in_the_kit_with_the_first_message(started, tmp_path):
     result = run_chat()
     assert result.exit_code == 3
     assert "trust" in result.stdout
-    assert seen == {
-        "command": chat.COMMAND,
-        "cwd": (tmp_path / "home/.pocketmagpie/editor").resolve(),
-        "actor": "claude",
-    }
+    [(command, cwd, env)] = started.claudes
+    assert command == [*chat.COMMAND, "--", chat.FIRST_MESSAGE]
+    assert cwd == tmp_path / "home/.pocketmagpie/editor"
+    assert env["PMAG_ACTOR"] == "claude"
+
+
+def test_the_app_starts_on_the_port_given(started):
+    run_chat("--port", "5000")
+    assert started.apps == [["pmag", "app", "--port", "5000"]]
+    assert started.checked == [5000]
+
+
+def test_the_app_runs_in_its_own_session_as_the_user(monkeypatch):
+    popen = {}
+
+    class FakeProcess:
+        def __init__(self, command, **options):
+            popen.update(options, command=command)
+
+        def terminate(self):
+            popen["ended"] = ["terminate"]
+
+        def wait(self):
+            popen["ended"].append("wait")
+
+    monkeypatch.setattr(tools.subprocess, "Popen", FakeProcess)
+    monkeypatch.setenv("PMAG_ACTOR", "someone")
+    tools.Detached(["pmag"]).stop()
+    assert popen["command"] == ["pmag"]
+    assert popen["start_new_session"] is True
+    assert popen["env"]["PMAG_ACTOR"] == "someone"
+    assert popen["ended"] == ["terminate", "wait"]
+
+
+def test_the_app_uses_the_default_port_of_pmag_app(started):
+    run_chat()
+    assert started.apps[0][-1] == "4747"
+
+
+def test_the_app_is_stopped_after_claude_exits(started):
+    run_chat()
+    assert started.events == ["claude", "stop"]
+
+
+def test_the_app_is_stopped_when_claude_cannot_start(started, monkeypatch):
+    def broken(command, cwd, env):
+        raise OSError("no")
+
+    monkeypatch.setattr(chat.tools, "run_attached", broken)
+    run_chat()
+    assert started.events == ["stop"]
+
+
+def test_a_taken_port_starts_no_app_and_says_so(started, monkeypatch):
+    monkeypatch.setattr(chat, "port_in_use", lambda port: True)
+    result = run_chat("--port", "5000")
+    assert started.apps == []
+    assert "http://127.0.0.1:5000" in result.stdout
+    assert "already be running" in result.stdout
+    assert len(started.claudes) == 1
+    assert "stop" not in started.events
+
+
+def test_ctrl_c_is_ignored_while_claude_runs_and_restored_after(started):
+    before = signal.getsignal(signal.SIGINT)
+    run_chat()
+    assert started.sigint_during_claude == signal.SIG_IGN
+    assert signal.getsignal(signal.SIGINT) == before
+
+
+def test_the_json_gives_the_full_command_and_starts_nothing(started):
+    answer = json.loads(run_chat("--json").stdout)
+    assert answer["command"] == [*chat.COMMAND, "--", chat.FIRST_MESSAGE]
+    assert answer["first_message"] == chat.FIRST_MESSAGE
+    assert started.apps == [] and started.claudes == []
+
+
+def test_a_port_is_in_use_when_something_accepts_connections():
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        assert chat.port_in_use(port) is True
+    assert chat.port_in_use(port) is False
+
+
+def test_the_port_has_the_limits_of_pmag_app(started):
+    assert run_chat("--port", "80").exit_code != 0
+    assert run_chat("--port", "70000").exit_code != 0
 
 
 def test_a_missing_claude_is_an_error_with_a_fix(kit, monkeypatch):
