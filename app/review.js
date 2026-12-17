@@ -33,6 +33,9 @@ export async function refresh() {
     !current && el("p", { className: "quiet" }, "This draft is of an earlier cut."),
   ]);
   $("export").hidden = !current;
+  draw($("grade"), [now.graded, current, shown], () => [
+    now.graded && current && el("img", { src: `/grade-sheet?draft=${shown}`, alt: "Each clip before and after its grade" }),
+  ]);
   draw($("clips"), now.clips, () => now.clips.map(card));
   draw($("song"), now.song, () => (now.song ? [bands(now.song), wave(now.song)] : []));
   draw($("comments"), found.comments, () => found.comments.map(remark));

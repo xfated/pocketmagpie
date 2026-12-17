@@ -99,7 +99,7 @@ def test_a_moment_past_the_reel_is_refused(folder):
 
 @pytest.mark.parametrize("text", ["  ", "x" * 1001])
 def test_text_of_no_use_or_too_long_is_refused(folder, text):
-    with pytest.raises(UserError, match="Write something"):
+    with pytest.raises(UserError, match="1 to 1,000 characters"):
         add_comment(folder, text, 1)
 
 
@@ -191,6 +191,22 @@ def test_done_needs_a_note(folder):
     add_comment(folder, "x", 1)
     refused = pmag("comments", "--done", "1")
     assert refused.exit_code != 0 and "--note" in refused.output
+    assert comments(folder)[0].done is None
+
+
+@pytest.mark.parametrize("text", ["At 51.5072, -0.1276", "At 51\u00b0 north"])
+def test_a_comment_that_says_where_a_clip_was_filmed_is_refused_and_not_saved(
+    folder, text
+):
+    refused = pmag("comment", "--at", "1", "--", text)
+    assert refused.exit_code != 0 and "where a clip was filmed" in refused.output
+    assert comments(folder) == []
+
+
+def test_a_done_note_that_says_where_a_clip_was_filmed_is_refused(folder):
+    add_comment(folder, "x", 1)
+    refused = pmag("comments", "--done", "1", "--note", "Moved to 51.5072, -0.1276")
+    assert refused.exit_code != 0 and "where a clip was filmed" in refused.output
     assert comments(folder)[0].done is None
 
 

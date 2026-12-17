@@ -75,9 +75,9 @@ Change settings. If there is a cut, a new revision follows them.
 
 ### pmag set-folder
 
-Change the settings of the folder: camera colours, and presets.
+Change the settings of the folder: camera colours, presets, and how scenes are found.
 
-- `<changes>` (list[str], repeatable): Such as colour_profiles.<camera>=dlog presets.defaults.formats=square. null clears a setting. Shows the settings, if left out.
+- `<changes>` (list[str], repeatable): Such as colour_profiles.<camera>=dlog presets.defaults.formats=square scenes.threshold=0.4. null clears a setting. Shows the settings, if left out.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
@@ -110,6 +110,13 @@ Make exactly the edit that is given. Without one, print the current edit. Its ke
 
 - `<edit>` (str): The whole edit.
 - `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
+### pmag fonts
+
+List the fonts installed on this Mac that text can use.
+
+- `<find>` (str): Only names with this in them.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag effects
@@ -188,6 +195,7 @@ Make one picture with a numbered thumbnail of each shot.
 
 - `--top` (int range, default 20): How many shots.
 - `--draft` (bool): The shots of the current draft instead.
+- `--grade` (bool): The clips of the reel instead, each without and with its grade and the grade of the reel, in rows of clips and in the shape of the first draft format.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag request-tool
@@ -205,6 +213,13 @@ List the tools that were asked for, the open ones first.
 - `--built` (int): Mark this one as built. Only a builder can do this.
 - `--json` (bool): Print a short JSON result.
 
+### pmag scenes
+
+List the scenes of a clip, with one picture that holds a numbered still of each. Each scene has its start, end and still time. A scene starts where the picture changes at least scenes.threshold, and lasts at least scenes.min_seconds (pmag set-folder). The defaults are placeholders and are not measured yet. A scene list is a suggestion: confirm it from the stills. The picture shows at most 48 stills; every scene is listed. Look closer at a scene with pmag frames <clip> --start <start> --end <end>.
+
+- `<clip>` (str, required): Such as c014.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag frames
 
 Make one picture of stills of a clip or of the draft, each with its time. With --draft, the stills are of the reel, so that a transition can be checked.
@@ -214,6 +229,16 @@ Make one picture of stills of a clip or of the draft, each with its time. With -
 - `--start` (float range): Seconds into the clip, or the reel.
 - `--end` (float range): Stop here, not at the end.
 - `--count` (int range, default 12): How many stills.
+- `--json` (bool): Print a short JSON result.
+
+### pmag sound-timeline
+
+Hear one clip: its loudness in each second, and when it has laughter, cheering, applause, music or speech, each with how sure the classifier is. Each clip is heard once. For the words that were said, use `pmag captions`.
+
+- `<clip>` (str, required): Such as c014.
+- `--start` (float range): Seconds into the clip.
+- `--end` (float range): Stop here, not at the end.
+- `--min-confidence` (float range): How sure the classifier must be. Left out: the setting sound_min_confidence.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag comment
@@ -490,6 +515,21 @@ Choose which part of a clip one format shows, and pin the clip. Without --x, --y
 - `--zoom` (float range)
 - `--json` (bool): Print a short JSON result.
 
+### pmag edit grade
+
+Grade the colours of a clip, or of the whole reel. 0 changes nothing, and options that you leave out stay as they were. A graded clip is pinned. Look at the result with pmag contact-sheet --grade.
+
+- `--clip` (int): The number of the clip. Without it, the whole reel.
+- `--exposure` (float): From -2 to 2. 1 doubles the light of dark parts.
+- `--contrast` (float): From -1 to 1.
+- `--highlights` (float): From -1 to 1. Brighter or darker lights.
+- `--shadows` (float): From -1 to 1. Lighter or darker darks.
+- `--warmth` (float): From -1 to 1. White balance: above 0 is warmer.
+- `--tint` (float): From -1 to 1. Above 0 is more magenta.
+- `--saturation` (float): From -1 to 1. -1 is black and white.
+- `--reset` (bool): Set every control to 0 first.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag edit pin
 
 Keep a clip when the reel is cut again.
@@ -596,6 +636,52 @@ Examples:
 - `{"picture": "logo"}`
 - `{"picture": "logo", "x": 0.2, "opacity": 0.5}`
 - `{"picture": "logo", "width": 0.5, "rotation": 45}`
+
+### text
+
+Words over the video, whole or as lines, words or letters that arrive and leave one by one.
+
+- `words` (required): {"description": "Use \\n for a new line.", "maxLength": 500, "minLength": 1, "title": "Words", "type": "string"}
+- `font` (required): {"description": "Installed on this Mac: pmag fonts.", "title": "Font", "type": "string"}
+- `size` (required): {"description": "Part of the video's height.", "exclusiveMinimum": 0, "maximum": 1, "title": "Size", "type": "number"}
+- `colour` (required): {"description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `x`: {"default": 0.5, "description": "Middle of the text, part of the width.", "maximum": 2, "minimum": -2, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Middle of the text, part of the height.", "maximum": 2, "minimum": -2, "title": "Y", "type": "number"}
+- `wrap`: {"default": 0.9, "description": "Widest line, part of the width.", "exclusiveMinimum": 0, "maximum": 1, "title": "Wrap", "type": "number"}
+- `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "title": "Align", "type": "string"}
+- `angle`: {"default": 0, "description": "Degrees, clockwise.", "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
+- `curve`: {"default": 0, "description": "Degrees of a circle that each line spans: 0 is straight, positive bows the middle up like an arch.", "maximum": 360, "minimum": -360, "title": "Curve", "type": "number"}
+- `spacing`: {"default": 0, "description": "Between letters, part of size.", "maximum": 2, "minimum": -0.5, "title": "Spacing", "type": "number"}
+- `outline`: {"default": 0, "description": "Width, part of size.", "maximum": 0.3, "minimum": 0, "title": "Outline", "type": "number"}
+- `outline_colour`: {"default": "black", "description": "Of the outline.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Outline Colour", "type": "string"}
+- `shadow`: {"default": 0, "description": "Strength: 0 is none, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Shadow", "type": "number"}
+- `shadow_x`: {"default": 0, "description": "Part of the height.", "maximum": 0.2, "minimum": -0.2, "title": "Shadow X", "type": "number"}
+- `shadow_y`: {"default": 0.02, "description": "Part of the height.", "maximum": 0.2, "minimum": -0.2, "title": "Shadow Y", "type": "number"}
+- `shadow_blur`: {"default": 0.01, "description": "Of the shadow, part of the height.", "maximum": 0.1, "minimum": 0, "title": "Shadow Blur", "type": "number"}
+- `shadow_colour`: {"default": "black", "description": "Of the shadow.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Shadow Colour", "type": "string"}
+- `piece`: {"default": "all", "description": "What arrives and leaves as one. The check that the text fits its time counts letters in an approximate way, so it can be off by a mark.", "enum": ["all", "line", "word", "letter"], "title": "Piece", "type": "string"}
+- `gap`: {"default": 0, "description": "Seconds between pieces.", "maximum": 60, "minimum": 0, "title": "Gap", "type": "number"}
+- `in_time`: {"default": 0, "description": "Seconds for a piece to arrive.", "maximum": 60, "minimum": 0, "title": "In Time", "type": "number"}
+- `out_time`: {"default": 0, "description": "Seconds for a piece to leave.", "maximum": 60, "minimum": 0, "title": "Out Time", "type": "number"}
+- `fade`: {"default": true, "description": "Fade while arriving and leaving.", "title": "Fade", "type": "boolean"}
+- `from_x`: {"default": 0, "description": "Arrive from here, part of the width.", "maximum": 2, "minimum": -2, "title": "From X", "type": "number"}
+- `from_y`: {"default": 0, "description": "Arrive from here, part of the height.", "maximum": 2, "minimum": -2, "title": "From Y", "type": "number"}
+- `to_x`: {"default": 0, "description": "Leave to here, part of the width.", "maximum": 2, "minimum": -2, "title": "To X", "type": "number"}
+- `to_y`: {"default": 0, "description": "Leave to here, part of the height.", "maximum": 2, "minimum": -2, "title": "To Y", "type": "number"}
+- `from_scale`: {"default": 1, "description": "Arrive at this size, 1 is its own.", "maximum": 10, "minimum": 0, "title": "From Scale", "type": "number"}
+- `to_scale`: {"default": 1, "description": "Leave at this size, 1 is its own.", "maximum": 10, "minimum": 0, "title": "To Scale", "type": "number"}
+- `from_turn`: {"default": 0, "description": "Arrive turning from here, degrees clockwise.", "maximum": 360, "minimum": -360, "title": "From Turn", "type": "number"}
+- `to_turn`: {"default": 0, "description": "Leave turning to here, degrees clockwise.", "maximum": 360, "minimum": -360, "title": "To Turn", "type": "number"}
+- `from_blur`: {"default": 0, "description": "Arrive from this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "From Blur", "type": "number"}
+- `to_blur`: {"default": 0, "description": "Leave to this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "To Blur", "type": "number"}
+- `ease`: {"default": "power2", "description": "How the movement slows down, from none to most.", "enum": ["none", "power1", "power2", "power3", "power4"], "title": "Ease", "type": "string"}
+
+Examples:
+
+- `{"words": "Hello", "font": "Helvetica", "size": 0.08, "colour": "white"}`
+- `{"words": "Slow down", "font": "Helvetica", "size": 0.08, "colour": "white", "piece": "word", "gap": 0.1, "in_time": 0.15, "from_y": 0.04}`
+- `{"words": "ARCH", "font": "Helvetica", "size": 0.1, "colour": "#ffd400", "piece": "letter", "gap": 0.03, "in_time": 0.1, "curve": 120, "outline": 0.04, "shadow": 0.6}`
+- `{"words": "The end", "font": "Helvetica", "size": 0.07, "colour": "white", "y": 0.3, "in_time": 0.1, "out_time": 0.1, "from_y": 0.03, "to_y": -0.03}`
 
 ### vignette
 

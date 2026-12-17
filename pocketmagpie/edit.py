@@ -36,7 +36,7 @@ from pocketmagpie.assemble import (
     same_cut,
     slowest,
 )
-from pocketmagpie.colour import look_path
+from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.framing import Crop
 from pocketmagpie.keys import Key, Keyed, frame_at
 from pocketmagpie.moments import moment_sources
@@ -99,6 +99,7 @@ class Part(State):
     ] = 1
     why: str = ""
     crops: dict[str, Crop] = Field(default_factory=dict)
+    grade: Grade = Field(default_factory=Grade)
     sound: Decibels | None = Field(
         default=None,
         ge=QUIETEST_DECIBELS,
@@ -175,6 +176,7 @@ def show(folder: Folder) -> dict[str, Any]:
                     "speed": timing.shifted(clip.speed, began),
                     "why": clip.why,
                     "crops": clip.crops,
+                    "grade": clip.grade,
                     "sound": clip.sound,
                 }
             )
@@ -505,6 +507,7 @@ def _clips(
                         why=part.why,
                         pinned=True,
                         crops=part.crops,
+                        grade=part.grade,
                         sound=part.sound,
                         then=then,
                     )
@@ -600,6 +603,7 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "pinned": True,
             "speed": 1,
             "crops": {},
+            "grade": Grade(),
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
         clips[number - 1] = old.model_copy(update=facts)
@@ -713,6 +717,41 @@ def crop(
 
     options = "".join(f" --{name} {value:g}" for name, value in new.items())
     command = f"edit crop {number} --format {format}{options}"
+    return _edit(folder, command, change)
+
+
+def grade(
+    folder: Folder, number: int | None, given: dict[str, float], reset: bool
+) -> Revision:
+    if not given and not reset:
+        options = ", ".join(f"--{name}" for name in Grade.model_fields)
+        raise UserError(f"Say what to change. Fix: use --reset or one of {options}")
+
+    def changed(old: Grade) -> Grade:
+        values = ({} if reset else old.model_dump()) | given
+        try:
+            return Grade.model_validate(values)
+        except ValidationError as error:
+            first = error.errors()[0]
+            raise UserError(
+                f"The setting {first['loc'][0]} is wrong: {first['msg']}. Fix: see "
+                "pmag edit grade --help"
+            ) from None
+
+    options = "".join(f" --{name} {value:g}" for name, value in given.items())
+    command = f"edit grade{f' --clip {number}' if number is not None else ''}"
+    command += f"{' --reset' if reset else ''}{options}"
+    if number is None:
+        new = changed(project_settings(folder).grade)
+        return _set(folder, {"grade": new.model_dump()}, command)
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        old = _clip(clips, number)
+        clips[number - 1] = old.model_copy(
+            update={"grade": changed(old.grade), "pinned": True}
+        )
+        return clips
+
     return _edit(folder, command, change)
 
 

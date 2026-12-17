@@ -27,6 +27,7 @@ from pocketmagpie.comments import (
     finish_comment,
     reopen_comment,
 )
+from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import answer
 from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
@@ -46,15 +47,18 @@ from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.render import Rendered, planned_sizes
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.scan import scan as scan_files
-from pocketmagpie.sheets import MAX_STILLS, draft_sheet, frame_sheet
+from pocketmagpie.sheets import MAX_STILLS, draft_sheet, frame_sheet, scene_sheet
 from pocketmagpie.sheets import contact_sheet as make_sheet
+from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.sound import library
+from pocketmagpie.sound.timeline import sound_timeline
 from pocketmagpie.state import (
     Brief,
     StepStatus,
     UserError,
     active_folder,
+    config,
     mark_built,
     merge_settings,
     open_folder,
@@ -554,14 +558,14 @@ def set_folder(
         typer.Argument(
             metavar="[key=value]...",
             help="Such as colour_profiles.<camera>=dlog "
-            "presets.defaults.formats=square. "
+            "presets.defaults.formats=square scenes.threshold=0.4. "
             "null clears a setting. Shows the settings, if left out.",
         ),
     ] = None,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Change the settings of the folder: camera colours, and presets."""
+    """Change the settings of the folder: camera colours, presets, and how scenes are found."""
     folder = active_folder()
     found = change_folder(
         folder, parse_changes(changes or []), save=bool(changes) and not dry_run
@@ -762,6 +766,20 @@ def _tool_lines(name: str, shown: dict[str, Any]) -> list[str]:
     return lines + [
         f"  {each}: {json.dumps(facts)}" for each, facts in shown["settings"].items()
     ]
+
+
+def _font_listing(find: str) -> tuple[dict[str, Any], list[str]]:
+    names = text_layer.font_names(find)
+    return {"fonts": names}, names or ["No font has that in its name."]
+
+
+@app.command()
+def fonts(
+    find: Annotated[str, typer.Argument(help="Only names with this in them.")] = "",
+    as_json: Json = False,
+) -> None:
+    """List the fonts installed on this Mac that text can use."""
+    _print_listing(*_font_listing(find), as_json)
 
 
 @app.command("effects")
@@ -1019,6 +1037,55 @@ def edit_crop(
     _edited(as_json, edit.crop, clip, format, x, y, zoom)
 
 
+@edits.command("grade")
+def edit_grade(
+    clip: Annotated[
+        int | None,
+        typer.Option(help="The number of the clip. Without it, the whole reel."),
+    ] = None,
+    exposure: Annotated[
+        float | None,
+        typer.Option(help="From -2 to 2. 1 doubles the light of dark parts."),
+    ] = None,
+    contrast: Annotated[float | None, typer.Option(help="From -1 to 1.")] = None,
+    highlights: Annotated[
+        float | None, typer.Option(help="From -1 to 1. Brighter or darker lights.")
+    ] = None,
+    shadows: Annotated[
+        float | None, typer.Option(help="From -1 to 1. Lighter or darker darks.")
+    ] = None,
+    warmth: Annotated[
+        float | None,
+        typer.Option(help="From -1 to 1. White balance: above 0 is warmer."),
+    ] = None,
+    tint: Annotated[
+        float | None,
+        typer.Option(help="From -1 to 1. Above 0 is more magenta."),
+    ] = None,
+    saturation: Annotated[
+        float | None, typer.Option(help="From -1 to 1. -1 is black and white.")
+    ] = None,
+    reset: Annotated[
+        bool, typer.Option("--reset", help="Set every control to 0 first.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Grade the colours of a clip, or of the whole reel. 0 changes nothing, and
+    options that you leave out stay as they were. A graded clip is pinned. Look at
+    the result with pmag contact-sheet --grade."""
+    controls = {
+        "exposure": exposure,
+        "contrast": contrast,
+        "highlights": highlights,
+        "shadows": shadows,
+        "warmth": warmth,
+        "tint": tint,
+        "saturation": saturation,
+    }
+    given = {name: value for name, value in controls.items() if value is not None}
+    _edited(as_json, edit.grade, clip, given, reset)
+
+
 @edits.command("pin")
 def edit_pin(clip: Number, as_json: Json = False) -> None:
     """Keep a clip when the reel is cut again."""
@@ -1199,11 +1266,22 @@ def contact_sheet(
     draft: Annotated[
         bool, typer.Option("--draft", help="The shots of the current draft instead.")
     ] = False,
+    grade: Annotated[
+        bool,
+        typer.Option(
+            "--grade",
+            help="The clips of the reel instead, each without and with its grade "
+            "and the grade of the reel, in rows of clips and in the shape of the "
+            "first draft format.",
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Make one picture with a numbered thumbnail of each shot."""
     folder = active_folder()
-    path = make_sheet(folder, top=top, draft=draft)
+    path = (
+        make_grade_sheet(folder) if grade else make_sheet(folder, top=top, draft=draft)
+    )
     if as_json:
         _print_json({"file": str(path)})
     else:
@@ -1247,6 +1325,37 @@ def tool_requests_(
 
 
 @app.command()
+def scenes(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    as_json: Json = False,
+) -> None:
+    """List the scenes of a clip, with one picture that holds a numbered still of each.
+
+    Each scene has its start, end and still time. A scene starts where the picture
+    changes at least scenes.threshold, and lasts at least scenes.min_seconds
+    (pmag set-folder). The defaults are placeholders and are not measured yet. A scene
+    list is a suggestion: confirm it from the stills. The picture shows at most 48
+    stills; every scene is listed. Look closer at a scene with
+    pmag frames <clip> --start <start> --end <end>.
+    """
+    made = scene_sheet(active_folder(), clip)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    typer.echo(made.file)
+    for scene in made.scenes:
+        typer.echo(
+            f"{scene.scene}  {scene.start:g}-{scene.end:g} s  still {scene.still:g} s"
+        )
+    if made.stills < len(made.scenes):
+        typer.echo(
+            f"The picture stops at scene {made.stills}. Fix: raise scenes.min_seconds "
+            f"or scenes.threshold, or pmag frames {clip} --start "
+            f"{made.scenes[made.stills].start:g}"
+        )
+
+
+@app.command()
 def frames(
     clip: Annotated[
         str | None, typer.Argument(help="Such as c014. Left out with --draft.")
@@ -1287,6 +1396,44 @@ def frames(
     typer.echo(f"Stills at {', '.join(f'{time:g}' for time in made.times)} s")
     for second in made.seconds:
         typer.echo("  ".join(f"{name} {value:g}" for name, value in second.items()))
+
+
+@app.command("sound-timeline")
+def sound_timeline_(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
+    end: Annotated[
+        float | None, typer.Option(min=0, help="Stop here, not at the end.")
+    ] = None,
+    min_confidence: Annotated[
+        float | None,
+        typer.Option(
+            min=0,
+            max=1,
+            help="How sure the classifier must be. Left out: the setting "
+            "sound_min_confidence.",
+        ),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Hear one clip: its loudness in each second, and when it has laughter, cheering,
+    applause, music or speech, each with how sure the classifier is.
+
+    Each clip is heard once. For the words that were said, use `pmag captions`.
+    """
+    sure = config().sound_min_confidence if min_confidence is None else min_confidence
+    found = sound_timeline(active_folder(), clip, start, end, sure)
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    if not found.has_sound:
+        typer.echo("No sound track.")
+        return
+    for each in found.events:
+        typer.echo(f"{each.start:g}-{each.end:g} s  {each.label}  {each.peak:.2f}")
+    levels = " ".join("-" if x is None else f"{x:g}" for x in found.loudness)
+    typer.echo(f"Loudness (LUFS per second from {int(found.start)} s): {levels}")
+    typer.echo(f"{len(found.events)} events.")
 
 
 @luts.callback()

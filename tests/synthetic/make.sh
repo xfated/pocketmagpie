@@ -31,6 +31,11 @@ make -f lavfi -i "testsrc2=s=320x180:r=120:d=1,$bt709" $h264 slow_motion.mp4
 # Scaling this shape to a round width gives an odd height.
 make -f lavfi -i "testsrc2=s=322x136:r=30:d=1,$bt709" $h264 wide.mp4
 
+# A new picture after 3 s, like a cut to another scene.
+make -f lavfi -i "color=c=0xc08040:s=320x180:r=30:d=3,$bt709" \
+    -f lavfi -i "color=c=0x2060c0:s=320x180:r=30:d=3,$bt709" \
+    -filter_complex "[0][1]concat=n=2:v=1" $h264 two_scenes.mp4
+
 # 120 beats a minute from 0.25 s, 4 beats a bar. Each bar starts with a low drum and
 # changes the bass note. The other beats are clicks.
 since="mod(t-0.25,0.5)"

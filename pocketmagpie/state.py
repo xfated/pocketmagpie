@@ -181,6 +181,7 @@ class State(BaseModel):
 
 
 DEFAULT_TRANSCRIBER = "ffmpeg_whisper"
+DEFAULT_SOUND_CLASSIFIER = "apple_sound_analysis"
 AUTO_LANGUAGE = "auto"
 LANGUAGE_PATTERN = r"^(auto|[a-z]{2,3})$"
 
@@ -194,6 +195,11 @@ class Config(State):
     captions_language: str = Field(default=AUTO_LANGUAGE, pattern=LANGUAGE_PATTERN)
     captions_transcriber: str = DEFAULT_TRANSCRIBER
     captions_queue: Seconds | None = Field(default=None, gt=0)
+    graphics_launcher: Path | None = None
+    graphics_node: Path | None = None
+    graphics_browser: Path | None = None
+    sound_classifier: str = DEFAULT_SOUND_CLASSIFIER
+    sound_min_confidence: float = Field(default=0.5, ge=0, le=1)
 
     def save(self, path: Path) -> None:
         # Defaults stay out of the file, so that an older build still loads it.
@@ -508,11 +514,27 @@ def storage(folder: Folder) -> dict[str, int]:
 NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 
 
+class SceneSettings(State):
+    method: Literal["colour_window", "tones"] = Field(
+        default="colour_window",
+        description="How a change of scene is found: the colours of the seconds "
+        "around it, or the tones of each second.",
+    )
+    threshold: float = Field(
+        default=0.4,
+        gt=0,
+        description="How much the picture must change for a new scene. "
+        "The scale depends on the method.",
+    )
+    min_seconds: Seconds = Field(default=3, ge=1, description="The shortest scene.")
+
+
 class FolderSettings(State):
     colour_profiles: dict[
         str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
     ] = {}
     presets: dict[str, Any] = {}
+    scenes: SceneSettings = SceneSettings()
 
 
 def folder_settings(folder: Folder) -> FolderSettings:

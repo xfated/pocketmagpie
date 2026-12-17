@@ -6,13 +6,15 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie.analyse import clip_features, load_shots
-from pocketmagpie.assemble import load_revision
+from pocketmagpie.assemble import Clip, Revision, load_revision
 from pocketmagpie.chat import share_sheet
+from pocketmagpie.colour import Grade
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
-from pocketmagpie.render import planned_sizes, render
+from pocketmagpie.render import PlannedSize, frame_options, planned_sizes, render
 from pocketmagpie.scan import File
+from pocketmagpie.scenes import Scene, clip_scenes
 from pocketmagpie.state import Folder, Seconds, State, UserError, replace_file
 from pocketmagpie.tools import run_tool
 
@@ -20,6 +22,7 @@ SHEET_PIXELS = 1200  # Claude pays for every pixel, and can't use many more.
 CAPTION_PIXELS = 20
 GAP_PIXELS = 4
 MAX_STILLS = 48
+GRADE_COLUMNS = 6
 
 Picture = NDArray[np.uint8]
 
@@ -55,10 +58,7 @@ def frame_sheet(
     last = max(first, math.ceil(end * fps - 1e-3) - 1)
     frames = np.linspace(first, last, min(count, last - first + 1)).round()
     times = [round(float(frame) / fps, 3) for frame in frames]
-    width, height = file.video.width, file.video.height
-    columns = max(3, math.ceil(math.sqrt(len(times) * height / width)))
-    cell = SHEET_PIXELS // columns - GAP_PIXELS
-    box = cell, round(cell * height / width)
+    columns, box = _grid(len(times), file.video.width, file.video.height)
     moments = [
         (proxy, _moment(frame, fps), f"{time:.2f}s")
         for frame, time in zip(frames, times, strict=True)
@@ -81,6 +81,49 @@ def frame_sheet(
     )
 
 
+class NumberedScene(Scene):
+    scene: int
+
+
+class SceneSheet(State):
+    clip: str
+    length: Seconds
+    file: str
+    stills: int
+    scenes: list[NumberedScene]
+
+
+def scene_sheet(folder: Folder, clip: str) -> SceneSheet:
+    file = _clip_file(folder, clip)
+    if not file.video:
+        raise UserError(f"{clip} is a photo. Fix: pick a video clip")
+    proxy = ready_proxy(folder, file)
+    fps = proxy_fps(folder, file)
+    found = clip_scenes(folder, file)
+    shown = found[:MAX_STILLS]
+    columns, box = _grid(len(shown), file.video.width, file.video.height)
+    moments = [
+        (
+            proxy,
+            max(0, scene.still - 0.5 / fps),
+            f"{scene.start:g}-{scene.end:g}s",
+        )
+        for scene in shown
+    ]
+    path = project_folder(folder) / "sheets" / f"{clip}-scenes.jpg"
+    replace_file(path, _jpg(_sheet(moments, columns, box)))
+    return SceneSheet(
+        clip=clip,
+        length=found[-1].end,
+        file=str(share_sheet(folder, path)),
+        stills=len(shown),
+        scenes=[
+            NumberedScene(scene=number, **scene.model_dump())
+            for number, scene in enumerate(found, 1)
+        ],
+    )
+
+
 def draft_sheet(
     folder: Folder, *, start: float, end: float | None, count: int
 ) -> FrameSheet:
@@ -98,9 +141,7 @@ def draft_sheet(
         )
     frames = np.linspace(first, last, min(count, last - first + 1)).round()
     times = [round(float(frame) / fps, 3) for frame in frames]
-    columns = max(3, math.ceil(math.sqrt(len(times) * size.height / size.width)))
-    cell = SHEET_PIXELS // columns - GAP_PIXELS
-    box = cell, round(cell * size.height / size.width)
+    columns, box = _grid(len(times), size.width, size.height)
     moments = [
         (Path(video), max(0, (frame - 0.5) / fps), f"{time:.2f}s")
         for frame, time in zip(frames, times, strict=True)
@@ -167,9 +208,70 @@ def _clip_file(folder: Folder, clip: str) -> File:
     return files[clip]
 
 
+def _grid(count: int, width: int, height: int) -> tuple[int, tuple[int, int]]:
+    columns = max(3, math.ceil(math.sqrt(count * height / width)))
+    cell = SHEET_PIXELS // columns - GAP_PIXELS
+    return columns, (cell, round(cell * height / width))
+
+
 def _moment(frame: float, fps: float) -> float:
     # Half a frame early, so that rounding doesn't skip to the next one.
     return max(0, (frame - 0.5) / fps)
+
+
+def grade_sheet(folder: Folder, cut: Revision | None = None) -> Path:
+    cut = cut or load_revision(folder)
+    path = (
+        project_folder(folder)
+        / "sheets"
+        / f"grade-{cut.alternative}-{cut.revision}.jpg"
+    )
+    if not path.exists():
+        replace_file(path, _jpg(_graded_cells(folder, cut)))
+    return share_sheet(folder, path)
+
+
+def _graded_cells(folder: Folder, cut: Revision) -> Picture:
+    files = {file.id: file for file in clips(folder)}
+    [planned, *_] = planned_sizes(folder, final=False)
+    columns = min(GRADE_COLUMNS, len(cut.clips))
+    width = SHEET_PIXELS // columns - GAP_PIXELS
+    size = width, round(width * planned.height / planned.width / 2) * 2
+    neutral = {"grade": Grade()}
+    plain = cut.model_copy(
+        update={
+            "settings": cut.settings.model_copy(update=neutral),
+            "clips": [clip.model_copy(update=neutral) for clip in cut.clips],
+        }
+    )
+    blank = "", np.zeros((size[1], size[0], 3), np.uint8)
+    cells: list[tuple[str, Picture]] = []
+    for first in range(0, len(cut.clips), columns):
+        for label, shown in (("before", plain), ("after", cut)):
+            row = enumerate(shown.clips[first : first + columns], first + 1)
+            pictures = [
+                (
+                    f"{number} {label}",
+                    _frame(folder, shown, planned, clip, files[clip.file], size),
+                )
+                for number, clip in row
+            ]
+            cells += [*pictures, *[blank] * (columns - len(pictures))]
+    return _cells(cells, columns, size)
+
+
+def _frame(
+    folder: Folder,
+    cut: Revision,
+    planned: PlannedSize,
+    clip: Clip,
+    file: File,
+    size: tuple[int, int],
+) -> Picture:
+    options = frame_options(folder, cut, planned, clip, file, size)
+    return _first_frame(
+        ready_proxy(folder, file), (clip.in_ + clip.out) / 2, options, size
+    )
 
 
 def _jpg(picture: Picture) -> bytes:
@@ -180,16 +282,29 @@ def _jpg(picture: Picture) -> bytes:
 def _sheet(
     moments: list[tuple[Path, float, str]], columns: int, box: tuple[int, int]
 ) -> Picture:
+    return _cells(
+        [
+            (f"{place + 1}  {caption}", _thumbnail(video, time, box))
+            for place, (video, time, caption) in enumerate(moments)
+        ],
+        columns,
+        box,
+    )
+
+
+def _cells(
+    cells: list[tuple[str, Picture]], columns: int, box: tuple[int, int]
+) -> Picture:
     width, height = box
     cell = SHEET_PIXELS // columns
-    rows = math.ceil(len(moments) / columns)
+    rows = math.ceil(len(cells) / columns)
     sheet = np.zeros((rows * (CAPTION_PIXELS + height), SHEET_PIXELS, 3), np.uint8)
-    for place, (video, time, caption) in enumerate(moments):
+    for place, (caption, picture) in enumerate(cells):
         row, column = divmod(place, columns)
         y, x = row * (CAPTION_PIXELS + height), column * cell
         cv2.putText(
             sheet,
-            f"{place + 1}  {caption}",
+            caption,
             (x + 4, y + CAPTION_PIXELS - 5),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.45,
@@ -197,9 +312,7 @@ def _sheet(
             1,
             cv2.LINE_AA,
         )
-        sheet[y + CAPTION_PIXELS : y + CAPTION_PIXELS + height, x : x + width] = (
-            _thumbnail(video, time, box)
-        )
+        sheet[y + CAPTION_PIXELS : y + CAPTION_PIXELS + height, x : x + width] = picture
     return sheet
 
 
@@ -207,7 +320,14 @@ def _thumbnail(video: Path, time: float, size: tuple[int, int]) -> Picture:
     width, height = size
     fit = f"scale={width}:{height}:force_original_aspect_ratio=decrease"
     fit += f",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
-    show = ["-frames:v", "1", "-vf", fit, "-pix_fmt", "bgr24", "-f", "rawvideo"]
+    return _first_frame(video, time, ["-vf", fit], size)
+
+
+def _first_frame(
+    video: Path, time: float, options: list[str], size: tuple[int, int]
+) -> Picture:
+    width, height = size
+    show = [*options, "-frames:v", "1", "-pix_fmt", "bgr24", "-f", "rawvideo"]
     raw = run_tool("ffmpeg", "-ss", f"{time:.6f}", "-i", video, *show)
     if not raw:  # The time is after the last frame of a very short clip.
         raw = run_tool("ffmpeg", "-i", video, *show)

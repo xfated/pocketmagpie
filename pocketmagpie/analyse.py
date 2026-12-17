@@ -180,7 +180,10 @@ def clip_features(folder: Folder, file: File) -> Features:
     fps = rate / step
     try:
         seconds = [measure(frames, fps) for frames in _seconds(proxy, file, step, fps)]
-        seen = [(find_subjects(p), measure_tone(p)) for p in _pictures(proxy, file)]
+        seen = [
+            (find_subjects(p), measure_tone(p))
+            for p in pictures_per_second(proxy, file)
+        ]
         show = ["-select_streams", "v:0", "-show_entries", "stream=duration"]
         length = float(run_tool("ffprobe", *show, "-of", "csv=p=0", proxy))
     except ToolError as error:
@@ -212,7 +215,7 @@ def _seconds(proxy: Path, file: File, step: int, fps: float) -> Iterator[Frames]
             return
 
 
-def _pictures(proxy: Path, file: File) -> Iterator[Frames]:
+def pictures_per_second(proxy: Path, file: File) -> Iterator[Frames]:
     assert file.video
     width, height = fit(file.video.width, file.video.height, SUBJECT_EDGE)
     small = f"fps=1:round=down,scale={width}:{height}:flags=area"
