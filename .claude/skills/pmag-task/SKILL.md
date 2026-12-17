@@ -13,7 +13,9 @@ description: The steps for building one PocketMagpie issue, from branch to merge
    unneeded code. Older tests proved themselves in their own PR.
 5. Try it for real on the clips in `test_videos/` (read only), or click through the UI.
 6. Correct the README where it no longer matches.
-7. Commit. Have two fresh reviewers check the commit, one for correctness and one for
-   simplicity. Fix what they can reproduce.
+7. Commit. Have two fresh reviewers check a code change, one for correctness and one for
+   simplicity. A change to docs, the spec or config needs only the simplicity reviewer, who
+   also checks that the text is true. Fix what they can reproduce. Group related small
+   changes into one PR.
 8. Rebase on `main`, run the tests again, and open a PR that names the issue. It squash-merges
    when the `test` check passes. Then close the issue.

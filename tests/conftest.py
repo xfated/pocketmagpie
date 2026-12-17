@@ -28,6 +28,23 @@ def watch() -> None:
             os._exit(1)
 
 
+def time_budget() -> int:
+    """Seconds the suite may take: a base plus a share for each top-level command, command group and effect."""
+    from typer.main import get_command
+
+    from pocketmagpie.cli import app
+    from pocketmagpie.effects import EFFECTS
+
+    return 30 + 3 * (len(get_command(app).commands) + len(EFFECTS))
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_configure(config) -> None:
+    """Keep the suite fast as it grows. `--session-timeout` on the command line wins."""
+    if not config.getoption("session_timeout"):
+        config.option.session_timeout = time_budget()
+
+
 def pytest_sessionstart() -> None:
     # macOS refuses `ulimit` for memory. CI runs on Linux, on a computer of its own.
     if sys.platform == "darwin":
