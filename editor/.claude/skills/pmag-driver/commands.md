@@ -207,7 +207,7 @@ Make one picture with a numbered thumbnail of each shot.
 
 ### pmag request-tool
 
-Record a tool that doesn't exist yet, for a builder to make.
+Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates.
 
 - `<what>` (str, required): What the tool must do.
 - `--why` (str, required): The idea that needs it.
@@ -215,7 +215,7 @@ Record a tool that doesn't exist yet, for a builder to make.
 
 ### pmag tool-requests
 
-List the tools that were asked for, the open ones first.
+List the tools that were asked for, the open ones first, and who asked.
 
 - `--built` (int): Mark this one as built. Only a builder can do this.
 - `--json` (bool): Print a short JSON result.

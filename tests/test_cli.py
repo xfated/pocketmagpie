@@ -107,7 +107,7 @@ def test_a_missing_tool_is_recorded_and_marked_as_built(tmp_path, monkeypatch):
         pmag("request-tool", "Slide a title in", "--why", "The opening").exit_code == 0
     )
     pmag("request-tool", "Blur the back", "--why", "The ending")
-    assert "1000 characters" in pmag("request-tool", " ", "--why", "x").stderr
+    assert "1 to 1,000 characters" in pmag("request-tool", " ", "--why", "x").stderr
     assert pmag("tool-requests", "--built", "3").exit_code == 1
     assert pmag("tool-requests", "--built", "1").exit_code == 0
     found = json.loads(pmag("tool-requests", "--json").stdout)["requests"]
@@ -116,6 +116,32 @@ def test_a_missing_tool_is_recorded_and_marked_as_built(tmp_path, monkeypatch):
         (2, "Blur the back", True),
         (1, "Slide a title in", False),
     ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["two\nlines", "tab\there", "bell\x07", "at 51.50722, -0.12758", "N 51 30"],
+)
+@pytest.mark.parametrize("field", ["what", "why"])
+def test_tool_request_text_is_checked_like_a_note(field, text):
+    arguments = {"what": "Slide a title in", "why": "The opening"} | {field: text}
+    result = CliRunner().invoke(
+        app, ["request-tool", arguments["what"], "--why", arguments["why"]]
+    )
+    assert result.exit_code == 1
+    assert not (Path.home() / ".pocketmagpie/tool_requests.json").exists()
+
+
+def test_a_tool_request_records_who_asked_and_shows_it(monkeypatch):
+    CliRunner().invoke(app, ["request-tool", "Blur it", "--why", "The ending"])
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    CliRunner().invoke(app, ["request-tool", "Slide it", "--why", "The opening"])
+    listed = json.loads(CliRunner().invoke(app, ["tool-requests", "--json"]).stdout)
+    assert {each["what"]: each["actor"] for each in listed["requests"]} == {
+        "Blur it": "you-terminal",
+        "Slide it": "claude",
+    }
+    assert "by claude" in CliRunner().invoke(app, ["tool-requests"]).stdout
 
 
 def test_claude_can_not_choose_a_folder_or_mark_a_tool_built(tmp_path, monkeypatch):

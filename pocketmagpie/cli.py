@@ -1354,7 +1354,7 @@ def request_tool_(
     why: Annotated[str, typer.Option(help="The idea that needs it.")],
     as_json: Json = False,
 ) -> None:
-    """Record a tool that doesn't exist yet, for a builder to make."""
+    """Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates."""
     made = request_tool(what, why)
     if as_json:
         _print_json(made.model_dump(mode="json"))
@@ -1370,7 +1370,7 @@ def tool_requests_(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """List the tools that were asked for, the open ones first."""
+    """List the tools that were asked for, the open ones first, and who asked."""
     if built is not None:
         mark_built(built)
     found = tool_requests()
@@ -1379,7 +1379,9 @@ def tool_requests_(
         return
     for each in found:
         state = "built" if each.built else "open"
-        typer.echo(f"{each.id} ({state}): {each.what}\n  For: {each.why}")
+        typer.echo(
+            f"{each.id} ({state}, by {each.actor}): {each.what}\n  For: {each.why}"
+        )
     if not found:
         typer.echo("No tools were asked for.")
 

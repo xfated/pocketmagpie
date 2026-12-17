@@ -211,11 +211,15 @@ class Config(State):
         )
 
 
+REQUEST_LENGTH = 1000
+
+
 class ToolRequest(State):
     id: int
     at: AwareDatetime
     what: str
     why: str
+    actor: str = "you-terminal"
     built: AwareDatetime | None = None
 
 
@@ -249,12 +253,14 @@ def refuse_claude_import(plural: str) -> None:
 
 
 def request_tool(what: str, why: str) -> ToolRequest:
-    if not all(0 < len(text.strip()) <= 1000 for text in (what, why)):
-        raise UserError("Say what and why, each in at most 1000 characters.")
+    from pocketmagpie.notes import checked_text
+
+    what = checked_text(what, REQUEST_LENGTH, "What", minimum=1)
+    why = checked_text(why, REQUEST_LENGTH, "Why", minimum=1)
     with _changed_requests() as requests:
         number = max((each.id for each in requests), default=0) + 1
         now = datetime.now().astimezone()
-        made = ToolRequest(id=number, at=now, what=what, why=why)
+        made = ToolRequest(id=number, at=now, what=what, why=why, actor=actor())
         requests.append(made)
     return made
 
