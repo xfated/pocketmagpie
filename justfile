@@ -38,3 +38,7 @@ mutate base="origin/main" only=".":
     uv run --no-sync mutmut results | sed -nE 's/: (survived|segfault|suspicious)$//p' | xargs -n1 -P8 uv run --no-sync mutmut show
     echo "Functions that no new test runs:"
     uv run --no-sync mutmut results | sed -nE 's/__mutmut_[0-9]+: no tests$//p' | sort -u
+
+# Remake the README's screenshots and demo GIF from made-up clips
+screenshots:
+    uv run --no-sync python -m scripts.screenshots

@@ -1,20 +1,76 @@
-# PocketMagpie — shoot, let Claude direct the edit
+<h1 align="center">PocketMagpie</h1>
 
-A personal Mac app that turns a folder of clips and a song into one finished video that looks like a high-effort edit. Claude is the creative director and editor: it studies the footage, pitches ideas, and builds the one you choose. PocketMagpie does all the video work, through small tools that Claude combines. You watch drafts in the app, leave comments and export.
+<p align="center">
+  <strong>Drop in your clips and a song. Get back an edit that feels like you spent all weekend on it.</strong>
+</p>
 
-Status: in development. Owner: Kai Yang Tay. Licence: MIT. Not affiliated with or endorsed by DJI. Spec and tracking: [Linear](https://linear.app/xfated/project/pocket-magpie-bd8ae4357a2f), in the [PocketMagpie spec](https://linear.app/xfated/document/pocketmagpie-spec-4eeb8aaa265c). This repo holds the code.
+<p align="center">
+  A video editor for your Mac where Claude is the editor and you are the director.<br />
+  Everything runs on your own computer, and your original files are never touched.
+</p>
 
-## Setup
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#your-first-reel">Your first reel</a> ·
+  <a href="#a-tour-of-the-app">Tour</a> ·
+  <a href="#make-it-yours">Make it yours</a> ·
+  <a href="#command-cheat-sheet">Commands</a> ·
+  <a href="#faq">FAQ</a>
+</p>
 
-You need a Mac with Apple silicon, macOS 15 or later, and [Homebrew](https://brew.sh). Installing ffmpeg-full adds about 100 Homebrew libraries and updates shared ones, which can break older Homebrew tools that rely on them.
+<p align="center">
+  <img src="docs/screenshots/demo.gif" alt="A draft reel playing in PocketMagpie, with its clips and the song's energy below" width="800" />
+</p>
 
-Run this in the repo:
+> [!NOTE]
+> PocketMagpie is young and changes quickly. It works today from the command line and the
+> app. Talking to Claude in one chat (`pmag chat`) is on the way. See [Status](#status).
+
+## Why PocketMagpie?
+
+You came home with a folder of clips from a hike, a trip or a birthday. Turning them into
+something worth sharing takes hours: finding the good moments, cutting to the beat, fixing
+colours, making a vertical version for your phone and a square one for the feed.
+
+PocketMagpie does that work for you, and leaves the taste to you.
+
+- 🎵 **Cuts to the music.** It finds the beats, bars and energy of your song, and changes
+  shots faster when the song lifts.
+- 🔍 **Finds the best moments.** Every clip is scored for steadiness, sharpness, light and
+  movement, so the shaky, blurry or dark bits stay out.
+- 🎨 **Looks finished.** Colour looks, your own LUTs, camera log conversion (such as DJI
+  D-Log), fades, your logo and sound effects.
+- 📐 **Every shape at once.** Vertical for Reels and TikTok, portrait for the feed, square,
+  1080p and 4K, all from one edit. Nothing is ever stretched.
+- 🗂️ **One folder is one project.** Point it at a folder. That's it. Your clips stay where
+  they are.
+- 🔒 **Private by design.** No upload, no cloud render, no account. Claude only ever sees
+  small sheets of stills, never your footage, and never where it was filmed.
+- ✋ **You stay in charge.** Claude can try ideas as drafts, but a final video or a clean-up
+  only happens after you say yes.
+
+## What you need
+
+- A Mac with Apple silicon (M1 or later) and macOS 15 or later
+- [Homebrew](https://brew.sh)
+- About 2 GB of free disk for the tools, plus room for your videos
+- Optional: [Claude Code](https://claude.com/claude-code), for Claude to direct the edit.
+  Without it, PocketMagpie still makes a cut for you, and you can change it with commands.
+
+## Install
 
 ```bash
+git clone https://github.com/xfated/pocketmagpie.git
+cd pocketmagpie
 (command -v just || HOMEBREW_NO_INSTALL_CLEANUP=1 brew install just) && just setup
 ```
 
-It uses about 2 GB of disk, and is safe to run again if a step fails. It installs whatever is missing from this list, and doesn't upgrade the tools you already have:
+`just setup` installs only what is missing and never upgrades tools you already have. It is
+safe to run again if a step fails. When it ends, it checks your Mac and tells you how to fix
+anything that is wrong. Run that check yourself at any time with `just doctor`.
+
+<details>
+<summary>What gets installed, and why</summary>
 
 | What | Why |
 | --- | --- |
@@ -25,8 +81,225 @@ It uses about 2 GB of disk, and is safe to run again if a step fails. It install
 | Google Chrome | Shows the app |
 | Git hooks | Check every commit for errors and forbidden files |
 | Beat model | Finds the beats in a song. Downloaded once, then works offline |
-| Speech model (optional) | Turns speech into captions. ffmpeg-full already has the `whisper` filter; `just doctor` says if it is missing. The model file goes in `~/.pocketmagpie/models/whisper/`. `pmag models fetch whisper` is a follow-up and does not exist yet |
+| Speech model (optional) | Turns speech into captions. It goes in `~/.pocketmagpie/models/whisper/`; `just doctor` says if it is missing |
 
-[Claude Code](https://claude.com/claude-code) directs the edit. Without it, you can still make a rough cut and edit it with commands.
+ffmpeg-full brings about 100 Homebrew libraries and updates shared ones, which can break
+older Homebrew tools that rely on them.
 
-Run `just doctor` to check this Mac and its tools. It prints a fix for each problem. Start the app's commands with `uv run`, for example `uv run pmag --help`.
+</details>
+
+Commands start with `uv run` from the `pocketmagpie` folder. To type just `pmag`, add an
+alias to your shell:
+
+```bash
+echo "alias pmag='uv run --project $PWD pmag'" >> ~/.zshrc && source ~/.zshrc
+```
+
+## Your first reel
+
+**1. Put your clips in a folder.** Any videos from a phone, action camera or drone work:
+`.mp4`, `.mov`, `.mkv`, `.insv` and more. Photos and other files in the folder are left alone.
+
+**2. Open the folder and make a reel.**
+
+```bash
+pmag open ~/Movies/"Hill walk"
+pmag make-reel --song ~/Music/song.mp3 --vibe upbeat --length 30 --formats reels_vertical,square
+```
+
+`make-reel` runs every step for you: it makes small playable copies of your clips, finds
+their best moments, studies the song, cuts the reel and renders a draft of each format.
+
+**3. Watch it in the app.**
+
+```bash
+pmag app
+```
+
+The app opens in Chrome. Go to **Review** to play the draft, step through it clip by clip,
+and see why each shot was chosen.
+
+**4. Change what you don't like.** For example:
+
+```bash
+pmag edit pace high "2 beats"   # cut less often in the loud parts
+pmag edit swap 3 c004_w02       # show another shot in place of clip 3
+pmag edit look warm_film --strength 0.6
+pmag edit undo                  # changed your mind
+pmag render                     # a new draft of the latest cut
+```
+
+Every change is a new revision, so you can always go back with `pmag edit undo` or
+`pmag edit restore`.
+
+**5. Export.** Press **Export…** in Review, or **Render final…** in Exports, or run
+`pmag render --final`. The finished videos go in an `Exports` folder inside your project
+folder, ready to post.
+
+## A tour of the app
+
+The app is where you watch, decide and export. Claude and the commands do the editing; the
+app shows you what they did.
+
+### Review: watch the draft
+
+Play the draft, jump to any clip, and see the song's energy under the timeline. Each clip
+says which part of which file it uses and why it was picked.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/review-dark.png" />
+  <img src="docs/screenshots/review-light.png" alt="The Review screen: a vertical draft, its clips in order, and the song's high and low energy parts" />
+</picture>
+
+### Home: what's done, and what needs you
+
+Each step of the project, from playable copies to the final video, with its state. When
+Claude asks for something that needs your say, it shows up here first.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.png" />
+  <img src="docs/screenshots/home-light.png" alt="The Home screen: a request from Claude, and the steps of the Hill walk project" />
+</picture>
+
+### Approvals: Claude asks, you decide
+
+Claude can't make a final video or delete anything on its own. You see exactly which cut it
+wants to render, with every shot, and approve it once, or decline.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/approve-dark.png" />
+  <img src="docs/screenshots/approve-light.png" alt="The approval dialog: the cut, formats, look and vibe, a thumbnail of every shot, and Approve once" />
+</picture>
+
+### Exports: your finished videos
+
+Drafts and finals of every format, with a button to play each one or show it in Finder.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/exports-dark.png" />
+  <img src="docs/screenshots/exports-light.png" alt="The Exports screen: drafts of the reels vertical and square formats" />
+</picture>
+
+<details>
+<summary>Details and Activity</summary>
+
+**Details** lists your footage, the project's settings and history, how each camera records
+colour, and how much space the playable copies and drafts use.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/details-dark.png" />
+  <img src="docs/screenshots/details-light.png" alt="The Details screen: footage, the project, and the folder's settings" />
+</picture>
+
+**Activity** shows every command that ran, who ran it (you or Claude), what it changed and
+how long it took.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/activity-dark.png" />
+  <img src="docs/screenshots/activity-light.png" alt="The Activity screen: commands run by you and by Claude" />
+</picture>
+
+</details>
+
+## Make it yours
+
+**Vibes.** A vibe sets the pacing, which moments win, the colour look and the song's fade.
+Start from `calm`, `upbeat`, `cinematic` or `nostalgic`, then tune it:
+
+```bash
+pmag set vibe=cinematic length=45
+pmag set pacing.high="1 beat"
+pmag save-vibe my-style        # keep these settings for every folder
+```
+
+**Formats and sizes.** Pick any of `landscape_4k`, `landscape_1080`, `reels_vertical`,
+`feed_portrait` and `square`, with `pmag set formats=...`. Run `pmag sizes` to see the exact
+size and framing of each video before you render. To choose which part of a wide shot a
+vertical video shows, use `pmag edit crop`.
+
+**Colour.** Use a built-in look (`pmag luts list`) or add your own LUT with
+`pmag luts add`. Shot in log? Tell PocketMagpie once per camera in **Details**, or with
+`pmag set-folder`, and every clip is converted for you.
+
+**Your own touches.** Add a logo or watermark with `pmag pictures add`, and sound effects
+with `pmag sounds add`. Claude, or you, can place them in the edit with `pmag build`. See
+what an edit can use with `pmag effects` and `pmag transitions`.
+
+**Captions.** `pmag captions` turns the speech in your clips into text, timed to the reel.
+It needs the optional speech model.
+
+**Alternatives.** Ask for up to three different cuts of the same footage with
+`pmag assemble --alternatives 3`, then switch between them with `pmag edit pick b`.
+
+## Working with Claude
+
+PocketMagpie is built so that Claude can be your editor. Claude studies your clips through
+sheets of stills, pitches ideas, builds the edit you choose and revises it from your notes,
+all through the same `pmag` commands you can run yourself.
+
+Claude works under firm rules:
+
+- It can only run `pmag` commands. It can't read your footage, open other files or use the
+  internet.
+- A final render or a clean-up waits for your approval, in the app or with
+  `pmag approve <id>`.
+- Notes about your clips never say where they were filmed.
+- It always says no when any tool offers to send usage data.
+
+The one-step way to start an editing chat, `pmag chat`, is still being built. Until then,
+you can make and edit reels with the commands above.
+
+## Command cheat sheet
+
+| Command | What it does |
+| --- | --- |
+| `pmag open <folder>` | Choose the folder to work on |
+| `pmag status` | Show each step and the next command to run |
+| `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
+| `pmag app` | Open the app in Chrome |
+| `pmag set key=value` | Change settings, such as `vibe=calm length=20` |
+| `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `speed`, `crop`, `pin`, `undo`, `redo` |
+| `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
+| `pmag sizes` | Show the size and framing of each video |
+| `pmag contact-sheet` | One picture with a thumbnail of every shot |
+| `pmag why <step>` | Explain why a step is out of date |
+
+Every command has `--help`, and most have `--dry-run` to show what they would do. Add
+`--json` for output a script can read.
+
+## FAQ
+
+**Does PocketMagpie change or move my videos?**
+Never. It reads your originals and writes only inside a hidden `.pocketmagpie` folder and the
+`Exports` folder in your project folder.
+
+**Does my footage leave my Mac?**
+No. Everything is rendered on your Mac. If you use Claude, it sees small sheets of stills
+and text summaries, never the video files, and never their location data.
+
+**What does it cost?**
+PocketMagpie is free and open source. Using Claude needs your own Claude plan.
+
+**Something isn't working.**
+Run `just doctor` to check your Mac and tools, and `pmag status` to see where the project is
+stuck. `pmag why <step>` explains what changed. If you're still stuck,
+[open an issue](https://github.com/xfated/pocketmagpie/issues).
+
+## Status
+
+PocketMagpie is in active development. Today you can make, edit, review and export reels
+from the command line and the app. Coming next: the `pmag chat` editing session with Claude,
+text and titles, transitions, colour grading and comments on a draft.
+
+## Contributing
+
+Ideas and bug reports are welcome as [issues](https://github.com/xfated/pocketmagpie/issues).
+The plan and design live in
+[Linear](https://linear.app/xfated/project/pocket-magpie-bd8ae4357a2f). Builders: read
+[`CLAUDE.md`](CLAUDE.md) and [`DEPENDENCIES.md`](DEPENDENCIES.md) first, and run the tests
+with `just test`. The screenshots above are made from made-up clips with
+`just screenshots`.
+
+## Licence
+
+[MIT](LICENSE). Made by Kai Yang Tay. Not affiliated with or endorsed by DJI.
