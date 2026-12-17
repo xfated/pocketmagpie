@@ -144,7 +144,9 @@ app shows you what they did.
 ### Review: watch the draft
 
 Play the draft, jump to any clip, and see the song's energy under the timeline. Each clip
-says which part of which file it uses and why it was picked.
+says which part of which file it uses and why it was picked. Press **C** to comment on
+the moment that you are at, or drag along the timeline to comment on a part. Claude reads your
+comments and says what it changed.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/review-dark.png" />
@@ -291,7 +293,7 @@ stuck. `pmag why <step>` explains what changed. If you're still stuck,
 
 PocketMagpie is in active development. Today you can make, edit, review and export reels
 from the command line, the app and `pmag chat` with Claude. Coming next: text and titles,
-colour grading and comments on a draft.
+colour grading.
 
 ## Contributing
 

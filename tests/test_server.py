@@ -726,6 +726,58 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     expect(page.locator("#clip")).to_contain_text(f"Clip {last.slot}: {last.shot}")
     page.locator("body").press("ArrowLeft")
     expect(page.locator("#clock")).to_have_text("3.5 / 4.0 s")
+
+    page.locator("body").press("c")
+    page.keyboard.type("- too long on the boats")
+    page.keyboard.press("Enter")
+    listed = page.locator("#comments li")
+    expect(listed).to_contain_text("3.5 s")
+    read = ["comments", "--json"]
+    said = json.loads(CliRunner().invoke(app, read).stdout)["comments"][0]
+    assert (said["text"], said["start"], said["end"], said["revision"]) == (
+        "- too long on the boats",
+        3.5,
+        None,
+        1,
+    )
+    assert [clip["slot"] for clip in said["clips"]] == [last.slot]
+    assert said["clips"][0]["clip"].startswith("c")
+    recorded = [
+        line.command
+        for line in activities(folder)
+        if line.command.startswith("comment ")
+    ]
+    assert recorded[-1].endswith("-- '- too long on the boats'")
+    done = ["--done", "1", "--note", "Cut it shorter"]
+    assert CliRunner().invoke(app, [*read, *done]).exit_code == 0
+    expect(listed).to_contain_text("Done: Cut it shorter")
+    page.get_by_role("button", name="Open again").click()
+    expect(listed).to_contain_text("Open")
+    video.evaluate("video => (video.currentTime = 0)")
+    page.get_by_role("button", name="3.5 s").click()
+    expect(page.locator("#clock")).to_have_text("3.5 / 4.0 s")
+    strip = page.locator("#song").bounding_box()
+    page.mouse.move(strip["x"] + strip["width"] * 0.25, strip["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(strip["x"] + strip["width"] * 0.5, strip["y"] + 10)
+    page.mouse.up()
+    expect(page.locator("#moment")).to_have_text("From 1.0 s to 2.0 s")
+    page.keyboard.type("This part drags")
+    page.keyboard.press("Enter")
+    expect(listed).to_have_count(2)
+    second = json.loads(CliRunner().invoke(app, read).stdout)["comments"][1]
+    assert (second["start"], second["end"]) == pytest.approx((1, 2), abs=0.05)
+
+    listing = project_folder(folder) / "comments.json"
+    listing.write_text("{")
+    expect(page.locator("#review-empty")).to_contain_text("comments.json")
+    expect(video).to_be_visible()
+    expect(page.locator("#clips li")).not_to_have_count(0)
+    listing.unlink()
+    expect(page.locator("#review-empty")).to_be_empty()
+    video.evaluate("video => (video.currentTime = 3.5)")
+    expect(page.locator("#clock")).to_have_text("3.5 / 4.0 s")
+
     page.get_by_role("button", name="Export…").click()
     expect(page.locator("#decide")).to_contain_text("alternative a, revision 1")
     page.get_by_role("button", name="Not now").click()

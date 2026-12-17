@@ -51,8 +51,15 @@
         <div id="timeline">
           <ol id="clips"></ol>
           <div id="song"></div>
+          <div id="part" hidden></div>
           <div id="playhead"></div>
         </div>
+        <form id="comment" class="work">
+          <span id="moment"></span>
+          <input id="words" aria-label="Comment" placeholder="Comment here (C). Drag the timeline for a part." maxlength="1000" autocomplete="off" required />
+          <button>Add comment</button>
+        </form>
+        <ul id="comments"></ul>
       </section>
     </main>
     <main id="exports" hidden>
