@@ -19,6 +19,7 @@ WINDOW_FRAMES = 12
 EFFECT_FROM, EFFECT_TO = 10 / FPS, 20 / FPS
 SOURCES = {"a": "testsrc2", "b": "rgbtestsrc"}
 ROUNDING = 3
+RESAMPLED_EDGE_SHARE = 0.06
 
 
 def decode(args: list[str]) -> np.ndarray:
@@ -90,6 +91,13 @@ def keyed_numbers(tool: Tool) -> dict[str, tuple[float, float]]:
     }
 
 
+def keyed_run(
+    tool: Tool, example: dict[str, Any], on: effects.Canvas, name: str, value: Any
+) -> np.ndarray:
+    settings = settings_of(tool, example | {name: value})
+    return run_effect(tool.make(on, **settings))
+
+
 def check_key_changes_the_picture_at_its_time(
     tool: Tool, example: dict[str, Any], cache: Path
 ) -> None:
@@ -101,12 +109,9 @@ def check_key_changes_the_picture_at_its_time(
             {"at": first / FPS, "value": small},
             {"at": last / FPS, "value": large},
         ]
-
-        def run(value: float | list[dict[str, float]], name: str = name) -> np.ndarray:
-            settings = settings_of(tool, example | {name: value})
-            return run_effect(tool.make(on, **settings))
-
-        keyed, with_small, with_large = run(keys), run(small), run(large)
+        keyed = keyed_run(tool, example, on, name, keys)
+        with_small = keyed_run(tool, example, on, name, small)
+        with_large = keyed_run(tool, example, on, name, large)
         for frame, same, other in [
             (first, with_small, with_large),
             (last, with_large, with_small),
@@ -115,19 +120,45 @@ def check_key_changes_the_picture_at_its_time(
             assert np.abs(keyed[frame] - other[frame]).max() > ROUNDING, name
 
 
+def changed_box(frame: np.ndarray, background: np.ndarray) -> tuple[int, ...]:
+    rows, columns = np.where(np.abs(frame - background).max(axis=2) > ROUNDING)
+    return rows.min(), rows.max(), columns.min(), columns.max()
+
+
+def check_keyed_constant_equals_the_plain_value(
+    tool: Tool, example: dict[str, Any], cache: Path
+) -> None:
+    on = effect_canvas(cache)
+    covered = effects.covered_frames(on)
+    background = run_effect("null")
+    for name, (low, high) in keyed_numbers(tool).items():
+        middle = (low + high) / 2
+        keys = [
+            {"at": covered[0] / FPS, "value": middle},
+            {"at": covered[-1] / FPS, "value": middle},
+        ]
+        keyed = keyed_run(tool, example, on, name, keys)
+        plain = keyed_run(tool, example, on, name, middle)
+        for frame in covered:
+            assert changed_box(keyed[frame], background[frame]) == changed_box(
+                plain[frame], background[frame]
+            ), name
+            differing = np.abs(keyed[frame] - plain[frame]).max(axis=2) > ROUNDING
+            assert differing.mean() <= RESAMPLED_EDGE_SHARE, name
+
+
 def check_effect_keeps_its_time(tool: Tool, example: dict[str, Any], cache: Path):
     on = effect_canvas(cache)
-    run = run_effect
-
-    changed = run(tool.make(on, **settings_of(tool, example)))
-    plain = run("null")
+    changed = run_effect(tool.make(on, **settings_of(tool, example)))
+    plain = run_effect("null")
     covered = list(effects.covered_frames(on))
     outside = [n for n in range(CLIP_FRAMES) if n not in covered]
     assert changed.shape == plain.shape == (CLIP_FRAMES, EDGE, EDGE, 3)
     assert np.abs(changed[outside] - plain[outside]).max() <= ROUNDING
     assert np.abs(changed[covered] - plain[covered]).max() > ROUNDING
     kept = cache_state(cache)
-    assert (run(tool.make(on, **settings_of(tool, example))) == changed).all()
+    again = run_effect(tool.make(on, **settings_of(tool, example)))
+    assert (again == changed).all()
     assert cache_state(cache) == kept
 
 

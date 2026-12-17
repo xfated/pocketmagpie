@@ -49,9 +49,7 @@ def _check_keys(keys: list[Key], low: float, high: float) -> None:
                 f"key {number} (at {key.at:g}): value {key.value:g} is outside "
                 f"{low:g} to {high:g}"
             )
-        if number == 1:
-            continue
-        before = keys[number - 2]
+    for number, (before, key) in enumerate(pairwise(keys), 2):
         if key.at == before.at:
             raise ValueError(
                 f"key {number} (at {key.at:g}): at the same time as key {number - 1}"
@@ -93,14 +91,19 @@ class Keyed:
         }
 
 
-def keyed_settings(settings: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
-    return {name: value for name, value in settings.items() if isinstance(value, list)}
+UNIT = Keyed(0, 1)
+WIDTH = Keyed(0.01, 1)
 
 
-def check_within(settings: dict[str, Any], start: Seconds, end: Seconds) -> None:
-    for name, keys in keyed_settings(settings).items():
+def check_within(
+    settings: dict[str, Any], start: Seconds, end: Seconds, fps: float
+) -> None:
+    first, last = frame_at(start, fps), frame_at(end, fps)
+    for name, keys in settings.items():
+        if not isinstance(keys, list):
+            continue
         for number, key in enumerate(keys, 1):
-            if not start <= key["at"] <= end:
+            if not first <= frame_at(key["at"], fps) <= last:
                 raise ValueError(
                     f"{name}: key {number} (at {key['at']:g}) is outside the "
                     f"effect's time, {start:g} to {end:g}"
@@ -160,16 +163,11 @@ def _segment(
 
 
 def expression(
-    value: float | list[Key] | list[dict[str, Any]],
-    fps: float,
-    bounds: Keyed,
-    scale: Seconds = 1,
-    variable: str = "t",
+    keys: float | list[Key], fps: float, bounds: Keyed, variable: str = "t"
 ) -> str:
-    if not isinstance(value, list):
-        return f"{value:.6f}"
-    keys = [Key.model_validate(key) if isinstance(key, dict) else key for key in value]
-    times = [frame_at(key.at * scale, fps) / fps for key in keys]
+    if not isinstance(keys, list):
+        return f"{keys:.6f}"
+    times = [frame_at(key.at, fps) / fps for key in keys]
     half_frame = 0.5 / fps
     text = f"{keys[-1].value:.6f}"
     for number in range(len(keys) - 1, 0, -1):

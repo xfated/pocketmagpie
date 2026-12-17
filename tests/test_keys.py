@@ -2,12 +2,11 @@ import pytest
 from contracts.checks import decode_gray
 from pydantic import ValidationError
 
-from pocketmagpie import effects
-from pocketmagpie.keys import Keyed, expression
+from pocketmagpie import edit, effects
+from pocketmagpie.keys import UNIT, Key, expression
 from pocketmagpie.song import Beats
 
 FPS = 30
-UNIT = Keyed(0, 1)
 
 
 def put(*keys, name="opacity"):
@@ -21,6 +20,7 @@ def refused(settings, **kwargs):
 
 
 def values(keys, frames=31):
+    keys = [Key.model_validate(key) for key in keys]
     return [
         round(v / 255, 2)
         for v in decode_gray(
@@ -29,27 +29,43 @@ def values(keys, frames=31):
     ]
 
 
-def test_wrong_keys_are_refused_with_the_key_named(library):
-    assert "key 2 (at 1): out of order" in refused(
-        put({"at": 2, "value": 0}, {"at": 1, "value": 1})
-    )
-    assert "key 2 (at 1): at the same time as key 1" in refused(
-        put({"at": 1, "value": 0}, {"at": 1, "value": 1})
-    )
-    assert "key 1 (at 1): value 2 is outside 0 to 1" in refused(
-        put({"at": 1, "value": 2})
-    )
-    assert "ease" in refused(put({"at": 1, "value": 1, "ease": "bounce"}))
-    assert "x1 and x2" in refused(put({"at": 1, "value": 1, "ease": [2, 0, 1, 1]}))
-    assert "must be from 0 to 1" in refused({"picture": "logo", "x": 3})
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (
+            put({"at": 2, "value": 0}, {"at": 1, "value": 1}),
+            "key 2 (at 1): out of order",
+        ),
+        (
+            put({"at": 1, "value": 0}, {"at": 1, "value": 1}),
+            "key 2 (at 1): at the same time as key 1",
+        ),
+        (put({"at": 1, "value": 2}), "key 1 (at 1): value 2 is outside 0 to 1"),
+        (put({"at": 1, "value": 1, "ease": "bounce"}), "ease"),
+        (put({"at": 1, "value": 1, "ease": [2, 0, 1, 1]}), "x1 and x2"),
+        ({"picture": "logo", "x": 3}, "must be from 0 to 1"),
+    ],
+)
+def test_wrong_keys_are_refused_with_the_key_named(library, settings, message):
+    assert message in refused(settings)
 
 
 def test_keys_outside_the_effects_time_are_refused_with_the_key_named(library):
     settings = put({"at": 1, "value": 0}, {"at": 5, "value": 1})
     assert "opacity: key 2 (at 5) is outside the effect's time, 1 to 4" in refused(
-        settings, within=(1, 4)
+        settings, within=(1, 4, FPS)
     )
-    assert effects.check("overlay", settings, within=(1, 5))["opacity"][1]["at"] == 5
+    assert (
+        effects.check("overlay", settings, within=(1, 5, FPS))["opacity"][1]["at"] == 5
+    )
+
+
+def test_a_key_on_the_same_frame_as_the_effects_edge_is_inside_it(library):
+    beats = Beats([0, 0.517, 1.034, 1.551, 2.068], FPS)
+    settings = put({"at": "1b", "value": 0.2}, {"at": "3b", "value": 0.8}, name="x")
+    first, last = 16 / FPS, 47 / FPS
+    saved = effects.check("overlay", settings, beats=beats, within=(first, last, FPS))
+    assert [key["value"] for key in saved["x"]] == [0.2, 0.8]
 
 
 def test_a_key_may_be_a_beat(library):
@@ -94,3 +110,38 @@ def test_a_curve_that_overshoots_is_held_inside_the_range():
     )
     assert max(found) == 1
     assert found[-1] == 1
+
+
+def planned(use, length=3):
+    problems = []
+    found = edit._effects(edit.Plan(effects=[use]), length, BEATS, problems)
+    return found, problems
+
+
+BEATS = Beats([0, 0.517, 1.034, 1.551, 2.068], FPS)
+
+
+def test_keys_on_the_beats_that_bound_an_effect_are_inside_it(library):
+    keys = [{"at": "1b", "value": 0.2}, {"at": "3b", "value": 0.8}]
+    use = {
+        "effect": "overlay",
+        "from": "1b",
+        "to": "3b",
+        "settings": put(*keys, name="x"),
+    }
+    found, problems = planned(use)
+    assert problems == []
+    assert (found[0].from_, found[0].to) == pytest.approx(
+        (16 / FPS, 47 / FPS), abs=1e-6
+    )
+
+
+def test_from_and_to_fall_on_the_same_frame_as_a_key_at_that_time(library):
+    use = {
+        "effect": "overlay",
+        "from": 0.25,
+        "to": 0.75,
+        "settings": {"picture": "logo"},
+    }
+    found, _ = planned(use)
+    assert (found[0].from_, found[0].to) == pytest.approx((7 / FPS, 22 / FPS), abs=1e-6)

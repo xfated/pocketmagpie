@@ -34,3 +34,14 @@ KEYED = [name for name in NAMES if checks.keyed_numbers(effects.EFFECTS[name])]
 def test_a_key_changes_the_picture_on_the_frame_at_its_time(name, library):
     tool = effects.EFFECTS[name]
     checks.check_key_changes_the_picture_at_its_time(tool, tool.examples[0], library)
+
+
+KEYED_EXAMPLES = [(name, n) for name, n in EXAMPLES if name in KEYED]
+
+
+@pytest.mark.parametrize(("name", "number"), KEYED_EXAMPLES)
+def test_a_keyed_constant_is_the_plain_value_in_every_example(name, number, library):
+    tool = effects.EFFECTS[name]
+    checks.check_keyed_constant_equals_the_plain_value(
+        tool, tool.examples[number], library
+    )

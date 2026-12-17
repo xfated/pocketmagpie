@@ -581,6 +581,16 @@ def build(
     typer.echo(f"{done} {built.clips} clips, {built.length:.1f} s.")
 
 
+KEYED_NOTE = (
+    "A setting marked `keyed` is one number, or a list of keys that move it over time: "
+    '`[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. '
+    "`at` is a time in the reel, in seconds or as a beat, inside the effect's time. "
+    "Keys must be in order, with no two at the same time, and every value inside the "
+    "setting's range. `ease` shapes the move into the key: `linear` (default), "
+    "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`."
+)
+
+
 def _tool_facts(registry: Registry, name: str) -> dict[str, Any]:
     found = registry.find(name)
     schema = found.settings.model_json_schema()
@@ -592,13 +602,10 @@ def _tool_facts(registry: Registry, name: str) -> dict[str, Any]:
         "examples": found.examples,
         "version": found.version,
     }
-    if _keyed_names(facts):
-        facts["keyed"] = _keyed_names(facts)
+    keyed = [each for each, shown in facts["settings"].items() if shown.get("keyed")]
+    if keyed:
+        facts["keyed"] = keyed
     return facts
-
-
-def _keyed_names(facts: dict[str, Any]) -> list[str]:
-    return [each for each, shown in facts["settings"].items() if shown.get("keyed")]
 
 
 def _descriptions(registry: Registry) -> dict[str, str]:
@@ -673,16 +680,6 @@ TOOL_SECTIONS = [
 ]
 
 
-KEYED_NOTE = (
-    "A setting marked `keyed` is one number, or a list of keys that move it over time: "
-    '`[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. '
-    "`at` is a time in the reel, in seconds or as a beat, inside the effect's time. "
-    "Keys must be in order, with no two at the same time, and every value inside the "
-    "setting's range. `ease` shapes the move into the key: `linear` (default), "
-    "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`."
-)
-
-
 def _tool_section(title: str, registry: Registry) -> list[str]:
     lines = [
         f"## {title}",
@@ -690,10 +687,10 @@ def _tool_section(title: str, registry: Registry) -> list[str]:
         f"Settings of each {registry.kind} that an edit can use.",
         "",
     ]
-    if any(_keyed_names(_tool_facts(registry, name)) for name in registry):
+    tools = {name: _tool_facts(registry, name) for name in registry}
+    if any("keyed" in facts for facts in tools.values()):
         lines += [KEYED_NOTE, ""]
-    for name in registry:
-        facts = _tool_facts(registry, name)
+    for name, facts in tools.items():
         lines += [f"### {name}", "", facts["description"], ""]
         lines += [
             f"- `{each}`{' (required)' * (each in facts['required'])}: "

@@ -3,7 +3,7 @@ from typing import Annotated, Any, NamedTuple
 
 from pydantic import Field
 
-from pocketmagpie.keys import Key, Keyed, check_within, frame_at
+from pocketmagpie.keys import UNIT, Key, check_within, frame_at
 from pocketmagpie.pictures import pictures
 from pocketmagpie.song import Beats
 from pocketmagpie.state import Seconds, State
@@ -11,7 +11,7 @@ from pocketmagpie.toolkit import Registry
 
 Colour = Annotated[str, Field(pattern="^(black|white|#[0-9a-fA-F]{6})$")]
 Fraction = Annotated[float, Field(ge=0, le=1)]
-KeyedFraction = Annotated[float | list[Key], Keyed(0, 1)]
+KeyedFraction = Annotated[float | list[Key], UNIT]
 
 
 class Canvas(NamedTuple):
@@ -50,7 +50,7 @@ def check(
     settings: dict[str, Any],
     *,
     beats: Beats | None = None,
-    within: tuple[Seconds, Seconds] | None = None,
+    within: tuple[Seconds, Seconds, float] | None = None,
 ) -> dict[str, Any]:
     """The settings with the defaults filled in. Raises `ValidationError`."""
     valid = find(name).settings.model_validate(settings, context=beats)
