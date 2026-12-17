@@ -1,3 +1,4 @@
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -21,6 +22,7 @@ EVEN_MIDDLE = "'trunc((ow-iw)/4)*2':'trunc((oh-ih)/4)*2'"
 # A clip can end a frame early, and then its last frame stays.
 HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
 JUST_BEFORE_FRAME = 0.01
+ROUNDING_NOISE = 1e-6
 
 
 class Layer(NamedTuple):
@@ -45,6 +47,7 @@ class Scene:
     look: Look
     final: bool
     grading: str
+    over: Sequence[Placed] = ()
 
 
 def placed(layers: Sequence[Layer], first: int, frames: int) -> list[Placed]:
@@ -71,8 +74,13 @@ def fitted(size: tuple[int, int]) -> str:
     return f"pad={size[0]}:{size[1]}:{EVEN_MIDDLE},{HOLD_LAST}"
 
 
+def pixels(file: File, part: Box) -> tuple[float, float]:
+    assert file.video
+    return file.video.width * part[2], file.video.height * part[3]
+
+
 def prepare(
-    scene_folder: Folder,
+    folder: Folder,
     file: File,
     part: Box,
     size: tuple[int, int],
@@ -89,12 +97,12 @@ def prepare(
     width, height = size
     left, top, across, down = part
     assert file.video
-    wide, high = file.video.width * across, file.video.height * down
+    wide, high = pixels(file, part)
     scale = min(width / wide, height / high)
     # A crop has the shape of the video. A whole picture may need bars.
     inner = [max(1, round(edge * scale / 2)) * 2 for edge in (wide, high)]
     # Proxies are in normal colour already.
-    convert = colour.to_rgb(scene_folder, file) if final else colour.FROM_709
+    convert = colour.to_rgb(folder, file) if final else colour.FROM_709
     filters = f"{timed}crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
     moved = (
         moves.stage(shot_moves, (wide, high), inner, fps, first) if shot_moves else None
@@ -116,7 +124,7 @@ def prepare(
 
 
 def _even(edge: float) -> int:
-    return max(2, round(edge / 2) * 2)
+    return max(2, math.ceil(edge / 2 - ROUNDING_NOISE) * 2)
 
 
 def box_pixels(inset: Inset, frame: tuple[int, int], scale: float) -> tuple[int, int]:
@@ -199,8 +207,9 @@ def _overlay(on: Placed, scene: Scene, shot_first: int) -> str:
 
 
 def stack(
-    base: str, over: Sequence[Placed], scene: Scene, first_input: int, shot_first: int
+    base: str, scene: Scene, first_input: int, shot_first: int
 ) -> tuple[list[str], str]:
+    over = scene.over
     parts: list[str] = []
     label = base
     for number, on in enumerate(over):

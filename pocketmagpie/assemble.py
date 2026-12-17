@@ -272,7 +272,7 @@ def add_revision(
 def _seconds[T](found: dict[str, list[T]], clip: Clip | Inset) -> list[T]:
     seconds = found.get(clip.file, [])
     first = min(int(clip.in_ + 1e-4), len(seconds) - 1)
-    return seconds[first : ceil(clip.out - 1e-4)]
+    return seconds[first : max(ceil(clip.out - 1e-4), first + 1)]
 
 
 def note_edit(folder: Folder, new: Revision, command: str) -> None:

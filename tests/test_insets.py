@@ -1,13 +1,14 @@
 import json
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from helpers import build_two_shots, ffmpeg, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie.assemble import load_revision
+from pocketmagpie.assemble import _seconds, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
@@ -94,9 +95,20 @@ def seen(frames, number, x, y):
 
 
 def test_side_by_side_top_and_bottom_and_picture_in_picture_fill_their_boxes(folder):
-    pmag("build", json.dumps(shots(
-        {"clip": GREEN, "in": 0, "from": 0.2, "to": 0.8, "box": box(0.25, 0.5, 0.5, 1)},
-    )))  # fmt: skip
+    pmag(
+        "build",
+        json.dumps(
+            shots(
+                {
+                    "clip": GREEN,
+                    "in": 0,
+                    "from": 0.2,
+                    "to": 0.8,
+                    "box": box(0.25, 0.5, 0.5, 1),
+                },
+            )
+        ),
+    )
     frames = draft_frames()
     assert len(frames) == 33
     for number in (0, 5, 24, 32):
@@ -107,7 +119,7 @@ def test_side_by_side_top_and_bottom_and_picture_in_picture_fill_their_boxes(fol
     top_and_bottom = shots(
         {"clip": GREEN, "in": 0, "from": 0.2, "to": 0.8, "box": box(0.5, 0.25, 1, 0.5)},
         {"clip": RAMP, "in": 0, "from": 0.2, "to": 0.8, "box": box(0.5, 0.75, 1, 0.5)},
-    )  # fmt: skip
+    )
     pmag("build", json.dumps(top_and_bottom))
     frames = draft_frames()
     assert seen(frames, 12, 0.5, 0.2) == "green"
@@ -115,7 +127,12 @@ def test_side_by_side_top_and_bottom_and_picture_in_picture_fill_their_boxes(fol
     assert 20 < frames[12, int(0.75 * LONG_EDGE), 90].mean() < 120
 
     small = box(0.8, 0.2, 0.3, 0.2)
-    pmag("build", json.dumps(shots({"clip": GREEN, "in": 0, "from": 0.2, "to": 0.8, "box": small})))  # fmt: skip
+    pmag(
+        "build",
+        json.dumps(
+            shots({"clip": GREEN, "in": 0, "from": 0.2, "to": 0.8, "box": small})
+        ),
+    )
     frames = draft_frames()
     assert seen(frames, 12, 0.8, 0.2) == "green"
     assert seen(frames, 12, 0.5, 0.5) == "red"
@@ -123,7 +140,9 @@ def test_side_by_side_top_and_bottom_and_picture_in_picture_fill_their_boxes(fol
 
 
 def test_a_box_is_a_part_of_the_frame_at_any_size(folder):
-    plan = shots({"clip": GREEN, "in": 0, "from": 0, "to": 0.5, "box": box(0.25, 0.5, 0.5, 1)})  # fmt: skip
+    plan = shots(
+        {"clip": GREEN, "in": 0, "from": 0, "to": 0.5, "box": box(0.25, 0.5, 0.5, 1)}
+    )
     pmag("build", json.dumps(plan))
     FolderSettings(presets={"draft": {"long_edge": 480}}).save(
         folder.state / "folder.json"
@@ -145,8 +164,21 @@ def test_one_inset_can_stop_while_another_plays_and_follow_carries_on(folder):
         "to": 0.5,
         "box": box(0.25, 0.5, 0.5, 1),
     }
-    pause = {"clip": RAMP, "in": "follow", "freeze": True, "from": 0.5, "to": 0.9, "box": box(0.25, 0.5, 0.5, 1)}  # fmt: skip
-    keeps_going = {"clip": RAMP, "in": 2, "from": 0.1, "to": 0.9, "box": box(0.75, 0.5, 0.5, 1)}  # fmt: skip
+    pause = {
+        "clip": RAMP,
+        "in": "follow",
+        "freeze": True,
+        "from": 0.5,
+        "to": 0.9,
+        "box": box(0.25, 0.5, 0.5, 1),
+    }
+    keeps_going = {
+        "clip": RAMP,
+        "in": 2,
+        "from": 0.1,
+        "to": 0.9,
+        "box": box(0.75, 0.5, 0.5, 1),
+    }
     built = pmag("build", json.dumps(shots(play, pause, keeps_going)))
     assert built["insets"] == 3
     frames = draft_frames()
@@ -205,21 +237,36 @@ def test_an_inset_remakes_only_the_shots_under_it(folder):
     assert len(made() - after) == 1
 
 
-def test_the_printed_edit_builds_again_and_empty_insets_remove_them(folder):
+@pytest.fixture
+def faded_in(folder):
     inset = {
         "clip": GREEN,
         "in": 0.5,
         "from": 0.2,
         "to": 0.8,
         "speed": 2,
-        "box": box(0.5, 0.5, 0.5, 0.5, opacity=[{"at": 0.2, "value": 0}, {"at": 0.4, "value": 1}]),
-    }  # fmt: skip
-    first = pmag("build", json.dumps(shots(inset)))
-    printed = CliRunner().invoke(app, ["build"]).stdout
-    [shown] = json.loads(printed)["insets"]
+        "box": box(
+            0.5,
+            0.5,
+            0.5,
+            0.5,
+            opacity=[{"at": 0.2, "value": 0}, {"at": 0.4, "value": 1}],
+        ),
+    }
+    return pmag("build", json.dumps(shots(inset)))
+
+
+def test_the_printed_edit_shows_where_each_inset_ends_in_its_clip(faded_in):
+    [shown] = json.loads(CliRunner().invoke(app, ["build"]).stdout)["insets"]
     assert shown["out"] == pytest.approx(1.7)
-    again = pmag("build", printed)
-    assert again["revision"] == first["revision"]
+
+
+def test_the_printed_edit_builds_again_to_the_same_revision(faded_in):
+    printed = CliRunner().invoke(app, ["build"]).stdout
+    assert pmag("build", printed)["revision"] == faded_in["revision"]
+
+
+def test_insets_stay_until_an_empty_list_removes_them(folder, faded_in):
     kept = pmag("build", json.dumps({"effects": []}))
     assert load_revision(folder).insets and kept["insets"] == 1
     removed = pmag("build", json.dumps({"insets": []}))
@@ -236,6 +283,14 @@ def test_the_printed_edit_builds_again_and_empty_insets_remove_them(folder):
         ({"clip": GREEN, "in": "follow"}, "in follow needs an inset before it"),
         ({"clip": GREEN, "in": 0, "freeze": True, "speed": 2}, "speed is not allowed"),
         ({"clip": "c099", "in": 0}, "isn't one of"),
+        (
+            {
+                "clip": GREEN,
+                "in": 0,
+                "speed": [{"at": 0.1, "value": 1}, {"at": 0.5, "value": 2}],
+            },
+            "speed key 1 (at 0.1) is outside the inset",
+        ),
     ],
 )
 def test_an_inset_that_cannot_be_made_is_refused_with_the_reason(folder, changes, says):
@@ -247,10 +302,59 @@ def test_an_inset_that_cannot_be_made_is_refused_with_the_reason(folder, changes
 
 def test_a_third_inset_at_the_same_time_is_refused_until_it_is_measured(folder):
     each = [
-        {"clip": GREEN, "in": 0, "from": 0.2 * n, "to": 0.2 * n + 0.5, "box": box(0.5, 0.5, 0.3, 0.3)}
+        {
+            "clip": GREEN,
+            "in": 0,
+            "from": 0.2 * n,
+            "to": 0.2 * n + 0.5,
+            "box": box(0.5, 0.5, 0.3, 0.3),
+        }
         for n in range(3)
-    ]  # fmt: skip
+    ]
     result = CliRunner().invoke(app, ["build", json.dumps(shots(*each))])
     assert result.exit_code != 0
     assert "only 2 can be at once" in result.output + result.stderr
     pmag("build", json.dumps(shots(*each[:2])))
+
+
+def test_shots_and_windows_without_insets_keep_the_segments_they_always_had(folder):
+    def made():
+        return sorted(
+            path.name for path in (folder.state / "cache/segments").glob("*.mp4")
+        )
+
+    pmag("build", json.dumps(shots()))
+    pmag("render", "--draft")
+    assert made() == ["224aa52ca0d661a6058c0535.mp4", "b83e0e7a28b20793588ab2a0.mp4"]
+    pmag("build", json.dumps(shots(then={"transition": "mix", "length": 0.4})))
+    pmag("render", "--draft")
+    assert made() == [
+        "029017d086e386eb6ccc815b.mp4",
+        "224aa52ca0d661a6058c0535.mp4",
+        "280290397aa319a659ee3744.mp4",
+        "3aeefdff29e12a8061a48a51.mp4",
+        "b83e0e7a28b20793588ab2a0.mp4",
+    ]
+
+
+def test_two_half_width_boxes_leave_no_seam_where_half_the_width_is_odd(folder):
+    FolderSettings(presets={"draft": {"long_edge": 316}}).save(
+        folder.state / "folder.json"
+    )
+    halves = [
+        {"clip": GREEN, "in": 0, "from": 0.1, "to": 0.4, "box": box(x, 0.5, 0.5, 1)}
+        for x in (0.25, 0.75)
+    ]
+    pmag("build", json.dumps(shots(*halves)))
+    [video] = pmag("render", "--draft")["files"]
+    raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "rgb24", "-f", "rawvideo")
+    frames = np.frombuffer(raw, np.uint8).reshape(-1, 316, 178, 3)
+    red = (frames[8, :, :, 0] > 100) & (frames[8, :, :, 1] < 80)
+    assert not red.any()
+
+
+@pytest.mark.parametrize("second", [1.0, 2.0])
+def test_a_frozen_inset_on_a_whole_second_still_finds_its_second_of_analysis(second):
+    found = {"c001": ["zero", "one", "two", "three"]}
+    frozen = SimpleNamespace(file="c001", in_=second, out=second)
+    assert _seconds(found, frozen) == [found["c001"][int(second)]]

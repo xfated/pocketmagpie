@@ -65,10 +65,6 @@ class Inset(State):
         check_within(self.box.keyed(), self.from_, self.to, fps, "inset's time")
 
 
-def length_of(first: int, last: int, fps: float) -> Seconds:
-    return (last - first) / fps
-
-
 def footage(speed: Speed, length: Seconds, *, freeze: bool) -> Seconds:
     return 0 if freeze else timing.clip_time(speed, length)
 

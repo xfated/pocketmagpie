@@ -501,10 +501,10 @@ def _insets(
 class _Where(NamedTuple):
     files: dict[str, File]
     lengths: dict[str, Seconds]
-    output: float
+    output_fps: float
     formats: Presets
     beats: Beats
-    reel: float
+    reel_seconds: float
 
 
 def _refused(each: Laid, label: str) -> str | None:
@@ -523,17 +523,6 @@ def _refused(each: Laid, label: str) -> str | None:
     return None
 
 
-def _inset_start(each: Laid, label: str, found: list[insets.Inset]) -> float | str:
-    if each.in_ != "follow":
-        return each.in_
-    same = [before for before in found if before.shot == each.clip]
-    if not same:
-        return (
-            f"{label}: in follow needs an inset before it in the same clip, {each.clip}"
-        )
-    return same[-1].out
-
-
 def _inset(
     each: Laid,
     label: str,
@@ -541,99 +530,77 @@ def _inset(
     found: list[insets.Inset],
     problems: list[str],
 ) -> insets.Inset | None:
+    def refuse(text: str) -> insets.Inset | None:
+        problems.append(f"{label}: {text}")
+        return None
+
     fps = where.beats.fps
     file = where.files.get(each.clip)
     unknown = [name for name in each.crops if name not in where.formats.formats]
     first, last = frame_at(each.from_, fps), frame_at(each.to, fps)
     if not file or not file.video:
-        names = ", ".join(where.files)
-        problems.append(f"{label}: {each.clip} isn't one of {names}")
-    elif unknown:
-        problems.append(f"{label}: there is no format {unknown[0]!r}")
-    elif problem := _refused(each, label):
+        return refuse(f"{each.clip} isn't one of {', '.join(where.files)}")
+    if unknown:
+        return refuse(f"there is no format {unknown[0]!r}")
+    if problem := _refused(each, label):
         problems.append(problem)
-    elif not 0 <= first < last:
-        problems.append(f"{label}: to must be after from")
-    elif last > frame_at(where.reel, fps):
-        problems.append(f"{label}: the reel ends at {where.reel:.2f} s")
+        return None
+    if not 0 <= first < last:
+        return refuse("to must be after from")
+    if last > frame_at(where.reel_seconds, fps):
+        return refuse(f"the reel ends at {where.reel_seconds:.2f} s")
+    start_time, end_time = round(first / fps, 6), round(last / fps, 6)
+    if isinstance(each.speed, list):
+        for number, key in enumerate(each.speed, 1):
+            if not start_time - 1e-6 <= key.at <= end_time + 1e-6:
+                return refuse(
+                    f"speed key {number} (at {key.at:g}) is outside the inset, "
+                    f"{start_time:g} to {end_time:g}"
+                )
+    if isinstance(each.in_, str):
+        same = [before for before in found if before.shot == each.clip]
+        if not same:
+            return refuse(
+                f"in follow needs an inset before it in the same clip, {each.clip}"
+            )
+        start = same[-1].out
     else:
-        return _timed_inset(each, label, where, found, file, (first, last), problems)
-    return None
-
-
-def _timed_inset(
-    each: Laid,
-    label: str,
-    where: _Where,
-    found: list[insets.Inset],
-    file: File,
-    frames: tuple[int, int],
-    problems: list[str],
-) -> insets.Inset | None:
-    assert file.video
-    fps = where.beats.fps
-    start_time, end_time = (round(edge / fps, 6) for edge in frames)
+        start = each.in_
     span = round(end_time - start_time, 6)
     speed = timing.shifted(each.speed, -start_time)
-    start = _inset_start(each, label, found)
-    if isinstance(start, str):
-        problems.append(start)
-        return None
-    for number, key in enumerate(speed if isinstance(speed, list) else [], 1):
-        if key.at > span + 1e-6:
-            problems.append(f"{label}: speed key {number} is outside the inset")
-            return None
     out = round(start + insets.footage(speed, span, freeze=each.freeze), 6)
     end = where.lengths[file.id]
-    limit = slowest(file.video, where.output)
+    limit = slowest(file.video, where.output_fps)
     if timing.slowest(speed) < limit / TOLERANCE:
-        problems.append(f"{label}: the slowest speed of {each.clip} is {limit:.3g}")
-    elif each.freeze and start > end - 1 / where.output - 1e-4:
-        problems.append(f"{label}: {each.clip} has no frame at {start:.2f} s to hold")
-    elif out > end + 1e-4:
+        return refuse(f"the slowest speed of {each.clip} is {limit:.3g}")
+    if each.freeze and start > end - 1 / where.output_fps - 1e-4:
+        return refuse(f"{each.clip} has no frame at {start:.2f} s to hold")
+    if out > end + 1e-4:
         room = timing.reel_time(speed, max(0, end - start))
         most = int((start_time + room) * fps) / fps
-        problems.append(
-            f"{label}: {each.clip} ends at {end:.2f} s, so to can be at most "
+        return refuse(
+            f"{each.clip} ends at {end:.2f} s, so to can be at most "
             f"{most:.2f} ({out - end:.2f} s of footage is missing)"
         )
-    else:
-        return _saved_inset(
-            each, label, where, file, (start, out), (start_time, end_time), problems
-        )
-    return None
-
-
-def _saved_inset(
-    each: Laid,
-    label: str,
-    where: _Where,
-    file: File,
-    clip_span: tuple[float, float],
-    reel_span: tuple[Seconds, Seconds],
-    problems: list[str],
-) -> insets.Inset | None:
-    fps = where.beats.fps
+    moved = _moves(each.moves, label, (start_time, end_time), where.beats, problems)
     made = insets.Inset.model_validate(
         {
             "shot": each.clip,
             "file": file.id,
-            "in": clip_span[0],
-            "out": min(clip_span[1], where.lengths[file.id]),
-            "from": reel_span[0],
-            "to": reel_span[1],
+            "in": start,
+            "out": out,
+            "from": start_time,
+            "to": end_time,
             "box": each.box,
-            "speed": timing.shifted(each.speed, -reel_span[0]),
+            "speed": speed,
             "freeze": each.freeze,
             "crops": each.crops,
         }
     )
-    moved = _moves(each.moves, label, reel_span, where.beats, problems)
     try:
         made.check_keys(fps)
     except ValueError as error:
-        problems.append(f"{label}: box: {error}")
-        return None
+        return refuse(f"box: {error}")
     if moved is None:
         return None
     return made.model_copy(update={"moves": moved})
