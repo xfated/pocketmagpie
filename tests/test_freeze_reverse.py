@@ -7,7 +7,7 @@ import pytest
 from helpers import build_two_shots, cut, make_trip, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import captions, timing, windows
+from pocketmagpie import captions, render, timing, windows
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.captions import Segment
 from pocketmagpie.cli import app
@@ -86,7 +86,8 @@ def test_a_reversed_shot_with_speed_skips_frames_and_a_long_one_is_made_in_piece
     long = levels(shot(0, 3, reverse=True))
     assert long == pytest.approx(numbered(*range(89, -1, -1)), abs=1.5)
     made = {path.name for path in (folder.state / "cache/segments").glob("*.mp4")}
-    assert len(made) == 2 + 1  # The pieces of 64 and 26 frames, and the one of 30.
+    pieces_of_the_long_shot = -(-90 // render.REVERSED_PIECE_FRAMES)
+    assert len(made) == pieces_of_the_long_shot + 1
 
 
 def test_a_reversed_shot_can_have_keyed_speed(folder):
@@ -105,21 +106,22 @@ def test_a_frozen_shot_stays_frozen_over_a_window_and_needs_no_spare_footage(fol
     assert found == pytest.approx(numbered(*[87] * 30), abs=1.5)
 
 
-def test_freeze_and_reverse_are_refused_where_they_make_no_sense(folder):
+@pytest.mark.parametrize(
+    ("clip", "problem"),
+    [
+        (shot(freeze=True, speed=1), "speed is not allowed with freeze"),
+        (shot(freeze=True, sound=-6), "sound is not allowed with freeze"),
+        (shot(freeze=True, reverse=True), "freeze and reverse can't be used together"),
+        (shot(freeze="yes"), "valid boolean"),
+        (shot(500, freeze=True), "a frozen shot's in can be at most"),
+    ],
+)
+def test_freeze_and_reverse_are_refused_where_they_make_no_sense(folder, clip, problem):
     before = load_revision(folder)
-
-    def refused(*clips):
-        result = run("build", json.dumps({"clips": list(clips)}))
-        assert result.exit_code == 1, result.stdout
-        assert load_revision(folder) == before
-        return result.stderr
-
-    assert "speed is not allowed with freeze" in refused(shot(freeze=True, speed=1))
-    assert "sound is not allowed with freeze" in refused(shot(freeze=True, sound=-6))
-    assert "freeze and reverse can't be used together" in refused(
-        shot(freeze=True, reverse=True)
-    )
-    assert "valid boolean" in refused(shot(freeze="yes"))
+    result = run("build", json.dumps({"clips": [clip]}))
+    assert result.exit_code == 1, result.stdout
+    assert load_revision(folder) == before
+    assert problem in result.stderr
 
 
 def test_both_are_saved_with_each_clip_and_printed_only_when_on(folder):

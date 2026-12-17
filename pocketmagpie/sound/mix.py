@@ -90,7 +90,7 @@ def song_voice(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
 def clip_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     found = [Voices([])]
     for clip, span in zip(cut.clips, reel.spans, strict=True):
-        if clip.sound is not None and not clip.freeze:
+        if clip.sound is not None:
             file = reel.files[clip.file]
             found.append(clip_source(reel.folder, clip, file, span, warnings))
     return join(*found)

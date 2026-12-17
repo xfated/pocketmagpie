@@ -490,6 +490,11 @@ def _clips(
                 problems.append(
                     f"{label}: the slowest speed of {part.clip} is {limit:.3g}"
                 )
+            elif part.freeze and start > end - 1 / fps + 1e-4:
+                problems.append(
+                    f"{label}: {part.clip} ends at {end:.2f} s, so a frozen shot's in "
+                    f"can be at most {end - 1 / fps:.2f}"
+                )
             elif out > end + 1e-4 and not part.freeze:
                 room = timing.reel_time(speed, max(0, end - start))
                 most = int((last + room) * fps) / fps
