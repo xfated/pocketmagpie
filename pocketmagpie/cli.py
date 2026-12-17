@@ -81,7 +81,7 @@ def _redacts(args: list[str], commands: list[str]) -> bool:
 
 
 def _logged(args: list[str], commands: list[str]) -> str:
-    """The command for the log. Only words that are known, when it may have a note."""
+    """The command for the log. Only words that are known, when it may have a note or the brief."""
     if not _redacts(args, commands):
         return shlex.join(args)
     kept: list[str] = []
@@ -1334,7 +1334,7 @@ def show_brief(context: typer.Context, as_json: Json = False) -> None:
     """Show the brief the owner confirmed, field by field."""
     if context.invoked_subcommand:
         if as_json:
-            raise typer.BadParameter(f"put --json after {context.invoked_subcommand}")
+            raise UserError(f"Put --json after {context.invoked_subcommand}.")
         return
     _print_brief(brief(active_folder()), as_json)
 
@@ -1349,7 +1349,7 @@ def _print_brief(found: Brief, as_json: bool) -> None:
     else:
         for field, value in found.model_dump(exclude={"actor", "at"}).items():
             shown = ", ".join(value) if isinstance(value, list) else value
-            typer.echo(f"{field.replace('_', ' ')}  {shown or '-'}")
+            typer.echo(f"{field.replace('_', ' ')}  {shown or '(empty)'}")
 
 
 @briefs.command("set")

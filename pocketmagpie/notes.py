@@ -32,7 +32,7 @@ def clip_notes(folder: Folder, *, missing: bool) -> list[dict[str, Any]]:
     return [row for row in rows if row["note"] is None or not missing]
 
 
-# Notes and the brief never say where a clip was filmed: refuse anything that looks like coordinates.
+# Notes and the brief never say where a clip was filmed: refuse coordinates.
 # Words or units between two numbers (1.2345 s to 2.5000 s) make them two measurements.
 _DOT = r"[.,\u066b\uff0e\uff0c]"
 _NUMBER = rf"[-+]?\d+{_DOT}\d{{3,}}"
@@ -48,10 +48,14 @@ _PLACES = {
 }
 
 
+def _range(minimum: int, limit: int) -> str:
+    return f"at most {limit:,}" if minimum == 0 else f"{minimum} to {limit:,}"
+
+
 def _checked(text: str, limit: int, noun: str, minimum: int = 0) -> str:
     text = text.strip()
     if not minimum <= len(text) <= limit:
-        raise UserError(f"{noun} has {minimum} to {limit:,} characters.")
+        raise UserError(f"{noun} has {_range(minimum, limit)} characters.")
     if any(unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") for char in text):
         raise UserError(
             f"{noun} is one paragraph of visible text, without line breaks."
@@ -102,7 +106,9 @@ def set_brief(folder: Folder, changes: dict[str, str | list[str]]) -> Brief:
                 raise UserError(f"A brief has at most {BRIEF_PEOPLE} people.")
             checked[field] = _names(value)
         else:
-            checked[field] = _checked(value, BRIEF_FIELD_LENGTH, "A brief field")
+            checked[field] = _checked(
+                value, BRIEF_FIELD_LENGTH, f"The {field.replace('_', ' ')}"
+            )
     stamp = {"actor": actor(), "at": datetime.now().astimezone()}
     with locked(folder.state / "stamps/brief.lock"):
         made = brief(folder).model_copy(update=checked | stamp)

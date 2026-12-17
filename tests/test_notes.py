@@ -191,7 +191,11 @@ def test_the_brief_is_empty_until_set_and_set_changes_only_the_fields_given(fold
     assert warm["people"] == ["Mia", "Jun"]
     assert warm["mood"] == "warm"
     assert warm["at"]
-    assert "occasion  Mia's birthday" in pmag("brief").stdout
+    shown = pmag("brief").stdout
+    assert "occasion  Mia's birthday" in shown
+    assert "audience  (empty)" in shown
+    pmag("brief", "set", "--audience=-")
+    assert "audience  -\n" in pmag("brief").stdout
     assert brief_json("set", "--person", "")["people"] == []
     emptied = brief_json("set", "--occasion", "")
     assert emptied["occasion"] == ""
@@ -212,8 +216,9 @@ def test_the_brief_is_empty_until_set_and_set_changes_only_the_fields_given(fold
         (("set", "--avoid", "Cliffs at 41.40338, 2.17403"), "two long decimal numbers"),
         (("set", "--person", "Mia at 41° N"), "a degree sign"),
         (("set", "--mood", "One.\nTwo."), "one paragraph"),
-        (("set", "--mood", "x" * 501), "500"),
-        (("set", "--person", "x" * 81), "80"),
+        (("set", "--mood", "x" * 501), "The mood has at most 500 characters."),
+        (("--json", "set", "--mood", "x"), "Put --json after set."),
+        (("set", "--person", "x" * 81), "A name has at most 80 characters."),
         (("set", *["--person", "x"] * 21), "20"),
         (("set",), "Say what to change"),
         (("set", "Cliffs"), "That isn't `brief`"),
