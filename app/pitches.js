@@ -45,7 +45,7 @@ function column(pitch) {
     song && el("p", {}, `Song: ${song}`),
     look && el("p", {}, `Look: ${look}`),
     mixes.length && el("p", { className: "quiet" }, `Mixes pitches ${join(mixes)}`),
-    el("ol", { className: "shots" }, ...storyboard.map(shot)),
+    el("ol", { className: "storyboard" }, ...storyboard.map(shot)),
     ...notes(pitch),
     answer && el("p", { className: "quiet" }, `Your words: ${answer}`),
     buttons(pitch),
@@ -73,7 +73,7 @@ function shot({ file, at, clip, start, end, see, why, text, tools }) {
 }
 
 function notes({ needs, left_out, unsure }) {
-  const where = (shots) => (shots.length ? `shots ${join(shots)}` : "the whole pitch");
+  const where = (shots) => (shots.length ? `shot${shots.length === 1 ? "" : "s"} ${join(shots)}` : "the whole pitch");
   return [
     needs.length &&
       el(

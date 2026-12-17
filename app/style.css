@@ -984,7 +984,7 @@ td:last-child,
   border-color: var(--accent);
 }
 
-.shots {
+.storyboard {
   list-style: none;
   margin: var(--space-3) 0;
   padding: 0;
