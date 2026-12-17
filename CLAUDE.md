@@ -5,8 +5,8 @@ document and its numbered pages. For each issue, read section 1 and the
 sections the issue names. To work on an issue, use the `pmag-task` skill.
 
 - Never add a spec, design doc or plan to the repo, and never
-  open a PR that only changes the spec: edit the Linear page instead. `README.md` holds
-  setup only.
+  open a PR that only changes the spec: edit the Linear page instead. `README.md` is
+  for people who use PocketMagpie: setup and how to use it.
 
 - Never move, change or delete originals. Clean up only inside
   `.pocketmagpie/{proxies,cache,renders}` (section 1.2).

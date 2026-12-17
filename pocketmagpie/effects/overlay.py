@@ -9,14 +9,15 @@ from pocketmagpie.effects.base import (
     KeyedFraction,
     covered_frames,
     effect,
+    just_before_each_frame,
+    on_reel_time,
+    over_the_shot,
     shown_frames,
 )
 from pocketmagpie.keys import UNIT, WIDTH, Key, expression
 from pocketmagpie.library import digest
 from pocketmagpie.pictures import PICTURE_NAME, pictures
 from pocketmagpie.state import replace_file
-
-FINE_TIME_BASE = "settb=AVTB"
 
 
 def _cached_copy(name: str, cache: Path) -> Path:
@@ -95,16 +96,15 @@ def overlay(
     shown = shown_frames(on)
     if not shown:
         return "null"
-    just_before_each_frame = 0.01 / on.fps
     first_width = WIDTH.high if isinstance(width, list) else width
     first_scale = f",scale={_pixels(on, first_width)}:-1"
     source = (
         f"movie={path}:f=png_pipe{first_scale}"
         f",format=gbrap{_turned(rotation)},loop=loop={len(shown) - 1}:size=1"
-        f",{FINE_TIME_BASE},setpts=(N+{shown.start})/{on.fps}/TB"
+        f",{on_reel_time(on, shown)}"
         f"{_faded(on, fade_in, fade_out)}{_translucent(on, opacity)}"
         f"{_resized(on, width)}"
-        f",setpts=PTS-{just_before_each_frame:.9f}/TB[picture]"
+        f",{just_before_each_frame(on)}"
     )
     where_x = expression(x, on.fps, UNIT)
     where_y = expression(y, on.fps, UNIT)
@@ -113,4 +113,4 @@ def overlay(
         f":y='main_h*{where_y}-overlay_h/2'"
         ":format=gbrp:eof_action=pass:repeatlast=0"
     )
-    return f"null[shot];{source};[shot][picture]{place}"
+    return over_the_shot(source, "picture", place)
