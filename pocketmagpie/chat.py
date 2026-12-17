@@ -21,7 +21,7 @@ COMMAND = [
     "project",
     "--strict-mcp-config",
     "--tools",
-    "Bash,Read,Skill",
+    "Bash,Read,Skill,Agent",
     "--",
     FIRST_MESSAGE,
 ]
