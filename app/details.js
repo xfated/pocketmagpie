@@ -179,8 +179,8 @@ const change = (path, details) => askAndWait(path, { folder: shownFolder(), ...d
 
 async function send(path, details, done) {
   if (!(await change(path, details))) return;
+  await refresh();
   say(done);
-  refresh();
 }
 
 const typed = new Map();
@@ -195,8 +195,8 @@ function form(place, values, choices, save) {
     if (!(await save(changes))) return;
     for (const { key } of inputs) typed.delete(key);
     card.drawn = null;
+    await refresh();
     say("Saved the settings.");
-    refresh();
   };
   return el(
     "form",
