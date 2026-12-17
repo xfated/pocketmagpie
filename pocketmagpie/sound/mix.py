@@ -20,6 +20,9 @@ PEAK_LIMIT_DECIBELS = -1.5
 TAIL_FADE_SECONDS = 0.05
 CLIP_SLACK_SECONDS = 0.5
 LEVEL_STEP_SAMPLES = 512
+# sidechaincompress sometimes ends its output early when its two inputs come in frames of different sizes:
+# 3 of 960 renders on ffmpeg 7.0 under load. The same frame size on both made 0 of 1920 fail.
+DUCK_FRAME_SAMPLES = 1024
 CLEAN_DELAY_SECONDS = 0.025
 
 
@@ -171,11 +174,16 @@ def _ducked(duck: Duck, song: str, keys: list[str], length: Seconds) -> list[str
         f"threshold={threshold:.6f}:ratio={duck.ratio:g}:makeup=1"
         f":attack={duck.attack * 1000:g}:release={duck.release * 1000:g}"
     )
-    key = f"{''.join(keys)}{_sum(len(keys))},apad=whole_dur={length:.6f}"
+    key = f"{''.join(keys)}{_sum(len(keys))},apad=whole_dur={length:.6f},{_frames()}"
     return [
         f"{key},asplit=2[key][heard]",
-        f"{song}[key]sidechaincompress={squeeze}[ducked]",
+        f"{song}{_frames()}[song]",
+        f"[song][key]sidechaincompress={squeeze}[ducked]",
     ]
+
+
+def _frames() -> str:
+    return f"asetnsamples=n={DUCK_FRAME_SAMPLES}:p=0"
 
 
 def _sum(count: int) -> str:

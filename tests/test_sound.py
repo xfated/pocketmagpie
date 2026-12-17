@@ -374,6 +374,19 @@ def test_the_song_keeps_playing_after_the_last_shot_with_sound(
     )
 
 
+def test_the_song_and_its_key_reach_the_compressor_in_frames_of_one_size():
+    duck = mix.Duck(threshold=-30, ratio=20, attack=0.01, release=0.4)
+    song, clip = (
+        mix.Voice(["-i", "s"], ["anull"], "s"),
+        mix.Voice(["-i", "c"], ["anull"], "c"),
+    )
+    voices = mix.Voices([song, clip], duck, keys=(clip,))
+    graph = voices.filters(1.1, 1)[1]
+    size = f"asetnsamples=n={mix.DUCK_FRAME_SAMPLES}:p=0"
+    assert f"{size},asplit=2[key][heard]" in graph
+    assert f"[v1]{size}[song];[song][key]sidechaincompress=" in graph
+
+
 def test_the_song_level_keys_reach_their_level_at_their_time(folder, home, monkeypatch):
     keys = [{"at": 0.4, "value": 0}, {"at": 0.6, "value": -20}]
     keyed = song_over_clip(folder, monkeypatch, song_volume=keys)
