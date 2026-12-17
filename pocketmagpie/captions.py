@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import urllib.request
 from collections.abc import Callable
+from http.client import HTTPException
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
@@ -196,12 +197,17 @@ def _sha256(path: Path) -> str:
 
 
 def fetch_model(settings: Config) -> None:
+    if settings.whisper_model is not None:
+        raise UserError(
+            "whisper_model is set to your own file, so nothing is fetched. "
+            "Fix: unset whisper_model to use the pinned model"
+        )
     path = model_path(settings)
-    if path.is_file() and _sha256(path) == WHISPER_SHA256:
-        return
-    path.unlink(missing_ok=True)
-    path.parent.mkdir(parents=True, exist_ok=True)
     try:
+        if path.is_file() and _sha256(path) == WHISPER_SHA256:
+            return
+        path.unlink(missing_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=path.parent, prefix=".fetch-") as made:
             part = Path(made) / path.name
             with (
@@ -218,7 +224,7 @@ def fetch_model(settings: Config) -> None:
                     "happening, ask the builder to check the pin"
                 )
             part.replace(path)
-    except OSError as error:
+    except (OSError, HTTPException) as error:
         raise UserError(
             f"The captions model could not be downloaded ({error}). Fix: check the "
             f"internet connection and disk space, then run: {FETCH_COMMAND}"

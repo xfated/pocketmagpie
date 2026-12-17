@@ -2041,7 +2041,7 @@ def fetch(
 
         beat_model()
         typer.echo("The model weights are ready.")
-    if what in (None, "whisper"):
+    if what == "whisper" or (what is None and config().whisper_model is None):
         speech.fetch_model(config())
         typer.echo("The captions model is ready.")
     if what is None and not eyes.runs_here():

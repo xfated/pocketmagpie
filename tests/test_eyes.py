@@ -146,6 +146,15 @@ def test_fetch_without_an_argument_fetches_a_pinned_model_too(mac, monkeypatch):
     ]
 
 
+def test_fetch_whisper_fetches_only_the_captions_model(mac, monkeypatch):
+    from pocketmagpie import models
+
+    monkeypatch.setattr(models, "beat_model", lambda: pytest.fail("fetched beat"))
+    monkeypatch.setattr(eyes, "fetch_model", lambda settings: pytest.fail("fetched"))
+    result = CliRunner().invoke(app, ["models", "fetch", "whisper"])
+    assert result.stdout.splitlines() == ["The captions model is ready."]
+
+
 def test_the_watcher_needs_uv_and_the_model_folder(tmp_path, monkeypatch):
     model = tmp_path / "model"
     monkeypatch.setattr(eyes.shutil, "which", lambda name: None)

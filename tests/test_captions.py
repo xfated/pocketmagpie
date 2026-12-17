@@ -296,11 +296,12 @@ def test_the_whisper_model_is_fetched_once_and_must_match_its_hash(
     source = tmp_path / "source.bin"
     source.write_bytes(b"genuine")
     target = tmp_path / "models/whisper.bin"
+    monkeypatch.setattr(captions, "DEFAULT_MODEL", target)
     monkeypatch.setattr(captions, "WHISPER_URL", source.as_uri())
     monkeypatch.setattr(
         captions, "WHISPER_SHA256", hashlib.sha256(b"genuine").hexdigest()
     )
-    settings = Config(whisper_model=target)
+    settings = Config(whisper_model=None)
 
     captions.fetch_model(settings)
     assert target.read_bytes() == b"genuine"
@@ -318,7 +319,29 @@ def test_a_download_that_is_not_the_pinned_model_is_refused(tmp_path, monkeypatc
     source = tmp_path / "source.bin"
     source.write_bytes(b"other")
     target = tmp_path / "whisper.bin"
+    monkeypatch.setattr(captions, "DEFAULT_MODEL", target)
     monkeypatch.setattr(captions, "WHISPER_URL", source.as_uri())
     with pytest.raises(UserError, match="not the pinned model"):
-        captions.fetch_model(Config(whisper_model=target))
+        captions.fetch_model(Config(whisper_model=None))
     assert not target.exists()
+
+
+def test_a_model_the_user_chose_is_never_fetched_over(tmp_path, monkeypatch):
+    chosen = tmp_path / "mine.bin"
+    chosen.write_bytes(b"mine")
+    monkeypatch.setattr(captions, "WHISPER_URL", (tmp_path / "none").as_uri())
+    with pytest.raises(UserError, match="your own file"):
+        captions.fetch_model(Config(whisper_model=chosen))
+    assert chosen.read_bytes() == b"mine"
+
+
+def test_a_broken_reply_is_explained(tmp_path, monkeypatch):
+    import http.client
+
+    def broken(*args, **kwargs):
+        raise http.client.BadStatusLine("garbage")
+
+    monkeypatch.setattr(captions, "DEFAULT_MODEL", tmp_path / "model.bin")
+    monkeypatch.setattr(captions.urllib.request, "urlopen", broken)
+    with pytest.raises(UserError, match="could not be downloaded"):
+        captions.fetch_model(Config(whisper_model=None))
