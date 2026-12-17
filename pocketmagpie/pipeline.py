@@ -15,24 +15,20 @@ from pocketmagpie.assemble import (
     load_revision,
     same_cut,
 )
+from pocketmagpie.legacy import old_outing_warnings
 from pocketmagpie.machines import JOB, Approval, Job, approvals, last_job
-from pocketmagpie.outings import (
-    Outing,
-    OutingSettings,
-    change_settings,
-    clip_notes,
-    load_outings,
-    outing_folder,
-    outing_settings,
-    outings_step,
-    parse_settings,
-    update_outings,
-)
+from pocketmagpie.notes import clip_notes
 from pocketmagpie.presets import check_formats, presets, with_vibe
+from pocketmagpie.project import (
+    ProjectSettings,
+    change_settings,
+    parse_settings,
+    project_folder,
+    project_settings,
+)
 from pocketmagpie.proxies import clips, make_proxies, proxies_step
 from pocketmagpie.render import Rendered, render, render_step
-from pocketmagpie.scan import ScanResult, scan_step
-from pocketmagpie.scan import scan as scan_files
+from pocketmagpie.scan import scan, scan_step
 from pocketmagpie.song import add_song, analyse_song, song_step
 from pocketmagpie.state import (
     Activity,
@@ -51,19 +47,13 @@ from pocketmagpie.state import (
 class Status(State):
     folder: str
     steps: dict[str, StepStatus]
-    outings: dict[str, dict[str, StepStatus]]
+    project: dict[str, StepStatus]
     approvals: list[Approval]
     jobs: list[Job]
     next: str | None
     clips_without_notes: int | None
-    sounds: dict[str, list[str]]
-
-
-def scan(folder: Folder) -> ScanResult:
-    result = scan_files(folder)
-    if (folder.state / "outings.json").exists():
-        update_outings(folder)
-    return result
+    sounds: list[str]
+    warnings: list[str]
 
 
 def complete(folder: Folder, changes: dict[str, Any]) -> dict[str, Any]:
@@ -75,19 +65,18 @@ def complete(folder: Folder, changes: dict[str, Any]) -> dict[str, Any]:
 
 def set_settings(
     folder: Folder,
-    outing: Outing,
     changes: dict[str, Any],
     command: str,
     save: bool = True,
-) -> tuple[OutingSettings, Revision | None]:
+) -> tuple[ProjectSettings, Revision | None]:
     changes = complete(folder, changes)
-    place = outing_folder(folder, outing)
+    place = project_folder(folder)
     with locked(place / "stamps/edit.lock"):
-        old = outing_settings(folder, outing)
-        cut = last_revision(folder, outing)
-        new = change_settings(folder, outing, changes, save=False)
-        _check_shots(folder, outing, old, new)
-        new = change_settings(folder, outing, changes, save)
+        old = project_settings(folder)
+        cut = last_revision(folder)
+        new = change_settings(folder, changes, save=False)
+        _check_shots(folder, old, new)
+        new = change_settings(folder, changes, save)
         if not save or not cut or cut.settings == new:
             return new, None
         names = ("beats.json", "waveform.json", "stamps/song.json")
@@ -97,10 +86,10 @@ def set_settings(
         before = {p: p.read_bytes() if p.exists() else None for p in paths}
         try:
             if same_cut(cut.settings, new):
-                return new, add_revision(folder, outing, cut, command, cut.clips)
-            return new, assemble(folder, outing, command)
+                return new, add_revision(folder, cut, command, cut.clips)
+            return new, assemble(folder, command)
         except BaseException:
-            old.save(place / "outing.json")
+            old.save(place / "project.json")
             for path, content in before.items():
                 if content is None:
                     path.unlink(missing_ok=True)
@@ -109,10 +98,8 @@ def set_settings(
             raise
 
 
-def _check_shots(
-    folder: Folder, outing: Outing, old: OutingSettings, new: OutingSettings
-) -> None:
-    def named(settings: OutingSettings) -> tuple[set[str], set[str]]:
+def _check_shots(folder: Folder, old: ProjectSettings, new: ProjectSettings) -> None:
+    def named(settings: ProjectSettings) -> tuple[set[str], set[str]]:
         heroes = (hero.partition("@")[0] for hero in settings.hero_shots)
         return {*heroes, *settings.must_include}, {*settings.exclude}
 
@@ -121,11 +108,9 @@ def _check_shots(
         (wanted | excluded | {*new.ratings}) - before[0] - before[1] - {*old.ratings}
     )
     if added:
-        known = {shot.id for shot in load_shots(folder, outing).shots}
+        known = {shot.id for shot in load_shots(folder).shots}
         if unknown := sorted(added - known):
-            raise UserError(
-                f"There is no shot {', '.join(unknown)}. Fix: pmag shots {outing.id}"
-            )
+            raise UserError(f"There is no shot {', '.join(unknown)}. Fix: pmag shots")
     both = sorted(wanted & excluded)
     if both and (wanted, excluded) != before:
         raise UserError(
@@ -136,24 +121,22 @@ def _check_shots(
 
 def make_reel(
     folder: Folder,
-    name: str,
     *,
     song: Path | None,
     changes: dict[str, Any],
 ) -> Rendered:
-    scanned = scan_files(folder)
-    outing = update_outings(folder).find(name)
+    scanned = scan(folder)
     if song:
-        add_song(folder, outing, song)
-    if song_step(folder, outing).status(needs={}).status != "ready":
-        analyse_song(folder, outing)
-    make_proxies(folder, outing)
-    shots = analyse(folder, outing)
-    set_settings(folder, outing, changes, "make-reel")
-    if assemble_step(folder, outing).status(needs={}).status != "ready":
-        assemble(folder, outing)
-    draft = render(folder, outing, final=False)
-    colours = colour.warnings(folder, clips(folder, outing), shots.tones)
+        add_song(folder, song)
+    if song_step(folder).status(needs={}).status != "ready":
+        analyse_song(folder)
+    make_proxies(folder)
+    shots = analyse(folder)
+    set_settings(folder, changes, "make-reel")
+    if assemble_step(folder).status(needs={}).status != "ready":
+        assemble(folder)
+    draft = render(folder, final=False)
+    colours = colour.warnings(folder, clips(folder), shots.tones)
     unread = [
         f"{path} can't be read: {why}" for path, why in scanned.unreadable.items()
     ]
@@ -161,19 +144,19 @@ def make_reel(
     return Rendered(files=draft.files, warnings=warnings)
 
 
-def _steps(folder: Folder, outing: Outing) -> dict[str, Step]:
+def _steps(folder: Folder) -> dict[str, Step]:
     return {
-        "proxies": proxies_step(folder, outing),
-        "analyse": analyse_step(folder, outing),
-        "song": song_step(folder, outing),
-        "assemble": assemble_step(folder, outing),
-        "draft": render_step(folder, outing, final=False),
-        "final": render_step(folder, outing, final=True),
+        "proxies": proxies_step(folder),
+        "analyse": analyse_step(folder),
+        "song": song_step(folder),
+        "assemble": assemble_step(folder),
+        "draft": render_step(folder, final=False),
+        "final": render_step(folder, final=True),
     }
 
 
 NEEDS = {
-    "proxies": ["outings"],
+    "proxies": ["scan"],
     "analyse": ["proxies"],
     "song": [],
     "assemble": ["analyse", "song"],
@@ -189,18 +172,18 @@ def _changed(step: Step) -> bool:
         return True
 
 
-def current_cut(folder: Folder, outing: Outing) -> tuple[Revision, str] | None:
+def current_cut(folder: Folder) -> tuple[Revision, str] | None:
     with suppress(UserError):
-        cut = load_revision(folder, outing)
-        now = render_step(folder, outing, final=True).inputs()
+        cut = load_revision(folder)
+        now = render_step(folder, final=True).inputs()
         if now["revision"] == fingerprint(cut.fingerprinted()):
             return cut, fingerprint(now)
     return None
 
 
-def _sound_lines(folder: Folder, outing: Outing) -> list[str]:
+def _sound_lines(folder: Folder) -> list[str]:
     with suppress(UserError):
-        cut = load_revision(folder, outing)
+        cut = load_revision(folder)
         own = [
             f"clip {c.slot}: {c.sound:g} dB" for c in cut.clips if c.sound is not None
         ]
@@ -208,54 +191,48 @@ def _sound_lines(folder: Folder, outing: Outing) -> list[str]:
     return []
 
 
+def _clips_without_notes(folder: Folder) -> int | None:
+    try:
+        return len(clip_notes(folder, missing=True))
+    except UserError:
+        return None
+
+
 def status(folder: Folder) -> Status:
     steps = {"scan": scan_step(folder).status(needs={})}
-    steps["outings"] = outings_step(folder).status(needs={"scan": steps["scan"]})
     commands = {f"pmag {name}": step for name, step in steps.items()}
-    outings = {}
-    sounds: dict[str, list[str]] = {}
+    found = dict(steps)
     asked = approvals(folder)
     requests = [each for each in asked if each.state == "pending"]
     useful = [each for each in asked if each.state == "approved"]
     jobs = []
-    if (folder.state / "outings.json").exists():
-        for outing in load_outings(folder).outings:
-            found = dict(steps)
-            for name, step in _steps(folder, outing).items():
-                found[name] = step.status({need: found[need] for need in NEEDS[name]})
-                if job := last_job(step):
-                    if job.state == "done" and _changed(step):
-                        job = job.move(JOB, "stale")
-                    jobs.append(job)
-            mine = [each for each in requests if each.outing == outing.id]
-            if mine and (cut := current_cut(folder, outing)):
-                useful += [each for each in mine if each.inputs == cut[1]]
-            outings[outing.id] = {name: found[name] for name in NEEDS}
-            if lines := _sound_lines(folder, outing):
-                sounds[outing.id] = lines
-            for name, state in outings[outing.id].items():
-                new_song = name == "song" and state.status == "missing"
-                file = " <file>" if new_song else ""
-                if name == "draft":
-                    commands[f"pmag render {outing.id}"] = state
-                elif name != "final":
-                    commands[f"pmag {name} {outing.id}{file}"] = state
+    for name, step in _steps(folder).items():
+        found[name] = step.status({need: found[need] for need in NEEDS[name]})
+        if job := last_job(step):
+            if job.state == "done" and _changed(step):
+                job = job.move(JOB, "stale")
+            jobs.append(job)
+    if requests and (cut := current_cut(folder)):
+        useful += [each for each in requests if each.inputs == cut[1]]
+    project = {name: found[name] for name in NEEDS}
+    for name, state in project.items():
+        new_song = name == "song" and state.status == "missing"
+        file = " <file>" if new_song else ""
+        if name == "draft":
+            commands["pmag render"] = state
+        elif name != "final":
+            commands[f"pmag {name}{file}"] = state
     waiting = (name for name, step in commands.items() if step.status != "ready")
-    without_notes: int | None = 0
-    if outings:
-        try:
-            without_notes = len(clip_notes(folder, missing=True))
-        except UserError:
-            without_notes = None
     return Status(
         folder=str(folder.root),
         steps=steps,
-        outings=outings,
+        project=project,
         approvals=useful,
         jobs=jobs,
         next=next(waiting, None),
-        clips_without_notes=without_notes,
-        sounds=sounds,
+        clips_without_notes=_clips_without_notes(folder),
+        sounds=_sound_lines(folder),
+        warnings=old_outing_warnings(folder),
     )
 
 
@@ -267,33 +244,29 @@ class Cause(State):
 
 
 class Why(StepStatus):
-    outing: str
     step: str
     ran_at: datetime | None
     actor: str | None
     causes: list[Cause]
 
 
-def why(folder: Folder, name: str, step: str) -> Why:
-    outing = load_outings(folder).find(name)
-    steps = {"scan": scan_step(folder), "outings": outings_step(folder)}
-    steps |= _steps(folder, outing)
+def why(folder: Folder, step: str) -> Why:
+    steps = {"scan": scan_step(folder)} | _steps(folder)
     if step not in steps:
         raise UserError(f"No step {step!r}. Choose from: {', '.join(steps)}")
     found = status(folder)
-    state = (found.steps | found.outings[outing.id])[step]
+    state = (found.steps | found.project)[step]
     stamp = steps[step].stamp()
     log = activities(folder)
     return Why(
         **state.model_dump(),
-        outing=outing.id,
         step=step,
         ran_at=stamp.ran_at if stamp else None,
         actor=stamp.actor if stamp else None,
         causes=[
             Cause(input=changed)
             if step == "scan"
-            else _cause(log, outing.id, changed, stamp.ran_at)
+            else _cause(log, changed, stamp.ran_at)
             for changed in steps[step].changes(stamp)
         ]
         if stamp
@@ -301,23 +274,19 @@ def why(folder: Folder, name: str, step: str) -> Why:
     )
 
 
-def _cause(log: list[Activity], outing: str, input: str, since: datetime) -> Cause:
-    place = f"outings/{outing}"
+def _cause(log: list[Activity], input: str, since: datetime) -> Cause:
     logged = {
         "files": "library.json",
         "revision": "edits/head.json",
         "song.downbeat_offset": "settings.song",
-        "clips": "files",
-    }.get(input, "files" if re.fullmatch("c[0-9]+", input) else input)
+        "clips": "library.json",
+    }.get(input, "library.json" if re.fullmatch("c[0-9]+", input) else input)
     found = Cause(input=input)
     for entry in log[::-1]:
-        for name in (logged, f"{place}/{logged}"):
+        for name in (logged, f"project/{logged}"):
             at = entry.changed.get(name)
             if at and at > (found.at or since):
                 found = Cause(
                     input=input, at=at, actor=entry.actor, command=entry.command
                 )
-        match [*entry.changed][-2:]:
-            case [old, new] if new == place:  # The last two changes of a rename.
-                place = old
     return found

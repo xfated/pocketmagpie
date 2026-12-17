@@ -25,7 +25,6 @@ Show the state of each step, and the next command to run.
 
 Explain the status of a step: what changed, when and by whom.
 
-- `<outing>` (str, required)
 - `<step>` (str, required)
 - `--json` (bool): Print a short JSON result.
 
@@ -40,7 +39,6 @@ Index the files in the folder, and find the ones that moved.
 
 Make a small copy of each clip, which the other steps work with.
 
-- `<outing>` (str): All, if left out.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
@@ -48,7 +46,6 @@ Make a small copy of each clip, which the other steps work with.
 
 Find the best moments of each clip.
 
-- `<outing>` (str, required)
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
@@ -56,15 +53,13 @@ Find the best moments of each clip.
 
 List the best moments that were found.
 
-- `<outing>` (str, required)
 - `--top` (int range, default 20): How many to show.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag song
 
-Copy a song into the outing, and find its beats and bars.
+Copy a song into the project, and find its beats and bars.
 
-- `<outing>` (str, required)
 - `<file>` (path): An audio file, or a video with sound.
 - `--downbeat-offset` (int range): Beats to move the start of every bar by.
 - `--dry-run` (bool): Show what it would do, and change nothing.
@@ -74,24 +69,22 @@ Copy a song into the outing, and find its beats and bars.
 
 Change settings. If there is a cut, a new revision follows them.
 
-- `<outing>` (str, required)
 - `<changes>` (list[str], repeatable): Such as vibe=calm length=20 pacing.high='1 beat' formats=square. Shows the settings, if left out.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag set-folder
 
-Change the settings of the folder: camera clocks and colours, and presets.
+Change the settings of the folder: camera colours, and presets.
 
-- `<changes>` (list[str], repeatable): Such as clock_offsets.<camera>=-1 colour_profiles.<camera>=dlog presets.defaults.formats=square. null clears a setting. Shows the settings, if left out.
+- `<changes>` (list[str], repeatable): Such as colour_profiles.<camera>=dlog presets.defaults.formats=square. null clears a setting. Shows the settings, if left out.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag save-vibe
 
-Keep the pacing, weights, look and fade of an outing as a vibe for every folder.
+Keep the pacing, weights, look and fade of the project as a vibe for every folder.
 
-- `<outing>` (str, required)
 - `<name>` (str, required)
 - `--json` (bool): Print a short JSON result.
 
@@ -99,7 +92,6 @@ Keep the pacing, weights, look and fade of an outing as a vibe for every folder.
 
 Cut the reel: choose a shot for each part of the song.
 
-- `<outing>` (str, required)
 - `--alternatives` (int range, default 1): 2 also cuts b, and 3 also c, to pick from.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
@@ -108,7 +100,6 @@ Cut the reel: choose a shot for each part of the song.
 
 Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`.
 
-- `<outing>` (str, required)
 - `<edit>` (str): The whole edit.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
@@ -146,7 +137,6 @@ Start the app and open it in Chrome. It runs until you press Ctrl+C.
 
 Make the video of the reel: a quick draft, or the final one.
 
-- `<outing>` (str, required)
 - `--final, --draft` (bool): Full quality, into Exports.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
@@ -155,9 +145,8 @@ Make the video of the reel: a quick draft, or the final one.
 
 Run every step from the clips and a song to a draft.
 
-- `<outing>` (str): Can be left out when there is only one.
 - `--song` (path): An audio file, or a video with sound.
-- `--vibe` (str): Such as calm. See: pmag set <outing>
+- `--vibe` (str): Such as calm. See: pmag set
 - `--length` (float range): Seconds.
 - `--formats` (str): Names from the presets, with commas between.
 - `--dry-run` (bool): Show what it would do, and change nothing.
@@ -167,7 +156,6 @@ Run every step from the clips and a song to a draft.
 
 Make one picture with a numbered thumbnail of each shot.
 
-- `<outing>` (str, required)
 - `--top` (int range, default 20): How many shots.
 - `--draft` (bool): The shots of the current draft instead.
 - `--json` (bool): Print a short JSON result.
@@ -191,7 +179,6 @@ List the tools that were asked for, the open ones first.
 
 Make one picture of stills of a clip, or of a part of it, each with its time.
 
-- `<outing>` (str, required)
 - `<clip>` (str, required): Such as c014.
 - `--start` (float range): Seconds into the clip.
 - `--end` (float range): Stop here, not at the end.
@@ -205,52 +192,6 @@ Manage the model weights.
 ### pmag models fetch
 
 Download the model weights once, so that everything else works offline.
-
-### pmag outings
-
-Group the files into outings, or change the groups.
-
-- `--gap` (float): Hours without files that start a new outing.
-- `--regroup` (bool): Show a new grouping from the start.
-- `--yes` (bool): Save the new grouping.
-- `--dry-run` (bool): Show what it would do, and change nothing.
-- `--json` (bool): Print a short JSON result.
-
-### pmag outings rename
-
-Change the label and the id of an outing.
-
-- `<outing>` (str, required)
-- `<label>` (str, required)
-- `--dry-run` (bool): Show what it would do, and change nothing.
-- `--json` (bool): Print a short JSON result.
-
-### pmag outings merge
-
-Put the files of other outings into this one.
-
-- `<outing>` (str, required)
-- `<others>` (list[str], repeatable, required)
-- `--dry-run` (bool): Show what it would do, and change nothing.
-- `--json` (bool): Print a short JSON result.
-
-### pmag outings split
-
-Start a new outing at this clip.
-
-- `<outing>` (str, required)
-- `<clip>` (str, required)
-- `--dry-run` (bool): Show what it would do, and change nothing.
-- `--json` (bool): Print a short JSON result.
-
-### pmag outings move
-
-Move one file to another outing, or to "ungrouped".
-
-- `<clip>` (str, required)
-- `<outing>` (str, required)
-- `--dry-run` (bool): Show what it would do, and change nothing.
-- `--json` (bool): Print a short JSON result.
 
 ### pmag luts
 
@@ -299,9 +240,8 @@ What was seen in each clip.
 
 ### pmag notes list
 
-Show each clip of an outing with its length and note.
+Show each clip of the project with its length and note.
 
-- `<outing>` (str): Can be left out when there is only one.
 - `--missing` (bool): Only the clips without a note.
 - `--json` (bool): Print a short JSON result.
 
@@ -321,7 +261,6 @@ Change the cut. Each is a revision.
 
 Show another shot for as long as this one, and pin it.
 
-- `<outing>` (str, required)
 - `<clip>` (int, required): The number of the clip in the reel.
 - `<shot>` (str, required)
 - `--json` (bool): Print a short JSON result.
@@ -330,7 +269,6 @@ Show another shot for as long as this one, and pin it.
 
 Put a clip at another place.
 
-- `<outing>` (str, required)
 - `<clip>` (int, required): The number of the clip in the reel.
 - `--to` (int, required): Its new number.
 - `--json` (bool): Print a short JSON result.
@@ -339,7 +277,6 @@ Put a clip at another place.
 
 Move the start or the end of a clip, and pin it. Later clips move along.
 
-- `<outing>` (str, required)
 - `<clip>` (int, required): The number of the clip in the reel.
 - `--in` (str): Such as +0.5 (seconds) or -1beat.
 - `--out` (str): The same, for the end.
@@ -349,7 +286,6 @@ Move the start or the end of a clip, and pin it. Later clips move along.
 
 Cut the low, mid or high energy parts more or less often.
 
-- `<outing>` (str, required)
 - `<band>` (str, required)
 - `<pace>` (str, required)
 - `--dry-run` (bool): Show what it would do, and change nothing.
@@ -359,7 +295,6 @@ Cut the low, mid or high energy parts more or less often.
 
 Show this shot at a strong moment of the song.
 
-- `<outing>` (str, required)
 - `<shot>` (str, required)
 - `--at` (str): low, mid, high or end. Otherwise the app chooses.
 - `--dry-run` (bool): Show what it would do, and change nothing.
@@ -369,7 +304,6 @@ Show this shot at a strong moment of the song.
 
 Change the colours.
 
-- `<outing>` (str, required)
 - `<preset>` (str, required): Such as warm_film. null for none.
 - `--strength` (float): From 0 to 1.
 - `--json` (bool): Print a short JSON result.
@@ -378,7 +312,6 @@ Change the colours.
 
 Play a clip slower or faster, and pin it. It keeps its length in the reel.
 
-- `<outing>` (str, required)
 - `<clip>` (int, required): The number of the clip in the reel.
 - `<speed>` (float, required): Such as 0.5 for half speed.
 - `--json` (bool): Print a short JSON result.
@@ -387,7 +320,6 @@ Play a clip slower or faster, and pin it. It keeps its length in the reel.
 
 Choose which part of a clip one format shows, and pin the clip. Without --x, --y and --zoom, the app chooses again.
 
-- `<outing>` (str, required)
 - `<clip>` (int, required): The number of the clip in the reel.
 - `--format` (str, required): Such as square.
 - `--x` (float range): The middle, from the left.
@@ -399,7 +331,6 @@ Choose which part of a clip one format shows, and pin the clip. Without --x, --y
 
 Keep a clip when the reel is cut again.
 
-- `<outing>` (str, required)
 - `<clip>` (int, required): The number of the clip in the reel.
 - `--json` (bool): Print a short JSON result.
 
@@ -407,7 +338,6 @@ Keep a clip when the reel is cut again.
 
 Let a clip go.
 
-- `<outing>` (str, required)
 - `<clip>` (int, required): The number of the clip in the reel.
 - `--json` (bool): Print a short JSON result.
 
@@ -415,7 +345,6 @@ Let a clip go.
 
 Switch to another alternative.
 
-- `<outing>` (str, required)
 - `<alternative>` (str, required)
 - `--json` (bool): Print a short JSON result.
 
@@ -423,21 +352,18 @@ Switch to another alternative.
 
 Go back to the revision before this one, with its settings.
 
-- `<outing>` (str, required)
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit redo
 
 Go to the revision after this one.
 
-- `<outing>` (str, required)
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit restore
 
 Go back to any revision, with its settings.
 
-- `<outing>` (str, required)
 - `<revision>` (int, required)
 - `--alternative` (str): a, b or c. Otherwise the current one.
 - `--json` (bool): Print a short JSON result.

@@ -41,7 +41,7 @@ def test_editor_files_only_name_commands_that_exist():
         "nope",
     ]
     assert not unknown(
-        "`pmag edit` and pmag edit trim <outing>, `pmag -* approve *`", known
+        "`pmag edit` and pmag edit trim <number>, `pmag -* approve *`", known
     )
     for path in (ROOT / "editor").rglob("*"):
         if path.suffix in (".md", ".json"):

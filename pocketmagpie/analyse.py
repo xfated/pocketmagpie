@@ -9,8 +9,8 @@ from pydantic import Field
 
 from pocketmagpie.colour import Tone, measure_tone
 from pocketmagpie.framing import Subject, find_subjects
-from pocketmagpie.outings import Outing, outing_folder
 from pocketmagpie.presets import fit
+from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, proxy_path, ready_proxy
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds, State, Step, UserError
@@ -62,26 +62,24 @@ class Shots(State):
     tones: dict[str, list[Tone]] = Field(default_factory=dict)
 
 
-def load_shots(folder: Folder, outing: Outing) -> Shots:
-    path = outing_folder(folder, outing) / "shots.json"
+def load_shots(folder: Folder) -> Shots:
+    path = project_folder(folder) / "shots.json"
     if not path.exists():
-        raise UserError(f"The shots are missing. Fix: pmag analyse {outing.id}")
+        raise UserError("The shots are missing. Fix: pmag analyse")
     return Shots.load(path)
 
 
-def analyse_step(folder: Folder, outing: Outing) -> Step:
+def analyse_step(folder: Folder) -> Step:
     def inputs() -> dict[str, str]:
-        files = clips(folder, outing)
+        files = clips(folder)
         return {str(file.clip): _features_path(folder, file).stem for file in files}
 
-    return Step("analyse", outing_folder(folder, outing) / "stamps", inputs)
+    return Step("analyse", project_folder(folder) / "stamps", inputs)
 
 
-def analyse(folder: Folder, outing: Outing) -> Shots:
+def analyse(folder: Folder) -> Shots:
     def work() -> tuple[Shots, list[Path]]:
-        measured = [
-            (file, clip_features(folder, file)) for file in clips(folder, outing)
-        ]
+        measured = [(file, clip_features(folder, file)) for file in clips(folder)]
         found = [shot for each in measured for shot in best_windows(*each)]
         shots = Shots(
             shots=sorted(found, key=lambda shot: (-shot.total, shot.id)),
@@ -93,11 +91,11 @@ def analyse(folder: Folder, outing: Outing) -> Shots:
             subjects={file.id: features.subjects for file, features in measured},
             tones={file.id: features.tones for file, features in measured},
         )
-        path = outing_folder(folder, outing) / "shots.json"
+        path = project_folder(folder) / "shots.json"
         shots.save(path)
         return shots, [path]
 
-    return analyse_step(folder, outing).run(work)
+    return analyse_step(folder).run(work)
 
 
 def best_windows(file: File, features: Features) -> list[Shot]:

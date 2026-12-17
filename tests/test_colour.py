@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 from pocketmagpie import colour
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Tone, curves, match, measure_tone, middle
-from pocketmagpie.outings import parse_settings
+from pocketmagpie.project import parse_settings
 from pocketmagpie.scan import File, Video
 from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.tools import find_tool

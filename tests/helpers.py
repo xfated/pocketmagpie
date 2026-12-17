@@ -4,11 +4,10 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from pocketmagpie import pipeline
 from pocketmagpie.assemble import Clip, Head, Revision
 from pocketmagpie.cli import app
-from pocketmagpie.outings import Entry, Outing, Outings, OutingSettings
-from pocketmagpie.scan import library
+from pocketmagpie.project import ProjectSettings
+from pocketmagpie.scan import library, scan
 from pocketmagpie.state import Folder
 from pocketmagpie.tools import find_tool
 
@@ -40,12 +39,7 @@ def make_trip(made, edge):
         made / "b.mov",
     )
     folder = Folder(made)
-    pipeline.scan(folder)
-    files = {file.path: file.id for file in library(folder).files}
-    entries = [Entry(id=id, path=path) for path, id in files.items()]
-    outing = Outing(id="day", label="", date="2027-03-04", files=entries)
-    Outings(outings=[outing], ungrouped=[]).save(folder.state / "outings.json")
-    pipeline.scan(folder)
+    scan(folder)
     return made
 
 
@@ -58,19 +52,19 @@ def cut(folder, settings):
     ]
     clips[1].speed = 0.75
     head = Head(alternative="a", revision=1)
-    edits = folder.state / "outings/day/edits"
+    edits = folder.state / "project/edits"
     Revision(
         **head.model_dump(),
         parent=None,
         command="assemble",
-        settings=OutingSettings.model_validate(settings),
+        settings=ProjectSettings.model_validate(settings),
         clips=clips,
     ).save(edits / "a/r0001.json")
     head.save(edits / "head.json")
 
 
 def pmag(*args):
-    result = CliRunner().invoke(app, [args[0], "day", *map(str, args[1:]), "--json"])
+    result = CliRunner().invoke(app, [*map(str, args), "--json"])
     assert result.exit_code == 0, result.stderr
     return json.loads(result.stdout)
 
@@ -79,7 +73,7 @@ def build_two_shots(folder, monkeypatch, **more):
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
     pmag("song", CLICKS)
     lengths = {file.id: file.video.duration for file in library(folder).files}
-    path = folder.state / "outings/day/shots.json"
+    path = folder.state / "project/shots.json"
     path.write_text(json.dumps({"shots": [], "lengths": lengths}))
     pmag("set", "look.preset=null")
     plan = [

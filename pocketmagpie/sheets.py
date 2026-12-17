@@ -7,7 +7,7 @@ from numpy.typing import NDArray
 
 from pocketmagpie.analyse import clip_features, load_shots
 from pocketmagpie.assemble import load_revision
-from pocketmagpie.outings import Outing, outing_folder
+from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.render import render
 from pocketmagpie.state import Folder, State, UserError, replace_file
@@ -29,17 +29,17 @@ class FrameSheet(State):
 
 def frame_sheet(
     folder: Folder,
-    outing: Outing,
     clip: str,
     *,
     start: float,
     end: float | None,
     count: int,
 ) -> FrameSheet:
-    files = {file.clip: file for file in clips(folder, outing)}
+    files = {file.clip: file for file in clips(folder)}
     if clip not in files:
-        raise UserError(f"{clip} isn't a clip of {outing.id}. Fix: pick one of "
-                        f"{', '.join(map(str, files))}")  # fmt: skip
+        raise UserError(
+            f"{clip} isn't a clip. Fix: pick one of {', '.join(map(str, files))}"
+        )
     file = files[clip]
     assert file.video
     proxy = ready_proxy(folder, file)
@@ -66,7 +66,7 @@ def frame_sheet(
         for frame, time in zip(frames, times, strict=True)
     ]
     path = (
-        outing_folder(folder, outing)
+        project_folder(folder)
         / "sheets"
         / f"{clip}-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}.jpg"
     )
@@ -81,27 +81,25 @@ def frame_sheet(
     return FrameSheet(file=str(path), length=length, times=times, seconds=seconds)
 
 
-def contact_sheet(folder: Folder, outing: Outing, *, top: int, draft: bool) -> Path:
+def contact_sheet(folder: Folder, *, top: int, draft: bool) -> Path:
     moments: list[tuple[Path, float, str]] = []
     if draft:
-        [video, *_] = render(folder, outing, final=False).files
+        [video, *_] = render(folder, final=False).files
         time = 0.0
-        for clip in load_revision(folder, outing).clips:
+        for clip in load_revision(folder).clips:
             length = clip.length
             moments.append((Path(video), time + length / 2, f"{clip.shot} {time:.1f}s"))
             time += length
     else:
-        files = {file.id: file for file in clips(folder, outing)}
-        shots = load_shots(folder, outing).shots
+        files = {file.id: file for file in clips(folder)}
+        shots = load_shots(folder).shots
         for shot in [shot for shot in shots if shot.file in files][:top]:
             proxy = ready_proxy(folder, files[shot.file])
             middle = (shot.in_ + shot.out) / 2
             moments.append((proxy, middle, f"{shot.id} {shot.total:.2f}"))
     if not moments:
-        raise UserError("There are no shots to show. Fix: add clips to the outing.")
-    path = (
-        outing_folder(folder, outing) / "sheets" / f"{'draft' if draft else 'top'}.jpg"
-    )
+        raise UserError("There are no shots to show. Fix: add clips to the project.")
+    path = project_folder(folder) / "sheets" / f"{'draft' if draft else 'top'}.jpg"
     columns = math.ceil(math.sqrt(len(moments)))
     side = SHEET_PIXELS // columns - CAPTION_PIXELS
     replace_file(path, _jpg(_sheet(moments, columns, (side, side))))

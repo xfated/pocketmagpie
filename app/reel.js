@@ -1,6 +1,6 @@
-import { $, ask, count, day, el, named, say, shownFolder, time } from "./common.js";
+import { $, ask, count, el, named, say, shownFolder, time } from "./common.js";
 
-export function work({ id, jobs, clips, ours }) {
+export function work({ jobs, clips, ours }) {
   const job = jobs.find(({ state }) => state === "running");
   const making = !job && clips.ready < clips.total;
   const text = job
@@ -8,7 +8,7 @@ export function work({ id, jobs, clips, ours }) {
     : making
       ? `Making playable copies: ${clips.ready} of ${clips.total} ready`
       : "Looking at the clips";
-  const stop = () => ask("/api/stop", { folder: shownFolder(), outing: id });
+  const stop = () => ask("/api/stop", { folder: shownFolder() });
   return el(
     "div",
     { className: "work" },
@@ -19,13 +19,13 @@ export function work({ id, jobs, clips, ours }) {
   );
 }
 
-export function copies({ id, clips }) {
+export function copies({ clips }) {
   const left = clips.total - clips.ready;
   if (!left) return null;
   const make = async ({ target }) => {
     target.disabled = true;
     say("");
-    const result = await ask("/api/proxies", { folder: shownFolder(), outing: id });
+    const result = await ask("/api/proxies", { folder: shownFolder() });
     target.disabled = false;
     if (result) say(["The clips can be played now.", ...result.warnings].join(" "));
   };
@@ -41,18 +41,18 @@ export function copies({ id, clips }) {
   );
 }
 
-export async function renderCut({ id }, confirmed) {
+export async function renderCut(confirmed) {
   say("");
-  const result = await ask("/api/render", { folder: shownFolder(), outing: id, confirmed });
+  const result = await ask("/api/render", { folder: shownFolder(), confirmed });
   if (result) say([`The ${confirmed ? "final" : "draft"} is ready.`, ...result.warnings].join(" "));
 }
 
-export function exportFinal(outing) {
+export function exportFinal(project) {
   confirmCut(
-    outing,
+    project,
     "This makes a new file in the Exports folder, in full quality. It can take a few " +
-      "minutes. You can't edit this outing until it is done.",
-    { "Render final": () => renderCut(outing, outing.cut.inputs) },
+      "minutes. You can't edit this project until it is done.",
+    { "Render final": () => renderCut(project.cut.inputs) },
   );
 }
 
@@ -61,12 +61,12 @@ export function play(source) {
   $("player").showModal();
 }
 
-export function confirmCut(outing, note, choices) {
+export function confirmCut(project, note, choices) {
   const choose = (choice) => {
     $("decide").close();
     choice?.();
   };
-  const draft = outing.videos.find(({ final, current }) => current && !final);
+  const draft = project.videos.find(({ final, current }) => current && !final);
   const buttons = Object.entries(choices).map(([name, choice], n, all) =>
     el("button", { className: n === all.length - 1 ? "main" : "", onclick: () => choose(choice) }, name),
   );
@@ -74,10 +74,10 @@ export function confirmCut(outing, note, choices) {
     "div",
     {},
     el("h2", {}, "Render the final video?"),
-    cutFacts(outing),
+    cutFacts(project),
     draft &&
       el("button", { onclick: () => play(`/made/${encodeURIComponent(draft.name)}`) }, "Play the draft of this cut"),
-    outing.steps.assemble.status === "stale" &&
+    project.steps.assemble.status === "stale" &&
       el("p", { className: "failed" }, "Settings or clips changed after this cut was made."),
     el("p", { className: "quiet" }, note),
     el("div", { className: "tools" }, el("button", { onclick: () => choose() }, "Not now"), ...buttons),
@@ -88,10 +88,8 @@ export function confirmCut(outing, note, choices) {
 
 export const version = ({ alternative, revision }) => `alternative ${alternative}, revision ${revision}`;
 
-function cutFacts(outing) {
-  const { cut } = outing;
+function cutFacts({ cut }) {
   const facts = {
-    Outing: outing.label ? `${outing.label}, ${day(outing.date)}` : day(outing.date),
     Cut: `${version(cut)}, ${count(cut.shots.length, "shot")}, ${cut.length.toFixed(1)} s`,
     Formats: cut.formats.map(named).join(", "),
     Look: cut.look ? named(cut.look) : "None",

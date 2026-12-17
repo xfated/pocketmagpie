@@ -1,4 +1,4 @@
-import { $, ask, askAndWait, count, day, drawAll, el, named, say, shownFolder, time, title, who } from "./common.js";
+import { $, ask, askAndWait, count, day, drawAll, el, named, say, shownFolder, time, who } from "./common.js";
 
 const LABELS = {
   vibe: "Vibe",
@@ -24,7 +24,7 @@ const LABELS = {
   "look.preset": "Look (own LUTs can be set with pmag luts)",
   "look.strength": "Strength of the look, from 0 to 1",
   colour_match: "Even out light and white balance between shots, from 0 to 1",
-  "presets.defaults.formats": "Formats, unless an outing has its own",
+  "presets.defaults.formats": "Formats, unless the project has its own",
   "presets.defaults.fps": "Pictures per second, for the cuts",
 };
 const PACES = ["1 beat", "2 beats", "3 beats", "1 bar", ...[2, 3, 4, 5, 6, 7, 8].map((n) => `${n} bars`)];
@@ -35,13 +35,14 @@ const PROFILES = ["auto", "normal", "hdr", "dlog", "dlog2"];
 export async function refresh() {
   const found = await ask("/api/details");
   if (!found) return false;
-  const { footage, settings, outings, storage, vibes } = found;
+  const { footage, settings, project, storage, vibes } = found;
   const formats = found.formats.error ? [] : found.formats;
   const cameras = Object.keys(footage.cameras ?? {});
-  const broken = outings.error && [{ name: "Outings", ...outings }];
   const cards = [
     { name: "Footage", ...footage, make: "footage" },
-    ...(broken || outings.map((outing) => ({ ...outing, ...outing.saved, formats, vibes, name: title(outing), make: "outing" }))),
+    project.error
+      ? { name: "Project", ...project }
+      : { ...project, ...project.saved, formats, vibes, make: "project" },
     { name: "Settings of this folder", ...settings, cameras, make: "settings" },
     { name: "Storage", ...(storage.error ? storage : { sizes: storage }), make: "storage" },
   ];
@@ -58,7 +59,7 @@ const MAKE = {
       kind === "audio" ? `${number} audio` : count(number, kind),
     );
     if (!found.length) {
-      return [el("p", {}, "Nothing yet. ", el("a", { href: "#outings" }, "Look for clips in Outings"), ".")];
+      return [el("p", {}, "Nothing yet. In a terminal: ", el("code", {}, "pmag scan"))];
     }
     return [
       facts({
@@ -72,9 +73,9 @@ const MAKE = {
     ];
   },
 
-  outing(outing) {
-    const { id, label, date, clips, song, cut, settings, formats, vibes, history, warnings } = outing;
-    const save = (changes) => change("/api/set", { outing: id, changes });
+  project(project) {
+    const { clips, song, cut, settings, formats, vibes, history, warnings } = project;
+    const save = (changes) => change("/api/set", { changes });
     const choices = {
       vibe: ["", ...vibes],
       formats,
@@ -90,7 +91,6 @@ const MAKE = {
         "p",
         { className: "quiet" },
         [
-          label && day(date),
           count(clips, "clip"),
           song ? "has a song" : "no song yet",
           cut ? `alternative ${cut.alternative}, revision ${cut.revision}` : "not cut yet",
@@ -109,17 +109,16 @@ const MAKE = {
           "A vibe fills in the pacing, the weights, the look and the fade when you save. If there is a cut, " +
             "saving makes a new revision. Without a format, the folder's own is used. Put commas between shots.",
         ),
-        form(id, settings, choices, save),
-        vibeForm(id),
+        form("", settings, choices, save),
+        vibeForm(),
       ),
       history.length > 0 &&
-        el("details", {}, el("summary", {}, `History (${history.length})`), table(id, history, cut)),
+        el("details", {}, el("summary", {}, `History (${history.length})`), table(history, cut)),
     ];
   },
 
-  settings({ cameras, clock_offsets, colour_profiles, presets }) {
+  settings({ cameras, colour_profiles, presets }) {
     const each = (value, saved) => ({ ...Object.fromEntries(cameras.map((camera) => [camera, value])), ...saved });
-    const clocks = each(0, clock_offsets);
     const profiles = each("auto", { unknown: "auto", ...colour_profiles });
     const { defaults, ...quality } = presets;
     const save = (changes) => change("/api/set-folder", { changes });
@@ -127,11 +126,6 @@ const MAKE = {
     return [
       el("h3", {}, "New reels"),
       form("", { presets: { defaults } }, choices, save),
-      el("h3", {}, "Camera clocks"),
-      Object.keys(clocks).length
-        ? el("p", { className: "quiet" }, "Hours to add to the times of each camera, if its clock was wrong. Used for new files and when you group again in Outings.")
-        : el("p", { className: "quiet" }, "No cameras found yet."),
-      Object.keys(clocks).length > 0 && form("", { clock_offsets: clocks }, {}, save),
       el("h3", {}, "Camera colours"),
       el(
         "p",
@@ -212,7 +206,7 @@ const fields = (values, place = "") =>
   );
 
 function field(place, name, value, options) {
-  const plain = named(name.replace(/^(presets\.formats|presets|clock_offsets|colour_profiles)\./, "").replaceAll(".", ", "));
+  const plain = named(name.replace(/^(presets\.formats|presets|colour_profiles)\./, "").replaceAll(".", ", "));
   const label = LABELS[name] ?? plain;
   if (name.endsWith("formats") || name === "slowmo_in") {
     const boxes = options.map((option) =>
@@ -238,11 +232,11 @@ function kept(place, name, read, write, shown) {
   return { key, name, old, read, shown };
 }
 
-function vibeForm(outing) {
+function vibeForm() {
   const name = el("input", { required: true, pattern: "[a-z0-9_]+", title: "a-z, 0-9 and _ only" });
   const onsubmit = (event) => {
     event.preventDefault();
-    send("/api/save-vibe", { outing, name: name.value }, "Saved the vibe. Every outing can use it now.");
+    send("/api/save-vibe", { name: name.value }, "Saved the vibe. Every folder can use it now.");
   };
   return el(
     "form",
@@ -252,12 +246,12 @@ function vibeForm(outing) {
   );
 }
 
-function table(outing, history, cut) {
+function table(history, cut) {
   const rows = history.map(({ at, actor, command, alternative, revision }) => {
     const here = cut?.alternative === alternative && cut.revision === revision;
     const name = `${alternative}, ${revision}`;
     const restore = () =>
-      send("/api/restore", { outing, alternative, revision }, `Went back to alternative ${name}.`);
+      send("/api/restore", { alternative, revision }, `Went back to alternative ${name}.`);
     return el(
       "tr",
       {},

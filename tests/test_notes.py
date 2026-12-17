@@ -4,7 +4,6 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
-from pocketmagpie.outings import Entry, Outing, Outings
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.state import activities, open_folder
 
@@ -21,12 +20,6 @@ def folder(tmp_path):
         for id, clip in (("a", "c001"), ("b", "c002"), ("c", "c003"))
     ]
     Library(files=files).save(folder.state / "library.json")
-    entries = [Entry(id=file.id, path=file.path) for file in files[:2]]
-    outing = Outing(id="day", label="", date="2027-03-04", files=entries)
-    later = Outing(
-        id="night", label="", date="2027-03-05", files=[Entry(id="c", path="c.mp4")]
-    )
-    Outings(outings=[outing, later], ungrouped=[]).save(folder.state / "outings.json")
     return folder
 
 
@@ -41,15 +34,16 @@ def listed(*args):
 
 
 def test_notes_are_kept_per_clip_until_the_file_changes(folder):
-    assert listed("day") == [
+    assert listed() == [
         {"clip": "c001", "length": 7.5, "note": None},
         {"clip": "c002", "length": 7.5, "note": None},
+        {"clip": "c003", "length": 7.5, "note": None},
     ]
     assert '"clips_without_notes": 3' in pmag("status", "--json").stdout
     assert pmag("notes", "set", "c002", " Waves.  ").exit_code == 0
     assert pmag("notes", "set", "c002", " Waves at dusk.  ").exit_code == 0
-    assert [c["note"] for c in listed("day")] == [None, "Waves at dusk."]
-    assert [c["clip"] for c in listed("day", "--missing")] == ["c001"]
+    assert [c["note"] for c in listed()] == [None, "Waves at dusk.", None]
+    assert [c["clip"] for c in listed("--missing")] == ["c001", "c003"]
     assert '"clips_without_notes": 2' in pmag("status", "--json").stdout
     assert any(a.command == "notes set c002 <text>" for a in activities(folder))
     assert any(a.command == "status --json" for a in activities(folder))
@@ -57,9 +51,7 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
     library = Library.load(folder.state / "library.json")
     library.files[1].id = "b2"
     library.save(folder.state / "library.json")
-    outings = folder.state / "outings.json"
-    outings.write_text(outings.read_text().replace('"b"', '"b2"'))
-    assert [c["note"] for c in listed("day")] == [None, None]
+    assert [c["note"] for c in listed()] == [None, None, None]
     old = json.loads((folder.state / "notes.json").read_text())["notes"]
     assert old["b"]["text"] == "Waves at dusk."
     assert old["b"]["actor"] == "you-terminal"
@@ -77,16 +69,12 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
     nothing = pmag("notes", "Cliffs")
     assert nothing.exit_code == 1
     assert "Cliffs" not in nothing.stderr
-    assert "Choose from: day, night" in nothing.stderr
+    assert "That isn't `notes [list]`" in nothing.stderr
     for a in activities(folder):  # The text is never logged, refused or not.
         assert "Cliffs" not in a.command + a.result
         assert "Waves" not in a.command + a.result
     (folder.state / "notes.json").write_text("{")
     assert '"clips_without_notes": null' in pmag("status", "--json").stdout
-    (folder.state / "outings.json").unlink()
-    assert pmag("notes", "day").exit_code == 1
-    assert activities(folder)[-1].command == "notes <text>"
-    assert '"clips_without_notes": 0' in pmag("status", "--json").stdout
 
 
 @pytest.mark.parametrize(

@@ -12,7 +12,6 @@
       <h1>PocketMagpie</h1>
       <nav>
         <a href="#home">Home</a>
-        <a href="#outings">Outings</a>
         <a href="#review">Review</a>
         <a href="#exports">Exports</a>
         <a href="#details">Details</a>
@@ -58,7 +57,6 @@
     </main>
     <main id="exports" hidden>
       <div id="made"><section class="card">Loading…</section></div>
-      <div id="others"></div>
     </main>
     <main id="details" hidden>
       <div id="saved"><section class="card">Loading…</section></div>
@@ -69,28 +67,6 @@
         <label><input id="changes-only" type="checkbox" /> Only changes and problems</label>
       </div>
       <div id="commands"><p class="quiet">Loading…</p></div>
-    </main>
-    <main id="outings" hidden>
-      <div class="tools">
-        <button id="scan">Find new clips</button>
-        <form id="regroup">
-          <label>
-            Start a new outing after
-            <input name="gap" type="number" min="0.1" max="8760" step="any" required />
-            hours without clips
-          </label>
-          <button>Preview</button>
-        </form>
-      </div>
-      <div id="preview" hidden>
-        <p>
-          This is a preview. Saving it replaces the outings you have, including merges,
-          splits and moves.
-        </p>
-        <button id="keep">Save this grouping</button>
-        <button id="cancel">Cancel</button>
-      </div>
-      <div id="groups"></div>
     </main>
     <dialog id="player">
       <video controls></video>

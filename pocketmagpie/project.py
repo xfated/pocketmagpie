@@ -1,0 +1,131 @@
+import re
+import unicodedata
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from pydantic import BeforeValidator, Field, ValidationError
+
+from pocketmagpie.state import (
+    NAME_PATTERN,
+    Folder,
+    Seconds,
+    State,
+    UserError,
+    locked,
+    merge_settings,
+    note_change,
+)
+
+
+class SongSettings(State):
+    start: float = Field(default=0.0, ge=0)
+    fade_out: Seconds = Field(default=1.5, ge=0)
+    downbeat_offset: int = Field(default=0, ge=-16, le=16)
+
+
+Pace = Annotated[str, Field(pattern="^(1 beat|[23] beats|1 bar|[2-8] bars)$")]
+
+
+class Pacing(State):
+    low: Pace = "2 bars"
+    mid: Pace = "1 bar"
+    high: Pace = "2 beats"
+    max_seconds: float = Field(default=5, ge=1)
+
+
+class Look(State):
+    preset: Annotated[str, Field(pattern=NAME_PATTERN)] | None = "muted_film"
+    strength: float = Field(default=0.6, ge=0, le=1)
+
+
+class Framing(State):
+    default_mode: Literal["fill", "fit"] = "fill"
+
+
+Weight = Annotated[float, Field(ge=0, le=1)]
+
+
+class Weights(State):
+    quality: Weight = 0.6
+    energy: Weight = 0.4
+    variety: Weight = 0.3
+    rating: Weight = 0.3
+
+
+Hero = Annotated[str, Field(pattern="^[^@ ]+(@(low|mid|high|end))?$")]
+Stars = Annotated[int, Field(ge=1, le=5)]
+
+
+def _without_cleared(ratings: Any) -> Any:
+    ratings = {} if ratings is None else ratings
+    if not isinstance(ratings, dict):
+        return ratings
+    return {shot: stars for shot, stars in ratings.items() if stars is not None}
+
+
+class ProjectSettings(State):
+    vibe: str | None = None
+    song: SongSettings = SongSettings()
+    length: Seconds = Field(default=30.0, ge=1)
+    pacing: Pacing = Pacing()
+    slowmo_in: list[Literal["low", "mid", "high"]] = Field(default=["low", "mid"])
+    weights: Weights = Weights()
+    hero_shots: list[Hero] = Field(default_factory=list)
+    must_include: list[str] = Field(default_factory=list)
+    exclude: list[str] = Field(default_factory=list)
+    ratings: Annotated[dict[str, Stars], BeforeValidator(_without_cleared)] = Field(
+        default_factory=dict
+    )
+    min_rating: Stars = 1
+    look: Look = Look()
+    formats: list[str] | None = Field(default=None, min_length=1)
+    framing: Framing = Framing()
+    colour_match: float = Field(default=0.5, ge=0, le=1)
+
+
+PROJECT = "project"
+
+
+def project_folder(folder: Folder) -> Path:
+    return folder.state / PROJECT
+
+
+def project_name(folder: Folder) -> str:
+    ascii_name = (
+        unicodedata.normalize("NFKD", folder.root.name).encode("ascii", "ignore")
+    ).decode()
+    plain = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower())
+    return plain.strip("-")[:40].strip("-") or PROJECT
+
+
+def project_settings(folder: Folder) -> ProjectSettings:
+    path = project_folder(folder) / "project.json"
+    return ProjectSettings.load(path) if path.exists() else ProjectSettings()
+
+
+def parse_settings(values: dict[str, Any]) -> ProjectSettings:
+    try:
+        return ProjectSettings.model_validate(values)
+    except ValidationError as error:
+        first = error.errors()[0]
+        name = ".".join(map(str, first["loc"]))
+        raise UserError(
+            f"The setting {name} is wrong: {first['msg']}. Fix: see pmag set, or the "
+            "vibes in config.json"
+        ) from None
+
+
+def change_settings(
+    folder: Folder, changes: dict[str, Any], save: bool = True
+) -> ProjectSettings:
+    place = project_folder(folder)
+    with locked(place / "stamps/edit.lock"):
+        old = project_settings(folder)
+        new = parse_settings(merge_settings(old.model_dump(), changes))
+        if not save:
+            return new
+        new.save(place / "project.json")
+        for name in ProjectSettings.model_fields:
+            if getattr(new, name) != getattr(old, name):
+                note_change(place / f"settings.{name}")
+        return new

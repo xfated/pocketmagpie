@@ -5,8 +5,8 @@ import cv2
 import numpy as np
 
 from pocketmagpie import colour
-from pocketmagpie.outings import Outing, outing_folder
 from pocketmagpie.presets import decoder, fit, h264, presets
+from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, library, original
 from pocketmagpie.state import (
     Folder,
@@ -28,10 +28,14 @@ class ProxiesResult(State):
     warnings: list[str]
 
 
-def clips(folder: Folder, outing: Outing) -> list[File]:
-    found = {file.id: file for file in library(folder).files}
-    files = [found[entry.id] for entry in outing.files if entry.id in found]
-    return [file for file in files if file.video and not file.missing]
+def _clip_number(file: File) -> int:
+    assert file.clip, f"{file.path} has no clip id. Fix: pmag scan"
+    return int(file.clip[1:])
+
+
+def clips(folder: Folder) -> list[File]:
+    files = [file for file in library(folder).files if file.video and not file.missing]
+    return sorted(files, key=_clip_number)
 
 
 def proxy_fps(folder: Folder, file: File) -> float:
@@ -52,12 +56,12 @@ def ready_proxy(folder: Folder, file: File) -> Path:
     return path
 
 
-def proxies_step(folder: Folder, outing: Outing) -> Step:
+def proxies_step(folder: Folder) -> Step:
     def inputs() -> dict[str, str]:
-        files = clips(folder, outing)
+        files = clips(folder)
         return {str(file.clip): proxy_path(folder, file).stem for file in files}
 
-    return Step("proxies", outing_folder(folder, outing) / "stamps", inputs)
+    return Step("proxies", project_folder(folder) / "stamps", inputs)
 
 
 class Progress(State):
@@ -66,18 +70,18 @@ class Progress(State):
     working: bool
 
 
-def progress(folder: Folder, outing: Outing) -> Progress:
-    files = clips(folder, outing)
+def progress(folder: Folder) -> Progress:
+    files = clips(folder)
     return Progress(
         ready=sum(proxy_path(folder, file).exists() for file in files),
         total=len(files),
-        working=is_locked(proxies_step(folder, outing).lock),
+        working=is_locked(proxies_step(folder).lock),
     )
 
 
-def make_proxies(folder: Folder, outing: Outing) -> ProxiesResult:
+def make_proxies(folder: Folder) -> ProxiesResult:
     def work() -> tuple[ProxiesResult, list[Path]]:
-        files = clips(folder, outing)
+        files = clips(folder)
         failed, made = [], 0
         for file in files:
             if proxy_path(folder, file).exists():
@@ -90,14 +94,14 @@ def make_proxies(folder: Folder, outing: Outing) -> ProxiesResult:
         if failed:
             raise UserError(
                 f"No proxy for {'; '.join(failed)}. Fix the problem, or take the clip "
-                "out with: pmag outings move <clip> ungrouped"
+                "out of the folder, then: pmag scan"
             )
         result = ProxiesResult(
             made=made, ready=len(files), warnings=colour.warnings(folder, files, {})
         )
         return result, [proxy_path(folder, file) for file in files]
 
-    return proxies_step(folder, outing).run(work)
+    return proxies_step(folder).run(work)
 
 
 def thumbnail(folder: Folder, file: File) -> Path:

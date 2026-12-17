@@ -11,9 +11,9 @@ from pocketmagpie import machines, render
 from pocketmagpie.assemble import Head, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.machines import Approval, Job, Record
-from pocketmagpie.outings import Outing, Outings, OutingSettings
+from pocketmagpie.project import ProjectSettings
 from pocketmagpie.scan import Library
-from pocketmagpie.state import UserError, activities, locked, open_folder
+from pocketmagpie.state import activities, locked, open_folder
 
 NOW = datetime.now().astimezone()
 
@@ -30,7 +30,7 @@ def test_every_move_is_allowed_or_refused():
         pairs = {tuple(move.split(">")) for move in text.split()}
         states = {state for pair in pairs for state in pair}
         for old, new in product(states, states):
-            record = Record(id="a", state=old, outing="day")
+            record = Record(id="a", state=old)
             try:
                 assert record.move(getattr(machines, name), new).state == new
                 done = True
@@ -44,15 +44,10 @@ def folder(tmp_path, monkeypatch):
     (tmp_path / "Trip").mkdir()
     folder = open_folder(tmp_path / "Trip")
     Library(files=[]).save(folder.state / "library.json")
-    days = [
-        Outing(id=id, label="", date="2027-03-04", files=[]) for id in ("day", "two")
-    ]
-    Outings(outings=days, ungrouped=[]).save(folder.state / "outings.json")
-    cut(folder, "day", 1)
-    cut(folder, "two", 1)
+    cut(folder, 1)
     (folder.root / "made").write_text("")
 
-    def make(folder, outing, revision, name, check, *, final):
+    def make(folder, revision, name, check, *, final):
         check()
         path = folder.root / "made"
         path.write_text(path.read_text() + "f" if final else "d")
@@ -62,10 +57,10 @@ def folder(tmp_path, monkeypatch):
     return folder
 
 
-def cut(folder, outing, revision):
+def cut(folder, revision):
     head = Head(alternative="a", revision=revision)
-    edits = folder.state / "outings" / outing / "edits"
-    settings = OutingSettings(length=10 + revision)
+    edits = folder.state / "project/edits"
+    settings = ProjectSettings(length=10 + revision)
     facts = {"parent": None, "command": "assemble", "settings": settings, "clips": []}
     Revision(**head.model_dump(), **facts).save(edits / f"a/r{revision:04}.json")
     head.save(edits / "head.json")
@@ -76,16 +71,16 @@ def pmag(*args, claude=False):
     return CliRunner().invoke(app, [*args], env=env)
 
 
-def ask(outing="day"):
-    result = pmag("render", outing, "--final", claude=True)
+def ask():
+    result = pmag("render", "--final", claude=True)
     waiting = json.loads(pmag("status", "--json").stdout)["approvals"]
-    mine = [request["id"] for request in waiting if request["outing"] == outing]
-    return result.exit_code, mine[0] if mine else None
+    asked = [request["id"] for request in waiting if request["state"] == "pending"]
+    return result.exit_code, asked[0] if asked else None
 
 
 def test_claude_renders_a_final_once_for_each_approval(folder):
     made = folder.root / "made"
-    assert pmag("render", "day", claude=True).exit_code == 0
+    assert pmag("render", claude=True).exit_code == 0
     made.write_text("")
     code, request = ask()
     assert (code, ask()) == (4, (4, request))
@@ -97,19 +92,17 @@ def test_claude_renders_a_final_once_for_each_approval(folder):
 
     approved = json.loads(pmag("approve", request, "--json").stdout)
     assert (approved["state"], approved["actor"]) == ("approved", "you-terminal")
-    code, other = ask("two")
+    cut(folder, 2)
+    code, other = ask()
     assert code == 4
-    cut(folder, "day", 2)
-    assert ask()[0] == 4
     waiting = json.loads(pmag("status", "--json", claude=True).stdout)["approvals"]
-    assert [(each["outing"], each["state"], each["revision"]) for each in waiting] == [
-        ("day", "approved", 1),
-        ("day", "pending", 2),
-        ("two", "pending", 1),
+    assert [(each["state"], each["revision"]) for each in waiting] == [
+        ("approved", 1),
+        ("pending", 2),
     ]
     assert made.read_text() == ""
-    cut(folder, "day", 1)
-    assert pmag("render", "day", "--final", claude=True).exit_code == 0
+    cut(folder, 1)
+    assert pmag("render", "--final", claude=True).exit_code == 0
     assert made.read_text() == "f"
     lines = Approval.load_lines(folder.state / "approvals.jsonl")
     states = [(line.state, line.actor) for line in lines if line.id == request]
@@ -123,11 +116,12 @@ def test_claude_renders_a_final_once_for_each_approval(folder):
     assert pmag("approve", request).exit_code == 1
 
     assert pmag("approve", again, "--decline").exit_code == 0
-    assert "declined" in pmag("render", "day", "--final", claude=True).stderr
+    assert "declined" in pmag("render", "--final", claude=True).stderr
     assert "no request 'x'" in pmag("approve", "x").stderr
-    assert pmag("render", "day", "--final").exit_code == 0
+    assert pmag("render", "--final").exit_code == 0
     pmag("approve", other)
-    assert ask("two")[0] == 0
+    cut(folder, 2)
+    assert ask()[0] == 0
 
 
 def test_an_approval_can_be_taken_back_until_it_is_used(folder):
@@ -136,15 +130,16 @@ def test_an_approval_can_be_taken_back_until_it_is_used(folder):
     assert f"pmag approve {request} --decline" in pmag("status").stdout
     assert pmag("approve", request, "--decline", claude=True).exit_code == 4
     assert pmag("approve", request, "--decline").exit_code == 0
-    refused = pmag("render", "day", "--final", claude=True)
+    refused = pmag("render", "--final", claude=True)
     assert (refused.exit_code, "declined" in refused.stderr) == (4, True)
     assert (folder.root / "made").read_text() == ""
 
-    _, other = ask("two")
+    cut(folder, 2)
+    _, other = ask()
     pmag("approve", other)
     log = folder.state / "approvals.jsonl"
     approved = Approval.load_lines(log)[-1]
-    facts = approved.model_dump(include={"outing", "command", "revision", "inputs"})
+    facts = approved.model_dump(include={"command", "revision", "inputs"})
     with ThreadPoolExecutor() as pool:
         with locked(folder.state / "stamps/approvals.lock"):
             back = pool.submit(machines.answer, folder, other, approve=False)
@@ -168,7 +163,7 @@ def test_requests_expire_and_failed_renders_use_the_approval_up(folder, monkeypa
     pmag("approve", newer)
 
     def fail(*args, **options):
-        assert machines.is_locked(folder.state / "outings/day/stamps/edit.lock")
+        assert machines.is_locked(folder.state / "project/stamps/edit.lock")
         raise OSError("full")
 
     with monkeypatch.context() as patch:
@@ -186,7 +181,7 @@ def test_claude_cannot_start_the_app(folder, monkeypatch):
 def test_the_state_of_a_render(folder, monkeypatch):
     def states():
         found = json.loads(pmag("status", "--json").stdout)["jobs"]
-        return [(job["outing"], job["step"], job["state"]) for job in found]
+        return [(job["step"], job["state"]) for job in found]
 
     seen = []
 
@@ -195,44 +190,32 @@ def test_the_state_of_a_render(folder, monkeypatch):
         raise KeyboardInterrupt
 
     assert states() == []
-    pmag("render", "day")
-    assert states() == [("day", "draft", "done")]
-    cut(folder, "day", 2)
-    assert states() == [("day", "draft", "stale")]
+    pmag("render")
+    assert states() == [("draft", "done")]
+    cut(folder, 2)
+    assert states() == [("draft", "stale")]
     with monkeypatch.context() as patch:
         patch.setattr(render, "_render", stop)
-        pmag("render", "day")
+        pmag("render")
         patch.setattr(render, "_render", lambda *_, **__: 1 / 0)
-        pmag("render", "day", "--final")
-    assert seen == [("day", "draft", "running")]
-    assert states() == [("day", "draft", "cancelled"), ("day", "final", "failed")]
-    assert "Last final of day: failed (ZeroDivisionError" in pmag("status").stdout
+        pmag("render", "--final")
+    assert seen == [("draft", "running")]
+    assert states() == [("draft", "cancelled"), ("final", "failed")]
+    assert "Last final: failed (ZeroDivisionError" in pmag("status").stdout
 
     log, lock = (
-        folder.state / "outings/day/jobs.jsonl",
-        folder.state / "outings/day/stamps/render.lock",
+        folder.state / "project/jobs.jsonl",
+        folder.state / "project/stamps/render.lock",
     )
-    Job(id="x", state="running", outing="day", step="final").append(log)
-    assert states()[1] == ("day", "final", "failed")
+    Job(id="x", state="running", step="final").append(log)
+    assert states()[1] == ("final", "failed")
     with locked(lock):
-        assert states()[1] == ("day", "final", "running")
-        Job(id="y", state="running", outing="day", step="draft").append(log)
-        assert states() == [("day", "draft", "running"), ("day", "final", "failed")]
-        Job(id="z", state="queued", outing="day", step="final").append(log)
-        assert states()[1] == ("day", "final", "queued")
+        assert states()[1] == ("final", "running")
+        Job(id="y", state="running", step="draft").append(log)
+        assert states() == [("draft", "running"), ("final", "failed")]
+        Job(id="z", state="queued", step="final").append(log)
+        assert states()[1] == ("final", "queued")
     past = NOW - timedelta(minutes=1)
-    Job(id="z", state="queued", outing="day", step="final", at=past).append(log)
-    assert states()[1] == ("day", "final", "failed")
+    Job(id="z", state="queued", step="final", at=past).append(log)
+    assert states()[1] == ("final", "failed")
     assert "interrupted" in pmag("status").stdout
-    pmag("outings", "rename", "day", "lake")
-    pmag("outings", "rename", "two", "day")
-    assert {outing for outing, _, _ in states()} == {"lake"}
-
-    def rename(lock):
-        (folder.state / "outings/day").rename(folder.state / "outings/sea")
-        raise UserError("It has a new name.")
-
-    monkeypatch.setattr("pocketmagpie.machines.locked", rename)
-    assert "It has a new name." in pmag("render", "day").stderr
-    assert not (folder.state / "outings/day").exists()
-    assert "There is no cut yet" in pmag("render", "day").stderr

@@ -19,9 +19,9 @@ from pydantic import (
     AwareDatetime,
     BaseModel,
     ConfigDict,
-    Field,
     StringConstraints,
     ValidationError,
+    model_validator,
 )
 
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".mts", ".m2ts", ".webm", ".insv"}
@@ -48,7 +48,6 @@ def one_line(error: BaseException) -> str:
 
 
 Seconds = float
-Hours = float
 
 ACTORS = ("you-ui", "you-terminal", "claude")
 
@@ -314,14 +313,24 @@ def open_folder(path: Path) -> Folder:
         new.save(config_path())
     if log := _log.get():
         log.root = folder.root
+    _carry_over(folder)
     return folder
 
 
 def active_folder() -> Folder:
     root = config().active_folder
-    if root:
-        return Folder(root)
-    raise UserError("No folder is open. Fix: pmag open <path>")
+    if not root:
+        raise UserError("No folder is open. Fix: pmag open <path>")
+    folder = Folder(root)
+    _carry_over(folder)
+    return folder
+
+
+def _carry_over(folder: Folder) -> None:
+    # legacy imports scan, which imports this module.
+    from pocketmagpie.legacy import carry_over_old_outing
+
+    carry_over_old_outing(folder)
 
 
 class Activity(State):
@@ -377,7 +386,7 @@ def locked(path: Path) -> Iterator[None]:
         yield
         return
     end = time.monotonic() + PATIENCE
-    while not (lock := _try_lock(path)):
+    while not (lock := _flock(path)):
         if time.monotonic() > end:
             raise Busy(
                 "Another command is still working on this. Fix: try again when it is "
@@ -392,21 +401,6 @@ def locked(path: Path) -> Iterator[None]:
         os.close(lock)
 
 
-def _try_lock(path: Path) -> int | None:
-    outing = path.parents[1]
-    if outing.parent.name != "outings" or outing.parents[1].name != ".pocketmagpie":
-        return _flock(path)
-    state = outing.parents[1]
-    with locked(names_lock(state)):
-        outings = state / "outings.json"
-        refuse_devices(outings)
-        if outings.exists():
-            known = {o["id"] for o in json.loads(outings.read_bytes())["outings"]}
-            if outing.name not in known:
-                raise UserError(f"{outing.name} has a new name. Fix: see pmag outings")
-        return _flock(path)
-
-
 def _flock(path: Path) -> int | None:
     refuse_links(path)
     refuse_devices(path)
@@ -418,10 +412,6 @@ def _flock(path: Path) -> int | None:
         os.close(lock)
         return None
     return lock
-
-
-def names_lock(state: Path) -> Path:
-    return state / "stamps/names.lock"
 
 
 def is_locked(path: Path) -> bool:
@@ -470,7 +460,14 @@ NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 
 
 class FolderSettings(State):
-    clock_offsets: dict[str, Annotated[Hours, Field(ge=-1e6, le=1e6)]] = {}
+    # Old folder.json files saved clock_offsets, which nothing uses any more.
+    @model_validator(mode="before")
+    @classmethod
+    def _without_clock_offsets(cls, settings: Any) -> Any:
+        if isinstance(settings, dict):
+            return {k: v for k, v in settings.items() if k != "clock_offsets"}
+        return settings
+
     colour_profiles: dict[
         str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
     ] = {}

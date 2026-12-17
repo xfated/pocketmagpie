@@ -1,27 +1,21 @@
-import { $, ask, askAndWait, day, draw, drawAll, el, named, time, title, why } from "./common.js";
+import { $, ask, askAndWait, day, draw, el, named, time, why } from "./common.js";
 import { copies, exportFinal, play, renderCut, version, work } from "./reel.js";
 
 export async function refresh() {
   const found = await ask("/api/status");
   if (!found) return false;
-  const reels = found.outings.filter(({ cut, videos }) => cut || videos.length);
-  drawAll($("made"), reels, reelCard);
-  draw($("others"), [found.others, reels.length], () => [
-    !reels.length &&
-      el("p", { className: "card" }, "No reel is cut yet. Home shows the next step for each outing."),
-    found.others.length &&
-      el(
-        "details",
-        {},
-        el("summary", {}, `Videos of outings with another name now (${found.others.length})`),
-        list(found.others),
-      ),
+  const { project } = found;
+  const made = project.cut || project.videos.length;
+  draw($("made"), project, () => [
+    made
+      ? el("section", { className: "card" }, ...reelCard(project))
+      : el("p", { className: "card" }, "No reel is cut yet. Home shows the next step."),
   ]);
   return true;
 }
 
-function reelCard(outing) {
-  const { label, date, cut, clips, videos, jobs } = outing;
+function reelCard(project) {
+  const { name, cut, clips, videos, jobs } = project;
   const now = videos.filter(({ current }) => current);
   const old = videos.filter(({ current }) => !current);
   const failed = jobs.filter(({ state }) => state === "failed");
@@ -29,10 +23,10 @@ function reelCard(outing) {
     el(
       "div",
       { className: "heading" },
-      el("h2", {}, title(outing)),
-      el("span", { className: "quiet" }, [label && day(date), cut && version(cut)].filter(Boolean).join(" · ")),
+      el("h2", {}, name),
+      el("span", { className: "quiet" }, cut ? version(cut) : ""),
     ),
-    ...(clips.working ? [work(outing)] : [cut && make(outing), copies(outing)]),
+    ...(clips.working ? [work(project)] : [cut && make(project), copies(project)]),
     ...failed.map((job) =>
       el("p", { className: "failed" }, `The last ${job.step} failed: ${why(job.reason)}`),
     ),
@@ -42,17 +36,17 @@ function reelCard(outing) {
   ];
 }
 
-function make(outing) {
+function make(project) {
   const draft = async ({ target }) => {
     target.disabled = true;
-    await renderCut(outing, null);
+    await renderCut(null);
     target.disabled = false;
   };
   return el(
     "div",
     { className: "work" },
     el("button", { onclick: draft }, "Render draft"),
-    el("button", { className: "main", onclick: () => exportFinal(outing) }, "Render final…"),
+    el("button", { className: "main", onclick: () => exportFinal(project) }, "Render final…"),
   );
 }
 

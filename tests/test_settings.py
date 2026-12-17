@@ -6,8 +6,8 @@ from typer.testing import CliRunner
 
 from pocketmagpie import state
 from pocketmagpie.cli import app
-from pocketmagpie.outings import Outing, Outings, OutingSettings, outing_settings
 from pocketmagpie.presets import presets, save_vibe, vibes
+from pocketmagpie.project import ProjectSettings, project_settings
 from pocketmagpie.state import (
     Busy,
     FolderSettings,
@@ -18,31 +18,25 @@ from pocketmagpie.state import (
 
 
 @pytest.fixture
-def outing():
-    return Outing(id="day", label="", date="2027-03-04", files=[])
-
-
-@pytest.fixture
-def folder(tmp_path, outing):
+def folder(tmp_path):
     (tmp_path / "Trip").mkdir()
     folder = open_folder(tmp_path / "Trip")
-    Outings(outings=[outing], ungrouped=[]).save(folder.state / "outings.json")
     return folder
 
 
 def pmag_set(*args):
-    return CliRunner().invoke(app, ["set", "day", *args])
+    return CliRunner().invoke(app, ["set", *args])
 
 
 def test_a_vibe_fills_the_settings_and_the_rest_stays_yours(
-    folder, outing, tmp_path, monkeypatch
+    folder, tmp_path, monkeypatch
 ):
     pmag_set("length=20", "formats=square, feed_portrait", "look.strength=1")
     changes = ["pacing.high=3 beats", "vibe=calm"]
     preview = json.loads(pmag_set(*changes, "--dry-run", "--json").stdout)["settings"]
-    assert outing_settings(folder, outing).vibe is None
+    assert project_settings(folder).vibe is None
     shown = pmag_set(*changes).stdout
-    found = outing_settings(folder, outing)
+    found = project_settings(folder)
     assert found.model_dump() == preview
     assert (found.length, found.formats) == (20, ["square", "feed_portrait"])
     assert found.pacing.model_dump() == {
@@ -53,7 +47,7 @@ def test_a_vibe_fills_the_settings_and_the_rest_stays_yours(
     assert "pacing.high = 3 beats" in shown
     assert "Vibes: calm, " in shown
     pmag_set("look.preset=null", "formats=null")
-    found = outing_settings(folder, outing)
+    found = project_settings(folder)
     assert (found.look.preset, found.formats) == (None, None)
 
     home = tmp_path / "home/.pocketmagpie/config.json"
@@ -61,24 +55,24 @@ def test_a_vibe_fills_the_settings_and_the_rest_stays_yours(
     config().model_copy(update={"vibes": mine}).save(home)
     for name, length in {"mine": 9, "calm": 8}.items():
         pmag_set(f"vibe={name}")
-        assert outing_settings(folder, outing).length == length
+        assert project_settings(folder).length == length
 
 
-def test_an_outing_can_be_saved_as_a_vibe(folder, outing, tmp_path, monkeypatch):
+def test_a_project_can_be_saved_as_a_vibe(folder, tmp_path, monkeypatch):
     home = tmp_path / "home/.pocketmagpie"
     config().model_copy(update={"vibes": {"odd": {"colour": "red"}}}).save(
         home / "config.json"
     )
     before = (home / "config.json").read_bytes()
     pmag_set("length=20", "vibe=calm", "pacing.high=3 beats")
-    saved = CliRunner().invoke(app, ["save-vibe", "day", "mine", "--json"])
+    saved = CliRunner().invoke(app, ["save-vibe", "mine", "--json"])
     assert "mine" in json.loads(saved.stdout)["vibes"]
     assert (home / "config.bak.json").read_bytes() == before
     calm = vibes()["calm"]
     mine = calm | {"pacing": calm["pacing"] | {"high": "3 beats"}}
     assert vibes()["mine"] == mine
     assert config().active_folder == folder.root
-    refused = CliRunner().invoke(app, ["save-vibe", "day", "My vibe"])
+    refused = CliRunner().invoke(app, ["save-vibe", "My vibe"])
     assert (refused.exit_code, "a-z, 0-9 and _" in refused.stderr) == (1, True)
 
     monkeypatch.setattr(state, "PATIENCE", 0)
@@ -87,7 +81,7 @@ def test_an_outing_can_be_saved_as_a_vibe(folder, outing, tmp_path, monkeypatch)
         with pytest.raises(Busy):
             open_folder(folder.root)
         with pytest.raises(Busy):
-            save_vibe("other", OutingSettings().model_dump())
+            save_vibe("other", ProjectSettings().model_dump())
 
 
 def set_folder(*args):
@@ -98,42 +92,46 @@ def test_folder_settings_are_checked_and_backed_up(folder):
     path = folder.state / "folder.json"
     square = "presets.formats.square.long_edge"
     formats = "presets.defaults.formats=square,feed_portrait"
-    preview = set_folder("clock_offsets.dji=-1.5", formats, "--dry-run")
-    assert "clock_offsets.dji = -1.5" in preview.stdout
+    preview = set_folder("colour_profiles.dji=dlog", formats, "--dry-run")
+    assert "colour_profiles.dji = dlog" in preview.stdout
     assert not path.exists()
-    set_folder("clock_offsets.dji=-1.5", formats)
+    set_folder("colour_profiles.dji=dlog", formats)
     first = path.read_bytes()
     shown = json.loads(set_folder(f"{square}=720", "--json").stdout)
     assert shown["presets"]["formats"]["square"]["long_edge"] == 720
     assert (folder.state / "folder.bak.json").read_bytes() == first
     changed = {"formats": {"square": {"long_edge": 720}}}
     changed["defaults"] = {"formats": ["square", "feed_portrait"]}
-    both = FolderSettings(clock_offsets={"dji": -1.5}, presets=changed)
+    both = FolderSettings(colour_profiles={"dji": "dlog"}, presets=changed)
     assert folder_settings(folder) == both
     set_folder(f"{square}=720")
     assert (folder.state / "folder.bak.json").read_bytes() == first
 
     for change, message in {
         f"{square}=9999999": "formats.square.long_edge is wrong",
-        "clock_offsets.dji=late": "The setting clock_offsets.dji is wrong",
-        "clock_offsets.dji=1e9": "The setting clock_offsets.dji is wrong",
         "presets.defaults.formats=typo": "There is no format 'typo'",
         "colour=red": "The setting colour is wrong",
         "colour_profiles.dji=../looks/x": "The setting colour_profiles.dji is wrong",
         "colour_profiles.dji=a,b": "The setting colour_profiles.dji is wrong",
     }.items():
-        refused = set_folder("clock_offsets.gopro=2", change)
+        refused = set_folder("colour_profiles.gopro=slog", change)
         assert (refused.exit_code, message in refused.stderr) == (1, True)
         assert folder_settings(folder) == both
     assert "long_edge = 720" in set_folder().stdout
-    set_folder(f"{square}=null", "clock_offsets.dji=null")
+    set_folder(f"{square}=null", "colour_profiles.dji=null")
     assert presets(folder).formats["square"].long_edge == 1080
-    assert folder_settings(folder).clock_offsets == {}
+    assert folder_settings(folder).colour_profiles == {}
+
+
+def test_old_camera_clock_offsets_are_ignored(folder):
+    folder.state.mkdir(exist_ok=True)
+    (folder.state / "folder.json").write_text('{"clock_offsets": {"dji": 1}}')
+    assert folder_settings(folder) == FolderSettings()
 
 
 def test_every_built_in_vibe_is_valid():
     for name, settings in vibes().items():
-        OutingSettings.model_validate({"vibe": name, **settings})
+        ProjectSettings.model_validate({"vibe": name, **settings})
 
 
 @pytest.mark.parametrize(
@@ -150,12 +148,10 @@ def test_every_built_in_vibe_is_valid():
         ("vibe=round", "no format 'round'"),
     ],
 )
-def test_wrong_settings_are_explained_and_not_saved(
-    folder, outing, change, message, tmp_path
-):
+def test_wrong_settings_are_explained_and_not_saved(folder, change, message, tmp_path):
     odd = {"odd": {"colour": "red"}, "round": {"formats": ["round"]}}
     home = tmp_path / "home/.pocketmagpie/config.json"
     config().model_copy(update={"vibes": odd}).save(home)
     result = pmag_set(*(change.split() if change.startswith("song") else [change]))
     assert (result.exit_code, message in result.stderr) == (1, True), result.stderr
-    assert outing_settings(folder, outing) == OutingSettings()
+    assert project_settings(folder) == ProjectSettings()

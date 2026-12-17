@@ -10,10 +10,9 @@ from typer.testing import CliRunner
 from pocketmagpie import pipeline
 from pocketmagpie.cli import app
 from pocketmagpie.colour import quote, to_rgb
-from pocketmagpie.outings import Entry, Outing, Outings, load_outings
 from pocketmagpie.presets import fit, presets
 from pocketmagpie.proxies import clips, make_proxies, proxy_path, thumbnail
-from pocketmagpie.scan import library
+from pocketmagpie.scan import library, scan
 from pocketmagpie.state import Config, FolderSettings, UserError, config, open_folder
 from pocketmagpie.tools import find_tool, run_tool
 
@@ -26,15 +25,10 @@ def folder(tmp_path, monkeypatch):
     return open_folder(tmp_path / "Trip")
 
 
-def group(folder, *names):
+def add(folder, *names):
     for name in names:
         shutil.copy(FIXTURES / name, folder.root)
-    pipeline.scan(folder)
-    files = [Entry(id=file.id, path=file.path) for file in library(folder).files]
-    outing = Outing(id="day", label="", date="2027-03-04", files=files)
-    Outings(outings=[outing], ungrouped=[]).save(folder.state / "outings.json")
-    pipeline.scan(folder)
-    return outing
+    scan(folder)
 
 
 def frames(path, colours="gray"):
@@ -71,11 +65,11 @@ def test_the_same_time_shows_the_same_moment(folder, name, size, rate, count):
         fast = ["-c:v", "libx264", "-preset", "ultrafast"]
         command = [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", source]
         subprocess.run([*command, *fast, folder.root / name], check=True)
-        outing = group(folder)
+        add(folder)
     else:
-        outing = group(folder, name)
-    make_proxies(folder, outing)
-    proxy = proxy_path(folder, clips(folder, outing)[0])
+        add(folder, name)
+    make_proxies(folder)
+    proxy = proxy_path(folder, clips(folder)[0])
     facts = ("width", "height", "pix_fmt", "color_transfer", "r_frame_rate")
     facts += ("start_time", "nb_read_packets")
     colour = ("yuv420p", "bt709")
@@ -96,40 +90,37 @@ def test_the_same_time_shows_the_same_moment(folder, name, size, rate, count):
 
 
 def test_only_new_clips_get_a_proxy(folder):
-    outing = group(folder, "landscape.mp4")
-    assert pipeline.status(folder).next == "pmag proxies day"
-    assert make_proxies(folder, outing).made == 1
-    assert pipeline.status(folder).outings["day"]["proxies"].status == "ready"
-    outing = group(folder, "wide.mp4")
+    add(folder, "landscape.mp4")
+    assert pipeline.status(folder).next == "pmag proxies"
+    assert make_proxies(folder).made == 1
+    assert pipeline.status(folder).project["proxies"].status == "ready"
+    add(folder, "wide.mp4")
     (folder.root / "clicks.mp3").touch()
-    step = pipeline.status(folder).outings["day"]["proxies"]
-    assert (step.status, step.reason) == ("blocked", "outings is blocked")
-    result = make_proxies(folder, group(folder))
+    step = pipeline.status(folder).project["proxies"]
+    assert (step.status, step.reason) == ("blocked", "scan is stale")
+    scan(folder)
+    result = make_proxies(folder)
     assert (result.made, result.ready) == (1, 2)
-    proxy_path(folder, clips(folder, outing)[0]).unlink()
-    step = pipeline.status(folder).outings["day"]["proxies"]
-    assert (step.status, step.reason[:15]) == ("stale", "deleted: ../../")
+    proxy_path(folder, clips(folder)[0]).unlink()
+    step = pipeline.status(folder).project["proxies"]
+    assert (step.status, step.reason[:16]) == ("stale", "deleted: ../prox")
 
 
 def test_a_replaced_clip_gets_no_proxy_and_does_not_stop_the_others(folder):
-    outing = group(folder, "landscape.mp4", "late_start.mp4", "wide.mp4")
-    later = outing.model_copy(update={"id": "later", "files": outing.files[2:]})
-    del outing.files[2:]
-    both = Outings(outings=[outing, later], ungrouped=[])
-    both.save(folder.state / "outings.json")
+    add(folder, "landscape.mp4", "late_start.mp4", "wide.mp4")
     shutil.copy(folder.root / "wide.mp4", folder.root / "landscape.mp4")
     result = CliRunner().invoke(app, ["proxies"])
     assert result.exit_code == 1
     assert "landscape.mp4 changed since the last scan" in result.stderr
-    replaced, *good = clips(folder, outing) + clips(folder, later)
+    replaced, *good = clips(folder)
     assert not proxy_path(folder, replaced).exists()
     assert [proxy_path(folder, clip).exists() for clip in good] == [True, True]
 
 
 def test_colour_follows_the_tags_or_the_setting_for_the_camera(folder):
-    tagged = group(folder, "landscape.mp4")
-    assert make_proxies(folder, tagged).warnings == []
-    plain = frames(proxy_path(folder, clips(folder, tagged)[0]), "rgb24")[30]
+    add(folder, "landscape.mp4")
+    assert make_proxies(folder).warnings == []
+    plain = frames(proxy_path(folder, clips(folder)[0]), "rgb24")[30]
     original = frames(folder.root / "landscape.mp4", "rgb24")[30]
     assert np.abs(plain - original).mean() < 3
 
@@ -137,10 +128,10 @@ def test_colour_follows_the_tags_or_the_setting_for_the_camera(folder):
     untag = "setparams=color_primaries=unknown:color_trc=unknown:colorspace=unknown"
     command = [find_tool("ffmpeg"), "-v", "error", *source, "-vf", untag]
     subprocess.run([*command, folder.root / "landscape.mp4", "-y"], check=True)
-    outing = group(folder)
-    [clip] = clips(folder, outing)
+    add(folder)
+    [clip] = clips(folder)
     assert clip.video.transfer is None
-    [warning] = make_proxies(folder, outing).warnings
+    [warning] = make_proxies(folder).warnings
     assert warning.startswith("c002: the file doesn't say how its colour was recorded")
     untagged = frames(proxy_path(folder, clip), "rgb24")[30]
     assert np.abs(untagged - original).mean() < 3
@@ -151,11 +142,11 @@ def test_colour_follows_the_tags_or_the_setting_for_the_camera(folder):
         settings.save(folder.state / "folder.json")
         if profile == "dlog":
             with pytest.raises(UserError, match="fetch_luts"):
-                make_proxies(folder, outing)
+                make_proxies(folder)
             luts.mkdir(parents=True)
             rows = ["LUT_3D_SIZE 2", *["0.25 0.5 0.75"] * 8]
             (luts / "dlog_to_rec709.cube").write_text("\n".join(rows))
-        assert make_proxies(folder, outing).warnings == []
+        assert make_proxies(folder).warnings == []
         shown = frames(proxy_path(folder, clip), "rgb24")[30]
         if profile == "normal":
             assert np.abs(shown - original).mean() < 3
@@ -167,7 +158,7 @@ def test_colour_follows_the_tags_or_the_setting_for_the_camera(folder):
 
 
 def test_which_conversion_is_used(folder):
-    group(folder, "landscape.mp4")
+    add(folder, "landscape.mp4")
     [clip] = library(folder).files
     for profile, transfer, start, has in (
         ("auto", "arib-std-b67", "zscale=t=linear", "tonemap"),
@@ -197,9 +188,9 @@ def test_presets_can_be_changed_for_every_folder_or_for_one(folder):
     changed = presets(folder).proxy
     assert (changed.long_edge, changed.max_fps) == (160, 24)
     assert changed.bitrate_mbps == default.bitrate_mbps
-    outing = group(folder, "landscape.mp4")
-    make_proxies(folder, outing)
-    proxy = proxy_path(folder, clips(folder, outing)[0])
+    add(folder, "landscape.mp4")
+    make_proxies(folder)
+    proxy = proxy_path(folder, clips(folder)[0])
     assert probe(proxy, "width", "height", "r_frame_rate") == ("160", "90", "24/1")
     FolderSettings(presets={"proxy": 3}).save(folder.state / "folder.json")
     with pytest.raises(UserError, match="The preset proxy is wrong"):
@@ -229,12 +220,12 @@ def test_lut_paths_are_escaped(tmp_path):
 
 
 def test_a_thumbnail_has_the_shape_and_colour_of_the_clip(folder):
-    group(folder, "portrait_hlg.mov")
+    add(folder, "portrait_hlg.mov")
     [clip] = library(folder).files
     path = thumbnail(folder, clip)
     picture = cv2.imread(path)
     assert picture.shape == (320, 180, 3)
-    make_proxies(folder, load_outings(folder).outings[0])
+    make_proxies(folder)
     middle = frames(proxy_path(folder, clip), "rgb24")[60]
     small = cv2.resize(picture, (64, 36), interpolation=cv2.INTER_AREA)[:, :, ::-1]
     assert abs(small - middle).mean() < 6
