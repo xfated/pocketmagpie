@@ -192,11 +192,20 @@ def test_the_engine_is_stopped_when_it_fails_connects_or_takes_too_long(
     monkeypatch.setattr(tools, "_below", lambda root: {})
     calls = []
     remote = []
-    monkeypatch.setattr(tools, "_remote", lambda root: calls.append(root) or remote)
+    monkeypatch.setattr(
+        tools, "_remote", lambda root, exempt: calls.append(root) or remote
+    )
 
     def run(text, timeout=30):
         program = [script(tmp_path / "p", text)]
-        run_program(program, env={}, cwd=tmp_path, timeout=timeout)
+        run_program(
+            program,
+            env={},
+            cwd=tmp_path,
+            timeout=timeout,
+            what="text layer",
+            failure="could not be drawn",
+        )
 
     run("exit 0")
     with pytest.raises(UserError, match="could not be drawn: boom"):
@@ -210,6 +219,37 @@ def test_the_engine_is_stopped_when_it_fails_connects_or_takes_too_long(
     with pytest.raises(UserError, match="connection to 8.8.8.8, so it was stopped"):
         run("sleep 30")
     assert calls[0] > 0
+
+
+def test_a_stopped_program_is_named_in_the_message(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "LOOK_EVERY_SECONDS", 0.01)
+    monkeypatch.setattr(tools, "_below", lambda root: {})
+    remote = ["8.8.8.8"]
+    asked = []
+    monkeypatch.setattr(
+        tools, "_remote", lambda root, exempt: asked.append(exempt) or remote
+    )
+    program = [script(tmp_path / "p", "sleep 30")]
+
+    def run(**more):
+        run_program(
+            program,
+            env={},
+            cwd=tmp_path,
+            timeout=0.3,
+            what="video model",
+            failure="could not watch",
+            **more,
+        )
+
+    with pytest.raises(UserError, match="The video model opened a connection"):
+        run(exempt_launcher="npm exec ")
+    assert asked == ["npm exec "]
+    with pytest.raises(UserError, match="The video model took more than 0 s"):
+        run(online=True)
+    script(tmp_path / "p", "echo boom; exit 2")
+    with pytest.raises(UserError, match="The video model could not watch: boom"):
+        run(online=True)
 
 
 def test_only_the_programs_below_the_launcher_are_watched(monkeypatch):
@@ -230,11 +270,12 @@ def test_only_the_programs_below_the_launcher_are_watched(monkeypatch):
 
     monkeypatch.setattr(tools, "_run", run)
     assert tools._below(7) == {8: "node a b", 9: "chrome"}
-    assert tools._remote(7) == ["8.8.8.8"]
+    assert tools._remote(7, "npm exec ") == ["8.8.8.8"]
     assert listing == ["8,9"]
     assert tools._remote(5) == []
     table = " 7 1 npm exec x y\n"
-    assert tools._remote(1) == []
+    assert tools._remote(1, "npm exec ") == []
+    assert tools._remote(1) == ["8.8.8.8"]
     failing.append(1)
     table = " 1 0 init\n 8 1 node\n"
     assert tools._remote(1) == []

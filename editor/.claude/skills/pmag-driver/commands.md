@@ -75,9 +75,9 @@ Change settings. If there is a cut, a new revision follows them.
 
 ### pmag set-folder
 
-Change the settings of the folder: camera colours, presets, and how scenes are found.
+Change the settings of the folder: camera colours, presets, how scenes are found, and what the video model watches.
 
-- `<changes>` (list[str], repeatable): Such as colour_profiles.<camera>=dlog presets.defaults.formats=square scenes.threshold=0.4. null clears a setting. Shows the settings, if left out.
+- `<changes>` (list[str], repeatable): Such as colour_profiles.<camera>=dlog presets.defaults.formats=square scenes.threshold=0.4 watch.fps=2. null clears a setting. Shows the settings, if left out.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
@@ -261,6 +261,17 @@ List the comments on the drafts, the open ones first. Each has the clips that it
 - `--reopen` (int): Open this one again.
 - `--json` (bool): Print a short JSON result.
 
+### pmag watch
+
+Let a small video model on this Mac watch short, small copies of the best parts of clips, or of the draft, and write what it saw as text. For a clip it gives the action, the camera, the mood, the best in and out and the awkward moments, in seconds of the clip. For the draft it gives a checklist of defects, in seconds of the reel. Each part is watched once, and the notes are kept. Its times and camera words are not measured: check them on frames.
+
+- `<clip>` (str): Such as c014. Left out with --top or --draft.
+- `--top` (int range): Watch the best windows of the shots. Left out: the setting watch.top.
+- `--draft` (bool): The newest draft of the current revision.
+- `--start` (float range): Seconds into the clip.
+- `--end` (float range): Stop here, not at the end.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag models
 
 Manage the model weights.
@@ -268,6 +279,8 @@ Manage the model weights.
 ### pmag models fetch
 
 Download the model weights once, so that everything else works offline.
+
+- `<what>` (str): One of beat, watch. Left out: everything that is pinned.
 
 ### pmag luts
 
