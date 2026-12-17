@@ -19,12 +19,14 @@ from pocketmagpie import (
     colour,
     edit,
     effects,
+    eyes,
     mattes,
     moves,
     pipeline,
     transitions,
 )
-from pocketmagpie.analyse import Shot, load_shots
+from pocketmagpie import watch as watching
+from pocketmagpie.analyse import Shot, clip_motion, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
@@ -567,14 +569,16 @@ def set_folder(
         typer.Argument(
             metavar="[key=value]...",
             help="Such as colour_profiles.<camera>=dlog "
-            "presets.defaults.formats=square scenes.threshold=0.4. "
+            "presets.defaults.formats=square scenes.threshold=0.4 motion.pan=0.05 "
+            "watch.fps=2. "
             "null clears a setting. Shows the settings, if left out.",
         ),
     ] = None,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Change the settings of the folder: camera colours, presets, and how scenes are found."""
+    """Change the settings of the folder: camera colours, presets, how scenes and camera
+    moves are found, and what the video model watches."""
     folder = active_folder()
     found = change_folder(
         folder, parse_changes(changes or []), save=bool(changes) and not dry_run
@@ -1393,6 +1397,49 @@ def scenes(
         )
 
 
+@app.command("motion")
+def motion_(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
+    end: Annotated[
+        float | None, typer.Option(min=0, help="Stop here, not at the end.")
+    ] = None,
+    steps: Annotated[
+        bool, typer.Option("--steps", help="Add the numbers of every half second.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Tell how the camera moves in a clip, which stills can't show.
+
+    Gives segments (start, end and move: static, pan_left, pan_right, tilt_up,
+    tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and
+    how the main subject moves across the range (left, right, up, down, closer, away or
+    still; null when it is in view for less than half of it, and always null off a
+    Mac). Cut on a boundary, not in the middle of a segment, and join a shot that ends
+    in a move to one that starts in the same direction. The picture moves the other way
+    from the camera: content going left is pan_right. The limits are the settings
+    motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow
+    (pmag set-folder). They are placeholders and are not measured yet: confirm a move
+    on pmag frames before you rely on it. Changing a setting needs no new measuring.
+    --steps adds dx and dy (parts of the long edge per second, positive right and
+    down), zoom (log of size per second) and jitter of each half second.
+    """
+    made = clip_motion(active_folder(), clip, start, end, steps)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    for segment in made.segments:
+        typer.echo(f"{segment.start:g}-{segment.end:g} s  {segment.move}")
+    for boundary in made.boundaries:
+        typer.echo(f"Boundary at {boundary.at:g} s: {boundary.from_} to {boundary.to}")
+    typer.echo(f"Subject: {made.subject or 'unknown'}")
+    for each in made.steps or []:
+        typer.echo(
+            f"{each.start:g} s  {each.move}  dx {each.dx:g}  dy {each.dy:g}  "
+            f"zoom {each.zoom:g}  jitter {each.jitter:g}"
+        )
+
+
 @app.command()
 def frames(
     clip: Annotated[
@@ -1970,11 +2017,84 @@ def comments_(
         typer.echo("No comments.")
 
 
-@models.command()
-def fetch() -> None:
-    """Download the model weights once, so that everything else works offline."""
-    # Imported here because loading torch would slow down every other command.
-    from pocketmagpie.models import beat_model
+FETCHABLE = ("beat", "watch")
 
-    beat_model()
-    typer.echo("The model weights are ready.")
+
+@models.command()
+def fetch(
+    what: Annotated[
+        str | None,
+        typer.Argument(
+            help=f"One of {', '.join(FETCHABLE)}. Left out: everything that is pinned."
+        ),
+    ] = None,
+) -> None:
+    """Download the model weights once, so that everything else works offline."""
+    if what is not None and what not in FETCHABLE:
+        raise typer.BadParameter(f"choose from {', '.join(FETCHABLE)}")
+    if what in (None, "beat"):
+        # Imported here because loading torch would slow down every other command.
+        from pocketmagpie.models import beat_model
+
+        beat_model()
+        typer.echo("The model weights are ready.")
+    if what is None and not eyes.runs_here():
+        typer.echo("Skipped the video model: it needs a Mac with Apple silicon.")
+    elif what == "watch" or (what is None and eyes.pinned()):
+        eyes.fetch_model(config())
+        typer.echo("The video model is ready.")
+    elif what is None:
+        typer.echo("Skipped the video model: it isn't pinned yet.")
+
+
+@app.command("watch")
+def watch_(
+    clip: Annotated[
+        str | None,
+        typer.Argument(help="Such as c014. Left out with --top or --draft."),
+    ] = None,
+    top: Annotated[
+        int | None,
+        typer.Option(
+            min=1,
+            max=100,
+            help="Watch the best windows of the shots. Left out: the setting watch.top.",
+        ),
+    ] = None,
+    draft: Annotated[
+        bool, typer.Option("--draft", help="The newest draft of the current revision.")
+    ] = False,
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
+    end: Annotated[
+        float | None, typer.Option(min=0, help="Stop here, not at the end.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Let a small video model on this Mac watch short, small copies of the best parts of
+    clips, or of the draft, and write what it saw as text.
+
+    For a clip it gives the action, the camera, the mood, the best in and out and the
+    awkward moments, in seconds of the clip. For the draft it gives a checklist of
+    defects, in seconds of the reel. Each part is watched once, and the notes are kept.
+    Its times and camera words are not measured: check them on frames.
+    """
+    folder = active_folder()
+    if clip is not None and (draft or top is not None):
+        raise typer.BadParameter("give a clip, or --top, or --draft")
+    if clip is None and not draft and (start or end is not None):
+        raise typer.BadParameter("--start and --end need a clip or --draft")
+    if draft:
+        parts = watching.draft_parts(folder, start, end)
+    elif clip is not None:
+        parts = watching.clip_parts(folder, clip, start, end)
+    else:
+        parts = watching.top_parts(folder, top)
+    found = watching.watch_parts(folder, parts)
+    if as_json:
+        _print_json({"parts": [each.model_dump(mode="json") for each in found]})
+        return
+    for each in found:
+        typer.echo(watching.summary(each))
+    typer.echo(
+        f"{len(found)} parts ({sum(each.watched for each in found)} watched now)."
+    )
