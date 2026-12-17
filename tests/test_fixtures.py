@@ -29,6 +29,7 @@ FIXTURES = Path(__file__).parent / "synthetic"
         ("late_start.mp4", {"start_time": "0.500000", "file_start": "0.000000"}),
         ("slow_motion.mp4", {"avg_frame_rate": "120/1"}),
         ("wide.mp4", {"width": 322, "height": 136}),
+        ("two_scenes.mp4", {"width": 320, "height": 180, "duration": "6.000000"}),
     ],
 )
 def test_fixture_keeps_its_property(name, expected):

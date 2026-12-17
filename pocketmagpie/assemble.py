@@ -11,7 +11,7 @@ from pydantic import AwareDatetime, Field
 
 from pocketmagpie import timing
 from pocketmagpie.analyse import Shot, load_shots
-from pocketmagpie.colour import Gamma, match, middle
+from pocketmagpie.colour import Gamma, Grade, match, middle
 from pocketmagpie.effects import Use
 from pocketmagpie.framing import Box, Crop, main_subject
 from pocketmagpie.presets import presets
@@ -24,7 +24,8 @@ from pocketmagpie.project import (
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
-from pocketmagpie.sound import Decibels, Mix, Placed
+from pocketmagpie.sound import Decibels, Placed
+from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
 from pocketmagpie.timing import Speed
 from pocketmagpie.transitions import Then
@@ -50,6 +51,7 @@ class Clip(State):
     pinned: bool = False
     subject: Box | None = None
     crops: dict[str, Crop] = Field(default_factory=dict)
+    grade: Grade = Field(default_factory=Grade)
     gamma: Gamma | None = None
     sound: Decibels | None = None
     clean: Decibels | None = None
@@ -101,13 +103,17 @@ class Revision(Head):
             del found["sounds"]
         if self.mix == Mix():
             del found["mix"]
-        for clip in found["clips"]:
-            if clip["sound"] is None:
-                del clip["sound"]
-            if clip["clean"] is None:
-                del clip["clean"]
-            if clip["then"] == Then().model_dump():
-                del clip["then"]
+        if self.settings.grade.is_neutral:
+            del found["settings"]["grade"]
+        for clip, shown in zip(self.clips, found["clips"], strict=True):
+            if clip.grade.is_neutral:
+                del shown["grade"]
+            if shown["sound"] is None:
+                del shown["sound"]
+            if shown["clean"] is None:
+                del shown["clean"]
+            if shown["then"] == Then().model_dump():
+                del shown["then"]
         return found
 
 
@@ -142,7 +148,8 @@ def last_revision(folder: Folder) -> Revision | None:
 
 
 def _setting_inputs(settings: ProjectSettings) -> dict[str, str]:
-    return {f"settings.{k}": str(v) for k, v in settings.model_dump().items()}
+    kept = settings.model_dump(exclude={"grade"})
+    return {f"settings.{k}": str(v) for k, v in kept.items()}
 
 
 def same_cut(old: ProjectSettings, new: ProjectSettings) -> bool:
@@ -150,6 +157,7 @@ def same_cut(old: ProjectSettings, new: ProjectSettings) -> bool:
         "exclude": {
             "vibe": True,
             "look": True,
+            "grade": True,
             "formats": True,
             "framing": True,
             "colour_match": True,

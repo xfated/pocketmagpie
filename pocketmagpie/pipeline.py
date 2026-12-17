@@ -29,7 +29,7 @@ from pocketmagpie.proxies import clips, make_proxies, proxies_step
 from pocketmagpie.render import Rendered, render, render_step
 from pocketmagpie.scan import scan, scan_step
 from pocketmagpie.song import add_song, analyse_song, song_step
-from pocketmagpie.sound import Mix
+from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import (
     Activity,
     Folder,

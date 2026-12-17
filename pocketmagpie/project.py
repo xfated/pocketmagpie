@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BeforeValidator, Field, ValidationError
 
+from pocketmagpie.colour import Grade
 from pocketmagpie.framing import Mode
 from pocketmagpie.state import (
     NAME_PATTERN,
@@ -79,6 +80,7 @@ class ProjectSettings(State):
     )
     min_rating: Stars = 1
     look: Look = Look()
+    grade: Grade = Grade()
     formats: list[str] | None = Field(default=None, min_length=1)
     framing: Framing = Framing()
     colour_match: float = Field(default=0.5, ge=0, le=1)

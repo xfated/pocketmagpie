@@ -5,6 +5,13 @@
     "deny": [
       "Bash(pmag approve *)",
       "Bash(pmag -* approve *)",
+      "Agent(general-purpose)",
+      "Agent(Explore)",
+      "Agent(Plan)",
+      "Agent(fork)",
+      "Agent(claude)",
+      "Agent(claude-code-guide)",
+      "Agent(statusline-setup)",
       "Edit",
       "Write",
       "NotebookEdit",

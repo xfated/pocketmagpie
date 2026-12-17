@@ -16,8 +16,9 @@ sections the issue names. To work on an issue, use the `pmag-task` skill.
   settings, and an entry in the editor kit. Add a UI control only for watching, commenting,
   approving or exporting.
 - Build tools, not styles: never hard-code a creative choice (section 1).
-- Claude never processes media: build that into the engine. Claude may look at sheets of
-  frames, and what it saw is saved so that it looks once.
+- Claude reads media only to understand it, through what the engine gives it: sheets of
+  frames, text and timelines. All processing is done by tools in the engine. What Claude saw
+  is saved so that it looks once.
 - Where the spec says **verify in M0**, **not verified** or **still open**, don't build on
   it until it is measured and recorded there.
 - After changing a command, run `pmag docs --for-editor`, update the affected editor skills

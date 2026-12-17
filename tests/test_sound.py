@@ -382,17 +382,27 @@ def test_the_song_level_keys_reach_their_level_at_their_time(folder, home, monke
     assert song_level(keyed, 0.2, 0.3) == pytest.approx(before, rel=0.1)
 
 
-def test_a_mix_is_kept_by_every_command_and_shown(folder, home, monkeypatch):
+def test_a_mix_is_kept_by_a_later_command(folder, home, monkeypatch):
     song_over_clip(folder, monkeypatch, duck=DUCK, song_volume=-6)
     pmag("edit", "trim", 1, "--out", "-0.05")
     shown = json.loads(CliRunner().invoke(app, ["build"]).stdout)
     assert shown["mix"] == {"song_volume": -6, "duck": DUCK}
     assert load_revision(folder).mix.song_volume == -6
+
+
+def test_the_status_shows_the_mix(folder, home, monkeypatch):
+    song_over_clip(folder, monkeypatch, duck=DUCK, song_volume=-6)
     assert pmag("status")["sounds"] == [
         "clip 2: 0 dB",
         "song level: -6 dB",
         "song ducked: threshold -30 dB, ratio 20",
     ]
+
+
+def test_an_empty_mix_is_dropped_and_a_song_level_out_of_range_is_refused(
+    folder, home, monkeypatch
+):
+    song_over_clip(folder, monkeypatch, duck=DUCK, song_volume=-6)
     pmag("build", json.dumps({"mix": {}}))
     assert "mix" not in json.loads(CliRunner().invoke(app, ["build"]).stdout)
     refused = CliRunner().invoke(

@@ -7,6 +7,8 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 
 ## Two ways in
 
+Read the chosen pitch first with `pmag pitch show <id> --json`.
+
 - **Let the app cut, then adjust.** `pmag set vibe=<vibe> length=<seconds> formats=<name>`,
   then `pmag assemble --json`. Change single clips with `pmag edit swap`, `pmag edit trim`,
   `pmag edit move`, `pmag edit speed`, `pmag edit hero` and `pmag edit crop`.
@@ -33,6 +35,7 @@ The values here are made up. Only the keys are fixed.
 
 - `in` is seconds into the clip. `until` is where the shot ends in the reel, in seconds or
   as a beat such as `8b`.
+- A shot can be `{"moment": "m7", "until": "8b"}`: it starts where the moment starts.
 - `why` says why the shot is there. The app shows it, and it helps the next change.
 - `sound` is the level in dB of the clip's own sound. Left out, the clip is silent.
 - `clean` (1 to 40, with `sound`) is the dB of noise taken out of the clip's own sound
@@ -53,8 +56,21 @@ The values here are made up. Only the keys are fixed.
 
 ## Speech and captions
 
-`pmag captions --json` gives what is said, with its time in the reel. Showing it as text needs
-an effect that draws text. If `pmag effects` has none, say it is missing.
+`pmag captions --json` gives what is said, with its time in the reel. Show it, or any title,
+name or date, with the `text` effect: `pmag effects text` lists its settings. Run `pmag fonts`
+first, because `font` must be an installed name.
+
+## Text presets
+
+Starting points for the settings of a `text` effect. Add `words`, `font`, `size` and `colour`,
+which have no default. Every value can be changed, and none is used unless you choose it.
+The times must fit inside the effect's length, or the render says how long it needs to be.
+
+- Words rising one by one: `{"piece": "word", "gap": 0.15, "in_time": 0.4, "from_y": 0.04, "ease": "power3"}`
+- A title that fades in, holds, then slides up and out: `{"in_time": 0.6, "out_time": 0.6, "from_y": 0.03, "to_y": -0.03}`
+- A line typed letter by letter: `{"piece": "letter", "gap": 0.05, "fade": false}`
+- An arched title with an outline: `{"curve": 90, "outline": 0.03, "spacing": 0.1}`
+- A caption near the bottom: `{"y": 0.85, "size": 0.04, "shadow": 0.6, "in_time": 0.2, "out_time": 0.2}`
 
 ## After building
 

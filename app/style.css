@@ -705,6 +705,13 @@ td:last-child,
   max-width: 100%;
 }
 
+#grade img {
+  border-radius: var(--radius-m);
+  display: block;
+  margin: var(--space-3) auto 0;
+  max-width: 100%;
+}
+
 #draft-work {
   min-height: 3.5rem;
 }
@@ -744,6 +751,8 @@ td:last-child,
 #timeline {
   cursor: pointer;
   position: relative;
+  touch-action: none;
+  user-select: none;
 }
 
 #timeline ol {
@@ -875,6 +884,51 @@ td:last-child,
   width: 8px;
 }
 
+#part {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  border-inline: 2px solid var(--accent);
+  inset-block: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+#moment {
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+  min-width: 8rem;
+}
+
+#words {
+  flex: 1;
+}
+
+#comments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#comments li {
+  align-items: baseline;
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+#comments .words {
+  flex: 1;
+}
+
+#comments .done .words {
+  color: var(--quiet);
+}
+
+#comments b {
+  color: var(--warn);
+  font-size: var(--text-s);
+}
+
 /* Motion */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -911,4 +965,66 @@ td:last-child,
   .steps {
     grid-template-columns: 1fr;
   }
+}
+
+/* Pitches */
+.columns {
+  align-items: flex-start;
+  display: flex;
+  gap: var(--space-4);
+  overflow-x: auto;
+}
+
+.pitch {
+  flex: 0 0 22rem;
+  width: 22rem;
+}
+
+.pitch.chosen {
+  border-color: var(--accent);
+}
+
+.storyboard {
+  list-style: none;
+  margin: var(--space-3) 0;
+  padding: 0;
+}
+
+.shot {
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+}
+
+.shot img {
+  align-self: flex-start;
+  background: var(--video-back);
+  border-radius: var(--radius-s);
+  flex: 0 0 8rem;
+  width: 8rem;
+}
+
+.shot blockquote {
+  color: var(--quiet);
+  font-style: italic;
+  margin: var(--space-1) 0;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.tag {
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  font-size: var(--text-xs);
+  padding: 0 var(--space-2);
+}
+
+.pitch h3 {
+  margin: var(--space-3) 0 var(--space-1);
 }

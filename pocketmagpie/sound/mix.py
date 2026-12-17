@@ -9,7 +9,8 @@ from pocketmagpie.assemble import Clip, Revision, begin
 from pocketmagpie.keys import expression
 from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, original
-from pocketmagpie.sound import SONG_LEVEL, Decibels, Duck, Placed, SongLevel
+from pocketmagpie.sound import Decibels, Placed
+from pocketmagpie.sound.levels import SONG_LEVEL, Duck, SongLevel
 from pocketmagpie.sound.library import read_sound, sounds
 from pocketmagpie.state import Folder, Seconds, file_hash
 from pocketmagpie.tools import run_tool
@@ -170,7 +171,7 @@ def _ducked(duck: Duck, song: str, keys: list[str], length: Seconds) -> list[str
         f"threshold={threshold:.6f}:ratio={duck.ratio:g}:makeup=1"
         f":attack={duck.attack * 1000:g}:release={duck.release * 1000:g}"
     )
-    key = f"{''.join(keys)}{_sum(len(keys))},{','.join(_to_length(length))}"
+    key = f"{''.join(keys)}{_sum(len(keys))},apad=whole_dur={length:.6f}"
     return [
         f"{key},asplit=2[key][heard]",
         f"{song}[key]sidechaincompress={squeeze}[ducked]",

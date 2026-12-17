@@ -3,12 +3,15 @@ import re
 
 import pytest
 
-from pocketmagpie import effects, transitions
+from pocketmagpie import chat, effects, transitions
 from pocketmagpie.cli import ROOT
 from pocketmagpie.edit import Added, Heard, Part, Plan
+from pocketmagpie.pitches import PitchDraft
 from pocketmagpie.song import Beats
 
 SKILLS = ROOT / "editor/.claude/skills"
+AGENTS = ROOT / "editor/.claude/agents"
+SETTINGS = ROOT / "editor/.claude/settings.json"
 BEAT_SECONDS = 0.5
 FRONT_MATTER = re.compile(r"\A---\nname: (\S+)\ndescription: (.+)\n---\n")
 
@@ -23,6 +26,47 @@ def test_each_skill_is_named_for_its_folder_and_says_when_to_use_it(folder):
     assert found, f"{folder}/SKILL.md needs front matter with name and description"
     assert found[1] == folder
     assert "Use " in found[2]
+
+
+def front_matter_keys(text: str) -> dict[str, str]:
+    block = re.match(r"\A---\n(.+?)\n---\n", text, re.DOTALL)[1]
+    return dict(re.findall(r"^(\w+):[ ]*(.*)$", block, re.MULTILINE))
+
+
+def test_the_kit_has_a_subagent():
+    assert list(AGENTS.glob("*.md"))
+
+
+@pytest.mark.parametrize(
+    "agent", sorted(AGENTS.glob("*.md")), ids=lambda path: path.stem
+)
+def test_each_subagent_keeps_the_kit_limits(agent):
+    keys = front_matter_keys(agent.read_text())
+    assert keys.get("name") == agent.stem
+    assert "Use " in keys.get("description", "")
+    assert set(keys) <= {"name", "description", "tools", "model", "maxTurns"}
+    assert {tool.strip() for tool in keys.get("tools", "").split(",")} <= {
+        "Bash",
+        "Read",
+    }
+    assert keys.get("model") == "inherit"
+    assert agent.stem in (SKILLS / "study-clips/SKILL.md").read_text()
+
+
+def test_the_session_can_start_only_the_kit_subagents():
+    tools = chat.COMMAND[chat.COMMAND.index("--tools") + 1].split(",")
+    permissions = json.loads(SETTINGS.read_text())["permissions"]
+    assert "Agent" in tools
+    assert {
+        "Agent(general-purpose)",
+        "Agent(Explore)",
+        "Agent(Plan)",
+        "Agent(fork)",
+        "Agent(claude)",
+        "Agent(claude-code-guide)",
+        "Agent(statusline-setup)",
+    } <= set(permissions["deny"])
+    assert permissions["allow"] == ["Bash(pmag *)"]
 
 
 def test_the_driver_names_every_other_skill():
@@ -43,3 +87,24 @@ def test_the_example_edit_is_one_that_build_reads():
         effects.check(use["effect"], Added.model_validate(use, context=beats).settings)
     for use in example["sounds"]:
         Heard.model_validate(use, context=beats)
+
+
+def test_the_example_pitch_is_one_that_pitch_add_reads():
+    text = (SKILLS / "pitch/SKILL.md").read_text()
+    [block] = re.findall(r"```json\n(.+?)\n```", text, re.DOTALL)
+    pitch = PitchDraft.model_validate_json(block)
+    for shot in pitch.storyboard:
+        assert all(
+            tool in effects.EFFECTS or tool in transitions.TRANSITIONS
+            for tool in shot.tools
+        )
+
+
+def test_the_text_presets_are_settings_that_text_reads(drawn):
+    text = (SKILLS / "build-edit/SKILL.md").read_text()
+    section = text.split("## Text presets")[1].split("\n## ")[0]
+    presets = [json.loads(found) for found in re.findall(r"`(\{.+?\})`", section)]
+    assert len(presets) >= 4
+    required = {"words": "Hi", "font": "Helvetica", "size": 0.1, "colour": "white"}
+    for preset in presets:
+        effects.check("text", required | preset)
