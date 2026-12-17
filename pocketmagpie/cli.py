@@ -504,7 +504,10 @@ def assemble(
         return
     for clip in cut.clips:
         times = f"{clip.in_:.2f}-{clip.out:.2f} s"
-        times += f" at {clip.speed:.3g}x" if clip.speed != 1 else ""
+        if isinstance(clip.speed, list):
+            times += " at keyed speed"
+        elif clip.speed != 1:
+            times += f" at {clip.speed:.3g}x"
         typer.echo(f"{clip.slot:3}  {clip.shot}  {times}  {clip.why}")
     typer.echo(f"Revision {cut.revision}: {len(cut.clips)} clips, {length:.1f} s.")
     if alternatives > 1:
@@ -566,7 +569,12 @@ def build(
     dB of its own sound, which drafts read from the original file. A sound is {sound,
     at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how
     it goes into the next shot: {transition, length, align, settings}, from `pmag
-    transitions`. Left out, it is a cut. The last shot can only cut or dip.
+    transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's
+    `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time
+    or beat inside the shot, so the shot slows into a moment and speeds out of it.
+    `until` still fixes the cut, and build works out `out` from the speed. A keyed
+    speed refuses `sound`. A clip's `in` can be "follow": where the shot before it
+    ended, in the same clip.
     """
     folder = active_folder()
     if edit_ is None:

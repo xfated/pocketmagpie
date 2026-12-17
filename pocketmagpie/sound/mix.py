@@ -252,6 +252,9 @@ def clip_source(
     if rate is None:
         warnings.append(f"Clip {clip.slot} has no sound of its own.")
         return Voices([])
+    if isinstance(clip.speed, list):
+        warnings.append(f"Clip {clip.slot} has keyed speed, so its sound is left out.")
+        return Voices([])
     start = begin(clip, file.video) + file.video.start
     inputs, chain = clip_voice(source, rate, start, clip.speed, span, clip.sound)
     return Voices([Voice(inputs, chain, file.id)])

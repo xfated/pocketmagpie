@@ -1,7 +1,7 @@
 from itertools import pairwise
 from typing import NamedTuple
 
-from pocketmagpie import mattes, transitions
+from pocketmagpie import mattes, timing, transitions
 from pocketmagpie.assemble import Clip
 from pocketmagpie.state import Seconds
 from pocketmagpie.transitions import CUT, Then, cut_frame, needs_overlap
@@ -73,8 +73,9 @@ def _missing_footage(
 ) -> str | None:
     if not needs_overlap(clip.then.transition):
         return None
-    past_end = clip.out + joined.after * clip.speed / fps - lengths[clip.file]
-    before_start = joined.before * after.speed / fps - after.in_
+    spare = joined.after * timing.speed_at(clip.speed, clip.length) / fps
+    past_end = clip.out + spare - lengths[clip.file]
+    before_start = joined.before * timing.speed_at(after.speed, 0) / fps - after.in_
     if past_end > SPARE_TOLERANCE_SECONDS:
         return (
             f"{past_end:.2f} s more of {clip.file} after shot {clip.slot}. Fix: use a "

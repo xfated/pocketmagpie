@@ -14,6 +14,7 @@ from pocketmagpie import effects, pipeline, render
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.colour import FROM_709, to_rgb
+from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
 from pocketmagpie.project import (
     Look,
@@ -203,7 +204,7 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     def colour(gamma=None, **look):
         settings = ProjectSettings.model_validate({"look": look}).look
         options = render._filters(
-            folder, file, SQUARE, (64, 64), 30, settings, False, 1, gamma
+            folder, file, SQUARE, (64, 64), 30, settings, False, 1, (0, 0), gamma
         )
         picture = ["-i", folder.root / "a.mp4", *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "rgb24", "-f", "rawvideo")
@@ -213,7 +214,9 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     pipeline.scan(folder)
     hdr = next(f for f in library(folder).files if f.path == "portrait_hlg.mov")
     for final, convert in ((True, to_rgb(folder, hdr)), (False, FROM_709)):
-        made = render._filters(folder, hdr, SQUARE, (64, 64), 30, Look(), final, 1)
+        made = render._filters(
+            folder, hdr, SQUARE, (64, 64), 30, Look(), final, 1, (0, 0)
+        )
         assert convert in made[-1]
 
     plain, half, full = colour(preset=None), colour(strength=0.5), colour(strength=1)
@@ -249,7 +252,7 @@ def test_own_luts_change_the_colours_as_they_say(folder, cube):
             {"look": {"preset": preset, "strength": 1}}
         )
         options = render._filters(
-            folder, file, SQUARE, (64, 64), 30, look.look, final, 1
+            folder, file, SQUARE, (64, 64), 30, look.look, final, 1, (0, 0)
         )
         picture = ["-i", folder.root / "a.mp4", *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "rgb24", "-f", "rawvideo")
@@ -292,7 +295,7 @@ def test_the_chosen_part_is_shown_or_the_whole_picture_with_bars(folder):
 
     def rows_and_columns(part, size=(64, 64)):
         plain = Look(preset=None)
-        options = render._filters(folder, wide, part, size, 30, plain, False, 1)
+        options = render._filters(folder, wide, part, size, 30, plain, False, 1, (0, 0))
         picture = ["-i", folder.root / "b.mov", *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "gray", "-f", "rawvideo")
         picture = np.frombuffer(raw, np.uint8).reshape(size[::-1])
@@ -349,7 +352,7 @@ def test_clips_with_missing_frames(folder):
         look = Look(preset=None)
         options = [
             *render._filters(
-                folder, file, (0, 0, 1, 1), (360, 640), 10, look, True, speed
+                folder, file, (0, 0, 1, 1), (360, 640), 10, look, True, speed, (0, 0)
             ),
             *("-frames:v", "6", "-c:v", "libx264"),
         ]
@@ -712,3 +715,18 @@ def test_a_format_makes_the_size_it_says_and_follows_its_own_mode(formats_folder
     assert fitted[:30].max() < 5 and fitted[-30:].max() < 5
     unstretched_height = 108 * 108 / 192
     assert shown.max() - shown.min() + 1 == pytest.approx(unstretched_height, abs=3)
+
+
+def test_a_long_filter_chain_goes_in_a_script_in_the_cache(folder):
+    file = next(f for f in library(folder).files if f.path == "a.mp4")
+    keys = [Key(at=0, value=1), Key(at=100, value=2)]
+    args = (folder, file, SQUARE, (64, 64), 30, Look(), False)
+
+    short = render._filters(*args, 1, (0, 30))
+    assert short[-2] == "-vf"
+    long = render._filters(*args, keys, (0, 2500))
+    script = Path(long[long.index("-filter_script:v") + 1])
+    assert script.is_relative_to(folder.state / "cache")
+    assert "-vf" not in long
+    assert len(script.read_text()) > 100_000
+    assert render._filters(*args, keys, (0, 2500)) == long

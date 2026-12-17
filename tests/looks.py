@@ -18,7 +18,7 @@ def look_frames(
     **settings,
 ) -> np.ndarray:
     tool = effects.EFFECTS[name]
-    on = effects.Canvas(edge, edge, FPS, 0, SECONDS, None, first, FPS)
+    on = effects.Canvas(edge, edge, FPS, 0, SECONDS, None, first, FPS, name)
     made = tool.make(on, **dict(tool.settings.model_validate(settings)))
     source = f"color={backdrop}:s={edge}x{edge}:r={FPS}:d={SECONDS}"
     command = [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", source]

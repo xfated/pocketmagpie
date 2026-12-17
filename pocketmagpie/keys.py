@@ -66,6 +66,7 @@ def _check_keys(keys: list[Key], low: float, high: float) -> None:
 class Keyed:
     low: float
     high: float
+    plain_too: bool = True
 
     def __get_pydantic_core_schema__(
         self, source: Any, handler: GetCoreSchemaHandler
@@ -73,7 +74,7 @@ class Keyed:
         def check(value: float | list[Key]) -> float | list[Key]:
             if isinstance(value, list):
                 _check_keys(value, self.low, self.high)
-            elif not self.low <= value <= self.high:
+            elif self.plain_too and not self.low <= value <= self.high:
                 raise ValueError(f"must be from {self.low:g} to {self.high:g}")
             return value
 
@@ -171,6 +172,15 @@ def _overshoots(ease: Ease) -> bool:
     return isinstance(ease, list)
 
 
+def _move(before: Key, after: Key, progress: float, low: float, high: float) -> float:
+    moved = before.value + (after.value - before.value) * _eased_value(
+        after.ease, progress
+    )
+    if _overshoots(after.ease):
+        return min(high, max(low, moved))
+    return moved
+
+
 def _segment(
     before: Key, after: Key, times: tuple[float, float], bounds: Keyed, variable: str
 ) -> str:
@@ -218,12 +228,21 @@ def _value_on_frame(
         if after.ease == "hold":
             return before.value
         progress = min(1, max(0, (now - start) / (end - start)))
-        moved = before.value + (after.value - before.value) * _eased_value(
-            after.ease, progress
-        )
-        if _overshoots(after.ease):
-            return min(bounds.high, max(bounds.low, moved))
-        return moved
+        return _move(before, after, progress, bounds.low, bounds.high)
+    return keys[-1].value
+
+
+def value_at(keys: list[Key], at: Seconds) -> float:
+    if at <= keys[0].at:
+        return keys[0].value
+    for before, after in pairwise(keys):
+        if at >= after.at:
+            continue
+        if after.ease == "hold":
+            return before.value
+        progress = (at - before.at) / (after.at - before.at)
+        low, high = sorted((before.value, after.value))
+        return _move(before, after, progress, low, high)
     return keys[-1].value
 
 
