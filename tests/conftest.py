@@ -29,7 +29,7 @@ def watch() -> None:
 
 
 def time_budget() -> int:
-    """Seconds the suite may take: a base plus a share for each command and effect."""
+    """Seconds the suite may take: a base plus a share for each top-level command, command group and effect."""
     from typer.main import get_command
 
     from pocketmagpie.cli import app
