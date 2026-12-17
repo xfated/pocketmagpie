@@ -1,3 +1,4 @@
+import hashlib
 import re
 import tempfile
 from collections import defaultdict
@@ -9,6 +10,7 @@ from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
+from pydantic import Field
 
 from pocketmagpie.scan import File
 from pocketmagpie.state import (
@@ -44,6 +46,17 @@ TINT_RATIOS = (0.922, 1.084)
 
 type Gamma = tuple[float, float, float]
 
+LUMA = np.array((0.2126, 0.7152, 0.0722))
+DISPLAY_GAMMA = 2.2
+CONTRAST_PIVOT = 0.45
+# Measured: with 33 points, 99% of colours are within about 1 level of the function. At
+# extremes, very saturated colours are up to 36 off, in drafts and finals alike. 65 points
+# halved that but took 3 s on a busy Mac.
+GRADE_LUT_POINTS = 33
+GRADE_MATHS_VERSION = (
+    1  # Raise it when grade() changes, so that old .cube files go unused.
+)
+
 
 class Tone(State):
     light: float
@@ -54,9 +67,91 @@ class Tone(State):
     blue: float | None = None
 
 
+class Grade(State):
+    exposure: float = Field(
+        default=0.0, ge=-2, le=2, description="1 doubles the light of dark parts."
+    )
+    contrast: float = Field(default=0.0, ge=-1, le=1)
+    highlights: float = Field(default=0.0, ge=-1, le=1)
+    shadows: float = Field(default=0.0, ge=-1, le=1)
+    warmth: float = Field(
+        default=0.0, ge=-1, le=1, description="White balance: above 0 is warmer."
+    )
+    tint: float = Field(
+        default=0.0, ge=-1, le=1, description="Above 0 is more magenta."
+    )
+    saturation: float = Field(
+        default=0.0, ge=-1, le=1, description="-1 is black and white."
+    )
+
+    @property
+    def is_neutral(self) -> bool:
+        return self == Grade()
+
+
+def _balanced_light(x: NDArray[Any], by: Grade) -> NDArray[Any]:
+    balance = 2 ** np.array((0.4 * by.warmth, -0.3 * by.tint, -0.4 * by.warmth))
+    balance /= LUMA @ balance
+    keep_white = np.clip((x.min(axis=-1, keepdims=True) - 0.9) / 0.1, 0, 1)
+    return np.minimum(1, x**DISPLAY_GAMMA * (balance + (1 - balance) * keep_white))
+
+
+def _exposed_picture(light: NDArray[Any], stops: float) -> NDArray[Any]:
+    gain = 2**stops
+    lit = np.clip(gain * light / (1 + (gain - 1) * light), 0, 1)
+    return lit ** (1 / DISPLAY_GAMMA)
+
+
+def _contrasted(x: NDArray[Any], by: float) -> NDArray[Any]:
+    if by < 0:
+        return CONTRAST_PIVOT + (x - CONTRAST_PIVOT) * (1 + by / 2)
+    power = 2**by
+    return np.where(
+        x < CONTRAST_PIVOT,
+        CONTRAST_PIVOT * (x / CONTRAST_PIVOT) ** power,
+        1 - (1 - CONTRAST_PIVOT) * ((1 - x) / (1 - CONTRAST_PIVOT)) ** power,
+    )
+
+
+def _toned(x: NDArray[Any], by: Grade) -> NDArray[Any]:
+    return np.asarray(
+        x + 0.948 * (by.shadows * x * (1 - x) ** 3 + by.highlights * x**3 * (1 - x))
+    )
+
+
+def _saturated(x: NDArray[Any], by: float) -> NDArray[Any]:
+    grey = (x @ LUMA)[..., None]
+    return np.asarray(grey + (x - grey) * (1 + by))
+
+
+def grade(rgb: NDArray[Any], by: Grade) -> NDArray[Any]:
+    x = _exposed_picture(_balanced_light(np.clip(rgb, 0, 1), by), by.exposure)
+    x = _toned(_contrasted(x, by.contrast), by)
+    return np.asarray(np.clip(_saturated(x, by.saturation), 0, 1))
+
+
+def grade_filter(cache: Path, clip: Grade, reel: Grade) -> str:
+    if clip.is_neutral and reel.is_neutral:
+        return ""
+    wanted = f"{GRADE_MATHS_VERSION} {GRADE_LUT_POINTS} {clip.model_dump_json()}"
+    wanted += reel.model_dump_json()
+    name = hashlib.blake2b(wanted.encode(), digest_size=12).hexdigest()
+    path = cache / f"{name}.cube"
+    if not path.exists():
+        axis = np.linspace(0, 1, GRADE_LUT_POINTS)
+        blue, green, red = np.meshgrid(axis, axis, axis, indexing="ij")
+        grid = np.stack([red, green, blue], axis=-1).reshape(-1, 3)
+        rows = grade(grade(grid, clip), reel)
+        text = f"LUT_3D_SIZE {GRADE_LUT_POINTS}\n"
+        text += "".join(f"{r:.6f} {g:.6f} {b:.6f}\n" for r, g, b in rows)
+        refuse_links(path)
+        replace_file(path, text.encode())
+    return f"format=gbrp16le,lut3d={quote(path)},"
+
+
 def measure_tone(picture: NDArray[np.uint8]) -> Tone:
     rgb = picture.reshape(-1, 3) / 255
-    light = rgb @ (0.2126, 0.7152, 0.0722)
+    light = rgb @ LUMA
     grey = rgb[(np.ptp(rgb, axis=1) < 0.12) & (light > 0.15) & (light < 0.9)]
     values = {
         "light": light.mean(),
