@@ -96,12 +96,24 @@ def create(listener: socket.socket, key: str) -> uvicorn.Server:
         _app(address(listener), key),
         ws="none",  # The guard doesn't check WebSockets.
         log_level="warning",
+        # uvicorn trusts forwarded headers from 127.0.0.1 by default, so any program here
+        # could fake them.
+        proxy_headers=False,
         timeout_graceful_shutdown=2,  # A paused video keeps its request open.
     )
     server = Server(settings)
     errors = logging.getLogger("uvicorn.error")
     errors.addFilter(lambda _: not server.should_exit)
     return server
+
+
+def _with_safety_headers(response: Response) -> Response:
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 def _app(address: str, key: str) -> Starlette:
@@ -116,7 +128,7 @@ def _app(address: str, key: str) -> Starlette:
             ours &= headers.get("origin") == f"http://{address}"
         if not ours:
             error = f"Refused. Open the app at http://{address}"
-            return JSONResponse({"error": error}, 403)
+            return _with_safety_headers(JSONResponse({"error": error}, 403))
         # A program on this Mac can send any header. It must not act as the user, for
         # example to approve what Claude asked for.
         given = headers.get("pmag-key", "")
@@ -127,12 +139,8 @@ def _app(address: str, key: str) -> Starlette:
                 "This page can only look, because `pmag app` didn't open it. Fix: use "
                 "the page that it opened, or stop it and start it again."
             )
-            return JSONResponse({"error": error}, 403)
-        response = await answer(request)
-        policy = "default-src 'self'; frame-ancestors 'none'"
-        response.headers["Content-Security-Policy"] = policy
-        response.headers["Cache-Control"] = "no-cache"
-        return response
+            return _with_safety_headers(JSONResponse({"error": error}, 403))
+        return _with_safety_headers(await answer(request))
 
     return Starlette(
         routes=[

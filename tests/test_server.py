@@ -179,11 +179,37 @@ def test_a_problem_the_user_can_fix_is_explained(address, folder):
 
 def test_the_page_is_served_and_cannot_be_framed(address, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
-    status, headers, body = ask(address, "/")
+    status, _, body = ask(address, "/")
     assert (status, b"PocketMagpie" in body) == (200, True)
-    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
-    assert headers["Cache-Control"] == "no-cache"
     assert json.loads(ask(address, "/api/folder")[2]) == {"folder": None, "recent": []}
+
+
+SAFETY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-cache",
+}
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "headers", "status"),
+    [
+        ("/api/folder", "GET", {}, 200),
+        ("/api/folder", "GET", {"Host": "evil.example"}, 403),
+        ("/api/folder/choose", "POST", "no key", 403),
+    ],
+    ids=["allowed", "bad host", "missing key"],
+)
+def test_every_answer_carries_the_safety_headers(
+    address, path, method, headers, status
+):
+    if headers == "no key":
+        headers = {"Origin": f"http://{address}"}
+    code, answer, _ = ask(address, path, method, **headers)
+    assert code == status
+    assert {name: answer[name] for name in SAFETY_HEADERS} == SAFETY_HEADERS
 
 
 def add_clip(folder, file_id="f_a"):
