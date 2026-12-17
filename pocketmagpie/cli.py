@@ -1066,8 +1066,7 @@ def chat_(
             {
                 "kit": kit,
                 "updated": updated,
-                "command": chat.full_command(),
-                "first_message": chat.FIRST_MESSAGE,
+                "command": chat.COMMAND,
             }
         )
         return

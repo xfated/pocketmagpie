@@ -2,8 +2,8 @@ import hashlib
 import json
 import os
 import shutil
-import signal
 import socket
+import sys
 from pathlib import Path
 
 from pocketmagpie import tools
@@ -13,6 +13,8 @@ from pocketmagpie.state import Folder, UserError, actor, replace_file
 KIT = Path(__file__).parents[1] / "editor"
 SHEETS = "sheets"
 INSTALLED = ".installed.json"
+FIRST_MESSAGE = "Start: greet me in one line, then follow the Start routine of the pmag-driver skill."
+# Claude Code 2.1.351 reads a prompt placed right after --tools as a tool name, so it follows "--".
 COMMAND = [
     "claude",
     "--setting-sources",
@@ -20,10 +22,9 @@ COMMAND = [
     "--strict-mcp-config",
     "--tools",
     "Bash,Read,Skill",
+    "--",
+    FIRST_MESSAGE,
 ]
-# Claude Code 2.1.351 reads a prompt placed right after --tools as a tool name, so it follows "--".
-SEPARATOR = "--"
-FIRST_MESSAGE = "Start: greet me in one line, then follow the Start routine of the pmag-driver skill."
 TRUST_NOTE = (
     "Claude Code asks once whether to trust this folder. Every pmag command is "
     "refused until you say yes."
@@ -91,32 +92,12 @@ def refuse_claude() -> None:
         )
 
 
-def full_command() -> list[str]:
-    return [*COMMAND, SEPARATOR, FIRST_MESSAGE]
-
-
 def port_in_use(port: int) -> bool:
     try:
-        socket.create_connection(("127.0.0.1", port)).close()
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
     except OSError:
         return False
     return True
-
-
-def _start_app(port: int) -> tools.Detached | None:
-    if port_in_use(port):
-        print(f"The app may already be running at http://127.0.0.1:{port}.", flush=True)
-        return None
-    return tools.Detached(["pmag", "app", "--port", str(port)])
-
-
-def _run_claude() -> int:
-    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
-    try:
-        env = dict(os.environ) | {"PMAG_ACTOR": "claude"}
-        return tools.run_attached(full_command(), installed_kit(), env)
-    finally:
-        signal.signal(signal.SIGINT, before)
 
 
 def start(port: int) -> int:
@@ -126,9 +107,16 @@ def start(port: int) -> int:
             "https://claude.com/claude-code"
         )
     print(TRUST_NOTE, flush=True)
-    app = _start_app(port)
+    app = None
+    if port_in_use(port):
+        print(f"The app may already be running at http://127.0.0.1:{port}.", flush=True)
+    else:
+        app = tools.Detached(
+            [sys.executable, "-m", "pocketmagpie", "app", "--port", str(port)]
+        )
     try:
-        return _run_claude()
+        env = dict(os.environ) | {"PMAG_ACTOR": "claude"}
+        return tools.run_attached(COMMAND, installed_kit(), env)
     finally:
         if app:
             app.stop()

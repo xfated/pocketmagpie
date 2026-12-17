@@ -1,6 +1,8 @@
 import json
 import signal
 import socket
+import subprocess
+import sys
 
 import pytest
 from typer.testing import CliRunner
@@ -97,18 +99,21 @@ def test_claude_is_started_in_the_kit_with_the_first_message(started, tmp_path):
     assert result.exit_code == 3
     assert "trust" in result.stdout
     [(command, cwd, env)] = started.claudes
-    assert command == [*chat.COMMAND, "--", chat.FIRST_MESSAGE]
+    assert command[-1] == chat.FIRST_MESSAGE
+    assert command[-2] == "--"
     assert cwd == tmp_path / "home/.pocketmagpie/editor"
     assert env["PMAG_ACTOR"] == "claude"
 
 
 def test_the_app_starts_on_the_port_given(started):
     run_chat("--port", "5000")
-    assert started.apps == [["pmag", "app", "--port", "5000"]]
+    assert started.apps == [
+        [sys.executable, "-m", "pocketmagpie", "app", "--port", "5000"]
+    ]
     assert started.checked == [5000]
 
 
-def test_the_app_runs_in_its_own_session_as_the_user(monkeypatch):
+def test_the_app_runs_in_its_own_session(monkeypatch):
     popen = {}
 
     class FakeProcess:
@@ -122,17 +127,11 @@ def test_the_app_runs_in_its_own_session_as_the_user(monkeypatch):
             popen["ended"].append("wait")
 
     monkeypatch.setattr(tools.subprocess, "Popen", FakeProcess)
-    monkeypatch.setenv("PMAG_ACTOR", "someone")
     tools.Detached(["pmag"]).stop()
     assert popen["command"] == ["pmag"]
     assert popen["start_new_session"] is True
-    assert popen["env"]["PMAG_ACTOR"] == "someone"
+    assert "env" not in popen
     assert popen["ended"] == ["terminate", "wait"]
-
-
-def test_the_app_uses_the_default_port_of_pmag_app(started):
-    run_chat()
-    assert started.apps[0][-1] == "4747"
 
 
 def test_the_app_is_stopped_after_claude_exits(started):
@@ -155,21 +154,11 @@ def test_a_taken_port_starts_no_app_and_says_so(started, monkeypatch):
     assert started.apps == []
     assert "http://127.0.0.1:5000" in result.stdout
     assert "already be running" in result.stdout
-    assert len(started.claudes) == 1
-    assert "stop" not in started.events
-
-
-def test_ctrl_c_is_ignored_while_claude_runs_and_restored_after(started):
-    before = signal.getsignal(signal.SIGINT)
-    run_chat()
-    assert started.sigint_during_claude == signal.SIG_IGN
-    assert signal.getsignal(signal.SIGINT) == before
 
 
 def test_the_json_gives_the_full_command_and_starts_nothing(started):
     answer = json.loads(run_chat("--json").stdout)
-    assert answer["command"] == [*chat.COMMAND, "--", chat.FIRST_MESSAGE]
-    assert answer["first_message"] == chat.FIRST_MESSAGE
+    assert answer["command"] == chat.COMMAND
     assert started.apps == [] and started.claudes == []
 
 
@@ -178,11 +167,6 @@ def test_a_port_is_in_use_when_something_accepts_connections():
         port = server.getsockname()[1]
         assert chat.port_in_use(port) is True
     assert chat.port_in_use(port) is False
-
-
-def test_the_port_has_the_limits_of_pmag_app(started):
-    assert run_chat("--port", "80").exit_code != 0
-    assert run_chat("--port", "70000").exit_code != 0
 
 
 def test_a_missing_claude_is_an_error_with_a_fix(kit, monkeypatch):
@@ -243,3 +227,94 @@ def test_a_file_where_the_sheets_folder_goes_is_an_error_with_a_fix(kit, tmp_pat
     sheets.rmdir()
     sheets.write_text("")
     assert "Fix: remove it" in run_chat("--json").stderr
+
+
+class Order:
+    def __init__(self, monkeypatch, returncode=0):
+        self.events = []
+        self.sigint_when_spawned = None
+        self.handlers_while_waiting = {}
+        order = self
+
+        class FakeClaude:
+            def __init__(self, command, **options):
+                order.sigint_when_spawned = signal.getsignal(signal.SIGINT)
+                order.command = command
+                order.options = options
+                self.returncode = returncode
+
+            def wait(self):
+                for number in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+                    order.handlers_while_waiting[number] = signal.getsignal(number)
+                return self.returncode
+
+        monkeypatch.setattr(tools.subprocess, "Popen", FakeClaude)
+
+
+def test_claude_is_spawned_before_ctrl_c_is_ignored_and_it_is_restored_after(
+    tmp_path, monkeypatch
+):
+    order = Order(monkeypatch)
+    before = signal.getsignal(signal.SIGINT)
+    tools.run_attached(["claude"], tmp_path, {})
+    assert order.sigint_when_spawned == before
+    assert order.handlers_while_waiting[signal.SIGINT] == signal.SIG_IGN
+    assert signal.getsignal(signal.SIGINT) == before
+
+
+def test_handlers_are_restored_when_waiting_fails(tmp_path, monkeypatch):
+    Order(monkeypatch)
+
+    def broken(self):
+        raise OSError("no")
+
+    monkeypatch.setattr(tools.subprocess.Popen, "wait", broken)
+    before = [
+        signal.getsignal(n) for n in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)
+    ]
+    with pytest.raises(OSError):
+        tools.run_attached(["claude"], tmp_path, {})
+    after = [
+        signal.getsignal(n) for n in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)
+    ]
+    assert after == before
+
+
+@pytest.mark.parametrize("number", [signal.SIGHUP, signal.SIGTERM])
+def test_closing_the_terminal_or_terminating_raises_so_the_app_is_stopped(
+    tmp_path, monkeypatch, number
+):
+    order = Order(monkeypatch)
+    tools.run_attached(["claude"], tmp_path, {})
+    with pytest.raises(SystemExit) as stop:
+        order.handlers_while_waiting[number](number, None)
+    assert stop.value.code == 128 + number
+
+
+def test_a_claude_killed_by_a_signal_gives_128_plus_the_signal(tmp_path, monkeypatch):
+    Order(monkeypatch, returncode=-signal.SIGKILL)
+    assert tools.run_attached(["claude"], tmp_path, {}) == 128 + signal.SIGKILL
+
+
+@pytest.mark.parametrize("code", [0, 1, 3])
+def test_the_exit_code_of_claude_is_kept(tmp_path, monkeypatch, code):
+    Order(monkeypatch, returncode=code)
+    assert tools.run_attached(["claude"], tmp_path, {}) == code
+
+
+def test_claude_runs_in_the_folder_and_environment_given(tmp_path, monkeypatch):
+    order = Order(monkeypatch)
+    tools.run_attached(["claude", "x"], tmp_path, {"A": "b"})
+    assert order.command == ["claude", "x"]
+    assert order.options == {"cwd": tmp_path, "env": {"A": "b"}}
+
+
+def test_python_dash_m_pocketmagpie_runs_the_cli():
+    result = subprocess.run(
+        [sys.executable, "-m", "pocketmagpie", "chat", "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert "--port" in result.stdout

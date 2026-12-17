@@ -1,14 +1,15 @@
 """Files may come from other people, so every call goes through `run_tool`, which limits what a tool can reach."""
 
-import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
 from collections.abc import Sequence
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Literal
+from types import FrameType
+from typing import Any, Literal
 
 from pocketmagpie.state import UserError
 
@@ -152,14 +153,30 @@ def open_in_chrome(url: str) -> None:
 
 class Detached:
     def __init__(self, command: list[str]) -> None:
-        self._process = subprocess.Popen(
-            command, env=dict(os.environ), start_new_session=True
-        )
+        self._process = subprocess.Popen(command, start_new_session=True)
 
     def stop(self) -> None:
         self._process.terminate()
         self._process.wait()
 
 
+def _exit_on(number: int, frame: FrameType | None) -> None:
+    raise SystemExit(128 + number)
+
+
 def run_attached(command: list[str], cwd: Path, env: dict[str, str]) -> int:
-    return subprocess.run(command, cwd=cwd, env=env, check=False).returncode
+    process = subprocess.Popen(command, cwd=cwd, env=env)
+    handlers: dict[signal.Signals, Any] = {
+        signal.SIGINT: signal.SIG_IGN,
+        signal.SIGHUP: _exit_on,
+        signal.SIGTERM: _exit_on,
+    }
+    before = {
+        number: signal.signal(number, handler) for number, handler in handlers.items()
+    }
+    try:
+        code = process.wait()
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+    return 128 - code if code < 0 else code
