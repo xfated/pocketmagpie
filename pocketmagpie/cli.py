@@ -13,7 +13,7 @@ from typing import Annotated, Any
 import typer
 from typer.core import TyperGroup
 
-from pocketmagpie import colour, edit, pipeline
+from pocketmagpie import colour, edit, effects, pipeline
 from pocketmagpie import outings as grouping
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
@@ -645,6 +645,39 @@ def build(
         return
     done = "It would be" if dry_run else f"Revision {built.revision}:"
     typer.echo(f"{done} {built.clips} clips, {built.length:.1f} s.")
+
+
+@app.command("effects")
+def effects_(
+    name: Annotated[str | None, typer.Argument(help="Show its settings.")] = None,
+    as_json: Json = False,
+) -> None:
+    """List the effects that `build` can add, or the settings of one."""
+    if name is None:
+        shown: dict[str, Any] = {
+            "effects": {
+                each: found.description for each, found in effects.EFFECTS.items()
+            }
+        }
+        lines = [f"{each}: {text}" for each, text in shown["effects"].items()]
+    else:
+        found = effects.find(name)
+        schema = found.settings.model_json_schema()
+        shown = {
+            "effect": name,
+            "description": found.description,
+            "settings": schema.get("properties", {}),
+            "required": schema.get("required", []),
+        }
+        lines = [f"{name}: {found.description}"]
+        lines += [
+            f"  {each}: {json.dumps(facts)}"
+            for each, facts in shown["settings"].items()
+        ]
+    if as_json:
+        _print_json(shown)
+    else:
+        typer.echo("\n".join(lines))
 
 
 def _edited(

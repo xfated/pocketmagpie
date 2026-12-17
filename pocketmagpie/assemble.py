@@ -13,6 +13,7 @@ from pydantic import AwareDatetime, Field
 
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.colour import Gamma, match, middle
+from pocketmagpie.effects import Use
 from pocketmagpie.framing import Box, Crop, main_subject
 from pocketmagpie.outings import (
     Outing,
@@ -90,6 +91,7 @@ class Revision(Head):
     actor: str | None = None
     settings: OutingSettings
     clips: list[Clip]
+    effects: list[Use] = Field(default_factory=list)
 
 
 def _edits(folder: Folder, outing: Outing) -> Path:
@@ -184,9 +186,10 @@ def add_revision(
     clips: list[Clip],
     alternative: Letter = "a",
     current: bool = True,
+    effects: list[Use] | None = None,
 ) -> Revision:
-    """Save a cut after the old one, if it or the settings are different, and make it
-    the current one."""
+    """Save a cut after the old one, if it, its effects or the settings are different,
+    and make it the current one. Without effects, it keeps those of the old one."""
     settings = outing_settings(folder, outing)
     clips = [clip.model_copy(update={"slot": n}) for n, clip in enumerate(clips, 1)]
     # A change of the look, for example, works without the shots.
@@ -200,7 +203,9 @@ def add_revision(
             clip.gamma = (
                 match(mine, goal, settings.colour_match) if mine and goal else None
             )
-    if old and (old.clips, old.settings) == (clips, settings):
+    if effects is None:
+        effects = old.effects if old else []
+    if old and (old.clips, old.settings, old.effects) == (clips, settings, effects):
         return old
     alternative = old.alternative if old else alternative
     new = Revision(
@@ -211,6 +216,7 @@ def add_revision(
         actor=actor(),
         settings=settings,
         clips=clips,
+        effects=effects,
     )
     note_edit(folder, outing, new, command)
     new.save(revision_path(folder, outing, new))

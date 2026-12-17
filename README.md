@@ -164,7 +164,7 @@ Every feature has a command, and Claude and you use the same ones. The app has c
 | Frame sheets | Stills of one clip or a part of it, each with its time, plus what was measured in each second | Clip, part, how many |
 | Clip notes | Keeps what Claude saw in each clip, once, until the clip changes. Refuses places, coordinates and line breaks | The words |
 | Pitches (*MVP*) | Checks and keeps each idea with its storyboard, and adds the stills (section 3.11) | Everything creative |
-| Effects (*MVP*) | One building block each (section 3.10). Text comes first | Which, where and how |
+| Effects | One building block each (section 3.10): a fade so far; *MVP:* text | Which, where and how |
 | Comments (*MVP*) | Keeps your comments with their moment and revision (section 3.11) | The words |
 | Tool requests (*MVP*) | Keeps a list of the tools that Claude missed | What is needed and why |
 | Outings | Groups files by time gap into `outings.json` | Gap length, labels, merge, split, move a file between outings |
@@ -332,6 +332,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag set-folder [key=value …]` | The same for the folder, such as `clock_offsets.<camera>=-1 colour_profiles.<camera>=dlog presets.defaults.formats=square` |
 | `pmag save-vibe <outing> <name>` | Keep the pacing, weights, look and fade of an outing as a vibe for every folder |
 | `pmag build <outing> ['<json>'] [--dry-run]` | Make exactly the edit that is given (section 3.4). Without JSON, print the current edit in the same form, in full |
+| `pmag effects [<name>]` | List the effects that `build` can add, or the settings of one |
 | `pmag assemble <outing> [--alternatives 3]` | Build the cut from settings. With `--alternatives`, also the others, to choose from with `edit pick` |
 | `pmag edit <command> <outing> …` | Edit commands (section 3.4) |
 | `pmag review-pack <outing>` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |
@@ -345,7 +346,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag chat` | Start an editor session (section 4.4) |
 | `pmag app [--port 4747]` | Start the UI |
 
-**To come with the MVP** (names may change): `pitch`, `build`, `effects`, `fonts`, `edit grade`, `luts` and `comments`.
+**To come with the MVP** (names may change): `pitch`, `fonts`, `edit grade`, `luts` and `comments`.
 
 The command is `pmag` (short for PocketMagpie); `pocketmagpie` works too.
 
@@ -477,11 +478,21 @@ Each one is defined as a transition table in code. Any move that is not in the t
 
 Each machine's table drives its tests: one test per allowed move, and one per forbidden move (for example, Claude approving a request, or redo with no child).
 
-### 3.10 The edit and its effects (MVP)
+### 3.10 The edit and its effects
 
 **An edit** is a revision with a list of clips and a list of effects. Claude can write all of it at once, or change one part. Cuts are given as times or as beats, and the app puts them on exact frames. Cutting on the beat is a choice, not a rule.
 
 **An effect** is a function with one job: video in, settings, video out. It has a name, a one-line description and checked settings. `pmag effects` lists them all, so Claude knows what it can use. Adding one means adding one function, without changing the renderer. Drafts and finals use the same code, so they differ only in size and quality. Effects are drawn into each shot after its look (section 8.7), with their times counted in the reel. So a title can cross a cut, and a change remakes only the shots under it.
+
+Effects are part of the edit that `pmag build` takes:
+
+```json
+{"effects": [{"effect": "fade", "from": "8b", "to": 6.5, "settings": {"way": "out"}}]}
+```
+
+- `from` and `to` are times in the reel, as `until`: left out, its start and end. `build` without `clips` or without `effects` keeps the ones that there are, and `[]` removes the effects.
+- Every other command keeps the effects, at the same times, so they don't move with a shot. One that starts after the end of a shortened reel is left out of the video, with a warning. The edit that `pmag build` prints caps `to` at the end of the reel and leaves out an effect that starts after it, so building it again can change a cut-short effect.
+- An effect is added to each shot under it while that shot is made, so nothing is encoded twice, and only those shots are made again when it changes.
 
 **Text** is the first new effect. Its settings are the words, font, size, colour, position and angle, a curve, a shadow or outline, when each piece appears and leaves, and how it moves, fades, scales or blurs. A piece is a line, a word or a letter. **Presets** are named sets of these settings, such as words that rise one by one. Claude can start from one and change any value in it.
 
@@ -826,7 +837,7 @@ Next to `shots`, `shots.json` has the subjects of each second of each file, beca
 }
 ```
 
-The outing isn't named, so that renaming it leaves its revisions alone. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why`, `pinned`, `subject`, `crops` and `gamma` (section 8.7) are written for each clip. A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `grade`, `note`, `formats` and `effects` come with the tasks that use them.
+The outing isn't named, so that renaming it leaves its revisions alone. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why`, `pinned`, `subject`, `crops` and `gamma` (section 8.7) are written for each clip, and the effects with their settings and times (section 3.10). A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `grade`, `note` and `formats` come with the tasks that use them.
 
 Times follow section 8.3. Crops are fractions of the source frame. `crops` has only yours; the rest follows from `subject` when the reel is rendered. `null` means automatic.
 

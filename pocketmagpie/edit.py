@@ -3,13 +3,14 @@
 import json
 import re
 from collections.abc import Callable
-from itertools import pairwise
+from itertools import accumulate, pairwise
 from pathlib import Path
 from statistics import median
 from typing import Any
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, field_validator
 
+from pocketmagpie import effects
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     LETTERS,
@@ -60,10 +61,31 @@ class Part(State):
     crops: dict[str, Crop] = Field(default_factory=dict)
 
 
+class Added(State):
+    """An effect of an edit that is given in full."""
+
+    effect: str
+    from_: Time | None = Field(default=None, alias="from")  # Or the reel's start.
+    to: Time | None = None  # Or its end.
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("effect")
+    @classmethod
+    def _known(cls, name: str) -> str:
+        try:
+            effects.find(name)
+        except UserError as error:
+            raise ValueError(str(error)) from None
+        return name
+
+
 class Plan(State):
+    """What `build` takes. Without clips or effects, the current ones stay."""
+
     song_start: float | None = Field(default=None, ge=0, strict=True)  # Or as is.
-    # Each is a `Part`, checked on its own so that all wrong ones are named.
-    clips: list[Any] = Field(min_length=1)
+    # Each is a `Part` or an `Added`, checked on its own so that all wrong ones are named.
+    clips: list[Any] | None = Field(default=None, min_length=1)
+    effects: list[Any] | None = None
 
 
 class Built(State):
@@ -71,6 +93,7 @@ class Built(State):
     revision: int | None  # None for a dry run.
     clips: int
     length: float
+    effects: int
     cuts: list[float]  # Seconds in the reel.
     bars: list[int]  # The beat numbers where the reel's bars start.
 
@@ -102,8 +125,22 @@ def show(folder: Folder, outing: Outing) -> dict[str, Any]:
             )
         )
     given = [part.model_dump(exclude_defaults=True, context=beats) for part in parts]
-    plan = Plan(song_start=start, clips=given)
-    return plan.model_dump()
+    added = []
+    for use in cut.effects:
+        if round(use.from_ * fps) >= round(total * fps):  # Not shown, as when rendered.
+            continue
+        defaults = effects.find(use.effect).settings.model_validate(use.settings)
+        facts: dict[str, Any] = {"effect": use.effect}
+        if use.from_:
+            facts["from"] = use.from_
+        facts["to"] = min(use.to, round(total, 6))  # A trim can leave it past the end.
+        facts["settings"] = defaults.model_dump(mode="json", exclude_defaults=True)
+        added.append(
+            Added.model_validate(facts).model_dump(exclude_defaults=True, context=beats)
+        )
+    return Plan(song_start=start, clips=given, effects=added or None).model_dump(
+        exclude_none=True
+    )
 
 
 def build(folder: Folder, outing: Outing, text: str, dry_run: bool) -> Built:
@@ -116,8 +153,21 @@ def build(folder: Folder, outing: Outing, text: str, dry_run: bool) -> Built:
         settings = outing_settings(folder, outing)
         plan, beats = _plan(text, settings.song.start, song, fps)
         start = settings.song.start if plan.song_start is None else plan.song_start
-        clips, cuts = _clips(folder, outing, plan, beats)
-        length = cuts[-1]
+        old = last_revision(folder, outing)
+        problems: list[str] = []
+        if plan.clips is not None:
+            clips, cuts = _clips(folder, outing, plan, beats, problems)
+        elif old:
+            clips = old.clips
+            cuts = [round(t, 6) for t in accumulate(clip.length for clip in clips)]
+        else:
+            raise UserError("There is no edit yet. Fix: give the clips too")
+        length = cuts[-1] if cuts else 0
+        # With a wrong shot the reel's end isn't known, so effects are not held to it.
+        end = length if not problems else 86400  # The most that a time can be.
+        added = None if plan.effects is None else _effects(plan, end, beats, problems)
+        if problems:
+            raise UserError("; ".join(problems))
         if length < 1:
             raise UserError("The reel would be shorter than a second.")
         if _outlasts_song(folder, outing, clips, start):
@@ -125,7 +175,6 @@ def build(folder: Folder, outing: Outing, text: str, dry_run: bool) -> Built:
                 f"The reel is {length:.2f} s from {start:g} s, but the song ends at "
                 f"{song.duration:.2f} s. Fix: make it shorter, or start earlier"
             )
-        old = last_revision(folder, outing)
         counted = Beats.counted(song, start)
         bars = [
             number
@@ -137,16 +186,19 @@ def build(folder: Folder, outing: Outing, text: str, dry_run: bool) -> Built:
             revision=None,
             clips=len(clips),
             length=length,
+            effects=len(added if added is not None else old.effects if old else []),
             cuts=cuts,
             bars=bars,
         )
         if dry_run:
             return built
-        changes = {"song": {"start": start}, "length": length}
+        changes: dict[str, Any] = {"song": {"start": start}}
+        if plan.clips is not None:
+            changes["length"] = length
         change_settings(folder, outing, changes)
 
         def work() -> tuple[Revision, list[Path]]:
-            new = add_revision(folder, outing, old, "build", clips)
+            new = add_revision(folder, outing, old, "build", clips, effects=added)
             head = step.stamps.parent / "edits/head.json"
             return new, [head, revision_path(folder, outing, new)]
 
@@ -183,8 +235,39 @@ def _wrong(error: ValidationError, place: list[Any]) -> list[str]:
     return found
 
 
+def _effects(
+    plan: Plan, length: float, beats: Beats, problems: list[str]
+) -> list[effects.Use]:
+    """The effects of this plan, as they are saved. All problems at once."""
+    found = []
+    for number, given in enumerate(plan.effects or [], 1):
+        label = f"effect {number}"
+        place = [label]
+        try:
+            each = Added.model_validate(given, context=beats)
+            place.append(each.effect)
+            settings = effects.check(each.effect, each.settings)
+        except ValidationError as error:
+            problems += _wrong(error, place)
+            continue
+        # Whole frames, as the cuts are.
+        first = 0 if each.from_ is None else round(each.from_ * beats.fps)
+        last = round((length if each.to is None else each.to) * beats.fps)
+        if not 0 <= first < last:
+            problems.append(f"{label}: {each.effect}: to must be after from")
+        elif last > round(length * beats.fps):
+            problems.append(f"{label}: {each.effect}: the reel ends at {length:.2f} s")
+        else:
+            times = {
+                "from": round(first / beats.fps, 6),
+                "to": round(last / beats.fps, 6),
+            }
+            found.append(effects.Use(effect=each.effect, settings=settings, **times))
+    return found
+
+
 def _clips(
-    folder: Folder, outing: Outing, plan: Plan, beats: Beats
+    folder: Folder, outing: Outing, plan: Plan, beats: Beats, problems: list[str]
 ) -> tuple[list[Clip], list[float]]:
     """The clips of this plan, with every cut on a frame. All problems at once."""
     fps = beats.fps
@@ -194,9 +277,8 @@ def _clips(
     formats = presets(folder)
     clips: list[Clip] = []
     cuts: list[float] = []
-    problems = []
     last = 0.0
-    for number, each in enumerate(plan.clips, 1):
+    for number, each in enumerate(plan.clips or [], 1):
         label = f"Shot {number}"
         try:
             part = Part.model_validate(each, context=beats)
@@ -244,8 +326,6 @@ def _clips(
                 )
         cuts.append(cut)
         last = max(last, cut)
-    if problems:
-        raise UserError("; ".join(problems))
     return clips, cuts
 
 
