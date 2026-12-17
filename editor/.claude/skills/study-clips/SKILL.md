@@ -31,9 +31,11 @@ When many clips have no note:
 1. Split them into batches of a few clips each.
 2. Start one `clip-reader` per batch, all in one turn so they run side by side. Give each the
    look-for list and its clip names. Pass `model` only when the user picked a cheaper model.
+   Each reader reads the brief with `pmag brief --json` and saves a note and its timed moments
+   for every clip (see "What a moment says").
 3. Start no other kind of subagent.
-4. Wait for every report, then run `pmag notes list --json` and check the shortlist up close
-   yourself (step 5 above).
+4. Wait for every report, then run `pmag notes list --json` and `pmag moments list --json`
+   and check the shortlist up close yourself (step 5 above).
 
 ## What a note says
 
