@@ -26,6 +26,7 @@ def pinned(monkeypatch, files, revision="abc"):
 
 
 def test_the_model_cannot_be_fetched_before_it_is_pinned(mac, tmp_path, monkeypatch):
+    pinned(monkeypatch, {}, revision=None)
     calls = []
     with pytest.raises(UserError, match="isn't pinned yet"):
         eyes.fetch_model(
@@ -60,7 +61,7 @@ def test_a_fetched_model_is_checked_against_the_pinned_hashes(
     assert eyes.pinned()
     assert eyes.fetch_model(Config(watch_model=model), engine) is None
     [(sync, first), (fetch, second)] = commands
-    assert sync[1:4] == ["sync", "--script", "--locked"]
+    assert sync[1:4] == ["sync", "--locked", "--script"]
     assert fetch[1:4] == ["run", "--script", "--locked"]
     for options in (first, second):
         assert options["online"] is True
@@ -85,6 +86,7 @@ def test_fetch_without_an_argument_skips_a_model_that_is_not_pinned(mac, monkeyp
     from pocketmagpie import models
 
     monkeypatch.setattr(models, "beat_model", lambda: Path("/x"))
+    pinned(monkeypatch, {}, revision=None)
     result = CliRunner().invoke(app, ["models", "fetch"])
     assert result.exit_code == 0
     assert "Skipped the video model: it isn't pinned yet." in result.stdout

@@ -187,7 +187,7 @@ def fetch_model(settings: Config, run: Callable[..., None] = run_program) -> Non
         env = _environment(offline=False)
         common = {"env": env, "cwd": scratch, "online": True}
         run(
-            [uv, "sync", "--script", "--locked", ENGINE],
+            [uv, "sync", "--locked", "--script", ENGINE],
             timeout=SETUP_SECONDS,
             what="video model setup",
             failure="could not be installed",
