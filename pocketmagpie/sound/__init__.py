@@ -12,9 +12,8 @@ SOUND_NAME = name_rule("a-z0-9_")
 LOUDEST_DECIBELS = 24
 QUIETEST_DECIBELS = -100
 LONGEST_SECONDS = 3600
-SONG_LOUDEST_DECIBELS = 6
-SONG_QUIETEST_DECIBELS = -60
-SONG_LEVEL = Keyed(SONG_QUIETEST_DECIBELS, SONG_LOUDEST_DECIBELS)
+SONG_LEVEL = Keyed(-60, 6)
+SongLevel = Annotated[Annotated[float, Field(strict=True)] | list[Key], SONG_LEVEL]
 
 
 class Placed(State):
@@ -34,7 +33,5 @@ class Duck(State):
 
 
 class Mix(State):
-    song_volume: Annotated[
-        Annotated[float, Field(strict=True)] | list[Key], SONG_LEVEL
-    ] = 0
+    song_volume: SongLevel = 0
     duck: Duck | None = None

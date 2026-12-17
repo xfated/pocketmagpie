@@ -12,6 +12,7 @@ from pocketmagpie import edit, render
 from pocketmagpie.analyse import Scores, Shot, Shots, load_shots
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
+from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_step
@@ -329,7 +330,7 @@ def song_level(video: str, start: float, end: float) -> float:
     return float(2 * abs(np.sum(heard * np.exp(-1j * angle))) / len(heard))
 
 
-def song_over_clip(folder, monkeypatch, **mix):
+def song_over_clip(folder, monkeypatch, first_sounds=False, **mix):
     build_two_shots(folder, monkeypatch)
     sine_song(folder)
     pmag("set", "song.fade_out=0")
@@ -337,6 +338,11 @@ def song_over_clip(folder, monkeypatch, **mix):
         {"clip": "c001", "in": 1, "until": 0.5},
         {"clip": "c002", "in": 0.5, "until": 1.1, "sound": 0},
     ]
+    if first_sounds:
+        clips = [
+            {"clip": "c002", "in": 0.5, "until": 0.5, "sound": 0},
+            {"clip": "c001", "in": 1, "until": 1.1},
+        ]
     pmag("build", json.dumps({"clips": clips, "mix": mix} if mix else {"clips": clips}))
     return pmag("render", "--draft")["files"][0]
 
@@ -356,6 +362,16 @@ def test_the_song_is_ducked_only_while_a_shot_with_sound_plays(
         song_level(plain, 0.05, 0.4), rel=0.1
     )
     assert song_level(ducked, 0.8, 1.05) < 0.5 * song_level(ducked, 0.05, 0.4)
+
+
+def test_the_song_keeps_playing_after_the_last_shot_with_sound(
+    folder, home, monkeypatch
+):
+    plain = song_over_clip(folder, monkeypatch, first_sounds=True)
+    ducked = song_over_clip(folder, monkeypatch, first_sounds=True, duck=DUCK)
+    assert song_level(ducked, 0.8, 1.05) == pytest.approx(
+        song_level(plain, 0.8, 1.05), rel=0.1
+    )
 
 
 def test_the_song_level_keys_reach_their_level_at_their_time(folder, home, monkeypatch):
@@ -411,3 +427,35 @@ def test_clean_takes_noise_out_of_the_sound_of_a_shot(tmp_path):
         return float(np.sqrt(np.mean(np.frombuffer(raw, np.float32)[44100:] ** 2)))
 
     assert level(20) < level(None) / 5
+
+
+def test_clean_keeps_the_sound_at_its_time(tmp_path):
+    source = tmp_path / "beep.wav"
+    beep = "aevalsrc='if(between(t,0.5,0.6),sin(2*PI*1000*t),0)':s=44100:d=2"
+    ffmpeg("-f", "lavfi", "-i", beep, source)
+
+    def heard_at(clean):
+        inputs, chain = mix.clip_voice(source, 44100, 0, 1, (0, 1.5), 0, clean)
+        raw = run_tool(
+            "ffmpeg",
+            *inputs,
+            *("-filter_complex", f"[0:a]{','.join(chain)}[out]"),
+            *("-map", "[out]", "-ac", "1", "-f", "f32le"),
+        )
+        energy = np.frombuffer(raw, np.float32).astype(np.float64) ** 2
+        return np.sum(energy * np.arange(len(energy))) / np.sum(energy) / 44100
+
+    assert heard_at(12) == pytest.approx(heard_at(None), abs=0.002)
+
+
+def test_a_song_level_key_holds_the_level_until_its_time(tmp_path):
+    ffmpeg("-f", "lavfi", "-i", "sine=f=220:d=1:r=8000", tmp_path / "song.wav")
+    keys = [Key(at=0, value=0), Key(at=0.5, value=-60, ease="hold")]
+    chain = ",".join(mix._song_level(keys, 10))
+    raw = run_tool(
+        "ffmpeg",
+        *("-i", tmp_path / "song.wav", "-af", chain, "-ac", "1", "-f", "f32le"),
+    )
+    heard = np.frombuffer(raw, np.float32)
+    assert np.abs(heard[int(0.46 * 8000) : int(0.49 * 8000)]).max() > 0.1
+    assert np.abs(heard[int(0.52 * 8000) :]).max() < 0.01

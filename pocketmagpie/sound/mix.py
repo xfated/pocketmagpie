@@ -6,10 +6,10 @@ from typing import NamedTuple
 import numpy as np
 
 from pocketmagpie.assemble import Clip, Revision, begin
-from pocketmagpie.keys import Key, expression
+from pocketmagpie.keys import expression
 from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, original
-from pocketmagpie.sound import SONG_LEVEL, Decibels, Duck, Placed
+from pocketmagpie.sound import SONG_LEVEL, Decibels, Duck, Placed, SongLevel
 from pocketmagpie.sound.library import read_sound, sounds
 from pocketmagpie.state import Folder, Seconds, file_hash
 from pocketmagpie.tools import run_tool
@@ -19,18 +19,23 @@ PEAK_LIMIT_DECIBELS = -1.5
 TAIL_FADE_SECONDS = 0.05
 CLIP_SLACK_SECONDS = 0.5
 LEVEL_STEP_SAMPLES = 512
+CLEAN_DELAY_SECONDS = 0.025
 
 
 class Voice(NamedTuple):
     inputs: list[str | Path]
     chain: list[str]
     hash: str
-    keys_duck: bool = False
 
 
 class Voices(NamedTuple):
     each: list[Voice]
     duck: Duck | None = None
+    keys: tuple[Voice, ...] = ()
+
+    @property
+    def song(self) -> Voice:
+        return self.each[0]
 
     @property
     def mixed(self) -> bool:
@@ -53,12 +58,17 @@ class Voices(NamedTuple):
         lines, names, number = [], [], first_input
         for voice in self.each:
             lines.append(f"[{number}:a]{','.join(voice.chain)},{stereo}[v{number}]")
-            names.append((f"[v{number}]", voice.keys_duck))
+            names.append(f"[v{number}]")
             number += voice.inputs.count("-i")
-        keys = [name for name, keys_duck in names if keys_duck]
-        if self.duck and keys:
-            lines += _ducked(self.duck, names[0][0], keys)
-            names = [("[ducked]", False), ("[heard]", False), *_others(names)]
+        keyed = [
+            name
+            for name, voice in zip(names, self.each, strict=True)
+            if voice in self.keys
+        ]
+        if self.duck and keyed:
+            lines += _ducked(self.duck, names[0], keyed, length)
+            rest = [name for name in names[1:] if name not in keyed]
+            names = ["[ducked]", "[heard]", *rest]
         stages = [
             _sum(len(names)),
             *_to_length(length),
@@ -66,7 +76,7 @@ class Voices(NamedTuple):
             limiter(),
             *last,
         ]
-        lines.append(f"{''.join(name for name, _ in names)}{','.join(stages)}[out]")
+        lines.append(f"{''.join(names)}{','.join(stages)}[out]")
         return ["-filter_complex", ";".join(lines)]
 
 
@@ -83,9 +93,10 @@ Source = Callable[[Revision, Reel, list[str]], Voices]
 
 
 def join(*parts: Voices) -> Voices:
-    ducks = [part.duck for part in parts if part.duck]
     return Voices(
-        [voice for part in parts for voice in part.each], ducks[0] if ducks else None
+        [voice for part in parts for voice in part.each],
+        next((part.duck for part in parts if part.duck), None),
+        tuple(voice for part in parts for voice in part.keys),
     )
 
 
@@ -136,37 +147,34 @@ VOICE_SOURCES: list[Source] = [song_voice, clip_voices, effect_voices]
 
 def voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     found = join(*(source(cut, reel, warnings) for source in VOICE_SOURCES))
-    if found.duck and not any(voice.keys_duck for voice in found.each):
+    if found.duck and not found.keys:
         warnings.append("The song is not ducked: no shot has sound.")
     return found
 
 
-def _song_level(level: float | list[Key], fps: float) -> list[str]:
+def _song_level(level: SongLevel, fps: float) -> list[str]:
     if level == 0:
         return []
     if not isinstance(level, list):
         return [f"volume={level:g}dB"]
-    decibels = expression(level, fps, SONG_LEVEL)
+    decibels = expression(level, fps, SONG_LEVEL, exact=True)
     return [
         f"asetnsamples=n={LEVEL_STEP_SAMPLES}:p=0",
         f"volume='pow(10,({decibels})/20)':eval=frame",
     ]
 
 
-def _ducked(duck: Duck, song: str, keys: list[str]) -> list[str]:
+def _ducked(duck: Duck, song: str, keys: list[str], length: Seconds) -> list[str]:
     threshold = 10 ** (duck.threshold / 20)
     squeeze = (
         f"threshold={threshold:.6f}:ratio={duck.ratio:g}:makeup=1"
         f":attack={duck.attack * 1000:g}:release={duck.release * 1000:g}"
     )
+    key = f"{''.join(keys)}{_sum(len(keys))},{','.join(_to_length(length))}"
     return [
-        f"{''.join(keys)}{_sum(len(keys))},asplit=2[key][heard]",
+        f"{key},asplit=2[key][heard]",
         f"{song}[key]sidechaincompress={squeeze}[ducked]",
     ]
-
-
-def _others(names: list[tuple[str, bool]]) -> list[tuple[str, bool]]:
-    return [(name, keys) for name, keys in names[1:] if not keys]
 
 
 def _sum(count: int) -> str:
@@ -233,6 +241,12 @@ def _shift(lag: Seconds) -> str:
     return f"atrim=start={-lag:.6f},{RESTART}"
 
 
+def _clean(clean: Decibels | None) -> list[str]:
+    if clean is None:
+        return []
+    return [f"afftdn=nr={clean:g}", f"atrim=start={CLEAN_DELAY_SECONDS}", RESTART]
+
+
 def _trim(span: Seconds) -> list[str]:
     return [f"atrim=duration={span:.6f}", RESTART]
 
@@ -282,7 +296,7 @@ def clip_voice(
         source,
     ]
     chain = [
-        *([f"afftdn=nr={clean:g}"] if clean is not None else []),
+        *_clean(clean),
         *play(speed, rate, end - first),
         f"volume={volume:g}dB",
         _delay(first),
@@ -311,7 +325,8 @@ def clip_source(
     inputs, chain = clip_voice(
         source, rate, start, clip.speed, span, clip.sound, clip.clean
     )
-    return Voices([Voice(inputs, chain, file.id, keys_duck=True)])
+    voice = Voice(inputs, chain, file.id)
+    return Voices([voice], keys=(voice,))
 
 
 def effect_voice(use: Placed, played: Seconds) -> list[str]:
