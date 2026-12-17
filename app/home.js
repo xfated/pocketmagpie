@@ -1,4 +1,4 @@
-import { $, ask, askAndWait, count, day, draw, drawAll, el, say, shownFolder, time, title, why } from "./common.js";
+import { $, ask, askAndWait, count, draw, el, say, shownFolder, time, why } from "./common.js";
 import { confirmCut, copies, version, work } from "./reel.js";
 
 const STEPS = {
@@ -27,11 +27,14 @@ export async function refresh({ folder, recent }) {
     $("overview").hidden = true;
     return false;
   }
-  const { approvals, outings, next } = found;
-  const busy = outings.some(({ clips }) => clips.working);
-  draw($("requests"), approvals, () => approvals.map(requestCard));
-  draw($("next"), [next, busy], () => (busy ? [] : [nextStep(next)]));
-  drawAll($("reels"), outings, outingCard);
+  const { approvals, project, next, warnings } = found;
+  const busy = project.clips.working;
+  draw($("requests"), [approvals, project], () => approvals.map((request) => requestCard(request, project)));
+  draw($("next"), [next, busy, warnings], () => [
+    ...warnings.map((text) => el("p", { className: "quiet" }, text)),
+    ...(busy ? [] : [nextStep(next)]),
+  ]);
+  draw($("reels"), project, () => [el("section", { className: "card" }, ...projectCard(project))]);
   return true;
 }
 
@@ -57,21 +60,12 @@ function recentFolders(folder, recent) {
 
 function nextStep(next) {
   if (!next) return el("p", { className: "quiet" }, "Everything is up to date.");
-  if (next === "pmag scan" || next === "pmag outings") {
-    return el(
-      "p",
-      {},
-      "There may be new clips in the folder. ",
-      el("a", { href: "#outings" }, "Look for them in Outings"),
-      ".",
-    );
-  }
-  if (next.startsWith("pmag proxies ")) return null;
+  if (next === "pmag proxies") return null;
   return el("p", {}, "Next, in a terminal: ", el("code", {}, next));
 }
 
-function outingCard(outing) {
-  const { date, label, steps, jobs, clips } = outing;
+function projectCard(project) {
+  const { name, steps, jobs, clips } = project;
   const strip = Object.entries(STEPS).map(([name, text]) =>
     el(
       "li",
@@ -80,16 +74,15 @@ function outingCard(outing) {
       why(steps[name].reason) === "stopped" ? "Stopped" : STATES[steps[name].status],
     ),
   );
-  const facts = [label && day(date), count(clips.total, "clip")].filter(Boolean).join(" · ");
   return [
     el(
       "div",
       { className: "heading" },
-      el("h2", {}, title(outing)),
-      el("span", { className: "quiet" }, facts),
+      el("h2", {}, name),
+      el("span", { className: "quiet" }, count(clips.total, "clip")),
     ),
     el("ol", { className: "steps" }, ...strip),
-    ...(clips.working ? [work(outing)] : [...problems(steps, jobs), copies(outing)]),
+    ...(clips.working ? [work(project)] : [...problems(steps, jobs), copies(project)]),
   ];
 }
 
@@ -108,7 +101,7 @@ function problems(steps, jobs) {
   return [...found, ...failed];
 }
 
-function requestCard(request) {
+function requestCard(request, project) {
   if (request.state === "approved") return allowedCard(request);
   return el(
     "section",
@@ -116,10 +109,10 @@ function requestCard(request) {
     el(
       "div",
       {},
-      el("h2", {}, `Claude asks to render the final video of ${title(request.outing)}`),
-      el("span", { className: "quiet" }, `Asked at ${time(request.asked)} for ${version(request.outing.cut)}`),
+      el("h2", {}, "Claude asks to render the final video"),
+      el("span", { className: "quiet" }, `Asked at ${time(request.asked)} for ${version(request.cut)}`),
     ),
-    el("button", { className: "main", onclick: () => decide(request) }, "Look and decide…"),
+    el("button", { className: "main", onclick: () => decide(request, project) }, "Look and decide…"),
   );
 }
 
@@ -141,17 +134,17 @@ function allowedCard({ id, command, revision }) {
   );
 }
 
-function decide({ id, outing }) {
+function decide({ id, cut }, project) {
   const answer = async (approve) => {
     if (!(await askAndWait("/api/approvals", { folder: shownFolder(), id, approve }))) return;
     say(
       approve
-        ? `Approved. Claude can now render ${version(outing.cut)} of ${title(outing)}, once.`
+        ? `Approved. Claude can now render ${version(cut)}, once.`
         : "Declined. Claude can't ask again for the same cut.",
     );
   };
   confirmCut(
-    outing,
+    project,
     "If you approve, Claude can render exactly this cut, once. The video goes to the " +
       "Exports folder. If the cut changes first, Claude must ask again.",
     { Decline: () => answer(false), "Approve once": () => answer(true) },

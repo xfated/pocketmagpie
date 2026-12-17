@@ -62,7 +62,6 @@ export function drawAll(place, items, make) {
   });
 }
 
-export const title = (outing) => outing.label || day(outing.date);
 export const day = (date) =>
   new Date(`${date}T12:00`).toLocaleDateString("en", {
     weekday: "short",
@@ -71,8 +70,6 @@ export const day = (date) =>
     year: "numeric",
   });
 export const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
-// The time on the camera's own clock, so not converted to this Mac's time zone.
-export const clock = (file) => file.taken?.slice(11, 16);
 
 export const time = (at) =>
   new Date(at).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });

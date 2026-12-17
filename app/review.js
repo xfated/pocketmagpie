@@ -1,26 +1,20 @@
-import { $, ask, day, draw, el, time, title } from "./common.js";
+import { $, ask, draw, el, time } from "./common.js";
 import { exportFinal, work } from "./reel.js";
 
 const video = $("draft");
 let now = null;
-let outing = null;
 let wanted = null;
-
-const address = () => location.hash.split("/")[1];
 
 export async function refresh() {
   const asked = location.hash;
-  const id = address();
-  if ((id ?? outing) !== outing) leave();
-  const query = new URLSearchParams({ ...(id && { id }), ...(wanted && { video: wanted }) });
+  const query = new URLSearchParams(wanted && { video: wanted });
   const found = await ask(`/api/review?${query}`);
   if (!found) return false;
   if (location.hash !== asked) return true;
-  outing = found.id;
-  draw($("review-which"), [found.outings, found.id, found.drafts, found.shown, found.newest], () => which(found));
+  draw($("review-which"), [found.drafts, found.shown, found.newest], () => which(found));
   now = found.timeline ?? null;
   $("cut").hidden = !now;
-  draw($("review-empty"), [found.id, found.error, found.shown, found.clips?.working], () => empty(found));
+  draw($("review-empty"), [found.error, found.shown, found.clips?.working], () => empty(found));
   if (!now) {
     video.removeAttribute("src");
     video.load();
@@ -29,7 +23,7 @@ export async function refresh() {
   const { drafts, shown, jobs, clips, ours } = found;
   show(shown);
   const current = drafts.find(({ name }) => name === shown).current;
-  draw($("draft-work"), [found.id, jobs, clips, ours, current], () => [
+  draw($("draft-work"), [jobs, clips, ours, current], () => [
     clips.working && work(found),
     !current && el("p", { className: "quiet" }, "This draft is of an earlier cut."),
   ]);
@@ -40,27 +34,8 @@ export async function refresh() {
   return true;
 }
 
-function leave() {
-  wanted = null;
-  now = null;
-  $("cut").hidden = true;
-  video.pause();
-}
-
-function which({ outings, id, drafts, shown, newest }) {
-  if (!outings.length) {
-    return [el("p", {}, "No outings yet. ", el("a", { href: "#outings" }, "Look for clips in Outings"), ".")];
-  }
-  const menu = el(
-    "select",
-    { ariaLabel: "Outing" },
-    ...outings.map((each) =>
-      el("option", { value: each.id }, each.label ? `${each.label}, ${day(each.date)}` : title(each)),
-    ),
-  );
-  menu.value = id ?? "";
-  menu.addEventListener("change", () => (location.hash = `#review/${menu.value}`));
-  if (!drafts?.length) return [menu];
+function which({ drafts, shown, newest }) {
+  if (!drafts?.length) return [];
   const earlier = el(
     "select",
     { ariaLabel: "Draft" },
@@ -76,12 +51,12 @@ function which({ outings, id, drafts, shown, newest }) {
   earlier.addEventListener("change", () => {
     wanted = earlier.value === newest ? null : earlier.value;
   });
-  return [menu, earlier];
+  return [earlier];
 }
 
-function empty({ id, error, shown, clips }) {
+function empty({ error, shown, clips }) {
   if (error) return [el("p", { className: "card failed" }, error)];
-  if (!id || shown) return [];
+  if (shown) return [];
   const why = clips.working ? "A draft is being made." : "Ask Claude for a draft, or render one in Exports.";
   return [el("p", { className: "card" }, "There is no draft yet. ", why)];
 }
@@ -168,8 +143,7 @@ function animate() {
 
 async function finish() {
   const status = await ask("/api/status");
-  const found = status?.outings.find(({ id }) => id === outing);
-  if (found?.cut) exportFinal(found);
+  if (status?.project.cut) exportFinal(status.project);
 }
 
 video.addEventListener("click", toggle);
