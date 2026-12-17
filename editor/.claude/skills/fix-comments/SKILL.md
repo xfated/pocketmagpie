@@ -26,7 +26,9 @@ description: Turn the user's comments on a draft into changes, and say what chan
    - transitions, effects and sounds: `pmag build` with the whole `clips`, `effects` or
      `sounds` list, changed. A list replaces the old one, so a list of one shot makes a
      one-shot reel.
-5. After the fix, `pmag comments --done <number> --note "<one line on what changed>"`.
+5. After the fix, `pmag comments --done <number> --note "<one line on what changed>"`. The
+   note says what changed, never a place or coordinates. Write times like "1.5 s", with two
+   decimals at most: two numbers with three or more decimals read as coordinates.
    Mark done only what really changed. Then say in one line what changed, such as "At 0:12,
    shot 4 ends a beat earlier."
 

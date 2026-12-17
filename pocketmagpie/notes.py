@@ -39,11 +39,11 @@ _NUMBER = rf"[-+]?\d+{_DOT}\d{{3,}}"
 _JOINER = r"(?:[\s,;:/|\\\-_\u2010\u2011\u2013\u2014\u2212\uff0c&]|(?i:and|north|south|east|west))"
 _PLACES = {
     "a degree sign": r"[°º˚]",
-    "a compass letter next to a number": r"\b[NSEW]\s?\d|\d\s?[NSEW]\b",
+    "a compass letter next to a number": r"\b[NSEW]\s?\d{1,3}(?:[.,]\d|\s+\d)|\d[.,]\d+\s?[NSEW]\b",
     "degrees, minutes and seconds": r"(?i)\d\s?d\s?\d+\s?m\s?\d+(?:[.,]\d+)?\s?s",
     "two long decimal numbers": rf"{_NUMBER}{_JOINER}{{1,4}}{_NUMBER}",
     "lat or lon before a long decimal number": (
-        rf"(?i)\b(?:lat|lng|long?|latitude|longitude)\.?[\s:=]{{0,2}}{_NUMBER}"
+        rf"(?i)\b(?:lat|lng|lon|latitude|longitude)\.?[\s:=]{{0,2}}{_NUMBER}"
     ),
 }
 

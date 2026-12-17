@@ -4,6 +4,7 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
+from pocketmagpie.notes import checked_text
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.state import activities, open_folder
 
@@ -246,3 +247,19 @@ def test_pitch_ids_are_logged_and_free_text_is_not(folder):
         "pitch back 3 --why <text>",
         "notes set c001 -- <text>",
     ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "N95 mask",
+        "shot on S23",
+        "Use E3 lens",
+        "rated 5 W",
+        "Take 2 S",
+        "Section 2 N",
+        "the long 2.000 s shot",
+    ],
+)
+def test_ordinary_text_with_letters_and_numbers_is_not_taken_for_a_place(text):
+    assert checked_text(text, 100, "A note") == text
