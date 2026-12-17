@@ -19,6 +19,7 @@ from pydantic import (
     AwareDatetime,
     BaseModel,
     ConfigDict,
+    Field,
     StringConstraints,
     ValidationError,
     model_validator,
@@ -180,11 +181,26 @@ class State(BaseModel):
         return found
 
 
+DEFAULT_TRANSCRIBER = "ffmpeg_whisper"
+AUTO_LANGUAGE = "auto"
+LANGUAGE_PATTERN = r"^(auto|[a-z]{2,3})$"
+
+
 class Config(State):
     active_folder: Path | None = None
     recent_folders: list[Path] = []
     presets: dict[str, Any] = {}
     vibes: dict[str, dict[str, Any]] = {}
+    whisper_model: Path | None = None
+    captions_language: str = Field(default=AUTO_LANGUAGE, pattern=LANGUAGE_PATTERN)
+    captions_transcriber: str = DEFAULT_TRANSCRIBER
+    captions_queue: Seconds | None = Field(default=None, gt=0)
+
+    def save(self, path: Path) -> None:
+        # Defaults stay out of the file, so that an older build still loads it.
+        replace_file(
+            path, self.model_dump_json(indent=2, exclude_defaults=True).encode() + b"\n"
+        )
 
 
 class ToolRequest(State):
@@ -288,7 +304,9 @@ class Folder:
 
 
 def tilde(path: Path) -> str:
-    return f"~/{path.relative_to(Path.home())}"
+    if path.is_relative_to(Path.home()):
+        return f"~/{path.relative_to(Path.home())}"
+    return str(path)
 
 
 def config_path() -> Path:

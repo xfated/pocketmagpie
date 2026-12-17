@@ -13,6 +13,7 @@ from pocketmagpie.tools import find_tool
 FILTERS = {"zscale", "tonemap", "lut3d", "blend", "loudnorm"}
 ENCODERS = {"h264_videotoolbox", "hevc_videotoolbox"}
 FIX_FFMPEG = "brew install ffmpeg-full"
+OPTIONAL_FILTER = "whisper"
 
 
 def ffmpeg_output(ffmpeg: str, *args: str) -> str:
@@ -52,10 +53,28 @@ def ffmpeg_problems(ffmpeg: str) -> Iterator[str]:
             yield f"ffmpeg lacks these {kind}: {names}. Fix: {FIX_FFMPEG}"
 
 
+def optional_notes() -> Iterator[str]:
+    ffmpeg = find_tool("ffmpeg")
+    try:
+        has_whisper = ffmpeg and f" {OPTIONAL_FILTER} " in ffmpeg_output(
+            ffmpeg, "-filters"
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return
+    if ffmpeg and not has_whisper:
+        yield (
+            "Optional: this ffmpeg has no whisper filter, "
+            "so `pmag captions` will not work."
+        )
+        yield f"  Fix: {FIX_FFMPEG}"
+
+
 def main() -> int:
     if not find_tool("claude"):
         print("Optional: Claude Code is missing, so `pmag chat` will not work.")
         print("  Fix: brew install --cask claude-code")
+    for line in optional_notes():
+        print(line)
     found = list(problems())
     for line in found:
         print(line, file=sys.stderr)

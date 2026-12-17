@@ -13,6 +13,7 @@ from typing import Annotated, Any
 import typer
 from typer.core import TyperGroup
 
+from pocketmagpie import captions as speech
 from pocketmagpie import colour, edit, effects, pipeline
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
@@ -502,6 +503,47 @@ def assemble(
     typer.echo(f"Revision {cut.revision}: {len(cut.clips)} clips, {length:.1f} s.")
     if alternatives > 1:
         typer.echo("To see another alternative: pmag edit pick b")
+
+
+@app.command()
+def captions(
+    language: Annotated[
+        str | None,
+        typer.Option(help="A code such as en, or auto. The setting says, if left out."),
+    ] = None,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Turn the speech in the cut's clips into text, with its time in the reel.
+
+    Every clip of the cut is heard, even one whose own sound is off. Each clip is heard
+    once. The text is kept in the project, and is out of date when a clip, its times or
+    its speed change.
+    """
+    folder = active_folder()
+    if dry_run:
+        needed = speech.pending(folder, language)
+        if as_json:
+            _print_json({"would_transcribe": needed})
+        else:
+            typer.echo(f"It would listen to {len(needed)} clips: {' '.join(needed)}")
+        return
+    made = speech.make_captions(folder, language)
+    found = made.captions
+    if as_json:
+        _print_json(
+            {
+                "language": found.language,
+                "model": found.model,
+                "transcribed": made.transcribed,
+                "reused": made.reused,
+                "captions": [each.model_dump() for each in found.captions],
+            }
+        )
+        return
+    for each in found.captions:
+        typer.echo(f"{each.start:7.2f}-{each.end:.2f} s  {each.clip:3}  {each.text}")
+    typer.echo(f"{len(found.captions)} captions ({made.transcribed} clips heard).")
 
 
 @app.command()
