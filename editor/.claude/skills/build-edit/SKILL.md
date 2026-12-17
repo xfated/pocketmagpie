@@ -1,0 +1,57 @@
+---
+name: build-edit
+description: Turn the chosen pitch into exact shots, transitions, effects and sounds with `pmag build`. Use once the user has picked a pitch, and for any change bigger than one edit command.
+---
+
+# Building the edit
+
+## Two ways in
+
+- **Let the app cut, then adjust.** `pmag set vibe=<vibe> length=<seconds> formats=<name>`,
+  then `pmag assemble --json`. Change single clips with `pmag edit swap`, `pmag edit trim`,
+  `pmag edit move`, `pmag edit speed`, `pmag edit hero` and `pmag edit crop`.
+- **Give the exact edit.** `pmag build` alone prints the current edit. Change it and send it
+  back whole with `pmag build '<json>' --json`.
+
+## The edit
+
+```json
+{
+  "song_start": 12.0,
+  "clips": [
+    {"clip": "c004", "in": 1.2, "until": "8b", "why": "opens on the wave",
+     "then": {"transition": "mix", "length": 0.5}},
+    {"clip": "c011", "in": 0.0, "until": "16b", "speed": 0.5, "sound": -12,
+     "then": {"transition": "dip", "length": 1.0}}
+  ],
+  "effects": [{"effect": "fade", "from": 0, "to": 1.0, "settings": {"way": "in"}}],
+  "sounds": [{"sound": "whoosh", "at": "8b", "volume": -6}]
+}
+```
+
+- `in` is seconds into the clip. `until` is where the shot ends in the reel. Give it as a
+  beat, such as `8b`, so that the cut falls on the music.
+- `why` says why the shot is there. The app shows it, and it helps the next change.
+- `sound` is the level in dB of the clip's own sound. Left out, the clip is silent.
+- `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
+  need spare footage on both sides of the cut, and `build` says how much is missing. The last
+  shot can only cut or dip.
+- Send only `clips`, or only `effects`, to keep the other part as it is.
+- `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
+  `keyed` can move over time with keys.
+- `build` saves nothing when a shot is wrong, and says what to fix. Its answer lists the
+  `cuts` and the `bars`.
+
+## Speech and captions
+
+`pmag captions --json` gives what is said, with its time in the reel. Showing it as text needs
+an effect that draws text. If `pmag effects` has none, say it is missing.
+
+## After building
+
+1. `pmag sizes --json` if the edit has more than one format, and `pmag edit crop` where a
+   subject is cut off.
+2. `pmag render --draft --json`.
+3. Judge the draft (judge-draft) before you tell the user it is ready.
+
+Say in one line what each command changed.
