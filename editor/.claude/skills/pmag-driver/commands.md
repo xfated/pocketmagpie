@@ -414,6 +414,8 @@ Go back to any revision, with its settings.
 
 Settings of each effect that an edit can use.
 
+A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the effect's time. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`.
+
 ### fade
 
 Fade in from a colour, or out to it.
@@ -431,10 +433,10 @@ Examples:
 Put a picture from `pmag pictures` over the video, in its own shape and colours.
 
 - `picture` (required): {"description": "A name from `pmag pictures`.", "pattern": "^[a-z0-9_-]{1,40}$", "title": "Picture", "type": "string"}
-- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `width`: {"default": 0.25, "description": "Of the video's width.", "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
-- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `width`: {"default": 0.25, "description": "Of the video's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
+- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
 - `fade_in`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade In", "type": "number"}
 - `fade_out`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade Out", "type": "number"}
 - `rotation`: {"default": 0, "description": "Degrees, clockwise.", "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
@@ -443,3 +445,4 @@ Examples:
 
 - `{"picture": "logo"}`
 - `{"picture": "logo", "x": 0.2, "opacity": 0.5}`
+- `{"picture": "logo", "width": 0.5, "rotation": 45}`
