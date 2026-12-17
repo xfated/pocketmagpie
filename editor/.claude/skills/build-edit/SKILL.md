@@ -117,6 +117,14 @@ The times must fit inside the effect's length, or the render says how long it ne
 - An arched title with an outline: `{"curve": 90, "outline": 0.03, "spacing": 0.1}`
 - A caption near the bottom: `{"y": 0.85, "size": 0.04, "shadow": 0.6, "in_time": 0.2, "out_time": 0.2}`
 
+## Flat colour scenes
+
+The `flat` effect fills the frame, or a box of it, with one colour: `pmag effects flat`. Put it
+under a `text` effect for a colour scene with large type, and key its `x`, `width` or `opacity`
+to wipe a bar across or flash a colour on the beat. Combine it with the `frame` move on the
+shot under it for a fast camera move. Nothing here is a style: the colours, times and keys are
+yours to choose.
+
 ## After building
 
 1. `pmag sizes --json` if the edit has more than one format, and `pmag edit crop` where a

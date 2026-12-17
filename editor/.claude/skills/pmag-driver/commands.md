@@ -630,6 +630,22 @@ Examples:
 - `{"way": "in"}`
 - `{"way": "out", "colour": "white"}`
 
+### flat
+
+Fill the frame, or a box of it, with one flat colour: a colour scene or a bar.
+
+- `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `opacity`: {"default": 1, "description": "0 shows the video, 1 hides it.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre of the colour, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre of the colour, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `width`: {"default": 1, "description": "Width, as a part of the frame's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
+- `height`: {"default": 1, "description": "Height, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Height", "type": "number"}
+
+Examples:
+
+- `{"colour": "#ff3000", "x": 0.5, "y": 0.5, "width": 0.5, "height": 0.5, "opacity": 0.8}`
+- `{"colour": "white"}`
+
 ### glitch
 
 Swap strips of the frame and split its colour, on some frames.
