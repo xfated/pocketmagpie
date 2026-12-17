@@ -146,7 +146,7 @@ Every feature has a command, and Claude and you use the same ones. The app has c
 | Frame sheets | Stills of one clip or a part of it, each with its time, plus what was measured in each second | Clip, part, how many |
 | Clip notes | Keeps what Claude saw in each clip, once, until the clip changes. Refuses places, coordinates and line breaks | The words |
 | Pitches (*MVP*) | Checks and keeps each idea with its storyboard, and adds the stills (section 3.11) | Everything creative |
-| Effects | One building block each (section 3.10): a fade so far; *MVP:* text | Which, where and how |
+| Effects | One building block each (section 3.10): a fade and an overlay of your own pictures so far; *MVP:* text | Which, where and how |
 | Comments (*MVP*) | Keeps your comments with their moment and revision (section 3.11) | The words |
 | Tool requests (*MVP*) | Keeps a list of the tools that Claude missed | What is needed and why |
 | Proxies | One proxy per clip: constant frame rate, capped fps, source shape, converted to Rec.709 if log | Proxy size (preset) |
@@ -311,6 +311,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag captions [--language xx] [--dry-run]` | Turn the speech of the cut's clips into text with its time in the reel (section 8.10) |
 | `pmag effects [<name>]` | List the effects that `build` can add, or the settings of one |
 | `pmag sounds [--json]` | List your sound effects with their lengths. `pmag sounds add <file> [--name NAME]` checks that ffmpeg reads an audio file as sound (at most 500 MB) and copies it to `~/.pocketmagpie/sounds/`. Names are `[a-z0-9_]`, 1 to 40 long, and never reused |
+| `pmag pictures [--json]` | List your pictures with their sizes. `pmag pictures add <file> [--name NAME]` checks that ffprobe reads a PNG, JPEG or WebP file as one still picture (at most 50 MB and 8192 pixels on a side) and stores it as our own PNG in `~/.pocketmagpie/pictures/`, so a render only ever reads that PNG. Conversion reads the file only as the format that was checked. Names are `[a-z0-9_-]`, 1 to 40 long, and never reused |
 | `pmag assemble [--alternatives 3]` | Build the cut from settings. With `--alternatives`, also the others, to choose from with `edit pick` |
 | `pmag edit <command> …` | Edit commands (section 3.4) |
 | `pmag review-pack` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |
@@ -360,6 +361,7 @@ Every button calls the same engine as the terminal commands, and every action is
 ```
 ~/.pocketmagpie/config.json            active folder, recent folders, presets, vibe presets, LUT paths, caption settings (section 8.10)
 ~/.pocketmagpie/sounds/                your own sound effects (section 3.10), added with `pmag sounds add`
+~/.pocketmagpie/pictures/              your own pictures for overlays (section 3.10), added with `pmag pictures add`
 ~/.pocketmagpie/tool_requests.json     the tools that Claude missed, for all folders (MVP)
 ~/.pocketmagpie/editor/                installed editor kit; where editor sessions run (section 4.4)
 ~/Movies/Trip-2027/                   the active folder, laid out however you like; never changed
@@ -482,6 +484,19 @@ Effects are part of the edit that `pmag build` takes:
 - A shot's `sound` is the level in dB of the clip's own sound, mixed under the song for exactly the shot's time, from the same part of the clip and at the speed the picture plays. Left out, the shot is muted. A clip without sound stays silent, with a warning. A draft reads this sound from the original file, not the proxy, so the originals must be available for any draft of a shot that has `sound`. Changing the speed keeps the pitch (`atempo`), and the sound is put back to the time of its picture, to within 10 ms down to half speed and about 20 ms at the slowest speeds. A shot that is swapped keeps its `sound` level.
 - A sound effect comes from `pmag sounds`. `at` is a time in the reel, `volume` is in dB (default 0), `fade_in` and `fade_out` are in seconds, and `length` plays only that much of it (default: all of it). `build` without `sounds` keeps the ones that there are, and `[]` removes them. Every other command keeps them at the same reel times. One that runs past the end of the reel is cut there, and one that starts after it is left out, with a warning. `pmag status` and the edit that `pmag build` prints show them.
 - The song's fade-out is only for the song. In the final, the loudness of section 8.8 is set on the whole mix.
+
+**Overlays.** The `overlay` effect puts a picture from your own library over the video, such as a logo or a sticker. Pictures are never in the repository: `pmag pictures add` copies one to `~/.pocketmagpie/pictures/`, and its name goes in the effect.
+
+```json
+{"effects": [{"effect": "overlay", "from": "8b", "to": 6.5, "settings": {"picture": "logo", "x": 0.85, "y": 0.1, "width": 0.2}}]}
+```
+
+- `x` and `y` are the centre of the picture, as parts of the video from the left and the top (default 0.5). `width` is a part of the video's width (0.01 to 1, default 0.25), and the height follows the picture, so it is never stretched. `opacity` (0 to 1, default 1), `fade_in` and `fade_out` (seconds, default 0) and `rotation` (degrees, clockwise, default 0) are the rest. A picture can be partly outside the video.
+- It is drawn like every effect: in the shots under it, with its times in the reel, the same in drafts and finals. The picture's hash is part of what a render is made from, so replacing the file under its name makes the shots again. An unknown name is refused by `build`, with `pmag pictures list` as the fix.
+- It is over exactly the reel frames that a `fade` with the same times would cover: the frame at or after half a frame before `from`, up to the frame before half a frame before `to`. A fade of the picture starts clear on the first of them and ends clear on the last. Measured (December 2026, ffmpeg 6.1) at 24, 25, 30, 29.97 and 60 frames per second, across shot borders and at half-frame ties.
+- Only the still demuxers (`png_pipe`, `jpeg_pipe`, `webp_pipe`) may read a picture, so playlists and sequences are refused. An animated PNG is refused by looking for its animation chunk, so it is not left to ffmpeg, and an animated WebP counts as its first frame. A JPEG with an EXIF turn is stored the right way up (measured with ffmpeg 6.1; other versions are not verified).
+
+**Masks (not built).** Putting text behind a person needs a mask of the people in each frame. This would use Apple Vision person segmentation on the Mac, and it is **not verified**: its edges, its speed and how it holds up between frames must be measured and recorded here before anything is built on it.
 
 **Text** is the first new effect. Its settings are the words, font, size, colour, position and angle, a curve, a shadow or outline, when each piece appears and leaves, and how it moves, fades, scales or blurs. A piece is a line, a word or a letter. **Presets** are named sets of these settings, such as words that rise one by one. Claude can start from one and change any value in it.
 

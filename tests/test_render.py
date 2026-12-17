@@ -618,7 +618,8 @@ def test_a_new_effect_is_listed_and_checked(folder, monkeypatch):
     assert "effect 7: blank: kind: Field required" in wrong
     assert "blank: zz: Extra inputs" in wrong
     assert (
-        "effect 2: effect: There is no effect 'spin'. Choose from: fade, blank" in wrong
+        "effect 2: effect: There is no effect 'spin'. Choose from: fade, overlay, blank"
+        in wrong
     )
     assert "effect 3: blank: level: Input should be less than or equal to 9" in wrong
     assert "effect 4: blank: to must be after from" in wrong

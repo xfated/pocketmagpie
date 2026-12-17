@@ -20,6 +20,10 @@ INPUT_LIMITS = [
     "mov,matroska,avi,mpegts,mp3,aac,wav,flac,aiff,ogg",
 ]
 
+# The demuxers of one picture, for `allow_stills`. Not image2 or apng, which read
+# sequences and animations.
+STILL_FORMATS = "png_pipe,jpeg_pipe,webp_pipe"
+
 stop: ContextVar[threading.Event | None] = ContextVar("stop", default=None)
 
 # Homebrew may leave ffmpeg-full off the PATH, and the ffmpeg that is on the
@@ -34,6 +38,11 @@ def find_tool(name: str) -> str | None:
 class ToolError(UserError): ...
 
 
+def _limits(allow_stills: bool) -> list[str]:
+    *options, formats = INPUT_LIMITS
+    return [*options, f"{formats},{STILL_FORMATS}" if allow_stills else formats]
+
+
 def run_tool(
     name: Literal["ffmpeg", "ffprobe", "exiftool"],
     *args: str | Path,
@@ -41,6 +50,7 @@ def run_tool(
     output: Path | None = None,
     folder: Path | None = None,
     timeout: float = 60,
+    allow_stills: bool = False,
 ) -> bytes:
     """Absolute paths only, so none reads as an option. `output` must be inside `folder`.
 
@@ -59,7 +69,7 @@ def run_tool(
     names = [str(path).replace("'", "'\\''") for path in join]
     listed = "".join(f"file 'file:{name}'\n" for name in names).encode()
     if name == "ffprobe":
-        command += ["-v", "error", *INPUT_LIMITS, *args]
+        command += ["-v", "error", *_limits(allow_stills), *args]
     elif name == "exiftool":
         # Otherwise it runs the code in a config file it finds in the current folder.
         command += ["-config", "", *args]
@@ -70,7 +80,7 @@ def run_tool(
             command += [*limits, "concat,mov", "-f", "concat", "-safe", "0"]
             command += ["-i", "pipe:0"]
         for arg in args:
-            command += [*INPUT_LIMITS, arg] if arg == "-i" else [arg]
+            command += [*_limits(allow_stills), arg] if arg == "-i" else [arg]
         # Metadata, subtitles and data tracks can hold GPS coordinates.
         command += ["-map_metadata", "-1", "-sn", "-dn"]
     if output is None:

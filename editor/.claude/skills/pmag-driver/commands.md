@@ -249,6 +249,26 @@ Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused.
 - `--name` (str): Letters, digits and _. The file's name, if left out.
 - `--json` (bool): Print a short JSON result.
 
+### pmag pictures
+
+Your own pictures, such as a logo, to put over the video with `pmag build`.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag pictures list
+
+List your pictures with their sizes.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag pictures add
+
+Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused.
+
+- `<file>` (path, required): A PNG, JPEG or WebP picture. It is only read.
+- `--name` (str): Letters, digits, _ and -. The file's name, if left out.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag notes
 
 What was seen in each clip.
@@ -393,3 +413,16 @@ Fade in from a colour, or out to it.
 
 - `way` (required): {"description": "In or out.", "enum": ["in", "out"], "title": "Way", "type": "string"}
 - `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+
+### overlay
+
+Put a picture from `pmag pictures` over the video, in its own shape and colours.
+
+- `picture` (required): {"description": "A name from `pmag pictures`.", "pattern": "^[a-z0-9_-]{1,40}$", "title": "Picture", "type": "string"}
+- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `width`: {"default": 0.25, "description": "Of the video's width.", "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
+- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
+- `fade_in`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade In", "type": "number"}
+- `fade_out`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade Out", "type": "number"}
+- `rotation`: {"default": 0, "description": "Degrees, clockwise.", "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}

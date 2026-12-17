@@ -21,6 +21,8 @@ from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.machines import answer
 from pocketmagpie.notes import clip_notes, set_note
+from pocketmagpie.pictures import list_pictures
+from pocketmagpie.pictures import pictures as pictures_library
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
 from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.proxies import clips, make_proxies
@@ -118,6 +120,11 @@ sounds = typer.Typer(
     help="Your own sound effects, to put in an edit with `pmag build`.",
 )
 app.add_typer(sounds, name="sounds")
+pictures = typer.Typer(
+    invoke_without_command=True,
+    help="Your own pictures, such as a logo, to put over the video with `pmag build`.",
+)
+app.add_typer(pictures, name="pictures")
 notes = typer.Typer(cls=ListByDefault, help="What was seen in each clip.")
 app.add_typer(notes, name="notes")
 edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
@@ -1117,11 +1124,59 @@ def add_sound(
     as_json: Json = False,
 ) -> None:
     """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused."""
-    made = library.add_sound(file.absolute(), name)
+    made = library.sounds.add(file.absolute(), name)
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
         return
     typer.echo(f"Added {made.stem}. To use it: pmag build, with sounds: [{{...}}]")
+
+
+@pictures.callback()
+def show_pictures(context: typer.Context, as_json: Json = False) -> None:
+    """List the pictures that you can use. Add a file with `add`."""
+    if context.invoked_subcommand:
+        if as_json:
+            raise typer.BadParameter(f"put --json after {context.invoked_subcommand}")
+        return
+    _print_pictures(as_json)
+
+
+@pictures.command("list")
+def show_picture_list(as_json: Json = False) -> None:
+    """List your pictures with their sizes."""
+    _print_pictures(as_json)
+
+
+def _print_pictures(as_json: bool) -> None:
+    rows = list_pictures()
+    if as_json:
+        _print_json({"pictures": rows})
+        return
+    for row in rows:
+        size = f"{row['width']}x{row['height']}"
+        typer.echo(f"{row['name']:<20} {size:>11}  {row['file']}")
+
+
+@pictures.command("add")
+def add_picture(
+    file: Annotated[
+        Path, typer.Argument(help="A PNG, JPEG or WebP picture. It is only read.")
+    ],
+    name: Annotated[
+        str | None,
+        typer.Option(help="Letters, digits, _ and -. The file's name, if left out."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused."""
+    made = pictures_library.add(file.absolute(), name)
+    if as_json:
+        _print_json({"name": made.stem, "file": tilde(made)})
+        return
+    typer.echo(
+        f"Added {made.stem}. To use it: pmag build, with effects: "
+        f'[{{"effect": "overlay", "settings": {{"picture": "{made.stem}"}}}}]'
+    )
 
 
 @notes.command("list")

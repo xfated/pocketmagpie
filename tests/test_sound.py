@@ -130,7 +130,7 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
 
 def test_a_sound_is_cut_at_the_end_of_the_reel_and_left_out_after_it(home, tmp_path):
     path = tone(tmp_path / "long.wav", seconds=2)
-    library.add_sound(path, "long")
+    library.sounds.add(path, "long")
     warnings = []
     uses = [Placed(sound="long", at=at) for at in (1, 2.5, 3)]
     reel = mix.Reel(None, tmp_path, {}, [], 3)
@@ -182,7 +182,7 @@ def test_a_sound_is_added_only_when_ffmpeg_reads_it_as_sound(home, tmp_path):
     [row] = listed["sounds"]
     assert (row["name"], row["length"]) == ("good_hit", pytest.approx(0.2, abs=0.02))
     with pytest.raises(UserError, match="no sound called x"):
-        library.check_sound("x")
+        library.sounds.check("x")
 
 
 def beep_file(path, at=2, seconds=6):
