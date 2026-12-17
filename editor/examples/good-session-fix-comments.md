@@ -5,7 +5,7 @@ The clips and numbers are made up.
 **User:** The second shot drags. The mix at 0:14 looks muddy. Can the end be white instead of
 black?
 
-**Claude** runs `pmag build`. Shot 2 is `c003` until `8b`, the mix is the `then` of shot 5,
+**Claude** runs `pmag build`, then sends it back with `--dry-run --json` for the `cuts` in seconds. Shot 2 is `c003` until `8b`, the mix is the `then` of shot 5,
 which ends at 14.2 s, and the last shot has `{"transition": "dip", "length": 1.0}`.
 
 **Claude** runs `pmag frames --draft --start 13.5 --end 15 --count 6` and reads the sheet: both
@@ -20,7 +20,7 @@ pmag edit trim 2 --out -2beat --json
 > Shot 2 now ends two beats earlier.
 
 ```
-pmag build '{"clips": [... shot 5 with "then": {"transition": "cut"} ..., ... the last shot with "then": {"transition": "dip", "length": 1.0, "settings": {"colour": "white"}}}]}' --json
+pmag build '{"clips": [... all shots, shot 5 now with "then": {"transition": "cut"}, and the last one with {"transition": "dip", "length": 1.0, "settings": {"colour": "white"}}]}' --json
 ```
 
 > At 0:14 it is now a cut, because both shots are too dark to mix cleanly. The ending dips to

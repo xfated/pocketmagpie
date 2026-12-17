@@ -9,9 +9,9 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 
 ## Start
 
-1. `pmag active`. If no folder is open, ask the user which one, then `pmag open <path>`.
-2. `pmag status --json`. It gives each step, `next`, approvals that wait, `clips_without_notes`
-   and warnings. Tell the user about warnings that affect their ask.
+1. If `pmag active` shows no folder, ask the user which one, then `pmag open <path>`.
+2. `pmag status --json` gives each step, `next`, approvals that wait and
+   `clips_without_notes`.
 3. Run the steps that the ask needs, in this order: `pmag scan`, `pmag proxies`,
    `pmag analyse`, `pmag song <file>`, `pmag assemble`, `pmag render --draft`. A step that is
    out of date says why with `pmag why <step>`.
@@ -28,15 +28,7 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 | Act on the user's comments | fix-comments |
 | What this user likes | taste |
 
-## One turn per decision
-
-- `pmag make-reel --song <file> --vibe <vibe> --length <seconds> --formats <names>` runs every
-  step to a draft.
-- `pmag build '<json>'` makes a whole edit at once.
-- `pmag frames <clip> --start <s> --end <s> --count <n>` gives one sheet of stills and the
-  measurements of each second.
-- `pmag contact-sheet --top <n>` gives one sheet of the best moments of all clips, and
-  `pmag contact-sheet --draft` one of the shots in the draft.
+Worked examples: `examples/good-session-pitch.md` and `examples/good-session-fix-comments.md`.
 
 ## Reading what comes back
 
@@ -56,10 +48,10 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 
 ## What only the user does
 
-- `pmag render --final` and clean-up give you a request id. Ask the user to approve it in
-  the app, or with `pmag approve <id>` in their own terminal. `pmag status` shows it.
+- `pmag render --final` gives you a request id (see CLAUDE.md). Once `pmag status` shows it
+  approved, run `pmag render --final` again: approving doesn't render.
 - Adding LUTs, sounds and pictures reads files you can't see. Ask the user to run
-  `pmag luts add <file>`, `pmag sounds add <file>` or `pmag pictures add <file>`. You can
+  `pmag luts add <file> --kind <look or conversion>`, `pmag sounds add <file>` or `pmag pictures add <file>`. You can
   list them with `pmag luts list`, `pmag sounds list` and `pmag pictures list`.
 
 ## A tool that doesn't exist

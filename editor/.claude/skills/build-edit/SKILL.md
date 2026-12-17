@@ -15,6 +15,8 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 
 ## The edit
 
+The values here are made up. Only the keys are fixed.
+
 ```json
 {
   "song_start": 12.0,
@@ -29,8 +31,8 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 }
 ```
 
-- `in` is seconds into the clip. `until` is where the shot ends in the reel. Give it as a
-  beat, such as `8b`, so that the cut falls on the music.
+- `in` is seconds into the clip. `until` is where the shot ends in the reel, in seconds or
+  as a beat such as `8b`.
 - `why` says why the shot is there. The app shows it, and it helps the next change.
 - `sound` is the level in dB of the clip's own sound. Left out, the clip is silent.
 - `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
@@ -51,7 +53,4 @@ an effect that draws text. If `pmag effects` has none, say it is missing.
 
 1. `pmag sizes --json` if the edit has more than one format, and `pmag edit crop` where a
    subject is cut off.
-2. `pmag render --draft --json`.
-3. Judge the draft (judge-draft) before you tell the user it is ready.
-
-Say in one line what each command changed.
+2. `pmag render --draft --json`, then judge-draft.

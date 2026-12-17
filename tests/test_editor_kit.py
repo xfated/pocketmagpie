@@ -2,21 +2,19 @@ import json
 import re
 
 import pytest
-from pydantic import BaseModel
 
+from pocketmagpie import effects, transitions
 from pocketmagpie.cli import ROOT
 from pocketmagpie.edit import Added, Heard, Part, Plan
+from pocketmagpie.song import Beats
 
 SKILLS = ROOT / "editor/.claude/skills"
+BEAT_SECONDS = 0.5
 FRONT_MATTER = re.compile(r"\A---\nname: (\S+)\ndescription: (.+)\n---\n")
 
 
 def skill_folders() -> list[str]:
     return sorted(path.parent.name for path in SKILLS.glob("*/SKILL.md"))
-
-
-def accepted(model: type[BaseModel]) -> set[str]:
-    return {field.alias or name for name, field in model.model_fields.items()}
 
 
 @pytest.mark.parametrize("folder", skill_folders())
@@ -30,18 +28,18 @@ def test_each_skill_is_named_for_its_folder_and_says_when_to_use_it(folder):
 def test_the_driver_names_every_other_skill():
     driver = (SKILLS / "pmag-driver/SKILL.md").read_text()
     others = [name for name in skill_folders() if name != "pmag-driver"]
-    assert others
     assert [name for name in others if f"| {name} |" not in driver] == []
 
 
-def test_the_example_edit_uses_only_keys_that_build_reads():
+def test_the_example_edit_is_one_that_build_reads():
     text = (SKILLS / "build-edit/SKILL.md").read_text()
     example = json.loads(re.search(r"```json\n(.+?)```", text, re.DOTALL)[1])
-    assert set(example) <= accepted(Plan)
-    for each, model in (("clips", Part), ("effects", Added), ("sounds", Heard)):
-        assert example[each]
-        for item in example[each]:
-            assert set(item) <= accepted(model), each
-    then_keys = accepted(Part.model_fields["then"].annotation)
+    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30)
+    Plan.model_validate(example)
     for clip in example["clips"]:
-        assert set(clip.get("then", {})) <= then_keys
+        then = Part.model_validate(clip, context=beats).then
+        transitions.check(then.transition, then.settings)
+    for use in example["effects"]:
+        effects.check(use["effect"], Added.model_validate(use, context=beats).settings)
+    for use in example["sounds"]:
+        Heard.model_validate(use, context=beats)

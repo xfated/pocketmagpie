@@ -17,15 +17,12 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 ## Check
 
-- The opening holds attention in the first second or two.
-- Every shot is on screen long enough to read, and no shot repeats by mistake.
-- Cuts fall where the pitch said: on beats, on bars, on movement.
-- Movement flows from shot to shot, or breaks on purpose.
+- Everything the brief and the chosen pitch promised: the opening, the pacing, where cuts
+  fall, the ending and the length.
+- No shot repeats by mistake.
 - Transitions have no frozen, black or missing frames.
 - The subject stays in frame in each format.
 - No frame is clipped to white or crushed to black, unless it is meant to be.
-- The ending lands, on a bar or with a fade.
-- The length is what the brief asked for.
 
 ## Then
 

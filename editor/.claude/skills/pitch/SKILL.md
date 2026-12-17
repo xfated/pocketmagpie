@@ -9,8 +9,7 @@ description: Two or three ideas for the video that really differ, honest about t
 
 - The brief, and the taste skill.
 - The clip notes (study-clips).
-- The song: `pmag status --json` says whether it is ready. Its length and bars come with
-  `pmag build` and `pmag assemble`.
+- The song: `pmag song --json` gives its `duration`, `bars` and the energy `bands` of each bar.
 - What the tools can do: `pmag effects --json`, `pmag transitions --json`,
   `pmag luts list --json`, `pmag sounds list --json`, `pmag pictures list --json`.
 
@@ -19,7 +18,7 @@ description: Two or three ideas for the video that really differ, honest about t
 - One line: the idea.
 - How it opens and how it ends.
 - Which clips carry it, and why those.
-- Pacing for the calm, middle and strong parts of the song.
+- Pacing, and where it changes with the song.
 - The look, transitions and effects, by their names in the tools.
 - Length and formats.
 - Anything it needs that no tool does yet.
