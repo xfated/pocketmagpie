@@ -9,7 +9,7 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 
 ## Start
 
-1. If `pmag active` shows no folder, ask the user which one, then `pmag open <path>`.
+1. If `pmag active` shows no folder, ask the user to choose one in the app, or to run `pmag open <path>` in their own terminal. You can't.
 2. `pmag status --json` gives each step, `next`, approvals that wait and
    `clips_without_notes`. `pmag brief --json` gives the saved brief. An empty one means:
    follow brief before anything else. `pmag pitch --json` shows the kept pitches and which

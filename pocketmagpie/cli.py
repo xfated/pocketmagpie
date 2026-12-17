@@ -191,7 +191,7 @@ class ListByDefault(TyperGroup):
         return super().parse_args(ctx, ["list", *args])
 
 
-app = typer.Typer(cls=Commands, no_args_is_help=True)
+app = typer.Typer(cls=Commands, no_args_is_help=True, add_completion=False)
 models = typer.Typer(no_args_is_help=True, help="Manage the model weights.")
 app.add_typer(models, name="models")
 luts = typer.Typer(
@@ -305,7 +305,7 @@ def _print_steps_to_run(
 
 @app.command("open")
 def open_(path: Path, as_json: Json = False) -> None:
-    """Choose the folder of videos to work on."""
+    """Choose the folder of videos to work on. Only a person can do this."""
     _print_folder(open_folder(path).root, as_json)
 
 
@@ -1194,7 +1194,10 @@ def request_tool_(
 
 @app.command("tool-requests")
 def tool_requests_(
-    built: Annotated[int | None, typer.Option(help="Mark this one as built.")] = None,
+    built: Annotated[
+        int | None,
+        typer.Option(help="Mark this one as built. Only a builder can do this."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """List the tools that were asked for, the open ones first."""
