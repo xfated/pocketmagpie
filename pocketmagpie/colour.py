@@ -146,7 +146,7 @@ def grade_filter(cache: Path, clip: Grade, reel: Grade) -> str:
         text += "".join(f"{r:.6f} {g:.6f} {b:.6f}\n" for r, g, b in rows)
         refuse_links(path)
         replace_file(path, text.encode())
-    return f"format=gbrp16le,lut3d={quote(path)},"
+    return f"format=gbrp16le,{lut_filter(path)},"
 
 
 def measure_tone(picture: NDArray[np.uint8]) -> Tone:
@@ -251,7 +251,7 @@ def to_rgb(folder: Folder, file: File) -> str:
     lut = _conversion(profile)
     if lut:
         limited = f"zscale={AS_709}:rin=limited:{RGB}"
-        return f"{limited},format=gbrpf32le,lut3d={quote(lut)}"
+        return f"{limited},format=gbrpf32le,{lut_filter(lut)}"
     source = "" if transfer in NORMAL else f"{AS_709}:"
     return f"zscale={source}{RGB},format=gbrpf32le"
 
@@ -276,6 +276,14 @@ def check_lut(folder: Folder, file: File) -> None:
             )
         fix = f"pmag luts add <file.cube> --kind conversion --name {profile}"
         raise UserError(f"The own conversion {profile} is missing. Fix: {fix}")
+
+
+def lut_filter(path: Path) -> str:
+    return f"lut3d=file={quote(path)}"
+
+
+def movie_filter(path: Path) -> str:
+    return f"movie=filename={quote(path)}"
 
 
 def quote(path: Path) -> str:
@@ -387,7 +395,7 @@ def add_lut(source: Path, kind: Kind, name: str | None) -> Path:
             run_tool(
                 "ffmpeg",
                 "-filter_complex",
-                f"color=size=16x16:rate=1:duration=1,lut3d={quote(copy)}",
+                f"color=size=16x16:rate=1:duration=1,{lut_filter(copy)}",
                 "-frames:v",
                 "1",
                 "-f",

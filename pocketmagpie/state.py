@@ -61,6 +61,14 @@ def actor() -> str:
     return name
 
 
+def printable(text: object) -> str:
+    """Control characters shown as escapes, so a file name can't drive the terminal."""
+    return "".join(
+        c if c in "\n\t" or c.isprintable() else c.encode("unicode_escape").decode()
+        for c in str(text)
+    )
+
+
 def refuse_links(path: Path) -> None:
     """Refuse a path that a link could lead out of `.pocketmagpie`."""
     for parent in path.parents:
@@ -325,10 +333,13 @@ class Folder:
         return self.root / ".pocketmagpie"
 
     def media(self) -> list[Path]:
+        return self.media_and_links()[0]
+
+    def media_and_links(self) -> tuple[list[Path], list[Path]]:
         def stop(error: OSError) -> None:
             raise error
 
-        found = []
+        found, links = [], []
         for parent, folders, files in self.root.walk(on_error=stop):
             folders[:] = [
                 name
@@ -337,14 +348,17 @@ class Folder:
                 # The same folder as Exports on a normal Mac disk.
                 and not (parent == self.root and name.lower() == "exports")
             ]
-            found += [
-                parent / name
-                for name in files
-                if not name.startswith(".")
-                and Path(name).suffix.lower() in VIDEO | PHOTO | AUDIO
-                and (parent / name).is_file()
-            ]
-        return sorted(found)
+            for name in files:
+                path = parent / name
+                if name.startswith(".") or path.suffix.lower() not in (
+                    VIDEO | PHOTO | AUDIO
+                ):
+                    continue
+                if path.is_symlink():
+                    links.append(path)
+                elif path.is_file():
+                    found.append(path)
+        return sorted(found), sorted(links)
 
 
 def tilde(path: Path) -> str:
