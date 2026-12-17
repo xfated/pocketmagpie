@@ -531,9 +531,10 @@ class Shoot:
                     self.cache,
                     first,
                     frames,
+                    f"effect{number}",
                 ),
             )
-            for use in self.uses
+            for number, use in enumerate(self.uses)
         ]
         touching = [(use, c) for use, c in canvases if effects.touches(c)]
         under = [effects.filters(use, canvas) for use, canvas in touching]

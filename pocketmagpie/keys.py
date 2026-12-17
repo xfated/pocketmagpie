@@ -178,3 +178,66 @@ def expression(
         moved = _segment(before, after, span, bounds, variable)
         text = f"if(lt({variable},{times[number] - half_frame:.6f}),{moved},{text})"
     return f"if(lt({variable},{times[0] - half_frame:.6f}),{keys[0].value:.6f},{text})"
+
+
+def _eased_value(ease: Ease, progress: float) -> float:
+    if isinstance(ease, list):
+        return _bezier_y(ease, progress)
+    match ease:
+        case "cubic-in":
+            return progress**3
+        case "cubic-out":
+            return 1 - (1 - progress) ** 3
+        case "cubic-in-out":
+            if progress < 0.5:
+                return 4 * progress**3
+            return 1 - (2 - 2 * progress) ** 3 / 2
+        case _:
+            return progress
+
+
+def _value_on_frame(
+    keys: list[Key], times: list[float], fps: float, bounds: Keyed, frame: int
+) -> float:
+    now = frame / fps
+    half_frame = 0.5 / fps
+    if now < times[0] - half_frame:
+        return keys[0].value
+    for number in range(1, len(keys)):
+        start, end = times[number - 1], times[number]
+        if end <= start or now >= end - half_frame:
+            continue
+        before, after = keys[number - 1], keys[number]
+        if after.ease == "hold":
+            return before.value
+        progress = min(1, max(0, (now - start) / (end - start)))
+        moved = before.value + (after.value - before.value) * _eased_value(
+            after.ease, progress
+        )
+        if isinstance(after.ease, list):
+            return min(bounds.high, max(bounds.low, moved))
+        return moved
+    return keys[-1].value
+
+
+def commands(
+    keys: list[Key],
+    fps: float,
+    frames: range,
+    target: str,
+    options: list[str],
+    *,
+    bounds: Keyed,
+) -> str:
+    times = [frame_at(key.at, fps) / fps for key in keys]
+    lines: list[str] = []
+    sent: str | None = None
+    for frame in frames:
+        value = f"{_value_on_frame(keys, times, fps, bounds, frame):.6f}"
+        if value == sent:
+            continue
+        sent = value
+        when = (frame - 0.5) / fps
+        sends = ", ".join(f"{target} {option} {value}" for option in options)
+        lines.append(f"{when:.6f} {sends}")
+    return ";".join(lines)

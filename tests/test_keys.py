@@ -1,9 +1,9 @@
 import pytest
-from contracts.checks import decode_gray
+from contracts.checks import decode, decode_gray, source
 from pydantic import ValidationError
 
 from pocketmagpie import edit, effects
-from pocketmagpie.keys import UNIT, Key, expression
+from pocketmagpie.keys import UNIT, Key, Keyed, commands, expression
 from pocketmagpie.song import Beats
 
 FPS = 30
@@ -145,3 +145,54 @@ def test_from_and_to_fall_on_the_same_frame_as_a_key_at_that_time(library):
     }
     found, _ = planned(use)
     assert (found[0].from_, found[0].to) == pytest.approx((7 / FPS, 22 / FPS), abs=1e-6)
+
+
+def blurred(filters: str, frames: int = 30) -> list:
+    chain = f"fps={FPS},format=gbrp,{filters}"
+    return decode([*source("a", frames), "-vf", chain]).tolist()
+
+
+def sigma_keys(value):
+    return [
+        Key(at=10 / FPS, value=2),
+        Key(at=20 / FPS, value=value, ease="hold"),
+    ]
+
+
+def keyed_blur(name, value):
+    sent = commands(
+        sigma_keys(value),
+        FPS,
+        range(30),
+        f"gblur@{name}",
+        ["sigma", "sigmaV"],
+        bounds=Keyed(0, 20),
+    )
+    return f"sendcmd=c='{sent}',gblur@{name}=sigma=2:sigmaV=2"
+
+
+def test_a_blur_keyed_by_commands_equals_a_plain_blur_from_the_key_on():
+    keyed = blurred(keyed_blur("effect0", 8))
+    assert keyed[20:] == blurred("gblur=sigma=8:sigmaV=8")[20:]
+    assert keyed[:20] == blurred("gblur=sigma=2:sigmaV=2")[:20]
+
+
+def test_commands_go_on_the_frame_of_each_key_and_only_where_the_value_changes():
+    sent = commands(
+        [Key(at=0.5, value=0), Key(at=1, value=1)],
+        FPS,
+        range(10, 40),
+        "gblur@x",
+        ["sigma"],
+        bounds=Keyed(0, 1),
+    )
+    lines = sent.split(";")
+    assert lines[0].startswith(f"{(10 - 0.5) / FPS:.6f} gblur@x sigma 0.000000")
+    assert len({line.split()[0] for line in lines}) == len(lines) == 16
+
+
+def test_two_uses_of_one_tool_do_not_move_each_other():
+    both = f"{keyed_blur('effect0', 8)},{keyed_blur('effect1', 2)}"
+    moved = blurred(both)
+    assert moved[25] == blurred("gblur=sigma=8:sigmaV=8,gblur=sigma=2:sigmaV=2")[25]
+    assert moved[25] != blurred("gblur=sigma=8:sigmaV=8,gblur=sigma=8:sigmaV=8")[25]
