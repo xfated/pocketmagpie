@@ -124,9 +124,11 @@ const MAKE = {
     const withChoices = (format) => ({ size: null, mode: null, ...format });
     quality.formats = Object.fromEntries(Object.entries(presets.formats).map(([name, format]) => [name, withChoices(format)]));
     const save = (changes) => change("/api/set-folder", { changes });
+    const modeChoices = ["", "fill", "fit"];
+    const modeOfEachFormat = Object.keys(presets.formats).map((name) => [`presets.formats.${name}.mode`, modeChoices]);
     const choices = {
       "presets.defaults.formats": Object.keys(presets.formats),
-      ...Object.fromEntries(Object.keys(presets.formats).map((name) => [`presets.formats.${name}.mode`, ["", "fill", "fit"]])),
+      ...Object.fromEntries(modeOfEachFormat),
     };
     return [
       el("h3", {}, "New reels"),

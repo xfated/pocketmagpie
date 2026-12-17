@@ -8,7 +8,6 @@ from datetime import datetime
 from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
-from typing import Literal
 
 from pocketmagpie import colour, effects
 from pocketmagpie.assemble import (
@@ -19,10 +18,19 @@ from pocketmagpie.assemble import (
     load_revision,
     slowest,
 )
-from pocketmagpie.framing import Box, view
+from pocketmagpie.framing import Box, Mode, view
 from pocketmagpie.machines import job, use_approval
-from pocketmagpie.presets import MAX_EDGE, Format, check_formats, decoder, h264, presets
 from pocketmagpie.project import Look, project_folder, project_name
+from pocketmagpie.presets import (
+    MAX_EDGE,
+    MIN_EDGE,
+    Format,
+    Presets,
+    check_formats,
+    decoder,
+    h264,
+    presets,
+)
 from pocketmagpie.proxies import clips, proxy_path, ready_proxy
 from pocketmagpie.scan import File, original
 from pocketmagpie.song import load_song, song_path
@@ -184,28 +192,18 @@ def _render(
     start = cut.settings.song.start
     if start >= load_song(folder).duration:
         raise UserError(f"The song ends before {start} s. Fix: choose an earlier start")
-    files = {file.id: file for file in clips(folder)}
-    gone = [clip.shot for clip in cut.clips if clip.file not in files]
-    if gone:
-        raise UserError(
-            f"The files of {', '.join(gone)} are gone. Fix: put them back, or: "
-            f"pmag assemble"
-        )
-    style = presets(folder).formats[name]
-    mode = style.mode or cut.settings.framing.default_mode
+    files = _files_of_cut(folder, cut)
+    found = presets(folder)
+    style = found.formats[name]
+    planned = _plan(found, name, cut, files, final=final)
+    width, height, mode = planned.width, planned.height, planned.mode
     warnings = []
-    if final:
-        width, height, upscale = _final_size(style, name, cut, files, mode)
-        if upscale > 1:
-            warnings.append(
-                f"{name} is {upscale:.1f} times larger than the part of the clips that "
-                "it shows, so it looks softer than they do."
-            )
-        bitrate = style.bitrate_mbps
-    else:
-        draft = presets(folder).draft
-        width, height = _size(style, draft.long_edge)
-        bitrate = draft.bitrate_mbps
+    if planned.upscale and planned.upscale > 1:
+        warnings.append(
+            f"{name} is {planned.upscale:.1f} times larger than the part of the clips "
+            "that it shows, so it looks softer than they do."
+        )
+    bitrate = style.bitrate_mbps if final else found.draft.bitrate_mbps
 
     # Counted from the start of the reel, so that rounding never adds up.
     ends = accumulate((clip.length for clip in cut.clips), initial=0.0)
@@ -317,55 +315,68 @@ def _render(
     return output, warnings
 
 
-def _final_size(
-    style: Format, name: str, cut: Revision, files: dict[str, File], mode: str
-) -> tuple[int, int, float]:
-    across, down = style.shape()
-    shown = [
-        (file, view(file.video, across / down, c.subject, c.crops.get(name), mode))
-        for c in cut.clips
-        if (file := files.get(c.file)) and file.video
-    ]
-    return frame_size(style, shown)
+def _files_of_cut(folder: Folder, cut: Revision) -> dict[str, File]:
+    files = {file.id: file for file in clips(folder)}
+    gone = [clip.shot for clip in cut.clips if clip.file not in files]
+    if gone:
+        raise UserError(
+            f"The files of {', '.join(gone)} are gone. Fix: put them back, or: "
+            "pmag assemble"
+        )
+    return files
 
 
 class PlannedSize(State):
     format: str
     width: int
     height: int
-    mode: Literal["fill", "fit"]
-    upscale: float
+    mode: Mode
+    upscale: float | None
+
+
+def _plan(
+    found: Presets,
+    name: str,
+    cut: Revision,
+    files: dict[str, File],
+    *,
+    final: bool,
+) -> PlannedSize:
+    style = found.formats[name]
+    mode = style.mode or cut.settings.framing.default_mode
+    if not final:
+        width, height = _size(style, found.draft.long_edge)
+        return PlannedSize(
+            format=name, width=width, height=height, mode=mode, upscale=None
+        )
+    across, down = style.shape()
+    shown = [
+        (file, view(file.video, across / down, c.subject, c.crops.get(name), mode))
+        for c in cut.clips
+        if (file := files[c.file]).video
+    ]
+    width, height, upscale = frame_size(style, shown)
+    return PlannedSize(
+        format=name, width=width, height=height, mode=mode, upscale=upscale
+    )
 
 
 def planned_sizes(folder: Folder, *, final: bool) -> list[PlannedSize]:
     cut = load_revision(folder)
     found = presets(folder)
-    files = {file.id: file for file in clips(folder)}
-    planned = []
-    for name in cut.settings.formats or found.defaults.formats:
-        style = found.formats[name]
-        mode = style.mode or cut.settings.framing.default_mode
-        if final:
-            width, height, upscale = _final_size(style, name, cut, files, mode)
-        else:
-            width, height = _size(style, found.draft.long_edge)
-            upscale = 0.0
-        planned.append(
-            PlannedSize(
-                format=name, width=width, height=height, mode=mode, upscale=upscale
-            )
-        )
-    return planned
+    names = cut.settings.formats or found.defaults.formats
+    check_formats(found, names)
+    files = _files_of_cut(folder, cut)
+    return [_plan(found, name, cut, files, final=final) for name in names]
 
 
 def frame_size(style: Format, shown: list[tuple[File, Box]]) -> tuple[int, int, float]:
-    if style.size:
-        width, height = style.exact()
-        return width, height, _upscale(width, height, shown)
-    if style.long_edge == "source":
-        return _source_size(style, shown)
+    exact = style.exact()
+    if exact:
+        return *exact, _upscale(*exact, shown)
     long_edge = style.long_edge
-    assert isinstance(long_edge, int)
+    if not isinstance(long_edge, int):
+        return largest_without_enlarging(style, shown)
     width, height = _size(style, long_edge)
     upscale = _upscale(width, height, shown)
     if upscale > style.max_upscale:
@@ -382,15 +393,16 @@ def _upscale(width: int, height: int, shown: list[tuple[File, Box]]) -> float:
     return upscale
 
 
-def _source_size(
+def largest_without_enlarging(
     style: Format, shown: list[tuple[File, Box]]
 ) -> tuple[int, int, float]:
-    upscale = _upscale(*_size(style, MAX_EDGE), shown)
+    across, down = style.shape()
+    long_over_short = max(across, down) / min(across, down)
     edge = float(MAX_EDGE)
-    if upscale:
-        edge = min(edge, MAX_EDGE / upscale)
     for file, part in shown:
-        edge = min(edge, max(_pixels(file, part)))
+        short_side = min(_pixels(file, part))
+        edge = min(edge, short_side * long_over_short)
+    edge = max(edge, MIN_EDGE)
     width, height = _size(style, edge, floor=True)
     return width, height, min(1.0, _upscale(width, height, shown))
 

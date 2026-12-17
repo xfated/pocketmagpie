@@ -10,6 +10,7 @@ from pocketmagpie.scan import Video
 from pocketmagpie.state import State
 
 type Box = tuple[float, float, float, float]
+Mode = Literal["fill", "fit"]
 
 # On nine real clips, people who were smaller than this were passers-by, and objects
 # that were less sure were patches of sky or water.
@@ -96,7 +97,7 @@ def main_subject(seconds: list[list[Subject]]) -> Box | None:
 
 
 def view(
-    video: Video, shape: float, subject: Box | None, crop: Crop | None, mode: str
+    video: Video, shape: float, subject: Box | None, crop: Crop | None, mode: Mode
 ) -> Box:
     if mode == "fit" and not crop:
         return 0, 0, 1, 1

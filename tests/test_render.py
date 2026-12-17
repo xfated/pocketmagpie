@@ -333,6 +333,8 @@ def test_problems_say_how_to_fix_them(folder):
     pipeline.scan(folder)
     cut(folder, {})
     assert "The files of s2 are gone" in error()
+    gone = CliRunner().invoke(app, ["sizes"])
+    assert "The files of s2 are gone" in gone.stderr
     (folder.state / "project/edits/head.json").unlink()
     assert "Fix: pmag assemble" in error()
 
@@ -708,8 +710,8 @@ def test_a_format_makes_the_size_it_says_and_follows_its_own_mode(formats_folder
         return np.frombuffer(raw, np.uint8).reshape(-1, height, width)[30].mean(axis=1)
 
     fitted, filled = rows("tall_fit"), rows("tall_fill")
-    assert filled.min() > 20  # The wide clip is cropped, with no bars.
+    assert filled.min() > 20
     shown = np.flatnonzero(fitted > 20)
     assert fitted[:30].max() < 5 and fitted[-30:].max() < 5
-    # A 192 x 108 picture in 108 pixels of width is 60 or 61 pixels high: not stretched.
-    assert shown.max() - shown.min() + 1 == pytest.approx(61, abs=3)
+    unstretched_height = 108 * 108 / 192
+    assert shown.max() - shown.min() + 1 == pytest.approx(unstretched_height, abs=3)
