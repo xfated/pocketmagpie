@@ -78,6 +78,7 @@ from pocketmagpie.state import (
     tilde,
     tool_requests,
 )
+from pocketmagpie.taste import KINDS, add_taste, remove_tastes, taste_rows
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import open_in_chrome
 
@@ -87,6 +88,8 @@ _KNOWN = {
     "notes",
     "brief",
     "moments",
+    "taste",
+    "--kind",
     "pitch",
     "show",
     "choose",
@@ -125,10 +128,11 @@ _KNOWN = {
     "--note",
 }
 
-_PRIVATE = {"notes", "brief", "moments", "pitch", "comment", "comments"}
+_PRIVATE = {"notes", "brief", "moments", "taste", "pitch", "comment", "comments"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
 _TAKES_TEXT = {
     "--note",
+    "--kind",
     "--why",
     "--tags",
     "--tag",
@@ -185,6 +189,12 @@ def _usage(args: list[str]) -> str:
         return (
             "That isn't `moments [list]`, `moments add <clip> ... <text>` or "
             "`moments remove <id>`. Fix: quote the text, and put -- before text "
+            "that starts with -"
+        )
+    if group == "taste":
+        return (
+            "That isn't `taste [list]`, `taste add <text> --kind like` or "
+            "`taste remove <id>`. Fix: quote the text, and put -- before text "
             "that starts with -"
         )
     if group == "brief":
@@ -264,6 +274,11 @@ moments = typer.Typer(
     help="Timed, tagged moments in clips, to find and use in an edit.",
 )
 app.add_typer(moments, name="moments")
+tastes = typer.Typer(
+    cls=ListByDefault,
+    help="What the owner likes and dislikes, kept for every folder.",
+)
+app.add_typer(tastes, name="taste")
 pitches = typer.Typer(
     cls=ListByDefault, help="Ideas for the video, each with a storyboard."
 )
@@ -1846,6 +1861,63 @@ def remove_clip_moments(
 ) -> None:
     """Delete moments by id. Their ids are not used again."""
     removed = remove_moments(active_folder(), ids)
+    if as_json:
+        _print_json({"removed": removed})
+    else:
+        for id in removed:
+            typer.echo(f"Removed {id}.")
+
+
+@tastes.command("list")
+def list_tastes(
+    kind: Annotated[
+        list[str] | None,
+        typer.Option(help=f"Only this kind: {', '.join(KINDS)}."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Show the kept taste notes, oldest first.
+
+    They apply to every folder. Read them before pitching.
+    """
+    rows = taste_rows(kind or [])
+    if as_json:
+        _print_json({"taste": rows})
+        return
+    for row in rows:
+        typer.echo(f"{row['id']}  {row['kind']}  {row['text']}")
+
+
+@tastes.command("add")
+def add_taste_note(
+    text: Annotated[str, typer.Argument(help="One sentence of 1 to 300 characters.")],
+    kind: Annotated[
+        str,
+        typer.Option(
+            help="like or dislike: what the owner said. habit: what their changes show."
+        ),
+    ],
+    as_json: Json = False,
+) -> None:
+    """Keep a note on what the owner likes, for every folder.
+
+    Keep what carries over between videos, never a place, and say it once. A text that
+    starts with `-` goes after `--`.
+    """
+    made = add_taste(kind, text)
+    if as_json:
+        _print_json({"id": made.id, "kind": made.kind})
+    else:
+        typer.echo(f"Kept {made.id} ({made.kind}).")
+
+
+@tastes.command("remove")
+def remove_taste_notes(
+    ids: Annotated[list[str], typer.Argument(help="Such as t3.")],
+    as_json: Json = False,
+) -> None:
+    """Delete taste notes by id. Their ids are not used again."""
+    removed = remove_tastes(ids)
     if as_json:
         _print_json({"removed": removed})
     else:

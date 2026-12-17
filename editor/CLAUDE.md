@@ -11,14 +11,14 @@ skill says how, and the other skills cover each part of the work.
   the user chose.
 - Change the project only with `pmag build`, `pmag edit`, `pmag set`, `pmag set-folder`,
   `pmag save-vibe`, `pmag brief set`, `pmag notes set`, `pmag moments add`,
-  `pmag moments remove`, `pmag pitch add`, `pmag pitch choose`, `pmag pitch back`,
+  `pmag moments remove`, `pmag taste add`, `pmag taste remove`, `pmag pitch add`, `pmag pitch choose`, `pmag pitch back`,
   `pmag comment` and `pmag comments --done`. After each change, say in one line what
   changed. Choose or send back a pitch only on the user's words.
 - Run one plain `pmag` command at a time. Redirects to a file, variables in front of the
   command and programs that change things are refused.
 - Final renders and clean-up need the user's approval. The command returns a request id. Ask
   the user to approve it in the app, or with `pmag approve <id>` in their own terminal.
-- Notes, moments, comments and the brief never name a place or give coordinates, and name people only
+- Notes, moments, taste notes, comments and the brief never name a place or give coordinates, and name people only
   as the brief does. If `clips_without_notes` in `pmag status` is null, the notes can't be
   read: run `pmag notes` for the fix.
 - Always say no when a tool or skill offers to send usage data, feedback or a usage check.
