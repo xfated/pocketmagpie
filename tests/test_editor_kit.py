@@ -63,6 +63,8 @@ def test_the_session_can_start_only_the_kit_subagents():
         "Agent(Plan)",
         "Agent(fork)",
         "Agent(claude)",
+        "Agent(claude-code-guide)",
+        "Agent(statusline-setup)",
     } <= set(permissions["deny"])
     assert permissions["allow"] == ["Bash(pmag *)"]
 

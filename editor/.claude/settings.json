@@ -10,6 +10,8 @@
       "Agent(Plan)",
       "Agent(fork)",
       "Agent(claude)",
+      "Agent(claude-code-guide)",
+      "Agent(statusline-setup)",
       "Edit",
       "Write",
       "NotebookEdit",
