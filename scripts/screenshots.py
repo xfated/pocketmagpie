@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
+from typing import NamedTuple
 from unittest.mock import patch
 from urllib.request import urlopen
 
@@ -19,6 +20,8 @@ OUT = Path(__file__).parents[1] / "docs/screenshots"
 CACHE = Path.home() / ".cache/pocketmagpie-screenshots"
 TABS = ["home", "review", "exports", "details", "activity"]
 VIEWPORT: ViewportSize = {"width": 1280, "height": 860}
+CLIP_SECONDS = 8
+DOWNLOAD_SECONDS = 300
 SONG_SECONDS = 32
 BEAT_SECONDS = 0.5
 REEL_SECONDS = 16
@@ -26,16 +29,46 @@ DEMO_FPS = 12
 DEMO_WIDTH = 720
 SETTLE_MS = 2500
 PEXELS = "https://videos.pexels.com/video-files"
+
+
+class Stock(NamedTuple):
+    video: str
+    file: str
+    sha256_start: str
+
+
 # Free to use under the Pexels licence (https://www.pexels.com/license/). Each page is
-# https://www.pexels.com/video/<id>/. The hash pins the exact file that was checked.
+# https://www.pexels.com/video/<id>/.
 STOCK = [
-    ("15422498", "15422498-hd_1920_1080_24fps.mp4", "e49359dc2d46e724739126236f9ec563"),
-    ("28267635", "12344963_1920_1080_25fps.mp4", "c034917f2210aa76ab4ca19415cecab2"),
-    ("18206418", "18206418-hd_1920_1080_24fps.mp4", "db979e099f424c8819aa1c2dad7c06a5"),
-    ("12976585", "12976585-hd_1920_1080_30fps.mp4", "d97f8ad9d940880ce4d19e09bf8c7516"),
-    ("18132576", "18132576-hd_1920_1080_30fps.mp4", "d2463576041f4d2934ee8f91845a0fd2"),
-    ("7815657", "7815657-uhd_3840_2160_25fps.mp4", "1e61263be46ca125db32601a36f60f2c"),
-    ("4763911", "4763911-uhd_3840_2160_24fps.mp4", "01743d290d8b9bad5dc61fa4ddeda4cb"),
+    Stock(
+        "15422498",
+        "15422498-hd_1920_1080_24fps.mp4",
+        "e49359dc2d46e724739126236f9ec563",
+    ),
+    Stock(
+        "28267635", "12344963_1920_1080_25fps.mp4", "c034917f2210aa76ab4ca19415cecab2"
+    ),
+    Stock(
+        "18206418",
+        "18206418-hd_1920_1080_24fps.mp4",
+        "db979e099f424c8819aa1c2dad7c06a5",
+    ),
+    Stock(
+        "12976585",
+        "12976585-hd_1920_1080_30fps.mp4",
+        "d97f8ad9d940880ce4d19e09bf8c7516",
+    ),
+    Stock(
+        "18132576",
+        "18132576-hd_1920_1080_30fps.mp4",
+        "d2463576041f4d2934ee8f91845a0fd2",
+    ),
+    Stock(
+        "7815657", "7815657-uhd_3840_2160_25fps.mp4", "1e61263be46ca125db32601a36f60f2c"
+    ),
+    Stock(
+        "4763911", "4763911-uhd_3840_2160_24fps.mp4", "01743d290d8b9bad5dc61fa4ddeda4cb"
+    ),
 ]
 DRUM_AND_PAD = (
     "aevalsrc='0.6*sin(2*PI*55*t)*exp(-18*mod(t,0.5))"
@@ -72,15 +105,25 @@ def ffmpeg(*args: str) -> None:
     subprocess.run([tool, "-v", "error", "-y", *args], check=True)
 
 
-def stock_clip(video: str, file: str, sha256_start: str) -> Path:
-    path = CACHE / file
+def download(stock: Stock, path: Path) -> None:
+    part = path.with_suffix(".part")
+    with urlopen(
+        f"{PEXELS}/{stock.video}/{stock.file}", timeout=DOWNLOAD_SECONDS
+    ) as reply:
+        part.write_bytes(reply.read())
+    if not hashlib.sha256(part.read_bytes()).hexdigest().startswith(stock.sha256_start):
+        part.unlink()
+        raise SystemExit(
+            f"Pexels video {stock.video} has changed since it was checked."
+        )
+    part.rename(path)
+
+
+def stock_clip(stock: Stock) -> Path:
+    path = CACHE / stock.file
     if not path.exists():
         CACHE.mkdir(parents=True, exist_ok=True)
-        with urlopen(f"{PEXELS}/{video}/{file}", timeout=300) as reply:
-            path.write_bytes(reply.read())
-    if not hashlib.sha256(path.read_bytes()).hexdigest().startswith(sha256_start):
-        path.unlink()
-        raise SystemExit(f"Pexels video {video} is not the file we checked.")
+        download(stock, path)
     return path
 
 
@@ -88,7 +131,15 @@ def make_clips(folder: Path) -> None:
     for number, stock in enumerate(STOCK, 1):
         taken = f"2027-03-04T{7 + number:02}:00:00Z"
         ffmpeg(
-            *("-i", str(stock_clip(*stock)), "-t", "8", "-an", "-map_metadata", "-1"),
+            *(
+                "-i",
+                str(stock_clip(stock)),
+                "-t",
+                str(CLIP_SECONDS),
+                "-an",
+                "-map_metadata",
+                "-1",
+            ),
             *("-vf", "scale=1920:1080", "-c:v", "libx264", "-crf", "20"),
             *("-metadata", f"creation_time={taken}", str(folder / f"C{number:04}.mp4")),
         )
@@ -236,7 +287,7 @@ def build_project(browser: Browser, folder: Path, song: Path) -> Path:
 
 def make_reel(folder: Path, song: Path) -> Path:
     # The beat model needs weights that may not be downloaded.
-    # Vision exists only on macOS, and these clips need no framing by people.
+    # Vision exists only on macOS.
     with (
         patch("pocketmagpie.song.find_beats", fixed_beats),
         patch("pocketmagpie.analyse.find_subjects", no_subjects),
@@ -289,7 +340,9 @@ def screenshot_app(address: str) -> None:
 
 
 def main() -> None:
-    with tempfile.TemporaryDirectory() as home:
+    with tempfile.TemporaryDirectory() as temporary:
+        # macOS gives /var/folders/..., which resolves to /private/var/folders/...
+        home = str(Path(temporary).resolve())
         os.environ["HOME"] = home
         folder = Path(home) / "Movies/The ridge"
         folder.mkdir(parents=True)
