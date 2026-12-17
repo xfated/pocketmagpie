@@ -16,7 +16,7 @@ COMMAND = [
     "project",
     "--strict-mcp-config",
     "--tools",
-    "Bash,Read,Skill",
+    "Bash,Read,Skill,Agent",
 ]
 TRUST_NOTE = (
     "Claude Code asks once whether to trust this folder. Every pmag command is "

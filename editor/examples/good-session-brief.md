@@ -4,8 +4,8 @@ The clips, names and numbers are made up.
 
 **User:** Make something from Mia's birthday party.
 
-**Claude** runs `pmag active` and `pmag status --json`, then follows brief. It looks at no
-footage yet.
+**Claude** runs `pmag active` and `pmag status --json`, then asks which model should study
+the clips. The user picks "haiku first". Claude follows brief and looks at no footage yet.
 
 > Is there a video you'd like this to feel like?
 
@@ -51,7 +51,9 @@ pmag set length=45 formats=reels_vertical
 **Claude** writes its list of what to look for: faces turned to one person with open mouths,
 the cake and candles, hands and table details in warm light, Mia's face close. It runs
 `pmag song song.m4a --json`, `pmag notes list --json` and `pmag contact-sheet --top 20`.
-Clip `c021` is four minutes long, so it reads it in parts with
+Twelve clips have no note, so it starts three clip-reader runs on haiku, one for each four
+clips from `c001` to `c012`; each saves a note and timed moments for its clips. Clip `c021` is
+four minutes long, so it checks that one itself, in parts with
 `pmag frames c021 --start 0 --end 60 --count 12` and so on, and keeps one note and two moments:
 
 ```
