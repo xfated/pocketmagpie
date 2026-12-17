@@ -283,6 +283,8 @@ def main(
 
 
 Json = Annotated[bool, typer.Option("--json", help="Print a short JSON result.")]
+Port = Annotated[int, typer.Option(min=1024, max=65535)]
+DEFAULT_PORT = 4747
 DryRun = Annotated[
     bool, typer.Option("--dry-run", help="Show what it would do, and change nothing.")
 ]
@@ -1147,10 +1149,11 @@ def approve(
 
 @app.command("chat")
 def chat_(
+    port: Port = DEFAULT_PORT,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Start Claude Code in the editor kit, to edit with Claude. Only a person can do this."""
+    """Start the app and Claude Code in the editor kit, to edit with Claude. Only a person can do this."""
     chat.refuse_claude()
     updated = chat.install_kit(dry_run=dry_run)
     kit = tilde(chat.installed_kit())
@@ -1160,12 +1163,12 @@ def chat_(
     if dry_run:
         typer.echo(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
         return
-    chat.start()
+    raise typer.Exit(chat.start(port))
 
 
 @app.command("app")
 def app_(
-    port: Annotated[int, typer.Option(min=1024, max=65535)] = 4747,
+    port: Port = DEFAULT_PORT,
     as_json: Json = False,
 ) -> None:
     """Start the app and open it in Chrome. It runs until you press Ctrl+C."""

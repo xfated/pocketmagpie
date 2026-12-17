@@ -3,6 +3,7 @@
 import ipaddress
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -10,7 +11,8 @@ import time
 from collections.abc import Sequence
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Literal
+from types import FrameType
+from typing import Any, Literal
 
 from pocketmagpie.state import UserError
 
@@ -150,6 +152,37 @@ def show_in_finder(path: Path) -> None:
 
 def open_in_chrome(url: str) -> None:
     _run("open", ["open", "-a", "Google Chrome", url], timeout=30)
+
+
+class Detached:
+    def __init__(self, command: list[str]) -> None:
+        self._process = subprocess.Popen(command, start_new_session=True)
+
+    def stop(self) -> None:
+        self._process.terminate()
+        self._process.wait()
+
+
+def _exit_on(number: int, frame: FrameType | None) -> None:
+    raise SystemExit(128 + number)
+
+
+def run_attached(command: list[str], cwd: Path, env: dict[str, str]) -> int:
+    process = subprocess.Popen(command, cwd=cwd, env=env)
+    handlers: dict[signal.Signals, Any] = {
+        signal.SIGINT: signal.SIG_IGN,
+        signal.SIGHUP: _exit_on,
+        signal.SIGTERM: _exit_on,
+    }
+    before = {
+        number: signal.signal(number, handler) for number, handler in handlers.items()
+    }
+    try:
+        code = process.wait()
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+    return 128 - code if code < 0 else code
 
 
 LOOK_EVERY_SECONDS = 0.25

@@ -2,14 +2,19 @@ import hashlib
 import json
 import os
 import shutil
+import socket
+import sys
 from pathlib import Path
 
+from pocketmagpie import tools
 from pocketmagpie.project import project_name
 from pocketmagpie.state import Folder, UserError, actor, replace_file
 
 KIT = Path(__file__).parents[1] / "editor"
 SHEETS = "sheets"
 INSTALLED = ".installed.json"
+FIRST_MESSAGE = "Start: greet me in one line, then follow the Start routine of the pmag-driver skill."
+# Claude Code 2.1.351 reads a prompt placed right after --tools as a tool name, so it follows "--".
 COMMAND = [
     "claude",
     "--setting-sources",
@@ -17,6 +22,8 @@ COMMAND = [
     "--strict-mcp-config",
     "--tools",
     "Bash,Read,Skill,Agent",
+    "--",
+    FIRST_MESSAGE,
 ]
 TRUST_NOTE = (
     "Claude Code asks once whether to trust this folder. Every pmag command is "
@@ -85,15 +92,34 @@ def refuse_claude() -> None:
         )
 
 
-def start() -> None:
+def port_in_use(port: int) -> bool:
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+    except OSError:
+        return False
+    return True
+
+
+def start(port: int) -> int:
     if not shutil.which("claude"):
         raise UserError(
             "Claude Code isn't installed. Fix: install it from "
             "https://claude.com/claude-code"
         )
     print(TRUST_NOTE, flush=True)
-    os.chdir(installed_kit())
-    os.execvpe(COMMAND[0], COMMAND, os.environ | {"PMAG_ACTOR": "claude"})
+    app = None
+    if port_in_use(port):
+        print(f"The app may already be running at http://127.0.0.1:{port}.", flush=True)
+    else:
+        app = tools.Detached(
+            [sys.executable, "-m", "pocketmagpie", "app", "--port", str(port)]
+        )
+    try:
+        env = dict(os.environ) | {"PMAG_ACTOR": "claude"}
+        return tools.run_attached(COMMAND, installed_kit(), env)
+    finally:
+        if app:
+            app.stop()
 
 
 def share_sheet(folder: Folder, sheet: Path) -> Path:
