@@ -229,6 +229,16 @@ Make one picture of stills of a clip or of the draft, each with its time. With -
 - `--count` (int range, default 12): How many stills.
 - `--json` (bool): Print a short JSON result.
 
+### pmag sound-timeline
+
+Hear one clip: its loudness in each second, and when it has laughter, cheering, applause, music or speech, each with how sure the classifier is. Each clip is heard once. For the words that were said, use `pmag captions`.
+
+- `<clip>` (str, required): Such as c014.
+- `--start` (float range): Seconds into the clip.
+- `--end` (float range): Stop here, not at the end.
+- `--min-confidence` (float range): How sure the classifier must be. Left out: the setting sound_min_confidence.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag comment
 
 Leave a comment at a moment, or on a part, of a draft. A text that starts with `-` goes after `--`.

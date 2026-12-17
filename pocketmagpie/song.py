@@ -1,4 +1,3 @@
-import json
 import math
 from itertools import pairwise
 from pathlib import Path
@@ -15,6 +14,7 @@ from pydantic import (
 )
 
 from pocketmagpie.project import project_folder, project_settings
+from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import (
     Folder,
     Seconds,
@@ -137,28 +137,20 @@ def add_song(folder: Folder, source: Path) -> None:
     source = source.expanduser().resolve()
     if not source.is_file():
         raise UserError(f"{source} is not a file.")
-    show = ["-select_streams", "a", "-of", "json", "-show_entries"]
-    show += ["stream=codec_name,channels:stream_disposition=default:format=duration"]
-    probed = json.loads(run_tool("ffprobe", *show, source))
-    # iPhone videos have a second track that ffmpeg has no decoder or name for.
-    tracks = [
-        (not track["disposition"]["default"], number, track["channels"])
-        for number, track in enumerate(probed["streams"])
-        if track.get("codec_name", "unknown") != "unknown"
-    ]
-    if not tracks:
+    probed = probe_sound(source)
+    track = best_track(probed)
+    if not track:
         raise UserError(f"{source} has no sound that can be used.")
     length = float(probed["format"].get("duration", 0))
-    _, number, channels = min(tracks)
     # ffmpeg's own change from mono to stereo makes it quieter.
-    stereo = ["-af", "pan=stereo|c0=c0|c1=c0"] if channels == 1 else ["-ac", "2"]
+    stereo = ["-af", "pan=stereo|c0=c0|c1=c0"] if track.channels == 1 else ["-ac", "2"]
     output = song_path(folder)
     with locked(song_step(folder).lock):
         refuse_links(output)
         output.parent.mkdir(parents=True, exist_ok=True)
         before = file_hash(output) if output.exists() else None
         run_tool(
-            *("ffmpeg", "-i", source, "-map", f"0:a:{number}"),
+            *("ffmpeg", "-i", source, "-map", f"0:a:{track.number}"),
             *(*stereo, "-ar", "48000", "-c:a", "flac"),
             output=output,
             folder=folder.state,

@@ -181,6 +181,7 @@ class State(BaseModel):
 
 
 DEFAULT_TRANSCRIBER = "ffmpeg_whisper"
+DEFAULT_SOUND_CLASSIFIER = "apple_sound_analysis"
 AUTO_LANGUAGE = "auto"
 LANGUAGE_PATTERN = r"^(auto|[a-z]{2,3})$"
 
@@ -197,6 +198,8 @@ class Config(State):
     graphics_launcher: Path | None = None
     graphics_node: Path | None = None
     graphics_browser: Path | None = None
+    sound_classifier: str = DEFAULT_SOUND_CLASSIFIER
+    sound_min_confidence: float = Field(default=0.5, ge=0, le=1)
 
     def save(self, path: Path) -> None:
         # Defaults stay out of the file, so that an older build still loads it.
