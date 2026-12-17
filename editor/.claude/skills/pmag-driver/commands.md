@@ -252,9 +252,9 @@ Leave a comment at a moment, or on a part, of a draft. A text that starts with `
 
 ### pmag comments
 
-List the comments on the drafts, the open ones first. Each has the clips that it is about, with the second of each clip on screen at its start. They are for the revision that was watched.
+List the comments on the drafts, the open ones first. Each has the clips that it is about, with the second of each clip on screen at its start. They are for the revision that was watched. --done records the revision it was fixed in. For Claude it is refused unless an edit was made after the comment and the current revision is not the one that was watched; a comment that needs no change stays open.
 
-- `--done` (int): Mark this one as done.
+- `--done` (int): Mark this one as done in the current revision.
 - `--note` (str): With --done: what changed, in 1 to 1,000 characters.
 - `--reopen` (int): Open this one again.
 - `--json` (bool): Print a short JSON result.

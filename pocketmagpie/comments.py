@@ -6,7 +6,15 @@ from typing import Any
 
 from pydantic import AwareDatetime, Field, ValidationError
 
-from pocketmagpie.assemble import Clip, Head, Revision, load_revision, reel_starts
+from pocketmagpie.assemble import (
+    HISTORY,
+    Clip,
+    Edit,
+    Head,
+    Revision,
+    load_revision,
+    reel_starts,
+)
 from pocketmagpie.notes import checked_text
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import library
@@ -16,7 +24,7 @@ from pocketmagpie.timing import clip_time
 COMMENT_LENGTH = 1000
 
 
-class Done(State):
+class Done(Head):
     at: AwareDatetime
     note: str
 
@@ -96,6 +104,16 @@ def add_comment(
     return made
 
 
+def _edited_since(folder: Folder, comment: Comment) -> bool:
+    head = load_revision(folder)
+    moved = (head.alternative, head.revision) != (
+        comment.alternative,
+        comment.revision,
+    )
+    history = Edit.load_lines(project_folder(folder) / HISTORY)
+    return moved and any(edit.at > comment.at for edit in history)
+
+
 def finish_comment(folder: Folder, number: int, note: str) -> Comment:
     return _mark(
         folder,
@@ -112,8 +130,22 @@ def _mark(folder: Folder, number: int, note: str | None) -> Comment:
     with _changed(folder) as found:
         for comment in found:
             if comment.id == number:
-                now = datetime.now().astimezone()
-                comment.done = None if note is None else Done(at=now, note=note)
+                if note is None:
+                    comment.done = None
+                    return comment
+                if actor() == "claude" and not _edited_since(folder, comment):
+                    raise UserError(
+                        f"Nothing changed since comment {number} was made. Fix: make "
+                        "the change with pmag edit or pmag build first; a comment "
+                        "that needs no change stays open"
+                    )
+                head = load_revision(folder)
+                comment.done = Done(
+                    at=datetime.now().astimezone(),
+                    note=note,
+                    alternative=head.alternative,
+                    revision=head.revision,
+                )
                 return comment
         raise UserError(f"There is no comment {number}. Fix: pmag comments")
 
