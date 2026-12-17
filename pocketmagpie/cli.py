@@ -23,7 +23,7 @@ from pocketmagpie.notes import clip_notes, set_note
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
 from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.proxies import clips, make_proxies
-from pocketmagpie.render import Rendered
+from pocketmagpie.render import Rendered, planned_sizes
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.sheets import contact_sheet as make_sheet
@@ -853,6 +853,23 @@ def render(
         kind = "final" if final else "draft"
         return _print_steps_to_run([kind], as_json)
     _print_videos(render_reel(folder, final=final), as_json)
+
+
+@app.command()
+def sizes(
+    final: Annotated[
+        bool, typer.Option("--final/--draft", help="The sizes of the final videos.")
+    ] = True,
+    as_json: Json = False,
+) -> None:
+    """Show the width, height and framing of each video that render would make."""
+    folder = active_folder()
+    planned = planned_sizes(folder, final=final)
+    if as_json:
+        _print_json({"sizes": [size.model_dump() for size in planned]})
+        return
+    for size in planned:
+        typer.echo(f"{size.format}: {size.width}x{size.height}, {size.mode}")
 
 
 def _print_videos(result: Rendered, as_json: bool) -> None:

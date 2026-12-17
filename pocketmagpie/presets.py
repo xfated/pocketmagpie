@@ -3,9 +3,9 @@ import re
 import sys
 from importlib.resources import files
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, field_validator, model_validator
 
 from pocketmagpie.state import (
     Folder,
@@ -36,12 +36,79 @@ class Draft(State):
     bitrate_mbps: float = Field(gt=0)
 
 
+def _unset(value: object) -> bool:
+    return value is None
+
+
+MAX_EDGE = 8192
+MIN_EDGE = 16
+
+
 class Format(State):
-    aspect: str = Field(pattern="^[1-9][0-9]?:[1-9][0-9]?$")
-    long_edge: int = Field(ge=16, le=8192)
+    size: str | None = Field(
+        default=None,
+        pattern="^[0-9]{2,4}x[0-9]{2,4}$",
+        exclude_if=_unset,
+        description="Exact WIDTHxHEIGHT, such as 1350x1080. Instead of aspect and long_edge.",
+    )
+    aspect: str | None = Field(
+        default=None, pattern="^[1-9][0-9]?:[1-9][0-9]?$", exclude_if=_unset
+    )
+    long_edge: int | str | None = Field(
+        default=None,
+        exclude_if=_unset,
+        description="The long side in pixels, or source: as large as the clips allow.",
+    )
+    mode: Literal["fill", "fit"] | None = Field(
+        default=None,
+        exclude_if=_unset,
+        description="Overrides the framing of the outing for this format.",
+    )
     fps: float = Field(ge=10, le=240)
     bitrate_mbps: float = Field(gt=0)
     max_upscale: float = Field(ge=1)
+
+    @field_validator("long_edge", mode="before")
+    @classmethod
+    def _a_length_or_source(cls, value: object) -> object:
+        if isinstance(value, str) and value.isdigit():
+            value = int(value)
+        if (
+            isinstance(value, int)
+            and MIN_EDGE <= value <= MAX_EDGE
+            or value in (None, "source")
+        ):
+            return value
+        raise ValueError(f"must be from {MIN_EDGE} to {MAX_EDGE}, or source")
+
+    @model_validator(mode="after")
+    def _size_wins_over_aspect_and_long_edge(self) -> Self:
+        if self.size is not None:
+            self.aspect = self.long_edge = None
+            for edge in self.exact():
+                if edge % 2 or not MIN_EDGE <= edge <= MAX_EDGE:
+                    raise ValueError(
+                        f"size {self.size} needs even numbers from {MIN_EDGE} to "
+                        f"{MAX_EDGE}. Fix: choose such as 1080x1350"
+                    )
+        elif self.aspect is None or self.long_edge is None:
+            raise ValueError(
+                "a format needs size, or aspect and long_edge. Fix: add size such as "
+                "1080x1350, or both aspect such as 4:5 and long_edge such as 1350 or source"
+            )
+        return self
+
+    def exact(self) -> tuple[int, int]:
+        assert self.size
+        width, height = self.size.split("x")
+        return int(width), int(height)
+
+    def shape(self) -> tuple[int, int]:
+        if self.size:
+            return self.exact()
+        assert self.aspect
+        across, down = self.aspect.split(":")
+        return int(across), int(down)
 
 
 class Audio(State):

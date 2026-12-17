@@ -154,7 +154,7 @@ Every feature has a command, and Claude and you use the same ones. The app has c
 | Song analysis | Takes an audio file or the audio track of a video. Beats, downbeats, bars, energy band per bar (low, mid, high), waveform | Song, start point, fade, downbeat offset |
 | Contact sheets | One image of the top shots, or one per draft: numbered thumbnails with scores | — (used by you and Claude to judge quickly) |
 | Assembler | Rules engine: scores every shot against the settings and fills the song's beat grid (section 3.3) | Vibe preset or individual settings, length, hero shots, must-include and exclude |
-| Formats and framing | For each chosen output format, one static crop per clip around its subject, or the centre if it has none. `framing.default_mode` is `fill` (crop) or `fit` (the whole picture with black bars) | Which formats, crop overrides |
+| Formats and framing | For each chosen output format, one static crop per clip around its subject, or the centre if it has none. `framing.default_mode` is `fill` (crop) or `fit` (the whole picture with black bars); a format's own `mode` overrides it | Which formats, crop overrides |
 | Colour | Per-camera log conversion, HDR tone-mapping, look LUT at a strength, automatic matching of light and white balance; *MVP:* your own LUTs, grading (section 8.7) | Camera profiles, LUT and strength, grade of the reel and of each clip |
 | Edit commands | Small, precise changes that each create a revision (section 3.4) | The commands (by clicking or typing) |
 | Render | Drafts from proxies, finals from originals, one file per format, hardware encoding, cached per-clip segments | Draft or final, formats, quality |
@@ -930,22 +930,23 @@ For HEVC 10-bit, replace the last two lines:
 - Settings come from the revision, so every revision can be rendered again as it was. Changing any setting makes the cut stale.
 - **Measured (December 2026):** 18.7 s of six 4K HDR iPhone shots took 5 s for the draft and 20 s for the final. Both had 561 of 561 frames, and the final measured −14.1 LUFS.
 - **HEVC 10-bit output** uses `hevc_videotoolbox` with the main10 profile, 10-bit pixel format and the `hvc1` tag, so QuickTime and Apple devices play it.
-- **Mixed sources:** rotation is applied first. Fill (crop) or fit (bars) is chosen for the project, and a clip with your own crop always fills. Frame rates are converted to the preset. Upscaling is limited by `max_upscale`, and the app warns when a format is larger than the footage supports.
+- **Mixed sources:** rotation is applied first. Fill (crop) or fit (bars) is chosen per format with `mode`, or else for the project with `framing.default_mode`, and a clip with your own crop always fills. The picture is cropped and then scaled with its own ratio, or placed between bars: it is never stretched. Frame rates are converted to the preset. Upscaling is limited by `max_upscale`, and the app warns when a format is larger than the footage supports.
+- **Size of a format** is one of three things. `size` (`"WIDTHxHEIGHT"`, even numbers from 16 to 8192, such as `"1350x1080"`) is exact, sets the aspect too, and is not lowered by `max_upscale` (the render warns instead). `aspect` with `long_edge` as a number scales that aspect to the long side. `aspect` with `long_edge: "source"` takes the largest even size where no shown part is enlarged (at most 8192), so 4K clips give a 4K video. Its long side is also never longer than the long side of the smallest shown part, so a 4K clip shown whole between bars in 9:16 gives 2160x3840, and filled, 1214x2160 (the crop of a 3840x2160 clip). If `size` is set, `aspect` and `long_edge` are ignored. `pmag sizes --json` shows the width, height, mode and enlargement of each format before rendering. Names and fingerprints of formats that use only `aspect` and a number stay as they were.
 - **Crops** are static per clip in v1. Subject-following crops are a later feature.
 
 ### 8.9 Output presets
 
-Built-ins in `pocketmagpie/presets.json`, which has the fields that are in use so far: `label`, `codec`, `mode` and `thumbnail` come with the tasks that need them, and so do `landscape_4k_hevc10` and the second default format. To change some of them, put only those under `presets` in `~/.pocketmagpie/config.json`, or in `folder.json` for one folder.
+Built-ins in `pocketmagpie/presets.json`, which has the fields that are in use so far: `label`, `codec` and `thumbnail` come with the tasks that need them, and so do `landscape_4k_hevc10` and the second default format. To change some of them, put only those under `presets` in `~/.pocketmagpie/config.json`, or in `folder.json` for one folder.
 
 ```json
 {
   "formats": {
-    "landscape_4k":   { "label": "Landscape 4K",       "aspect": "16:9", "long_edge": 3840, "fps": 30, "codec": "h264", "bitrate_mbps": 45, "mode": "fill", "max_upscale": 1.5 },
-    "landscape_4k_hevc10": { "label": "Landscape 4K HEVC 10-bit", "aspect": "16:9", "long_edge": 3840, "fps": 30, "codec": "hevc_main10", "bitrate_mbps": 40, "mode": "fill", "max_upscale": 1.0 },
-    "landscape_1080": { "label": "Landscape 1080p",    "aspect": "16:9", "long_edge": 1920, "fps": 30, "codec": "h264", "bitrate_mbps": 16, "mode": "fill", "max_upscale": 1.5 },
-    "reels_vertical": { "label": "Reels / TikTok",     "aspect": "9:16", "long_edge": 1920, "fps": 30, "codec": "h264", "bitrate_mbps": 16, "mode": "fill", "max_upscale": 1.5 },
-    "feed_portrait":  { "label": "Instagram feed 4:5", "aspect": "4:5",  "long_edge": 1350, "fps": 30, "codec": "h264", "bitrate_mbps": 12, "mode": "fill", "max_upscale": 1.5 },
-    "square":         { "label": "Square",             "aspect": "1:1",  "long_edge": 1080, "fps": 30, "codec": "h264", "bitrate_mbps": 10, "mode": "fill", "max_upscale": 1.5 }
+    "landscape_4k":   { "label": "Landscape 4K",       "aspect": "16:9", "long_edge": 3840, "fps": 30, "codec": "h264", "bitrate_mbps": 45, "max_upscale": 1.5 },
+    "landscape_4k_hevc10": { "label": "Landscape 4K HEVC 10-bit", "aspect": "16:9", "long_edge": 3840, "fps": 30, "codec": "hevc_main10", "bitrate_mbps": 40, "max_upscale": 1.0 },
+    "landscape_1080": { "label": "Landscape 1080p",    "aspect": "16:9", "long_edge": 1920, "fps": 30, "codec": "h264", "bitrate_mbps": 16, "max_upscale": 1.5 },
+    "reels_vertical": { "label": "Reels / TikTok",     "aspect": "9:16", "long_edge": 1920, "fps": 30, "codec": "h264", "bitrate_mbps": 16, "max_upscale": 1.5 },
+    "feed_portrait":  { "label": "Instagram feed 4:5", "aspect": "4:5",  "long_edge": 1350, "fps": 30, "codec": "h264", "bitrate_mbps": 12, "max_upscale": 1.5 },
+    "square":         { "label": "Square",             "aspect": "1:1",  "long_edge": 1080, "fps": 30, "codec": "h264", "bitrate_mbps": 10, "max_upscale": 1.5 }
   },
   "proxy": { "long_edge": 1280, "max_fps": 60, "bitrate_mbps": 6 },
   "draft": { "long_edge": 1280, "bitrate_mbps": 6 },
@@ -953,6 +954,13 @@ Built-ins in `pocketmagpie/presets.json`, which has the fields that are in use s
   "audio": { "codec": "aac", "bitrate_kbps": 256, "loudness_lufs": -14 },
   "defaults": { "formats": ["landscape_4k", "reels_vertical"], "fps": 30 }
 }
+```
+
+A format of your own needs `fps`, `bitrate_mbps` and `max_upscale`, and either `size` or `aspect` with `long_edge`. For example, a letterboxed 9:16 format that is as large as the clips allow, and an exact one:
+
+```
+pmag set-folder presets.formats.tiktok_bars.aspect=9:16 presets.formats.tiktok_bars.long_edge=source presets.formats.tiktok_bars.mode=fit presets.formats.tiktok_bars.fps=30 presets.formats.tiktok_bars.bitrate_mbps=16 presets.formats.tiktok_bars.max_upscale=1.5
+pmag set-folder presets.formats.wide_feed.size=1350x1080 presets.formats.wide_feed.fps=30 presets.formats.wide_feed.bitrate_mbps=12 presets.formats.wide_feed.max_upscale=1.5
 ```
 
 Cuts are placed on frames of `defaults.fps`.
