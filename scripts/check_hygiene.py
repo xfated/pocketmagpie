@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject files that must never reach the public repo (README section 15).
+"""Reject files that must never reach the public repo (spec section 15).
 
 The root .gitignore lists them. Git skips them by default, and this also stops
 `git add -f` and exceptions in other .gitignore files. It reads the git index, so it
