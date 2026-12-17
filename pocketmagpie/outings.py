@@ -38,7 +38,8 @@ GAP_HOURS = 3
 MAX_GAP_HOURS = 24 * 365
 
 # Also a folder name, so it must not lead anywhere else.
-Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
+MAX_ID_LENGTH = 64
+Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=MAX_ID_LENGTH)]
 
 
 class Entry(State):
@@ -417,13 +418,18 @@ def _used_ids(folder: Folder, outings: list[Outing]) -> set[str]:
 
 
 def _free_id(wanted: str, used: set[str]) -> str:
-    numbered = (f"{wanted}-{number}" for number in count(2))
-    return next(name for name in chain([wanted], numbered) if name not in used)
+    def numbered(number: int) -> str:
+        suffix = f"-{number}"
+        return wanted[: MAX_ID_LENGTH - len(suffix)].rstrip("-") + suffix
+
+    names = chain([wanted], map(numbered, count(2)))
+    return next(name for name in names if name not in used)
 
 
 def _slug(label: str) -> str:
     plain = unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-") or "outing"
+    dashed = re.sub(r"[^a-z0-9]+", "-", plain.lower())[:MAX_ID_LENGTH]
+    return dashed.strip("-") or "outing"
 
 
 NOTE_LENGTH = 1500
@@ -453,16 +459,21 @@ def clip_notes(
 
 
 # Notes never say where a clip was filmed. Two long decimal numbers (3 or more decimals)
-# with up to 4 separators between them, such as `41.40338, 2.17403` or `-33.9 and
-# 151.2093`, are refused. So are a degree sign and a compass letter next to a number.
-# Words or units between the numbers (`1.2345 s to 2.5000 s`) make them two measurements.
-_NUMBERS = r"[-+]?\d+[.,]\d{3,}(?:[\s,;:/|\\\-_\u2010\u2011\u2013\u2014\u2212\uff0c&]|and){1,4}[-+]?\d+[.,]\d{3,}"
+# with up to 4 separators between them, such as `41.40338, 2.17403`, `-33.9 and 151.2093`
+# or `41.40338 north 2.17403`, are refused. Arabic and full-width decimal marks count as
+# dots. So are a degree sign, a compass letter next to a number, and degrees, minutes and
+# seconds written with letters. Words or units between the numbers (`1.2345 s to 2.5000 s`)
+# make them two measurements.
+_DOT = r"[.,\u066b\uff0e\uff0c]"
+_NUMBER = rf"[-+]?\d+{_DOT}\d{{3,}}"
+_JOINER = r"(?:[\s,;:/|\\\-_\u2010\u2011\u2013\u2014\u2212\uff0c&]|(?i:and|north|south|east|west))"
 _PLACES = {
     "a degree sign": r"[°º˚]",
     "a compass letter next to a number": r"\b[NSEW]\s?\d|\d\s?[NSEW]\b",
-    "two long decimal numbers": _NUMBERS,
+    "degrees, minutes and seconds": r"(?i)\d\s?d\s?\d+\s?m\s?\d+(?:[.,]\d+)?\s?s",
+    "two long decimal numbers": rf"{_NUMBER}{_JOINER}{{1,4}}{_NUMBER}",
     "lat or lon before a long decimal number": (
-        r"(?i)\b(?:lat|lng|long?|latitude|longitude)\b\.?[\s:=]{0,2}[-+]?\d+[.,]\d{3,}"
+        rf"(?i)\b(?:lat|lng|long?|latitude|longitude)\.?[\s:=]{{0,2}}{_NUMBER}"
     ),
 }
 

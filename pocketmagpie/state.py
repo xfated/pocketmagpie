@@ -100,10 +100,22 @@ def replace_file(path: Path, content: bytes) -> None:
     changed = not path.exists() or path.read_bytes() != content
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
-        file.write(content)
-    os.replace(file.name, path)
+        try:
+            file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
+            os.replace(file.name, path)
+        except BaseException:
+            with suppress(OSError):
+                os.unlink(file.name)
+            raise
     if changed and path.parent.name not in ("stamps", "features"):
         note_change(path)
+
+
+# Refused unread, so that a wrong file cannot fill the memory. The largest real ones, the
+# shots of a day-long outing, are tens of MB.
+MAX_STATE_FILE_BYTES = 256 * 1024 * 1024
 
 
 class State(BaseModel):
@@ -115,6 +127,11 @@ class State(BaseModel):
     def load(cls, path: Path) -> Self:
         refuse_devices(path)
         try:
+            if path.stat().st_size > MAX_STATE_FILE_BYTES:
+                raise UserError(
+                    f"{path} is too big to read (over {MAX_STATE_FILE_BYTES >> 20} MB). "
+                    "Fix: delete it and run the step that makes it again."
+                )
             return cls.model_validate_json(path.read_bytes())
         except OSError as error:
             raise UserError(f"{path} can't be read: {error.strerror}.") from None

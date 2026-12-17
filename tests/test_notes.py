@@ -114,6 +114,11 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
         ("c001", "Cliffs at 41.403 and 2.174.", "where a clip was filmed"),
         ("c001", "Cliffs at N 41 24.2.", "a compass letter next to a number"),
         ("c001", "Cliffs at 41 24.2 E.", "where a clip was filmed"),
+        ("c001", "At 41.40338 north 2.17403 east.", "where a clip was filmed"),
+        ("c001", "At 41\u066b40338 2\u066b17403.", "where a clip was filmed"),
+        ("c001", "At 41\uff0e40338\uff0c2\uff0e17403.", "where a clip was filmed"),
+        ("c001", "At lat41.40338.", "lat or lon"),
+        ("c001", "At 41d24m12sN 2d10m26sE.", "where a clip was filmed"),
         ("c001", "Cliffs.\u200b", "one paragraph"),
     ],
 )

@@ -223,3 +223,18 @@ def test_scan_keeps_the_outings_up_to_date(folder):
     pipeline.scan(folder)
     assert groups(load_outings(folder)) == {"-": "b"}
     assert pipeline.status(folder).steps["outings"].status == "ready"
+
+
+def test_a_long_label_gives_a_short_id_that_is_still_unique(folder):
+    shoot(folder, a=0, b=10)
+    pmag()
+    for outing in load_outings(folder).outings:
+        outing_folder(folder, outing).mkdir(parents=True)
+    first = pmag("rename", "2027-03-04", "Beach " * 50)
+    second = pmag("rename", "2027-03-05", "Beach " * 50)
+    ids = [name for name in second if name != "-"]
+    assert len(ids) == 2
+    assert len(set(ids)) == 2
+    assert all(len(name) <= 64 for name in ids)
+    assert all((folder.state / "outings" / name).is_dir() for name in ids)
+    assert first.keys() != second.keys()
