@@ -4,11 +4,17 @@ from collections.abc import Callable
 from itertools import accumulate, pairwise
 from pathlib import Path
 from statistics import median
-from typing import Any, Self
+from typing import Annotated, Any, Self
 
-from pydantic import Field, ValidationError, field_validator
+from pydantic import (
+    BeforeValidator,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 
-from pocketmagpie import effects
+from pocketmagpie import effects, transitions
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     LETTERS,
@@ -49,8 +55,33 @@ from pocketmagpie.song import (
 from pocketmagpie.sound import LOUDEST_DECIBELS, QUIETEST_DECIBELS, Decibels, Placed
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import Folder, Seconds, State, UserError, locked
+from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
+from pocketmagpie.windows import plan as plan_windows
 
 LONGEST_TIME_SECONDS = 86400  # Must match `le=86400` of `Time` in song.py.
+
+
+def _read_length(value: Any, info: ValidationInfo) -> Any:
+    if isinstance(value, bool):
+        raise ValueError("must be seconds or beats such as '2 beats'")  # noqa: TRY004
+    if not isinstance(value, str):
+        return value
+    found = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?) beats?", value)
+    if not found or not info.context:
+        raise ValueError("must be seconds or beats such as '2 beats'")
+    times = info.context.times
+    if len(times) < 2:
+        raise ValueError("the song has only one beat, so use seconds")
+    return round(float(found[1]) * median(b - a for a, b in pairwise(times)), 6)
+
+
+Length = Annotated[
+    float, Field(gt=0, le=LONGEST_TIME_SECONDS), BeforeValidator(_read_length)
+]
+
+
+class Given(transitions.Then):
+    length: Length | None = None
 
 
 class Part(State):
@@ -67,6 +98,7 @@ class Part(State):
         strict=True,
         description="The level in dB of the shot's own sound. Left out: no sound.",
     )
+    then: Given = Field(default_factory=Given)
 
 
 class Heard(Placed):
@@ -138,7 +170,11 @@ def show(folder: Folder) -> dict[str, Any]:
                 }
             )
         )
-    given = [part.model_dump(exclude_defaults=True, context=beats) for part in parts]
+    given = [
+        part.model_dump(exclude_defaults=True, context=beats)
+        | {"then": _printed(clip.then)}
+        for part, clip in zip(parts, cut.clips, strict=True)
+    ]
     added = []
     for use in cut.effects:
         if round(use.from_ * fps) >= round(total * fps):  # Not shown, as when rendered.
@@ -160,6 +196,18 @@ def show(folder: Folder) -> dict[str, Any]:
         song_start=start, clips=given, effects=added or None, sounds=heard or None
     )
     return plan.model_dump(exclude_none=True)
+
+
+def _printed(then: transitions.Then) -> dict[str, Any]:
+    shown: dict[str, Any] = {"transition": then.transition}
+    if then.length is not None:
+        shown["length"] = then.length
+    if transitions.needs_overlap(then.transition):
+        shown["align"] = then.align
+    found = transitions.find(then.transition).settings.model_validate(then.settings)
+    if settings := found.model_dump(mode="json", exclude_defaults=True):
+        shown["settings"] = settings
+    return shown
 
 
 def build(folder: Folder, text: str, dry_run: bool) -> Built:
@@ -184,6 +232,8 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
         end = length if not problems else LONGEST_TIME_SECONDS
         added = None if plan.effects is None else _effects(plan, end, beats, problems)
         placed = None if plan.sounds is None else _sounds(plan, beats, problems)
+        if plan.clips is not None and not problems:
+            problems += _unjoinable(folder, clips, cuts)
         if problems:
             raise UserError("; ".join(problems))
         if length < 1:
@@ -309,6 +359,44 @@ def _sounds(plan: Plan, beats: Beats, problems: list[str]) -> list[Placed]:
     return found
 
 
+def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
+    fps = output_fps(folder, project_settings(folder))
+    edges = [round(cut * fps) for cut in (0.0, *cuts)]
+    counts = [b - a for a, b in pairwise(edges)]
+    lengths = load_shots(folder).lengths
+    _, refused = plan_windows(clips, counts, fps, lengths)
+    last = last_shot_problem(clips[-1]) if clips else None
+    return [*refused, *([last] if last else [])]
+
+
+def _then(
+    given: Given, label: str, fps: float, problems: list[str]
+) -> transitions.Then | None:
+    name = given.transition
+    try:
+        settings = transitions.check(name, given.settings)
+    except UserError as error:
+        problems.append(f"{label}: {error}")
+        return None
+    except ValidationError as error:
+        problems += _wrong(error, [label, name])
+        return None
+    overlapping = transitions.needs_overlap(name)
+    if name == transitions.CUT and given.length is not None:
+        problems.append(f"{label}: cut has no length")
+    elif name != transitions.CUT and given.length is None:
+        problems.append(f"{label}: {name} needs a length")
+    elif (
+        given.length is not None and round(given.length * fps) < SHORTEST_WINDOW_FRAMES
+    ):
+        problems.append(f"{label}: length must be at least 2 frames")
+    elif not overlapping and given.align != "centre":
+        problems.append(f"{label}: align is only for transitions that need both shots")
+    else:
+        return transitions.Then(**{**dict(given), "settings": settings})
+    return None
+
+
 def _clips(
     folder: Folder, plan: Plan, beats: Beats, problems: list[str]
 ) -> tuple[list[Clip], list[float]]:
@@ -329,6 +417,7 @@ def _clips(
             continue
         cut = round(round(part.until * fps) / fps, 6)
         length = cut - last
+        then = _then(part.then, label, output, problems)
         file = files.get(part.clip)
         unknown = [name for name in part.crops if name not in formats.formats]
         if not file or not file.video:
@@ -336,6 +425,8 @@ def _clips(
             problems.append(f"{label}: {part.clip} isn't one of {names}")
         elif unknown:
             problems.append(f"{label}: there is no format {unknown[0]!r}")
+        elif then is None:
+            pass
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
         else:
@@ -365,6 +456,7 @@ def _clips(
                         pinned=True,
                         crops=part.crops,
                         sound=part.sound,
+                        then=then,
                     )
                 )
         cuts.append(cut)

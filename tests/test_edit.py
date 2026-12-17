@@ -571,6 +571,7 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
         "in": 0.5,
         "until": 3.733334,
         "speed": 0.6,
+        "then": {"transition": "cut"},
     }
     edit_now["clips"][1]["in"] = 1
     built(folder, edit_now)

@@ -11,6 +11,7 @@ from pocketmagpie import effects, transitions
 from pocketmagpie.cli import app
 from pocketmagpie.toolkit import Registry, Tool
 from pocketmagpie.tools import find_tool
+from pocketmagpie.transitions.base import cut_frame
 
 EDGE = 64
 FPS = 30
@@ -179,6 +180,32 @@ def check_transition_goes_from_one_shot_to_the_next(
     assert frames.shape == (WINDOW_FRAMES, EDGE, EDGE, 3)
     assert np.abs(frames[0] - shot_before[0]).max() <= ROUNDING
     assert np.abs(frames[-1] - next_shot[-1]).max() <= ROUNDING
+
+
+def check_transition_without_overlap_reads_no_spare_footage(
+    tool: Tool, example: dict[str, Any], cache: Path
+) -> None:
+    on = window_of(cache)
+    graph = tool.make(on, **settings_of(tool, example))
+    here = cut_frame(on.frames)
+
+    def poisoned(colour: str) -> np.ndarray:
+        size = f"s={EDGE}x{EDGE}:r={FPS}"
+        paint = f"color=c={colour}:{size},format=gbrp"
+        keep_a = f"trim=end_frame={here},setpts=PTS-STARTPTS"
+        keep_b = f"trim=start_frame={here},setpts=PTS-STARTPTS"
+        spare_a = f"{paint},trim=end_frame={on.frames - here},setpts=PTS-STARTPTS"
+        spare_b = f"{paint},trim=end_frame={here},setpts=PTS-STARTPTS"
+        chains = [
+            f"[0:v]format=gbrp,fps={FPS},{keep_a}[a1];{spare_a}[a2]",
+            "[a1][a2]concat=n=2:v=1:a=0[a]",
+            f"{spare_b}[b1];[1:v]format=gbrp,fps={FPS},{keep_b}[b2]",
+            "[b1][b2]concat=n=2:v=1:a=0[b]",
+        ]
+        inputs = [*source("a", WINDOW_FRAMES), *source("b", WINDOW_FRAMES)]
+        return decode([*inputs, "-filter_complex", ";".join([*chains, graph])])
+
+    assert (poisoned("magenta") == poisoned("lime")).all()
 
 
 def check_matte_opens_from_black_to_white(
