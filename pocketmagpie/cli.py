@@ -242,8 +242,6 @@ def status(as_json: Json = False) -> None:
         if job.state in ("queued", "running", "failed"):
             reason = f" ({job.reason})" if job.reason else ""
             typer.echo(f"  Last {job.step}: {job.state}{reason}")
-    for warning in result.warnings:
-        typer.echo(f"Warning: {warning}")
     for request in result.approvals:
         if request.state == "approved":
             typer.echo(

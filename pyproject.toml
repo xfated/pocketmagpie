@@ -1,6 +1,6 @@
 [project]
 name = "pocketmagpie"
-version = "0.1.0"
+version = "0.2.0"
 description = "Turns camera footage and a song into finished reels, on your Mac."
 license = "MIT"
 license-files = ["LICENSE"]
