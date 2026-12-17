@@ -2020,7 +2020,7 @@ def comments_(
         typer.echo("No comments.")
 
 
-FETCHABLE = ("beat", "watch")
+FETCHABLE = ("beat", "watch", "whisper")
 
 
 @models.command()
@@ -2041,6 +2041,9 @@ def fetch(
 
         beat_model()
         typer.echo("The model weights are ready.")
+    if what in (None, "whisper"):
+        speech.fetch_model(config())
+        typer.echo("The captions model is ready.")
     if what is None and not eyes.runs_here():
         typer.echo("Skipped the video model: it needs a Mac with Apple silicon.")
     elif what == "watch" or (what is None and eyes.pinned()):

@@ -1,6 +1,9 @@
+import hashlib
 import json
 import re
+import shutil
 import tempfile
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple, Protocol
@@ -28,6 +31,12 @@ from pocketmagpie.timing import Speed
 from pocketmagpie.tools import run_tool
 
 DEFAULT_MODEL = Path("~/.pocketmagpie/models/whisper/ggml-large-v3-turbo-q5_0.bin")
+WHISPER_URL = (
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/"
+    "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin"
+)
+WHISPER_SHA256 = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
+DOWNLOAD_TIMEOUT_SECONDS = 60
 WHISPER_FILTER = "whisper"
 FETCH_COMMAND = "pmag models fetch whisper"
 SECONDS_PER_MILLISECOND = 1e-3
@@ -179,6 +188,41 @@ def _read_line(line: str) -> tuple[Seconds, Seconds, str] | None:
 
 def model_path(settings: Config) -> Path:
     return (settings.whisper_model or DEFAULT_MODEL).expanduser().resolve()
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def fetch_model(settings: Config) -> None:
+    path = model_path(settings)
+    if path.is_file() and _sha256(path) == WHISPER_SHA256:
+        return
+    path.unlink(missing_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(dir=path.parent, prefix=".fetch-") as made:
+            part = Path(made) / path.name
+            with (
+                urllib.request.urlopen(
+                    WHISPER_URL, timeout=DOWNLOAD_TIMEOUT_SECONDS
+                ) as reply,
+                part.open("wb") as out,
+            ):
+                shutil.copyfileobj(reply, out)
+            if _sha256(part) != WHISPER_SHA256:
+                raise UserError(
+                    "The downloaded captions model is not the pinned model, so it "
+                    f"was not kept. Fix: run {FETCH_COMMAND} again, and if it keeps "
+                    "happening, ask the builder to check the pin"
+                )
+            part.replace(path)
+    except OSError as error:
+        raise UserError(
+            f"The captions model could not be downloaded ({error}). Fix: check the "
+            f"internet connection and disk space, then run: {FETCH_COMMAND}"
+        ) from None
 
 
 TRANSCRIBERS: dict[str, Callable[[Config], Transcriber]] = {

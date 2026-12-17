@@ -1,3 +1,4 @@
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -287,3 +288,38 @@ def test_the_command_prints_the_captions_from_the_chosen_transcriber(
     assert [c["text"] for c in shown["captions"]] == ["one", "two", "mid", "three"]
     assert pmag("captions", "--language", "en")["reused"]
     assert load_revision(folder)
+
+
+def test_the_whisper_model_is_fetched_once_and_must_match_its_hash(
+    tmp_path, monkeypatch
+):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"genuine")
+    target = tmp_path / "models/whisper.bin"
+    monkeypatch.setattr(captions, "WHISPER_URL", source.as_uri())
+    monkeypatch.setattr(
+        captions, "WHISPER_SHA256", hashlib.sha256(b"genuine").hexdigest()
+    )
+    settings = Config(whisper_model=target)
+
+    captions.fetch_model(settings)
+    assert target.read_bytes() == b"genuine"
+
+    source.unlink()
+    captions.fetch_model(settings)
+
+    target.write_bytes(b"changed")
+    with pytest.raises(UserError, match="Fix:"):
+        captions.fetch_model(settings)
+    assert not target.exists()
+    assert list(target.parent.iterdir()) == []
+
+
+def test_a_download_that_is_not_the_pinned_model_is_refused(tmp_path, monkeypatch):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"other")
+    target = tmp_path / "whisper.bin"
+    monkeypatch.setattr(captions, "WHISPER_URL", source.as_uri())
+    with pytest.raises(UserError, match="not the pinned model"):
+        captions.fetch_model(Config(whisper_model=target))
+    assert list(tmp_path.glob("whisper*")) == []

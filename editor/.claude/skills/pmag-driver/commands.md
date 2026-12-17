@@ -297,7 +297,7 @@ Manage the model weights.
 
 Download the model weights once, so that everything else works offline.
 
-- `<what>` (str): One of beat, watch. Left out: everything that is pinned.
+- `<what>` (str): One of beat, watch, whisper. Left out: everything that is pinned.
 
 ### pmag luts
 
