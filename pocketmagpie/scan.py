@@ -49,7 +49,7 @@ class Video(State):
 
 
 class File(State):
-    id: str = Field(pattern="^[a-z0-9_]+$")
+    id: str = Field(pattern="^[a-z0-9_]+$")  # Part of file names.
     path: str
     copies: list[str]
     missing: bool = False

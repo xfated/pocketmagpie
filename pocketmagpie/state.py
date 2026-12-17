@@ -248,6 +248,7 @@ class Folder:
                 name
                 for name in folders
                 if not name.startswith(".")
+                # The same folder as Exports on a normal Mac disk.
                 and not (parent == self.root and name.lower() == "exports")
             ]
             found += [
@@ -323,6 +324,7 @@ def recorded(command: str) -> Iterator[None]:
                 at=at,
                 seconds=round(time.monotonic() - start, 3),
                 actor=who,
+                # A file name can have bytes that aren't text.
                 command=command.encode(errors="backslashreplace").decode(),
                 changed=log.changed,
                 result=result.encode(errors="backslashreplace").decode(),

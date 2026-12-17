@@ -57,6 +57,7 @@ class Defaults(State):
 class Presets(State):
     proxy: Proxy
     draft: Draft
+    # The names are part of file names.
     formats: dict[Annotated[str, Field(pattern="^[a-z0-9_]{1,40}$")], Format]
     audio: Audio
     defaults: Defaults

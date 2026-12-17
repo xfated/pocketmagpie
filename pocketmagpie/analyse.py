@@ -13,11 +13,10 @@ from pocketmagpie.outings import Outing, outing_folder
 from pocketmagpie.presets import fit
 from pocketmagpie.proxies import clips, proxy_fps, proxy_path, ready_proxy
 from pocketmagpie.scan import File
-from pocketmagpie.state import Folder, State, Step, UserError
+from pocketmagpie.state import Folder, Seconds, State, Step, UserError
 from pocketmagpie.tools import ToolError, run_tool
 
 Frames = NDArray[np.uint8]
-Seconds = float
 
 MEASURING_VERSION = 5
 TARGET_FPS = 10

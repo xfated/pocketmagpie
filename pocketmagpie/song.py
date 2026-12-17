@@ -217,7 +217,7 @@ def shift(beats: list[float], downbeats: list[float], offset: int) -> list[float
     places = sorted(
         {
             min(range(len(beats)), key=lambda place: abs(beats[place] - downbeat))
-            for downbeat in downbeats
+            for downbeat in downbeats  # Not always exactly on a beat.
         }
     )
     first, last = (

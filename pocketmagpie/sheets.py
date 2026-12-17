@@ -60,6 +60,7 @@ def frame_sheet(
     columns = max(3, math.ceil(math.sqrt(len(times) * height / width)))
     cell = SHEET_PIXELS // columns - GAP_PIXELS
     box = cell, round(cell * height / width)
+    # Half a frame early, so that rounding doesn't skip to the next one.
     moments = [
         (proxy, max(0, (frame - 0.5) / fps), f"{time:.2f}s")
         for frame, time in zip(frames, times, strict=True)
@@ -144,6 +145,6 @@ def _thumbnail(video: Path, time: float, size: tuple[int, int]) -> Picture:
     fit += f",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
     show = ["-frames:v", "1", "-vf", fit, "-pix_fmt", "bgr24", "-f", "rawvideo"]
     raw = run_tool("ffmpeg", "-ss", f"{time:.6f}", "-i", video, *show)
-    if not raw:
+    if not raw:  # The time is after the last frame of a very short clip.
         raw = run_tool("ffmpeg", "-i", video, *show)
     return np.frombuffer(raw, np.uint8).reshape(height, width, 3)

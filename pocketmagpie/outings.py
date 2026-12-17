@@ -266,7 +266,7 @@ def rename(folder: Folder, name: str, label: str, save: bool = True) -> Outings:
         ):
             old.rename(outing_folder(folder, outing))
             found = _save(folder, outings, save)
-        note_change(old)
+        note_change(old)  # `why` follows the old name.
         note_change(outing_folder(folder, outing))
         return found
 

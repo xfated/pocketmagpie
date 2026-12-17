@@ -27,9 +27,9 @@ from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, so
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
 
 HISTORY = "history.jsonl"
-SHORTEST = 0.25
+SHORTEST_SECONDS = 0.25
 NEAR_SECONDS = 4
-TOLERANCE = 1.01
+TOLERANCE = 1.01  # Between frame rates that are meant to be the same.
 REACH_SLOTS = 30
 
 type Letter = Literal["a", "b", "c"]
@@ -126,7 +126,7 @@ def same_cut(old: OutingSettings, new: OutingSettings) -> bool:
 
 def slowest(video: Video, fps: float) -> float:
     speed = fps / video.fps
-    return speed if speed < 1 / TOLERANCE else 1
+    return speed if speed < 1 / TOLERANCE else 1  # Rates are measured a little off.
 
 
 def output_fps(folder: Folder, settings: OutingSettings) -> float:
@@ -291,7 +291,7 @@ def cut_points(
 ) -> list[Slot]:
     first = settings.song.start
     last = min(first + settings.length, song.duration)
-    if last - first < SHORTEST:
+    if last - first < SHORTEST_SECONDS:
         raise UserError(
             f"The song is {song.duration:.1f} s long, so a reel can't start at "
             f"{first:g} s. Fix: pmag set <outing> song.start=0"
@@ -299,11 +299,11 @@ def cut_points(
     starts = [
         (max(start, first), band)
         for start, band in _starts(song, settings.pacing)
-        if start < last - SHORTEST
+        if start < last - SHORTEST_SECONDS
     ]
     places: list[tuple[float, Band]] = []
     for start, band in starts:
-        if places and start - places[-1][0] < SHORTEST:
+        if places and start - places[-1][0] < SHORTEST_SECONDS:
             places[-1] = (places[-1][0], band)
         else:
             places.append((start, band))
@@ -333,7 +333,11 @@ def _starts(song: Song, pacing: Pacing) -> Iterator[tuple[float, Band]]:
                 # The first beat of the bar can be a little off its start.
                 inside = [b for b in song.beats if bar.start + 0.1 <= b < bar.end]
                 for beat in inside[every - 1 :: every]:
-                    if bar.start + SHORTEST <= beat <= bar.end - SHORTEST:
+                    if (
+                        bar.start + SHORTEST_SECONDS
+                        <= beat
+                        <= bar.end - SHORTEST_SECONDS
+                    ):
                         yield beat, band
             elif place % every == 0:
                 yield bar.start, band
@@ -342,7 +346,9 @@ def _starts(song: Song, pacing: Pacing) -> Iterator[tuple[float, Band]]:
 def _split(
     start: float, end: float, beats: list[float], longest: float, wanted: float
 ) -> list[float]:
-    inside = [b for b in beats if start + SHORTEST <= b <= end - SHORTEST]
+    inside = [
+        b for b in beats if start + SHORTEST_SECONDS <= b <= end - SHORTEST_SECONDS
+    ]
     if end - start <= (min(longest, wanted) if inside else longest):
         return [start, end]
     if not inside:
@@ -366,14 +372,17 @@ def keep_pinned(slots: list[Slot], pinned: list[Clip], longest: float) -> list[S
         free = end - now - sum(clip.length for clip in waiting)
         band = next((slot.band for slot in slots if slot.end > now), slots[-1].band)
         clip = None
-        if waiting and (waiting[0].slot == len(found) + 1 or free < SHORTEST):
+        if waiting and (waiting[0].slot == len(found) + 1 or free < SHORTEST_SECONDS):
             clip = waiting.pop(0)
             length = clip.length
-        elif free < SHORTEST:
+        elif free < SHORTEST_SECONDS:
             return found
         else:
-            length = next(s.end for s in slots if s.end > now + SHORTEST - 1e-6) - now
-            if free - length < SHORTEST:
+            length = (
+                next(s.end for s in slots if s.end > now + SHORTEST_SECONDS - 1e-6)
+                - now
+            )
+            if free - length < SHORTEST_SECONDS:
                 length = free
             length = min(length, longest)
         stop = round(now + length, 6)

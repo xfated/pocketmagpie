@@ -1,8 +1,10 @@
 # The repo is public. Real footage, songs, photos, LUTs and model weights are
 # never committed (README section 15).
 
+# Local test footage
 /test_videos
 
+# Video
 *.[mM][pP]4
 *.[mM][oO][vV]
 *.[mM]4[vV]
@@ -25,6 +27,7 @@
 *.[fF][lL][vV]
 *.[yY]4[mM]
 
+# Audio
 *.[mM][pP]3
 *.[mM]4[aA]
 *.[wW][aA][vV]
@@ -45,6 +48,7 @@
 *.[mM][kK][aA]
 *.[aA][mM][rR]
 
+# Photos
 *.[hH][eE][iI][cC]
 *.[dD][nN][gG]
 *.[jJ][pP][gG]
@@ -82,6 +86,7 @@
 *.[cC][uU][bB][eE]
 !/luts/looks/*.cube
 
+# Model weights
 *.[cC][kK][pP][tT]
 *.[pP][tT]
 *.[pP][tT][hH]
@@ -93,9 +98,11 @@
 *.mlpackage/
 *.mlmodelc/
 
+# PocketMagpie state and output
 .pocketmagpie/
 Exports/
 
+# Python
 .venv*/
 /venv/
 __pycache__/
@@ -110,10 +117,12 @@ __pycache__/
 .coverage
 htmlcov/
 
+# Playwright and Node
 node_modules/
 /test-results/
 /playwright-report/
 
+# Local settings and secrets
 .env
 .env.*
 !.env.example
@@ -129,4 +138,5 @@ CLAUDE.local.md
 **/.claude/settings.local.json
 **/.claude/worktrees/
 
+# macOS
 .DS_Store

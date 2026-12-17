@@ -371,6 +371,7 @@ class InFolder(State):
     folder: Path
 
     def open(self) -> Folder:
+        """The folder that the page shows, unless another one was opened since."""
         folder = active_folder()
         if folder.root != self.folder:
             raise UserError("Another folder was opened. Fix: reload the page.")
@@ -422,7 +423,7 @@ def _make_proxies(asked: OutingName) -> dict[str, Any]:
 
 class Render(InFolder):
     outing: str
-    confirmed: str | None
+    confirmed: str | None  # What the page showed before you chose the final.
 
 
 def _render(asked: Render) -> dict[str, Any]:
@@ -440,6 +441,7 @@ def _render(asked: Render) -> dict[str, Any]:
 
 
 def _made(name: str) -> tuple[Folder, Path]:
+    """One of the videos that renders made. Any other file doesn't count."""
     folder = active_folder()
     for path in rendered(folder, []):
         if path.name == name:

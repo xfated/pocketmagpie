@@ -34,7 +34,7 @@ reason lives outside the code:
    what: "on nine real iPhone clips".
 3. A security or privacy limit: what is refused and what it protects.
 4. An infra decision: CI, the lockfile, a pinned version, a package setting or a workaround
-   for a library, and why.
+   for a library, and why. A deferred import that keeps other commands fast counts too.
 5. Two places that must change together but can't share code, such as a test and a timing in
    the app.
 
@@ -44,10 +44,13 @@ Everything else goes:
   `Seconds`, or a function named for what it does.
 - A comment that explains the next lines becomes a function with that name.
 - Module, class and function docstrings that restate the name go. Keep text that the program
-  shows: command help, which `pmag --help` and the editor kit read, and pydantic field
-  descriptions.
+  reads: typer command help and effect docstrings (`pmag --help`, `pmag docs` and the
+  editor kit read them), and pydantic field descriptions.
 - Field names of saved state are a file format. Don't rename them to drop a comment: use a
   type alias, or keep the comment if it is a case above.
 - A test name says what it checks.
+
+This applies to Python, JS, shell and config files. Section headers in config files may
+stay.
 
 When you touch a file, clean up its comments by these rules.

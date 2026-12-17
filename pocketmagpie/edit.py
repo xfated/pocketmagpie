@@ -12,7 +12,7 @@ from pocketmagpie import effects
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     LETTERS,
-    SHORTEST,
+    SHORTEST_SECONDS,
     TOLERANCE,
     Clip,
     Head,
@@ -46,6 +46,8 @@ from pocketmagpie.song import (
     song_step,
 )
 from pocketmagpie.state import Folder, Seconds, State, UserError, locked
+
+LONGEST_TIME_SECONDS = 86400  # Must match `le=86400` of `Time` in song.py.
 
 
 class Part(State):
@@ -117,7 +119,7 @@ def show(folder: Folder, outing: Outing) -> dict[str, Any]:
     given = [part.model_dump(exclude_defaults=True, context=beats) for part in parts]
     added = []
     for use in cut.effects:
-        if round(use.from_ * fps) >= round(total * fps):
+        if round(use.from_ * fps) >= round(total * fps):  # Not shown, as when rendered.
             continue
         defaults = effects.find(use.effect).settings.model_validate(use.settings)
         facts: dict[str, Any] = {"effect": use.effect}
@@ -152,7 +154,7 @@ def build(folder: Folder, outing: Outing, text: str, dry_run: bool) -> Built:
         else:
             raise UserError("There is no edit yet. Fix: give the clips too")
         length = cuts[-1] if cuts else 0
-        end = length if not problems else 86400
+        end = length if not problems else LONGEST_TIME_SECONDS
         added = None if plan.effects is None else _effects(plan, end, beats, problems)
         if problems:
             raise UserError("; ".join(problems))
@@ -401,7 +403,7 @@ def trim(
         else:
             in_ = out - length * old.speed
         limit = load_shots(folder, outing).lengths.get(old.file, 0)
-        if in_ < -1e-6 or out > limit + 1e-6 or length < SHORTEST:
+        if in_ < -1e-6 or out > limit + 1e-6 or length < SHORTEST_SECONDS:
             raise UserError(
                 f"Clip {number} would be {in_:.2f}-{out:.2f} s of a file of "
                 f"{limit:.2f} s. Fix: trim less"

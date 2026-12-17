@@ -12,6 +12,7 @@ from pocketmagpie.state import State
 type Box = tuple[float, float, float, float]
 
 # On nine real clips, people who were smaller than this were passers-by, and objects
+# that were less sure were patches of sky or water.
 SMALLEST = 0.06
 SUREST = 0.5
 HEADROOM = 0.1

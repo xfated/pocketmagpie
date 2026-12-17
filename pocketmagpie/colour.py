@@ -37,6 +37,7 @@ FROM_709 = f"zscale={AS_709}:{RGB},format=gbrpf32le"
 
 MOST_LIGHT = 0.08
 MOST_TINT = 0.03
+# The most that the power of red or blue may differ from that of green, as a ratio.
 # Within it, the two curves are never more than MOST_TINT apart, at any level.
 TINT_RATIOS = (0.922, 1.084)
 
@@ -83,6 +84,7 @@ def match(mine: Tone, goal: Tone, strength: float) -> Gamma | None:
             return 0
         return max(-most, min(most, strength * (wanted - now)))
 
+    # Curves can't move black and white, so stay away from them.
     light = max(0.1, min(0.9, mine.light))
     new = max(0.1, min(0.9, light + step(goal.light, light, MOST_LIGHT)))
     power = log(new) / log(light)

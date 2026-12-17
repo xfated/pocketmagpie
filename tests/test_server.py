@@ -128,10 +128,10 @@ def test_a_port_in_use_says_what_to_do(address):
 def test_other_websites_can_read_nothing(address, folder):
     assert ask(address, "/api/folder")[0] == 200
     for headers in (
-        {"Host": "evil.example"},
+        {"Host": "evil.example"},  # A site whose name was pointed at this Mac.
         {"Host": "127.0.0.1"},
-        {"Sec_Fetch_Site": "cross-site"},
-        {"Sec_Fetch_Site": "same-site"},
+        {"Sec_Fetch_Site": "cross-site"},  # An image or a frame in another site.
+        {"Sec_Fetch_Site": "same-site"},  # Another server on this Mac.
     ):
         for path in ["/", "/api/folder", "/video/f_a"]:
             assert ask(address, path, **headers)[0] == 403
@@ -149,7 +149,7 @@ def test_only_our_own_page_can_change_anything(address, folder, tmp_path, monkey
         {"Origin": "http://evil.example"},
         {"Origin": f"http://localhost:{port}"},
         ours | {"Host": "evil.example"},
-        ours | {"Pmag_Key": "other"},
+        ours | {"Pmag_Key": "other"},  # Such as a command that Claude runs.
         {"Origin": ours["Origin"]},
     ]:
         assert ask(address, "/api/folder/choose", "POST", **headers)[0] == 403
@@ -818,7 +818,7 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
 
     page.get_by_role("link", name="Review").click()
     page.get_by_role("button", name="Play", exact=True).click()
-    page.wait_for_timeout(200)
+    page.wait_for_timeout(200)  # Two more answers, polled every 50 ms.
     expect(page.get_by_role("button", name="Pause")).to_be_visible()
     page.get_by_role("button", name="Pause").click()
     video.evaluate("video => (video.currentTime = 0)")

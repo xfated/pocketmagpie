@@ -303,6 +303,6 @@ def _cause(log: list[Activity], outing: str, input: str, since: datetime) -> Cau
                     input=input, at=at, actor=entry.actor, command=entry.command
                 )
         match [*entry.changed][-2:]:
-            case [old, new] if new == place:
+            case [old, new] if new == place:  # The last two changes of a rename.
                 place = old
     return found

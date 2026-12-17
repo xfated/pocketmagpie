@@ -51,6 +51,7 @@ export function draw(place, data, make) {
   place.querySelectorAll("details").forEach((part, n) => (part.open = opened[n] ?? part.open));
 }
 
+/** Changes name it, so that they can't end up in a folder that was opened since. */
 export const shownFolder = () => $("folder").textContent;
 
 export function drawAll(place, items, make) {
