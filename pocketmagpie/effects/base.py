@@ -1,16 +1,17 @@
-import math
 from pathlib import Path
 from typing import Annotated, Any, NamedTuple
 
 from pydantic import Field
 
+from pocketmagpie.keys import Key, Keyed, check_within, frame_at
 from pocketmagpie.pictures import pictures
+from pocketmagpie.song import Beats
 from pocketmagpie.state import Seconds, State
 from pocketmagpie.toolkit import Registry
 
 Colour = Annotated[str, Field(pattern="^(black|white|#[0-9a-fA-F]{6})$")]
 Fraction = Annotated[float, Field(ge=0, le=1)]
-FLOAT_NOISE = 1e-9
+KeyedFraction = Annotated[float | list[Key], Keyed(0, 1)]
 
 
 class Canvas(NamedTuple):
@@ -44,9 +45,18 @@ def picture_of(name: str, settings: dict[str, Any]) -> str | None:
     return str(settings["picture"])
 
 
-def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:
+def check(
+    name: str,
+    settings: dict[str, Any],
+    *,
+    beats: Beats | None = None,
+    within: tuple[Seconds, Seconds] | None = None,
+) -> dict[str, Any]:
     """The settings with the defaults filled in. Raises `ValidationError`."""
-    found = find(name).settings.model_validate(settings).model_dump(mode="json")
+    valid = find(name).settings.model_validate(settings, context=beats)
+    found = valid.model_dump(mode="json")
+    if within:
+        check_within(found, *within)
     if picture := picture_of(name, found):
         pictures.check(picture)
     return found
@@ -63,12 +73,8 @@ def filters(use: Use, on: Canvas) -> str:
     return found.make(on, **dict(found.settings.model_validate(use.settings)))
 
 
-def _frame_at(seconds: Seconds, fps: float) -> int:
-    return math.ceil(seconds * fps - 0.5 - FLOAT_NOISE)
-
-
 def frames_between(start: Seconds, end: Seconds, fps: float) -> range:
-    return range(_frame_at(start, fps), _frame_at(end, fps))
+    return range(frame_at(start, fps), frame_at(end, fps))
 
 
 def covered_frames(on: Canvas) -> range:

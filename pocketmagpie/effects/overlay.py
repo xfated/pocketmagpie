@@ -6,11 +6,12 @@ from pydantic import Field
 from pocketmagpie import colour
 from pocketmagpie.effects.base import (
     Canvas,
-    Fraction,
+    KeyedFraction,
     covered_frames,
     effect,
     shown_frames,
 )
+from pocketmagpie.keys import Key, Keyed, expression
 from pocketmagpie.library import digest
 from pocketmagpie.pictures import PICTURE_NAME, pictures
 from pocketmagpie.state import replace_file
@@ -33,6 +34,24 @@ def _turned(rotation: float) -> str:
     )
 
 
+def _pixels(on: Canvas, width: float) -> int:
+    return max(1, round(on.width * width))
+
+
+def _translucent(on: Canvas, opacity: float | list[Key]) -> str:
+    if isinstance(opacity, list):
+        alpha = expression(opacity, on.fps, Keyed(0, 1), variable="T")
+        return f",geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*{alpha}'"
+    return f",colorchannelmixer=aa={opacity:.6f}" if opacity < 1 else ""
+
+
+def _resized(on: Canvas, width: float | list[Key]) -> str:
+    if not isinstance(width, list):
+        return ""
+    wide = expression(width, on.fps, Keyed(0.01, 1))
+    return f",scale=w='max(1,round({on.width}*{wide}))':h=-1:eval=frame"
+
+
 def _faded(on: Canvas, fade_in: float, fade_out: float) -> str:
     covered = covered_frames(on)
     fades = ""
@@ -51,12 +70,14 @@ def overlay(
     picture: Annotated[
         str, Field(pattern=PICTURE_NAME, description="A name from `pmag pictures`.")
     ],
-    x: Annotated[Fraction, Field(description="Centre, from the left edge.")] = 0.5,
-    y: Annotated[Fraction, Field(description="Centre, from the top edge.")] = 0.5,
+    x: Annotated[KeyedFraction, Field(description="Centre, from the left edge.")] = 0.5,
+    y: Annotated[KeyedFraction, Field(description="Centre, from the top edge.")] = 0.5,
     width: Annotated[
-        float, Field(ge=0.01, le=1, description="Of the video's width.")
+        float | list[Key],
+        Keyed(0.01, 1),
+        Field(description="Of the video's width."),
     ] = 0.25,
-    opacity: Annotated[Fraction, Field(description="0 is clear, 1 is solid.")] = 1,
+    opacity: Annotated[KeyedFraction, Field(description="0 is clear, 1 is solid.")] = 1,
     fade_in: Annotated[float, Field(ge=0, description="Seconds.")] = 0,
     fade_out: Annotated[float, Field(ge=0, description="Seconds.")] = 0,
     rotation: Annotated[
@@ -69,16 +90,20 @@ def overlay(
     if not shown:
         return "null"
     just_before_each_frame = 0.01 / on.fps
-    translucent = f",colorchannelmixer=aa={opacity:.6f}" if opacity < 1 else ""
+    first_scale = "" if isinstance(width, list) else f",scale={_pixels(on, width)}:-1"
     source = (
-        f"movie={path}:f=png_pipe,scale={max(1, round(on.width * width))}:-1"
+        f"movie={path}:f=png_pipe{first_scale}"
         f",format=gbrap{_turned(rotation)},loop=loop={len(shown) - 1}:size=1"
         f",{FINE_TIME_BASE},setpts=(N+{shown.start})/{on.fps}/TB"
-        f"{_faded(on, fade_in, fade_out)}{translucent}"
+        f"{_faded(on, fade_in, fade_out)}{_translucent(on, opacity)}"
+        f"{_resized(on, width)}"
         f",setpts=PTS-{just_before_each_frame:.9f}/TB[picture]"
     )
+    where_x = expression(x, on.fps, Keyed(0, 1))
+    where_y = expression(y, on.fps, Keyed(0, 1))
     place = (
-        f"overlay=x='main_w*{x:.6f}-overlay_w/2':y='main_h*{y:.6f}-overlay_h/2'"
+        f"overlay=x='main_w*{where_x}-overlay_w/2'"
+        f":y='main_h*{where_y}-overlay_h/2'"
         ":format=gbrp:eof_action=pass:repeatlast=0"
     )
     return f"null[shot];{source};[shot][picture]{place}"

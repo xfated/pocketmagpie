@@ -25,3 +25,12 @@ def test_the_examples_of_an_effect_are_valid_and_the_same_after_saving(name, lib
 def test_an_effect_keeps_its_time_and_its_cache(name, number, library):
     tool = effects.EFFECTS[name]
     checks.check_effect_keeps_its_time(tool, tool.examples[number], library)
+
+
+KEYED = [name for name in NAMES if checks.keyed_numbers(effects.EFFECTS[name])]
+
+
+@pytest.mark.parametrize("name", KEYED)
+def test_a_key_changes_the_picture_on_the_frame_at_its_time(name, library):
+    tool = effects.EFFECTS[name]
+    checks.check_key_changes_the_picture_at_its_time(tool, tool.examples[0], library)

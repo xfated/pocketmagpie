@@ -584,7 +584,7 @@ def build(
 def _tool_facts(registry: Registry, name: str) -> dict[str, Any]:
     found = registry.find(name)
     schema = found.settings.model_json_schema()
-    return {
+    facts = {
         registry.kind: name,
         "description": found.description,
         "settings": schema.get("properties", {}),
@@ -592,6 +592,13 @@ def _tool_facts(registry: Registry, name: str) -> dict[str, Any]:
         "examples": found.examples,
         "version": found.version,
     }
+    if _keyed_names(facts):
+        facts["keyed"] = _keyed_names(facts)
+    return facts
+
+
+def _keyed_names(facts: dict[str, Any]) -> list[str]:
+    return [each for each, shown in facts["settings"].items() if shown.get("keyed")]
 
 
 def _descriptions(registry: Registry) -> dict[str, str]:
@@ -607,6 +614,8 @@ def _print_listing(shown: dict[str, Any], lines: list[str], as_json: bool) -> No
 
 def _tool_lines(name: str, shown: dict[str, Any]) -> list[str]:
     lines = [f"{name}: {shown['description']}"]
+    if "keyed" in shown:
+        lines.append(f"  keyed ({', '.join(shown['keyed'])}): {KEYED_NOTE}")
     return lines + [
         f"  {each}: {json.dumps(facts)}" for each, facts in shown["settings"].items()
     ]
@@ -664,6 +673,16 @@ TOOL_SECTIONS = [
 ]
 
 
+KEYED_NOTE = (
+    "A setting marked `keyed` is one number, or a list of keys that move it over time: "
+    '`[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. '
+    "`at` is a time in the reel, in seconds or as a beat, inside the effect's time. "
+    "Keys must be in order, with no two at the same time, and every value inside the "
+    "setting's range. `ease` shapes the move into the key: `linear` (default), "
+    "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`."
+)
+
+
 def _tool_section(title: str, registry: Registry) -> list[str]:
     lines = [
         f"## {title}",
@@ -671,6 +690,8 @@ def _tool_section(title: str, registry: Registry) -> list[str]:
         f"Settings of each {registry.kind} that an edit can use.",
         "",
     ]
+    if any(_keyed_names(_tool_facts(registry, name)) for name in registry):
+        lines += [KEYED_NOTE, ""]
     for name in registry:
         facts = _tool_facts(registry, name)
         lines += [f"### {name}", "", facts["description"], ""]

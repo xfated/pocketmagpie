@@ -402,3 +402,27 @@ def test_the_copy_in_the_cache_is_named_by_its_own_bytes(home, tmp_path):
     stored = home / ".pocketmagpie/pictures/logo.png"
     assert copy.read_bytes() == stored.read_bytes()
     assert copy.stem == hash_of(stored).removeprefix("b2:")
+
+
+def test_a_keyed_place_moves_the_picture_and_a_key_outside_the_effect_is_refused(
+    folder, monkeypatch, tmp_path
+):
+    solid(tmp_path / "red.png")
+    add(tmp_path / "red.png", "--name", "logo")
+    slide = [{"at": 8 / 30, "value": 0.2}, {"at": 22 / 30, "value": 0.8}]
+    build(folder, monkeypatch, overlay(x=slide, width=0.2))
+    shown = frames()
+
+    def centre(n):
+        _, columns = np.where(shown[n][:, :, 0] > 200)
+        return columns.mean() / WIDTH
+
+    assert centre(8) == pytest.approx(0.2, abs=0.02)
+    assert centre(22) == pytest.approx(0.8, abs=0.02)
+    assert centre(15) == pytest.approx(0.5, abs=0.02)
+
+    outside = overlay(x=[{"at": 0, "value": 0.2}, {"at": 0.5, "value": 0.8}])
+    refused = CliRunner().invoke(app, ["build", json.dumps({"effects": [outside]})])
+    assert "effect 1: overlay: x: key 1 (at 0) is outside the effect's time" in (
+        refused.stderr
+    )

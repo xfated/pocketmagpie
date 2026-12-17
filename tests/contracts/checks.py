@@ -28,6 +28,15 @@ def decode(args: list[str]) -> np.ndarray:
     return np.frombuffer(raw, np.uint8).reshape(-1, EDGE, EDGE, 3).astype(int)
 
 
+def decode_gray(value: str, frames: int) -> list[int]:
+    size = f"s=1x1:r={FPS}:d={frames / FPS:.6f}"
+    graph = f"nullsrc={size},format=gbrp,geq=r='{value}':g='{value}':b='{value}'"
+    command = [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", graph]
+    command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    raw = subprocess.run(command, check=True, capture_output=True).stdout
+    return list(raw[::3])
+
+
 def source(name: str, frames: int = CLIP_FRAMES) -> list[str]:
     size = f"s={EDGE}x{EDGE}:r={FPS}:d={frames / FPS:.6f}"
     return ["-f", "lavfi", "-i", f"{SOURCES[name]}={size}"]
@@ -62,12 +71,53 @@ def cache_state(cache: Path) -> dict[str, int]:
     return {str(path): path.stat().st_mtime_ns for path in sorted(cache.rglob("*"))}
 
 
-def check_effect_keeps_its_time(tool: Tool, example: dict[str, Any], cache: Path):
-    on = effects.Canvas(EDGE, EDGE, FPS, EFFECT_FROM, EFFECT_TO, cache, 0, CLIP_FRAMES)
+def effect_canvas(cache: Path) -> effects.Canvas:
+    return effects.Canvas(
+        EDGE, EDGE, FPS, EFFECT_FROM, EFFECT_TO, cache, 0, CLIP_FRAMES
+    )
 
-    def run(filter_text: str) -> np.ndarray:
-        chain = f"fps={FPS},format=gbrp,setpts=PTS+0,{filter_text},setpts=PTS-STARTPTS"
-        return decode([*source("a"), "-vf", chain])
+
+def run_effect(filter_text: str) -> np.ndarray:
+    chain = f"fps={FPS},format=gbrp,setpts=PTS+0,{filter_text},setpts=PTS-STARTPTS"
+    return decode([*source("a"), "-vf", chain])
+
+
+def keyed_numbers(tool: Tool) -> dict[str, tuple[float, float]]:
+    return {
+        name: (facts["minimum"], facts["maximum"])
+        for name, facts in tool.settings.model_json_schema()["properties"].items()
+        if facts.get("keyed")
+    }
+
+
+def check_key_changes_the_picture_at_its_time(
+    tool: Tool, example: dict[str, Any], cache: Path
+) -> None:
+    on = effect_canvas(cache)
+    first, last = effects.covered_frames(on)[0], effects.covered_frames(on)[-1]
+    for name, (low, high) in keyed_numbers(tool).items():
+        small, large = low + 0.25 * (high - low), low + 0.75 * (high - low)
+        keys = [
+            {"at": first / FPS, "value": small},
+            {"at": last / FPS, "value": large},
+        ]
+
+        def run(value: float | list[dict[str, float]], name: str = name) -> np.ndarray:
+            settings = settings_of(tool, example | {name: value})
+            return run_effect(tool.make(on, **settings))
+
+        keyed, with_small, with_large = run(keys), run(small), run(large)
+        for frame, same, other in [
+            (first, with_small, with_large),
+            (last, with_large, with_small),
+        ]:
+            assert np.abs(keyed[frame] - same[frame]).max() <= ROUNDING, name
+            assert np.abs(keyed[frame] - other[frame]).max() > ROUNDING, name
+
+
+def check_effect_keeps_its_time(tool: Tool, example: dict[str, Any], cache: Path):
+    on = effect_canvas(cache)
+    run = run_effect
 
     changed = run(tool.make(on, **settings_of(tool, example)))
     plain = run("null")
