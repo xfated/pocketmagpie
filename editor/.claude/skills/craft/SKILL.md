@@ -26,6 +26,8 @@ footage and the user's comments, and the pitch says why.
 - Change the size of shot between neighbours: wide, medium, close, detail. Two shots of the
   same size and subject in a row feel like a jump.
 - A reaction shot after an action shot doubles it: the toast, then the faces.
+- Handheld shake that distracts can be smoothed with `steady` (build-edit). Smoothing costs
+  some of the picture at the edges, so use it on the shots that need it, not on all.
 - Motion inside the frame leads the eye. Cut from movement to movement in the same direction,
   or stop it on purpose.
 

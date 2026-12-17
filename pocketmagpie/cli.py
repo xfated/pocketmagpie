@@ -703,7 +703,10 @@ def build(
     `until` still fixes the cut, and build works out `out` from the speed. A keyed
     speed refuses `sound`. A clip's `in` can be "follow": where the shot before it
     ended, in the same clip. A clip can be `{"moment": "m3", "until": ...}` in place of
-    `clip` and `in`: it starts where that moment starts, from `pmag moments`.
+    `clip` and `in`: it starts where that moment starts, from `pmag moments`. A clip's
+    `steady` is {smoothing, edges}, both required, to smooth the shake of a handheld
+    shot: smoothing is seconds of the reel, 0.1 to 5, and edges is zoom, follow or
+    black. The first render measures the shot once.
     """
     folder = active_folder()
     if edit_ is None:
