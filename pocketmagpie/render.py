@@ -457,7 +457,6 @@ def _moves(
             Key.model_construct(
                 at=timing.reel_time(clip.speed, point[0] - clip.in_) - first / fps,
                 value=point[column],
-                ease="linear",
             )
             for point in path
         ]

@@ -254,12 +254,11 @@ def _seconds[T](found: dict[str, list[T]], clip: Clip) -> list[T]:
 
 
 def _track(found: dict[str, list[list[Subject]]], clip: Clip) -> list[TrackPoint]:
-    seconds = found.get(clip.file, [])
     kind = subject_kind(_seconds(found, clip))
-    first = max(0, floor(clip.in_ - 1))
     if kind is None:
         return []
-    return subject_track(seconds[first : ceil(clip.out + 1)], first, kind)
+    first = max(0, floor(clip.in_ - 1))
+    return subject_track(found[clip.file][first : ceil(clip.out + 1)], first, kind)
 
 
 def note_edit(folder: Folder, new: Revision, command: str) -> None:

@@ -759,10 +759,14 @@ def moving_square(tmp_path, monkeypatch):
     return folder
 
 
-def square_columns(follow, folder):
-    pmag("set", f"framing.follow={follow}", "framing.follow_smoothing=0")
+def square_columns(follow, folder, *more):
+    pmag("set", f"framing.follow={follow}", "framing.follow_smoothing=0", *more)
     pmag("set", "framing.follow_speed=0.25")
     pmag("build", json.dumps({"clips": [{"clip": "c001", "in": 0.5, "until": 2}]}))
+    return shown_columns()
+
+
+def shown_columns():
     [video] = pmag("render", "--draft")["files"]
     wide, high = map(int, picture_size(video).split("x"))
     raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")
@@ -796,6 +800,20 @@ def test_a_following_crop_keeps_a_moving_subject_in_the_middle(moving_square):
     assert abs(last.mean() - wide / 2) < wide * 0.15
     plain = square_columns("false", moving_square)
     assert len(plain[1]) == 0 or abs(plain[1].mean() - wide / 2) > wide * 0.3
+
+
+def test_a_following_crop_leaves_a_hand_set_crop_and_a_whole_picture_alone(
+    moving_square,
+):
+    square_columns("true", moving_square)
+    pmag("edit", "crop", 1, "--format", "reels_vertical", "--x", 0.5)
+    wide, first, _ = shown_columns()
+    assert len(first) == 0 or abs(first.mean() - wide / 2) > wide * 0.3
+    pmag("edit", "crop", 1, "--format", "reels_vertical")
+    pmag("set", "framing.default_mode=fit")
+    wide, first, last = shown_columns()
+    assert first.mean() < wide * 0.3
+    assert last.mean() > wide * 0.6
 
 
 def test_the_moving_corner_is_timed_from_the_start_of_the_segment_in_the_reel():

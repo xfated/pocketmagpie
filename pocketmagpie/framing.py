@@ -1,4 +1,5 @@
 import sys
+from itertools import pairwise
 from statistics import median
 from typing import Any, Literal
 
@@ -161,7 +162,7 @@ def _average(values: list[float], reach: int) -> list[float]:
 
 def _limited(values: list[float], times: list[Seconds], speed: float) -> list[float]:
     limited = values[:1]
-    for before, now, value in zip(times, times[1:], values[1:], strict=False):
+    for (before, now), value in zip(pairwise(times), values[1:], strict=True):
         reach = speed * (now - before)
         limited.append(min(max(value, limited[-1] - reach), limited[-1] + reach))
     return limited
@@ -179,12 +180,8 @@ def follow_path(
     if len(track) < 2 or (mode == "fit" and not crop):
         return []
     boxes = [view(video, shape, point.box, crop, mode) for point in track]
-    width, height = boxes[0][2:]
     times = [point.at for point in track]
     reach = round(smoothing)
     lefts = _limited(_average([box[0] for box in boxes], reach), times, speed)
     tops = _limited(_average([box[1] for box in boxes], reach), times, speed)
-    return [
-        (at, min(max(0, left), 1 - width), min(max(0, top), 1 - height))
-        for at, left, top in zip(times, lefts, tops, strict=True)
-    ]
+    return list(zip(times, lefts, tops, strict=True))

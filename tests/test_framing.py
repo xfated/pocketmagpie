@@ -134,6 +134,26 @@ def test_the_box_stays_inside_the_picture():
     assert all(0 <= left <= 1 - width + 1e-9 for left in lefts(path))
 
 
+def test_two_points_make_a_path_and_the_speed_counts_the_seconds_between_them():
+    track = [
+        TrackPoint(at=0.5, box=(0.1, 0.4, 0.1, 0.2)),
+        TrackPoint(at=2.5, box=(0.8, 0.4, 0.1, 0.2)),
+    ]
+    path = follow_path(WIDE, VERTICAL, track, None, "fill", 0, 0.1)
+    assert lefts(path)[1] - lefts(path)[0] == pytest.approx(0.2)
+
+
+def test_a_subject_that_moves_up_and_down_moves_the_top_of_the_box():
+    track = [
+        TrackPoint(at=n + 0.5, box=(0.4, 0.1 + 0.2 * n, 0.2, 0.1)) for n in range(3)
+    ]
+    path = follow_path(TALL, 1080 / 960, track, None, "fill", 0, 2)
+    tops = [top for _, _, top in path]
+    assert tops == sorted(tops)
+    assert tops[0] < tops[-1]
+    assert {left for _, left, _ in path} == {0}
+
+
 def test_the_track_has_a_box_for_each_second_of_the_main_kind():
     thing = Subject(kind="object", box=(0, 0, 0.5, 0.5))
     seconds = [
@@ -145,6 +165,7 @@ def test_the_track_has_a_box_for_each_second_of_the_main_kind():
     assert subject_kind(seconds) == "person"
     assert subject_kind([[], [thing], [thing]]) == "object"
     assert subject_kind([[], [], [thing]]) is None
+    assert subject_kind([[thing], []]) == "object"
     track = subject_track(seconds, 2, "person")
     assert [point.at for point in track] == [2.5, 3.5, 5.5]
     wanted = [(0.1, 0.1, 0.1, 0.1), (0.2, 0.1, 0.4, 0.3), (0.6, 0.1, 0.1, 0.1)]
