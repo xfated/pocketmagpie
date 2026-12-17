@@ -15,6 +15,7 @@
     "blockWritesOutsideWorkingDirectories": true,
     "disableBypassPermissionsMode": "disable"
   },
+  "env": { "PMAG_ACTOR": "claude" },
   "autoMemoryEnabled": false,
   "disableBundledSkills": true
 }

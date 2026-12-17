@@ -73,9 +73,10 @@
 *.[sS][rR][wW]
 !/app/**/*.png
 
-# The README's screenshots, made by `just screenshots` from made-up clips only
+# The README's screenshots and demo reel, made by `just screenshots` from free Pexels
+# clips. Xin Yi allowed these stills of licensed stock footage; no clip is committed
 !/docs/screenshots/*.png
-!/docs/screenshots/demo.gif
+!/docs/screenshots/demo.webp
 
 # Subtitles. Some drones write the location into them
 *.[sS][rR][tT]
