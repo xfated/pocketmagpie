@@ -16,16 +16,30 @@ SAMPLE = (
     "\n"
     '{"start":1250,"end":1900,"text":" [Music]","language":"en"}\n'
     '{"start":2000,"end":2500,"text":"a \\"quote\\"","language":"en"}\n'
+    '{"start":2600,"end":2900,"text":"say "hi" now","language":"en"}\n'
+    "garbage\n"
 )
 
 
-class Fake:
-    def __init__(self, heard: dict[str, list[Segment]]):
-        self.heard = heard
-        self.calls: list[tuple[str, float, float, str | None]] = []
+MODEL = Path("/models/ggml-test.bin")
 
-    def transcribe(self, audio_source, start, end, language):
+
+class Fake:
+    name = "fake"
+
+    def __init__(self, heard: dict[str, list[Segment]], model: Path = MODEL):
+        self.heard = heard
+        self.model = model
+        self.calls: list[tuple[str, float, float, str | None]] = []
+        self.checked = 0
+        self.scratches: list[Path] = []
+
+    def check_ready(self):
+        self.checked += 1
+
+    def transcribe(self, audio_source, start, end, language, scratch):
         self.calls.append((audio_source.name, start, end, language))
+        self.scratches.append(scratch)
         return self.heard[audio_source.name]
 
 
@@ -37,7 +51,6 @@ HEARD = {
     "a.mp4": segments((0.8, 1.2, "one"), (1.4, 2.0, "two"), (2.6, 3.0, "three")),
     "b.mov": segments((0.0, 0.4, "before"), (0.6, 1.0, "mid")),
 }
-MODEL = Path("/models/ggml-test.bin")
 
 
 @pytest.fixture(scope="module")
@@ -68,7 +81,7 @@ def outing(folder):
 
 
 def run(folder, outing, fake, language=None):
-    return make_captions(folder, outing, language, fake, MODEL)
+    return make_captions(folder, outing, language, fake)
 
 
 def test_captions_are_placed_in_the_reel_across_clips_with_trims_and_speed(
@@ -132,7 +145,48 @@ def test_transcripts_are_kept_in_the_cache_by_file_model_and_language(folder, ou
     run(folder, outing, Fake(HEARD), language="en")
     names = sorted(p.name for p in (folder.state / "cache/captions").iterdir())
     assert len(names) == 2
-    assert all(n.endswith("-ggml-test-en.json") for n in names)
+    assert all(n.endswith("-en.json") for n in names)
+
+
+def test_another_model_path_or_transcriber_hears_the_clips_again(folder, outing):
+    fake = Fake(HEARD)
+    run(folder, outing, fake)
+    other = Fake(HEARD, Path("/elsewhere/ggml-test.bin"))
+    assert not run(folder, outing, other).reused
+    assert len(other.calls) == 2
+    named = Fake(HEARD)
+    named.name = "other"
+    assert len(run(folder, outing, named).captions.captions) == 4
+    assert len(named.calls) == 2
+
+
+def test_the_work_folder_is_in_the_cache_and_the_filter_is_checked_once(folder, outing):
+    fake = Fake(HEARD)
+    run(folder, outing, fake)
+    assert fake.checked == 1
+    assert {s.parent for s in fake.scratches} == {folder.state / "cache/captions"}
+    assert not any(s.exists() for s in fake.scratches)
+    run(folder, outing, fake, language="de")
+    assert fake.checked == 2
+
+
+def test_a_saved_config_has_no_caption_settings_unless_they_were_set(home):
+    Config().save(config_path())
+    assert "captions" not in config_path().read_text()
+    assert "whisper" not in config_path().read_text()
+    Config(captions_language="en").save(config_path())
+    assert json.loads(config_path().read_text()) == {"captions_language": "en"}
+
+
+def test_a_language_that_is_not_a_code_is_refused_also_in_a_dry_run(
+    folder, outing, monkeypatch
+):
+    monkeypatch.setitem(captions.TRANSCRIBERS, "fake", lambda settings: Fake(HEARD))
+    Config(active_folder=folder.root, captions_transcriber="fake").save(config_path())
+    with pytest.raises(UserError, match="not a language code"):
+        captions.pending(folder, outing, "English")
+    with pytest.raises(UserError, match="not a language code"):
+        run(folder, outing, Fake(HEARD), language="English")
 
 
 def test_the_filter_and_the_model_must_be_there(tmp_path):
@@ -142,11 +196,11 @@ def test_the_filter_and_the_model_must_be_there(tmp_path):
         return lambda *args, **more: filters
 
     with pytest.raises(UserError, match="no whisper filter.*Fix: brew install"):
-        FfmpegWhisper(model, runner(b" T. scale  V->V\n")).check_ready()
+        FfmpegWhisper(model, run=runner(b" T. scale  V->V\n")).check_ready()
     with pytest.raises(UserError, match="model is missing.*pmag models fetch whisper"):
-        FfmpegWhisper(model, runner(b" ... whisper  A->A\n")).check_ready()
+        FfmpegWhisper(model, run=runner(b" ... whisper  A->A\n")).check_ready()
     model.write_bytes(b"x")
-    FfmpegWhisper(model, runner(b" ... whisper  A->A\n")).check_ready()
+    FfmpegWhisper(model, run=runner(b" ... whisper  A->A\n")).check_ready()
 
 
 def test_ffmpeg_whisper_builds_its_command_and_reads_the_segments(tmp_path):
@@ -160,13 +214,13 @@ def test_ffmpeg_whisper_builds_its_command_and_reads_the_segments(tmp_path):
             return b" TSC whisper  A->A\n"
         if name == "ffprobe":
             return b"0\n"
-        text = args[args.index("-af") + 1]
-        written = dict(part.split("=", 1) for part in text.split("=", 1)[1].split(":"))
-        Path(written["destination"]).write_text(SAMPLE)
+        Path(scratch, "segments.jsonl").write_text(SAMPLE)
         return b""
 
+    scratch = tmp_path / "work"
+    scratch.mkdir()
     source = tmp_path / "clip.mov"
-    found = FfmpegWhisper(model, runner).transcribe(source, 0.5, 3.5, "en")
+    found = FfmpegWhisper(model, 12, runner).transcribe(source, 0.5, 3.5, "en", scratch)
     name, args, more = calls[-1]
     assert name == "ffmpeg"
     assert args[:8] == (
@@ -181,13 +235,19 @@ def test_ffmpeg_whisper_builds_its_command_and_reads_the_segments(tmp_path):
     )
     text = args[args.index("-af") + 1]
     assert text.startswith(f"whisper=model={model}:language=en:destination=")
-    assert text.endswith(":format=json")
+    assert text.endswith(":format=json:queue=12")
+    assert str(scratch) in text
     assert args[-2:] == ("-f", "null")
     assert more["timeout"] > 3
     assert [(s.start, s.end, s.text) for s in found] == [
         (0.8, 1.2, "Hello there"),
         (2.0, 2.5, 'a "quote"'),
+        (2.6, 2.9, 'say "hi" now'),
     ]
+
+
+def test_the_queue_is_left_to_the_filter_unless_set(tmp_path):
+    assert ":queue=" not in FfmpegWhisper(tmp_path / "m.bin").filter(None, tmp_path)
 
 
 def test_a_clip_without_sound_has_no_words_and_starts_no_transcription(tmp_path):
@@ -199,20 +259,32 @@ def test_a_clip_without_sound_has_no_words_and_starts_no_transcription(tmp_path)
         calls.append(name)
         return b" whisper " if "-filters" in args else b""
 
-    assert FfmpegWhisper(model, runner).transcribe(tmp_path / "a.mp4", 0, 3, None) == []
-    assert "ffmpeg" not in calls[2:]
+    silent = FfmpegWhisper(model, run=runner)
+    assert silent.transcribe(tmp_path / "a.mp4", 0, 3, None, tmp_path) == []
+    assert calls == ["ffprobe"]
 
 
-def test_unreadable_output_says_how_to_fix_it():
-    with pytest.raises(UserError, match="Fix: update ffmpeg"):
-        parse_segments("not json\n")
+def test_a_missing_text_file_after_ffmpeg_is_an_error_not_an_empty_clip(tmp_path):
+    def runner(name, *args, **more):
+        return b"0\n" if name == "ffprobe" else b""
+
+    with pytest.raises(UserError, match="wrote no speech text"):
+        FfmpegWhisper(tmp_path / "m.bin", run=runner).transcribe(
+            tmp_path / "a.mp4", 0, 3, None, tmp_path
+        )
+
+
+def test_only_one_whole_mark_is_noise():
+    kept = parse_segments('{"start":0,"end":1,"text":"[a] and [b]"}\n')
+    assert [s.text for s in kept] == ["[a] and [b]"]
+    assert not parse_segments('{"start":0,"end":1,"text":"(music)"}\n')
 
 
 def test_the_command_prints_the_captions_from_the_chosen_transcriber(
     folder, outing, monkeypatch
 ):
     fake = Fake(HEARD)
-    monkeypatch.setitem(captions.TRANSCRIBERS, "fake", lambda model: fake)
+    monkeypatch.setitem(captions.TRANSCRIBERS, "fake", lambda settings: fake)
     Config(
         active_folder=folder.root, captions_transcriber="fake", whisper_model=MODEL
     ).save(config_path())

@@ -62,7 +62,10 @@ def optional_notes() -> Iterator[str]:
     except (OSError, subprocess.CalledProcessError):
         return
     if ffmpeg and not has_whisper:
-        yield "Optional: this ffmpeg has no whisper filter, so `pmag captions` will not work."
+        yield (
+            "Optional: this ffmpeg has no whisper filter, "
+            "so `pmag captions` will not work."
+        )
         yield f"  Fix: {FIX_FFMPEG}"
 
 

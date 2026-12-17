@@ -35,7 +35,6 @@ from pocketmagpie.state import (
     StepStatus,
     UserError,
     active_folder,
-    config,
     mark_built,
     merge_settings,
     open_folder,
@@ -525,8 +524,7 @@ def captions(
     folder = active_folder()
     chosen = grouping.load_outings(folder).find(outing)
     if dry_run:
-        wanted, model = _caption_plan(language)
-        needed = speech.pending(folder, chosen, wanted, model)
+        needed = speech.pending(folder, chosen, language)
         if as_json:
             _print_json({"would_transcribe": needed})
         else:
@@ -548,10 +546,6 @@ def captions(
     for each in found.captions:
         typer.echo(f"{each.start:7.2f}-{each.end:.2f} s  {each.clip:3}  {each.text}")
     typer.echo(f"{len(found.captions)} captions ({made.transcribed} clips heard).")
-
-
-def _caption_plan(language: str | None) -> tuple[str, Path]:
-    return language or config().captions_language, speech.chosen_transcriber()[1]
 
 
 @app.command()

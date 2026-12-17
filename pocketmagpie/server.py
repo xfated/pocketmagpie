@@ -8,7 +8,8 @@ import socket
 import threading
 from collections import Counter
 from collections.abc import Callable
-from itertools import accumulate
+from functools import partial
+from itertools import chain
 from pathlib import Path
 from types import FrameType
 from typing import Any
@@ -34,6 +35,7 @@ from pocketmagpie.assemble import (
     Revision,
     last_revision,
     load_revision,
+    reel_starts,
 )
 from pocketmagpie.cli import parse_changes
 from pocketmagpie.machines import answer as answer_request
@@ -303,7 +305,6 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
 def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
     head = Head.model_validate(video.model_dump(include={"alternative", "revision"}))
     cut = load_revision(folder, head)
-    starts = accumulate((clip.length for clip in cut.clips), initial=0.0)
     length = sum(clip.length for clip in cut.clips)
     has_song = (project_folder(folder) / "beats.json").exists()
     start = cut.settings.song.start
@@ -311,7 +312,7 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
         "length": length,
         "clips": [
             clip.model_dump(by_alias=True) | {"start": at, "length": clip.length}
-            for clip, at in zip(cut.clips, starts, strict=False)
+            for clip, at in reel_starts(cut.clips)
         ],
         "song": has_song and _heard(folder, start, start + length),
     }

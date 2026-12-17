@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 from datetime import datetime
-from itertools import combinations, groupby, pairwise
+from itertools import accumulate, combinations, groupby, pairwise
 from math import ceil
 from pathlib import Path
 from random import Random
@@ -53,6 +53,11 @@ class Clip(State):
     @property
     def length(self) -> float:
         return (self.out - self.in_) / self.speed
+
+
+def reel_starts(clips: list[Clip]) -> list[tuple[Clip, float]]:
+    starts = accumulate((clip.length for clip in clips), initial=0.0)
+    return list(zip(clips, starts, strict=False))
 
 
 class Slot(State):

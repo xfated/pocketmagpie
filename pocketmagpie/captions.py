@@ -2,17 +2,20 @@ import json
 import re
 import tempfile
 from collections.abc import Callable
-from itertools import accumulate
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
 from pydantic import Field
 
 from pocketmagpie import colour
-from pocketmagpie.assemble import Clip, load_revision
+from pocketmagpie.assemble import Clip, load_revision, reel_starts
 from pocketmagpie.outings import Outing, outing_folder
-from pocketmagpie.scan import File, library, original
+from pocketmagpie.scan import File, Video, library, original
 from pocketmagpie.state import (
+    AUTO_LANGUAGE,
+    DEFAULT_TRANSCRIBER,
+    LANGUAGE_PATTERN,
+    Config,
     Folder,
     Seconds,
     State,
@@ -24,15 +27,16 @@ from pocketmagpie.state import (
 from pocketmagpie.tools import run_tool
 
 DEFAULT_MODEL = Path("~/.pocketmagpie/models/whisper/ggml-large-v3-turbo-q5_0.bin")
-DEFAULT_TRANSCRIBER = "ffmpeg_whisper"
-AUTO_LANGUAGE = "auto"
-LANGUAGE_PATTERN = r"^(auto|[a-z]{2,3})$"
 WHISPER_FILTER = "whisper"
 FETCH_COMMAND = "pmag models fetch whisper"
 SECONDS_PER_MILLISECOND = 1e-3
 TIMEOUT_BASE_SECONDS = 60
 TIMEOUT_SECONDS_PER_SECOND = 10
-NOISE_MARKS = re.compile(r"^[\[(].*[\])]$")
+NOISE_MARKS = re.compile(r"^[\[(][^\])]*[\])]$")
+LOOSE_LINE = re.compile(
+    r'"start":\s*(?P<start>\d+).*?"end":\s*(?P<end>\d+).*?"text":\s*"(?P<text>.*?)"'
+    r'\s*(?:,\s*"language".*?)?\}\s*$'
+)
 
 
 class Segment(State):
@@ -56,50 +60,66 @@ class Captions(State):
     timing: str
     language: str
     model: str
+    source: str
     captions: list[Caption]
 
 
 class Transcriber(Protocol):
+    name: str
+    model: Path
+
+    def check_ready(self) -> None: ...
+
     def transcribe(
-        self, audio_source: Path, start: Seconds, end: Seconds, language: str | None
-    ) -> list[Segment]:
-        """Words heard from `start` to `end` in the file's own time. The segments'
-        times count from `start`. `None` as the language means that it is detected."""
-        ...
-
-
-type Runner = Callable[..., bytes]
-
-
-def readable_path(path: Path) -> str:
-    return tilde(path) if path.is_relative_to(Path.home()) else str(path)
+        self,
+        audio_source: Path,
+        start: Seconds,
+        end: Seconds,
+        language: str | None,
+        scratch: Path,
+    ) -> list[Segment]: ...
 
 
 class FfmpegWhisper:
-    def __init__(self, model: Path, run: Runner = run_tool) -> None:
+    name = DEFAULT_TRANSCRIBER
+
+    def __init__(
+        self,
+        model: Path,
+        queue: Seconds | None = None,
+        run: Callable[..., bytes] = run_tool,
+    ) -> None:
         self.model = model
+        self.queue = queue
         self.run = run
 
     def transcribe(
-        self, audio_source: Path, start: Seconds, end: Seconds, language: str | None
+        self,
+        audio_source: Path,
+        start: Seconds,
+        end: Seconds,
+        language: str | None,
+        scratch: Path,
     ) -> list[Segment]:
-        self.check_ready()
         if not self.run(
             *("ffprobe", "-select_streams", "a:0", "-show_entries", "stream=index"),
             *("-of", "csv=p=0", audio_source),
         ).strip():
             return []
         length = end - start
-        with tempfile.TemporaryDirectory(prefix="captions-") as folder:
-            destination = Path(folder, "segments.jsonl")
-            self.run(
-                *("ffmpeg", "-ss", f"{start:.6f}", "-t", f"{length:.6f}"),
-                *("-i", audio_source, "-map", "0:a:0"),
-                *("-af", self.filter(language, destination), "-f", "null"),
-                timeout=TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * length,
+        destination = scratch / "segments.jsonl"
+        self.run(
+            *("ffmpeg", "-ss", f"{start:.6f}", "-t", f"{length:.6f}"),
+            *("-i", audio_source, "-map", "0:a:0"),
+            *("-af", self.filter(language, destination), "-f", "null"),
+            timeout=TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * length,
+        )
+        if not destination.exists():
+            raise UserError(
+                "ffmpeg wrote no speech text. Fix: update ffmpeg with: "
+                "brew upgrade ffmpeg-full"
             )
-            lines = destination.read_text() if destination.exists() else ""
-        return parse_segments(lines)
+        return parse_segments(destination.read_text())
 
     def filter(self, language: str | None, destination: Path) -> str:
         options = {
@@ -108,6 +128,8 @@ class FfmpegWhisper:
             "destination": colour.quote(destination),
             "format": "json",
         }
+        if self.queue is not None:
+            options["queue"] = f"{self.queue:g}"
         return WHISPER_FILTER + "=" + ":".join(f"{k}={v}" for k, v in options.items())
 
     def check_ready(self) -> None:
@@ -120,7 +142,7 @@ class FfmpegWhisper:
             )
         if not self.model.is_file():
             raise UserError(
-                f"The speech model is missing: {readable_path(self.model)}. Fix: put "
+                f"The speech model is missing: {tilde(self.model)}. Fix: put "
                 f"{DEFAULT_MODEL.name} there, or run: {FETCH_COMMAND}"
             )
 
@@ -128,58 +150,81 @@ class FfmpegWhisper:
 def parse_segments(lines: str) -> list[Segment]:
     found = []
     for line in lines.splitlines():
-        if not line.strip():
-            continue
-        try:
-            each = json.loads(line)
-            text = str(each["text"]).strip()
-            start = float(each["start"]) * SECONDS_PER_MILLISECOND
-            end = float(each["end"]) * SECONDS_PER_MILLISECOND
-        except (ValueError, KeyError, TypeError):
-            raise UserError(
-                "ffmpeg's speech text could not be read. Fix: update ffmpeg with: "
-                "brew upgrade ffmpeg-full"
-            ) from None
-        if text and not NOISE_MARKS.match(text):
-            found.append(Segment(start=max(0, start), end=max(0, end), text=text))
+        heard = _read_line(line)
+        if heard:
+            start, end, text = heard
+            text = text.strip()
+            if text and not NOISE_MARKS.match(text):
+                found.append(Segment(start=start, end=end, text=text))
     return found
 
 
-TRANSCRIBERS: dict[str, Callable[[Path], Transcriber]] = {
-    DEFAULT_TRANSCRIBER: FfmpegWhisper
+def _read_line(line: str) -> tuple[Seconds, Seconds, str] | None:
+    try:
+        each = json.loads(line)
+        start, end, text = each["start"], each["end"], str(each["text"])
+    except (ValueError, KeyError, TypeError):
+        # af_whisper may not escape the quotes in a text, which breaks the JSON.
+        loose = LOOSE_LINE.search(line)
+        if not loose:
+            return None
+        start, end, text = loose["start"], loose["end"], loose["text"]
+    return (
+        max(0, float(start) * SECONDS_PER_MILLISECOND),
+        max(0, float(end) * SECONDS_PER_MILLISECOND),
+        text,
+    )
+
+
+def model_path(settings: Config) -> Path:
+    return (settings.whisper_model or DEFAULT_MODEL).expanduser().resolve()
+
+
+TRANSCRIBERS: dict[str, Callable[[Config], Transcriber]] = {
+    DEFAULT_TRANSCRIBER: lambda settings: FfmpegWhisper(
+        model_path(settings), settings.captions_queue
+    )
 }
 
 
-def chosen_transcriber() -> tuple[Transcriber, Path]:
-    name = config().captions_transcriber
+def _chosen_transcriber() -> Transcriber:
+    settings = config()
+    name = settings.captions_transcriber
     if name not in TRANSCRIBERS:
         raise UserError(
             f"There is no transcriber {name}. Choose from: {', '.join(TRANSCRIBERS)}"
         )
-    model = (config().whisper_model or DEFAULT_MODEL).expanduser()
-    return TRANSCRIBERS[name](model), model
+    return TRANSCRIBERS[name](settings)
 
 
-def _cache_name(file: File, model: Path, language: str) -> str:
-    stem = re.sub(r"[^a-zA-Z0-9._-]", "_", model.stem)
-    return f"{file.id}-{stem}-{language}.json"
+def chosen_language(option: str | None) -> str:
+    language = option or config().captions_language
+    if not re.fullmatch(LANGUAGE_PATTERN, language):
+        raise UserError(f"{language} is not a language code. Fix: use auto, en, de, …")
+    return language
 
 
-def _cache_path(folder: Folder, file: File, model: Path, language: str) -> Path:
-    return folder.state / "cache/captions" / _cache_name(file, model, language)
+def _source(transcriber: Transcriber) -> str:
+    return fingerprint([transcriber.name, str(transcriber.model)])
+
+
+def _cache_path(
+    folder: Folder, file: File, transcriber: Transcriber, language: str
+) -> Path:
+    source = _source(transcriber).removeprefix("b2:")[:12]
+    return folder.state / "cache/captions" / f"{file.id}-{source}-{language}.json"
 
 
 def _timing(clips: list[Clip]) -> str:
     return fingerprint([[c.slot, c.file, c.in_, c.out, c.speed] for c in clips])
 
 
-def captions_path(folder: Folder, outing: Outing) -> Path:
+def _captions_path(folder: Folder, outing: Outing) -> Path:
     return outing_folder(folder, outing) / "captions.json"
 
 
 def stored(folder: Folder, outing: Outing) -> Captions | None:
-    """The saved captions, unless the cut's clips, their times or speeds changed."""
-    path = captions_path(folder, outing)
+    path = _captions_path(folder, outing)
     if not path.exists():
         return None
     found = Captions.load(path)
@@ -188,67 +233,45 @@ def stored(folder: Folder, outing: Outing) -> Captions | None:
     )
 
 
-def files_of(folder: Folder, clips: list[Clip]) -> dict[str, File]:
+def _cut_files(folder: Folder, clips: list[Clip]) -> dict[str, tuple[File, Video]]:
     known = {file.id: file for file in library(folder).files}
-    missing = [clip.file for clip in clips if clip.file not in known]
-    if missing:
-        raise UserError(
-            f"The cut uses {missing[0]}, which is not in the folder. Fix: pmag scan"
-        )
-    return {id: known[id] for id in dict.fromkeys(clip.file for clip in clips)}
+    found = {}
+    for id in dict.fromkeys(clip.file for clip in clips):
+        if id not in known:
+            raise UserError(
+                f"The cut uses {id}, which is not in the folder. Fix: pmag scan"
+            )
+        video = known[id].video
+        if not video:
+            raise UserError(f"{known[id].path} is not a video. Fix: pmag scan")
+        found[id] = known[id], video
+    return found
 
 
 def to_reel(clips: list[Clip], heard: dict[str, list[Segment]]) -> list[Caption]:
-    starts = accumulate((clip.length for clip in clips), initial=0.0)
     found = []
-    for clip, reel_start in zip(clips, starts, strict=False):
-        for segment in heard.get(clip.file, []):
-            first, last = max(segment.start, clip.in_), min(segment.end, clip.out)
-            if last <= first:
-                continue
+    for clip, reel_start in reel_starts(clips):
+        found += _place(clip, reel_start, heard.get(clip.file, []))
+    return sorted(found, key=lambda each: (each.start, each.end))
+
+
+def _place(clip: Clip, reel_start: Seconds, segments: list[Segment]) -> list[Caption]:
+    def reel_time(t: Seconds) -> Seconds:
+        return round(reel_start + (t - clip.in_) / clip.speed, 3)
+
+    found = []
+    for segment in segments:
+        first, last = max(segment.start, clip.in_), min(segment.end, clip.out)
+        if last > first:
             found.append(
                 Caption(
-                    start=round(reel_start + (first - clip.in_) / clip.speed, 3),
-                    end=round(reel_start + (last - clip.in_) / clip.speed, 3),
+                    start=reel_time(first),
+                    end=reel_time(last),
                     text=segment.text,
                     clip=clip.slot,
                 )
             )
-    return sorted(found, key=lambda each: (each.start, each.end))
-
-
-class Heard(NamedTuple):
-    segments: dict[str, list[Segment]]
-    transcribed: int
-
-
-def hear(
-    folder: Folder,
-    files: dict[str, File],
-    language: str,
-    transcriber: Transcriber,
-    model: Path,
-) -> Heard:
-    heard: dict[str, list[Segment]] = {}
-    transcribed = 0
-    for id, file in files.items():
-        assert file.video
-        path = _cache_path(folder, file, model, language)
-        if path.exists():
-            heard[id] = Transcript.load(path).segments
-            continue
-        start = file.video.start
-        end = start + file.video.duration
-        found = transcriber.transcribe(
-            original(folder, file),
-            start,
-            end,
-            None if language == AUTO_LANGUAGE else language,
-        )
-        Transcript(segments=found).save(path)
-        heard[id] = found
-        transcribed += 1
-    return Heard(heard, transcribed)
+    return found
 
 
 class Result(NamedTuple):
@@ -257,14 +280,29 @@ class Result(NamedTuple):
     reused: bool
 
 
-def pending(folder: Folder, outing: Outing, language: str, model: Path) -> list[str]:
-    clips = load_revision(folder, outing).clips
-    files = files_of(folder, clips)
-    return [
-        file.clip or id
-        for id, file in files.items()
-        if not _cache_path(folder, file, model, language).exists()
-    ]
+def _uncached(
+    folder: Folder,
+    files: dict[str, tuple[File, Video]],
+    transcriber: Transcriber,
+    language: str,
+) -> dict[str, tuple[File, Video]]:
+    return {
+        id: found
+        for id, found in files.items()
+        if not _cache_path(folder, found[0], transcriber, language).exists()
+    }
+
+
+def pending(
+    folder: Folder,
+    outing: Outing,
+    language: str | None = None,
+    transcriber: Transcriber | None = None,
+) -> list[str]:
+    transcriber = transcriber or _chosen_transcriber()
+    files = _cut_files(folder, load_revision(folder, outing).clips)
+    todo = _uncached(folder, files, transcriber, chosen_language(language))
+    return [file.clip or id for id, (file, _) in todo.items()]
 
 
 def make_captions(
@@ -272,27 +310,43 @@ def make_captions(
     outing: Outing,
     language: str | None = None,
     transcriber: Transcriber | None = None,
-    model: Path | None = None,
 ) -> Result:
-    language = language or config().captions_language
-    if not re.fullmatch(LANGUAGE_PATTERN, language):
-        raise UserError(f"{language} is not a language code. Fix: use auto, en, de, …")
-    if transcriber is None or model is None:
-        transcriber, model = chosen_transcriber()
+    language = chosen_language(language)
+    transcriber = transcriber or _chosen_transcriber()
     cut = load_revision(folder, outing)
     done = stored(folder, outing)
-    if done and (done.language, done.model) == (language, model.stem):
+    source = _source(transcriber)
+    if done and (done.language, done.source) == (language, source):
         return Result(done, 0, reused=True)
-    files = files_of(folder, cut.clips)
-    for file in files.values():
-        if not file.video:
-            raise UserError(f"{file.path} is not a video. Fix: pmag scan")
-    heard = hear(folder, files, language, transcriber, model)
+    files = _cut_files(folder, cut.clips)
+    todo = _uncached(folder, files, transcriber, language)
+    heard = {
+        id: Transcript.load(_cache_path(folder, file, transcriber, language)).segments
+        for id, (file, _) in files.items()
+        if id not in todo
+    }
+    if todo:
+        transcriber.check_ready()
+        work = folder.state / "cache/captions"
+        work.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=work, prefix="work-") as scratch:
+            for id, (file, video) in todo.items():
+                heard[id] = transcriber.transcribe(
+                    original(folder, file),
+                    video.start,
+                    video.start + video.duration,
+                    None if language == AUTO_LANGUAGE else language,
+                    Path(scratch),
+                )
+                Transcript(segments=heard[id]).save(
+                    _cache_path(folder, file, transcriber, language)
+                )
     found = Captions(
         timing=_timing(cut.clips),
         language=language,
-        model=model.stem,
-        captions=to_reel(cut.clips, heard.segments),
+        model=transcriber.model.stem,
+        source=source,
+        captions=to_reel(cut.clips, heard),
     )
-    found.save(captions_path(folder, outing))
-    return Result(found, heard.transcribed, reused=False)
+    found.save(_captions_path(folder, outing))
+    return Result(found, len(todo), reused=False)
