@@ -180,21 +180,16 @@ def _print_json(result: dict[str, Any]) -> None:
 
 
 def _print_steps_to_run(
-    names: list[str], as_json: bool, given: str | None = None
+    names: list[str], as_json: bool, first_changed: str | None = None
 ) -> None:
-    """Show which of these steps have something to do.
-
-    `given` is the first step that a new song or setting in the command changes.
-    """
     found = pipeline.status(active_folder())
-    steps = {name: step for name, step in found.steps.items() if name in names}
+    every = found.steps | found.project
+    steps = {name: every[name] for name in names if name in every}
     for name in names:
-        if name in found.project:
-            step = found.project[name]
-            if step.status == "ready" and given in (name, *pipeline.NEEDS[name]):
-                step = StepStatus(status="stale", reason="you gave new options")
-                given = name  # The steps after it change too.
-            steps[name] = step
+        starts_here = first_changed in (name, *pipeline.NEEDS.get(name, []))
+        if name in found.project and steps[name].status == "ready" and starts_here:
+            steps[name] = StepStatus(status="stale", reason="you gave new options")
+            first_changed = name
     waiting = {name: step for name, step in steps.items() if step.status != "ready"}
     if as_json:
         _print_json({"would_run": {k: v.model_dump() for k, v in waiting.items()}})

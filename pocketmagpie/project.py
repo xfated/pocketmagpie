@@ -1,24 +1,19 @@
-import json
 import re
-import shutil
-from datetime import UTC, datetime
+import unicodedata
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import BeforeValidator, Field, ValidationError
 
-from pocketmagpie.scan import library
 from pocketmagpie.state import (
     NAME_PATTERN,
     Folder,
     Seconds,
-    Stamp,
     State,
     UserError,
     locked,
     merge_settings,
     note_change,
-    refuse_devices,
 )
 
 
@@ -89,20 +84,17 @@ class ProjectSettings(State):
 
 
 PROJECT = "project"
-OLD_ID = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
 def project_folder(folder: Folder) -> Path:
-    place = folder.state / PROJECT
-    if not place.exists() and (folder.state / "outings.json").exists():
-        _carry_over_newest_outing(folder)
-    return place
+    return folder.state / PROJECT
 
 
 def project_name(folder: Folder) -> str:
-    plain = re.sub(
-        r"[^a-z0-9]+", "-", folder.root.name.lower().encode("ascii", "ignore").decode()
-    )
+    ascii_name = (
+        unicodedata.normalize("NFKD", folder.root.name).encode("ascii", "ignore")
+    ).decode()
+    plain = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower())
     return plain.strip("-")[:40].strip("-") or PROJECT
 
 
@@ -137,80 +129,3 @@ def change_settings(
             if getattr(new, name) != getattr(old, name):
                 note_change(place / f"settings.{name}")
         return new
-
-
-def _old_outings(folder: Folder) -> list[dict[str, Any]]:
-    path = folder.state / "outings.json"
-    refuse_devices(path)
-    try:
-        listed: list[dict[str, Any]] = json.loads(path.read_bytes())["outings"]
-        if all(OLD_ID.fullmatch(each["id"]) for each in listed):
-            return listed
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    raise UserError(
-        f"{path} can't be read. Fix: move it away to start the project again."
-    )
-
-
-def older_outings(folder: Folder) -> int:
-    path = folder.state / "outings.json"
-    return max(0, len(_old_outings(folder)) - 1) if path.exists() else 0
-
-
-def old_outing_warnings(folder: Folder) -> list[str]:
-    try:
-        left = older_outings(folder)
-    except UserError:
-        return []
-    if not left:
-        return []
-    return [
-        (
-            f"{left} older outings were not carried over to the project. They are "
-            "still in .pocketmagpie/outings, and are never changed. Fix: move that "
-            "folder and outings.json away to stop this message"
-        )
-    ]
-
-
-def _carry_over_newest_outing(folder: Folder) -> None:
-    state = folder.state
-    with locked(state / "stamps/project.lock"):
-        if (state / PROJECT).exists():
-            return
-        listed = _old_outings(folder)
-        if not listed:
-            return
-        taken = {file.id: file.taken for file in library(folder).files if file.taken}
-        never = datetime.min.replace(tzinfo=UTC)
-
-        def newest(outing: dict[str, Any]) -> datetime:
-            times = (taken.get(entry["id"], never) for entry in outing["files"])
-            return max(times, default=never)
-
-        source = state / "outings" / max(reversed(listed), key=newest)["id"]
-        if source.is_dir():
-            _copy_state(source, state / PROJECT)
-
-
-def _copy_state(source: Path, target: Path) -> None:
-    staged = target.with_name(f"{target.name}.copying")
-    shutil.rmtree(staged, ignore_errors=True)
-    shutil.copytree(
-        source,
-        staged,
-        ignore=lambda folder, names: [
-            name for name in names if (Path(folder) / name).is_symlink()
-        ],
-    )
-    if (staged / "outing.json").exists():
-        (staged / "outing.json").rename(staged / "project.json")
-    for path in (staged / "stamps").glob("*.json"):
-        stamp = Stamp.load(path)
-        stamp.outputs = [
-            name.removeprefix("../") if name.startswith("../../") else name
-            for name in stamp.outputs
-        ]
-        stamp.save(path)
-    staged.rename(target)

@@ -218,7 +218,7 @@ def _status(request: Request) -> Response:
     found = pipeline.status(folder)
     cut = pipeline.current_cut(folder)
     videos = list(rendered(folder, cut and cut[1]).values())
-    shown = {
+    project_status = {
         "name": folder.root.name,
         "steps": found.model_dump()["project"],
         "jobs": [job.model_dump(mode="json") for job in found.jobs],
@@ -230,14 +230,17 @@ def _status(request: Request) -> Response:
     return JSONResponse(
         {
             **found.model_dump(mode="json", include={"folder", "steps", "next"}),
-            "project": shown,
+            "project": project_status,
             "warnings": found.warnings,
             "approvals": [
-                {**asked.model_dump(mode="json"), "cut": shown["cut"]}
+                {**asked.model_dump(mode="json"), "cut": project_status["cut"]}
                 for asked in found.approvals
                 # A card to decide shows the cut, so it must be the one Claude asks for.
                 if asked.state == "approved"
-                or (shown["cut"] and shown["cut"]["inputs"] == asked.inputs)
+                or (
+                    project_status["cut"]
+                    and project_status["cut"]["inputs"] == asked.inputs
+                )
             ],
         }
     )

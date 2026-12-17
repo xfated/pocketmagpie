@@ -313,14 +313,24 @@ def open_folder(path: Path) -> Folder:
         new.save(config_path())
     if log := _log.get():
         log.root = folder.root
+    _carry_over(folder)
     return folder
 
 
 def active_folder() -> Folder:
     root = config().active_folder
-    if root:
-        return Folder(root)
-    raise UserError("No folder is open. Fix: pmag open <path>")
+    if not root:
+        raise UserError("No folder is open. Fix: pmag open <path>")
+    folder = Folder(root)
+    _carry_over(folder)
+    return folder
+
+
+def _carry_over(folder: Folder) -> None:
+    # legacy imports scan, which imports this module.
+    from pocketmagpie.legacy import carry_over_old_outing
+
+    carry_over_old_outing(folder)
 
 
 class Activity(State):
@@ -450,6 +460,7 @@ NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 
 
 class FolderSettings(State):
+    # Old folder.json files saved clock_offsets, which nothing uses any more.
     @model_validator(mode="before")
     @classmethod
     def _without_clock_offsets(cls, settings: Any) -> Any:

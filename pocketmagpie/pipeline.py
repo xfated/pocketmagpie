@@ -15,13 +15,13 @@ from pocketmagpie.assemble import (
     load_revision,
     same_cut,
 )
+from pocketmagpie.legacy import old_outing_warnings
 from pocketmagpie.machines import JOB, Approval, Job, approvals, last_job
 from pocketmagpie.notes import clip_notes
 from pocketmagpie.presets import check_formats, presets, with_vibe
 from pocketmagpie.project import (
     ProjectSettings,
     change_settings,
-    old_outing_warnings,
     parse_settings,
     project_folder,
     project_settings,
@@ -191,6 +191,13 @@ def _sound_lines(folder: Folder) -> list[str]:
     return []
 
 
+def _clips_without_notes(folder: Folder) -> int | None:
+    try:
+        return len(clip_notes(folder, missing=True))
+    except UserError:
+        return None
+
+
 def status(folder: Folder) -> Status:
     steps = {"scan": scan_step(folder).status(needs={})}
     commands = {f"pmag {name}": step for name, step in steps.items()}
@@ -216,11 +223,6 @@ def status(folder: Folder) -> Status:
         elif name != "final":
             commands[f"pmag {name}{file}"] = state
     waiting = (name for name, step in commands.items() if step.status != "ready")
-    without_notes: int | None = 0
-    try:
-        without_notes = len(clip_notes(folder, missing=True))
-    except UserError:
-        without_notes = None
     return Status(
         folder=str(folder.root),
         steps=steps,
@@ -228,7 +230,7 @@ def status(folder: Folder) -> Status:
         approvals=useful,
         jobs=jobs,
         next=next(waiting, None),
-        clips_without_notes=without_notes,
+        clips_without_notes=_clips_without_notes(folder),
         sounds=_sound_lines(folder),
         warnings=old_outing_warnings(folder),
     )
@@ -273,7 +275,6 @@ def why(folder: Folder, step: str) -> Why:
 
 
 def _cause(log: list[Activity], input: str, since: datetime) -> Cause:
-    place = "project"
     logged = {
         "files": "library.json",
         "revision": "edits/head.json",
@@ -282,7 +283,7 @@ def _cause(log: list[Activity], input: str, since: datetime) -> Cause:
     }.get(input, "library.json" if re.fullmatch("c[0-9]+", input) else input)
     found = Cause(input=input)
     for entry in log[::-1]:
-        for name in (logged, f"{place}/{logged}"):
+        for name in (logged, f"project/{logged}"):
             at = entry.changed.get(name)
             if at and at > (found.at or since):
                 found = Cause(

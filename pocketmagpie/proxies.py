@@ -28,9 +28,14 @@ class ProxiesResult(State):
     warnings: list[str]
 
 
+def _clip_number(file: File) -> int:
+    assert file.clip, f"{file.path} has no clip id. Fix: pmag scan"
+    return int(file.clip[1:])
+
+
 def clips(folder: Folder) -> list[File]:
     files = [file for file in library(folder).files if file.video and not file.missing]
-    return sorted(files, key=lambda file: int((file.clip or "c0")[1:]))
+    return sorted(files, key=_clip_number)
 
 
 def proxy_fps(folder: Folder, file: File) -> float:

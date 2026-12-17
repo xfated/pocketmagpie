@@ -109,7 +109,6 @@ def test_folder_settings_are_checked_and_backed_up(folder):
 
     for change, message in {
         f"{square}=9999999": "formats.square.long_edge is wrong",
-        "clock_offsets.dji=1": "clock_offsets is gone",
         "presets.defaults.formats=typo": "There is no format 'typo'",
         "colour=red": "The setting colour is wrong",
         "colour_profiles.dji=../looks/x": "The setting colour_profiles.dji is wrong",

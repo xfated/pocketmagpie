@@ -123,7 +123,7 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
 
     `confirmed` is the fingerprint of the final that a person saw and agreed to.
     """
-    load_revision(folder)  # Without a cut, nothing starts.
+    load_revision(folder)
     step = render_step(folder, final=final)
     approved = None
 

@@ -1,4 +1,5 @@
 import json
+import shutil
 from datetime import datetime, timedelta
 
 import pytest
@@ -7,7 +8,8 @@ from typer.testing import CliRunner
 from pocketmagpie import pipeline
 from pocketmagpie.assemble import Head, Revision, load_revision
 from pocketmagpie.cli import app
-from pocketmagpie.machines import approvals
+from pocketmagpie.legacy import carry_over_old_outing
+from pocketmagpie.machines import approvals, use_approval
 from pocketmagpie.project import (
     ProjectSettings,
     project_folder,
@@ -74,6 +76,11 @@ def write_outings(folder, *outings):
     (folder.state / "outings.json").write_text(json.dumps(listed))
 
 
+def carried(folder):
+    carry_over_old_outing(folder)
+    return project_settings(folder)
+
+
 def tree(path):
     return {p.relative_to(path): p.read_bytes() for p in path.rglob("*") if p.is_file()}
 
@@ -106,7 +113,7 @@ def test_the_newest_outing_becomes_the_project_and_the_others_stay_where_they_ar
     before = tree(folder.state / "outings") | {
         "outings.json": (folder.state / "outings.json").read_bytes()
     }
-    assert project_settings(folder).length == 22
+    assert carried(folder).length == 22
     assert not (folder.state / "project/outing.json").exists()
     cut = load_revision(folder)
     assert (cut.revision, cut.settings.length) == (1, 22)
@@ -130,7 +137,7 @@ def test_the_outing_that_is_listed_last_wins_a_tie(folder):
         old_outing(folder, "one", entries("a"), 11),
         old_outing(folder, "two", entries("b"), 22),
     )
-    assert project_settings(folder).length == 22
+    assert carried(folder).length == 22
 
 
 def test_files_without_a_time_make_an_outing_the_oldest(folder):
@@ -140,7 +147,7 @@ def test_files_without_a_time_make_an_outing_the_oldest(folder):
         old_outing(folder, "one", entries("b"), 11),
         old_outing(folder, "two", entries("a"), 22),
     )
-    assert project_settings(folder).length == 11
+    assert carried(folder).length == 11
 
 
 def test_a_project_is_carried_over_once(folder):
@@ -150,16 +157,16 @@ def test_a_project_is_carried_over_once(folder):
         old_outing(folder, "one", entries("a"), 11),
         old_outing(folder, "two", entries("b"), 22),
     )
-    assert project_settings(folder).length == 22
+    assert carried(folder).length == 22
     ProjectSettings(length=44).save(folder.state / "project/project.json")
     write_outings(folder, old_outing(folder, "three", entries("a"), 33))
-    assert project_settings(folder).length == 44
+    assert carried(folder).length == 44
 
 
 def test_one_old_outing_leaves_nothing_behind_to_warn_about(folder):
     shoot(folder, a=0)
     write_outings(folder, old_outing(folder, "only", entries("a"), 12))
-    assert project_settings(folder).length == 12
+    assert carried(folder).length == 12
     assert pipeline.status(folder).warnings == []
 
 
@@ -179,16 +186,111 @@ def test_old_approvals_and_jobs_still_load(folder):
         "inputs": "x",
     }
     (folder.state / "approvals.jsonl").write_text(json.dumps(request) + "\n")
+    carry_over_old_outing(folder)
     assert [each.id for each in approvals(folder)] == ["r"]
     assert [job.step for job in pipeline.status(folder).jobs] == ["draft"]
     assert project_folder(folder).name == "project"
+
+
+def test_an_old_approval_of_a_final_matches_the_command_without_the_outing(folder):
+    folder.state.mkdir(exist_ok=True)
+    asked = datetime.now().astimezone().isoformat()
+    request = {
+        "id": "r",
+        "state": "approved",
+        "at": asked,
+        "actor": "you-terminal",
+        "outing": "only",
+        "asked": asked,
+        "command": "render only --final",
+        "revision": 1,
+        "inputs": "x",
+    }
+    (folder.state / "approvals.jsonl").write_text(json.dumps(request) + "\n")
+    assert [each.command for each in approvals(folder)] == ["render --final"]
+    use_approval(folder, command="render --final", revision=1, inputs="x")
+    assert approvals(folder)[0].state == "used"
+
+
+def test_a_linked_outings_folder_is_refused(folder, tmp_path):
+    shoot(folder, a=0)
+    write_outings(folder, old_outing(folder, "only", entries("a"), 12))
+    (tmp_path / "elsewhere").mkdir()
+    (folder.state / "outings").rename(tmp_path / "elsewhere/outings")
+    (folder.state / "outings").symlink_to(tmp_path / "elsewhere/outings")
+    with pytest.raises(UserError, match="is a link"):
+        carry_over_old_outing(folder)
+    assert not (folder.state / "project").exists()
+
+
+def test_a_linked_outing_is_refused(folder, tmp_path):
+    shoot(folder, a=0)
+    write_outings(folder, old_outing(folder, "only", entries("a"), 12))
+    (folder.state / "outings/only").rename(tmp_path / "real")
+    (folder.state / "outings/only").symlink_to(tmp_path / "real")
+    with pytest.raises(UserError, match="is a link"):
+        carry_over_old_outing(folder)
+    assert not (folder.state / "project").exists()
+
+
+def test_a_failed_copy_names_the_outing_and_leaves_no_staging_folder(
+    folder, monkeypatch
+):
+    shoot(folder, a=0)
+    write_outings(folder, old_outing(folder, "only", entries("a"), 12))
+
+    def fail(source, staged, **_):
+        staged.mkdir()
+        raise shutil.Error([(source, staged, "no space")])
+
+    monkeypatch.setattr(shutil, "copytree", fail)
+    with pytest.raises(UserError, match=r"outings/only can't be copied"):
+        carry_over_old_outing(folder)
+    assert (
+        sorted(path.name for path in folder.state.iterdir() if "project" in path.name)
+        == []
+    )
+
+
+def test_a_stamp_that_does_not_load_is_skipped_so_the_step_shows_missing(folder):
+    shoot(folder, a=0)
+    write_outings(folder, old_outing(folder, "only", entries("a"), 12))
+    (folder.state / "outings/only/stamps/proxies.json").write_text("{")
+    carry_over_old_outing(folder)
+    assert not (folder.state / "project/stamps/proxies.json").exists()
+    assert pipeline.status(folder).project["proxies"].status != "ready"
+
+
+def test_the_newest_outing_that_still_has_a_folder_is_carried_over(folder):
+    shoot(folder, a=0, b=100)
+    write_outings(
+        folder,
+        old_outing(folder, "one", entries("a"), 11),
+        {"id": "gone", "label": "", "date": "2027-03-04", "files": entries("b")},
+    )
+    assert carried(folder).length == 11
+    assert pipeline.status(folder).warnings == []
+
+
+def test_with_no_outing_folder_left_the_project_starts_empty_once(folder):
+    folder.state.mkdir(exist_ok=True)
+    write_outings(folder, {"id": "gone", "label": "", "date": "", "files": []})
+    assert carried(folder) == ProjectSettings()
+    assert (folder.state / "project").is_dir()
+
+
+def test_an_outing_without_files_is_explained(folder):
+    folder.state.mkdir(exist_ok=True)
+    write_outings(folder, {"id": "odd", "label": "", "date": ""})
+    with pytest.raises(UserError, match="can't be read"):
+        carry_over_old_outing(folder)
 
 
 def test_an_outings_file_that_cannot_be_read_is_explained(folder):
     folder.state.mkdir(exist_ok=True)
     (folder.state / "outings.json").write_text("{")
     with pytest.raises(UserError, match="can't be read. Fix: move it away"):
-        project_settings(folder)
+        carry_over_old_outing(folder)
     assert not (folder.state / "project").exists()
 
 
@@ -202,7 +304,7 @@ def test_a_folder_without_outings_has_no_project_until_something_is_saved(folder
     ("name", "expected"),
     [
         ("Ocean Beach", "ocean-beach"),
-        ("Café — Día 1", "caf-da-1"),
+        ("Café — Día 1", "cafe-dia-1"),
         ("日本", "project"),
         ("x" * 80, "x" * 40),
     ],

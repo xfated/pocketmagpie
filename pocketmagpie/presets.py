@@ -107,11 +107,6 @@ def change_folder(
     folder: Folder, changes: dict[str, Any], save: bool = True
 ) -> FolderSettings:
     path = folder.state / "folder.json"
-    if "clock_offsets" in changes:
-        raise UserError(
-            "The setting clock_offsets is gone, because files are no longer grouped by "
-            "time."
-        )
     with locked(folder.state / "stamps/folder.lock"):
         merged = merge_settings(folder_settings(folder).model_dump(), changes)
         try:

@@ -37,8 +37,9 @@ def frame_sheet(
 ) -> FrameSheet:
     files = {file.clip: file for file in clips(folder)}
     if clip not in files:
-        raise UserError(f"{clip} isn't a clip of. Fix: pick one of "
-                        f"{', '.join(map(str, files))}")  # fmt: skip
+        raise UserError(
+            f"{clip} isn't a clip. Fix: pick one of {', '.join(map(str, files))}"
+        )
     file = files[clip]
     assert file.video
     proxy = ready_proxy(folder, file)
