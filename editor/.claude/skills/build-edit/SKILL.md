@@ -33,6 +33,7 @@ The values here are made up. Only the keys are fixed.
 
 - `in` is seconds into the clip. `until` is where the shot ends in the reel, in seconds or
   as a beat such as `8b`.
+- A shot can be `{"moment": "m7", "until": "8b"}`: it starts where the moment starts.
 - `why` says why the shot is there. The app shows it, and it helps the next change.
 - `sound` is the level in dB of the clip's own sound. Left out, the clip is silent.
 - `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`

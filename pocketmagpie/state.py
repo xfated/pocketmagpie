@@ -259,6 +259,23 @@ class Notes(State):
     notes: dict[str, Note] = {}
 
 
+class Moment(State):
+    id: str
+    file: str
+    start: Seconds
+    end: Seconds
+    tags: list[str]
+    people: list[str] = []
+    text: str
+    actor: str
+    at: AwareDatetime
+
+
+class Moments(State):
+    next_number: int = 1
+    moments: list[Moment] = []
+
+
 class Brief(State):
     occasion: str = ""
     audience: str = ""

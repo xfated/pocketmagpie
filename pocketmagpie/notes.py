@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 
 from pocketmagpie.proxies import clips
-from pocketmagpie.scan import library
+from pocketmagpie.scan import File, library
 from pocketmagpie.state import Brief, Folder, Note, Notes, UserError, actor, locked
 
 NOTE_LENGTH = 1500
@@ -32,7 +32,7 @@ def clip_notes(folder: Folder, *, missing: bool) -> list[dict[str, Any]]:
     return [row for row in rows if row["note"] is None or not missing]
 
 
-# Notes and the brief never say where a clip was filmed: refuse coordinates.
+# Notes, moments and the brief never say where a clip was filmed: refuse coordinates.
 # Words or units between two numbers (1.2345 s to 2.5000 s) make them two measurements.
 _DOT = r"[.,\u066b\uff0e\uff0c]"
 _NUMBER = rf"[-+]?\d+{_DOT}\d{{3,}}"
@@ -52,7 +52,7 @@ def _range(minimum: int, limit: int) -> str:
     return f"at most {limit:,}" if minimum == 0 else f"{minimum} to {limit:,}"
 
 
-def _checked(text: str, limit: int, noun: str, minimum: int = 0) -> str:
+def checked_text(text: str, limit: int, noun: str, minimum: int = 0) -> str:
     text = text.strip()
     if not minimum <= len(text) <= limit:
         raise UserError(f"{noun} has {_range(minimum, limit)} characters.")
@@ -63,23 +63,28 @@ def _checked(text: str, limit: int, noun: str, minimum: int = 0) -> str:
     for rule, pattern in _PLACES.items():
         if re.search(pattern, text):
             raise UserError(
-                "Notes and the brief never say where a clip was filmed, "
+                "Notes, moments and the brief never say where a clip was filmed, "
                 f"and this has {rule}. Fix: describe what is seen instead"
             )
     return text
 
 
-def set_note(folder: Folder, clip: str, text: str) -> Note:
+def clip_file(folder: Folder, clip: str) -> File:
     files = {f.clip: f for f in library(folder).files if f.clip}
     if clip not in files:
         # The text may be here by mistake, so a word that isn't a clip id isn't echoed.
         what = clip if re.fullmatch(r"c\d+", clip) else "That"
         raise UserError(f"{what} isn't a clip. Fix: pick one of {', '.join(files)}")
-    text = _checked(text, NOTE_LENGTH, "A note", minimum=1)
+    return files[clip]
+
+
+def set_note(folder: Folder, clip: str, text: str) -> Note:
+    file = clip_file(folder, clip)
+    text = checked_text(text, NOTE_LENGTH, "A note", minimum=1)
     made = Note(text=text, actor=actor(), at=datetime.now().astimezone())
     with locked(folder.state / "stamps/notes.lock"):
         notes = _notes(folder)
-        notes.notes[files[clip].id] = made
+        notes.notes[file.id] = made
         notes.save(folder.state / "notes.json")
     return made
 
@@ -90,7 +95,7 @@ def brief(folder: Folder) -> Brief:
 
 
 def _names(people: list[str]) -> list[str]:
-    names = [_checked(name, BRIEF_NAME_LENGTH, "A name") for name in people]
+    names = [checked_text(name, BRIEF_NAME_LENGTH, "A name") for name in people]
     return list(dict.fromkeys(name for name in names if name))
 
 
@@ -106,7 +111,7 @@ def set_brief(folder: Folder, changes: dict[str, str | list[str]]) -> Brief:
                 raise UserError(f"A brief has at most {BRIEF_PEOPLE} people.")
             checked[field] = _names(value)
         else:
-            checked[field] = _checked(
+            checked[field] = checked_text(
                 value, BRIEF_FIELD_LENGTH, f"The {field.replace('_', ' ')}"
             )
     stamp = {"actor": actor(), "at": datetime.now().astimezone()}

@@ -21,6 +21,7 @@ from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
 from pocketmagpie.machines import answer
+from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
 from pocketmagpie.pictures import list_pictures
 from pocketmagpie.pictures import pictures as pictures_library
@@ -55,8 +56,17 @@ REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
 _KNOWN = {
     "notes",
     "brief",
+    "moments",
     "set",
+    "add",
+    "remove",
     "list",
+    "--start",
+    "--end",
+    "--tags",
+    "--people",
+    "--tag",
+    "--clip",
     "--json",
     "--missing",
     "--",
@@ -71,22 +81,39 @@ _KNOWN = {
     "--avoid",
 }
 
+_PRIVATE = {"notes", "brief", "moments"}
+_TAKES_TEXT = {
+    "--tags",
+    "--tag",
+    "--people",
+    "--person",
+    "--clip",
+    "--occasion",
+    "--audience",
+    "--good-moments",
+    "--mood",
+    "--length",
+    "--formats",
+    "--song",
+    "--avoid",
+}
+
 
 def _redacts(args: list[str], commands: list[str]) -> bool:
-    """Whether the log keeps only known words: with `notes` or `brief`, or a command not known."""
     first = (args[1:2] if args[:1] == ["--"] else args[:1]) or [
         ""
     ]  # As Click reads it.
-    return bool({"notes", "brief"} & set(args)) or first[0] not in commands
+    return bool(_PRIVATE & set(args)) or first[0] not in commands
 
 
 def _logged(args: list[str], commands: list[str]) -> str:
-    """The command for the log. Only words that are known, when it may have a note or the brief."""
     if not _redacts(args, commands):
         return shlex.join(args)
     kept: list[str] = []
-    for arg in args:
-        if arg in _KNOWN or re.fullmatch(r"c\d+", arg):
+    for previous, arg in zip(["", *args], args):
+        if (arg in _KNOWN and previous not in _TAKES_TEXT) or re.fullmatch(
+            r"[cm]\d+", arg
+        ):
             kept.append(arg)
         elif "<text>" not in kept:
             kept.append("<text>")
@@ -94,7 +121,14 @@ def _logged(args: list[str], commands: list[str]) -> str:
 
 
 def _usage(args: list[str]) -> str:
-    if "brief" in args:
+    group = next((arg for arg in args if arg in _PRIVATE), "notes")
+    if group == "moments":
+        return (
+            "That isn't `moments [list]`, `moments add <clip> ... <text>` or "
+            "`moments remove <id>`. Fix: quote the text, and put -- before text "
+            "that starts with -"
+        )
+    if group == "brief":
         return (
             "That isn't `brief` or `brief set --<field> <text>`. Fix: quote the text, "
             "and put = between a field and text that starts with -"
@@ -130,9 +164,9 @@ class Commands(TyperGroup):
 
 class ListByDefault(TyperGroup):
     def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
-        if not {"set", "list", "--help"} & set(args[:1]):
-            args = ["list", *args]
-        return super().parse_args(ctx, args)
+        if args[:1] and args[0] in [*self.list_commands(ctx), "--help"]:
+            return super().parse_args(ctx, args)
+        return super().parse_args(ctx, ["list", *args])
 
 
 app = typer.Typer(cls=Commands, no_args_is_help=True)
@@ -159,6 +193,11 @@ briefs = typer.Typer(
 app.add_typer(briefs, name="brief")
 notes = typer.Typer(cls=ListByDefault, help="What was seen in each clip.")
 app.add_typer(notes, name="notes")
+moments = typer.Typer(
+    cls=ListByDefault,
+    help="Timed, tagged moments in clips, to find and use in an edit.",
+)
+app.add_typer(moments, name="moments")
 edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
 app.add_typer(edits, name="edit")
 
@@ -605,7 +644,8 @@ def build(
     or beat inside the shot, so the shot slows into a moment and speeds out of it.
     `until` still fixes the cut, and build works out `out` from the speed. A keyed
     speed refuses `sound`. A clip's `in` can be "follow": where the shot before it
-    ended, in the same clip.
+    ended, in the same clip. A clip can be `{"moment": "m3", "until": ...}` in place of
+    `clip` and `in`: it starts where that moment starts, from `pmag moments`.
     """
     folder = active_folder()
     if edit_ is None:
@@ -1444,6 +1484,75 @@ def set_clip_note(
         _print_json({"clip": clip, "at": made.at.isoformat()})
     else:
         typer.echo(f"Noted {clip}.")
+
+
+@moments.command("list")
+def list_moments(
+    tag: Annotated[
+        list[str] | None, typer.Option(help="Only moments with this tag.")
+    ] = None,
+    clip: Annotated[
+        list[str] | None, typer.Option(help="Only moments of this clip.")
+    ] = None,
+    person: Annotated[
+        list[str] | None, typer.Option(help="Only moments with this person.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Show the moments, oldest clip first.
+
+    Each filter keeps a moment that matches any of its values. Give several filters,
+    and a moment must match all of them.
+    """
+    rows = moment_rows(active_folder(), tag or [], clip or [], person or [])
+    if as_json:
+        _print_json({"moments": rows})
+        return
+    for row in rows:
+        tags = ", ".join(row["tags"])
+        people = f"  ({', '.join(row['people'])})" if row["people"] else ""
+        span = f"{row['start']:g}-{row['end']:g} s"
+        typer.echo(
+            f"{row['id']}  {row['clip']}  {span}  [{tags}]{people}  {row['text']}"
+        )
+
+
+@moments.command("add")
+def add_clip_moment(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    text: Annotated[str, typer.Argument(help="One paragraph of 1 to 500 characters.")],
+    start: Annotated[float, typer.Option(help="Seconds into the clip.")],
+    end: Annotated[float, typer.Option(help="Seconds into the clip.")],
+    tags: Annotated[str, typer.Option(help="Comma-separated, such as laughing,toast.")],
+    people: Annotated[
+        str, typer.Option(help="Comma-separated names from the brief.")
+    ] = "",
+    as_json: Json = False,
+) -> None:
+    """Keep a moment of a clip: its time, tags and what happens.
+
+    Tags are your own words, from the brief. People are named as in the brief. A text
+    that starts with `-` goes after `--`.
+    """
+    made = add_moment(active_folder(), clip, start, end, tags, people, text)
+    if as_json:
+        _print_json({"id": made.id, "clip": clip, "start": made.start, "end": made.end})
+    else:
+        typer.echo(f"Saved {made.id} ({clip}, {made.start:g}-{made.end:g} s).")
+
+
+@moments.command("remove")
+def remove_clip_moments(
+    ids: Annotated[list[str], typer.Argument(help="Such as m7.")],
+    as_json: Json = False,
+) -> None:
+    """Delete moments by id. Their ids are not used again."""
+    removed = remove_moments(active_folder(), ids)
+    if as_json:
+        _print_json({"removed": removed})
+    else:
+        for id in removed:
+            typer.echo(f"Removed {id}.")
 
 
 @models.command()

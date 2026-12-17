@@ -52,13 +52,13 @@ pmag set length=45 formats=reels_vertical
 the cake and candles, hands and table details in warm light, Mia's face close. It runs
 `pmag song song.m4a --json`, `pmag notes list --json` and `pmag contact-sheet --top 20`.
 Clip `c021` is four minutes long, so it reads it in parts with
-`pmag frames c021 --start 0 --end 60 --count 12` and so on, and keeps one note:
+`pmag frames c021 --start 0 --end 60 --count 12` and so on, and keeps one note and two moments:
 
 ```
 pmag notes set c021 "Long handheld clip in a dim room, warm light. 0-70 s guests talk at the
-table. 71-95 s the cake comes out, candles lit. 96-104 s [cake, Mia, laughing]: Mia blows,
-everyone leans in, she laughs hard. 150-158 s [laughing, Jun]: Jun tells a story, the table
-turns to him. Avoid 110-140 s: phone pointed at the floor."
+table. 71-95 s the cake comes out, candles lit. Avoid 110-140 s: phone pointed at the floor."
+pmag moments add c021 --start 96 --end 104 --tags cake,laughing --people Mia "Mia blows, everyone leans in, she laughs hard"
+pmag moments add c021 --start 150 --end 158 --tags laughing --people Jun "Jun tells a story, the table turns to him"
 ```
 
 > Three ideas, all 45 s, vertical. The brief is at the top of each.
@@ -71,8 +71,8 @@ turns to him. Avoid 110-140 s: phone pointed at the floor."
 > | 1 | c004 2.0–5.0 s | Candles being lit, close | The hook: warm, quiet | 4b |
 > | 2 | c009 1.0–4.0 s | Hands setting the table | Builds the room | 8b |
 > | ... | | | | |
-> | 11 | c021 96–100 s | Mia blows out the candles | The peak, on the drop | 64b |
-> | 12 | c021 100–104 s | Mia laughing, held | The landing | 72b |
+> | 11 | m1 c021 96–100 s | Mia blows out the candles | The peak, on the drop | 64b |
+> | 12 | m1 c021 100–104 s | Mia laughing, held | The landing | 72b |
 >
 > 2. **The table** (creative reel). Starts on the loudest laugh, cuts on every beat between
 >    faces, and slows only for the cake. Uses c021 three times, at different moments.
