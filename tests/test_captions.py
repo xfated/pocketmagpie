@@ -8,7 +8,6 @@ from helpers import cut, make_trip, pmag
 from pocketmagpie import captions
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.captions import FfmpegWhisper, Segment, make_captions, parse_segments
-from pocketmagpie.outings import load_outings
 from pocketmagpie.state import Config, UserError, config_path, open_folder
 
 SAMPLE = (
@@ -75,19 +74,12 @@ def folder(tmp_path, home, trip):
     return folder
 
 
-@pytest.fixture
-def outing(folder):
-    return load_outings(folder).find("day")
+def run(folder, fake, language=None):
+    return make_captions(folder, language, fake)
 
 
-def run(folder, outing, fake, language=None):
-    return make_captions(folder, outing, language, fake)
-
-
-def test_captions_are_placed_in_the_reel_across_clips_with_trims_and_speed(
-    folder, outing
-):
-    found = run(folder, outing, Fake(HEARD)).captions.captions
+def test_captions_are_placed_in_the_reel_across_clips_with_trims_and_speed(folder):
+    found = run(folder, Fake(HEARD)).captions.captions
     assert [(c.text, c.start, c.end, c.clip) for c in found] == [
         ("one", 0.0, 0.2, 1),
         ("two", 0.4, 0.5, 1),
@@ -116,57 +108,57 @@ def test_a_caption_is_cut_at_the_edges_of_its_clip():
     assert [(c.start, c.end) for c in found] == [(0.0, 1.0)]
 
 
-def test_a_clip_is_heard_once_and_again_only_for_a_new_language(folder, outing):
+def test_a_clip_is_heard_once_and_again_only_for_a_new_language(folder):
     fake = Fake(HEARD)
-    run(folder, outing, fake)
+    run(folder, fake)
     assert sorted(call[0] for call in fake.calls) == ["a.mp4", "b.mov"]
-    again = run(folder, outing, fake)
+    again = run(folder, fake)
     assert again.reused and len(fake.calls) == 2
-    run(folder, outing, fake, language="de")
+    run(folder, fake, language="de")
     assert len(fake.calls) == 4
     assert fake.calls[-1][3] == "de"
 
 
-def test_a_changed_cut_makes_the_captions_stale_but_hears_nothing_new(folder, outing):
+def test_a_changed_cut_makes_the_captions_stale_but_hears_nothing_new(folder):
     fake = Fake(HEARD)
-    run(folder, outing, fake)
-    assert captions.stored(folder, outing)
-    path = folder.state / "outings/day/edits/a/r0001.json"
+    run(folder, fake)
+    assert captions.stored(folder)
+    path = folder.state / "project/edits/a/r0001.json"
     revision = json.loads(path.read_text())
     revision["clips"][2]["out"] = 2.8
     path.write_text(json.dumps(revision))
-    assert captions.stored(folder, outing) is None
-    changed = run(folder, outing, fake)
+    assert captions.stored(folder) is None
+    changed = run(folder, fake)
     assert not changed.reused and len(fake.calls) == 2
     assert [c.end for c in changed.captions.captions][-1] == 1.8
 
 
-def test_transcripts_are_kept_in_the_cache_by_file_model_and_language(folder, outing):
-    run(folder, outing, Fake(HEARD), language="en")
+def test_transcripts_are_kept_in_the_cache_by_file_model_and_language(folder):
+    run(folder, Fake(HEARD), language="en")
     names = sorted(p.name for p in (folder.state / "cache/captions").iterdir())
     assert len(names) == 2
     assert all(n.endswith("-en.json") for n in names)
 
 
-def test_another_model_path_or_transcriber_hears_the_clips_again(folder, outing):
+def test_another_model_path_or_transcriber_hears_the_clips_again(folder):
     fake = Fake(HEARD)
-    run(folder, outing, fake)
+    run(folder, fake)
     other = Fake(HEARD, Path("/elsewhere/ggml-test.bin"))
-    assert not run(folder, outing, other).reused
+    assert not run(folder, other).reused
     assert len(other.calls) == 2
     named = Fake(HEARD)
     named.name = "other"
-    assert len(run(folder, outing, named).captions.captions) == 4
+    assert len(run(folder, named).captions.captions) == 4
     assert len(named.calls) == 2
 
 
-def test_the_work_folder_is_in_the_cache_and_the_filter_is_checked_once(folder, outing):
+def test_the_work_folder_is_in_the_cache_and_the_filter_is_checked_once(folder):
     fake = Fake(HEARD)
-    run(folder, outing, fake)
+    run(folder, fake)
     assert fake.checked == 1
     assert {s.parent for s in fake.scratches} == {folder.state / "cache/captions"}
     assert not any(s.exists() for s in fake.scratches)
-    run(folder, outing, fake, language="de")
+    run(folder, fake, language="de")
     assert fake.checked == 2
 
 
@@ -179,14 +171,14 @@ def test_a_saved_config_has_no_caption_settings_unless_they_were_set(home):
 
 
 def test_a_language_that_is_not_a_code_is_refused_also_in_a_dry_run(
-    folder, outing, monkeypatch
+    folder, monkeypatch
 ):
     monkeypatch.setitem(captions.TRANSCRIBERS, "fake", lambda settings: Fake(HEARD))
     Config(active_folder=folder.root, captions_transcriber="fake").save(config_path())
     with pytest.raises(UserError, match="not a language code"):
-        captions.pending(folder, outing, "English")
+        captions.pending(folder, "English")
     with pytest.raises(UserError, match="not a language code"):
-        run(folder, outing, Fake(HEARD), language="English")
+        run(folder, Fake(HEARD), language="English")
 
 
 def test_the_filter_and_the_model_must_be_there(tmp_path):
@@ -281,7 +273,7 @@ def test_only_one_whole_mark_is_noise():
 
 
 def test_the_command_prints_the_captions_from_the_chosen_transcriber(
-    folder, outing, monkeypatch
+    folder, monkeypatch
 ):
     fake = Fake(HEARD)
     monkeypatch.setitem(captions.TRANSCRIBERS, "fake", lambda settings: fake)
@@ -294,4 +286,4 @@ def test_the_command_prints_the_captions_from_the_chosen_transcriber(
     assert shown["transcribed"] == 2 and shown["model"] == "ggml-test"
     assert [c["text"] for c in shown["captions"]] == ["one", "two", "mid", "three"]
     assert pmag("captions", "--language", "en")["reused"]
-    assert load_revision(folder, outing)
+    assert load_revision(folder)

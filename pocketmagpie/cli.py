@@ -507,7 +507,6 @@ def assemble(
 
 @app.command()
 def captions(
-    outing: str,
     language: Annotated[
         str | None,
         typer.Option(help="A code such as en, or auto. The setting says, if left out."),
@@ -518,19 +517,18 @@ def captions(
     """Turn the speech in the cut's clips into text, with its time in the reel.
 
     Every clip of the cut is heard, even one whose own sound is off. Each clip is heard
-    once. The text is kept in the outing, and is out of date when a clip, its times or
+    once. The text is kept in the project, and is out of date when a clip, its times or
     its speed change.
     """
     folder = active_folder()
-    chosen = grouping.load_outings(folder).find(outing)
     if dry_run:
-        needed = speech.pending(folder, chosen, language)
+        needed = speech.pending(folder, language)
         if as_json:
             _print_json({"would_transcribe": needed})
         else:
             typer.echo(f"It would listen to {len(needed)} clips: {' '.join(needed)}")
         return
-    made = speech.make_captions(folder, chosen, language)
+    made = speech.make_captions(folder, language)
     found = made.captions
     if as_json:
         _print_json(

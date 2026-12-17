@@ -9,7 +9,7 @@ from pydantic import Field
 
 from pocketmagpie import colour
 from pocketmagpie.assemble import Clip, load_revision, reel_starts
-from pocketmagpie.outings import Outing, outing_folder
+from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Video, library, original
 from pocketmagpie.state import (
     AUTO_LANGUAGE,
@@ -219,18 +219,16 @@ def _timing(clips: list[Clip]) -> str:
     return fingerprint([[c.slot, c.file, c.in_, c.out, c.speed] for c in clips])
 
 
-def _captions_path(folder: Folder, outing: Outing) -> Path:
-    return outing_folder(folder, outing) / "captions.json"
+def _captions_path(folder: Folder) -> Path:
+    return project_folder(folder) / "captions.json"
 
 
-def stored(folder: Folder, outing: Outing) -> Captions | None:
-    path = _captions_path(folder, outing)
+def stored(folder: Folder) -> Captions | None:
+    path = _captions_path(folder)
     if not path.exists():
         return None
     found = Captions.load(path)
-    return (
-        found if found.timing == _timing(load_revision(folder, outing).clips) else None
-    )
+    return found if found.timing == _timing(load_revision(folder).clips) else None
 
 
 def _cut_files(folder: Folder, clips: list[Clip]) -> dict[str, tuple[File, Video]]:
@@ -295,26 +293,24 @@ def _uncached(
 
 def pending(
     folder: Folder,
-    outing: Outing,
     language: str | None = None,
     transcriber: Transcriber | None = None,
 ) -> list[str]:
     transcriber = transcriber or _chosen_transcriber()
-    files = _cut_files(folder, load_revision(folder, outing).clips)
+    files = _cut_files(folder, load_revision(folder).clips)
     todo = _uncached(folder, files, transcriber, chosen_language(language))
     return [file.clip or id for id, (file, _) in todo.items()]
 
 
 def make_captions(
     folder: Folder,
-    outing: Outing,
     language: str | None = None,
     transcriber: Transcriber | None = None,
 ) -> Result:
     language = chosen_language(language)
     transcriber = transcriber or _chosen_transcriber()
-    cut = load_revision(folder, outing)
-    done = stored(folder, outing)
+    cut = load_revision(folder)
+    done = stored(folder)
     source = _source(transcriber)
     if done and (done.language, done.source) == (language, source):
         return Result(done, 0, reused=True)
@@ -348,5 +344,5 @@ def make_captions(
         source=source,
         captions=to_reel(cut.clips, heard),
     )
-    found.save(_captions_path(folder, outing))
+    found.save(_captions_path(folder))
     return Result(found, len(todo), reused=False)

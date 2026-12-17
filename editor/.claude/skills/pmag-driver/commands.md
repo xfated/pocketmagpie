@@ -98,9 +98,8 @@ Cut the reel: choose a shot for each part of the song.
 
 ### pmag captions
 
-Turn the speech in the cut's clips into text, with its time in the reel. Every clip of the cut is heard, even one whose own sound is off. Each clip is heard once. The text is kept in the outing, and is out of date when a clip, its times or its speed change.
+Turn the speech in the cut's clips into text, with its time in the reel. Every clip of the cut is heard, even one whose own sound is off. Each clip is heard once. The text is kept in the project, and is out of date when a clip, its times or its speed change.
 
-- `<outing>` (str, required)
 - `--language` (str): A code such as en, or auto. The setting says, if left out.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.

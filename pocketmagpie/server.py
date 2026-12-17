@@ -8,8 +8,6 @@ import socket
 import threading
 from collections import Counter
 from collections.abc import Callable
-from functools import partial
-from itertools import chain
 from pathlib import Path
 from types import FrameType
 from typing import Any
