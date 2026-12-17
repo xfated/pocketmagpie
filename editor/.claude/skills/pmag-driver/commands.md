@@ -106,7 +106,7 @@ Turn the speech in the cut's clips into text, with its time in the reel. Every c
 
 ### pmag build
 
-Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects, sounds and mix. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file, and its `clean` (1 to 40) is the dB of noise taken out of that sound first. `mix` is {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or keys in reel time, and duck is {threshold, ratio, attack, release} that lowers the song while shots with sound are loud. Left out, `mix` is kept as it was, and `{}` clears it. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how it goes into the next shot: {transition, length, align, settings}, from `pmag transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time or beat inside the shot, so the shot slows into a moment and speeds out of it. `until` still fixes the cut, and build works out `out` from the speed. A keyed speed refuses `sound`. A clip's `in` can be "follow": where the shot before it ended, in the same clip. A clip can be `{"moment": "m3", "until": ...}` in place of `clip` and `in`: it starts where that moment starts, from `pmag moments`.
+Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects, sounds and mix. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file, and its `clean` (1 to 40) is the dB of noise taken out of that sound first. `mix` is {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or keys in reel time, and duck is {threshold, ratio, attack, release} that lowers the song while shots with sound are loud. Left out, `mix` is kept as it was, and `{}` clears it. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how it goes into the next shot: {transition, length, align, settings}, from `pmag transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time or beat inside the shot, so the shot slows into a moment and speeds out of it. `until` still fixes the cut, and build works out `out` from the speed. A keyed speed refuses `sound`. A clip's `in` can be "follow": where the shot before it ended, in the same clip. A clip's `moves` are `[{move, settings}]` from `pmag moves`, drawn in order inside the shot's picture: keys are times in the reel inside the shot. Build warns with times where a move shows past the edge of the picture. A clip can be `{"moment": "m3", "until": ...}` in place of `clip` and `in`: it starts where that moment starts, from `pmag moments`.
 
 - `<edit>` (str): The whole edit.
 - `--dry-run` (bool): Show what it would do, and change nothing.
@@ -122,6 +122,13 @@ List the fonts installed on this Mac that text can use.
 ### pmag effects
 
 List the effects that an edit can use, or the settings of one.
+
+- `<name>` (str): Show its settings.
+- `--json` (bool): Print a short JSON result.
+
+### pmag moves
+
+List the moves that a shot can have, or the settings of one.
 
 - `<name>` (str): Show its settings.
 - `--json` (bool): Print a short JSON result.
@@ -575,7 +582,7 @@ Go back to any revision, with its settings.
 
 Settings of each effect that an edit can use.
 
-A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the effect's time. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`.
+A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`.
 
 ### blur
 
@@ -805,3 +812,24 @@ Examples:
 
 - `{}`
 - `{"angle": 45}`
+
+## Moves
+
+Settings of each move that an edit can use.
+
+A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`.
+
+### frame
+
+Zoom, centre and turn of the view: a punch-in, a slow push, a pan or a turn.
+
+- `zoom`: {"default": 1, "description": "How much the view is magnified. 1 is the framed picture.", "keyed": true, "maximum": 8, "minimum": 0.25, "title": "Zoom", "type": "number"}
+- `x`: {"default": 0.5, "description": "The centre of the view, from the left edge of the picture.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "The centre of the view, from the top edge of the picture.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `rotation`: {"default": 0, "description": "The turn of the picture in degrees, clockwise.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"zoom": [{"at": 0, "value": 1}, {"at": 0.5, "value": 1.3, "ease": "hold"}]}`
+- `{"zoom": [{"at": 0, "value": 1}, {"at": 1, "value": 1.2}], "x": [{"at": 0, "value": 0.45}, {"at": 1, "value": 0.55}], "rotation": 3}`

@@ -14,7 +14,16 @@ import typer
 from typer.core import TyperGroup
 
 from pocketmagpie import captions as speech
-from pocketmagpie import chat, colour, edit, effects, mattes, pipeline, transitions
+from pocketmagpie import (
+    chat,
+    colour,
+    edit,
+    effects,
+    mattes,
+    moves,
+    pipeline,
+    transitions,
+)
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision
@@ -710,8 +719,11 @@ def build(
     or beat inside the shot, so the shot slows into a moment and speeds out of it.
     `until` still fixes the cut, and build works out `out` from the speed. A keyed
     speed refuses `sound`. A clip's `in` can be "follow": where the shot before it
-    ended, in the same clip. A clip can be `{"moment": "m3", "until": ...}` in place of
-    `clip` and `in`: it starts where that moment starts, from `pmag moments`.
+    ended, in the same clip. A clip's `moves` are `[{move, settings}]` from `pmag moves`,
+    drawn in order inside the shot's picture: keys are times in the reel inside the shot.
+    Build warns with times where a move shows past the edge of the picture.
+    A clip can be `{"moment": "m3", "until": ...}` in place of `clip` and `in`: it
+    starts where that moment starts, from `pmag moments`.
     """
     folder = active_folder()
     if edit_ is None:
@@ -724,12 +736,14 @@ def build(
         return
     done = "It would be" if dry_run else f"Revision {built.revision}:"
     typer.echo(f"{done} {built.clips} clips, {built.length:.1f} s.")
+    for warning in built.warnings:
+        typer.echo(f"  {warning}")
 
 
 KEYED_NOTE = (
     "A setting marked `keyed` is one number, or a list of keys that move it over time: "
     '`[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. '
-    "`at` is a time in the reel, in seconds or as a beat, inside the effect's time. "
+    "`at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. "
     "Keys must be in order, with no two at the same time, and every value inside the "
     "setting's range. `ease` shapes the move into the key: `linear` (default), "
     "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`."
@@ -773,6 +787,30 @@ def _tool_lines(name: str, shown: dict[str, Any]) -> list[str]:
     ]
 
 
+def _list_tools(
+    registries: dict[str, Registry], name: str | None, as_json: bool
+) -> None:
+    if name is None:
+        shown: dict[str, Any] = {
+            key: _descriptions(found) for key, found in registries.items()
+        }
+        many = len(registries) > 1
+        lines = [
+            f"{each}: {text}{f' ({key})' if many else ''}"
+            for key, found in shown.items()
+            for each, text in found.items()
+        ]
+    else:
+        registry = next((r for r in registries.values() if name in r), None)
+        if registry is None:
+            kinds = " or ".join(r.kind for r in registries.values())
+            known = ", ".join(each for r in registries.values() for each in r)
+            raise UserError(f"There is no {kinds} {name!r}. Choose from: {known}")
+        shown = _tool_facts(registry, name)
+        lines = _tool_lines(name, shown)
+    _print_listing(shown, lines, as_json)
+
+
 def _font_listing(find: str) -> tuple[dict[str, Any], list[str]]:
     names = text_layer.font_names(find)
     return {"fonts": names}, names or ["No font has that in its name."]
@@ -793,13 +831,16 @@ def effects_(
     as_json: Json = False,
 ) -> None:
     """List the effects that an edit can use, or the settings of one."""
-    if name is None:
-        shown: dict[str, Any] = {"effects": _descriptions(effects.EFFECTS)}
-        lines = [f"{each}: {text}" for each, text in shown["effects"].items()]
-    else:
-        shown = _tool_facts(effects.EFFECTS, name)
-        lines = _tool_lines(name, shown)
-    _print_listing(shown, lines, as_json)
+    _list_tools({"effects": effects.EFFECTS}, name, as_json)
+
+
+@app.command("moves")
+def moves_(
+    name: Annotated[str | None, typer.Argument(help="Show its settings.")] = None,
+    as_json: Json = False,
+) -> None:
+    """List the moves that a shot can have, or the settings of one."""
+    _list_tools({"moves": moves.MOVES}, name, as_json)
 
 
 @app.command("transitions")
@@ -808,34 +849,16 @@ def transitions_(
     as_json: Json = False,
 ) -> None:
     """List the transitions and mattes that an edit can use, or the settings of one."""
-    if name is None:
-        shown: dict[str, Any] = {
-            "transitions": _descriptions(transitions.TRANSITIONS),
-            "mattes": _descriptions(mattes.MATTES),
-        }
-        lines = [
-            f"{each}: {text} ({kind})"
-            for kind, found in shown.items()
-            for each, text in found.items()
-        ]
-    else:
-        registry = next(
-            (r for r in (transitions.TRANSITIONS, mattes.MATTES) if name in r), None
-        )
-        if registry is None:
-            known = ", ".join([*transitions.TRANSITIONS, *mattes.MATTES])
-            raise UserError(
-                f"There is no transition or matte {name!r}. Choose from: {known}"
-            )
-        shown = _tool_facts(registry, name)
-        lines = _tool_lines(name, shown)
-    _print_listing(shown, lines, as_json)
+    _list_tools(
+        {"transitions": transitions.TRANSITIONS, "mattes": mattes.MATTES}, name, as_json
+    )
 
 
 TOOL_SECTIONS = [
     ("Effects", effects.EFFECTS),
     ("Transitions", transitions.TRANSITIONS),
     ("Mattes", mattes.MATTES),
+    ("Moves", moves.MOVES),
 ]
 
 

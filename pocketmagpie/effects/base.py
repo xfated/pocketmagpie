@@ -72,7 +72,7 @@ def used_hashes(uses: list[Use]) -> dict[str, str]:
 
 def filters(use: Use, on: Canvas) -> str:
     found = find(use.effect)
-    return found.make(on, **dict(found.settings.model_validate(use.settings)))
+    return str(found.make(on, **dict(found.settings.model_validate(use.settings))))
 
 
 def frames_between(start: Seconds, end: Seconds, fps: float) -> range:
