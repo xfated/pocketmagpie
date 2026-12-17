@@ -3,10 +3,11 @@ import re
 import sys
 from importlib.resources import files
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, field_validator, model_validator
 
+from pocketmagpie.framing import Mode
 from pocketmagpie.state import (
     Folder,
     FolderSettings,
@@ -36,12 +37,90 @@ class Draft(State):
     bitrate_mbps: float = Field(gt=0)
 
 
+def _unset(value: object) -> bool:
+    return value is None
+
+
+Omitted = Field(default=None, exclude_if=_unset)
+
+MAX_EDGE = 8192
+MIN_EDGE = 16
+SIZE_FIX = (
+    "Fix: write WIDTHxHEIGHT with even numbers from 16 to 8192, such as 1080x1350"
+)
+LONG_EDGE_FIX = "Fix: write a number from 16 to 8192 such as 1350, or source"
+
+
 class Format(State):
-    aspect: str = Field(pattern="^[1-9][0-9]?:[1-9][0-9]?$")
-    long_edge: int = Field(ge=16, le=8192)
+    size: Annotated[
+        str | None,
+        Omitted,
+        Field(
+            description="Exact WIDTHxHEIGHT, such as 1350x1080. Instead of aspect and long_edge."
+        ),
+    ]
+    aspect: Annotated[str | None, Omitted, Field(pattern="^[1-9][0-9]?:[1-9][0-9]?$")]
+    long_edge: Annotated[
+        Annotated[int, Field(ge=MIN_EDGE, le=MAX_EDGE)] | Literal["source"] | None,
+        Omitted,
+        Field(
+            description="The long side in pixels, or source: as large as the clips allow."
+        ),
+    ]
+    mode: Annotated[
+        Mode | None,
+        Omitted,
+        Field(description="Overrides the framing of the project for this format."),
+    ]
     fps: float = Field(ge=10, le=240)
     bitrate_mbps: float = Field(gt=0)
     max_upscale: float = Field(ge=1)
+
+    @field_validator("size")
+    @classmethod
+    def _an_even_size(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        found = re.fullmatch("([0-9]{2,4})x([0-9]{2,4})", value)
+        if not found or any(
+            int(edge) % 2 or not MIN_EDGE <= int(edge) <= MAX_EDGE
+            for edge in found.groups()
+        ):
+            raise ValueError(f"size {value!r} is not allowed. {SIZE_FIX}")
+        return value
+
+    @field_validator("long_edge", mode="before")
+    @classmethod
+    def _a_whole_number_or_source(cls, value: object) -> object:
+        whole_text = isinstance(value, str) and value.isdigit()
+        if whole_text or isinstance(value, float) and value.is_integer():
+            value = int(value)  # type: ignore[call-overload]
+        in_range = isinstance(value, int) and MIN_EDGE <= value <= MAX_EDGE
+        if in_range or value is None or value == "source":
+            return value
+        raise ValueError(f"long_edge {value!r} is not allowed. {LONG_EDGE_FIX}")
+
+    @model_validator(mode="after")
+    def _a_size_or_an_aspect_with_long_edge(self) -> Self:
+        if self.size is None and (self.aspect is None or self.long_edge is None):
+            raise ValueError(
+                "a format needs size, or aspect and long_edge. Fix: add size such as "
+                "1080x1350, or both aspect such as 4:5 and long_edge such as 1350 or source"
+            )
+        return self
+
+    def exact(self) -> tuple[int, int] | None:
+        if self.size is None:
+            return None
+        width, height = self.size.split("x")
+        return int(width), int(height)
+
+    def shape(self) -> tuple[int, int]:
+        exact = self.exact()
+        if exact:
+            return exact
+        across, down = str(self.aspect).split(":")
+        return int(across), int(down)
 
 
 class Audio(State):
@@ -114,7 +193,8 @@ def change_folder(
         except ValidationError as error:
             first = error.errors()[0]
             name = ".".join(map(str, first["loc"]))
-            raise UserError(f"The setting {name} is wrong: {first['msg']}") from None
+            message = first["msg"].removeprefix("Value error, ")
+            raise UserError(f"The setting {name} is wrong: {message}") from None
         used = presets(folder, new)
         new.presets = _pick(new.presets, used.model_dump())
         check_formats(used, used.defaults.formats)
@@ -150,10 +230,12 @@ def presets(folder: Folder, settings: FolderSettings | None = None) -> Presets:
     except ValidationError as error:
         first = error.errors()[0]
         place = ".".join(map(str, first["loc"]))
-        raise UserError(
-            f"The preset {place} is wrong: {first['msg']}. Fix: correct `presets` in "
-            "folder.json or ~/.pocketmagpie/config.json."
-        ) from None
+        message = first["msg"].removeprefix("Value error, ")
+        if "Fix:" not in message:
+            message += (
+                ". Fix: correct `presets` in folder.json or ~/.pocketmagpie/config.json"
+            )
+        raise UserError(f"The preset {place} is wrong: {message}") from None
 
 
 def check_formats(used: Presets, names: list[str]) -> None:

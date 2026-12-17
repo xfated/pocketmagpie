@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BeforeValidator, Field, ValidationError
 
+from pocketmagpie.framing import Mode
 from pocketmagpie.state import (
     NAME_PATTERN,
     Folder,
@@ -39,7 +40,7 @@ class Look(State):
 
 
 class Framing(State):
-    default_mode: Literal["fill", "fit"] = "fill"
+    default_mode: Mode = "fill"
 
 
 Weight = Annotated[float, Field(ge=0, le=1)]

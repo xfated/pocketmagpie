@@ -121,8 +121,15 @@ const MAKE = {
     const each = (value, saved) => ({ ...Object.fromEntries(cameras.map((camera) => [camera, value])), ...saved });
     const profiles = each("auto", { unknown: "auto", ...colour_profiles });
     const { defaults, ...quality } = presets;
+    const withChoices = (format) => ({ size: null, mode: null, ...format });
+    quality.formats = Object.fromEntries(Object.entries(presets.formats).map(([name, format]) => [name, withChoices(format)]));
     const save = (changes) => change("/api/set-folder", { changes });
-    const choices = { "presets.defaults.formats": Object.keys(presets.formats) };
+    const modeChoices = ["", "fill", "fit"];
+    const modeOfEachFormat = Object.keys(presets.formats).map((name) => [`presets.formats.${name}.mode`, modeChoices]);
+    const choices = {
+      "presets.defaults.formats": Object.keys(presets.formats),
+      ...Object.fromEntries(modeOfEachFormat),
+    };
     return [
       el("h3", {}, "New reels"),
       form("", { presets: { defaults } }, choices, save),
@@ -144,7 +151,7 @@ const MAKE = {
         {},
         el("summary", {}, "Sizes and quality"),
         el("p", { className: "quiet" }, "Empty a field to undo this folder's own value."),
-        form("", { presets: quality }, {}, save),
+        form("", { presets: quality }, choices, save),
       ),
     ];
   },

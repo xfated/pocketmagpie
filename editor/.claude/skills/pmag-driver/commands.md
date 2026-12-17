@@ -141,6 +141,13 @@ Make the video of the reel: a quick draft, or the final one.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
+### pmag sizes
+
+Show the width, height and framing of each video that render would make.
+
+- `--final, --draft` (bool, default True): The sizes of the final videos.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag make-reel
 
 Run every step from the clips and a song to a draft.

@@ -333,6 +333,8 @@ def test_problems_say_how_to_fix_them(folder):
     pipeline.scan(folder)
     cut(folder, {})
     assert "The files of s2 are gone" in error()
+    gone = CliRunner().invoke(app, ["sizes"])
+    assert "The files of s2 are gone" in gone.stderr
     (folder.state / "project/edits/head.json").unlink()
     assert "Fix: pmag assemble" in error()
 
@@ -646,3 +648,70 @@ def test_a_new_effect_is_listed_and_checked(folder, monkeypatch):
     assert dry.exit_code == 0, dry.stderr
     assert "Fix:" not in refused()  # Without effects, it takes them away.
     assert load_revision(folder).effects == []
+
+
+FORMATS = {
+    "exact": {"size": "200x120"},
+    "tall_fill": {"aspect": "9:16", "long_edge": "source", "mode": "fill"},
+    "tall_fit": {"aspect": "9:16", "long_edge": "source", "mode": "fit"},
+}
+
+
+@pytest.fixture
+def formats_folder(tmp_path, monkeypatch, small_trip):
+    folder = open_folder(shutil.copytree(small_trip, tmp_path / "Trip"))
+    base = {name: {"fps": 30, "bitrate_mbps": 1, "max_upscale": 1} for name in FORMATS}
+    formats = {name: {**base[name], **FORMATS[name]} for name in FORMATS}
+    FolderSettings(presets={**SMALL, "formats": formats}).save(
+        folder.state / "folder.json"
+    )
+    cut(folder, {"look": {"preset": None}, "framing": {"default_mode": "fit"}})
+    pmag("proxies")
+    monkeypatch.setattr(
+        "pocketmagpie.song.find_beats", lambda samples: ([0.5, 1, 1.5], [0.5])
+    )
+    pmag("song", CLICKS)
+    return folder
+
+
+def picture_size(path):
+    probe = ["-show_entries", "stream=width,height", "-of", "csv=p=0:s=x"]
+    return (
+        run_tool("ffprobe", "-select_streams", "v:0", *probe, Path(path))
+        .decode()
+        .strip()
+    )
+
+
+def test_sizes_are_shown_before_rendering(formats_folder):
+    cut(formats_folder, {"formats": list(FORMATS), "framing": {"default_mode": "fit"}})
+    planned = {size["format"]: size for size in pmag("sizes", "--final")["sizes"]}
+    assert [(planned[name]["width"], planned[name]["height"]) for name in FORMATS] == [
+        (200, 120),
+        (60, 108),
+        (108, 192),
+    ]
+    assert [planned[name]["mode"] for name in FORMATS] == ["fit", "fill", "fit"]
+    assert all(
+        size["upscale"] <= 1 for name, size in planned.items() if name != "exact"
+    )
+
+
+def test_a_format_makes_the_size_it_says_and_follows_its_own_mode(formats_folder):
+    cut(formats_folder, {"formats": list(FORMATS), "framing": {"default_mode": "fit"}})
+    files = pmag("render", "--final")["files"]
+    sizes = {Path(path).name.split("-")[1]: picture_size(path) for path in files}
+    assert sizes == {"exact": "200x120", "tall_fill": "60x108", "tall_fit": "108x192"}
+
+    def rows(name):
+        [path] = [path for path in files if f"-{name}-" in path]
+        raw = run_tool("ffmpeg", "-i", Path(path), "-pix_fmt", "gray", "-f", "rawvideo")
+        width, height = map(int, sizes[name].split("x"))
+        return np.frombuffer(raw, np.uint8).reshape(-1, height, width)[30].mean(axis=1)
+
+    fitted, filled = rows("tall_fit"), rows("tall_fill")
+    assert filled.min() > 20
+    shown = np.flatnonzero(fitted > 20)
+    assert fitted[:30].max() < 5 and fitted[-30:].max() < 5
+    unstretched_height = 108 * 108 / 192
+    assert shown.max() - shown.min() + 1 == pytest.approx(unstretched_height, abs=3)
