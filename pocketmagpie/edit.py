@@ -36,9 +36,10 @@ from pocketmagpie.assemble import (
     same_cut,
     slowest,
 )
-from pocketmagpie.colour import look_path
+from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.framing import Crop, Mode, view
 from pocketmagpie.keys import Key, Keyed, frame_at
+from pocketmagpie.moments import moment_sources
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import Format, check_formats, presets
 from pocketmagpie.project import change_settings, project_folder, project_settings
@@ -111,6 +112,7 @@ class Part(State):
     ] = 1
     why: str = ""
     crops: dict[str, Crop] = Field(default_factory=dict)
+    grade: Grade = Field(default_factory=Grade)
     sound: Decibels | None = Field(
         default=None,
         ge=QUIETEST_DECIBELS,
@@ -189,6 +191,7 @@ def show(folder: Folder) -> dict[str, Any]:
                     "speed": timing.shifted(clip.speed, began),
                     "why": clip.why,
                     "crops": clip.crops,
+                    "grade": clip.grade,
                     "sound": clip.sound,
                     "moves": [_shown(use, began, fps) for use in clip.moves],
                 }
@@ -465,6 +468,31 @@ def _then(
     return None
 
 
+def _with_moment(
+    each: Any,
+    sources: dict[str, tuple[str, Seconds]],
+    label: str,
+    problems: list[str],
+) -> Any:
+    if not isinstance(each, dict) or "moment" not in each:
+        return each
+    rest = {key: value for key, value in each.items() if key != "moment"}
+    if "clip" in rest or "in" in rest:
+        problems.append(f"{label}: give moment, or clip and in, not both")
+        return None
+    id = each["moment"]
+    if not isinstance(id, str) or id not in sources:
+        what = (
+            f"moment {id}"
+            if isinstance(id, str) and re.fullmatch(r"m\d+", id)
+            else "such moment"
+        )
+        problems.append(f"{label}: there is no {what}. Fix: pmag moments list")
+        return None
+    clip, start = sources[id]
+    return {**rest, "clip": clip, "in": start}
+
+
 def _clips(
     folder: Folder, plan: Plan, beats: Beats, problems: list[str]
 ) -> tuple[list[Clip], list[float]]:
@@ -477,9 +505,17 @@ def _clips(
     cuts: list[float] = []
     last = 0.0
     earlier: tuple[str, float] | None = None
+    sources = (
+        moment_sources(folder)
+        if any(isinstance(each, dict) and "moment" in each for each in plan.clips or [])
+        else {}
+    )
     for number, each in enumerate(plan.clips or [], 1):
         label = f"Shot {number}"
         before, earlier = earlier, None
+        each = _with_moment(each, sources, label, problems)
+        if each is None:
+            continue
         try:
             part = Part.model_validate(each, context=beats)
         except ValidationError as error:
@@ -532,6 +568,7 @@ def _clips(
                         why=part.why,
                         pinned=True,
                         crops=part.crops,
+                        grade=part.grade,
                         sound=part.sound,
                         then=then,
                         moves=moved,
@@ -656,6 +693,7 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "pinned": True,
             "speed": 1,
             "crops": {},
+            "grade": Grade(),
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
         clips[number - 1] = old.model_copy(update=facts)
@@ -774,6 +812,41 @@ def crop(
 
     options = "".join(f" --{name} {value:g}" for name, value in new.items())
     command = f"edit crop {number} --format {format}{options}"
+    return _edit(folder, command, change)
+
+
+def grade(
+    folder: Folder, number: int | None, given: dict[str, float], reset: bool
+) -> Revision:
+    if not given and not reset:
+        options = ", ".join(f"--{name}" for name in Grade.model_fields)
+        raise UserError(f"Say what to change. Fix: use --reset or one of {options}")
+
+    def changed(old: Grade) -> Grade:
+        values = ({} if reset else old.model_dump()) | given
+        try:
+            return Grade.model_validate(values)
+        except ValidationError as error:
+            first = error.errors()[0]
+            raise UserError(
+                f"The setting {first['loc'][0]} is wrong: {first['msg']}. Fix: see "
+                "pmag edit grade --help"
+            ) from None
+
+    options = "".join(f" --{name} {value:g}" for name, value in given.items())
+    command = f"edit grade{f' --clip {number}' if number is not None else ''}"
+    command += f"{' --reset' if reset else ''}{options}"
+    if number is None:
+        new = changed(project_settings(folder).grade)
+        return _set(folder, {"grade": new.model_dump()}, command)
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        old = _clip(clips, number)
+        clips[number - 1] = old.model_copy(
+            update={"grade": changed(old.grade), "pinned": True}
+        )
+        return clips
+
     return _edit(folder, command, change)
 
 

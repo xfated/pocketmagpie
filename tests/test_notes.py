@@ -4,6 +4,7 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
+from pocketmagpie.notes import checked_text
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.state import activities, open_folder
 
@@ -150,3 +151,115 @@ def test_text_that_cannot_be_parsed_is_not_logged(folder):
     assert not any("Cliffs" in a.result or "33.8" in a.result for a in logged)
     pmag("--", "--", "status", place)
     assert not any("Cliffs" in a.command + a.result for a in activities(folder))
+
+
+def brief_json(*args):
+    result = pmag("brief", *args, "--json")
+    assert result.exit_code == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_the_brief_is_empty_until_set_and_set_changes_only_the_fields_given(folder):
+    empty = brief_json()
+    assert empty == {
+        "occasion": "",
+        "audience": "",
+        "people": [],
+        "good_moments": "",
+        "mood": "",
+        "length": "",
+        "formats": "",
+        "song": "",
+        "avoid": "",
+        "at": None,
+    }
+    assert "No brief yet" in pmag("brief").stdout
+    first = pmag(
+        "brief",
+        "set",
+        "--occasion",
+        "Mia's birthday",
+        "--person",
+        "Mia",
+        "--person",
+        " Jun ",
+        "--person",
+        "Mia",
+    )
+    assert first.stdout.strip() == "Saved the brief."
+    warm = brief_json("set", "--mood", "warm")
+    assert warm["occasion"] == "Mia's birthday"
+    assert warm["people"] == ["Mia", "Jun"]
+    assert warm["mood"] == "warm"
+    assert warm["at"]
+    shown = pmag("brief").stdout
+    assert "occasion  Mia's birthday" in shown
+    assert "audience  (empty)" in shown
+    pmag("brief", "set", "--audience=-")
+    assert "audience  -\n" in pmag("brief").stdout
+    assert brief_json("set", "--person", "")["people"] == []
+    emptied = brief_json("set", "--occasion", "")
+    assert emptied["occasion"] == ""
+    assert emptied["mood"] == "warm"
+    assert brief_json() == emptied
+    saved = json.loads((folder.state / "brief.json").read_text())
+    assert saved["actor"] == "you-terminal"
+    commands = [a.command for a in activities(folder)]
+    assert "brief set --occasion <text> --person --person --person" in commands
+    for a in activities(folder):
+        assert "Mia" not in a.command + a.result
+        assert "Jun" not in a.command + a.result
+
+
+@pytest.mark.parametrize(
+    ("args", "problem"),
+    [
+        (("set", "--avoid", "Cliffs at 41.40338, 2.17403"), "two long decimal numbers"),
+        (("set", "--person", "Mia at 41° N"), "a degree sign"),
+        (("set", "--mood", "One.\nTwo."), "one paragraph"),
+        (("set", "--mood", "x" * 501), "The mood has at most 500 characters."),
+        (("--json", "set", "--mood", "x"), "Put --json after set."),
+        (("set", "--person", "x" * 81), "A name has at most 80 characters."),
+        (("set", *["--person", "x"] * 21), "20"),
+        (("set",), "Say what to change"),
+        (("set", "Cliffs"), "That isn't `brief`"),
+        (("Cliffs",), "That isn't `brief`"),
+    ],
+)
+def test_a_brief_that_breaks_a_rule_is_refused_and_nothing_is_saved(
+    folder, args, problem
+):
+    result = pmag("brief", *args)
+    assert result.exit_code == 1
+    assert problem in result.stderr
+    assert "Cliffs" not in result.stderr
+    for a in activities(folder):
+        assert "Cliffs" not in a.command + a.result
+    assert not (folder.state / "brief.json").exists()
+
+
+def test_pitch_ids_are_logged_and_free_text_is_not(folder):
+    pmag("pitch", "show", "3", "--json")
+    pmag("pitch", "back", "3", "--why", "41 24")
+    pmag("notes", "set", "c001", "--", "7")
+    assert [a.command for a in activities(folder)] == [
+        "pitch show 3 --json",
+        "pitch back 3 --why <text>",
+        "notes set c001 -- <text>",
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "N95 mask",
+        "shot on S23",
+        "Use E3 lens",
+        "rated 5 W",
+        "Take 2 S",
+        "Section 2 N",
+        "the long 2.000 s shot",
+    ],
+)
+def test_ordinary_text_with_letters_and_numbers_is_not_taken_for_a_place(text):
+    assert checked_text(text, 100, "A note") == text

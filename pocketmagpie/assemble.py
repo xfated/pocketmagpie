@@ -11,7 +11,7 @@ from pydantic import AwareDatetime, Field
 
 from pocketmagpie import timing
 from pocketmagpie.analyse import Shot, load_shots
-from pocketmagpie.colour import Gamma, match, middle
+from pocketmagpie.colour import Gamma, Grade, match, middle
 from pocketmagpie.effects import Use
 from pocketmagpie.framing import Box, Crop, main_subject
 from pocketmagpie.moves import Use as Moved
@@ -51,6 +51,7 @@ class Clip(State):
     pinned: bool = False
     subject: Box | None = None
     crops: dict[str, Crop] = Field(default_factory=dict)
+    grade: Grade = Field(default_factory=Grade)
     gamma: Gamma | None = None
     sound: Decibels | None = None
     then: Then = Field(default_factory=Then)
@@ -99,13 +100,17 @@ class Revision(Head):
         found = self.model_dump()
         if not found["sounds"]:
             del found["sounds"]
-        for clip in found["clips"]:
-            if clip["sound"] is None:
-                del clip["sound"]
-            if clip["then"] == Then().model_dump():
-                del clip["then"]
-            if not clip["moves"]:
-                del clip["moves"]
+        if self.settings.grade.is_neutral:
+            del found["settings"]["grade"]
+        for clip, shown in zip(self.clips, found["clips"], strict=True):
+            if clip.grade.is_neutral:
+                del shown["grade"]
+            if shown["sound"] is None:
+                del shown["sound"]
+            if shown["then"] == Then().model_dump():
+                del shown["then"]
+            if not shown["moves"]:
+                del shown["moves"]
         return found
 
 
@@ -140,7 +145,8 @@ def last_revision(folder: Folder) -> Revision | None:
 
 
 def _setting_inputs(settings: ProjectSettings) -> dict[str, str]:
-    return {f"settings.{k}": str(v) for k, v in settings.model_dump().items()}
+    kept = settings.model_dump(exclude={"grade"})
+    return {f"settings.{k}": str(v) for k, v in kept.items()}
 
 
 def same_cut(old: ProjectSettings, new: ProjectSettings) -> bool:
@@ -148,6 +154,7 @@ def same_cut(old: ProjectSettings, new: ProjectSettings) -> bool:
         "exclude": {
             "vibe": True,
             "look": True,
+            "grade": True,
             "formats": True,
             "framing": True,
             "colour_match": True,

@@ -114,3 +114,23 @@ def test_a_missing_tool_is_recorded_and_marked_as_built(tmp_path, monkeypatch):
         (2, "Blur the back", True),
         (1, "Slide a title in", False),
     ]
+
+
+def test_claude_can_not_choose_a_folder_or_mark_a_tool_built(tmp_path, monkeypatch):
+    def pmag(*args):
+        return CliRunner().invoke(app, args)
+
+    pmag("request-tool", "Slide a title in", "--why", "The opening")
+    config = tmp_path / "home/.pocketmagpie"
+    before = sorted(config.rglob("*")), (config / "tool_requests.json").read_bytes()
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    for args in (["open", str(tmp_path)], ["tool-requests", "--built", "1"]):
+        result = pmag(*args)
+        assert result.exit_code == 1
+        assert "Fix:" in result.stderr
+    after = sorted(config.rglob("*")), (config / "tool_requests.json").read_bytes()
+    assert after == before
+
+
+def test_completion_is_not_offered():
+    assert "--install-completion" not in CliRunner().invoke(app, ["--help"]).stdout

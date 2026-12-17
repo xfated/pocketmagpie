@@ -181,6 +181,7 @@ class State(BaseModel):
 
 
 DEFAULT_TRANSCRIBER = "ffmpeg_whisper"
+DEFAULT_SOUND_CLASSIFIER = "apple_sound_analysis"
 AUTO_LANGUAGE = "auto"
 LANGUAGE_PATTERN = r"^(auto|[a-z]{2,3})$"
 
@@ -194,6 +195,11 @@ class Config(State):
     captions_language: str = Field(default=AUTO_LANGUAGE, pattern=LANGUAGE_PATTERN)
     captions_transcriber: str = DEFAULT_TRANSCRIBER
     captions_queue: Seconds | None = Field(default=None, gt=0)
+    graphics_launcher: Path | None = None
+    graphics_node: Path | None = None
+    graphics_browser: Path | None = None
+    sound_classifier: str = DEFAULT_SOUND_CLASSIFIER
+    sound_min_confidence: float = Field(default=0.5, ge=0, le=1)
 
     def save(self, path: Path) -> None:
         # Defaults stay out of the file, so that an older build still loads it.
@@ -241,6 +247,11 @@ def request_tool(what: str, why: str) -> ToolRequest:
 
 
 def mark_built(number: int) -> ToolRequest:
+    if actor() == "claude":
+        raise UserError(
+            "A builder marks a tool as built, not an editor session. "
+            "Fix: ask the user to tell the builder."
+        )
     with _changed_requests() as requests:
         for found in requests:
             if found.id == number:
@@ -257,6 +268,37 @@ class Note(State):
 
 class Notes(State):
     notes: dict[str, Note] = {}
+
+
+class Moment(State):
+    id: str
+    file: str
+    start: Seconds
+    end: Seconds
+    tags: list[str]
+    people: list[str] = []
+    text: str
+    actor: str
+    at: AwareDatetime
+
+
+class Moments(State):
+    next_number: int = 1
+    moments: list[Moment] = []
+
+
+class Brief(State):
+    occasion: str = ""
+    audience: str = ""
+    people: list[str] = []
+    good_moments: str = ""
+    mood: str = ""
+    length: str = ""
+    formats: str = ""
+    song: str = ""
+    avoid: str = ""
+    actor: str | None = None
+    at: AwareDatetime | None = None
 
 
 @dataclass(frozen=True)
@@ -321,6 +363,12 @@ def config() -> Config:
 
 
 def open_folder(path: Path) -> Folder:
+    # An editor session that chose folders could read, and write beside, any folder on this Mac.
+    if actor() == "claude":
+        raise UserError(
+            "Only the user chooses the folder. Fix: ask them to choose it in the app, "
+            "or to run pmag open <path> in their own terminal."
+        )
     folder = Folder(path.expanduser().resolve())
     with locked(config_lock()):
         new = config()
@@ -466,11 +514,27 @@ def storage(folder: Folder) -> dict[str, int]:
 NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 
 
+class SceneSettings(State):
+    method: Literal["colour_window", "tones"] = Field(
+        default="colour_window",
+        description="How a change of scene is found: the colours of the seconds "
+        "around it, or the tones of each second.",
+    )
+    threshold: float = Field(
+        default=0.4,
+        gt=0,
+        description="How much the picture must change for a new scene. "
+        "The scale depends on the method.",
+    )
+    min_seconds: Seconds = Field(default=3, ge=1, description="The shortest scene.")
+
+
 class FolderSettings(State):
     colour_profiles: dict[
         str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
     ] = {}
     presets: dict[str, Any] = {}
+    scenes: SceneSettings = SceneSettings()
 
 
 def folder_settings(folder: Folder) -> FolderSettings:

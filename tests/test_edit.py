@@ -13,7 +13,7 @@ from pocketmagpie.assemble import (
     load_revision,
 )
 from pocketmagpie.cli import app
-from pocketmagpie.colour import Tone
+from pocketmagpie.colour import Grade, Tone
 from pocketmagpie.edit import Part
 from pocketmagpie.framing import Crop, Subject, main_subject
 from pocketmagpie.keys import frame_at
@@ -280,6 +280,47 @@ def test_a_crop_is_yours_or_around_the_subject(folder):
     assert edit(folder, "swap", 1, "d1").clips[0].crops == {}
 
 
+def test_a_grade_is_for_one_clip_or_the_whole_reel(folder):
+    cut = edit(folder, "grade", "--clip", 2, "--exposure", 0.3)
+    assert cut.command == "edit grade --clip 2 --exposure 0.3"
+    assert [clip.grade for clip in cut.clips] == [Grade(), Grade(exposure=0.3)] + [
+        Grade()
+    ] * 4
+    assert cut.clips[1].pinned
+    assert assemble_step(folder).status(needs={}).status == "ready"
+    cut = edit(folder, "grade", "--clip", 2, "--warmth", 0.2)
+    assert cut.clips[1].grade == Grade(exposure=0.3, warmth=0.2)
+    cut = edit(folder, "grade", "--clip", 2, "--reset", "--tint", -0.1)
+    assert cut.clips[1].grade == Grade(tint=-0.1)
+    assert cut.command == "edit grade --clip 2 --reset --tint -0.1"
+    assert pmag("assemble").exit_code == 0
+    assert now(folder).clips[1].grade == Grade(tint=-0.1)
+
+    shots = [clip.shot for clip in cut.clips]
+    reel = edit(folder, "grade", "--contrast", 0.4, "--saturation", -0.2)
+    assert reel.command == "edit grade --contrast 0.4 --saturation -0.2"
+    assert reel.settings.grade == Grade(contrast=0.4, saturation=-0.2)
+    assert [clip.shot for clip in reel.clips] == shots
+    assert edit(folder, "grade", "--saturation", 0.1).settings.grade.contrast == 0.4
+    assert edit(folder, "grade", "--reset").settings.grade == Grade()
+    assert edit(folder, "grade", "--reset", "--clip", 2).clips[1].grade == Grade()
+    inputs = assemble_step(folder).inputs()
+    assert "settings.grade" not in inputs
+    assert inputs["settings.min_rating"] == str(project_settings(folder).min_rating)
+    assert assemble_step(folder).status(needs={}).status == "ready"
+
+    edit(folder, "grade", "--clip", 1, "--exposure", 1)
+    assert edit(folder, "swap", 1, "d1").clips[0].grade == Grade()
+
+
+def test_a_grade_that_is_wrong_or_missing_is_refused(folder):
+    assert "--exposure" in pmag("edit grade").stderr
+    assert "exposure" in pmag("edit grade", "--exposure", 3).stderr
+    assert "exposure" in pmag("edit grade", "--clip", 1, "--exposure", 3).stderr
+    assert "no clip 9" in pmag("edit grade", "--clip", 9, "--tint", 1).stderr
+    assert "no clip 0" in pmag("edit grade", "--clip", 0, "--tint", 1).stderr
+
+
 def test_slow_motion_files_are_slowed(folder):
     library = Library.load(folder.state / "library.json")
     library.files[0].video.fps = 120
@@ -540,7 +581,13 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
         "clips": [
             {"clip": "c001", "in": 3.2, "until": "4b", "why": "quiet opening"},
             {"clip": "c002", "in": 0.5, "until": 3.75, "speed": 0.6},
-            {"clip": "c003", "in": 9, "until": "8.5b", "crops": {"square": {"x": 0.4}}},
+            {
+                "clip": "c003",
+                "in": 9,
+                "until": "8.5b",
+                "crops": {"square": {"x": 0.4}},
+                "grade": {"exposure": 0.3},
+            },
         ],
     }
     assert built(folder, plan, "--dry-run")["revision"] is None
@@ -561,6 +608,7 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
         "quiet opening",
     )
     assert cut.clips[2].crops["square"].x == 0.4
+    assert cut.clips[2].grade == Grade(exposure=0.3)
     assert (cut.settings.song.start, cut.settings.length) == (1, 4.366667)
     assert assemble_step(folder).status(needs={}).status == "ready"
     assert built(folder, plan)["revision"] == 2
@@ -575,6 +623,8 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
         "speed": 0.6,
         "then": {"transition": "cut"},
     }
+    assert edit_now["clips"][2]["grade"] == {"exposure": 0.3}
+    assert "grade" not in edit_now["clips"][0]
     edit_now["clips"][1]["in"] = 1
     built(folder, edit_now)
     changed = now(folder)
@@ -884,3 +934,37 @@ def test_half_frame_key_times_are_saved_on_the_frame_effects_use(folder):
     built(folder, moved_plan({"zoom": push}))
     saved = now(folder).clips[1].moves[0].settings["zoom"]
     assert frame_at(saved[0]["at"], 30) == 0
+
+
+def test_a_shot_can_start_where_a_moment_starts(folder):
+    saved = pmag(
+        "moments", "add", "c002", "--start", 3, "--end", 5, "--tags", "x", "Sea."
+    )
+    assert saved.exit_code == 0, saved.stderr
+    built(folder, {"clips": [{"moment": "m1", "until": 2}]})
+    (shot,) = now(folder).clips
+    assert (shot.shot, shot.in_) == ("c002", 3)
+    before = now(folder)
+    for clip, problem in (
+        ({"moment": "m9", "until": 2}, "there is no moment m9"),
+        ({"moment": "Secretword", "until": 2}, "there is no such moment"),
+        ({"moment": "m1", "in": 0, "until": 2}, "not both"),
+        ({"moment": "m1", "clip": "c001", "until": 2}, "not both"),
+    ):
+        result = pmag("build", json.dumps({"clips": [clip]}))
+        assert result.exit_code == 1
+        assert problem in result.stderr
+        assert "Secretword" not in result.stderr
+        assert now(folder) == before
+
+
+def test_the_fingerprint_of_a_cut_leaves_out_what_has_its_default(folder):
+    plain = now(folder).fingerprinted()
+    assert "grade" not in plain["settings"]
+    assert all(not {"grade", "sound", "then"} & clip.keys() for clip in plain["clips"])
+    assert "sounds" not in plain
+    edit(folder, "grade", "--contrast", 0.2)
+    graded = edit(folder, "grade", "--clip", 2, "--exposure", 0.3).fingerprinted()
+    assert graded["settings"]["grade"]["contrast"] == 0.2
+    assert graded["clips"][1]["grade"]["exposure"] == 0.3
+    assert "grade" not in graded["clips"][0]

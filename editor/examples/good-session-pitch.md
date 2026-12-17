@@ -34,4 +34,6 @@ moment 1.5-3.5 s, foam reaching the lens. No speech."
 
 **User:** Tide.
 
+**Claude** has saved the three with `pmag pitch add`, and runs `pmag pitch choose 1`.
+
 Claude now follows build-edit. Total looking: one contact sheet and four frame sheets.

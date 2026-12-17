@@ -9,6 +9,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from helpers import cut as save_cut
+from helpers import make_trip
 from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
@@ -24,8 +26,10 @@ from pocketmagpie.assemble import (
     load_revision,
 )
 from pocketmagpie.cli import app
-from pocketmagpie.colour import Tone
+from pocketmagpie.colour import Grade, Tone
+from pocketmagpie.comments import comments, finish_comment
 from pocketmagpie.machines import Approval
+from pocketmagpie.pitches import pitches
 from pocketmagpie.presets import presets
 from pocketmagpie.project import (
     ProjectSettings,
@@ -34,7 +38,7 @@ from pocketmagpie.project import (
     project_settings,
 )
 from pocketmagpie.proxies import make_proxies, proxy_path
-from pocketmagpie.render import Rendered, render, render_step
+from pocketmagpie.render import Made, Rendered, render, render_step
 from pocketmagpie.scan import File, Library, Video, library, scan
 from pocketmagpie.song import Bar, Song, add_song, analyse_song, song_step
 from pocketmagpie.state import (
@@ -293,6 +297,41 @@ def test_a_thumbnail_is_made_for_each_clip_that_a_scan_finds(address, folder):
     assert body[:2] == b"\xff\xd8"
 
 
+def test_the_grade_sheet_is_served_and_the_review_says_when_to_show_it(
+    address, folder, monkeypatch
+):
+    make_trip(folder.root, 192)
+    make_proxies(folder)
+    save_cut(folder, {"grade": {"exposure": 0.5}})
+    status, headers, body = ask(address, "/grade-sheet")
+    assert (status, headers["Content-Type"]) == (200, "image/jpeg")
+    assert body[:2] == b"\xff\xd8"
+    draft = Made.model_construct(name="d.mp4", alternative="a", revision=1, final=False)
+    monkeypatch.setattr(server, "rendered", lambda folder, cut: {Path("d"): draft})
+    older = ask(address, "/grade-sheet?draft=d.mp4")
+    assert older[0] == 200
+    neutral = {"grade": Grade()}
+    first = load_revision(folder)
+    later = first.model_copy(
+        update={
+            "revision": 2,
+            "settings": first.settings.model_copy(update=neutral),
+            "clips": [clip.model_copy(update=neutral) for clip in first.clips],
+        }
+    )
+    later.save(folder.state / "project/edits/a/r0002.json")
+    Head(alternative="a", revision=2).save(folder.state / "project/edits/head.json")
+    assert ask(address, "/grade-sheet?draft=d.mp4")[2] == older[2]
+    assert ask(address, "/grade-sheet")[2] != older[2]
+    assert ask(address, "/grade-sheet?draft=other.mp4")[0] == 404
+    head = Head(alternative="a", revision=1)
+    assert server._timeline(folder, Made.model_construct(**head.model_dump()))["graded"]
+    save_cut(folder, {})
+    assert not server._timeline(folder, Made.model_construct(**head.model_dump()))[
+        "graded"
+    ]
+
+
 def add_cut(folder, revision):
     clip = Clip(slot=1, shot="c001_w01", file="f_1", **{"in": 0.5, "out": 2}, why="")
     clip.speed = 0.5
@@ -424,6 +463,21 @@ def test_a_draft_and_a_final_belong_to_the_cut_that_made_them(address, trip):
     add_cut(trip, 7)
     found, cut = videos()
     assert (found, cut["revision"]) == ([(draft.name, False), (final.name, False)], 7)
+
+
+def test_a_part_comment_on_an_older_revision_is_saved_with_both_and_can_be_reopened(
+    address, trip
+):
+    add_cut(trip, 1)
+    add_cut(trip, 2)
+    body = {"folder": str(trip.root), "text": "x", "start": 0.5, "end": 2.0}
+    body |= {"alternative": "a", "revision": 1}
+    assert post(address, "comment", **body)[0] == 200
+    [saved] = comments(trip)
+    assert (saved.start, saved.end, saved.revision) == (0.5, 2.0, 1)
+    finish_comment(trip, saved.id, "Done")
+    assert post(address, "reopen", folder=str(trip.root), id=saved.id)[0] == 200
+    assert comments(trip)[0].done is None
 
 
 def wait_for(check):
@@ -726,6 +780,58 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     expect(page.locator("#clip")).to_contain_text(f"Clip {last.slot}: {last.shot}")
     page.locator("body").press("ArrowLeft")
     expect(page.locator("#clock")).to_have_text("3.5 / 4.0 s")
+
+    page.locator("body").press("c")
+    page.keyboard.type("- too long on the boats")
+    page.keyboard.press("Enter")
+    listed = page.locator("#comments li")
+    expect(listed).to_contain_text("3.5 s")
+    read = ["comments", "--json"]
+    said = json.loads(CliRunner().invoke(app, read).stdout)["comments"][0]
+    assert (said["text"], said["start"], said["end"], said["revision"]) == (
+        "- too long on the boats",
+        3.5,
+        None,
+        1,
+    )
+    assert [clip["slot"] for clip in said["clips"]] == [last.slot]
+    assert said["clips"][0]["clip"].startswith("c")
+    recorded = [
+        line.command
+        for line in activities(folder)
+        if line.command.startswith("comment ")
+    ]
+    assert recorded[-1] == "comment --at 3.5 --revision 1 --alternative a -- <text>"
+    done = ["--done", "1", "--note", "Cut it shorter"]
+    assert CliRunner().invoke(app, [*read, *done]).exit_code == 0
+    expect(listed).to_contain_text("Done: Cut it shorter")
+    page.get_by_role("button", name="Open again").click()
+    expect(listed).to_contain_text("Open")
+    video.evaluate("video => (video.currentTime = 0)")
+    page.get_by_role("button", name="3.5 s").click()
+    expect(page.locator("#clock")).to_have_text("3.5 / 4.0 s")
+    strip = page.locator("#song").bounding_box()
+    page.mouse.move(strip["x"] + strip["width"] * 0.25, strip["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(strip["x"] + strip["width"] * 0.5, strip["y"] + 10)
+    page.mouse.up()
+    expect(page.locator("#moment")).to_have_text("From 1.0 s to 2.0 s")
+    page.keyboard.type("This part drags")
+    page.keyboard.press("Enter")
+    expect(listed).to_have_count(2)
+    second = json.loads(CliRunner().invoke(app, read).stdout)["comments"][1]
+    assert (second["start"], second["end"]) == pytest.approx((1, 2), abs=0.05)
+
+    listing = project_folder(folder) / "comments.json"
+    listing.write_text("{")
+    expect(page.locator("#review-empty")).to_contain_text("comments.json")
+    expect(video).to_be_visible()
+    expect(page.locator("#clips li")).not_to_have_count(0)
+    listing.unlink()
+    expect(page.locator("#review-empty")).to_be_empty()
+    video.evaluate("video => (video.currentTime = 3.5)")
+    expect(page.locator("#clock")).to_have_text("3.5 / 4.0 s")
+
     page.get_by_role("button", name="Export…").click()
     expect(page.locator("#decide")).to_contain_text("alternative a, revision 1")
     page.get_by_role("button", name="Not now").click()
@@ -760,4 +866,92 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     expect(page.locator("#review-empty")).to_contain_text("r0001.json")
     page.get_by_label("Draft").select_option(index=0)
     expect(video).to_have_attribute("src", re.compile("-r1b-draft-"))
+    assert errors == []
+
+
+def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
+    for name in ("landscape.mp4", "late_start.mp4"):
+        shutil.copy(SYNTHETIC / name, folder.root)
+    tiny = {"long_edge": 160}
+    FolderSettings(presets={"proxy": tiny, "draft": tiny}).save(
+        folder.state / "folder.json"
+    )
+    scan(folder)
+    make_proxies(folder)
+    [first, second] = [file.clip for file in library(folder).files]
+    shots = [
+        {"clip": first, "start": 0, "end": 0.5, "see": "Waves", "why": "Opens"},
+        {
+            "clip": second,
+            "start": 0.2,
+            "end": 0.8,
+            "still": 0.5,
+            "see": "People",
+            "why": "Turns",
+            "text": "Hello",
+            "tools": ["fade"],
+        },
+    ]
+    for title in ("Tide", "Wind"):
+        draft = {
+            "title": title,
+            "idea": f"{title} idea.",
+            "shape": "slow",
+            "length": 20,
+            "formats": ["reels_vertical"],
+            "storyboard": shots,
+        }
+        text = json.dumps(draft)
+        assert CliRunner().invoke(app, ["pitch", "add", text]).exit_code == 0
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#pitches")
+    columns = page.locator("#ideas .columns > section")
+    expect(columns).to_have_count(2)
+    expect(columns.first).to_contain_text("Pitch 1: Tide")
+    expect(page.locator("#ideas img")).to_have_count(4)
+    for n in range(4):
+        picture = page.locator("#ideas img").nth(n)
+        expect(picture).to_have_js_property("complete", True)
+        assert picture.evaluate("image => image.naturalWidth") > 0
+
+    def last_pitch_line():
+        lines = [
+            line.command
+            for line in activities(folder)
+            if line.command.startswith("pitch ")
+        ]
+        return lines[-1]
+
+    columns.nth(1).get_by_role("button", name="Choose").click()
+    expect(columns.nth(1).locator(".who")).to_have_text("Chosen")
+    assert [each.state for each in pitches(folder)] == ["open", "chosen"]
+    assert last_pitch_line() == "pitch choose 2"
+
+    columns.first.get_by_role("button", name="Send back…").click()
+    page.keyboard.type("Too")
+    rain = json.dumps(draft | {"title": "Rain"})
+    assert CliRunner().invoke(app, ["pitch", "add", rain]).exit_code == 0
+    expect(columns).to_have_count(3)
+    page.keyboard.type(" slow")
+    expect(columns.nth(1).get_by_label("Your words (optional)")).to_be_hidden()
+    columns.first.get_by_role("button", name="Send back", exact=True).click()
+    expect(page.locator("#ideas > details")).to_contain_text("Sent back (1)")
+    expect(page.locator("#ideas > details")).to_contain_text("Your words: Too slow")
+    [one, two, _] = pitches(folder)
+    assert (one.state, one.answer, two.state) == ("sent_back", "Too slow", "chosen")
+    assert last_pitch_line() == "pitch back 1 --why <text>"
+
+    page.get_by_text("Sent back (1)").click()
+    page.locator("#ideas > details").get_by_role("button", name="Choose").click()
+    expect(page.locator("#ideas > .columns > section")).to_have_count(3)
+    assert [each.state for each in pitches(folder)] == ["chosen", "open", "open"]
+
+    (folder.state / "library.json").write_text("{")
+    expect(page.locator("#ideas img")).to_have_count(0)
+    expect(columns.first).to_contain_text("Pitch 1: Tide")
+
+    path = project_folder(folder) / "pitches/pitches.json"
+    path.write_text("{")
+    expect(page.locator("#pitches")).to_contain_text("pitches.json")
     assert errors == []
