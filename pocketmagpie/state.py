@@ -508,11 +508,27 @@ def storage(folder: Folder) -> dict[str, int]:
 NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 
 
+class SceneSettings(State):
+    method: Literal["colour_window", "tones"] = Field(
+        default="colour_window",
+        description="How a change of scene is found: the colours of the seconds "
+        "around it, or the tones of each second.",
+    )
+    threshold: float = Field(
+        default=0.4,
+        gt=0,
+        description="How much the picture must change for a new scene. "
+        "The scale depends on the method.",
+    )
+    min_seconds: Seconds = Field(default=3, ge=1, description="The shortest scene.")
+
+
 class FolderSettings(State):
     colour_profiles: dict[
         str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
     ] = {}
     presets: dict[str, Any] = {}
+    scenes: SceneSettings = SceneSettings()
 
 
 def folder_settings(folder: Folder) -> FolderSettings:

@@ -8,11 +8,13 @@ from numpy.typing import NDArray
 from pocketmagpie.analyse import clip_features, load_shots
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.chat import share_sheet
+from pocketmagpie.notes import clip_file
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.render import planned_sizes, render
 from pocketmagpie.scan import File
+from pocketmagpie.scenes import clip_scenes
 from pocketmagpie.state import Folder, Seconds, State, UserError, replace_file
 from pocketmagpie.tools import run_tool
 
@@ -78,6 +80,46 @@ def frame_sheet(
     ]
     return FrameSheet(
         file=str(share_sheet(folder, path)), length=length, times=times, seconds=seconds
+    )
+
+
+class SceneSheet(State):
+    clip: str
+    length: Seconds
+    file: str
+    scenes: list[dict[str, int | float]]
+
+
+def scene_sheet(folder: Folder, clip: str) -> SceneSheet:
+    file = clip_file(folder, clip)
+    if not file.video:
+        raise UserError(f"{clip} is a photo. Fix: pick a video clip")
+    proxy = ready_proxy(folder, file)
+    fps = proxy_fps(folder, file)
+    found = clip_scenes(folder, file)
+    shown = found[:MAX_STILLS]
+    width, height = file.video.width, file.video.height
+    columns = max(3, math.ceil(math.sqrt(len(shown) * height / width)))
+    cell = SHEET_PIXELS // columns - GAP_PIXELS
+    box = cell, round(cell * height / width)
+    moments = [
+        (
+            proxy,
+            max(0, scene.still - 0.5 / fps),
+            f"{scene.start:g}-{scene.end:g}s",
+        )
+        for scene in shown
+    ]
+    path = project_folder(folder) / "sheets" / f"{clip}-scenes.jpg"
+    replace_file(path, _jpg(_sheet(moments, columns, box)))
+    return SceneSheet(
+        clip=clip,
+        length=found[-1].end,
+        file=str(share_sheet(folder, path)),
+        scenes=[
+            {"scene": number} | scene.model_dump()
+            for number, scene in enumerate(shown, 1)
+        ],
     )
 
 

@@ -18,9 +18,13 @@ those moments, not for everything.
    cheapest first look.
 3. For a clip without a note, `pmag frames <clip> --json`, read the sheet, then
    `pmag notes set <clip> "<note>"`.
-4. A long clip can hold several scenes. Read it in parts, such as
-   `pmag frames <clip> --start 0 --end 60 --count 12`, then the next part, and note where the
-   scene changes.
+4. A long clip can hold several scenes. `pmag scenes <clip> --json` lists them, each with its
+   start and end, on one sheet with a still for each. Read that sheet first. The cuts are
+   suggestions, because the settings behind them are not measured yet: confirm each one from
+   the stills, and look again where a pan may hide a change or a flash may make a false one.
+   Then look only at the scenes the brief needs, with
+   `pmag frames <clip> --start <start> --end <end> --count 12`, and say in the note where each
+   scene starts.
 5. Before you use a moment, look closer: `pmag frames <clip> --start <s> --end <s> --count 8`
    over two or three seconds.
 
