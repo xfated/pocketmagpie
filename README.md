@@ -78,7 +78,7 @@ Some tools come from other projects. The first is [HyperFrames](https://github.c
 - **Graphics only, never footage.** A transparent title-and-captions layer for 60 s of a vertical reel rendered in 34–47 s as ProRes 4444 with alpha, using about 2.4 GB of memory. `--gpu` changed nothing. As WebM it took 50 s, and ffmpeg must read it with `-c:v libvpx-vp9`, or the alpha is lost. 4K 10-bit HLG footage run through HyperFrames took 6.2× real time and came out as HDR on its own, so footage never goes through it.
 - **Placed exactly at one frame.** Composited with ffmpeg, a mark set for frame 90 appeared on frames 90 to 99 only, in the layer and in 5 s composites. The footage showed no visible change (one more encode, PSNR 46 dB). Layer plus composite cost about 1.4× real time.
 - **Offline, partly shown.** With the network blocked it still rendered, because the fonts used and GSAP are bundled, but blocked requests added about 70 s. Its stock templates load GSAP and fonts from the internet, so our templates have no remote address, and open connections are polled during the render. That blocked run needed Chrome's own sandbox off inside macOS `sandbox-exec`, which we don't use.
-- **Transitions** between shots need the footage, so they stay in ffmpeg (`xfade`).
+- **Transitions** between shots need the footage, so they stay in ffmpeg. Only a matte drawn from a layer, such as text, comes from the layer engine (section 3.14).
 - **Still open:**
   - alignment at other frames, and a long reel (cost and alignment late in it);
   - a layer for part of a reel, and at draft size;
@@ -327,6 +327,8 @@ This table is the single source for command names; the editor kit's command refe
 
 **To come with the MVP** (names may change): `pitch`, `fonts`, `edit grade`, `luts` and `comments`.
 
+**To come after the MVP:** `transitions`, `mattes` and `frames --draft` (section 3.14).
+
 The command is `pmag` (short for PocketMagpie); `pocketmagpie` works too.
 
 Conventions for every command:
@@ -498,7 +500,7 @@ Effects are part of the edit that `pmag build` takes:
 
 **Masks (not built).** Putting text behind a person needs a mask of the people in each frame. This would use Apple Vision person segmentation on the Mac, and it is **not verified**: its edges, its speed and how it holds up between frames must be measured and recorded here before anything is built on it.
 
-**Text** is the first new effect. Its settings are the words, font, size, colour, position and angle, a curve, a shadow or outline, when each piece appears and leaves, and how it moves, fades, scales or blurs. A piece is a line, a word or a letter. **Presets** are named sets of these settings, such as words that rise one by one. Claude can start from one and change any value in it.
+**Text** is the first new effect. Its settings are the words, font, size, colour, position and angle, a curve, a shadow or outline, when each piece appears and leaves, and how it moves, fades, scales or blurs. A piece is a line, a word or a letter. Its numbers, such as size, place, angle, opacity and blur, can be keyed (section 3.13). **Presets** are named sets of these settings, such as words that rise one by one. Claude can start from one and change any value in it.
 
 **How text is drawn (changed).** HyperFrames draws text as a transparent layer (section 1.3). The layer covers only the effect's frames, renders at the draft or final size, and is composited into the shots under it, so drafts and finals still use the same code. This depends on the items still open in section 1.3.
 
@@ -511,6 +513,122 @@ Text uses the fonts installed on your Mac (`pmag fonts` lists them). Whether Hyp
 **A pitch** has a title, the idea in a line or two, the shape and length, the part of the song, the colour direction and a storyboard. Each shot in it has a still, its time, why it is there, and its text and effects. A pitch also says what was left out, what Claude is unsure about, and which parts need a tool that doesn't exist yet. Pitches are kept, so you can go back to one. The choice is yours, and Claude builds only after it.
 
 **A comment** belongs to a moment or a part of a draft, and to the revision you watched. It stays open until Claude marks it as done, with a line on what changed. You can open it again. Comments reach Claude when you ask for it in the chat.
+
+### 3.12 How tools are made (the factory)
+
+The toolbox grows one tool at a time, and several builder sessions add tools at once. So every tool has the same shape, and a new tool touches only its own files.
+
+**Kinds.** Every tool is of one kind. The kind fixes what goes in and what comes out. Tools of the same kind differ only in what they do.
+
+| Kind | Gets | Gives | In the edit | Listed by |
+| --- | --- | --- | --- | --- |
+| effect | the frames of the reel under it, in RGB, with `t` in seconds of the reel | the same frames, at the same size and count | `effects` (section 3.10) | `pmag effects` |
+| transition | the frames of two shots over its window, and its progress from 0 to 1 | the frames of the window | `transitions` (section 3.14) | `pmag transitions` |
+| matte | the size of the video and its progress from 0 to 1 | a grey picture per frame: white shows the next shot, black the one before | inside a transition's settings | `pmag mattes` |
+| layer | settings only | a transparent video, made once in the cache and named by a hash of everything in it | never by itself: an effect or a matte uses it | not listed |
+
+- A layer is drawn graphics, such as text, and never footage (section 1.3). The text effect and the text matte use the same text layer, so text looks the same in both.
+- A new kind is rare and gets its own issue. It adds a row here, a list command and a part of the edit.
+
+**One tool, one file.** A tool is one function in `pocketmagpie/<kind>s/<name>.py`, registered by its kind's decorator. Each kind's package finds its modules by itself. So a new tool changes no shared list, no CLI code, no renderer and no README table. What tools of a kind share is in that package's `base.py`: its canvas, frame maths, keys (section 3.13) and quoting. Only a change to the kind touches it.
+
+**What a tool says about itself**
+
+- **Name:** the function's name, `[a-z_]`, never reused for something else.
+- **Description:** its docstring, one line. The list command and `pmag docs` show it.
+- **Settings:** its keyword parameters, each with a type, a range, a default where one makes sense, and a pydantic description.
+- **Keys:** which numbers can move over time (section 3.13).
+- **Library files:** which settings name a picture, sound or font from your library. Their hashes go into the render's fingerprint, so changing the file under a name makes the video again.
+- **Examples:** one or more complete sets of settings. The contract tests use them, and `pmag docs` prints them for the editor.
+- **Version:** a whole number. It goes up when the same settings give a different picture, so cached segments are made again.
+
+**Rules every tool keeps.** The contract tests check them all.
+
+- Sizes and places are parts of the frame, and times are seconds of the reel, never pixels or frame numbers. So drafts and finals look the same and use the same code.
+- It keeps the size and the number of frames, and changes nothing outside its time.
+- A new setting's default gives the picture from before, so old revisions render the same. Saved settings include their defaults.
+- Its settings, output and messages never name an outside engine (section 1.3).
+- It reads only library files by name and its own cache. It uses no network and writes no location.
+- It is the engine doing picture work. Claude only chooses settings.
+
+**Contract tests.** `tests/contracts/test_<kind>s.py` runs for every registered tool of that kind, with its defaults and its examples:
+
+- it is listed, and it and every setting have a description;
+- its examples are valid and come back the same after saving;
+- on a synthetic clip, it keeps the size and frame count, changes nothing outside its time, and renders the second time from the cache;
+- a transition shows only the shot before at progress 0 and only the next shot at 1. A matte is black at 0 and white at 1;
+- a key changes the picture on the frame at its time.
+
+A tool's own behaviour is tested in `tests/<kind>s/test_<name>.py`.
+
+**The editor kit.** The list commands and `pmag docs --for-editor` read the registries. So a new tool, with its settings and examples, reaches the editor kit when the reference is made again, without writing anything by hand.
+
+**Building tools at the same time**
+
+1. The factory itself is one issue (task 74). It moves `fade` and `overlay` into `pocketmagpie/effects/`, and adds the transition, matte and layer kinds, keys and the contract tests. Nothing else is built on these files while it is open.
+2. After it, each tool is its own issue and branch, and touches only its own module, its test and, where it has measurements, its part of this README. Many can run at once.
+3. A change to a kind's `base.py`, to the edit file or to the renderer is its own PR, and the tools wait for it.
+4. The CI time limit counts every registered tool of every kind, at 3 s each.
+
+### 3.13 Keys: settings that move
+
+A number setting that a tool marks as keyed can be one number, or a list of keys:
+
+```json
+{"effect": "text", "from": "8b", "to": "12b",
+ "settings": {"words": "TRAVEL", "size": [{"at": "8b", "value": 0.1},
+                                          {"at": "10b", "value": 0.4, "ease": "cubic-out"}]}}
+```
+
+- `at` is a time in the reel, like `from`, in seconds or as a beat. Inside a transition or a matte, `at` is a part of the window from 0 to 1, so the move keeps its shape when the transition gets longer or shorter.
+- Before the first key the value is the first value, and after the last key it is the last.
+- `ease` shapes the move into its key. It is `linear` (the default), `hold` (jump at the key), one of `sine`, `cubic`, `expo` and `back` with `-in`, `-out` or `-in-out`, or a curve `[x1, y1, x2, y2]` as in CSS `cubic-bezier`.
+- Every key's value is checked against the setting's range. Keys out of order, two at the same time and a key outside the effect's time are refused, and the message names the key.
+- A key's value is exact on the frame at its time, with the same frame rules as an effect's `from`.
+- Names, words, colours and choices are never keyed. To change one, split the effect in two.
+- The engine turns keys into a value for each frame. For an ffmpeg filter, this is an expression in `t`. For a layer, it is the layer's own animation. A tool keys only what its filter can change per frame, and its contract test proves it.
+- Later, a shot's own zoom, position and rotation use the same keys.
+
+### 3.14 Transitions
+
+**A transition** joins two shots at a cut. For a short window both shots play, and the transition decides what each frame shows. It needs no fixed styles: a dissolve, a wipe, a push and text that opens onto the next shot are all settings of a few general tools.
+
+```json
+{"transitions": [
+  {"transition": "mix", "cut": 2, "length": 0.5},
+  {"transition": "reveal", "cut": 3, "length": "2 beats", "align": "before",
+   "settings": {"matte": {"matte": "text",
+                          "settings": {"words": "TRAVEL",
+                                       "size": [{"at": 0, "value": 0.3},
+                                                {"at": 1, "value": 30, "ease": "cubic-in"}]}}}}]}
+```
+
+- `cut` is the cut after that shot. `length` is in seconds or beats, such as `"1 beat"`, and is at least 2 frames.
+- `align` places the window: `centre` (the default) puts half before the cut and half after it, `before` ends it at the cut, and `after` starts it there. A transition never moves a cut, so the reel keeps its length and its cuts stay on the beat.
+- **Spare footage.** Over the window, the shot before plays on past its end and the next shot starts before its beginning, both at their own speeds. If a clip has too little, `build` refuses and says how much is missing. The fix is another `align`, a shorter `length` or a trim.
+- A cut has at most one transition. `build` without `transitions` keeps them, and `[]` removes them. Every other command keeps a transition on its cut number. If a change leaves too little footage, or the cut is gone, the transition stays in the edit and is left out of the video with a warning, which `pmag status` shows too.
+- **Effects** under the window are drawn after the transition, over what it shows, so a title over the cut stays still while the shots change.
+- **Sound** is not part of a transition. A whoosh is a sound effect at the cut (section 3.10).
+
+**Render.** The window is its own segment. Both shots go through their usual chain (speed, crop, framing, colour and look), then the transition, then the effects under the window. The shots on each side get shorter by the window. Segments are still joined without encoding again, and the window's segment is made again only when one of its two shots, the transition or an effect under it changes.
+
+**The first tools**
+
+| Kind | Name | Does |
+| --- | --- | --- |
+| transition | `mix` | Blends one shot into the next, or through a colour |
+| transition | `reveal` | Shows the next shot where a matte is white, with a soft or coloured edge |
+| transition | `push` | Both shots slide together in one direction, with motion blur |
+| transition | `zoom` | The shot before zooms into a point and the next comes out of it, with motion blur |
+| matte | `wipe` | A straight edge at any angle |
+| matte | `shape` | A circle or a box that grows from a point |
+| matte | `text` | The words of a text layer, so the next shot shows inside the letters |
+| matte | `picture` | The brightness of a picture from `pmag pictures`, opened from dark to light |
+
+- The `text` matte depends on the text effect (task 61) and on what section 1.3 still lists as open, a layer for part of a reel. It is built after those are measured.
+- A `person` matte waits for masks (section 3.10, not verified).
+
+**Seeing a transition.** `pmag frames --draft --start <s> --end <s> [--count 12]` makes one image of stills of the newest draft, each with its reel time, like `pmag frames` for a clip. Claude checks a transition on stills close together, and the sheet is kept, so it looks once.
 
 ---
 
@@ -1020,11 +1138,13 @@ pocketmagpie/
   CLAUDE.md                   builder rules (section 13)
   pyproject.toml              package `pocketmagpie`; console scripts `pmag` and `pocketmagpie`
   pocketmagpie/               engine, CLI, server, presets.json, vibes.json
+    effects/ transitions/ mattes/ layers/   one file per tool, and base.py for the kind (section 3.12)
   app/                        UI (index.html, app.js, style.css, vendored libs)
   scripts/fetch_luts.py       downloads DJI conversion LUTs into ~/.pocketmagpie/luts/ (never committed)
   luts/looks/                 creative looks made for this project only (MIT)
   tests/
     synthetic/                generated clips and a song (committed; used in CI)
+    contracts/                the rules every tool of a kind keeps, run for each tool
   .claude/settings.json       keeps the editor's CLAUDE.md out of builder sessions
   .claude/skills/pmag-task/   development loop (section 12)
   editor/                     editor kit source; installed to ~/.pocketmagpie/editor/ by `pmag chat`
@@ -1151,11 +1271,15 @@ The aim is elaborate edits: motion graphics, many transitions, masks and overlay
 
 | # | Task |
 | --- | --- |
-| 69 | Transitions |
+| 74 | The tool factory: kinds, one file per tool, contract tests (section 3.12) |
+| 75 | Keys: settings that move (section 3.13) |
+| 69 | Transitions, mattes and stills of a draft (section 3.14) |
 | 70 | Sound effects, and sound from clips |
 | 71 | Captions from speech, made on this Mac |
 | 72 | Overlays and masks, with text behind people |
 | 73 | Motion graphics |
+
+**Order.** 74 first, alone. Then 75 and 61 side by side, and 69 after 75. Once 74 is in, every transition and matte of section 3.14 is its own issue and can be built at the same time as the others.
 
 Also after the MVP: 27 (clean-up) and 28 (timings).
 
