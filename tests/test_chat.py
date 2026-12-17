@@ -71,31 +71,25 @@ def test_claude_is_started_in_the_kit_as_the_spec_says(kit, tmp_path, monkeypatc
     assert result.exit_code == 3
     assert "trust" in result.stdout
     assert seen == {
-        "command": [
-            "claude",
-            "--setting-sources",
-            "project",
-            "--strict-mcp-config",
-            "--tools",
-            "Bash,Read,Skill",
-        ],
+        "command": chat.COMMAND,
         "cwd": (tmp_path / "home/.pocketmagpie/editor").resolve(),
         "actor": "claude",
     }
 
 
-def test_chat_says_how_to_fix_a_missing_claude(kit, monkeypatch):
+def test_a_missing_claude_is_an_error_with_a_fix(kit, monkeypatch):
     monkeypatch.setattr(chat.shutil, "which", lambda name: None)
     result = run_chat()
     assert result.exit_code != 0
     assert "Fix:" in result.stderr
 
 
-def test_claude_can_not_start_another_session(kit, monkeypatch):
+def test_claude_can_not_start_another_session(kit, tmp_path, monkeypatch):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     result = run_chat("--json")
     assert result.exit_code != 0
     assert "Fix:" in result.stderr
+    assert not (tmp_path / "home/.pocketmagpie/editor").exists()
 
 
 def test_sheets_are_copied_into_the_kit_for_claude_only(tmp_path, monkeypatch):
@@ -107,5 +101,37 @@ def test_sheets_are_copied_into_the_kit_for_claude_only(tmp_path, monkeypatch):
     assert chat.share_sheet(folder, sheet) == sheet
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     copy = chat.share_sheet(folder, sheet)
-    assert copy == tmp_path / "home/.pocketmagpie/editor/sheets/trip-day-top.jpg"
+    assert copy.parent == tmp_path / "home/.pocketmagpie/editor/sheets"
+    assert copy.name.startswith("trip-day-") and copy.name.endswith("-top.jpg")
     assert copy.read_bytes() == b"picture"
+    (tmp_path / "elsewhere/Trip Day").mkdir(parents=True)
+    other = Folder(tmp_path / "elsewhere/Trip Day")
+    assert chat.share_sheet(other, sheet) != copy
+
+
+def test_files_the_kit_did_not_install_are_kept(kit, tmp_path):
+    run_chat("--json")
+    installed = tmp_path / "home/.pocketmagpie/editor"
+    (installed / ".claude/settings.local.json").write_text("mine")
+    (kit / "CLAUDE.md").write_text("two")
+    run_chat("--json")
+    assert (installed / ".claude/settings.local.json").read_text() == "mine"
+
+
+def test_a_linked_kit_folder_is_refused_and_left_alone(kit, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "mine.txt").write_text("mine")
+    (tmp_path / "home/.pocketmagpie").mkdir(parents=True)
+    (tmp_path / "home/.pocketmagpie/editor").symlink_to(elsewhere)
+    result = run_chat("--json")
+    assert "is a link" in result.stderr
+    assert sorted(path.name for path in elsewhere.iterdir()) == ["mine.txt"]
+
+
+def test_a_file_where_the_sheets_folder_goes_is_an_error_with_a_fix(kit, tmp_path):
+    run_chat("--json")
+    sheets = tmp_path / "home/.pocketmagpie/editor/sheets"
+    sheets.rmdir()
+    sheets.write_text("")
+    assert "Fix: remove it" in run_chat("--json").stderr

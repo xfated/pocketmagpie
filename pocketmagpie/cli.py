@@ -50,7 +50,6 @@ from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import open_in_chrome
 
 ROOT = Path(__file__).parents[1]
-# The one place that says where the editor kit's command reference lives.
 REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
 _KNOWN = {"notes", "set", "list", "--json", "--missing", "--"}
 
@@ -950,7 +949,7 @@ def chat_(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Install the editor kit and start Claude Code in it, to edit with Claude."""
+    """Start Claude Code in the editor kit, to edit with Claude. Only a person can do this."""
     chat.refuse_claude()
     updated = chat.install_kit(dry_run=dry_run)
     kit = tilde(chat.installed_kit())

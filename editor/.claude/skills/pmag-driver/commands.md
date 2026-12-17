@@ -143,7 +143,7 @@ Let Claude do what it asked for, once. Only a person can do this.
 
 ### pmag chat
 
-Install the editor kit and start Claude Code in it, to edit with Claude.
+Start Claude Code in the editor kit, to edit with Claude. Only a person can do this.
 
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
