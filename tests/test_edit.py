@@ -16,6 +16,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.colour import Tone
 from pocketmagpie.edit import Part
 from pocketmagpie.framing import Crop, Subject, main_subject
+from pocketmagpie.keys import frame_at
 from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.song import Bar, Song, load_song, song_path, song_step
@@ -845,3 +846,41 @@ def test_build_warns_with_times_where_a_move_shows_past_the_edge(folder):
 
 def test_a_shot_without_moves_has_the_fingerprint_it_had_before(folder):
     assert "moves" not in now(folder).fingerprinted()["clips"][0]
+
+
+PUSH = [{"at": 2, "value": 1}, {"at": 3, "value": 1.2}]
+
+
+def moved_plan(settings, clips=2):
+    shots = [{"clip": f"c00{n}", "in": 0, "until": 2 * n} for n in range(1, clips + 1)]
+    shots[-1]["moves"] = [{"move": "frame", "settings": settings}]
+    return {"clips": shots}
+
+
+@pytest.mark.parametrize(("side", "amount"), [("--in", "+0.5"), ("--out", "-0.5")])
+def test_trim_refuses_a_shot_with_keyed_moves(folder, side, amount):
+    built(folder, moved_plan({"zoom": PUSH}))
+    before = now(folder)
+    result = pmag("edit trim", 2, side, amount)
+    assert result.exit_code == 1
+    assert "keyed moves" in result.stderr and "Fix:" in result.stderr
+    assert now(folder) == before
+
+
+def test_trim_keeps_a_shot_with_plain_moves(folder):
+    built(folder, moved_plan({"zoom": 1.5}))
+    assert edit(folder, "trim", 2, "--out", "-0.5").clips[1].length == 1.5
+
+
+def test_the_edge_warning_uses_the_shape_that_fit_mode_draws_on(folder):
+    pmag("set", "framing.default_mode=fit", "formats=square")
+    plan = moved_plan({"zoom": 1.2, "rotation": 10}, clips=1)
+    [warning] = built(folder, plan, "--dry-run")["warnings"]
+    assert "in square" in warning
+
+
+def test_half_frame_key_times_are_saved_on_the_frame_effects_use(folder):
+    push = [{"at": 2 + 0.5 / 30, "value": 1}, {"at": 3, "value": 1.2}]
+    built(folder, moved_plan({"zoom": push}))
+    saved = now(folder).clips[1].moves[0].settings["zoom"]
+    assert frame_at(saved[0]["at"], 30) == 0

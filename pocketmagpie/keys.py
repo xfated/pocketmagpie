@@ -98,7 +98,11 @@ WIDTH = Keyed(0.01, 1)
 
 
 def check_within(
-    settings: dict[str, Any], start: Seconds, end: Seconds, fps: float
+    settings: dict[str, Any],
+    start: Seconds,
+    end: Seconds,
+    fps: float,
+    what: str = "effect's time",
 ) -> None:
     first, last = frame_at(start, fps), frame_at(end, fps)
     for name, keys in settings.items():
@@ -108,7 +112,7 @@ def check_within(
             if not first <= frame_at(key["at"], fps) <= last:
                 raise ValueError(
                     f"{name}: key {number} (at {key['at']:g}) is outside the "
-                    f"effect's time, {start:g} to {end:g}"
+                    f"{what}, {start:g} to {end:g}"
                 )
 
 

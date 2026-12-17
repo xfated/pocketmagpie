@@ -37,13 +37,13 @@ from pocketmagpie.assemble import (
     slowest,
 )
 from pocketmagpie.colour import look_path
-from pocketmagpie.framing import Crop
+from pocketmagpie.framing import Crop, Mode, view
 from pocketmagpie.keys import Key, Keyed, frame_at
 from pocketmagpie.pipeline import set_settings
-from pocketmagpie.presets import check_formats, presets
+from pocketmagpie.presets import Format, check_formats, presets
 from pocketmagpie.project import change_settings, project_folder, project_settings
 from pocketmagpie.proxies import clips as videos
-from pocketmagpie.scan import library
+from pocketmagpie.scan import File, library
 from pocketmagpie.song import (
     Beats,
     Song,
@@ -86,8 +86,7 @@ class Given(transitions.Then):
     length: Length | None = None
 
 
-class Moving(State):
-    move: str
+class Moving(moves.Use):
     settings: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("move")
@@ -191,7 +190,7 @@ def show(folder: Folder) -> dict[str, Any]:
                     "why": clip.why,
                     "crops": clip.crops,
                     "sound": clip.sound,
-                    "moves": [_shown(use, began) for use in clip.moves],
+                    "moves": [_shown(use, began, fps) for use in clip.moves],
                 }
             )
         )
@@ -223,10 +222,10 @@ def show(folder: Folder) -> dict[str, Any]:
     return plan.model_dump(exclude_none=True)
 
 
-def _shown(use: moves.Use, began: float) -> dict[str, Any]:
+def _shown(use: moves.Use, began: float, fps: float) -> dict[str, Any]:
     found = moves.find(use.move).settings.model_validate(use.settings)
     settings = moves.shifted(
-        found.model_dump(mode="json", exclude_defaults=True), began
+        found.model_dump(mode="json", exclude_defaults=True), began, fps
     )
     return {"move": use.move, "settings": settings}
 
@@ -393,17 +392,32 @@ def _sounds(plan: Plan, beats: Beats, problems: list[str]) -> list[Placed]:
     return found
 
 
+def _drawn_shape(
+    style: Format, file: File, clip: Clip, name: str, mode: Mode
+) -> tuple[float, float]:
+    assert file.video
+    across, down = style.shape()
+    _, _, wide, high = view(
+        file.video, across / down, clip.subject, clip.crops.get(name), mode
+    )
+    return file.video.width * wide, file.video.height * high
+
+
 def _edges(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
     found = presets(folder)
-    names = project_settings(folder).formats or found.defaults.formats
-    fps = output_fps(folder, project_settings(folder))
+    settings = project_settings(folder)
+    names = settings.formats or found.defaults.formats
+    fps = output_fps(folder, settings)
+    files = {file.id: file for file in videos(folder)}
     warnings = []
     for (number, clip), began in zip(enumerate(clips, 1), (0.0, *cuts), strict=False):
-        if not clip.moves:
+        if not clip.moves or clip.file not in files:
             continue
         frames = round(clip.length * fps)
         for name in (name for name in names if name in found.formats):
-            shape = found.formats[name].shape()
+            style = found.formats[name]
+            mode = style.mode or settings.framing.default_mode
+            shape = _drawn_shape(style, files[clip.file], clip, name, mode)
             for first, last in moves.edges(clip.moves, shape, fps, frames):
                 warnings.append(
                     f"Shot {number}: a move shows past the edge of the picture in "
@@ -540,7 +554,9 @@ def _moves(
     for number, each in enumerate(part.moves, 1):
         place = f"{label}: move {number}"
         try:
-            settings = moves.check(each.move, each.settings, beats=beats, within=span)
+            settings = moves.check(
+                each.move, each.settings, beats=beats, within=(*span, beats.fps)
+            )
         except ValidationError as error:
             problems += _wrong(error, [place, each.move])
             return None
@@ -548,7 +564,9 @@ def _moves(
             problems.append(f"{place}: {each.move}: {error}")
             return None
         found.append(
-            moves.Use(move=each.move, settings=moves.shifted(settings, -span[0]))
+            moves.Use(
+                move=each.move, settings=moves.shifted(settings, -span[0], beats.fps)
+            )
         )
     return found
 
@@ -672,6 +690,11 @@ def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Rev
     def change(clips: list[Clip]) -> list[Clip]:
         old = _clip(clips, number)
         rate = _plain_speed(old, number)
+        if moves.keyed(old.moves):
+            raise UserError(
+                f"Clip {number} has keyed moves, which a trim would leave outside "
+                "the shot. Fix: change the shot with pmag build"
+            )
         in_ = old.in_ + (seconds(start) if start else 0) * rate
         out = old.out + (seconds(end) if end else 0) * rate
         length = round((out - in_) / rate * fps) / fps

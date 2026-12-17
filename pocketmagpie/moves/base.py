@@ -2,6 +2,7 @@ import math
 from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
+from pocketmagpie.keys import check_within, frame_at
 from pocketmagpie.song import Beats
 from pocketmagpie.state import Seconds, State
 from pocketmagpie.toolkit import Registry
@@ -58,33 +59,30 @@ def check(
     settings: dict[str, Any],
     *,
     beats: Beats | None = None,
-    within: tuple[Seconds, Seconds] | None = None,
+    within: tuple[Seconds, Seconds, float] | None = None,
 ) -> dict[str, Any]:
     found = find(name).settings.model_validate(settings, context=beats)
     saved = found.model_dump(mode="json")
     if within:
-        _check_keys_within(saved, *within)
+        check_within(saved, *within, what="shot")
     return saved
 
 
-def _check_keys_within(settings: dict[str, Any], start: Seconds, end: Seconds) -> None:
-    for name, keys in settings.items():
-        if not isinstance(keys, list):
-            continue
-        for number, key in enumerate(keys, 1):
-            if not start - 1e-6 <= key["at"] <= end + 1e-6:
-                raise ValueError(
-                    f"{name}: key {number} (at {key['at']:g}) is outside the shot, "
-                    f"{start:g} to {end:g}"
-                )
+def keyed(uses: Sequence[Use]) -> bool:
+    return any(
+        isinstance(value, list) for use in uses for value in use.settings.values()
+    )
 
 
-def shifted(settings: dict[str, Any], by: Seconds) -> dict[str, Any]:
+def shifted(settings: dict[str, Any], by: Seconds, fps: float) -> dict[str, Any]:
+    frames = round(by * fps)
+
     def shift(value: Any) -> Any:
         if not isinstance(value, list):
             return value
         return [
-            key | {"at": max(0.0, round(key["at"] + by, 6))} for key in map(dict, value)
+            key | {"at": max(0.0, round((frame_at(key["at"], fps) + frames) / fps, 6))}
+            for key in map(dict, value)
         ]
 
     return {name: shift(value) for name, value in settings.items()}
@@ -172,10 +170,10 @@ def _composed(poses: list[Pose], size: tuple[float, float]) -> tuple[float, ...]
 
 
 def edges(
-    uses: Sequence[Use], shape: tuple[int, int], fps: float, frames: int
+    uses: Sequence[Use], shape: tuple[float, float], fps: float, frames: int
 ) -> list[tuple[Seconds, Seconds]]:
     width, height = shape
-    views = _views(uses, Canvas(width, height, fps, 0, frames))
+    views = _views(uses, Canvas(round(width), round(height), fps, 0, frames))
     outside = [
         frame
         for frame in range(frames)

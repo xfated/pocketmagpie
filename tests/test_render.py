@@ -1,5 +1,6 @@
 import json
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Annotated
 
@@ -10,7 +11,7 @@ from helpers import CLICKS, build_two_shots, cut, ffmpeg, make_trip, pmag
 from pydantic import Field
 from typer.testing import CliRunner
 
-from pocketmagpie import effects, pipeline, render
+from pocketmagpie import effects, moves, pipeline, render
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.colour import FROM_709, to_rgb
@@ -24,7 +25,7 @@ from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import File, Video, library
 from pocketmagpie.sound import mix
 from pocketmagpie.state import FolderSettings, UserError, open_folder
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import find_tool, run_tool
 
 SQUARE = (0, 0.21875, 1, 0.5625)  # Of a vertical clip.
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
@@ -225,6 +226,32 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     matched = colour(gamma=(1.5, 1, 1), preset=None)  # Less red.
     assert matched[0] < plain[0] - 3
     assert matched[1:] == pytest.approx(plain[1:], abs=1)
+
+
+def test_a_move_is_drawn_in_8_bits_after_the_colour_work_with_no_hidden_conversion(
+    folder,
+):
+    file = next(f for f in library(folder).files if f.path == "a.mp4")
+    push = {"zoom": [{"at": 0, "value": 1}, {"at": 1, "value": 1.3}]}
+    shot_moves = [moves.Use(move="frame", settings=moves.check("frame", push))]
+    look = ProjectSettings.model_validate({"look": {"strength": 1}}).look
+    options = render._filters(
+        folder, file, SQUARE, (64, 64), 30, look, False, 1, (0, 4), (1.5, 1, 1),
+        shot_moves=shot_moves,
+    )  # fmt: skip
+    chain = options[options.index("-vf") + 1]
+    assert (
+        chain.index("curves=") < chain.index(render.RGB) < chain.index("perspective=")
+    )
+    command = [find_tool("ffmpeg"), "-v", "verbose", "-i", folder.root / "a.mp4"]
+    run = subprocess.run(
+        [*command, *options, "-frames:v", "2", "-f", "null", "-"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    inserted = [line for line in run.stderr.splitlines() if "auto-inserting" in line]
+    assert not [line for line in inserted if "perspective" in line]
 
 
 def test_own_luts_change_the_colours_as_they_say(folder, cube):

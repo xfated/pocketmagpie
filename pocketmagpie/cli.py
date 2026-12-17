@@ -14,7 +14,16 @@ import typer
 from typer.core import TyperGroup
 
 from pocketmagpie import captions as speech
-from pocketmagpie import chat, colour, edit, effects, mattes, moves, pipeline, transitions
+from pocketmagpie import (
+    chat,
+    colour,
+    edit,
+    effects,
+    mattes,
+    moves,
+    pipeline,
+    transitions,
+)
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision
@@ -596,7 +605,7 @@ def build(
 KEYED_NOTE = (
     "A setting marked `keyed` is one number, or a list of keys that move it over time: "
     '`[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. '
-    "`at` is a time in the reel, in seconds or as a beat, inside the effect's time. "
+    "`at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. "
     "Keys must be in order, with no two at the same time, and every value inside the "
     "setting's range. `ease` shapes the move into the key: `linear` (default), "
     "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`."
@@ -640,19 +649,37 @@ def _tool_lines(name: str, shown: dict[str, Any]) -> list[str]:
     ]
 
 
+def _list_tools(
+    registries: dict[str, Registry], name: str | None, as_json: bool
+) -> None:
+    if name is None:
+        shown: dict[str, Any] = {
+            key: _descriptions(found) for key, found in registries.items()
+        }
+        mark = (lambda key: f" ({key})") if len(registries) > 1 else (lambda _: "")
+        lines = [
+            f"{each}: {text}{mark(key)}"
+            for key, found in shown.items()
+            for each, text in found.items()
+        ]
+    else:
+        registry = next((r for r in registries.values() if name in r), None)
+        if registry is None:
+            kinds = " or ".join(r.kind for r in registries.values())
+            known = ", ".join(each for r in registries.values() for each in r)
+            raise UserError(f"There is no {kinds} {name!r}. Choose from: {known}")
+        shown = _tool_facts(registry, name)
+        lines = _tool_lines(name, shown)
+    _print_listing(shown, lines, as_json)
+
+
 @app.command("effects")
 def effects_(
     name: Annotated[str | None, typer.Argument(help="Show its settings.")] = None,
     as_json: Json = False,
 ) -> None:
     """List the effects that an edit can use, or the settings of one."""
-    if name is None:
-        shown: dict[str, Any] = {"effects": _descriptions(effects.EFFECTS)}
-        lines = [f"{each}: {text}" for each, text in shown["effects"].items()]
-    else:
-        shown = _tool_facts(effects.EFFECTS, name)
-        lines = _tool_lines(name, shown)
-    _print_listing(shown, lines, as_json)
+    _list_tools({"effects": effects.EFFECTS}, name, as_json)
 
 
 @app.command("moves")
@@ -661,13 +688,7 @@ def moves_(
     as_json: Json = False,
 ) -> None:
     """List the moves that a shot can have, or the settings of one."""
-    if name is None:
-        shown: dict[str, Any] = {"moves": _descriptions(moves.MOVES)}
-        lines = [f"{each}: {text}" for each, text in shown["moves"].items()]
-    else:
-        shown = _tool_facts(moves.MOVES, name)
-        lines = _tool_lines(name, shown)
-    _print_listing(shown, lines, as_json)
+    _list_tools({"moves": moves.MOVES}, name, as_json)
 
 
 @app.command("transitions")
@@ -676,28 +697,9 @@ def transitions_(
     as_json: Json = False,
 ) -> None:
     """List the transitions and mattes that an edit can use, or the settings of one."""
-    if name is None:
-        shown: dict[str, Any] = {
-            "transitions": _descriptions(transitions.TRANSITIONS),
-            "mattes": _descriptions(mattes.MATTES),
-        }
-        lines = [
-            f"{each}: {text} ({kind})"
-            for kind, found in shown.items()
-            for each, text in found.items()
-        ]
-    else:
-        registry = next(
-            (r for r in (transitions.TRANSITIONS, mattes.MATTES) if name in r), None
-        )
-        if registry is None:
-            known = ", ".join([*transitions.TRANSITIONS, *mattes.MATTES])
-            raise UserError(
-                f"There is no transition or matte {name!r}. Choose from: {known}"
-            )
-        shown = _tool_facts(registry, name)
-        lines = _tool_lines(name, shown)
-    _print_listing(shown, lines, as_json)
+    _list_tools(
+        {"transitions": transitions.TRANSITIONS, "mattes": mattes.MATTES}, name, as_json
+    )
 
 
 TOOL_SECTIONS = [
@@ -717,8 +719,7 @@ def _tool_section(title: str, registry: Registry) -> list[str]:
     ]
     tools = {name: _tool_facts(registry, name) for name in registry}
     if any("keyed" in facts for facts in tools.values()):
-        inside = "the shot" if registry.kind == "move" else "the effect's time"
-        lines += [KEYED_NOTE.replace("the effect's time", inside), ""]
+        lines += [KEYED_NOTE, ""]
     for name, facts in tools.items():
         lines += [f"### {name}", "", facts["description"], ""]
         lines += [

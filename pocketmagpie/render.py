@@ -460,17 +460,13 @@ def _prepared(
         f"setpts={timing.retime(speed, *span, fps)},fps={fps}:start_time=0,"
         f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
     )
-    if shot_moves:
-        (moved_width, moved_height), perspective = moves.stage(
-            shot_moves, (wide, high), inner, fps, span[0]
-        )
-        filters += (
-            f"zscale=w={moved_width}:h={moved_height}:filter=lanczos,{convert},"
-            f"format=gbrp16le,{perspective},"
-            f"zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,format=gbrpf32le,"
-        )
-    else:
-        filters += f"zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,{convert},"
+    moved = (
+        moves.stage(shot_moves, (wide, high), inner, fps, span[0])
+        if shot_moves
+        else None
+    )
+    working = moved[0] if moved else inner
+    filters += f"zscale=w={working[0]}:h={working[1]}:filter=lanczos,{convert},"
     if gamma:
         filters += colour.curves(gamma)
     if look.preset and look.strength:
@@ -479,6 +475,8 @@ def _prepared(
             f"split[plain][l];[l]lut3d={lut}[look];"
             f"[look][plain]blend=all_mode=normal:all_opacity={look.strength},"
         )
+    if moved:
+        filters += f"{RGB},{moved[1]},zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,"
     return filters, inner
 
 
