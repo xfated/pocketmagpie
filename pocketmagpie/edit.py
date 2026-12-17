@@ -4,7 +4,7 @@ from collections.abc import Callable
 from itertools import accumulate, pairwise
 from pathlib import Path
 from statistics import median
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     BeforeValidator,
@@ -14,7 +14,7 @@ from pydantic import (
     field_validator,
 )
 
-from pocketmagpie import effects, transitions
+from pocketmagpie import effects, timing, transitions
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     LETTERS,
@@ -38,7 +38,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.colour import look_path
 from pocketmagpie.framing import Crop
-from pocketmagpie.keys import frame_at
+from pocketmagpie.keys import Key, Keyed, frame_at
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import change_settings, project_folder, project_settings
@@ -58,6 +58,8 @@ from pocketmagpie.state import Folder, Seconds, State, UserError, locked
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
 from pocketmagpie.windows import plan as plan_windows
 
+SLOWEST_SPEED = 0.01
+FASTEST_SPEED = 100
 LONGEST_TIME_SECONDS = 86400  # Must match `le=86400` of `Time` in song.py.
 
 
@@ -86,9 +88,14 @@ class Given(transitions.Then):
 
 class Part(State):
     clip: str
-    in_: Seconds = Field(alias="in", ge=0, strict=True)
+    in_: Annotated[float, Field(ge=0, strict=True)] | Literal["follow"] = Field(
+        alias="in"
+    )
     until: Time
-    speed: float = Field(default=1, gt=0, strict=True)
+    speed: Annotated[
+        Annotated[float, Field(strict=True)] | list[Key],
+        Keyed(SLOWEST_SPEED, FASTEST_SPEED),
+    ] = 1
     why: str = ""
     crops: dict[str, Crop] = Field(default_factory=dict)
     sound: Decibels | None = Field(
@@ -156,14 +163,14 @@ def show(folder: Folder) -> dict[str, Any]:
     for clip in cut.clips:
         if clip.file not in names:
             raise UserError(f"The file of clip {clip.slot} is gone. Fix: pmag assemble")
-        total += clip.length
+        began, total = total, total + clip.length
         parts.append(
             Part.model_validate(
                 {
                     "clip": names[clip.file],
                     "in": clip.in_,
                     "until": round(total, 6),
-                    "speed": clip.speed,
+                    "speed": timing.shifted(clip.speed, began),
                     "why": clip.why,
                     "crops": clip.crops,
                     "sound": clip.sound,
@@ -408,8 +415,10 @@ def _clips(
     clips: list[Clip] = []
     cuts: list[float] = []
     last = 0.0
+    earlier: tuple[str, float] | None = None
     for number, each in enumerate(plan.clips or [], 1):
         label = f"Shot {number}"
+        before, earlier = earlier, None
         try:
             part = Part.model_validate(each, context=beats)
         except ValidationError as error:
@@ -429,29 +438,37 @@ def _clips(
             pass
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
+        elif (problem := _speed_problem(part, label, last, cut)) or (
+            problem := _follow_problem(part, label, before)
+        ):
+            problems.append(problem)
         else:
+            start = before[1] if part.in_ == "follow" and before else part.in_
+            assert not isinstance(start, str)
+            speed = timing.shifted(part.speed, -last)
             end = lengths[file.id]
-            out = round(part.in_ + length * part.speed, 6)
+            out = timing.clip_end(start, speed, length)
             limit = slowest(file.video, output)
-            if part.speed < limit / TOLERANCE:
+            if timing.slowest(speed) < limit / TOLERANCE:
                 problems.append(
                     f"{label}: the slowest speed of {part.clip} is {limit:.3g}"
                 )
             elif out > end + 1e-4:
-                most = int((last + max(0, end - part.in_) / part.speed) * fps) / fps
+                room = timing.reel_time(speed, max(0, end - start))
+                most = int((last + room) * fps) / fps
                 problems.append(
                     f"{label}: {part.clip} ends at {end:.2f} s, so until can be at most "
-                    f"{most:.2f}"
+                    f"{most:.2f} ({out - end:.2f} s of footage is missing)"
                 )
             else:
-                times: dict[str, Any] = {"in": part.in_, "out": min(out, end)}
+                times: dict[str, Any] = {"in": start, "out": min(out, end)}
                 clips.append(
                     Clip(
                         slot=number,
                         shot=part.clip,
                         file=file.id,
                         **times,
-                        speed=part.speed,
+                        speed=speed,
                         why=part.why,
                         pinned=True,
                         crops=part.crops,
@@ -459,9 +476,42 @@ def _clips(
                         then=then,
                     )
                 )
+                earlier = (part.clip, clips[-1].out)
         cuts.append(cut)
         last = max(last, cut)
     return clips, cuts
+
+
+def _speed_problem(part: Part, label: str, start: Seconds, end: Seconds) -> str | None:
+    if not isinstance(part.speed, list):
+        return None
+    for number, key in enumerate(part.speed, 1):
+        if not start - 1e-6 <= key.at <= end + 1e-6:
+            return (
+                f"{label}: speed key {number} (at {key.at:g}) is outside the shot, "
+                f"{start:g} to {end:g}"
+            )
+    if part.sound is not None:
+        return (
+            f"{label}: sound is not allowed with keyed speed, because how it should "
+            "sound when the speed changes is not measured yet. Fix: leave out sound"
+        )
+    return None
+
+
+def _follow_problem(
+    part: Part, label: str, before: tuple[str, float] | None
+) -> str | None:
+    if part.in_ != "follow":
+        return None
+    if before is None:
+        return f"{label}: in follow needs a shot before it, in the same clip"
+    if before[0] != part.clip:
+        return (
+            f"{label}: in follow is only for a shot after a shot of the same clip, "
+            f"but the shot before is of {before[0]}, not {part.clip}"
+        )
+    return None
 
 
 def _edit(
@@ -483,6 +533,15 @@ def _clip(clips: list[Clip], number: int) -> Clip:
     if not 1 <= number <= len(clips):
         raise UserError(f"There is no clip {number}. Choose from: 1 to {len(clips)}")
     return clips[number - 1]
+
+
+def _plain_speed(clip: Clip, number: int) -> float:
+    if isinstance(clip.speed, list):
+        raise UserError(
+            f"Clip {number} has keyed speed, which this command can't change. "
+            "Fix: change the shot with pmag build"
+        )
+    return clip.speed
 
 
 def swap(folder: Folder, number: int, shot: str) -> Revision:
@@ -541,13 +600,14 @@ def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Rev
 
     def change(clips: list[Clip]) -> list[Clip]:
         old = _clip(clips, number)
-        in_ = old.in_ + (seconds(start) if start else 0) * old.speed
-        out = old.out + (seconds(end) if end else 0) * old.speed
-        length = round((out - in_) / old.speed * fps) / fps
+        rate = _plain_speed(old, number)
+        in_ = old.in_ + (seconds(start) if start else 0) * rate
+        out = old.out + (seconds(end) if end else 0) * rate
+        length = round((out - in_) / rate * fps) / fps
         if end:
-            out = in_ + length * old.speed
+            out = in_ + length * rate
         else:
-            in_ = out - length * old.speed
+            in_ = out - length * rate
         limit = load_shots(folder).lengths.get(old.file, 0)
         if in_ < -1e-6 or out > limit + 1e-6 or length < SHORTEST_SECONDS:
             raise UserError(
@@ -569,6 +629,7 @@ def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Rev
 def speed(folder: Folder, number: int, value: float) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
         old = _clip(clips, number)
+        _plain_speed(old, number)
         files = {file.id: file.video for file in videos(folder)}
         if not (video := files.get(old.file)):
             raise UserError(f"The file of clip {number} is gone. Fix: pmag assemble")

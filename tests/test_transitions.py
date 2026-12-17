@@ -266,3 +266,16 @@ def test_a_retry_plays_each_file_from_its_start_to_where_the_seek_was():
     assert found.count("trim=start=1.500000") == 1
     assert found.count("trim=start=2.000000") == 1
     assert found.count("trim") == 2
+
+
+def test_a_ramped_shot_shows_the_frames_that_its_speed_adds_up_to(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    keys = [{"at": 0, "value": 1}, {"at": 1, "value": 2}]
+    ramped = {"clip": "c001", "in": 0, "until": 1, "speed": keys}
+    second = {"clip": "c002", "in": 0.5, "until": 2}
+    pmag("build", json.dumps({"clips": [ramped, second]}))
+    shown = middles()
+    assert len(shown) == 60
+    for frame in range(30):
+        numbered = 20 + round(frame + frame**2 / 60)
+        assert shown[frame] == pytest.approx(numbered, abs=2)

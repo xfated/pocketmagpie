@@ -178,3 +178,40 @@ def expression(
         moved = _segment(before, after, span, bounds, variable)
         text = f"if(lt({variable},{times[number] - half_frame:.6f}),{moved},{text})"
     return f"if(lt({variable},{times[0] - half_frame:.6f}),{keys[0].value:.6f},{text})"
+
+
+def _eased_value(ease: Ease, progress: float) -> float:
+    if isinstance(ease, list):
+        return _bezier_y(ease, progress)
+    match ease:
+        case "cubic-in":
+            return progress**3
+        case "cubic-out":
+            return 1 - (1 - progress) ** 3
+        case "cubic-in-out":
+            if progress < 0.5:
+                return 4 * progress**3
+            return 1 - (2 - 2 * progress) ** 3 / 2
+        case _:
+            return progress
+
+
+def value_at(keys: list[Key], at: Seconds) -> float:
+    if at <= keys[0].at:
+        return keys[0].value
+    for before, after in pairwise(keys):
+        if at >= after.at:
+            continue
+        if after.ease == "hold":
+            return before.value
+        progress = (at - before.at) / (after.at - before.at)
+        moved = before.value + (after.value - before.value) * _eased_value(
+            after.ease, progress
+        )
+        if isinstance(after.ease, list):
+            return min(
+                max(before.value, after.value),
+                max(min(before.value, after.value), moved),
+            )
+        return moved
+    return keys[-1].value
