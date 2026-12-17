@@ -179,11 +179,11 @@ Every feature has a command, and Claude and you use the same ones. The app has c
 | Edit commands | Small, precise changes that each create a revision (section 3.4) | The commands (by clicking or typing) |
 | Render | Drafts from proxies, finals from originals, one file per format, hardware encoding, cached per-clip segments | Draft or final, formats, quality |
 
-Clip audio is dropped for now: reels use the song only. The song itself can come from a video's audio track (section 8.5).
+The sound of a reel is its song, with the sound of the shots that have a `sound` level and the sound effects on top (section 3.10). The song itself can come from a video's audio track (section 8.5).
 
 ### 3.2 Settings of the rough cut
 
-These settings drive the assembler (section 3.3). Claude's own edit is an exact list of shots and effects (section 3.10), which the pacing, scores and stars don't limit. They live in the outing's `outing.json`:
+These settings drive the assembler (section 3.3). Claude's own edit is an exact list of shots, effects and sounds (section 3.10), which the pacing, scores and stars don't limit. They live in the outing's `outing.json`:
 
 ```json
 {
@@ -333,6 +333,7 @@ This table is the single source for command names; the editor kit's command refe
 | `pmag save-vibe <outing> <name>` | Keep the pacing, weights, look and fade of an outing as a vibe for every folder |
 | `pmag build <outing> ['<json>'] [--dry-run]` | Make exactly the edit that is given (section 3.4). Without JSON, print the current edit in the same form, in full |
 | `pmag effects [<name>]` | List the effects that `build` can add, or the settings of one |
+| `pmag sounds [--json]` | List your sound effects with their lengths. `pmag sounds add <file> [--name NAME]` checks that ffmpeg reads an audio file as sound (at most 500 MB) and copies it to `~/.pocketmagpie/sounds/`. Names are `[a-z0-9_]`, 1 to 40 long, and never reused |
 | `pmag assemble <outing> [--alternatives 3]` | Build the cut from settings. With `--alternatives`, also the others, to choose from with `edit pick` |
 | `pmag edit <command> <outing> …` | Edit commands (section 3.4) |
 | `pmag review-pack <outing>` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |
@@ -382,6 +383,7 @@ Every button calls the same engine as the terminal commands, and every action is
 
 ```
 ~/.pocketmagpie/config.json            active folder, recent folders, presets, vibe presets, LUT paths
+~/.pocketmagpie/sounds/                your own sound effects (section 3.10), added with `pmag sounds add`
 ~/.pocketmagpie/tool_requests.json     the tools that Claude missed, for all folders (MVP)
 ~/.pocketmagpie/editor/                installed editor kit; where editor sessions run (section 4.4)
 ~/Movies/Trip-2027/                   the active folder, laid out however you like; never changed
@@ -493,6 +495,17 @@ Effects are part of the edit that `pmag build` takes:
 - `from` and `to` are times in the reel, as `until`: left out, its start and end. `build` without `clips` or without `effects` keeps the ones that there are, and `[]` removes the effects.
 - Every other command keeps the effects, at the same times, so they don't move with a shot. One that starts after the end of a shortened reel is left out of the video, with a warning. The edit that `pmag build` prints caps `to` at the end of the reel and leaves out an effect that starts after it, so building it again can change a cut-short effect.
 - An effect is added to each shot under it while that shot is made, so nothing is encoded twice, and only those shots are made again when it changes.
+
+**Sound.** A reel has its song, and two things can be added to it. Both are part of the edit, so every revision keeps them.
+
+```json
+{"clips": [{"clip": "c002", "in": 0.5, "until": 3.75, "sound": -12}],
+ "sounds": [{"sound": "whoosh", "at": "4b", "volume": -6, "fade_in": 0, "fade_out": 0.2, "length": null}]}
+```
+
+- A shot's `sound` is the level in dB of the clip's own sound, mixed under the song for exactly the shot's time, from the same part of the clip and at the speed the picture plays. Left out, the shot is muted. A clip without sound stays silent, with a warning. A draft reads this sound from the original file, not the proxy, so the originals must be available for any draft of a shot that has `sound`. Changing the speed keeps the pitch (`atempo`), and the sound is put back to the time of its picture, to within 10 ms down to half speed and about 20 ms at the slowest speeds. A shot that is swapped keeps its `sound` level.
+- A sound effect comes from `pmag sounds`. `at` is a time in the reel, `volume` is in dB (default 0), `fade_in` and `fade_out` are in seconds, and `length` plays only that much of it (default: all of it). `build` without `sounds` keeps the ones that there are, and `[]` removes them. Every other command keeps them at the same reel times. One that runs past the end of the reel is cut there, and one that starts after it is left out, with a warning. `pmag status` and the edit that `pmag build` prints show them.
+- The song's fade-out is only for the song. In the final, the loudness of section 8.8 is set on the whole mix.
 
 **Text** is the first new effect. Its settings are the words, font, size, colour, position and angle, a curve, a shadow or outline, when each piece appears and leaves, and how it moves, fades, scales or blurs. A piece is a line, a word or a letter. **Presets** are named sets of these settings, such as words that rise one by one. Claude can start from one and change any value in it.
 
@@ -837,7 +850,7 @@ Next to `shots`, `shots.json` has the subjects of each second of each file, beca
 }
 ```
 
-The outing isn't named, so that renaming it leaves its revisions alone. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why`, `pinned`, `subject`, `crops` and `gamma` (section 8.7) are written for each clip, and the effects with their settings and times (section 3.10). A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `grade`, `note` and `formats` come with the tasks that use them.
+The outing isn't named, so that renaming it leaves its revisions alone. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why`, `pinned`, `subject`, `crops`, `gamma` (section 8.7) and `sound` (a level in dB, or `null`) are written for each clip, and the effects with their settings and times, and the sounds (section 3.10). A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `grade`, `note` and `formats` come with the tasks that use them.
 
 Times follow section 8.3. Crops are fractions of the source frame. `crops` has only yours; the rest follows from `subject` when the reel is rendered. `null` means automatic.
 
@@ -932,14 +945,15 @@ For HEVC 10-bit, replace the last two lines:
 | Source | Proxies | Originals |
 | Size | Each format at long edge 1280 px | Each format's preset size |
 | Video | H.264 hardware, preset bitrate | From the preset (bitrate or quality fields) |
-| Audio | Song only, AAC 256 kbps | Song only, AAC 256 kbps, loudness normalised to −14 LUFS |
+| Audio | Song, sounds of clips and sound effects (section 3.10), AAC 256 kbps | The same, AAC 256 kbps, loudness normalised to −14 LUFS |
 | Saved to | `.pocketmagpie/renders/` | `<active>/Exports/` |
 | Needs approval for Claude | No | Yes |
 
 - **Strategy:** render each clip as its own segment (cached by a hash of its inputs), then join the segments with the song in one final pass. A change to one clip re-renders only that segment.
 - **Joining:** segments have no B-frames, so joining them keeps every frame and even times, without encoding again. A segment's length is counted from the start of the reel, so rounding never adds up.
 - **Names:** `<outing>-<format>-r<revision>-<hash>.mp4`, with `-draft` for drafts. The hash covers everything in the video, so rendering the same reel again does nothing and no file in `Exports/` is ever replaced.
-- **Loudness** is one volume change for the whole song, so its dynamics stay, with a limiter at −1.5 dB for the peaks. Drafts keep the song's own loudness.
+- **Mix:** the song, then the sound of each shot that has some (cut from the original at the shot's in and out, at the shot's speed) and each sound effect, are summed with `amix` without changing their levels, in stereo. The mix is padded or cut to the length of the song's part, whatever the order of the sources. After the sum come a fade-out of 50 ms at its end and a limiter at −1.5 dB, so that voices that add up never clip, in drafts too. A reel with only a song has neither. Each is a stage in `pocketmagpie/sound/mix.py`, and each source of sound (song, shots, effects) is one function that is listed there. The limiter has `latency=1`, because otherwise it delays the whole mix by 5 ms. Drafts and finals read the clips' sound from the originals, because proxies have none. The fingerprint of a render includes the clips' levels and the hash of each sound that is used. For a cut without sound, the inputs of the step and its approvals are the same as before, and so are the names of drafts. The names of finals change once, because the limiter no longer delays the song by 5 ms.
+- **Loudness** is one volume change for the whole mix, so its dynamics stay, with a limiter at −1.5 dB for the peaks. Drafts keep the mix's own loudness.
 - Settings come from the revision, so every revision can be rendered again as it was. Changing any setting makes the cut stale.
 - **Measured (December 2026):** 18.7 s of six 4K HDR iPhone shots took 5 s for the draft and 20 s for the final. Both had 561 of 561 frames, and the final measured −14.1 LUFS.
 - **HEVC 10-bit output** uses `hevc_videotoolbox` with the main10 profile, 10-bit pixel format and the `hvc1` tag, so QuickTime and Apple devices play it.

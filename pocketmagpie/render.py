@@ -9,7 +9,14 @@ from itertools import accumulate, pairwise
 from pathlib import Path
 
 from pocketmagpie import colour, effects
-from pocketmagpie.assemble import TOLERANCE, Clip, Revision, load_revision, slowest
+from pocketmagpie.assemble import (
+    TOLERANCE,
+    Clip,
+    Revision,
+    begin,
+    load_revision,
+    slowest,
+)
 from pocketmagpie.framing import Box, view
 from pocketmagpie.machines import job, use_approval
 from pocketmagpie.outings import Look, Outing, outing_folder
@@ -17,6 +24,8 @@ from pocketmagpie.presets import Format, check_formats, decoder, h264, presets
 from pocketmagpie.proxies import clips, proxy_path, ready_proxy
 from pocketmagpie.scan import File, original
 from pocketmagpie.song import load_song, song_path
+from pocketmagpie.sound import mix
+from pocketmagpie.sound.library import used_hashes
 from pocketmagpie.state import (
     Folder,
     State,
@@ -42,8 +51,9 @@ def render_step(folder: Folder, outing: Outing, *, final: bool) -> Step:
         cut, song = load_revision(folder, outing), song_path(folder, outing)
         found = presets(folder)
         return {
-            "revision": fingerprint(cut.model_dump()),
+            "revision": fingerprint(cut.fingerprinted()),
             "audio/song.flac": file_hash(song) if song.exists() else "missing",
+            **used_hashes(cut.sounds),
             "presets": fingerprint(found.model_dump(exclude={"proxy"})),
             # How the clips are converted, and a change of the clips themselves.
             "clips": fingerprint(
@@ -213,20 +223,29 @@ def _render(
     ends = accumulate((clip.length for clip in cut.clips), initial=0.0)
     counts = [round(b * style.fps) - round(a * style.fps) for a, b in pairwise(ends)]
     cache = folder.state / "cache/effects"
-    reel = sum(counts)
+    total_frames = sum(counts)
     for number, use in enumerate(cut.effects, 1):
-        if round(use.from_ * style.fps) >= reel:
+        if round(use.from_ * style.fps) >= total_frames:
             warnings.append(
                 f"Effect {number}, {use.effect} is left out: it starts after the reel "
                 "ends."
             )
-        elif round(use.to * style.fps) > reel:
+        elif round(use.to * style.fps) > total_frames:
             warnings.append(
-                f"Effect {number}, {use.effect} is cut short at {reel / style.fps:.2f} s."
+                f"Effect {number}, {use.effect} is cut short at {total_frames / style.fps:.2f} s."
             )
     segments = []
-    before = accumulate(counts[:-1], initial=0)
-    for clip, frames, done in zip(cut.clips, counts, before, strict=True):
+    before = list(accumulate(counts[:-1], initial=0))
+    spans = [
+        (done / style.fps, (done + frames) / style.fps)
+        for done, frames in zip(before, counts, strict=True)
+    ]
+    length = sum(counts) / style.fps
+    reel = mix.Reel(folder, song, files, spans, length)
+    voices = mix.voices(cut, reel, warnings)
+    for clip, frames, done, (first, end) in zip(
+        cut.clips, counts, before, spans, strict=True
+    ):
         file = files[clip.file]
         assert file.video
         # The format can have been chosen after the cut.
@@ -236,7 +255,6 @@ def _render(
                 f"of {name}, so some are shown twice."
             )
         crop = clip.crops.get(name)
-        first, end = done / style.fps, (done + frames) / style.fps
         half = 0.5 / style.fps
         under = [
             effects.filters(
@@ -266,18 +284,19 @@ def _render(
         ]
         segments.append(_segment(folder, clip, file, options, final=final))
 
-    length = sum(counts) / style.fps
-    fade = min(cut.settings.song.fade_out, length)
-    sound = f"afade=t=out:st={length - fade:.6f}:d={fade:.6f}"
     audio = presets(folder).audio
-    part: list[str | Path] = ["-ss", f"{start:.6f}", "-t", f"{length:.6f}", "-i", song]
-    if final:
-        sound += f",{_loudness(part, sound, audio.loudness_lufs)}"
+    loudness_filter = mix.loudness(voices, length, audio.loudness_lufs) if final else ""
     options = [
-        *("-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-af", sound),
+        *("-map", "0:v:0", "-map", voices.output(1), "-c:v", "copy"),
+        *voices.filters(length, 1, loudness_filter),
         *("-c:a", "aac", "-b:a", f"{audio.bitrate_kbps}k", "-movflags", "+faststart"),
     ]
-    sources = [file_hash(song), *(segment.name for segment in segments)]
+    song_voice, *other_voices = voices.each
+    sources = [
+        song_voice.hash,
+        *(segment.name for segment in segments),
+        *(voice.hash for voice in other_voices),
+    ]
     made = fingerprint([*sources, *map(str, options), start])
     place = _place(folder, final)
     kind = "" if final else "-draft"
@@ -292,7 +311,7 @@ def _render(
         try:
             run_tool(
                 "ffmpeg",
-                *part,
+                *voices.inputs,
                 *options,
                 join=segments,
                 output=output,
@@ -392,11 +411,9 @@ def _segment(
     source = original(folder, file) if final else ready_proxy(folder, file)
     if final:
         colour.check_lut(folder, file)
-    # Early enough to find a frame, even when the clip has only a few per second.
-    begin = max(0, min(clip.in_, file.video.duration - 1.5 / file.video.fps))
     # ffmpeg counts from the start of the file, which can be before the video's. With
     # fewer decimals, the cut can start one frame late.
-    start = f"{begin + (file.video.start if final else 0):.6f}"
+    start = f"{begin(clip, file.video) + (file.video.start if final else 0):.6f}"
     content = file.id if final else source.name  # Originals can be renamed.
     made = fingerprint([content, start, options]).removeprefix("b2:")
     output = folder.state / "cache/segments" / f"{made[:24]}.mp4"
@@ -420,19 +437,3 @@ def _segment(
             late = f":start_time=0,trim=start={slowed:.6f},setpts=PTS-STARTPTS,"
             make("-i", source, *(o.replace(":start_time=0,", late, 1) for o in options))
     return output
-
-
-def _loudness(part: list[str | Path], sound: str, wanted: float) -> str:
-    """Filters that bring the song to this loudness without changing its dynamics."""
-    meter = "ebur128=metadata=1,ametadata=print:key=lavfi.r128.I:file=-"
-    gain, louder = 0.0, "volume=0dB"
-    for _ in range(4):  # The limiter takes some of the gain back, so measure again.
-        filters = f"{sound},{louder},{meter}"
-        printed = run_tool("ffmpeg", *part, "-af", filters, "-f", "null")
-        missing = wanted - float(printed.decode().rsplit("=", 1)[-1])
-        if abs(missing) < 0.2 or missing > 50:  # Silence can't be made louder.
-            break
-        gain += missing
-        # The limiter keeps peaks under the level where players distort them.
-        louder = f"volume={gain:.2f}dB,alimiter=limit=-1.5dB:level=disabled"
-    return louder

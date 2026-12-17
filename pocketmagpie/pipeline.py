@@ -56,6 +56,7 @@ class Status(State):
     jobs: list[Job]
     next: str | None
     clips_without_notes: int | None
+    sounds: dict[str, list[str]]
 
 
 def scan(folder: Folder) -> ScanResult:
@@ -192,9 +193,19 @@ def current_cut(folder: Folder, outing: Outing) -> tuple[Revision, str] | None:
     with suppress(UserError):
         cut = load_revision(folder, outing)
         now = render_step(folder, outing, final=True).inputs()
-        if now["revision"] == fingerprint(cut.model_dump()):
+        if now["revision"] == fingerprint(cut.fingerprinted()):
             return cut, fingerprint(now)
     return None
+
+
+def _sound_lines(folder: Folder, outing: Outing) -> list[str]:
+    with suppress(UserError):
+        cut = load_revision(folder, outing)
+        own = [
+            f"clip {c.slot}: {c.sound:g} dB" for c in cut.clips if c.sound is not None
+        ]
+        return own + [f"{use.sound} at {use.at:g} s" for use in cut.sounds]
+    return []
 
 
 def status(folder: Folder) -> Status:
@@ -202,6 +213,7 @@ def status(folder: Folder) -> Status:
     steps["outings"] = outings_step(folder).status(needs={"scan": steps["scan"]})
     commands = {f"pmag {name}": step for name, step in steps.items()}
     outings = {}
+    sounds: dict[str, list[str]] = {}
     asked = approvals(folder)
     requests = [each for each in asked if each.state == "pending"]
     useful = [each for each in asked if each.state == "approved"]
@@ -219,6 +231,8 @@ def status(folder: Folder) -> Status:
             if mine and (cut := current_cut(folder, outing)):
                 useful += [each for each in mine if each.inputs == cut[1]]
             outings[outing.id] = {name: found[name] for name in NEEDS}
+            if lines := _sound_lines(folder, outing):
+                sounds[outing.id] = lines
             for name, state in outings[outing.id].items():
                 new_song = name == "song" and state.status == "missing"
                 file = " <file>" if new_song else ""
@@ -241,6 +255,7 @@ def status(folder: Folder) -> Status:
         jobs=jobs,
         next=next(waiting, None),
         clips_without_notes=without_notes,
+        sounds=sounds,
     )
 
 

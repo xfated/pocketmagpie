@@ -106,7 +106,7 @@ Cut the reel: choose a shot for each part of the song.
 
 ### pmag build
 
-Make exactly the edit that is given. Without one, print the current edit.
+Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`.
 
 - `<outing>` (str, required)
 - `<edit>` (str): The whole edit.
@@ -270,6 +270,26 @@ Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused.
 
 - `<file>` (path, required): A 3D .cube file. It is only read.
 - `--kind` (Kind, required): look goes on normal colour. conversion turns log into it.
+- `--name` (str): Letters, digits and _. The file's name, if left out.
+- `--json` (bool): Print a short JSON result.
+
+### pmag sounds
+
+Your own sound effects, to put in an edit with `pmag build`.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag sounds list
+
+List your sound effects with their lengths.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag sounds add
+
+Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused.
+
+- `<file>` (path, required): An audio file. It is only read.
 - `--name` (str): Letters, digits and _. The file's name, if left out.
 - `--json` (bool): Print a short JSON result.
 

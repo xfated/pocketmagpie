@@ -19,6 +19,7 @@ from pocketmagpie.state import (
     folder_settings,
     refuse_links,
     replace_file,
+    tilde,
 )
 from pocketmagpie.tools import ToolError, run_tool
 
@@ -234,10 +235,6 @@ def _all_looks() -> list[str]:
     return [row["name"] for row in list_luts() if row["kind"] == "look"]
 
 
-def _tilde(path: Path) -> str:
-    return f"~/{path.relative_to(Path.home())}"
-
-
 def list_luts() -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = [
         {"kind": "look", "name": name, "origin": "built in", "file": None}
@@ -246,7 +243,7 @@ def list_luts() -> list[dict[str, Any]]:
     for kind in ("look", "conversion"):
         folder = _own("*", kind).parent
         rows += [
-            {"kind": kind, "name": path.stem, "origin": "own", "file": _tilde(path)}
+            {"kind": kind, "name": path.stem, "origin": "own", "file": tilde(path)}
             for path in sorted(folder.glob("*.cube"))
         ]
     rows += [
@@ -254,7 +251,7 @@ def list_luts() -> list[dict[str, Any]]:
             "kind": "conversion",
             "name": name,
             "origin": "DJI",
-            "file": _tilde(_dji(file)),
+            "file": tilde(_dji(file)),
         }
         for name, file in LUTS.items()
     ]

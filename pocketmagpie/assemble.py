@@ -24,6 +24,7 @@ from pocketmagpie.presets import presets
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
+from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
 
 HISTORY = "history.jsonl"
@@ -48,6 +49,7 @@ class Clip(State):
     subject: Box | None = None
     crops: dict[str, Crop] = Field(default_factory=dict)
     gamma: Gamma | None = None
+    sound: Decibels | None = None
 
     @property
     def length(self) -> float:
@@ -79,6 +81,23 @@ class Revision(Head):
     settings: OutingSettings
     clips: list[Clip]
     effects: list[Use] = Field(default_factory=list)
+    sounds: list[Placed] = Field(default_factory=list)
+
+    def fingerprinted(self) -> dict[str, Any]:
+        """What the fingerprint of a cut is made of. A revision without sound has the
+        same one as before sound existed."""
+        found = self.model_dump()
+        if not found["sounds"]:
+            del found["sounds"]
+        for clip in found["clips"]:
+            if clip["sound"] is None:
+                del clip["sound"]
+        return found
+
+
+def begin(clip: Clip, video: Video) -> float:
+    # Early enough to find a frame, even when the clip has only a few per second.
+    return max(0, min(clip.in_, video.duration - 1.5 / video.fps))
 
 
 def _edits(folder: Folder, outing: Outing) -> Path:
@@ -168,6 +187,7 @@ def add_revision(
     alternative: Letter = "a",
     current: bool = True,
     effects: list[Use] | None = None,
+    sounds: list[Placed] | None = None,
 ) -> Revision:
     settings = outing_settings(folder, outing)
     clips = [clip.model_copy(update={"slot": n}) for n, clip in enumerate(clips, 1)]
@@ -182,7 +202,10 @@ def add_revision(
             )
     if effects is None:
         effects = old.effects if old else []
-    if old and (old.clips, old.settings, old.effects) == (clips, settings, effects):
+    if sounds is None:
+        sounds = old.sounds if old else []
+    same = (old.clips, old.settings, old.effects, old.sounds) if old else None
+    if old and same == (clips, settings, effects, sounds):
         return old
     alternative = old.alternative if old else alternative
     new = Revision(
@@ -194,6 +217,7 @@ def add_revision(
         settings=settings,
         clips=clips,
         effects=effects,
+        sounds=sounds,
     )
     note_edit(folder, outing, new, command)
     new.save(revision_path(folder, outing, new))

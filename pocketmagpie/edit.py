@@ -4,7 +4,7 @@ from collections.abc import Callable
 from itertools import accumulate, pairwise
 from pathlib import Path
 from statistics import median
-from typing import Any
+from typing import Any, Self
 
 from pydantic import Field, ValidationError, field_validator
 
@@ -45,6 +45,8 @@ from pocketmagpie.song import (
     load_song,
     song_step,
 )
+from pocketmagpie.sound import LOUDEST_DECIBELS, QUIETEST_DECIBELS, Decibels, Placed
+from pocketmagpie.sound.library import check_sound
 from pocketmagpie.state import Folder, Seconds, State, UserError, locked
 
 LONGEST_TIME_SECONDS = 86400  # Must match `le=86400` of `Time` in song.py.
@@ -57,6 +59,24 @@ class Part(State):
     speed: float = Field(default=1, gt=0, strict=True)
     why: str = ""
     crops: dict[str, Crop] = Field(default_factory=dict)
+    sound: Decibels | None = Field(
+        default=None,
+        ge=QUIETEST_DECIBELS,
+        le=LOUDEST_DECIBELS,
+        strict=True,
+        description="The level in dB of the shot's own sound. Left out: no sound.",
+    )
+
+
+class Heard(Placed):
+    at: Time
+
+    @classmethod
+    def from_placed(cls, use: Placed) -> Self:
+        return cls(**dict(use))
+
+    def to_placed(self) -> Placed:
+        return Placed(**{name: getattr(self, name) for name in Placed.model_fields})
 
 
 class Added(State):
@@ -79,6 +99,7 @@ class Plan(State):
     song_start: float | None = Field(default=None, ge=0, strict=True)
     clips: list[Any] | None = Field(default=None, min_length=1)
     effects: list[Any] | None = None
+    sounds: list[Any] | None = None
 
 
 class Built(State):
@@ -87,6 +108,7 @@ class Built(State):
     clips: int
     length: float
     effects: int
+    sounds: int
     cuts: list[Seconds]
     bars: list[int]
 
@@ -113,6 +135,7 @@ def show(folder: Folder, outing: Outing) -> dict[str, Any]:
                     "speed": clip.speed,
                     "why": clip.why,
                     "crops": clip.crops,
+                    "sound": clip.sound,
                 }
             )
         )
@@ -130,9 +153,14 @@ def show(folder: Folder, outing: Outing) -> dict[str, Any]:
         added.append(
             Added.model_validate(facts).model_dump(exclude_defaults=True, context=beats)
         )
-    return Plan(song_start=start, clips=given, effects=added or None).model_dump(
-        exclude_none=True
+    heard = [
+        Heard.from_placed(use).model_dump(exclude_defaults=True, context=beats)
+        for use in cut.sounds
+    ]
+    plan = Plan(
+        song_start=start, clips=given, effects=added or None, sounds=heard or None
     )
+    return plan.model_dump(exclude_none=True)
 
 
 def build(folder: Folder, outing: Outing, text: str, dry_run: bool) -> Built:
@@ -156,6 +184,7 @@ def build(folder: Folder, outing: Outing, text: str, dry_run: bool) -> Built:
         length = cuts[-1] if cuts else 0
         end = length if not problems else LONGEST_TIME_SECONDS
         added = None if plan.effects is None else _effects(plan, end, beats, problems)
+        placed = None if plan.sounds is None else _sounds(plan, beats, problems)
         if problems:
             raise UserError("; ".join(problems))
         if length < 1:
@@ -177,6 +206,7 @@ def build(folder: Folder, outing: Outing, text: str, dry_run: bool) -> Built:
             clips=len(clips),
             length=length,
             effects=len(added if added is not None else old.effects if old else []),
+            sounds=len(placed if placed is not None else old.sounds if old else []),
             cuts=cuts,
             bars=bars,
         )
@@ -188,7 +218,9 @@ def build(folder: Folder, outing: Outing, text: str, dry_run: bool) -> Built:
         change_settings(folder, outing, changes)
 
         def work() -> tuple[Revision, list[Path]]:
-            new = add_revision(folder, outing, old, "build", clips, effects=added)
+            new = add_revision(
+                folder, outing, old, "build", clips, effects=added, sounds=placed
+            )
             head = step.stamps.parent / "edits/head.json"
             return new, [head, revision_path(folder, outing, new)]
 
@@ -253,6 +285,21 @@ def _effects(
     return found
 
 
+def _sounds(plan: Plan, beats: Beats, problems: list[str]) -> list[Placed]:
+    found = []
+    for number, given in enumerate(plan.sounds or [], 1):
+        label = f"sound {number}"
+        try:
+            each = Heard.model_validate(given, context=beats)
+            check_sound(each.sound)
+            found.append(each.to_placed())
+        except ValidationError as error:
+            problems += _wrong(error, [label])
+        except UserError as error:
+            problems.append(f"{label}: {error}")
+    return found
+
+
 def _clips(
     folder: Folder, outing: Outing, plan: Plan, beats: Beats, problems: list[str]
 ) -> tuple[list[Clip], list[float]]:
@@ -308,6 +355,7 @@ def _clips(
                         why=part.why,
                         pinned=True,
                         crops=part.crops,
+                        sound=part.sound,
                     )
                 )
         cuts.append(cut)
