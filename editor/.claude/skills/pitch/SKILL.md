@@ -7,7 +7,7 @@ description: Two or three ideas for the video that really differ, honest about t
 
 ## Read first
 
-- The brief, and the taste skill.
+- The brief the user confirmed (brief), the craft skill and the taste skill.
 - The clip notes (study-clips).
 - The song: `pmag song --json` gives its `duration`, `bars` and the energy `bands` of each bar.
 - What the tools can do: `pmag effects --json`, `pmag transitions --json`,
@@ -15,15 +15,28 @@ description: Two or three ideas for the video that really differ, honest about t
 
 ## Each pitch
 
-- One line: the idea.
-- How it opens and how it ends.
-- Which clips carry it, and why those.
+- One line: the idea, and its mode (craft).
+- How it opens and how it ends, and which clips carry it.
+- Which parts follow the reference, if there is one.
 - Pacing, and where it changes with the song.
 - The look, transitions and effects, by their names in the tools.
 - Length and formats.
 - Anything it needs that no tool does yet.
+- A storyboard: one line per shot, in order.
 
-Keep a pitch to a short paragraph and a few bullets.
+Keep the idea to a short paragraph and a few bullets.
+
+## The storyboard
+
+| # | Clip and time | What we see | Why | Until |
+| -- | -- | -- | -- | -- |
+| 1 | c012 3.0–5.5 s | Sam's face as the lights go down | The hook: someone waiting | 4b |
+
+- Use moments from the notes, with their times, so the user can picture each shot.
+- Leave out clips that don't serve the idea. One clip may give several shots, anywhere.
+- When the user wants to see a shot, `pmag frames <clip> --start <s> --end <s> --count 4`
+  gives a sheet. Ask before making many: each one costs tokens.
+- A storyboard sheet with one still per shot is not a tool yet.
 
 ## Rules
 
@@ -33,4 +46,4 @@ Keep a pitch to a short paragraph and a few bullets.
   piece, or too little footage for the length.
 - Offer only what the tools do now. Mark the rest as a new tool, and record it with
   `pmag request-tool` only once the user picks that pitch.
-- Build nothing until the user chooses.
+- The user can choose one, mix parts of two, or send them back. Build nothing until then.

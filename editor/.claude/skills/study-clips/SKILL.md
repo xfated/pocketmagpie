@@ -9,13 +9,19 @@ Looking costs tokens, so look once and keep what you saw as a note.
 
 ## The order
 
+Start with the brief's list of what to look for (brief). Look for those moments, not for
+everything.
+
 1. `pmag notes list --json`. Plan from the notes that exist. Don't look at those clips again
    unless you are choosing a moment in one.
 2. `pmag contact-sheet --top 20` shows the best moments of every clip on one sheet. It is the
    cheapest first look.
 3. For a clip without a note, `pmag frames <clip> --json`, read the sheet, then
    `pmag notes set <clip> "<note>"`.
-4. Before you use a moment, look closer: `pmag frames <clip> --start <s> --end <s> --count 8`
+4. A long clip can hold several scenes. Read it in parts, such as
+   `pmag frames <clip> --start 0 --end 60 --count 12`, then the next part, and note where the
+   scene changes.
+5. Before you use a moment, look closer: `pmag frames <clip> --start <s> --end <s> --count 8`
    over two or three seconds.
 
 ## What a note says
@@ -26,7 +32,10 @@ One paragraph, at most 1,500 characters:
 - Light and colour: time of day, too dark or too bright, flat grey footage that needs a
   conversion.
 - The camera: still, handheld, panning, from a vehicle. Say how sure you are.
-- The good moments, with their times, and the parts to avoid, with why.
+- The moments that fit the brief, each with its time and a few tags, such as
+  `41-45 s [laughing, toast, Sam]: everyone turns to Sam as he raises a glass`. Name people
+  only as the user named them.
+- The parts to avoid, with why.
 - Speech or sound worth keeping.
 
 No place, landmark, street or sign that tells where it is, even when you can read it.
@@ -38,4 +47,7 @@ No place, landmark, street or sign that tells where it is, even when you can rea
   `light`, `black` and `white`. Low steadiness can come from things passing close to the
   camera, not from shake. Check on a close sheet before you drop a clip for it.
 - `pmag shots --json` gives each moment a `total` score. A low score is a hint, not a
-  verdict.
+  verdict. It scores sharpness and steadiness, not expression: a blurry laugh can be the
+  best shot of the party.
+- Laughter, cheering and loudness can't be found yet. Look for their signs in faces and
+  bodies.

@@ -1,0 +1,82 @@
+---
+name: craft
+description: How a skilled director and editor thinks about story, shots, cutting, pacing, look, text and sound, and the three modes. Use when pitching, building and judging a draft.
+---
+
+# Craft
+
+These are ways to think, not rules. Every choice comes from the brief, the reference, the
+footage and the user's comments, and the pitch says why.
+
+## Story
+
+- **A hook.** The first moments decide whether anyone keeps watching. Open on the
+  strongest image or the most curious one, not on the first clip filmed.
+- **A shape.** Build, peak and land. Even 15 seconds has a beginning, a high point and an
+  end that feels chosen.
+- **About people.** A reel about a party is about the people at it. Faces and reactions
+  carry more than places and things.
+- **Setup and payoff.** Show a thing early and pay it off later: the cake, then the candles
+  blown out.
+- **Leave out.** Use only clips that serve the idea. A clip can give several moments, in any
+  order.
+
+## Shots
+
+- Change the size of shot between neighbours: wide, medium, close, detail. Two shots of the
+  same size and subject in a row feel like a jump.
+- A reaction shot after an action shot doubles it: the toast, then the faces.
+- Motion inside the frame leads the eye. Cut from movement to movement in the same direction,
+  or stop it on purpose.
+
+## Cutting
+
+- **Cut on action.** Cut in the middle of a movement, and the cut hides.
+- **Match cuts.** Join two shots by shape, colour or movement.
+- **J and L cuts.** Let a clip's sound start before its picture, or run on after it.
+- **On the beat and against it.** Cuts on the beat feel tight. A cut held across a bar
+  makes the next one land harder.
+- **Let it breathe.** The best moment deserves a longer shot than the ones around it.
+
+## Pacing
+
+- Contrast makes pace. Fast parts feel fast only next to slow ones.
+- Follow the energy of the song (`pmag song --json` gives `bands` per bar). Speed up into
+  a peak, and give the drop or the quiet part room.
+- Speed, freeze and reverse are for a reason, not for decoration.
+
+## Look
+
+- One grade for the reel first, so clips feel like one place and one day (grade).
+- A change of look marks a change of part, such as night after day, or the past.
+- Ask what each effect does for the idea. One that does nothing makes the reel look
+  cheaper.
+
+## Text and sound
+
+- Text says what the pictures can't: a name, a date, a line someone said. Keep it short and
+  on screen long enough to read.
+- Real sound, such as laughter, a cheer or a line of speech, often beats any effect. Lower
+  the song under it.
+- A sound effect should sell a cut or a movement, not fill space.
+
+## The modes
+
+The brief or the reference picks one, and a pitch can say why another would work better.
+The table shows how each mode usually leans, not what it must do.
+
+| | Cinematic | Creative reel | Simple and clean |
+| -- | -- | -- | -- |
+| Story | A clear arc, a slow open, a held ending | A hook and a run of peaks | Moments in order |
+| Pacing | Long shots, few fast parts | Fast, with sudden slow parts | Even, on the bars |
+| Cuts | Match cuts, J and L cuts, mixes | On the beat, moves, flashes | Mostly cuts |
+| Look | A strong, even grade, wide formats | Bold, can change by part | Natural, matched |
+| Text | Few words, a title | Words on beats | Names or none |
+
+Simple is a real choice, not a lesser one. Pick it when the moments are strong on their
+own.
+
+## From a reference
+
+Say which parts of an idea follow the reference, such as its pacing or its look, and which
+don't. Match it with the tools and their settings. Never copy its footage, music or text.
