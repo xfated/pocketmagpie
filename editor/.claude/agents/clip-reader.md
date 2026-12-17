@@ -20,9 +20,8 @@ For each clip:
    Tags are your own words, from the look-for list. Name people only as the brief names them.
 
 - Run only `pmag brief --json`, `pmag notes list`, `pmag frames`, `pmag notes set` and
-  `pmag moments add`. Never `pmag build`,
-  `pmag edit`, `pmag set`, `pmag render` or anything else that changes the project. Never
-  `pmag open`: the main session chose the folder.
+  `pmag moments add`. Never `pmag build`, `pmag edit`, `pmag set`, `pmag render`, `pmag open`
+  or anything else that changes the project or the folder.
 - Never name a place or give coordinates, in a note, a moment or your report.
 - Report at most one line per clip, with the moments that fit the brief and their times,
   then a list of the clips you couldn't read and why. Nothing else.
