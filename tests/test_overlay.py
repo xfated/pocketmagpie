@@ -9,9 +9,10 @@ import pytest
 from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import effects
+from pocketmagpie import effects, render
 from pocketmagpie.cli import app
 from pocketmagpie.library import hash_of
+from pocketmagpie.pictures import pictures
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_step
 from pocketmagpie.state import UserError, open_folder
@@ -96,7 +97,7 @@ def test_a_picture_is_added_only_when_it_is_one_still_picture(home, tmp_path):
     assert "is not a file" in add("/dev/null").stderr
     moving = tmp_path / "moving.png"
     ffmpeg("-f", "lavfi", "-i", "color=red:s=16x16:r=10:d=1", "-f", "apng", moving)
-    assert "can't be read as one still picture" in add(moving).stderr
+    assert "animated PNG" in add(moving).stderr
     wide = solid(tmp_path / "wide.png", size="8194x2")
     assert "too large" in add(wide).stderr
     good = solid(tmp_path / "My Logo.png", size="32x16")
@@ -116,6 +117,24 @@ def test_a_picture_is_added_only_when_it_is_one_still_picture(home, tmp_path):
         ("some-thing", 16, 16),
     ]
     assert CliRunner().invoke(app, ["pictures", "list"]).stdout.startswith("my_logo")
+
+
+def test_a_hand_placed_bad_picture_is_refused_with_a_fix(home):
+    folder = home / ".pocketmagpie/pictures"
+    folder.mkdir(parents=True)
+    (folder / "bad.png").write_text("not a picture")
+    with pytest.raises(UserError, match="Fix: use a PNG"):
+        pictures.check("bad")
+
+
+def test_a_linked_pocketmagpie_folder_is_refused_with_a_fix(home, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    home.mkdir()
+    (home / ".pocketmagpie").symlink_to(elsewhere)
+    result = add(solid(tmp_path / "red.png"), "--name", "logo")
+    assert result.exit_code != 0
+    assert "Fix: remove the link" in result.stderr
 
 
 def test_an_unknown_picture_is_refused_with_a_fix(folder, home, monkeypatch):
@@ -167,6 +186,26 @@ def test_a_picture_is_over_the_video_only_at_the_effects_time(
         pytest.approx(360, abs=4),
         pytest.approx(360, abs=4),
     )
+
+
+def test_an_effect_half_a_frame_before_a_cut_is_on_the_last_frame_before_it(
+    folder, monkeypatch, tmp_path
+):
+    solid(tmp_path / "red.png")
+    add(tmp_path / "red.png", "--name", "logo")
+    build(folder, monkeypatch, overlay(width=1))
+    load = render.load_revision
+
+    def tied(folder):
+        cut = load(folder)
+        [use] = cut.effects
+        moved = use.model_copy(update={"from_": 14.5 / 30})
+        return cut.model_copy(update={"effects": [moved]})
+
+    monkeypatch.setattr(render, "load_revision", tied)
+    shown = frames()
+    red = [shown[n][CENTRE][0] > 200 and shown[n][CENTRE][1] < 60 for n in (13, 14, 15)]
+    assert red == [False, True, True]
 
 
 def test_a_picture_keeps_its_own_shape(folder, monkeypatch, tmp_path):

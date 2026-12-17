@@ -108,8 +108,16 @@ def _frame_at(seconds: Seconds, fps: float) -> int:
     return math.ceil(seconds * fps - 0.5 - FLOAT_NOISE)
 
 
+def frames_between(start: Seconds, end: Seconds, fps: float) -> range:
+    return range(_frame_at(start, fps), _frame_at(end, fps))
+
+
 def covered_frames(on: Canvas) -> range:
-    return range(_frame_at(on.start, on.fps), _frame_at(on.end, on.fps))
+    return frames_between(on.start, on.end, on.fps)
+
+
+def touches(on: Canvas) -> bool:
+    return bool(_shown_frames(on))
 
 
 def _enabled_on(frames: range, fps: float) -> str:
@@ -132,9 +140,6 @@ def fade(
         f":color={colour.replace('#', '0x')}"
         f":{_enabled_on(covered_frames(on), on.fps)}"
     )
-
-
-FINE_TIME_BASE = "settb=AVTB"
 
 
 def _cached_copy(name: str, cache: Path) -> Path:

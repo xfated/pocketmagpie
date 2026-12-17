@@ -212,12 +212,13 @@ def _render(
     cache = folder.state / "cache/effects"
     total_frames = sum(counts)
     for number, use in enumerate(cut.effects, 1):
-        if round(use.from_ * style.fps) >= total_frames:
+        covered = effects.frames_between(use.from_, use.to, style.fps)
+        if covered.start >= total_frames:
             warnings.append(
                 f"Effect {number}, {use.effect} is left out: it starts after the reel "
                 "ends."
             )
-        elif round(use.to * style.fps) > total_frames:
+        elif covered.stop > total_frames:
             warnings.append(
                 f"Effect {number}, {use.effect} is cut short at {total_frames / style.fps:.2f} s."
             )
@@ -242,16 +243,19 @@ def _render(
                 f"of {name}, so some are shown twice."
             )
         crop = clip.crops.get(name)
-        half = 0.5 / style.fps
-        under = [
-            effects.filters(
+        canvases = [
+            (
                 use,
                 effects.Canvas(
                     width, height, style.fps, use.from_, use.to, cache, done, frames
                 ),
             )
             for use in cut.effects
-            if use.from_ < end - half and use.to > first + half
+        ]
+        under = [
+            effects.filters(use, canvas)
+            for use, canvas in canvases
+            if effects.touches(canvas)
         ]
         options = [
             *_filters(

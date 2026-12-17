@@ -41,10 +41,14 @@ class Library[Facts]:
     def folder(self) -> Path:
         return Path.home() / ".pocketmagpie" / self.folder_name
 
+    @property
+    def _listed_suffixes(self) -> Collection[str]:
+        return {self.stored_suffix} if self.stored_suffix else self.suffixes
+
     def _found(self) -> dict[str, Path]:
         found: dict[str, Path] = {}
         for path in sorted(self.folder.glob("*.*")):
-            if path.suffix.lower() in self.suffixes:
+            if path.suffix.lower() in self._listed_suffixes:
                 found.setdefault(path.stem, path)
         return found
 
@@ -62,6 +66,7 @@ class Library[Facts]:
                 f"{', '.join(self.names()) or 'none yet'} (pmag {self.folder_name} "
                 f"list), or pmag {self.folder_name} add <file>"
             )
+        self.read_facts(found)
         return found
 
     def entries(self) -> list[tuple[str, Path, Facts]]:

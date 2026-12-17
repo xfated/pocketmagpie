@@ -115,7 +115,7 @@ def replace_file(path: Path, content: bytes) -> None:
     refuse_devices(path)
     changed = not path.exists() or path.read_bytes() != content
     _write_atomically(path, lambda file: file.write(content))
-    if changed and path.parent.name not in ("stamps", "features"):
+    if changed and path.parent.name not in ("stamps", "features", "effects"):
         note_change(path)
 
 

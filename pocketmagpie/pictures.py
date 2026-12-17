@@ -23,7 +23,12 @@ class Probed(NamedTuple):
     size: Size
 
 
-def read_picture(path: Path) -> Size:
+def _checked(path: Path) -> Probed:
+    if _is_animated_png(path):
+        raise UserError(
+            f"{path.name} is an animated PNG, not one still picture. "
+            "Fix: use a PNG, JPEG or WebP file with one picture"
+        )
     try:
         probed = _probe(path)
     except (ToolError, KeyError, ValueError, IndexError):
@@ -38,7 +43,29 @@ def read_picture(path: Path) -> Size:
             f"{path.name} is too large (over {MOST_PICTURE_EDGE} pixels wide or "
             "high) for a picture"
         )
-    return probed.size
+    return probed
+
+
+def read_picture(path: Path) -> Size:
+    return _checked(path).size
+
+
+def _is_animated_png(path: Path) -> bool:
+    # ffmpeg's png_pipe reads only the first frame of an animation, so the animation
+    # control chunk, which comes before the image data, is looked for here.
+    with path.open("rb") as file:
+        if file.read(8) != b"\x89PNG\r\n\x1a\n":
+            return False
+        while header := file.read(8):
+            if len(header) < 8:
+                return False
+            length, kind = int.from_bytes(header[:4], "big"), header[4:]
+            if kind == b"acTL":
+                return True
+            if kind == b"IDAT":
+                return False
+            file.seek(length + 4, 1)
+    return False
 
 
 def _probe(path: Path) -> Probed:
@@ -62,18 +89,26 @@ def _probe(path: Path) -> Probed:
 def store_as_png(source: Path, target: Path) -> None:
     refuse_links(target)
     target.parent.mkdir(parents=True, exist_ok=True)
-    run_tool(
-        "ffmpeg",
-        "-i",
-        source,
-        "-frames:v",
-        "1",
-        "-vf",
-        "format=rgba",
-        output=target,
-        folder=target.parent,
-        allow_stills=True,
-    )
+    checked = _checked(source).format_name
+    try:
+        run_tool(
+            "ffmpeg",
+            *("-f", checked),
+            "-i",
+            source,
+            "-frames:v",
+            "1",
+            "-vf",
+            "format=rgba",
+            output=target,
+            folder=target.parent,
+            allow_stills=True,
+        )
+    except ValueError:
+        raise UserError(
+            f"{target.parent} is or is inside a link. Fix: remove the link, so that "
+            "~/.pocketmagpie is a normal folder"
+        ) from None
 
 
 pictures = Library(
