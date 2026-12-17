@@ -51,11 +51,13 @@ from pocketmagpie.sheets import MAX_STILLS, draft_sheet, frame_sheet, scene_shee
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.sound import library
+from pocketmagpie.sound.timeline import sound_timeline
 from pocketmagpie.state import (
     Brief,
     StepStatus,
     UserError,
     active_folder,
+    config,
     mark_built,
     merge_settings,
     open_folder,
@@ -1330,6 +1332,41 @@ def frames(
     typer.echo(f"Stills at {', '.join(f'{time:g}' for time in made.times)} s")
     for second in made.seconds:
         typer.echo("  ".join(f"{name} {value:g}" for name, value in second.items()))
+
+
+@app.command("sound-timeline")
+def sound_timeline_(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
+    end: Annotated[
+        float | None, typer.Option(min=0, help="Stop here, not at the end.")
+    ] = None,
+    min_confidence: Annotated[
+        float | None,
+        typer.Option(
+            min=0,
+            max=1,
+            help="How sure the classifier must be. Left out: the setting "
+            "sound_min_confidence.",
+        ),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Hear one clip: its loudness in each second, and when it has laughter, cheering,
+    applause, music or speech, each with how sure the classifier is.
+
+    Each clip is heard once. For the words that were said, use `pmag captions`.
+    """
+    sure = config().sound_min_confidence if min_confidence is None else min_confidence
+    found = sound_timeline(active_folder(), clip, start, end, sure)
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    for each in found.events:
+        typer.echo(f"{each.start:g}-{each.end:g} s  {each.label}  {each.peak:.2f}")
+    levels = " ".join("-" if x is None else f"{x:g}" for x in found.loudness)
+    typer.echo(f"Loudness (LUFS per second from {int(found.start)} s): {levels}")
+    typer.echo(f"{len(found.events)} events.")
 
 
 @luts.callback()

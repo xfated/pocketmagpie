@@ -10,7 +10,9 @@ dependencies = [
     "numpy>=2",
     "opencv-python-headless>=4.11",
     "pydantic>=2.11",
+    "pyobjc-framework-CoreMedia>=11; sys_platform == 'darwin'",
     "pyobjc-framework-Quartz>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-SoundAnalysis>=11; sys_platform == 'darwin'",
     "pyobjc-framework-Vision>=11; sys_platform == 'darwin'",
     "rich>=14",
     "starlette>=0.47",
@@ -100,5 +102,14 @@ strict = true
 enable_error_code = ["deprecated"]
 
 [[tool.mypy.overrides]]
-module = ["beat_this.*", "objc", "AppKit", "Quartz", "Vision"] # They have no type hints.
+module = [
+  "beat_this.*",
+  "AppKit",
+  "CoreMedia",
+  "Foundation",
+  "objc",
+  "Quartz",
+  "SoundAnalysis",
+  "Vision",
+] # They have no type hints.
 ignore_missing_imports = true
