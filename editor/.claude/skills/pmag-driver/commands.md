@@ -432,6 +432,32 @@ Delete moments by id. Their ids are not used again.
 - `<ids>` (list[str], repeatable, required): Such as m7.
 - `--json` (bool): Print a short JSON result.
 
+### pmag taste
+
+What the owner likes and dislikes, kept for every folder.
+
+### pmag taste list
+
+Show the kept taste notes, oldest first. They apply to every folder. Read them before pitching.
+
+- `--kind` (list[str]): Only this kind: like, dislike, habit.
+- `--json` (bool): Print a short JSON result.
+
+### pmag taste add
+
+Keep a note on what the owner likes, for every folder. Keep what carries over between videos, never a place, and say it once. A text that starts with `-` goes after `--`.
+
+- `<text>` (str, required): One sentence of 1 to 300 characters.
+- `--kind` (str, required): like or dislike: what the owner said. habit: what their changes show.
+- `--json` (bool): Print a short JSON result.
+
+### pmag taste remove
+
+Delete taste notes by id. Their ids are not used again.
+
+- `<ids>` (list[str], repeatable, required): Such as t3.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag pitch
 
 Ideas for the video, each with a storyboard.
