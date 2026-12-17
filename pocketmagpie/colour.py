@@ -1,5 +1,3 @@
-"""Colour: how a clip was recorded, and the ffmpeg filters that make it Rec.709."""
-
 import re
 import tempfile
 from collections import defaultdict
@@ -37,35 +35,26 @@ AS_HLG = "pin=2020:tin=arib-std-b67:min=2020_ncl:rin=limited"
 RGB = "p=709:t=709:m=gbr:r=full"
 FROM_709 = f"zscale={AS_709}:{RGB},format=gbrpf32le"
 
-# The most that matching changes a clip, so that a night stays a night.
 MOST_LIGHT = 0.08
 MOST_TINT = 0.03
-# The most that the power of red or blue may differ from that of green, as a ratio.
 # Within it, the two curves are never more than MOST_TINT apart, at any level.
 TINT_RATIOS = (0.922, 1.084)
 
-# How much to brighten or darken red, green and blue: above 1 is darker.
 type Gamma = tuple[float, float, float]
 
 
 class Tone(State):
-    """The light and colour of a picture. From 0 to 1, as a screen shows them."""
-
     light: float
-    black: float  # The darkest and the brightest part.
+    black: float
     white: float
-    # How light the nearly grey parts are, if it has some, and how much more red and
-    # blue than green they are.
     grey: float | None = None
     red: float | None = None
     blue: float | None = None
 
 
 def measure_tone(picture: NDArray[np.uint8]) -> Tone:
-    """The tone of an RGB picture."""
     rgb = picture.reshape(-1, 3) / 255
     light = rgb @ (0.2126, 0.7152, 0.0722)
-    # White balance shows in grey parts. Elsewhere, blue can just be the sea.
     grey = rgb[(np.ptp(rgb, axis=1) < 0.12) & (light > 0.15) & (light < 0.9)]
     values = {
         "light": light.mean(),
@@ -80,7 +69,6 @@ def measure_tone(picture: NDArray[np.uint8]) -> Tone:
 
 
 def middle(tones: Iterable[Tone]) -> Tone | None:
-    """The median of each part."""
     all_ = [tone.model_dump() for tone in tones]
     if not all_:
         return None
@@ -89,15 +77,12 @@ def middle(tones: Iterable[Tone]) -> Tone | None:
 
 
 def match(mine: Tone, goal: Tone, strength: float) -> Gamma | None:
-    """What brings this tone closer to the goal. A strength of 1 goes all the way, but
-    never further than the limits."""
 
     def step(wanted: float | None, now: float | None, most: float) -> float:
         if wanted is None or now is None:
             return 0
         return max(-most, min(most, strength * (wanted - now)))
 
-    # Curves can't move black and white, so stay away from them.
     light = max(0.1, min(0.9, mine.light))
     new = max(0.1, min(0.9, light + step(goal.light, light, MOST_LIGHT)))
     power = log(new) / log(light)
@@ -106,7 +91,6 @@ def match(mine: Tone, goal: Tone, strength: float) -> Gamma | None:
         0,
         step(goal.blue, mine.blue, MOST_TINT),
     )
-    # A tint is as large as it was measured where the greys are, up to the limit.
     grey = max(0.1, min(0.9, (mine.grey or light) ** power))
     low, high = TINT_RATIOS
     red, green, blue = (
@@ -117,7 +101,6 @@ def match(mine: Tone, goal: Tone, strength: float) -> Gamma | None:
 
 
 def curves(gamma: Gamma) -> str:
-    """Filters that apply it. Black and white stay as they are."""
     levels = (0, 0.25, 0.5, 0.75, 1)
     parts = (
         f"{name}='{' '.join(f'{level}/{level**power:.4f}' for level in levels)}'"
@@ -129,7 +112,6 @@ def curves(gamma: Gamma) -> str:
 def warnings(
     folder: Folder, files: Iterable[File], tones: dict[str, list[Tone]]
 ) -> list[str]:
-    """Clips whose profile doesn't fit what the file says, or how its proxy looks."""
     found = defaultdict(list)
     for file in files:
         profile, transfer = _declared(folder, file), _transfer(file)
@@ -157,12 +139,10 @@ def warnings(
 
 
 def _is_flat(tone: Tone) -> bool:
-    """It never gets near black and has little contrast, like log."""
     return tone.black >= 0.09 and tone.white - tone.black <= 0.55
 
 
 def to_rgb(folder: Folder, file: File) -> str:
-    """Filters that turn the picture into Rec.709 RGB in 32-bit float."""
     profile, transfer = _declared(folder, file), _transfer(file)
     if profile == "hdr" or (profile == "auto" and transfer in HDR):
         source = "" if transfer in HDR else f"{AS_HLG}:"
@@ -179,7 +159,6 @@ def to_rgb(folder: Folder, file: File) -> str:
 
 
 def camera(file: File) -> str:
-    """The name of its camera in the settings."""
     return file.camera or "unknown"
 
 
@@ -210,7 +189,6 @@ def quote(path: Path) -> str:
 
 
 def _transfer(file: File) -> str | None:
-    """The transfer function, if the file states all of its colour facts."""
     facts = file.video
     return facts.transfer if facts and facts.primaries and facts.matrix else None
 
@@ -220,7 +198,6 @@ def _declared(folder: Folder, file: File) -> str:
 
 
 def _conversion(profile: str) -> Path | None:
-    """The LUT that turns a camera's log into Rec.709, if the profile has one."""
     if profile in LUTS:
         return _dji(LUTS[profile])
     if profile in PLAIN or not re.fullmatch(NAME_PATTERN, profile):
@@ -241,7 +218,6 @@ def _built_in_looks() -> list[str]:
 
 
 def look_path(name: str) -> Path:
-    """The file of a look, which is built in or one of your own."""
     if re.fullmatch(NAME_PATTERN, name):
         for path in (BUILT_IN_LOOKS / f"{name}.cube", _own(name, "look")):
             if path.exists():
@@ -261,7 +237,6 @@ def _tilde(path: Path) -> str:
 
 
 def list_luts() -> list[dict[str, Any]]:
-    """Every LUT that can be used: its kind, its name, and where it comes from."""
     rows: list[dict[str, Any]] = [
         {"kind": "look", "name": name, "origin": "built in", "file": None}
         for name in _built_in_looks()
@@ -285,7 +260,6 @@ def list_luts() -> list[dict[str, Any]]:
 
 
 def add_lut(source: Path, kind: Kind, name: str | None) -> Path:
-    """Check a `.cube` file and copy it in, under a name that is never used again."""
     name = name or re.sub(r"[^a-z0-9_]", "_", source.stem.lower())
     if source.suffix.lower() != ".cube":
         raise UserError(f"{source.name} is not a .cube file. Fix: export it as .cube")

@@ -31,7 +31,6 @@ BEAT = 0.5
 
 @pytest.fixture
 def folder(tmp_path):
-    """An outing of four clips of 10 s, and a song with 4 quiet and 4 loud bars."""
     (tmp_path / "Trip").mkdir()
     folder = open_folder(tmp_path / "Trip")
     facts = {"rotation": 0, "fps": 30, "nominal_fps": 30, "start": 0, "bit_depth": 8}
@@ -76,7 +75,6 @@ def folder(tmp_path):
 
 
 def pmag(command, *args):
-    """`edit swap 1 a1` is for the outing `day`."""
     words = command.split()
     return CliRunner().invoke(app, [*words, "day", *map(str, args)])
 
@@ -106,7 +104,7 @@ def test_each_edit_is_a_revision_and_nothing_else_changes(folder):
     assert (cut.revision, cut.parent, cut.command) == (2, 1, "edit swap 2 d1")
     changed = cut.clips[1]
     assert (changed.shot, changed.file, changed.pinned) == ("d1", "d", True)
-    assert (changed.in_, changed.out) == (3, 7)  # In the middle of the shot.
+    assert (changed.in_, changed.out) == (3, 7)
     assert cut.clips[:1] + cut.clips[2:] == first.clips[:1] + first.clips[2:]
 
     moved = edit(folder, "move", 2, "--to", 4)
@@ -121,7 +119,7 @@ def test_each_edit_is_a_revision_and_nothing_else_changes(folder):
     later = edit(folder, "trim", 1, "--in", "-0.51").clips[0]
     assert later.pinned
     assert later.out == first.clips[0].out
-    assert later.out - later.in_ == pytest.approx(4.5, abs=1e-5)  # On a frame.
+    assert later.out - later.in_ == pytest.approx(4.5, abs=1e-5)
 
     look = edit(folder, "look", "warm_film", "--strength", 0.2)
     assert look.settings.look.model_dump() == {"preset": "warm_film", "strength": 0.2}
@@ -141,7 +139,6 @@ def test_each_edit_is_a_revision_and_nothing_else_changes(folder):
     assert now(folder).actor == "you-terminal"
     same = now(folder)
     assert edit(folder, "look", "null") == same
-    # Other settings keep the moved clips as well.
     assert pmag("set", "formats=square", "song.fade_out=3").exit_code == 0
     new = now(folder)
     assert (new.settings.formats, new.clips) == (["square"], look.clips)
@@ -187,7 +184,7 @@ def test_an_edit_cannot_outlast_the_song_or_the_clip(folder):
     assert "shorter than" in pmag("edit swap", 1, "d1").stderr
     found.lengths["d"] = 4.5
     found.save(shots)
-    assert edit(folder, "swap", 1, "d1").clips[0].out == 4.5  # At the end of the file.
+    assert edit(folder, "swap", 1, "d1").clips[0].out == 4.5
     outings = Outings.load(folder.state / "outings.json")
     del outings.outings[0].files[3]
     outings.save(folder.state / "outings.json")
@@ -205,19 +202,16 @@ def test_a_clip_is_only_as_slow_as_its_frame_rate_allows(folder):
     slow = edit(folder, "speed", 1, 0.25)
     assert slow.command == "edit speed 1 0.25"
     kept = slow.clips[0]
-    # It shows less footage, around the same moment, for the same time.
     assert (kept.in_, kept.out, kept.length) == (4.5, 5.5, 4)
     assert kept.pinned
     message = "slowest speed is 0.25 in a reel with 30"
     for value in (0.24, "nan"):
         assert message in pmag("edit speed", 1, value).stderr
-    # A trim is in seconds of the reel.
     shorter = edit(folder, "trim", 1, "--out", "-1").clips[0]
     assert (shorter.in_, shorter.out, shorter.length) == (4.5, 5.25, 3)
     longer = edit(folder, "trim", 1, "--in", "-1").clips[0]
     assert (longer.in_, longer.out, longer.length) == (4.25, 5.25, 4)
     assert edit(folder, "pace", "high", "1 beat").clips[0] == longer
-    # Another shot starts at normal speed.
     for shot, value in (("a1", 0.9), ("b1", 0.98), ("d1", 0.98)):
         clip = edit(folder, "swap", 1, shot).clips[0]
         assert (clip.speed, clip.length) == (1, 4)
@@ -225,7 +219,6 @@ def test_a_clip_is_only_as_slow_as_its_frame_rate_allows(folder):
     fast = edit(folder, "speed", 1, 2.4).clips[0]
     assert (fast.in_, fast.out) == (0.2, 9.8)
     assert "12.00 s of footage" in pmag("edit speed", 1, 3).stderr
-    # Back to the normal speed of a clip that fills its file.
     edit(folder, "swap", 1, "c1")
     edit(folder, "trim", 1, "--in", "-3")
     edit(folder, "trim", 1, "--out", "-3.833333")
@@ -235,7 +228,6 @@ def test_a_clip_is_only_as_slow_as_its_frame_rate_allows(folder):
     edit(folder, "speed", 1, 0.25)
     whole = edit(folder, "speed", 1, 1).clips[0]
     assert (whole.in_, whole.out) == (0, 3.166667)
-    # The slowest speed depends on the fastest of the formats.
     faster = {"formats": {"square": {"fps": 60}}}
     FolderSettings.model_validate({"presets": faster}).save(
         folder.state / "folder.json"
@@ -256,14 +248,14 @@ def test_colours_are_matched_to_the_typical_clip(folder):
     shots.save(place)
     edit(folder, "swap", 1, "a1")
     moved = edit(folder, "move", 1, "--to", 3)
-    pmag("set", "colour_match=1")  # Towards 0.4: a, b, c and d count once each.
+    pmag("set", "colour_match=1")
     cut = now(folder)
     gammas = {clip.shot: clip.gamma for clip in cut.clips}
     assert gammas["b1"] is gammas["c1"] is None
-    assert gammas["d1"][0] > 1  # Darker.
+    assert gammas["d1"][0] > 1
     assert gammas["a1"][0] < 1
     order = [clip.shot for clip in cut.clips]
-    assert order == [clip.shot for clip in moved.clips]  # It was not cut again.
+    assert order == [clip.shot for clip in moved.clips]
     pmag("set", "colour_match=0")
     assert {clip.gamma for clip in now(folder).clips} == {None}
 
@@ -276,7 +268,7 @@ def test_a_crop_is_yours_or_around_the_subject(folder):
     shots.save(place)
     clip = edit(folder, "swap", 1, "c1").clips[0]
     assert (clip.in_, clip.out) == (3, 7)
-    assert clip.subject == pytest.approx((0.45, 0, 0.1, 0.5))  # Of seconds 3 to 6.
+    assert clip.subject == pytest.approx((0.45, 0, 0.1, 0.5))
     for start, end, left in (
         (3.999999, 4.333, 0.4),
         (2.9, 4.000001, 0.25),
@@ -292,7 +284,7 @@ def test_a_crop_is_yours_or_around_the_subject(folder):
     assert cut.clips[0].crops == {"square": Crop(x=0.2, zoom=1.5)}
     assert cut.clips[0].pinned
     pmag("set", "framing.default_mode=fit")
-    assert now(folder).clips == cut.clips  # The same cut.
+    assert now(folder).clips == cut.clips
     assert edit(folder, "crop", 1, "--format", "square").clips[0].crops == {}
     assert "no format" in pmag("edit crop", 1, "--format", "round").stderr
     edit(folder, "crop", 1, "--format", "square", "--x", "0")
@@ -302,7 +294,7 @@ def test_a_crop_is_yours_or_around_the_subject(folder):
 def test_slow_motion_files_are_slowed(folder):
     library = Library.load(folder.state / "library.json")
     library.files[0].video.fps = 120
-    library.files[1].video.fps = 60  # Not slow motion, but you can still slow it.
+    library.files[1].video.fps = 60
     library.save(folder.state / "library.json")
     pmag("set", "must_include=a1,b1", "pacing.high=1 bar", "slowmo_in=low,mid,high")
     speeds = {clip.shot: clip.speed for clip in now(folder).clips}
@@ -323,7 +315,7 @@ def test_a_failed_command_leaves_the_cut_as_it_was(folder):
 
 
 def test_an_edit_never_hides_what_changed_since_the_cut(folder, monkeypatch):
-    change_settings(folder, day(folder), {"length": 10})  # As when `set` was killed.
+    change_settings(folder, day(folder), {"length": 10})
     assert "Fix: pmag assemble day" in pmag("edit pin", 2).stderr
     tune = load_song(folder, day(folder))
     (folder.state / "outings/day/audio").mkdir()
@@ -343,7 +335,6 @@ def test_an_edit_never_hides_what_changed_since_the_cut(folder, monkeypatch):
     assert pmag("assemble").exit_code == 0
     assert load_song(folder, day(folder)).downbeats == [BEAT]
     assert edit(folder, "undo") == moved
-    # When the beats are found again, the cut that fits them stays.
     analyse(folder, day(folder))
     assert load_song(folder, day(folder)).downbeats == [0]
     assert assemble_step(folder, day(folder)).status(needs={}).status == "ready"
@@ -358,12 +349,11 @@ def test_undo_does_not_outlast_a_shorter_song(folder):
     assert "longer than the song" in result.stderr
     assert (now(folder).revision, now(folder).settings.length) == (2, 6)
     assert outing_settings(folder, day(folder)).length == 6
-    # A reel that is too long can still be made shorter.
     tune.model_copy(update={"duration": 3}).save(place / "beats.json")
     assert sum(lengths(edit(folder, "trim", 1, "--out", "-0.5"))) == 5.5
     tune.model_copy(update={"duration": 12}).save(place / "beats.json")
     edit(folder, "undo")
-    assert sum(lengths(edit(folder, "undo"))) == 12  # As long as the song.
+    assert sum(lengths(edit(folder, "undo"))) == 12
     tune.model_copy(update={"beats": [1]}).save(place / "beats.json")
     assert "only one beat" in pmag("edit trim", 1, "--out", "-1beat").stderr
 
@@ -377,16 +367,14 @@ def test_pinned_clips_stay_when_the_reel_is_cut_again(folder):
     cut = edit(folder, "pace", "low", "1 bar")
     assert cut.settings.pacing.low == "1 bar"
     assert (cut.clips[1], cut.clips[3]) == (kept[1], kept[3])
-    # After the pinned one of 3.8 s, the next cut is on the next bar that is far enough.
     assert lengths(cut) == [2, 3.8, 2.2, 1, 1, 1, 1]
-    # No moment of a pinned clip is shown twice.
     mine = [(c.in_, c.out) for c in cut.clips if c.file == kept[1].file]
     for (_, before), (after, _) in zip(sorted(mine), sorted(mine)[1:], strict=False):
         assert before <= after
     assert pmag("assemble").exit_code == 0
-    assert now(folder) == cut  # Nothing changed.
+    assert now(folder) == cut
 
-    pmag("set", "length=6")  # Too short for a fourth clip in its place.
+    pmag("set", "length=6")
     short = now(folder)
     assert [clip.pinned for clip in short.clips] == [False, True, True]
     assert sum(lengths(short)) == pytest.approx(6)
@@ -403,7 +391,6 @@ def test_pinned_clips_that_outlast_the_song_are_refused(folder):
         edit(folder, "pin", number)
     assert "pmag edit unpin day" in pmag("set", "song.start=6").stderr
     assert now(folder).revision == 7
-    # Otherwise, make-reel would cut again, and lose a move.
     assert assemble_step(folder, day(folder)).status(needs={}).status == "ready"
     edit(folder, "unpin", 1)
     assert pmag("set", "song.start=6").exit_code == 0
@@ -414,7 +401,7 @@ def test_undo_and_redo_restore_the_settings_of_that_revision(folder):
     original = now(folder)
     paced = edit(folder, "pace", "high", "1 beat")
     edit(folder, "swap", 1, "d1")
-    change_settings(folder, day(folder), {"song": {"fade_out": 3}})  # As by hand.
+    change_settings(folder, day(folder), {"song": {"fade_out": 3}})
     edit(folder, "undo")
     assert edit(folder, "undo") == original
     settings = outing_settings(folder, day(folder))
@@ -439,7 +426,7 @@ def test_alternatives_are_other_cuts_around_the_same_pins(folder, monkeypatch):
     assert first.alternative == "a"
     (folder.state / "outings/day/edits/b/r0001.json").unlink()
     (folder.state / "outings/day/edits/c/r0001.json").unlink()
-    with monkeypatch.context() as patch:  # Stopped after b.
+    with monkeypatch.context() as patch:
         later = iter([assembler.fill])
         patch.setattr(assembler, "fill", lambda *args: next(later)(*args))
         assert pmag("assemble", "--alternatives", 3).exit_code != 0
@@ -450,7 +437,6 @@ def test_alternatives_are_other_cuts_around_the_same_pins(folder, monkeypatch):
     cuts = [first.clips, *(cut.clips for cut in others)]
     assert [cut[0] for cut in cuts] == [pinned] * 3
     assert all(a != b for a, b in zip(cuts, [*cuts[1:], cuts[0]], strict=True))
-    # The same again makes nothing new, and the current one stays the current one.
     assert pmag("assemble", "--alternatives", 2).exit_code == 0
     assert now(folder) == others[1]
     changed = edit(folder, "pace", "high", "1 beat")
@@ -470,7 +456,6 @@ def test_hero_shots_are_added_one_by_one(folder):
     cut = edit(folder, "hero", "c1")
     assert (cut.settings.hero_shots, cut.command) == (["c1", "d1@high"], "edit hero c1")
     assert edit(folder, "hero", "c1") == cut
-    # Asking again moves it, and the newest one goes first.
     cut = edit(folder, "hero", "d1")
     assert cut.settings.hero_shots == ["d1", "c1"]
     assert (cut.clips[2].shot, cut.clips[-1].shot) == ("d1", "c1")
@@ -478,7 +463,6 @@ def test_hero_shots_are_added_one_by_one(folder):
         assert message in pmag("edit hero", *wrong.split()).stderr
     assert "can't be excluded" in pmag("set", "exclude=b1,c1").stderr
     assert now(folder) == cut
-    # A hero that is gone after measuring again doesn't stop other changes.
     place = folder.state / "outings/day/shots.json"
     found = Shots.load(place)
     fewer = [shot for shot in found.shots if shot.id != "c1"]
@@ -494,7 +478,6 @@ def test_hero_shots_are_added_one_by_one(folder):
 def test_slots_fit_the_clips_that_you_allow(folder):
     path = folder.state / "outings/day/shots.json"
     shots = Shots.load(path)
-    # The end of a clip can be rounded up, past the end of its file.
     shots.lengths.update(b=3, c=3, d=3.0000006)
     shots.save(path)
     pmag("set", "exclude=a1")
@@ -534,7 +517,6 @@ def test_pick_goes_to_the_newest_revision_of_an_alternative(folder):
     assert (shown["alternative"], shown["revision"], shown["clips"]) == ("b", 2, 6)
     assert edit(folder, "pick", "b").revision == 2
     assert edit(folder, "pick", "a") == cut
-    # Any revision can be restored, also from another alternative.
     b = ["--alternative", "b"]
     restored = edit(folder, "restore", 1, *b)
     assert (restored.alternative, restored.revision) == ("b", 1)
@@ -556,13 +538,12 @@ def printed(folder):
 
 
 def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
-    # Beats that aren't on frames, and a song that starts between two of them.
     tune = load_song(folder, day(folder))
     beats = [round(0.51 * n + 0.013, 3) for n in range(31)]
     path = folder.state / "outings/day/beats.json"
     tune.model_copy(update={"beats": beats, "downbeats": beats[::4]}).save(path)
     footage = Library.load(folder.state / "library.json")
-    footage.files[1].video.fps = 60  # So that it can play slowly.
+    footage.files[1].video.fps = 60
     footage.save(folder.state / "library.json")
     before = now(folder)
     plan = {
@@ -576,7 +557,6 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
     assert built(folder, plan, "--dry-run")["revision"] is None
     assert now(folder) == before
     result = built(folder, plan)
-    # Beat 0 is at 1.033 s of the song, so 4b is at 2.073 s and 8.5b at 4.368 s.
     assert result["cuts"] == [2.066667, 3.733333, 4.366667]
     assert (result["revision"], result["length"]) == (2, 4.366667)
     assert result["bars"] == [2, 6]
@@ -594,9 +574,8 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
     assert cut.clips[2].crops["square"].x == 0.4
     assert (cut.settings.song.start, cut.settings.length) == (1, 4.366667)
     assert assemble_step(folder, day(folder)).status(needs={}).status == "ready"
-    assert built(folder, plan)["revision"] == 2  # The same, so no new one.
+    assert built(folder, plan)["revision"] == 2
 
-    # What is printed can be changed and built again.
     edit_now = printed(folder)
     assert edit_now["song_start"] == 1
     assert edit_now["clips"][0]["until"] == "4b"
@@ -619,23 +598,19 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
     assert outing_settings(folder, day(folder)).length == 12
     assert now(folder) == before
 
-    # The first and last beats can be named, and a reel of a second is enough.
     short = {"song_start": 1.053, "clips": [{"clip": "c004", "in": 0, "until": 1}]}
-    assert built(folder, short, "--dry-run")["bars"] == []  # One starts as it ends.
-    # A beat 0.1 s before the start still counts, as beat 0.
+    assert built(folder, short, "--dry-run")["bars"] == []
     early = {"song_start": 1.133, "clips": [{"clip": "c004", "in": 0, "until": "4b"}]}
     assert built(folder, early, "--dry-run")["cuts"] == [1.933333]
     ends = {"song_start": 0, "clips": [{"clip": "c004", "in": 0, "until": "0.5b"}]}
     ends["clips"].append({"clip": "c001", "in": 0, "until": 2.04})
     ends["clips"].append({"clip": "c002", "in": 1, "until": "8b"})
-    # A shot can be one frame, as slow as allowed, or end where its clip ends.
     ends["clips"].append({"clip": "c003", "in": 9, "until": 5.1})
     slow = {"clip": "c004", "in": 0, "until": 5.133333, "speed": 1 / TOLERANCE}
     ends["clips"].append(slow)
     cuts = [0.266667, 2.033333, 4.1, 5.1, 5.133333]
     assert built(folder, ends, "--dry-run")["cuts"] == cuts
 
-    # Cutting again keeps every shot.
     built(folder, plan)
     assert pmag("assemble").exit_code == 0
     pmag("set", "pacing.high=1 beat")
@@ -643,8 +618,6 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
         (c.file, c.in_, c.out) for c in cut.clips
     ]
 
-    # Another alternative is built on, the song is analysed when it changed, and an
-    # edit without a revision starts with a. A clip that is gone is named.
     assert pmag("assemble", "--alternatives", 2).exit_code == 0
     edit(folder, "pick", "b")
     assert built(folder, short, "--dry-run")["alternative"] == "b"

@@ -1,7 +1,4 @@
-"""Download DJI's conversion LUTs: uv run python -m scripts.fetch_luts
-
-They are DJI's copyright, so they are never committed (README section 15).
-"""
+"""They are DJI's copyright, so they are never committed (README section 15)."""
 
 import hashlib
 import sys

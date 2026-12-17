@@ -1,5 +1,3 @@
-"""Cutting a reel: which moment of which clip plays during which beats of the song."""
-
 from collections.abc import Iterator
 from datetime import datetime
 from itertools import combinations, groupby, pairwise
@@ -29,18 +27,16 @@ from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, so
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
 
 HISTORY = "history.jsonl"
-SHORTEST = 0.25  # Seconds. A shorter piece of a bar joins its neighbour.
-NEAR = 4  # Seconds. Shots of one clip that are closer than this look the same.
-TOLERANCE = 1.01  # Between frame rates that are meant to be the same.
-REACH = 30  # Slots. Shots further apart aren't swapped, which keeps long reels fast.
+SHORTEST = 0.25
+NEAR_SECONDS = 4
+TOLERANCE = 1.01
+REACH_SLOTS = 30
 
 type Letter = Literal["a", "b", "c"]
 LETTERS: tuple[Letter, ...] = get_args(Letter.__value__)
 
 
 class Clip(State):
-    """One shot of the reel. Times are in seconds from the first frame of the file."""
-
     slot: int
     shot: str
     file: str
@@ -48,20 +44,17 @@ class Clip(State):
     out: float
     speed: float = Field(default=1, gt=0)
     why: str
-    pinned: bool = False  # Then cutting again keeps it as it is.
-    subject: Box | None = None  # What automatic crops show.
-    crops: dict[str, Crop] = Field(default_factory=dict)  # Yours, for each format.
-    gamma: Gamma | None = None  # Brings its colours closer to the other clips.
+    pinned: bool = False
+    subject: Box | None = None
+    crops: dict[str, Crop] = Field(default_factory=dict)
+    gamma: Gamma | None = None
 
     @property
     def length(self) -> float:
-        """The seconds of the reel that it fills."""
         return (self.out - self.in_) / self.speed
 
 
 class Slot(State):
-    """A part of the song that shows one shot. Times are in seconds of the song."""
-
     start: float
     end: float
     band: Band
@@ -69,23 +62,17 @@ class Slot(State):
 
 
 class Head(State):
-    """`edits/head.json`: the current revision."""
-
     alternative: Letter
     revision: int
 
 
 class Edit(Head):
-    """A line of `history.jsonl`: a command, and the revision that it led to."""
-
     at: AwareDatetime
     actor: str
     command: str
 
 
 class Revision(Head):
-    """`edits/<alternative>/r0001.json`. It is never changed, only followed by others."""
-
     parent: int | None
     command: str
     actor: str | None = None
@@ -104,7 +91,6 @@ def revision_path(folder: Folder, outing: Outing, head: Head) -> Path:
 
 
 def load_revision(folder: Folder, outing: Outing, head: Head | None = None) -> Revision:
-    """This revision, or the current one."""
     if head:
         return Revision.load(revision_path(folder, outing, head))
     path = _edits(folder, outing) / "head.json"
@@ -114,7 +100,6 @@ def load_revision(folder: Folder, outing: Outing, head: Head | None = None) -> R
 
 
 def last_revision(folder: Folder, outing: Outing) -> Revision | None:
-    """The current revision, or none if its file is gone, for example deleted."""
     path = _edits(folder, outing) / "head.json"
     head = Head.load(path) if path.exists() else None
     known = head and revision_path(folder, outing, head).exists()
@@ -126,7 +111,6 @@ def _setting_inputs(settings: OutingSettings) -> dict[str, str]:
 
 
 def same_cut(old: OutingSettings, new: OutingSettings) -> bool:
-    """Whether only settings differ that need no other clips."""
     kept: Any = {
         "exclude": {
             "vibe": True,
@@ -141,13 +125,11 @@ def same_cut(old: OutingSettings, new: OutingSettings) -> bool:
 
 
 def slowest(video: Video, fps: float) -> float:
-    """The slowest speed that still has a new picture in every frame of the reel."""
     speed = fps / video.fps
-    return speed if speed < 1 / TOLERANCE else 1  # Rates are measured a little off.
+    return speed if speed < 1 / TOLERANCE else 1
 
 
 def output_fps(folder: Folder, settings: OutingSettings) -> float:
-    """The highest frame rate among the formats of the outing."""
     found = presets(folder)
     names = settings.formats or found.defaults.formats
     known = [found.formats[name].fps for name in names if name in found.formats]
@@ -158,7 +140,6 @@ def assemble_step(folder: Folder, outing: Outing) -> Step:
     place = outing_folder(folder, outing)
 
     def inputs() -> dict[str, str]:
-        # The beats follow from the song and the settings, so they aren't listed.
         paths = [place / "shots.json", song_path(folder, outing)]
         found = {
             path.relative_to(place).as_posix(): file_hash(path)
@@ -188,14 +169,10 @@ def add_revision(
     current: bool = True,
     effects: list[Use] | None = None,
 ) -> Revision:
-    """Save a cut after the old one, if it, its effects or the settings are different,
-    and make it the current one. Without effects, it keeps those of the old one."""
     settings = outing_settings(folder, outing)
     clips = [clip.model_copy(update={"slot": n}) for n, clip in enumerate(clips, 1)]
-    # A change of the look, for example, works without the shots.
     if (outing_folder(folder, outing) / "shots.json").exists():
         shots = load_shots(folder, outing)
-        # Each file counts once, also a long one.
         goal = middle(tone for tones in shots.tones.values() if (tone := middle(tones)))
         for clip in clips:
             clip.subject = main_subject(_seconds(shots.subjects, clip))
@@ -226,15 +203,12 @@ def add_revision(
 
 
 def _seconds[T](found: dict[str, list[T]], clip: Clip) -> list[T]:
-    """What was found in the seconds that this clip shows."""
     seconds = found.get(clip.file, [])
-    # Times were rounded, and a last part-second has no picture of its own.
     first = min(int(clip.in_ + 1e-4), len(seconds) - 1)
     return seconds[first : ceil(clip.out - 1e-4)]
 
 
 def note_edit(folder: Folder, outing: Outing, new: Revision, command: str) -> None:
-    """Add it to the history. This comes first, so if it fails, nothing has changed."""
     head = {"alternative": new.alternative, "revision": new.revision}
     now = datetime.now().astimezone()
     edit = Edit.model_validate(
@@ -244,11 +218,9 @@ def note_edit(folder: Folder, outing: Outing, new: Revision, command: str) -> No
 
 
 def move_head(folder: Folder, outing: Outing, new: Revision) -> None:
-    """Make this the current revision."""
     head = Head(alternative=new.alternative, revision=new.revision)
     edits = _edits(folder, outing)
     head.save(edits / "head.json")
-    # The settings are the ones of this revision now, so it needn't be cut again.
     assemble_step(folder, outing).amend(
         _setting_inputs(new.settings),
         [revision_path(folder, outing, new), edits / "head.json"],
@@ -258,10 +230,6 @@ def move_head(folder: Folder, outing: Outing, new: Revision) -> None:
 def assemble(
     folder: Folder, outing: Outing, command: str = "assemble", alternatives: int = 1
 ) -> Revision:
-    """Cut the reel around the pinned clips. Without changes, the revision stays.
-
-    With more alternatives, also cut the others. The current one stays the current one.
-    """
 
     def work() -> tuple[Revision, list[Path]]:
         place = outing_folder(folder, outing)
@@ -280,8 +248,7 @@ def assemble(
         pinned = [
             clip
             for clip in (old.clips if old else [])
-            if clip.pinned
-            and clip.out <= lengths.get(clip.file, 0) + 1e-6  # It was rounded.
+            if clip.pinned and clip.out <= lengths.get(clip.file, 0) + 1e-6
         ]
         fps = presets(folder).defaults.fps
         if song_step(folder, outing).status(needs={}).status != "ready":
@@ -322,7 +289,6 @@ def assemble(
 def cut_points(
     song: Song, settings: OutingSettings, fps: float, longest: float
 ) -> list[Slot]:
-    """Divide the song into slots, with every cut on a beat and on a frame."""
     first = settings.song.start
     last = min(first + settings.length, song.duration)
     if last - first < SHORTEST:
@@ -335,7 +301,6 @@ def cut_points(
         for start, band in _starts(song, settings.pacing)
         if start < last - SHORTEST
     ]
-    # Cuts before the reel starts are now all at `first`, so only the last one counts.
     places: list[tuple[float, Band]] = []
     for start, band in starts:
         if places and start - places[-1][0] < SHORTEST:
@@ -344,11 +309,11 @@ def cut_points(
             places.append((start, band))
     slots = []
     for (start, band), (end, _) in pairwise([*places, (last, "mid")]):
-        wanted = settings.pacing.max_seconds + 0.1  # Beats aren't perfectly even.
+        wanted = settings.pacing.max_seconds + 0.1
         edges = _split(start, end, song.beats, longest - 1 / fps, wanted)
         slots += [Slot(start=a, end=b, band=band) for a, b in pairwise(edges)]
 
-    frames = int((last - first) * fps + 0.001)  # Never more than the song has.
+    frames = int((last - first) * fps + 0.001)
 
     def on_frame(time: float) -> float:
         return round(first + min(frames, round((time - first) * fps)) / fps, 6)
@@ -359,7 +324,6 @@ def cut_points(
 
 
 def _starts(song: Song, pacing: Pacing) -> Iterator[tuple[float, Band]]:
-    """Where a new shot starts in the whole song."""
     for band, run in groupby(song.bars, key=lambda bar: bar.band):
         number, unit = getattr(pacing, band).split()
         every = int(number)
@@ -378,8 +342,6 @@ def _starts(song: Song, pacing: Pacing) -> Iterator[tuple[float, Band]]:
 def _split(
     start: float, end: float, beats: list[float], longest: float, wanted: float
 ) -> list[float]:
-    """Cut a slot that is longer than every clip, or than you want, on the beat nearest
-    to its middle."""
     inside = [b for b in beats if start + SHORTEST <= b <= end - SHORTEST]
     if end - start <= (min(longest, wanted) if inside else longest):
         return [start, end]
@@ -395,11 +357,6 @@ def _split(
 
 
 def keep_pinned(slots: list[Slot], pinned: list[Clip], longest: float) -> list[Slot]:
-    """Make room for the pinned clips, which keep their number and exact length.
-
-    The cuts after them are on the beat again. If there are now fewer slots, the last
-    pinned clips move to the end.
-    """
     waiting = sorted(pinned, key=lambda clip: clip.slot)
     if not waiting:
         return slots
@@ -425,7 +382,6 @@ def keep_pinned(slots: list[Slot], pinned: list[Clip], longest: float) -> list[S
 
 
 def centre(shot: Shot, length: float, room: float) -> float:
-    """Where to start in a clip, so that the middle of the shot is in the middle."""
     return min(max(0, (shot.in_ + shot.out - length) / 2), room)
 
 
@@ -437,7 +393,6 @@ def _wanted(settings: OutingSettings) -> set[str]:
 def _usable(
     shots: list[Shot], durations: dict[str, float], settings: OutingSettings
 ) -> list[Shot]:
-    """The shots that are still there, without the ones you don't want."""
     wanted = _wanted(settings)
     return [
         shot
@@ -452,19 +407,15 @@ def _usable(
 
 
 class _Place(NamedTuple):
-    """What a slot shows. A pinned clip may have no shot any more."""
-
     number: int
     file: str
     in_: float
     out: float
     shot: Shot | None = None
-    worth: float = 0  # Apart from what the other slots show.
+    worth: float = 0
 
 
 class _Reel:
-    """The shots chosen so far, and how good each choice is."""
-
     def __init__(
         self,
         slots: list[Slot],
@@ -481,15 +432,12 @@ class _Reel:
         shots = usable
 
         def lively(shot: Shot) -> tuple[float, str]:
-            # A shaking camera moves the picture too, but that doesn't make it lively.
             return shot.scores.motion * shot.scores.steadiness, shot.id
 
-        # From 0 for the calmest shot to 1 for the liveliest one.
         self.liveliness = {
             shot.id: place / max(1, len(shots) - 1)
             for place, shot in enumerate(sorted(shots, key=lively))
         }
-        # Each alternative prefers other shots, and always the same ones.
         self.taste = {
             shot.id: Random(f"{letter} {shot.id}").uniform(0, 0.3)
             if letter != "a"
@@ -513,14 +461,12 @@ class _Reel:
         return self.slow.get(file, 1) if slowed else 1
 
     def place(self, number: int, shot: Shot, shown: list[_Place]) -> _Place | None:
-        """The part of the shot's clip to show, or none if the clip is too short."""
         slot, weights = self.slots[number], self.settings.weights
         length = (slot.end - slot.start) * self.speed(number, shot.file)
         room = self.durations[shot.file] - length
         if room < 0:
             return None
         middle = centre(shot, length, room)
-        # If that was shown already, try right before and after what was shown.
         unwanted = [other for other in self.unwanted if other.file == shot.file]
         seen: list[_Place | Shot] = [*shown, *unwanted]
         begins = np.array([old.in_ for old in seen])
@@ -529,12 +475,10 @@ class _Reel:
         starts = starts[(starts >= 0) & (starts <= room)]
         latest = np.minimum.outer(starts + length, ends)
         again = (latest - np.maximum.outer(starts, begins)).clip(0).round(3)
-        # Showing a moment again is better than what you don't want to see.
         again[:, len(shown) :] *= 100
         again = again.sum(axis=1)
         first = np.lexsort((starts, abs(starts - middle), again))[0]
         start, repeated = float(starts[first]), float(again[first])
-        # The scores say nothing about the footage outside the shot.
         known = min(start + length, shot.out) - max(start, shot.in_)
         good = weights.quality * shot.total
         good += weights.energy * _fit(slot.band, self.liveliness[shot.id])
@@ -543,18 +487,19 @@ class _Reel:
             good * max(0, known) / length
             + weights.rating * (stars - 3) / 2
             + self.taste[shot.id]
-            - 100 * repeated  # Only when nothing new is long enough.
+            - 100 * repeated
         )
         start, end = round(start, 6), round(start + length, 6)
         return _Place(number, shot.file, start, end, shot, worth)
 
     def value(self, place: _Place, shown: list[_Place]) -> float:
-        """What this choice adds to the reel beside the others of its clip. They count
-        more if they are next to it in the reel, or near it in the clip."""
         alike = sum(
             1
             + (abs(old.number - place.number) == 1)
-            + (old.in_ - place.out < NEAR and place.in_ - old.out < NEAR)
+            + (
+                old.in_ - place.out < NEAR_SECONDS
+                and place.in_ - old.out < NEAR_SECONDS
+            )
             for old in shown
         )
         return place.worth - self.settings.weights.variety * alike
@@ -566,9 +511,8 @@ class _Reel:
                 yield self.value(place, shown), place
 
     def improve(self, numbers: list[int]) -> None:
-        """Swap the shots of two slots, wherever that makes the reel better."""
         for a, b in combinations(numbers, 2):
-            if b - a > REACH:
+            if b - a > REACH_SLOTS:
                 continue
             old_a, old_b = self.places[a], self.places[b]
             assert old_a.shot and old_b.shot
@@ -598,12 +542,6 @@ def fill(
     letter: Letter = "a",
     slow: dict[str, float] | None = None,
 ) -> list[Clip]:
-    """Choose a shot for each slot: first the ones you asked for, then the best.
-
-    `slow` has the speed of the slow-motion files.
-
-    A moment of a clip is shown again only when nothing new is long enough.
-    """
     heroes = dict(hero.partition("@")[::2] for hero in settings.hero_shots)
     wanted = _wanted(settings)
     reel = _Reel(slots, shots, durations, settings, letter, slow or {})
@@ -620,7 +558,6 @@ def fill(
                 reel.places[number] = place
                 del waiting[id]
     free = [number for number in range(len(slots)) if number not in reel.places]
-    # The shortest clips first, because they fit in the fewest slots.
     for shot in sorted(waiting.values(), key=lambda s: (durations[s.file], s.id)):
         options = [
             option
@@ -650,8 +587,6 @@ def fill(
 
 
 def _strong_moments(slots: list[Slot], song: Song) -> dict[str, list[int]]:
-    """The slots for a hero shot, the best first: in the loudest part of each band, at
-    the end, or, without a wish, where the loudest part of all starts and at the end."""
 
     def energy(number: int) -> float:
         middle = (slots[number].start + slots[number].end) / 2
@@ -703,6 +638,5 @@ def _clip(reel: _Reel, number: int, heroes: dict[str, str]) -> Clip:
 
 
 def _fit(band: Band, liveliness: float) -> float:
-    """How well a shot suits the music: calm for quiet bars, lively for loud ones."""
     wanted = {"low": 0, "mid": 0.5, "high": 1}[band]
     return 1 - abs(liveliness - wanted)

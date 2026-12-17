@@ -1,5 +1,3 @@
-/** The frame around the screens: which one shows, and the folder. */
-
 import { $, ask, askAndWait, say, shownFolder } from "./common.js";
 import * as activity from "./activity.js";
 import * as details from "./details.js";
@@ -8,7 +6,6 @@ import * as home from "./home.js";
 import * as outings from "./outings.js";
 import * as review from "./review.js";
 
-// The live ones are asked for again and again, to show what other programs do.
 const SCREENS = {
   home: { refresh: home.refresh, live: true },
   outings: { refresh: outings.refresh },
@@ -17,11 +14,11 @@ const SCREENS = {
   details: { refresh: details.refresh },
   activity: { refresh: activity.refresh, live: true },
 };
-let turn = 0; // So that only the newest screen goes on asking.
+let turn = 0;
 let lost = false;
 
 const current = () => {
-  const name = location.hash.slice(1).split("/")[0]; // #review/<outing>
+  const name = location.hash.slice(1).split("/")[0];
   return name in SCREENS ? name : "home";
 };
 
@@ -33,12 +30,11 @@ async function refresh() {
     if (mine !== turn) return;
     if (folder) {
       const path = folder.folder ?? "";
-      // Nothing of the old folder may stay, such as an open question.
       if (shownFolder() && shownFolder() !== path) return location.reload();
       $("folder").textContent = path;
     }
     if (folder && !folder.folder && current() !== "home") {
-      location.hash = "#home"; // It says what to do without a folder.
+      location.hash = "#home";
       return;
     }
     const found = folder && (await refresh(folder));
@@ -63,7 +59,6 @@ function open() {
 
 window.addEventListener("hashchange", open);
 document.addEventListener("visibilitychange", () => {
-  // Other screens can have a form open, which must stay.
   if (!document.hidden && SCREENS[current()].live) refresh();
 });
 

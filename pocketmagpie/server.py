@@ -66,7 +66,6 @@ PAGES = Path(__file__).parents[1] / "app"
 
 
 def listen(port: int) -> socket.socket:
-    """Reserve the port, so that the page can be opened before the server runs."""
     if actor() == "claude":
         raise UserError("Claude can't start the app, where it would act as the user.")
     try:
@@ -85,26 +84,21 @@ def address(listener: socket.socket) -> str:
 
 class Server(uvicorn.Server):
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
-        """Ctrl+C also stops the long jobs, which would keep the server waiting."""
         for stop in list(_stops.values()):
             stop.set()
         super().handle_exit(sig, frame)
 
 
 def create(listener: socket.socket, key: str) -> uvicorn.Server:
-    """The server for this port. Start it with `run(sockets=[listener])`.
-
-    Only a page that knows the key can change anything.
-    """
+    """Only a page that knows the key can change anything."""
     os.environ["PMAG_ACTOR"] = "you-ui"
     settings = uvicorn.Config(
         _app(address(listener), key),
         ws="none",  # The guard doesn't check WebSockets.
         log_level="warning",
-        timeout_graceful_shutdown=2,  # Seconds. A paused video keeps its request open.
+        timeout_graceful_shutdown=2,  # A paused video keeps its request open.
     )
     server = Server(settings)
-    # After Ctrl+C, don't report the requests that it stopped.
     errors = logging.getLogger("uvicorn.error")
     errors.addFilter(lambda _: not server.should_exit)
     return server
@@ -183,8 +177,6 @@ def _explain(request: Request, error: Exception) -> Response:
 def _post[T: State](
     path: str, kind: type[T], work: Callable[[T], dict[str, Any]]
 ) -> Route:
-    """A change that the page describes in the body."""
-
     async def answer(request: Request) -> Response:
         asked = kind.model_validate_json(await request.body())
         return JSONResponse(await run_in_threadpool(work, asked))
@@ -193,7 +185,6 @@ def _post[T: State](
 
 
 def _folder(request: Request) -> Response:
-    """Works without the drive that the folder is on, so that you can choose another."""
     return JSONResponse(_folders())
 
 
@@ -221,7 +212,6 @@ def _open_folder(asked: Open) -> dict[str, Any]:
 
 
 def _status(request: Request) -> Response:
-    """What the Home and Exports screens show."""
     folder = active_folder()
     found = pipeline.status(folder)
     exists = (folder.state / "outings.json").exists()
@@ -261,7 +251,6 @@ def _status(request: Request) -> Response:
                     and its["cut"]["inputs"] == asked.inputs
                 )
             ],
-            # Of outings that have another name now.
             "others": [
                 video.model_dump(mode="json")
                 for video in videos
@@ -272,7 +261,6 @@ def _status(request: Request) -> Response:
 
 
 def _cut(folder: Folder, cut: Revision, inputs: str) -> dict[str, Any]:
-    """A cut, for the person who must decide about it."""
     names = {file.id: file.clip for file in library(folder).files}
     return {
         "inputs": inputs,
@@ -294,7 +282,6 @@ def _cut(folder: Folder, cut: Revision, inputs: str) -> dict[str, Any]:
 
 
 def _review(request: Request) -> Response:
-    """What the Review screen shows: a draft of one outing, and its timeline."""
     folder = active_folder()
     exists = (folder.state / "outings.json").exists()
     outings = grouping.load_outings(folder).outings if exists else []
@@ -303,7 +290,6 @@ def _review(request: Request) -> Response:
     outing = next((each for each in outings if wanted in (None, each.id)), None)
     if not outing:
         return JSONResponse({"outings": names, "id": None})
-    # A broken file of this outing must not hide the menu of the others.
     try:
         shown = _drafts(folder, outing, request.query_params.get("video"))
     except (UserError, OSError, ValidationError) as error:
@@ -314,16 +300,13 @@ def _review(request: Request) -> Response:
 def _drafts(
     folder: Folder, outing: grouping.Outing, wanted: str | None
 ) -> dict[str, Any]:
-    """The drafts of an outing, and the timeline of the one that plays."""
     found = pipeline.current_cut(folder, outing)
     videos = rendered(folder, [(outing, found[1])] if found else []).values()
     drafts = [v for v in videos if v.outing == outing.id and not v.final]
-    # The newest of the current cut, unless another one is asked for.
     newest = next((v for v in drafts if v.current), drafts[0] if drafts else None)
     shown = next((v for v in drafts if v.name == wanted), newest)
     jobs = pipeline.status(folder).jobs
     timeline, broken = None, {}
-    # A broken draft keeps the list, so that another one can be chosen.
     try:
         timeline = shown and _timeline(folder, outing, shown)
     except (UserError, OSError, ValidationError) as error:
@@ -341,7 +324,6 @@ def _drafts(
 
 
 def _timeline(folder: Folder, outing: grouping.Outing, video: Made) -> dict[str, Any]:
-    """The clips and the song of a draft. Times are in seconds of the reel."""
     head = Head.model_validate(video.model_dump(include={"alternative", "revision"}))
     cut = load_revision(folder, outing, head)
     starts = accumulate((clip.length for clip in cut.clips), initial=0.0)
@@ -361,7 +343,6 @@ def _timeline(folder: Folder, outing: grouping.Outing, video: Made) -> dict[str,
 def _heard(
     folder: Folder, outing: grouping.Outing, start: float, end: float
 ) -> dict[str, Any]:
-    """The part of the song that the reel plays."""
     song = load_song(folder, outing)
     wave = Waveform.load(grouping.outing_folder(folder, outing) / "waveform.json")
     first, last = (round(time * wave.peaks_per_second) for time in (start, end))
@@ -390,7 +371,6 @@ class InFolder(State):
     folder: Path
 
     def open(self) -> Folder:
-        """The folder that the page shows, unless another one was opened since."""
         folder = active_folder()
         if folder.root != self.folder:
             raise UserError("Another folder was opened. Fix: reload the page.")
@@ -413,11 +393,10 @@ class OutingName(InFolder):
     outing: str
 
 
-_stops: dict[Path, threading.Event] = {}  # To stop the long jobs of this server.
+_stops: dict[Path, threading.Event] = {}
 
 
 def _stoppable[T](place: Path, work: Callable[[], T]) -> T:
-    """Do work on the video of an outing, which can take long."""
     stop = threading.Event()
     if _stops.setdefault(place, stop) is not stop:
         raise Busy("The app is already working on this outing.")
@@ -431,7 +410,6 @@ def _stoppable[T](place: Path, work: Callable[[], T]) -> T:
 
 
 def _make_proxies(asked: OutingName) -> dict[str, Any]:
-    """The page sees how far it is in the status."""
     folder = asked.open()
     outing = grouping.load_outings(folder).find(asked.outing)
 
@@ -444,7 +422,7 @@ def _make_proxies(asked: OutingName) -> dict[str, Any]:
 
 class Render(InFolder):
     outing: str
-    confirmed: str | None  # What the page showed before you chose the final.
+    confirmed: str | None
 
 
 def _render(asked: Render) -> dict[str, Any]:
@@ -462,7 +440,6 @@ def _render(asked: Render) -> dict[str, Any]:
 
 
 def _made(name: str) -> tuple[Folder, Path]:
-    """One of the videos that renders made. Any other file doesn't count."""
     folder = active_folder()
     for path in rendered(folder, []):
         if path.name == name:
@@ -484,7 +461,6 @@ def _reveal(asked: VideoName) -> dict[str, Any]:
 
 
 def _details(request: Request) -> Response:
-    """What is saved in the folder. A broken file only hides its own part."""
     folder = active_folder()
 
     def part(read: Callable[[], Any]) -> Any:
@@ -536,7 +512,6 @@ def _folder_settings(folder: Folder) -> dict[str, Any]:
 
 
 def _saved(folder: Folder, outing: grouping.Outing) -> dict[str, Any]:
-    """The settings of an outing, and how its cut came about."""
     place = grouping.outing_folder(folder, outing)
     cut = last_revision(folder, outing)
     return {
@@ -557,7 +532,7 @@ def _warnings(folder: Folder, outing: grouping.Outing) -> list[str]:
 
 
 class FolderChanges(InFolder):
-    changes: list[str]  # As in `pmag set-folder`.
+    changes: list[str]
 
 
 def _set_folder(asked: FolderChanges) -> dict[str, Any]:
@@ -568,7 +543,7 @@ def _set_folder(asked: FolderChanges) -> dict[str, Any]:
 
 
 class Changes(OutingName):
-    changes: list[str]  # As in `pmag set`.
+    changes: list[str]
 
 
 def _set_outing(asked: Changes) -> dict[str, Any]:
@@ -619,13 +594,11 @@ def _stop(asked: OutingName) -> dict[str, Any]:
 
 
 def _activity(request: Request) -> Response:
-    """The last commands, with the newest first."""
     last = activities(active_folder())[:-201:-1]
     return JSONResponse({"commands": [line.model_dump(mode="json") for line in last]})
 
 
 def _video(request: Request) -> Response:
-    """The proxy of a clip. Browsers can't play every original."""
     folder = active_folder()
     return _send(folder, proxy_path(folder, _clip(folder, request)))
 
@@ -652,7 +625,6 @@ def _clip(folder: Folder, request: Request) -> File:
 
 
 def _send(folder: Folder, path: Path) -> Response:
-    """Send one of our own files."""
     # A link, or an odd id in a folder from someone else, could lead elsewhere.
     inside = folder.root.resolve() / path.relative_to(folder.root)
     if path.is_file() and path.resolve() == inside:
@@ -661,7 +633,6 @@ def _send(folder: Folder, path: Path) -> Response:
 
 
 def _scan(request: Request) -> Response:
-    """Find new files and put them in outings, which can create the first ones."""
     folder = active_folder()
     with recorded("scan"):
         found = scan(folder)
@@ -674,7 +645,6 @@ def _outings(request: Request) -> Response:
 
 
 def _show(folder: Folder, preview: grouping.Outings | None = None) -> dict[str, Any]:
-    """What the outings screen shows: the saved outings, or a preview of new ones."""
     exists = (folder.state / "outings.json").exists()
     saved = grouping.load_outings(folder) if exists else None
     shown = preview or saved or grouping.Outings(outings=[], ungrouped=[])
@@ -721,18 +691,14 @@ def _version(folder: Folder, saved: grouping.Outings | None) -> str:
 
 
 class Change(State):
-    """What the page asks for, and the version of the outings that it showed."""
-
     version: str
 
     def command(self) -> list[str]:
-        """The same change in the terminal."""
         values = self.model_dump(exclude={"version"}).values()
         words = chain(*(v if isinstance(v, list) else [v] for v in values))
         return ["outings", type(self).__name__.lower(), *words]
 
     def make(self, folder: Folder) -> grouping.Outings | None:
-        """Make the change, or return a preview of it."""
         raise NotImplementedError
 
 
@@ -770,7 +736,7 @@ class Move(Change):
 
 class Regroup(Change):
     gap_hours: float
-    keep: bool  # Or only show it.
+    keep: bool
 
     def command(self) -> list[str]:
         yes = ["--yes"] if self.keep else []

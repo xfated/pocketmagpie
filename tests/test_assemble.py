@@ -22,7 +22,6 @@ FIXTURES = Path(__file__).parent / "synthetic"
 
 
 def music(bands, beat=0.5, first=0.0):
-    """Bars of four beats, after a short one of `first` seconds."""
     edges = [first + 4 * beat * n for n in range(len(bands) + 1)]
     bars = [
         Bar(start=a, end=b, energy=0, band=band)
@@ -35,10 +34,9 @@ def music(bands, beat=0.5, first=0.0):
 
 
 def cuts(tune, longest=60, fps=30, **settings):
-    """The start of every slot, and the end of the last one."""
     changed = OutingSettings.model_validate(settings)
     slots = cut_points(tune, changed, fps, longest)
-    assert [s.end for s in slots[:-1]] == [s.start for s in slots[1:]]  # No gaps.
+    assert [s.end for s in slots[:-1]] == [s.start for s in slots[1:]]
     return [*(slot.start for slot in slots), slots[-1].end]
 
 
@@ -58,7 +56,6 @@ def test_a_reel_can_be_a_part_of_the_song():
     tune = music(["mid"] * 6)
     assert cuts(tune, length=5) == [0, 2, 4, 5]
     assert cuts(tune, song={"start": 3}, length=5) == [3, 4, 6, 8]
-    # A cut never leaves less than a quarter of a second.
     assert cuts(tune, length=4.2) == [0, 2, 4.2]
     assert cuts(tune, song={"start": 1.9}, length=4.1) == [1.9, 4, 6]
     assert cuts(music(["mid"] * 2, first=0.2)) == [0, 2.2, 4.2]
@@ -79,7 +76,7 @@ def test_cuts_are_on_frames_and_do_not_drift():
 def test_a_slot_is_never_longer_than_the_longest_clip():
     tune = music(["low"] * 2)
     assert cuts(tune, longest=2.1) == [0, 2, 4]
-    assert cuts(tune, longest=2) == [0, 1, 2, 3, 4]  # One frame is kept spare.
+    assert cuts(tune, longest=2) == [0, 1, 2, 3, 4]
     with pytest.raises(UserError, match="add a longer clip"):
         cuts(tune, longest=0.4)
 
@@ -109,11 +106,9 @@ def test_calm_shots_go_with_quiet_bars():
     assert [c.shot for c in fill(slots, shots, durations)] == ["wild", "calm", "mild"]
     assert fill([slot("mid")], shots, durations)[0].shot == "mild"
     assert fill([slot("high")], shots, durations | {"wild": 1})[0].shot == "mild"
-    # A shaking camera isn't lively.
     shaky = [shot("wild", 0.3, 0.9), *shots[1:]]
     found = fill([slot("high")], shaky, durations, weights={"quality": 0})
     assert found[0].shot == "mild"
-    # Quality counts as well.
     better = [shot("wild", 1, 0.9), shot("mild", 0.1, 0.5), shot("calm", 0.1, 0.1)]
     assert fill([slot("mid")], better, durations)[0].shot == "wild"
 
@@ -126,10 +121,8 @@ def test_shots_are_centred_and_used_once():
         (1, "long1", 5, 7),
         (2, "long2", 9, 11),
     ]
-    # The start and the end of the clip are the limits.
     assert fill([slot("low", 6)], [shot("long1", 1, 0)], durations)[0].in_ == 0
     assert fill([slot("low", 6)], shots[1:], durations)[0].in_ == 6
-    # Then comes the footage beside what was shown, and only then a repeat.
     seconds = fill([slot("low", 1)] * 9, [shot("long1", 1, 0)], {"long": 8})
     assert sorted(c.in_ for c in seconds[:7]) == [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5]
     assert seconds[0].in_ == 1.5
@@ -148,15 +141,13 @@ def test_shots_are_centred_and_used_once():
 def test_a_slot_is_not_longer_than_you_want():
     tune = music(["low"] * 4, beat=0.9)
     assert cuts(tune) == pytest.approx([0, 3.6, 7.2, 10.8, 14.4], abs=0.02)
-    slow = {"max_seconds": 7.15}  # Beats are a little uneven.
+    slow = {"max_seconds": 7.15}
     assert cuts(tune, pacing=slow) == pytest.approx([0, 7.2, 14.4], abs=0.02)
-    # Without a beat inside, it stays whole.
     sparse = tune.model_copy(update={"beats": [0, 7.2]})
     assert cuts(sparse) == pytest.approx([0, 7.2, 14.4], abs=0.02)
 
 
 def test_clips_take_turns():
-    """The name of a shot starts with the four letters of its clip."""
     good = [shot("goodA", 0.9, 0), shot("goodB", 0.8, 0, 20, 24)]
     poor = [shot("poorA", 0.7, 0)]
     far = [shot("goodC", 0.75, 0, 40, 44)]
@@ -166,17 +157,13 @@ def test_clips_take_turns():
         return [c.shot for c in fill(slots, shots, durations)]
 
     assert names([slot("low")] * 2, good + poor) == ["goodA", "poorA"]
-    # Not two in a row, if there is a choice.
     again = fill([slot("low")] * 3, good + poor, durations)
     assert [c.shot for c in again] == ["goodA", "poorA", "goodB"]
     assert again[0].why.endswith("1 of 2 shots from this clip")
-    # When it must be the same clip, footage from another part of it comes first.
     beside = [shot("goodA", 0.9, 0), shot("goodB", 0.8, 0, 4, 8)]
     assert names([slot("low")] * 2, beside + far) == ["goodA", "goodC"]
-    # Quality wins when you don't care about variety.
     none = fill([slot("low")] * 2, good + poor, durations, weights={"variety": 0})
     assert [c.shot for c in none] == ["goodA", "goodB"]
-    # The score of a shot says nothing about the footage around it.
     short = [shot("goodA", 0.9, 0, 0, 2), shot("goodB", 0.2, 0, 30, 32)]
     weights = {"variety": 0, "energy": 0}
     last = fill([slot("low")] * 2, short, durations, weights=weights)[1]
@@ -186,10 +173,8 @@ def test_clips_take_turns():
 def test_shots_are_swapped_when_that_makes_the_reel_better():
     shots = [shot("calm", 0.5, 0), shot("mild", 0.9, 0.5), shot("wild", 0.5, 1)]
     durations = dict.fromkeys(("calm", "mild", "wild"), 4)
-    # The quiet slot comes first and would take the best shot from the middle one.
     found = fill([slot("low"), slot("mid")], shots, durations)
     assert [c.shot for c in found] == ["calm", "mild"]
-    # Not when the shot is too short for the other slot.
     short = fill([slot("low"), slot("mid", 3)], shots, durations | {"mild": 2})
     assert [c.shot for c in short] == ["mild", "calm"]
 
@@ -217,7 +202,6 @@ def test_heroes_get_the_strong_moments():
         shown = {c.shot: c.slot for c in cut}
         return [shown[hero.split("@")[0]] for hero in heroes]
 
-    # Where the loudest part starts, and then at the end.
     assert places("c008_w01", "c007_w01") == [3, 6]
     assert places("c008_w01", "c007_w01@high") == [6, 3]
     assert places("c008_w01@high", "c007_w01@high") == [3, 4]
@@ -226,7 +210,6 @@ def test_heroes_get_the_strong_moments():
     slots = reel_slots(bands)
     slots[2].pinned = kept
     assert places("c008_w01@high", slots=slots) == [4]
-    # A clip that is too short for that moment goes somewhere else.
     slots[3].end = slots[3].start + 5
     durations["c000"] = 5
     assert places("c008_w01@high", slots=slots) == [1]
@@ -237,7 +220,6 @@ def test_slow_motion_files_are_slowed_where_you_want_it():
     found = {"durations": {"slow": 2, "mild": 2}, "slow": {"slow": 0.25}}
     weights = {"energy": 0}
     quiet = fill([slot("low", 4)], shots, **found, weights=weights)[0]
-    # A quarter of the footage, around the same moment, also fills a longer slot.
     assert (quiet.shot, quiet.in_, quiet.out, quiet.speed) == ("slow", 1, 2, 0.25)
     assert quiet.length == 4
     assert quiet.why.endswith("slow motion")
@@ -258,7 +240,6 @@ def test_footage_of_an_excluded_shot_is_avoided():
         return sorted(c.in_ for c in cut)
 
     assert starts(2, 3) == [6, 9]
-    # Showing something twice is better.
     assert min(starts(6, 2)) >= 5
 
 
@@ -296,7 +277,7 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
     folder = open_folder(tmp_path / "Trip")
     for name in ("variable_rate.mp4", "wide.mp4"):
         shutil.copy(FIXTURES / name, folder.root)
-    tiny = {"long_edge": 160}  # The cut doesn't depend on the size of the pictures.
+    tiny = {"long_edge": 160}
     small = {"proxy": tiny, "draft": tiny}
     FolderSettings(presets=small).save(folder.state / "folder.json")
     pipeline.scan(folder)
@@ -320,7 +301,7 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
     first = json.loads(pmag("assemble", "--json").stdout)
     assert (first["revision"], first["length"]) == (1, pytest.approx(16.25, abs=0.1))
     assert pipeline.status(folder).next == "pmag render day"
-    assert json.loads(pmag("assemble", "--json").stdout) == first  # Nothing changed.
+    assert json.loads(pmag("assemble", "--json").stdout) == first
 
     settings = folder.state / "outings/day/outing.json"
     changes = {"length": 5, "song": {"start": 0.25}, "pacing": {"low": "1 bar"}}
@@ -335,21 +316,21 @@ def test_a_reel_from_clips_and_a_song(tmp_path, monkeypatch):
     assert (cut.revision, cut.parent, cut.settings.length) == (2, 1, 5)
     pmag("render")
     before = pipeline.status(folder), (settings.parent / "beats.json").read_bytes()
-    for _ in range(2):  # Nothing is kept, so trying again gives the same error.
+    for _ in range(2):
         late = ["song.start=99", "song.downbeat_offset=2"]
         assert "pmag set <outing> song.start=0" in pmag("set", *late).stderr
     after = pipeline.status(folder), (settings.parent / "beats.json").read_bytes()
     assert after == before
     assert OutingSettings.load(settings) == cut.settings
     assert json.loads(pmag("set", "length=5.0", "--json").stdout)["revision"] is None
-    OutingSettings(length=6).save(settings)  # As when a command was killed.
+    OutingSettings(length=6).save(settings)
     assert json.loads(pmag("set", "length=6", "--json").stdout)["revision"] == 3
     OutingSettings.model_validate(changes).save(settings)
     assert "Revision 4: " in pmag("assemble").stdout
     edits = folder.state / "outings/day/edits"
     (edits / "a/r0004.json").rename(edits / "a/r0001 copy.json")
     assert pmag("set", "length=5").exit_code == 0
-    assert "Revision 4: " in pmag("assemble").stdout  # The broken one was deleted.
+    assert "Revision 4: " in pmag("assemble").stdout
     for number, change in enumerate(["look.strength=0", "song.downbeat_offset=1"], 5):
         assert f"New revision: {number}." in pmag("set", change).stdout
     assert pipeline.status(folder).next == "pmag render day"
@@ -379,7 +360,7 @@ def test_only_the_part_that_is_left_of_a_clip_is_used(tmp_path, monkeypatch):
     raw = subprocess.run(
         [find_tool("ffmpeg"), "-v", "quiet", "-i", clip, "-f", "framecrc", "-"],
         capture_output=True,
-        check=False,  # The file is damaged.
+        check=False,
     ).stdout
     frames = sum(not line.startswith(b"#") for line in raw.splitlines())
     assert lengths == pytest.approx({file.id: frames / 10, whole.id: 8}, abs=0.01)
@@ -402,7 +383,7 @@ def test_one_command_makes_a_reel_and_changes_no_original(tmp_path, monkeypatch)
     tiny = {"long_edge": 160}
     formats = {"reels_vertical": tiny, "square": tiny, "feed_portrait": tiny}
     small = {"proxy": tiny, "draft": tiny, "formats": formats}
-    wrong = {"unknown": "hdr"}  # The files say that their colour is normal.
+    wrong = {"unknown": "hdr"}
     settings = FolderSettings(presets=small, colour_profiles=wrong)
     settings.save(folder.state / "folder.json")
     grid = [n / 2 for n in range(1, 32)]
@@ -430,7 +411,7 @@ def test_one_command_makes_a_reel_and_changes_no_original(tmp_path, monkeypatch)
     made = pmag("make-reel", "--song", tune, "--length", 3)
     assert any("its camera is set to hdr" in warning for warning in made["warnings"])
     assert pmag("make-reel", "--song", tune) == made
-    assert len(runs) == 1  # The same song isn't analysed again.
+    assert len(runs) == 1
     assert pipeline.status(folder).next is None
     for options, steps in (
         ([], ""),
@@ -447,7 +428,7 @@ def test_one_command_makes_a_reel_and_changes_no_original(tmp_path, monkeypatch)
     )
     wrong = ["make-reel", "--vibe", "odd", "--dry-run"]
     assert "The setting colour is wrong" in CliRunner().invoke(app, wrong).stderr
-    assert pmag("make-reel") == made  # Keeps the song and settings.
+    assert pmag("make-reel") == made
     (trip / "broken.mp4").write_text("not a video")
     before = originals()
     made = pmag("make-reel", "--formats", "square, feed_portrait")

@@ -27,7 +27,6 @@ def folder(tmp_path, monkeypatch):
 
 
 def group(folder, *names):
-    """Copy these clips to the folder, and put everything in one outing."""
     for name in names:
         shutil.copy(FIXTURES / name, folder.root)
     pipeline.scan(folder)
@@ -39,7 +38,6 @@ def group(folder, *names):
 
 
 def frames(path, colours="gray"):
-    """60 small pictures for each second, from the first one."""
     small = "setpts=PTS-STARTPTS,fps=60,scale=64:36:flags=area"
     raw = ["-vf", small, "-pix_fmt", colours, "-f", "rawvideo"]
     data = run_tool("ffmpeg", "-i", path, "-map", "0:v:0", *raw)
@@ -103,7 +101,7 @@ def test_only_new_clips_get_a_proxy(folder):
     assert make_proxies(folder, outing).made == 1
     assert pipeline.status(folder).outings["day"]["proxies"].status == "ready"
     outing = group(folder, "wide.mp4")
-    (folder.root / "clicks.mp3").touch()  # Not a clip.
+    (folder.root / "clicks.mp3").touch()
     step = pipeline.status(folder).outings["day"]["proxies"]
     assert (step.status, step.reason) == ("blocked", "outings is blocked")
     result = make_proxies(folder, group(folder))
@@ -184,7 +182,6 @@ def test_which_conversion_is_used(folder):
         settings.save(folder.state / "folder.json")
         filters = to_rgb(folder, clip)
         assert (filters.startswith(start), has in filters) == (True, True), profile
-        # A partly tagged file counts as untagged.
         untagged = clip.video.model_copy(update={"matrix": None})
         other = clip.model_copy(update={"video": untagged})
         assert to_rgb(folder, other).startswith("zscale=pin=")
@@ -194,7 +191,7 @@ def test_presets_can_be_changed_for_every_folder_or_for_one(folder):
     default = presets(folder).proxy
     mine = config().model_dump() | {"presets": {"proxy": {"long_edge": 160}}}
     Config.model_validate(mine).save(Path.home() / ".pocketmagpie/config.json")
-    assert open_folder(folder.root) == folder  # Keeps the rest of the settings.
+    assert open_folder(folder.root) == folder
     settings = FolderSettings(presets={"proxy": {"max_fps": 24}})
     settings.save(folder.state / "folder.json")
     changed = presets(folder).proxy
@@ -236,8 +233,7 @@ def test_a_thumbnail_has_the_shape_and_colour_of_the_clip(folder):
     [clip] = library(folder).files
     path = thumbnail(folder, clip)
     picture = cv2.imread(path)
-    assert picture.shape == (320, 180, 3)  # Not larger than the clip.
-    # The proxy is converted from HDR in the same way.
+    assert picture.shape == (320, 180, 3)
     make_proxies(folder, load_outings(folder).outings[0])
     middle = frames(proxy_path(folder, clip), "rgb24")[60]
     small = cv2.resize(picture, (64, 36), interpolation=cv2.INTER_AREA)[:, :, ::-1]

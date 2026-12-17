@@ -1,5 +1,3 @@
-/** What several screens show of a reel: its progress and its cut. */
-
 import { $, ask, count, day, el, named, say, shownFolder, time } from "./common.js";
 
 export function work({ id, jobs, clips, ours }) {
@@ -21,7 +19,6 @@ export function work({ id, jobs, clips, ours }) {
   );
 }
 
-/** Offer to make the copies that the app plays and a render needs. */
 export function copies({ id, clips }) {
   const left = clips.total - clips.ready;
   if (!left) return null;
@@ -44,14 +41,12 @@ export function copies({ id, clips }) {
   );
 }
 
-/** Render the current cut: a draft, or with what was confirmed, the final. */
 export async function renderCut({ id }, confirmed) {
   say("");
   const result = await ask("/api/render", { folder: shownFolder(), outing: id, confirmed });
   if (result) say([`The ${confirmed ? "final" : "draft"} is ready.`, ...result.warnings].join(" "));
 }
 
-/** Ask before making a final of the cut that is shown. */
 export function exportFinal(outing) {
   confirmCut(
     outing,
@@ -66,7 +61,6 @@ export function play(source) {
   $("player").showModal();
 }
 
-/** Show the cut, and do what is chosen for exactly that cut, even if it changes meanwhile. */
 export function confirmCut(outing, note, choices) {
   const choose = (choice) => {
     $("decide").close();
@@ -94,7 +88,6 @@ export function confirmCut(outing, note, choices) {
 
 export const version = ({ alternative, revision }) => `alternative ${alternative}, revision ${revision}`;
 
-/** Which cut it is, with a picture of each shot. */
 function cutFacts(outing) {
   const { cut } = outing;
   const facts = {

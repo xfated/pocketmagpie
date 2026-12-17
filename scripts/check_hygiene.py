@@ -15,7 +15,6 @@ MAX_BYTES = 5 * 1024 * 1024
 
 
 def indexed(*options: str) -> list[str]:
-    """One entry per file in the index, in the whole repo."""
     command = ["git", "-c", "core.ignorecase=true", "ls-files", "-z", "--full-name"]
     command += [*options, "--", ":/"]
     result = subprocess.run(command, check=True, capture_output=True, text=True)

@@ -15,7 +15,6 @@ from pocketmagpie.tools import find_tool
 
 
 def ramp(red=0, blue=0):
-    """Greys from dark to bright, with a tint."""
     grey = np.linspace(40, 200, 10_000)
     return np.stack([grey + red, grey, grey + blue], axis=1)[None].astype(np.uint8)
 
@@ -26,7 +25,6 @@ def test_a_tone_is_the_light_and_the_tint_of_the_grey_parts():
     assert tone.black == pytest.approx(42 / 255, abs=0.01)
     assert tone.white == pytest.approx(199 / 255, abs=0.01)
     assert (tone.red, tone.blue) == pytest.approx((10 / 255, -15 / 255), abs=0.003)
-    # A blue sea next to it is no tint, and without grey parts nothing is known.
     sea = np.full((1, 20_000, 3), (20, 90, 160), np.uint8)
     assert measure_tone(np.hstack([ramp(red=10), sea])).blue == 0
     assert measure_tone(sea).blue is None
@@ -36,7 +34,6 @@ def test_a_tone_is_the_light_and_the_tint_of_the_grey_parts():
 
 def test_matching_goes_part_of_the_way_and_never_far():
     def after(goal, strength=1.0):
-        """The middle grey of each channel after matching a clip with no tint."""
         mine = Tone(light=0.4, black=0, white=1, red=0, blue=0)
         gamma = match(mine, Tone(black=0, white=1, **goal), strength)
         grey = "color=c=0x666666:s=64x64,format=gbrpf32le"
@@ -60,7 +57,6 @@ def test_matching_goes_part_of_the_way_and_never_far():
     assert match(grey, Tone(light=0.5, black=0, white=1), 0) is None
     dark, bright = Tone(light=0, black=0, white=0), Tone(light=1, black=1, white=1)
     assert match(dark, bright, 1)[0] < 1 < match(bright, dark, 1)[0]
-    # A tint never passes its limit, at any level, also with dark or bright greys.
     levels = np.linspace(0, 1, 1001)
     for light, goal in ((0.1, 0.02), (0.1, 0.3), (0.9, 0.99)):
         for grey in (0.129, 0.85, 1):
@@ -107,9 +103,9 @@ def test_warnings_say_how_to_correct_a_clip(tmp_path):
         assert bool(warning) == bool(problem)
     assert "may be log" in found("normal", "bt709", black=0.1)
     assert found("dlog2", "bt709", black=0.1) == ""
-    assert found("mine", "bt709", black=0.1) == ""  # An own conversion, of log.
+    assert found("mine", "bt709", black=0.1) == ""
     assert "an own conversion (pmag luts)" in unknown
-    assert found("normal", "bt709", black=0.04) == ""  # Little light, but with black.
+    assert found("normal", "bt709", black=0.04) == ""
 
 
 def test_a_lut_that_cant_be_used_is_refused_and_nothing_is_copied(
@@ -128,7 +124,7 @@ def test_a_lut_that_cant_be_used_is_refused_and_nothing_is_copied(
     broken.write_text("LUT_3D_SIZE 2\n0 0 0\n")
     big = tmp_path / "big.cube"
     with big.open("wb") as file:
-        file.truncate(50 * 1024 * 1024 + 1)  # Sparse.
+        file.truncate(50 * 1024 * 1024 + 1)
     empty = tmp_path / "empty.cube"
     empty.write_text("hello\n")
     (tmp_path / "d.cube").mkdir()
@@ -152,16 +148,15 @@ def test_a_lut_that_cant_be_used_is_refused_and_nothing_is_copied(
 
     with big.open("r+b") as file:
         file.truncate(50 * 1024 * 1024)
-    assert "too large" not in add(big, "--kind=look").stderr  # At most 50 MB.
-    # Text that is not ASCII, and a first line that is not the size.
+    assert "too large" not in add(big, "--kind=look").stderr
     good = tmp_path / "with title.cube"
     good.write_text('TITLE "Café"\n' + cube().read_text(), encoding="utf-8")
-    assert add(good, "--kind=conversion").exit_code == 0  # Named with_title.
+    assert add(good, "--kind=conversion").exit_code == 0
     again = add(cube("with_title.cube", green=1), "--kind=look")
     assert "already used" in again.stderr
     stored = Path.home() / ".pocketmagpie/luts/conversions/with_title.cube"
     assert stored.read_bytes() == good.read_bytes()
-    assert not list(here.iterdir())  # The check used a temporary folder.
+    assert not list(here.iterdir())
     assert not (Path.home() / ".pocketmagpie/luts/looks").exists()
 
 
@@ -170,11 +165,10 @@ def test_a_look_must_exist_when_it_is_set(cube):
         app, ["luts", "add", str(cube("conv.cube")), "--kind=conversion"]
     )
     CliRunner().invoke(app, ["luts", "add", str(cube("mine.cube")), "--kind=look"])
-    for name in ("nothing", "conv", "../looks/mine"):  # A conversion is not a look.
+    for name in ("nothing", "conv", "../looks/mine"):
         with pytest.raises(UserError, match="no look called .*mine.*pmag luts add"):
             colour.look_path(name)
     assert colour.look_path("mine").name == "mine.cube"
-    # An outing whose look file is gone still loads, so that it can be switched.
     assert parse_settings({"look": {"preset": "gone"}}).look.preset == "gone"
     with pytest.raises(UserError, match="look.preset"):
         parse_settings({"look": {"preset": "../mine"}})
@@ -210,7 +204,7 @@ def test_a_missing_conversion_says_how_to_add_it(tmp_path, cube):
     FolderSettings(colour_profiles={"cam": "mine2"}).save(folder.state / "folder.json")
     colour.check_lut(folder, file)
     assert "lut3d=" in colour.to_rgb(folder, file)
-    for profile in ("auto", "normal", "hdr"):  # Nothing to load.
+    for profile in ("auto", "normal", "hdr"):
         FolderSettings(colour_profiles={"cam": profile}).save(
             folder.state / "folder.json"
         )

@@ -44,7 +44,6 @@ def folder(tmp_path):
 
 @pytest.fixture
 def pmag(tmp_path, monkeypatch):
-    """Runs a command with its own home folder."""
     return lambda *args: CliRunner().invoke(app, [*map(str, args)])
 
 
@@ -62,7 +61,7 @@ def test_open_remembers_the_folder_and_the_recent_ones(pmag, tmp_path):
     config = Config.load(tmp_path / "home/.pocketmagpie/config.json")
     newest = [folders[n].resolve() for n in (5, 11, 10, 9, 8, 7, 6, 4, 3, 2)]
     assert config.recent_folders == newest
-    folders[5].rename(tmp_path / "away")  # Like an unplugged drive.
+    folders[5].rename(tmp_path / "away")
     assert "connect the drive" in pmag("status").stderr
 
 
@@ -128,7 +127,6 @@ def test_a_failed_save_keeps_the_old_file(tmp_path, monkeypatch):
     before = path.read_bytes()
 
     def fail(temporary, _):
-        # A move from another drive would not be one step.
         assert os.path.dirname(temporary) == str(path.parent)
         raise OSError
 
@@ -266,11 +264,10 @@ def test_why_names_the_command_that_changed_something(pmag, folder, outing):
         patch.setenv("PMAG_ACTOR", "claude")
         with recorded("set day song.start=5"):
             change_settings(folder, outing, {"song": {"start": 5}})
-    (place / "shots.json").write_text("{ }")  # By hand.
+    (place / "shots.json").write_text("{ }")
     answer = json.loads(pmag("why", "day", "assemble", "--json").stdout)
     assert (answer["actor"], answer["status"]) == ("you-terminal", "blocked")
     causes = {cause["input"]: cause["command"] for cause in answer["causes"]}
-    # The last one that changed it. The first one was still running.
     last = "set day song.start=5"
     assert causes == {
         "settings.pacing": "too early",
@@ -283,7 +280,7 @@ def test_why_names_the_command_that_changed_something(pmag, folder, outing):
     assert "It last ran at 20" in shown
     shown = pmag("why", "day", "song").stdout
     assert "song.downbeat_offset changed at" in shown
-    assert pmag("why", "day", "draft").stdout.count("\n") == 1  # It never ran.
+    assert pmag("why", "day", "draft").stdout.count("\n") == 1
     assert "Choose from: scan, outings" in pmag("why", "day", "sing").stderr
     with recorded("scan"):
         library = folder.state / "library.json"
@@ -338,7 +335,7 @@ def test_only_one_command_at_a_time_changes_something(
             result = pmag("outings", "rename", "day", "lake")
             assert (result.exit_code, "still working" in result.stderr) == (3, True)
             other.submit(holding.__exit__, None, None, None).result()
-    with locked(edit), locked(edit):  # As often as you like in one command.
+    with locked(edit), locked(edit):
         pass
     monkeypatch.setattr(state, "PATIENCE", 5)
     with ThreadPoolExecutor(1) as other:

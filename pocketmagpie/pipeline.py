@@ -1,5 +1,3 @@
-"""The steps from a folder of clips to a reel, in order."""
-
 import re
 from contextlib import suppress
 from datetime import datetime
@@ -54,14 +52,13 @@ class Status(State):
     folder: str
     steps: dict[str, StepStatus]
     outings: dict[str, dict[str, StepStatus]]
-    approvals: list[Approval]  # That wait for the user, or can still be used.
-    jobs: list[Job]  # The last draft and the last final of each outing.
+    approvals: list[Approval]
+    jobs: list[Job]
     next: str | None
-    clips_without_notes: int | None  # In all outings. None when notes.json is broken.
+    clips_without_notes: int | None
 
 
 def scan(folder: Folder) -> ScanResult:
-    """Index the files, and keep the outings up to date with them."""
     result = scan_files(folder)
     if (folder.state / "outings.json").exists():
         update_outings(folder)
@@ -69,7 +66,6 @@ def scan(folder: Folder) -> ScanResult:
 
 
 def complete(folder: Folder, changes: dict[str, Any]) -> dict[str, Any]:
-    """Add the settings of the vibe to these changes, and check them."""
     changes = with_vibe(changes)
     parse_settings(changes)
     check_formats(presets(folder), changes.get("formats") or [])
@@ -83,10 +79,8 @@ def set_settings(
     command: str,
     save: bool = True,
 ) -> tuple[OutingSettings, Revision | None]:
-    """Change settings. If there is a cut, a new revision follows them."""
     changes = complete(folder, changes)
     place = outing_folder(folder, outing)
-    # Other commands can't change the settings before the reel is cut.
     with locked(place / "stamps/edit.lock"):
         old = outing_settings(folder, outing)
         cut = last_revision(folder, outing)
@@ -102,7 +96,6 @@ def set_settings(
         before = {p: p.read_bytes() if p.exists() else None for p in paths}
         try:
             if same_cut(cut.settings, new):
-                # The clips stay as they are, with your edits.
                 return new, add_revision(folder, outing, cut, command, cut.clips)
             return new, assemble(folder, outing, command)
         except BaseException:
@@ -118,8 +111,6 @@ def set_settings(
 def _check_shots(
     folder: Folder, outing: Outing, old: OutingSettings, new: OutingSettings
 ) -> None:
-    """Refuse settings that name a shot that doesn't exist, or exclude one you want."""
-
     def named(settings: OutingSettings) -> tuple[set[str], set[str]]:
         heroes = (hero.partition("@")[0] for hero in settings.hero_shots)
         return {*heroes, *settings.must_include}, {*settings.exclude}
@@ -149,7 +140,6 @@ def make_reel(
     song: Path | None,
     changes: dict[str, Any],
 ) -> Rendered:
-    """Run every step, up to a draft. Steps whose inputs are the same do nothing."""
     scanned = scan_files(folder)
     outing = update_outings(folder).find(name)
     if song:
@@ -160,7 +150,7 @@ def make_reel(
     shots = analyse(folder, outing)
     set_settings(folder, outing, changes, "make-reel")
     if assemble_step(folder, outing).status(needs={}).status != "ready":
-        assemble(folder, outing)  # It would undo edits, such as a move.
+        assemble(folder, outing)
     draft = render(folder, outing, final=False)
     colours = colour.warnings(folder, clips(folder, outing), shots.tones)
     unread = [
@@ -194,16 +184,14 @@ NEEDS = {
 def _changed(step: Step) -> bool:
     try:
         return bool((stamp := step.stamp()) and step.changes(stamp))
-    except UserError:  # There is no cut any more.
+    except UserError:
         return True
 
 
 def current_cut(folder: Folder, outing: Outing) -> tuple[Revision, str] | None:
-    """The cut, and the fingerprint of a final render of it, which an answer is for."""
     with suppress(UserError):
         cut = load_revision(folder, outing)
         now = render_step(folder, outing, final=True).inputs()
-        # The cut can change while this reads it, so check that it is the same one.
         if now["revision"] == fingerprint(cut.model_dump()):
             return cut, fingerprint(now)
     return None
@@ -236,14 +224,14 @@ def status(folder: Folder) -> Status:
                 file = " <file>" if new_song else ""
                 if name == "draft":
                     commands[f"pmag render {outing.id}"] = state
-                elif name != "final":  # Only made when you ask for it.
+                elif name != "final":
                     commands[f"pmag {name} {outing.id}{file}"] = state
     waiting = (name for name, step in commands.items() if step.status != "ready")
     without_notes: int | None = 0
     if outings:
         try:
             without_notes = len(clip_notes(folder, missing=True))
-        except UserError:  # The notes commands say what is wrong.
+        except UserError:
             without_notes = None
     return Status(
         folder=str(folder.root),
@@ -257,9 +245,6 @@ def status(folder: Folder) -> Status:
 
 
 class Cause(State):
-    """The last change of an input since the step ran. The rest is null if the log
-    doesn't show one."""
-
     input: str
     at: datetime | None = None
     actor: str | None = None
@@ -275,7 +260,6 @@ class Why(StepStatus):
 
 
 def why(folder: Folder, name: str, step: str) -> Why:
-    """Why a step has its status: what changed since it ran, when and by whom."""
     outing = load_outings(folder).find(name)
     steps = {"scan": scan_step(folder), "outings": outings_step(folder)}
     steps |= _steps(folder, outing)
@@ -292,7 +276,6 @@ def why(folder: Folder, name: str, step: str) -> Why:
         ran_at=stamp.ran_at if stamp else None,
         actor=stamp.actor if stamp else None,
         causes=[
-            # No command changes the files that a scan finds.
             Cause(input=changed)
             if step == "scan"
             else _cause(log, outing.id, changed, stamp.ran_at)
@@ -305,7 +288,6 @@ def why(folder: Folder, name: str, step: str) -> Why:
 
 def _cause(log: list[Activity], outing: str, input: str, since: datetime) -> Cause:
     place = f"outings/{outing}"
-    # Inputs that have another name in the log.
     logged = {
         "files": "library.json",
         "revision": "edits/head.json",
@@ -321,6 +303,6 @@ def _cause(log: list[Activity], outing: str, input: str, since: datetime) -> Cau
                     input=input, at=at, actor=entry.actor, command=entry.command
                 )
         match [*entry.changed][-2:]:
-            case [old, new] if new == place:  # The last two changes of a rename.
+            case [old, new] if new == place:
                 place = old
     return found

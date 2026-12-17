@@ -1,5 +1,3 @@
-"""The generated clips must keep the awkward properties that other tests rely on."""
-
 import json
 import subprocess
 from pathlib import Path

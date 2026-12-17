@@ -1,8 +1,4 @@
-"""Finding and running ffmpeg, ffprobe and exiftool.
-
-They read files that may come from other people, so every call goes through `run_tool`,
-which limits what they can reach.
-"""
+"""Files may come from other people, so every call goes through `run_tool`, which limits what a tool can reach."""
 
 import shutil
 import subprocess
@@ -24,7 +20,6 @@ INPUT_LIMITS = [
     "mov,matroska,avi,mpegts,mp3,aac,wav,flac,aiff,ogg",
 ]
 
-# Set it to stop the tools that were started in this context, as Ctrl+C would.
 stop: ContextVar[threading.Event | None] = ContextVar("stop", default=None)
 
 # Homebrew may leave ffmpeg-full off the PATH, and the ffmpeg that is on the
@@ -33,12 +28,10 @@ FFMPEG_FULL_BIN = "/opt/homebrew/opt/ffmpeg-full/bin"
 
 
 def find_tool(name: str) -> str | None:
-    """Path to a tool, preferring ffmpeg-full's own ffmpeg and ffprobe."""
     return shutil.which(name, path=FFMPEG_FULL_BIN) or shutil.which(name)
 
 
-class ToolError(UserError):
-    """ffmpeg, ffprobe or exiftool failed, ran too long or is missing."""
+class ToolError(UserError): ...
 
 
 def run_tool(
@@ -49,12 +42,9 @@ def run_tool(
     folder: Path | None = None,
     timeout: float = 60,
 ) -> bytes:
-    """Run a tool with limits, and return what it prints.
+    """Absolute paths only, so none reads as an option. `output` must be inside `folder`.
 
-    Pass file names as absolute paths, so that none can be read as an option. ffmpeg
-    writes to `output`, which must be inside `folder`, or else to the returned bytes.
-    `join` is one more first input: videos of ours, to play one after the other.
-    Don't make photos with it: they can keep the EXIF data of a frame.
+    Don't make photos with `join`: they can keep the EXIF data of a frame.
     """
     for arg in [*args, *join]:
         if isinstance(arg, Path) and not arg.is_absolute():
@@ -64,7 +54,7 @@ def run_tool(
         raise ToolError(f"{name} is missing. Fix: just setup")
     command: list[str | Path] = [tool]
     if any(set(str(path)) & {"\n", "\r"} for path in join):
-        # The rest of the name would be read as another line of the list.
+        # The concat list would read the rest of the name as another line.
         raise ToolError("A folder name has a line break in it. Fix: rename the folder")
     names = [str(path).replace("'", "'\\''") for path in join]
     listed = "".join(f"file 'file:{name}'\n" for name in names).encode()
@@ -130,7 +120,6 @@ def _run(
 
 
 def choose_folder() -> Path | None:
-    """Show the macOS folder dialog. None means that it was cancelled."""
     # Without `activate`, which keeps the dialog off the screen.
     script = 'POSIX path of (choose folder with prompt "Choose your folder of videos")'
     try:

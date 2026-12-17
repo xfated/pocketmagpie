@@ -21,7 +21,6 @@ def folder(tmp_path, monkeypatch):
 
 
 def shoot(folder, **hours):
-    """Index a file for each name, shot this many hours after START, or None."""
     files = [
         File(
             id=f"f_{name}",
@@ -38,7 +37,6 @@ def shoot(folder, **hours):
 
 
 def groups(outings):
-    """The outings as text, such as {"2027-03-04": "a b"}."""
     found = {o.id: " ".join(e.path[:-4] for e in o.files) for o in outings.outings}
     return found | {"-": " ".join(entry.path[:-4] for entry in outings.ungrouped)}
 
@@ -50,7 +48,6 @@ def pmag(*args):
 
 
 def test_a_gap_starts_an_outing_and_midnight_does_not(folder):
-    # The camera's clock is 5 hours slow.
     FolderSettings(clock_offsets={"gopro": 5}).save(folder.state / "folder.json")
     shoot(folder, b=3, a=0, c=6.1, d=10, g=-3.5, x=None)
     outings = update_outings(folder)
@@ -84,7 +81,7 @@ def test_hand_edits_survive_and_new_files_join_the_nearest_outing(folder):
     outings.save(folder.state / "outings.json")
     shoot(folder, a=0, b=10, x=None, c=-2, g=-6.5, h=-4, d=3, e=7.5, f=20, y=None)
     library = Library.load(folder.state / "library.json")
-    library.files[0].path = "sub/a.mp4"  # Moved in Finder.
+    library.files[0].path = "sub/a.mp4"
     library.save(folder.state / "library.json")
     after = update_outings(folder)
     assert groups(after) == {
@@ -106,7 +103,7 @@ def test_regroup_saves_only_on_request_and_keeps_names(folder):
     result = CliRunner().invoke(app, ["outings", "--regroup", "--gap", "1", "--json"])
     assert [row["id"] for row in json.loads(result.stdout)["outings"]] == [
         "ocean-beach",
-        "2027-03-05-2",  # The other name is taken by the outing with c.
+        "2027-03-05-2",
         "2027-03-05",
     ]
     assert groups(load_outings(folder)) == before
@@ -116,7 +113,7 @@ def test_regroup_saves_only_on_request_and_keeps_names(folder):
         "2027-03-05": "c",
         "-": "",
     }
-    pmag("--regroup", "--yes")  # Uses the saved gap.
+    pmag("--regroup", "--yes")
     again = load_outings(folder)
     assert (again.gap_hours, len(again.outings)) == (1, 3)
     assert again.outings[0].label == "Ocean Beach"
@@ -174,11 +171,9 @@ def test_merge_split_and_move(folder):
         "-": "",
     }
     assert pmag("move", "d.mp4", "ungrouped")["-"] == "d"
-    # An outing without files goes away.
     assert pmag("move", "c003", "2027-03-05-2") == {"2027-03-05-2": "a b c", "-": "d"}
     assert pmag("move", "c004", "2027") == {"2027-03-05-2": "a b c d", "-": ""}
     shoot(folder, b=10, c=20, d=21)
-    # Only its id finds a file that is gone.
     assert pmag("move", "f_a", "ungrouped") == {"2027-03-05-2": "b c d", "-": "a"}
 
 

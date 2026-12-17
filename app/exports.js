@@ -1,5 +1,3 @@
-/** The Exports screen: the videos of each reel, and making new ones. */
-
 import { $, ask, askAndWait, day, draw, drawAll, el, named, time, title, why } from "./common.js";
 import { copies, exportFinal, play, renderCut, version, work } from "./reel.js";
 

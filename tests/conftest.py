@@ -1,5 +1,3 @@
-"""Setup for every test, and a stop before a mistake can fill the memory of the Mac."""
-
 import ctypes
 import os
 import sys
@@ -29,7 +27,6 @@ def watch() -> None:
 
 
 def time_budget() -> int:
-    """Seconds the suite may take: a base plus a share for each top-level command, command group and effect."""
     from typer.main import get_command
 
     from pocketmagpie.cli import app
@@ -40,7 +37,6 @@ def time_budget() -> int:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config) -> None:
-    """Keep the suite fast as it grows. `--session-timeout` on the command line wins."""
     if not config.getoption("session_timeout"):
         config.option.session_timeout = time_budget()
 
@@ -57,7 +53,7 @@ def pytest_sessionfinish() -> None:
 
 
 def pytest_collection_modifyitems(items) -> None:
-    """`just mutate` runs only new and changed tests. `-k` would match parts of names."""
+    """`-k` would match parts of names."""
     if only := os.environ.get("PMAG_ONLY_TESTS", "").split():
         items[:] = [item for item in items if item.nodeid.split("[")[0] in only]
 
@@ -71,15 +67,12 @@ def software_video(request, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def own_home(tmp_path, monkeypatch):
-    """The active folder is saved in the home folder, and every command logs to it."""
     monkeypatch.setenv("TORCH_HOME", str(Path.home() / ".cache/torch"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
 
 @pytest.fixture
 def cube(tmp_path):
-    """Writes a LUT of size 2 that keeps red and blue and sets green to `green`."""
-
     def write(name="lut.cube", green=0.0):
         rows = (f"{i & 1} {green} {i >> 2}" for i in range(8))
         path = tmp_path / name

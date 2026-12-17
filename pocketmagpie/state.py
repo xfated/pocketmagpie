@@ -1,5 +1,3 @@
-"""The active folder, the files PocketMagpie saves in it, and the status of each step."""
-
 import fcntl
 import hashlib
 import json
@@ -31,14 +29,10 @@ AUDIO = {".mp3", ".m4a", ".wav", ".aac", ".flac", ".aif", ".aiff", ".ogg", ".opu
 
 
 class UserError(Exception):
-    """A problem the user can fix. The message says what is wrong and how to fix it."""
-
-    code = 1  # The exit code of the command.
+    code = 1
 
 
 class Busy(UserError):
-    """Another command is changing the same thing."""
-
     code = 3
 
 
@@ -52,11 +46,13 @@ def one_line(error: BaseException) -> str:
     return text if len(text) <= 300 else f"{text[:300]}…"
 
 
+Seconds = float
+Hours = float
+
 ACTORS = ("you-ui", "you-terminal", "claude")
 
 
 def actor() -> str:
-    """Who runs this command."""
     name = os.environ.get("PMAG_ACTOR", "you-terminal")
     if name not in ACTORS:
         raise UserError(
@@ -82,9 +78,7 @@ def refuse_devices(path: Path) -> None:
 
 @dataclass
 class _Log:
-    """The command that is running, for the activity log."""
-
-    root: Path | None  # Of the folder that was active when it started.
+    root: Path | None
     changed: dict[str, datetime]
 
 
@@ -92,7 +86,6 @@ _log: ContextVar[_Log | None] = ContextVar("log", default=None)
 
 
 def note_change(path: Path) -> None:
-    """Log that this file in `.pocketmagpie`, or a part of it, has just changed."""
     log = _log.get()
     state = log and log.root and log.root / ".pocketmagpie"
     if log and state and path.is_relative_to(state):
@@ -109,14 +102,11 @@ def replace_file(path: Path, content: bytes) -> None:
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
         file.write(content)
     os.replace(file.name, path)
-    # The others are too many to be useful.
     if changed and path.parent.name not in ("stamps", "features"):
         note_change(path)
 
 
 class State(BaseModel):
-    """A state file. Unknown fields are refused, so typing mistakes don't pass."""
-
     model_config = ConfigDict(
         extra="forbid", serialize_by_alias=True, allow_inf_nan=False
     )
@@ -150,14 +140,12 @@ class State(BaseModel):
             if facts.st_nlink > 1:
                 raise UserError(f"{path} has a second name. Fix: remove it.")
             size = facts.st_size
-            # After a crash, the last line can be half of one.
             whole = not size or os.pread(file.fileno(), 1, size - 1) == b"\n"
             line = self.model_dump_json().encode() + b"\n"
             file.write(line if whole else b"\n" + line)
 
     @classmethod
     def load_lines(cls, path: Path) -> list[Self]:
-        """Every line that `append` wrote. Broken ones are left out."""
         refuse_devices(path)
         found = []
         for line in path.read_bytes().splitlines() if path.exists() else []:
@@ -167,32 +155,25 @@ class State(BaseModel):
 
 
 class Config(State):
-    """`~/.pocketmagpie/config.json`."""
-
     active_folder: Path | None = None
     recent_folders: list[Path] = []
-    presets: dict[str, Any] = {}  # Changes to presets.json.
-    vibes: dict[str, dict[str, Any]] = {}  # Changes to vibes.json, and new ones.
+    presets: dict[str, Any] = {}
+    vibes: dict[str, dict[str, Any]] = {}
 
 
 class ToolRequest(State):
-    """A tool that Claude missed, for a builder session to make."""
-
     id: int
     at: AwareDatetime
-    what: str  # What it must do.
-    why: str  # The idea that needs it.
+    what: str
+    why: str
     built: AwareDatetime | None = None
 
 
 class ToolRequests(State):
-    """`~/.pocketmagpie/tool_requests.json`, for all folders."""
-
     requests: list[ToolRequest] = []
 
 
 def tool_requests() -> list[ToolRequest]:
-    """The open ones first."""
     path = config_path().with_name("tool_requests.json")
     found = ToolRequests.load(path).requests if path.exists() else []
     return sorted(found, key=lambda request: request.built is not None)
@@ -228,23 +209,17 @@ def mark_built(number: int) -> ToolRequest:
 
 
 class Note(State):
-    """What was seen in one clip."""
-
     text: str
     actor: str
     at: AwareDatetime
 
 
 class Notes(State):
-    """`notes.json`: by file id, so that a changed clip has no note. Old ones stay."""
-
     notes: dict[str, Note] = {}
 
 
 @dataclass(frozen=True)
 class Folder:
-    """A folder of videos, and where PocketMagpie keeps its own files in it."""
-
     root: Path
 
     def __post_init__(self) -> None:
@@ -264,8 +239,6 @@ class Folder:
         return self.root / ".pocketmagpie"
 
     def media(self) -> list[Path]:
-        """Every video, photo and audio file, except hidden ones and our own."""
-
         def stop(error: OSError) -> None:
             raise error
 
@@ -275,7 +248,6 @@ class Folder:
                 name
                 for name in folders
                 if not name.startswith(".")
-                # The same folder as Exports on a normal Mac disk.
                 and not (parent == self.root and name.lower() == "exports")
             ]
             found += [
@@ -283,7 +255,7 @@ class Folder:
                 for name in files
                 if not name.startswith(".")
                 and Path(name).suffix.lower() in VIDEO | PHOTO | AUDIO
-                and (parent / name).is_file()  # Not a link to a missing file.
+                and (parent / name).is_file()
             ]
         return sorted(found)
 
@@ -293,7 +265,6 @@ def config_path() -> Path:
 
 
 def config_lock() -> Path:
-    """Hold it from reading the config until it is saved."""
     return config_path().with_suffix(".lock")
 
 
@@ -302,7 +273,6 @@ def config() -> Config:
 
 
 def open_folder(path: Path) -> Folder:
-    """Make this the active folder."""
     folder = Folder(path.expanduser().resolve())
     with locked(config_lock()):
         new = config()
@@ -323,15 +293,12 @@ def active_folder() -> Folder:
 
 
 class Activity(State):
-    """A line of `activity.jsonl`."""
-
-    at: AwareDatetime  # When the command started.
+    at: AwareDatetime
     seconds: float
     actor: str
-    command: str  # Without `pmag`.
-    # When it changed each state file, or a part such as `outings/<id>/settings.length`.
+    command: str
     changed: dict[str, AwareDatetime]
-    result: str  # "ok", or the error in one line.
+    result: str
 
 
 def activities(folder: Folder) -> list[Activity]:
@@ -340,14 +307,13 @@ def activities(folder: Folder) -> list[Activity]:
 
 @contextmanager
 def recorded(command: str) -> Iterator[None]:
-    """Log a command in the folder that is active when it starts, or that it opens."""
     who, at, start = actor(), datetime.now().astimezone(), time.monotonic()
     log = _Log(config().active_folder, {})
     token = _log.set(log)
     result = "ok"
     try:
         yield
-    except BaseException as error:  # Also when the user stops it.
+    except BaseException as error:
         result = one_line(error)
         raise
     finally:
@@ -357,24 +323,22 @@ def recorded(command: str) -> Iterator[None]:
                 at=at,
                 seconds=round(time.monotonic() - start, 3),
                 actor=who,
-                # A file name can have bytes that aren't text.
                 command=command.encode(errors="backslashreplace").decode(),
                 changed=log.changed,
                 result=result.encode(errors="backslashreplace").decode(),
             )
             try:
                 line.append(Folder(log.root).state / "activity.jsonl")
-            except (UserError, OSError) as error:  # The command itself is done.
+            except (UserError, OSError) as error:
                 print(f"The activity log can't be written: {error}", file=sys.stderr)
 
 
-PATIENCE = 5.0  # Seconds to wait for another command.
+PATIENCE = 5.0
 _held = threading.local()
 
 
 @contextmanager
 def locked(path: Path) -> Iterator[None]:
-    """Hold this lock, which is free again when the program ends. It can be nested."""
     held = _held.__dict__.setdefault("paths", set())
     if path in held:
         yield
@@ -400,7 +364,7 @@ def _try_lock(path: Path) -> int | None:
     if outing.parent.name != "outings" or outing.parents[1].name != ".pocketmagpie":
         return _flock(path)
     state = outing.parents[1]
-    with locked(names_lock(state)):  # So that it can't be renamed right now.
+    with locked(names_lock(state)):
         outings = state / "outings.json"
         refuse_devices(outings)
         if outings.exists():
@@ -424,7 +388,6 @@ def _flock(path: Path) -> int | None:
 
 
 def names_lock(state: Path) -> Path:
-    """Held for a moment to lock an outing or to give it a new name."""
     return state / "stamps/names.lock"
 
 
@@ -441,7 +404,6 @@ def is_locked(path: Path) -> bool:
 
 
 def merge_settings(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
-    """Change parts of settings, and keep the rest."""
     both = {
         key: merge_settings(old[key], new[key])
         for key in old.keys() & new.keys()
@@ -451,7 +413,6 @@ def merge_settings(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
 
 
 def fingerprint(value: object) -> str:
-    """A short hash of any JSON value."""
     data = json.dumps(value).encode()
     return "b2:" + hashlib.blake2b(data, digest_size=16).hexdigest()
 
@@ -463,7 +424,6 @@ def file_hash(path: Path) -> str:
 
 
 def storage(folder: Folder) -> dict[str, int]:
-    """The bytes of what PocketMagpie made."""
     places = [folder.state / name for name in ("proxies", "cache", "renders")]
     return {
         place.name: sum(
@@ -477,15 +437,11 @@ NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 
 
 class FolderSettings(State):
-    """`folder.json`. Cameras are named as in `library.json`."""
-
-    # Hours to add to each camera's times. A date must stay possible.
-    clock_offsets: dict[str, Annotated[float, Field(ge=-1e6, le=1e6)]] = {}
-    # `auto`, `normal`, `hdr`, `dlog`, `dlog2`, or the name of an own conversion.
+    clock_offsets: dict[str, Annotated[Hours, Field(ge=-1e6, le=1e6)]] = {}
     colour_profiles: dict[
         str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
     ] = {}
-    presets: dict[str, Any] = {}  # Changes to presets.json.
+    presets: dict[str, Any] = {}
 
 
 def folder_settings(folder: Folder) -> FolderSettings:
@@ -494,14 +450,12 @@ def folder_settings(folder: Folder) -> FolderSettings:
 
 
 class Stamp(State):
-    """What a step read and made the last time it ran."""
-
     step: str
     ran_at: datetime
     actor: str
     inputs: dict[str, str]
-    outputs: list[str]  # Relative to the folder that `stamps` is in.
-    result: str  # "ok", or the error in one line.
+    outputs: list[str]
+    result: str
 
 
 class StepStatus(State):
@@ -511,8 +465,6 @@ class StepStatus(State):
 
 @dataclass(frozen=True)
 class Step:
-    """A step of the pipeline. Its status is worked out each time, and never saved."""
-
     name: str
     stamps: Path
     inputs: Callable[[], dict[str, str]]
@@ -523,7 +475,6 @@ class Step:
 
     @property
     def lock(self) -> Path:
-        """Steps that work with video take long, and don't stop you from editing."""
         long = self.name in ("proxies", "analyse", "draft", "final")
         return self.stamps / ("video.lock" if long else "edit.lock")
 
@@ -531,7 +482,6 @@ class Step:
         return Stamp.load(self._stamp) if self._stamp.exists() else None
 
     def changes(self, stamp: Stamp) -> list[str]:
-        """The inputs that changed since then."""
         now = self.inputs()
         return [
             name
@@ -558,7 +508,6 @@ class Step:
         return StepStatus(status="ready")
 
     def amend(self, inputs: dict[str, str], outputs: list[Path]) -> None:
-        """Say in the stamp that these inputs and outputs are the ones that count."""
         if stamp := self.stamp():
             names = {"outputs": self._names(outputs)}
             changes = {"inputs": stamp.inputs | inputs, **names}
@@ -569,7 +518,6 @@ class Step:
         return [str(path.relative_to(folder, walk_up=True)) for path in outputs]
 
     def run[T](self, work: Callable[[], tuple[T, list[Path]]]) -> T:
-        """Do the work, which returns a result and the files it made. Save the stamp."""
         with locked(self.lock):
             return self._run(work)
 
@@ -580,7 +528,7 @@ class Step:
         try:
             made, outputs = work()
             return made
-        except BaseException as error:  # Also when the user stops it.
+        except BaseException as error:
             result = one_line(error)
             raise
         finally:

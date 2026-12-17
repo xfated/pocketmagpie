@@ -1,5 +1,3 @@
-"""Sizes and quality of everything that is rendered, and the encoders that make it."""
-
 import json
 import re
 import sys
@@ -23,7 +21,7 @@ from pocketmagpie.state import (
     replace_file,
 )
 
-# Use the video chip. Most tests turn it off, because it takes long to start.
+# The video chip is slow to start, so most tests turn it off.
 HARDWARE = sys.platform == "darwin"
 
 
@@ -53,15 +51,12 @@ class Audio(State):
 
 class Defaults(State):
     formats: list[str] = Field(min_length=1)
-    fps: float = Field(ge=10, le=240)  # Cuts are placed on frames of this rate.
+    fps: float = Field(ge=10, le=240)
 
 
 class Presets(State):
-    """`presets.json`"""
-
     proxy: Proxy
     draft: Draft
-    # The names are part of file names.
     formats: dict[Annotated[str, Field(pattern="^[a-z0-9_]{1,40}$")], Format]
     audio: Audio
     defaults: Defaults
@@ -75,12 +70,10 @@ def _built_in(name: str) -> dict[str, Any]:
 
 
 def vibes() -> dict[str, dict[str, Any]]:
-    """The outing settings that each vibe fills in."""
     return merge_settings(_built_in("vibes"), config().vibes)
 
 
 def save_vibe(name: str, settings: dict[str, Any]) -> None:
-    """Keep what vibes fill in of these settings, as a vibe for every folder."""
     if not re.fullmatch("[a-z0-9_]{1,40}", name):
         raise UserError(
             f"{name!r} can't be the name of a vibe. Fix: use a-z, 0-9 and _ only"
@@ -95,7 +88,6 @@ def save_vibe(name: str, settings: dict[str, Any]) -> None:
 
 
 def _pick(wanted: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
-    """The values of the same settings."""
     return {
         key: _pick(old, values[key]) if isinstance(old, dict) else values[key]
         for key, old in wanted.items()
@@ -105,7 +97,7 @@ def _pick(wanted: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
 def _save_with_backup(new: State, path: Path) -> None:
     if path.exists():
         if type(new).load(path) == new:
-            return  # Or the backup would be the same too.
+            return
         replace_file(path.with_suffix(".bak.json"), path.read_bytes())
     new.save(path)
 
@@ -113,7 +105,6 @@ def _save_with_backup(new: State, path: Path) -> None:
 def change_folder(
     folder: Folder, changes: dict[str, Any], save: bool = True
 ) -> FolderSettings:
-    """Change these settings of the folder, and keep the others. None clears one."""
     path = folder.state / "folder.json"
     with locked(folder.state / "stamps/folder.lock"):
         merged = merge_settings(folder_settings(folder).model_dump(), changes)
@@ -123,7 +114,6 @@ def change_folder(
             first = error.errors()[0]
             name = ".".join(map(str, first["loc"]))
             raise UserError(f"The setting {name} is wrong: {first['msg']}") from None
-        # As numbers, not as the texts that were typed.
         used = presets(folder, new)
         new.presets = _pick(new.presets, used.model_dump())
         check_formats(used, used.defaults.formats)
@@ -141,7 +131,6 @@ def _without_none(values: dict[str, Any]) -> dict[str, Any]:
 
 
 def with_vibe(changes: dict[str, Any]) -> dict[str, Any]:
-    """Add the settings of the vibe in these changes. The changes win."""
     vibe = changes.get("vibe")
     if vibe is None:
         return changes
@@ -152,7 +141,6 @@ def with_vibe(changes: dict[str, Any]) -> dict[str, Any]:
 
 
 def presets(folder: Folder, settings: FolderSettings | None = None) -> Presets:
-    """The built-in presets, changed by `config.json` and then by `folder.json`."""
     merged = _built_in("presets")
     for changes in (config().presets, (settings or folder_settings(folder)).presets):
         merged = merge_settings(merged, changes)
@@ -176,17 +164,14 @@ def check_formats(used: Presets, names: list[str]) -> None:
 
 
 def fit(width: int, height: int, long_edge: int) -> tuple[int, int]:
-    """The size in even numbers with this long edge, or smaller if the source is."""
     scale = min(1, long_edge / max(width, height))
     return max(2, round(width * scale / 2) * 2), max(2, round(height * scale / 2) * 2)
 
 
 def h264(bitrate_mbps: float, keyframe_every: int) -> list[str]:
-    """Encoder options."""
     encoder = "h264_videotoolbox" if HARDWARE else "libx264"
     return ["-c:v", encoder, "-b:v", f"{bitrate_mbps}M", "-g", str(keyframe_every)]
 
 
 def decoder() -> list[str]:
-    """Decoder options, which go before `-i`."""
     return ["-hwaccel", "auto"] if HARDWARE else []

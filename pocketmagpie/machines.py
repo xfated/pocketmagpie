@@ -1,8 +1,3 @@
-"""Things that really have states: requests that a person must approve, and renders.
-
-Each has a table of the allowed moves, and a file that gets a line for every move.
-"""
-
 import secrets
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -28,7 +23,7 @@ Moves = Mapping[str, set[str]]
 
 APPROVAL: Moves = {
     "pending": {"approved", "declined", "expired"},
-    "approved": {"used", "declined"},  # Declined when a person takes it back.
+    "approved": {"used", "declined"},
 }
 JOB: Moves = {
     "queued": {"running", "failed", "cancelled"},
@@ -49,7 +44,6 @@ def _now() -> datetime:
 class Record(State):
     id: str
     state: str
-    # When it got this state, and who gave it.
     at: AwareDatetime = Field(default_factory=_now)
     actor: str = Field(default_factory=actor)
     outing: str
@@ -70,22 +64,17 @@ class Record(State):
 
 
 class Approval(Record):
-    """A line of `approvals.jsonl`."""
-
     asked: AwareDatetime
-    command: str  # Without `pmag`.
+    command: str
     revision: int
-    inputs: str  # The fingerprint of what would be rendered.
+    inputs: str
 
 
 class Job(Record):
-    """A line of `jobs.jsonl`."""
-
-    step: str  # "draft" or "final"
+    step: str
 
 
 def approvals(folder: Folder) -> list[Approval]:
-    """Every request with its state now, in the order they were made."""
     lines = Approval.load_lines(folder.state / "approvals.jsonl")
     return [
         request.move(APPROVAL, "expired")
@@ -98,7 +87,6 @@ def approvals(folder: Folder) -> list[Approval]:
 def use_approval(
     folder: Folder, *, outing: str, command: str, revision: int, inputs: str
 ) -> None:
-    """Use up a person's approval of exactly this, or ask for it and stop."""
     path = folder.state / "approvals.jsonl"
     with locked(folder.state / "stamps/approvals.lock"):
         for request in approvals(folder):
@@ -131,8 +119,6 @@ def use_approval(
 
 
 def answer(folder: Folder, id: str, *, approve: bool) -> Approval:
-    """Approve or decline a request, or take an approval back before it is used. Only a
-    person can do this."""
     if actor() == "claude":
         raise NeedsApproval("Claude can't answer requests. Fix: ask the user to do it.")
     with locked(folder.state / "stamps/approvals.lock"):
@@ -149,19 +135,16 @@ def answer(folder: Folder, id: str, *, approve: bool) -> Approval:
 
 
 def _files(step: Step) -> tuple[Path, Path]:
-    """The log of the renders of an outing, and the lock of the one that runs."""
     return step.stamps.parent / "jobs.jsonl", step.stamps / "render.lock"
 
 
 @contextmanager
 def job(step: Step) -> Iterator[None]:
-    """Keep the state of a render while it waits for its turn, runs and ends."""
     path, running = _files(step)
     outing = step.stamps.parent.name
     now = Job(id=secrets.token_hex(3), state="queued", outing=outing, step=step.name)
 
     def save(job: Job) -> Job:
-        # A renamed outing must not get its old folder back.
         return job.write(path) if path.parent.exists() else job
 
     save(now)
@@ -179,16 +162,13 @@ def job(step: Step) -> Iterator[None]:
 
 
 def last_job(step: Step) -> Job | None:
-    """The last run of this render. A crash can leave it `queued` or `running`."""
     path, running = _files(step)
     lines = Job.load_lines(path)
     found = [line for line in lines if line.step == step.name]
     if not found:
         return None
-    # The outing can have a new name.
     last = found[-1].model_copy(update={"outing": step.stamps.parent.name})
     if last.state == "running":
-        # Only the render that started last can hold the lock.
         newest = [line for line in lines if line.state == "running"][-1]
         alive = last.id == newest.id and is_locked(running)
     else:

@@ -5,14 +5,11 @@ import pytest
 from pocketmagpie import tools
 from scripts import doctor
 
-# Spelled out, so that dropping one from the script fails a test.
 FEATURES = "zscale tonemap lut3d blend loudnorm h264_videotoolbox hevc_videotoolbox"
 
 
 @pytest.fixture
 def mac(tmp_path, monkeypatch):
-    """A Mac with every tool. Returns a function that replaces or removes one."""
-
     def install(name, output="", folder="path"):
         tool = tmp_path / folder / name
         tool.parent.mkdir(exist_ok=True)
@@ -63,7 +60,6 @@ def test_reports_one_line_with_the_fix(mac, capsys, tool, output, expected):
 
 def test_prefers_ffmpeg_full_over_the_one_on_the_path(mac):
     mac("ffmpeg", "ffmpeg version 4.0")
-    # A build from source has no version number to judge.
     mac("ffmpeg", f"ffmpeg version N-120000-gabcdef {FEATURES}", folder="full")
     assert doctor.main() == 0
 

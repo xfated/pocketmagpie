@@ -64,12 +64,11 @@ explicit = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["hardware: uses the video chip of the Mac"]
-filterwarnings = ["error"] # Includes deprecation warnings.
+filterwarnings = ["error"]
 
 [tool.mutmut]
 source_paths = ["pocketmagpie", "scripts"]
 also_copy = ["app", ".gitignore", "README.md", "luts", "editor"]
-# Wording needs no tests.
 disable_mutation_types = ["string.lower", "string.upper", "string.wrap"]
 
 # Present so that a personal ruff config is not used instead.
@@ -89,7 +88,6 @@ extend-select = ["TID251"]
 "{pocketmagpie/tools.py,scripts/*,tests/*}" = ["TID251"]
 
 [tool.mypy]
-# Tests are left out to keep them short.
 files = ["pocketmagpie", "scripts"]
 strict = true
 enable_error_code = ["deprecated"]

@@ -1,5 +1,3 @@
-"""Grouping files into outings. Only `outings.json` changes, never the files."""
-
 import re
 import unicodedata
 from collections import Counter
@@ -23,6 +21,7 @@ from pocketmagpie.state import (
     Folder,
     Note,
     Notes,
+    Seconds,
     State,
     Step,
     UserError,
@@ -55,8 +54,6 @@ class Outing(State):
 
 
 class Outings(State):
-    """`outings.json`, which people may edit by hand."""
-
     gap_hours: float = Field(default=GAP_HOURS, gt=0, le=MAX_GAP_HOURS)
     outings: list[Outing]
     ungrouped: list[Entry]
@@ -75,7 +72,6 @@ class Outings(State):
         return grouped + self.ungrouped
 
     def find(self, name: str) -> Outing:
-        """The outing with this id, or the only one that starts with it."""
         if not self.outings:
             raise UserError("There are no outings. Fix: add clips that have a date")
         found = [outing for outing in self.outings if outing.id.startswith(name)]
@@ -87,36 +83,27 @@ class Outings(State):
 
 
 class SongSettings(State):
-    start: float = Field(default=0.0, ge=0)  # Where in the song the reel starts.
-    fade_out: float = Field(default=1.5, ge=0)  # Seconds.
-    # Beats to move every bar, if the bars start wrong.
+    start: float = Field(default=0.0, ge=0)
+    fade_out: Seconds = Field(default=1.5, ge=0)
     downbeat_offset: int = Field(default=0, ge=-16, le=16)
 
 
-# More beats than this can be longer than a bar, and every bar starts with a cut.
 Pace = Annotated[str, Field(pattern="^(1 beat|[23] beats|1 bar|[2-8] bars)$")]
 
 
 class Pacing(State):
-    """How often the picture changes in quiet, medium and loud bars."""
-
     low: Pace = "2 bars"
     mid: Pace = "1 bar"
     high: Pace = "2 beats"
-    # A shot that would be longer is cut again, because bars are long in a slow song.
     max_seconds: float = Field(default=5, ge=1)
 
 
 class Look(State):
-    """A creative look, and how much of it to mix in."""
-
     preset: Annotated[str, Field(pattern=NAME_PATTERN)] | None = "muted_film"
     strength: float = Field(default=0.6, ge=0, le=1)
 
 
 class Framing(State):
-    """How a clip fills a format of another shape: cropped, or whole with bars."""
-
     default_mode: Literal["fill", "fit"] = "fill"
 
 
@@ -124,15 +111,12 @@ Weight = Annotated[float, Field(ge=0, le=1)]
 
 
 class Weights(State):
-    """How much each reason counts when the app chooses the shots."""
-
     quality: Weight = 0.6
-    energy: Weight = 0.4  # Calm shots in quiet parts, lively ones in loud parts.
-    variety: Weight = 0.3  # Against showing one clip again.
-    rating: Weight = 0.3  # Your stars.
+    energy: Weight = 0.4
+    variety: Weight = 0.3
+    rating: Weight = 0.3
 
 
-# A shot, and where it goes. Without a place, the app chooses a strong moment.
 Hero = Annotated[str, Field(pattern="^[^@ ]+(@(low|mid|high|end))?$")]
 Stars = Annotated[int, Field(ge=1, le=5)]
 
@@ -145,13 +129,10 @@ def _without_cleared(ratings: Any) -> Any:
 
 
 class OutingSettings(State):
-    """`outing.json`"""
-
-    vibe: str | None = None  # The last one that filled in the settings below.
+    vibe: str | None = None
     song: SongSettings = SongSettings()
-    length: float = Field(default=30.0, ge=1)  # Seconds, or less if the song ends.
+    length: Seconds = Field(default=30.0, ge=1)
     pacing: Pacing = Pacing()
-    # Where slow-motion files are slowed.
     slowmo_in: list[Literal["low", "mid", "high"]] = Field(default=["low", "mid"])
     weights: Weights = Weights()
     hero_shots: list[Hero] = Field(default_factory=list)
@@ -160,12 +141,10 @@ class OutingSettings(State):
     ratings: Annotated[dict[str, Stars], BeforeValidator(_without_cleared)] = Field(
         default_factory=dict
     )
-    # Shots with fewer stars aren't used. Shots without stars are.
     min_rating: Stars = 1
     look: Look = Look()
-    formats: list[str] | None = Field(default=None, min_length=1)  # Or the preset's.
+    formats: list[str] | None = Field(default=None, min_length=1)
     framing: Framing = Framing()
-    # How far each shot goes towards the light and white balance of the outing.
     colour_match: float = Field(default=0.5, ge=0, le=1)
 
 
@@ -193,7 +172,6 @@ def parse_settings(values: dict[str, Any]) -> OutingSettings:
 def change_settings(
     folder: Folder, outing: Outing, changes: dict[str, Any], save: bool = True
 ) -> OutingSettings:
-    """Change these settings, such as `{"song": {"start": 5}}`, and keep the others."""
     place = outing_folder(folder, outing)
     with locked(place / "stamps/edit.lock"):
         old = outing_settings(folder, outing)
@@ -224,7 +202,6 @@ def outings_step(folder: Folder) -> Step:
 def update_outings(
     folder: Folder, gap_hours: float | None = None, save: bool = True
 ) -> Outings:
-    """Group the files. If they are grouped already, only add new and moved files."""
     with locked(outings_step(folder).lock):
         exists = (folder.state / "outings.json").exists()
         outings = load_outings(folder) if exists else None
@@ -245,7 +222,6 @@ def _add_new_files(folder: Folder, outings: Outings) -> None:
     known = {entry.id for entry in outings.entries()}
     gap = timedelta(hours=outings.gap_hours)
     new = [f for f in sorted(files.values(), key=_by_time(times)) if f.id not in known]
-    # Backwards too: a file before an outing may be near it only through a later one.
     for file in new + new[::-1]:
         if file.id in known:
             continue
@@ -267,7 +243,6 @@ def _add_new_files(folder: Folder, outings: Outings) -> None:
 
 
 def regroup(folder: Folder, gap_hours: float | None, save: bool) -> Outings:
-    """Group from the start. An outing that starts with the same file keeps its name."""
     with locked(outings_step(folder).lock):
         current = load_outings(folder)
         hours = current.gap_hours if gap_hours is None else gap_hours
@@ -284,7 +259,6 @@ def rename(folder: Folder, name: str, label: str, save: bool = True) -> Outings:
         outing.label = label
         if not save or outing.id == old.name:
             return _save(folder, outings, save)
-        # Nothing may work in the folder while it gets its new name, or start to.
         with (
             locked(old / "stamps/edit.lock"),
             locked(old / "stamps/video.lock"),
@@ -292,7 +266,7 @@ def rename(folder: Folder, name: str, label: str, save: bool = True) -> Outings:
         ):
             old.rename(outing_folder(folder, outing))
             found = _save(folder, outings, save)
-        note_change(old)  # `why` follows the old name.
+        note_change(old)
         note_change(outing_folder(folder, outing))
         return found
 
@@ -313,7 +287,6 @@ def merge(folder: Folder, name: str, others: list[str], save: bool = True) -> Ou
 
 
 def split(folder: Folder, name: str, first: str, save: bool = True) -> Outings:
-    """Move this file and the later ones to a new outing."""
     with locked(outings_step(folder).lock):
         outings = load_outings(folder)
         outing = outings.find(name)
@@ -351,7 +324,6 @@ def move(folder: Folder, file: str, target: str, save: bool = True) -> Outings:
 
 
 def _propose(folder: Folder, gap_hours: float, names: list[Outing]) -> Outings:
-    """Start a new outing after each gap in the capture times."""
     if not 0 < gap_hours <= MAX_GAP_HOURS:
         raise UserError(
             f"The gap must be more than 0 and at most {MAX_GAP_HOURS} hours."
@@ -380,7 +352,6 @@ def _propose(folder: Folder, gap_hours: float, names: list[Outing]) -> Outings:
 
 
 def _save(folder: Folder, outings: Outings, save: bool) -> Outings:
-    """Check the outings, and save them in the order they were shot."""
     by_time = _by_time(capture_times(folder))
     valid = Outings(
         gap_hours=outings.gap_hours,
@@ -404,7 +375,6 @@ def _save(folder: Folder, outings: Outings, save: bool) -> Outings:
 
 
 def _tidy(outing: Outing, times: dict[str, datetime]) -> None:
-    """Put the files in time order, and take the date from the first one."""
     outing.files.sort(key=_by_time(times))
     if outing.files and outing.files[0].id in times:
         outing.date = times[outing.files[0].id].date()
@@ -413,7 +383,6 @@ def _tidy(outing: Outing, times: dict[str, datetime]) -> None:
 def _by_time(
     times: dict[str, datetime],
 ) -> Callable[[File | Entry], tuple[datetime, str]]:
-    """Sorts files by capture time. Files without one come last, by path."""
     last = datetime.max.replace(tzinfo=UTC)
     return lambda file: (times.get(file.id, last), file.path)
 
@@ -426,7 +395,6 @@ def _files(folder: Folder) -> dict[str, File]:
 
 
 def capture_times(folder: Folder) -> dict[str, datetime]:
-    """Capture times, corrected for camera clocks that are set wrong."""
     offsets = folder_settings(folder).clock_offsets
     return {
         file.id: file.taken + timedelta(hours=offsets.get(file.camera or "", 0))
@@ -436,7 +404,6 @@ def capture_times(folder: Folder) -> dict[str, datetime]:
 
 
 def _find_entry(folder: Folder, entries: list[Entry], name: str) -> Entry:
-    """The file with this clip id, such as c014, this path or this file id."""
     ids = {file.id for file in library(folder).files if name in (file.clip, file.path)}
     for entry in entries:
         if entry.id == name or entry.id in ids:
@@ -445,7 +412,6 @@ def _find_entry(folder: Folder, entries: list[Entry], name: str) -> Entry:
 
 
 def _used_ids(folder: Folder, outings: list[Outing]) -> set[str]:
-    """Ids in use, ids of old outings whose edits are still saved, and "ungrouped"."""
     saved = (folder.state / "outings").glob("*")
     return {"ungrouped", *(o.id for o in outings), *(path.name for path in saved)}
 
@@ -471,7 +437,6 @@ def _notes(folder: Folder) -> Notes:
 def clip_notes(
     folder: Folder, outing: Outing | None = None, *, missing: bool
 ) -> list[dict[str, Any]]:
-    """The clips of an outing, or of all outings, each with its length and note."""
     outings = [outing] if outing else load_outings(folder).outings
     ids = {entry.id for each in outings for entry in each.files}
     notes = _notes(folder).notes
@@ -503,7 +468,6 @@ _PLACES = {
 
 
 def set_note(folder: Folder, clip: str, text: str) -> Note:
-    """Keep what was seen in a clip, in place of an older note."""
     text = text.strip()
     files = {f.clip: f for f in library(folder).files if f.clip}
     if clip not in files:
