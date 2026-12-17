@@ -62,7 +62,7 @@ All three share the same state files, so a change made in one shows up in the ot
 
 ### 1.2 Safety of originals (hard rules)
 
-- PocketMagpie never moves, renames, modifies or deletes your original files. Outings are lists of file paths in a config file (section 2.3); your folder layout stays exactly as you left it.
+- PocketMagpie never moves, renames, modifies or deletes your original files. The project is a list of settings and edits kept in `.pocketmagpie/` (section 2.3); your folder layout stays exactly as you left it.
 - Duplicates are only ever marked as ignored, never removed.
 - Clean-up can only delete inside `.pocketmagpie/{proxies,cache,renders}`. It never touches `Exports/` or originals; this is enforced in code, not by convention.
 - A test runs the full suite and asserts that every original's hash and modified time are unchanged.
@@ -120,35 +120,16 @@ The **active folder** is the folder of videos you are working on, for example `~
 
 Steps 2 to 6 are being built (the MVP milestone, section 14).
 
-**Rough cut without Claude.** `pmag make-reel ocean-beach --song ~/Music/song.mp3 --length 30 --vibe calm` runs the scan, outings, proxies, analysis, song and assembler (section 3.3), and renders a draft. It is a plain Python function that calls each step in order; every step skips work whose inputs have not changed.
+**Rough cut without Claude.** `pmag make-reel --song ~/Music/song.mp3 --length 30 --vibe calm` runs the scan, proxies, analysis, song and assembler (section 3.3) for every clip in the folder, and renders a draft. It is a plain Python function that calls each step in order; every step skips work whose inputs have not changed.
 
-### 2.3 Outings are virtual
+### 2.3 One folder is one project
 
-Organising never touches the filesystem. `scan` finds every video, photo and audio file anywhere in the active folder (including subfolders, skipping `.pocketmagpie/` and `Exports/`). `outings` groups them by creation time and writes `.pocketmagpie/outings.json`:
+Organising never touches the filesystem. `scan` finds every video, photo and audio file anywhere in the active folder (including subfolders, skipping `.pocketmagpie/` and `Exports/`) and keeps them in `.pocketmagpie/library.json`. Every video and photo that it finds is a candidate for the one video that the folder makes. Nothing groups the files, by time or in any other way. To leave a clip out, use `exclude` (section 3.2) or take it out of the folder.
 
-```json
-{
-  "gap_hours": 3,
-  "outings": [
-    {
-      "id": "ocean-beach",
-      "label": "Ocean Beach",
-      "date": "2027-03-04",
-      "files": [
-        { "id": "f_3a9c1e", "path": "DCIM/100MEDIA/DJI_20270304_0014.MP4" },
-        { "id": "f_77b02d", "path": "GoUltra/VID_20270304_101500.MP4" }
-      ]
-    }
-  ],
-  "ungrouped": [ { "id": "f_0c11aa", "path": "misc/IMG_0042.MOV" } ]
-}
-```
-
-- Paths are relative to the active folder, readable and hand-editable (the app validates on load).
-- Outing ids are short slugs, unique within the folder. A new outing's id is its date (`2027-03-04`). Renaming it to "Ocean Beach" also changes the id to `ocean-beach`. Commands accept the id or a unique prefix.
-- Claude can suggest labels from one contact sheet (section 4.2).
-- Grouping: new outing after a gap (default 3 hours); a gap across midnight stays together; per-camera clock offsets, in hours, in `folder.json` (`clock_offsets`).
+- The project's settings, song, shots, edits and reviews are in `.pocketmagpie/project/` (section 3.7). The project is named after the folder: "Ocean Beach" is `ocean-beach` in the names of videos.
+- Claude can suggest what to look for from contact sheets (section 4.2).
 - If you move or rename a file in Finder, the next `scan` finds it by its file id and updates the path. Files are never referenced by path inside analysis or edit data; they use the file id.
+- **Folders from before:** earlier versions grouped files into outings by time gap (`.pocketmagpie/outings.json` and `.pocketmagpie/outings/<id>/`). The first time a command reads such a folder, with no `.pocketmagpie/project/` yet, it copies the folder of the newest outing (the one with the latest capture time of its files, or the last one listed on a tie) to `.pocketmagpie/project/`, and `outing.json` becomes `project.json`. `outings.json` and the `outings` folder are never changed or deleted. `pmag status` says how many older outings were not carried over and where they are. An approval made before this may no longer fit the cut, and Claude then asks again. Saved cuts and revisions load and render as before. The setting `clock_offsets` of `folder.json` was only used for grouping, so it is ignored.
 
 ---
 
@@ -167,12 +148,11 @@ Every feature has a command, and Claude and you use the same ones. The app has c
 | Effects | One building block each (section 3.10): a fade so far; *MVP:* text | Which, where and how |
 | Comments (*MVP*) | Keeps your comments with their moment and revision (section 3.11) | The words |
 | Tool requests (*MVP*) | Keeps a list of the tools that Claude missed | What is needed and why |
-| Outings | Groups files by time gap into `outings.json` | Gap length, labels, merge, split, move a file between outings |
 | Proxies | One proxy per clip: constant frame rate, capped fps, source shape, converted to Rec.709 if log | Proxy size (preset) |
 | Take analysis | Scores sliding windows inside each take (steadiness, sharpness, exposure, motion) and keeps the best as candidate shots | Exclude a shot, star a shot |
 | Subject boxes | Faces, people and salient objects per shot (Apple Vision) for automatic framing | Lock a crop by hand |
 | Song analysis | Takes an audio file or the audio track of a video. Beats, downbeats, bars, energy band per bar (low, mid, high), waveform | Song, start point, fade, downbeat offset |
-| Contact sheets | One image per outing or per draft: numbered thumbnails with scores | — (used by you and Claude to judge quickly) |
+| Contact sheets | One image of the top shots, or one per draft: numbered thumbnails with scores | — (used by you and Claude to judge quickly) |
 | Assembler | Rules engine: scores every shot against the settings and fills the song's beat grid (section 3.3) | Vibe preset or individual settings, length, hero shots, must-include and exclude |
 | Formats and framing | For each chosen output format, one static crop per clip around its subject, or the centre if it has none. `framing.default_mode` is `fill` (crop) or `fit` (the whole picture with black bars) | Which formats, crop overrides |
 | Colour | Per-camera log conversion, HDR tone-mapping, look LUT at a strength, automatic matching of light and white balance; *MVP:* your own LUTs, grading (section 8.7) | Camera profiles, LUT and strength, grade of the reel and of each clip |
@@ -183,7 +163,7 @@ The sound of a reel is its song, with the sound of the shots that have a `sound`
 
 ### 3.2 Settings of the rough cut
 
-These settings drive the assembler (section 3.3). Claude's own edit is an exact list of shots, effects and sounds (section 3.10), which the pacing, scores and stars don't limit. They live in the outing's `outing.json`:
+These settings drive the assembler (section 3.3). Claude's own edit is an exact list of shots, effects and sounds (section 3.10), which the pacing, scores and stars don't limit. They live in the project's `project.json`:
 
 ```json
 {
@@ -208,8 +188,8 @@ These settings drive the assembler (section 3.3). Claude's own edit is an exact 
 - **Energy bands, not named sections.** The song analysis labels each bar low, mid or high energy; pacing and slow-mo rules key off those bands. There are no "drop" or "chorus" labels to get wrong.
 - **Pacing** is `1 beat` to `3 beats`, or `1 bar` to `8 bars`. A shot that would be longer than `max_seconds` is cut again on a beat, because two bars of a slow song can last 7 s. `length` is 30 s unless you change it, or less if the song ends sooner.
 - **Look:** `preset` is `muted_film`, `warm_film` or `null`. `fade_out` is in seconds.
-- **Colour match:** how far the light and white balance of each clip go to the typical clip of the outing, from 0 (off) to 1 (section 8.7).
-- **Vibe presets** (calm, upbeat, cinematic, nostalgic…) are named bundles of the settings above, defined in `pocketmagpie/vibes.json`. Picking a vibe fills the settings; you can then change any of them. Add your own, or change these, under `vibes` in `~/.pocketmagpie/config.json`, or save the settings of an outing with `pmag save-vibe`.
+- **Colour match:** how far the light and white balance of each clip go to the typical clip of the project, from 0 (off) to 1 (section 8.7).
+- **Vibe presets** (calm, upbeat, cinematic, nostalgic…) are named bundles of the settings above, defined in `pocketmagpie/vibes.json`. Picking a vibe fills the settings; you can then change any of them. Add your own, or change these, under `vibes` in `~/.pocketmagpie/config.json`, or save the settings of the project with `pmag save-vibe`.
 - **Your shots:** `hero_shots` go on the strong moments of the song. Write `@low`, `@mid`, `@high` or `@end` after one to choose its moment; the first in the list goes first. `must_include` shots appear somewhere. `exclude` shots never do, unless they are pinned. `ratings` gives shots 1 to 5 stars, and shots with fewer than `min_rating` stars aren't used. Shots without stars are. Naming a shot that doesn't exist is an error.
 - **Weights:** how much quality, fit with the music, variety and your stars count, each from 0 to 1.
 - **Formats:** a reel has one format unless you ask for more.
@@ -219,7 +199,7 @@ These settings drive the assembler (section 3.3). Claude's own edit is an exact 
 
 The assembler makes a rough cut. Claude may start from it or ignore it. Scores are advice: a shaky or blurry moment can be what an edit needs, so Claude can use any moment of any clip.
 
-Inputs: the candidate shots with scores, the song grid (beats, downbeats, energy band per bar) and the outing settings.
+Inputs: the candidate shots with scores, the song grid (beats, downbeats, energy band per bar) and the project settings.
 
 1. Build slots on the beat grid from the pacing per energy band (for example one slot per 2 bars in low-energy bars). Slot boundaries are snapped to the output frame grid, so cuts do not drift.
 2. Score each shot for each slot. Factors:
@@ -238,7 +218,7 @@ Deterministic: same inputs, same cut. `--alternatives 3` uses three seeds and wr
 
 The details:
 - Every bar that the pacing starts a shot on is cut at its start, and so is every change of energy band. A piece shorter than 0.25 s joins its neighbour. A slot that is longer than every clip, or than `max_seconds`, is cut again, on the beat nearest to its middle.
-- **Energy fit:** the outing's shots are ranked by motion times steadiness, because a shaking camera isn't lively. The calmest fits low-energy bars best, the middle one mid-energy bars, and the liveliest high-energy bars.
+- **Energy fit:** the project's shots are ranked by motion times steadiness, because a shaking camera isn't lively. The calmest fits low-energy bars best, the middle one mid-energy bars, and the liveliest high-energy bars.
 - **Variety:** shots are similar if they are from the same clip. Each other shot of the same clip in the reel costs `weights.variety` once. It costs that again if it is next to this one in the reel, and again if it is less than 4 s away in the clip. Two clips of the same place aren't recognised as similar.
 - **Moments:** if the middle of a window was shown already, the free footage nearest to it is used. Footage of a shot that you excluded comes last of all. Quality and energy fit count only for the part inside the window. A moment is shown twice only when no free part is long enough.
 - **Hero shots:** the first hero without a chosen moment gets the start of the loudest run, and the second one the end. A hero that can't have its moment goes where it fits best. Heroes get their slots before must-include shots. If one of either has no slot, the cut is refused.
@@ -251,7 +231,7 @@ Edits change only through commands; nothing rewrites the edit file by hand. The 
 
 **Model**
 
-- Each outing has one or more **alternatives** (`a`, `b`, `c`), each with a chain of **revisions** (`r1`, `r2`, …).
+- The project has one or more **alternatives** (`a`, `b`, `c`), each with a chain of **revisions** (`r1`, `r2`, …).
 - `edits/head.json` points at the current alternative and revision.
 - Each revision stores a full snapshot of the settings it was built with, so every change is reproducible and undoable, including `set` changes.
 - If there is a cut, every `set` creates a new revision, also for the look or the formats. So a render always uses the settings you see, and an approval of an earlier revision no longer counts.
@@ -264,19 +244,19 @@ Edits change only through commands; nothing rewrites the edit file by hand. The 
 - Re-assemble, `edit pace` and `edit hero` re-fill only unpinned slots. `edit unpin` releases a clip.
 
 ```
-pmag edit swap <outing> 4 c021_w01   replace clip 4 with a shot (pins it)
-pmag edit move <outing> 7 --to 2     reorder
-pmag edit trim <outing> 3 --in +0.5 --out -1beat
-pmag edit speed <outing> 5 0.5       rejected if slower than the clip allows (section 8.4)
-pmag edit pace <outing> high "1 beat"  re-pace a band and re-fill its unpinned slots
-pmag edit hero <outing> c014_w02 --at high   or low, mid, end; left out, the app chooses
-pmag edit crop <outing> 4 --format square --x 0.4 --zoom 1.2   without x, y and zoom: automatic again
-pmag edit look <outing> muted_film --strength 0.5
-pmag edit pin <outing> 6  /  unpin <outing> 6
-pmag edit pick <outing> b            switch alternative
-pmag edit undo <outing>  /  redo <outing>
-pmag edit restore <outing> 3         any revision; --alternative b for another alternative
-pmag build <outing> ['<json>']       the whole edit at once; without JSON, print the current one
+pmag edit swap 4 c021_w01   replace clip 4 with a shot (pins it)
+pmag edit move 7 --to 2     reorder
+pmag edit trim 3 --in +0.5 --out -1beat
+pmag edit speed 5 0.5       rejected if slower than the clip allows (section 8.4)
+pmag edit pace high "1 beat"  re-pace a band and re-fill its unpinned slots
+pmag edit hero c014_w02 --at high   or low, mid, end; left out, the app chooses
+pmag edit crop 4 --format square --x 0.4 --zoom 1.2   without x, y and zoom: automatic again
+pmag edit look muted_film --strength 0.5
+pmag edit pin 6  /  unpin 6
+pmag edit pick b            switch alternative
+pmag edit undo  /  redo
+pmag edit restore 3         any revision; --alternative b for another alternative
+pmag build ['<json>']       the whole edit at once; without JSON, print the current one
 ```
 
 Each command writes one revision, appends to `history.jsonl` and prints a one-line result. `undo`, `redo`, `pick` and `restore` go to a revision that is there already.
@@ -284,7 +264,7 @@ Each command writes one revision, appends to `history.jsonl` and prints a one-li
 - A swap keeps the length of the clip. A move keeps the length of every clip. After a trim, the later clips move along, so the reel gets shorter or longer. A trim is in seconds or beats, and ends on a frame.
 - A speed change keeps the length of the clip in the reel, so the clip shows less or more footage around the same moment. Trims are in seconds of the reel. A swap goes back to normal speed.
 - A crop is for one clip in one format. `--x` and `--y` are the middle of the crop, from 0 (left, top) to 1. What you leave out stays automatic or as you set it before. A swap clears the crops of the clip. A clip with a crop fills the format, also in `fit` mode.
-- When the reel is cut again, a pinned clip keeps its number, its moment and its exact length. The cuts after it go back to the beat. With fewer slots than before, the last pinned clips move to the end. A clip that is no longer in the outing loses its pin.
+- When the reel is cut again, a pinned clip keeps its number, its moment and its exact length. The cuts after it go back to the beat. With fewer slots than before, the last pinned clips move to the end. A clip that is no longer in the folder loses its pin.
 - `edit hero` puts a shot at the front of `hero_shots` and cuts the reel again. To take one out, use `pmag set`.
 - A move isn't a pin: cutting again starts from the rules, so pin the clips that must stay. `make-reel` cuts again only if a setting, the shots or the song changed.
 - `undo`, `redo`, `pick` and `restore` also bring back the settings that differ between the two revisions. Settings that you changed since, without a new cut, stay. They refuse to go to a reel that is longer than the song is now.
@@ -301,7 +281,7 @@ Each command writes one revision, appends to `history.jsonl` and prints a one-li
 
 - `in` is in seconds of the clip. `until` is where the shot ends in the reel, in seconds or as a beat such as `"4b"` or `"4.5b"`. Shots follow each other without gaps, and every cut goes to the nearest frame.
 - Beat 0 is the first beat from 0.1 s before the reel's start. `speed` is 1 if left out, and `song_start` stays as it is.
-- Every clip is pinned, so `assemble` and `set` keep it. Any part of any clip can be used: scores, pacing, stars and `exclude` don't apply, but the outing needs its shots (`pmag analyse`) and a song.
+- Every clip is pinned, so `assemble` and `set` keep it. Any part of any clip can be used: scores, pacing, stars and `exclude` don't apply, but the project needs its shots (`pmag analyse`) and a song.
 - All wrong shots are named at once, and then nothing is saved. `--dry-run` only checks. The result lists the cuts and `bars`, the beat numbers where the reel's bars start.
 - `edit trim` can make a built reel shorter than its `length`, and a later cut then fills the end. Build again instead.
 
@@ -312,33 +292,28 @@ This table is the single source for command names; the editor kit's command refe
 | Command | Does |
 | --- | --- |
 | `pmag open <path>` / `active` | Set or show the active folder |
-| `pmag status` | Short summary of the active folder: per-outing step statuses (section 3.9), latest revisions, pending approvals, `clips_without_notes` (`null` when `notes.json` can't be read; `pmag notes` gives the fix), next command |
-| `pmag why <outing> <step>` | Explain a step's status: which input changed, when and by whom |
+| `pmag status` | Short summary of the active folder: the step statuses of the project (section 3.9), latest revisions, pending approvals, `clips_without_notes` (`null` when `notes.json` can't be read; `pmag notes` gives the fix), next command |
+| `pmag why <step>` | Explain a step's status: which input changed, when and by whom |
 | `pmag scan` | Index files; update paths of moved files |
-| `pmag outings [--gap 3]` | Propose groupings (writes `outings.json` only if none exists or with `--regroup --yes`) |
-| `pmag outings rename <outing> <label>` | Change the label and the id |
-| `pmag outings merge <outing> <others…>` | Put other outings into this one |
-| `pmag outings split <outing> <clip>` | Start a new outing at this clip |
-| `pmag outings move <clip> <outing>` | Move one file, or use `ungrouped` as the outing |
-| `pmag proxies [<outing>]` | Make proxies |
-| `pmag analyse <outing>` | Score takes, and find who or what they show |
-| `pmag song <outing> [<file>] [--downbeat-offset 0]` | Copy the song into the outing (or extract it, if the file is a video) and analyse it |
-| `pmag shots <outing> [--top 20] [--filter …]` | Compact shot list |
-| `pmag contact-sheet <outing> [--top 20 \| --draft]` | Make one numbered thumbnail image; prints its path |
-| `pmag notes [<outing>] [--missing]` | Every clip of the outing (it can be left out when there is only one) with its name, length and note, or `null`. `--missing` shows only the clips without a note. The `--json` list is never cut, because a director works through all of it |
+| `pmag proxies` | Make proxies |
+| `pmag analyse` | Score takes, and find who or what they show |
+| `pmag song [<file>] [--downbeat-offset 0]` | Copy the song into the project (or extract it, if the file is a video) and analyse it |
+| `pmag shots [--top 20] [--filter …]` | Compact shot list |
+| `pmag contact-sheet [--top 20 \| --draft]` | Make one numbered thumbnail image; prints its path |
+| `pmag notes [--missing]` | Every clip of the project with its name, length and note, or `null`. `--missing` shows only the clips without a note. The `--json` list is never cut, because a director works through all of it |
 | `pmag notes set <clip> "<text>"` | Keep what was seen in a clip, in place of its old note. One paragraph of 1 to 1,500 characters. It refuses line breaks, control characters, `°`, a compass letter (N, S, E, W) next to a number, and two numbers with 3 or more decimals up to 4 separators apart (`41.403, 2.174`), because notes never say where a clip was filmed; the refusal names which rule tripped. Any parse error under `pmag notes` gives a fixed message, and the log has `<text>` for words it doesn't know. This is a guard, not a promise: the editor's rules say it in words too |
-| `pmag frames <outing> <clip> [--start s] [--end s] [--count 12]` | Make one image of stills of a clip, or of a part of it, each with its time, and give what was measured in those seconds. A short part with many stills shows camera movement and shake |
-| `pmag set <outing> [key=value …]` | Change outing settings, such as `vibe=calm pacing.high="1 beat" ratings.c014_w02=5`, or show them. `null` clears a setting, and commas separate shots and formats. If there is a cut, this makes a new revision. A change of the look, the formats, the framing or the fade-out keeps the clips; other changes cut the reel again. If the cut fails, the old settings stay. With `--dry-run`, it shows what they would become |
-| `pmag set-folder [key=value …]` | The same for the folder, such as `clock_offsets.<camera>=-1 colour_profiles.<camera>=dlog presets.defaults.formats=square` |
-| `pmag save-vibe <outing> <name>` | Keep the pacing, weights, look and fade of an outing as a vibe for every folder |
-| `pmag build <outing> ['<json>'] [--dry-run]` | Make exactly the edit that is given (section 3.4). Without JSON, print the current edit in the same form, in full |
+| `pmag frames <clip> [--start s] [--end s] [--count 12]` | Make one image of stills of a clip, or of a part of it, each with its time, and give what was measured in those seconds. A short part with many stills shows camera movement and shake |
+| `pmag set [key=value …]` | Change the settings of the project, such as `vibe=calm pacing.high="1 beat" ratings.c014_w02=5`, or show them. `null` clears a setting, and commas separate shots and formats. If there is a cut, this makes a new revision. A change of the look, the formats, the framing or the fade-out keeps the clips; other changes cut the reel again. If the cut fails, the old settings stay. With `--dry-run`, it shows what they would become |
+| `pmag set-folder [key=value …]` | The same for the folder, such as `colour_profiles.<camera>=dlog presets.defaults.formats=square` |
+| `pmag save-vibe <name>` | Keep the pacing, weights, look and fade of the project as a vibe for every folder |
+| `pmag build ['<json>'] [--dry-run]` | Make exactly the edit that is given (section 3.4). Without JSON, print the current edit in the same form, in full |
 | `pmag effects [<name>]` | List the effects that `build` can add, or the settings of one |
 | `pmag sounds [--json]` | List your sound effects with their lengths. `pmag sounds add <file> [--name NAME]` checks that ffmpeg reads an audio file as sound (at most 500 MB) and copies it to `~/.pocketmagpie/sounds/`. Names are `[a-z0-9_]`, 1 to 40 long, and never reused |
-| `pmag assemble <outing> [--alternatives 3]` | Build the cut from settings. With `--alternatives`, also the others, to choose from with `edit pick` |
-| `pmag edit <command> <outing> …` | Edit commands (section 3.4) |
-| `pmag review-pack <outing>` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |
-| `pmag render <outing> --draft \| --final [--formats …]` | Render |
-| `pmag make-reel [<outing>] --song <file> [--length] [--vibe] [--formats a,b]` | Run the whole chain to a draft, from the scan on. It keeps the song and settings that you don't give |
+| `pmag assemble [--alternatives 3]` | Build the cut from settings. With `--alternatives`, also the others, to choose from with `edit pick` |
+| `pmag edit <command> …` | Edit commands (section 3.4) |
+| `pmag review-pack` | One composite result for a decision: settings, cut summary, reasons, beat alignment, contact sheet path |
+| `pmag render --draft \| --final [--formats …]` | Render |
+| `pmag make-reel --song <file> [--length] [--vibe] [--formats a,b]` | Run the whole chain to a draft, from the scan on. It keeps the song and settings that you don't give |
 | `pmag approve <request-id> [--decline]` | Approve or decline a pending request from Claude (people only; section 4.4). `--decline` also takes back an approval that isn't used yet |
 | `pmag request-tool "<what it must do>" --why "<the idea>"` | Record a tool that doesn't exist yet (MVP) |
 | `pmag tool-requests [--built <number>]` | List the tools that were asked for, or mark one as built |
@@ -354,7 +329,7 @@ The command is `pmag` (short for PocketMagpie); `pocketmagpie` works too.
 Conventions for every command:
 
 - `--json` prints one object with a compact result (counts, ids, paths, warnings), never whole data files. Output over 8,000 characters (about 2,000 tokens) is cut: long texts and the longest lists get shorter, and `left_out` says by how many items.
-- `--dry-run`, on every command that runs a step or changes outings, shows the steps that would run and why, or the new grouping, without doing it.
+- `--dry-run`, on every command that runs a step or changes settings, shows the steps that would run and why, or the new settings, without doing it.
 - Commands are idempotent: running one again skips work whose inputs have not changed.
 - One-line errors with a suggested fix, and these exit codes: 0 done, 1 a problem, 2 wrong usage, 3 busy (another command is working on the same thing, so try again), 4 needs a person's approval (section 4.4).
 - Long jobs print progress and can be cancelled; the UI shows the same progress.
@@ -369,11 +344,10 @@ Server: Starlette on uvicorn (Python's built-in server cannot serve the byte-ran
 
 Screens:
 
-1. **Home:** active folder, **Choose folder…** (native dialog), recent folders, the status of each outing, pending approvals from Claude. **Look and decide…** shows the cut that Claude wants to render: its revision, length, formats, look and a frame of each shot. An answer is always for the cut that was shown. An approval stays there with **Take back** until it is used, also when the cut is another one now. **Make playable copies** makes the proxies of an outing, with progress and **Stop**. It also shows what a terminal or Claude is working on.
-2. **Outings:** proposed groupings with dates, thumbnails and counts; rename, merge, split, move a file; ungrouped files; ignored duplicates. A new gap shows a preview first. Clips play once they have a proxy; photos have no thumbnail. A change is refused if the outings changed since the page showed them, for example in the terminal.
-3. **Pitches** (*MVP*): the ideas next to each other, and the storyboard of each with its stills.
-4. **Review** (*MVP*): section 7.
-5. **Exports:** drafts and finals per format, **Play**, **Reveal in Finder**, **Render draft** and **Render final…**, with **Stop**. A final first shows the cut, like an approval, and renders only that cut: if it changed meanwhile, nothing starts. Videos of earlier cuts stay in the list.
+1. **Home:** active folder, **Choose folder…** (native dialog), recent folders, the status of the project, pending approvals from Claude. **Look and decide…** shows the cut that Claude wants to render: its revision, length, formats, look and a frame of each shot. An answer is always for the cut that was shown. An approval stays there with **Take back** until it is used, also when the cut is another one now. **Make playable copies** makes the proxies of the project, with progress and **Stop**. It also shows what a terminal or Claude is working on.
+2. **Pitches** (*MVP*): the ideas next to each other, and the storyboard of each with its stills.
+3. **Review** (*MVP*): section 7.
+4. **Exports:** drafts and finals per format, **Play**, **Reveal in Finder**, **Render draft** and **Render final…**, with **Stop**. A final first shows the cut, like an approval, and renders only that cut: if it changed meanwhile, nothing starts. Videos of earlier cuts stay in the list.
 6. **Details:** what is saved in the folder, and forms for the settings (section 3.8).
 7. **Activity:** the last 200 commands, by whom, with results and what they changed.
 
@@ -389,12 +363,11 @@ Every button calls the same engine as the terminal commands, and every action is
 ~/Movies/Trip-2027/                   the active folder, laid out however you like; never changed
   Exports/                          final renders (the only folder PocketMagpie creates here)
   .pocketmagpie/
-    folder.json                     presets, per-camera clock offsets and colour profiles
+    folder.json                     presets and per-camera colour profiles
     library.json                    every file: id, path, camera, time, size, rotation, fps, timing facts
-    outings.json                    outings as lists of file ids and paths (section 2.3)
     notes.json                      what Claude saw in each clip, by file id. A changed clip has a new id, so no note; old notes stay
-    outings/<outing>/
-      outing.json                   settings (section 3.2)
+    project/
+      project.json                  settings (section 3.2)
       shots.json                    candidate shots with scores and subject boxes
       audio/  beats.json  waveform.json
       sheets/                       contact sheets (top.jpg, draft.jpg) and frame sheets
@@ -405,7 +378,7 @@ Every button calls the same engine as the terminal commands, and every action is
       comments.jsonl                your comments on drafts (MVP)
       stamps/<step>.json            input hashes and result of each step's last run (section 3.9)
     proxies/  renders/  cache/
-    stamps/<step>.json              the same, for the folder-wide steps (scan, outings)
+    stamps/<step>.json              the same, for the scan, which is about the whole folder
     approvals.jsonl                 requests from Claude and who approved them
     activity.jsonl                  every command run, by whom
     STATE.md                        short plain summary for people (generated)
@@ -420,9 +393,9 @@ The **Details** tab. What is live, such as steps and the log, is on Home and Act
 | Section | Reads | Shows | Editable |
 | --- | --- | --- | --- |
 | Footage | `library.json` | Number of files, length, days, cameras, ignored duplicates, missing files | No |
-| Outings | `outing.json`, `edits/head.json` | One card per outing: date, number of clips, song, current revision, settings | Settings, and **Save as vibe**. Names are changed in Outings |
-| History of an outing | `history.jsonl` | Which revisions came from which command, when and by whom | **Restore** any of them |
-| Settings | `folder.json`, presets | Formats and frame rate of new reels, camera clocks and colours, sizes and quality | Yes |
+| Project | `project.json`, `edits/head.json` | One card: number of clips, song, current revision, settings | Settings, and **Save as vibe** |
+| History of the project | `history.jsonl` | Which revisions came from which command, when and by whom | **Restore** any of them |
+| Settings | `folder.json`, presets | Formats and frame rate of new reels, camera colours, sizes and quality | Yes |
 | Storage | sizes | Proxies, cache, drafts, exports | No |
 
 Still to come: cleaning up with XFA-36.
@@ -437,9 +410,9 @@ Two kinds of state, handled differently.
 
 **1. Pipeline steps: status is computed, never stored.**
 
-Each step (scan, outings, proxies, analyse, song, assemble, draft render, final render) works like `make`.
+Each step (scan, proxies, analyse, song, assemble, draft render, final render) works like `make`.
 
-When a step runs, it writes a small stamp next to its output, for example `.pocketmagpie/outings/ocean-beach/stamps/song.json`:
+When a step runs, it writes a small stamp next to its output, for example `.pocketmagpie/project/stamps/song.json`:
 
 ```json
 { "step": "song", "ran_at": "2027-03-15T10:20:04", "actor": "you-ui",
@@ -447,7 +420,7 @@ When a step runs, it writes a small stamp next to its output, for example `.pock
   "outputs": ["beats.json"], "result": "ok" }
 ```
 
-Output paths are relative to the folder that holds `stamps/`, so renaming an outing doesn't make its steps stale. `result` is `ok`, or the error in one line. A step's status is worked out from its stamp and the current inputs every time it is asked for:
+Output paths are relative to the folder that holds `stamps/`, so moving the folder of the project doesn't make its steps stale. `result` is `ok`, or the error in one line. A step's status is worked out from its stamp and the current inputs every time it is asked for:
 
 | Status | Meaning |
 | --- | --- |
@@ -458,15 +431,15 @@ Output paths are relative to the folder that holds `stamps/`, so renaming an out
 | `blocked` | A step it depends on is missing, stale or failed |
 
 Steps depend on each other:
-- scan → outings → proxies → analyse;
+- scan → proxies → analyse;
 - song is independent;
 - analyse and song (plus settings) → assemble → draft render → final render.
 
 Staleness is tracked per file where it matters. Adding one clip makes only that clip's proxy and analysis stale.
 
-- `pmag status --json` returns each outing's step statuses, the reason for any that are not `ready`, and one `next` command. The UI's pipeline strip and the editor session both read this; neither guesses.
-- `pmag why <outing> <step>` explains a status. For example, `assemble: stale — settings.pacing changed at 10:31 by claude (edit pace high "1 beat")`. It is built from the stamps and `activity.jsonl`: for each changed input, the last command since the step ran that changed it. It follows an outing that got a new name. For a change that the log doesn't show, such as a file edited by hand, it says so.
-- Nothing stores "the outing is at stage X", so status cannot drift from what is on disk.
+- `pmag status --json` returns the step statuses of the project, the reason for any that are not `ready`, and one `next` command. The UI's pipeline strip and the editor session both read this; neither guesses.
+- `pmag why <step>` explains a status. For example, `assemble: stale — settings.pacing changed at 10:31 by claude (edit pace high "1 beat")`. It is built from the stamps and `activity.jsonl`: for each changed input, the last command since the step ran that changed it. For a change that the log doesn't show, such as a file edited by hand, it says so.
+- Nothing stores "the project is at stage X", so status cannot drift from what is on disk.
 
 **2. Explicit state machines, for things that really have states.**
 
@@ -475,7 +448,7 @@ Each one is defined as a transition table in code. Any move that is not in the t
 | Machine | States and allowed moves | Rules |
 | --- | --- | --- |
 | Approval | `pending → approved \| declined \| expired`; `approved → used \| declined` | Only a person can approve, decline or take back an approval, which makes it `declined`. Once the render has started, the approval is `used` and can't be taken back. Requests expire after 24 hours. An approval is good for the exact command and revision it names, used once. |
-| Render job | `queued → running → done \| failed \| cancelled`; `queued → failed \| cancelled`; `done → stale` when its inputs change | One running final render per outing. A job left `queued` or `running` by a crash shows as `failed (interrupted)`. Ctrl+C makes it `cancelled`. |
+| Render job | `queued → running → done \| failed \| cancelled`; `queued → failed \| cancelled`; `done → stale` when its inputs change | One running final render per project. A job left `queued` or `running` by a crash shows as `failed (interrupted)`. Ctrl+C makes it `cancelled`. |
 | Revision head | `undo`: head → parent; `redo`: head → last child; `pick`: switch alternative; a new command from head → new child | Redo is unavailable after a new command from an earlier revision (section 3.4). |
 
 Each machine's table drives its tests: one test per allowed move, and one per forbidden move (for example, Claude approving a request, or redo with no child).
@@ -627,7 +600,7 @@ sheets/                         contact sheets copied here by pmag (cache)
 
 - `pmag chat` sets `PMAG_ACTOR=claude`.
 - For that actor, the CLI refuses `render --final` and `clean` unless the request was approved by a person (UI or `pmag approve` run outside the editor session). It also refuses `approve` itself, and `pmag app`, whose server acts as the user.
-- A refused `render --final` makes a request, which `pmag status` shows as long as it fits the current cut. An approval is shown until it is used or taken back. The approval holds for the same outing, cut, song, clips and presets, so any change needs a new one. It is used up when the render starts, even if the render then fails, for example because a preset changed meanwhile. A declined request isn't made again for the same cut. While Claude renders an approved final, the outing can't be edited.
+- A refused `render --final` makes a request, which `pmag status` shows as long as it fits the current cut. An approval is shown until it is used or taken back. The approval holds for the same cut, song, clips and presets, so any change needs a new one. It is used up when the render starts, even if the render then fails, for example because a preset changed meanwhile. A declined request isn't made again for the same cut. While Claude renders an approved final, the project can't be edited.
 - Nothing in PocketMagpie moves or deletes originals for any actor (section 1.2), so the riskiest actions do not exist.
 
 **Kit `settings.json`** is `editor/.claude/settings.json`:
@@ -647,7 +620,7 @@ sheets/                         contact sheets copied here by pmag (cache)
 ### 4.5 You and Claude together
 
 - You can work in the UI while an editor session is open. Both go through the same engine and files.
-- Each command locks what it changes; the second caller waits 5 seconds, then reports "busy". An outing has two locks (`stamps/edit.lock` and `stamps/video.lock`), so you can still change settings or the cut while proxies, analysis or a render run. Grouping has one lock for the folder. A lock is free again when its program ends, even after a crash.
+- Each command locks what it changes; the second caller waits 5 seconds, then reports "busy". The project has two locks (`stamps/edit.lock` and `stamps/video.lock`), so you can still change settings or the cut while proxies, analysis or a render run. A lock is free again when its program ends, even after a crash.
 - The Activity screen shows who did what. Every edit can be undone through revisions.
 - Pending approvals appear on the Home screen.
 - Home, Review, Exports and Activity ask for news every second. The other screens refresh when you open them.
@@ -704,9 +677,9 @@ The beat model's weights are downloaded once by `pmag models fetch`; after that 
 - Space plays or pauses, and ← and → go to the beat before or after.
 - It plays H.264 drafts only, in byte ranges, so seeking works.
 - The page plays drafts but renders none: Claude does, or **Render draft** in Exports. The newest draft of the current cut plays, or without one the newest of all. Its timeline is that of its own revision, so it stays right for an earlier one.
-- Each reel has its own address, `#review/<outing>`. **Export…** shows on a draft of the current cut.
+- The page is `#review`. **Export…** shows on a draft of the current cut.
 
-Editing by hand here (reorder, trim, swap, crop) is a later goal. The branches `xfa-41-outing-screen`, `xfa-43-review-editing` and `xfa-44-review-formats` hold a start on it.
+Editing by hand here (reorder, trim, swap, crop) is a later goal. The branches `xfa-43-review-editing` and `xfa-44-review-formats` hold a start on it.
 
 ### 7.1 Acceptance criteria
 
@@ -731,9 +704,9 @@ For every video, photo and audio file in the active folder (skipping hidden file
 - An exact duplicate is listed as a copy of the first file, so it is never used twice. Already-indexed files are skipped.
 - A file that can't be read is reported and skipped, and tried again on the next scan. So is a clip with an impossible size or frame rate, or longer than a day.
 
-### 8.2 Outings
+### 8.2 One folder, one project
 
-See section 2.3. `outings` never overwrites your edits: it proposes a grouping only when `outings.json` does not exist, or on `--regroup`. That shows the new grouping first, and saves it only with `--yes`. New files found by `scan` go into the nearest outing within the gap, or are listed as ungrouped. Files without a capture time are always ungrouped until you move them.
+See section 2.3. `scan` never groups files: every video and photo that it finds is part of the project, and a file that goes away is marked missing. Files without a capture time are used like any other.
 
 ### 8.3 Proxies, timing and sizes
 
@@ -764,7 +737,7 @@ No sizes are hard-coded. Source dimensions come from `library.json`; outputs com
 | Nominal frame rate | Not reliable: one clip reports 29.97 but almost all its frames are 33.3 ms apart, which is 30 fps. Use the average rate or the frame times for speed limits and slow-mo |
 | Sound | Two tracks: AAC stereo, marked as default, and Apple spatial audio (`apple_apac`), which ffmpeg can't decode. Always choose a track that ffmpeg can decode |
 | Other tracks | Six data tracks, all marked as default. Choose by type first, then by default |
-| Capture time | `creation_time` is in UTC. `com.apple.quicktime.creationdate` has the local time with its offset. Use the local one to find an outing's day |
+| Capture time | `creation_time` is in UTC. `com.apple.quicktime.creationdate` has the local time with its offset. Use the local one for the day of a clip |
 | Location | Every clip contains GPS coordinates. See the rule in section 1.2 |
 
 **Not verified:** no footage from the Pocket 4P or GO Ultra was available, so their start times and frame spacing are unknown. iPhone clips at 24, 60 or more fps, landscape clips and clips with a non-zero start time weren't available either. Synthetic fixtures stand in for 120 fps, landscape and a non-zero start time (section 12).
@@ -798,7 +771,7 @@ All analysis runs on proxies, never on the 4K 10-bit originals.
 }
 ```
 
-Next to `shots`, `shots.json` has the subjects of each second of each file, because a trim can show other seconds than the shot: `"subjects": { "f_3a9c1e": [ [ { "kind": "person", "box": [0.42, 0.30, 0.12, 0.40] } ], [] ] }`. A box is left, top, width and height, as parts of the picture. Stars are in the outing's settings (`ratings`), so that undo works for them and measuring again keeps them.
+Next to `shots`, `shots.json` has the subjects of each second of each file, because a trim can show other seconds than the shot: `"subjects": { "f_3a9c1e": [ [ { "kind": "person", "box": [0.42, 0.30, 0.12, 0.40] } ], [] ] }`. A box is left, top, width and height, as parts of the picture. Stars are in the settings of the project (`ratings`), so that undo works for them and measuring again keeps them.
 
 **Framing.**
 
@@ -809,14 +782,14 @@ Next to `shots`, `shots.json` has the subjects of each second of each file, beca
 
 **Slow-mo.**
 - **Verify in M0 (task 4):** whether the 4P writes slow-mo as true high-frame-rate files or as files already slowed to 24/30 fps, and what metadata marks them. The scan rule is written from that finding. **Still open (December 2026):** there is no slow-mo footage from any camera yet. Until there is, the scan relies on the average frame rate only.
-- Rule: the slowest allowed speed is output fps ÷ source fps. A 120 fps clip in a 30 fps output can go down to 0.25×; a 30 fps clip cannot be slowed. Normal speed (1.0×) is always allowed. Compare rates with a small tolerance (about 1%), because measured averages are slightly off, for example 29.99 for 30. `edit speed` and the assembler refuse anything slower. The output fps is the highest one among the formats of the outing. If you add a faster format after the cut, the render warns about clips that are now too slow.
+- Rule: the slowest allowed speed is output fps ÷ source fps. A 120 fps clip in a 30 fps output can go down to 0.25×; a 30 fps clip cannot be slowed. Normal speed (1.0×) is always allowed. Compare rates with a small tolerance (about 1%), because measured averages are slightly off, for example 29.99 for 30. `edit speed` and the assembler refuse anything slower. The output fps is the highest one among the formats of the project. If you add a faster format after the cut, the render warns about clips that are now too slow.
 - Drafts come from proxies of at most 60 fps, so a clip slower than 0.5× can look less smooth in a draft than in the final video.
 
 ### 8.5 Song analysis
 
-- The sound of the audio file or video is copied to `audio/song.flac` in the outing's folder: 48 kHz stereo, lossless and without tags, which can hold a location. The source is left unchanged. The track is the default one among those that ffmpeg can decode.
+- The sound of the audio file or video is copied to `audio/song.flac` in the project's folder: 48 kHz stereo, lossless and without tags, which can hold a location. The source is left unchanged. The track is the default one among those that ffmpeg can decode.
 - ffmpeg decodes the song to samples. beat_this gives beats and downbeats from those samples (`Audio2Beats`; it can't open audio files itself). numpy gives the energy per bar and the waveform peaks. The quietest third of the bars is `low` and the loudest third is `high`; equally loud bars get the same band. The first bar starts at 0 and the last ends with the song, so either can be shorter.
-- `downbeat_offset` in `outing.json` corrects a wrong bar start by whole beats: `pmag song <outing> --downbeat-offset 1`. It stays when the song changes.
+- `downbeat_offset` in `project.json` corrects a wrong bar start by whole beats: `pmag song --downbeat-offset 1`. It stays when the song changes.
 - Tests use the generated song and the one real song (section 12). Accuracy on other styles and tempo changes is unverified until there are songs with hand-marked downbeats. On the generated song every beat and downbeat is within 0.03 s. CI has no model weights, so it skips that one test.
 
 ### 8.6 Revision file
@@ -828,7 +801,7 @@ Next to `shots`, `shots.json` has the subjects of each second of each file, beca
   "parent": 4,
   "command": "edit swap 4 c021_w01",
   "actor": "claude",
-  "settings": { "...": "full snapshot of outing.json at this revision" },
+  "settings": { "...": "full snapshot of project.json at this revision" },
   "formats": ["reels_vertical"],
   "clips": [
     {
@@ -850,7 +823,7 @@ Next to `shots`, `shots.json` has the subjects of each second of each file, beca
 }
 ```
 
-The outing isn't named, so that renaming it leaves its revisions alone. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why`, `pinned`, `subject`, `crops`, `gamma` (section 8.7) and `sound` (a level in dB, or `null`) are written for each clip, and the effects with their settings and times, and the sounds (section 3.10). A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `grade`, `note` and `formats` come with the tasks that use them.
+A revision doesn't name the project. So far `slot`, `shot`, `file`, `in`, `out`, `speed`, `why`, `pinned`, `subject`, `crops`, `gamma` (section 8.7) and `sound` (a level in dB, or `null`) are written for each clip, and the effects with their settings and times, and the sounds (section 3.10). A clip fills (`out` − `in`) ÷ `speed` seconds of the reel. `grade`, `note` and `formats` come with the tasks that use them.
 
 Times follow section 8.3. Crops are fractions of the source frame. `crops` has only yours; the rest follows from `subject` when the reel is rendered. `null` means automatic.
 
@@ -872,8 +845,8 @@ Colour profiles are declared, not guessed.
    - D-Log or D-Log 2 → DJI's Rec.709 LUT (`lut3d`).
    - HLG or Dolby Vision (iPhone defaults) → tone-map to Rec.709 (`zscale` + `tonemap`).
    - Normal colour → nothing.
-4. Automatic matching: light and white balance go `colour_match` of the way (0 to 1, half by default) to the outing's median, where each file counts once. The most is 0.08 for light and 0.03 for a tint, out of 1, so a night stays a night. White balance is measured in the nearly grey parts and corrected for how light those are, so a blue sea is no tint. It is one gamma curve for each channel, which leaves black and white alone. It is measured on the proxies and kept as `gamma` in the revision, so drafts and finals match.
-5. *(MVP)* Grade: exposure, contrast, highlights, shadows, white balance, tint and saturation. A clip's own grade, kept with the clip, comes first. The whole reel's, kept in the outing's settings, comes second. The app puts both in one LUT that it makes itself, so drafts and finals match.
+4. Automatic matching: light and white balance go `colour_match` of the way (0 to 1, half by default) to the median of the project, where each file counts once. The most is 0.08 for light and 0.03 for a tint, out of 1, so a night stays a night. White balance is measured in the nearly grey parts and corrected for how light those are, so a blue sea is no tint. It is one gamma curve for each channel, which leaves black and white alone. It is measured on the proxies and kept as `gamma` in the revision, so drafts and finals match.
+5. *(MVP)* Grade: exposure, contrast, highlights, shadows, white balance, tint and saturation. A clip's own grade, kept with the clip, comes first. The whole reel's, kept in the settings of the project, comes second. The app puts both in one LUT that it makes itself, so drafts and finals match.
 6. Look: the creative LUT mixed in at `strength`, because `lut3d` has no strength setting.
 7. Convert to the output pixel format, tagged as BT.709 (primaries, transfer and matrix), so QuickTime and phones show the right gamma. `zscale` sets the tags and the encoder copies them.
 
@@ -951,13 +924,13 @@ For HEVC 10-bit, replace the last two lines:
 
 - **Strategy:** render each clip as its own segment (cached by a hash of its inputs), then join the segments with the song in one final pass. A change to one clip re-renders only that segment.
 - **Joining:** segments have no B-frames, so joining them keeps every frame and even times, without encoding again. A segment's length is counted from the start of the reel, so rounding never adds up.
-- **Names:** `<outing>-<format>-r<revision>-<hash>.mp4`, with `-draft` for drafts. The hash covers everything in the video, so rendering the same reel again does nothing and no file in `Exports/` is ever replaced.
+- **Names:** `<project>-<format>-r<revision>-<hash>.mp4`, where the project is named after the folder, with `-draft` for drafts. The hash covers everything in the video, so rendering the same reel again does nothing and no file in `Exports/` is ever replaced.
 - **Mix:** the song, then the sound of each shot that has some (cut from the original at the shot's in and out, at the shot's speed) and each sound effect, are summed with `amix` without changing their levels, in stereo. The mix is padded or cut to the length of the song's part, whatever the order of the sources. After the sum come a fade-out of 50 ms at its end and a limiter at −1.5 dB, so that voices that add up never clip, in drafts too. A reel with only a song has neither. Each is a stage in `pocketmagpie/sound/mix.py`, and each source of sound (song, shots, effects) is one function that is listed there. The limiter has `latency=1`, because otherwise it delays the whole mix by 5 ms. Drafts and finals read the clips' sound from the originals, because proxies have none. The fingerprint of a render includes the clips' levels and the hash of each sound that is used. For a cut without sound, the inputs of the step and its approvals are the same as before, and so are the names of drafts. The names of finals change once, because the limiter no longer delays the song by 5 ms.
 - **Loudness** is one volume change for the whole mix, so its dynamics stay, with a limiter at −1.5 dB for the peaks. Drafts keep the mix's own loudness.
 - Settings come from the revision, so every revision can be rendered again as it was. Changing any setting makes the cut stale.
 - **Measured (December 2026):** 18.7 s of six 4K HDR iPhone shots took 5 s for the draft and 20 s for the final. Both had 561 of 561 frames, and the final measured −14.1 LUFS.
 - **HEVC 10-bit output** uses `hevc_videotoolbox` with the main10 profile, 10-bit pixel format and the `hvc1` tag, so QuickTime and Apple devices play it.
-- **Mixed sources:** rotation is applied first. Fill (crop) or fit (bars) is chosen per outing, and a clip with your own crop always fills. Frame rates are converted to the preset. Upscaling is limited by `max_upscale`, and the app warns when a format is larger than the footage supports.
+- **Mixed sources:** rotation is applied first. Fill (crop) or fit (bars) is chosen for the project, and a clip with your own crop always fills. Frame rates are converted to the preset. Upscaling is limited by `max_upscale`, and the app warns when a format is larger than the footage supports.
 - **Crops** are static per clip in v1. Subject-following crops are a later feature.
 
 ### 8.9 Output presets
@@ -1041,7 +1014,7 @@ pocketmagpie/
 | Text looks different in drafts and finals | Surprises after export | The same code for both; a test |
 | A LUT is used on the wrong kind of footage | Wrong colours with no error | Each LUT says what it expects |
 | Plain footage | Even a good edit looks plain | Claude says so in its pitch |
-| UI and Claude change the same outing at once | Conflicts | Short locks per outing; revisions with undo |
+| UI and Claude change the project at once | Conflicts | Short locks; revisions with undo |
 | Editor session goes beyond its role | Unwanted renders or file access | Engine-side actor checks and approvals; session runs outside the repo and footage folder |
 | Token overhead higher than expected | Costly sessions | Measure with task 44; composite commands; small kit |
 | External drive unplugged | Folder not found | Clear message; setting kept; paths relinked on rescan |
@@ -1063,10 +1036,10 @@ One loop per Linear issue. The steps are in `.claude/skills/pmag-task/SKILL.md`.
 - **Step status:** for each step, changing each of its inputs makes it `stale` with the right reason, and failing a dependency makes later steps `blocked`. `status` always names a valid `next` command.
 - **State machines:** table-driven tests for approvals, render jobs and revision head, covering every allowed move and the forbidden ones.
 - **Originals:** after the full suite, every original's hash and modified time are unchanged.
-- **Outings:**
-  - grouping across midnight and with camera offsets;
+- **Project:**
+  - every file of the folder is a candidate, whatever its time;
   - a file moved in Finder is relinked on rescan;
-  - hand edits to `outings.json` survive `scan`.
+  - a folder from before is carried over from its newest outing, and the older ones are left untouched.
 - **Timing:** proxy frame at *t* matches the original at *t*, per camera (section 8.3).
 - **Song:** beats and downbeats match the hand marks within a tolerance set in task 11. Audio extracted from a video matches its audio track, and the video is unchanged.
 - **Assembler:**
@@ -1083,7 +1056,7 @@ One loop per Linear issue. The steps are in `.claude/skills/pmag-task/SKILL.md`.
 - **Server:** byte-range responses, and Host or Origin checks rejecting foreign requests.
 - **UI:** a Playwright flow in Chrome, run locally on the Mac (choose folder, see pitches, play a draft, comment, export).
 
-**CI:** GitHub Actions on Linux runs the pure-logic tests and the synthetic fixtures with ffmpeg. Tests that need macOS (VideoToolbox, Apple Vision, the Mac GPU), the real test set and the full Playwright flow are marked `mac` and run locally before shipping. A short Playwright test of the outings screen also runs in CI. The editor token measurement is a manual script, never in CI.
+**CI:** GitHub Actions on Linux runs the pure-logic tests and the synthetic fixtures with ffmpeg. Tests that need macOS (VideoToolbox, Apple Vision, the Mac GPU), the real test set and the full Playwright flow are marked `mac` and run locally before shipping. A short Playwright test of the app also runs in CI. The editor token measurement is a manual script, never in CI.
 
 ---
 
@@ -1155,13 +1128,13 @@ Also after the MVP: 27 (clean-up) and 28 (timings).
 | --- | --- | --- | --- |
 | 7 | Folder state: config, active folder, `.pocketmagpie/` layout, schemas, atomic writes; step stamps and computed status (section 3.9); `status` with `next` | engine | 3 |
 | 8 | Scan: file ids, metadata, timing facts, clip short ids, exact duplicates, slow-mo flag | engine | 2 |
-| 9 | Outings (virtual): group by time gap into `outings.json`; rename, merge, split, move; relink moved files | engine | 2 |
+| 9 | One folder is one project (replaced the outings that grouped files by time gap); relink moved files | engine | 2 |
 | 10 | Proxies: constant frame rate, capped fps, zero start, converted if log or HDR; frame-match test per camera | engine | 3 |
 | 11 | Song, from an audio file or a video's audio track: beat_this beats and downbeats, energy bands per bar, waveform, downbeat offset | engine | 2 |
 | 12 | Take analysis: sliding-window scores on proxies, candidate shots | engine | 3 |
 | 13 | Simple assembler: fill the beat grid by energy band, greedy, deterministic, frame-snapped cuts | engine | 3 |
 | 14 | Render: one look, centre crop, draft and one final format; per-clip segments and join; BT.709 tags; loudness | engine | 3 |
-| 15 | Contact sheet (outing top shots, draft) | engine | 1 |
+| 15 | Contact sheet (top shots, draft) | engine | 1 |
 | 16 | `make-reel` function; end-to-end run on the test set; originals-unchanged test | research | 1 |
 
 ### Track A — Engine and CLI
@@ -1187,8 +1160,8 @@ Also after the MVP: 27 (clean-up) and 28 (timings).
 | --- | --- | --- | --- |
 | 29 | Server: Starlette and uvicorn, byte ranges, `127.0.0.1`, Host and Origin checks, native folder dialog | ui | 2 |
 | 30 | Home, Activity, job progress, pending approvals | ui | 2 |
-| 31 | Outings screen: groupings, rename, merge, split, move, ungrouped, duplicates | ui | 2 |
-| 32 | Outing screen: shot grid, stars, hide, settings, vibe, formats, Assemble, alternatives | ui | 4 |
+| 31 | Outings screen (removed: one folder is one project) | ui | 2 |
+| 32 | Project screen: shot grid, stars, hide, settings, vibe, formats, Assemble, alternatives | ui | 4 |
 | 33 | Review v1: re-render and play the draft; timeline, waveform, beats, energy bands | ui | 3 |
 | 34 | Review: reorder, trim, swap, speed, pin as edit commands; undo and redo | ui | 3 |
 | 35 | Review: format switcher with crop overrides | ui | 2 |
@@ -1210,11 +1183,11 @@ Also after the MVP: 27 (clean-up) and 28 (timings).
 
 ### Later
 
-Also here, with a start on their branches: 25 (render v2), 32 (Outing screen), 34 (editing by hand) and 35 (formats and crops in Review). 26 (near-duplicates) waits for DJI footage.
+Also here, with a start on their branches: 25 (render v2), 32 (Project screen), 34 (editing by hand) and 35 (formats and crops in Review). 26 (near-duplicates) waits for DJI footage.
 
 | # | Task | Label | Est. |
 | --- | --- | --- | --- |
-| 46 | Claude jobs from UI buttons (`claude -p` in the kit folder): label outings, pick heroes, apply notes | driver | 3 |
+| 46 | Claude jobs from UI buttons (`claude -p` in the kit folder): label clips, pick heroes, apply notes | driver | 3 |
 | 47 | Gapless two-player preview in Review | ui | 3 |
 | 49 | Subject-following (animated) crops | engine | 2 |
 | 50 | Folder watcher for new files | engine | 1 |
