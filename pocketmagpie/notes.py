@@ -5,9 +5,12 @@ from typing import Any
 
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import library
-from pocketmagpie.state import Folder, Note, Notes, UserError, actor, locked
+from pocketmagpie.state import Brief, Folder, Note, Notes, UserError, actor, locked
 
 NOTE_LENGTH = 1500
+BRIEF_FIELD_LENGTH = 500
+BRIEF_PEOPLE = 20
+BRIEF_NAME_LENGTH = 80
 
 
 def _notes(folder: Folder) -> Notes:
@@ -29,7 +32,7 @@ def clip_notes(folder: Folder, *, missing: bool) -> list[dict[str, Any]]:
     return [row for row in rows if row["note"] is None or not missing]
 
 
-# Notes never say where a clip was filmed: refuse anything that looks like coordinates.
+# Notes and the brief never say where a clip was filmed: refuse coordinates.
 # Words or units between two numbers (1.2345 s to 2.5000 s) make them two measurements.
 _DOT = r"[.,\u066b\uff0e\uff0c]"
 _NUMBER = rf"[-+]?\d+{_DOT}\d{{3,}}"
@@ -45,26 +48,69 @@ _PLACES = {
 }
 
 
-def set_note(folder: Folder, clip: str, text: str) -> Note:
+def _range(minimum: int, limit: int) -> str:
+    return f"at most {limit:,}" if minimum == 0 else f"{minimum} to {limit:,}"
+
+
+def _checked(text: str, limit: int, noun: str, minimum: int = 0) -> str:
     text = text.strip()
+    if not minimum <= len(text) <= limit:
+        raise UserError(f"{noun} has {_range(minimum, limit)} characters.")
+    if any(unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") for char in text):
+        raise UserError(
+            f"{noun} is one paragraph of visible text, without line breaks."
+        )
+    for rule, pattern in _PLACES.items():
+        if re.search(pattern, text):
+            raise UserError(
+                "Notes and the brief never say where a clip was filmed, "
+                f"and this has {rule}. Fix: describe what is seen instead"
+            )
+    return text
+
+
+def set_note(folder: Folder, clip: str, text: str) -> Note:
     files = {f.clip: f for f in library(folder).files if f.clip}
     if clip not in files:
         # The text may be here by mistake, so a word that isn't a clip id isn't echoed.
         what = clip if re.fullmatch(r"c\d+", clip) else "That"
         raise UserError(f"{what} isn't a clip. Fix: pick one of {', '.join(files)}")
-    if not 0 < len(text) <= NOTE_LENGTH:
-        raise UserError(f"A note has 1 to {NOTE_LENGTH:,} characters.")
-    if any(unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") for char in text):
-        raise UserError("A note is one paragraph of visible text, without line breaks.")
-    for rule, pattern in _PLACES.items():
-        if re.search(pattern, text):
-            raise UserError(
-                f"Notes never say where a clip was filmed, and this has {rule}. "
-                "Fix: describe what is seen instead"
-            )
+    text = _checked(text, NOTE_LENGTH, "A note", minimum=1)
     made = Note(text=text, actor=actor(), at=datetime.now().astimezone())
     with locked(folder.state / "stamps/notes.lock"):
         notes = _notes(folder)
         notes.notes[files[clip].id] = made
         notes.save(folder.state / "notes.json")
+    return made
+
+
+def brief(folder: Folder) -> Brief:
+    path = folder.state / "brief.json"
+    return Brief.load(path) if path.exists() else Brief()
+
+
+def _names(people: list[str]) -> list[str]:
+    names = [_checked(name, BRIEF_NAME_LENGTH, "A name") for name in people]
+    return list(dict.fromkeys(name for name in names if name))
+
+
+def set_brief(folder: Folder, changes: dict[str, str | list[str]]) -> Brief:
+    if not changes:
+        raise UserError(
+            "Say what to change, such as --mood. Fix: pmag brief set --help"
+        )
+    checked: dict[str, Any] = {}
+    for field, value in changes.items():
+        if isinstance(value, list):
+            if len(value) > BRIEF_PEOPLE:
+                raise UserError(f"A brief has at most {BRIEF_PEOPLE} people.")
+            checked[field] = _names(value)
+        else:
+            checked[field] = _checked(
+                value, BRIEF_FIELD_LENGTH, f"The {field.replace('_', ' ')}"
+            )
+    stamp = {"actor": actor(), "at": datetime.now().astimezone()}
+    with locked(folder.state / "stamps/brief.lock"):
+        made = brief(folder).model_copy(update=checked | stamp)
+        made.save(folder.state / "brief.json")
     return made

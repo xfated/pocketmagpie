@@ -38,6 +38,16 @@ footage yet.
 
 **User:** Yes.
 
+**Claude** saves it, and sets the machine values:
+
+```
+pmag brief set --occasion "Mia's birthday" --audience "friends and family" \
+  --person Mia --person "her parents" --person Jun \
+  --good-moments "real laughs, the cake" --mood "slow warm details, build, peak" \
+  --length "45 s" --formats "vertical" --song "song.m4a" --avoid "the man in the red cap"
+pmag set length=45 formats=reels_vertical
+```
+
 **Claude** writes its list of what to look for: faces turned to one person with open mouths,
 the cake and candles, hands and table details in warm light, Mia's face close. It runs
 `pmag song song.m4a --json`, `pmag notes list --json` and `pmag contact-sheet --top 20`.

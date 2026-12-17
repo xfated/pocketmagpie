@@ -9,8 +9,8 @@ Looking costs tokens, so look once and keep what you saw as a note.
 
 ## The order
 
-Start with the brief's list of what to look for (brief). Look for those moments, not for
-everything.
+Start with `pmag brief --json` and the brief's list of what to look for (brief). Look for
+those moments, not for everything.
 
 1. `pmag notes list --json`. Plan from the notes that exist. Don't look at those clips again
    unless you are choosing a moment in one.
@@ -34,7 +34,7 @@ One paragraph, at most 1,500 characters:
 - The camera: still, handheld, panning, from a vehicle. Say how sure you are.
 - The moments that fit the brief, each with its time and a few tags, such as
   `41-45 s [laughing, toast, Sam]: everyone turns to Sam as he raises a glass`. Name people
-  only as the user named them.
+  only as the brief's `people` names them.
 - The parts to avoid, with why.
 - Speech or sound worth keeping.
 

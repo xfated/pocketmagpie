@@ -259,6 +259,20 @@ class Notes(State):
     notes: dict[str, Note] = {}
 
 
+class Brief(State):
+    occasion: str = ""
+    audience: str = ""
+    people: list[str] = []
+    good_moments: str = ""
+    mood: str = ""
+    length: str = ""
+    formats: str = ""
+    song: str = ""
+    avoid: str = ""
+    actor: str | None = None
+    at: AwareDatetime | None = None
+
+
 @dataclass(frozen=True)
 class Folder:
     root: Path

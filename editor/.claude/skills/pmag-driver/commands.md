@@ -284,6 +284,27 @@ Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused.
 - `--name` (str): Letters, digits, _ and -. The file's name, if left out.
 - `--json` (bool): Print a short JSON result.
 
+### pmag brief
+
+What the owner wants from this folder's video, as they confirmed it.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag brief set
+
+Change the fields given, and keep the rest. `''` empties a field. A text that starts with `-` goes after `=`, as in `--mood=-`.
+
+- `--occasion` (str): Such as Mia's 8th birthday. Never a place.
+- `--audience` (str): Who will watch it.
+- `--person` (list[str]): Someone who must appear, as the owner names them. Repeat for each. Replaces the list; `--person ''` empties it.
+- `--good-moments` (str): What counts as a good moment, such as real laughs, the cake.
+- `--mood` (str): The feel of the video.
+- `--length` (str): In the owner's words. `pmag set length=` sets the reel.
+- `--formats` (str): In the owner's words. `pmag set formats=` sets the sizes.
+- `--song` (str): The song to use, if any.
+- `--avoid` (str): People, moments or effects to leave out.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag notes
 
 What was seen in each clip.
