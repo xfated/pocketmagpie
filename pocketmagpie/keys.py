@@ -245,6 +245,16 @@ def on_frames(
     return lambda frame: _value_on_frame(keys, times, fps, bounds, frame)
 
 
+def scaled(amount: float | list[Key], factor: float) -> float | list[Key]:
+    if isinstance(amount, list):
+        return [key.model_copy(update={"value": key.value * factor}) for key in amount]
+    return amount * factor
+
+
+def first_value(amount: float | list[Key]) -> float:
+    return amount[0].value if isinstance(amount, list) else amount
+
+
 def value_at(keys: list[Key], at: Seconds) -> float:
     if at <= keys[0].at:
         return keys[0].value

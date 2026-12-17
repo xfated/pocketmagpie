@@ -2,11 +2,10 @@ import pytest
 
 from contracts import checks
 from pocketmagpie import moves
-from pocketmagpie.moves import Pose
 
 NAMES = list(moves.MOVES)
 EXAMPLES = [(name, n) for name in NAMES for n in range(len(moves.MOVES[name].examples))]
-PLAIN = Pose(zoom=1, x=0.5, y=0.5, angle=0)
+PLAIN = moves.Pose(zoom=1, x=0.5, y=0.5, angle=0)
 
 
 def use(name: str, settings: dict) -> moves.Use:

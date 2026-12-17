@@ -2,6 +2,7 @@ from pocketmagpie import toolkit
 from pocketmagpie.moves.base import (
     MOVES,
     Canvas,
+    Pose,
     Use,
     check,
     edges,
@@ -18,6 +19,7 @@ toolkit.load_tools(__name__)
 __all__ = [
     "MOVES",
     "Canvas",
+    "Pose",
     "Use",
     "check",
     "edges",
