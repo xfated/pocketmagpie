@@ -30,3 +30,7 @@ It uses about 2 GB of disk, and is safe to run again if a step fails. It install
 [Claude Code](https://claude.com/claude-code) directs the edit. Without it, you can still make a rough cut and edit it with commands.
 
 Run `just doctor` to check this Mac and its tools. It prints a fix for each problem. Start the app's commands with `uv run`, for example `uv run pmag --help`.
+
+## Edit with Claude
+
+Run `uv run pmag chat` in the repo. It installs the editor kit in `~/.pocketmagpie/editor/` and starts Claude Code there. Claude Code asks once whether to trust that folder, and every `pmag` command is refused until you say yes.

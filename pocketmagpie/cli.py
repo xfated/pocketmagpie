@@ -14,11 +14,12 @@ import typer
 from typer.core import TyperGroup
 
 from pocketmagpie import captions as speech
-from pocketmagpie import colour, edit, effects, mattes, pipeline, transitions
+from pocketmagpie import chat, colour, edit, effects, mattes, pipeline, transitions
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
+from pocketmagpie.chat import KIT
 from pocketmagpie.machines import answer
 from pocketmagpie.notes import clip_notes, set_note
 from pocketmagpie.pictures import list_pictures
@@ -50,7 +51,7 @@ from pocketmagpie.tools import open_in_chrome
 
 ROOT = Path(__file__).parents[1]
 # The one place that says where the editor kit's command reference lives.
-REFERENCE = ROOT / "editor/.claude/skills/pmag-driver/commands.md"
+REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
 _KNOWN = {"notes", "set", "list", "--json", "--missing", "--"}
 
 
@@ -942,6 +943,24 @@ def approve(
         _print_json(found.model_dump(mode="json"))
         return
     typer.echo(f"{found.state}: {found.command} (revision {found.revision})")
+
+
+@app.command("chat")
+def chat_(
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Install the editor kit and start Claude Code in it, to edit with Claude."""
+    chat.refuse_claude()
+    updated = chat.install_kit(dry_run=dry_run)
+    kit = tilde(chat.installed_kit())
+    if as_json:
+        _print_json({"kit": kit, "updated": updated, "command": chat.COMMAND})
+        return
+    if dry_run:
+        typer.echo(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
+        return
+    chat.start()
 
 
 @app.command("app")
