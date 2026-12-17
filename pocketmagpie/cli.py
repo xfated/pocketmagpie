@@ -528,7 +528,7 @@ def song(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project, and find its beats and bars."""
+    """Copy a song into the project, and find its beats and bars. Claude can use only a file inside the open folder."""
     folder = active_folder()
     if dry_run:
         given = "song" if file or downbeat_offset is not None else None
@@ -1223,7 +1223,7 @@ def chat_(
     as_json: Json = False,
 ) -> None:
     """Start the app and Claude Code in the editor kit, to edit with Claude. Only a person can do this."""
-    chat.refuse_claude()
+    chat.refuse_claude_session()
     updated = chat.install_kit(dry_run=dry_run)
     kit = tilde(chat.installed_kit())
     if as_json:
@@ -1363,7 +1363,7 @@ def request_tool_(
     why: Annotated[str, typer.Option(help="The idea that needs it.")],
     as_json: Json = False,
 ) -> None:
-    """Record a tool that doesn't exist yet, for a builder to make."""
+    """Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates."""
     made = request_tool(what, why)
     if as_json:
         _print_json(made.model_dump(mode="json"))
@@ -1379,7 +1379,7 @@ def tool_requests_(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """List the tools that were asked for, the open ones first."""
+    """List the tools that were asked for, the open ones first, and who asked."""
     if built is not None:
         mark_built(built)
     found = tool_requests()
@@ -1388,7 +1388,7 @@ def tool_requests_(
         return
     for each in found:
         state = "built" if each.built else "open"
-        say(f"{each.id} ({state}): {each.what}\n  For: {each.why}")
+        say(f"{each.id} ({state}, by {each.actor}): {each.what}\n  For: {each.why}")
     if not found:
         say("No tools were asked for.")
 
@@ -1585,7 +1585,7 @@ def add_lut(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused."""
+    """Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused. Only a person can do this."""
     made = colour.add_lut(file.absolute(), kind, name)
     shown = tilde(made)
     if as_json:
@@ -1633,7 +1633,7 @@ def add_sound(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused."""
+    """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Only a person can do this."""
     made = library.sounds.add(file.absolute(), name)
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
@@ -1678,7 +1678,7 @@ def add_picture(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused."""
+    """Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused. Only a person can do this."""
     made = pictures_library.add(file.absolute(), name)
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})

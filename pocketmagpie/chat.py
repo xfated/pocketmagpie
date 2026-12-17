@@ -8,7 +8,7 @@ from pathlib import Path
 
 from pocketmagpie import tools
 from pocketmagpie.project import project_name
-from pocketmagpie.state import Folder, UserError, actor, replace_file
+from pocketmagpie.state import Folder, UserError, actor, refuse_claude, replace_file
 
 KIT = Path(__file__).parents[1] / "editor"
 SHEETS = "sheets"
@@ -51,6 +51,17 @@ def _installed_before(target: Path) -> set[Path]:
     return {name for name in named if not name.is_absolute() and ".." not in name.parts}
 
 
+def _strays(target: Path, wanted: set[Path]) -> set[Path]:
+    # A session can write under .claude/ or CLAUDE.md, and Claude Code loads skills, agents,
+    # settings and instructions from there in the next session, so only kit files stay.
+    found = {
+        file.relative_to(target)
+        for file in [target / "CLAUDE.md", *(target / ".claude").rglob("*")]
+        if file.is_file()
+    }
+    return found - wanted
+
+
 def _refuse_a_linked_kit(target: Path) -> None:
     for place in (target, *target.rglob("*")):
         if place.is_symlink():
@@ -65,7 +76,7 @@ def install_kit(*, dry_run: bool = False) -> bool:
         _refuse_a_linked_kit(target)
     wanted = _files(KIT)
     before = _installed_before(target)
-    stale = before - wanted.keys()
+    stale = (before - wanted.keys()) | _strays(target, set(wanted))
     changed = [
         name
         for name, content in wanted.items()
@@ -84,12 +95,11 @@ def install_kit(*, dry_run: bool = False) -> bool:
     return updated
 
 
-def refuse_claude() -> None:
-    if actor() == "claude":
-        raise UserError(
-            "Claude can't start another editor session. Fix: ask the user to run "
-            "pmag chat in their own terminal."
-        )
+def refuse_claude_session() -> None:
+    refuse_claude(
+        "Claude can't start another editor session. Fix: ask the user to run "
+        "pmag chat in their own terminal."
+    )
 
 
 def port_in_use(port: int) -> bool:

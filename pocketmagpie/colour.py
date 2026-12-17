@@ -19,6 +19,7 @@ from pocketmagpie.state import (
     State,
     UserError,
     folder_settings,
+    refuse_claude_import,
     refuse_links,
     replace_file,
     tilde,
@@ -368,6 +369,7 @@ def list_luts() -> list[dict[str, Any]]:
 
 
 def add_lut(source: Path, kind: Kind, name: str | None) -> Path:
+    refuse_claude_import("luts")
     name = name or re.sub(r"[^a-z0-9_]", "_", source.stem.lower())
     if source.suffix.lower() != ".cube":
         raise UserError(f"{source.name} is not a .cube file. Fix: export it as .cube")

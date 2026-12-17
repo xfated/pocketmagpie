@@ -202,13 +202,48 @@ def test_sheets_are_copied_into_the_kit_for_claude_only(tmp_path, monkeypatch):
     assert chat.share_sheet(other, sheet) != copy
 
 
-def test_files_the_kit_did_not_install_are_kept(kit, tmp_path):
+def test_files_the_kit_did_not_install_under_claude_are_removed(kit, tmp_path):
     run_chat("--json")
     installed = tmp_path / "home/.pocketmagpie/editor"
-    (installed / ".claude/settings.local.json").write_text("mine")
-    (kit / "CLAUDE.md").write_text("two")
+    for stray in (
+        ".claude/skills/x/SKILL.md",
+        ".claude/agents/y.md",
+        ".claude/settings.local.json",
+    ):
+        (installed / stray).parent.mkdir(parents=True, exist_ok=True)
+        (installed / stray).write_text("planted")
+    (installed / "notes.txt").write_text("mine")
+    assert json.loads(run_chat("--json").stdout)["updated"] is True
+    assert sorted(
+        str(path.relative_to(installed))
+        for path in (installed / ".claude").rglob("*")
+        if path.is_file()
+    ) == [".claude/settings.json"]
+    assert (installed / "notes.txt").read_text() == "mine"
+    assert json.loads(run_chat("--json").stdout)["updated"] is False
+
+
+@pytest.mark.parametrize(("kit_has_one", "expected"), [(True, "one"), (False, None)])
+def test_a_stray_claude_md_is_replaced_or_removed_to_match_the_kit(
+    kit, tmp_path, kit_has_one, expected
+):
+    if not kit_has_one:
+        (kit / "CLAUDE.md").unlink()
     run_chat("--json")
-    assert (installed / ".claude/settings.local.json").read_text() == "mine"
+    installed = tmp_path / "home/.pocketmagpie/editor"
+    (installed / "CLAUDE.md").write_text("planted")
+    run_chat("--json")
+    found = installed / "CLAUDE.md"
+    assert (found.read_text() if found.exists() else None) == expected
+
+
+def test_a_dry_run_reports_strays_without_removing_them(kit, tmp_path):
+    run_chat("--json")
+    stray = tmp_path / "home/.pocketmagpie/editor/.claude/skills/x/SKILL.md"
+    stray.parent.mkdir(parents=True)
+    stray.write_text("planted")
+    assert "Would update" in run_chat("--dry-run").stdout
+    assert stray.exists()
 
 
 def test_a_linked_kit_folder_is_refused_and_left_alone(kit, tmp_path):

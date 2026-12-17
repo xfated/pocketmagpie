@@ -235,11 +235,15 @@ class Config(State):
         )
 
 
+REQUEST_LENGTH = 1000
+
+
 class ToolRequest(State):
     id: int
     at: AwareDatetime
     what: str
     why: str
+    actor: str = "unknown"
     built: AwareDatetime | None = None
 
 
@@ -262,23 +266,38 @@ def _changed_requests() -> Iterator[list[ToolRequest]]:
         ToolRequests(requests=requests).save(path)
 
 
+def refuse_claude(message: str) -> None:
+    if actor() == "claude":
+        raise UserError(message)
+
+
+def refuse_claude_import(plural: str) -> None:
+    # An editor session that imported pictures, sounds or LUTs from anywhere on this Mac could
+    # then look at a private file through pmag frames, which sends it to the model.
+    refuse_claude(
+        f"Only the user adds {plural}, from files on their Mac. "
+        f"Fix: ask them to run pmag {plural} add <file> in their own terminal."
+    )
+
+
 def request_tool(what: str, why: str) -> ToolRequest:
-    if not all(0 < len(text.strip()) <= 1000 for text in (what, why)):
-        raise UserError("Say what and why, each in at most 1000 characters.")
+    from pocketmagpie.notes import checked_text
+
+    what = checked_text(what, REQUEST_LENGTH, "What", minimum=1)
+    why = checked_text(why, REQUEST_LENGTH, "Why", minimum=1)
     with _changed_requests() as requests:
         number = max((each.id for each in requests), default=0) + 1
         now = datetime.now().astimezone()
-        made = ToolRequest(id=number, at=now, what=what, why=why)
+        made = ToolRequest(id=number, at=now, what=what, why=why, actor=actor())
         requests.append(made)
     return made
 
 
 def mark_built(number: int) -> ToolRequest:
-    if actor() == "claude":
-        raise UserError(
-            "A builder marks a tool as built, not an editor session. "
-            "Fix: ask the user to tell the builder."
-        )
+    refuse_claude(
+        "A builder marks a tool as built, not an editor session. "
+        "Fix: ask the user to tell the builder."
+    )
     with _changed_requests() as requests:
         for found in requests:
             if found.id == number:
@@ -394,11 +413,10 @@ def config() -> Config:
 
 def open_folder(path: Path) -> Folder:
     # An editor session that chose folders could read, and write beside, any folder on this Mac.
-    if actor() == "claude":
-        raise UserError(
-            "Only the user chooses the folder. Fix: ask them to choose it in the app, "
-            "or to run pmag open <path> in their own terminal."
-        )
+    refuse_claude(
+        "Only the user chooses the folder. Fix: ask them to choose it in the app, "
+        "or to run pmag open <path> in their own terminal."
+    )
     folder = Folder(path.expanduser().resolve())
     with locked(config_lock()):
         new = config()
