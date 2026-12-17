@@ -417,6 +417,17 @@ Settings of each effect that an edit can use.
 
 A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the effect's time. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`.
 
+### blur
+
+Soften the frame.
+
+- `amount`: {"default": 0.02, "description": "Softness, as a part of the frame's height.", "keyed": true, "maximum": 0.1, "minimum": 0, "title": "Amount", "type": "number"}
+
+Examples:
+
+- `{"amount": 0.01}`
+- `{"amount": 0.05}`
+
 ### fade
 
 Fade in from a colour, or out to it.
@@ -428,6 +439,20 @@ Examples:
 
 - `{"way": "in"}`
 - `{"way": "out", "colour": "white"}`
+
+### glitch
+
+Swap strips of the frame and split its colour, on some frames.
+
+- `rate`: {"default": 4, "description": "Glitches per second, on average.", "maximum": 30, "minimum": 0.1, "title": "Rate", "type": "number"}
+- `strips`: {"default": 4, "description": "Strips swapped in one glitch.", "maximum": 16, "minimum": 1, "title": "Strips", "type": "integer"}
+- `amount`: {"default": 0.2, "description": "The part of the frame that the strips cover.", "maximum": 0.5, "minimum": 0, "title": "Amount", "type": "number"}
+- `seed`: {"default": 0, "description": "The same seed, the same glitches.", "minimum": 0, "title": "Seed", "type": "integer"}
+
+Examples:
+
+- `{"rate": 30, "strips": 3, "amount": 0.2}`
+- `{"rate": 8, "strips": 1, "amount": 0.4, "seed": 5}`
 
 ### grain
 
@@ -476,6 +501,18 @@ Examples:
 - `{"picture": "logo"}`
 - `{"picture": "logo", "x": 0.2, "opacity": 0.5}`
 - `{"picture": "logo", "width": 0.5, "rotation": 45}`
+
+### rgb_split
+
+Move the red and the blue apart.
+
+- `amount`: {"default": 0.01, "description": "Distance of red from blue, as a part of the frame's width.", "keyed": true, "maximum": 0.05, "minimum": 0, "title": "Amount", "type": "number"}
+- `angle`: {"default": 0, "description": "Degrees, clockwise from pointing right; red goes this way.", "title": "Angle", "type": "number"}
+
+Examples:
+
+- `{"amount": 0.02}`
+- `{"amount": 0.03, "angle": 90}`
 
 ### vignette
 
