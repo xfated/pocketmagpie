@@ -494,8 +494,10 @@ def _prepared(
     )
     if shot_moves:
         (moved_width, moved_height), perspective = moves.stage(
-            shot_moves, (wide, high), inner, fps, span[0]
+            shot_moves, (wide, high), inner, fps, span, reverse=reverse
         )
+        if freeze:
+            filters += f"tpad=stop={span[1] - 1}:stop_mode=clone,"
         filters += (
             f"zscale=w={moved_width}:h={moved_height}:filter=lanczos,{convert},"
             f"format=gbrp16le,{perspective},"

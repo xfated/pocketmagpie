@@ -20,6 +20,7 @@ class Canvas(NamedTuple):
     fps: float
     first_frame: int
     frames: int
+    reverse: bool = False
 
 
 class Pose(NamedTuple):
@@ -50,6 +51,8 @@ find = MOVES.find
 
 def frame_time(on: Canvas) -> str:
     # `in` of `perspective` counts from 1 (ffmpeg 6.1).
+    if on.reverse:
+        return f"(({on.first_frame}+{on.frames}-in)/{on.fps:.6f})"
     return f"((in-1+{on.first_frame})/{on.fps:.6f})"
 
 
@@ -113,9 +116,12 @@ def stage(
     crop: tuple[float, float],
     inner: list[int],
     fps: float,
-    first: int,
+    span: tuple[int, int],
+    *,
+    reverse: bool = False,
 ) -> tuple[tuple[int, int], str]:
-    views = _views(uses, Canvas(round(crop[0]), round(crop[1]), fps, first, 0))
+    canvas = Canvas(round(crop[0]), round(crop[1]), fps, *span, reverse=reverse)
+    views = _views(uses, canvas)
     largest = max(1.0, math.prod(view.largest_zoom for view in views))
     wide = min(crop[0], inner[0] * largest)
     size = (_even(wide), _even(wide * inner[1] / inner[0]))

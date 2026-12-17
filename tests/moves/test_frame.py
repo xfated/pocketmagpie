@@ -15,7 +15,9 @@ def use(**settings) -> moves.Use:
 
 
 def drawn(*uses: moves.Use, source: str = GRADIENT) -> np.ndarray:
-    _, stage = moves.stage(list(uses), (EDGE, EDGE), [EDGE, EDGE], FPS, 0)
+    _, stage = moves.stage(
+        list(uses), (EDGE, EDGE), [EDGE, EDGE], FPS, (0, CLIP_FRAMES)
+    )
     return decode(["-f", "lavfi", "-i", source, "-vf", f"{stage}"])
 
 

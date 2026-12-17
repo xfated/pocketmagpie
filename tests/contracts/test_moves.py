@@ -15,7 +15,11 @@ def use(name: str, settings: dict) -> moves.Use:
 
 def drawn(uses: list[moves.Use]):
     size, stage = moves.stage(
-        uses, (checks.EDGE, checks.EDGE), [checks.EDGE] * 2, checks.FPS, 0
+        uses,
+        (checks.EDGE, checks.EDGE),
+        [checks.EDGE] * 2,
+        checks.FPS,
+        (0, checks.CLIP_FRAMES),
     )
     return checks.decode([*checks.source("a"), "-vf", f"format=gbrp,{stage}"]), size
 

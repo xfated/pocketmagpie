@@ -217,3 +217,12 @@ def test_captions_leave_out_frozen_and_reversed_shots():
     playing = [clip(), clip(reverse=True), clip(freeze=True)]
     found = captions.to_reel(playing, heard)
     assert [each.clip for each in found] == [1]
+
+
+def test_a_move_keeps_its_reel_times_on_a_frozen_and_a_reversed_shot(folder):
+    shrink = [{"at": 0, "value": 1}, {"at": 0.5, "value": 0.5, "ease": "hold"}]
+    moves = [{"move": "frame", "settings": {"zoom": shrink}}]
+    for frozen_or_reversed in ({"freeze": True}, {"reverse": True}):
+        found = levels(shot(1, 1, moves=moves, **frozen_or_reversed))
+        whole, shrunk = found[:15], found[15:]
+        assert min(whole) > 2 * max(shrunk)
