@@ -86,6 +86,10 @@ For captions, download the Whisper model `ggml-large-v3-turbo-q5_0.bin` yourself
 in `~/.pocketmagpie/models/whisper/`. ffmpeg-full brings about 100 Homebrew libraries and updates shared ones, which can break
 older Homebrew tools that rely on them.
 
+The small video model that watches your clips and drafts is fetched with
+`pmag models fetch watch`. It runs only on this Mac, and `just setup` skips it until its
+download is pinned.
+
 </details>
 
 Drawing text needs three more parts that `just setup` does not install: the

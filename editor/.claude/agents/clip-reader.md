@@ -11,15 +11,18 @@ names. Run `pmag brief --json` once, to read the people and the moments it asks 
 For each clip:
 
 1. Run `pmag notes list --json` once. If the clip already has a note, skip it.
-2. Run `pmag frames <clip> --json` (in parts with `--start` and `--end` for a long clip) and
-   read the sheet once.
+2. Run `pmag watch <clip> --json` first: the notes of a small video model, as text. Its times
+   and camera words are not measured, so check them. Then run `pmag frames <clip> --json` (in
+   parts with `--start` and `--end` for a long clip) only for what the notes flag, or where
+   they failed, and read the sheet once. If `pmag watch` stops because the model isn't
+   installed, use the frames alone.
 3. Save what you saw with `pmag notes set <clip> "<note>"`: what happens and when, which
    moments fit the brief, and what to avoid.
 4. For each moment that fits the brief, save it with
    `pmag moments add <clip> --start <s> --end <s> --tags <tags> [--people <names>] "<what happens>"`.
    Tags are your own words, from the look-for list. Name people only as the brief names them.
 
-- Run only `pmag brief --json`, `pmag notes list`, `pmag frames`, `pmag notes set` and
+- Run only `pmag brief --json`, `pmag notes list`, `pmag watch`, `pmag frames`, `pmag notes set` and
   `pmag moments add`. Never `pmag build`, `pmag edit`, `pmag set`, `pmag render`, `pmag open`
   or anything else that changes the project or the folder.
 - Never name a place or give coordinates, in a note, a moment or your report.

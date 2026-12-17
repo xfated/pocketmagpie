@@ -14,7 +14,17 @@ import typer
 from typer.core import TyperGroup
 
 from pocketmagpie import captions as speech
-from pocketmagpie import chat, colour, edit, effects, mattes, pipeline, transitions
+from pocketmagpie import (
+    chat,
+    colour,
+    edit,
+    effects,
+    eyes,
+    mattes,
+    pipeline,
+    transitions,
+)
+from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision
@@ -558,14 +568,16 @@ def set_folder(
         typer.Argument(
             metavar="[key=value]...",
             help="Such as colour_profiles.<camera>=dlog "
-            "presets.defaults.formats=square scenes.threshold=0.4 motion.pan=0.05. "
+            "presets.defaults.formats=square scenes.threshold=0.4 motion.pan=0.05 "
+            "watch.fps=2. "
             "null clears a setting. Shows the settings, if left out.",
         ),
     ] = None,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Change the settings of the folder: camera colours, presets, and how scenes and camera moves are found."""
+    """Change the settings of the folder: camera colours, presets, how scenes and camera
+    moves are found, and what the video model watches."""
     folder = active_folder()
     found = change_folder(
         folder, parse_changes(changes or []), save=bool(changes) and not dry_run
@@ -1975,11 +1987,81 @@ def comments_(
         typer.echo("No comments.")
 
 
-@models.command()
-def fetch() -> None:
-    """Download the model weights once, so that everything else works offline."""
-    # Imported here because loading torch would slow down every other command.
-    from pocketmagpie.models import beat_model
+FETCHABLE = ("beat", "watch")
 
-    beat_model()
-    typer.echo("The model weights are ready.")
+
+@models.command()
+def fetch(
+    what: Annotated[
+        str | None,
+        typer.Argument(
+            help=f"One of {', '.join(FETCHABLE)}. Left out: everything that is pinned."
+        ),
+    ] = None,
+) -> None:
+    """Download the model weights once, so that everything else works offline."""
+    if what is not None and what not in FETCHABLE:
+        raise typer.BadParameter(f"choose from {', '.join(FETCHABLE)}")
+    if what in (None, "beat"):
+        # Imported here because loading torch would slow down every other command.
+        from pocketmagpie.models import beat_model
+
+        beat_model()
+        typer.echo("The model weights are ready.")
+    if what == "watch" or (what is None and eyes.pinned()):
+        eyes.fetch_model(config())
+        typer.echo("The video model is ready.")
+    elif what is None:
+        typer.echo("Skipped the video model: it isn't pinned yet.")
+
+
+@app.command("watch")
+def watch_(
+    clip: Annotated[
+        str | None,
+        typer.Argument(help="Such as c014. Left out with --top or --draft."),
+    ] = None,
+    top: Annotated[
+        int | None,
+        typer.Option(
+            min=1,
+            max=100,
+            help="Watch the best windows of the shots. Left out: the setting watch.top.",
+        ),
+    ] = None,
+    draft: Annotated[
+        bool, typer.Option("--draft", help="The newest draft of the current revision.")
+    ] = False,
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
+    end: Annotated[
+        float | None, typer.Option(min=0, help="Stop here, not at the end.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Let a small video model on this Mac watch short, small copies of the best parts of
+    clips, or of the draft, and write what it saw as text.
+
+    For a clip it gives the action, the camera, the mood, the best in and out and the
+    awkward moments, in seconds of the clip. For the draft it gives a checklist of
+    defects, in seconds of the reel. Each part is watched once, and the notes are kept.
+    Its times and camera words are not measured: check them on frames.
+    """
+    folder = active_folder()
+    if clip is not None and (draft or top is not None):
+        raise typer.BadParameter("give a clip, or --top, or --draft")
+    if clip is None and not draft and (start or end is not None):
+        raise typer.BadParameter("--start and --end need a clip or --draft")
+    if draft:
+        found = watching.watch_draft(folder, start, end)
+    elif clip is not None:
+        found = watching.watch_clip(folder, clip, start, end)
+    else:
+        found = watching.watch_top(folder, top)
+    if as_json:
+        _print_json({"parts": [each.model_dump(mode="json") for each in found]})
+        return
+    for each in found:
+        typer.echo(watching.summary(each))
+    typer.echo(
+        f"{len(found)} parts ({sum(each.watched for each in found)} watched now)."
+    )

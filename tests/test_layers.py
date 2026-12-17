@@ -77,7 +77,7 @@ def test_a_layer_is_drawn_by_the_launcher_once_and_checked(tmp_path, monkeypatch
     seen = tmp_path / "seen"
     monkeypatch.setenv("SEEN", str(seen))
     monkeypatch.setattr(drawing, "installed_font", lambda name: (name, name))
-    monkeypatch.setattr("pocketmagpie.tools._remote", lambda root: [])
+    monkeypatch.setattr("pocketmagpie.tools._remote", lambda root, exempt: [])
     draw = (
         f'echo "$@" > "$SEEN"; env >> "$SEEN"; exec {find_tool("ffmpeg")} -v error '
         '-f lavfi -i "color=c=black@0:s=16x16:r=30,format=yuva444p" -frames:v 3 '

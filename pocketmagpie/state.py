@@ -182,6 +182,7 @@ class State(BaseModel):
 
 DEFAULT_TRANSCRIBER = "ffmpeg_whisper"
 DEFAULT_SOUND_CLASSIFIER = "apple_sound_analysis"
+DEFAULT_WATCHER = "local"
 AUTO_LANGUAGE = "auto"
 LANGUAGE_PATTERN = r"^(auto|[a-z]{2,3})$"
 
@@ -200,6 +201,8 @@ class Config(State):
     graphics_browser: Path | None = None
     sound_classifier: str = DEFAULT_SOUND_CLASSIFIER
     sound_min_confidence: float = Field(default=0.5, ge=0, le=1)
+    watcher: str = DEFAULT_WATCHER
+    watch_model: Path | None = None
 
     def save(self, path: Path) -> None:
         # Defaults stay out of the file, so that an older build still loads it.
@@ -562,6 +565,24 @@ class MotionSettings(State):
     )
 
 
+class WatchSettings(State):
+    top: int = Field(
+        default=20, ge=1, le=100, description="How many of the best windows to watch."
+    )
+    margin: Seconds = Field(
+        default=1, ge=0, description="Added on each side of a window."
+    )
+    max_seconds: Seconds = Field(
+        default=20, ge=1, description="The longest part watched at once."
+    )
+    long_edge: int = Field(
+        default=480, ge=16, le=1920, description="The long side of the small copy."
+    )
+    fps: float = Field(
+        default=2, gt=0, le=30, description="Frames a second of the small copy."
+    )
+
+
 class FolderSettings(State):
     colour_profiles: dict[
         str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
@@ -569,6 +590,7 @@ class FolderSettings(State):
     presets: dict[str, Any] = {}
     scenes: SceneSettings = SceneSettings()
     motion: MotionSettings = MotionSettings()
+    watch: WatchSettings = WatchSettings()
 
 
 def folder_settings(folder: Folder) -> FolderSettings:
