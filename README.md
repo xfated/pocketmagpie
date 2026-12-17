@@ -131,6 +131,7 @@ and see why each shot was chosen.
 pmag edit pace high "2 beats"   # cut less often in the loud parts
 pmag edit swap 3 c004_w02       # show another shot in place of clip 3
 pmag edit look warm_film --strength 0.6
+pmag edit grade --clip 2 --exposure 0.3   # brighten clip 2 (omit --clip for the whole reel)
 pmag edit undo                  # changed your mind
 pmag render                     # a new draft of the latest cut
 ```

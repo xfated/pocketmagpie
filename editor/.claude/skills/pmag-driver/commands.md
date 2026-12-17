@@ -194,6 +194,7 @@ Make one picture with a numbered thumbnail of each shot.
 
 - `--top` (int range, default 20): How many shots.
 - `--draft` (bool): The shots of the current draft instead.
+- `--grade` (bool): The clips of the reel instead, each without and with its grade and the grade of the reel, in rows of clips and in the shape of the first draft format.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag request-tool
@@ -511,6 +512,21 @@ Choose which part of a clip one format shows, and pin the clip. Without --x, --y
 - `--x` (float range): The middle, from the left.
 - `--y` (float range): The middle, from the top.
 - `--zoom` (float range)
+- `--json` (bool): Print a short JSON result.
+
+### pmag edit grade
+
+Grade the colours of a clip, or of the whole reel. 0 changes nothing, and options that you leave out stay as they were. A graded clip is pinned. Look at the result with pmag contact-sheet --grade.
+
+- `--clip` (int): The number of the clip. Without it, the whole reel.
+- `--exposure` (float): From -2 to 2. 1 doubles the light of dark parts.
+- `--contrast` (float): From -1 to 1.
+- `--highlights` (float): From -1 to 1. Brighter or darker lights.
+- `--shadows` (float): From -1 to 1. Lighter or darker darks.
+- `--warmth` (float): From -1 to 1. White balance: above 0 is warmer.
+- `--tint` (float): From -1 to 1. Above 0 is more magenta.
+- `--saturation` (float): From -1 to 1. -1 is black and white.
+- `--reset` (bool): Set every control to 0 first.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit pin

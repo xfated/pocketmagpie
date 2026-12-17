@@ -49,6 +49,7 @@ from pocketmagpie.render import render as render_reel
 from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.sheets import MAX_STILLS, draft_sheet, frame_sheet, scene_sheet
 from pocketmagpie.sheets import contact_sheet as make_sheet
+from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.sound import library
 from pocketmagpie.sound.timeline import sound_timeline
@@ -1034,6 +1035,55 @@ def edit_crop(
     _edited(as_json, edit.crop, clip, format, x, y, zoom)
 
 
+@edits.command("grade")
+def edit_grade(
+    clip: Annotated[
+        int | None,
+        typer.Option(help="The number of the clip. Without it, the whole reel."),
+    ] = None,
+    exposure: Annotated[
+        float | None,
+        typer.Option(help="From -2 to 2. 1 doubles the light of dark parts."),
+    ] = None,
+    contrast: Annotated[float | None, typer.Option(help="From -1 to 1.")] = None,
+    highlights: Annotated[
+        float | None, typer.Option(help="From -1 to 1. Brighter or darker lights.")
+    ] = None,
+    shadows: Annotated[
+        float | None, typer.Option(help="From -1 to 1. Lighter or darker darks.")
+    ] = None,
+    warmth: Annotated[
+        float | None,
+        typer.Option(help="From -1 to 1. White balance: above 0 is warmer."),
+    ] = None,
+    tint: Annotated[
+        float | None,
+        typer.Option(help="From -1 to 1. Above 0 is more magenta."),
+    ] = None,
+    saturation: Annotated[
+        float | None, typer.Option(help="From -1 to 1. -1 is black and white.")
+    ] = None,
+    reset: Annotated[
+        bool, typer.Option("--reset", help="Set every control to 0 first.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Grade the colours of a clip, or of the whole reel. 0 changes nothing, and
+    options that you leave out stay as they were. A graded clip is pinned. Look at
+    the result with pmag contact-sheet --grade."""
+    controls = {
+        "exposure": exposure,
+        "contrast": contrast,
+        "highlights": highlights,
+        "shadows": shadows,
+        "warmth": warmth,
+        "tint": tint,
+        "saturation": saturation,
+    }
+    given = {name: value for name, value in controls.items() if value is not None}
+    _edited(as_json, edit.grade, clip, given, reset)
+
+
 @edits.command("pin")
 def edit_pin(clip: Number, as_json: Json = False) -> None:
     """Keep a clip when the reel is cut again."""
@@ -1213,11 +1263,22 @@ def contact_sheet(
     draft: Annotated[
         bool, typer.Option("--draft", help="The shots of the current draft instead.")
     ] = False,
+    grade: Annotated[
+        bool,
+        typer.Option(
+            "--grade",
+            help="The clips of the reel instead, each without and with its grade "
+            "and the grade of the reel, in rows of clips and in the shape of the "
+            "first draft format.",
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Make one picture with a numbered thumbnail of each shot."""
     folder = active_folder()
-    path = make_sheet(folder, top=top, draft=draft)
+    path = (
+        make_grade_sheet(folder) if grade else make_sheet(folder, top=top, draft=draft)
+    )
     if as_json:
         _print_json({"file": str(path)})
     else:
