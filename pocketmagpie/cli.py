@@ -14,7 +14,7 @@ import typer
 from typer.core import TyperGroup
 
 from pocketmagpie import captions as speech
-from pocketmagpie import colour, edit, effects, pipeline
+from pocketmagpie import colour, edit, effects, mattes, pipeline, transitions
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision
@@ -45,6 +45,7 @@ from pocketmagpie.state import (
     tilde,
     tool_requests,
 )
+from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import open_in_chrome
 
 ROOT = Path(__file__).parents[1]
@@ -580,15 +581,24 @@ def build(
     typer.echo(f"{done} {built.clips} clips, {built.length:.1f} s.")
 
 
-def _effect_facts(name: str) -> dict[str, Any]:
-    found = effects.find(name)
+def _tool_facts(registry: Registry, name: str) -> dict[str, Any]:
+    found = registry.find(name)
     schema = found.settings.model_json_schema()
     return {
-        "effect": name,
+        registry.kind: name,
         "description": found.description,
         "settings": schema.get("properties", {}),
         "required": schema.get("required", []),
+        "examples": found.examples,
+        "version": found.version,
     }
+
+
+def _show_tool(shown: dict[str, Any]) -> list[str]:
+    lines = [f"{shown['name']}: {shown['description']}"]
+    return lines + [
+        f"  {each}: {json.dumps(facts)}" for each, facts in shown["settings"].items()
+    ]
 
 
 @app.command("effects")
@@ -598,23 +608,74 @@ def effects_(
 ) -> None:
     """List the effects that `build` can add, or the settings of one."""
     if name is None:
-        shown: dict[str, Any] = {
-            "effects": {
-                each: found.description for each, found in effects.EFFECTS.items()
-            }
-        }
+        shown: dict[str, Any] = {"effects": _descriptions(effects.EFFECTS)}
         lines = [f"{each}: {text}" for each, text in shown["effects"].items()]
     else:
-        shown = _effect_facts(name)
-        lines = [f"{name}: {shown['description']}"]
-        lines += [
-            f"  {each}: {json.dumps(facts)}"
-            for each, facts in shown["settings"].items()
-        ]
+        shown = _tool_facts(effects.EFFECTS, name)
+        lines = _show_tool(shown | {"name": name})
     if as_json:
         _print_json(shown)
     else:
         typer.echo("\n".join(lines))
+
+
+def _descriptions(registry: Registry) -> dict[str, str]:
+    return {name: found.description for name, found in registry.items()}
+
+
+@app.command("transitions")
+def transitions_(
+    name: Annotated[str | None, typer.Argument(help="Show its settings.")] = None,
+    as_json: Json = False,
+) -> None:
+    """List the transitions and mattes that an edit can use, or the settings of one."""
+    registries = (transitions.TRANSITIONS, mattes.MATTES)
+    if name is None:
+        shown: dict[str, Any] = {
+            "transitions": _descriptions(transitions.TRANSITIONS),
+            "mattes": _descriptions(mattes.MATTES),
+        }
+        lines = [
+            f"{each}: {text} ({kind})"
+            for kind, found in shown.items()
+            for each, text in found.items()
+        ]
+    else:
+        registry = next((r for r in registries if name in r), transitions.TRANSITIONS)
+        shown = _tool_facts(registry, name)
+        lines = _show_tool(shown | {"name": name})
+    if as_json:
+        _print_json(shown)
+    else:
+        typer.echo("\n".join(lines))
+
+
+TOOL_SECTIONS = [
+    ("Effects", effects.EFFECTS),
+    ("Transitions", transitions.TRANSITIONS),
+    ("Mattes", mattes.MATTES),
+]
+
+
+def _tool_section(title: str, registry: Registry) -> list[str]:
+    lines = [
+        f"## {title}",
+        "",
+        f"Settings of each {registry.kind} that an edit can use.",
+        "",
+    ]
+    for name in registry:
+        facts = _tool_facts(registry, name)
+        lines += [f"### {name}", "", facts["description"], ""]
+        lines += [
+            f"- `{each}`{' (required)' * (each in facts['required'])}: "
+            f"{json.dumps(shown)}"
+            for each, shown in facts["settings"].items()
+        ]
+        lines += ["", "Examples:", ""]
+        lines += [f"- `{json.dumps(example)}`" for example in facts["examples"]]
+        lines += [""]
+    return lines
 
 
 def _param_line(param: Any, ctx: Any) -> str:
@@ -657,21 +718,9 @@ def command_reference() -> str:
     ]
     for name, command in root.commands.items():  # type: ignore[attr-defined]
         lines += _command_lines(command, f"pmag {name}", typer.Context(root))
-    lines += [
-        "## Effects",
-        "",
-        "Settings of each effect that `pmag build` can add.",
-        "",
-    ]
-    for name in effects.EFFECTS:
-        facts = _effect_facts(name)
-        lines += [f"### {name}", "", facts["description"], ""]
-        lines += [
-            f"- `{each}`{' (required)' * (each in facts['required'])}: "
-            f"{json.dumps(shown)}"
-            for each, shown in facts["settings"].items()
-        ]
-        lines += [""]
+    for title, registry in TOOL_SECTIONS:
+        if registry:
+            lines += _tool_section(title, registry)
     return "\n".join(lines).rstrip() + "\n"
 
 

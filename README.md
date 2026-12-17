@@ -529,7 +529,7 @@ The toolbox grows one tool at a time, and several builder sessions add tools at 
 - **Layers** are shared helpers, not a kind. A layer is drawn graphics, such as text, and never footage (section 1.3). It is a transparent video made once in the cache, named by a hash of everything in it. The text effect and the text matte use the same text layer, so text looks the same in both. Layers live in `pocketmagpie/layers/`.
 - A new kind is rare and gets its own issue. It adds a row here, a list command and a part of the edit.
 
-**One tool, one file.** A tool is one function in `pocketmagpie/<kind>s/<name>.py`, registered by its kind's decorator. Each kind's package finds its modules by itself. So a new tool changes no shared list, no CLI code, no renderer and no README table. What tools of a kind share is in that package's `base.py`: its canvas, frame maths, keys (section 3.13) and quoting. Only a change to the kind touches it.
+**One tool, one file.** A tool is one function in `pocketmagpie/<kind>s/<name>.py`, registered by its kind's decorator, which also takes its examples and version. Each kind's package finds its modules by itself. So a new tool changes no shared list, no CLI code, no renderer and no README table. What tools of a kind share is in that package's `base.py`: its canvas, frame maths, keys (section 3.13) and quoting. Only a change to the kind touches it.
 
 **What a tool says about itself**
 
@@ -1148,6 +1148,7 @@ pocketmagpie/
   CLAUDE.md                   builder rules (section 13)
   pyproject.toml              package `pocketmagpie`; console scripts `pmag` and `pocketmagpie`
   pocketmagpie/               engine, CLI, server, presets.json, vibes.json
+    toolkit.py                the registry that every kind of tool uses (section 3.12)
     effects/ transitions/ mattes/   one file per tool, and base.py for the kind (section 3.12)
     layers/                   shared drawn graphics, such as text
   app/                        UI (index.html, app.js, style.css, vendored libs)

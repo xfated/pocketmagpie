@@ -64,6 +64,8 @@ explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
+addopts = "--import-mode=importlib"
 markers = ["hardware: uses the video chip of the Mac"]
 filterwarnings = ["error"] # Includes deprecation warnings.
 

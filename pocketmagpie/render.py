@@ -252,11 +252,11 @@ def _render(
             )
             for use in cut.effects
         ]
-        under = [
-            effects.filters(use, canvas)
-            for use, canvas in canvases
-            if effects.touches(canvas)
+        touching = [
+            (use, canvas) for use, canvas in canvases if effects.touches(canvas)
         ]
+        under = [effects.filters(use, canvas) for use, canvas in touching]
+        versions = {use.effect: effects.find(use.effect).version for use, _ in touching}
         options = [
             *_filters(
                 folder,
@@ -275,7 +275,7 @@ def _render(
             *(*h264(bitrate, keyframe_every=round(style.fps * 2)), "-bf", "0"),
             *("-frames:v", str(frames)),
         ]
-        segments.append(_segment(folder, clip, file, options, final=final))
+        segments.append(_segment(folder, clip, file, options, versions, final=final))
 
     audio = presets(folder).audio
     loudness_filter = mix.loudness(voices, length, audio.loudness_lufs) if final else ""
@@ -479,7 +479,13 @@ def _filters(
 
 
 def _segment(
-    folder: Folder, clip: Clip, file: File, options: list[str], *, final: bool
+    folder: Folder,
+    clip: Clip,
+    file: File,
+    options: list[str],
+    versions: dict[str, int],
+    *,
+    final: bool,
 ) -> Path:
     """The video of one shot, which is kept until something about it changes."""
     assert file.video
@@ -490,7 +496,9 @@ def _segment(
     # fewer decimals, the cut can start one frame late.
     start = f"{begin(clip, file.video) + (file.video.start if final else 0):.6f}"
     content = file.id if final else source.name  # Originals can be renamed.
-    made = fingerprint([content, start, options]).removeprefix("b2:")
+    made = fingerprint(
+        [content, start, options, *([versions] if versions else [])]
+    ).removeprefix("b2:")
     output = folder.state / "cache/segments" / f"{made[:24]}.mp4"
     if not output.exists():
         refuse_links(output)

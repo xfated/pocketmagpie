@@ -568,10 +568,9 @@ def test_an_effect_does_not_move_the_bars_of_a_shot(folder, monkeypatch):
     assert abs(column() - without).max() < 8
 
 
-def test_a_new_effect_is_listed_and_checked(folder, monkeypatch):
-    monkeypatch.setattr(effects, "EFFECTS", dict(effects.EFFECTS))
+def test_a_new_effect_is_listed_and_checked(folder, monkeypatch, scratch_tools):
 
-    @effects.effect
+    @effects.effect(examples=[{"kind": "a"}])
     def blank(
         on, kind: str, level: Annotated[int, Field(ge=0, le=9, description="How.")] = 3
     ):

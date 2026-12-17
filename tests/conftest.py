@@ -31,8 +31,12 @@ def time_budget() -> int:
 
     from pocketmagpie.cli import app
     from pocketmagpie.effects import EFFECTS
+    from pocketmagpie.mattes import MATTES
+    from pocketmagpie.transitions import TRANSITIONS
 
-    return 30 + 3 * (len(get_command(app).commands) + len(EFFECTS))
+    return 30 + 3 * (
+        len(get_command(app).commands) + len(EFFECTS) + len(TRANSITIONS) + len(MATTES)
+    )
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -80,3 +84,26 @@ def cube(tmp_path):
         return path
 
     return write
+
+
+@pytest.fixture
+def scratch_tools():
+    from pocketmagpie.effects import EFFECTS
+    from pocketmagpie.mattes import MATTES
+    from pocketmagpie.transitions import TRANSITIONS
+
+    registries = (EFFECTS, TRANSITIONS, MATTES)
+    saved = [dict(registry) for registry in registries]
+    yield
+    for registry, tools in zip(registries, saved, strict=True):
+        registry.clear()
+        registry.update(tools)
+
+
+@pytest.fixture
+def library(tmp_path, monkeypatch):
+    from contracts.checks import make_picture
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    make_picture(tmp_path / "home/.pocketmagpie/pictures/logo.png")
+    return tmp_path / "cache"
