@@ -15,7 +15,7 @@ from typer.core import TyperGroup
 
 from pocketmagpie import captions as speech
 from pocketmagpie import chat, colour, edit, effects, mattes, pipeline, transitions
-from pocketmagpie.analyse import Shot, load_shots
+from pocketmagpie.analyse import Shot, clip_motion, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
@@ -558,14 +558,14 @@ def set_folder(
         typer.Argument(
             metavar="[key=value]...",
             help="Such as colour_profiles.<camera>=dlog "
-            "presets.defaults.formats=square scenes.threshold=0.4. "
+            "presets.defaults.formats=square scenes.threshold=0.4 motion.pan=0.05. "
             "null clears a setting. Shows the settings, if left out.",
         ),
     ] = None,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Change the settings of the folder: camera colours, presets, and how scenes are found."""
+    """Change the settings of the folder: camera colours, presets, and how scenes and camera moves are found."""
     folder = active_folder()
     found = change_folder(
         folder, parse_changes(changes or []), save=bool(changes) and not dry_run
@@ -1352,6 +1352,49 @@ def scenes(
             f"The picture stops at scene {made.stills}. Fix: raise scenes.min_seconds "
             f"or scenes.threshold, or pmag frames {clip} --start "
             f"{made.scenes[made.stills].start:g}"
+        )
+
+
+@app.command("motion")
+def motion_(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
+    end: Annotated[
+        float | None, typer.Option(min=0, help="Stop here, not at the end.")
+    ] = None,
+    steps: Annotated[
+        bool, typer.Option("--steps", help="Add the numbers of every half second.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Tell how the camera moves in a clip, which stills can't show.
+
+    Gives segments (start, end and move: static, pan_left, pan_right, tilt_up,
+    tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and
+    how the main subject moves across the range (left, right, up, down, closer, away or
+    still; null when it is in view for less than half of it, and always null off a
+    Mac). Cut on a boundary, not in the middle of a segment, and join a shot that ends
+    in a move to one that starts in the same direction. The picture moves the other way
+    from the camera: content going left is pan_right. The limits are the settings
+    motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow
+    (pmag set-folder). They are placeholders and are not measured yet: confirm a move
+    on pmag frames before you rely on it. Changing a setting needs no new measuring.
+    --steps adds dx and dy (parts of the long edge per second, positive right and
+    down), zoom (log of size per second) and jitter of each half second.
+    """
+    made = clip_motion(active_folder(), clip, start, end, steps)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    for segment in made.segments:
+        typer.echo(f"{segment.start:g}-{segment.end:g} s  {segment.move}")
+    for boundary in made.boundaries:
+        typer.echo(f"Boundary at {boundary.at:g} s: {boundary.from_} to {boundary.to}")
+    typer.echo(f"Subject: {made.subject or 'unknown'}")
+    for each in made.steps or []:
+        typer.echo(
+            f"{each.start:g} s  {each.move}  dx {each.dx:g}  dy {each.dy:g}  "
+            f"zoom {each.zoom:g}  jitter {each.jitter:g}"
         )
 
 

@@ -529,12 +529,46 @@ class SceneSettings(State):
     min_seconds: Seconds = Field(default=3, ge=1, description="The shortest scene.")
 
 
+class MotionSettings(State):
+    pan: float = Field(
+        default=0.05,
+        gt=0,
+        description="How fast the picture must slide, in parts of its long edge "
+        "per second, to count as a pan or tilt.",
+    )
+    zoom: float = Field(
+        default=0.05,
+        gt=0,
+        description="How fast the picture must grow or shrink, as a log of its "
+        "size per second, to count as a push in or pull out.",
+    )
+    jolt: float = Field(
+        default=0.15,
+        gt=0,
+        description="How much the slide must change from frame to frame, per "
+        "second, for a step to be a jolt.",
+    )
+    subject_shift: float = Field(
+        default=0.15,
+        gt=0,
+        description="How far a subject must move across the frame, in parts of "
+        "the frame, to count as moving left, right, up or down.",
+    )
+    subject_grow: float = Field(
+        default=1.3,
+        gt=1,
+        description="How much taller a subject must get, as a ratio, to count as "
+        "coming closer. Its inverse counts as moving away.",
+    )
+
+
 class FolderSettings(State):
     colour_profiles: dict[
         str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
     ] = {}
     presets: dict[str, Any] = {}
     scenes: SceneSettings = SceneSettings()
+    motion: MotionSettings = MotionSettings()
 
 
 def folder_settings(folder: Folder) -> FolderSettings:

@@ -72,6 +72,9 @@ command.
 ## What stills can't show
 
 - Shake and speed happen between stills. Judge them on a short part with many stills.
+- How the camera moves (pan, tilt, push in, jolt) and how the subject moves across the frame
+  is in text: `pmag motion <clip> --json`. Its limits are not measured yet, so check a move
+  on a close sheet.
 - In `pmag frames --json`, each second has `steadiness`, `sharpness`, `exposure`, `motion`,
   `light`, `black` and `white`. Low steadiness can come from things passing close to the
   camera, not from shake. Check on a close sheet before you drop a clip for it.

@@ -12,7 +12,7 @@ from pocketmagpie import analyse, pipeline
 from pocketmagpie.analyse import Features, Scores, best_windows
 from pocketmagpie.cli import app
 from pocketmagpie.scan import File, Video, scan
-from pocketmagpie.state import open_folder
+from pocketmagpie.state import MotionSettings, open_folder
 from pocketmagpie.tools import find_tool
 
 FIXTURES = Path(__file__).parent / "synthetic"
@@ -32,7 +32,7 @@ def second(shift=lambda n: 0, blur=0, light=1.0, shape=(180, 320)):
 
 
 def measure(frames):
-    return analyse.measure(frames, 10)
+    return analyse.measure(frames, 10, analyse.track_pairs(frames))
 
 
 def test_scores_tell_good_seconds_from_bad_ones():
@@ -80,14 +80,14 @@ def features(*values):
 
 def test_the_best_windows_do_not_overlap():
     quality = features(0, 0, 1, 1, 1, 1, 0.5, 0.5, 0.5, 0.5, 0.1)
-    found = best_windows(clip(11.4), quality)
+    found = best_windows(clip(11.4), quality, MotionSettings())
     assert [(shot.id, shot.in_, shot.out, shot.total) for shot in found] == [
         ("c014_w01", 2, 6, 1),
         ("c014_w02", 6, 10, 0.5),
     ]
-    [whole] = best_windows(clip(0.8), features(0.6))
+    [whole] = best_windows(clip(0.8), features(0.6), MotionSettings())
     assert (whole.in_, whole.out) == (0, 0.8)
-    [first, _] = best_windows(clip(0.5), features(*[0.5] * 8))
+    [first, _] = best_windows(clip(0.5), features(*[0.5] * 8), MotionSettings())
     assert (first.in_, first.out) == (0, 4)
 
 

@@ -75,9 +75,9 @@ Change settings. If there is a cut, a new revision follows them.
 
 ### pmag set-folder
 
-Change the settings of the folder: camera colours, presets, and how scenes are found.
+Change the settings of the folder: camera colours, presets, and how scenes and camera moves are found.
 
-- `<changes>` (list[str], repeatable): Such as colour_profiles.<camera>=dlog presets.defaults.formats=square scenes.threshold=0.4. null clears a setting. Shows the settings, if left out.
+- `<changes>` (list[str], repeatable): Such as colour_profiles.<camera>=dlog presets.defaults.formats=square scenes.threshold=0.4 motion.pan=0.05. null clears a setting. Shows the settings, if left out.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
@@ -218,6 +218,16 @@ List the tools that were asked for, the open ones first.
 List the scenes of a clip, with one picture that holds a numbered still of each. Each scene has its start, end and still time. A scene starts where the picture changes at least scenes.threshold, and lasts at least scenes.min_seconds (pmag set-folder). The defaults are placeholders and are not measured yet. A scene list is a suggestion: confirm it from the stills. The picture shows at most 48 stills; every scene is listed. Look closer at a scene with pmag frames <clip> --start <start> --end <end>.
 
 - `<clip>` (str, required): Such as c014.
+- `--json` (bool): Print a short JSON result.
+
+### pmag motion
+
+Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it, and always null off a Mac). Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.
+
+- `<clip>` (str, required): Such as c014.
+- `--start` (float range): Seconds into the clip.
+- `--end` (float range): Stop here, not at the end.
+- `--steps` (bool): Add the numbers of every half second.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag frames
