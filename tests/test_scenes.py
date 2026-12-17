@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import scenes
+from pocketmagpie import scenes, sheets
 from pocketmagpie.analyse import Features, Scores
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Tone
@@ -109,3 +109,25 @@ def test_a_clip_with_two_scenes_lists_both_with_a_numbered_still_each(
     assert pmag("set-folder", "scenes.threshold=5").exit_code == 0
     assert len(json.loads(pmag("scenes", "c001", "--json").stdout)["scenes"]) == 1
     assert "isn't a clip" in pmag("scenes", "c099").stderr
+
+
+def test_every_scene_is_listed_but_the_sheet_stops_at_the_most_stills(
+    folder, monkeypatch
+):
+    pmag("proxies")
+    many = [Scene(start=n, end=n + 1, still=n + 0.5) for n in range(60)]
+    monkeypatch.setattr(sheets, "clip_scenes", lambda *_: many)
+    monkeypatch.setattr(
+        sheets,
+        "_thumbnail",
+        lambda _v, _t, box: np.zeros((box[1], box[0], 3), np.uint8),
+    )
+    found = json.loads(pmag("scenes", "c001", "--json").stdout)
+    assert [scene["scene"] for scene in found["scenes"]] == list(range(1, 61))
+    assert found["stills"] == sheets.MAX_STILLS
+    assert found["length"] == 60
+    plain = pmag("scenes", "c001").stdout
+    assert "60  59-60 s" in plain
+    assert "stops at scene 48" in plain
+    assert "Fix: raise scenes.min_seconds or scenes.threshold" in plain
+    assert "pmag frames" in plain

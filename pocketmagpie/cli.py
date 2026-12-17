@@ -1250,10 +1250,12 @@ def scenes(
 ) -> None:
     """List the scenes of a clip, with one picture that holds a numbered still of each.
 
-    Each scene has its start, end and still time. A scene starts where the picture changes more than scenes.threshold, and lasts at
-    least scenes.min_seconds (pmag set-folder). The defaults are placeholders and are
-    not measured yet. A scene list is a suggestion: confirm it from the stills. Look
-    closer at a scene with pmag frames <clip> --start <start> --end <end>.
+    Each scene has its start, end and still time. A scene starts where the picture
+    changes at least scenes.threshold, and lasts at least scenes.min_seconds
+    (pmag set-folder). The defaults are placeholders and are not measured yet. A scene
+    list is a suggestion: confirm it from the stills. The picture shows at most 48
+    stills; every scene is listed. Look closer at a scene with
+    pmag frames <clip> --start <start> --end <end>.
     """
     made = scene_sheet(active_folder(), clip)
     if as_json:
@@ -1262,8 +1264,13 @@ def scenes(
     typer.echo(made.file)
     for scene in made.scenes:
         typer.echo(
-            f"{scene['scene']:g}  {scene['start']:g}-{scene['end']:g} s  "
-            f"still {scene['still']:g} s"
+            f"{scene.scene}  {scene.start:g}-{scene.end:g} s  still {scene.still:g} s"
+        )
+    if made.stills < len(made.scenes):
+        typer.echo(
+            f"The picture stops at scene {made.stills}. Fix: raise scenes.min_seconds "
+            f"or scenes.threshold, or pmag frames {clip} --start "
+            f"{made.scenes[made.stills].start:g}"
         )
 
 

@@ -8,13 +8,12 @@ from numpy.typing import NDArray
 from pocketmagpie.analyse import clip_features, load_shots
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.chat import share_sheet
-from pocketmagpie.notes import clip_file
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.render import planned_sizes, render
 from pocketmagpie.scan import File
-from pocketmagpie.scenes import clip_scenes
+from pocketmagpie.scenes import Scene, clip_scenes
 from pocketmagpie.state import Folder, Seconds, State, UserError, replace_file
 from pocketmagpie.tools import run_tool
 
@@ -57,10 +56,7 @@ def frame_sheet(
     last = max(first, math.ceil(end * fps - 1e-3) - 1)
     frames = np.linspace(first, last, min(count, last - first + 1)).round()
     times = [round(float(frame) / fps, 3) for frame in frames]
-    width, height = file.video.width, file.video.height
-    columns = max(3, math.ceil(math.sqrt(len(times) * height / width)))
-    cell = SHEET_PIXELS // columns - GAP_PIXELS
-    box = cell, round(cell * height / width)
+    columns, box = _grid(len(times), file.video.width, file.video.height)
     moments = [
         (proxy, _moment(frame, fps), f"{time:.2f}s")
         for frame, time in zip(frames, times, strict=True)
@@ -83,25 +79,27 @@ def frame_sheet(
     )
 
 
+class NumberedScene(Scene):
+    scene: int
+
+
 class SceneSheet(State):
     clip: str
     length: Seconds
     file: str
-    scenes: list[dict[str, int | float]]
+    stills: int
+    scenes: list[NumberedScene]
 
 
 def scene_sheet(folder: Folder, clip: str) -> SceneSheet:
-    file = clip_file(folder, clip)
+    file = _clip_file(folder, clip)
     if not file.video:
         raise UserError(f"{clip} is a photo. Fix: pick a video clip")
     proxy = ready_proxy(folder, file)
     fps = proxy_fps(folder, file)
     found = clip_scenes(folder, file)
     shown = found[:MAX_STILLS]
-    width, height = file.video.width, file.video.height
-    columns = max(3, math.ceil(math.sqrt(len(shown) * height / width)))
-    cell = SHEET_PIXELS // columns - GAP_PIXELS
-    box = cell, round(cell * height / width)
+    columns, box = _grid(len(shown), file.video.width, file.video.height)
     moments = [
         (
             proxy,
@@ -116,9 +114,10 @@ def scene_sheet(folder: Folder, clip: str) -> SceneSheet:
         clip=clip,
         length=found[-1].end,
         file=str(share_sheet(folder, path)),
+        stills=len(shown),
         scenes=[
-            {"scene": number} | scene.model_dump()
-            for number, scene in enumerate(shown, 1)
+            NumberedScene(scene=number, **scene.model_dump())
+            for number, scene in enumerate(found, 1)
         ],
     )
 
@@ -140,9 +139,7 @@ def draft_sheet(
         )
     frames = np.linspace(first, last, min(count, last - first + 1)).round()
     times = [round(float(frame) / fps, 3) for frame in frames]
-    columns = max(3, math.ceil(math.sqrt(len(times) * size.height / size.width)))
-    cell = SHEET_PIXELS // columns - GAP_PIXELS
-    box = cell, round(cell * size.height / size.width)
+    columns, box = _grid(len(times), size.width, size.height)
     moments = [
         (Path(video), max(0, (frame - 0.5) / fps), f"{time:.2f}s")
         for frame, time in zip(frames, times, strict=True)
@@ -207,6 +204,12 @@ def _clip_file(folder: Folder, clip: str) -> File:
             f"{clip} isn't a clip. Fix: pick one of {', '.join(map(str, files))}"
         )
     return files[clip]
+
+
+def _grid(count: int, width: int, height: int) -> tuple[int, tuple[int, int]]:
+    columns = max(3, math.ceil(math.sqrt(count * height / width)))
+    cell = SHEET_PIXELS // columns - GAP_PIXELS
+    return columns, (cell, round(cell * height / width))
 
 
 def _moment(frame: float, fps: float) -> float:

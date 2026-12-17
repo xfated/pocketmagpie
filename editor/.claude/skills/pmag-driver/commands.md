@@ -206,7 +206,7 @@ List the tools that were asked for, the open ones first.
 
 ### pmag scenes
 
-List the scenes of a clip, with one picture that holds a numbered still of each. Each scene has its start, end and still time. A scene starts where the picture changes more than scenes.threshold, and lasts at least scenes.min_seconds (pmag set-folder). The defaults are placeholders and are not measured yet. A scene list is a suggestion: confirm it from the stills. Look closer at a scene with pmag frames <clip> --start <start> --end <end>.
+List the scenes of a clip, with one picture that holds a numbered still of each. Each scene has its start, end and still time. A scene starts where the picture changes at least scenes.threshold, and lasts at least scenes.min_seconds (pmag set-folder). The defaults are placeholders and are not measured yet. A scene list is a suggestion: confirm it from the stills. The picture shows at most 48 stills; every scene is listed. Look closer at a scene with pmag frames <clip> --start <start> --end <end>.
 
 - `<clip>` (str, required): Such as c014.
 - `--json` (bool): Print a short JSON result.
