@@ -1,0 +1,61 @@
+---
+name: pmag-driver
+description: How to drive PocketMagpie with its `pmag` commands. Use at the start of every session, and whenever you are unsure which command does something.
+---
+
+# Driving PocketMagpie
+
+Every command is in [commands.md](commands.md). Read only the part you need.
+
+## Start
+
+1. If `pmag active` shows no folder, ask the user which one, then `pmag open <path>`.
+2. `pmag status --json` gives each step, `next`, approvals that wait and
+   `clips_without_notes`.
+3. Run the steps that the ask needs, in this order: `pmag scan`, `pmag proxies`,
+   `pmag analyse`, `pmag song <file>`, `pmag assemble`, `pmag render --draft`. A step that is
+   out of date says why with `pmag why <step>`.
+
+## Which skill
+
+| Job | Skill |
+| -- | -- |
+| Learn what each clip offers | study-clips |
+| Ideas for the video | pitch |
+| Make the chosen idea | build-edit |
+| Colour | grade |
+| Check a draft before the user sees it | judge-draft |
+| Act on the user's comments | fix-comments |
+| What this user likes | taste |
+
+Worked examples: `examples/good-session-pitch.md` and `examples/good-session-fix-comments.md`.
+
+## Reading what comes back
+
+- Add `--json` and keep lists short, such as `pmag shots --top 10 --json` and
+  `pmag notes list --missing --json`.
+- A sheet is the `file` in the answer. Read it once, and keep what you saw in a note.
+- An error ends with `Fix: ...`. Run the fix if it is a `pmag` command inside the ask.
+  Otherwise tell the user.
+
+## Times and numbers
+
+- A time in an edit is seconds, or a beat of the reel such as `8b`. A length can be
+  `'2 beats'`. A trim is `+0.5` or `-1beat`.
+- In `pmag edit` commands, a clip is its place in the reel, from 1. Names such as `c014` are
+  clips of the folder.
+- `pmag set` shows the settings and vibes. `pmag sizes --json` shows the size of each video.
+
+## What only the user does
+
+- `pmag render --final` gives you a request id (see CLAUDE.md). Once `pmag status` shows it
+  approved, run `pmag render --final` again: approving doesn't render.
+- Adding LUTs, sounds and pictures reads files you can't see. Ask the user to run
+  `pmag luts add <file> --kind <look or conversion>`, `pmag sounds add <file>` or `pmag pictures add <file>`. You can
+  list them with `pmag luts list`, `pmag sounds list` and `pmag pictures list`.
+
+## A tool that doesn't exist
+
+Say so, and suggest it. If the user wants it, run
+`pmag request-tool "<what it must do>" --why "<the idea that needs it>"`.
+`pmag tool-requests` lists the open ones.

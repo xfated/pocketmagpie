@@ -231,7 +231,6 @@ def _status(request: Request) -> Response:
         {
             **found.model_dump(mode="json", include={"folder", "steps", "next"}),
             "project": project_status,
-            "warnings": found.warnings,
             "approvals": [
                 {**asked.model_dump(mode="json"), "cut": project_status["cut"]}
                 for asked in found.approvals

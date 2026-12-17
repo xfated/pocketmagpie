@@ -15,7 +15,6 @@ from pocketmagpie.assemble import (
     load_revision,
     same_cut,
 )
-from pocketmagpie.legacy import old_outing_warnings
 from pocketmagpie.machines import JOB, Approval, Job, approvals, last_job
 from pocketmagpie.notes import clip_notes
 from pocketmagpie.presets import check_formats, presets, with_vibe
@@ -53,7 +52,6 @@ class Status(State):
     next: str | None
     clips_without_notes: int | None
     sounds: list[str]
-    warnings: list[str]
 
 
 def complete(folder: Folder, changes: dict[str, Any]) -> dict[str, Any]:
@@ -232,7 +230,6 @@ def status(folder: Folder) -> Status:
         next=next(waiting, None),
         clips_without_notes=_clips_without_notes(folder),
         sounds=_sound_lines(folder),
-        warnings=old_outing_warnings(folder),
     )
 
 
