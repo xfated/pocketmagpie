@@ -856,3 +856,18 @@ Examples:
 - `{}`
 - `{"zoom": [{"at": 0, "value": 1}, {"at": 0.5, "value": 1.3, "ease": "hold"}]}`
 - `{"zoom": [{"at": 0, "value": 1}, {"at": 1, "value": 1.2}], "x": [{"at": 0, "value": 0.45}, {"at": 1, "value": 0.55}], "rotation": 3}`
+
+### shake
+
+Moves the view along a smooth random path: a hand-held look, a hit, a rumble.
+
+- `amount`: {"default": 0, "description": "The largest move of the view, as a part of the frame's height.", "keyed": true, "maximum": 0.2, "minimum": 0, "title": "Amount", "type": "number"}
+- `speed`: {"default": 6, "description": "How many times a second the view moves.", "maximum": 30, "minimum": 0.1, "title": "Speed", "type": "number"}
+- `turn`: {"default": 0, "description": "The largest turn of the view, in degrees.", "maximum": 10, "minimum": 0, "title": "Turn", "type": "number"}
+- `seed`: {"default": 0, "description": "The same seed gives the same shake.", "minimum": 0, "title": "Seed", "type": "integer"}
+
+Examples:
+
+- `{}`
+- `{"amount": 0.02, "speed": 8, "turn": 2, "seed": 3}`
+- `{"amount": [{"at": 0, "value": 0}, {"at": 0.5, "value": 0.05}], "seed": 1}`

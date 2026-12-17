@@ -1,5 +1,6 @@
 import numpy as np
 from contracts.checks import CLIP_FRAMES, EDGE, FPS, decode
+from contracts.checks import drawn as draw
 
 from pocketmagpie import moves
 
@@ -15,8 +16,7 @@ def use(**settings) -> moves.Use:
 
 
 def drawn(*uses: moves.Use, source: str = GRADIENT) -> np.ndarray:
-    _, stage = moves.stage(list(uses), (EDGE, EDGE), [EDGE, EDGE], FPS, 0)
-    return decode(["-f", "lavfi", "-i", source, "-vf", f"{stage}"])
+    return draw(list(uses), ["-f", "lavfi", "-i", source])[0]
 
 
 def scaled_crop(size: int, left: int, top: int) -> np.ndarray:
