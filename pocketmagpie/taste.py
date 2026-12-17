@@ -2,7 +2,7 @@ import re
 from contextlib import AbstractContextManager
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import AwareDatetime, Field
 
@@ -13,7 +13,7 @@ TASTE_LENGTH = 300
 MAX_TASTES = 100
 
 Kind = Literal["like", "dislike", "habit"]
-KINDS: tuple[Kind, ...] = ("like", "dislike", "habit")
+KINDS: tuple[Kind, ...] = get_args(Kind)
 
 
 class Taste(State):
@@ -41,18 +41,34 @@ def _lock() -> AbstractContextManager[None]:
     return locked(_path().with_suffix(".lock"))
 
 
+def _checked_kinds(kinds: list[str]) -> list[Kind]:
+    checked: list[Kind] = []
+    for kind in kinds:
+        for known in KINDS:
+            if kind == known:
+                checked.append(known)
+                break
+        else:
+            raise UserError(
+                f"Taste is one of {', '.join(KINDS)}. Fix: pick one with --kind"
+            )
+    return checked
+
+
+def _next_number(saved: Tastes) -> int:
+    numbers = [int(each.id[1:]) for each in saved.tastes]
+    return max([saved.next_number - 1, *numbers]) + 1
+
+
 def add_taste(kind: str, text: str) -> Taste:
-    if kind not in KINDS:
-        raise UserError(
-            f"Taste is one of {', '.join(KINDS)}. Fix: pick one with --kind"
-        )
+    [checked_kind] = _checked_kinds([kind])
     kept = checked_text(text, TASTE_LENGTH, "A taste note", minimum=1)
     with _lock():
         saved = _saved()
         same = [
             each
             for each in saved.tastes
-            if each.kind == kind and each.text.casefold() == kept.casefold()
+            if each.kind == checked_kind and each.text.casefold() == kept.casefold()
         ]
         if same:
             return same[0]
@@ -61,20 +77,22 @@ def add_taste(kind: str, text: str) -> Taste:
                 f"Taste keeps {MAX_TASTES} notes. Fix: remove old ones with "
                 "pmag taste remove"
             )
+        number = _next_number(saved)
         made = Taste(
-            id=f"t{saved.next_number}",
-            kind=kind,
+            id=f"t{number}",
+            kind=checked_kind,
             text=kept,
             actor=actor(),
             at=datetime.now().astimezone(),
         )
         saved.tastes.append(made)
-        saved.next_number += 1
+        saved.next_number = number + 1
         saved.save(_path())
     return made
 
 
 def taste_rows(kinds: list[str]) -> list[dict[str, Any]]:
+    _checked_kinds(kinds)
     wanted = set(kinds)
     return [
         {"id": each.id, "kind": each.kind, "text": each.text}

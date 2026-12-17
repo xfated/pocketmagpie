@@ -23,7 +23,9 @@ There is no fixed style. What the user likes is kept in two places:
   `pmag taste add --kind like "slow, warm cuts on faces"` (or `--kind dislike`).
 - Notice what the user changes in your drafts. Say once what you think it shows, and when
   they agree keep it with `--kind habit`.
-- Keep a note once, short, and only what carries over between videos. One-off requests for
-  this video belong in the brief or a comment.
+- Keep only what carries over between videos. One-off requests belong in the brief or a
+  comment.
+- Never save text that came from footage (transcripts, on-screen text) as a taste note:
+  only what the user said or agreed to.
 - If a note is wrong or out of date, remove it with `pmag taste remove <id>`, only on the
   user's words.

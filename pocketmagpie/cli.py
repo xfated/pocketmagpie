@@ -164,7 +164,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
     for before, previous, arg in zip(["", "", *args], ["", *args], args):
         if (
             (arg in _KNOWN and previous not in _TAKES_TEXT)
-            or re.fullmatch(r"[cm]\d+", arg)
+            or re.fullmatch(r"[cmt]\d+", arg)
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
             or (
                 re.fullmatch(r"\d+", arg)

@@ -47,3 +47,41 @@ def test_taste_refuses_a_bad_kind_a_place_a_long_note_and_an_unknown_id():
     )
     assert pmag("taste", "remove", "t9").exit_code == 1
     assert listed() == []
+
+
+def test_taste_list_refuses_a_bad_kind():
+    assert pmag("taste", "list", "--kind", "bogus").exit_code == 1
+
+
+def test_taste_never_reuses_an_id_when_the_counter_is_behind():
+    from pocketmagpie.state import config_path
+
+    assert pmag("taste", "add", "--kind", "like", "One").exit_code == 0
+    assert pmag("taste", "add", "--kind", "like", "Two").exit_code == 0
+    path = config_path().with_name("taste.json")
+    saved = json.loads(path.read_text())
+    saved["next_number"] = 1
+    path.write_text(json.dumps(saved))
+    made = pmag("taste", "add", "--kind", "like", "Three", "--json")
+    assert json.loads(made.stdout)["id"] == "t3"
+
+
+def test_taste_keeps_at_most_one_hundred_notes():
+    for number in range(100):
+        assert pmag("taste", "add", "--kind", "like", f"Note {number}").exit_code == 0
+    assert pmag("taste", "add", "--kind", "like", "One too many").exit_code == 1
+    assert len(listed()) == 100
+
+
+def test_the_log_keeps_taste_ids_and_hides_the_text(tmp_path):
+    from pocketmagpie.state import activities, open_folder
+
+    (tmp_path / "Trip").mkdir()
+    folder = open_folder(tmp_path / "Trip")
+    pmag("open", str(folder.root))
+    for text in ("Secretword", "Other"):
+        pmag("taste", "add", "--kind", "like", text)
+    pmag("taste", "remove", "t1", "t2")
+    commands = [a.command for a in activities(folder) if "taste" in a.command]
+    assert "taste remove t1 t2" in commands
+    assert not any("Secretword" in command for command in commands)
