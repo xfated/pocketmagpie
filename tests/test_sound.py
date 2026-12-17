@@ -5,18 +5,19 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from helpers import build, cut, ffmpeg, make_trip, pmag
+from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import edit, pipeline
+from pocketmagpie import edit, pipeline, render
 from pocketmagpie.analyse import Scores, Shot, Shots, load_shots
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.outings import load_outings
+from pocketmagpie.presets import presets
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_step
 from pocketmagpie.sound import Placed, library, mix
-from pocketmagpie.state import UserError, fingerprint, open_folder
+from pocketmagpie.state import UserError, file_hash, fingerprint, open_folder
 from pocketmagpie.tools import run_tool
 
 RATE = 8000
@@ -89,7 +90,7 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
             {"sound": "blip", "at": 5},
         ],
     }
-    build(folder, monkeypatch)
+    build_two_shots(folder, monkeypatch)
     quiet_song(folder)
     assert CliRunner().invoke(app, ["sounds", "add", str(tone(tmp_path / "blip.wav"))])
 
@@ -100,6 +101,8 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
     assert "There is no sound called nope" in refused.stderr
 
     assert pmag("build", json.dumps(plan))["sounds"] == 2
+    shown = json.loads(CliRunner().invoke(app, ["build", "day"]).stdout)
+    assert [use["at"] for use in shown["sounds"]] == [0.2, 5]
     drafted = pmag("render", "--draft")
     assert (
         "Sound 2, blip is left out: it starts after the reel ends"
@@ -134,7 +137,7 @@ def test_a_sound_is_cut_at_the_end_of_the_reel_and_left_out_after_it(home, tmp_p
     uses = [Placed(sound="long", at=at) for at in (1, 2.5, 3)]
     reel = mix.Reel(None, tmp_path, {}, [], 3)
     voices = mix.effect_voices(SimpleNamespace(sounds=uses), reel, warnings)
-    assert len(voices.chains) == 2
+    assert len(voices.each) == 2
     assert [text.removesuffix(".") for text in warnings] == [
         "Sound 2, long is cut short at 3.00 s",
         "Sound 3, long is left out: it starts after the reel ends",
@@ -142,7 +145,7 @@ def test_a_sound_is_cut_at_the_end_of_the_reel_and_left_out_after_it(home, tmp_p
 
 
 def test_a_cut_without_sound_has_the_fingerprint_it_had_before(folder, monkeypatch):
-    build(folder, monkeypatch)
+    build_two_shots(folder, monkeypatch)
     [outing] = load_outings(folder).outings
     found = load_revision(folder, outing)
     assert "sounds" not in found.fingerprinted()
@@ -209,26 +212,53 @@ def test_the_sound_of_a_shot_lands_when_its_picture_does(tmp_path, speed, tolera
 def lands_when_its_picture_does(tmp_path, speed, tolerance):
     source, start, first = beep_file(tmp_path / "beep.wav"), 1, 0.5
     end = first + 3 / speed
-    inputs, chain = mix.clip_voice(source, 44100, start, speed, first, end, 0)
+    inputs, chain = mix.clip_voice(source, 44100, start, speed, (first, end), 0)
     raw = run_tool(
-        "ffmpeg", *inputs, "-af", chain, "-ac", "1", "-ar", str(RATE), "-f", "f32le"
+        "ffmpeg",
+        *inputs,
+        "-af",
+        ",".join(chain),
+        "-ac",
+        "1",
+        "-ar",
+        str(RATE),
+        "-f",
+        "f32le",
     )
     expected = first + (2.05 - start) / speed
     assert beep_time(raw) == pytest.approx(expected, abs=tolerance)
 
 
 def test_a_clip_at_normal_speed_has_no_time_stretch():
-    _, chain = mix.clip_voice(Path("/x/a.wav"), 44100, 0, 1, 0, 1, 0)
-    assert "atempo" not in chain
+    _, chain = mix.clip_voice(Path("/x/a.wav"), 44100, 0, 1, (0, 1), 0)
+    assert "atempo" not in ",".join(chain)
+
+
+def test_a_late_sound_is_trimmed_at_the_start_and_an_early_one_is_delayed(
+    monkeypatch,
+):
+    monkeypatch.setattr(mix, "_lag", lambda speed, rate: -0.02)
+    assert mix.play(0.5, 44100, 1)[-3:] == [
+        "atrim=duration=1.020000",
+        "asetpts=PTS-STARTPTS",
+        "atrim=start=0.020000,asetpts=PTS-STARTPTS",
+    ]
+    monkeypatch.setattr(mix, "_lag", lambda speed, rate: 0.02)
+    assert mix.play(0.5, 44100, 1)[-3:] == [
+        "atrim=duration=0.980000",
+        "asetpts=PTS-STARTPTS",
+        "adelay=delays=20.000:all=1",
+    ]
 
 
 def test_loud_voices_never_go_over_the_limit_and_the_mix_fades_out(tmp_path):
     loud = tmp_path / "loud.wav"
     ffmpeg("-y", "-f", "lavfi", "-i", "sine=f=300:d=1", "-af", "volume=0dB", loud)
     voices = mix.Voices(
-        [*("-i", loud), *("-i", loud)],
-        ["anull", "anull"],
-        ["a", "b"],
+        [
+            mix.Voice(["-i", loud], ["anull"], "a"),
+            mix.Voice(["-i", loud], ["anull"], "b"),
+        ]
     )
     raw = run_tool(
         "ffmpeg",
@@ -242,7 +272,7 @@ def test_loud_voices_never_go_over_the_limit_and_the_mix_fades_out(tmp_path):
 
 
 def test_a_swapped_shot_keeps_its_sound_level(folder, monkeypatch):
-    build(folder, monkeypatch)
+    build_two_shots(folder, monkeypatch)
     plan = {"clips": [{"clip": "c001", "in": 1, "until": 1.1, "sound": -9}]}
     pmag("build", json.dumps(plan))
     [outing] = load_outings(folder).outings
@@ -257,3 +287,30 @@ def test_a_swapped_shot_keeps_its_sound_level(folder, monkeypatch):
     swapped = edit.swap(folder, outing, 1, "x1")
     assert swapped.clips[0].shot == "x1"
     assert swapped.clips[0].sound == -9
+
+
+def test_a_draft_of_a_cut_without_sound_has_the_name_it_had_before(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    made = []
+    segment = render._segment
+
+    def remember(*args, **kwargs):
+        made.append(segment(*args, **kwargs))
+        return made[-1]
+
+    monkeypatch.setattr(render, "_segment", remember)
+    drafted = Path(pmag("render", "--draft")["files"][0])
+    [outing] = load_outings(folder).outings
+    found = load_revision(folder, outing)
+    length, song = 33 / 30, found.settings.song
+    fade = min(song.fade_out, length)
+    options = [
+        *("-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy"),
+        *("-af", f"afade=t=out:st={length - fade:.6f}:d={fade:.6f}"),
+        *("-c:a", "aac", "-b:a", f"{presets(folder).audio.bitrate_kbps}k"),
+        *("-movflags", "+faststart"),
+    ]
+    song_hash = file_hash(folder.state / "outings/day/audio/song.flac")
+    sources = [song_hash, *(path.name for path in made)]
+    old = fingerprint([*sources, *map(str, options), song.start])
+    assert drafted.stem.endswith(old.removeprefix("b2:")[:8])

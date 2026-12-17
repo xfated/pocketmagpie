@@ -5,10 +5,10 @@ from typing import NamedTuple
 
 import numpy as np
 
-from pocketmagpie.assemble import Clip, Revision
+from pocketmagpie.assemble import Clip, Revision, begin
 from pocketmagpie.scan import File, original
 from pocketmagpie.sound import Decibels, Placed
-from pocketmagpie.sound.library import check_sound, read_sound
+from pocketmagpie.sound.library import check_sound, read_sound, sound_hash
 from pocketmagpie.state import Folder, Seconds, file_hash
 from pocketmagpie.tools import run_tool
 
@@ -18,24 +18,46 @@ TAIL_FADE_SECONDS = 0.05
 CLIP_SLACK_SECONDS = 0.5
 
 
-class Voices(NamedTuple):
+class Voice(NamedTuple):
     inputs: list[str | Path]
-    chains: list[str]
-    sources: list[str]
+    chain: list[str]
+    hash: str
 
-    def output(self, song_input: int) -> str:
-        return "[out]" if len(self.chains) > 1 else f"{song_input}:a:0"
 
-    def filters(self, length: Seconds, song_input: int, finish: str = "") -> list[str]:
-        after = bus(len(self.chains), length, finish)
-        if len(self.chains) == 1:
-            return ["-af", ",".join([*self.chains, *after])]
+class Voices(NamedTuple):
+    each: list[Voice]
+
+    @property
+    def mixed(self) -> bool:
+        return len(self.each) > 1
+
+    @property
+    def inputs(self) -> list[str | Path]:
+        return [item for voice in self.each for item in voice.inputs]
+
+    def output(self, first_input: int) -> str:
+        return "[out]" if self.mixed else f"{first_input}:a:0"
+
+    def filters(
+        self, length: Seconds, first_input: int, loudness: str = ""
+    ) -> list[str]:
+        last = [loudness] if loudness else []
+        if not self.mixed:
+            return ["-af", ",".join([*self.each[0].chain, *last])]
         stereo = "aformat=channel_layouts=stereo"
-        lines, names = [], ""
-        for number, chain in enumerate(self.chains, song_input):
-            lines.append(f"[{number}:a]{chain},{stereo}[v{number}]")
+        lines, names, number = [], "", first_input
+        for voice in self.each:
+            lines.append(f"[{number}:a]{','.join(voice.chain)},{stereo}[v{number}]")
             names += f"[v{number}]"
-        lines.append(f"{names}{','.join(after)}[out]")
+            number += voice.inputs.count("-i")
+        stages = [
+            _sum(len(self.each)),
+            *_to_length(length),
+            _fade_tail(length),
+            limiter(),
+            *last,
+        ]
+        lines.append(f"{names}{','.join(stages)}[out]")
         return ["-filter_complex", ";".join(lines)]
 
 
@@ -48,18 +70,10 @@ class Reel(NamedTuple):
 
 
 Source = Callable[[Revision, Reel, list[str]], Voices]
-Stage = Callable[[int, Seconds], list[str]]
-
-
-NO_VOICES = Voices([], [], [])
 
 
 def join(*parts: Voices) -> Voices:
-    return Voices(
-        [item for part in parts for item in part.inputs],
-        [item for part in parts for item in part.chains],
-        [item for part in parts for item in part.sources],
-    )
+    return Voices([voice for part in parts for voice in part.each])
 
 
 def song_voice(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
@@ -69,20 +83,20 @@ def song_voice(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
         *("-ss", f"{song.start:.6f}", "-t", f"{reel.length:.6f}", "-i", reel.song)
     ]
     chain = f"afade=t=out:st={reel.length - fade:.6f}:d={fade:.6f}"
-    return Voices(inputs, [chain], [file_hash(reel.song)])
+    return Voices([Voice(inputs, [chain], file_hash(reel.song))])
 
 
 def clip_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
-    found = [NO_VOICES]
-    for clip, (first, end) in zip(cut.clips, reel.spans, strict=True):
+    found = [Voices([])]
+    for clip, span in zip(cut.clips, reel.spans, strict=True):
         if clip.sound is not None:
             file = reel.files[clip.file]
-            found.append(_clip_voice(reel.folder, clip, file, first, end, warnings))
+            found.append(clip_source(reel.folder, clip, file, span, warnings))
     return join(*found)
 
 
 def effect_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
-    found = [NO_VOICES]
+    found = [Voices([])]
     for number, use in enumerate(cut.sounds, 1):
         path = check_sound(use.sound)
         whole = read_sound(path)
@@ -96,43 +110,34 @@ def effect_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
             warnings.append(
                 f"Sound {number}, {use.sound} is cut short at {reel.length:.2f} s."
             )
-        found.append(
-            Voices(["-i", path], [effect_voice(use, played)], [file_hash(path)])
-        )
+        voice = Voice(["-i", path], effect_voice(use, played), sound_hash(path))
+        found.append(Voices([voice]))
     return join(*found)
 
 
-SOURCES: list[Source] = [song_voice, clip_voices, effect_voices]
+VOICE_SOURCES: list[Source] = [song_voice, clip_voices, effect_voices]
 
 
 def voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
-    return join(*(source(cut, reel, warnings) for source in SOURCES))
+    return join(*(source(cut, reel, warnings) for source in VOICE_SOURCES))
 
 
-def _sum(count: int, length: Seconds) -> list[str]:
-    return [f"amix=inputs={count}:duration=first:normalize=0:dropout_transition=0"]
+def _sum(count: int) -> str:
+    return f"amix=inputs={count}:duration=longest:normalize=0:dropout_transition=0"
 
 
-def _fade_tail(count: int, length: Seconds) -> list[str]:
+def _to_length(length: Seconds) -> list[str]:
+    return ["apad", f"atrim=duration={length:.6f}"]
+
+
+def _fade_tail(length: Seconds) -> str:
     fade = min(TAIL_FADE_SECONDS, length)
-    return [f"afade=t=out:st={length - fade:.6f}:d={fade:.6f}"]
-
-
-def _limit(count: int, length: Seconds) -> list[str]:
-    return [limiter()]
-
-
-STAGES: list[Stage] = [_sum, _fade_tail, _limit]
+    return f"afade=t=out:st={length - fade:.6f}:d={fade:.6f}"
 
 
 def limiter() -> str:
     # Without `latency` the limiter delays the sound by its attack, 5 ms.
     return f"alimiter=limit={PEAK_LIMIT_DECIBELS}dB:level=disabled:latency=1"
-
-
-def bus(count: int, length: Seconds, finish: str) -> list[str]:
-    stages = [] if count == 1 else [f for stage in STAGES for f in stage(count, length)]
-    return [*stages, *([finish] if finish else [])]
 
 
 def loudness(voices: Voices, length: Seconds, wanted: float) -> str:
@@ -203,17 +208,11 @@ def _lag(speed: float, rate: int) -> Seconds:
     return (beep_at + beep_length / 2) / speed - heard
 
 
-def _play(speed: float, rate: int, span: Seconds) -> list[str]:
+def play(speed: float, rate: int, span: Seconds) -> list[str]:
     if speed == 1:
         return _trim(span)
     lag = _lag(speed, rate)
-    return [*_atempo(speed), *_trim(span - max(lag, 0)), _shift(lag)]
-
-
-def begin(clip: Clip, file: File) -> float:
-    assert file.video
-    # Early enough to find a frame, even when the clip has only a few per second.
-    return max(0, min(clip.in_, file.video.duration - 1.5 / file.video.fps))
+    return [*_atempo(speed), *_trim(span - lag), _shift(lag)]
 
 
 def clip_voice(
@@ -221,12 +220,11 @@ def clip_voice(
     rate: int,
     start: Seconds,
     speed: float,
-    first: Seconds,
-    end: Seconds,
+    span: tuple[Seconds, Seconds],
     volume: Decibels,
-) -> tuple[list[str | Path], str]:
-    span = end - first
-    reach = span * speed + CLIP_SLACK_SECONDS
+) -> tuple[list[str | Path], list[str]]:
+    first, end = span
+    reach = (end - first) * speed + CLIP_SLACK_SECONDS
     inputs: list[str | Path] = [
         "-ss",
         f"{start:.6f}",
@@ -235,20 +233,15 @@ def clip_voice(
         "-i",
         source,
     ]
-    chain = [
-        *_play(speed, rate, span),
-        f"volume={volume:g}dB",
-        _delay(first),
-    ]
-    return inputs, ",".join(chain)
+    chain = [*play(speed, rate, end - first), f"volume={volume:g}dB", _delay(first)]
+    return inputs, chain
 
 
-def _clip_voice(
+def clip_source(
     folder: Folder,
     clip: Clip,
     file: File,
-    first: Seconds,
-    end: Seconds,
+    span: tuple[Seconds, Seconds],
     warnings: list[str],
 ) -> Voices:
     assert file.video
@@ -257,17 +250,17 @@ def _clip_voice(
     rate = sound_rate(source)
     if rate is None:
         warnings.append(f"Clip {clip.slot} has no sound of its own.")
-        return NO_VOICES
-    start = begin(clip, file) + file.video.start
-    inputs, chain = clip_voice(source, rate, start, clip.speed, first, end, clip.sound)
-    return Voices(inputs, [chain], [file.id])
+        return Voices([])
+    start = begin(clip, file.video) + file.video.start
+    inputs, chain = clip_voice(source, rate, start, clip.speed, span, clip.sound)
+    return Voices([Voice(inputs, chain, file.id)])
 
 
-def effect_voice(use: Placed, played: Seconds) -> str:
+def effect_voice(use: Placed, played: Seconds) -> list[str]:
     chain = [f"atrim=duration={played:.6f}", RESTART]
     if use.fade_in:
         chain.append(f"afade=t=in:d={min(use.fade_in, played):.6f}")
     if use.fade_out:
         out = min(use.fade_out, played)
         chain.append(f"afade=t=out:st={played - out:.6f}:d={out:.6f}")
-    return ",".join([*chain, f"volume={use.volume:g}dB", _delay(use.at)])
+    return [*chain, f"volume={use.volume:g}dB", _delay(use.at)]

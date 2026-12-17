@@ -19,16 +19,26 @@ def ffmpeg(*args):
     subprocess.run([find_tool("ffmpeg"), "-v", "error", *map(str, args)], check=True)
 
 
+SOUND_HEAD_START_SECONDS = 0.5
+
+
 def make_trip(made, edge):
-    """A scanned folder. In its two clips, every frame is one level brighter."""
     tall = f"color=s={edge * 9 // 16}x{edge}:r=30:d=3,format=gray,geq=lum='20+N'"
     ffmpeg("-f", "lavfi", "-i", tall, "-pix_fmt", "yuv420p", made / "a.mp4")
-    # The sound starts half a second before the picture. The sides are white, and a
-    # vertical reel doesn't show them.
+    # The sides are white, and a vertical reel doesn't show them.
     wide = f"color=s={edge}x{edge * 9 // 16}:r=60:d=2,format=gray"
     wide += f",geq=lum='if(lt(abs(X-{edge // 2}),{edge * 21 // 128}),100+N,255)'"
     sound = ["-f", "lavfi", "-i", "sine=d=2.5", "-pix_fmt", "yuv420p"]
-    ffmpeg("-itsoffset", "0.5", "-f", "lavfi", "-i", wide, *sound, made / "b.mov")
+    ffmpeg(
+        "-itsoffset",
+        str(SOUND_HEAD_START_SECONDS),
+        "-f",
+        "lavfi",
+        "-i",
+        wide,
+        *sound,
+        made / "b.mov",
+    )
     folder = Folder(made)
     pipeline.scan(folder)
     files = {file.path: file.id for file in library(folder).files}
@@ -65,8 +75,7 @@ def pmag(*args):
     return json.loads(result.stdout)
 
 
-def build(folder, monkeypatch, **more):
-    """Two shots: 15 frames of a.mp4, then 18 of b.mov."""
+def build_two_shots(folder, monkeypatch, **more):
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
     pmag("song", CLICKS)
     lengths = {file.id: file.video.duration for file in library(folder).files}

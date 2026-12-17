@@ -13,7 +13,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self
+from typing import IO, Annotated, Any, Literal, Self
 
 from pydantic import (
     AwareDatetime,
@@ -71,10 +71,6 @@ def refuse_links(path: Path) -> None:
             raise UserError(f"{parent} is a link. Fix: remove the link.")
 
 
-def tilde(path: Path) -> str:
-    return f"~/{path.relative_to(Path.home())}"
-
-
 def refuse_devices(path: Path) -> None:
     """Refuse a link to a device such as /dev/zero, which never ends."""
     if path.exists() and not path.is_file():
@@ -98,15 +94,13 @@ def note_change(path: Path) -> None:
         log.changed[name] = datetime.now().astimezone()
 
 
-def replace_file(path: Path, content: bytes) -> None:
-    """In one move, so that no reader sees half of it and no link is followed."""
+def _write_atomically(path: Path, write: Callable[[IO[bytes]], object]) -> None:
     refuse_links(path)
     refuse_devices(path)
-    changed = not path.exists() or path.read_bytes() != content
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
         try:
-            file.write(content)
+            write(file)
             file.flush()
             os.fsync(file.fileno())
             os.replace(file.name, path)
@@ -114,27 +108,20 @@ def replace_file(path: Path, content: bytes) -> None:
             with suppress(OSError):
                 os.unlink(file.name)
             raise
+
+
+def replace_file(path: Path, content: bytes) -> None:
+    """In one move, so that no reader sees half of it and no link is followed."""
+    refuse_devices(path)
+    changed = not path.exists() or path.read_bytes() != content
+    _write_atomically(path, lambda file: file.write(content))
     if changed and path.parent.name not in ("stamps", "features"):
         note_change(path)
 
 
 def add_own_file(source: Path, target: Path) -> None:
-    refuse_links(target)
-    refuse_devices(target)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with (
-        source.open("rb") as read,
-        tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as file,
-    ):
-        try:
-            shutil.copyfileobj(read, file)
-            file.flush()
-            os.fsync(file.fileno())
-            os.replace(file.name, target)
-        except BaseException:
-            with suppress(OSError):
-                os.unlink(file.name)
-            raise
+    with source.open("rb") as read:
+        _write_atomically(target, lambda file: shutil.copyfileobj(read, file))
 
 
 # Refused unread so a wrong file can't fill memory. Real ones are tens of MB at most.
@@ -299,6 +286,10 @@ class Folder:
                 and (parent / name).is_file()
             ]
         return sorted(found)
+
+
+def tilde(path: Path) -> str:
+    return f"~/{path.relative_to(Path.home())}"
 
 
 def config_path() -> Path:

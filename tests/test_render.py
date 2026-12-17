@@ -6,7 +6,7 @@ from typing import Annotated
 import cv2
 import numpy as np
 import pytest
-from helpers import CLICKS, build, cut, ffmpeg, make_trip, pmag
+from helpers import CLICKS, build_two_shots, cut, ffmpeg, make_trip, pmag
 from pydantic import Field
 from typer.testing import CliRunner
 
@@ -22,6 +22,7 @@ from pocketmagpie.outings import (
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import File, Video, library
+from pocketmagpie.sound import mix
 from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -144,16 +145,21 @@ def test_the_final_song_has_the_wanted_loudness_and_fades_out(folder):
     tune = "sine=f=500:d=10,volume=0.3,volume='if(lt(mod(t,1),0.01),9,1)':eval=frame"
     ffmpeg("-f", "lavfi", "-i", tune, "-ac", "2", "-ar", "48000", song)
     part = ["-ss", "0", "-t", "8", "-i", song]
-    filters = render._loudness(part, "afade=t=out:st=7:d=1", -14)
+    voices = mix.Voices([mix.Voice(part, ["afade=t=out:st=7:d=1"], "song")])
+    louder = mix.loudness(voices, 8, -14)
     raw = run_tool(
-        "ffmpeg", *part, "-af", f"afade=t=out:st=7:d=1,{filters}", "-f", "f32le"
+        "ffmpeg",
+        *voices.inputs,
+        *voices.filters(8, 0, louder),
+        *("-f", "f32le"),
     )
     samples = np.frombuffer(raw, np.float32)
     assert 0.7 < abs(samples).max() < 0.86  # -1.5 dB, and a little more in between.
     assert abs(samples[-1000:]).max() < 0.02
-    meter = f"afade=t=out:st=7:d=1,{filters},ebur128=metadata=1"
-    meter += ",ametadata=print:key=lavfi.r128.I:file=-"
-    printed = run_tool("ffmpeg", *part, "-af", meter, "-f", "null").decode()
+    meter = f"{louder},ebur128=metadata=1,ametadata=print:key=lavfi.r128.I:file=-"
+    printed = run_tool(
+        "ffmpeg", *voices.inputs, *voices.filters(8, 0, meter), "-f", "null"
+    ).decode()
     assert float(printed.rsplit("=", 1)[-1]) == pytest.approx(-14, abs=0.3)
 
 
@@ -177,7 +183,7 @@ def test_a_final_is_not_exported_if_a_preset_changes(folder, monkeypatch):
         FolderSettings.model_validate(settings).save(folder.state / "folder.json")
         return "anull"
 
-    monkeypatch.setattr(render, "_loudness", change)
+    monkeypatch.setattr(mix, "loudness", change)
     assert "changed during the render" in final()
     # The same for what a person confirmed in the app.
     monkeypatch.setenv("PMAG_ACTOR", "you-ui")
@@ -319,6 +325,8 @@ def test_problems_say_how_to_fix_them(folder):
     bar = {"start": 0, "end": 9, "energy": 1, "band": "high"}
     path = folder.state / "outings/day/beats.json"
     path.write_text(json.dumps({**beats, "bars": [bar]}))
+    (path.parent / "audio").mkdir(exist_ok=True)
+    (path.parent / "audio/song.flac").touch()
     assert "Fix: pmag proxies" in error()
     cut(folder, {"formats": ["huge"]})
     assert "Choose from: landscape_4k" in error()
@@ -459,7 +467,7 @@ def brightness(kind="draft"):
 
 
 def test_a_built_edit_is_cut_on_the_frames_it_says(folder, monkeypatch):
-    build(folder, monkeypatch)
+    build_two_shots(folder, monkeypatch)
     levels = brightness()
     # One level a frame in the first clip, and two in the second, which has 60 fps.
     assert levels == pytest.approx([*range(50, 65), *range(130, 166, 2)], abs=1.5)
@@ -478,7 +486,7 @@ def test_an_effect_changes_only_its_own_time(folder, monkeypatch):
 
     filters = effects.filters
     monkeypatch.setattr(effects, "filters", spy)
-    build(folder, monkeypatch)
+    build_two_shots(folder, monkeypatch)
     plain, without = brightness(), segments(folder)
 
     def add(start, end, way="out"):
@@ -545,7 +553,7 @@ def test_an_effect_does_not_move_the_bars_of_a_shot(folder, monkeypatch):
     # The wide shot shows whole, 94 rows high in 300, so its bars end at the odd row 103.
     small = {"draft": {"long_edge": 300, "bitrate_mbps": 1}}
     FolderSettings(presets=small).save(folder.state / "folder.json")
-    build(folder, monkeypatch)
+    build_two_shots(folder, monkeypatch)
     pmag("set", "framing.default_mode=fit")
 
     def column():
@@ -581,7 +589,7 @@ def test_a_new_effect_is_listed_and_checked(folder, monkeypatch):
     assert show("blank")["settings"]["level"]["maximum"] == 9
     assert show("blank")["required"] == ["kind"]
     K = {"kind": "a"}
-    result = build(
+    result = build_two_shots(
         folder,
         monkeypatch,
         effects=[{"effect": "blank", "to": 0.5, "settings": K}],

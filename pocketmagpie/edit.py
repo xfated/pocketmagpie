@@ -4,7 +4,7 @@ from collections.abc import Callable
 from itertools import accumulate, pairwise
 from pathlib import Path
 from statistics import median
-from typing import Any
+from typing import Any, Self
 
 from pydantic import Field, ValidationError, field_validator
 
@@ -70,6 +70,13 @@ class Part(State):
 
 class Heard(Placed):
     at: Time
+
+    @classmethod
+    def from_placed(cls, use: Placed) -> Self:
+        return cls(**dict(use))
+
+    def to_placed(self) -> Placed:
+        return Placed(**{name: getattr(self, name) for name in Placed.model_fields})
 
 
 class Added(State):
@@ -147,11 +154,8 @@ def show(folder: Folder, outing: Outing) -> dict[str, Any]:
             Added.model_validate(facts).model_dump(exclude_defaults=True, context=beats)
         )
     heard = [
-        Heard.model_validate(use.model_dump()).model_dump(
-            exclude_defaults=True, context=beats
-        )
+        Heard.from_placed(use).model_dump(exclude_defaults=True, context=beats)
         for use in cut.sounds
-        if use.at < total
     ]
     plan = Plan(
         song_start=start, clips=given, effects=added or None, sounds=heard or None
@@ -288,7 +292,7 @@ def _sounds(plan: Plan, beats: Beats, problems: list[str]) -> list[Placed]:
         try:
             each = Heard.model_validate(given, context=beats)
             check_sound(each.sound)
-            found.append(Placed.model_validate(each.model_dump()))
+            found.append(each.to_placed())
         except ValidationError as error:
             problems += _wrong(error, [label])
         except UserError as error:

@@ -198,7 +198,7 @@ def current_cut(folder: Folder, outing: Outing) -> tuple[Revision, str] | None:
     return None
 
 
-def _heard_lines(folder: Folder, outing: Outing) -> list[str]:
+def _sound_lines(folder: Folder, outing: Outing) -> list[str]:
     with suppress(UserError):
         cut = load_revision(folder, outing)
         own = [
@@ -231,8 +231,8 @@ def status(folder: Folder) -> Status:
             if mine and (cut := current_cut(folder, outing)):
                 useful += [each for each in mine if each.inputs == cut[1]]
             outings[outing.id] = {name: found[name] for name in NEEDS}
-            if heard := _heard_lines(folder, outing):
-                sounds[outing.id] = heard
+            if lines := _sound_lines(folder, outing):
+                sounds[outing.id] = lines
             for name, state in outings[outing.id].items():
                 new_song = name == "song" and state.status == "missing"
                 file = " <file>" if new_song else ""

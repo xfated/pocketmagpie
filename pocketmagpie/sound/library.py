@@ -1,5 +1,6 @@
 import json
 import re
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -106,9 +107,19 @@ def add_sound(source: Path, name: str | None) -> Path:
     return target
 
 
+@cache
+def _hash_at(path: Path, modified: int, size: int) -> str:
+    return file_hash(path)
+
+
+def sound_hash(path: Path) -> str:
+    found = path.stat()
+    return _hash_at(path, found.st_mtime_ns, found.st_size)
+
+
 def used_hashes(uses: list[Placed]) -> dict[str, str]:
     found = {}
     for name in sorted({use.sound for use in uses}):
         path = sound_path(name)
-        found[f"sounds/{name}"] = file_hash(path) if path else "missing"
+        found[f"sounds/{name}"] = sound_hash(path) if path else "missing"
     return found

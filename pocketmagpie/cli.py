@@ -647,8 +647,8 @@ def build(
     """Make exactly the edit that is given. Without one, print the current edit.
 
     Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in
-    dB of its own sound, which drafts read from the original file. A sound is {sound, at, volume, fade_in, fade_out, length}, from
-    `pmag sounds`.
+    dB of its own sound, which drafts read from the original file. A sound is {sound,
+    at, volume, fade_in, fade_out, length}, from `pmag sounds`.
     """
     folder = active_folder()
     chosen = grouping.load_outings(folder).find(outing)

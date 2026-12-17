@@ -95,6 +95,11 @@ class Revision(Head):
         return found
 
 
+def begin(clip: Clip, video: Video) -> float:
+    # Early enough to find a frame, even when the clip has only a few per second.
+    return max(0, min(clip.in_, video.duration - 1.5 / video.fps))
+
+
 def _edits(folder: Folder, outing: Outing) -> Path:
     return outing_folder(folder, outing) / "edits"
 
