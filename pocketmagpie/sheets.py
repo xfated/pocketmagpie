@@ -7,9 +7,10 @@ from numpy.typing import NDArray
 
 from pocketmagpie.analyse import clip_features, load_shots
 from pocketmagpie.assemble import load_revision
+from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
-from pocketmagpie.render import render
+from pocketmagpie.render import planned_sizes, render
 from pocketmagpie.state import Folder, State, UserError, replace_file
 from pocketmagpie.tools import run_tool
 
@@ -79,6 +80,39 @@ def frame_sheet(
         if n < len(features.seconds) and n < len(features.tones)
     ]
     return FrameSheet(file=str(path), length=length, times=times, seconds=seconds)
+
+
+def draft_sheet(
+    folder: Folder, *, start: float, end: float | None, count: int
+) -> FrameSheet:
+    [video, *_] = render(folder, final=False).files
+    [size, *_] = planned_sizes(folder, final=False)
+    fps = presets(folder).formats[size.format].fps
+    cut = load_revision(folder)
+    total = round(sum(clip.length for clip in cut.clips) * fps) / fps
+    end = total if end is None else min(end, total)
+    first, last = math.floor(start * fps + 1e-3), math.ceil(end * fps - 1e-3) - 1
+    if start > end or first > last:
+        raise UserError(
+            f"There is no picture from {start:g} to {end:g} s. The draft is {total:.2f} s "
+            "long. Fix: change --start or --end."
+        )
+    frames = np.linspace(first, last, min(count, last - first + 1)).round()
+    times = [round(float(frame) / fps, 3) for frame in frames]
+    columns = max(3, math.ceil(math.sqrt(len(times) * size.height / size.width)))
+    cell = SHEET_PIXELS // columns - GAP_PIXELS
+    box = cell, round(cell * size.height / size.width)
+    moments = [
+        (Path(video), max(0, (frame - 0.5) / fps), f"{time:.2f}s")
+        for frame, time in zip(frames, times, strict=True)
+    ]
+    path = (
+        project_folder(folder)
+        / "sheets"
+        / f"draft-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}.jpg"
+    )
+    replace_file(path, _jpg(_sheet(moments, columns, box)))
+    return FrameSheet(file=str(path), length=total, times=times, seconds=[])
 
 
 def contact_sheet(folder: Folder, *, top: int, draft: bool) -> Path:

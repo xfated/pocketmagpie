@@ -30,7 +30,7 @@ from pocketmagpie.render import Rendered, planned_sizes
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.sheets import contact_sheet as make_sheet
-from pocketmagpie.sheets import frame_sheet
+from pocketmagpie.sheets import draft_sheet, frame_sheet
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.sound import library
 from pocketmagpie.state import (
@@ -566,7 +566,9 @@ def build(
 
     Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in
     dB of its own sound, which drafts read from the original file. A sound is {sound,
-    at, volume, fade_in, fade_out, length}, from `pmag sounds`.
+    at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how
+    it goes into the next shot: {transition, length, align, settings}, from `pmag
+    transitions`. Left out, it is a cut. The last shot can only cut or dip.
     """
     folder = active_folder()
     if edit_ is None:
@@ -581,10 +583,20 @@ def build(
     typer.echo(f"{done} {built.clips} clips, {built.length:.1f} s.")
 
 
+KEYED_NOTE = (
+    "A setting marked `keyed` is one number, or a list of keys that move it over time: "
+    '`[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. '
+    "`at` is a time in the reel, in seconds or as a beat, inside the effect's time. "
+    "Keys must be in order, with no two at the same time, and every value inside the "
+    "setting's range. `ease` shapes the move into the key: `linear` (default), "
+    "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`."
+)
+
+
 def _tool_facts(registry: Registry, name: str) -> dict[str, Any]:
     found = registry.find(name)
     schema = found.settings.model_json_schema()
-    return {
+    facts = {
         registry.kind: name,
         "description": found.description,
         "settings": schema.get("properties", {}),
@@ -592,6 +604,10 @@ def _tool_facts(registry: Registry, name: str) -> dict[str, Any]:
         "examples": found.examples,
         "version": found.version,
     }
+    keyed = [each for each, shown in facts["settings"].items() if shown.get("keyed")]
+    if keyed:
+        facts["keyed"] = keyed
+    return facts
 
 
 def _descriptions(registry: Registry) -> dict[str, str]:
@@ -607,6 +623,8 @@ def _print_listing(shown: dict[str, Any], lines: list[str], as_json: bool) -> No
 
 def _tool_lines(name: str, shown: dict[str, Any]) -> list[str]:
     lines = [f"{name}: {shown['description']}"]
+    if "keyed" in shown:
+        lines.append(f"  keyed ({', '.join(shown['keyed'])}): {KEYED_NOTE}")
     return lines + [
         f"  {each}: {json.dumps(facts)}" for each, facts in shown["settings"].items()
     ]
@@ -671,8 +689,10 @@ def _tool_section(title: str, registry: Registry) -> list[str]:
         f"Settings of each {registry.kind} that an edit can use.",
         "",
     ]
-    for name in registry:
-        facts = _tool_facts(registry, name)
+    tools = {name: _tool_facts(registry, name) for name in registry}
+    if any("keyed" in facts for facts in tools.values()):
+        lines += [KEYED_NOTE, ""]
+    for name, facts in tools.items():
         lines += [f"### {name}", "", facts["description"], ""]
         lines += [
             f"- `{each}`{' (required)' * (each in facts['required'])}: "
@@ -1072,17 +1092,36 @@ def tool_requests_(
 
 @app.command()
 def frames(
-    clip: Annotated[str, typer.Argument(help="Such as c014.")],
-    start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
+    clip: Annotated[
+        str | None, typer.Argument(help="Such as c014. Left out with --draft.")
+    ] = None,
+    draft: Annotated[
+        bool,
+        typer.Option(
+            "--draft",
+            help="Show the newest draft of the current revision, in seconds of the reel.",
+        ),
+    ] = False,
+    start: Annotated[
+        float, typer.Option(min=0, help="Seconds into the clip, or the reel.")
+    ] = 0,
     end: Annotated[
         float | None, typer.Option(min=0, help="Stop here, not at the end.")
     ] = None,
     count: Annotated[int, typer.Option(min=1, max=48, help="How many stills.")] = 12,
     as_json: Json = False,
 ) -> None:
-    """Make one picture of stills of a clip, or of a part of it, each with its time."""
+    """Make one picture of stills of a clip or of the draft, each with its time.
+
+    With --draft, the stills are of the reel, so that a transition can be checked.
+    """
     folder = active_folder()
-    made = frame_sheet(folder, clip, start=start, end=end, count=count)
+    if draft == (clip is not None):
+        raise typer.BadParameter("give a clip, or --draft without one")
+    if clip is None:
+        made = draft_sheet(folder, start=start, end=end, count=count)
+    else:
+        made = frame_sheet(folder, clip, start=start, end=end, count=count)
     if as_json:
         _print_json(made.model_dump())
         return

@@ -106,7 +106,7 @@ Turn the speech in the cut's clips into text, with its time in the reel. Every c
 
 ### pmag build
 
-Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`.
+Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how it goes into the next shot: {transition, length, align, settings}, from `pmag transitions`. Left out, it is a cut. The last shot can only cut or dip.
 
 - `<edit>` (str): The whole edit.
 - `--dry-run` (bool): Show what it would do, and change nothing.
@@ -199,10 +199,11 @@ List the tools that were asked for, the open ones first.
 
 ### pmag frames
 
-Make one picture of stills of a clip, or of a part of it, each with its time.
+Make one picture of stills of a clip or of the draft, each with its time. With --draft, the stills are of the reel, so that a transition can be checked.
 
-- `<clip>` (str, required): Such as c014.
-- `--start` (float range): Seconds into the clip.
+- `<clip>` (str): Such as c014. Left out with --draft.
+- `--draft` (bool): Show the newest draft of the current revision, in seconds of the reel.
+- `--start` (float range): Seconds into the clip, or the reel.
 - `--end` (float range): Stop here, not at the end.
 - `--count` (int range, default 12): How many stills.
 - `--json` (bool): Print a short JSON result.
@@ -414,6 +415,8 @@ Go back to any revision, with its settings.
 
 Settings of each effect that an edit can use.
 
+A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the effect's time. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`.
+
 ### fade
 
 Fade in from a colour, or out to it.
@@ -431,10 +434,10 @@ Examples:
 Put a picture from `pmag pictures` over the video, in its own shape and colours.
 
 - `picture` (required): {"description": "A name from `pmag pictures`.", "pattern": "^[a-z0-9_-]{1,40}$", "title": "Picture", "type": "string"}
-- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `width`: {"default": 0.25, "description": "Of the video's width.", "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
-- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `width`: {"default": 0.25, "description": "Of the video's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
+- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
 - `fade_in`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade In", "type": "number"}
 - `fade_out`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade Out", "type": "number"}
 - `rotation`: {"default": 0, "description": "Degrees, clockwise.", "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
@@ -443,3 +446,77 @@ Examples:
 
 - `{"picture": "logo"}`
 - `{"picture": "logo", "x": 0.2, "opacity": 0.5}`
+- `{"picture": "logo", "width": 0.5, "rotation": 45}`
+
+## Transitions
+
+Settings of each transition that an edit can use.
+
+### cut
+
+The next shot starts on the next frame. The default, and the only one with no length.
+
+
+Examples:
+
+- `{}`
+
+### dip
+
+The shot before fades out to a colour and the next fades in from it, with no overlap, so it has no align.
+
+- `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+
+Examples:
+
+- `{}`
+- `{"colour": "white"}`
+
+### mix
+
+Blends one shot into the next, over spare footage of both. Place it with align.
+
+
+Examples:
+
+- `{}`
+
+### reveal
+
+Shows the next shot where a matte is white, over spare footage of both. Place it with align.
+
+- `matte` (required): {"$ref": "#/$defs/MatteUse", "description": "{matte, settings} of a matte from `pmag transitions`."}
+- `soft`: {"default": 0, "description": "How soft the edge is, as a part of the frame's height.", "maximum": 1, "minimum": 0, "title": "Soft", "type": "number"}
+
+Examples:
+
+- `{"matte": {"matte": "wipe"}}`
+- `{"matte": {"matte": "shape", "settings": {"shape": "box"}}, "soft": 0.1}`
+
+## Mattes
+
+Settings of each matte that an edit can use.
+
+### shape
+
+A circle or a box that grows from a point.
+
+- `shape`: {"default": "circle", "description": "What grows from the point.", "enum": ["circle", "box"], "title": "Shape", "type": "string"}
+- `x`: {"default": 0.5, "description": "Its point, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Its point, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"shape": "box", "x": 0.2, "y": 0.8}`
+
+### wipe
+
+A straight edge at any angle.
+
+- `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the edge moves: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"angle": 45}`

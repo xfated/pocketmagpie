@@ -1,0 +1,268 @@
+import json
+import shutil
+from pathlib import Path
+
+import numpy as np
+import pytest
+from helpers import build_two_shots, cut, make_trip, pmag
+from typer.testing import CliRunner
+
+from pocketmagpie.assemble import load_revision
+from pocketmagpie.cli import app
+from pocketmagpie.proxies import make_proxies
+from pocketmagpie.render import render_step
+from pocketmagpie.scan import library
+from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.tools import run_tool
+
+FPS = 30
+SIZE = 320 * 180
+EDGE = 192
+
+
+@pytest.fixture(scope="module")
+def trip(tmp_path_factory):
+    made = make_trip(tmp_path_factory.mktemp("Trip"), EDGE)
+    FolderSettings(presets={"draft": {"long_edge": 320}}).save(
+        open_folder(made).state / "folder.json"
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+        patch.setattr("pocketmagpie.presets.HARDWARE", False)
+        make_proxies(open_folder(made))
+    return made
+
+
+@pytest.fixture
+def folder(tmp_path, trip):
+    folder = open_folder(shutil.copytree(trip, tmp_path / "Trip"))
+    cut(folder, {"look": {"preset": None}})
+    return folder
+
+
+def middles(kind="draft"):
+    [video] = pmag("render", f"--{kind}")["files"]
+    raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")
+    return np.frombuffer(raw, np.uint8).reshape(-1, SIZE).mean(axis=1)
+
+
+def two_shots(folder, monkeypatch, first, second=None):
+    plan = [
+        {"clip": "c001", "in": 1, "until": 0.5, "then": first},
+        {
+            "clip": "c002",
+            "in": 0.5,
+            "until": 1.1,
+            **({"then": second} if second else {}),
+        },
+    ]
+    build_two_shots(folder, monkeypatch)
+    return pmag("build", json.dumps({"clips": plan}))
+
+
+def test_every_shot_has_a_then_and_the_printed_edit_builds_again(folder, monkeypatch):
+    matte = {"matte": "shape", "settings": {"shape": "box"}}
+    then = {"transition": "reveal", "length": 0.2, "settings": {"matte": matte}}
+    first = two_shots(folder, monkeypatch, then)
+    text = CliRunner().invoke(app, ["build"]).stdout
+    shown = json.loads(text)["clips"]
+    assert shown[0]["then"] == {
+        "transition": "reveal",
+        "length": 0.2,
+        "align": "centre",
+        "settings": {
+            "matte": {
+                "matte": "shape",
+                "settings": {"shape": "box", "x": 0.5, "y": 0.5},
+            }
+        },
+    }
+    assert shown[1]["then"] == {"transition": "cut"}
+    assert pmag("build", text)["revision"] == first["revision"]
+
+
+def test_an_edit_without_transitions_has_the_inputs_it_had_before(folder, monkeypatch):
+    two_shots(folder, monkeypatch, {"transition": "cut"})
+    found = render_step(folder, final=False).inputs()
+    assert set(found) == {"revision", "audio/song.flac", "presets", "clips"}
+
+
+def segments(folder):
+    return {path.name for path in (folder.state / "cache/segments").glob("*.mp4")}
+
+
+def test_a_window_is_its_own_segment_and_nothing_else_moves(folder, monkeypatch):
+    built = two_shots(folder, monkeypatch, {"transition": "cut"})
+    plain, shots = middles(), segments(folder)
+    assert len(shots) == 2
+    mixed = two_shots(folder, monkeypatch, {"transition": "mix", "length": 0.2})
+    blended = middles()
+    assert mixed["cuts"] == built["cuts"] == [0.5, 1.1]
+    assert len(blended) == len(plain) == 33
+    outside = [*range(12), *range(18, 33)]
+    assert blended[outside] == pytest.approx(plain[outside], abs=1.5)
+    assert blended[12] == pytest.approx(plain[12], abs=1.5)
+    assert blended[17] == pytest.approx(plain[18] - 2, abs=2.5)
+    assert plain[14] < blended[14] < plain[15] - 20
+    assert blended[13] < blended[14] < blended[15] < blended[16]
+    assert len(segments(folder) - shots) == 3
+
+
+def test_a_reveal_is_its_own_segment_and_keeps_the_cuts(folder, monkeypatch):
+    built = two_shots(folder, monkeypatch, {"transition": "cut"})
+    shots = segments(folder)
+    revealed = two_shots(
+        folder,
+        monkeypatch,
+        {
+            "transition": "reveal",
+            "length": 0.2,
+            "settings": {"matte": {"matte": "wipe"}},
+        },
+    )
+    assert revealed["cuts"] == built["cuts"]
+    middles()
+    assert len(segments(folder) - shots) == 3
+
+
+def test_align_places_the_window_around_the_cut(folder, monkeypatch):
+    two_shots(folder, monkeypatch, {"transition": "cut"})
+    plain = middles()
+    after = {"transition": "mix", "length": 0.2, "align": "after"}
+    two_shots(folder, monkeypatch, after)
+    later = middles()
+    assert later[:15] == pytest.approx(plain[:15], abs=1.5)
+    assert later[15] == pytest.approx(plain[14] + 1, abs=2.5)
+    assert later[20] == pytest.approx(plain[20], abs=2.5)
+
+
+def test_a_dip_goes_through_its_colour_and_reads_no_spare_footage(folder, monkeypatch):
+    two_shots(folder, monkeypatch, {"transition": "dip", "length": 0.2})
+    dipped = middles()
+    assert dipped[14] < 2 < dipped[16]
+    assert dipped[17] > 90
+    two_shots(
+        folder, monkeypatch, {"transition": "cut"}, {"transition": "dip", "length": 0.2}
+    )
+    ending = middles()
+    assert len(ending) == 33
+    assert ending[-1] < 2 < ending[-4]
+
+
+def test_a_reveal_shows_the_next_shot_where_the_matte_is_white(folder, monkeypatch):
+    settings = {"matte": {"matte": "wipe", "settings": {"angle": 0}}}
+    then = {"transition": "reveal", "length": 0.4, "settings": settings}
+    two_shots(folder, monkeypatch, then)
+    [video] = pmag("render", "--draft")["files"]
+    middle_frame = "select=eq(n\\,15)"
+    show = ["-vf", f"format=gray,{middle_frame}", "-frames:v", "1", "-f", "rawvideo"]
+    raw = run_tool("ffmpeg", "-i", Path(video), *show)
+    picture = np.frombuffer(raw, np.uint8).reshape(320, 180)
+    assert picture[:, :60].mean() > picture[:, 120:].mean() + 20
+
+
+def test_too_little_spare_footage_is_refused_and_says_how_much(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    plan = [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0, "until": 1.1},
+    ]
+    mix = {"transition": "mix", "length": 0.2, "align": "before"}
+    plan[0]["then"] = mix
+    result = CliRunner().invoke(app, ["build", json.dumps({"clips": plan})])
+    assert result.exit_code != 0
+    assert "0.20 s more of" in result.stderr
+    assert "before shot 2" in result.stderr
+    plan[0]["then"] = {"transition": "mix", "length": 0.2}
+    plan[1]["in"] = 0.1
+    assert pmag("build", json.dumps({"clips": plan}))["clips"] == 2
+
+
+def test_the_last_shot_can_only_end_with_cut_or_dip(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    mix = {"transition": "mix", "length": 0.2}
+    plan = [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.1, "until": 1.1, "then": mix},
+    ]
+    result = CliRunner().invoke(app, ["build", json.dumps({"clips": plan})])
+    assert "last shot can only end with cut or dip" in result.stderr
+
+
+def test_a_transition_is_checked_against_its_registry(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+
+    def refused(then):
+        plan = [{"clip": "c001", "in": 1, "until": 0.5, "then": then}]
+        plan += [{"clip": "c002", "in": 0.5, "until": 1.1}]
+        result = CliRunner().invoke(app, ["build", json.dumps({"clips": plan})])
+        assert result.exit_code != 0
+        return result.stderr
+
+    assert "There is no transition 'spin'" in refused({"transition": "spin"})
+    assert "mix needs a length" in refused({"transition": "mix"})
+    assert "cut has no length" in refused({"transition": "cut", "length": 1})
+    assert "at least 2 frames" in refused({"transition": "mix", "length": 0.01})
+    assert "align is only for" in refused(
+        {"transition": "dip", "length": 0.2, "align": "after"}
+    )
+
+
+def test_a_transition_moves_with_its_shot_and_too_little_footage_becomes_a_cut(
+    folder, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    [end] = [f.video.duration for f in library(folder).files if f.clip == "c002"]
+    mix = {"transition": "mix", "length": 0.2}
+    plan = [
+        {"clip": "c002", "in": round(end - 0.4, 3), "until": 0.3, "then": mix},
+        {"clip": "c001", "in": 1, "until": 1.1},
+    ]
+    pmag("build", json.dumps({"clips": plan}))
+    pmag("edit", "move", 1, "--to", 2)
+    assert [clip.then.transition for clip in load_revision(folder).clips] == [
+        "cut",
+        "mix",
+    ]
+    pmag("edit", "move", 2, "--to", 1)
+    assert load_revision(folder).clips[0].then.transition == "mix"
+    assert pmag("render", "--draft")["warnings"] == []
+    pmag("edit", "trim", 1, "--out", "+0.05")
+    assert load_revision(folder).clips[0].then.transition == "mix"
+    [warning] = pmag("render", "--draft")["warnings"]
+    assert "more of" in warning
+    assert warning.endswith("A cut is used instead.")
+
+
+def test_an_effect_is_drawn_after_the_transition(folder, monkeypatch):
+    fade = {"effect": "fade", "from": 0, "to": 1.1, "settings": {"way": "out"}}
+    two_shots(folder, monkeypatch, {"transition": "cut"})
+    pmag("build", json.dumps({"effects": [fade]}))
+    faded_cut = middles()
+    pmag("build", json.dumps({"effects": []}))
+    bare_cut = middles()
+    two_shots(folder, monkeypatch, {"transition": "mix", "length": 0.2})
+    bare_mix = middles()
+    pmag("build", json.dumps({"effects": [fade]}))
+    faded_mix = middles()
+    factor = faded_cut[1:-1] / bare_cut[1:-1]
+    assert faded_mix[1:-1] == pytest.approx(bare_mix[1:-1] * factor, abs=2.5)
+
+
+def test_stills_of_the_draft_are_in_reel_time(folder, monkeypatch):
+    two_shots(folder, monkeypatch, {"transition": "mix", "length": 0.2})
+    sheet = pmag("frames", "--draft", "--start", 0.4, "--end", 0.6, "--count", 6)
+    assert sheet["times"] == [0.4, 0.433, 0.467, 0.5, 0.533, 0.567]
+    assert Path(sheet["file"]).is_file()
+    for arguments in (["frames"], ["frames", "c001", "--draft"]):
+        assert CliRunner().invoke(app, arguments).exit_code != 0
+
+
+def test_a_retry_plays_each_file_from_its_start_to_where_the_seek_was():
+    chains = "[0:V:0]fps=30:start_time=0,pad;[1:V:0]fps=30:start_time=0,pad;[a][b]fps=30:start_time=0,out"
+    from pocketmagpie.render import _trimmed
+
+    found = _trimmed(chains, [1.5, 2.0])
+    assert found.count("trim=start=1.500000") == 1
+    assert found.count("trim=start=2.000000") == 1
+    assert found.count("trim") == 2

@@ -29,3 +29,14 @@ def test_a_transition_goes_from_the_shot_before_to_the_next(name, number, librar
     checks.check_transition_goes_from_one_shot_to_the_next(
         tool, tool.examples[number], library
     )
+
+
+@pytest.mark.parametrize(
+    ("name", "number"),
+    [pair for pair in EXAMPLES if not transitions.needs_overlap(pair[0])],
+)
+def test_a_transition_without_overlap_reads_no_spare_footage(name, number, library):
+    tool = transitions.TRANSITIONS[name]
+    checks.check_transition_without_overlap_reads_no_spare_footage(
+        tool, tool.examples[number], library
+    )
