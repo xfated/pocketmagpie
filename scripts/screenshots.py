@@ -7,7 +7,7 @@ import threading
 from pathlib import Path
 from typing import NamedTuple
 from unittest.mock import patch
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from playwright.sync_api import Browser, Page, ViewportSize, sync_playwright
 from typer.testing import CliRunner
@@ -107,9 +107,10 @@ def ffmpeg(*args: str) -> None:
 
 def download(stock: Stock, path: Path) -> None:
     part = path.with_suffix(".part")
-    with urlopen(
-        f"{PEXELS}/{stock.video}/{stock.file}", timeout=DOWNLOAD_SECONDS
-    ) as reply:
+    # Pexels refuses Python's own User-Agent.
+    url = f"{PEXELS}/{stock.video}/{stock.file}"
+    request = Request(url, headers={"User-Agent": "pocketmagpie-screenshots"})
+    with urlopen(request, timeout=DOWNLOAD_SECONDS) as reply:
         part.write_bytes(reply.read())
     if not hashlib.sha256(part.read_bytes()).hexdigest().startswith(stock.sha256_start):
         part.unlink()
