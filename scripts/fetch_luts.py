@@ -1,4 +1,4 @@
-"""They are DJI's copyright, so they are never committed (README section 15)."""
+"""They are DJI's copyright, so they are never committed (spec section 15)."""
 
 import hashlib
 import sys

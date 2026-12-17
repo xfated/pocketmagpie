@@ -1,9 +1,6 @@
-"""Run the ffmpeg commands in README section 8.7 exactly as they are written there."""
-
 import itertools
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -15,8 +12,11 @@ from pocketmagpie.tools import find_tool
 
 ROOT = Path(__file__).parents[1]
 FFMPEG = find_tool("ffmpeg")
-SECTION = (ROOT / "README.md").read_text().split("### 8.7")[1].split("### 8.8")[0]
-PROXY, H264, HEVC_ENDING = re.findall(r"```sh\n(.*?)```", SECTION, re.DOTALL)
+COMMANDS = ROOT / "tests/reference_commands"
+PROXY, H264, HEVC_ENDING = (
+    (COMMANDS / name).read_text()
+    for name in ("proxy.sh", "final_h264.sh", "final_hevc_ending.sh")
+)
 HEVC = H264[: H264.index("  setsar=1")] + HEVC_ENDING
 BT709 = dict.fromkeys(("color_primaries", "color_transfer", "color_space"), "bt709")
 SQUARE = {"sample_aspect_ratio": "1:1"}
