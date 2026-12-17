@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from pocketmagpie.library import Library, hash_of
+from pocketmagpie.library import Library
 from pocketmagpie.sound import SOUND_NAME, Placed
 from pocketmagpie.state import AUDIO, Seconds, UserError, tilde
 from pocketmagpie.tools import ToolError, run_tool
@@ -37,12 +37,8 @@ sounds = Library(
     most_bytes=MOST_SOUND_BYTES,
     name_rule=SOUND_NAME,
     name_help="letters, digits or _",
-    read=read_sound,
+    read_facts=read_sound,
 )
-
-
-def check_sound(name: str) -> Path:
-    return sounds.check(name)
 
 
 def list_sounds() -> list[dict[str, Any]]:
@@ -50,14 +46,6 @@ def list_sounds() -> list[dict[str, Any]]:
         {"name": name, "file": tilde(path), "length": round(length, 3)}
         for name, path, length in sounds.entries()
     ]
-
-
-def add_sound(source: Path, name: str | None) -> Path:
-    return sounds.add(source, name)
-
-
-def sound_hash(path: Path) -> str:
-    return hash_of(path)
 
 
 def used_hashes(uses: list[Placed]) -> dict[str, str]:

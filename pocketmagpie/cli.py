@@ -21,7 +21,8 @@ from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.machines import answer
 from pocketmagpie.notes import clip_notes, set_note
-from pocketmagpie.pictures import add_picture, list_pictures
+from pocketmagpie.pictures import list_pictures
+from pocketmagpie.pictures import pictures as pictures_library
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
 from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.proxies import clips, make_proxies
@@ -1123,7 +1124,7 @@ def add_sound(
     as_json: Json = False,
 ) -> None:
     """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused."""
-    made = library.add_sound(file.absolute(), name)
+    made = library.sounds.add(file.absolute(), name)
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
         return
@@ -1141,7 +1142,7 @@ def show_pictures(context: typer.Context, as_json: Json = False) -> None:
 
 
 @pictures.command("list")
-def list_pictures_(as_json: Json = False) -> None:
+def show_picture_list(as_json: Json = False) -> None:
     """List your pictures with their sizes."""
     _print_pictures(as_json)
 
@@ -1157,7 +1158,7 @@ def _print_pictures(as_json: bool) -> None:
 
 
 @pictures.command("add")
-def add_picture_(
+def add_picture(
     file: Annotated[
         Path, typer.Argument(help="A PNG, JPEG or WebP picture. It is only read.")
     ],
@@ -1168,7 +1169,7 @@ def add_picture_(
     as_json: Json = False,
 ) -> None:
     """Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused."""
-    made = add_picture(file.absolute(), name)
+    made = pictures_library.add(file.absolute(), name)
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
         return

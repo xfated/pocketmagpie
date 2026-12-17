@@ -1,10 +1,11 @@
 from pydantic import Field
 
+from pocketmagpie.library import name_rule
 from pocketmagpie.state import Seconds, State
 
 Decibels = float
 
-SOUND_NAME = r"^[a-z0-9_]{1,40}$"
+SOUND_NAME = name_rule("a-z0-9_")
 LOUDEST_DECIBELS = 24
 QUIETEST_DECIBELS = -100
 LONGEST_SECONDS = 3600

@@ -1,5 +1,7 @@
 import json
+import re
 import shutil
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -9,10 +11,11 @@ from typer.testing import CliRunner
 
 from pocketmagpie import effects
 from pocketmagpie.cli import app
+from pocketmagpie.library import hash_of
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_step
 from pocketmagpie.state import UserError, open_folder
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import find_tool, run_tool
 
 WIDTH, HEIGHT = 720, 1280
 CENTRE = (HEIGHT // 2, WIDTH // 2)
@@ -85,7 +88,7 @@ def build(folder, monkeypatch, *uses):
 def test_a_picture_is_added_only_when_it_is_one_still_picture(home, tmp_path):
     text = tmp_path / "words.png"
     text.write_text("not a picture")
-    assert "can't be read as a picture" in add(text).stderr
+    assert "can't be read as one still picture" in add(text).stderr
     video = tmp_path / "clip.mp4"
     ffmpeg("-f", "lavfi", "-i", "color=d=0.2", video)
     assert "not a picture file" in add(video).stderr
@@ -93,7 +96,7 @@ def test_a_picture_is_added_only_when_it_is_one_still_picture(home, tmp_path):
     assert "is not a file" in add("/dev/null").stderr
     moving = tmp_path / "moving.png"
     ffmpeg("-f", "lavfi", "-i", "color=red:s=16x16:r=10:d=1", "-f", "apng", moving)
-    assert "not a still" in add(moving).stderr
+    assert "can't be read as one still picture" in add(moving).stderr
     wide = solid(tmp_path / "wide.png", size="8194x2")
     assert "too large" in add(wide).stderr
     good = solid(tmp_path / "My Logo.png", size="32x16")
@@ -127,7 +130,7 @@ def test_an_unknown_picture_is_refused_with_a_fix(folder, home, monkeypatch):
 
 def test_the_filter_places_a_picture_by_fractions_of_the_video(home, tmp_path):
     add(solid(tmp_path / "logo.png", size="32x16"), "--name", "logo")
-    canvas = effects.Canvas(1000, 500, 25, 1, 2, tmp_path / "cache")
+    canvas = effects.Canvas(1000, 500, 25, 1, 2, tmp_path / "cache", 0, 100)
     text = effects.find("overlay").make(
         canvas, "logo", 0.85, 0.1, 0.2, 0.5, 0.25, 0.5, 0
     )
@@ -135,7 +138,7 @@ def test_the_filter_places_a_picture_by_fractions_of_the_video(home, tmp_path):
     assert "x='main_w*0.850000-overlay_w/2':y='main_h*0.100000-overlay_h/2'" in text
     assert "colorchannelmixer=aa=0.500000" in text
     assert "fade=t=in:st=1.000000:d=0.250000:alpha=1" in text
-    assert "fade=t=out:st=1.500000:d=0.500000:alpha=1" in text
+    assert "fade=t=out:st=1.460000:d=0.500000:alpha=1" in text
     assert "rotate" not in text
     [copy] = (tmp_path / "cache").iterdir()
     assert copy.suffix == ".png"
@@ -228,7 +231,7 @@ def test_a_removed_picture_is_an_error_when_rendering(
     with pytest.raises(UserError, match="no picture called logo"):
         effects.filters(
             effects.Use.model_validate(overlay() | {"settings": {"picture": "logo"}}),
-            effects.Canvas(720, 1280, 30, 0, 1, tmp_path),
+            effects.Canvas(720, 1280, 30, 0, 1, tmp_path, 0, 30),
         )
 
 
@@ -249,3 +252,114 @@ def test_a_picture_can_be_turned(folder, monkeypatch, tmp_path):
     rows, columns = np.where(frames()[15][:, :, 0] > 200)
     assert columns.max() - columns.min() + 1 == pytest.approx(255, abs=8)
     assert rows.max() - rows.min() + 1 == pytest.approx(255, abs=8)
+
+
+SPANS = [
+    (0.05, 0.33),
+    (0.45, 0.95),
+    (0.2, 0.2 + 1 / 60),
+    (0.0, 0.5),
+    (0.31, 1.07),
+    (0.5 / 24, 1.5 / 24),
+]
+SHOTS = [(0, 11), (11, 13), (24, 9)]
+
+
+def span_frames(fps, start, end, before, count, text, source):
+    graph = f"format=gbrp,setpts=PTS+{before},{text},setpts=PTS-STARTPTS"
+    raw = subprocess.run(
+        [
+            find_tool("ffmpeg"),
+            *("-v", "error", "-f", "lavfi", "-i", f"{source}:s=32x32:r={fps}:d=5"),
+            *("-vf", graph, "-frames:v", str(count)),
+            *("-pix_fmt", "gray", "-f", "rawvideo", "-"),
+        ],
+        capture_output=True,
+        check=True,
+    ).stdout
+    return np.frombuffer(raw, np.uint8).reshape(count, 32, 32)[:, 16, 16]
+
+
+def frames_enabled_by(fps, before, count, fade_text):
+    [expression] = re.findall(r"enable='([^']+)'", fade_text)
+    graph = f"setpts=PTS+{before},select='{expression}',showinfo"
+    shown = subprocess.run(
+        [
+            find_tool("ffmpeg"),
+            *("-v", "info", "-f", "lavfi", "-i", f"color=white:s=32x32:r={fps}:d=5"),
+            *("-vf", graph, "-f", "null", "-"),
+        ],
+        capture_output=True,
+        check=True,
+    ).stderr.decode()
+    times = re.findall(r"pts_time:\s*([0-9.]+)", shown)
+    selected = {round(float(time) * fps) for time in times}
+    return selected & set(range(before, before + count))
+
+
+@pytest.mark.parametrize("fps", [24, 25, 30, 29.97, 60])
+@pytest.mark.parametrize(("start", "end"), SPANS)
+def test_an_overlay_is_over_the_frames_that_a_fade_covers(
+    home, tmp_path, fps, start, end
+):
+    add(solid(tmp_path / "white.png", colour="white"), "--name", "logo")
+    reel = set()
+    for before, count in SHOTS:
+        on = effects.Canvas(32, 32, fps, start, end, tmp_path / "cache", before, count)
+        over = effects.find("overlay").make(on, "logo", 0.5, 0.5, 1)
+        picture = span_frames(fps, start, end, before, count, over, "color=black")
+        shown = {before + i for i, value in enumerate(picture) if value > 128}
+        fade = effects.find("fade").make(on, "in")
+        covered = frames_enabled_by(fps, before, count, fade)
+        assert shown == covered, (before, count)
+        reel |= shown
+    assert reel == set(effects.covered_frames(on)) & set(range(33))
+
+
+def test_a_picture_is_clear_on_its_first_and_last_frame_when_it_fades(home, tmp_path):
+    add(solid(tmp_path / "white.png", colour="white"), "--name", "logo")
+    on = effects.Canvas(32, 32, 30, 0.2, 1.0, tmp_path / "cache", 0, 40)
+    text = effects.find("overlay").make(on, "logo", 0.5, 0.5, 1, 1, 0.2, 0.2)
+    values = span_frames(30, 0.2, 1.0, 0, 40, text, "color=black")
+    shown = [i for i, value in enumerate(values) if value > 0]
+    assert shown == list(range(7, 29))
+    assert values[6] == 0 and values[29] == 0
+    assert values[14] == 255
+
+
+def rotated_jpeg(path):
+    ffmpeg("-f", "lavfi", "-i", "color=red:s=32x16", "-frames:v", "1", path)
+    data = path.read_bytes()
+    exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0"
+    segment = b"\xff\xe1" + (len(exif) + 2).to_bytes(2, "big") + exif
+    path.write_bytes(data[:2] + segment + data[2:])
+
+
+def test_a_picture_is_stored_as_our_own_png_the_right_way_up(home, tmp_path):
+    rotated_jpeg(tmp_path / "photo.jpg")
+    made = json.loads(add(tmp_path / "photo.jpg").stdout)
+    stored = home / ".pocketmagpie/pictures/photo.png"
+    assert made["file"].endswith("photo.png") and stored.exists()
+    assert stored.read_bytes().startswith(b"\x89PNG")
+    shown = json.loads(CliRunner().invoke(app, ["pictures", "--json"]).stdout)
+    assert [(row["width"], row["height"]) for row in shown["pictures"]] == [(16, 32)]
+
+
+def test_only_picture_files_are_in_the_library_and_names_keep_dashes(home, tmp_path):
+    add(solid(tmp_path / "my-logo.png"))
+    folder = home / ".pocketmagpie/pictures"
+    (folder / ".DS_Store").write_text("x")
+    (folder / "my-logo.txt").write_text("not a picture")
+    (folder / "notes.txt").write_text("x")
+    shown = json.loads(CliRunner().invoke(app, ["pictures", "--json"]).stdout)
+    assert [row["name"] for row in shown["pictures"]] == ["my-logo"]
+
+
+def test_the_copy_in_the_cache_is_named_by_its_own_bytes(home, tmp_path):
+    add(solid(tmp_path / "logo.png"))
+    canvas = effects.Canvas(100, 100, 25, 0, 1, tmp_path / "cache", 0, 25)
+    effects.find("overlay").make(canvas, "logo")
+    [copy] = (tmp_path / "cache").iterdir()
+    stored = home / ".pocketmagpie/pictures/logo.png"
+    assert copy.read_bytes() == stored.read_bytes()
+    assert copy.stem == hash_of(stored).removeprefix("b2:")

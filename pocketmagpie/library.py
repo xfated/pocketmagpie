@@ -1,3 +1,4 @@
+import hashlib
 import re
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
@@ -13,6 +14,15 @@ from pocketmagpie.state import (
 )
 
 MISSING = "missing"
+MOST_NAME_LENGTH = 40
+
+
+def name_rule(characters: str) -> str:
+    return rf"^[{characters}]{{1,{MOST_NAME_LENGTH}}}$"
+
+
+def digest(content: bytes) -> str:
+    return hashlib.blake2b(content).hexdigest()[:32]
 
 
 @dataclass(frozen=True)
@@ -23,7 +33,9 @@ class Library[Facts]:
     most_bytes: int
     name_rule: str
     name_help: str
-    read: Callable[[Path], Facts]
+    read_facts: Callable[[Path], Facts]
+    store: Callable[[Path, Path], None] = add_own_file
+    stored_suffix: str | None = None
 
     @property
     def folder(self) -> Path:
@@ -32,7 +44,8 @@ class Library[Facts]:
     def _found(self) -> dict[str, Path]:
         found: dict[str, Path] = {}
         for path in sorted(self.folder.glob("*.*")):
-            found.setdefault(path.stem, path)
+            if path.suffix.lower() in self.suffixes:
+                found.setdefault(path.stem, path)
         return found
 
     def path(self, name: str) -> Path | None:
@@ -55,13 +68,18 @@ class Library[Facts]:
         rows = []
         for name, path in self._found().items():
             try:
-                rows.append((name, path, self.read(path)))
+                rows.append((name, path, self.read_facts(path)))
             except UserError:
                 continue
         return rows
 
-    def add(self, source: Path, name: str | None) -> Path:
-        name = name or re.sub(r"[^a-z0-9_]", "_", source.stem.lower())[:40]
+    def _default_name(self, source: Path) -> str:
+        letters = (
+            c if re.fullmatch(self.name_rule, c) else "_" for c in source.stem.lower()
+        )
+        return "".join(letters)[:MOST_NAME_LENGTH]
+
+    def _check_source(self, source: Path) -> str:
         if not source.is_file():
             raise UserError(
                 f"{source.name} is not a file. Fix: give the path of a {self.kind}"
@@ -78,19 +96,24 @@ class Library[Facts]:
                 f"{source.name} is too large (over {self.most_bytes // 2**20} MB) "
                 f"for a {self.kind}"
             )
+        return suffix
+
+    def add(self, source: Path, name: str | None) -> Path:
+        name = name or self._default_name(source)
+        suffix = self._check_source(source)
         if not re.fullmatch(self.name_rule, name):
             raise UserError(
-                f"The name {name!r} is not allowed. Fix: --name with 1 to 40 "
-                f"{self.name_help}"
+                f"The name {name!r} is not allowed. Fix: --name with 1 to "
+                f"{MOST_NAME_LENGTH} {self.name_help}"
             )
-        self.read(source)
-        target = self.folder / f"{name}{suffix}"
+        self.read_facts(source)
+        target = self.folder / f"{name}{self.stored_suffix or suffix}"
         with locked(self.folder.parent / f"{self.folder_name}.lock"):
             if self.path(name):
                 raise UserError(
                     f"The name {name} is already used. Fix: choose another --name"
                 )
-            add_own_file(source, target)
+            self.store(source, target)
         return target
 
     def hashes(self, names: set[str]) -> dict[str, str]:
@@ -102,7 +125,7 @@ class Library[Facts]:
 
 
 @cache
-def _hash_at(path: Path, modified: int, size: int) -> str:
+def _hash_at(path: Path, modified_ns: int, size_bytes: int) -> str:
     return file_hash(path)
 
 

@@ -8,12 +8,12 @@ Outside its time, a shot under an effect may differ by rounding from one without
 because it goes through RGB. Sizes and places are parts of the picture, never pixels,
 so that drafts and finals look the same. An effect that needs a picture made by
 another tool makes it in `on.cache`, named by a hash of everything in it, and reads it
-with `movie=`, quoted by `colour.quote`. Settings and names never name that tool. This depends on what
-README section 1.3 still lists as open.
+with `movie=`, quoted by `colour.quote`. Settings and names never name that tool. This
+depends on what README section 1.3 still lists as open.
 """
 
 import inspect
-import shutil
+import math
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
@@ -21,20 +21,25 @@ from typing import Annotated, Any, Literal, NamedTuple
 from pydantic import Field, create_model
 
 from pocketmagpie import colour
-from pocketmagpie.library import hash_of
-from pocketmagpie.pictures import PICTURE_NAME, check_picture, picture_hashes
-from pocketmagpie.state import State, UserError, refuse_links
+from pocketmagpie.library import digest
+from pocketmagpie.pictures import PICTURE_NAME, pictures
+from pocketmagpie.state import Seconds, State, UserError, replace_file
 
 Colour = Annotated[str, Field(pattern="^(black|white|#[0-9a-fA-F]{6})$")]
+Fraction = Annotated[float, Field(ge=0, le=1)]
+FLOAT_NOISE = 1e-9
+FINE_TIME_BASE = "settb=AVTB"
 
 
 class Canvas(NamedTuple):
-    width: int  # Of the video, in pixels.
+    width: int
     height: int
     fps: float
-    start: float  # When the effect starts and ends, in seconds of the reel.
-    end: float
-    cache: Path  # For files that it makes, named by a hash of everything in them.
+    start: Seconds
+    end: Seconds
+    cache: Path
+    shot_first_frame: int
+    shot_frames: int
 
 
 class Effect(NamedTuple):
@@ -75,26 +80,41 @@ def find(name: str) -> Effect:
     return EFFECTS[name]
 
 
+def picture_of(name: str, settings: dict[str, Any]) -> str | None:
+    if "picture" not in find(name).settings.model_fields:
+        return None
+    return str(settings["picture"])
+
+
 def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:
     """The settings with the defaults filled in. Raises `ValidationError`."""
-    found = find(name).settings.model_validate(settings)
-    if picture := getattr(found, "picture", None):
-        check_picture(picture)
-    return found.model_dump(mode="json")
+    found = find(name).settings.model_validate(settings).model_dump(mode="json")
+    if picture := picture_of(name, found):
+        pictures.check(picture)
+    return found
 
 
 def used_hashes(uses: list[Use]) -> dict[str, str]:
-    names = {
-        use.settings["picture"]
-        for use in uses
-        if "picture" in find(use.effect).settings.model_fields
-    }
-    return picture_hashes(names)
+    named = (picture_of(use.effect, use.settings) for use in uses)
+    return pictures.hashes({name for name in named if name})
 
 
 def filters(use: Use, on: Canvas) -> str:
     found = find(use.effect)
     return found.make(on, **dict(found.settings.model_validate(use.settings)))
+
+
+def _frame_at(seconds: Seconds, fps: float) -> int:
+    return math.ceil(seconds * fps - 0.5 - FLOAT_NOISE)
+
+
+def covered_frames(on: Canvas) -> range:
+    return range(_frame_at(on.start, on.fps), _frame_at(on.end, on.fps))
+
+
+def _enabled_on(frames: range, fps: float) -> str:
+    first, stop = ((edge - 0.5) / fps for edge in (frames.start, frames.stop))
+    return f"enable='gte(t,{first:.6f})*lt(t,{stop:.6f})'"
 
 
 @effect
@@ -105,26 +125,50 @@ def fade(
 ) -> str:
     """Fade in from a colour, or out to it."""
     frame = 1 / on.fps
-    # The last frame before the end of a fade out shows only the colour.
-    length = max(on.end - on.start - (frame if way == "out" else 0), frame)
+    colour_only_on_last_frame = frame if way == "out" else 0
+    length = max(on.end - on.start - colour_only_on_last_frame, frame)
     return (
         f"fade=t={way}:st={on.start:.6f}:d={length:.6f}"
         f":color={colour.replace('#', '0x')}"
-        f":enable='gte(t,{on.start - frame / 2:.6f})*lt(t,{on.end - frame / 2:.6f})'"
+        f":{_enabled_on(covered_frames(on), on.fps)}"
     )
 
 
-Fraction = Annotated[float, Field(ge=0, le=1)]
+FINE_TIME_BASE = "settb=AVTB"
 
 
-def _picture_in_cache(name: str, cache: Path) -> Path:
-    source = check_picture(name)
-    target = cache / f"{hash_of(source).removeprefix('b2:')}{source.suffix.lower()}"
+def _cached_copy(name: str, cache: Path) -> Path:
+    content = pictures.check(name).read_bytes()
+    target = cache / f"{digest(content)}.png"
     if not target.exists():
-        refuse_links(target)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
+        replace_file(target, content)
     return target
+
+
+def _shown_frames(on: Canvas) -> range:
+    covered = covered_frames(on)
+    first = max(covered.start, on.shot_first_frame)
+    stop = min(covered.stop, on.shot_first_frame + on.shot_frames)
+    return range(first, max(first, stop))
+
+
+def _turned(rotation: float) -> str:
+    turn = f"{rotation:.6f}*PI/180"
+    return (
+        f",rotate=a={turn}:c=none:ow=rotw({turn}):oh=roth({turn})" if rotation else ""
+    )
+
+
+def _faded(on: Canvas, fade_in: float, fade_out: float) -> str:
+    covered = covered_frames(on)
+    fades = ""
+    if fade_in:
+        first = covered.start / on.fps
+        fades += f",fade=t=in:st={first:.6f}:d={fade_in:.6f}:alpha=1"
+    if fade_out:
+        last = covered[-1] / on.fps
+        fades += f",fade=t=out:st={last - fade_out:.6f}:d={fade_out:.6f}:alpha=1"
+    return fades
 
 
 @effect
@@ -146,29 +190,21 @@ def overlay(
     ] = 0,
 ) -> str:
     """Put a picture from `pmag pictures` over the video, in its own shape and colours."""
-    path = colour.quote(_picture_in_cache(picture, on.cache))
-    frames = round((on.end - on.start) * on.fps) + 2
-    half = 0.5 / on.fps
-    turn = f"{rotation:.6f}*PI/180"
-    spin = (
-        f",rotate=a={turn}:c=none:ow=rotw({turn}):oh=roth({turn})" if rotation else ""
-    )
-    fades = ""
-    if fade_in:
-        fades += f",fade=t=in:st={on.start:.6f}:d={fade_in:.6f}:alpha=1"
-    if fade_out:
-        fades += f",fade=t=out:st={on.end - fade_out:.6f}:d={fade_out:.6f}:alpha=1"
-    see = f",colorchannelmixer=aa={opacity:.6f}" if opacity < 1 else ""
-    # Half a frame early, so that rounding never shows the picture one frame late.
-    first = on.start - half
-    # A still has the time base 1/25, which rounds the times of the frames.
+    path = colour.quote(_cached_copy(picture, on.cache))
+    shown = _shown_frames(on)
+    if not shown:
+        return "null"
+    just_before_each_frame = 0.01 / on.fps
+    translucent = f",colorchannelmixer=aa={opacity:.6f}" if opacity < 1 else ""
     source = (
-        f"movie={path},scale={max(1, round(on.width * width))}:-1,format=gbrap{spin}"
-        f",loop=loop={frames}:size=1,settb=AVTB,setpts=(N/{on.fps}+{first:.6f})/TB"
-        f"{fades}{see}[picture]"
+        f"movie={path}:f=png_pipe,scale={max(1, round(on.width * width))}:-1"
+        f",format=gbrap{_turned(rotation)},loop=loop={len(shown) - 1}:size=1"
+        f",{FINE_TIME_BASE},setpts=(N+{shown.start})/{on.fps}/TB"
+        f"{_faded(on, fade_in, fade_out)}{translucent}"
+        f",setpts=PTS-{just_before_each_frame:.9f}/TB[picture]"
     )
     place = (
         f"overlay=x='main_w*{x:.6f}-overlay_w/2':y='main_h*{y:.6f}-overlay_h/2'"
-        f":format=gbrp:enable='gte(t,{first:.6f})*lt(t,{on.end - half:.6f})'"
+        ":format=gbrp:eof_action=pass:repeatlast=0"
     )
     return f"null[shot];{source};[shot][picture]{place}"

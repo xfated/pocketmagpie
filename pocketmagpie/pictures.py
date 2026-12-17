@@ -2,13 +2,13 @@ import json
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from pocketmagpie.library import Library
-from pocketmagpie.state import UserError, tilde
-from pocketmagpie.tools import ToolError, run_tool
+from pocketmagpie.library import Library, name_rule
+from pocketmagpie.state import UserError, refuse_links, tilde
+from pocketmagpie.tools import STILL_FORMATS, ToolError, run_tool
 
-PICTURE_NAME = r"^[a-z0-9_-]{1,40}$"
+PICTURE_NAME = name_rule("a-z0-9_-")
 PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
-STILL_CODECS = {"png", "mjpeg", "webp"}
+STORED_SUFFIX = ".png"
 MOST_PICTURE_BYTES = 50 * 1024 * 1024
 MOST_PICTURE_EDGE = 8192
 
@@ -18,45 +18,62 @@ class Size(NamedTuple):
     height: int
 
 
+class Probed(NamedTuple):
+    format_name: str
+    size: Size
+
+
 def read_picture(path: Path) -> Size:
-    unreadable = UserError(f"{path.name} can't be read as a picture")
     try:
-        found = _probe(path, "stream=codec_name,width,height")
-        if found["codec_name"] not in STILL_CODECS:
-            raise UserError(f"{path.name} is not a still PNG, JPEG or WebP picture")
-        size = Size(int(found["width"]), int(found["height"]))
-        if max(size) > MOST_PICTURE_EDGE:
-            raise UserError(
-                f"{path.name} is too large (over {MOST_PICTURE_EDGE} pixels wide or "
-                "high) for a picture"
-            )
-        if (
-            int(
-                _probe(path, "stream=nb_read_frames", "-count_frames")["nb_read_frames"]
-            )
-            != 1
-        ):
-            raise UserError(f"{path.name} is animated. Fix: use a single picture")
+        probed = _probe(path)
     except (ToolError, KeyError, ValueError, IndexError):
-        raise unreadable from None
-    return size
+        probed = None
+    if probed is None or probed.format_name not in STILL_FORMATS.split(","):
+        raise UserError(
+            f"{path.name} can't be read as one still picture. "
+            "Fix: use a PNG, JPEG or WebP file"
+        )
+    if max(probed.size) > MOST_PICTURE_EDGE:
+        raise UserError(
+            f"{path.name} is too large (over {MOST_PICTURE_EDGE} pixels wide or "
+            "high) for a picture"
+        )
+    return probed.size
 
 
-def _probe(path: Path, entries: str, *more: str) -> dict[str, Any]:
+def _probe(path: Path) -> Probed:
     text = run_tool(
         "ffprobe",
-        *more,
         "-select_streams",
         "v",
         "-show_entries",
-        entries,
+        "stream=width,height:format=format_name",
         "-of",
         "json",
         path,
-        stills=True,
+        allow_stills=True,
     )
-    [stream] = json.loads(text)["streams"]
-    return dict(stream)
+    found = json.loads(text)
+    [stream] = found["streams"]
+    size = Size(int(stream["width"]), int(stream["height"]))
+    return Probed(found["format"]["format_name"], size)
+
+
+def store_as_png(source: Path, target: Path) -> None:
+    refuse_links(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    run_tool(
+        "ffmpeg",
+        "-i",
+        source,
+        "-frames:v",
+        "1",
+        "-vf",
+        "format=rgba",
+        output=target,
+        folder=target.parent,
+        allow_stills=True,
+    )
 
 
 pictures = Library(
@@ -66,7 +83,9 @@ pictures = Library(
     most_bytes=MOST_PICTURE_BYTES,
     name_rule=PICTURE_NAME,
     name_help="letters, digits, _ or -",
-    read=read_picture,
+    read_facts=read_picture,
+    store=store_as_png,
+    stored_suffix=STORED_SUFFIX,
 )
 
 
@@ -75,15 +94,3 @@ def list_pictures() -> list[dict[str, Any]]:
         {"name": name, "file": tilde(path), "width": size.width, "height": size.height}
         for name, path, size in pictures.entries()
     ]
-
-
-def add_picture(source: Path, name: str | None) -> Path:
-    return pictures.add(source, name)
-
-
-def check_picture(name: str) -> Path:
-    return pictures.check(name)
-
-
-def picture_hashes(names: set[str]) -> dict[str, str]:
-    return pictures.hashes(names)

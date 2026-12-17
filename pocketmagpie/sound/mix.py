@@ -6,9 +6,10 @@ from typing import NamedTuple
 import numpy as np
 
 from pocketmagpie.assemble import Clip, Revision, begin
+from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, original
 from pocketmagpie.sound import Decibels, Placed
-from pocketmagpie.sound.library import check_sound, read_sound, sound_hash
+from pocketmagpie.sound.library import read_sound, sounds
 from pocketmagpie.state import Folder, Seconds, file_hash
 from pocketmagpie.tools import run_tool
 
@@ -98,7 +99,7 @@ def clip_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
 def effect_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     found = [Voices([])]
     for number, use in enumerate(cut.sounds, 1):
-        path = check_sound(use.sound)
+        path = sounds.check(use.sound)
         whole = read_sound(path)
         played = min(whole, use.length or whole)
         if use.at >= reel.length:
@@ -110,7 +111,7 @@ def effect_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
             warnings.append(
                 f"Sound {number}, {use.sound} is cut short at {reel.length:.2f} s."
             )
-        voice = Voice(["-i", path], effect_voice(use, played), sound_hash(path))
+        voice = Voice(["-i", path], effect_voice(use, played), hash_of(path))
         found.append(Voices([voice]))
     return join(*found)
 

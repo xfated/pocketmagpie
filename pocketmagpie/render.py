@@ -246,7 +246,9 @@ def _render(
         under = [
             effects.filters(
                 use,
-                effects.Canvas(width, height, style.fps, use.from_, use.to, cache),
+                effects.Canvas(
+                    width, height, style.fps, use.from_, use.to, cache, done, frames
+                ),
             )
             for use in cut.effects
             if use.from_ < end - half and use.to > first + half
