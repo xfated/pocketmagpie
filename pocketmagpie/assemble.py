@@ -25,6 +25,7 @@ from pocketmagpie.proxies import clips
 from pocketmagpie.scan import Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
 from pocketmagpie.sound import Decibels, Placed
+from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
 from pocketmagpie.timing import Speed
 from pocketmagpie.transitions import Then
@@ -53,6 +54,7 @@ class Clip(State):
     grade: Grade = Field(default_factory=Grade)
     gamma: Gamma | None = None
     sound: Decibels | None = None
+    clean: Decibels | None = None
     then: Then = Field(default_factory=Then)
 
     @property
@@ -91,6 +93,7 @@ class Revision(Head):
     clips: list[Clip]
     effects: list[Use] = Field(default_factory=list)
     sounds: list[Placed] = Field(default_factory=list)
+    mix: Mix = Field(default_factory=Mix)
 
     def fingerprinted(self) -> dict[str, Any]:
         """What the fingerprint of a cut is made of. A revision without sound or
@@ -98,6 +101,8 @@ class Revision(Head):
         found = self.model_dump()
         if not found["sounds"]:
             del found["sounds"]
+        if self.mix == Mix():
+            del found["mix"]
         if self.settings.grade.is_neutral:
             del found["settings"]["grade"]
         for clip, shown in zip(self.clips, found["clips"], strict=True):
@@ -105,6 +110,8 @@ class Revision(Head):
                 del shown["grade"]
             if shown["sound"] is None:
                 del shown["sound"]
+            if shown["clean"] is None:
+                del shown["clean"]
             if shown["then"] == Then().model_dump():
                 del shown["then"]
         return found
@@ -204,6 +211,7 @@ def add_revision(
     current: bool = True,
     effects: list[Use] | None = None,
     sounds: list[Placed] | None = None,
+    mix: Mix | None = None,
 ) -> Revision:
     settings = project_settings(folder)
     clips = [clip.model_copy(update={"slot": n}) for n, clip in enumerate(clips, 1)]
@@ -220,8 +228,10 @@ def add_revision(
         effects = old.effects if old else []
     if sounds is None:
         sounds = old.sounds if old else []
-    same = (old.clips, old.settings, old.effects, old.sounds) if old else None
-    if old and same == (clips, settings, effects, sounds):
+    if mix is None:
+        mix = old.mix if old else Mix()
+    same = (old.clips, old.settings, old.effects, old.sounds, old.mix) if old else None
+    if old and same == (clips, settings, effects, sounds, mix):
         return old
     alternative = old.alternative if old else alternative
     new = Revision(
@@ -234,6 +244,7 @@ def add_revision(
         clips=clips,
         effects=effects,
         sounds=sounds,
+        mix=mix,
     )
     note_edit(folder, new, command)
     new.save(revision_path(folder, new))

@@ -12,6 +12,7 @@ from pocketmagpie import edit, render
 from pocketmagpie.analyse import Scores, Shot, Shots, load_shots
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
+from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_step
@@ -133,7 +134,7 @@ def test_a_sound_is_cut_at_the_end_of_the_reel_and_left_out_after_it(home, tmp_p
     library.sounds.add(path, "long")
     warnings = []
     uses = [Placed(sound="long", at=at) for at in (1, 2.5, 3)]
-    reel = mix.Reel(None, tmp_path, {}, [], 3)
+    reel = mix.Reel(None, tmp_path, {}, [], 3, 30)
     voices = mix.effect_voices(SimpleNamespace(sounds=uses), reel, warnings)
     assert len(voices.each) == 2
     assert [text.removesuffix(".") for text in warnings] == [
@@ -309,3 +310,175 @@ def test_a_draft_of_a_cut_without_sound_has_the_name_it_had_before(folder, monke
     sources = [song_hash, *(path.name for path in made)]
     old = fingerprint([*sources, *map(str, options), song.start])
     assert drafted.stem.endswith(old.removeprefix("b2:")[:8])
+
+
+SONG_HERTZ = 220
+
+
+def sine_song(folder, amplitude=0.5):
+    song = folder.state / "project/audio/song.flac"
+    source = f"sine=f={SONG_HERTZ}:d=3,volume={amplitude}"
+    ffmpeg("-y", "-f", "lavfi", "-i", source, "-ac", "2", "-ar", 44100, song)
+
+
+def song_level(video: str, start: float, end: float) -> float:
+    raw = run_tool(
+        "ffmpeg", "-i", Path(video), "-ac", "1", "-ar", str(RATE), "-f", "f32le"
+    )
+    heard = np.frombuffer(raw, np.float32)[int(start * RATE) : int(end * RATE)]
+    angle = 2 * np.pi * SONG_HERTZ * np.arange(len(heard)) / RATE
+    return float(2 * abs(np.sum(heard * np.exp(-1j * angle))) / len(heard))
+
+
+def song_over_clip(folder, monkeypatch, first_sounds=False, **mix):
+    build_two_shots(folder, monkeypatch)
+    sine_song(folder)
+    pmag("set", "song.fade_out=0")
+    clips = [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.5, "until": 1.1, "sound": 0},
+    ]
+    if first_sounds:
+        clips = [
+            {"clip": "c002", "in": 0.5, "until": 0.5, "sound": 0},
+            {"clip": "c001", "in": 1, "until": 1.1},
+        ]
+    pmag("build", json.dumps({"clips": clips, "mix": mix} if mix else {"clips": clips}))
+    return pmag("render", "--draft")["files"][0]
+
+
+DUCK = {"threshold": -30, "ratio": 20, "attack": 0.01, "release": 0.4}
+
+
+def test_the_song_is_ducked_only_while_a_shot_with_sound_plays(
+    folder, home, monkeypatch
+):
+    plain = song_over_clip(folder, monkeypatch)
+    assert song_level(plain, 0.7, 1.05) == pytest.approx(
+        song_level(plain, 0.05, 0.4), rel=0.1
+    )
+    ducked = song_over_clip(folder, monkeypatch, duck=DUCK)
+    assert song_level(ducked, 0.05, 0.4) == pytest.approx(
+        song_level(plain, 0.05, 0.4), rel=0.1
+    )
+    assert song_level(ducked, 0.8, 1.05) < 0.5 * song_level(ducked, 0.05, 0.4)
+
+
+def test_the_song_keeps_playing_after_the_last_shot_with_sound(
+    folder, home, monkeypatch
+):
+    plain = song_over_clip(folder, monkeypatch, first_sounds=True)
+    ducked = song_over_clip(folder, monkeypatch, first_sounds=True, duck=DUCK)
+    assert song_level(ducked, 0.8, 1.05) == pytest.approx(
+        song_level(plain, 0.8, 1.05), rel=0.1
+    )
+
+
+def test_the_song_and_its_key_reach_the_compressor_in_frames_of_one_size():
+    duck = mix.Duck(threshold=-30, ratio=20, attack=0.01, release=0.4)
+    song, clip = (
+        mix.Voice(["-i", "s"], ["anull"], "s"),
+        mix.Voice(["-i", "c"], ["anull"], "c"),
+    )
+    voices = mix.Voices([song, clip], duck, keys=(clip,))
+    graph = voices.filters(1.1, 1)[1]
+    size = f"asetnsamples=n={mix.DUCK_FRAME_SAMPLES}:p=0"
+    assert f"{size},asplit=2[key][heard]" in graph
+    assert f"[v1]{size}[song];[song][key]sidechaincompress=" in graph
+
+
+def test_the_song_level_keys_reach_their_level_at_their_time(folder, home, monkeypatch):
+    keys = [{"at": 0.4, "value": 0}, {"at": 0.6, "value": -20}]
+    keyed = song_over_clip(folder, monkeypatch, song_volume=keys)
+    before = song_level(keyed, 0.05, 0.35)
+    assert song_level(keyed, 0.7, 1.05) == pytest.approx(before / 10, rel=0.1)
+    assert song_level(keyed, 0.2, 0.3) == pytest.approx(before, rel=0.1)
+
+
+def test_a_mix_is_kept_by_a_later_command(folder, home, monkeypatch):
+    song_over_clip(folder, monkeypatch, duck=DUCK, song_volume=-6)
+    pmag("edit", "trim", 1, "--out", "-0.05")
+    shown = json.loads(CliRunner().invoke(app, ["build"]).stdout)
+    assert shown["mix"] == {"song_volume": -6, "duck": DUCK}
+    assert load_revision(folder).mix.song_volume == -6
+
+
+def test_the_status_shows_the_mix(folder, home, monkeypatch):
+    song_over_clip(folder, monkeypatch, duck=DUCK, song_volume=-6)
+    assert pmag("status")["sounds"] == [
+        "clip 2: 0 dB",
+        "song level: -6 dB",
+        "song ducked: threshold -30 dB, ratio 20",
+    ]
+
+
+def test_an_empty_mix_is_dropped_and_a_song_level_out_of_range_is_refused(
+    folder, home, monkeypatch
+):
+    song_over_clip(folder, monkeypatch, duck=DUCK, song_volume=-6)
+    pmag("build", json.dumps({"mix": {}}))
+    assert "mix" not in json.loads(CliRunner().invoke(app, ["build"]).stdout)
+    refused = CliRunner().invoke(
+        app, ["build", json.dumps({"mix": {"song_volume": 7}})]
+    )
+    assert "must be from -60 to 6" in refused.stderr
+
+
+def test_a_cut_without_mix_or_clean_has_the_fingerprint_it_had_before(
+    folder, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    found = load_revision(folder)
+    assert "mix" not in found.fingerprinted()
+    assert all("clean" not in clip for clip in found.fingerprinted()["clips"])
+    found.clips[0].clean = 12
+    assert found.fingerprinted()["clips"][0]["clean"] == 12
+
+
+def test_clean_takes_noise_out_of_the_sound_of_a_shot(tmp_path):
+    source = tmp_path / "noise.wav"
+    ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=3:c=white:a=0.004:r=44100", source)
+
+    def level(clean):
+        inputs, chain = mix.clip_voice(source, 44100, 0, 1, (0, 2), 0, clean)
+        raw = run_tool(
+            "ffmpeg",
+            *inputs,
+            *("-filter_complex", f"[0:a]{','.join(chain)}[out]"),
+            *("-map", "[out]", "-ac", "1", "-f", "f32le"),
+        )
+        return float(np.sqrt(np.mean(np.frombuffer(raw, np.float32)[44100:] ** 2)))
+
+    assert level(20) < level(None) / 5
+
+
+def test_clean_keeps_the_sound_at_its_time(tmp_path):
+    source = tmp_path / "beep.wav"
+    beep = "aevalsrc='if(between(t,0.5,0.6),sin(2*PI*1000*t),0)':s=44100:d=2"
+    ffmpeg("-f", "lavfi", "-i", beep, source)
+
+    def heard_at(clean):
+        inputs, chain = mix.clip_voice(source, 44100, 0, 1, (0, 1.5), 0, clean)
+        raw = run_tool(
+            "ffmpeg",
+            *inputs,
+            *("-filter_complex", f"[0:a]{','.join(chain)}[out]"),
+            *("-map", "[out]", "-ac", "1", "-f", "f32le"),
+        )
+        energy = np.frombuffer(raw, np.float32).astype(np.float64) ** 2
+        return np.sum(energy * np.arange(len(energy))) / np.sum(energy) / 44100
+
+    assert heard_at(12) == pytest.approx(heard_at(None), abs=0.002)
+
+
+def test_a_song_level_key_holds_the_level_until_its_time(tmp_path):
+    ffmpeg("-f", "lavfi", "-i", "sine=f=220:d=1:r=8000", tmp_path / "song.wav")
+    keys = [Key(at=0, value=0), Key(at=0.5, value=-60, ease="hold")]
+    chain = ",".join(mix._song_level(keys, 10))
+    raw = run_tool(
+        "ffmpeg",
+        *("-i", tmp_path / "song.wav", "-af", chain, "-ac", "1", "-f", "f32le"),
+    )
+    heard = np.frombuffer(raw, np.float32)
+    assert np.abs(heard[int(0.46 * 8000) : int(0.49 * 8000)]).max() > 0.1
+    assert np.abs(heard[int(0.52 * 8000) :]).max() < 0.01
