@@ -38,4 +38,4 @@ jobs:
         run: uv run --no-sync pre-commit run --all-files
       - name: Install ffmpeg and exiftool for the media tests
         run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg libimage-exiftool-perl
-      - run: uv run --no-sync pytest -q --durations=10
+      - run: uv run --no-sync pytest -q -n auto --durations=10
