@@ -19,7 +19,7 @@ NOW = datetime.now().astimezone()
 
 
 def test_every_move_is_allowed_or_refused():
-    """These are the moves in section 3.9 of the README."""
+    """These are the moves in section 3.9 of the spec."""
     allowed = {
         "APPROVAL": "pending>approved pending>declined pending>expired approved>used "
         "approved>declined",

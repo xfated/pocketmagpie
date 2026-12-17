@@ -1,7 +1,12 @@
 # Building PocketMagpie
 
-`README.md` is the spec. For each issue, read section 1 and the sections the issue names. To
-work on an issue, use the `pmag-task` skill.
+The spec lives in Linear, in the [PocketMagpie spec](https://linear.app/xfated/document/pocketmagpie-spec-4eeb8aaa265c)
+document and its numbered pages. For each issue, read section 1 and the
+sections the issue names. To work on an issue, use the `pmag-task` skill.
+
+- Never add a spec, design doc or plan to the repo, and never
+  open a PR that only changes the spec: edit the Linear page instead. `README.md` holds
+  setup only.
 
 - Never move, change or delete originals. Clean up only inside
   `.pocketmagpie/{proxies,cache,renders}` (section 1.2).
@@ -13,7 +18,7 @@ work on an issue, use the `pmag-task` skill.
 - Build tools, not styles: never hard-code a creative choice (section 1).
 - Claude never processes media: build that into the engine. Claude may look at sheets of
   frames, and what it saw is saved so that it looks once.
-- Where the README says **verify in M0**, **not verified** or **still open**, don't build on
+- Where the spec says **verify in M0**, **not verified** or **still open**, don't build on
   it until it is measured and recorded there.
 - After changing a command, run `pmag docs --for-editor`, update the affected editor skills
   and run the editor kit tests (once task 40 has added them).
