@@ -1,0 +1,117 @@
+import subprocess
+
+import pytest
+from typer.testing import CliRunner
+
+from pocketmagpie.cli import app
+from pocketmagpie.song import add_song, song_path
+from pocketmagpie.state import open_folder
+
+CUBE = "LUT_3D_SIZE 2\n" + "\n".join(
+    f"{r} {g} {b}" for b in (0, 1) for g in (0, 1) for r in (0, 1)
+)
+
+
+@pytest.fixture
+def outside(tmp_path):
+    place = tmp_path / "private"
+    place.mkdir()
+    (place / "photo.png").write_bytes(b"not a picture")
+    (place / "look.cube").write_text(CUBE)
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", place / "memo.wav"],
+        check=True,
+    )
+    return place
+
+
+@pytest.fixture
+def folder(tmp_path):
+    (tmp_path / "Trip").mkdir()
+    return open_folder(tmp_path / "Trip")
+
+
+def library_files(tmp_path):
+    return sorted((tmp_path / "home/.pocketmagpie").glob("*/*"))
+
+
+def pmag(*args):
+    return CliRunner().invoke(app, list(map(str, args)))
+
+
+@pytest.mark.parametrize(
+    ("command", "file", "ask"),
+    [
+        (["pictures", "add"], "photo.png", "pmag pictures add"),
+        (["sounds", "add"], "memo.wav", "pmag sounds add"),
+        (["luts", "add", "--kind", "look"], "look.cube", "pmag luts add"),
+    ],
+)
+def test_claude_can_not_add_a_picture_sound_or_lut(
+    command, file, ask, outside, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    before = library_files(tmp_path)
+    result = pmag(*command, outside / file)
+    assert result.exit_code == 1
+    assert "Only the user adds" in result.stderr
+    assert f"Fix: ask them to run {ask} <file> in their own terminal." in result.stderr
+    assert library_files(tmp_path) == before
+
+
+def test_the_user_can_still_add_them(outside, tmp_path):
+    assert (
+        "Only the user adds"
+        not in pmag("pictures", "add", outside / "photo.png").stderr
+    )
+    assert pmag("sounds", "add", outside / "memo.wav").exit_code == 0
+    assert pmag("luts", "add", outside / "look.cube", "--kind", "look").exit_code == 0
+    assert len(library_files(tmp_path)) == 2
+
+
+def test_claude_can_take_a_song_only_from_inside_the_open_folder(
+    folder, outside, monkeypatch
+):
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    result = pmag("song", outside / "memo.wav")
+    assert result.exit_code == 1
+    assert "inside the open folder" in result.stderr
+    assert not song_path(folder).exists()
+
+
+def test_claude_learns_nothing_about_paths_outside_the_open_folder(
+    folder, outside, monkeypatch
+):
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    (folder.root / "link.wav").symlink_to(outside / "memo.wav")
+    messages = {
+        pmag("song", path).stderr
+        for path in (
+            outside / "memo.wav",
+            outside / "missing.wav",
+            folder.root / "link.wav",
+            folder.root / "../private/missing.wav",
+        )
+    }
+    assert len(messages) == 1
+    assert "inside the open folder" in messages.pop()
+
+
+def test_a_link_inside_the_folder_to_a_file_outside_is_refused(
+    folder, outside, monkeypatch
+):
+    (folder.root / "memo.wav").symlink_to(outside / "memo.wav")
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    result = pmag("song", folder.root / "memo.wav")
+    assert result.exit_code == 1
+    assert "inside the open folder" in result.stderr
+    assert not song_path(folder).exists()
+
+
+def test_claude_can_copy_a_song_from_inside_the_open_folder(
+    folder, outside, monkeypatch
+):
+    (folder.root / "memo.wav").write_bytes((outside / "memo.wav").read_bytes())
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    add_song(folder, folder.root / "memo.wav")
+    assert song_path(folder).is_file()
