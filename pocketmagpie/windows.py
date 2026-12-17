@@ -24,7 +24,7 @@ def window_frames(length: Seconds, fps: float) -> int:
     return max(SHORTEST_WINDOW_FRAMES, round(length * fps))
 
 
-def split_window(then: Then, length: Seconds, fps: float) -> Joined:
+def _joined(then: Then, length: Seconds, fps: float) -> Joined:
     frames = window_frames(length, fps)
     if not needs_overlap(then.transition):
         return Joined(frames, cut_frame(frames))
@@ -53,7 +53,7 @@ def plan(
         then = clip.then
         if then.transition == CUT or then.length is None:
             continue
-        joined = split_window(then, then.length, fps)
+        joined = _joined(then, then.length, fps)
         label = f"Shot {clip.slot}: {then.transition} of {then.length:g} s"
         if counts[border] - used < joined.before or counts[border + 1] < joined.after:
             problems.append(

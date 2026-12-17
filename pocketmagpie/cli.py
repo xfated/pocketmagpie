@@ -1227,11 +1227,9 @@ def contact_sheet(
 
 @app.command("review-pack")
 def review_pack_(as_json: Json = False) -> None:
-    """Render the draft and give what judging it takes in one answer.
+    """Render the draft and give two sheets of stills, its edit and the open comments.
 
-    It has the revision, length, video, warnings, a sheet with a still of each shot, a
-    sheet with stills at the start, each transition, each effect and the end, the edit
-    with its beats, and the open comments. `pmag build` prints the edit in full.
+    The JSON cuts a long edit; `pmag build` prints it in full.
     """
     pack = make_review_pack(active_folder())
     if as_json:
@@ -1243,7 +1241,7 @@ def review_pack_(as_json: Json = False) -> None:
     typer.echo(pack.video)
     for warning in pack.warnings:
         typer.echo(warning)
-    typer.echo(f"{len(pack.open_comments)} open comments")
+    typer.echo(f"Open comments: {len(pack.open_comments)}")
 
 
 @app.command("request-tool")

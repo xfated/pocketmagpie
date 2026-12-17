@@ -198,7 +198,7 @@ Make one picture with a numbered thumbnail of each shot.
 
 ### pmag review-pack
 
-Render the draft and give what judging it takes in one answer. It has the revision, length, video, warnings, a sheet with a still of each shot, a sheet with stills at the start, each transition, each effect and the end, the edit with its beats, and the open comments. `pmag build` prints the edit in full.
+Render the draft and give two sheets of stills, its edit and the open comments. The JSON cuts a long edit; `pmag build` prints it in full.
 
 - `--json` (bool): Print a short JSON result.
 

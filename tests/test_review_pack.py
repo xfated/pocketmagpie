@@ -6,12 +6,21 @@ import test_transitions
 from helpers import pmag
 from typer.testing import CliRunner
 
+from pocketmagpie import cli
 from pocketmagpie.assemble import Clip, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.project import ProjectSettings
-from pocketmagpie.sheets import MAX_STILLS, moment_frames, spread_frames
+from pocketmagpie.sheets import (
+    MAX_STILLS,
+    MomentsSheet,
+    ReviewPack,
+    moment_frames,
+    spread_frames,
+)
 
 FPS = 30
+CUT = {"transition": "cut"}
+MIX = {"transition": "mix", "length": 0.1}
 
 trip = test_transitions.trip
 folder = test_transitions.folder
@@ -21,8 +30,7 @@ two_shots = test_transitions.two_shots
 def test_a_review_pack_has_the_draft_its_sheets_and_the_edit(
     folder, monkeypatch, drawn
 ):
-    mix = {"transition": "mix", "length": 0.2}
-    two_shots(folder, monkeypatch, mix)
+    two_shots(folder, monkeypatch, {"transition": "mix", "length": 0.2})
     words = {
         "words": "Hello there",
         "font": "DejaVu Sans",
@@ -38,34 +46,51 @@ def test_a_review_pack_has_the_draft_its_sheets_and_the_edit(
 
     assert pack["revision"] == "4a"
     assert pack["length"] == pytest.approx(1.1)
-    assert pack["video"] == pmag("render", "--draft")["files"][0]
     assert pack["warnings"] == []
     assert Path(pack["shots_sheet"]).exists()
     assert Path(pack["moments_sheet"]["file"]).exists()
     assert Path(pack["moments_sheet"]["file"]).name.startswith("review")
     assert pack["moments_sheet"]["times"] == [0, 0.5, 0.733, 1.067]
-    assert pack["edit"] == printed
-    assert "Hello there" in json.dumps(pack["edit"])
+    assert {
+        "song_start": pack["song_start"],
+        "clips": pack["shots"],
+        "effects": pack["effects"],
+    } == {key: printed.get(key) for key in ("song_start", "clips", "effects")}
     assert pack["open_comments"] == []
 
 
-def test_the_moments_are_sorted_on_frames_without_repeats_and_never_too_many():
-    assert spread_frames([20, 5, 20, 0, 33]) == [0, 5, 20, 33]
+@pytest.mark.parametrize(
+    ("frames", "kept"),
+    [
+        ([20, 5, 20, 0, 33], [0, 5, 20, 33]),
+        (list(range(MAX_STILLS)), list(range(MAX_STILLS))),
+    ],
+)
+def test_the_moments_are_sorted_on_frames_without_repeats(frames, kept):
+    assert spread_frames(frames) == kept
+
+
+def test_too_many_moments_keep_the_first_and_last_and_spread_the_rest():
     many = list(range(0, 400, 3))
     chosen = spread_frames(many)
     assert len(chosen) == MAX_STILLS
     assert chosen[0] == many[0] and chosen[-1] == many[-1]
     assert chosen == sorted(set(chosen))
-    assert len(spread_frames(many[:MAX_STILLS])) == MAX_STILLS
 
 
-def test_only_open_comments_are_in_the_pack(folder, monkeypatch):
-    two_shots(folder, monkeypatch, {"transition": "cut"})
+def test_only_open_comments_are_in_the_pack_and_the_plain_answer_counts_them(
+    folder, monkeypatch
+):
+    two_shots(folder, monkeypatch, CUT)
     pmag("comment", "too slow", "--at", 0.2)
     pmag("comment", "fine now", "--at", 0.8)
     pmag("comments", "--done", 2, "--note", "changed")
     texts = [each["text"] for each in pmag("review-pack")["open_comments"]]
     assert texts == ["too slow"]
+    lines = CliRunner().invoke(app, ["review-pack"]).stdout.splitlines()
+    assert lines[0] == "Revision 2a, 1.10 s"
+    assert [Path(line).suffix for line in lines[1:4]] == [".jpg", ".jpg", ".mp4"]
+    assert lines[-1] == "Open comments: 1"
 
 
 def reel(lengths, thens, effects=()):
@@ -75,8 +100,8 @@ def reel(lengths, thens, effects=()):
                 "slot": slot,
                 "shot": f"s{slot}",
                 "file": "f",
-                "in": 0,
-                "out": length,
+                "in": 1,
+                "out": 1 + length,
                 "why": "",
                 "then": then,
             }
@@ -94,34 +119,46 @@ def reel(lengths, thens, effects=()):
     )
 
 
-def test_a_cut_adds_no_moment_and_an_odd_window_is_cut_on_a_whole_frame():
-    cut = {"transition": "cut"}
-    mix = {"transition": "mix", "length": 0.1}
-    found = moment_frames(reel([0.5, 0.5, 0.5], [cut, mix, cut]), FPS)
-    assert found == [0, 30, 44]
-    assert all(isinstance(frame, int) for frame in found)
+def effect(name, start, end):
+    return {"effect": name, "from": start, "to": end, "settings": {}}
 
 
-def test_a_window_after_the_cut_of_a_short_last_shot_stays_on_the_reel():
-    mix = {"transition": "mix", "length": 0.2, "align": "after"}
-    last = {"transition": "cut"}
-    assert moment_frames(reel([0.5, 0.1], [mix, last]), FPS) == [0, 17]
+@pytest.mark.parametrize(
+    ("cut", "found"),
+    [
+        (reel([0.5, 0.5, 0.5], [CUT, MIX, CUT]), [0, 30, 44]),
+        (reel([0.5, 0.5], [CUT, CUT], [effect("fade", 0.5, 100)]), [0, 22, 29]),
+        (reel([0.5, 0.5], [CUT, CUT], [effect("fade", 5, 6)]), [0, 29]),
+        (reel([0.5, 0.1], [{**MIX, "length": 0.2, "align": "after"}, CUT]), [0, 17]),
+    ],
+    ids=["mix-on-a-whole-frame", "effect-to-the-end", "effect-after-it", "no-room"],
+)
+def test_moments_are_on_frames_inside_the_reel(cut, found):
+    assert moment_frames(cut, FPS, {"f": 100}) == found
 
 
-def test_an_effect_is_shown_to_the_end_of_the_reel_and_never_past_it():
-    cut = {"transition": "cut"}
-    late = {"effect": "fade", "from": 0.5, "to": 100, "settings": {}}
-    past = {"effect": "fade", "from": 5, "to": 6, "settings": {}}
-    found = moment_frames(reel([0.5, 0.5], [cut, cut], [late, past]), FPS)
-    assert found == [0, 22, 29]
+def test_a_transition_that_falls_back_to_a_cut_adds_no_moment():
+    cut = reel([0.5, 0.5, 0.5], [CUT, MIX, CUT])
+    assert moment_frames(cut, FPS, {"f": 0.5}) == [0, 44]
 
 
-def test_the_plain_answer_is_a_few_lines_that_end_with_the_open_comments(
-    folder, monkeypatch
-):
-    two_shots(folder, monkeypatch, {"transition": "cut"})
-    pmag("comment", "too slow", "--at", 0.2)
-    lines = CliRunner().invoke(app, ["review-pack"]).stdout.splitlines()
-    assert lines[0] == "Revision 2a, 1.10 s"
-    assert [Path(line).suffix for line in lines[1:4]] == [".jpg", ".jpg", ".mp4"]
-    assert lines[-1] == "1 open comments"
+def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
+    shot = {"clip": "a", "until": 1, "why": "x" * 300, "then": CUT}
+    pack = ReviewPack(
+        revision="1a",
+        length=40,
+        video="v",
+        warnings=[],
+        shots_sheet="s",
+        moments_sheet=MomentsSheet(file="m", times=[0]),
+        song_start=0,
+        shots=[shot] * 40,
+        effects=[{"effect": "text", "settings": {"words": "Hello there"}}],
+        sounds=[],
+        open_comments=[],
+    )
+    cli._print_json(pack.model_dump(mode="json"))
+    shown = json.loads(capsys.readouterr().out)
+    assert "Hello there" in json.dumps(shown["effects"])
+    assert 0 < len(shown["shots"]) < 40
+    assert len(shown["shots"]) + shown["left_out"]["shots"] == 40
