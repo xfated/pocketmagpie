@@ -200,12 +200,16 @@ def _segment(
 
 
 def expression(
-    keys: float | list[Key], fps: float, bounds: Keyed, variable: str = "t"
+    keys: float | list[Key],
+    fps: float,
+    bounds: Keyed,
+    variable: str = "t",
+    exact: bool = False,
 ) -> str:
     if not isinstance(keys, list):
         return f"{keys:.6f}"
-    times = [frame_at(key.at, fps) / fps for key in keys]
-    half_frame = 0.5 / fps
+    times = [key.at if exact else frame_at(key.at, fps) / fps for key in keys]
+    half_frame = 0 if exact else 0.5 / fps
     text = f"{keys[-1].value:.6f}"
     for number in range(len(keys) - 1, 0, -1):
         before, after = keys[number - 1], keys[number]

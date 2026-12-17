@@ -53,7 +53,13 @@ from pocketmagpie.song import (
     load_song,
     song_step,
 )
-from pocketmagpie.sound import LOUDEST_DECIBELS, QUIETEST_DECIBELS, Decibels, Placed
+from pocketmagpie.sound import (
+    LOUDEST_DECIBELS,
+    QUIETEST_DECIBELS,
+    Decibels,
+    Placed,
+)
+from pocketmagpie.sound.levels import Mix
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import Folder, Seconds, State, UserError, locked
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
@@ -120,6 +126,13 @@ class Part(State):
         strict=True,
         description="The level in dB of the shot's own sound. Left out: no sound.",
     )
+    clean: Decibels | None = Field(
+        default=None,
+        ge=1,
+        le=40,
+        strict=True,
+        description="The dB of noise taken out of the shot's own sound. Left out: none.",
+    )
     then: Given = Field(default_factory=Given)
     moves: list[Moving] = Field(default_factory=list)
 
@@ -156,6 +169,7 @@ class Plan(State):
     clips: list[Any] | None = Field(default=None, min_length=1)
     effects: list[Any] | None = None
     sounds: list[Any] | None = None
+    mix: dict[str, Any] | None = None
 
 
 class Built(State):
@@ -194,6 +208,7 @@ def show(folder: Folder) -> dict[str, Any]:
                     "grade": clip.grade,
                     "sound": clip.sound,
                     "moves": [_shown(use, began, fps) for use in clip.moves],
+                    "clean": clip.clean,
                 }
             )
         )
@@ -220,7 +235,11 @@ def show(folder: Folder) -> dict[str, Any]:
         for use in cut.sounds
     ]
     plan = Plan(
-        song_start=start, clips=given, effects=added or None, sounds=heard or None
+        song_start=start,
+        clips=given,
+        effects=added or None,
+        sounds=heard or None,
+        mix=cut.mix.model_dump(exclude_defaults=True, context=beats) or None,
     )
     return plan.model_dump(exclude_none=True)
 
@@ -267,6 +286,7 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
         end = length if not problems else LONGEST_TIME_SECONDS
         added = None if plan.effects is None else _effects(plan, end, beats, problems)
         placed = None if plan.sounds is None else _sounds(plan, beats, problems)
+        mixed = None if plan.mix is None else _mix(plan, beats, problems)
         if plan.clips is not None and not problems:
             problems += _unjoinable(folder, clips, cuts)
         if problems:
@@ -304,7 +324,7 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
 
         def work() -> tuple[Revision, list[Path]]:
             new = add_revision(
-                folder, old, "build", clips, effects=added, sounds=placed
+                folder, old, "build", clips, effects=added, sounds=placed, mix=mixed
             )
             head = step.stamps.parent / "edits/head.json"
             return new, [head, revision_path(folder, new)]
@@ -428,6 +448,14 @@ def _edges(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
                     "zoom in more there"
                 )
     return warnings
+
+
+def _mix(plan: Plan, beats: Beats, problems: list[str]) -> Mix | None:
+    try:
+        return Mix.model_validate(plan.mix, context=beats)
+    except ValidationError as error:
+        problems += _wrong(error, ["mix"])
+        return None
 
 
 def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
@@ -570,6 +598,7 @@ def _clips(
                         crops=part.crops,
                         grade=part.grade,
                         sound=part.sound,
+                        clean=part.clean,
                         then=then,
                         moves=moved,
                     )
@@ -628,6 +657,8 @@ def _part_problem(
                 "should sound when the speed changes is not measured yet. Fix: "
                 "leave out sound"
             )
+    if part.clean is not None and part.sound is None:
+        return f"{label}: clean needs sound. Fix: set sound, or leave out clean"
     if part.in_ != "follow":
         return None
     if before is None:
