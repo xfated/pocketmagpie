@@ -429,6 +429,35 @@ Examples:
 - `{"way": "in"}`
 - `{"way": "out", "colour": "white"}`
 
+### grain
+
+Film grain that changes every frame, the same size in a draft and a final.
+
+- `amount`: {"default": 0.4, "description": "0 is none, 1 is strongest.", "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
+- `size`: {"default": 0.003, "description": "One grain, as a part of the frame's height.", "maximum": 0.01, "minimum": 0.0005, "title": "Size", "type": "number"}
+- `colour`: {"default": false, "description": "Coloured grain, not grey.", "title": "Colour", "type": "boolean"}
+- `seed`: {"default": 0, "description": "The same seed, the same grain.", "minimum": 0, "title": "Seed", "type": "integer"}
+
+Examples:
+
+- `{"amount": 0.5}`
+- `{"amount": 0.8, "size": 0.005, "colour": true, "seed": 7}`
+
+### light_leak
+
+Add a soft glow of colour over the frame.
+
+- `colour`: {"default": "#ff9040", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `strength`: {"default": 0.8, "description": "0 is none, 1 is full.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `size`: {"default": 0.5, "description": "Reach of the glow, as a part of the frame's height.", "keyed": true, "maximum": 3, "minimum": 0.05, "title": "Size", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"colour": "#ff3000", "x": 0.1, "y": 0.2, "size": 0.8, "strength": 0.6}`
+
 ### overlay
 
 Put a picture from `pmag pictures` over the video, in its own shape and colours.
@@ -447,6 +476,19 @@ Examples:
 - `{"picture": "logo"}`
 - `{"picture": "logo", "x": 0.2, "opacity": 0.5}`
 - `{"picture": "logo", "width": 0.5, "rotation": 45}`
+
+### vignette
+
+Darken the frame towards its edges.
+
+- `amount`: {"default": 0.5, "description": "0 is none, 1 is darkest.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+
+Examples:
+
+- `{"amount": 0.6}`
+- `{"amount": 0.8, "x": 0.3, "y": 0.4}`
 
 ## Transitions
 
