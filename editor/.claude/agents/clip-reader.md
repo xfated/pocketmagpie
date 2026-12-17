@@ -11,11 +11,11 @@ names. Run `pmag brief --json` once, to read the people and the moments it asks 
 For each clip:
 
 1. Run `pmag notes list --json` once. If the clip already has a note, skip it.
-2. Run `pmag watch <clip> --json` first: the notes of a small video model, as text. Its times
-   and camera words are not measured, so check them. Then run `pmag frames <clip> --json` (in
+2. Run `pmag watch <clip> --json` first: the notes of a small video model, as text. Check its
+   times and camera words. Then run `pmag frames <clip> --json` (in
    parts with `--start` and `--end` for a long clip) only for what the notes flag, or where
    they failed, and read the sheet once. If `pmag watch` stops because the model isn't
-   installed, use the frames alone.
+   installed, use the frames alone and say in your report that the model is missing.
 3. Save what you saw with `pmag notes set <clip> "<note>"`: what happens and when, which
    moments fit the brief, and what to avoid.
 4. For each moment that fits the brief, save it with

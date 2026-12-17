@@ -21,8 +21,8 @@ those moments, not for everything.
    in seconds of the clip. Write the clip note from them. Look at frames only to check what
    they flag, or where they are unsure or `failed`. Its times and camera words are not
    measured yet: check them on frames before you use them. If `pmag watch` stops because the
-   model isn't installed, ask the user to run `pmag models fetch watch`, and go on with the
-   frame sheets below.
+   model isn't installed, tell the user to run `pmag models fetch watch`, and go on with
+   steps 3 to 7.
 3. `pmag contact-sheet --top 20` shows the best moments of every clip on one sheet. It is the
    cheapest look with pictures.
 4. For a clip with sound and without a note, `pmag sound-timeline <clip> --json` first. Its
@@ -81,9 +81,7 @@ command.
 ## What stills can't show
 
 - Shake and speed happen between stills. Judge them on a short part with many stills.
-- How the camera moves (pan, tilt, push in, jolt) and how the subject moves across the frame
-  is in text: `pmag motion <clip> --json`. Its limits are not measured yet, so check a move
-  on a close sheet.
+- Camera moves and the subject's path are in text: `pmag motion <clip> --json` (see build-edit).
 - In `pmag frames --json`, each second has `steadiness`, `sharpness`, `exposure`, `motion`,
   `light`, `black` and `white`. Low steadiness can come from things passing close to the
   camera, not from shake. Check on a close sheet before you drop a clip for it.

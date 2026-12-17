@@ -2008,7 +2008,9 @@ def fetch(
 
         beat_model()
         typer.echo("The model weights are ready.")
-    if what == "watch" or (what is None and eyes.pinned()):
+    if what is None and not eyes.runs_here():
+        typer.echo("Skipped the video model: it needs a Mac with Apple silicon.")
+    elif what == "watch" or (what is None and eyes.pinned()):
         eyes.fetch_model(config())
         typer.echo("The video model is ready.")
     elif what is None:
@@ -2052,11 +2054,12 @@ def watch_(
     if clip is None and not draft and (start or end is not None):
         raise typer.BadParameter("--start and --end need a clip or --draft")
     if draft:
-        found = watching.watch_draft(folder, start, end)
+        parts = watching.draft_parts(folder, start, end)
     elif clip is not None:
-        found = watching.watch_clip(folder, clip, start, end)
+        parts = watching.clip_parts(folder, clip, start, end)
     else:
-        found = watching.watch_top(folder, top)
+        parts = watching.top_parts(folder, top)
+    found = watching.watch_parts(folder, parts)
     if as_json:
         _print_json({"parts": [each.model_dump(mode="json") for each in found]})
         return

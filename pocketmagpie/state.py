@@ -498,6 +498,22 @@ def fingerprint(value: object) -> str:
     return "b2:" + hashlib.blake2b(data, digest_size=16).hexdigest()
 
 
+def short_fingerprint(value: object, length: int = 12) -> str:
+    return fingerprint(value).removeprefix("b2:")[:length]
+
+
+def clamp_range(
+    start: Seconds, end: Seconds | None, length: Seconds, nothing: str, name: str
+) -> tuple[Seconds, Seconds]:
+    end = length if end is None else min(end, length)
+    if start >= end:
+        raise UserError(
+            f"There is {nothing} from {start:g} to {end:g} s. {name} is "
+            f"{length:.2f} s long. Fix: change --start or --end."
+        )
+    return start, end
+
+
 def file_hash(path: Path) -> str:
     refuse_devices(path)
     with path.open("rb") as file:

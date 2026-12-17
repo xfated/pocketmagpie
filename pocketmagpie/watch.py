@@ -6,7 +6,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, get_args
 
-from pydantic import ConfigDict, Field, ValidationError
+from pydantic import ConfigDict, Field, ValidationError, field_validator
 
 from pocketmagpie import eyes
 from pocketmagpie.analyse import load_shots
@@ -22,12 +22,13 @@ from pocketmagpie.state import (
     State,
     UserError,
     WatchSettings,
-    fingerprint,
+    clamp_range,
     folder_settings,
+    short_fingerprint,
 )
 from pocketmagpie.tools import run_tool
 
-PROMPT_VERSION = 1
+PROMPT_VERSION = 2
 MAX_PARTS = 100
 MAX_AWKWARD = 5
 MAX_DEFECTS = 10
@@ -39,6 +40,8 @@ COPY_BITRATE_MBPS = 1
 COPY_TIMEOUT_BASE_SECONDS = 60
 COPY_TIMEOUT_SECONDS_PER_SECOND = 2
 TIME_TOLERANCE = 0.05
+RETRY_TEMPERATURE = 0.3
+RETRY_PROMPT = " Your last reply was not valid JSON. Reply with only the JSON object."
 CODE_FENCE = re.compile(r"```(?:json)?")
 
 DefectKind = Literal[
@@ -52,8 +55,9 @@ DefectKind = Literal[
 DEFECT_KINDS: tuple[DefectKind, ...] = get_args(DefectKind)
 
 NEVER_PLACES = (
-    "Describe only what can be seen and heard. Never name a place, a sign, a shop, a "
-    "street or any location, and never give coordinates."
+    "Describe only what can be seen and heard. Never name a place, city, country, "
+    "landmark, street, shop or sign, never read out any written text that says where "
+    "this is, and never give coordinates."
 )
 CLIP_PROMPT = (
     """You are watching {length:.1f} seconds of a video clip. Answer with one JSON object and nothing else, with exactly these keys:
@@ -76,79 +80,63 @@ All times are in seconds from the start of this video, between 0 and {length:.1f
 )
 
 
-class Lenient(State):
+class Reading(State):
     model_config = ConfigDict(extra="ignore")
 
 
-class RawAwkward(Lenient):
+class Awkward(Reading):
     at: Seconds
     why: str
 
 
-class RawNotes(Lenient):
+class ClipNotes(Reading):
     action_arc: str
     camera: str
     mood: str
     reveal_at: Seconds | None = None
-    best_in: Seconds
-    best_out: Seconds
-    awkward: list[RawAwkward] = Field(default_factory=list)
-
-
-class RawDefect(Lenient):
-    at: Seconds
-    kind: str
-    why: str
-
-
-class RawChecklist(Lenient):
-    defects: list[RawDefect] = Field(default_factory=list)
-    pacing: str
-
-
-class Awkward(State):
-    at: Seconds
-    why: str
-
-
-class ClipNotes(State):
-    action_arc: str
-    camera: str
-    mood: str
-    reveal_at: Seconds | None
     best_in: Seconds | None
     best_out: Seconds | None
-    awkward: list[Awkward]
+    awkward: list[Awkward] = Field(default_factory=list)
 
 
-class Defect(State):
+class Defect(Reading):
     at: Seconds
     kind: DefectKind
     why: str
 
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _known(cls, kind: object) -> object:
+        return kind if kind in DEFECT_KINDS else "other"
 
-class Checklist(State):
-    defects: list[Defect]
+
+class Checklist(Reading):
+    defects: list[Defect] = Field(default_factory=list)
     pacing: str
 
 
-def _unset(value: object) -> bool:
-    return value is None
+OMIT_NONE: Any = Field(default=None, exclude_if=lambda value: value is None)
 
 
-Omitted = Field(default=None, exclude_if=_unset)
-
-
-class Result(State):
-    clip: str | None = Omitted
-    draft: bool | None = Omitted
+class Watched(State):
     start: Seconds
     end: Seconds
     watched: bool
-    notes: ClipNotes | None = Omitted
-    checklist: Checklist | None = Omitted
-    failed: str | None = Omitted
+    failed: str | None = OMIT_NONE
     dropped: int = 0
+
+
+class ClipResult(Watched):
+    clip: str
+    notes: ClipNotes | None = OMIT_NONE
+
+
+class DraftResult(Watched):
+    draft: Literal[True] = True
+    checklist: Checklist | None = OMIT_NONE
+
+
+Result = ClipResult | DraftResult
 
 
 class Part(NamedTuple):
@@ -179,12 +167,8 @@ def pieces(
 def _window(
     file: File, start: Seconds, end: Seconds, settings: WatchSettings
 ) -> list[tuple[Seconds, Seconds]]:
-    return pieces(max(0, start), min(end, _duration(file)), settings.max_seconds)
-
-
-def _duration(file: File) -> Seconds:
     assert file.video
-    return file.video.duration
+    return pieces(max(0, start), min(end, file.video.duration), settings.max_seconds)
 
 
 def _clip_parts(
@@ -225,18 +209,6 @@ def top_parts(folder: Folder, top: int | None) -> list[Part]:
     return _checked_parts(parts)
 
 
-def _range(
-    start: Seconds, end: Seconds | None, length: Seconds, name: str
-) -> tuple[Seconds, Seconds]:
-    end = length if end is None else min(end, length)
-    if start >= end:
-        raise UserError(
-            f"There is nothing to watch from {start:g} to {end:g} s. {name} is "
-            f"{length:.2f} s long. Fix: change --start or --end."
-        )
-    return start, end
-
-
 def clip_parts(
     folder: Folder, clip: str, start: Seconds, end: Seconds | None
 ) -> list[Part]:
@@ -244,7 +216,7 @@ def clip_parts(
     if not file.video:
         raise UserError(f"{clip} is a photo. Fix: pick a video clip")
     settings = folder_settings(folder).watch
-    first, last = _range(start, end, _duration(file), clip)
+    first, last = clamp_range(start, end, file.video.duration, "nothing to watch", clip)
     windows = _window(file, first, last, settings)
     return _checked_parts(_clip_parts(folder, file, windows, settings))
 
@@ -252,7 +224,7 @@ def clip_parts(
 def draft_parts(folder: Folder, start: Seconds, end: Seconds | None) -> list[Part]:
     settings = folder_settings(folder).watch
     draft = newest_draft(folder)
-    first, last = _range(start, end, draft.length, "The draft")
+    first, last = clamp_range(start, end, draft.length, "nothing to watch", "The draft")
     size = fit(draft.size.width, draft.size.height, settings.long_edge)
     return _checked_parts(
         [
@@ -263,7 +235,7 @@ def draft_parts(folder: Folder, start: Seconds, end: Seconds | None) -> list[Par
 
 
 def _source(watcher: Watcher, settings: WatchSettings) -> str:
-    return fingerprint(
+    return short_fingerprint(
         [
             watcher.name,
             watcher.version,
@@ -273,7 +245,7 @@ def _source(watcher: Watcher, settings: WatchSettings) -> str:
             settings.long_edge,
             PROMPT_VERSION,
         ]
-    ).removeprefix("b2:")[:12]
+    )
 
 
 def _cache_path(folder: Folder, part: Part, source: str) -> Path:
@@ -330,56 +302,51 @@ def _inside(time: Seconds | None, part: Part) -> Seconds | None:
     return round(part.start + min(max(time, 0), part.length), 3)
 
 
-def _notes(raw: RawNotes, part: Part, cleaner: Cleaner) -> ClipNotes:
-    best_in, best_out = _inside(raw.best_in, part), _inside(raw.best_out, part)
+def _clean_notes(notes: ClipNotes, part: Part, cleaner: Cleaner) -> ClipNotes:
+    best_in, best_out = _inside(notes.best_in, part), _inside(notes.best_out, part)
     if best_in is None or best_out is None or best_in >= best_out:
         best_in = best_out = None
     awkward = []
-    for each in raw.awkward:
+    for each in notes.awkward:
         at = _inside(each.at, part)
         why = cleaner.text(each.why)
         if at is not None and why:
             awkward.append(Awkward(at=at, why=why))
     return ClipNotes(
-        action_arc=cleaner.text(raw.action_arc),
-        camera=cleaner.text(raw.camera),
-        mood=cleaner.text(raw.mood),
-        reveal_at=_inside(raw.reveal_at, part),
+        action_arc=cleaner.text(notes.action_arc),
+        camera=cleaner.text(notes.camera),
+        mood=cleaner.text(notes.mood),
+        reveal_at=_inside(notes.reveal_at, part),
         best_in=best_in,
         best_out=best_out,
         awkward=awkward[:MAX_AWKWARD],
     )
 
 
-def _kind(text: str) -> DefectKind:
-    return next((kind for kind in DEFECT_KINDS if kind == text), "other")
-
-
-def _checklist(raw: RawChecklist, part: Part, cleaner: Cleaner) -> Checklist:
+def _clean_checklist(found: Checklist, part: Part, cleaner: Cleaner) -> Checklist:
     defects = []
-    for each in raw.defects:
+    for each in found.defects:
         at = _inside(each.at, part)
         why = cleaner.text(each.why)
         if at is not None and why:
-            defects.append(Defect(at=at, kind=_kind(each.kind), why=why))
-    return Checklist(defects=defects[:MAX_DEFECTS], pacing=cleaner.text(raw.pacing))
+            defects.append(Defect(at=at, kind=each.kind, why=why))
+    return Checklist(defects=defects[:MAX_DEFECTS], pacing=cleaner.text(found.pacing))
 
 
 def read_reply(text: str, part: Part) -> Result:
     cleaner = Cleaner()
     found = _json_object(text)
-    if part.draft:
-        checklist = _checklist(RawChecklist.model_validate(found), part, cleaner)
-        return Result(
+    if part.clip is None:
+        checklist = _clean_checklist(Checklist.model_validate(found), part, cleaner)
+        return DraftResult(
             start=part.start,
             end=part.end,
             watched=True,
-            draft=True,
             checklist=checklist,
             dropped=cleaner.dropped,
         )
-    notes = _notes(RawNotes.model_validate(found), part, cleaner)
-    return Result(
+    notes = _clean_notes(ClipNotes.model_validate(found), part, cleaner)
+    return ClipResult(
         clip=part.clip,
         start=part.start,
         end=part.end,
@@ -397,13 +364,10 @@ def _failure(error: Exception) -> str:
 
 
 def _failed(part: Part, reason: str) -> Result:
-    return Result(
-        clip=part.clip,
-        draft=True if part.draft else None,
-        start=part.start,
-        end=part.end,
-        watched=True,
-        failed=reason,
+    if part.clip is None:
+        return DraftResult(start=part.start, end=part.end, watched=True, failed=reason)
+    return ClipResult(
+        clip=part.clip, start=part.start, end=part.end, watched=True, failed=reason
     )
 
 
@@ -414,37 +378,57 @@ def _read(part: Part, text: str) -> Result | str:
         return _failure(error)
 
 
+def _ask(
+    parts: dict[Path, Part], jobs: dict[Path, Job], watcher: Watcher, scratch: Path
+) -> dict[Path, Result | str]:
+    texts = watcher.watch(list(jobs.values()), scratch)
+    return {
+        path: _read(parts[path], text) for path, text in zip(jobs, texts, strict=True)
+    }
+
+
 def _watch_new(
     folder: Folder,
-    todo: list[Part],
+    todo: dict[Path, Part],
     watcher: Watcher,
     settings: WatchSettings,
-) -> list[Result]:
+) -> dict[Path, Result]:
     watcher.check_ready()
     work = folder.state / "cache/watch"
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work, prefix="work-") as made:
         scratch = Path(made)
-        jobs = [
-            Job(
+        jobs = {
+            path: Job(
                 _small_copy(folder, part, settings, scratch, number),
                 settings.fps,
                 _prompt(part),
                 DRAFT_MAX_TOKENS if part.draft else CLIP_MAX_TOKENS,
             )
-            for number, part in enumerate(todo)
-        ]
-        replies = dict(enumerate(map(_read, todo, watcher.watch(jobs, scratch))))
-        again = [n for n, reply in replies.items() if isinstance(reply, str)]
-        if again:
-            for n, text in zip(
-                again, watcher.watch([jobs[n] for n in again], scratch), strict=True
-            ):
-                replies[n] = _read(todo[n], text)
-    return [
-        reply if isinstance(reply, Result) else _failed(todo[n], reply)
-        for n, reply in sorted(replies.items())
-    ]
+            for number, (path, part) in enumerate(todo.items())
+        }
+        replies = _ask(todo, jobs, watcher, scratch)
+        retry = {
+            path: jobs[path]._replace(
+                prompt=jobs[path].prompt + RETRY_PROMPT, temperature=RETRY_TEMPERATURE
+            )
+            for path, reply in replies.items()
+            if isinstance(reply, str)
+        }
+        if retry:
+            replies |= _ask(todo, retry, watcher, scratch)
+    return {
+        path: reply if not isinstance(reply, str) else _failed(todo[path], reply)
+        for path, reply in replies.items()
+    }
+
+
+def _kept(part: Part, path: Path) -> Result:
+    if part.clip is None:
+        return DraftResult.load(path).model_copy(update={"watched": False})
+    return ClipResult.load(path).model_copy(
+        update={"clip": part.clip, "watched": False}
+    )
 
 
 def watch_parts(
@@ -454,58 +438,31 @@ def watch_parts(
     settings = folder_settings(folder).watch
     source = _source(watcher, settings)
     paths = [_cache_path(folder, part, source) for part in parts]
-    todo = [part for part, path in zip(parts, paths, strict=True) if not path.exists()]
-    fresh = iter(_watch_new(folder, todo, watcher, settings) if todo else [])
-    found = []
-    for part, path in zip(parts, paths, strict=True):
-        if path.exists():
-            result = Result.load(path).model_copy(
-                update={"clip": part.clip, "watched": False}
-            )
-        else:
-            result = next(fresh)
+    todo = {
+        path: part for path, part in zip(paths, parts, strict=True) if not path.exists()
+    }
+    fresh = _watch_new(folder, todo, watcher, settings) if todo else {}
+    for path, result in fresh.items():
+        if not result.failed:
             result.save(path)
-        found.append(result)
-    return found
-
-
-def watch_top(
-    folder: Folder, top: int | None, watcher: Watcher | None = None
-) -> list[Result]:
-    return watch_parts(folder, top_parts(folder, top), watcher)
-
-
-def watch_clip(
-    folder: Folder,
-    clip: str,
-    start: Seconds,
-    end: Seconds | None,
-    watcher: Watcher | None = None,
-) -> list[Result]:
-    return watch_parts(folder, clip_parts(folder, clip, start, end), watcher)
-
-
-def watch_draft(
-    folder: Folder,
-    start: Seconds,
-    end: Seconds | None,
-    watcher: Watcher | None = None,
-) -> list[Result]:
-    return watch_parts(folder, draft_parts(folder, start, end), watcher)
+    return [
+        fresh[path] if path in fresh else _kept(part, path)
+        for path, part in zip(paths, parts, strict=True)
+    ]
 
 
 def summary(result: Result) -> str:
-    what = result.clip or "draft"
+    what = result.clip if isinstance(result, ClipResult) else "draft"
     line = f"{what}  {result.start:.2f}-{result.end:.2f} s  "
     if result.failed:
         return line + f"failed: {result.failed}"
-    if result.notes:
+    if isinstance(result, ClipResult) and result.notes:
         notes = result.notes
         best = "no best part"
         if notes.best_in is not None and notes.best_out is not None:
             best = f"best {notes.best_in:.2f}-{notes.best_out:.2f} s"
         line += f"{best}, {len(notes.awkward)} awkward: {notes.action_arc}"
-    if result.checklist:
+    if isinstance(result, DraftResult) and result.checklist:
         line += f"{len(result.checklist.defects)} defects: {result.checklist.pacing}"
     if result.dropped:
         line += f" ({result.dropped} texts dropped)"

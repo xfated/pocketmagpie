@@ -29,6 +29,7 @@ from pocketmagpie.state import (
     State,
     Step,
     UserError,
+    clamp_range,
     folder_settings,
 )
 from pocketmagpie.tools import ToolError, run_tool
@@ -178,11 +179,11 @@ def measure(frames: Frames, fps: float, tracks: list[Track]) -> Scores:
     return Scores(**{k: round(float(np.clip(v, 0, 1)), 3) for k, v in scores.items()})
 
 
-def track_pairs(frames: Frames) -> list[Track]:
-    return [_track(a, b) for a, b in pairwise(frames)]
+def track(frames: Frames) -> list[Track]:
+    return [_track_pair(a, b) for a, b in pairwise(frames)]
 
 
-def _track(before: Frames, after: Frames) -> Track:
+def _track_pair(before: Frames, after: Frames) -> Track:
     points = cv2.goodFeaturesToTrack(before, 200, 0.01, 8)
     if points is None:
         return Track(np.zeros(2), 1.0)
@@ -238,7 +239,7 @@ def clip_features(folder: Folder, file: File) -> Features:
     try:
         seconds, steps = [], []
         for second, frames in enumerate(_seconds(proxy, file, step, fps)):
-            tracks = track_pairs(frames)
+            tracks = track(frames)
             seconds.append(measure(frames, fps, tracks))
             rates = _rates(tracks, fps, max(frames.shape[1:]))
             steps += second_steps(rates, second)
@@ -306,12 +307,7 @@ def clip_motion(
         raise UserError(f"{clip} is a photo. Fix: pick a video clip")
     features = clip_features(folder, file)
     length = min(file.video.duration, features.length)
-    end = length if end is None else min(end, length)
-    if start >= end:
-        raise UserError(
-            f"There is no motion from {start:g} to {end:g} s. {clip} is {length:.2f} s "
-            "long. Fix: change --start or --end."
-        )
+    start, end = clamp_range(start, end, length, "no motion", clip)
     return motion_report(
         clip,
         features.steps,

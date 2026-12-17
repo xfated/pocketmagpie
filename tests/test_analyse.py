@@ -32,7 +32,7 @@ def second(shift=lambda n: 0, blur=0, light=1.0, shape=(180, 320)):
 
 
 def measure(frames):
-    return analyse.measure(frames, 10, analyse.track_pairs(frames))
+    return analyse.measure(frames, 10, analyse.track(frames))
 
 
 def test_scores_tell_good_seconds_from_bad_ones():

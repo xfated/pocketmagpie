@@ -45,8 +45,7 @@ by `pmag models fetch watch`, at the revision and file hashes in `watch_models.j
 - CI fails on a package with a known vulnerability. It also runs weekly.
 - Tests fail on any deprecation warning.
 
-To update the video model's packages: set
-`exclude-newer` in the script's header to a date at least 7 days ago, run
+To update the video model's packages: set `exclude-newer` in the script's header to a date at least 7 days ago, run
 `uv lock --script pocketmagpie/engines/watch_mlx.py`, and commit the lock file. A security
 fix less than 7 days old follows step 3 below, with `exclude-newer-package` in the same
 header.

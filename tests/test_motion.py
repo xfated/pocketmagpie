@@ -58,7 +58,7 @@ def zoomed(factor):
 
 
 def moves_of(frames):
-    tracks = analyse.track_pairs(frames)
+    tracks = analyse.track(frames)
     rates = analyse._rates(tracks, 10, 320)
     return [step_move(step, SETTINGS) for step in second_steps(rates, 0)]
 
@@ -220,9 +220,7 @@ def test_the_motion_of_a_clip_is_measured_once_and_the_settings_decide_its_moves
     assert found["segments"][0]["start"] == 0
     assert found["segments"][-1]["end"] == pytest.approx(6, abs=0.1)
     assert found["subject"] is None or found["subject"] == "still"
-    monkeypatch.setattr(
-        analyse, "track_pairs", lambda *_: pytest.fail("measured again")
-    )
+    monkeypatch.setattr(analyse, "track", lambda *_: pytest.fail("measured again"))
     assert pmag("set-folder", "motion.pan=100", "motion.zoom=100").exit_code == 0
     assert pmag("set-folder", "motion.jolt=100").exit_code == 0
     still = json.loads(pmag("motion", "c001", "--json").stdout)

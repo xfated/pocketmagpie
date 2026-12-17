@@ -133,7 +133,7 @@ def boundaries_of(segments: Sequence[Segment]) -> list[Boundary]:
 def subject_move(
     seconds: Sequence[Sequence[Subject]], settings: MotionSettings
 ) -> SubjectMove | None:
-    boxes = [main_box(second) for second in seconds]
+    boxes = [_main_box(second) for second in seconds]
     present = [box for box in boxes if box]
     if not present or len(present) * 2 < len(boxes):
         return None
@@ -151,7 +151,7 @@ def subject_move(
     return "still"
 
 
-def main_box(subjects: Sequence[Subject]) -> Box | None:
+def _main_box(subjects: Sequence[Subject]) -> Box | None:
     for kind in ("person", "object"):
         found = [s.box for s in subjects if s.kind == kind]
         if found:

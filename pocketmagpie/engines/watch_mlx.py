@@ -36,7 +36,7 @@ def watch(request: Path, reply: Path) -> None:
             video=[job["video"]],
             fps=job["fps"],
             max_tokens=job["max_tokens"],
-            temperature=0.0,
+            temperature=job["temperature"],
         )
         texts.append(found.text)
     reply.write_text(json.dumps({"texts": texts}))

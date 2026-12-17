@@ -230,7 +230,16 @@ def run_program(
             _stop(process)
             raise
     if process.returncode:
-        raise UserError(f"The {what} {failure}: {log.read_text()[-400:].strip()}")
+        raise UserError(f"The {what} {failure}: {_without_folder(log, cwd)}")
+
+
+def _without_folder(log: Path, cwd: Path) -> str:
+    text = log.read_text()
+    for parent in cwd.parents:
+        if parent.name == ".pocketmagpie":
+            for root in {parent.parent, parent.parent.resolve()}:
+                text = text.replace(str(root), "<folder>")
+    return text[-400:].strip()
 
 
 def _below(root: int) -> dict[int, str]:

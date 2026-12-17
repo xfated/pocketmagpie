@@ -1,7 +1,9 @@
 import hashlib
 import json
 import os
+import platform
 import shutil
+import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -22,13 +24,12 @@ DEFAULT_MODEL = Path("~/.pocketmagpie/models/watch/qwen3-vl-4b-instruct-4bit")
 FETCH_COMMAND = "pmag models fetch watch"
 ENGINE = Path(__file__).parent / "engines/watch_mlx.py"
 MODEL_LIST = Path(__file__).parent / "engines/watch_models.json"
-ENGINE_VERSION = "1"
+ENGINE_VERSION = "2"
 SETUP_SECONDS = 1800
 LOAD_SECONDS = 300
 SECONDS_PER_JOB = 180
 OFFLINE = {
     "HF_HUB_OFFLINE": "1",
-    "HF_HUB_DISABLE_TELEMETRY": "1",
     "TRANSFORMERS_OFFLINE": "1",
     "HF_HUB_DISABLE_IMPLICIT_TOKEN": "1",
 }
@@ -39,6 +40,7 @@ class Job(NamedTuple):
     fps: float
     prompt: str
     max_tokens: int
+    temperature: float = 0
 
 
 class ModelList(State):
@@ -72,6 +74,10 @@ def _uv() -> str:
     if not found:
         raise UserError("uv is missing. Fix: brew install uv, or run: just setup")
     return found
+
+
+def runs_here() -> bool:
+    return sys.platform == "darwin" and platform.machine() == "arm64"
 
 
 def _environment(*, offline: bool) -> dict[str, str]:
@@ -110,6 +116,7 @@ class LocalWatcher:
                 "fps": job.fps,
                 "prompt": job.prompt,
                 "max_tokens": job.max_tokens,
+                "temperature": job.temperature,
             }
             for job in jobs
         ]
@@ -155,7 +162,11 @@ def pinned() -> bool:
     return listed.revision is not None and bool(listed.files)
 
 
-def fetch_model(settings: Config, run: Callable[..., None] = run_program) -> Path:
+def fetch_model(settings: Config, run: Callable[..., None] = run_program) -> None:
+    if not runs_here():
+        raise UserError(
+            "The video model runs only on a Mac with Apple silicon, so it isn't fetched here."
+        )
     listed = model_list()
     if not pinned():
         raise UserError(
@@ -176,7 +187,7 @@ def fetch_model(settings: Config, run: Callable[..., None] = run_program) -> Pat
         env = _environment(offline=False)
         common = {"env": env, "cwd": scratch, "online": True}
         run(
-            [uv, "sync", "--script", ENGINE],
+            [uv, "sync", "--script", "--locked", ENGINE],
             timeout=SETUP_SECONDS,
             what="video model setup",
             failure="could not be installed",
@@ -190,7 +201,6 @@ def fetch_model(settings: Config, run: Callable[..., None] = run_program) -> Pat
             **common,
         )
     check_files(folder, listed.files)
-    return folder
 
 
 def _sha256(path: Path) -> str:

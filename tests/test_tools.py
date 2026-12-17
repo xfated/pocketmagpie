@@ -221,6 +221,27 @@ def test_the_engine_is_stopped_when_it_fails_connects_or_takes_too_long(
     assert calls[0] > 0
 
 
+def test_a_failure_does_not_show_the_path_of_the_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "_below", lambda root: {})
+    monkeypatch.setattr(tools, "_remote", lambda root, exempt: [])
+    work = tmp_path / "Trip/.pocketmagpie/cache/watch/work-1"
+    work.mkdir(parents=True)
+    program = [script(tmp_path / "p", 'echo "no such file: $PWD/request.json"; exit 2')]
+    with pytest.raises(UserError) as caught:
+        run_program(
+            program,
+            env={},
+            cwd=work,
+            timeout=30,
+            what="video model",
+            failure="could not watch",
+        )
+    message = str(caught.value)
+    assert "<folder>/.pocketmagpie/cache/watch/work-1/request.json" in message
+    assert str(tmp_path.resolve()) not in message
+    assert str(tmp_path) not in message
+
+
 def test_a_stopped_program_is_named_in_the_message(tmp_path, monkeypatch):
     monkeypatch.setattr(tools, "LOOK_EVERY_SECONDS", 0.01)
     monkeypatch.setattr(tools, "_below", lambda root: {})

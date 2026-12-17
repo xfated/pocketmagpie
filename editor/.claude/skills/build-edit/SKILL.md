@@ -57,7 +57,7 @@ The values here are made up. Only the keys are fixed.
   `pan_right`, not into `pan_left`. A `static` shot can join any.
 - Avoid `jolt`, unless it is the beat. Windows are not moved to boundaries for you: change
   `in` with `pmag edit trim`.
-- The limits are not measured yet. Check a doubtful move with `pmag frames`.
+- Check a doubtful move with `pmag frames`.
 
 ## Speech and captions
 
