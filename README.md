@@ -148,6 +148,12 @@ folder, ready to post.
 The app is where you watch, decide and export. Claude and the commands do the editing; the
 app shows you what they did.
 
+### Pitches: choose an idea
+
+When you ask Claude for ideas, each one shows up here as a column: the idea, the shots with a
+still of each, and what it would need. Choose the one you like, or send one back with a few
+words on why. Claude sees your choice and your words in the chat.
+
 ### Review: watch the draft
 
 Play the draft, jump to any clip, and see the song's energy under the timeline. Each clip
