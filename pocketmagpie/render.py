@@ -440,8 +440,8 @@ def _prepared(
     look: Look,
     final: bool,
     speed: Speed,
+    span: tuple[int, int],
     gamma: colour.Gamma | None,
-    span: tuple[int, int] = (0, 0),
 ) -> tuple[str, list[int]]:
     width, height = size
     left, top, across, down = part
@@ -491,21 +491,36 @@ def _filters(
     look: Look,
     final: bool,
     speed: Speed,
+    span: tuple[int, int],
     gamma: colour.Gamma | None = None,
     before: int = 0,
     under: list[str] | None = None,
-    span: tuple[int, int] = (0, 0),
 ) -> list[str]:
     width, height = size
     filters, _ = _prepared(
-        folder, file, part, size, fps, look, final, speed, gamma, span
+        folder, file, part, size, fps, look, final, speed, span, gamma
     )
     if under:
         fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
         filters += f"{fill},{RGB},{_timed(before, under)},{OUT}"
     else:
         filters += f"{OUT},pad={width}:{height}:-1:-1,{HOLD_LAST}"
-    return ["-map", "0:V:0", "-an", "-vf", filters]
+    return ["-map", "0:V:0", "-an", *_filter_option(folder, filters)]
+
+
+# One argument can be 128 KiB at most on Linux, and a chain of keyed speed grows with the shot.
+LONGEST_INLINE_FILTERS = 60_000
+
+
+def _filter_option(folder: Folder, filters: str) -> list[str]:
+    if len(filters) <= LONGEST_INLINE_FILTERS:
+        return ["-vf", filters]
+    script = folder.state / "cache/filters" / f"{fingerprint(filters)[3:27]}.txt"
+    if not script.exists():
+        refuse_links(script)
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text(filters)
+    return ["-filter_script:v", str(script)]
 
 
 @dataclass
@@ -570,10 +585,10 @@ class Shoot:
                 self.cut.settings.look,
                 self.final,
                 clip.speed,
+                (skip, frames),
                 clip.gamma,
                 first,
                 under,
-                (skip, frames),
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
@@ -616,8 +631,8 @@ class Shoot:
                 self.cut.settings.look,
                 self.final,
                 each.speed,
-                each.gamma,
                 (offset, joined.frames),
+                each.gamma,
             )
             chains.append(f"[{number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]")
         under, versions = self._under(first, frames)

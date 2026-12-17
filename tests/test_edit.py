@@ -14,6 +14,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Tone
+from pocketmagpie.edit import Part
 from pocketmagpie.framing import Crop, Subject, main_subject
 from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
@@ -746,3 +747,37 @@ def test_build_refuses_what_keyed_speed_and_follow_cannot_do(folder):
         shot(start=8, until=3, speed=keys(2, 2))
     )
     assert "cut is" not in refused(shot(speed=keys(1, 0.6)), shot(speed=keys(0.4)))
+
+
+def test_a_plain_speed_above_the_keyed_limit_still_prints_but_a_key_is_bounded():
+    shot = {"clip": "c001", "in": 0, "until": 1}
+    assert Part.model_validate({**shot, "speed": 150}).speed == 150
+    with pytest.raises(ValueError, match="outside 0.01 to 100"):
+        Part.model_validate({**shot, "speed": [{"at": 0, "value": 150}]})
+    with pytest.raises(ValueError, match="greater than 0"):
+        Part.model_validate({**shot, "speed": 0})
+
+
+@pytest.mark.parametrize("last", [0.1013, 0.1371, 0.1555, 0.1777])
+def test_what_build_printed_after_a_keyed_shot_builds_again(folder, last):
+    footage = Library.load(folder.state / "library.json")
+    footage.files[1].video.fps = 300
+    footage.save(folder.state / "library.json")
+    ramp = [
+        {"at": 0, "value": 0.1011},
+        {"at": 3.3333333, "value": last, "ease": [0.3, 0.1, 0.7, 0.9]},
+    ]
+    plan = {
+        "clips": [
+            {"clip": "c002", "in": 0, "until": 3.3333333, "speed": ramp},
+            {
+                "clip": "c002",
+                "in": "follow",
+                "until": 4.1,
+                "speed": [{"at": 3.3333333, "value": 0.7}, {"at": 4.1, "value": 1}],
+            },
+        ]
+    }
+    built(folder, plan)
+    again = pmag("build", json.dumps({"clips": printed(folder)["clips"]}), "--json")
+    assert again.exit_code == 0, again.stderr

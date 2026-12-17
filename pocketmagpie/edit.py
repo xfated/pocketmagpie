@@ -93,8 +93,8 @@ class Part(State):
     )
     until: Time
     speed: Annotated[
-        Annotated[float, Field(strict=True)] | list[Key],
-        Keyed(SLOWEST_SPEED, FASTEST_SPEED),
+        Annotated[float, Field(strict=True, gt=0)] | list[Key],
+        Keyed(SLOWEST_SPEED, FASTEST_SPEED, plain_too=False),
     ] = 1
     why: str = ""
     crops: dict[str, Crop] = Field(default_factory=dict)
@@ -163,7 +163,8 @@ def show(folder: Folder) -> dict[str, Any]:
     for clip in cut.clips:
         if clip.file not in names:
             raise UserError(f"The file of clip {clip.slot} is gone. Fix: pmag assemble")
-        began, total = total, total + clip.length
+        began = round(round(total * fps) / fps, 6)
+        total += clip.length
         parts.append(
             Part.model_validate(
                 {
@@ -428,6 +429,7 @@ def _clips(
         length = cut - last
         then = _then(part.then, label, output, problems)
         file = files.get(part.clip)
+        follow = before[1] if before else 0.0
         unknown = [name for name in part.crops if name not in formats.formats]
         if not file or not file.video:
             names = ", ".join(map(str, files))
@@ -438,16 +440,13 @@ def _clips(
             pass
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
-        elif (problem := _speed_problem(part, label, last, cut)) or (
-            problem := _follow_problem(part, label, before)
-        ):
+        elif problem := _part_problem(part, label, last, cut, before):
             problems.append(problem)
         else:
-            start = before[1] if part.in_ == "follow" and before else part.in_
-            assert not isinstance(start, str)
+            start = part.in_ if isinstance(part.in_, float) else follow
             speed = timing.shifted(part.speed, -last)
             end = lengths[file.id]
-            out = timing.clip_end(start, speed, length)
+            out = round(start + timing.clip_time(speed, length), 6)
             limit = slowest(file.video, output)
             if timing.slowest(speed) < limit / TOLERANCE:
                 problems.append(
@@ -482,26 +481,26 @@ def _clips(
     return clips, cuts
 
 
-def _speed_problem(part: Part, label: str, start: Seconds, end: Seconds) -> str | None:
-    if not isinstance(part.speed, list):
-        return None
-    for number, key in enumerate(part.speed, 1):
-        if not start - 1e-6 <= key.at <= end + 1e-6:
-            return (
-                f"{label}: speed key {number} (at {key.at:g}) is outside the shot, "
-                f"{start:g} to {end:g}"
-            )
-    if part.sound is not None:
-        return (
-            f"{label}: sound is not allowed with keyed speed, because how it should "
-            "sound when the speed changes is not measured yet. Fix: leave out sound"
-        )
-    return None
-
-
-def _follow_problem(
-    part: Part, label: str, before: tuple[str, float] | None
+def _part_problem(
+    part: Part,
+    label: str,
+    start: Seconds,
+    end: Seconds,
+    before: tuple[str, float] | None,
 ) -> str | None:
+    if isinstance(part.speed, list):
+        for number, key in enumerate(part.speed, 1):
+            if not start - 1e-6 <= key.at <= end + 1e-6:
+                return (
+                    f"{label}: speed key {number} (at {key.at:g}) is outside the "
+                    f"shot, {start:g} to {end:g}"
+                )
+        if part.sound is not None:
+            return (
+                f"{label}: sound is not allowed with keyed speed, because how it "
+                "should sound when the speed changes is not measured yet. Fix: "
+                "leave out sound"
+            )
     if part.in_ != "follow":
         return None
     if before is None:

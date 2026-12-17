@@ -9,10 +9,6 @@ SIMPSON_INTERVALS = 32
 BISECTIONS = 60
 
 
-def is_keyed(speed: Speed) -> bool:
-    return isinstance(speed, list)
-
-
 def values(speed: Speed) -> list[float]:
     return [key.value for key in speed] if isinstance(speed, list) else [speed]
 
@@ -63,6 +59,8 @@ def clip_time(speed: Speed, shot_time: Seconds) -> Seconds:
 def reel_time(speed: Speed, clip_seconds: Seconds) -> Seconds:
     if not isinstance(speed, list):
         return clip_seconds / speed
+    if clip_seconds < 0:
+        return clip_seconds / speed[0].value
     low, high = 0.0, clip_seconds / slowest(speed)
     for _ in range(BISECTIONS):
         middle = (low + high) / 2
@@ -72,24 +70,12 @@ def reel_time(speed: Speed, clip_seconds: Seconds) -> Seconds:
     return (low + high) / 2
 
 
-def clip_end(start: Seconds, speed: Speed, length: Seconds) -> Seconds:
-    return round(start + clip_time(speed, length), 6)
-
-
 def shifted(speed: Speed, by: Seconds) -> Speed:
     if not isinstance(speed, list):
         return speed
     return [
         key.model_copy(update={"at": max(0.0, round(key.at + by, 6))}) for key in speed
     ]
-
-
-def spare_after(speed: Speed, length: Seconds, frames: int, fps: float) -> Seconds:
-    return frames * speed_at(speed, length) / fps
-
-
-def spare_before(speed: Speed, frames: int, fps: float) -> Seconds:
-    return frames * speed_at(speed, 0) / fps
 
 
 def _pieces(

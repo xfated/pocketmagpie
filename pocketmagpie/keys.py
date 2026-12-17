@@ -1,4 +1,5 @@
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Annotated, Any, Literal
@@ -65,6 +66,7 @@ def _check_keys(keys: list[Key], low: float, high: float) -> None:
 class Keyed:
     low: float
     high: float
+    plain_too: bool = True
 
     def __get_pydantic_core_schema__(
         self, source: Any, handler: GetCoreSchemaHandler
@@ -72,7 +74,7 @@ class Keyed:
         def check(value: float | list[Key]) -> float | list[Key]:
             if isinstance(value, list):
                 _check_keys(value, self.low, self.high)
-            elif not self.low <= value <= self.high:
+            elif self.plain_too and not self.low <= value <= self.high:
                 raise ValueError(f"must be from {self.low:g} to {self.high:g}")
             return value
 
@@ -132,20 +134,27 @@ def _bezier_ease(curve: list[float], progress: str) -> str:
     return f"(st(0,{progress});{'+'.join(steps)})"
 
 
+EASES: dict[str, tuple[Callable[[float], float], Callable[[str], str]]] = {
+    "linear": (lambda p: p, lambda p: p),
+    "cubic-in": (lambda p: p**3, lambda p: f"pow({p},3)"),
+    "cubic-out": (lambda p: 1 - (1 - p) ** 3, lambda p: f"(1-pow(1-{p},3))"),
+    "cubic-in-out": (
+        lambda p: 4 * p**3 if p < 0.5 else 1 - (2 - 2 * p) ** 3 / 2,
+        lambda p: f"if(lt({p},0.5),4*pow({p},3),1-pow(2-2*{p},3)/2)",
+    ),
+}
+
+
 def _eased(ease: Ease, progress: str) -> str:
     if isinstance(ease, list):
         return _bezier_ease(ease, progress)
-    match ease:
-        case "cubic-in":
-            return f"pow({progress},3)"
-        case "cubic-out":
-            return f"(1-pow(1-{progress},3))"
-        case "cubic-in-out":
-            return (
-                f"if(lt({progress},0.5),4*pow({progress},3),1-pow(2-2*{progress},3)/2)"
-            )
-        case _:
-            return progress
+    return EASES.get(ease, EASES["linear"])[1](progress)
+
+
+def _eased_value(ease: Ease, progress: float) -> float:
+    if isinstance(ease, list):
+        return _bezier_y(ease, progress)
+    return EASES.get(ease, EASES["linear"])[0](progress)
 
 
 def _segment(
@@ -178,22 +187,6 @@ def expression(
         moved = _segment(before, after, span, bounds, variable)
         text = f"if(lt({variable},{times[number] - half_frame:.6f}),{moved},{text})"
     return f"if(lt({variable},{times[0] - half_frame:.6f}),{keys[0].value:.6f},{text})"
-
-
-def _eased_value(ease: Ease, progress: float) -> float:
-    if isinstance(ease, list):
-        return _bezier_y(ease, progress)
-    match ease:
-        case "cubic-in":
-            return progress**3
-        case "cubic-out":
-            return 1 - (1 - progress) ** 3
-        case "cubic-in-out":
-            if progress < 0.5:
-                return 4 * progress**3
-            return 1 - (2 - 2 * progress) ** 3 / 2
-        case _:
-            return progress
 
 
 def value_at(keys: list[Key], at: Seconds) -> float:

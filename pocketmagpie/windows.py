@@ -73,9 +73,9 @@ def _missing_footage(
 ) -> str | None:
     if not needs_overlap(clip.then.transition):
         return None
-    spare = timing.spare_after(clip.speed, clip.length, joined.after, fps)
+    spare = joined.after * timing.speed_at(clip.speed, clip.length) / fps
     past_end = clip.out + spare - lengths[clip.file]
-    before_start = timing.spare_before(after.speed, joined.before, fps) - after.in_
+    before_start = joined.before * timing.speed_at(after.speed, 0) / fps - after.in_
     if past_end > SPARE_TOLERANCE_SECONDS:
         return (
             f"{past_end:.2f} s more of {clip.file} after shot {clip.slot}. Fix: use a "

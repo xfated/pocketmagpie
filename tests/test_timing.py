@@ -12,7 +12,6 @@ def test_a_plain_number_maps_time_as_it_always_did():
     assert timing.clip_time(2, 3) == 6
     assert timing.reel_time(2, 3) == 1.5
     assert timing.retime(2, 10, 30, 30) == "PTS/2"
-    assert timing.spare_after(0.5, 99, 3, 30) == pytest.approx(0.05)
 
 
 def test_clip_time_adds_up_the_speed_and_reel_time_undoes_it():
@@ -24,11 +23,8 @@ def test_clip_time_adds_up_the_speed_and_reel_time_undoes_it():
     assert timing.reel_time(ramp(1, 3), 8) == pytest.approx(3)
 
 
-def test_the_spare_footage_of_a_window_uses_the_speed_at_the_ends():
-    speed = ramp(1, 3)
-    assert timing.spare_after(speed, 1, 30, 30) == pytest.approx(3)
-    assert timing.spare_before(speed, 30, 30) == pytest.approx(1)
-    assert timing.slowest(speed) == 1
+def test_the_slowest_speed_of_keys_is_the_lowest_key():
+    assert timing.slowest(ramp(1, 3)) == 1
 
 
 def test_the_expression_is_a_balanced_tree_of_straight_pieces():
@@ -39,3 +35,9 @@ def test_the_expression_is_a_balanced_tree_of_straight_pieces():
         open_now += (letter == "(") - (letter == ")")
         deepest = max(deepest, open_now)
     assert deepest < 40
+
+
+def test_reel_time_of_a_negative_footage_time_undoes_clip_time():
+    speed = ramp(2, 4)
+    assert timing.clip_time(speed, timing.reel_time(speed, -1)) == pytest.approx(-1)
+    assert timing.reel_time(speed, -1) == pytest.approx(-0.5)
