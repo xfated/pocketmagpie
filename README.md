@@ -152,7 +152,7 @@ app shows you what they did.
 
 When you ask Claude for ideas, each one shows up here as a column: the idea, the shots with a
 still of each, and what it would need. Choose the one you like, or send one back with a few
-words on why. Claude sees your choice and your words in the chat.
+words on why. Claude sees your choice and your words the next time it looks.
 
 ### Review: watch the draft
 

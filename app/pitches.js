@@ -1,9 +1,13 @@
 import { $, ask, draw, el, named, shownFolder } from "./common.js";
 
+const typed = new Map();
+
 export async function refresh() {
   const found = await ask("/api/pitches");
   if (!found) return false;
+  const writing = document.activeElement?.dataset.pitch;
   draw($("ideas"), found, () => screen(found));
+  if (writing) $("ideas").querySelector(`input[data-pitch="${writing}"]`)?.focus();
   return true;
 }
 
@@ -25,7 +29,7 @@ const columns = (pitches) => el("div", { className: "columns" }, ...pitches.map(
 const BADGES = { open: "Open", chosen: "Chosen", sent_back: "Sent back" };
 
 function column(pitch) {
-  const { id, title, idea, shape, length, formats, song, look, mixes, storyboard, state } = pitch;
+  const { id, title, idea, shape, length, formats, song, look, mixes, storyboard, state, answer } = pitch;
   const line = [shape, `${length} s`, formats.map(named).join(", ")].join(" · ");
   return el(
     "section",
@@ -34,7 +38,7 @@ function column(pitch) {
       "div",
       { className: "heading" },
       el("h2", {}, `Pitch ${id}: ${title}`),
-      el("span", { className: `who ${state === "chosen" ? "final" : ""}` }, BADGES[state]),
+      el("span", { className: state === "chosen" ? "who final" : "who" }, BADGES[state]),
     ),
     el("p", {}, idea),
     el("p", { className: "quiet" }, line),
@@ -43,16 +47,13 @@ function column(pitch) {
     mixes.length && el("p", { className: "quiet" }, `Mixes pitches ${join(mixes)}`),
     el("ol", { className: "shots" }, ...storyboard.map(shot)),
     ...notes(pitch),
-    pitch.answer && el("p", { className: "quiet" }, `Your words: ${pitch.answer}`),
-    state === "chosen" && el("p", { className: "quiet" }, "Chosen. Claude sees it in the chat."),
+    answer && el("p", { className: "quiet" }, `Your words: ${answer}`),
     buttons(pitch),
   );
 }
 
-function join(numbers) {
-  const last = numbers.at(-1);
-  return numbers.length === 1 ? `${last}` : `${numbers.slice(0, -1).join(", ")} and ${last}`;
-}
+const join = (numbers) =>
+  numbers.length < 2 ? `${numbers}` : `${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`;
 
 function shot({ file, at, clip, start, end, see, why, text, tools }) {
   return el(
@@ -87,29 +88,36 @@ function notes({ needs, left_out, unsure }) {
 }
 
 function buttons({ id, state }) {
-  const choose = async () => {
-    if (await ask("/api/pitch/choose", { folder: shownFolder(), id })) refresh();
+  const act = async (path, more) => {
+    if (!(await ask(path, { folder: shownFolder(), id, ...more }))) return;
+    typed.delete(id);
+    refresh();
   };
   const words = el("input", {
     ariaLabel: "Your words (optional)",
     placeholder: "Your words (optional)",
     maxLength: 600,
     autocomplete: "off",
+    value: typed.get(id) ?? "",
+    oninput: () => typed.set(id, words.value),
   });
-  const send = async (event) => {
+  words.dataset.pitch = id;
+  const send = (event) => {
     event.preventDefault();
-    if (await ask("/api/pitch/back", { folder: shownFolder(), id, why: words.value || null })) refresh();
+    act("/api/pitch/back", { why: words.value });
+  };
+  const form = el("form", { className: "work", hidden: !typed.has(id), onsubmit: send }, words, el("button", {}, "Send back"));
+  const write = () => {
+    typed.set(id, words.value);
+    form.hidden = false;
+    words.focus();
   };
   return el(
     "div",
     { className: "work" },
-    state !== "chosen" && el("button", { className: state === "open" ? "main" : "", onclick: choose }, "Choose"),
-    state !== "sent_back" &&
-      el(
-        "details",
-        {},
-        el("summary", {}, "Send back…"),
-        el("form", { className: "work", onsubmit: send }, words, el("button", {}, "Send back")),
-      ),
+    state !== "chosen" &&
+      el("button", { className: state === "open" ? "main" : "", onclick: () => act("/api/pitch/choose") }, "Choose"),
+    state !== "sent_back" && el("button", { onclick: write }, "Send back…"),
+    state !== "sent_back" && form,
   );
 }

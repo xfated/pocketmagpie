@@ -1026,6 +1026,5 @@ td:last-child,
 }
 
 .pitch h3 {
-  font-size: var(--text-m);
   margin: var(--space-3) 0 var(--space-1);
 }

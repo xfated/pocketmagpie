@@ -87,6 +87,6 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 - The user can choose one, mix parts of two, or send them back. Build nothing until then.
   Only on the user's words: chose one, `pmag pitch choose <id>`. Mixed, add a new pitch with
   `"mixes": [ids]`, then choose it. Sent back, `pmag pitch back <id> --why "<their words>"`
-  for each, then pitch again.
-- The user may also choose or send back on the app's Pitches screen. Before asking again, run
-  `pmag pitch --json`: `chosen` is their choice, and a sent-back pitch's `answer` holds their words.
+  for each, then pitch again. The user may also do this on the app's Pitches screen: before
+  asking, run `pmag pitch --json`. Its `chosen` field is their choice, and a sent-back
+  pitch's `answer` holds their words.

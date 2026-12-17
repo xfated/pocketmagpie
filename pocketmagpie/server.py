@@ -293,9 +293,16 @@ def _pitches(request: Request) -> Response:
     return JSONResponse(shown)
 
 
+def _clip_ids(folder: Folder) -> dict[str | None, str]:
+    try:
+        return {file.clip: file.id for file in library(folder).files}
+    except (UserError, OSError, ValidationError):
+        return {}
+
+
 def _pitch_cards(folder: Folder) -> dict[str, Any]:
     kept = pitches(folder)
-    files = {file.clip: file.id for file in library(folder).files}
+    files = _clip_ids(folder)
     cards = []
     for each in kept:
         card = each.model_dump(mode="json")
@@ -303,8 +310,7 @@ def _pitch_cards(folder: Folder) -> dict[str, Any]:
             made["file"] = files.get(shot.clip)
             made["at"] = still_time(shot)
         cards.append(card)
-    chosen = next((each.id for each in kept if each.state == "chosen"), None)
-    return {"pitches": cards, "chosen": chosen}
+    return {"pitches": cards}
 
 
 def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
@@ -405,13 +411,13 @@ def _choose_pitch(asked: Choose) -> dict[str, Any]:
 
 class SendBack(InFolder):
     id: int
-    why: str | None
+    why: str
 
 
 def _send_back(asked: SendBack) -> dict[str, Any]:
     folder = asked.open()
-    why = asked.why if asked.why and asked.why.strip() else None
-    words = ["pitch", "back", str(asked.id)] + ([] if why is None else ["--why", why])
+    why = asked.why.strip() or None
+    words = ["pitch", "back", str(asked.id), *(["--why", why] if why else [])]
     with recorded(logged(words)):
         send_back(folder, asked.id, why)
     return {}

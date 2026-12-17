@@ -924,24 +924,32 @@ def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
         return lines[-1]
 
     columns.nth(1).get_by_role("button", name="Choose").click()
-    expect(columns.nth(1)).to_contain_text("Chosen. Claude sees it in the chat.")
+    expect(columns.nth(1).locator(".who")).to_have_text("Chosen")
     assert [each.state for each in pitches(folder)] == ["open", "chosen"]
     assert last_pitch_line() == "pitch choose 2"
 
-    columns.first.get_by_text("Send back…").click()
-    page.wait_for_timeout(200)  # Four more answers, polled every 50 ms.
-    columns.first.get_by_label("Your words (optional)").fill("Too slow")
+    columns.first.get_by_role("button", name="Send back…").click()
+    page.keyboard.type("Too")
+    rain = json.dumps(draft | {"title": "Rain"})
+    assert CliRunner().invoke(app, ["pitch", "add", rain]).exit_code == 0
+    expect(columns).to_have_count(3)
+    page.keyboard.type(" slow")
+    expect(columns.nth(1).get_by_label("Your words (optional)")).to_be_hidden()
     columns.first.get_by_role("button", name="Send back", exact=True).click()
     expect(page.locator("#ideas > details")).to_contain_text("Sent back (1)")
     expect(page.locator("#ideas > details")).to_contain_text("Your words: Too slow")
-    [one, two] = pitches(folder)
+    [one, two, _] = pitches(folder)
     assert (one.state, one.answer, two.state) == ("sent_back", "Too slow", "chosen")
     assert last_pitch_line() == "pitch back 1 --why <text>"
 
     page.get_by_text("Sent back (1)").click()
     page.locator("#ideas > details").get_by_role("button", name="Choose").click()
-    expect(page.locator("#ideas > .columns > section")).to_have_count(2)
-    assert [each.state for each in pitches(folder)] == ["chosen", "open"]
+    expect(page.locator("#ideas > .columns > section")).to_have_count(3)
+    assert [each.state for each in pitches(folder)] == ["chosen", "open", "open"]
+
+    (folder.state / "library.json").write_text("{")
+    expect(page.locator("#ideas img")).to_have_count(0)
+    expect(columns.first).to_contain_text("Pitch 1: Tide")
 
     path = project_folder(folder) / "pitches/pitches.json"
     path.write_text("{")
