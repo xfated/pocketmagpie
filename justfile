@@ -17,7 +17,7 @@ doctor:
 
 # Run the tests and list the slowest
 test:
-    uv run --no-sync pytest -q --durations=5
+    uv run --no-sync pytest -q -n auto --durations=5
 
 # Break the functions this branch changed, and show each break its new tests don't catch
 mutate base="origin/main" only=".":
