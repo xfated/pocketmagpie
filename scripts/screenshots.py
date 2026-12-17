@@ -1,8 +1,5 @@
-"""Remake the README's screenshots and demo from made-up clips, never from real footage."""
-
 import os
 import subprocess
-import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -23,22 +20,19 @@ SONG_SECONDS = 24
 BEAT_SECONDS = 0.5
 REEL_SECONDS = 12
 GIF_FPS = 10
-GRADIENTS = [
-    ("0xff7a59", "0x5b2a86", "0xffc857", "0x1b998b", 3, "radial"),
-    ("0x0f4c75", "0x3282b8", "0xbbe1fa", "0xffffff", 8, "linear"),
-    ("0x2d6a4f", "0x95d5b2", "0xd8f3dc", "0x40916c", 11, "spiral"),
-    ("0xf72585", "0x7209b7", "0x3a0ca3", "0x4cc9f0", 21, "circular"),
-]
-PATTERNS = [
+GRADIENTS = "gradients=s=1280x720:n=4:speed=0.03"
+SOURCES = [
+    f"{GRADIENTS}:c0=#ff7a59:c1=#5b2a86:c2=#ffc857:c3=#08060f:seed=3:type=radial",
+    f"{GRADIENTS}:c0=#0f4c75:c1=#3282b8:c2=#bbe1fa:c3=#04101c:seed=8:type=linear",
+    f"{GRADIENTS}:c0=#2d6a4f:c1=#95d5b2:c2=#d8f3dc:c3=#05140d:seed=11:type=spiral",
+    f"{GRADIENTS}:c0=#f72585:c1=#7209b7:c2=#3a0ca3:c3=#0a0216:seed=21:type=circular",
+    "mandelbrot=s=1280x720:start_scale=1.5:end_scale=0.05:end_pts=150:inner=mincol",
     (
-        "mandelbrot=s=1280x720:rate=30:start_scale=1.5:end_scale=0.05:end_pts=150"
-        ":inner=mincol"
-    ),
-    (
-        "life=s=320x180:mold=10:r=30:ratio=0.2:death_color=#1a1a2e:life_color=#f9c74f"
+        "life=s=320x180:mold=10:ratio=0.2:death_color=#05050c:life_color=#f9c74f"
         ":mold_color=#e76f51,scale=1280:720:flags=neighbor"
     ),
 ]
+SETTLE_MS = 2500
 DRUM_AND_PAD = (
     "aevalsrc='0.6*sin(2*PI*55*t)*exp(-18*mod(t,0.5))"
     "+0.15*sin(2*PI*220*t)*(0.5+0.5*sin(2*PI*0.25*t))"
@@ -46,11 +40,14 @@ DRUM_AND_PAD = (
 )
 
 
-SEEK = """seconds => new Promise(done => {
+SEEK = """async seconds => {
     const video = document.querySelector('#draft');
-    video.addEventListener('seeked', () => requestAnimationFrame(() => done()), { once: true });
-    video.currentTime = seconds;
-})"""
+    while (video.readyState < 1) await new Promise(wait => setTimeout(wait, 50));
+    await new Promise(done => {
+        video.addEventListener('seeked', () => requestAnimationFrame(done), { once: true });
+        video.currentTime = seconds;
+    });
+}"""
 
 
 def ffmpeg(*args: str) -> None:
@@ -60,14 +57,8 @@ def ffmpeg(*args: str) -> None:
     subprocess.run([tool, "-v", "error", "-y", *args], check=True)
 
 
-def gradient(c0: str, c1: str, c2: str, c3: str, seed: int, kind: str) -> str:
-    colours = f"c0={c0}:c1={c1}:c2={c2}:c3={c3}:n=4"
-    return f"gradients=s=1280x720:{colours}:speed=0.03:seed={seed}:type={kind}"
-
-
 def make_clips(folder: Path) -> None:
-    sources = [gradient(*colours) for colours in GRADIENTS] + PATTERNS
-    for number, source in enumerate(sources, 1):
+    for number, source in enumerate(SOURCES, 1):
         taken = f"2027-03-04T{8 + number:02}:00:00Z"
         ffmpeg(
             *("-f", "lavfi", "-i", source, "-t", str(CLIP_SECONDS), "-r", "30"),
@@ -91,12 +82,13 @@ def no_subjects(_: object) -> list[object]:
     return []
 
 
-def pmag(*args: str, actor: str = "you-terminal") -> None:
+def pmag(*args: str, actor: str = "you-terminal", exit_code: int = 0) -> None:
     result = CliRunner().invoke(app, list(args), env={"PMAG_ACTOR": actor})
-    print("pmag", *args, "->", result.exit_code)
+    if result.exit_code != exit_code:
+        raise SystemExit(f"pmag {' '.join(args)} failed:\n{result.output}")
 
 
-def edit_like_claude(folder: Path, song: Path) -> None:
+def build_project(folder: Path, song: Path) -> None:
     pmag("open", str(folder))
     pmag(
         *("make-reel", "--song", str(song), "--vibe", "upbeat"),
@@ -105,25 +97,20 @@ def edit_like_claude(folder: Path, song: Path) -> None:
     pmag("render", "--final")
     pmag("edit", "pace", "high", "2 beats", actor="claude")
     pmag("render", actor="claude")
-    pmag("render", "--final", actor="claude")
+    pmag("render", "--final", actor="claude", exit_code=4)
 
 
-def show_draft_at(page: Page, seconds: float) -> None:
-    page.evaluate(f"document.querySelector('#draft').currentTime = {seconds}")
-    page.wait_for_timeout(1200)
-
-
-def photograph(page: Page, address: str, scheme: str) -> None:
+def screenshot_tabs(page: Page, address: str, scheme: str) -> None:
     page.goto(f"http://{address}/#key=key")
     for tab in TABS:
         page.goto(f"http://{address}/#{tab}")
-        page.wait_for_timeout(2500)
+        page.wait_for_timeout(SETTLE_MS)
         if tab == "review":
-            show_draft_at(page, 3.2)
+            page.evaluate(SEEK, 3.2)
         page.screenshot(path=OUT / f"{tab}-{scheme}.png", full_page=tab == "review")
         if tab == "home":
             page.get_by_role("button", name="Look and decide…").click()
-            page.wait_for_timeout(2500)
+            page.wait_for_timeout(SETTLE_MS)
             page.screenshot(path=OUT / f"approve-{scheme}.png")
             page.keyboard.press("Escape")
 
@@ -131,30 +118,30 @@ def photograph(page: Page, address: str, scheme: str) -> None:
 def record_playback(page: Page, address: str, frames: Path) -> None:
     page.goto(f"http://{address}/#key=key")
     page.goto(f"http://{address}/#review")
-    page.wait_for_timeout(2500)
+    page.wait_for_timeout(SETTLE_MS)
     for frame in range(REEL_SECONDS * GIF_FPS):
         page.evaluate(SEEK, frame / GIF_FPS)
         page.screenshot(path=frames / f"{frame:04}.png")
 
 
 def to_gif(frames: Path) -> None:
-    palette = (
+    gif_filter = (
         "scale=800:-1:flags=lanczos,split[a][b];"
         "[a]palettegen=max_colors=96:stats_mode=diff[p];"
         "[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle"
     )
     frames_in = ("-framerate", str(GIF_FPS), "-i", str(frames / "%04d.png"))
-    ffmpeg(*frames_in, "-vf", palette, str(OUT / "demo.gif"))
+    ffmpeg(*frames_in, "-vf", gif_filter, str(OUT / "demo.gif"))
 
 
-def take_pictures(address: str, frames: Path) -> None:
+def capture_all(address: str, frames: Path) -> None:
     with sync_playwright() as playwright:
         chrome = playwright.chromium.launch(channel="chrome")
         for scheme in ("light", "dark"):
             context = chrome.new_context(
                 viewport=VIEWPORT, device_scale_factor=2, color_scheme=scheme
             )
-            photograph(context.new_page(), address, scheme)
+            screenshot_tabs(context.new_page(), address, scheme)
             context.close()
         context = chrome.new_context(viewport=VIEWPORT, color_scheme="dark")
         record_playback(context.new_page(), address, frames)
@@ -163,7 +150,7 @@ def take_pictures(address: str, frames: Path) -> None:
     to_gif(frames)
 
 
-def main() -> int:
+def main() -> None:
     with tempfile.TemporaryDirectory() as home:
         os.environ["HOME"] = home
         folder = Path(home) / "Movies/Hill walk"
@@ -172,13 +159,13 @@ def main() -> int:
         song.parent.mkdir()
         make_clips(folder)
         make_song(song)
-        # The beat model needs its weights, and a fixed beat gives the same cut every time.
+        # The beat model needs weights that may not be downloaded.
         # Vision exists only on macOS, and the clips have no people in them.
         with (
             patch("pocketmagpie.song.find_beats", fixed_beats),
             patch("pocketmagpie.analyse.find_subjects", no_subjects),
         ):
-            edit_like_claude(folder, song)
+            build_project(folder, song)
         listener = server.listen(0)
         running = server.create(listener, "key")
         thread = threading.Thread(target=running.run, args=[[listener]])
@@ -187,12 +174,11 @@ def main() -> int:
         try:
             frames = Path(home) / "frames"
             frames.mkdir()
-            take_pictures(server.address(listener), frames)
+            capture_all(server.address(listener), frames)
         finally:
             running.should_exit = True
             thread.join()
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

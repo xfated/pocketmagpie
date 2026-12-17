@@ -44,10 +44,8 @@ PocketMagpie does that work for you, and leaves the taste to you.
   1080p and 4K, all from one edit. Nothing is ever stretched.
 - 🗂️ **One folder is one project.** Point it at a folder. That's it. Your clips stay where
   they are.
-- 🔒 **Private by design.** No upload, no cloud render, no account. Claude only ever sees
-  small sheets of stills, never your footage, and never where it was filmed.
-- ✋ **You stay in charge.** Claude can try ideas as drafts, but a final video or a clean-up
-  only happens after you say yes.
+- 🔒 **Private by design.** No upload, no cloud render, no account. Everything is rendered
+  on your Mac, and your clips' location data never leaves it.
 
 ## What you need
 
@@ -81,9 +79,9 @@ anything that is wrong. Run that check yourself at any time with `just doctor`.
 | Google Chrome | Shows the app |
 | Git hooks | Check every commit for errors and forbidden files |
 | Beat model | Finds the beats in a song. Downloaded once, then works offline |
-| Speech model (optional) | Turns speech into captions. It goes in `~/.pocketmagpie/models/whisper/`; `just doctor` says if it is missing |
 
-ffmpeg-full brings about 100 Homebrew libraries and updates shared ones, which can break
+For captions, download the Whisper model `ggml-large-v3-turbo-q5_0.bin` yourself and put it
+in `~/.pocketmagpie/models/whisper/`. ffmpeg-full brings about 100 Homebrew libraries and updates shared ones, which can break
 older Homebrew tools that rely on them.
 
 </details>
@@ -163,7 +161,7 @@ Claude asks for something that needs your say, it shows up here first.
 
 ### Approvals: Claude asks, you decide
 
-Claude can't make a final video or delete anything on its own. You see exactly which cut it
+When Claude wants to make the final video, it asks first. You see exactly which cut it
 wants to render, with every shot, and approve it once, or decline.
 
 <picture>
@@ -209,7 +207,7 @@ Start from `calm`, `upbeat`, `cinematic` or `nostalgic`, then tune it:
 ```bash
 pmag set vibe=cinematic length=45
 pmag set pacing.high="1 beat"
-pmag save-vibe my-style        # keep these settings for every folder
+pmag save-vibe my_style        # keep these settings for every folder
 ```
 
 **Formats and sizes.** Pick any of `landscape_4k`, `landscape_1080`, `reels_vertical`,
@@ -223,7 +221,8 @@ vertical video shows, use `pmag edit crop`.
 
 **Your own touches.** Add a logo or watermark with `pmag pictures add`, and sound effects
 with `pmag sounds add`. Claude, or you, can place them in the edit with `pmag build`. See
-what an edit can use with `pmag effects` and `pmag transitions`.
+what an edit can use with `pmag effects`, and the cuts, dips, mixes and wipes between shots
+with `pmag transitions`.
 
 **Captions.** `pmag captions` turns the speech in your clips into text, timed to the reel.
 It needs the optional speech model.
@@ -237,17 +236,16 @@ PocketMagpie is built so that Claude can be your editor. Claude studies your cli
 sheets of stills, pitches ideas, builds the edit you choose and revises it from your notes,
 all through the same `pmag` commands you can run yourself.
 
-Claude works under firm rules:
+In its editing session, Claude works under firm rules:
 
-- It can only run `pmag` commands. It can't read your footage, open other files or use the
-  internet.
-- A final render or a clean-up waits for your approval, in the app or with
-  `pmag approve <id>`.
+- It runs only `pmag` commands, can't change files or use the internet, and looks only at
+  the sheets of stills that `pmag` makes.
+- A final render waits for your approval, in the app or with `pmag approve <id>`.
 - Notes about your clips never say where they were filmed.
 - It always says no when any tool offers to send usage data.
 
-The one-step way to start an editing chat, `pmag chat`, is still being built. Until then,
-you can make and edit reels with the commands above.
+That editing session starts with `pmag chat`, which is still being built. Until then, you
+can make and edit reels with the commands above.
 
 ## Command cheat sheet
 
@@ -261,10 +259,10 @@ you can make and edit reels with the commands above.
 | `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `speed`, `crop`, `pin`, `undo`, `redo` |
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag sizes` | Show the size and framing of each video |
-| `pmag contact-sheet` | One picture with a thumbnail of every shot |
+| `pmag contact-sheet` | One picture of the best moments, numbered |
 | `pmag why <step>` | Explain why a step is out of date |
 
-Every command has `--help`, and most have `--dry-run` to show what they would do. Add
+Every command has `--help`, and many have `--dry-run` to show what they would do. Add
 `--json` for output a script can read.
 
 ## FAQ
@@ -274,7 +272,7 @@ Never. It reads your originals and writes only inside a hidden `.pocketmagpie` f
 `Exports` folder in your project folder.
 
 **Does my footage leave my Mac?**
-No. Everything is rendered on your Mac. If you use Claude, it sees small sheets of stills
+No. Everything is rendered on your Mac. When Claude edits, it is sent small sheets of stills
 and text summaries, never the video files, and never their location data.
 
 **What does it cost?**
@@ -289,16 +287,14 @@ stuck. `pmag why <step>` explains what changed. If you're still stuck,
 
 PocketMagpie is in active development. Today you can make, edit, review and export reels
 from the command line and the app. Coming next: the `pmag chat` editing session with Claude,
-text and titles, transitions, colour grading and comments on a draft.
+text and titles, colour grading and comments on a draft.
 
 ## Contributing
 
 Ideas and bug reports are welcome as [issues](https://github.com/xfated/pocketmagpie/issues).
-The plan and design live in
-[Linear](https://linear.app/xfated/project/pocket-magpie-bd8ae4357a2f). Builders: read
-[`CLAUDE.md`](CLAUDE.md) and [`DEPENDENCIES.md`](DEPENDENCIES.md) first, and run the tests
-with `just test`. The screenshots above are made from made-up clips with
-`just screenshots`.
+To work on the code, read [`CLAUDE.md`](CLAUDE.md) and [`DEPENDENCIES.md`](DEPENDENCIES.md)
+first, and run the tests with `just test`. `just screenshots` remakes the pictures above
+from made-up clips.
 
 ## Licence
 
