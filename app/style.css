@@ -744,6 +744,7 @@ td:last-child,
 #timeline {
   cursor: pointer;
   position: relative;
+  user-select: none;
 }
 
 #timeline ol {
@@ -873,6 +874,55 @@ td:last-child,
   position: absolute;
   top: 0;
   width: 8px;
+}
+
+#timeline img {
+  -webkit-user-drag: none;
+}
+
+#part {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  border-inline: 2px solid var(--accent);
+  inset-block: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+#moment {
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+  min-width: 8rem;
+}
+
+#words {
+  flex: 1;
+}
+
+#comments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#comments li {
+  align-items: baseline;
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+#comments .words {
+  flex: 1;
+}
+
+#comments .done .words {
+  color: var(--quiet);
+}
+
+#comments b {
+  color: var(--warn);
+  font-size: var(--text-s);
 }
 
 /* Motion */

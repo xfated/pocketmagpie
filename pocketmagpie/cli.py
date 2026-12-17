@@ -20,6 +20,13 @@ from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
+from pocketmagpie.comments import (
+    add_comment,
+    comments,
+    describe,
+    finish_comment,
+    reopen_comment,
+)
 from pocketmagpie.machines import answer
 from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
@@ -1683,6 +1690,69 @@ def send_a_pitch_back(
         _print_json({"id": made.id, "state": made.state})
     else:
         typer.echo(f"Pitch {made.id} is sent back.")
+
+
+@app.command("comment")
+def comment_(
+    words: Annotated[str, typer.Argument(help="1 to 1,000 characters.")],
+    at: Annotated[float, typer.Option(help="Seconds of the reel.")],
+    to: Annotated[float | None, typer.Option(help="The end, for a part.")] = None,
+    revision: Annotated[
+        int | None, typer.Option(help="Of the draft. Otherwise the current one.")
+    ] = None,
+    alternative: Annotated[str | None, typer.Option(help="Of that revision.")] = None,
+    as_json: Json = False,
+) -> None:
+    """Leave a comment at a moment, or on a part, of a draft.
+
+    A text that starts with `-` goes after `--`.
+    """
+    folder = active_folder()
+    made = add_comment(folder, words, at, to, revision, alternative)
+    if as_json:
+        _print_json(describe(folder, made))
+    else:
+        typer.echo(f"Comment {made.id} is saved.")
+
+
+@app.command("comments")
+def comments_(
+    done: Annotated[int | None, typer.Option(help="Mark this one as done.")] = None,
+    note: Annotated[
+        str, typer.Option(help="With --done: what changed, in 1 to 1,000 characters.")
+    ] = "",
+    reopen: Annotated[int | None, typer.Option(help="Open this one again.")] = None,
+    as_json: Json = False,
+) -> None:
+    """List the comments on the drafts, the open ones first.
+
+    Each has the clips that it is about, with the second of each clip on screen at its
+    start. They are for the revision that was watched.
+    """
+    folder = active_folder()
+    if done is not None:
+        if not note:
+            raise UserError('Say what changed. Fix: add --note "..."')
+        finish_comment(folder, done, note)
+    if reopen is not None:
+        reopen_comment(folder, reopen)
+    found = sorted(comments(folder), key=lambda each: each.done is not None)
+    shown = [describe(folder, each) for each in found]
+    if as_json:
+        _print_json({"comments": shown})
+        return
+    for each in shown:
+        end = "" if each["end"] is None else f" to {each['end']:.1f}"
+        clips = ", ".join(str(clip["slot"]) for clip in each["clips"])
+        typer.echo(
+            f"{each['id']} ({'done' if each['done'] else 'open'}) at "
+            f"{each['start']:.1f}{end} s of revision {each['revision']}"
+            f"{each['alternative']}, slot {clips}: {each['text']}"
+        )
+        if each["done"]:
+            typer.echo(f"  Done: {each['done']['note']}")
+    if not shown:
+        typer.echo("No comments.")
 
 
 @models.command()

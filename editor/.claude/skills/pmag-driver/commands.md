@@ -215,6 +215,26 @@ Make one picture of stills of a clip or of the draft, each with its time. With -
 - `--count` (int range, default 12): How many stills.
 - `--json` (bool): Print a short JSON result.
 
+### pmag comment
+
+Leave a comment at a moment, or on a part, of a draft. A text that starts with `-` goes after `--`.
+
+- `<words>` (str, required): 1 to 1,000 characters.
+- `--at` (float, required): Seconds of the reel.
+- `--to` (float): The end, for a part.
+- `--revision` (int): Of the draft. Otherwise the current one.
+- `--alternative` (str): Of that revision.
+- `--json` (bool): Print a short JSON result.
+
+### pmag comments
+
+List the comments on the drafts, the open ones first. Each has the clips that it is about, with the second of each clip on screen at its start. They are for the revision that was watched.
+
+- `--done` (int): Mark this one as done.
+- `--note` (str): With --done: what changed, in 1 to 1,000 characters.
+- `--reopen` (int): Open this one again.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag models
 
 Manage the model weights.
