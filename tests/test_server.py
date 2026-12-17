@@ -82,7 +82,8 @@ def browser():
     """Starting Chrome takes seconds, so it is shared. Each test gets its own page."""
     with (
         sync_playwright() as playwright,
-        playwright.chromium.launch(channel="chrome") as chrome,
+        # No computer of CI has a graphics chip, and no test needs one.
+        playwright.chromium.launch(channel="chrome", args=["--disable-gpu"]) as chrome,
     ):
         yield chrome
 

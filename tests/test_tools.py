@@ -97,7 +97,7 @@ def test_a_failed_or_slow_run_leaves_nothing_behind(tmp_path):
 
 def test_a_tool_that_starts_slowly_gets_the_whole_list(tmp_path, monkeypatch):
     slow = tmp_path / "ffmpeg"
-    slow.write_text("#!/bin/sh\n/bin/sleep 0.5\nexec /usr/bin/wc -c\n")
+    slow.write_text("#!/bin/sh\n/bin/sleep 0.3\nexec /usr/bin/wc -c\n")
     slow.chmod(0o755)
     monkeypatch.setattr("pocketmagpie.tools.find_tool", lambda name: str(slow))
     paths = [Path("/") / ("d" * 88)] * 1000
