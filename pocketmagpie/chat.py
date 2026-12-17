@@ -51,6 +51,17 @@ def _installed_before(target: Path) -> set[Path]:
     return {name for name in named if not name.is_absolute() and ".." not in name.parts}
 
 
+def _strays(target: Path, wanted: set[Path]) -> set[Path]:
+    # A session can write under .claude/ or CLAUDE.md, and Claude Code loads skills, agents,
+    # settings and instructions from there in the next session, so only kit files stay.
+    found = {
+        file.relative_to(target)
+        for file in [target / "CLAUDE.md", *(target / ".claude").rglob("*")]
+        if file.is_file()
+    }
+    return found - wanted
+
+
 def _refuse_a_linked_kit(target: Path) -> None:
     for place in (target, *target.rglob("*")):
         if place.is_symlink():
@@ -65,7 +76,7 @@ def install_kit(*, dry_run: bool = False) -> bool:
         _refuse_a_linked_kit(target)
     wanted = _files(KIT)
     before = _installed_before(target)
-    stale = before - wanted.keys()
+    stale = (before - wanted.keys()) | _strays(target, set(wanted))
     changed = [
         name
         for name, content in wanted.items()

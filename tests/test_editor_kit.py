@@ -123,3 +123,15 @@ def test_the_inset_examples_are_ones_that_build_reads():
         Laid.model_validate(each, context=beats)
     for each in boxes:
         InsetBox.model_validate(json.loads(each))
+
+
+def test_the_session_may_run_only_pmag_and_may_not_approve():
+    permissions = json.loads(SETTINGS.read_text())["permissions"]
+    assert permissions["defaultMode"] == "dontAsk"
+    assert permissions["allow"] == ["Bash(pmag *)"]
+    assert {"Bash(pmag approve *)", "Bash(pmag -* approve *)"} <= set(
+        permissions["deny"]
+    )
+    assert {"Edit", "Write", "NotebookEdit"} <= set(permissions["deny"])
+    assert permissions["disableBypassPermissionsMode"] == "disable"
+    assert json.loads(SETTINGS.read_text())["env"] == {"PMAG_ACTOR": "claude"}

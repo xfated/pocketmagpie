@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import eyes, models
 from pocketmagpie.cli import app
+from pocketmagpie.state import Folder
 
 ROOT = Path(__file__).parents[1]
 
@@ -135,3 +136,30 @@ def test_claude_can_not_choose_a_folder_or_mark_a_tool_built(tmp_path, monkeypat
 
 def test_completion_is_not_offered():
     assert "--install-completion" not in CliRunner().invoke(app, ["--help"]).stdout
+
+
+@pytest.mark.parametrize(
+    ("args", "code", "refusal"),
+    [
+        (["approve", "r1"], 4, "Claude can't answer requests"),
+        (["open", "."], 1, "Only the user chooses the folder"),
+        (["app"], 1, "Claude can't start the app"),
+        (["chat"], 1, "Claude can't start another editor session"),
+        (["tool-requests", "--built", "1"], 1, "A builder marks a tool as built"),
+    ],
+)
+def test_every_command_only_a_person_may_run_refuses_actor_claude(
+    args, code, refusal, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("pocketmagpie.cli.active_folder", lambda: Folder(tmp_path))
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == code
+    assert refusal in result.stderr
+
+
+def test_an_unknown_actor_is_refused_not_trusted(monkeypatch):
+    monkeypatch.setenv("PMAG_ACTOR", "claude ")
+    result = CliRunner().invoke(app, ["tool-requests"])
+    assert result.exit_code == 1
+    assert "PMAG_ACTOR" in result.stderr
