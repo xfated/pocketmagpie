@@ -65,6 +65,11 @@ from pocketmagpie.state import Folder, Seconds, State, UserError, locked
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
 from pocketmagpie.windows import plan as plan_windows
 
+Level = Annotated[
+    Decibels, Field(ge=QUIETEST_DECIBELS, le=LOUDEST_DECIBELS, strict=True)
+]
+Cleaning = Annotated[Decibels, Field(ge=1, le=40, strict=True)]
+
 SLOWEST_SPEED = 0.01
 FASTEST_SPEED = 100
 LONGEST_TIME_SECONDS = 86400  # Must match `le=86400` of `Time` in song.py.
@@ -119,18 +124,12 @@ class Part(State):
     why: str = ""
     crops: dict[str, Crop] = Field(default_factory=dict)
     grade: Grade = Field(default_factory=Grade)
-    sound: Decibels | None = Field(
+    sound: Level | None = Field(
         default=None,
-        ge=QUIETEST_DECIBELS,
-        le=LOUDEST_DECIBELS,
-        strict=True,
         description="The level in dB of the shot's own sound. Left out: no sound.",
     )
-    clean: Decibels | None = Field(
+    clean: Cleaning | None = Field(
         default=None,
-        ge=1,
-        le=40,
-        strict=True,
         description="The dB of noise taken out of the shot's own sound. Left out: none.",
     )
     then: Given = Field(default_factory=Given)
@@ -153,10 +152,13 @@ class Laid(State):
     reverse: bool = Field(default=False, strict=True)
     crops: dict[str, Crop] = Field(default_factory=dict)
     moves: list[Moving] = Field(default_factory=list)
-    sound: Decibels | None = Field(
+    sound: Level | None = Field(
         default=None,
-        strict=True,
-        description="Not built yet: an inset's own sound is refused.",
+        description="The level in dB of the inset's own sound. Left out: no sound.",
+    )
+    clean: Cleaning | None = Field(
+        default=None,
+        description="The dB of noise taken out of the inset's own sound. Left out: none.",
     )
     out: float | None = Field(
         default=None,
@@ -298,6 +300,8 @@ def _printed_inset(
         "box": inset.box,
         "speed": timing.shifted(inset.speed, inset.from_),
         "freeze": inset.freeze,
+        "sound": inset.sound,
+        "clean": inset.clean,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -508,11 +512,14 @@ class _Where(NamedTuple):
 
 
 def _refused(each: Laid, label: str) -> str | None:
-    if each.sound is not None:
+    if each.sound is not None and isinstance(each.speed, list):
         return (
-            f"{label}: sound is not built for insets yet, so it is refused. "
-            "Fix: leave out sound"
+            f"{label}: sound is not allowed with keyed speed, because how it "
+            "should sound when the speed changes is not measured yet. Fix: "
+            "leave out sound"
         )
+    if each.clean is not None and each.sound is None:
+        return f"{label}: clean needs sound. Fix: set sound, or leave out clean"
     if each.reverse:
         return (
             f"{label}: reverse is not built for insets yet, because it waits for "
@@ -594,6 +601,8 @@ def _inset(
             "box": each.box,
             "speed": speed,
             "freeze": each.freeze,
+            "sound": each.sound,
+            "clean": each.clean,
             "crops": each.crops,
         }
     )
