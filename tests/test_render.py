@@ -1,6 +1,7 @@
 import json
 import math
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Annotated
 
@@ -11,7 +12,7 @@ from helpers import CLICKS, build_two_shots, cut, ffmpeg, make_trip, pmag
 from pydantic import Field
 from typer.testing import CliRunner
 
-from pocketmagpie import colour, effects, pipeline, render, sheets
+from pocketmagpie import colour, effects, moves, pipeline, render, sheets
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.colour import FROM_709, Grade, grade, to_rgb
@@ -27,7 +28,7 @@ from pocketmagpie.scan import File, Video, library
 from pocketmagpie.sheets import CAPTION_PIXELS, GAP_PIXELS, GRADE_COLUMNS, SHEET_PIXELS
 from pocketmagpie.sound import mix
 from pocketmagpie.state import FolderSettings, UserError, open_folder
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import find_tool, run_tool
 
 SQUARE = (0, 0.21875, 1, 0.5625)  # Of a vertical clip.
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
@@ -228,6 +229,32 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     matched = colour(gamma=(1.5, 1, 1), preset=None)  # Less red.
     assert matched[0] < plain[0] - 3
     assert matched[1:] == pytest.approx(plain[1:], abs=1)
+
+
+def test_a_move_is_drawn_in_8_bits_after_the_colour_work_with_no_hidden_conversion(
+    folder,
+):
+    file = next(f for f in library(folder).files if f.path == "a.mp4")
+    push = {"zoom": [{"at": 0, "value": 1}, {"at": 1, "value": 1.3}]}
+    shot_moves = [moves.Use(move="frame", settings=moves.check("frame", push))]
+    look = ProjectSettings.model_validate({"look": {"strength": 1}}).look
+    options = render._filters(
+        folder, file, SQUARE, (64, 64), 30, look, False, 1, (0, 4), (1.5, 1, 1),
+        shot_moves=shot_moves,
+    )  # fmt: skip
+    chain = options[options.index("-vf") + 1]
+    assert (
+        chain.index("curves=") < chain.index(render.RGB) < chain.index("perspective=")
+    )
+    command = [find_tool("ffmpeg"), "-v", "verbose", "-i", folder.root / "a.mp4"]
+    run = subprocess.run(
+        [*command, *options, "-frames:v", "2", "-f", "null", "-"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    inserted = [line for line in run.stderr.splitlines() if "auto-inserting" in line]
+    assert not [line for line in inserted if "perspective" in line]
 
 
 def test_a_grade_is_the_function_in_drafts_and_finals(folder):
@@ -808,6 +835,33 @@ def test_a_long_filter_chain_goes_in_a_script_in_the_cache(folder):
     assert "-vf" not in long
     assert len(script.read_text()) > 100_000
     assert render._filters(*args, keys, (0, 2500)) == long
+
+
+def frame_means(folder):
+    [video] = pmag("render", "--draft")["files"]
+    raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")
+    return video, np.frombuffer(raw, np.uint8).reshape(33, -1).mean(axis=1)
+
+
+def test_a_move_is_drawn_inside_its_shot_and_leaves_other_shots_alone(
+    folder, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    plain_video, plain = frame_means(folder)
+    shrink = [{"at": 0.5, "value": 1}, {"at": 0.8, "value": 0.5, "ease": "hold"}]
+    move = {"move": "frame", "settings": {"zoom": shrink}}
+    plan = [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.5, "until": 1.1, "moves": [move]},
+    ]
+    warned = pmag("build", json.dumps({"clips": plan}))["warnings"]
+    assert warned and "from 0.80 to 1.10 s" in warned[0]
+    moved_video, moved = frame_means(folder)
+    assert moved_video != plain_video
+    assert moved.shape == plain.shape
+    assert (moved[:15] == plain[:15]).all()
+    assert abs(moved[15:24] - plain[15:24]).max() <= 1
+    assert moved[24:].mean() < plain[24:].mean() * 0.8
 
 
 def test_a_frame_after_the_end_of_a_short_clip_is_read_from_the_start(monkeypatch):

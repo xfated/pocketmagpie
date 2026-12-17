@@ -5,7 +5,7 @@ import json
 import math
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
@@ -13,7 +13,7 @@ from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
 
-from pocketmagpie import colour, effects, timing, transitions
+from pocketmagpie import colour, effects, moves, timing, transitions
 from pocketmagpie.assemble import (
     TOLERANCE,
     Clip,
@@ -78,6 +78,7 @@ def render_step(folder: Folder, *, final: bool) -> Step:
             **used_hashes(cut.sounds),
             **effects.used_hashes(cut.effects),
             **used_versions(cut.clips),
+            **moves.used_versions([use for clip in cut.clips for use in clip.moves]),
             "presets": fingerprint(found.model_dump(exclude={"proxy"})),
             # How the clips are converted, and a change of the clips themselves.
             "clips": fingerprint(
@@ -241,7 +242,7 @@ def _render(
         for done, frames in zip(before, counts, strict=True)
     ]
     length = sum(counts) / style.fps
-    reel = mix.Reel(folder, song, files, spans, length)
+    reel = mix.Reel(folder, song, files, spans, length, style.fps)
     voices = mix.voices(cut, reel, warnings)
     for clip in cut.clips:
         file = files[clip.file]
@@ -472,6 +473,7 @@ def _prepared(
     speed: Speed,
     span: tuple[int, int],
     gamma: colour.Gamma | None,
+    shot_moves: Sequence[moves.Use] = (),
     *,
     grading: str,
 ) -> tuple[str, list[int]]:
@@ -486,8 +488,14 @@ def _prepared(
     filters = (
         f"setpts={timing.retime(speed, *span, fps)},fps={fps}:start_time=0,"
         f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
-        f"zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,{convert},"
     )
+    moved = (
+        moves.stage(shot_moves, (wide, high), inner, fps, span[0])
+        if shot_moves
+        else None
+    )
+    working = moved[0] if moved else inner
+    filters += f"zscale=w={working[0]}:h={working[1]}:filter=lanczos,{convert},"
     if gamma:
         filters += colour.curves(gamma)
     filters += grading
@@ -497,6 +505,8 @@ def _prepared(
             f"split[plain][l];[l]lut3d={lut}[look];"
             f"[look][plain]blend=all_mode=normal:all_opacity={look.strength},"
         )
+    if moved:
+        filters += f"{RGB},{moved[1]},zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,"
     return filters, inner
 
 
@@ -534,11 +544,23 @@ def _filters(
     gamma: colour.Gamma | None = None,
     before: int = 0,
     under: list[str] | None = None,
+    shot_moves: Sequence[moves.Use] = (),
     grading: str = "",
 ) -> list[str]:
     width, height = size
     filters, _ = _prepared(
-        folder, file, part, size, fps, look, final, speed, span, gamma, grading=grading
+        folder,
+        file,
+        part,
+        size,
+        fps,
+        look,
+        final,
+        speed,
+        span,
+        gamma,
+        shot_moves,
+        grading=grading,
     )
     if under:
         fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
@@ -642,6 +664,7 @@ class Shoot:
                 clip.gamma,
                 first,
                 under,
+                clip.moves,
                 grading=_clip_grading(self.folder, clip, self.cut),
             ),
             *self._encode(),
@@ -687,6 +710,7 @@ class Shoot:
                 each.speed,
                 (offset, joined.frames),
                 each.gamma,
+                each.moves,
                 grading=_clip_grading(self.folder, each, self.cut),
             )
             chains.append(f"[{number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]")
