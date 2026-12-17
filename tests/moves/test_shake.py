@@ -1,10 +1,13 @@
 import numpy as np
-from contracts.checks import CLIP_FRAMES, EDGE, FPS, decode
+import pytest
+from contracts.checks import CLIP_FRAMES, EDGE, FPS, decode, drawn, source
+from pydantic import ValidationError
 
 from pocketmagpie import moves
 
 FRAMES = 240
 SAME_WITHIN = 1e-6
+WIDE = (EDGE * 2, EDGE)
 SHAKE = {"amount": 0.05, "speed": 8, "turn": 4, "seed": 3}
 
 
@@ -12,42 +15,55 @@ def use(**settings) -> moves.Use:
     return moves.Use(move="shake", settings=moves.check("shake", settings))
 
 
-def path(settings: dict, *, size: tuple[int, int], fps: float = FPS) -> np.ndarray:
-    on = moves.Canvas(size[0], size[1], fps, 0, FRAMES)
-    view = moves.find("shake").make(
-        on, **dict(moves.find("shake").settings.model_validate(settings))
-    )
+def view_of(settings: dict, *, size: tuple[int, int], first_frame: int = 0):
+    on = moves.Canvas(size[0], size[1], FPS, first_frame, FRAMES)
+    tool = moves.find("shake")
+    return tool.make(on, **dict(tool.settings.model_validate(settings)))
+
+
+def path(settings: dict, *, size: tuple[int, int]) -> np.ndarray:
+    view = view_of(settings, size=size)
     return np.array([view.pose_on_frame(n) for n in range(FRAMES)])
 
 
 def test_the_path_stays_within_the_amount_of_the_frames_height():
-    poses = path(SHAKE, size=(EDGE * 2, EDGE))
+    poses = path(SHAKE, size=WIDE)
     assert abs(poses[:, 2] - 0.5).max() <= SHAKE["amount"]
     assert abs(poses[:, 1] - 0.5).max() <= SHAKE["amount"] * 0.5
     assert abs(poses[:, 3]).max() <= SHAKE["turn"]
-    assert abs(poses[:, 2] - 0.5).max() > SHAKE["amount"] / 4
+
+
+def test_the_path_moves_by_a_good_part_of_the_amount():
+    assert abs(path(SHAKE, size=WIDE)[:, 2] - 0.5).max() > SHAKE["amount"] / 4
 
 
 def test_a_draft_and_a_final_give_the_same_path_as_parts_of_the_frame():
     draft = path(SHAKE, size=(160, 90))
     final = path(SHAKE, size=(1920, 1080))
-    assert abs(draft[:, 2] - final[:, 2]).max() < SAME_WITHIN
-    assert abs(draft[:, 1] - final[:, 1]).max() < SAME_WITHIN
+    assert np.allclose(draft[:, 1:3], final[:, 1:3], atol=SAME_WITHIN)
 
 
 def test_the_same_seed_gives_the_same_path_and_another_seed_another():
     same = path(SHAKE, size=(EDGE, EDGE))
-    assert (same == path(SHAKE, size=(EDGE, EDGE))).all()
-    assert (same != path(SHAKE | {"seed": 4}, size=(EDGE, EDGE))).any()
+    assert np.array_equal(same, path(SHAKE, size=(EDGE, EDGE)))
+    assert not np.array_equal(same, path(SHAKE | {"seed": 4}, size=(EDGE, EDGE)))
+
+
+def test_a_negative_seed_is_refused():
+    with pytest.raises(ValidationError):
+        moves.check("shake", {"seed": -3})
+
+
+def test_a_keyed_amount_follows_the_clips_own_time_after_the_first_frame():
+    keys = [{"at": 0, "value": 0}, {"at": 20 / FPS, "value": 0.1}]
+    later = view_of({"amount": keys, "seed": 3}, size=WIDE, first_frame=7)
+    whole = view_of({"amount": keys, "seed": 3}, size=WIDE)
+    assert later.pose_on_frame(5) == pytest.approx(whole.pose_on_frame(12))
 
 
 def test_the_picture_moves_when_drawn():
-    source = ["-f", "lavfi", "-i", f"testsrc2=s={EDGE}x{EDGE}:r={FPS}:d=1"]
-
-    _, stage = moves.stage(
-        [use(**SHAKE | {"amount": 0.1})], (EDGE, EDGE), [EDGE, EDGE], FPS, 0
-    )
-    shaken = decode([*source, "-vf", f"format=gbrp,{stage}"])
-    plain = decode([*source, "-vf", "format=gbrp"])
+    source_args = source("a")
+    shaken, _ = drawn([use(**SHAKE | {"amount": 0.1})], source_args)
+    plain = decode([*source_args, "-vf", "format=gbrp"])
     assert shaken.shape[0] == CLIP_FRAMES
     assert abs(shaken - plain).mean() > 1

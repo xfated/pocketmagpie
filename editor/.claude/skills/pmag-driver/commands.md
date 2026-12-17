@@ -864,7 +864,7 @@ Moves the view along a smooth random path: a hand-held look, a hit, a rumble.
 - `amount`: {"default": 0, "description": "The largest move of the view, as a part of the frame's height.", "keyed": true, "maximum": 0.2, "minimum": 0, "title": "Amount", "type": "number"}
 - `speed`: {"default": 6, "description": "How many times a second the view moves.", "maximum": 30, "minimum": 0.1, "title": "Speed", "type": "number"}
 - `turn`: {"default": 0, "description": "The largest turn of the view, in degrees.", "maximum": 10, "minimum": 0, "title": "Turn", "type": "number"}
-- `seed`: {"default": 0, "description": "The same seed gives the same shake.", "title": "Seed", "type": "integer"}
+- `seed`: {"default": 0, "description": "The same seed gives the same shake.", "minimum": 0, "title": "Seed", "type": "integer"}
 
 Examples:
 
