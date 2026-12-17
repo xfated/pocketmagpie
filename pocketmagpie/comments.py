@@ -7,10 +7,13 @@ from typing import Any
 from pydantic import AwareDatetime, Field, ValidationError
 
 from pocketmagpie.assemble import Clip, Head, Revision, load_revision, reel_starts
+from pocketmagpie.notes import checked_text
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import library
 from pocketmagpie.state import Folder, State, UserError, actor, locked
 from pocketmagpie.timing import clip_time
+
+COMMENT_LENGTH = 1000
 
 
 class Done(State):
@@ -47,12 +50,6 @@ def _changed(folder: Folder) -> Iterator[list[Comment]]:
         found = comments(folder)
         yield found
         Comments(comments=found).save(_path(folder))
-
-
-def _words(text: str) -> str:
-    if not 0 < len(text.strip()) <= 1000:
-        raise UserError("Write something, in at most 1000 characters.")
-    return text.strip()
 
 
 def _watched(folder: Folder, revision: int | None, alternative: str | None) -> Revision:
@@ -93,14 +90,18 @@ def add_comment(
             revision=cut.revision,
             start=round(start, 3),
             end=None if end is None else round(end, 3),
-            text=_words(text),
+            text=checked_text(text, COMMENT_LENGTH, "A comment", minimum=1),
         )
         found.append(made)
     return made
 
 
 def finish_comment(folder: Folder, number: int, note: str) -> Comment:
-    return _mark(folder, number, _words(note))
+    return _mark(
+        folder,
+        number,
+        checked_text(note, COMMENT_LENGTH, "A note on what changed", minimum=1),
+    )
 
 
 def reopen_comment(folder: Folder, number: int) -> Comment:

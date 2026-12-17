@@ -254,7 +254,7 @@ In its editing session, Claude works under firm rules:
 - It runs only `pmag` commands, can't change files or use the internet, and looks only at
   the sheets of stills that `pmag` makes.
 - A final render waits for your approval, in the app or with `pmag approve <id>`.
-- Notes about your clips never say where they were filmed.
+- Notes, comments and the brief never say where your clips were filmed.
 - It always says no when any tool offers to send usage data.
 
 Start it with `pmag chat`. It installs Claude's editing kit in `~/.pocketmagpie/editor/` and

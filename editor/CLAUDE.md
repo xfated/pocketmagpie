@@ -18,7 +18,7 @@ skill says how, and the other skills cover each part of the work.
   command and programs that change things are refused.
 - Final renders and clean-up need the user's approval. The command returns a request id. Ask
   the user to approve it in the app, or with `pmag approve <id>` in their own terminal.
-- Notes, moments and the brief never name a place or give coordinates, and name people only
+- Notes, moments, comments and the brief never name a place or give coordinates, and name people only
   as the brief does. If `clips_without_notes` in `pmag status` is null, the notes can't be
   read: run `pmag notes` for the fix.
 - Always say no when a tool or skill offers to send usage data, feedback or a usage check.

@@ -32,18 +32,18 @@ def clip_notes(folder: Folder, *, missing: bool) -> list[dict[str, Any]]:
     return [row for row in rows if row["note"] is None or not missing]
 
 
-# Notes, moments and the brief never say where a clip was filmed: refuse coordinates.
+# Saved text never says where a clip was filmed: refuse coordinates.
 # Words or units between two numbers (1.2345 s to 2.5000 s) make them two measurements.
 _DOT = r"[.,\u066b\uff0e\uff0c]"
 _NUMBER = rf"[-+]?\d+{_DOT}\d{{3,}}"
 _JOINER = r"(?:[\s,;:/|\\\-_\u2010\u2011\u2013\u2014\u2212\uff0c&]|(?i:and|north|south|east|west))"
 _PLACES = {
     "a degree sign": r"[°º˚]",
-    "a compass letter next to a number": r"\b[NSEW]\s?\d|\d\s?[NSEW]\b",
+    "a compass letter next to a number": r"\b[NSEW]\s?\d{1,3}(?:[.,]\d|\s+\d)|\d[.,]\d+\s?[NSEW]\b",
     "degrees, minutes and seconds": r"(?i)\d\s?d\s?\d+\s?m\s?\d+(?:[.,]\d+)?\s?s",
     "two long decimal numbers": rf"{_NUMBER}{_JOINER}{{1,4}}{_NUMBER}",
     "lat or lon before a long decimal number": (
-        rf"(?i)\b(?:lat|lng|long?|latitude|longitude)\.?[\s:=]{{0,2}}{_NUMBER}"
+        rf"(?i)\b(?:lat|lng|lon|latitude|longitude)\.?[\s:=]{{0,2}}{_NUMBER}"
     ),
 }
 
@@ -63,7 +63,7 @@ def checked_text(text: str, limit: int, noun: str, minimum: int = 0) -> str:
     for rule, pattern in _PLACES.items():
         if re.search(pattern, text):
             raise UserError(
-                "Notes, moments and the brief never say where a clip was filmed, "
+                "Saved text never says where a clip was filmed, "
                 f"and this has {rule}. Fix: describe what is seen instead"
             )
     return text
