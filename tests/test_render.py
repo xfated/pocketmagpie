@@ -21,7 +21,7 @@ from pocketmagpie.project import (
     ProjectSettings,
 )
 from pocketmagpie.proxies import make_proxies
-from pocketmagpie.scan import File, Video, library
+from pocketmagpie.scan import File, Video, library, scan
 from pocketmagpie.sound import mix
 from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.tools import run_tool
@@ -715,6 +715,81 @@ def test_a_format_makes_the_size_it_says_and_follows_its_own_mode(formats_folder
     assert fitted[:30].max() < 5 and fitted[-30:].max() < 5
     unstretched_height = 108 * 108 / 192
     assert shown.max() - shown.min() + 1 == pytest.approx(unstretched_height, abs=3)
+
+
+SQUARE_SIZE, SQUARE_SPEED, SOURCE_WIDTH, SOURCE_HEIGHT = 30, 80, 320, 180
+
+
+@pytest.fixture
+def moving_square(tmp_path, monkeypatch):
+    made = tmp_path / "Walk"
+    made.mkdir()
+    moving = f"overlay=x='t*{SQUARE_SPEED}':y=75"
+    ffmpeg(
+        *("-f", "lavfi", "-i", f"color=c=gray:s={SOURCE_WIDTH}x{SOURCE_HEIGHT}:r=30:d=3"),
+        *("-f", "lavfi", "-i", f"color=c=white:s={SQUARE_SIZE}x{SQUARE_SIZE}:r=30:d=3"),
+        *("-filter_complex", moving, "-pix_fmt", "yuv420p", made / "walk.mp4"),
+    )  # fmt: skip
+    folder = open_folder(made)
+    scan(folder)
+    FolderSettings(presets=SMALL).save(folder.state / "folder.json")
+    [file] = library(folder).files
+    seconds = [
+        [
+            {
+                "kind": "person",
+                "box": [
+                    (SQUARE_SPEED * (second + 0.5)) / SOURCE_WIDTH,
+                    75 / SOURCE_HEIGHT,
+                    SQUARE_SIZE / SOURCE_WIDTH,
+                    SQUARE_SIZE / SOURCE_HEIGHT,
+                ],
+            }
+        ]
+        for second in range(3)
+    ]
+    shots = {"shots": [], "lengths": {file.id: 3}, "subjects": {file.id: seconds}}
+    place = folder.state / "project"
+    place.mkdir(parents=True, exist_ok=True)
+    (place / "shots.json").write_text(json.dumps(shots))
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    pmag("proxies")
+    pmag("song", CLICKS)
+    pmag("set", "look.preset=null", "formats=reels_vertical")
+    return folder
+
+
+def square_columns(follow, folder):
+    pmag("set", f"framing.follow={follow}", "framing.follow_smoothing=0")
+    pmag("set", "framing.follow_speed=0.25")
+    pmag("build", json.dumps({"clips": [{"clip": "c001", "in": 0.5, "until": 2}]}))
+    [video] = pmag("render", "--draft")["files"]
+    wide, high = map(int, picture_size(video).split("x"))
+    raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")
+    frames = np.frombuffer(raw, np.uint8).reshape(-1, high, wide)
+    first, last = (
+        np.flatnonzero((frame > 200).any(axis=0)) for frame in frames[[0, -1]]
+    )
+    return wide, first, last
+
+
+def test_a_following_crop_keeps_a_moving_subject_in_the_middle(moving_square):
+    wide, first, last = square_columns("true", moving_square)
+    assert len(first) and len(last)
+    assert abs(first.mean() - wide / 2) < wide * 0.15
+    assert abs(last.mean() - wide / 2) < wide * 0.15
+    plain = square_columns("false", moving_square)
+    assert len(plain[1]) == 0 or abs(plain[1].mean() - wide / 2) > wide * 0.3
+
+
+def test_the_moving_corner_is_timed_from_the_start_of_the_segment_in_the_reel():
+    clip = Clip(slot=1, shot="s", file="f", **{"in": 0.5}, out=2.5, why="", speed=0.5)
+    path = [(0.5, 0.1, 0.2), (1.5, 0.3, 0.2)]
+    across, down = render._moves(path, clip, 15, 30)
+    assert "lt(t,-0.516667)" in across  # Half a second before the segment starts.
+    assert "lt(t,1.483333)" in across  # At half speed, a second takes two.
+    assert across.startswith("iw*(") and down.startswith("ih*(")
+    assert render._moves([], clip, 15, 30) is None
 
 
 def test_a_long_filter_chain_goes_in_a_script_in_the_cache(folder):

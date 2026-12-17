@@ -22,7 +22,8 @@ from pocketmagpie.assemble import (
     load_revision,
     slowest,
 )
-from pocketmagpie.framing import Box, Mode, view
+from pocketmagpie.framing import Box, Mode, follow_path, view
+from pocketmagpie.keys import UNIT, Key, expression
 from pocketmagpie.machines import job, use_approval
 from pocketmagpie.presets import (
     MAX_EDGE,
@@ -42,6 +43,7 @@ from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import used_hashes
 from pocketmagpie.state import (
     Folder,
+    Seconds,
     State,
     Step,
     UserError,
@@ -434,6 +436,36 @@ def _pixels(file: File, part: Box) -> tuple[float, float]:
     return file.video.width * part[2], file.video.height * part[3]
 
 
+type Moves = tuple[str, str]
+
+
+def _corner(part: Box, moves: Moves | None) -> str:
+    left, top = part[:2]
+    if moves:
+        return f"'{moves[0]}':'{moves[1]}'"
+    return f"iw*{left:.6f}:ih*{top:.6f}"
+
+
+def _moves(
+    path: list[tuple[Seconds, float, float]], clip: Clip, first: int, fps: float
+) -> Moves | None:
+    if not path:
+        return None
+
+    def along(column: int, size: str) -> str:
+        keys = [
+            Key.model_construct(
+                at=timing.reel_time(clip.speed, point[0] - clip.in_) - first / fps,
+                value=point[column],
+                ease="linear",
+            )
+            for point in path
+        ]
+        return f"{size}*({expression(keys, fps, UNIT)})"
+
+    return along(1, "iw"), along(2, "ih")
+
+
 def _prepared(
     folder: Folder,
     file: File,
@@ -445,9 +477,10 @@ def _prepared(
     speed: Speed,
     span: tuple[int, int],
     gamma: colour.Gamma | None,
+    moves: Moves | None = None,
 ) -> tuple[str, list[int]]:
     width, height = size
-    left, top, across, down = part
+    across, down = part[2:]
     wide, high = _pixels(file, part)
     scale = min(width / wide, height / high)
     # A crop has the shape of the video. A whole picture may need bars.
@@ -456,7 +489,7 @@ def _prepared(
     convert = colour.to_rgb(folder, file) if final else colour.FROM_709
     filters = (
         f"setpts={timing.retime(speed, *span, fps)},fps={fps}:start_time=0,"
-        f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
+        f"crop=iw*{across:.6f}:ih*{down:.6f}:{_corner(part, moves)},"
         f"zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,{convert},"
     )
     if gamma:
@@ -498,10 +531,11 @@ def _filters(
     gamma: colour.Gamma | None = None,
     before: int = 0,
     under: list[str] | None = None,
+    moves: Moves | None = None,
 ) -> list[str]:
     width, height = size
     filters, _ = _prepared(
-        folder, file, part, size, fps, look, final, speed, span, gamma
+        folder, file, part, size, fps, look, final, speed, span, gamma, moves
     )
     if under:
         fill = f"pad={width}:{height}:{EVEN_MIDDLE},{HOLD_LAST}"
@@ -588,6 +622,21 @@ class Shoot:
         crop = clip.crops.get(self.name)
         return view(file.video, width / height, clip.subject, crop, self.mode)
 
+    def _moves(self, clip: Clip, file: File, first: int) -> Moves | None:
+        assert file.video
+        width, height = self.size
+        framing = self.cut.settings.framing
+        path = follow_path(
+            file.video,
+            width / height,
+            clip.track or [],
+            clip.crops.get(self.name),
+            self.mode,
+            framing.follow_smoothing,
+            framing.follow_speed,
+        )
+        return _moves(path, clip, first, self.style.fps)
+
     def shot(self, clip: Clip, first: int, frames: int, skip: int) -> Path:
         file = self.files[clip.file]
         under, versions = self._under(first, frames)
@@ -605,6 +654,7 @@ class Shoot:
                 clip.gamma,
                 first,
                 under,
+                self._moves(clip, file, skip),
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
@@ -649,6 +699,7 @@ class Shoot:
                 each.speed,
                 (offset, joined.frames),
                 each.gamma,
+                self._moves(each, file, offset),
             )
             chains.append(f"[{number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]")
         under, versions = self._under(first, frames)
