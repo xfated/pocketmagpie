@@ -8,7 +8,7 @@ from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
 
-from pocketmagpie import colour, effects
+from pocketmagpie import colour, effects, sound
 from pocketmagpie.assemble import TOLERANCE, Clip, Revision, load_revision, slowest
 from pocketmagpie.framing import Box, view
 from pocketmagpie.machines import job, use_approval
@@ -42,8 +42,9 @@ def render_step(folder: Folder, outing: Outing, *, final: bool) -> Step:
         cut, song = load_revision(folder, outing), song_path(folder, outing)
         found = presets(folder)
         return {
-            "revision": fingerprint(cut.model_dump()),
+            "revision": fingerprint(cut.fingerprinted()),
             "audio/song.flac": file_hash(song) if song.exists() else "missing",
+            **sound.used_hashes(cut.sounds),
             "presets": fingerprint(found.model_dump(exclude={"proxy"})),
             # How the clips are converted, and a change of the clips themselves.
             "clips": fingerprint(
@@ -225,6 +226,7 @@ def _render(
                 f"Effect {number}, {use.effect} is cut short at {reel / style.fps:.2f} s."
             )
     segments = []
+    voices = sound.NO_VOICES
     before = accumulate(counts[:-1], initial=0)
     for clip, frames, done in zip(cut.clips, counts, before, strict=True):
         file = files[clip.file]
@@ -265,19 +267,29 @@ def _render(
             *("-frames:v", str(frames)),
         ]
         segments.append(_segment(folder, clip, file, options, final=final))
+        if clip.sound is not None:
+            voices = sound.join(
+                voices, _clip_voice(folder, clip, file, (first, end), warnings)
+            )
 
     length = sum(counts) / style.fps
+    voices = sound.join(voices, sound.effect_voices(cut.sounds, length, warnings))
     fade = min(cut.settings.song.fade_out, length)
-    sound = f"afade=t=out:st={length - fade:.6f}:d={fade:.6f}"
+    fade_out = f"afade=t=out:st={length - fade:.6f}:d={fade:.6f}"
     audio = presets(folder).audio
     part: list[str | Path] = ["-ss", f"{start:.6f}", "-t", f"{length:.6f}", "-i", song]
-    if final:
-        sound += f",{_loudness(part, sound, audio.loudness_lufs)}"
+    part += voices.inputs
+    loud = _loudness(part, fade_out, audio.loudness_lufs, voices) if final else ""
     options = [
-        *("-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-af", sound),
+        *("-map", "0:v:0", "-map", voices.output(1), "-c:v", "copy"),
+        *voices.filters(fade_out, loud, 1),
         *("-c:a", "aac", "-b:a", f"{audio.bitrate_kbps}k", "-movflags", "+faststart"),
     ]
-    sources = [file_hash(song), *(segment.name for segment in segments)]
+    sources = [
+        file_hash(song),
+        *(segment.name for segment in segments),
+        *voices.sources,
+    ]
     made = fingerprint([*sources, *map(str, options), start])
     place = _place(folder, final)
     kind = "" if final else "-draft"
@@ -392,8 +404,7 @@ def _segment(
     source = original(folder, file) if final else ready_proxy(folder, file)
     if final:
         colour.check_lut(folder, file)
-    # Early enough to find a frame, even when the clip has only a few per second.
-    begin = max(0, min(clip.in_, file.video.duration - 1.5 / file.video.fps))
+    begin = _begin(clip, file)
     # ffmpeg counts from the start of the file, which can be before the video's. With
     # fewer decimals, the cut can start one frame late.
     start = f"{begin + (file.video.start if final else 0):.6f}"
@@ -422,13 +433,44 @@ def _segment(
     return output
 
 
-def _loudness(part: list[str | Path], sound: str, wanted: float) -> str:
-    """Filters that bring the song to this loudness without changing its dynamics."""
+def _begin(clip: Clip, file: File) -> float:
+    assert file.video
+    # Early enough to find a frame, even when the clip has only a few per second.
+    return max(0, min(clip.in_, file.video.duration - 1.5 / file.video.fps))
+
+
+def _clip_voice(
+    folder: Folder,
+    clip: Clip,
+    file: File,
+    span: tuple[float, float],
+    warnings: list[str],
+) -> sound.Voices:
+    assert file.video
+    assert clip.sound is not None
+    source = original(folder, file)
+    if not sound.has_sound(source):
+        warnings.append(f"Clip {clip.slot} has no sound of its own.")
+        return sound.NO_VOICES
+    start = _begin(clip, file) + file.video.start
+    inputs, chain = sound.clip_voice(source, start, clip.speed, *span, clip.sound)
+    return sound.Voices(inputs, [chain], [file.id])
+
+
+def _loudness(
+    part: list[str | Path],
+    song: str,
+    wanted: float,
+    voices: sound.Voices = sound.NO_VOICES,
+) -> str:
+    """Filters that bring the mix to this loudness without changing its dynamics."""
     meter = "ebur128=metadata=1,ametadata=print:key=lavfi.r128.I:file=-"
     gain, louder = 0.0, "volume=0dB"
     for _ in range(4):  # The limiter takes some of the gain back, so measure again.
-        filters = f"{sound},{louder},{meter}"
-        printed = run_tool("ffmpeg", *part, "-af", filters, "-f", "null")
+        measured = voices.filters(song, f"{louder},{meter}", 0)
+        printed = run_tool(
+            "ffmpeg", *part, "-map", voices.output(0), *measured, "-f", "null"
+        )
         missing = wanted - float(printed.decode().rsplit("=", 1)[-1])
         if abs(missing) < 0.2 or missing > 50:  # Silence can't be made louder.
             break

@@ -13,7 +13,7 @@ from typing import Annotated, Any
 import typer
 from typer.core import TyperGroup
 
-from pocketmagpie import colour, edit, effects, pipeline
+from pocketmagpie import colour, edit, effects, pipeline, sound
 from pocketmagpie import outings as grouping
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.analyse import analyse as find_shots
@@ -118,6 +118,11 @@ luts = typer.Typer(
     invoke_without_command=True, help="Your own LUTs: looks and conversions."
 )
 app.add_typer(luts, name="luts")
+sounds = typer.Typer(
+    invoke_without_command=True,
+    help="Your own sound effects, to put in an edit with `pmag build`.",
+)
+app.add_typer(sounds, name="sounds")
 notes = typer.Typer(cls=ListByDefault, help="What was seen in each clip.")
 app.add_typer(notes, name="notes")
 edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
@@ -236,6 +241,8 @@ def status(as_json: Json = False) -> None:
     for outing, steps in result.outings.items():
         typer.echo(f"  {outing}")
         _print_steps(steps, "    ")
+        for heard in result.sounds.get(outing, []):
+            typer.echo(f"    sound {heard}")
     for job in result.jobs:
         if job.state in ("queued", "running", "failed"):
             reason = f" ({job.reason})" if job.reason else ""
@@ -635,7 +642,12 @@ def build(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Make exactly the edit that is given. Without one, print the current edit."""
+    """Make exactly the edit that is given. Without one, print the current edit.
+
+    Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in
+    dB of its own sound. A sound is {sound, at, volume, fade_in, fade_out, length}, from
+    `pmag sounds`.
+    """
     folder = active_folder()
     chosen = grouping.load_outings(folder).find(outing)
     if edit_ is None:
@@ -1163,6 +1175,48 @@ def add_lut(
         else "pmag set-folder colour_profiles.<camera>="
     )
     typer.echo(f"Added {made.stem} as a {kind} in {shown}. To use it: {use}{made.stem}")
+
+
+@sounds.callback()
+def show_sounds(context: typer.Context, as_json: Json = False) -> None:
+    """List the sound effects that you can use. Add a file with `add`."""
+    if context.invoked_subcommand:
+        if as_json:
+            raise typer.BadParameter(f"put --json after {context.invoked_subcommand}")
+        return
+    _print_sounds(as_json)
+
+
+@sounds.command("list")
+def list_sounds(as_json: Json = False) -> None:
+    """List your sound effects with their lengths."""
+    _print_sounds(as_json)
+
+
+def _print_sounds(as_json: bool) -> None:
+    rows = sound.list_sounds()
+    if as_json:
+        _print_json({"sounds": rows})
+        return
+    for row in rows:
+        typer.echo(f"{row['name']:<20} {row['length']:>8.2f} s  {row['file']}")
+
+
+@sounds.command("add")
+def add_sound(
+    file: Annotated[Path, typer.Argument(help="An audio file. It is only read.")],
+    name: Annotated[
+        str | None,
+        typer.Option(help="Letters, digits and _. The file's name, if left out."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused."""
+    made = sound.add_sound(file.absolute(), name)
+    if as_json:
+        _print_json({"name": made.stem, "file": f"~/{made.relative_to(Path.home())}"})
+        return
+    typer.echo(f"Added {made.stem}. To use it: pmag build, with sounds: [{{...}}]")
 
 
 @notes.command("list")
