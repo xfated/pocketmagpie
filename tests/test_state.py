@@ -437,3 +437,42 @@ def test_a_folder_called_outings_is_locked_inside_itself(tmp_path):
     folder = Folder(tmp_path / "outings")
     with locked(folder.state / "stamps/edit.lock"):
         assert [path.name for path in tmp_path.iterdir()] == ["outings"]
+
+
+def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+
+    def fail(*_):
+        raise OSError
+
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(OSError):
+        Config().save(path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_data_is_flushed_to_disk_before_the_rename(tmp_path, monkeypatch):
+    calls = []
+
+    def record(name):
+        real = getattr(os, name)
+
+        def wrapper(*args):
+            calls.append(name)
+            return real(*args)
+
+        monkeypatch.setattr(os, name, wrapper)
+
+    record("fsync")
+    record("replace")
+    Config().save(tmp_path / "config.json")
+    assert calls == ["fsync", "replace"]
+
+
+def test_a_huge_state_file_is_refused_unread(tmp_path, monkeypatch):
+    monkeypatch.setattr(state, "MAX_STATE_FILE_BYTES", 10)
+    path = tmp_path / "config.json"
+    path.write_text(" " * 11 + "{}")
+    with pytest.raises(UserError, match="too big") as error:
+        Config.load(path)
+    assert str(path) in str(error.value)
