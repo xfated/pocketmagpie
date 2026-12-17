@@ -411,3 +411,18 @@ def test_clean_takes_noise_out_of_the_sound_of_a_shot(tmp_path):
         return float(np.sqrt(np.mean(np.frombuffer(raw, np.float32)[44100:] ** 2)))
 
     assert level(20) < level(None) / 5
+
+
+def test_a_ducked_song_plays_on_after_the_last_shot_with_sound(
+    folder, home, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    sine_song(folder)
+    pmag("set", "song.fade_out=0")
+    clips = [
+        {"clip": "c002", "in": 0.5, "until": 0.5, "sound": 0},
+        {"clip": "c001", "in": 1, "until": 1.1},
+    ]
+    pmag("build", json.dumps({"clips": clips, "mix": {"duck": DUCK}}))
+    ducked = pmag("render", "--draft")["files"][0]
+    assert song_level(ducked, 0.8, 1.05) > 0.5 * song_level(ducked, 0.05, 0.4)

@@ -58,7 +58,7 @@ class Voices(NamedTuple):
             number += voice.inputs.count("-i")
         keys = [name for name, keys_duck in names if keys_duck]
         if self.duck and keys:
-            lines += _ducked(self.duck, names[0][0], keys)
+            lines += _ducked(self.duck, names[0][0], keys, length)
             names = [("[ducked]", False), ("[heard]", False), *_others(names)]
         stages = [
             _sum(len(names)),
@@ -154,14 +154,17 @@ def _song_level(level: float | list[Key], fps: float) -> list[str]:
     ]
 
 
-def _ducked(duck: Duck, song: str, keys: list[str]) -> list[str]:
+def _ducked(duck: Duck, song: str, keys: list[str], length: Seconds) -> list[str]:
     threshold = 10 ** (duck.threshold / 20)
     squeeze = (
         f"threshold={threshold:.6f}:ratio={duck.ratio:g}:makeup=1"
         f":attack={duck.attack * 1000:g}:release={duck.release * 1000:g}"
     )
     return [
-        f"{''.join(keys)}{_sum(len(keys))},asplit=2[key][heard]",
+        # sidechaincompress ends where its key ends (ffmpeg 6.1), and the key ends with
+        # the last shot that has sound.
+        f"{''.join(keys)}{_sum(len(keys))},apad=whole_dur={length:.6f},"
+        "asplit=2[key][heard]",
         f"{song}[key]sidechaincompress={squeeze}[ducked]",
     ]
 
