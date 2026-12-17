@@ -32,7 +32,7 @@ def clip_notes(folder: Folder, *, missing: bool) -> list[dict[str, Any]]:
     return [row for row in rows if row["note"] is None or not missing]
 
 
-# Notes, moments and the brief never say where a clip was filmed: refuse coordinates.
+# Saved text never says where a clip was filmed: refuse coordinates.
 # Words or units between two numbers (1.2345 s to 2.5000 s) make them two measurements.
 _DOT = r"[.,\u066b\uff0e\uff0c]"
 _NUMBER = rf"[-+]?\d+{_DOT}\d{{3,}}"
@@ -63,7 +63,7 @@ def checked_text(text: str, limit: int, noun: str, minimum: int = 0) -> str:
     for rule, pattern in _PLACES.items():
         if re.search(pattern, text):
             raise UserError(
-                "Notes, moments and the brief never say where a clip was filmed, "
+                "Saved text never says where a clip was filmed, "
                 f"and this has {rule}. Fix: describe what is seen instead"
             )
     return text
