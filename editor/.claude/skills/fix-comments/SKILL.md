@@ -29,10 +29,10 @@ description: Turn the user's comments on a draft into changes, and say what chan
 5. After the fix, `pmag comments --done <number> --note "<one line on what changed>"`. The
    note says what changed, never a place or coordinates. Write times like "1.5 s", with two
    decimals at most: two numbers with three or more decimals read as coordinates.
-   Mark done only what really changed: `--done` works only after an edit made after the
-   comment, and not when the current revision is the one that was watched. A comment that
-   needs no change, or asks for something no tool can do, stays open, and you say why in
-   the chat. Then say in one line what changed, such as "At 0:12,
+   Mark done only what really changed. `--done` is refused until the current revision
+   differs from the one watched and from the one current when the comment was made. If no
+   change is needed, or no tool can do it, leave the comment open and say why in the
+   chat. Then say in one line what changed, such as "At 0:12,
    shot 4 ends a beat earlier."
 
 ## Rules

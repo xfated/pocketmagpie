@@ -3,15 +3,8 @@ import json
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie.assemble import (
-    Clip,
-    Edit,
-    Head,
-    add_revision,
-    load_revision,
-    move_head,
-    note_edit,
-)
+from pocketmagpie import edit
+from pocketmagpie.assemble import Clip, add_revision, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.comments import (
     add_comment,
@@ -245,72 +238,55 @@ def test_the_text_of_a_comment_is_not_logged(folder):
 @pytest.fixture
 def as_claude(monkeypatch):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
+    monkeypatch.setattr(edit, "_outlasts_song", lambda *_: False)
 
 
-def edited(folder):
+def make_edit(folder):
     add_revision(folder, load_revision(folder), "edit", [clip(1, 0, 1)])
 
 
-def test_claude_marks_a_comment_done_only_after_an_edit_made_since(folder, as_claude):
-    add_comment(folder, "shorter", 1)
-    refused = pmag("comments", "--done", "1", "--note", "Shorter")
-    assert refused.exit_code == 1
-    assert "Nothing changed since comment 1" in refused.output
-    assert "Fix: make the change with pmag edit or pmag build" in refused.output
+def assert_refused(folder, result):
+    assert result.exit_code == 1
+    assert "Nothing changed since comment 1" in result.output
+    assert "Fix: make the change with pmag edit or pmag build" in result.output
     assert comments(folder)[0].done is None
-    edited(folder)
-    accepted = pmag("comments", "--done", "1", "--note", "Shorter")
+
+
+def finish():
+    return pmag("comments", "--done", "1", "--note", "Shorter")
+
+
+def test_claude_finishes_a_comment_only_after_an_edit(folder, as_claude):
+    add_comment(folder, "shorter", 1)
+    assert_refused(folder, finish())
+    make_edit(folder)
+    accepted = finish()
     assert accepted.exit_code == 0
-    done = comments(folder)[0].done
-    assert (done.alternative, done.revision) == ("a", 2)
-    assert "Done in revision 2a: Shorter" in accepted.output
+    fixed = comments(folder)[0].done
+    assert (fixed.alternative, fixed.revision) == ("a", 2)
+    assert "Done in revision 2a: Shorter" in pmag("comments").output
 
 
-def test_claude_cannot_finish_a_comment_by_undoing_back_to_the_watched_revision(
-    folder, as_claude
-):
+def test_claude_cannot_finish_by_undoing_to_the_watched_revision(folder, as_claude):
     add_comment(folder, "shorter", 1)
-    edited(folder)
-    watched = load_revision(folder, Head(alternative="a", revision=1))
-    move_head(folder, watched)
-    note_edit(folder, watched, "edit undo")
-    refused = pmag("comments", "--done", "1", "--note", "Shorter")
-    assert refused.exit_code == 1 and "Nothing changed" in refused.output
-    assert comments(folder)[0].done is None
+    make_edit(folder)
+    edit.undo(folder)
+    assert_refused(folder, finish())
 
 
-def test_claude_cannot_finish_a_comment_on_an_older_revision_without_an_edit_since(
-    folder, as_claude
-):
-    add_revision(folder, None, "shorter", [clip(1, 0, 1)])
+def test_claude_cannot_finish_an_older_revision_comment_with_a_no_op(folder, as_claude):
+    make_edit(folder)
     add_comment(folder, "old", 1, revision=1)
-    refused = pmag("comments", "--done", "1", "--note", "Fixed")
-    assert refused.exit_code == 1 and "Nothing changed" in refused.output
-
-
-def test_claude_cannot_finish_a_comment_when_there_is_no_history(folder, as_claude):
-    add_comment(folder, "x", 1)
-    (project_folder(folder) / "history.jsonl").unlink()
-    refused = pmag("comments", "--done", "1", "--note", "Fixed")
-    assert refused.exit_code == 1 and "Nothing changed" in refused.output
+    edit.pick(folder, "a")
+    assert_refused(folder, finish())
+    edit.undo(folder)
+    edit.redo(folder)
+    assert_refused(folder, finish())
 
 
 @pytest.mark.parametrize("who", ["you-terminal", "you-ui"])
-def test_a_person_may_mark_a_comment_done_without_an_edit(folder, monkeypatch, who):
+def test_a_person_may_finish_a_comment_without_an_edit(folder, monkeypatch, who):
     monkeypatch.setenv("PMAG_ACTOR", who)
     add_comment(folder, "x", 1)
-    assert pmag("comments", "--done", "1", "--note", "Won't do").exit_code == 0
+    assert finish().exit_code == 0
     assert comments(folder)[0].done.revision == 1
-
-
-def test_an_edit_made_at_the_very_moment_of_the_comment_does_not_count(
-    folder, as_claude
-):
-    made = add_comment(folder, "x", 1)
-    edited(folder)
-    path = project_folder(folder) / "history.jsonl"
-    last = Edit.model_validate_json(path.read_text().splitlines()[-1])
-    path.unlink()
-    last.model_copy(update={"at": made.at}).append(path)
-    refused = pmag("comments", "--done", "1", "--note", "Fixed")
-    assert refused.exit_code == 1 and "Nothing changed" in refused.output

@@ -1839,9 +1839,8 @@ def comments_(
     Each has the clips that it is about, with the second of each clip on screen at its
     start. They are for the revision that was watched.
 
-    --done records the revision it was fixed in. For Claude it is refused unless an edit
-    was made after the comment and the current revision is not the one that was watched;
-    a comment that needs no change stays open.
+    For Claude, --done is refused until the current revision differs from the one
+    watched and from the one current when the comment was made.
     """
     folder = active_folder()
     if done is not None and reopen is not None:
@@ -1869,10 +1868,10 @@ def comments_(
             f"{each['alternative']}{place}: {each['text']}"
         )
         if each["done"]:
-            done = each["done"]
+            fixed = each["done"]
             typer.echo(
-                f"  Done in revision {done['revision']}{done['alternative']}: "
-                f"{done['note']}"
+                f"  Done in revision {fixed['revision']}{fixed['alternative']}: "
+                f"{fixed['note']}"
             )
     if not shown:
         typer.echo("No comments.")

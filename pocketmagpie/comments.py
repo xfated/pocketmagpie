@@ -6,15 +6,7 @@ from typing import Any
 
 from pydantic import AwareDatetime, Field, ValidationError
 
-from pocketmagpie.assemble import (
-    HISTORY,
-    Clip,
-    Edit,
-    Head,
-    Revision,
-    load_revision,
-    reel_starts,
-)
+from pocketmagpie.assemble import Clip, Head, Revision, load_revision, reel_starts
 from pocketmagpie.notes import checked_text
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import library
@@ -35,6 +27,7 @@ class Comment(Head):
     actor: str
     start: float
     end: float | None = None
+    head: Head
     text: str
     done: Done | None = None
 
@@ -85,6 +78,7 @@ def add_comment(
     if alternative not in (None, "a", "b", "c") or (alternative and revision is None):
         raise UserError("Say which revision, and as alternative a, b or c.")
     cut = _watched(folder, revision, alternative)
+    current = load_revision(folder)
     length = sum(clip.length for clip in cut.clips)
     last = start if end is None else end
     if not 0 <= start <= last <= length:
@@ -96,6 +90,7 @@ def add_comment(
             actor=actor(),
             alternative=cut.alternative,
             revision=cut.revision,
+            head=Head(alternative=current.alternative, revision=current.revision),
             start=round(start, 3),
             end=None if end is None else round(end, 3),
             text=checked_text(text, COMMENT_LENGTH, "A comment", minimum=1),
@@ -104,48 +99,40 @@ def add_comment(
     return made
 
 
-def _edited_since(folder: Folder, comment: Comment) -> bool:
-    head = load_revision(folder)
-    moved = (head.alternative, head.revision) != (
-        comment.alternative,
-        comment.revision,
-    )
-    history = Edit.load_lines(project_folder(folder) / HISTORY)
-    return moved and any(edit.at > comment.at for edit in history)
+def _place(head: Head) -> tuple[str, int]:
+    return head.alternative, head.revision
 
 
 def finish_comment(folder: Folder, number: int, note: str) -> Comment:
-    return _mark(
-        folder,
-        number,
-        checked_text(note, COMMENT_LENGTH, "A note on what changed", minimum=1),
+    checked = checked_text(note, COMMENT_LENGTH, "A note on what changed", minimum=1)
+    head = load_revision(folder)
+    if actor() == "claude":
+        for comment in comments(folder):
+            unchanged = {_place(comment), _place(comment.head)}
+            if comment.id == number and _place(head) in unchanged:
+                raise UserError(
+                    f"Nothing changed since comment {number} was made. Fix: make "
+                    "the change with pmag edit or pmag build first; a comment "
+                    "that needs no change stays open"
+                )
+    fixed = Done(
+        at=datetime.now().astimezone(),
+        note=checked,
+        alternative=head.alternative,
+        revision=head.revision,
     )
+    return _mark(folder, number, fixed)
 
 
 def reopen_comment(folder: Folder, number: int) -> Comment:
     return _mark(folder, number, None)
 
 
-def _mark(folder: Folder, number: int, note: str | None) -> Comment:
+def _mark(folder: Folder, number: int, done: Done | None) -> Comment:
     with _changed(folder) as found:
         for comment in found:
             if comment.id == number:
-                if note is None:
-                    comment.done = None
-                    return comment
-                if actor() == "claude" and not _edited_since(folder, comment):
-                    raise UserError(
-                        f"Nothing changed since comment {number} was made. Fix: make "
-                        "the change with pmag edit or pmag build first; a comment "
-                        "that needs no change stays open"
-                    )
-                head = load_revision(folder)
-                comment.done = Done(
-                    at=datetime.now().astimezone(),
-                    note=note,
-                    alternative=head.alternative,
-                    revision=head.revision,
-                )
+                comment.done = done
                 return comment
         raise UserError(f"There is no comment {number}. Fix: pmag comments")
 
