@@ -356,6 +356,45 @@ Delete moments by id. Their ids are not used again.
 - `<ids>` (list[str], repeatable, required): Such as m7.
 - `--json` (bool): Print a short JSON result.
 
+### pmag pitch
+
+Ideas for the video, each with a storyboard.
+
+### pmag pitch list
+
+Show every kept pitch, oldest first, with its state.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag pitch add
+
+Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, left_out, unsure, needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, text, tools}: start, end and still are seconds in the clip, and tools are names from pmag effects and pmag transitions. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. A pitch is never edited: a changed idea is a new pitch. A JSON that starts with `-` goes after `--`.
+
+- `<text>` (str, required): The pitch, as JSON.
+- `--json` (bool): Print a short JSON result.
+
+### pmag pitch show
+
+Show the whole pitch, its shots by number, and its storyboard sheet.
+
+- `<id>` (int, required): The pitch.
+- `--json` (bool): Print a short JSON result.
+
+### pmag pitch choose
+
+Mark the pitch that the owner chose. Only one is chosen at a time.
+
+- `<id>` (int, required): The pitch.
+- `--json` (bool): Print a short JSON result.
+
+### pmag pitch back
+
+Mark the pitch as sent back, with the owner's words.
+
+- `<id>` (int, required): The pitch.
+- `--why` (str): The owner's words.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag edit
 
 Change the cut. Each is a revision.

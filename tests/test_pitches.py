@@ -159,14 +159,46 @@ def test_a_shot_names_only_tools_that_exist_and_the_rest_are_needs(folder):
     shots = pitch()["storyboard"]
     shots[1]["tools"] = ["fade", "mix"]
     assert add(pitch(storyboard=shots)).exit_code == 0
-    shots[1]["tools"] = ["word_by_word"]
-    refused = add(pitch(storyboard=shots))
-    assert refused.exit_code == 1
-    assert "needs" in refused.stderr
     need = {"what": "Text that appears word by word", "shots": [2]}
+    shots[1]["tools"] = ["word_by_word"]
+    for needs in ([], [need]):
+        refused = add(pitch(storyboard=shots, needs=needs))
+        assert refused.exit_code == 1
+        assert "needs" in refused.stderr
+    shots[1]["tools"] = []
     made = added(pitch(storyboard=shots, needs=[need]))
     assert made["needs"] == [need]
     assert add(pitch(needs=[{"what": "x", "shots": [7]}])).exit_code == 1
+
+
+def test_a_refused_tool_or_key_that_is_not_a_plain_name_is_not_echoed(folder):
+    shots = pitch()["storyboard"]
+    shots[1]["tools"] = ["41.40338 2.17403"]
+    for result in (
+        add(pitch(storyboard=shots)),
+        add(pitch() | {"41.40338 2.17403": 1}),
+        add(pitch(needs=[{"what": "x", "41.40338 2.17403": 1}])),
+    ):
+        assert result.exit_code == 1
+        assert "41.4" not in result.stderr
+        assert "Fix:" in result.stderr
+    shots[1]["tools"] = ["word_by_word"]
+    assert "'word_by_word'" in add(pitch(storyboard=shots)).stderr
+    assert "unknown key" in add(pitch() | {"nope": 1}).stderr
+    assert "needs.0.what" in add(pitch(needs=[{"what": ""}])).stderr
+    assert not any("41.4" in a.command + a.result for a in activities(folder))
+
+
+def test_a_still_at_the_end_of_its_clip_shows_the_last_frame(folder):
+    shot = {"clip": "c001", "start": 2, "end": 3, "still": 3, "see": "A", "why": "x"}
+    made = added(pitch(storyboard=[shot]))
+    picture = cv2.imread(made["file"])
+    side = 400 - 20
+    shown = picture[
+        20 + side // 2 - 4 : 20 + side // 2 + 4, side // 2 - 4 : side // 2 + 4
+    ].mean()
+    assert shown == pytest.approx(proxy_level(folder, 0, 89 / 30), abs=3)
+    assert shown > proxy_level(folder, 0, 0) + 40
 
 
 def test_a_pitch_is_refused_when_a_shot_is_outside_its_clip_or_names_a_place(

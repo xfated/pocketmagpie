@@ -25,7 +25,13 @@ from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
 from pocketmagpie.pictures import list_pictures
 from pocketmagpie.pictures import pictures as pictures_library
-from pocketmagpie.pitches import add_pitch, choose_pitch, send_back, show_pitch
+from pocketmagpie.pitches import (
+    add_pitch,
+    choose_pitch,
+    pitch_rows,
+    send_back,
+    show_pitch,
+)
 from pocketmagpie.pitches import pitches as kept_pitches
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
 from pocketmagpie.project import change_settings, project_settings
@@ -1581,27 +1587,8 @@ def remove_clip_moments(
 def list_pitches(as_json: Json = False) -> None:
     """Show every kept pitch, oldest first, with its state."""
     rows = kept_pitches(active_folder())
-    chosen = next((each.id for each in rows if each.state == "chosen"), None)
     if as_json:
-        _print_json(
-            {
-                "pitches": [
-                    {
-                        "id": each.id,
-                        "title": each.title,
-                        "idea": each.idea,
-                        "length": each.length,
-                        "formats": each.formats,
-                        "state": each.state,
-                        "shots": len(each.storyboard),
-                        "needs": len(each.needs),
-                        "mixes": each.mixes,
-                    }
-                    for each in rows
-                ],
-                "chosen": chosen,
-            }
-        )
+        _print_json(pitch_rows(rows))
         return
     for each in rows:
         label = str(each.id)
@@ -1650,11 +1637,11 @@ def add_a_pitch(
 
 @pitches.command("show")
 def show_a_pitch(
-    number: Annotated[int, typer.Argument(metavar="ID", help="The pitch.")],
+    id_: Annotated[int, typer.Argument(help="The pitch.")],
     as_json: Json = False,
 ) -> None:
     """Show the whole pitch, its shots by number, and its storyboard sheet."""
-    found, sheet = show_pitch(active_folder(), number)
+    found, sheet = show_pitch(active_folder(), id_)
     if as_json:
         _print_json(found.model_dump(mode="json") | {"file": str(sheet)})
         return
@@ -1670,11 +1657,11 @@ def show_a_pitch(
 
 @pitches.command("choose")
 def choose_a_pitch(
-    number: Annotated[int, typer.Argument(metavar="ID", help="The pitch.")],
+    id_: Annotated[int, typer.Argument(help="The pitch.")],
     as_json: Json = False,
 ) -> None:
     """Mark the pitch that the owner chose. Only one is chosen at a time."""
-    made = choose_pitch(active_folder(), number)
+    made = choose_pitch(active_folder(), id_)
     if as_json:
         _print_json({"id": made.id, "state": made.state})
     else:
@@ -1683,12 +1670,12 @@ def choose_a_pitch(
 
 @pitches.command("back")
 def send_a_pitch_back(
-    number: Annotated[int, typer.Argument(metavar="ID", help="The pitch.")],
+    id_: Annotated[int, typer.Argument(help="The pitch.")],
     why: Annotated[str | None, typer.Option("--why", help="The owner's words.")] = None,
     as_json: Json = False,
 ) -> None:
     """Mark the pitch as sent back, with the owner's words."""
-    made = send_back(active_folder(), number, why)
+    made = send_back(active_folder(), id_, why)
     if as_json:
         _print_json({"id": made.id, "state": made.state})
     else:

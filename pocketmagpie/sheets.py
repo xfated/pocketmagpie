@@ -147,9 +147,11 @@ def storyboard_sheet(
     moments = []
     for clip, still, caption in shots:
         file = _clip_file(folder, clip)
+        assert file.video
         proxy = ready_proxy(folder, file)
         fps = proxy_fps(folder, file)
-        moments.append((proxy, _moment(round(still * fps), fps), caption))
+        last = max(0, math.ceil(file.video.duration * fps - 1e-3) - 1)
+        moments.append((proxy, _moment(min(round(still * fps), last), fps), caption))
     columns = max(3, math.ceil(math.sqrt(len(moments))))
     side = SHEET_PIXELS // columns - CAPTION_PIXELS
     replace_file(path, _jpg(_sheet(moments, columns, (side, side))))

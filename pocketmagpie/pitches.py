@@ -1,3 +1,4 @@
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -55,7 +56,7 @@ class PitchDraft(State):
     look: str = Field("", max_length=300)
     left_out: str = Field("", max_length=LONGEST_TEXT)
     unsure: str = Field("", max_length=LONGEST_TEXT)
-    needs: list[Need] = Field(default_factory=list)
+    needs: list[Need] = Field([])
     mixes: list[int] = Field([], description="The pitches this one mixes.")
     storyboard: list[StoryShot] = Field(min_length=1, max_length=MAX_SHOTS)
 
@@ -72,7 +73,7 @@ class Pitch(PitchDraft):
 
 
 class Pitches(State):
-    pitches: list[Pitch] = Field(default_factory=list)
+    pitches: list[Pitch] = Field([])
 
 
 def _path(folder: Folder) -> Path:
@@ -96,14 +97,30 @@ def _changed(folder: Folder) -> Iterator[list[Pitch]]:
         Pitches(pitches=kept).save(_path(folder))
 
 
+FIELDS = {
+    name for model in (StoryShot, Need, PitchDraft) for name in model.model_fields
+}
+
+
+def _place(loc: tuple[int | str, ...]) -> str:
+    named = [part for part in loc if isinstance(part, int) or str(part) in FIELDS]
+    if len(named) < len(loc):
+        return "an unknown key"
+    return ".".join(map(str, loc)) or "the pitch"
+
+
 def _parse(text: str) -> PitchDraft:
     try:
         return PitchDraft.model_validate_json(text)
     except ValidationError as error:
         first = error.errors()[0]
-        place = ".".join(map(str, first["loc"])) or "the pitch"
+        if first["type"] == "extra_forbidden":
+            raise UserError(
+                "The pitch has an unknown key. Fix: pmag pitch add --help"
+            ) from None
         raise UserError(
-            f"The pitch is wrong at {place}: {first['msg']}. Fix: pmag pitch add --help"
+            f"The pitch is wrong at {_place(first['loc'])}: {first['msg']}. "
+            "Fix: pmag pitch add --help"
         ) from None
 
 
@@ -118,17 +135,16 @@ def _words(value: Any) -> Iterator[str]:
             yield from _words(each)
 
 
-def _needed(draft: PitchDraft, shot: int) -> bool:
-    return any(not need.shots or shot in need.shots for need in draft.needs)
-
-
-def _problems(folder: Folder, draft: PitchDraft, known: set[int]) -> Iterator[str]:
+def _word_problems(draft: PitchDraft) -> Iterator[str]:
     for text in _words(draft.model_dump()):
         if text:
             try:
                 checked_text(text, LONGEST_TEXT, "A text in a pitch")
             except UserError as error:
                 yield str(error)
+
+
+def _shot_problems(folder: Folder, draft: PitchDraft) -> Iterator[str]:
     files = {file.clip: file for file in clips(folder)}
     for number, shot in enumerate(draft.storyboard, 1):
         file = files.get(shot.clip)
@@ -141,23 +157,41 @@ def _problems(folder: Folder, draft: PitchDraft, known: set[int]) -> Iterator[st
             )
         elif shot.still is not None and not shot.start <= shot.still <= shot.end:
             yield f"shot {number}: the still must be within the shot. Fix: change still"
+
+
+def _named(tool: str) -> str:
+    return f" {tool!r}" if re.fullmatch(r"[a-z_]+", tool) else ""
+
+
+def _tool_problems(draft: PitchDraft) -> Iterator[str]:
+    for number, shot in enumerate(draft.storyboard, 1):
         for tool in shot.tools:
-            if not (
-                tool in effects.EFFECTS
-                or tool in transitions.TRANSITIONS
-                or _needed(draft, number)
-            ):
+            if tool not in effects.EFFECTS and tool not in transitions.TRANSITIONS:
                 yield (
-                    f"shot {number}: there is no tool {tool!r}. Fix: use one from "
-                    "pmag effects or pmag transitions, or say what is needed in needs"
+                    f"shot {number}: there is no tool{_named(tool)}. Fix: use one from "
+                    "pmag effects or pmag transitions, and say what else is needed in needs"
                 )
+
+
+def _need_problems(draft: PitchDraft) -> Iterator[str]:
     for need in draft.needs:
         for number in need.shots:
             if not 1 <= number <= len(draft.storyboard):
                 yield f"a need names shot {number}, and there are {len(draft.storyboard)}. Fix: change the shots of the need"
+
+
+def _mix_problems(draft: PitchDraft, known: set[int]) -> Iterator[str]:
     for number in draft.mixes:
         if number not in known:
             yield f"there is no pitch {number} to mix. Fix: pmag pitch"
+
+
+def _problems(folder: Folder, draft: PitchDraft, known: set[int]) -> Iterator[str]:
+    yield from _word_problems(draft)
+    yield from _shot_problems(folder, draft)
+    yield from _tool_problems(draft)
+    yield from _need_problems(draft)
+    yield from _mix_problems(draft, known)
 
 
 def _check(folder: Folder, draft: PitchDraft, known: set[int]) -> None:
@@ -217,8 +251,30 @@ def choose_pitch(folder: Folder, number: int) -> Pitch:
 
 
 def send_back(folder: Folder, number: int, why: str | None) -> Pitch:
-    answer = None if why is None else checked_text(why, LONGEST_TEXT, "An answer", minimum=1)
+    answer = (
+        None if why is None else checked_text(why, LONGEST_TEXT, "An answer", minimum=1)
+    )
     with _changed(folder) as kept:
         found = _find(kept, number)
         found.state, found.answer = "sent_back", answer
     return found
+
+
+def pitch_rows(kept: list[Pitch]) -> dict[str, Any]:
+    return {
+        "pitches": [
+            {
+                "id": each.id,
+                "title": each.title,
+                "idea": each.idea,
+                "length": each.length,
+                "formats": each.formats,
+                "state": each.state,
+                "shots": len(each.storyboard),
+                "needs": len(each.needs),
+                "mixes": each.mixes,
+            }
+            for each in kept
+        ],
+        "chosen": next((each.id for each in kept if each.state == "chosen"), None),
+    }
