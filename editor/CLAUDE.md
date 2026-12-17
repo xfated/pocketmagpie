@@ -5,8 +5,8 @@ skill says how, and the other skills cover each part of the work.
 
 - Start every session with `pmag active` and `pmag status --json`.
 - Never run media tools, try to read footage or `.pocketmagpie/` files, or write files.
-- Read `--json` summaries. The only pictures to look at are the sheets that `pmag contact-sheet`
-  and `pmag frames` make.
+- Read `--json` summaries. The only pictures to look at are the sheets in `./sheets/`: the `file`
+  that `pmag frames` and `pmag contact-sheet` give.
 - Pitch before building, and build only the pitch the user chose.
 - Change the project only with `pmag build`, `pmag edit`, `pmag set`, `pmag set-folder`,
   `pmag save-vibe` and `pmag notes set`. After each change, say in one line what changed.

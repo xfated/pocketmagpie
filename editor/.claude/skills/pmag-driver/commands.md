@@ -141,6 +141,13 @@ Let Claude do what it asked for, once. Only a person can do this.
 - `--decline` (bool): Say no, or take back an approval that isn't used yet.
 - `--json` (bool): Print a short JSON result.
 
+### pmag chat
+
+Start Claude Code in the editor kit, to edit with Claude. Only a person can do this.
+
+- `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag app
 
 Start the app and open it in Chrome. It runs until you press Ctrl+C.

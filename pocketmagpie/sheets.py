@@ -7,6 +7,7 @@ from numpy.typing import NDArray
 
 from pocketmagpie.analyse import clip_features, load_shots
 from pocketmagpie.assemble import load_revision
+from pocketmagpie.chat import share_sheet
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
@@ -79,7 +80,9 @@ def frame_sheet(
         for n in range(int(first / fps), int(last / fps) + 1)
         if n < len(features.seconds) and n < len(features.tones)
     ]
-    return FrameSheet(file=str(path), length=length, times=times, seconds=seconds)
+    return FrameSheet(
+        file=str(share_sheet(folder, path)), length=length, times=times, seconds=seconds
+    )
 
 
 def draft_sheet(
@@ -112,7 +115,9 @@ def draft_sheet(
         / f"draft-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}.jpg"
     )
     replace_file(path, _jpg(_sheet(moments, columns, box)))
-    return FrameSheet(file=str(path), length=total, times=times, seconds=[])
+    return FrameSheet(
+        file=str(share_sheet(folder, path)), length=total, times=times, seconds=[]
+    )
 
 
 def contact_sheet(folder: Folder, *, top: int, draft: bool) -> Path:
@@ -137,7 +142,7 @@ def contact_sheet(folder: Folder, *, top: int, draft: bool) -> Path:
     columns = math.ceil(math.sqrt(len(moments)))
     side = SHEET_PIXELS // columns - CAPTION_PIXELS
     replace_file(path, _jpg(_sheet(moments, columns, (side, side))))
-    return path
+    return share_sheet(folder, path)
 
 
 def _jpg(picture: Picture) -> bytes:
