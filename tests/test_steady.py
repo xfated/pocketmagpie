@@ -200,6 +200,20 @@ def test_only_pictures_over_full_hd_are_measured_with_the_fast_search(
     assert steady.search_options(long_edge) == detect
 
 
+def test_the_fast_search_goes_after_the_filter_name_and_before_the_result(tmp_path):
+    waiting = Stabilising(
+        Steady(smoothing=1, edges="zoom"),
+        Reading(0, 30),
+        tmp_path / "a.trf",
+        1,
+        30,
+        steady.search_options(3840),
+    )
+    found = waiting.measuring_filters(tmp_path / "b.trf")
+    assert ",vidstabdetect=result=" in found
+    assert found.endswith(":accuracy=9:stepsize=32")
+
+
 def test_a_trace_measured_with_other_settings_is_not_reused(tmp_path):
     named = (tmp_path, "file", "0", Reading(0, 30), 1, 30)
     plain, fast = (steady.search_options(edge) for edge in (1280, 3840))
