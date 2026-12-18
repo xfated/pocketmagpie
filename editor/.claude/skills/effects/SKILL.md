@@ -1,0 +1,51 @@
+---
+name: effects
+description: What each energetic technique is for, what sound sells it, and a recipe that pmag build reads. Use when pitching a lively or creative reel and when building an edit with transitions, flashes, whips, zooms and sound effects.
+---
+
+# Effects that make a reel lively
+
+You never wait for the user to name a technique. Choose from what the footage and the song
+allow, say in the pitch why, and use each one the same way every time it comes back. These
+are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the reel's time.
+
+## How to choose
+
+- Ask what each effect is *for*: a zoom-through carries the eye into a new place, a whip
+  carries motion across a cut, a flash marks a beat, a tile change says "another place, same
+  trip". An effect with no job is noise.
+- Pace changes sell energy: a burst of very short shots, then a long hold. Follow every
+  burst with a hold.
+- Every big picture change gets a sound, and every sound goes with a picture change. Make
+  the sounds with `pmag sounds make` (kinds: whoosh, swish, riser, reverse_swell, hit,
+  thump, boom, whoomp, tick, click, pop, shutter, sparkle, ting, glitch) and read
+  `pmag sounds list --json` for each one's `peak`. Put `"align": "peak"` on a whoosh, a
+  riser or a whoomp so that its peak lands on the cut.
+- Big moments sit on downbeats, small ones on 8th and 16th notes (`pmag song`).
+- Keep a budget: a heavy transition (zoom, push, tiles) at most once every four bars, and
+  one accent colour for flashes and lines.
+- Cost: `mix`, `reveal`, `zoom` and `push` need spare footage on both sides of the cut and
+  take longer to render than a cut. Try them on a draft first.
+
+## Recipes
+
+Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of `effects`,
+`sounds`, or `clips`. Put it where it belongs in the whole edit.
+
+- **Flash cut**, a white dip on a downbeat with a hit: `{"then": {"transition": "dip", "length": 0.2, "settings": {"colour": "white"}}, "sounds": [{"sound": "hit", "at": "8b", "volume": -6}]}`
+- **Zoom-through** into a point and out of it in the next shot, with a swell that peaks on the cut: `{"then": {"transition": "zoom", "length": 0.6, "settings": {"x": 0.5, "y": 0.45, "depth": 4, "blur": 0.8}}, "sounds": [{"sound": "whoomp", "at": "16b", "align": "peak", "volume": -6}]}`
+- **Whip**, a push with heavy blur between two shots with a whoosh peaking on the cut: `{"then": {"transition": "push", "length": 0.35, "settings": {"angle": 0, "blur": 0.8}}, "sounds": [{"sound": "whoosh", "at": "24b", "align": "peak", "volume": -8}]}`
+- **Tile change** between places, tiles turning over in random order with a click each: `{"then": {"transition": "reveal", "length": 0.5, "settings": {"matte": {"matte": "tiles", "settings": {"columns": 6, "rows": 4, "order": "random", "seed": 3, "stagger": 0.85}}}}, "sounds": [{"sound": "click", "at": "32b"}, {"sound": "click", "at": "32.5b"}]}`
+- **Checker** of small squares into the next shot: `{"then": {"transition": "reveal", "length": 0.4, "settings": {"matte": {"matte": "tiles", "settings": {"columns": 12, "rows": 8, "order": "rows", "stagger": 0.7}}}}}`
+- **Tiles from a point**, the next shot spreading from where something happens: `{"then": {"transition": "reveal", "length": 0.5, "settings": {"matte": {"matte": "tiles", "settings": {"columns": 8, "rows": 5, "order": "from", "x": 0.7, "y": 0.4, "stagger": 0.8}}}}}`
+- **Grid lines** that draw themselves over a still shot and stay: `{"effects": [{"effect": "grid", "from": 4.0, "to": 9.0, "settings": {"columns": 3, "rows": 3, "line": 0.004, "colour": "white", "opacity": 0.9, "draw": [{"at": 4.0, "value": 0}, {"at": 4.5, "value": 1, "ease": "cubic-out"}]}}], "sounds": [{"sound": "tick", "at": 4.0}]}`
+- **Punch on a hit**, a quick zoom that blurs outwards: `{"effects": [{"effect": "zoom_blur", "from": 8.0, "to": 8.4, "settings": {"strength": [{"at": 8.0, "value": 1}, {"at": 8.4, "value": 0, "ease": "cubic-out"}], "depth": 1.6, "blur": 0.7}}], "sounds": [{"sound": "hit", "at": 8.0, "volume": -4}]}`
+- **Flash on a beat**, a white frame or two over the shot: `{"effects": [{"effect": "flat", "from": 12.0, "to": 12.07, "settings": {"colour": "white"}}], "sounds": [{"sound": "pop", "at": 12.0}]}`
+- **Words on the beats**, a name arriving word by word with a click each: `{"effects": [{"effect": "text", "from": 20.0, "to": 23.0, "settings": {"words": "Old town hotel", "font": "Helvetica", "size": 0.08, "colour": "#ff3000", "piece": "word", "gap": 0.03, "in_time": 0.1}}], "sounds": [{"sound": "click", "at": 20.0}, {"sound": "click", "at": 20.5}, {"sound": "click", "at": 21.0}]}`
+- **Burst**, six short shots in one second, then a hold. Cut the shots on 16th notes and let the last one run: `{"clips": [{"clip": "c001", "in": 0.0, "until": 0.15}, {"clip": "c002", "in": 0.0, "until": 0.3}, {"clip": "c003", "in": 0.0, "until": 0.45}, {"clip": "c004", "in": 0.0, "until": 0.6}, {"clip": "c005", "in": 0.0, "until": 0.75}, {"clip": "c006", "in": 0.0, "until": 4.0}], "sounds": [{"sound": "tick", "at": 0.0}, {"sound": "tick", "at": 0.15}, {"sound": "tick", "at": 0.3}, {"sound": "tick", "at": 0.45}, {"sound": "tick", "at": 0.6}]}`
+- **Drop-out before a hit**, the song falls away for half a second and then returns on the downbeat: `{"mix": {"song_volume": [{"at": 9.0, "value": 0}, {"at": 9.05, "value": -30}, {"at": 9.5, "value": -30}, {"at": 9.55, "value": 0}]}, "sounds": [{"sound": "hit", "at": 9.5, "volume": -4}]}`
+
+## Not built yet
+
+Cut-outs, so no text behind a subject, silhouette flashes, clones or object wipes. Do not
+promise those to the user until `pmag effects` and `pmag transitions` list them.
