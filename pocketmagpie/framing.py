@@ -43,15 +43,10 @@ def find_subjects(picture: NDArray[np.uint8]) -> list[Subject]:
         return []
     # Imported here because they take long to load.
     import objc
-    import Quartz
     import Vision
 
-    height, width, _ = picture.shape
     with objc.autorelease_pool():
-        data = Quartz.CGDataProviderCreateWithCFData(picture.tobytes())
-        colours = Quartz.CGColorSpaceCreateDeviceRGB()
-        layout = (width, height, 8, 24, width * 3, colours, 0, data, None, False, 0)
-        image = Quartz.CGImageCreate(*layout)
+        image = cg_image(picture)
         faces = Vision.VNDetectFaceRectanglesRequest.alloc().init()
         bodies = Vision.VNDetectHumanRectanglesRequest.alloc().init()
         bodies.setUpperBodyOnly_(False)
@@ -72,6 +67,16 @@ def find_subjects(picture: NDArray[np.uint8]) -> list[Subject]:
             *(Subject(kind="person", box=box) for box in people if box[3] >= SMALLEST),
             *(Subject(kind="object", box=box) for box in objects),
         ]
+
+
+def cg_image(picture: NDArray[np.uint8]) -> Any:
+    import Quartz
+
+    height, width, _ = picture.shape
+    data = Quartz.CGDataProviderCreateWithCFData(picture.tobytes())
+    colours = Quartz.CGColorSpaceCreateDeviceRGB()
+    layout = (width, height, 8, 24, width * 3, colours, 0, data, None, False, 0)
+    return Quartz.CGImageCreate(*layout)
 
 
 def _box(found: Any) -> Box:

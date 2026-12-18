@@ -239,7 +239,7 @@ TRANSCRIBERS: dict[str, Callable[[Config], Transcriber]] = {
 }
 
 
-def _chosen_transcriber() -> Transcriber:
+def chosen_transcriber() -> Transcriber:
     settings = config()
     name = settings.captions_transcriber
     if name not in TRANSCRIBERS:
@@ -362,7 +362,7 @@ def pending(
     language: str | None = None,
     transcriber: Transcriber | None = None,
 ) -> list[str]:
-    transcriber = transcriber or _chosen_transcriber()
+    transcriber = transcriber or chosen_transcriber()
     files = _cut_files(folder, load_revision(folder).clips)
     todo = _uncached(folder, files, transcriber, chosen_language(language))
     return [file.clip or id for id, (file, _) in todo.items()]
@@ -374,7 +374,7 @@ def make_captions(
     transcriber: Transcriber | None = None,
 ) -> Result:
     language = chosen_language(language)
-    transcriber = transcriber or _chosen_transcriber()
+    transcriber = transcriber or chosen_transcriber()
     cut = load_revision(folder)
     done = stored(folder)
     source = _source(transcriber)

@@ -58,6 +58,13 @@ from pocketmagpie.pitches import pitches as kept_pitches
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
 from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.proxies import clips, make_proxies
+from pocketmagpie.reference import (
+    Reading,
+    add_reference,
+    list_references,
+    read_reference,
+    reference_path,
+)
 from pocketmagpie.render import Rendered, planned_sizes
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.scan import scan as scan_files
@@ -385,6 +392,11 @@ pitches = typer.Typer(
     cls=ListByDefault, help="Ideas for the video, each with a storyboard."
 )
 app.add_typer(pitches, name="pitch")
+references = typer.Typer(
+    cls=ListByDefault,
+    help="Videos the user likes, to learn a style from. Only the user adds one.",
+)
+app.add_typer(references, name="reference")
 edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
 app.add_typer(edits, name="edit")
 
@@ -1880,6 +1892,86 @@ def add_lut(
     say(f"Added {made.stem} as a {kind} in {shown}. To use it: {use}{made.stem}")
 
 
+@references.command("list")
+def show_references(
+    name: Annotated[
+        str | None, typer.Argument(help="A reference to read. Left out: list them.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """List the reference videos, or read one to learn its style.
+
+    A reading has the shots, each with its start, end, length, look (light, contrast
+    and saturation from 0 to 1, and warmth, above 0 warmer) and then (the transition
+    into the next shot: cut, mix, dip or flash, with its start, end and how sure it is,
+    0 to 1); the pace (cuts and average shot length in each part of
+    reference.pace_seconds); the rhythm (tempo, and for each cut its seconds from the
+    nearest beat and whether that is within reference.on_beat); the text on screen
+    with when it shows (on a Mac); the speech as text; the loudness in each second;
+    and storyboard, a sheet with one still per shot (at most 48). missing says which
+    parts could not be read, and why. The limits are the reference settings (pmag
+    set-folder). Look at the storyboard before you trust a transition. Use what you
+    learn to shape the brief: never copy a reference's footage, music or text.
+    """
+    folder = announced_folder()
+    if name is not None:
+        _print_reading(read_reference(folder, name), as_json)
+        return
+    rows = list_references(folder)
+    if as_json:
+        _print_json({"references": rows})
+        return
+    for row in rows:
+        say(
+            f"{row['name']:<20} {row['length']:>8.2f} s  {row['width']}x{row['height']}"
+        )
+    if not rows:
+        say("No references yet. Fix: ask the user to run pmag reference add <file>")
+
+
+def _print_reading(found: Reading, as_json: bool) -> None:
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    say(found.storyboard)
+    for shot in found.shots:
+        look = " ".join(f"{name} {value:g}" for name, value in shot.look)
+        then = f"  then {shot.then.kind} ({shot.then.sure:g})" if shot.then else ""
+        say(f"{shot.shot}  {shot.start:g}-{shot.end:g} s  {look}{then}")
+    for part in found.pace:
+        average = "-" if part.average_shot is None else f"{part.average_shot:g} s"
+        say(f"Pace {part.start:g}-{part.end:g} s: {part.cuts} cuts, shots {average}")
+    if found.rhythm:
+        say(
+            f"Rhythm: {found.rhythm.tempo:g} beats a minute, "
+            f"{found.rhythm.on_beat:.0%} of cuts on a beat"
+        )
+    for text in found.text or []:
+        say(f"Text {text.start:g}-{text.end:g} s: {text.text}")
+    for line in found.speech or []:
+        say(f"Said {line.start:g}-{line.end:g} s: {line.text}")
+    for missing, why in found.missing.items():
+        say(f"No {missing}: {why}")
+
+
+@references.command("add")
+def add_a_reference(
+    file: Annotated[Path, typer.Argument(help="A video. It is only read.")],
+    name: Annotated[
+        str | None,
+        typer.Option(help="Letters, digits and _. The file's name, if left out."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Keep a small copy of a video you like, without its location, in this folder's
+    .pocketmagpie. Names are never reused. Only a person can do this."""
+    made = add_reference(announced_folder(), file.absolute(), name)
+    if as_json:
+        _print_json({"name": made})
+        return
+    say(f"Added {made}. To read it: pmag reference {made}")
+
+
 @sounds.callback()
 def show_sounds(context: typer.Context, as_json: Json = False) -> None:
     """List the sound effects that you can use. Add a file with `add`."""
@@ -2028,6 +2120,17 @@ def set_brief_(
         str | None,
         typer.Option(help="People, moments or effects to leave out."),
     ] = None,
+    reference: Annotated[
+        str | None,
+        typer.Option(help="The name of the reference video, from pmag reference."),
+    ] = None,
+    from_reference: Annotated[
+        str | None,
+        typer.Option(
+            help="What to take from the reference and what to change, such as its "
+            "pacing and look, but not its text."
+        ),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """Change the fields given, and keep the rest. `''` empties a field.
@@ -2044,9 +2147,14 @@ def set_brief_(
         "formats": formats,
         "song": song,
         "avoid": avoid,
+        "reference": reference,
+        "from_reference": from_reference,
     }
     changes = {name: value for name, value in given.items() if value is not None}
-    made = set_brief(announced_folder(), changes)
+    folder = announced_folder()
+    if reference:
+        reference_path(folder, reference)
+    made = set_brief(folder, changes)
     if as_json:
         _print_brief(made, True)
     else:
@@ -2258,9 +2366,10 @@ def add_a_pitch(
 
     The JSON has title, idea, shape (the kind of pacing, in words), length (seconds),
     formats (names such as reels_vertical), song (the part of the song, if any), look,
-    left_out, unsure, needs, mixes (ids of the pitches it mixes) and storyboard. A shot
-    in the storyboard is {clip, start, end, still, see, why, text, tools}: start, end
-    and still are seconds in the clip, and tools are names from pmag effects and pmag
+    from_reference (which parts follow the reference video, if there is one), left_out,
+    unsure, needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the
+    storyboard is {clip, start, end, still, see, why, text, tools}: start, end and still
+    are seconds in the clip, and tools are names from pmag effects and pmag
     transitions. What no tool does goes in needs, as {what, shots}, with the numbers of
     the shots, from 1, that need it. A pitch is never edited: a changed idea is a new
     pitch. A JSON that starts with `-` goes after `--`.

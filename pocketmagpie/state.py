@@ -349,6 +349,8 @@ class Brief(State):
     formats: str = ""
     song: str = ""
     avoid: str = ""
+    reference: str = ""
+    from_reference: str = ""
     actor: str | None = None
     at: AwareDatetime | None = None
 
@@ -653,6 +655,49 @@ class WatchSettings(State):
     )
 
 
+class ReferenceSettings(State):
+    cut: float = Field(
+        default=0.3,
+        gt=0,
+        le=1,
+        description="How much the colours must change from one frame to the next "
+        "(0 to 1) for a cut, and across a mix, dip or flash for a new shot.",
+    )
+    dark: float = Field(
+        default=0.06,
+        gt=0,
+        lt=0.5,
+        description="How dark a frame must be (0 to 1) to be the middle of a dip.",
+    )
+    bright: float = Field(
+        default=0.85,
+        gt=0.5,
+        lt=1,
+        description="How light a frame must be (0 to 1) to be a flash or a dip to "
+        "white.",
+    )
+    longest_transition: Seconds = Field(
+        default=1.5, gt=0, description="The longest mix or dip."
+    )
+    on_beat: Seconds = Field(
+        default=0.07,
+        ge=0,
+        description="How near a beat a cut must be to count as on it.",
+    )
+    pace_seconds: Seconds = Field(
+        default=5, gt=0, description="The length of each part of the pace over time."
+    )
+    text_every: Seconds = Field(
+        default=0.5, gt=0, description="How often a picture is read for text."
+    )
+    long_edge: int = Field(
+        default=720,
+        ge=64,
+        le=1920,
+        description="The long side of the copy that pmag reference add keeps.",
+    )
+
+
 class FolderSettings(State):
     colour_profiles: dict[
         str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
@@ -661,6 +706,7 @@ class FolderSettings(State):
     scenes: SceneSettings = SceneSettings()
     motion: MotionSettings = MotionSettings()
     watch: WatchSettings = WatchSettings()
+    reference: ReferenceSettings = ReferenceSettings()
 
 
 def folder_settings(folder: Folder) -> FolderSettings:

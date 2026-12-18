@@ -15,13 +15,21 @@ holds, rather than asking everything again.
 
 Ask first: "Is there a video you'd like this to feel like?"
 
-If there is, ask the user to describe it, or to name the parts they like: how fast it cuts,
-how it opens and ends, the colour, the text, the transitions. Reading a reference video is
-not a tool yet. Say so once.
+If there is, `pmag reference --json` lists the ones the user added. If it isn't there, ask
+the user to run `pmag reference add <file>` in their own terminal: only they can add one.
 
-Then shape the next questions from it. For example: "It cuts on every beat, then slows to
-long shots at the end. Do you want that shape, or only its look?" Note which parts to take
-and which to leave.
+Read it once with `pmag reference <name> --json`, and look at its `storyboard` sheet. It
+gives the shots with their lengths, look and the transition into the next, the pace in each
+part, how the cuts sit on the beat (`rhythm`), the text on screen, the speech and the
+loudness. `missing` says what could not be read. A transition with a low `sure` is a guess:
+check it on the storyboard.
+
+Tell the user in two or three plain lines what you found, then shape the next questions from
+it. For example: "Your reference cuts on every beat for 10 s, then slows to long shots.
+Do you want that shape, or only its warm look?" Ask which parts to take (pacing, structure,
+look, text, transitions) and what to change.
+
+Without a file, ask the user to describe it instead, or to name the parts they like.
 
 ## 2. The questions
 
@@ -48,11 +56,15 @@ Once the user says yes, save it with one command:
 ```
 pmag brief set --occasion "..." --audience "..." --person Mia --person Jun \
   --good-moments "..." --mood "..." --length "45 s" --formats "vertical" \
-  --song "song.m4a" --avoid "..."
+  --song "song.m4a" --avoid "..." --reference liked_reel \
+  --from-reference "its pacing and warm look, not its text"
 ```
 
 Set the length and formats in the settings too, with `pmag set`. Change a field later with
 `pmag brief set --<field>`. Repeat the brief at the top of each pitch.
+
+Match a reference with the tools and their settings. Never copy its footage, music or
+text into the video.
 
 Each `--person` is one name, as the user says it. Notes and moments use the same names. The
 brief never names a place, like notes.

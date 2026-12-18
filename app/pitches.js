@@ -72,7 +72,7 @@ function shot({ file, at, clip, start, end, see, why, text, tools }) {
   );
 }
 
-function notes({ needs, left_out, unsure }) {
+function notes({ needs, from_reference, left_out, unsure }) {
   const where = (shots) => (shots.length ? `shot${shots.length === 1 ? "" : "s"} ${join(shots)}` : "the whole pitch");
   return [
     needs.length &&
@@ -82,6 +82,7 @@ function notes({ needs, left_out, unsure }) {
         el("h3", {}, "Needs"),
         el("ul", {}, ...needs.map(({ what, shots }) => el("li", {}, `${what} (${where(shots)})`))),
       ),
+    from_reference && el("p", {}, el("b", {}, "From the reference: "), from_reference),
     left_out && el("p", {}, el("b", {}, "Left out: "), left_out),
     unsure && el("p", {}, el("b", {}, "Unsure: "), unsure),
   ];

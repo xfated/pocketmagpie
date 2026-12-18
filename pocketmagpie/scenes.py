@@ -70,7 +70,7 @@ def tone_changes(features: Features) -> list[float]:
 
 
 def colour_changes(pictures: Iterable[Picture]) -> list[float]:
-    histograms = [_histogram(picture) for picture in pictures]
+    histograms = [colour_histogram(picture) for picture in pictures]
     changes = []
     for second in range(len(histograms)):
         before = histograms[max(0, second - WINDOW_SECONDS) : second]
@@ -103,7 +103,7 @@ def scene_bounds(
     ]
 
 
-def _histogram(picture: Picture) -> Histogram:
+def colour_histogram(picture: Picture) -> Histogram:
     hsv = cv2.cvtColor(picture, cv2.COLOR_RGB2HSV)
     counts = cv2.calcHist(
         [hsv], [0, 1, 2], None, HISTOGRAM_BINS, [0, 180, 0, 256, 0, 256]
