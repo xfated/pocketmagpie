@@ -276,13 +276,16 @@ Hear one clip: its loudness in each second, and when it has laughter, cheering, 
 
 ### pmag comment
 
-Leave a comment at a moment, or on a part, of a draft. A text that starts with `-` goes after `--`.
+Leave a comment at a moment, or on a part, of a draft. With --x and --y it is about that spot of the frame at --at, and --json and `pmag comments` give a still with the spot marked. A text that starts with `-` goes after `--`.
 
 - `<words>` (str, required): 1 to 1,000 characters.
 - `--at` (float, required): Seconds of the reel.
 - `--to` (float): The end, for a part.
 - `--revision` (int): Of the draft. Otherwise the current one.
 - `--alternative` (str): Of that revision.
+- `--x` (float): A spot on the picture: parts of its width from the left.
+- `--y` (float): And parts of its height from the top.
+- `--format` (str): The format of the draft the spot is on.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag comments

@@ -2,7 +2,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import AwareDatetime, Field, ValidationError
 
@@ -17,6 +17,7 @@ from pocketmagpie.assemble import (
     reel_starts,
 )
 from pocketmagpie.notes import checked_text
+from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import library
 from pocketmagpie.state import Folder, State, UserError, actor, locked, replace_file
@@ -39,6 +40,9 @@ class Comment(Head):
     start: float
     end: float | None = None
     text: str
+    x: float | None = None
+    y: float | None = None
+    format: str | None = None
     done: Done | None = None
 
 
@@ -81,6 +85,30 @@ def _watched(folder: Folder, revision: int | None, alternative: str | None) -> R
         ) from error
 
 
+class Spot(NamedTuple):
+    x: float
+    y: float
+    format: str | None
+
+
+def _checked_spot(folder: Folder, cut: Revision, spot: Spot) -> Spot:
+    if not (0 <= spot.x <= 1 and 0 <= spot.y <= 1):
+        raise UserError(
+            "A spot is parts of the picture from 0 to 1. Fix: --x 0 is the left edge "
+            "and --y 0 the top"
+        )
+    found = presets(folder)
+    format_ = spot.format or (cut.settings.formats or found.defaults.formats)[0]
+    if format_ not in found.formats:
+        raise UserError(f"There is no format {format_!r}. Fix: pmag sizes")
+    return Spot(round(spot.x, 4) + 0.0, round(spot.y, 4) + 0.0, format_)
+
+
+def _frame_start(start: float, length: float, fps: float) -> float:
+    frame = min(int(start * fps + 1e-3), round(length * fps) - 1)
+    return frame / fps
+
+
 def add_comment(
     folder: Folder,
     text: str,
@@ -88,7 +116,10 @@ def add_comment(
     end: float | None = None,
     revision: int | None = None,
     alternative: str | None = None,
+    spot: tuple[float, float, str | None] | None = None,
 ) -> Comment:
+    if spot and end is not None:
+        raise UserError("A spot is at one moment. Fix: leave out --to")
     if alternative not in (None, "a", "b", "c") or (alternative and revision is None):
         raise UserError("Say which revision, and as alternative a, b or c.")
     cut = _watched(folder, revision, alternative)
@@ -99,6 +130,11 @@ def add_comment(
             f"The reel runs from 0 to {length:.2f} s. Fix: choose a time inside it, "
             "and --to after --at"
         )
+    placed = spot and _checked_spot(folder, cut, Spot(*spot))
+    if placed:
+        assert placed.format
+        fps = presets(folder).formats[placed.format].fps
+        start = _frame_start(start, length, fps)
     with _changed(folder) as found:
         made = Comment(
             id=max((each.id for each in found), default=0) + 1,
@@ -109,6 +145,7 @@ def add_comment(
             start=round(start, 3),
             end=None if end is None else round(end, 3),
             text=checked_text(text, COMMENT_LENGTH, "A comment", minimum=1),
+            **(placed._asdict() if placed else {}),
         )
         found.append(made)
     return made

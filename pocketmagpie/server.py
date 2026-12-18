@@ -563,19 +563,34 @@ def _warnings(folder: Folder) -> list[str]:
     return colour.warnings(folder, proxies.clips(folder), tones)
 
 
+class NewSpot(State):
+    x: float
+    y: float
+    format: str
+
+
 class NewComment(InFolder):
     text: str
     start: float
     end: float | None
     alternative: str
     revision: int
+    spot: NewSpot | None = None
 
 
 def _comment(asked: NewComment) -> dict[str, Any]:
     folder = asked.open()
     part = [] if asked.end is None else ["--to", str(asked.end)]
     of = ["--revision", str(asked.revision), "--alternative", asked.alternative]
-    words = ["comment", "--at", str(asked.start), *part, *of, "--", asked.text]
+    spot = None
+    at_spot: list[str] = []
+    if asked.spot:
+        spot = (asked.spot.x, asked.spot.y, asked.spot.format)
+        across, down = round(asked.spot.x, 4) + 0.0, round(asked.spot.y, 4) + 0.0
+        at_spot = ["--x", str(across), "--y", str(down)]
+        at_spot += ["--format", asked.spot.format]
+    words = ["comment", "--at", str(asked.start), *part, *of, *at_spot]
+    words += ["--", asked.text]
     with recorded(logged(words)):
         add_comment(
             folder,
@@ -584,6 +599,7 @@ def _comment(asked: NewComment) -> dict[str, Any]:
             asked.end,
             asked.revision,
             asked.alternative,
+            spot,
         )
     return {}
 

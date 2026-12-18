@@ -1,6 +1,8 @@
 import json
 
+import cv2
 import pytest
+from helpers import ffmpeg
 from typer.testing import CliRunner
 
 from pocketmagpie import edit
@@ -16,6 +18,7 @@ from pocketmagpie.comments import (
 from pocketmagpie.keys import Key
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Library
+from pocketmagpie.sheets import comment_view
 from pocketmagpie.state import UserError, activities, open_folder
 
 
@@ -58,6 +61,125 @@ def pmag(*args):
 def test_a_comment_keeps_its_moment_text_and_revision(folder):
     shown = describe(folder, add_comment(folder, " the sky ", 3.0))
     assert (shown["text"], shown["start"], shown["revision"]) == ("the sky", 3.0, 1)
+
+
+def test_a_spot_is_saved_on_a_frame_with_its_format_and_reads_back(folder):
+    made = add_comment(folder, "this sign", 1.249, spot=(0.25, 0.75, None))
+    [saved] = comments(folder)
+    assert saved == made
+    assert (saved.x, saved.y, saved.format) == (0.25, 0.75, "reels_vertical")
+    assert saved.start == pytest.approx(37 / 30, abs=0.001)
+
+
+def test_a_spot_at_the_very_end_is_on_the_last_frame(folder):
+    made = add_comment(folder, "end", 5, spot=(0, 1, None))
+    assert made.start == pytest.approx(149 / 30, abs=0.001)
+
+
+def test_a_comment_without_a_spot_is_saved_and_shown_as_before(folder):
+    assert "still" not in comment_view(folder, add_comment(folder, "the sky", 3.0))
+    [saved] = json.loads((project_folder(folder) / "comments.json").read_text())[
+        "comments"
+    ]
+    assert not {"x", "y", "format"} & set(saved)
+
+
+@pytest.mark.parametrize(
+    ("spot", "end", "message"),
+    [
+        ((1.01, 0.5, None), None, "from 0 to 1"),
+        ((0.5, -0.1, None), None, "from 0 to 1"),
+        ((float("nan"), 0.5, None), None, "from 0 to 1"),
+        ((0.5, 0.5, None), 2.0, "one moment"),
+        ((0.5, 0.5, "cinema"), None, "no format"),
+    ],
+)
+def test_a_spot_that_makes_no_sense_is_refused(folder, spot, end, message):
+    with pytest.raises(UserError, match=message):
+        add_comment(folder, "x", 1, end, spot=spot)
+    assert comments(folder) == []
+
+
+def test_a_spot_is_kept_to_four_decimals_with_no_minus_zero(folder):
+    made = add_comment(folder, "edge", 1, spot=(-0.0, 1e-05, None))
+    assert (str(made.x), str(made.y)) == ("0.0", "0.0")
+
+
+def test_the_command_needs_both_halves_of_a_spot(folder):
+    result = pmag("comment", "x", "--at", "1", "--x", "0.5")
+    assert result.exit_code == 1
+    assert "both --x and --y" in result.output
+    assert comments(folder) == []
+
+
+def draft_of_grey(folder, revision=1, then_blue_from=9):
+    place = folder.state / "renders"
+    place.mkdir(exist_ok=True)
+    video = place / f"trip-reels_vertical-r{revision}-draft-0123abcd.mp4"
+    blue = f"drawbox=c=blue:t=fill:enable='gte(t,{then_blue_from})'"
+    source = f"color=c=gray:s=108x192:r=30:d=5,{blue}"
+    ffmpeg("-f", "lavfi", "-i", source, "-y", video)
+
+
+def red_at(picture, x, y):
+    height, width = picture.shape[:2]
+    blue, green, red = picture[int(y * (height - 1)), int(x * (width - 1))]
+    return red > 180 and green < 90 and blue < 90
+
+
+def test_claude_sees_a_still_of_the_draft_with_the_spot_marked(folder):
+    draft_of_grey(folder)
+    made = add_comment(folder, "this", 1, spot=(0.25, 0.75, None))
+    found = comment_view(folder, made)
+    assert (found["x"], found["y"], found["format"]) == (0.25, 0.75, "reels_vertical")
+    picture = cv2.imread(found["still"])
+    assert red_at(picture, 0.25, 0.75)
+    assert not red_at(picture, 0.75, 0.25)
+
+
+@pytest.mark.parametrize(("at", "blue"), [(29 / 30, False), (1, True)])
+def test_the_still_is_the_frame_that_the_comment_is_on(folder, at, blue):
+    draft_of_grey(folder, then_blue_from=1)
+    made = add_comment(folder, "this", at, spot=(0.5, 0.5, None))
+    corner = cv2.imread(comment_view(folder, made)["still"])[2, 2]
+    assert bool(corner[0] > 180 and corner[2] < 90) is blue
+
+
+def test_a_spot_with_no_draft_of_its_revision_has_no_still(folder):
+    other_revision = folder.state / "renders/trip-reels_vertical-r2-draft-0123abcd.mp4"
+    other_revision.parent.mkdir(exist_ok=True)
+    other_revision.touch()
+    made = add_comment(folder, "this", 1, spot=(0.5, 0.5, None))
+    assert comment_view(folder, made)["still"] is None
+
+
+@pytest.mark.parametrize("damage", ["not a video", "too short", "format removed"])
+def test_a_draft_that_cannot_be_read_leaves_only_that_still_empty(folder, damage):
+    draft_of_grey(folder)
+    made = add_comment(folder, "this", 4, spot=(0.5, 0.5, None))
+    [video] = (folder.state / "renders").glob("*.mp4")
+    if damage == "not a video":
+        video.write_bytes(b"nothing")
+    elif damage == "too short":
+        source = "color=c=gray:s=108x192:r=30:d=1"
+        ffmpeg("-f", "lavfi", "-i", source, "-y", video)
+    else:
+        video.rename(video.with_name("trip-gone-r1-draft-0123abcd.mp4"))
+        made = made.model_copy(update={"format": "gone"})
+    assert comment_view(folder, made)["still"] is None
+
+
+def test_the_list_says_where_the_spot_is_and_which_still_shows_it(folder):
+    draft_of_grey(folder)
+    assert (
+        pmag("comment", "this", "--at", "1", "--x", "0.25", "--y", "0.75").exit_code
+        == 0
+    )
+    said = pmag("comments").output
+    assert "spot 25% across and 75% down" in said
+    assert "Still: " in said
+    listed = json.loads(pmag("comments", "--json").stdout)["comments"][0]
+    assert listed["still"].endswith("comment-1.jpg")
 
 
 def test_a_moment_says_the_clip_and_second_on_screen(folder):

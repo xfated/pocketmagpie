@@ -45,7 +45,10 @@
       <div id="review-empty"></div>
       <section id="cut" class="card" hidden>
         <div id="draft-work"></div>
-        <video id="draft" playsinline></video>
+        <div id="screen">
+          <video id="draft" playsinline></video>
+          <div id="spots"></div>
+        </div>
         <div id="grade"></div>
         <div class="work">
           <button id="play" class="main">Play</button>
@@ -61,7 +64,7 @@
         </div>
         <form id="comment" class="work">
           <span id="moment"></span>
-          <input id="words" aria-label="Comment" placeholder="Comment here (C). Drag the timeline for a part." maxlength="1000" autocomplete="off" required />
+          <input id="words" aria-label="Comment" placeholder="Comment (C). Click the picture for a spot, drag the timeline for a part." maxlength="1000" autocomplete="off" required />
           <button>Add comment</button>
         </form>
         <ul id="comments"></ul>

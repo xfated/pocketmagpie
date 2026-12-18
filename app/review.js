@@ -5,6 +5,8 @@ const video = $("draft");
 let now = null;
 let wanted = null;
 let part = null;
+let spot = null;
+let remarks = [];
 let drafts = [];
 let newest = null;
 
@@ -38,6 +40,7 @@ export async function refresh() {
   ]);
   draw($("clips"), now.clips, () => now.clips.map(card));
   draw($("song"), now.song, () => (now.song ? [bands(now.song), wave(now.song)] : []));
+  remarks = found.comments;
   draw($("comments"), found.comments, () => found.comments.map(remark));
   follow();
   return true;
@@ -117,10 +120,55 @@ function wave({ peaks, peaks_per_second: rate, beats, downbeats }) {
 
 const seconds = (at) => `${at.toFixed(1)} s`;
 
-const moment = () => part ?? [Math.min(video.currentTime, now.length), null];
+const moment = () => part ?? [spot?.at ?? Math.min(video.currentTime, now.length), null];
 
-function choose(chosen) {
+const onScreen = () => drafts.find(({ name }) => video.getAttribute("src") === made(name));
+
+function picture() {
+  const { clientWidth, clientHeight, videoWidth, videoHeight } = video;
+  const scale = Math.min(clientWidth / videoWidth, clientHeight / videoHeight);
+  const width = videoWidth * scale;
+  const height = videoHeight * scale;
+  const left = video.offsetLeft + (clientWidth - width) / 2;
+  return { left, top: video.offsetTop + (clientHeight - height) / 2, width, height };
+}
+
+function point({ clientX, clientY }) {
+  if (!now || !video.videoWidth || !onScreen()) return;
+  const box = picture();
+  const outer = $("screen").getBoundingClientRect();
+  const x = (clientX - outer.left - box.left) / box.width;
+  const y = (clientY - outer.top - box.top) / box.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  video.pause();
+  choose(null, { x, y, at: Math.min(video.currentTime, now.length) });
+  follow();
+  $("words").focus();
+}
+
+function markers(at) {
+  const draft = onScreen();
+  if (!draft || !video.videoWidth) return [];
+  const here = ({ done, x, start, revision, alternative, format }) =>
+    !done &&
+    x !== null &&
+    revision === draft.revision &&
+    alternative === draft.alternative &&
+    format === draft.format &&
+    Math.abs(start - at) < 0.5;
+  return [...remarks.filter(here), ...(spot ? [spot] : [])];
+}
+
+function mark({ x, y, text }, box) {
+  const marker = el("span", { title: text ?? "New comment" });
+  marker.style.left = `${box.left + x * box.width}px`;
+  marker.style.top = `${box.top + y * box.height}px`;
+  return marker;
+}
+
+function choose(chosen, pointed = null) {
   part = chosen;
+  spot = pointed;
   $("part").hidden = !part;
   if (!part) return;
   const [start, end] = part;
@@ -128,10 +176,12 @@ function choose(chosen) {
   $("part").style.width = `${(100 * (end - start)) / now.length}%`;
 }
 
-function remark({ id, start, end, revision, alternative, text, done }) {
-  const about = end === null ? seconds(start) : `${seconds(start)} to ${seconds(end)}`;
+function remark({ id, start, end, revision, alternative, text, x, format, done }) {
+  const moments = end === null ? seconds(start) : `${seconds(start)} to ${seconds(end)}`;
+  const about = x === null ? moments : `${moments}, on a spot`;
   const go = () => {
-    const draft = drafts.find((each) => each.revision === revision && each.alternative === alternative);
+    const same = drafts.filter((each) => each.revision === revision && each.alternative === alternative);
+    const draft = same.find((each) => each.format === format) ?? same[0];
     if (draft) {
       wanted = draft.name === newest ? null : draft.name;
       show(draft.name);
@@ -154,10 +204,11 @@ function remark({ id, start, end, revision, alternative, text, done }) {
 
 async function comment(event) {
   event.preventDefault();
-  const draft = drafts.find(({ name }) => video.getAttribute("src") === made(name));
+  const draft = onScreen();
   if (!draft) return;
   const [start, end] = moment();
   const about = { text: $("words").value, start, end, alternative: draft.alternative, revision: draft.revision };
+  if (spot) about.spot = { x: spot.x, y: spot.y, format: draft.format };
   if (!(await ask("/api/comment", { folder: shownFolder(), ...about }))) return;
   $("comment").reset();
   choose(null);
@@ -171,7 +222,11 @@ function follow() {
   const clip = now.clips.findLast(({ start }) => start <= at + 1e-3) ?? now.clips[0];
   $("playhead").style.left = `${(100 * at) / now.length}%`;
   $("clock").textContent = `${at.toFixed(1)} / ${now.length.toFixed(1)} s`;
-  $("moment").textContent = part ? `From ${seconds(part[0])} to ${seconds(part[1])}` : `At ${seconds(at)}`;
+  const single = spot ? `At ${seconds(spot.at)}, on this spot` : `At ${seconds(at)}`;
+  $("moment").textContent = part ? `From ${seconds(part[0])} to ${seconds(part[1])}` : single;
+  const found = markers(at);
+  const box = found.length ? picture() : null;
+  draw($("spots"), [found, box], () => found.map((each) => mark(each, box)));
   [...$("clips").children].forEach((item, n) => item.classList.toggle("here", now.clips[n] === clip));
   draw($("clip"), clip, () => facts(clip));
 }
@@ -209,15 +264,21 @@ async function finish() {
   if (status?.project.cut) exportFinal(status.project);
 }
 
-video.addEventListener("click", toggle);
+video.addEventListener("click", point);
 $("play").addEventListener("click", toggle);
 $("export").addEventListener("click", finish);
 video.addEventListener("play", () => {
+  spot = null;
   $("play").textContent = "Pause";
   animate();
 });
 video.addEventListener("pause", () => ($("play").textContent = "Play"));
-video.addEventListener("seeked", follow);
+video.addEventListener("seeked", () => {
+  if (spot && Math.abs(video.currentTime - spot.at) > 0.01) spot = null;
+  follow();
+});
+video.addEventListener("loadeddata", follow);
+window.addEventListener("resize", follow);
 document.addEventListener("keydown", (event) => {
   const { key, target, ctrlKey, metaKey, altKey } = event;
   if ($("review").hidden || !now || ctrlKey || metaKey || altKey) return;
