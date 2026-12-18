@@ -61,6 +61,7 @@ from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.sheets import MAX_STILLS, draft_sheet, frame_sheet, scene_sheet
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
+from pocketmagpie.sheets import review_pack as make_review_pack
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.sound import library
 from pocketmagpie.sound.timeline import sound_timeline
@@ -691,6 +692,10 @@ def assemble(
             times += " at keyed speed"
         elif clip.speed != 1:
             times += f" at {clip.speed:.3g}x"
+        if clip.freeze:
+            times += " frozen"
+        if clip.reverse:
+            times += " reversed"
         say(f"{clip.slot:3}  {clip.shot}  {times}  {clip.why}")
     say(f"Revision {cut.revision}: {len(cut.clips)} clips, {length:.1f} s.")
     if alternatives > 1:
@@ -768,19 +773,23 @@ def build(
     Build warns with times where a move shows past the edge of the picture.
     A clip can be `{"moment": "m3", "until": ...}` in place of `clip` and `in`: it
     starts where that moment starts, from `pmag moments`.
+    `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and
+    `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to
+    `in`, with its sound backwards too. A freeze in the middle of a moving shot is three
+    shots of one clip, the last two with `"in": "follow"`.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, crops, moves}. `from` and `to` are reel times,
     `in` is a number or "follow" (where the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity}: x and y are the centre and width and height
     are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
-    and opacity can be keys in reel times. `freeze` holds the frame at `in`. The inset fills
-    its box around the clip's subject and is over the shots and transitions, under the
+    and opacity can be keys in reel times. `freeze` holds the frame at `in`, and `reverse`
+    plays it backwards, from its `out` to `in`, with its sound backwards too. The inset
+    fills its box around the clip's subject and is over the shots and transitions, under the
     effects. At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
-    and `clean` as on a clip. A frozen inset is silent, and `sound`
-    with keyed speed is refused. `reverse` is refused for now. Without `insets` the
-    ones there are stay, `[]` removes them, and the printed edit shows each inset's
-    `out` in its clip.
+    and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
+    refused. Without `insets` the ones there are stay, `[]` removes them, and the printed
+    edit shows each inset's `out` in its clip.
     """
     folder = active_folder()
     if edit_ is None:
@@ -1375,6 +1384,25 @@ def contact_sheet(
         _print_json({"file": str(path)})
     else:
         say(path)
+
+
+@app.command("review-pack")
+def review_pack_(as_json: Json = False) -> None:
+    """Render the draft and give two sheets of stills, its edit, its cuts against the beats and the open comments.
+
+    A cut's off_by is the nearest beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
+    """
+    pack = make_review_pack(active_folder())
+    if as_json:
+        _print_json(pack.model_dump(mode="json"))
+        return
+    say(f"Revision {pack.revision}, {pack.length:.2f} s")
+    say(pack.shots_sheet)
+    say(pack.moments_sheet.file)
+    say(pack.video)
+    for warning in pack.warnings:
+        say(warning)
+    say(f"Open comments: {len(pack.open_comments)}")
 
 
 @app.command("request-tool")
@@ -2070,7 +2098,9 @@ def comment_(
 
 @app.command("comments")
 def comments_(
-    done: Annotated[int | None, typer.Option(help="Mark this one as done.")] = None,
+    done: Annotated[
+        int | None, typer.Option(help="Mark this one as done in the current revision.")
+    ] = None,
     note: Annotated[
         str, typer.Option(help="With --done: what changed, in 1 to 1,000 characters.")
     ] = "",
@@ -2081,6 +2111,9 @@ def comments_(
 
     Each has the clips that it is about, with the second of each clip on screen at its
     start. They are for the revision that was watched.
+
+    For Claude, --done is refused until a revision has been made since the comment;
+    undo, redo and restore do not count.
     """
     folder = active_folder()
     if done is not None and reopen is not None:
@@ -2108,7 +2141,13 @@ def comments_(
             f"{each['alternative']}{place}: {each['text']}"
         )
         if each["done"]:
-            say(f"  Done: {each['done']['note']}")
+            fixed = each["done"]
+            where = (
+                f" in revision {fixed['revision']}{fixed['alternative']}"
+                if fixed["revision"] is not None
+                else ""
+            )
+            say(f"  Done{where}: {fixed['note']}")
     if not shown:
         say("No comments.")
 

@@ -28,6 +28,7 @@ from pocketmagpie.scan import File, Video, library
 from pocketmagpie.sheets import CAPTION_PIXELS, GAP_PIXELS, GRADE_COLUMNS, SHEET_PIXELS
 from pocketmagpie.sound import mix
 from pocketmagpie.state import FolderSettings, UserError, open_folder
+from pocketmagpie.timing import Playback
 from pocketmagpie.tools import find_tool, run_tool
 
 SQUARE = (0, 0.21875, 1, 0.5625)  # Of a vertical clip.
@@ -207,7 +208,16 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     def colour(gamma=None, **look):
         settings = ProjectSettings.model_validate({"look": look}).look
         options = render._filters(
-            folder, file, SQUARE, (64, 64), 30, settings, False, 1, (0, 0), gamma
+            folder,
+            file,
+            SQUARE,
+            (64, 64),
+            30,
+            settings,
+            False,
+            Playback(1),
+            (0, 0),
+            gamma,
         )
         picture = ["-i", folder.root / "a.mp4", *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "rgb24", "-f", "rawvideo")
@@ -218,7 +228,7 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     hdr = next(f for f in library(folder).files if f.path == "portrait_hlg.mov")
     for final, convert in ((True, to_rgb(folder, hdr)), (False, FROM_709)):
         made = render._filters(
-            folder, hdr, SQUARE, (64, 64), 30, Look(), final, 1, (0, 0)
+            folder, hdr, SQUARE, (64, 64), 30, Look(), final, Playback(1), (0, 0)
         )
         assert convert in made[-1]
 
@@ -238,7 +248,7 @@ def test_a_move_is_drawn_in_8_bits_after_the_colour_work_with_no_hidden_conversi
     shot_moves = [moves.Use(move="frame", settings=moves.check("frame", push))]
     look = ProjectSettings.model_validate({"look": {"strength": 1}}).look
     options = render._filters(
-        folder, file, SQUARE, (64, 64), 30, look, False, 1, (0, 4), (1.5, 1, 1),
+        folder, file, SQUARE, (64, 64), 30, look, False, Playback(1), (0, 4), (1.5, 1, 1),
         shot_moves=shot_moves,
     )  # fmt: skip
     chain = options[options.index("-vf") + 1]
@@ -265,7 +275,7 @@ def test_a_grade_is_the_function_in_drafts_and_finals(folder):
         cache = folder.state / "cache/grades"
         grading = colour.grade_filter(cache, clip or Grade(), reel or Grade())
         look, whole = Look(preset=None), (0, 0, 1, 1)
-        args = (folder, file, whole, (128, 72), 30, look, final, 1, (0, 0))
+        args = (folder, file, whole, (128, 72), 30, look, final, Playback(1), (0, 0))
         options = render._filters(*args, grading=grading)
         picture = ["-i", folder.root / "b.mov", *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "rgb24", "-f", "rawvideo")
@@ -304,7 +314,7 @@ def test_own_luts_change_the_colours_as_they_say(folder, cube):
             {"look": {"preset": preset, "strength": 1}}
         )
         options = render._filters(
-            folder, file, SQUARE, (64, 64), 30, look.look, final, 1, (0, 0)
+            folder, file, SQUARE, (64, 64), 30, look.look, final, Playback(1), (0, 0)
         )
         picture = ["-i", folder.root / "a.mp4", *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "rgb24", "-f", "rawvideo")
@@ -347,7 +357,9 @@ def test_the_chosen_part_is_shown_or_the_whole_picture_with_bars(folder):
 
     def rows_and_columns(part, size=(64, 64)):
         plain = Look(preset=None)
-        options = render._filters(folder, wide, part, size, 30, plain, False, 1, (0, 0))
+        options = render._filters(
+            folder, wide, part, size, 30, plain, False, Playback(1), (0, 0)
+        )
         picture = ["-i", folder.root / "b.mov", *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "gray", "-f", "rawvideo")
         picture = np.frombuffer(raw, np.uint8).reshape(size[::-1])
@@ -404,7 +416,15 @@ def test_clips_with_missing_frames(folder):
         look = Look(preset=None)
         options = [
             *render._filters(
-                folder, file, (0, 0, 1, 1), (360, 640), 10, look, True, speed, (0, 0)
+                folder,
+                file,
+                (0, 0, 1, 1),
+                (360, 640),
+                10,
+                look,
+                True,
+                Playback(speed),
+                (0, 0),
             ),
             *("-frames:v", "6", "-c:v", "libx264"),
         ]
@@ -826,14 +846,14 @@ def test_a_long_filter_chain_goes_in_a_script_in_the_cache(folder):
     keys = [Key(at=0, value=1), Key(at=100, value=2)]
     args = (folder, file, SQUARE, (64, 64), 30, Look(), False)
 
-    short = render._filters(*args, 1, (0, 30))
+    short = render._filters(*args, Playback(1), (0, 30))
     assert short[-2] == "-vf"
-    long = render._filters(*args, keys, (0, 2500))
+    long = render._filters(*args, Playback(keys), (0, 2500))
     script = Path(long[long.index("-filter_script:v") + 1])
     assert script.is_relative_to(folder.state / "cache")
     assert "-vf" not in long
     assert len(script.read_text()) > 100_000
-    assert render._filters(*args, keys, (0, 2500)) == long
+    assert render._filters(*args, Playback(keys), (0, 2500)) == long
 
 
 def frame_means(folder):

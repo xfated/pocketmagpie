@@ -4,7 +4,7 @@ import re
 import pytest
 
 from pocketmagpie import chat, effects, transitions
-from pocketmagpie.cli import ROOT
+from pocketmagpie.cli import ROOT, edits
 from pocketmagpie.edit import Added, Heard, Laid, Part, Plan
 from pocketmagpie.insets import InsetBox
 from pocketmagpie.pitches import PitchDraft
@@ -152,3 +152,16 @@ def test_the_session_may_run_only_pmag_and_may_not_approve():
     assert settings["env"] == {"PMAG_ACTOR": "claude"}
     assert settings["autoMemoryEnabled"] is False
     assert settings["disableBundledSkills"] is True
+
+
+def test_fix_comments_turns_comments_into_edits_the_cli_has():
+    skill = " ".join((SKILLS / "fix-comments/SKILL.md").read_text().split())
+    example = (ROOT / "editor/examples/good-session-fix-comments.md").read_text()
+    edit_commands = {
+        each.name or each.callback.__name__ for each in edits.registered_commands
+    }
+    named = set(re.findall(r"pmag edit (\w+)", skill + example))
+    assert named - edit_commands == set()
+    assert "refused until the current revision differs" in skill
+    assert "say in one line what changed" in skill
+    assert example.index("pmag edit trim") < example.index("pmag comments --done")
