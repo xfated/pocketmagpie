@@ -15,12 +15,11 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
    `off_by`: the nearest beat minus the cut, in seconds, so negative means the beat came
    earlier), the open comments, and two sheets to read: every shot once, and the moments
    that matter (the opening, each transition, each effect and inset, the ending).
-2. First pass: `pmag watch --draft --json`. A small video model on this Mac watches the draft
-   and gives each part a checklist of `defects`, each with `at` in seconds of the reel, a
-   `kind` and `why`, and a line on `pacing`. It costs no tokens, but it can miss defects and
-   see ones that aren't there: check each flagged time with
-   `pmag frames --draft --start <s> --end <s> --count 6` before you fix it. If `pmag watch`
-   stops because the model isn't installed, go on with the checks below.
+2. `pmag watch --draft --json` lists the stretches of the draft that are black or frozen for
+   half a second or more, with `at` and `until` in seconds of the reel. It costs no tokens.
+   A freeze or a fade to black that the edit asks for is listed too, and so can be a photo or a
+   very still tripod shot: look before you fix one.
+   It does not judge anything else, so do the checks below.
 3. `pmag frames --draft --start <s> --end <s> --count 6` only where something needs a closer
    look.
 
