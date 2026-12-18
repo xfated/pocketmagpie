@@ -1,0 +1,109 @@
+import numpy as np
+import pytest
+from contracts import checks
+from contracts.checks import EDGE, run_effect
+
+from pocketmagpie import effects
+
+HALF = EDGE // 2
+FLAT = {"colour": "white", "opacity": 1}
+
+
+@pytest.fixture
+def canvas(library):
+    return checks.effect_canvas(library)
+
+
+def drawn(canvas, **settings) -> np.ndarray:
+    tool = effects.EFFECTS["flat"]
+    return run_effect(
+        tool.make(canvas, **dict(tool.settings.model_validate(FLAT | settings)))
+    )
+
+
+def frames_of_effect(canvas):
+    covered = effects.covered_frames(canvas)
+    return covered[0], covered[len(covered) // 2], covered[-1]
+
+
+def test_no_mask_and_normal_blend_change_nothing(canvas):
+    plain = drawn(canvas)
+    same = drawn(canvas, mask=None, blend="normal")
+    assert np.array_equal(plain, same)
+
+
+def test_a_wipe_mask_shows_the_effect_only_where_the_wipe_has_opened(canvas):
+    before = run_effect("null")
+    frames = drawn(canvas, mask={"matte": "wipe"})
+    first, middle, last = frames_of_effect(canvas)
+    assert np.abs(frames[first] - before[first]).max() <= 3
+    shown = np.abs(frames[middle] - before[middle]).max(axis=2) > 3
+    assert shown[:, : HALF // 2].mean() > 0.9
+    assert shown[:, -HALF // 2 :].mean() < 0.1
+    assert (frames[last] > 250).all()
+
+
+def test_an_inverted_mask_shows_the_effect_where_the_matte_is_black(canvas):
+    before = run_effect("null")
+    frames = drawn(canvas, mask={"matte": "wipe", "invert": True})
+    _, middle, _ = frames_of_effect(canvas)
+    shown = np.abs(frames[middle] - before[middle]).max(axis=2) > 3
+    assert shown[:, : HALF // 2].mean() < 0.1
+    assert shown[:, -HALF // 2 :].mean() > 0.9
+
+
+def test_the_picture_outside_the_effect_is_untouched_by_a_mask(canvas):
+    before = run_effect("null")
+    frames = drawn(canvas, mask={"matte": "shape", "settings": {"shape": "box"}})
+    covered = set(effects.covered_frames(canvas))
+    outside = [n for n in range(len(frames)) if n not in covered]
+    assert np.abs(frames[outside] - before[outside]).max() <= 3
+
+
+@pytest.mark.parametrize(
+    ("blend", "colour", "expected"),
+    [
+        ("add", "#404040", lambda shot: np.minimum(shot + 64, 255)),
+        ("screen", "#404040", lambda shot: 255 - (255 - shot) * (255 - 64) / 255),
+        ("multiply", "#808080", lambda shot: shot * 128 / 255),
+    ],
+)
+def test_a_blend_joins_what_the_effect_draws_to_the_shot(
+    canvas, blend, colour, expected
+):
+    before = run_effect("null")
+    frames = drawn(canvas, colour=colour, blend=blend)
+    _, middle, _ = frames_of_effect(canvas)
+    assert np.abs(frames[middle] - expected(before[middle])).max() <= 4
+
+
+def test_a_blend_leaves_the_frames_outside_the_effect_alone(canvas):
+    before = run_effect("null")
+    frames = drawn(canvas, colour="#404040", blend="add")
+    covered = set(effects.covered_frames(canvas))
+    outside = [n for n in range(len(frames)) if n not in covered]
+    assert np.abs(frames[outside] - before[outside]).max() <= 3
+
+
+def test_a_mask_and_a_blend_work_together(canvas):
+    before = run_effect("null")
+    frames = drawn(canvas, colour="#404040", blend="add", mask={"matte": "wipe"})
+    _, middle, _ = frames_of_effect(canvas)
+    added = np.minimum(before[middle] + 64, 255)
+    shown = np.abs(frames[middle] - added).max(axis=2) <= 4
+    untouched = np.abs(frames[middle] - before[middle]).max(axis=2) <= 3
+    assert shown[:, : HALF // 2].mean() > 0.9
+    assert untouched[:, -HALF // 2 :].mean() > 0.9
+
+
+def test_the_settings_that_are_left_out_are_not_saved():
+    saved = effects.check("flat", {"colour": "white"})
+    assert "mask" not in saved
+    assert "blend" not in saved
+    kept = effects.check("flat", {"colour": "white", "blend": "add"})
+    assert kept["blend"] == "add"
+
+
+def test_a_mask_names_a_matte_that_exists():
+    with pytest.raises(ValueError, match="no matte"):
+        effects.check("flat", {"mask": {"matte": "nope"}})

@@ -1,13 +1,14 @@
+from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 
-from pydantic import Field
+from pydantic import Field, ValidationInfo, create_model, field_validator
 
 from pocketmagpie import colour as colours
 from pocketmagpie.keys import UNIT, Key, check_within, frame_at
 from pocketmagpie.pictures import pictures
 from pocketmagpie.song import Beats
-from pocketmagpie.state import Seconds, State
+from pocketmagpie.state import Seconds, State, UserError
 from pocketmagpie.toolkit import Registry
 
 FINE_TIME_BASE = "settb=AVTB"
@@ -43,7 +44,79 @@ class Use(State):
 
 
 EFFECTS = Registry("effect")
-effect = EFFECTS.register
+BLEND_FILTER_MODES = {"add": "addition", "screen": "screen", "multiply": "multiply"}
+BLEND_BACKDROPS = {"add": "black", "screen": "black", "multiply": "white"}
+DEFAULTS = {"mask": None, "blend": "normal"}
+type Blend = Literal["normal", "add", "screen", "multiply"]
+
+
+class Mask(State):
+    matte: str
+    settings: dict[str, Any] = Field(default_factory=dict, validate_default=True)
+    invert: bool = False
+
+    @field_validator("matte")
+    @classmethod
+    def _known(cls, name: str) -> str:
+        from pocketmagpie import mattes
+
+        try:
+            mattes.find(name)
+        except UserError as error:
+            raise ValueError(str(error)) from None
+        return name
+
+    @field_validator("settings")
+    @classmethod
+    def _checked(cls, settings: dict[str, Any], info: ValidationInfo) -> dict[str, Any]:
+        from pocketmagpie import mattes
+
+        name = info.data.get("matte")
+        return mattes.check(name, settings) if name else settings
+
+
+def effect[F: Callable[..., str]](
+    *, examples: list[dict[str, Any]], version: int = 1, **extra: Any
+) -> Callable[[F], F]:
+    def add(make: F) -> F:
+        EFFECTS.register(examples=examples, version=version, **extra)(make)
+        drawn = EFFECTS[make.__name__]
+        settings = create_model(
+            make.__name__,
+            __base__=drawn.settings,
+            mask=(
+                Mask | None,
+                Field(
+                    None,
+                    description="{matte, settings, invert}: the effect shows only where a "
+                    "matte from `pmag transitions` is white, as the matte opens over the "
+                    "effect's time. invert shows it where the matte is black.",
+                ),
+            ),
+            blend=(
+                Blend,
+                Field(
+                    "normal",
+                    description="How what the effect draws joins the shot: normal, add, "
+                    "screen or multiply. add, screen and multiply are for effects that draw "
+                    "something (flat, shape, text, overlay, grid).",
+                ),
+            ),
+        )
+
+        def made(
+            on: Canvas,
+            *given: Any,
+            mask: Mask | None = None,
+            blend: Blend = "normal",
+            **named: Any,
+        ) -> str:
+            return _joined(on, make(on, *given, **named), mask, blend)
+
+        EFFECTS[make.__name__] = drawn._replace(settings=settings, make=made)
+        return make
+
+    return add
 
 
 find = EFFECTS.find
@@ -65,6 +138,7 @@ def check(
     """The settings with the defaults filled in. Raises `ValidationError`."""
     valid = find(name).settings.model_validate(settings, context=beats)
     found = valid.model_dump(mode="json")
+    found = {k: v for k, v in found.items() if DEFAULTS.get(k, ...) != v}
     if within:
         check_within(found, *within)
     if picture := picture_of(name, found):
@@ -76,6 +150,53 @@ def used_hashes(uses: list[Use]) -> dict[str, str]:
     named = (picture_of(use.effect, use.settings) for use in uses)
     versions = {f"effects/{use.effect}": str(find(use.effect).version) for use in uses}
     return versions | pictures.hashes({name for name in named if name})
+
+
+def _matte_frames(on: Canvas, mask: Mask) -> str:
+    from pocketmagpie import mattes
+    from pocketmagpie.transitions.base import Window
+
+    window = Window(on.width, on.height, on.fps, len(covered_frames(on)), on.cache)
+    found = mattes.find(mask.matte)
+    drawn = found.make(window, **dict(found.settings.model_validate(mask.settings)))
+    return f"{drawn},format=gray{',negate' if mask.invert else ''}"
+
+
+def _edited(name: str, chain: str, blend: Blend, base: str) -> str:
+    if blend == "normal":
+        return f"[{name}_d]{chain},format=gbrp"
+    backdrop = f"drawbox=x=0:y=0:w=iw:h=ih:color={BLEND_BACKDROPS[blend]}:t=fill"
+    mode = BLEND_FILTER_MODES[blend]
+    return (
+        f"[{name}_d]{backdrop},{chain},format=gbrp[{name}_b];"
+        f"[{base}][{name}_b]blend=all_mode={mode}:shortest=1"
+    )
+
+
+def _joined(on: Canvas, chain: str, mask: Mask | None, blend: Blend) -> str:
+    if (mask is None and blend == "normal") or not touches(on):
+        return chain
+    name = on.instance
+    if mask is None:
+        return f"split=2[{name}_k][{name}_d];{_edited(name, chain, blend, f'{name}_k')}"
+    shown, covered = shown_frames(on), covered_frames(on)
+    shot_start = shown.start - on.shot_first_frame
+    matte_start = shown.start - covered.start
+    count = len(shown)
+    copies = 2 if blend == "normal" else 3
+    names = "".join(f"[{name}_{each}]" for each in ["k", "d", "x"][:copies])
+    reel_time = on_reel_time(on, shown)
+    drawn = (
+        f"{_edited(name, chain, blend, f'{name}_x')},"
+        f"trim=start_frame={shot_start}:end_frame={shot_start + count},{reel_time}[{name}_t]"
+    )
+    matte = (
+        f"{_matte_frames(on, mask)},"
+        f"trim=start_frame={matte_start}:end_frame={matte_start + count},{reel_time}[{name}_m]"
+    )
+    layer = f"[{name}_t][{name}_m]alphamerge,{just_before_each_frame(on)}[{name}_l]"
+    over = f"[{name}_k][{name}_l]overlay=format=gbrp:eof_action=pass:repeatlast=0"
+    return f"split={copies}{names};{drawn};{matte};{layer};{over}"
 
 
 def filters(use: Use, on: Canvas) -> str:
