@@ -1,8 +1,8 @@
 import math
-from bisect import bisect_left
 import re
 import sys
 import tempfile
+from bisect import bisect_left
 from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
