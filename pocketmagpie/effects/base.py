@@ -118,12 +118,12 @@ def over_the_shot(layer: str, label: str, mix: str) -> str:
     return f"null[shot];{layer}[{label}];[shot][{label}]{mix}"
 
 
-def layer_over_shot(on: Canvas, made: Path, label: str, tint: str = "") -> str:
+def layer_over_shot(on: Canvas, made: Path, label: str, recolour: str = "") -> str:
     shown, covered = shown_frames(on), covered_frames(on)
     start, stop = shown.start - covered.start, shown.stop - covered.start
     source = (
         f"{colours.movie_filter(made)},trim=start_frame={start}:end_frame={stop}"
-        f",format=gbrap{tint},{on_reel_time(on, shown)},{just_before_each_frame(on)}"
+        f",format=gbrap{recolour},{on_reel_time(on, shown)},{just_before_each_frame(on)}"
     )
     mix = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
     return over_the_shot(source, label, mix)

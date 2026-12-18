@@ -63,6 +63,12 @@ def test_a_thin_ellipse_has_the_same_line_at_its_ends_and_its_sides(first_frame)
     assert end == pytest.approx(side, abs=1)
 
 
+def test_an_ellipse_is_solid_where_its_centre_is_a_pixel_centre(first_frame):
+    centre = (MIDDLE + 0.5) / EDGE
+    frame = first_frame(shape="ellipse", x=centre, y=centre, width=0.5, height=0.3)
+    assert is_red(frame[MIDDLE, MIDDLE])
+
+
 def test_a_turn_moves_the_corners_of_a_box(first_frame):
     reach = MIDDLE + round(EDGE * 0.3)
     assert is_grey(first_frame(width=0.5, height=0.5)[MIDDLE, reach])

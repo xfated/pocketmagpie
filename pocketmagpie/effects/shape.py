@@ -155,11 +155,19 @@ def shape(
     if not shown:
         return "null"
     form = Form(shape, anchor, corner * on.height, fill, max(1.0, softness * on.height))
-    moving = {"x": x, "y": y, "width": width, "height": height, "rotation": rotation}
-    moving |= {"line": line, "sweep": sweep, "opacity": opacity}
+    moving = {
+        "x": x,
+        "y": y,
+        "width": width,
+        "height": height,
+        "rotation": rotation,
+        "line": line,
+        "sweep": sweep,
+        "opacity": opacity,
+    }
     made = drawing.layer(
         form, _poses(on, moving), (on.width, on.height), on.fps, on.cache
     )
     red, green, blue = colour_channels(colour)
-    alpha_from_mask = f",colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
-    return layer_over_shot(on, made, "shape", alpha_from_mask)
+    recolour = f",colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
+    return layer_over_shot(on, made, "shape", recolour)

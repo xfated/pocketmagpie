@@ -9,6 +9,7 @@ from pocketmagpie.state import refuse_links, short_fingerprint
 from pocketmagpie.tools import encode_gray_frames
 
 VERSION = 1
+FLAT_SLOPE = 1e-9
 Anchor = Literal["middle", "left", "right", "top", "bottom"]
 ANCHOR_SIDES: dict[Anchor, tuple[int, int]] = {
     "middle": (0, 0),
@@ -51,8 +52,9 @@ def _centre(form: Form, pose: Pose) -> tuple[float, float]:
 def _ellipse_distance(u: np.ndarray, v: np.ndarray, pose: Pose) -> np.ndarray:
     across, down = pose.half_width, pose.half_height
     reach = np.hypot(u / across, v / down)
-    slope = np.maximum(np.hypot(u / across**2, v / down**2), 1e-9)
-    distance: np.ndarray = reach * (reach - 1) / slope
+    slope = np.maximum(np.hypot(u / across**2, v / down**2), FLAT_SLOPE)
+    at_centre = -min(across, down)
+    distance: np.ndarray = np.where(reach > 0, reach * (reach - 1) / slope, at_centre)
     return distance
 
 
@@ -75,14 +77,10 @@ def _reach(
     centre: tuple[float, float], far: float, size: tuple[int, int]
 ) -> tuple[slice, slice]:
     (centre_x, centre_y), (width, height) = centre, size
-    left, right = (
-        max(0, math.floor(centre_x - far)),
-        min(width, math.ceil(centre_x + far)),
-    )
-    top, bottom = (
-        max(0, math.floor(centre_y - far)),
-        min(height, math.ceil(centre_y + far)),
-    )
+    left = max(0, math.floor(centre_x - far))
+    right = min(width, math.ceil(centre_x + far))
+    top = max(0, math.floor(centre_y - far))
+    bottom = min(height, math.ceil(centre_y + far))
     return slice(top, max(top, bottom)), slice(left, max(left, right))
 
 
