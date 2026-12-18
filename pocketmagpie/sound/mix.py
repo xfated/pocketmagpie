@@ -132,6 +132,7 @@ def clip_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
                     clip.speed,
                     clip.sound,
                     clip.clean,
+                    clip.low_cut,
                     span,
                     warnings,
                 )
@@ -154,6 +155,7 @@ def inset_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
                     inset.speed,
                     inset.sound,
                     inset.clean,
+                    inset.low_cut,
                     span,
                     warnings,
                 )
@@ -291,6 +293,13 @@ def _clean(clean: Decibels | None) -> list[str]:
     return [f"afftdn=nr={clean:g}", f"atrim=start={CLEAN_DELAY_SECONDS}", RESTART]
 
 
+def _low_cut(below: float | None) -> list[str]:
+    if below is None:
+        return []
+    # One `highpass` falls by 12 dB an octave, which leaves too much wind.
+    return [f"highpass=f={below:g}"] * 2
+
+
 def _trim(span: Seconds) -> list[str]:
     return [f"atrim=duration={span:.6f}", RESTART]
 
@@ -328,6 +337,7 @@ def clip_voice(
     span: tuple[Seconds, Seconds],
     volume: Decibels,
     clean: Decibels | None = None,
+    low_cut: float | None = None,
 ) -> tuple[list[str | Path], list[str]]:
     first, end = span
     reach = (end - first) * speed + CLIP_SLACK_SECONDS
@@ -340,6 +350,7 @@ def clip_voice(
         source,
     ]
     chain = [
+        *_low_cut(low_cut),
         *_clean(clean),
         *play(speed, rate, end - first),
         f"volume={volume:g}dB",
@@ -356,6 +367,7 @@ def footage_source(
     speed: Speed,
     sound: Decibels,
     clean: Decibels | None,
+    low_cut: float | None,
     span: tuple[Seconds, Seconds],
     warnings: list[str],
 ) -> Voices:
@@ -369,7 +381,7 @@ def footage_source(
         warnings.append(f"{label} has keyed speed, so its sound is left out.")
         return Voices([])
     start = begin(in_, file.video) + file.video.start
-    inputs, chain = clip_voice(source, rate, start, speed, span, sound, clean)
+    inputs, chain = clip_voice(source, rate, start, speed, span, sound, clean, low_cut)
     voice = Voice(inputs, chain, file.id)
     return Voices([voice], keys=(voice,))
 

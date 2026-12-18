@@ -749,8 +749,9 @@ def build(
     """Make exactly the edit that is given. Without one, print the current edit.
 
     Its keys are song_start, clips, effects, insets, sounds and mix. A clip's `sound` is the
-    level in dB of its own sound, which drafts read from the original file, and its
-    `clean` (1 to 40) is the dB of noise taken out of that sound first. `mix` is
+    level in dB of its own sound, which drafts read from the original file. `low_cut`
+    (40 to 300) cuts that sound below that many Hz, for wind, and `clean` (1 to 40) is
+    the dB of noise taken out of it. `mix` is
     {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or
     keys in reel time, and duck is {threshold, ratio, attack, release} that lowers the
     song while shots with sound are loud. Left out, `mix` is kept as it was, and `{}`
@@ -768,15 +769,15 @@ def build(
     A clip can be `{"moment": "m3", "until": ...}` in place of `clip` and `in`: it
     starts where that moment starts, from `pmag moments`.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
-    speed, freeze, sound, clean, crops, moves}. `from` and `to` are reel times, `in` is a
-    number or "follow" (where the inset before it of the same clip ended), and `box` is
+    speed, freeze, sound, clean, low_cut, crops, moves}. `from` and `to` are reel times,
+    `in` is a number or "follow" (where the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity}: x and y are the centre and width and height
     are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
     and opacity can be keys in reel times. `freeze` holds the frame at `in`. The inset fills
     its box around the clip's subject and is over the shots and transitions, under the
     effects. At most three insets can be on screen at once. An inset's `sound` is a level
-    in dB for its own sound, from the same part of its clip at its speed, and `clean` is
-    the dB of noise taken out of it, as on a clip. A frozen inset is silent, and `sound`
+    in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
+    and `clean` as on a clip. A frozen inset is silent, and `sound`
     with keyed speed is refused. `reverse` is refused for now. Without `insets` the
     ones there are stay, `[]` removes them, and the printed edit shows each inset's
     `out` in its clip.
