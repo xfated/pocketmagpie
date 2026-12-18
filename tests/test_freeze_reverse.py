@@ -104,7 +104,7 @@ def test_a_frozen_shot_stays_frozen_over_a_window_and_needs_no_spare_footage(fol
     found = levels(
         shot(2.9, 0.5, freeze=True, then=mix_window), shot(2.9, 1, freeze=True)
     )
-    assert found == pytest.approx(numbered(*[87] * 30), abs=3)
+    assert found == pytest.approx(numbered(*[87] * 30), abs=1.5)
 
 
 @pytest.mark.parametrize(
