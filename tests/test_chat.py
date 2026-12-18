@@ -75,7 +75,7 @@ def started(kit, tmp_path, monkeypatch):
     seen = Started()
 
     class FakeApp:
-        def __init__(self, command):
+        def __init__(self, command, quiet=False):
             seen.apps.append(command)
 
         def stop(self):
@@ -88,7 +88,9 @@ def started(kit, tmp_path, monkeypatch):
         return 3
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(chat.shutil, "which", lambda name: "/bin/claude")
+    monkeypatch.setattr(
+        chat.shutil, "which", lambda name: "/bin/claude" if name == "claude" else None
+    )
     monkeypatch.setattr(chat, "port_in_use", lambda port: seen.checked.append(port))
     monkeypatch.setattr(chat.tools, "Detached", FakeApp)
     monkeypatch.setattr(chat.tools, "run_attached", fake_run)
@@ -354,3 +356,16 @@ def test_python_dash_m_pocketmagpie_runs_the_cli():
     )
     assert result.returncode == 0
     assert result.stdout.strip() == package_version("pocketmagpie")
+
+
+def test_a_quiet_app_sends_its_output_nowhere(monkeypatch):
+    popen = {}
+
+    class FakeProcess:
+        def __init__(self, command, **options):
+            popen.update(options)
+
+    monkeypatch.setattr(tools.subprocess, "Popen", FakeProcess)
+    tools.Detached(["pmag"], quiet=True)
+    assert popen["stdout"] is tools.subprocess.DEVNULL
+    assert popen["stderr"] is tools.subprocess.DEVNULL

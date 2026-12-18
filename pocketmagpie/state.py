@@ -49,11 +49,12 @@ def one_line(error: BaseException) -> str:
 
 Seconds = float
 
-ACTORS = ("you-ui", "you-terminal", "claude")
+TERMINAL_ACTOR = "you-terminal"
+ACTORS = ("you-ui", TERMINAL_ACTOR, "claude")
 
 
 def actor() -> str:
-    name = os.environ.get("PMAG_ACTOR", "you-terminal")
+    name = os.environ.get("PMAG_ACTOR", TERMINAL_ACTOR)
     if name not in ACTORS:
         raise UserError(
             f"PMAG_ACTOR is {name!r}. Fix: unset it, or use one of: {', '.join(ACTORS)}"

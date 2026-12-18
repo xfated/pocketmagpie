@@ -4,6 +4,7 @@ import os
 import shutil
 import socket
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from pocketmagpie import tools
@@ -95,10 +96,9 @@ def install_kit(*, dry_run: bool = False) -> bool:
     return updated
 
 
-def refuse_claude_session() -> None:
+def refuse_claude_session(action: str, command: str) -> None:
     refuse_claude(
-        "Claude can't start another editor session. Fix: ask the user to run "
-        "pmag chat in their own terminal."
+        f"Claude can't {action}. Fix: ask the user to run {command} in their own terminal."
     )
 
 
@@ -110,6 +110,17 @@ def port_in_use(port: int) -> bool:
     return True
 
 
+def start_app(
+    port: int, say: Callable[[str], None], quiet: bool = False
+) -> tools.Detached | None:
+    if port_in_use(port):
+        say(f"The app may already be running at http://127.0.0.1:{port}.")
+        return None
+    return tools.Detached(
+        [sys.executable, "-m", "pocketmagpie", "app", "--port", str(port)], quiet
+    )
+
+
 def start(port: int) -> int:
     if not shutil.which("claude"):
         raise UserError(
@@ -117,13 +128,7 @@ def start(port: int) -> int:
             "https://claude.com/claude-code"
         )
     print(TRUST_NOTE, flush=True)
-    app = None
-    if port_in_use(port):
-        print(f"The app may already be running at http://127.0.0.1:{port}.", flush=True)
-    else:
-        app = tools.Detached(
-            [sys.executable, "-m", "pocketmagpie", "app", "--port", str(port)]
-        )
+    app = start_app(port, lambda message: print(message, flush=True))
     try:
         env = dict(os.environ) | {"PMAG_ACTOR": "claude"}
         return tools.run_attached(COMMAND, installed_kit(), env)

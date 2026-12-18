@@ -1,5 +1,6 @@
 """Files may come from other people, so every call goes through `run_tool`, which limits what a tool can reach."""
 
+import contextlib
 import ipaddress
 import os
 import shutil
@@ -8,7 +9,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from pathlib import Path
 from types import FrameType
@@ -162,8 +163,14 @@ def open_in_chrome(url: str) -> None:
 
 
 class Detached:
-    def __init__(self, command: list[str]) -> None:
-        self._process = subprocess.Popen(command, start_new_session=True)
+    def __init__(self, command: list[str], quiet: bool = False) -> None:
+        output = subprocess.DEVNULL if quiet else None
+        self._process = subprocess.Popen(
+            command, start_new_session=True, stdout=output, stderr=output
+        )
+
+    def running(self) -> bool:
+        return self._process.poll() is None
 
     def stop(self) -> None:
         self._process.terminate()
@@ -312,3 +319,65 @@ def remote_addresses(listed: str) -> list[str]:
             if not ipaddress.ip_address(host).is_loopback:
                 found.add(host)
     return sorted(found)
+
+
+Streaming = subprocess.Popen[str]
+
+
+def start_streaming(command: list[str], env: dict[str, str]) -> Streaming:
+    return subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=env,
+        text=True,
+        errors="replace",
+        process_group=0,
+    )
+
+
+def stream_lines(process: Streaming, on_line: Callable[[str], None]) -> int:
+    with process:
+        assert process.stdout
+        for line in process.stdout:
+            on_line(line.rstrip("\n"))
+    return process.returncode
+
+
+STOP_SECONDS = 5
+
+
+def stop_process(process: Streaming) -> None:
+    if process.poll() is not None:
+        return
+    # SIGINT first: _run only kills and cleans up after ffmpeg on KeyboardInterrupt. The whole
+    # group gets each signal, because a shell started with SIGINT ignored passes that on, and
+    # ffmpeg would outlive a pmag that was only terminated.
+    for number in (signal.SIGINT, signal.SIGTERM):
+        _signal_group(process, number)
+        try:
+            process.wait(timeout=STOP_SECONDS)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+    _signal_group(process, signal.SIGKILL)
+    process.wait()
+
+
+def _signal_group(process: Streaming, number: int) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, number)
+
+
+def run_tmux(*args: str) -> str:
+    try:
+        done = subprocess.run(
+            ["tmux", *args], capture_output=True, text=True, timeout=10, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise UserError(f"tmux did not answer: {error}") from None
+    if done.returncode:
+        reason = done.stderr.strip() or "no reason"
+        raise UserError(f"tmux failed: {reason}")
+    return done.stdout.strip()
