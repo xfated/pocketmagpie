@@ -3,14 +3,13 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from pocketmagpie.effects.base import Fraction
+from pocketmagpie.effects.base import CellCount, Fraction
 from pocketmagpie.mattes.base import grey_frames, matte, progress
 from pocketmagpie.transitions.base import Window
 
 RANDOM_SALT = 12.9898
 RANDOM_SCALE = 43758.5453
 SEED_STEP = 7.31
-Count = Annotated[int, Field(ge=1, le=24)]
 
 
 @matte(
@@ -22,8 +21,8 @@ Count = Annotated[int, Field(ge=1, le=24)]
 )
 def tiles(
     on: Window,
-    columns: Annotated[Count, Field(description="Tiles across.")] = 4,
-    rows: Annotated[Count, Field(description="Tiles down.")] = 4,
+    columns: Annotated[CellCount, Field(description="Tiles across.")] = 4,
+    rows: Annotated[CellCount, Field(description="Tiles down.")] = 4,
     order: Annotated[
         Literal["random", "rows", "columns", "spiral", "from"],
         Field(

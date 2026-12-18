@@ -4,6 +4,7 @@ from pydantic import Field
 
 from pocketmagpie.effects.base import (
     Canvas,
+    CellCount,
     Colour,
     Fraction,
     KeyedFraction,
@@ -15,7 +16,6 @@ from pocketmagpie.effects.base import (
 from pocketmagpie.keys import UNIT, expression
 
 MINIMUM_HALF_LINE = 0.5
-Count = Annotated[int, Field(ge=1, le=24)]
 
 
 @effect(
@@ -34,8 +34,8 @@ Count = Annotated[int, Field(ge=1, le=24)]
 )
 def grid(
     on: Canvas,
-    columns: Annotated[Count, Field(description="Cells across.")] = 3,
-    rows: Annotated[Count, Field(description="Cells down.")] = 3,
+    columns: Annotated[CellCount, Field(description="Cells across.")] = 3,
+    rows: Annotated[CellCount, Field(description="Cells down.")] = 3,
     line: Annotated[
         Annotated[float, Field(gt=0, le=0.2)],
         Field(description="Line width, as a part of the frame's height."),
