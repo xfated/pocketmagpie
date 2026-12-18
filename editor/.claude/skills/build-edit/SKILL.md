@@ -24,6 +24,7 @@ The values here are made up. Only the keys are fixed.
   "song_start": 12.0,
   "clips": [
     {"clip": "c004", "in": 1.2, "until": "8b", "why": "opens on the wave",
+     "steady": {"smoothing": 1.0, "edges": "zoom"},
      "then": {"transition": "mix", "length": 0.5}},
     {"clip": "c011", "in": 0.0, "until": "16b", "speed": 0.5, "sound": -12,
      "then": {"transition": "dip", "length": 1.0}}
@@ -49,6 +50,13 @@ The values here are made up. Only the keys are fixed.
   ducks the song as much as speech does: on a windy shot, lower `song_volume` with keys
   under the speech instead. Send `"mix": {}` to clear it. No value is measured on real
   speech yet, so choose with the user.
+- `steady` smooths the shake of a handheld shot. Both settings are required. `smoothing` is
+  seconds of the reel, 0.1 to 5: more removes slower sway but follows the camera less.
+  `edges` is what shows where the picture was moved: `zoom` enlarges the whole shot a fixed
+  amount, `follow` enlarges it only as much as each moment needs, `black` leaves black edges.
+  The first render of a shot measures it once, and a new setting does not measure it again.
+  The values are not yet measured on real clips, so judge the draft, and leave `steady` out
+  of a shot that is steady already or that pans on purpose.
 - `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
   need spare footage on both sides of the cut, and `build` says how much is missing. The last
   shot can only cut or dip.

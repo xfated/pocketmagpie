@@ -37,6 +37,7 @@ from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, so
 from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
+from pocketmagpie.steady import Steady
 from pocketmagpie.timing import Playback, Speed
 from pocketmagpie.transitions import Then
 
@@ -69,6 +70,7 @@ class Clip(State):
     sound: Decibels | None = None
     clean: Decibels | None = None
     low_cut: float | None = None
+    steady: Steady | None = None
     then: Then = Field(default_factory=Then)
     moves: list[Moved] = Field(default_factory=list)
 
@@ -141,6 +143,8 @@ class Revision(Head):
                     del shown[name]
             if not inset.reverse:
                 del shown["reverse"]
+            if inset.steady is None:
+                del shown["steady"]
         for clip, shown in zip(self.clips, found["clips"], strict=True):
             if clip.grade.is_neutral:
                 del shown["grade"]
@@ -150,6 +154,8 @@ class Revision(Head):
             for name in ("sound", "clean", "low_cut"):
                 if shown[name] is None:
                     del shown[name]
+            if shown["steady"] is None:
+                del shown["steady"]
             if shown["then"] == Then().model_dump():
                 del shown["then"]
             if not shown["moves"]:

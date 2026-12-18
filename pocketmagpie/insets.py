@@ -11,6 +11,7 @@ from pocketmagpie.keys import Key, Keyed, check_within, frame_at
 from pocketmagpie.moves import Use as Moved
 from pocketmagpie.sound import Decibels
 from pocketmagpie.state import Seconds, State
+from pocketmagpie.steady import Steady
 from pocketmagpie.timing import Playback, Speed
 
 MOST_AT_ONCE = 3
@@ -65,6 +66,7 @@ class Inset(State):
     moves: list[Moved] = Field(default_factory=list)
     subject: Subject | None = None
     gamma: Gamma | None = None
+    steady: Steady | None = None
 
     @property
     def playback(self) -> Playback:
