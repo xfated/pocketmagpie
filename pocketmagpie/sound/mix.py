@@ -6,6 +6,7 @@ from typing import NamedTuple
 import numpy as np
 
 from pocketmagpie.assemble import Revision, begin
+from pocketmagpie.insets import Inset
 from pocketmagpie.keys import expression
 from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, original
@@ -134,6 +135,7 @@ def clip_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
                     clip.clean,
                     span,
                     warnings,
+                    clip.reverse,
                 )
             )
     return join(*found)
@@ -144,7 +146,7 @@ def inset_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     for number, inset in enumerate(cut.insets, 1):
         if inset.sound is not None and not inset.freeze and inset.from_ < reel.length:
             file = reel.files[inset.file]
-            span = (inset.from_, min(inset.to, reel.length))
+            span = _inset_span(inset, reel)
             found.append(
                 footage_source(
                     f"Inset {number}",
@@ -156,9 +158,16 @@ def inset_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
                     inset.clean,
                     span,
                     warnings,
+                    inset.reverse,
                 )
             )
     return join(*found)
+
+
+def _inset_span(inset: Inset, reel: Reel) -> tuple[Seconds, Seconds]:
+    if inset.reverse:
+        return inset.from_, inset.to
+    return inset.from_, min(inset.to, reel.length)
 
 
 def effect_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
@@ -320,6 +329,15 @@ def play(speed: float, rate: int, span: Seconds) -> list[str]:
     return [*_atempo(speed), *_trim(span - lag), _shift(lag)]
 
 
+def _window_read(
+    start: Seconds, footage: Seconds, reverse: bool
+) -> tuple[Seconds, Seconds]:
+    if not reverse:
+        return start, footage + CLIP_SLACK_SECONDS
+    begin_at = max(0.0, start - CLIP_SLACK_SECONDS)
+    return begin_at, start + footage - begin_at
+
+
 def clip_voice(
     source: Path,
     rate: int,
@@ -328,9 +346,10 @@ def clip_voice(
     span: tuple[Seconds, Seconds],
     volume: Decibels,
     clean: Decibels | None = None,
+    reverse: bool = False,
 ) -> tuple[list[str | Path], list[str]]:
     first, end = span
-    reach = (end - first) * speed + CLIP_SLACK_SECONDS
+    start, reach = _window_read(start, (end - first) * speed, reverse)
     inputs: list[str | Path] = [
         "-ss",
         f"{start:.6f}",
@@ -339,7 +358,9 @@ def clip_voice(
         "-i",
         source,
     ]
+    backwards = ["areverse"] if reverse else []
     chain = [
+        *backwards,
         *_clean(clean),
         *play(speed, rate, end - first),
         f"volume={volume:g}dB",
@@ -358,6 +379,7 @@ def footage_source(
     clean: Decibels | None,
     span: tuple[Seconds, Seconds],
     warnings: list[str],
+    reverse: bool = False,
 ) -> Voices:
     assert file.video
     source = original(folder, file)
@@ -369,7 +391,7 @@ def footage_source(
         warnings.append(f"{label} has keyed speed, so its sound is left out.")
         return Voices([])
     start = begin(in_, file.video) + file.video.start
-    inputs, chain = clip_voice(source, rate, start, speed, span, sound, clean)
+    inputs, chain = clip_voice(source, rate, start, speed, span, sound, clean, reverse)
     voice = Voice(inputs, chain, file.id)
     return Voices([voice], keys=(voice,))
 

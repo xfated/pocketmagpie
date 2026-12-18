@@ -288,7 +288,10 @@ def test_insets_stay_until_an_empty_list_removes_them(folder, faded_in):
             "sound is not allowed with keyed speed",
         ),
         ({"clip": GREEN, "in": 0, "clean": 6}, "clean needs sound"),
-        ({"clip": GREEN, "in": 0, "reverse": True}, "reverse is not built for insets"),
+        (
+            {"clip": GREEN, "in": 0, "freeze": True, "reverse": True},
+            "freeze and reverse can't be used together",
+        ),
         ({"clip": GREEN, "in": "follow"}, "in follow needs an inset before it"),
         ({"clip": GREEN, "in": 0, "freeze": True, "speed": 2}, "speed is not allowed"),
         ({"clip": "c099", "in": 0}, "isn't one of"),
@@ -378,5 +381,42 @@ def test_two_half_width_boxes_leave_no_seam_where_half_the_width_is_odd(folder):
 @pytest.mark.parametrize("second", [1.0, 2.0])
 def test_a_frozen_inset_on_a_whole_second_still_finds_its_second_of_analysis(second):
     found = {"c001": ["zero", "one", "two", "three"]}
-    frozen = SimpleNamespace(file="c001", in_=second, out=second)
+    frozen = SimpleNamespace(file="c001", in_=second, out=second, freeze=True)
     assert _seconds(found, frozen) == [found["c001"][int(second)]]
+
+
+def test_a_reversed_inset_plays_backwards_and_follow_resumes_at_in(
+    folder,
+):
+    wide = box(0.5, 0.5, 1, 1)
+    back = {
+        "clip": RAMP,
+        "in": 0.5,
+        "from": 0.1,
+        "to": 0.9,
+        "reverse": True,
+        "box": wide,
+    }
+    on = {"clip": RAMP, "in": "follow", "from": 0.9, "to": 1.1, "box": wide}
+    pmag("build", json.dumps(shots(back, on)))
+    frames = draft_frames()
+    level = frames[:, 100:220, 20:160].mean(axis=(1, 2, 3))
+    assert level[3] == pytest.approx(20 + 0.5 * FPS + 23, abs=3)
+    assert level[3] > level[10] > level[26]
+    assert level[26] == pytest.approx(20 + 0.5 * FPS, abs=3)
+    assert level[28] == pytest.approx(20 + 0.5 * FPS, abs=4)
+    printed = json.loads(CliRunner().invoke(app, ["build"]).stdout)["insets"]
+    assert printed[0]["reverse"] is True
+    assert "reverse" not in printed[1]
+
+
+def test_a_reversed_inset_over_a_long_shot_is_made_in_pieces(folder):
+    wide = box(0.5, 0.5, 1, 1)
+    back = {"clip": RAMP, "in": 0, "from": 0, "to": 2.5, "reverse": True, "box": wide}
+    long = {"clips": [{"clip": RAMP, "in": 0, "until": 3}], "insets": [back]}
+    pmag("build", json.dumps(long))
+    level = draft_frames()[:, 100:220, 20:160].mean(axis=(1, 2, 3))
+    assert level[0] == pytest.approx(20 + 74, abs=3)
+    assert level[60] == pytest.approx(20 + 14, abs=3)
+    made = list((folder.state / "cache/segments").glob("*.mp4"))
+    assert len(made) == -(-90 // render.REVERSED_PIECE_FRAMES)

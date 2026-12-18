@@ -31,6 +31,7 @@ from pocketmagpie.assemble import (
     Edit,
     Head,
     Revision,
+    footage_span,
     last_revision,
     load_revision,
     reel_starts,
@@ -264,7 +265,7 @@ def _cut(folder: Folder, cut: Revision, inputs: str) -> dict[str, Any]:
             {
                 "file": clip.file,
                 "clip": names.get(clip.file),
-                "at": (clip.in_ + clip.out) / 2,
+                "at": sum(footage_span(clip)) / 2,
             }
             for clip in cut.clips
         ],
