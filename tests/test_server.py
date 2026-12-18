@@ -29,8 +29,8 @@ from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, Tone
 from pocketmagpie.comments import comments, finish_comment
 from pocketmagpie.machines import Approval
+from pocketmagpie.pipeline import set_settings
 from pocketmagpie.pitches import pitches
-from pocketmagpie.presets import presets
 from pocketmagpie.project import (
     ProjectSettings,
     change_settings,
@@ -45,8 +45,6 @@ from pocketmagpie.state import (
     FolderSettings,
     active_folder,
     activities,
-    config,
-    folder_settings,
     open_folder,
 )
 from pocketmagpie.tools import ToolError
@@ -626,7 +624,9 @@ def test_a_broken_file_hides_only_its_own_details(address, trip):
     assert details()["storage"] == sizes
 
 
-def test_settings_are_changed_in_chrome(address, trip, chrome):
+def test_details_show_the_settings_and_the_history_and_change_nothing_in_chrome(
+    address, trip, chrome
+):
     add_cut(trip, 1)
     known = library(trip)
     known.files[0].camera = "dji"
@@ -638,80 +638,36 @@ def test_settings_are_changed_in_chrome(address, trip, chrome):
     song_step(trip).run(lambda: (None, []))
     flat = {known.files[0].id: [Tone(light=0.4, black=0.2, white=0.5)]}
     Shots(shots=[], lengths={}, tones=flat).save(place / "shots.json")
-    page, errors = chrome
-    page.goto(f"http://{address}/#key=key")
-    page.get_by_role("link", name="Details").click()
-    message = page.get_by_role("status")
-    card = page.locator("#saved section").nth(1)
-    card.get_by_text("Settings", exact=True).click()
-    save = card.get_by_role("button", name="Save", exact=True)
-    save.click()
-    expect(message).to_have_text("Nothing was changed.")
-    card.get_by_label(re.compile("^Look")).select_option("None")
-    card.get_by_label("feed portrait").check()
-    slow = card.get_by_role("group", name="slow motion").get_by_role("checkbox")
-    assert [box.is_checked() for box in slow.all()] == [True, True, False]
-    save.click()
-    expect(message).to_have_text("Saved the settings.")
-    found = project_settings(trip)
-    assert (found.look.preset, found.vibe) == (None, "calm")
-    assert found.formats == ["feed_portrait", "square"]
-    assert activities(trip)[-1].command == (
-        "set look.preset=null formats=feed_portrait,square"
-    )
-
-    expect(card).to_contain_text("revision 2")
-    card.get_by_label("Strength of the look").fill("7")
-    save.click()
-    expect(message).to_contain_text("look.strength is wrong")
-    expect(card.get_by_label("Strength of the look")).to_have_value("7")
-
-    card.get_by_label("as a vibe named").fill("mine")
-    card.get_by_role("button", name="Save as vibe").click()
-    expect(message).to_contain_text("Saved the vibe.")
-    expect(card.get_by_label(re.compile("^Vibe"))).to_contain_text("mine")
-    expect(card.get_by_label("Strength of the look")).to_have_value("7")
-    assert config().vibes["mine"]["look"]["preset"] is None
-
+    FolderSettings(colour_profiles={"dji": "dlog"}).save(trip.state / "folder.json")
+    formats = ["feed_portrait", "square"]
+    set_settings(trip, {"formats": formats}, "set formats=feed_portrait,square")
     other = load_revision(trip).model_dump(by_alias=True)
     other |= {"alternative": "b", "revision": 1}
-    other["settings"]["length"] = 25
     Revision.model_validate(other).save(place / "edits/b/r0001.json")
     facts = {"at": datetime.now(UTC), "actor": "claude", "command": "assemble"}
     line = Edit(alternative="b", revision=1, **facts)
     (place / HISTORY).write_text(
         f"{line.model_dump_json()}\n{(place / HISTORY).read_text()}"
     )
-    page.reload()
+    before = activities(trip)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.get_by_role("link", name="Details").click()
+    card = page.locator("#saved section").nth(1)
+    expect(card).to_contain_text("revision 2")
+    card.get_by_text("Settings", exact=True).click()
+    expect(card.get_by_text("Length, in seconds")).to_be_visible()
+    expect(card.get_by_text("Formats", exact=True)).to_be_visible()
     card.get_by_text("History (2)").click()
     expect(card.locator("code")).to_have_text([re.compile("^set "), "assemble"])
-    card.get_by_text("Settings", exact=True).click()
-    length = card.get_by_label("Length, in seconds")
-    length.fill("12")
-    length.fill("30")
-    card.get_by_role("button", name="Restore b, 1").click()
-    expect(message).to_have_text("Went back to alternative b, 1.")
-    expect(length).to_have_value("25")
-    expect(card).to_contain_text("alternative b, revision 1")
-    restore = "edit restore 1 --alternative b"
-    assert activities(trip)[-1].command == restore
-
     folder_card = page.locator("#saved section", has_text="Settings of this folder")
-    folder_card.get_by_text("Sizes and quality").click()
-    edge = folder_card.get_by_label("square, long edge")
-    edge.fill("720")
-    folder_card.get_by_role("button", name="Save").last.click()
-    expect(message).to_have_text("Saved the settings.")
-    assert presets(trip).formats["square"].long_edge == 720
-    high = folder_card.get_by_label("draft, long edge")
-    high.fill("")
-    folder_card.get_by_role("button", name="Save").last.click()
-    expect(high).to_have_value("1280")
-    expect(card).to_contain_text("c001: there is so little contrast")
-    folder_card.get_by_label("dji").last.select_option("dlog")
-    folder_card.get_by_role("button", name="Save").nth(1).click()
-    expect(card).not_to_contain_text("colour_profiles.dji")
-    assert folder_settings(trip).colour_profiles == {"dji": "dlog"}
+    expect(folder_card.get_by_text("dji")).to_be_visible()
+    expect(page.locator("#details form")).to_have_count(0)
+    expect(
+        page.locator("#details input, #details select, #details button")
+    ).to_have_count(0)
+    assert project_settings(trip).formats == formats
+    assert activities(trip) == before
     assert errors == []
 
 
