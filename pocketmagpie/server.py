@@ -586,7 +586,7 @@ def _comment(asked: NewComment) -> dict[str, Any]:
     at_spot: list[str] = []
     if asked.spot:
         spot = (asked.spot.x, asked.spot.y, asked.spot.format)
-        across, down = round(asked.spot.x, 4), round(asked.spot.y, 4)
+        across, down = round(asked.spot.x, 4) + 0.0, round(asked.spot.y, 4) + 0.0
         at_spot = ["--x", str(across), "--y", str(down)]
         at_spot += ["--format", asked.spot.format]
     words = ["comment", "--at", str(asked.start), *part, *of, *at_spot]
