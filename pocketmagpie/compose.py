@@ -10,8 +10,8 @@ from pocketmagpie.insets import OPACITY, POSITION, SCALE, Inset
 from pocketmagpie.keys import expression, frame_at
 from pocketmagpie.project import Look
 from pocketmagpie.scan import File
-from pocketmagpie.state import Folder
-from pocketmagpie.timing import Speed
+from pocketmagpie.state import Folder, Seconds
+from pocketmagpie.timing import Playback, Speed
 
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
 # Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the change to
@@ -21,6 +21,9 @@ RGB = "zscale=min=gbr:m=gbr:rin=full:r=full:d=none,format=gbrp"
 EVEN_MIDDLE = "'trunc((ow-iw)/4)*2':'trunc((oh-ih)/4)*2'"
 # A clip can end a frame early, and then its last frame stays.
 HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
+# `reverse` holds every frame it is given in memory, so a reversed shot is given in
+# pieces of a few frames.
+BACKWARDS = "reverse,setpts=PTS-STARTPTS"
 JUST_BEFORE_FRAME = 0.01
 ROUNDING_NOISE = 1e-6
 
@@ -59,8 +62,25 @@ def placed(layers: Sequence[Layer], first: int, frames: int) -> list[Placed]:
     return found
 
 
-def played(speed: Speed, span: tuple[int, int], fps: float) -> str:
-    return f"setpts={timing.retime(speed, *span, fps)},fps={fps}:start_time=0,"
+def played(playback: Playback, span: tuple[int, int], fps: float) -> str:
+    if playback.freeze:
+        return frozen(fps)
+    retime = (
+        f"setpts={timing.retime(playback.speed, *span, fps, playback.reverse)},"
+        f"fps={fps}:start_time=0,"
+    )
+    if not playback.reverse:
+        return retime
+    return f"{retime}{HOLD_LAST},trim=end_frame={span[1]},"
+
+
+def seek(
+    playback: Playback, span: tuple[int, int], fps: float, footage: Seconds
+) -> Seconds:
+    if playback.freeze:
+        return 0.0
+    first, frames = span
+    return timing.seek(playback.speed, first, frames, fps, playback.reverse, footage)
 
 
 def frozen(fps: float) -> str:
@@ -87,13 +107,15 @@ def prepare(
     fps: float,
     look: Look,
     final: bool,
-    timed: str,
-    first: int,
+    playback: Playback,
+    span: tuple[int, int],
     gamma: colour.Gamma | None,
     shot_moves: Sequence[moves.Use] = (),
     *,
     grading: str,
 ) -> tuple[str, list[int]]:
+    first = span[0]
+    timed = played(playback, span, fps)
     width, height = size
     left, top, across, down = part
     assert file.video
@@ -118,6 +140,8 @@ def prepare(
             f"split[plain][l];[l]{lut}[look];"
             f"[look][plain]blend=all_mode=normal:all_opacity={look.strength},"
         )
+    if playback.reverse:
+        filters += f"{BACKWARDS},"
     if moved:
         filters += f"{RGB},{moved[1]},zscale=w={inner[0]}:h={inner[1]}:filter=lanczos,"
     return filters, inner
@@ -167,11 +191,6 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     size = box_pixels(inset, scene.frame, inset.box.largest_scale())
     crop = inset.crops.get(scene.format)
     part = view(file.video, size[0] / size[1], inset.subject, crop, "fill")
-    timed = (
-        frozen(scene.fps)
-        if inset.freeze
-        else played(inset.speed, (skipped, frames), scene.fps)
-    )
     head, _ = prepare(
         scene.folder,
         file,
@@ -180,8 +199,8 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
         scene.fps,
         scene.look,
         scene.final,
-        timed,
-        skipped,
+        inset.playback,
+        (skipped, frames),
         inset.gamma,
         inset.moves,
         grading=scene.grading,
@@ -234,12 +253,11 @@ class Fed(NamedTuple):
 
 def fed(on: Placed, fps: float) -> Fed:
     inset = on.layer.inset
-    skipped = (on.first - on.layer.first) / fps
+    span = (on.first - on.layer.first, on.stop - on.first)
     if inset.freeze:
         return Fed(inset.in_, on.layer.file, 0.0, 1)
-    return Fed(
-        inset.in_, on.layer.file, timing.clip_time(inset.speed, skipped), inset.speed
-    )
+    offset = seek(inset.playback, span, fps, inset.out - inset.in_)
+    return Fed(inset.in_, on.layer.file, offset, inset.speed)
 
 
 def layers_of(

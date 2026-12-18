@@ -28,7 +28,6 @@ RATE = 8000
 def trip(tmp_path_factory):
     made = make_trip(tmp_path_factory.mktemp("Trip"), 640)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
         patch.setattr("pocketmagpie.presets.HARDWARE", False)
         folder = open_folder(made)
         make_proxies(folder)
@@ -591,3 +590,24 @@ def test_an_inset_at_0_db_differs_from_one_without_sound(folder, home, monkeypat
     unity = load_revision(folder).fingerprinted()
     assert unity["insets"][0]["sound"] == 0
     assert unity != silent
+
+
+def test_a_cut_short_reversed_inset_plays_the_sound_of_its_picture(
+    folder, home, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    reversed_inset = TONE_INSET | {"sound": 0, "reverse": True, "from": 0.8, "to": 1.4}
+    long = [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.5, "until": 1.5},
+    ]
+    pmag("build", json.dumps({"clips": long, "insets": [reversed_inset]}))
+    whole = mix.voices(
+        load_revision(folder), inset_reel(folder, [(0, 0.5), (0.5, 1.5)], 1.4), []
+    )
+    pmag("build", json.dumps({"clips": [long[0], long[1] | {"until": 1.1}]}))
+    shortened = mix.voices(
+        load_revision(folder), inset_reel(folder, [(0, 0.5), (0.5, 1.1)], 1.1), []
+    )
+    assert shortened.each[-1].inputs == whole.each[-1].inputs
+    assert shortened.each[-1].chain == whole.each[-1].chain

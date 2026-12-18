@@ -10,6 +10,7 @@ from datetime import datetime
 from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
+from typing import NamedTuple
 
 from pocketmagpie import colour, compose, effects, moves, timing, transitions
 from pocketmagpie.assemble import (
@@ -51,7 +52,7 @@ from pocketmagpie.state import (
     locked,
     refuse_links,
 )
-from pocketmagpie.timing import Speed
+from pocketmagpie.timing import Playback, Speed
 from pocketmagpie.tools import ToolError, run_tool
 from pocketmagpie.windows import (
     Joined,
@@ -60,6 +61,8 @@ from pocketmagpie.windows import (
     used_versions,
     window_frames,
 )
+
+REVERSED_PIECE_FRAMES = 64
 
 
 class Rendered(State):
@@ -269,8 +272,12 @@ def _render(
         skip = windows[number - 1].after if number - 1 in windows else 0
         tail = windows[number].before if number in windows else 0
         shown = counts[number] - skip - tail
-        if shown > 0:
-            segments.append(shoot.shot(clip, before[number] + skip, shown, skip))
+        in_pieces = clip.reverse or _reversed_inset_over(
+            layers, before[number] + skip, shown
+        )
+        for done, frames in _pieces_of_shot(shown, in_pieces):
+            first = before[number] + skip + done
+            segments.append(shoot.shot(clip, first, frames, skip + done))
         if number in windows:
             first = before[number] + counts[number] - tail
             after = cut.clips[number + 1]
@@ -321,6 +328,23 @@ def _render(
                 f"try again. {error}"
             ) from error
     return output, warnings
+
+
+class WindowShot(NamedTuple):
+    clip: Clip
+    offset: int
+    played: int
+    label: str
+    hold: str
+
+
+def _reversed_inset_over(layers: list[compose.Layer], first: int, frames: int) -> bool:
+    return any(on.layer.inset.reverse for on in compose.placed(layers, first, frames))
+
+
+def _pieces_of_shot(frames: int, in_pieces: bool) -> list[tuple[int, int]]:
+    step = REVERSED_PIECE_FRAMES if in_pieces else max(1, frames)
+    return [(done, min(step, frames - done)) for done in range(0, frames, step)]
 
 
 def _files_of_cut(folder: Folder, cut: Revision) -> dict[str, File]:
@@ -389,7 +413,7 @@ def frame_options(
         presets(folder).formats[planned.format].fps,
         cut.settings.look,
         False,
-        1,
+        Playback(1),
         (0, 0),
         clip.gamma,
         grading=_clip_grading(folder, clip, cut),
@@ -468,7 +492,7 @@ def _filters(
     fps: float,
     look: Look,
     final: bool,
-    speed: Speed,
+    playback: Playback,
     span: tuple[int, int],
     gamma: colour.Gamma | None = None,
     before: int = 0,
@@ -486,8 +510,8 @@ def _filters(
         fps,
         look,
         final,
-        compose.played(speed, span, fps),
-        span[0],
+        playback,
+        span,
         gamma,
         shot_moves,
         grading=grading,
@@ -611,7 +635,7 @@ class Shoot:
                 self.style.fps,
                 self.cut.settings.look,
                 self.final,
-                clip.speed,
+                clip.playback,
                 (skip, frames),
                 clip.gamma,
                 first,
@@ -623,7 +647,9 @@ class Shoot:
             *self._encode(),
             *("-frames:v", str(frames)),
         ]
-        later = timing.clip_time(clip.speed, skip / self.style.fps)
+        later = compose.seek(
+            clip.playback, (skip, frames), self.style.fps, clip.out - clip.in_
+        )
         return _segment(
             self.folder,
             clip,
@@ -651,23 +677,29 @@ class Shoot:
             f",tpad=start={joined.before}:start_mode=clone,{frame_count}"
         )
         shots = [
-            (clip, shot_frames - joined.before, "a", "" if overlap else hold_a),
-            (after, -joined.before if overlap else 0, "b", "" if overlap else hold_b),
+            WindowShot(
+                clip,
+                shot_frames - joined.before,
+                joined.frames if overlap else joined.before,
+                "a",
+                "" if overlap else hold_a,
+            ),
+            WindowShot(
+                after,
+                -joined.before if overlap else 0,
+                joined.frames if overlap else joined.after,
+                "b",
+                "" if overlap else hold_b,
+            ),
         ]
         chains: list[str] = []
         sources: list[compose.Fed] = []
-        for number, (each, offset, label, hold) in enumerate(shots):
+        for number, (each, offset, played, label, hold) in enumerate(shots):
             file = self.files[each.file]
             assert file.video
-            sources.append(
-                compose.Fed(
-                    each.in_,
-                    file,
-                    timing.clip_time(each.speed, offset / fps),
-                    each.speed,
-                )
-            )
-            fill = compose.fitted(self.size)
+            span = (offset, played if each.reverse else joined.frames)
+            seek = compose.seek(each.playback, span, fps, each.out - each.in_)
+            sources.append(compose.Fed(each.in_, file, seek, each.speed))
             head, _ = compose.prepare(
                 self.folder,
                 file,
@@ -676,12 +708,13 @@ class Shoot:
                 fps,
                 self.cut.settings.look,
                 self.final,
-                compose.played(each.speed, (offset, joined.frames), fps),
-                offset,
+                each.playback,
+                span,
                 each.gamma,
                 each.moves,
                 grading=_clip_grading(self.folder, each, self.cut),
             )
+            fill = compose.fitted(self.size)
             chains.append(f"[{number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]")
         under, versions = self._under(first, frames)
         on = transitions.Window(width, height, fps, frames, self.cache)
