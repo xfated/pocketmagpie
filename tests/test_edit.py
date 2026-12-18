@@ -21,6 +21,7 @@ from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.song import Bar, Song, load_song, song_path, song_step
 from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.steady import Steady
 
 BEAT = 0.5
 
@@ -319,6 +320,28 @@ def test_a_grade_that_is_wrong_or_missing_is_refused(folder):
     assert "exposure" in pmag("edit grade", "--clip", 1, "--exposure", 3).stderr
     assert "no clip 9" in pmag("edit grade", "--clip", 9, "--tint", 1).stderr
     assert "no clip 0" in pmag("edit grade", "--clip", 0, "--tint", 1).stderr
+
+
+def test_a_following_crop_keeps_the_subject_of_each_second_in_the_cut(folder):
+    place = folder.state / "project/shots.json"
+    shots = Shots.load(place)
+    people = [Subject(kind="person", box=(n / 10, 0, 0.1, 0.5)) for n in range(10)]
+    shots.subjects = {"c": [[person] for person in people]}
+    shots.save(place)
+    plain = edit(folder, "swap", 1, "c1")
+    assert (plain.clips[0].in_, plain.clips[0].out) == (3, 7)
+    assert plain.clips[0].track == []
+    followed = pmag("set", "framing.follow=true")
+    assert followed.exit_code == 0, followed.stderr
+    track = now(folder).clips[0].track
+    assert [point.at for point in track] == [2.5, 3.5, 4.5, 5.5, 6.5, 7.5]
+    assert track[0].box == pytest.approx((0.2, 0, 0.1, 0.5))
+    assert track[-1].box == pytest.approx((0.7, 0, 0.1, 0.5))
+    assert [clip.shot for clip in now(folder).clips] == [
+        clip.shot for clip in plain.clips
+    ]
+    pmag("set", "framing.follow=false")
+    assert all(clip.track == [] for clip in now(folder).clips)
 
 
 def test_slow_motion_files_are_slowed(folder):
@@ -968,3 +991,144 @@ def test_the_fingerprint_of_a_cut_leaves_out_what_has_its_default(folder):
     assert graded["settings"]["grade"]["contrast"] == 0.2
     assert graded["clips"][1]["grade"]["exposure"] == 0.3
     assert "grade" not in graded["clips"][0]
+
+
+STEADY = {"smoothing": 1.5, "edges": "follow"}
+
+
+def steady_plan():
+    return {
+        "clips": [
+            {"clip": "c001", "in": 1, "until": 3, "steady": STEADY},
+            {"clip": "c002", "in": 0, "until": 5},
+        ]
+    }
+
+
+def test_a_built_steady_is_kept_on_its_shot_only(folder):
+    built(folder, steady_plan())
+    first, second = now(folder).clips
+    assert first.steady == Steady(smoothing=1.5, edges="follow")
+    assert second.steady is None
+
+
+def test_a_steady_is_printed_only_on_the_shot_that_has_it(folder):
+    built(folder, steady_plan())
+    assert printed(folder)["clips"][0]["steady"] == STEADY
+    assert "steady" not in printed(folder)["clips"][1]
+
+
+def test_trim_keeps_the_steady_of_a_shot(folder):
+    built(folder, steady_plan())
+    kept = now(folder).clips[0].steady
+    assert edit(folder, "trim", 1, "--out", "-0.5").clips[0].steady == kept
+
+
+def test_a_swap_clears_the_steady_of_a_shot(folder):
+    built(folder, steady_plan())
+    assert edit(folder, "swap", 1, "d1").clips[0].steady is None
+
+
+@pytest.mark.parametrize(
+    ("steady", "named"),
+    [
+        ({"smoothing": 0.05, "edges": "zoom"}, "smoothing"),
+        ({"smoothing": 6, "edges": "zoom"}, "smoothing"),
+        ({"smoothing": "1", "edges": "zoom"}, "smoothing"),
+        ({"smoothing": 1, "edges": "stretch"}, "edges"),
+        ({"smoothing": 1}, "edges"),
+        ({"edges": "zoom"}, "smoothing"),
+        ({"smoothing": 1, "edges": "zoom", "strength": 1}, "strength"),
+    ],
+)
+def test_build_refuses_a_steady_that_is_out_of_range_unknown_or_incomplete(
+    folder, steady, named
+):
+    plan = {"clips": [{"clip": "c001", "in": 1, "until": 3, "steady": steady}]}
+    result = pmag("build", json.dumps(plan))
+    assert result.exit_code == 1, result.stdout
+    assert named in result.stderr
+
+
+def test_a_shot_without_steady_keeps_its_fingerprint(folder):
+    cut = now(folder)
+    steadied = cut.clips[0].model_copy(
+        update={"steady": Steady(smoothing=1, edges="zoom")}
+    )
+    plain_names = set(cut.fingerprinted()["clips"][0])
+    with_steady = cut.model_copy(update={"clips": [steadied, *cut.clips[1:]]})
+    steady_names = set(with_steady.fingerprinted()["clips"][0])
+    assert "steady" not in plain_names
+    assert steady_names == plain_names | {"steady"}
+
+
+@pytest.mark.parametrize("name", ["freeze", "reverse"])
+def test_build_refuses_steady_on_a_shot_that_is_frozen_or_reversed(folder, name):
+    steady = {"smoothing": 1, "edges": "zoom"}
+    clip = {"clip": "c001", "in": 1, "until": 3, "steady": steady, name: True}
+    result = pmag("build", json.dumps({"clips": [clip]}))
+    assert result.exit_code == 1
+    assert "steady is not allowed with freeze or reverse" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("command", "said"),
+    [
+        (["swap", 2, "d1"], "Swapped clip 2 for d1."),
+        (["move", 2, "--to", 4], "Moved clip 2 to place 4."),
+        (["trim", 1, "--in", "+0.5"], "Trimmed clip 1."),
+        (["pace", "low", "1 bar"], "Cut the low energy parts every 1 bar."),
+        (["hero", "d1"], "Made d1 a hero shot."),
+        (["look", "warm_film"], "Changed the look to warm_film."),
+        (["look", "null"], "Took the look away."),
+        (["speed", 1, 2], "Set clip 1 to 2x."),
+        (["crop", 1, "--format", "square"], "Changed the square crop of clip 1."),
+        (["pin", 2], "Pinned clip 2."),
+        (["unpin", 1], "Let go of clip 1."),
+        (["pick", "a"], "Switched to alternative a."),
+        (["undo"], "Went back one revision."),
+        (["restore", 1], "Went back to revision 1."),
+    ],
+)
+def test_each_edit_says_what_it_changed(folder, command, said):
+    pmag("edit swap", 3, "c1")
+    result = pmag(f"edit {command[0]}", *command[1:])
+    assert result.exit_code == 0, result.stderr
+    assert f"{said} Now at a, revision " in result.stdout
+
+
+def test_redo_says_what_it_changed(folder):
+    pmag("edit swap", 3, "c1")
+    pmag("edit undo")
+    result = pmag("edit redo")
+    assert "Went forward one revision. Now at a, revision " in result.stdout
+
+
+def test_a_grade_of_clip_zero_is_not_the_whole_reel(folder):
+    result = pmag("edit grade", "--clip", 0, "--exposure", 0.1)
+    assert result.exit_code == 1
+    assert "There is no clip 0" in result.stderr
+    assert "whole reel" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["song", "nope.mp3"],
+        ["set-folder", "x=1"],
+        ["comment", "hi", "--at", "999"],
+        ["moments", "add", "c001", "hi", "--start", "1", "--end", "0", "--tags", "a"],
+        ["edit", "restore", "99"],
+        ["build", '{"clips": []}'],
+    ],
+)
+def test_a_refusal_always_gives_a_fix(folder, args):
+    result = pmag(args[0], *args[1:])
+    assert result.exit_code == 1
+    assert "Fix:" in result.stderr
+
+
+def test_a_command_that_looks_for_the_folder_twice_names_it_once(folder):
+    result = pmag("edit hero", "d1", "--dry-run")
+    assert result.exit_code == 0, result.stderr
+    assert result.stdout.count("Folder:") == 1

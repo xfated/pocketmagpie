@@ -12,8 +12,12 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 1. Before the brief, ask which model studies the clips: this session's model, or a cheaper
    one such as `haiku` or `sonnet` for the first pass, with this model checking only the
    shortlist. The answer is for this session only. Don't save it.
-2. The app opens beside this chat. If `pmag active` shows no folder, ask the user to choose
-   one in the app, or to run `pmag open <path>` in their own terminal. You can't.
+2. The app opens beside this chat. `pmag active` shows the folder and the settings in use, and most
+   plain commands that work on the folder start with a `Folder:` line (`--json` has none, and
+   neither do commands that don't depend on a folder, such as `taste`, `sounds`, `effects` or
+   `docs`, or `build` without an edit, which prints JSON): check the folder each time.
+   If `pmag active` says no folder is open, ask the user to choose one in the app, or to run
+   `pmag open <path>` in their own terminal. You can't.
 3. `pmag status --json` gives each step, `next`, approvals that wait and
    `clips_without_notes`. `pmag brief --json` gives the saved brief. An empty one means:
    start the brief skill's questions right away. `pmag pitch --json` shows the kept pitches
@@ -32,7 +36,7 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 | Ideas for the video | pitch |
 | Make the chosen idea | build-edit |
 | Colour | grade |
-| Check a draft before the user sees it | judge-draft |
+| Check a draft before the user sees it (`pmag review-pack`) | judge-draft |
 | Act on the user's comments (`pmag comments`) | fix-comments |
 | What this user likes | taste |
 | Story, shots, cutting, pacing and the modes | craft |
@@ -48,7 +52,7 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `pmag notes list --missing --json` and `pmag moments list --tag laughing --json`. A long clip's
   answer can be kept short too: `pmag sound-timeline c014 --start 30 --end 90 --json`. If
   `left_out` appears, narrow with more filters.
-- `pmag watch` gives a small video model's notes as text: look at frames only to check them.
+- `pmag watch <clip>` gives a small video model's notes as text: look at frames only to check them.
 - A sheet is the `file` in the answer. Read it once, and keep what you saw in a note.
 - An error ends with `Fix: ...`. Run the fix if it is a `pmag` command inside the ask.
   Otherwise tell the user.

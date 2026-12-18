@@ -134,7 +134,7 @@ def test_text_that_cannot_be_parsed_is_not_logged(folder):
     ):
         result = pmag(*args)
         assert result.exit_code == 1
-        assert "Fix:" in result.stderr
+        assert "Fix:" in result.stderr or "Did you mean" in result.stderr
         assert "Cliffs" not in result.stderr
         assert "33.8" not in result.stderr
     logged = activities(folder)
@@ -186,7 +186,7 @@ def test_the_brief_is_empty_until_set_and_set_changes_only_the_fields_given(fold
         "--person",
         "Mia",
     )
-    assert first.stdout.strip() == "Saved the brief."
+    assert first.stdout.splitlines()[-1] == "Saved the brief."
     warm = brief_json("set", "--mood", "warm")
     assert warm["occasion"] == "Mia's birthday"
     assert warm["people"] == ["Mia", "Jun"]
@@ -263,3 +263,10 @@ def test_pitch_ids_are_logged_and_free_text_is_not(folder):
 )
 def test_ordinary_text_with_letters_and_numbers_is_not_taken_for_a_place(text):
     assert checked_text(text, 100, "A note") == text
+
+
+def test_missing_says_every_clip_has_a_note_only_when_it_is_so(folder):
+    for clip in ("c001", "c002", "c003"):
+        pmag("notes", "set", clip, "Waves.")
+    assert "Every clip has a note." in pmag("notes", "--missing").stdout
+    assert listed("--missing") == []

@@ -191,8 +191,13 @@ def _sound_lines(folder: Folder) -> list[str]:
             for c in cut.clips
             if c.clean is not None
         ]
+        cut_low = [
+            f"clip {c.slot}: sound below {c.low_cut:g} Hz cut"
+            for c in cut.clips
+            if c.low_cut is not None
+        ]
         heard = [f"{use.sound} at {use.at:g} s" for use in cut.sounds]
-        return own + cleaned + heard + _mix_lines(cut.mix)
+        return own + cleaned + cut_low + heard + _mix_lines(cut.mix)
     return []
 
 

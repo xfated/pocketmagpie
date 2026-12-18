@@ -29,7 +29,7 @@ from pocketmagpie.state import (
     tilde,
 )
 from pocketmagpie.timing import Speed
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import ffmpeg_filters, run_tool
 
 DEFAULT_MODEL = Path("~/.pocketmagpie/models/whisper/ggml-large-v3-turbo-q5_0.bin")
 WHISPER_URL = (
@@ -99,10 +99,12 @@ class FfmpegWhisper:
         model: Path,
         queue: Seconds | None = None,
         run: Callable[..., bytes] = run_tool,
+        filters: Callable[[], str] = ffmpeg_filters,
     ) -> None:
         self.model = model
         self.queue = queue
         self.run = run
+        self.filters = filters
 
     def transcribe(
         self,
@@ -144,8 +146,7 @@ class FfmpegWhisper:
         return WHISPER_FILTER + "=" + ":".join(f"{k}={v}" for k, v in options.items())
 
     def check_ready(self) -> None:
-        filters = self.run("ffmpeg", "-hide_banner", "-filters").decode()
-        if f" {WHISPER_FILTER} " not in filters:
+        if f" {WHISPER_FILTER} " not in self.filters():
             raise UserError(
                 "This ffmpeg has no whisper filter, so speech can't be turned into "
                 "text. Fix: brew install ffmpeg-full (ffmpeg 8 or later), or run: "
@@ -268,7 +269,11 @@ def _cache_path(
 
 def _timing(clips: list[Clip]) -> str:
     return fingerprint(
-        [[c.slot, c.file, c.in_, c.out, _speed_fingerprint(c.speed)] for c in clips]
+        [
+            [c.slot, c.file, c.in_, c.out, _speed_fingerprint(c.speed)]
+            + ([c.freeze, c.reverse] if c.freeze or c.reverse else [])
+            for c in clips
+        ]
     )
 
 
@@ -316,6 +321,8 @@ def _place(clip: Clip, reel_start: Seconds, segments: list[Segment]) -> list[Cap
     def reel_time(t: Seconds) -> Seconds:
         return round(reel_start + timing.reel_time(clip.speed, t - clip.in_), 3)
 
+    if clip.freeze or clip.reverse:
+        return []
     found = []
     for segment in segments:
         first, last = max(segment.start, clip.in_), min(segment.end, clip.out)

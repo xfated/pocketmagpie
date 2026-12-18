@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from datetime import datetime
 from itertools import accumulate, combinations, groupby, pairwise
-from math import ceil
+from math import ceil, floor
 from pathlib import Path
 from random import Random
 from typing import Any, Literal, NamedTuple, get_args
@@ -13,7 +13,15 @@ from pocketmagpie import timing
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.colour import Gamma, Grade, match, middle
 from pocketmagpie.effects import Use
-from pocketmagpie.framing import Box, Crop, main_subject
+from pocketmagpie.framing import (
+    Box,
+    Crop,
+    Subject,
+    TrackPoint,
+    main_subject,
+    subject_kind,
+    subject_track,
+)
 from pocketmagpie.insets import Inset
 from pocketmagpie.moves import Use as Moved
 from pocketmagpie.presets import presets
@@ -29,7 +37,8 @@ from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, so
 from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
-from pocketmagpie.timing import Speed
+from pocketmagpie.steady import Steady
+from pocketmagpie.timing import Playback, Speed
 from pocketmagpie.transitions import Then
 
 HISTORY = "history.jsonl"
@@ -49,20 +58,39 @@ class Clip(State):
     in_: float = Field(alias="in")
     out: float
     speed: Speed = 1
+    freeze: bool = False
+    reverse: bool = False
     why: str
     pinned: bool = False
     subject: Box | None = None
+    track: list[TrackPoint] = Field(default_factory=list)
     crops: dict[str, Crop] = Field(default_factory=dict)
     grade: Grade = Field(default_factory=Grade)
     gamma: Gamma | None = None
     sound: Decibels | None = None
     clean: Decibels | None = None
+    low_cut: float | None = None
+    steady: Steady | None = None
     then: Then = Field(default_factory=Then)
     moves: list[Moved] = Field(default_factory=list)
 
     @property
+    def playback(self) -> Playback:
+        return Playback(self.speed, self.reverse, self.freeze)
+
+    @property
     def length(self) -> float:
         return timing.reel_time(self.speed, self.out - self.in_)
+
+
+def footage_span(clip: Clip | Inset) -> tuple[float, float]:
+    if clip.freeze:
+        return clip.in_, clip.in_
+    return clip.in_, clip.out
+
+
+def follow_from(clip: Clip | Inset) -> float:
+    return clip.in_ if clip.freeze or clip.reverse else clip.out
 
 
 def reel_starts(clips: list[Clip]) -> list[tuple[Clip, float]]:
@@ -110,16 +138,24 @@ class Revision(Head):
         if self.settings.grade.is_neutral:
             del found["settings"]["grade"]
         for inset, shown in zip(self.insets, found.get("insets", []), strict=True):
-            for name in ("sound", "clean"):
+            for name in ("sound", "clean", "low_cut"):
                 if getattr(inset, name) is None:
                     del shown[name]
+            if not inset.reverse:
+                del shown["reverse"]
+            if inset.steady is None:
+                del shown["steady"]
         for clip, shown in zip(self.clips, found["clips"], strict=True):
             if clip.grade.is_neutral:
                 del shown["grade"]
-            if shown["sound"] is None:
-                del shown["sound"]
-            if shown["clean"] is None:
-                del shown["clean"]
+            for name in ("freeze", "reverse"):
+                if not shown[name]:
+                    del shown[name]
+            for name in ("sound", "clean", "low_cut"):
+                if shown[name] is None:
+                    del shown[name]
+            if shown["steady"] is None:
+                del shown["steady"]
             if shown["then"] == Then().model_dump():
                 del shown["then"]
             if not shown["moves"]:
@@ -232,6 +268,10 @@ def add_revision(
     if (project_folder(folder) / "shots.json").exists():
         shots = load_shots(folder)
         goal = middle(tone for tones in shots.tones.values() if (tone := middle(tones)))
+        for shot in clips:
+            shot.track = (
+                _follow_track(shots.subjects, shot) if settings.framing.follow else []
+            )
         analysed: list[Clip | Inset] = [*clips, *insets]
         for clip in analysed:
             clip.subject = main_subject(_seconds(shots.subjects, clip))
@@ -275,8 +315,19 @@ def add_revision(
 
 def _seconds[T](found: dict[str, list[T]], clip: Clip | Inset) -> list[T]:
     seconds = found.get(clip.file, [])
-    first = min(int(clip.in_ + 1e-4), len(seconds) - 1)
-    return seconds[first : max(ceil(clip.out - 1e-4), first + 1)]
+    begin, end = footage_span(clip)
+    first = min(int(begin + 1e-4), len(seconds) - 1)
+    return seconds[first : max(ceil(end - 1e-4), first + 1)]
+
+
+def _follow_track(
+    found: dict[str, list[list[Subject]]], clip: Clip
+) -> list[TrackPoint]:
+    kind = subject_kind(_seconds(found, clip))
+    if kind is None:
+        return []
+    first = max(0, floor(clip.in_ - 1))
+    return subject_track(found[clip.file][first : ceil(clip.out + 1)], first, kind)
 
 
 def note_edit(folder: Folder, new: Revision, command: str) -> None:
@@ -319,7 +370,7 @@ def assemble(
         pinned = [
             clip
             for clip in (old.clips if old else [])
-            if clip.pinned and clip.out <= lengths.get(clip.file, 0) + 1e-6
+            if clip.pinned and footage_span(clip)[1] <= lengths.get(clip.file, 0) + 1e-6
         ]
         fps = presets(folder).defaults.fps
         if song_step(folder).status(needs={}).status != "ready":
@@ -527,7 +578,7 @@ class _Reel:
         self.places: dict[int, _Place] = {}
         for number, slot in enumerate(slots):
             if clip := slot.pinned:
-                self.places[number] = _Place(number, clip.file, clip.in_, clip.out)
+                self.places[number] = _Place(number, clip.file, *footage_span(clip))
 
     def shown(self, file: str, *without: int) -> list[_Place]:
         return [

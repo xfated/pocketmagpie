@@ -26,6 +26,7 @@ from pocketmagpie.assemble import (
     add_revision,
     assemble_step,
     centre,
+    follow_from,
     last_revision,
     load_revision,
     move_head,
@@ -62,6 +63,7 @@ from pocketmagpie.sound import (
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import Folder, Seconds, State, UserError, locked
+from pocketmagpie.steady import Steady
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
 from pocketmagpie.windows import plan as plan_windows
 
@@ -69,6 +71,7 @@ Level = Annotated[
     Decibels, Field(ge=QUIETEST_DECIBELS, le=LOUDEST_DECIBELS, strict=True)
 ]
 Cleaning = Annotated[Decibels, Field(ge=1, le=40, strict=True)]
+LowCut = Annotated[float, Field(ge=40, le=300, strict=True)]
 
 SLOWEST_SPEED = 0.01
 FASTEST_SPEED = 100
@@ -121,6 +124,8 @@ class Part(State):
         Annotated[float, Field(strict=True, gt=0)] | list[Key],
         Keyed(SLOWEST_SPEED, FASTEST_SPEED, plain_too=False),
     ] = 1
+    freeze: bool = Field(default=False, strict=True)
+    reverse: bool = Field(default=False, strict=True)
     why: str = ""
     crops: dict[str, Crop] = Field(default_factory=dict)
     grade: Grade = Field(default_factory=Grade)
@@ -131,6 +136,15 @@ class Part(State):
     clean: Cleaning | None = Field(
         default=None,
         description="The dB of noise taken out of the shot's own sound. Left out: none.",
+    )
+    low_cut: LowCut | None = Field(
+        default=None,
+        description="Cut the shot's own sound below this many Hz, for wind and rumble.",
+    )
+    steady: Steady | None = Field(
+        default=None,
+        description="Smooths out the shake of a handheld shot. Left out: the shot "
+        "is shown as it was filmed. The first render measures the shot once.",
     )
     then: Given = Field(default_factory=Given)
     moves: list[Moving] = Field(default_factory=list)
@@ -159,6 +173,15 @@ class Laid(State):
     clean: Cleaning | None = Field(
         default=None,
         description="The dB of noise taken out of the inset's own sound. Left out: none.",
+    )
+    low_cut: LowCut | None = Field(
+        default=None,
+        description="Cut the inset's own sound below this many Hz, for wind and rumble.",
+    )
+    steady: Steady | None = Field(
+        default=None,
+        description="Smooths out the shake of a handheld inset. Left out: the inset "
+        "is shown as it was filmed. The first render measures it once.",
     )
     out: float | None = Field(
         default=None,
@@ -236,12 +259,16 @@ def show(folder: Folder) -> dict[str, Any]:
                     "in": clip.in_,
                     "until": round(total, 6),
                     "speed": timing.shifted(clip.speed, began),
+                    "freeze": clip.freeze,
+                    "reverse": clip.reverse,
                     "why": clip.why,
                     "crops": clip.crops,
                     "grade": clip.grade,
                     "sound": clip.sound,
                     "moves": [_shown(use, began, fps) for use in clip.moves],
                     "clean": clip.clean,
+                    "low_cut": clip.low_cut,
+                    "steady": clip.steady,
                 }
             )
         )
@@ -300,8 +327,11 @@ def _printed_inset(
         "box": inset.box,
         "speed": timing.shifted(inset.speed, inset.from_),
         "freeze": inset.freeze,
+        "reverse": inset.reverse,
         "sound": inset.sound,
         "clean": inset.clean,
+        "low_cut": inset.low_cut,
+        "steady": inset.steady,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -422,10 +452,13 @@ def _plan(text: str, start: float, song: Song, fps: float) -> tuple[Plan, Beats]
             start = first
         return Plan.model_validate(given), Beats.of(song, start, fps)
     except ValidationError as error:
-        raise UserError("; ".join(_wrong(error, []))) from None
+        raise UserError(
+            "; ".join(_wrong(error, [])) + ". Fix: change those fields of the edit"
+        ) from None
     except (ValueError, AttributeError):
         raise UserError(
-            "The edit isn't JSON that build can read. Fix: see pmag build"
+            "The edit isn't JSON that build can read. Fix: give one JSON object with a "
+            '"clips" list'
         ) from None
 
 
@@ -511,6 +544,21 @@ class _Where(NamedTuple):
     reel_seconds: float
 
 
+def _freeze_with_reverse(label: str) -> str:
+    return f"{label}: freeze and reverse can't be used together"
+
+
+def _steady_problem(given: Part | Laid, label: str) -> str | None:
+    if given.steady is None:
+        return None
+    if given.freeze or given.reverse:
+        return (
+            f"{label}: steady is not allowed with freeze or reverse. "
+            "Fix: leave out steady"
+        )
+    return None
+
+
 def _refused(each: Laid, label: str) -> str | None:
     if each.sound is not None and isinstance(each.speed, list):
         return (
@@ -518,16 +566,13 @@ def _refused(each: Laid, label: str) -> str | None:
             "should sound when the speed changes is not measured yet. Fix: "
             "leave out sound"
         )
-    if each.clean is not None and each.sound is None:
-        return f"{label}: clean needs sound. Fix: set sound, or leave out clean"
-    if each.reverse:
-        return (
-            f"{label}: reverse is not built for insets yet, because it waits for "
-            "reverse on shots. Fix: leave out reverse"
-        )
+    if problem := _needs_sound(each, label):
+        return problem
+    if each.freeze and each.reverse:
+        return _freeze_with_reverse(label)
     if each.freeze and each.speed != 1:
         return f"{label}: speed is not allowed with freeze. Fix: leave out speed"
-    return None
+    return _steady_problem(each, label)
 
 
 def _inset(
@@ -570,7 +615,7 @@ def _inset(
             return refuse(
                 f"in follow needs an inset before it in the same clip, {each.clip}"
             )
-        start = same[-1].out
+        start = follow_from(same[-1])
     else:
         start = each.in_
     span = round(end_time - start_time, 6)
@@ -601,8 +646,11 @@ def _inset(
             "box": each.box,
             "speed": speed,
             "freeze": each.freeze,
+            "reverse": each.reverse,
             "sound": each.sound,
             "clean": each.clean,
+            "low_cut": each.low_cut,
+            "steady": each.steady,
             "crops": each.crops,
         }
     )
@@ -792,7 +840,12 @@ def _clips(
                 problems.append(
                     f"{label}: the slowest speed of {part.clip} is {limit:.3g}"
                 )
-            elif out > end + 1e-4:
+            elif part.freeze and start > end - 1 / fps + 1e-4:
+                problems.append(
+                    f"{label}: {part.clip} ends at {end:.2f} s, so a frozen shot's in "
+                    f"can be at most {end - 1 / fps:.2f}"
+                )
+            elif out > end + 1e-4 and not part.freeze:
                 room = timing.reel_time(speed, max(0, end - start))
                 most = int((last + room) * fps) / fps
                 problems.append(
@@ -800,7 +853,10 @@ def _clips(
                     f"{most:.2f} ({out - end:.2f} s of footage is missing)"
                 )
             else:
-                times: dict[str, Any] = {"in": start, "out": min(out, end)}
+                times: dict[str, Any] = {
+                    "in": start,
+                    "out": out if part.freeze else min(out, end),
+                }
                 clips.append(
                     Clip(
                         slot=number,
@@ -808,17 +864,22 @@ def _clips(
                         file=file.id,
                         **times,
                         speed=speed,
+                        freeze=part.freeze,
+                        reverse=part.reverse,
                         why=part.why,
                         pinned=True,
                         crops=part.crops,
                         grade=part.grade,
                         sound=part.sound,
                         clean=part.clean,
+                        low_cut=part.low_cut,
+                        steady=part.steady,
                         then=then,
                         moves=moved,
                     )
                 )
-                earlier = (part.clip, clips[-1].out)
+                ended = follow_from(clips[-1])
+                earlier = (part.clip, ended)
         cuts.append(cut)
         last = max(last, cut)
     return clips, cuts
@@ -852,6 +913,13 @@ def _moves(
     return found
 
 
+def _needs_sound(given: Part | Laid, label: str) -> str | None:
+    for name in ("clean", "low_cut"):
+        if getattr(given, name) is not None and given.sound is None:
+            return f"{label}: {name} needs sound. Fix: set sound, or leave out {name}"
+    return None
+
+
 def _part_problem(
     part: Part,
     label: str,
@@ -859,6 +927,18 @@ def _part_problem(
     end: Seconds,
     before: tuple[str, float] | None,
 ) -> str | None:
+    if problem := _steady_problem(part, label):
+        return problem
+    if part.freeze:
+        if part.reverse:
+            return _freeze_with_reverse(label)
+        if "speed" in part.model_fields_set:
+            return f"{label}: speed is not allowed with freeze. Fix: leave out speed"
+        if part.sound is not None:
+            return (
+                f"{label}: sound is not allowed with freeze, because a frozen shot is "
+                "silent. Fix: leave out sound"
+            )
     if isinstance(part.speed, list):
         for number, key in enumerate(part.speed, 1):
             if not start - 1e-6 <= key.at <= end + 1e-6:
@@ -872,8 +952,8 @@ def _part_problem(
                 "should sound when the speed changes is not measured yet. Fix: "
                 "leave out sound"
             )
-    if part.clean is not None and part.sound is None:
-        return f"{label}: clean needs sound. Fix: set sound, or leave out clean"
+    if problem := _needs_sound(part, label):
+        return problem
     if part.in_ != "follow":
         return None
     if before is None:
@@ -916,6 +996,24 @@ def _plain_speed(clip: Clip, number: int) -> float:
     return clip.speed
 
 
+def _cannot_change(number: int, way: str) -> UserError:
+    return UserError(
+        f"Clip {number} is {way}, which this command can't change. "
+        "Fix: change the shot with pmag build"
+    )
+
+
+def _not_frozen(clip: Clip, number: int) -> None:
+    if clip.freeze:
+        raise _cannot_change(number, "frozen")
+
+
+def _forward(clip: Clip, number: int) -> None:
+    _not_frozen(clip, number)
+    if clip.reverse:
+        raise _cannot_change(number, "reversed")
+
+
 def swap(folder: Folder, number: int, shot: str) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
         old, found = _clip(clips, number), load_shots(folder)
@@ -938,8 +1036,11 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "in_": start,
             "pinned": True,
             "speed": 1,
+            "freeze": False,
+            "reverse": False,
             "crops": {},
             "grade": Grade(),
+            "steady": None,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
         clips[number - 1] = old.model_copy(update=facts)
@@ -973,6 +1074,7 @@ def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Rev
 
     def change(clips: list[Clip]) -> list[Clip]:
         old = _clip(clips, number)
+        _forward(old, number)
         rate = _plain_speed(old, number)
         if moves.keyed(old.moves):
             raise UserError(
@@ -1008,6 +1110,7 @@ def speed(folder: Folder, number: int, value: float) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
         old = _clip(clips, number)
         _plain_speed(old, number)
+        _not_frozen(old, number)
         files = {file.id: file.video for file in videos(folder)}
         if not (video := files.get(old.file)):
             raise UserError(f"The file of clip {number} is gone. Fix: pmag assemble")
@@ -1198,7 +1301,10 @@ def _go(
         here = load_revision(folder)
         number = find(here)
         if number is None:
-            raise UserError(f"There is no revision to go to with {command}.")
+            raise UserError(
+                f"There is no revision to go to with {command}. "
+                "Fix: pick a revision that was made, counting from 1"
+            )
         place = {"alternative": alternative or here.alternative, "revision": number}
         head = Head.model_validate(place)
         new = load_revision(folder, head)

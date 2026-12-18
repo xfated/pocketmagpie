@@ -68,23 +68,39 @@ def plan(
     return windows, problems
 
 
+def _footage_missing(
+    clip: Clip, frames: int, fps: float, length: Seconds, *, after_its_end: bool
+) -> Seconds:
+    if clip.freeze:
+        return 0.0
+    speed = timing.speed_at(clip.speed, clip.length if after_its_end else 0)
+    spare = frames * speed / fps
+    spare_is_past_out = after_its_end != clip.reverse
+    if spare_is_past_out:
+        return clip.out + spare - length
+    return spare - clip.in_
+
+
 def _missing_footage(
     clip: Clip, after: Clip, joined: Joined, fps: float, lengths: dict[str, Seconds]
 ) -> str | None:
     if not needs_overlap(clip.then.transition):
         return None
-    spare = joined.after * timing.speed_at(clip.speed, clip.length) / fps
-    past_end = clip.out + spare - lengths[clip.file]
-    before_start = joined.before * timing.speed_at(after.speed, 0) / fps - after.in_
-    if past_end > SPARE_TOLERANCE_SECONDS:
+    missing_after = _footage_missing(
+        clip, joined.after, fps, lengths[clip.file], after_its_end=True
+    )
+    missing_before = _footage_missing(
+        after, joined.before, fps, lengths[after.file], after_its_end=False
+    )
+    if missing_after > SPARE_TOLERANCE_SECONDS:
         return (
-            f"{past_end:.2f} s more of {clip.file} after shot {clip.slot}. Fix: use a "
-            "shorter length, another align, or trim the shot"
+            f"{missing_after:.2f} s more of {clip.file} after shot {clip.slot}. Fix: use "
+            "a shorter length, another align, or trim the shot"
         )
-    if before_start > SPARE_TOLERANCE_SECONDS:
+    if missing_before > SPARE_TOLERANCE_SECONDS:
         return (
-            f"{before_start:.2f} s more of {after.file} before shot {after.slot}. Fix: "
-            "use a shorter length, another align, or trim the shot"
+            f"{missing_before:.2f} s more of {after.file} before shot {after.slot}. "
+            "Fix: use a shorter length, another align, or trim the shot"
         )
     return None
 

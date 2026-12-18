@@ -10,8 +10,9 @@ from datetime import datetime
 from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
+from typing import NamedTuple
 
-from pocketmagpie import colour, compose, effects, moves, timing, transitions
+from pocketmagpie import colour, compose, effects, moves, steady, timing, transitions
 from pocketmagpie.assemble import (
     TOLERANCE,
     Clip,
@@ -21,6 +22,7 @@ from pocketmagpie.assemble import (
     slowest,
 )
 from pocketmagpie.compose import HOLD_LAST, OUT, RGB
+from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.machines import job, use_approval
@@ -51,7 +53,8 @@ from pocketmagpie.state import (
     locked,
     refuse_links,
 )
-from pocketmagpie.timing import Speed
+from pocketmagpie.steady import Reading, Stabilising
+from pocketmagpie.timing import Playback, Speed
 from pocketmagpie.tools import ToolError, run_tool
 from pocketmagpie.windows import (
     Joined,
@@ -60,6 +63,8 @@ from pocketmagpie.windows import (
     used_versions,
     window_frames,
 )
+
+REVERSED_PIECE_FRAMES = 64
 
 
 class Rendered(State):
@@ -226,7 +231,12 @@ def _render(
             warnings.append(
                 f"Effect {number}, {use.effect} is cut short at {total_frames / style.fps:.2f} s."
             )
-    layers = compose.layers_of(cut.insets, files, style.fps, total_frames, warnings)
+    layers = [
+        _with_stabilising(folder, final, layer, style.fps)
+        for layer in compose.layers_of(
+            cut.insets, files, style.fps, total_frames, warnings
+        )
+    ]
     before = list(accumulate(counts[:-1], initial=0))
     spans = [
         (done / style.fps, (done + frames) / style.fps)
@@ -250,6 +260,7 @@ def _render(
     if problem := last_shot_problem(cut.clips[-1]):
         warnings.append(f"{problem}. A cut is used instead.")
     uses = [*cut.effects, *_dip_out(cut.clips[-1], counts[-1], total_frames, style.fps)]
+    readings = [_reading(n, cut.clips, counts, windows) for n in range(len(cut.clips))]
     shoot = Shoot(
         folder,
         cut,
@@ -263,19 +274,23 @@ def _render(
         bitrate,
         uses,
         layers,
+        readings,
     )
     segments = []
     for number, clip in enumerate(cut.clips):
         skip = windows[number - 1].after if number - 1 in windows else 0
         tail = windows[number].before if number in windows else 0
         shown = counts[number] - skip - tail
-        if shown > 0:
-            segments.append(shoot.shot(clip, before[number] + skip, shown, skip))
+        in_pieces = clip.reverse or _reversed_inset_over(
+            layers, before[number] + skip, shown
+        )
+        for done, frames in _pieces_of_shot(shown, in_pieces):
+            first = before[number] + skip + done
+            segments.append(shoot.shot(number, first, frames, skip + done))
         if number in windows:
             first = before[number] + counts[number] - tail
-            after = cut.clips[number + 1]
             segments.append(
-                shoot.window(clip, after, windows[number], first, counts[number])
+                shoot.window(number, windows[number], first, counts[number])
             )
 
     audio = presets(folder).audio
@@ -321,6 +336,79 @@ def _render(
                 f"try again. {error}"
             ) from error
     return output, warnings
+
+
+def _reading(
+    number: int, clips: list[Clip], counts: list[int], windows: dict[int, Joined]
+) -> Reading:
+    earlier, later = windows.get(number - 1), windows.get(number)
+    lead = (
+        earlier.before
+        if earlier and transitions.needs_overlap(clips[number - 1].then.transition)
+        else 0
+    )
+    skip = earlier.after if earlier else 0
+    tail = later.before if later else 0
+    ends = []
+    if counts[number] - skip - tail > 0:
+        ends.append(counts[number] - tail)
+    if later:
+        ends.append(counts[number] - later.before + later.frames)
+    if earlier:
+        ends.append(earlier.frames - lead)
+    return Reading(-lead, max(ends, default=0))
+
+
+def _stabilising(
+    folder: Folder,
+    final: bool,
+    file: File,
+    shown: Clip | Inset,
+    reading: Reading,
+    fps: float,
+) -> Stabilising:
+    assert shown.steady
+    speed = shown.speed
+    path = original(folder, file) if final else ready_proxy(folder, file)
+    start = _start(shown.in_, file, timing.clip_time(speed, reading.first / fps), final)
+    trace = steady.trace_path(
+        folder.state / "cache",
+        file.id if final else path.name,
+        start,
+        reading,
+        speed,
+        fps,
+    )
+    return Stabilising(shown.steady, reading, trace, speed, fps)
+
+
+def _with_stabilising(
+    folder: Folder, final: bool, layer: compose.Layer, fps: float
+) -> compose.Layer:
+    inset = layer.inset
+    if inset.steady is None:
+        return layer
+    reading = Reading(0, layer.stop - layer.first)
+    made = _stabilising(folder, final, layer.file, inset, reading, fps)
+    return layer._replace(stabilising=made)
+
+
+class WindowShot(NamedTuple):
+    clip: Clip
+    offset: int
+    played: int
+    label: str
+    hold: str
+    stabilising: Stabilising | None
+
+
+def _reversed_inset_over(layers: list[compose.Layer], first: int, frames: int) -> bool:
+    return any(on.layer.inset.reverse for on in compose.placed(layers, first, frames))
+
+
+def _pieces_of_shot(frames: int, in_pieces: bool) -> list[tuple[int, int]]:
+    step = REVERSED_PIECE_FRAMES if in_pieces else max(1, frames)
+    return [(done, min(step, frames - done)) for done in range(0, frames, step)]
 
 
 def _files_of_cut(folder: Folder, cut: Revision) -> dict[str, File]:
@@ -389,7 +477,7 @@ def frame_options(
         presets(folder).formats[planned.format].fps,
         cut.settings.look,
         False,
-        1,
+        Playback(1),
         (0, 0),
         clip.gamma,
         grading=_clip_grading(folder, clip, cut),
@@ -468,7 +556,7 @@ def _filters(
     fps: float,
     look: Look,
     final: bool,
-    speed: Speed,
+    playback: Playback,
     span: tuple[int, int],
     gamma: colour.Gamma | None = None,
     before: int = 0,
@@ -476,6 +564,7 @@ def _filters(
     shot_moves: Sequence[moves.Use] = (),
     grading: str = "",
     scene: compose.Scene | None = None,
+    stabilising: Stabilising | None = None,
 ) -> list[str]:
     width, height = size
     filters, _ = compose.prepare(
@@ -486,11 +575,12 @@ def _filters(
         fps,
         look,
         final,
-        compose.played(speed, span, fps),
-        span[0],
+        playback,
+        span,
         gamma,
         shot_moves,
         grading=grading,
+        stabilising=stabilising,
     )
     if scene and scene.over:
         stages, label = compose.stack("base", scene, 1, before)
@@ -546,6 +636,20 @@ class Shoot:
     bitrate: float
     uses: list[effects.Use]
     layers: list[compose.Layer]
+    readings: list[Reading]
+
+    def _stabilising_of(self, number: int) -> Stabilising | None:
+        clip = self.cut.clips[number]
+        if clip.steady is None:
+            return None
+        return _stabilising(
+            self.folder,
+            self.final,
+            self.files[clip.file],
+            clip,
+            self.readings[number],
+            self.style.fps,
+        )
 
     def _scene(self, over: Sequence[compose.Placed]) -> compose.Scene:
         grading = colour.grade_filter(
@@ -598,8 +702,29 @@ class Shoot:
         crop = clip.crops.get(self.name)
         return view(file.video, width / height, clip.subject, crop, self.mode)
 
-    def shot(self, clip: Clip, first: int, frames: int, skip: int) -> Path:
+    def _playback(self, clip: Clip, file: File) -> Playback:
+        assert file.video
+        if clip.freeze or clip.reverse:
+            return clip.playback
+        width, height = self.size
+        framing = self.cut.settings.framing
+        path = follow_path(
+            file.video,
+            width / height,
+            clip.track,
+            clip.crops.get(self.name),
+            self.mode,
+            smoothing=framing.follow_smoothing,
+            limit=framing.follow_speed,
+            speed=clip.speed,
+            start=clip.in_,
+        )
+        return clip.playback._replace(follow=path)
+
+    def shot(self, number: int, first: int, frames: int, skip: int) -> Path:
+        clip = self.cut.clips[number]
         file = self.files[clip.file]
+        stabilising = self._stabilising_of(number)
         under, versions = self._under(first, frames)
         over = compose.placed(self.layers, first, frames)
         options = [
@@ -611,7 +736,7 @@ class Shoot:
                 self.style.fps,
                 self.cut.settings.look,
                 self.final,
-                clip.speed,
+                self._playback(clip, file),
                 (skip, frames),
                 clip.gamma,
                 first,
@@ -619,11 +744,18 @@ class Shoot:
                 clip.moves,
                 grading=_clip_grading(self.folder, clip, self.cut),
                 scene=self._scene(over),
+                stabilising=stabilising,
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
         ]
-        later = timing.clip_time(clip.speed, skip / self.style.fps)
+        later = compose.seek(
+            clip.playback,
+            (skip, frames),
+            self.style.fps,
+            clip.out - clip.in_,
+            stabilising,
+        )
         return _segment(
             self.folder,
             clip,
@@ -633,11 +765,11 @@ class Shoot:
             self.final,
             later,
             [compose.fed(each, self.style.fps) for each in over],
+            stabilising,
         )
 
-    def window(
-        self, clip: Clip, after: Clip, joined: Joined, first: int, shot_frames: int
-    ) -> Path:
+    def window(self, number: int, joined: Joined, first: int, shot_frames: int) -> Path:
+        clip, after = self.cut.clips[number], self.cut.clips[number + 1]
         name, frames = clip.then.transition, joined.frames
         overlap = transitions.needs_overlap(name)
         fps, (width, height) = self.style.fps, self.size
@@ -651,23 +783,35 @@ class Shoot:
             f",tpad=start={joined.before}:start_mode=clone,{frame_count}"
         )
         shots = [
-            (clip, shot_frames - joined.before, "a", "" if overlap else hold_a),
-            (after, -joined.before if overlap else 0, "b", "" if overlap else hold_b),
+            WindowShot(
+                clip,
+                shot_frames - joined.before,
+                joined.frames if overlap else joined.before,
+                "a",
+                "" if overlap else hold_a,
+                self._stabilising_of(number),
+            ),
+            WindowShot(
+                after,
+                -joined.before if overlap else 0,
+                joined.frames if overlap else joined.after,
+                "b",
+                "" if overlap else hold_b,
+                self._stabilising_of(number + 1),
+            ),
         ]
         chains: list[str] = []
         sources: list[compose.Fed] = []
-        for number, (each, offset, label, hold) in enumerate(shots):
+        for input_number, (each, offset, played, label, hold, stabilising) in enumerate(
+            shots
+        ):
             file = self.files[each.file]
             assert file.video
-            sources.append(
-                compose.Fed(
-                    each.in_,
-                    file,
-                    timing.clip_time(each.speed, offset / fps),
-                    each.speed,
-                )
+            span = (offset, played if each.reverse else joined.frames)
+            seek = compose.seek(
+                each.playback, span, fps, each.out - each.in_, stabilising
             )
-            fill = compose.fitted(self.size)
+            sources.append(compose.Fed(each.in_, file, seek, each.speed, stabilising))
             head, _ = compose.prepare(
                 self.folder,
                 file,
@@ -676,13 +820,17 @@ class Shoot:
                 fps,
                 self.cut.settings.look,
                 self.final,
-                compose.played(each.speed, (offset, joined.frames), fps),
-                offset,
+                self._playback(each, file),
+                span,
                 each.gamma,
                 each.moves,
                 grading=_clip_grading(self.folder, each, self.cut),
+                stabilising=stabilising,
             )
-            chains.append(f"[{number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]")
+            fill = compose.fitted(self.size)
+            chains.append(
+                f"[{input_number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]"
+            )
         under, versions = self._under(first, frames)
         on = transitions.Window(width, height, fps, frames, self.cache)
         graph = transitions.graph(clip.then, on)
@@ -744,8 +892,9 @@ def _segment(
     final: bool,
     skip_seconds: float = 0,
     over: Sequence[compose.Fed] = (),
+    stabilising: Stabilising | None = None,
 ) -> Path:
-    fed = [compose.Fed(clip.in_, file, skip_seconds, clip.speed), *over]
+    fed = [compose.Fed(clip.in_, file, skip_seconds, clip.speed, stabilising), *over]
     timeout = 60 + 60 * (clip.out - clip.in_)
     return _make_fed_segment(folder, fed, options, versions, final, timeout)
 
@@ -760,6 +909,7 @@ def _make_fed_segment(
 ) -> Path:
     seeking: list[tuple[Path, str, Speed]] = []
     named: list[object] = []
+    measured: list[tuple[Stabilising, Path, str]] = []
     for each in fed:
         assert each.file.video
         if final:
@@ -767,6 +917,8 @@ def _make_fed_segment(
         path = original(folder, each.file) if final else ready_proxy(folder, each.file)
         start = _start(each.in_, each.file, each.offset, final)
         seeking.append((path, start, each.speed))
+        if each.stabilising:
+            measured.append((each.stabilising, path, start))
         # Originals can be renamed.
         named += [each.file.id if final else path.name, start]
     key = (
@@ -775,7 +927,14 @@ def _make_fed_segment(
         else [*named, options, *([versions] if versions else [])]
     )
     made = fingerprint(key).removeprefix("b2:")
+    if not _segment_file(folder, made).exists():
+        for stabilising, path, start in measured:
+            _measure(stabilising, path, start)
     return _make_segment(folder, made, seeking, options, timeout)
+
+
+def _segment_file(folder: Folder, made: str) -> Path:
+    return folder.state / "cache/segments" / f"{made[:24]}.mp4"
 
 
 def _make_segment(
@@ -785,7 +944,7 @@ def _make_segment(
     options: list[str],
     timeout: float,
 ) -> Path:
-    output = folder.state / "cache/segments" / f"{made[:24]}.mp4"
+    output = _segment_file(folder, made)
     if output.exists():
         return output
     refuse_links(output)
@@ -793,6 +952,32 @@ def _make_segment(
     make = partial(
         run_tool, "ffmpeg", output=output, folder=folder.state, timeout=timeout
     )
+    _play(make, sources, options)
+    return output
+
+
+def _measure(stabilising: Stabilising, source: Path, start: str) -> None:
+    if stabilising.trace.exists():
+        return
+    steady.check_ready()
+    with steady.writing(stabilising.trace) as result:
+        options = [
+            *("-map", "0:V:0", "-an"),
+            *("-vf", stabilising.measuring_filters(result)),
+            *("-frames:v", str(stabilising.reading.frames), "-f", "null"),
+        ]
+        _play(
+            partial(run_tool, "ffmpeg", timeout=stabilising.measuring_timeout),
+            [(source, start, stabilising.speed)],
+            options,
+        )
+
+
+def _play(
+    make: Callable[..., object],
+    sources: list[tuple[Path, str, Speed]],
+    options: list[str],
+) -> None:
     seeking: list[str | Path] = []
     for path, start, _ in sources:
         seeking += [*decoder(), "-ss", start, "-i", path]
@@ -804,7 +989,6 @@ def _make_segment(
         slowed = [float(start) / _plain(speed) for _, start, speed in sources]
         playing = [argument for path, _, _ in sources for argument in ("-i", path)]
         make(*playing, *(_trimmed(option, slowed) for option in options))
-    return output
 
 
 def _plain(speed: Speed) -> float:

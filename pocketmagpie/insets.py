@@ -11,7 +11,8 @@ from pocketmagpie.keys import Key, Keyed, check_within, frame_at
 from pocketmagpie.moves import Use as Moved
 from pocketmagpie.sound import Decibels
 from pocketmagpie.state import Seconds, State
-from pocketmagpie.timing import Speed
+from pocketmagpie.steady import Steady
+from pocketmagpie.timing import Playback, Speed
 
 MOST_AT_ONCE = 3
 POSITION = Keyed(-1, 2)
@@ -57,12 +58,19 @@ class Inset(State):
     box: InsetBox
     speed: Speed = 1
     freeze: bool = False
+    reverse: bool = False
     sound: Decibels | None = None
     clean: Decibels | None = None
+    low_cut: float | None = None
     crops: dict[str, Crop] = Field(default_factory=dict)
     moves: list[Moved] = Field(default_factory=list)
     subject: Subject | None = None
     gamma: Gamma | None = None
+    steady: Steady | None = None
+
+    @property
+    def playback(self) -> Playback:
+        return Playback(self.speed, self.reverse, self.freeze)
 
     def check_keys(self, fps: float) -> None:
         check_within(self.box.keyed(), self.from_, self.to, fps, "inset's time")

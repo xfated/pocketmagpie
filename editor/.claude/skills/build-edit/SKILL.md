@@ -24,6 +24,7 @@ The values here are made up. Only the keys are fixed.
   "song_start": 12.0,
   "clips": [
     {"clip": "c004", "in": 1.2, "until": "8b", "why": "opens on the wave",
+     "steady": {"smoothing": 1.0, "edges": "zoom"},
      "then": {"transition": "mix", "length": 0.5}},
     {"clip": "c011", "in": 0.0, "until": "16b", "speed": 0.5, "sound": -12,
      "then": {"transition": "dip", "length": 1.0}}
@@ -40,11 +41,22 @@ The values here are made up. Only the keys are fixed.
 - `sound` is the level in dB of the clip's own sound. Left out, the clip is silent.
 - `clean` (1 to 40, with `sound`) is the dB of noise taken out of the clip's own sound
   before its level. You cannot listen, so ask the user how a draft sounds.
+- `low_cut` (40 to 300 Hz, with `sound`) cuts the clip's own sound below that frequency.
+  For wind and traffic rumble, start at 120, and ask the user how it sounds.
 - `mix` is `{"song_volume": ..., "duck": {...}}`. `song_volume` is the song's level in dB
   (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by hand
   for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release"}` and lowers
-  the song by itself while the clips' own sound is loud. Send `"mix": {}` to clear it. No
-  value is measured on real speech yet, so choose with the user.
+  the song by itself while the clips' own sound is loud. It follows loudness only, so wind
+  ducks the song as much as speech does: on a windy shot, lower `song_volume` with keys
+  under the speech instead. Send `"mix": {}` to clear it. No value is measured on real
+  speech yet, so choose with the user.
+- `steady` smooths the shake of a handheld shot. Both settings are required. `smoothing` is
+  seconds of the reel, 0.1 to 5: more removes slower sway but follows the camera less.
+  `edges` is what shows where the picture was moved: `zoom` enlarges the whole shot a fixed
+  amount, `follow` enlarges it only as much as each moment needs, `black` leaves black edges.
+  The first render of a shot measures it once, and a new setting does not measure it again.
+  The values are not yet measured on real clips, so judge the draft, and leave `steady` out
+  of a shot that is steady already or that pans on purpose.
 - `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
   need spare footage on both sides of the cut, and `build` says how much is missing. The last
   shot can only cut or dip.
@@ -97,7 +109,8 @@ as text are over the insets. No layout is built in: these are all just boxes.
 - Fade an inset in or out with `opacity` keys. Send only `insets` to keep the shots as they are,
   and `"insets": []` to remove them. `pmag build` prints each inset's `out` in its clip.
 - At most three insets can be on screen at the same time, a clip that is too short is refused
-  with how much is missing, and `reverse` is refused for now.
+  with how much is missing. An inset can be `freeze`d or `reverse`d like a shot, with its
+  sound backwards too.
 
 ## Speech and captions
 
@@ -128,5 +141,12 @@ yours to choose.
 ## After building
 
 1. `pmag sizes --json` if the edit has more than one format, and `pmag edit crop` where a
-   subject is cut off.
+   subject is cut off. For a vertical reel of horizontal clips whose subject walks, try
+   `pmag set framing.follow=true`: the crop then follows the subject second by second, at
+   most `framing.follow_speed` of the picture per second of the reel (whatever the speed of
+   the shot), with the subject's position averaged over `framing.follow_smoothing` seconds
+   of the reel. A crop axis set by hand with `pmag edit crop --x/--y` stays put while the
+   other axis follows, and fit mode has nothing to follow. The defaults come from a few clips, so look at a contact
+   sheet of the draft (`pmag contact-sheet --draft`) to see that the subject stays in
+   view, then change them.
 2. `pmag render --draft --json`, then judge-draft.

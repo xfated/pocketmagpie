@@ -149,7 +149,9 @@ def add_song(folder: Folder, source: Path) -> None:
             )
     source = source.resolve()
     if not source.is_file():
-        raise UserError(f"{source} is not a file.")
+        raise UserError(
+            f"{source} is not a file. Fix: give an audio file, or a video with sound"
+        )
     probed = probe_sound(source)
     track = best_track(probed)
     if not track:

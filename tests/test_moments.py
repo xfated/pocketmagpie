@@ -100,18 +100,18 @@ def test_moments_are_saved_listed_by_tag_clip_and_person_and_removed(folder):
     ]
     plain = pmag("moments", "--clip", "c002").stdout.splitlines()
     assert (
-        plain[1] == "m1  c002  3-5.5 s  [laughing, cake]  (Mia)  Secretword blows out"
+        plain[2] == "m1  c002  3-5.5 s  [laughing, cake]  (Mia)  Secretword blows out"
     )
     assert (
         pmag(
             "moments", "add", "c003", "--start", "1", "--end", "2", "--tags", "x", "Hi"
-        ).stdout.strip()
+        ).stdout.splitlines()[-1]
         == "Saved m4 (c003, 1-2 s)."
     )
 
     removed = pmag("moments", "remove", "m2", "m4", "--json")
     assert json.loads(removed.stdout) == {"removed": ["m2", "m4"]}
-    assert pmag("moments", "remove", "m3").stdout.strip() == "Removed m3."
+    assert pmag("moments", "remove", "m3").stdout.splitlines()[-1] == "Removed m3."
     assert add("c001", 1, 2, "again", "Again").stdout.count('"m5"') == 1
 
     library = Library.load(folder.state / "library.json")
@@ -217,3 +217,13 @@ def test_a_known_word_given_as_a_tag_is_not_logged_as_one(folder):
     assert add("c001", 1, 2, "list", "Sea.").exit_code == 0
     logged = [a.command for a in activities(folder) if a.command.startswith("moments")]
     assert logged == ["moments add c001 --start <text> --end --tags --json --"]
+
+
+def test_a_filter_without_a_match_is_not_an_empty_list(folder):
+    assert "No moments yet. Fix: pmag moments add" in pmag("moments").stdout
+    assert add("c001", 1, 2, "cake", "Cake").exit_code == 0
+    for flag, value in (("--tag", "x"), ("--clip", "c002"), ("--person", "Jun")):
+        result = pmag("moments", "list", flag, value)
+        assert "No moment matches those filters. Fix: pmag moments" in result.stdout
+        assert "yet" not in result.stdout
+        assert listed(flag, value) == []

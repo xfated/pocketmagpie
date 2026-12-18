@@ -7,7 +7,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -68,6 +68,11 @@ def printable(text: object) -> str:
         c if c in "\n\t" or c.isprintable() else c.encode("unicode_escape").decode()
         for c in str(text)
     )
+
+
+def clip_fix(clips: Iterable[object]) -> str:
+    names = ", ".join(map(str, clips))
+    return f"pick one of {names}" if names else "pmag scan"
 
 
 def refuse_links(path: Path, below: Path | None = None) -> None:

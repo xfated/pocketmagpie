@@ -539,5 +539,6 @@ def eventually(condition) -> bool:
 def test_pmag_with_no_arguments_prints_exactly_the_help_when_not_at_a_terminal():
     bare = CliRunner().invoke(app, [])
     helped = CliRunner().invoke(app, ["--help"])
-    assert bare.exit_code == 2
+    assert (bare.exit_code, helped.exit_code) == (2, 0)
+    assert "Usage:" in helped.stdout
     assert bare.stdout == helped.stdout

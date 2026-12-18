@@ -16,7 +16,7 @@ are covered by the automatic checks below.
 | starlette, uvicorn | Local web server | Kludex | BSD | Security |
 | pyobjc (Vision, Quartz, AppKit, SoundAnalysis, CoreMedia) | Apple's face, person and sound detection, and the installed fonts | Ronald Oussoren | MIT | System interface |
 | HyperFrames 0.10.46 | Draws text as a transparent layer, behind `pmag`; run as a separate program through its pinned launcher, with Node 22.19 or newer. Not installed by `uv` | HeyGen | Apache 2.0 | Drawing text in a browser engine |
-| mlx-vlm 0.8.4 | Runs the local video model that watches clips and drafts, in `pocketmagpie/engines/watch_mlx.py`. A separate program with its own lock file, not installed by `uv sync`; it runs only on a Mac with Apple silicon, and with no network | Prince Canuma | MIT | Machine learning |
+| mlx-vlm 0.8.4 | Runs the local video model that watches clips, in `pocketmagpie/engines/watch_mlx.py`. A separate program with its own lock file, not installed by `uv sync`; it runs only on a Mac with Apple silicon, and with no network | Prince Canuma | MIT | Machine learning |
 | **Development** | | | | |
 | pytest, pytest-timeout, pytest-xdist | Tests, on every core | pytest-dev | MIT | Standard tool |
 | mutmut | Finding rules that no test protects | Anders Hovmöller | BSD | Large |

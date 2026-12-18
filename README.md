@@ -87,7 +87,7 @@ For captions, download the Whisper model `ggml-large-v3-turbo-q5_0.bin` yourself
 in `~/.pocketmagpie/models/whisper/`. ffmpeg-full brings about 100 Homebrew libraries and updates shared ones, which can break
 older Homebrew tools that rely on them.
 
-The small video model that watches your clips and drafts runs only on a Mac with Apple
+The small video model that watches your clips runs only on a Mac with Apple
 silicon. Run `pmag models fetch watch` once to download it. `just setup` skips it until its
 download is pinned.
 
@@ -117,6 +117,12 @@ echo "alias pmag='uv run --project $PWD pmag'" >> ~/.zshrc && source ~/.zshrc
 pmag open ~/Movies/"The ridge"
 pmag make-reel --song ~/Music/song.mp3 --vibe upbeat --length 30 --formats reels_vertical,square
 ```
+
+`pmag open` says which folder it works on, how many videos the last scan found, and what
+to run next. `pmag active` shows that folder again with the settings in use. Most commands that work on
+the folder start with a `Folder:` line, so you can check each time that it works on the right
+one. Commands that don't depend on a folder, such as `taste`, `sounds`, `effects` or `docs`, have
+no such line.
 
 `make-reel` runs every step for you: it makes small playable copies of your clips, finds
 their best moments, studies the song, cuts the reel and renders a draft of each format.
@@ -236,7 +242,16 @@ pmag save-vibe my_style        # keep these settings for every folder
 **Formats and sizes.** Pick any of `landscape_4k`, `landscape_1080`, `reels_vertical`,
 `feed_portrait` and `square`, with `pmag set formats=...`. Run `pmag sizes` to see the exact
 size and framing of each video before you render. To choose which part of a wide shot a
-vertical video shows, use `pmag edit crop`.
+vertical video shows, use `pmag edit crop`. If the subject walks across a wide shot, run
+`pmag set framing.follow=true` and the crop follows it, second by second.
+`framing.follow_smoothing` is the number of seconds of the reel averaged around each moment
+(2 means a window of two seconds, 0 means none), and `framing.follow_speed` is the fastest
+the crop may move, as a part of the picture per second of the reel, whatever the speed of the
+shot. An axis you set by hand with `pmag edit crop --x` or `--y` stays where you put it, and
+the other axis still follows. In fit mode a shot shows the whole picture and has nothing to
+follow, unless you set a crop on it. Following applies to shots, not to insets, frozen shots or
+reversed shots. The two defaults were measured on a few real clips, but how the movement looks
+has not been judged by eye, so watch the draft.
 
 **Colour.** Use a built-in look (`pmag luts list`) or add your own LUT with
 `pmag luts add`. Shot in log? Tell PocketMagpie once per camera with
@@ -305,6 +320,7 @@ a second terminal gives the same read-only view.
 | Command | What it does |
 | --- | --- |
 | `pmag open <folder>` | Choose the folder to work on |
+| `pmag active` | Show the folder and the settings in use |
 | `pmag status` | Show each step and the next command to run |
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
 | `pmag app` | Open the app in Chrome |

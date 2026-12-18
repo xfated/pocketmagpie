@@ -227,7 +227,8 @@ def test_the_motion_of_a_clip_is_measured_once_and_the_settings_decide_its_moves
     assert [(s["start"], s["move"]) for s in still["segments"]] == [(0, "static")]
     assert still["boundaries"] == [] and still["steps"] is None
     text = pmag("motion", "c001", "--start", "1", "--end", "2").stdout.splitlines()
-    assert text[0] == "1-2 s  static"
+    assert text[0].startswith("Folder: ")
+    assert text[1] == "1-2 s  static"
     assert text[-1].startswith("Subject: ")
     assert "isn't a clip" in pmag("motion", "c099").stderr
     assert "no motion" in pmag("motion", "c001", "--start", "9").stderr

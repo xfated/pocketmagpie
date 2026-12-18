@@ -28,7 +28,6 @@ RATE = 8000
 def trip(tmp_path_factory):
     made = make_trip(tmp_path_factory.mktemp("Trip"), 640)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
         patch.setattr("pocketmagpie.presets.HARDWARE", False)
         folder = open_folder(made)
         make_proxies(folder)
@@ -431,9 +430,13 @@ def test_a_cut_without_mix_or_clean_has_the_fingerprint_it_had_before(
     build_two_shots(folder, monkeypatch)
     found = load_revision(folder)
     assert "mix" not in found.fingerprinted()
-    assert all("clean" not in clip for clip in found.fingerprinted()["clips"])
+    assert all(
+        {"clean", "low_cut"}.isdisjoint(clip) for clip in found.fingerprinted()["clips"]
+    )
     found.clips[0].clean = 12
+    found.clips[0].low_cut = 120
     assert found.fingerprinted()["clips"][0]["clean"] == 12
+    assert found.fingerprinted()["clips"][0]["low_cut"] == 120
 
 
 def test_clean_takes_noise_out_of_the_sound_of_a_shot(tmp_path):
@@ -451,6 +454,30 @@ def test_clean_takes_noise_out_of_the_sound_of_a_shot(tmp_path):
         return float(np.sqrt(np.mean(np.frombuffer(raw, np.float32)[44100:] ** 2)))
 
     assert level(20) < level(None) / 5
+
+
+def test_low_cut_takes_out_rumble_and_keeps_a_voice(tmp_path):
+    source = tmp_path / "rumble.wav"
+    tones = "aevalsrc='0.2*sin(2*PI*40*t)+0.2*sin(2*PI*1000*t)':s=44100:d=2"
+    ffmpeg("-f", "lavfi", "-i", tones, source)
+
+    def levels(low_cut):
+        inputs, chain = mix.clip_voice(source, 44100, 0, 1, (0, 2), 0, low_cut=low_cut)
+        raw = run_tool(
+            "ffmpeg",
+            *inputs,
+            *("-filter_complex", f"[0:a]{','.join(chain)}[out]"),
+            *("-map", "[out]", "-ac", "1", "-f", "f32le"),
+        )
+        heard = np.frombuffer(raw, np.float32)[44100:]
+        found = np.abs(np.fft.rfft(heard)) / len(heard)
+        hertz = len(heard) / 44100
+        return found[round(40 * hertz)], found[round(1000 * hertz)]
+
+    rumble, voice = levels(None)
+    cut_rumble, kept_voice = levels(120)
+    assert cut_rumble < rumble / 30
+    assert kept_voice == pytest.approx(voice, rel=0.02)
 
 
 def test_clean_keeps_the_sound_at_its_time(tmp_path):
@@ -573,7 +600,27 @@ def test_a_cut_without_inset_sound_keeps_the_names_it_had(folder, home, monkeypa
     build_two_shots(folder, monkeypatch)
     pmag("build", plan_with_insets(TONE_INSET))
     [shown] = load_revision(folder).fingerprinted()["insets"]
-    assert not {"sound", "clean"} & shown.keys()
+    assert not {"sound", "clean", "low_cut"} & shown.keys()
+
+
+def test_low_cut_is_kept_in_the_printed_edit_of_a_shot_and_an_inset(
+    folder, home, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    plan = json.loads(plan_with_insets(TONE_INSET | {"sound": 0, "low_cut": 120}))
+    plan["clips"][1] |= {"sound": 0, "low_cut": 90}
+    pmag("build", json.dumps(plan))
+    shown = pmag("build")
+    assert shown["clips"][1]["low_cut"] == 90
+    assert shown["insets"][0]["low_cut"] == 120
+    chains = [
+        voice.chain
+        for voice in mix.voices(
+            load_revision(folder), inset_reel(folder, [(0, 0.5), (0.5, 1.1)], 1.1), []
+        ).each
+    ]
+    assert sum("highpass=f=120" in chain for chain in chains) == 1
+    assert sum("highpass=f=90" in chain for chain in chains) == 1
 
 
 def test_an_inset_without_sound_adds_no_voice(folder, home, monkeypatch):
@@ -591,3 +638,24 @@ def test_an_inset_at_0_db_differs_from_one_without_sound(folder, home, monkeypat
     unity = load_revision(folder).fingerprinted()
     assert unity["insets"][0]["sound"] == 0
     assert unity != silent
+
+
+def test_a_cut_short_reversed_inset_plays_the_sound_of_its_picture(
+    folder, home, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    reversed_inset = TONE_INSET | {"sound": 0, "reverse": True, "from": 0.8, "to": 1.4}
+    long = [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.5, "until": 1.5},
+    ]
+    pmag("build", json.dumps({"clips": long, "insets": [reversed_inset]}))
+    whole = mix.voices(
+        load_revision(folder), inset_reel(folder, [(0, 0.5), (0.5, 1.5)], 1.4), []
+    )
+    pmag("build", json.dumps({"clips": [long[0], long[1] | {"until": 1.1}]}))
+    shortened = mix.voices(
+        load_revision(folder), inset_reel(folder, [(0, 0.5), (0.5, 1.1)], 1.1), []
+    )
+    assert shortened.each[-1].inputs == whole.each[-1].inputs
+    assert shortened.each[-1].chain == whole.each[-1].chain

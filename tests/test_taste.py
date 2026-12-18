@@ -85,3 +85,16 @@ def test_the_log_keeps_taste_ids_and_hides_the_text(tmp_path):
     commands = [a.command for a in activities(folder) if "taste" in a.command]
     assert "taste remove t1 t2" in commands
     assert not any("Secretword" in command for command in commands)
+
+
+def test_a_kind_without_notes_is_not_an_empty_list():
+    assert "No taste notes yet" in pmag("taste").stdout
+    pmag("taste", "add", "--kind", "like", "Slow, warm cuts")
+    result = pmag("taste", "list", "--kind", "dislike")
+    assert result.exit_code == 0
+    assert "No taste note is of that kind. Fix: pmag taste" in result.stdout
+    assert "yet" not in result.stdout
+    assert result.stdout.count("\n") == 1
+    assert json.loads(pmag("taste", "--kind", "dislike", "--json").stdout) == {
+        "taste": []
+    }
