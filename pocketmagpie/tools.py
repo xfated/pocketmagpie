@@ -1,5 +1,6 @@
 """Files may come from other people, so every call goes through `run_tool`, which limits what a tool can reach."""
 
+import contextlib
 import ipaddress
 import os
 import shutil
@@ -325,6 +326,7 @@ def start_streaming(command: list[str], env: dict[str, str]) -> Streaming:
         env=env,
         text=True,
         errors="replace",
+        process_group=0,
     )
 
 
@@ -342,15 +344,23 @@ STOP_SECONDS = 5
 def stop_process(process: Streaming) -> None:
     if process.poll() is not None:
         return
-    # SIGINT first: _run only kills and cleans up after ffmpeg on KeyboardInterrupt.
-    process.send_signal(signal.SIGINT)
-    for escalate in (process.terminate, process.kill):
+    # SIGINT first: _run only kills and cleans up after ffmpeg on KeyboardInterrupt. The whole
+    # group gets each signal, because a shell started with SIGINT ignored passes that on, and
+    # ffmpeg would outlive a pmag that was only terminated.
+    for number in (signal.SIGINT, signal.SIGTERM):
+        _signal_group(process, number)
         try:
             process.wait(timeout=STOP_SECONDS)
             return
         except subprocess.TimeoutExpired:
-            escalate()
+            pass
+    _signal_group(process, signal.SIGKILL)
     process.wait()
+
+
+def _signal_group(process: Streaming, number: int) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, number)
 
 
 def run_tmux(*args: str) -> str:

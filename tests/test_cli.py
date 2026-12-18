@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import tomllib
+import urllib.request
 from importlib.metadata import entry_points
 from pathlib import Path
 
@@ -33,6 +34,9 @@ def offline(tmp_path, monkeypatch):
     """An empty weights folder, and a proxy that refuses every download."""
     monkeypatch.setenv("TORCH_HOME", str(tmp_path))
     monkeypatch.setenv("https_proxy", "http://127.0.0.1:9")
+    # urllib builds its shared opener on the first download in this process and keeps the
+    # proxies of that moment, so an earlier test's download would skip this proxy.
+    monkeypatch.setattr(urllib.request, "_opener", None)
     monkeypatch.setenv("no_proxy", "")
     monkeypatch.setattr(eyes, "pinned", lambda: False)
     monkeypatch.setattr(captions, "fetch_model", lambda settings: None)

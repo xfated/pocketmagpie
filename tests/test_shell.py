@@ -4,6 +4,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from typing import ClassVar
 
 import pytest
@@ -517,13 +518,22 @@ def test_stopping_a_command_also_stops_what_it_started():
         assert process.stdout
         grandchild = process.stdout.readline().strip()
         tools.stop_process(process)
-    states = subprocess.run(
-        ["ps", "-o", "stat=", "-p", grandchild],
-        capture_output=True,
-        text=True,
-        check=False,
+    assert eventually(lambda: _state(grandchild) in ("", "Z"))
+
+
+def _state(pid: str) -> str:
+    found = subprocess.run(
+        ["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True, check=False
     )
-    assert states.stdout.strip() in ("", "Z")
+    return found.stdout.strip()
+
+
+def eventually(condition) -> bool:
+    for _ in range(40):
+        if condition():
+            return True
+        time.sleep(0.05)
+    return False
 
 
 def test_pmag_with_no_arguments_prints_exactly_the_help_when_not_at_a_terminal():
