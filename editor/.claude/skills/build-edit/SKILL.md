@@ -55,8 +55,9 @@ The values here are made up. Only the keys are fixed.
   `edges` is what shows where the picture was moved: `zoom` enlarges the whole shot a fixed
   amount, `follow` enlarges it only as much as each moment needs, `black` leaves black edges.
   The first render of a shot measures it once, and a new setting does not measure it again.
-  The values are not yet measured on real clips, so judge the draft, and leave `steady` out
-  of a shot that is steady already or that pans on purpose.
+  The values are not tuned on badly shaky footage, so judge the draft. Leave `steady` out of a
+  shot that is steady already or that pans on purpose, and of one taken from a moving vehicle
+  or with things passing close by: there it can add shake.
 - `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
   need spare footage on both sides of the cut, and `build` says how much is missing. The last
   shot can only cut or dip.

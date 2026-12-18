@@ -16,6 +16,9 @@ type Edges = Literal["zoom", "follow", "black"]
 
 DETECT_FILTER = "vidstabdetect"
 TRANSFORM_FILTER = "vidstabtransform"
+# vidstab's default search took over 60 times real time on 4K iPhone footage on an M1.
+# These two together were 14 times faster and left the same shake.
+DETECT = f"{DETECT_FILTER}=accuracy=9:stepsize=32"
 OPTIMAL_ZOOM: dict[Edges, int] = {"black": 0, "zoom": 1, "follow": 2}
 # vidstabtransform and vidstabdetect work only on 8-bit pictures. In a final, ffmpeg would
 # turn a 10-bit original into 8 bits before the tone mapping, and that bands the sky.
@@ -76,7 +79,7 @@ class Stabilising:
     def measuring_filters(self, result: Path) -> str:
         return (
             f"setpts={self.retime},fps={self.fps}:start_time=0,"
-            f"{DETECT_FILTER}=result={colour.quote(result)}"
+            f"{DETECT}:result={colour.quote(result)}"
         )
 
 
@@ -113,7 +116,7 @@ def trace_path(
     fps: float,
 ) -> Path:
     retime = timing.retime(speed, reading.first, reading.frames, fps)
-    made = fingerprint([content, start, reading.frames, retime, fps, DETECT_FILTER])
+    made = fingerprint([content, start, reading.frames, retime, fps, DETECT])
     return cache / "steady" / f"{made.removeprefix('b2:')[:24]}.trf"
 
 
