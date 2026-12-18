@@ -13,7 +13,7 @@ from pocketmagpie.sound import Decibels
 from pocketmagpie.state import Seconds, State
 from pocketmagpie.timing import Speed
 
-MOST_AT_ONCE = 2
+MOST_AT_ONCE = 3
 POSITION = Keyed(-1, 2)
 SCALE = Keyed(0.01, 4)
 OPACITY = Keyed(0, 1)
@@ -86,8 +86,7 @@ def crowded(found: list[Inset], fps: float) -> str | None:
             names = ", ".join(map(str, on))
             return (
                 f"Insets {names} are on screen together from {first / fps:.2f} to "
-                f"{last / fps:.2f} s, and only {MOST_AT_ONCE} can be at once until the "
-                "Mac shows how many originals a final can read together. Fix: move "
-                "one so that they don't overlap"
+                f"{last / fps:.2f} s, and only {MOST_AT_ONCE} can be at once, the most "
+                "that a final was timed with. Fix: move one so that they don't overlap"
             )
     return None
