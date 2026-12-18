@@ -762,6 +762,31 @@ Examples:
 - `{"amount": 0.02}`
 - `{"amount": 0.03, "angle": 90}`
 
+### shape
+
+A box or an ellipse over the video, filled or as a line, whose place, size, turn and drawn part can move: bars, dots, rings and wipes.
+
+- `shape`: {"default": "box", "description": "A box, or an ellipse that fits the same box.", "enum": ["box", "ellipse"], "title": "Shape", "type": "string"}
+- `colour`: {"default": "white", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
+- `x`: {"default": 0.5, "description": "Where the anchor is, from the left edge, part of the width.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Where the anchor is, from the top edge, part of the height.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Y", "type": "number"}
+- `anchor`: {"default": "middle", "description": "The point of the shape at x and y; it grows away from it.", "enum": ["middle", "left", "right", "top", "bottom"], "title": "Anchor", "type": "string"}
+- `width`: {"default": 0.2, "description": "Part of the frame's height, so a circle stays round in every format.", "keyed": true, "maximum": 2, "minimum": 0, "title": "Width", "type": "number"}
+- `height`: {"default": 0.2, "description": "Part of the frame's height.", "keyed": true, "maximum": 2, "minimum": 0, "title": "Height", "type": "number"}
+- `rotation`: {"default": 0, "description": "Degrees, clockwise, around the anchor.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
+- `corner`: {"default": 0, "description": "Corner radius of a box, part of the height.", "maximum": 1, "minimum": 0, "title": "Corner", "type": "number"}
+- `fill`: {"default": true, "description": "Fill the shape, or draw only its line.", "title": "Fill", "type": "boolean"}
+- `line`: {"default": 0.02, "description": "Width of the line inside the edge when fill is false, part of the height.", "keyed": true, "maximum": 0.5, "minimum": 0, "title": "Line", "type": "number"}
+- `sweep`: {"default": 1, "description": "The part that is drawn, clockwise from the top: key it from 0 to 1 to draw a ring or a pie on.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Sweep", "type": "number"}
+- `softness`: {"default": 0, "description": "Width of a soft edge, part of the height.", "maximum": 0.2, "minimum": 0, "title": "Softness", "type": "number"}
+
+Examples:
+
+- `{"shape": "ellipse", "width": 0.6, "height": 0.6, "fill": false, "line": 0.05, "sweep": 0.75, "colour": "#ff3000"}`
+- `{"x": 0.05, "y": 0.85, "anchor": "left", "width": 0.8, "height": 0.08, "corner": 0.02, "colour": "white"}`
+- `{"shape": "ellipse", "width": 0.1, "height": 0.1, "softness": 0.05, "colour": "#ffd400"}`
+
 ### text
 
 Words over the video, whole or as lines, words or letters that arrive and leave one by one.

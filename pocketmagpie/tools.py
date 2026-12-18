@@ -9,8 +9,9 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextvars import ContextVar
+from fractions import Fraction
 from pathlib import Path
 from types import FrameType
 from typing import Any, Literal
@@ -103,6 +104,42 @@ def run_tool(
         printed = _run(name, [*command, partial], timeout, listed)
         partial.replace(output)
     return printed
+
+
+def encode_gray_frames(
+    frames: Iterable[bytes], size: tuple[int, int], fps: Fraction, output: Path
+) -> None:
+    tool = find_tool("ffmpeg")
+    if tool is None:
+        raise ToolError("ffmpeg is missing. Fix: just setup")
+    width, height = size
+    command: list[str | Path] = [tool, "-v", "error", "-n", "-f", "rawvideo"]
+    command += ["-pix_fmt", "gray", "-s", f"{width}x{height}", "-framerate", str(fps)]
+    command += ["-i", "pipe:0", "-c:v", "ffv1", "-abort_on", "empty_output_stream"]
+    with tempfile.TemporaryDirectory(prefix=".partial-", dir=output.parent) as new:
+        partial = Path(new, "out" + output.suffix)
+        with subprocess.Popen(
+            [*command, partial],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            env={},
+        ) as process:
+            assert process.stdin and process.stderr
+            try:
+                for frame in frames:
+                    process.stdin.write(frame)
+                process.stdin.close()
+            except BrokenPipeError:
+                pass
+            except BaseException:
+                process.kill()
+                raise
+            errors = process.stderr.read()
+        if process.returncode:
+            lines = errors.decode(errors="replace").strip().splitlines()
+            raise ToolError(f"ffmpeg failed: {lines[-1] if lines else 'no reason'}")
+        partial.replace(output)
 
 
 def _run(

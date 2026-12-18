@@ -1,4 +1,5 @@
 import subprocess
+from pathlib import Path
 
 import numpy as np
 from contracts.checks import FPS
@@ -16,12 +17,15 @@ def look_frames(
     frames: int = 3,
     first: int = 0,
     source: str | None = None,
+    frame_height: int | None = None,
+    cache: Path | None = None,
     **settings,
 ) -> np.ndarray:
+    tall = frame_height or edge
     tool = effects.EFFECTS[name]
-    on = effects.Canvas(edge, edge, FPS, 0, SECONDS, None, first, FPS, name)
+    on = effects.Canvas(edge, tall, FPS, 0, SECONDS, cache, first, FPS, name)
     made = tool.make(on, **dict(tool.settings.model_validate(settings)))
-    size = f"s={edge}x{edge}:r={FPS}:d={SECONDS}"
+    size = f"s={edge}x{tall}:r={FPS}:d={SECONDS}"
     picture = f"{source}={size}" if source else f"color={backdrop}:{size}"
     command = [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", picture]
     command += [
@@ -32,7 +36,7 @@ def look_frames(
     ]
     command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
     raw = subprocess.run(command, check=True, capture_output=True).stdout
-    return np.frombuffer(raw, np.uint8).reshape(frames, edge, edge, 3).astype(float)
+    return np.frombuffer(raw, np.uint8).reshape(frames, tall, edge, 3).astype(float)
 
 
 def made_filter(name: str, width: int, height: int, **settings) -> str:

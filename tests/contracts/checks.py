@@ -21,6 +21,7 @@ EFFECT_FROM, EFFECT_TO = 10 / FPS, 20 / FPS
 SOURCES = {"a": "testsrc2", "b": "rgbtestsrc"}
 ROUNDING = 3
 RESAMPLED_EDGE_SHARE = 0.06
+SMALL_SHARE, LARGE_SHARE = 0.25, 0.6
 
 
 def decode(args: list[str]) -> np.ndarray:
@@ -113,7 +114,9 @@ def check_key_changes_the_picture_at_its_time(
     on = effect_canvas(cache)
     first, last = effects.covered_frames(on)[0], effects.covered_frames(on)[-1]
     for name, (low, high) in keyed_numbers(tool).items():
-        small, large = low + 0.25 * (high - low), low + 0.75 * (high - low)
+        small, large = (
+            low + share * (high - low) for share in (SMALL_SHARE, LARGE_SHARE)
+        )
         keys = [
             {"at": first / FPS, "value": small},
             {"at": last / FPS, "value": large},
