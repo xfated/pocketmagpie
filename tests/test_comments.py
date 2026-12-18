@@ -4,7 +4,7 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie import edit
-from pocketmagpie.assemble import Clip, add_revision, load_revision
+from pocketmagpie.assemble import HISTORY, Clip, add_revision, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.comments import (
     add_comment,
@@ -348,3 +348,31 @@ def test_a_person_may_finish_a_comment_without_an_edit(folder, monkeypatch, who)
     add_comment(folder, "x", 1)
     assert finish().exit_code == 0
     assert comments(folder)[0].done.revision == 1
+
+
+def lose_history(folder, how):
+    history = project_folder(folder) / HISTORY
+    if how == "missing":
+        history.unlink()
+    else:
+        history.write_text("not json\n")
+
+
+@pytest.mark.parametrize("how", ["missing", "garbage"])
+def test_claude_cannot_finish_when_the_history_shows_no_edit(folder, as_claude, how):
+    make_edit(folder)
+    add_comment(folder, "shorter", 1)
+    lose_history(folder, how)
+    result = finish()
+    assert result.exit_code == 1
+    assert "Fix: ask the user to mark it done" in result.output
+    assert comments(folder)[0].done is None
+
+
+@pytest.mark.parametrize("how", ["missing", "garbage"])
+def test_the_user_can_finish_when_the_history_shows_no_edit(folder, monkeypatch, how):
+    monkeypatch.setenv("PMAG_ACTOR", "you-terminal")
+    add_comment(folder, "shorter", 1)
+    lose_history(folder, how)
+    assert finish().exit_code == 0
+    assert comments(folder)[0].done is not None

@@ -122,18 +122,28 @@ def _made_at(folder: Folder, head: Head) -> datetime | None:
     )
 
 
+def _require_new_edit(number: int, made: datetime | None, commented: datetime) -> None:
+    if made is None:
+        raise UserError(
+            f"The edit history cannot show a new edit since comment {number} "
+            "was made. Fix: ask the user to mark it done"
+        )
+    if made <= commented:
+        raise UserError(
+            f"Nothing changed since comment {number} was made. Fix: make "
+            "the change with pmag edit or pmag build first; a comment "
+            "that needs no change stays open"
+        )
+
+
 def finish_comment(folder: Folder, number: int, note: str) -> Comment:
     checked = checked_text(note, COMMENT_LENGTH, "A note on what changed", minimum=1)
     with _changed(folder) as found:
         comment = _find(found, number)
         head = load_revision(folder)
         made = _made_at(folder, head)
-        if actor() == "claude" and made and made <= comment.at:
-            raise UserError(
-                f"Nothing changed since comment {number} was made. Fix: make "
-                "the change with pmag edit or pmag build first; a comment "
-                "that needs no change stays open"
-            )
+        if actor() == "claude":
+            _require_new_edit(number, made, comment.at)
         comment.done = Done(
             at=datetime.now().astimezone(),
             note=checked,
