@@ -111,6 +111,17 @@ def test_the_text_presets_are_settings_that_text_reads(drawn):
         effects.check("text", required | preset)
 
 
+def test_the_motion_graphics_recipes_are_effects_that_build_reads(library):
+    text = (SKILLS / "build-edit/SKILL.md").read_text()
+    section = text.split("## Motion graphics")[1].split("\n## ")[0]
+    recipes = [json.loads(found) for found in re.findall(r"`(\[\{.+?\}\])`", section)]
+    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30)
+    assert len(recipes) >= 3
+    for use in (use for recipe in recipes for use in recipe):
+        added = Added.model_validate(use, context=beats)
+        effects.check(added.effect, added.settings, within=(use["from"], use["to"], 30))
+
+
 def test_the_inset_examples_are_ones_that_build_reads():
     text = (SKILLS / "build-edit/SKILL.md").read_text()
     section = text.split("## Footage over footage")[1].split("\n## ")[0]

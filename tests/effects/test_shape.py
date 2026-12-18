@@ -1,0 +1,122 @@
+import numpy as np
+import pytest
+from looks import look_frames
+
+EDGE = 64
+MIDDLE = EDGE // 2
+GREY = 128
+RED = (255, 0, 0)
+
+
+@pytest.fixture
+def first_frame(tmp_path):
+    def drawn(
+        edge: int = EDGE, frame_height: int | None = None, **settings
+    ) -> np.ndarray:
+        return look_frames(
+            "shape",
+            edge,
+            frames=1,
+            frame_height=frame_height,
+            cache=tmp_path,
+            colour="#ff0000",
+            **settings,
+        )[0]
+
+    return drawn
+
+
+def is_red(pixel: np.ndarray) -> bool:
+    return bool((np.abs(pixel - RED) <= 2).all())
+
+
+def is_grey(pixel: np.ndarray) -> bool:
+    return bool((np.abs(pixel - GREY) <= 2).all())
+
+
+def test_an_ellipse_leaves_the_corners_of_its_box(first_frame):
+    frame = first_frame(shape="ellipse", width=1, height=1)
+    assert is_red(frame[MIDDLE, MIDDLE])
+    assert is_red(frame[MIDDLE, 1])
+    assert is_grey(frame[2, 2])
+
+
+def test_a_circle_stays_round_on_a_wide_frame(first_frame):
+    frame = first_frame(
+        edge=2 * EDGE, frame_height=EDGE, shape="ellipse", width=1, height=1
+    )
+    red_columns = np.flatnonzero((np.abs(frame[MIDDLE] - RED) <= 2).all(axis=1))
+    assert len(red_columns) == pytest.approx(EDGE, abs=2)
+
+
+def test_a_line_leaves_the_middle_showing_the_video(first_frame):
+    frame = first_frame(shape="ellipse", width=0.8, height=0.8, fill=False, line=0.1)
+    assert is_grey(frame[MIDDLE, MIDDLE])
+    assert is_red(frame[MIDDLE, round(EDGE * 0.13)])
+
+
+def test_a_thin_ellipse_has_the_same_line_at_its_ends_and_its_sides(first_frame):
+    frame = first_frame(shape="ellipse", width=0.9, height=0.3, fill=False, line=0.08)
+    reds = (np.abs(frame - RED) <= 40).all(axis=2)
+    end = int(reds[MIDDLE, :MIDDLE].sum())
+    side = int(reds[:MIDDLE, MIDDLE].sum())
+    assert end == pytest.approx(side, abs=1)
+
+
+def test_an_ellipse_is_solid_where_its_centre_is_a_pixel_centre(first_frame):
+    centre = (MIDDLE + 0.5) / EDGE
+    frame = first_frame(shape="ellipse", x=centre, y=centre, width=0.5, height=0.3)
+    assert is_red(frame[MIDDLE, MIDDLE])
+
+
+def test_a_turn_moves_the_corners_of_a_box(first_frame):
+    reach = MIDDLE + round(EDGE * 0.3)
+    assert is_grey(first_frame(width=0.5, height=0.5)[MIDDLE, reach])
+    assert is_red(first_frame(width=0.5, height=0.5, rotation=45)[MIDDLE, reach])
+
+
+def test_round_corners_cut_the_corners_of_a_box(first_frame):
+    sharp = first_frame(width=1, height=1)
+    rounded = first_frame(width=1, height=1, corner=0.25)
+    assert is_red(sharp[1, 1]) and is_grey(rounded[1, 1])
+    assert is_red(rounded[1, MIDDLE])
+
+
+def test_an_anchor_on_the_left_grows_the_box_to_the_right(first_frame):
+    frame = first_frame(x=0.25, anchor="left", width=0.5, height=1)
+    assert is_grey(frame[MIDDLE, EDGE // 4 - 2])
+    assert is_red(frame[MIDDLE, EDGE // 4 + 2])
+    assert is_red(frame[MIDDLE, 3 * EDGE // 4 - 2])
+    assert is_grey(frame[MIDDLE, 3 * EDGE // 4 + 2])
+
+
+def test_a_sweep_draws_part_of_the_shape_clockwise_from_the_top(first_frame):
+    frame = first_frame(width=1, height=1, sweep=0.25)
+    assert is_red(frame[MIDDLE // 2, MIDDLE + MIDDLE // 2])
+    assert is_grey(frame[MIDDLE + MIDDLE // 2, MIDDLE + MIDDLE // 2])
+    assert is_grey(frame[MIDDLE // 2, MIDDLE // 2])
+
+
+def test_edges_are_smooth(first_frame):
+    frame = first_frame(shape="ellipse", width=0.7, height=0.7)
+    reds = frame[:, :, 0]
+    assert ((reds > GREY + 10) & (reds < 245)).any()
+
+
+def test_softness_widens_the_edge(first_frame):
+    def blended(**settings) -> int:
+        reds = first_frame(shape="ellipse", width=0.7, height=0.7, **settings)
+        return int(((reds[:, :, 0] > GREY + 5) & (reds[:, :, 0] < 250)).sum())
+
+    assert blended(softness=0.1) > 3 * blended()
+
+
+def test_opacity_mixes_the_colour_with_the_video(first_frame):
+    frame = first_frame(width=1, height=1, opacity=0.5)
+    assert frame[MIDDLE, MIDDLE] == pytest.approx(
+        [(255 + GREY) / 2, GREY / 2, GREY / 2], abs=2
+    )
+
+
+def test_no_size_draws_nothing(first_frame):
+    assert all(is_grey(p) for p in first_frame(width=0, height=0.5).reshape(-1, 3))
