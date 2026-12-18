@@ -40,3 +40,21 @@ def test_tiles_are_whole_cells(library):
     frames = opened(library, columns=2, rows=1, order="columns", stagger=0.9)
     mid = frames[WINDOW_FRAMES // 2]
     assert len(np.unique(mid[:, : EDGE // 2 - 1])) == 1
+
+
+def test_spiral_opens_the_centre_before_the_corners(library):
+    frames = opened(library, columns=3, rows=3, order="spiral", stagger=0.9)
+    mid = frames[WINDOW_FRAMES // 2]
+    assert mid[EDGE // 2, EDGE // 2] > mid[-2, -2]
+
+
+def test_from_opens_the_tile_at_the_point_first(library):
+    frames = opened(library, columns=3, rows=3, order="from", x=0.9, y=0.1, stagger=0.9)
+    mid = frames[WINDOW_FRAMES // 2]
+    assert mid[1, EDGE - 2] > mid[EDGE - 2, 1]
+
+
+def test_columns_and_rows_can_differ(library):
+    frames = opened(library, columns=3, rows=1, order="columns", stagger=0.9)
+    mid = frames[WINDOW_FRAMES // 2]
+    assert mid[1, 1] >= mid[1, EDGE // 2] >= mid[1, EDGE - 2]

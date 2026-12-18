@@ -34,3 +34,13 @@ def test_an_inset_moves_the_outer_lines_in():
 
 def test_opacity_blends_with_the_picture():
     assert 100 < frame(opacity=0.5)[EDGE // 2, EDGE // 3] < 160
+
+
+def test_a_thin_line_still_shows_on_a_small_frame():
+    assert frame(line=0.001, columns=3).max() > 200
+
+
+def test_columns_and_rows_can_differ():
+    lit = frame(columns=2, rows=5)
+    assert lit[EDGE // 2, EDGE // 2] > 200
+    assert lit[EDGE // 10, EDGE // 4] < 5

@@ -36,7 +36,7 @@ def tiles(
     stagger: Annotated[
         Fraction,
         Field(
-            description="How much of the window the tiles' starts are spread over. 1 is one tile at a time, 0 is every tile at once."
+            description="How much of the window the tiles' starts are spread over. 0 is every tile at once; towards 1 each tile opens faster and they open more in turn."
         ),
     ] = 0.8,
     x: Annotated[

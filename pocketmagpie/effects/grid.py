@@ -14,6 +14,7 @@ from pocketmagpie.effects.base import (
 )
 from pocketmagpie.keys import UNIT, expression
 
+MINIMUM_HALF_LINE = 0.5
 Count = Annotated[int, Field(ge=1, le=24)]
 
 
@@ -57,7 +58,7 @@ def grid(
     """Thin lines of a grid over the shot, which can draw themselves on."""
     left = top = inset * on.height
     across, down = on.width - 2 * left, on.height - 2 * top
-    half = line * on.height / 2
+    half = max(line * on.height / 2, MINIMUM_HALF_LINE)
     drawn = expression(draw, on.fps, UNIT, variable="T")
     a, b = f"(X-{left:.6f})", f"(Y-{top:.6f})"
     vertical = (
