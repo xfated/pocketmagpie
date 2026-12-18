@@ -256,11 +256,12 @@ def cuts_on_beats(cut: Revision, beats: Beats, fps: float) -> list[CutOnBeat]:
         return []
     ends = list(accumulate(clip.length for clip in cut.clips))[:-1]
     landed = [round(end * fps) / fps for end in ends]
+    on_frames = [round(beat * fps) / fps for beat in beats.times]
     return [
         CutOnBeat(
             at=round(end, 3),
             beat=beats.name(end),
-            off_by=round(min(beats.times, key=lambda beat: abs(beat - end)) - end, 3),
+            off_by=round(min(on_frames, key=lambda beat: abs(beat - end)) - end, 3),
         )
         for end in landed
     ]
