@@ -296,7 +296,7 @@ def _clean(clean: Decibels | None) -> list[str]:
 def _low_cut(below: float | None) -> list[str]:
     if below is None:
         return []
-    # One `highpass` falls by 12 dB an octave, which leaves too much wind.
+    # One `highpass` falls by only 12 dB an octave.
     return [f"highpass=f={below:g}"] * 2
 
 
