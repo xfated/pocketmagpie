@@ -4,9 +4,9 @@ import re
 import tempfile
 from itertools import pairwise
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, get_args
+from typing import Any, Literal, NamedTuple
 
-from pydantic import ConfigDict, Field, ValidationError, field_validator
+from pydantic import ConfigDict, Field, ValidationError
 
 from pocketmagpie import eyes
 from pocketmagpie.analyse import load_shots
@@ -31,11 +31,9 @@ from pocketmagpie.tools import run_tool
 PROMPT_VERSION = 2
 MAX_PARTS = 100
 MAX_AWKWARD = 5
-MAX_DEFECTS = 10
 MAX_TEXT_CHARACTERS = 600
 SUMMARY_CHARACTERS = 240
 CLIP_MAX_TOKENS = 600
-DRAFT_MAX_TOKENS = 700
 COPY_BITRATE_MBPS = 1
 COPY_TIMEOUT_BASE_SECONDS = 60
 COPY_TIMEOUT_SECONDS_PER_SECOND = 2
@@ -44,15 +42,11 @@ RETRY_TEMPERATURE = 0.3
 RETRY_PROMPT = " Your last reply was not valid JSON. Reply with only the JSON object."
 CODE_FENCE = re.compile(r"```(?:json)?")
 
-DefectKind = Literal[
-    "jolt",
-    "awkward_cut",
-    "unreadable_text",
-    "pacing_drop",
-    "black_or_frozen",
-    "other",
-]
-DEFECT_KINDS: tuple[DefectKind, ...] = get_args(DefectKind)
+HeldKind = Literal["black", "frozen"]
+HELD_SECONDS = 0.5
+# Camera noise keeps a still scene above this, so only a repeated picture falls under it.
+FROZEN_NOISE_DB = -60
+HELD_MARK = re.compile(r"lavfi\.(freezedetect\.freeze|black)_(start|end)=([\d.]+)")
 
 NEVER_PLACES = (
     "Describe only what can be seen and heard. Never name a place, city, country, "
@@ -68,13 +62,6 @@ CLIP_PROMPT = (
 "best_in": the second where the best part starts,
 "best_out": the second where the best part ends,
 "awkward": a list of at most 5 objects {{"at": second, "why": short reason}} for moments that would be awkward to cut on or show, such as a jolt, a blur or a person walking out.
-All times are in seconds from the start of this video, between 0 and {length:.1f}. """
-    + NEVER_PLACES
-)
-DRAFT_PROMPT = (
-    """You are watching {length:.1f} seconds of a finished reel. Answer with one JSON object and nothing else, with exactly these keys:
-"defects": a list of at most 10 objects {{"at": second, "kind": one of jolt, awkward_cut, unreadable_text, pacing_drop, black_or_frozen, other, "why": short reason}},
-"pacing": one sentence on how the pace feels.
 All times are in seconds from the start of this video, between 0 and {length:.1f}. """
     + NEVER_PLACES
 )
@@ -99,57 +86,39 @@ class ClipNotes(Reading):
     awkward: list[Awkward] = Field(default_factory=list)
 
 
-class Defect(Reading):
-    at: Seconds
-    kind: DefectKind
-    why: str
-
-    @field_validator("kind", mode="before")
-    @classmethod
-    def _known(cls, kind: object) -> object:
-        return kind if kind in DEFECT_KINDS else "other"
-
-
-class Checklist(Reading):
-    defects: list[Defect] = Field(default_factory=list)
-    pacing: str
-
-
 OMIT_NONE: Any = Field(default=None, exclude_if=lambda value: value is None)
 
 
-class Watched(State):
+class ClipResult(State):
+    clip: str
     start: Seconds
     end: Seconds
     watched: bool
     failed: str | None = OMIT_NONE
     dropped: int = 0
-
-
-class ClipResult(Watched):
-    clip: str
     notes: ClipNotes | None = OMIT_NONE
 
 
-class DraftResult(Watched):
+class Held(State):
+    at: Seconds
+    until: Seconds
+    kind: HeldKind
+
+
+class DraftResult(State):
     draft: Literal[True] = True
-    checklist: Checklist | None = OMIT_NONE
-
-
-Result = ClipResult | DraftResult
+    start: Seconds
+    end: Seconds
+    defects: list[Held]
 
 
 class Part(NamedTuple):
     key: str
     source: Path
-    clip: str | None
+    clip: str
     start: Seconds
     end: Seconds
     size: tuple[int, int]
-
-    @property
-    def draft(self) -> bool:
-        return self.clip is None
 
     @property
     def length(self) -> Seconds:
@@ -177,7 +146,7 @@ def _clip_parts(
     windows: list[tuple[Seconds, Seconds]],
     settings: WatchSettings,
 ) -> list[Part]:
-    assert file.video
+    assert file.video and file.clip
     size = fit(file.video.width, file.video.height, settings.long_edge)
     proxy = ready_proxy(folder, file)
     return [Part(file.id, proxy, file.clip, a, b, size) for a, b in windows]
@@ -221,17 +190,39 @@ def clip_parts(
     return _checked_parts(_clip_parts(folder, file, windows, settings))
 
 
-def draft_parts(folder: Folder, start: Seconds, end: Seconds | None) -> list[Part]:
-    settings = folder_settings(folder).watch
+def check_draft(folder: Folder, start: Seconds, end: Seconds | None) -> DraftResult:
     draft = newest_draft(folder)
     first, last = clamp_range(start, end, draft.length, "nothing to watch", "The draft")
-    size = fit(draft.size.width, draft.size.height, settings.long_edge)
-    return _checked_parts(
-        [
-            Part(draft.video.stem, draft.video, None, a, b, size)
-            for a, b in pieces(first, last, settings.max_seconds)
-        ]
+    filters = (
+        f"freezedetect=n={FROZEN_NOISE_DB}dB:d={HELD_SECONDS},"
+        f"blackdetect=d={HELD_SECONDS},metadata=print:file=-"
     )
+    found = run_tool(
+        *("ffmpeg", "-ss", f"{first:.3f}", "-t", f"{last - first:.3f}"),
+        *("-i", draft.video, "-vf", filters, "-an", "-f", "null"),
+        timeout=COPY_TIMEOUT_BASE_SECONDS
+        + COPY_TIMEOUT_SECONDS_PER_SECOND * (last - first),
+    )
+    held = _held(found.decode(), first, last)
+    return DraftResult(start=first, end=last, defects=held)
+
+
+def _held(printed: str, first: Seconds, last: Seconds) -> list[Held]:
+    began: dict[HeldKind, Seconds] = {}
+    spans = []
+    for mark, edge, time in HELD_MARK.findall(printed):
+        kind: HeldKind = "black" if mark == "black" else "frozen"
+        if edge == "start":
+            began[kind] = first + float(time)
+        elif kind in began:
+            spans.append((began.pop(kind), first + float(time), kind))
+    spans += [(at, last, kind) for kind, at in began.items()]
+    # blackdetect marks every black picture, however short.
+    return [
+        Held(at=round(at, 3), until=round(until, 3), kind=kind)
+        for at, until, kind in sorted(spans)
+        if until - at >= HELD_SECONDS - TIME_TOLERANCE
+    ]
 
 
 def _source(watcher: Watcher, settings: WatchSettings) -> str:
@@ -251,10 +242,6 @@ def _source(watcher: Watcher, settings: WatchSettings) -> str:
 def _cache_path(folder: Folder, part: Part, source: str) -> Path:
     name = f"{part.key}-{part.start:.3f}-{part.end:.3f}-{source}.json"
     return folder.state / "cache/watch" / name
-
-
-def _prompt(part: Part) -> str:
-    return (DRAFT_PROMPT if part.draft else CLIP_PROMPT).format(length=part.length)
 
 
 def _small_copy(
@@ -323,29 +310,10 @@ def _clean_notes(notes: ClipNotes, part: Part, cleaner: Cleaner) -> ClipNotes:
     )
 
 
-def _clean_checklist(found: Checklist, part: Part, cleaner: Cleaner) -> Checklist:
-    defects = []
-    for each in found.defects:
-        at = _inside(each.at, part)
-        why = cleaner.text(each.why)
-        if at is not None and why:
-            defects.append(Defect(at=at, kind=each.kind, why=why))
-    return Checklist(defects=defects[:MAX_DEFECTS], pacing=cleaner.text(found.pacing))
-
-
-def read_reply(text: str, part: Part) -> Result:
+def read_reply(text: str, part: Part) -> ClipResult:
     cleaner = Cleaner()
-    found = _json_object(text)
-    if part.clip is None:
-        checklist = _clean_checklist(Checklist.model_validate(found), part, cleaner)
-        return DraftResult(
-            start=part.start,
-            end=part.end,
-            watched=True,
-            checklist=checklist,
-            dropped=cleaner.dropped,
-        )
-    notes = _clean_notes(ClipNotes.model_validate(found), part, cleaner)
+    notes = ClipNotes.model_validate(_json_object(text))
+    notes = _clean_notes(notes, part, cleaner)
     return ClipResult(
         clip=part.clip,
         start=part.start,
@@ -363,15 +331,13 @@ def _failure(error: Exception) -> str:
     return "The model's reply was not JSON."
 
 
-def _failed(part: Part, reason: str) -> Result:
-    if part.clip is None:
-        return DraftResult(start=part.start, end=part.end, watched=True, failed=reason)
+def _failed(part: Part, reason: str) -> ClipResult:
     return ClipResult(
         clip=part.clip, start=part.start, end=part.end, watched=True, failed=reason
     )
 
 
-def _read(part: Part, text: str) -> Result | str:
+def _read(part: Part, text: str) -> ClipResult | str:
     try:
         return read_reply(text, part)
     except (ValueError, ValidationError) as error:
@@ -380,7 +346,7 @@ def _read(part: Part, text: str) -> Result | str:
 
 def _ask(
     parts: dict[Path, Part], jobs: dict[Path, Job], watcher: Watcher, scratch: Path
-) -> dict[Path, Result | str]:
+) -> dict[Path, ClipResult | str]:
     texts = watcher.watch(list(jobs.values()), scratch)
     return {
         path: _read(parts[path], text) for path, text in zip(jobs, texts, strict=True)
@@ -392,7 +358,7 @@ def _watch_new(
     todo: dict[Path, Part],
     watcher: Watcher,
     settings: WatchSettings,
-) -> dict[Path, Result]:
+) -> dict[Path, ClipResult]:
     watcher.check_ready()
     work = folder.state / "cache/watch"
     work.mkdir(parents=True, exist_ok=True)
@@ -402,8 +368,8 @@ def _watch_new(
             path: Job(
                 _small_copy(folder, part, settings, scratch, number),
                 settings.fps,
-                _prompt(part),
-                DRAFT_MAX_TOKENS if part.draft else CLIP_MAX_TOKENS,
+                CLIP_PROMPT.format(length=part.length),
+                CLIP_MAX_TOKENS,
             )
             for number, (path, part) in enumerate(todo.items())
         }
@@ -423,9 +389,7 @@ def _watch_new(
     }
 
 
-def _kept(part: Part, path: Path) -> Result:
-    if part.clip is None:
-        return DraftResult.load(path).model_copy(update={"watched": False})
+def _kept(part: Part, path: Path) -> ClipResult:
     return ClipResult.load(path).model_copy(
         update={"clip": part.clip, "watched": False}
     )
@@ -433,7 +397,7 @@ def _kept(part: Part, path: Path) -> Result:
 
 def watch_parts(
     folder: Folder, parts: list[Part], watcher: Watcher | None = None
-) -> list[Result]:
+) -> list[ClipResult]:
     watcher = watcher or eyes.chosen_watcher()
     settings = folder_settings(folder).watch
     source = _source(watcher, settings)
@@ -451,19 +415,22 @@ def watch_parts(
     ]
 
 
-def summary(result: Result) -> str:
-    what = result.clip if isinstance(result, ClipResult) else "draft"
-    line = f"{what}  {result.start:.2f}-{result.end:.2f} s  "
+def summary(result: ClipResult) -> str:
+    line = f"{result.clip}  {result.start:.2f}-{result.end:.2f} s  "
     if result.failed:
         return line + f"failed: {result.failed}"
-    if isinstance(result, ClipResult) and result.notes:
+    if result.notes:
         notes = result.notes
         best = "no best part"
         if notes.best_in is not None and notes.best_out is not None:
             best = f"best {notes.best_in:.2f}-{notes.best_out:.2f} s"
         line += f"{best}, {len(notes.awkward)} awkward: {notes.action_arc}"
-    if isinstance(result, DraftResult) and result.checklist:
-        line += f"{len(result.checklist.defects)} defects: {result.checklist.pacing}"
     if result.dropped:
         line += f" ({result.dropped} texts dropped)"
     return line[:SUMMARY_CHARACTERS]
+
+
+def draft_summary(result: DraftResult) -> str:
+    held = [f"{each.kind} {each.at:.2f}-{each.until:.2f} s" for each in result.defects]
+    found = ", ".join(held) or "no black or frozen pictures"
+    return f"draft  {result.start:.2f}-{result.end:.2f} s  {found}"

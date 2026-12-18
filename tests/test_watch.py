@@ -3,7 +3,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from helpers import build_two_shots, make_trip, pmag
+from helpers import build_two_shots, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
 from pocketmagpie import eyes, watch
@@ -33,21 +33,12 @@ def notes_reply(**more):
     return json.dumps(found | more)
 
 
-def checklist_reply(**more):
-    found = {"defects": [], "pacing": "Even."}
-    return json.dumps(found | more)
-
-
-def default_reply(job):
-    return checklist_reply() if "finished reel" in job.prompt else notes_reply()
-
-
 class Fake:
     name = "fake"
     version = "1"
     model = Path("/models/watch-test")
 
-    def __init__(self, reply=default_reply):
+    def __init__(self, reply=lambda job: notes_reply()):
         self.reply = reply
         self.checked = 0
         self.batches = []
@@ -111,10 +102,6 @@ def watch_clip(folder, clip, start, end, watcher=None):
     return watch.watch_parts(
         folder, watch.clip_parts(folder, clip, start, end), watcher
     )
-
-
-def watch_draft(folder, start, end, watcher=None):
-    return watch.watch_parts(folder, watch.draft_parts(folder, start, end), watcher)
 
 
 def watch_top(folder, top, watcher=None):
@@ -328,55 +315,61 @@ def test_another_model_or_prompt_watches_the_part_again(folder, monkeypatch):
 
 
 def test_the_prompt_asks_for_json_and_never_for_places():
-    for prompt in (watch.CLIP_PROMPT, watch.DRAFT_PROMPT):
-        text = prompt.format(length=4)
-        assert "JSON" in text
-        for word in (
-            "Never name a place",
-            "city",
-            "country",
-            "landmark",
-            "written text",
-        ):
-            assert word in text
+    text = watch.CLIP_PROMPT.format(length=4)
+    assert "JSON" in text
+    for word in (
+        "Never name a place",
+        "city",
+        "country",
+        "landmark",
+        "written text",
+    ):
+        assert word in text
     assert "best_in" in watch.CLIP_PROMPT
-    assert "pacing" in watch.DRAFT_PROMPT
 
 
-def test_the_draft_is_watched_in_reel_seconds_in_pieces(folder, monkeypatch):
+def test_the_draft_check_finds_a_frozen_and_a_black_stretch_and_uses_no_model(
+    folder, monkeypatch
+):
     build_two_shots(folder, monkeypatch)
-    pmag("set-folder", "watch.max_seconds=1")
-    defect = {"at": 0.25, "kind": "jolt", "why": "Shake."}
-    odd = {"at": 0.5, "kind": "wobble", "why": "Odd."}
-    late = {"at": 5, "kind": "jolt", "why": "Too late."}
-
-    def reply(job):
-        return checklist_reply(defects=[defect, odd, late], pacing="Slow start.")
-
-    found = watch_draft(folder, 0, None, Fake(reply))
-    assert [(each.start, each.end, each.draft) for each in found] == [
-        (0, 0.55, True),
-        (0.55, 1.1, True),
-    ]
-    first, second = found
-    assert not hasattr(first, "clip")
-    assert [(d.at, d.kind) for d in first.checklist.defects] == [
-        (0.25, "jolt"),
-        (0.5, "other"),
-    ]
-    assert [d.at for d in second.checklist.defects] == [0.8, 1.05]
-    assert first.checklist.pacing == "Slow start."
+    draft = newest_draft(folder)
+    moving = "testsrc=size=64x64:rate=10:duration=1"
+    graph = (
+        f"{moving}[a];{moving},tpad=stop_mode=clone:stop_duration=1[b];"
+        "color=black:size=64x64:rate=10:duration=1[c];"
+        f"{moving}[d];[a][b][c][d]concat=n=4"
+    )
+    ffmpeg("-y", "-f", "lavfi", "-i", graph, "-pix_fmt", "yuv420p", draft.video)
+    monkeypatch.setattr(watch, "newest_draft", lambda _: draft._replace(length=5))
+    monkeypatch.setattr(eyes, "chosen_watcher", lambda: pytest.fail("used a model"))
+    [part] = pmag("watch", "--draft")["parts"]
+    assert part["draft"] is True
+    held = [(each["kind"], each["at"], each["until"]) for each in part["defects"]]
+    assert held == [("frozen", 1.9, 3.0), ("black", 3.0, 4.0), ("frozen", 3.0, 4.0)]
+    [later] = pmag("watch", "--draft", "--start", 3)["parts"]
+    assert later["defects"][0]["at"] == 3
+    plain = CliRunner().invoke(app, ["watch", "--draft", "--end", "1"])
+    assert plain.stdout.strip() == "draft  0.00-1.00 s  no black or frozen pictures"
 
 
-def test_only_ten_defects_and_five_awkward_moments_are_kept(folder):
+def test_black_shorter_than_half_a_second_is_not_a_defect_and_an_open_one_runs_to_the_end():
+    printed = "lavfi.black_start=1\nlavfi.black_end=1.125\nlavfi.black_start=1.5\nlavfi.black_end=2\nlavfi.freezedetect.freeze_start=2\n"
+    assert [
+        (each.kind, each.at, each.until) for each in watch._held(printed, 10, 14)
+    ] == [("frozen", 12, 14)]
+
+
+def test_the_cli_refuses_a_clip_with_the_draft_and_times_without_either(folder):
+    for arguments in (["c001", "--draft"], ["c001", "--top", "2"], ["--start", "1"]):
+        assert CliRunner().invoke(app, ["watch", *arguments]).exit_code != 0
+
+
+def test_only_five_awkward_moments_are_kept(folder):
     many = [{"at": 0.1, "why": "x"}] * 9
     [found] = watch_clip(
         folder, "c001", 0, 1, Fake(lambda job: notes_reply(awkward=many))
     )
     assert len(found.notes.awkward) == 5
-    part = watch.Part("k", Path("/x"), None, 0, 1, (2, 2))
-    text = checklist_reply(defects=[{"at": 0.1, "kind": "jolt", "why": "x"}] * 12)
-    assert len(watch.read_reply(text, part).checklist.defects) == 10
 
 
 def test_a_reply_without_a_needed_field_says_which(folder):
@@ -423,19 +416,6 @@ def test_cli_prints_parts_as_json_and_as_one_line_each(folder, monkeypatch):
     assert [each["clip"] for each in top["parts"]] == ["c001", "c002"]
 
 
-def test_cli_watches_the_draft_and_refuses_a_clip_with_it(folder, monkeypatch):
-    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Fake())
-    Config(active_folder=folder.root, watcher="fake").save(config_path())
-    build_two_shots(folder, monkeypatch)
-    [part] = pmag("watch", "--draft")["parts"]
-    assert part["draft"] is True
-    assert "clip" not in part
-    assert part["checklist"] == {"defects": [], "pacing": "Even."}
-    for arguments in (["watch", "c001", "--draft"], ["watch", "c001", "--top", "2"]):
-        assert CliRunner().invoke(app, arguments).exit_code != 0
-    assert CliRunner().invoke(app, ["watch", "--start", "1"]).exit_code != 0
-
-
 def test_failed_parts_show_the_reason_in_both_forms(folder, monkeypatch):
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Fake(lambda job: "?"))
     Config(active_folder=folder.root, watcher="fake").save(config_path())
@@ -475,54 +455,9 @@ def test_a_reply_that_has_no_json_object_is_refused(text):
         watch.read_reply(text, part())
 
 
-def test_a_failed_draft_part_says_it_is_the_draft_and_a_failed_clip_part_names_the_clip(
-    folder, monkeypatch
-):
-    build_two_shots(folder, monkeypatch)
-    [draft] = watch_draft(folder, 0, None, Fake(lambda job: "no"))
-    assert (draft.draft, draft.watched) == (True, True)
-    assert draft.failed
+def test_a_failed_clip_part_names_the_clip(folder):
     [clip] = watch_clip(folder, "c001", 0, 1, Fake(lambda job: "no"))
     assert (clip.clip, clip.watched, clip.failed is None) == ("c001", True, False)
-    assert json.loads(draft.model_dump_json()).keys() == {
-        "draft",
-        "start",
-        "end",
-        "watched",
-        "failed",
-        "dropped",
-    }
-
-
-def test_the_draft_checklist_keeps_the_dropped_count(folder, monkeypatch):
-    build_two_shots(folder, monkeypatch)
-    why = "Near 51.5074, -0.1278."
-    reply = checklist_reply(defects=[{"at": 0.1, "kind": "jolt", "why": why}])
-    [first] = watch_draft(folder, 0, None, Fake(lambda job: reply))
-    assert (first.dropped, first.watched) == (1, True)
-    assert first.checklist.defects == []
-
-
-def test_the_draft_is_the_current_draft_at_the_size_of_the_draft(folder, monkeypatch):
-    build_two_shots(folder, monkeypatch)
-    pmag("set-folder", "watch.long_edge=1920")
-    fake = Fake()
-    watch_draft(folder, 0, None, fake)
-    size = newest_draft(folder).size
-    [[(_, stream, _)]] = fake.batches
-    assert (stream["width"], stream["height"]) == (size.width, size.height)
-    [found, *_] = watch.draft_parts(folder, 0, None)
-    assert found.source.parent == folder.state / "renders"
-    assert found.source.name.endswith(".mp4") and "-draft-" in found.source.name
-    assert found.key == found.source.stem
-    assert any(
-        path.name.startswith(found.key)
-        for path in (folder.state / "cache/watch").glob("*.json")
-    )
-    with pytest.raises(UserError, match="nothing to watch from 9 to 1.1 s. The draft"):
-        watch.draft_parts(folder, 9, None)
-    [only] = watch.draft_parts(folder, 0.5, 0.9)
-    assert (only.start, only.end) == (0.5, 0.9)
 
 
 def test_the_small_copy_gets_a_keyframe_each_second_and_time_to_be_cut(
@@ -548,16 +483,12 @@ def test_the_small_copy_gets_a_keyframe_each_second_and_time_to_be_cut(
     assert options["folder"] == folder.state
 
 
-def test_a_clip_part_and_a_draft_part_ask_for_their_own_answers(folder, monkeypatch):
-    build_two_shots(folder, monkeypatch)
+def test_a_part_asks_for_the_clip_notes(folder):
     fake = Fake()
     watch_clip(folder, "c001", 0, 1, fake)
-    watch_draft(folder, 0, 0.6, fake)
-    [[(clip, _, _)], [(draft, _, _)]] = fake.batches
-    assert clip.max_tokens == watch.CLIP_MAX_TOKENS
-    assert draft.max_tokens == watch.DRAFT_MAX_TOKENS
-    assert clip.prompt == watch.CLIP_PROMPT.format(length=1)
-    assert draft.prompt == watch.DRAFT_PROMPT.format(length=0.6)
+    [[(job, _, _)]] = fake.batches
+    assert job.max_tokens == watch.CLIP_MAX_TOKENS
+    assert job.prompt == watch.CLIP_PROMPT.format(length=1)
 
 
 def test_the_cache_name_has_the_part_and_twelve_characters_of_what_it_depends_on(
@@ -600,13 +531,6 @@ def test_a_line_says_what_was_watched_in_the_part():
     assert watch.summary(dropped) == (
         "c001  0.00-3.00 s  no best part, 1 awkward: Walks. (2 texts dropped)"
     )
-    checklist = watch.Checklist(
-        defects=[watch.Defect(at=1, kind="jolt", why="x")], pacing="Even."
-    )
-    draft = watch.DraftResult(start=0, end=3, watched=True, checklist=checklist)
-    assert watch.summary(draft) == "draft  0.00-3.00 s  1 defects: Even."
-    broken = watch.DraftResult(start=0, end=3, watched=True, failed="no")
-    assert watch.summary(broken) == "draft  0.00-3.00 s  failed: no"
     long = result.model_copy(
         update={"notes": notes.model_copy(update={"action_arc": "w" * 500})}
     )
@@ -638,14 +562,3 @@ def test_json_in_a_code_block_or_after_words_is_read_up_to_its_closing_brace():
         assert watch.read_reply(text, part()).notes.camera == "static"
     with pytest.raises(ValueError):
         watch.read_reply(notes_reply() + " and {more}", part())
-
-
-def test_a_watched_draft_part_comes_back_from_the_cache_as_not_watched(
-    folder, monkeypatch
-):
-    build_two_shots(folder, monkeypatch)
-    first = watch_draft(folder, 0, 0.5, Fake())
-    again = watch_draft(folder, 0, 0.5, Fake(lambda job: pytest.fail("watched again")))
-    assert [each.watched for each in first + again] == [True, False]
-    assert again[0].checklist == first[0].checklist
-    assert again[0].draft is True
