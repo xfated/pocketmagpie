@@ -385,21 +385,21 @@ def active(as_json: Json = False) -> None:
 
 
 def _print_opened(folder: Folder, as_json: bool) -> None:
-    next_command = _next_command(folder)
+    step = _next_step(folder)
     if as_json:
-        _print_json({"active_folder": str(folder.root), "next": next_command})
+        _print_json({"active_folder": str(folder.root)} | step)
         return
     say(f"Opened {tilde(folder.root)}")
-    if next_command:
-        say(f"Next: {next_command}")
+    if step:
+        say(f"Next: {step['next']}" if step["next"] else "Everything is up to date.")
     say("To edit with Claude: pmag chat. To see every step: pmag status.")
 
 
-def _next_command(folder: Folder) -> str | None:
+def _next_step(folder: Folder) -> dict[str, str | None]:
     try:
-        return pipeline.status(folder).next
+        return {"next": pipeline.status(folder).next}
     except (UserError, OSError):
-        return None
+        return {}
 
 
 def _print_folder(root: Path, as_json: bool) -> None:

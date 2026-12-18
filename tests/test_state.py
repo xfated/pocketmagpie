@@ -76,6 +76,7 @@ def test_open_still_opens_a_folder_whose_status_is_broken(pmag, folder):
     result = pmag("open", folder.root)
     assert result.exit_code == 0
     assert "Next:" not in result.stdout
+    assert "next" not in json.loads(pmag("open", folder.root, "--json").stdout)
 
 
 def test_a_linked_state_folder_is_refused(folder, tmp_path):
