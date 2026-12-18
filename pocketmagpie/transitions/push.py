@@ -4,10 +4,11 @@ from typing import Annotated
 from pydantic import Field
 
 from pocketmagpie.effects.base import Colour, Fraction
+from pocketmagpie.layers.radial import smeared
 from pocketmagpie.transitions.base import Window, cut_frame, transition
 from pocketmagpie.transitions.cut import first_then_next
 
-SAMPLES = 7
+PUSH_SAMPLES = 7
 
 
 @transition(examples=[{}, {"angle": 90, "blur": 1, "travel": 0.5, "fill": "#202020"}])
@@ -60,16 +61,11 @@ def _moving(
 ) -> str:
     along = f"min(n/{max(frames - 1, 1)},1)"
     moved = f"pow({'(1-' + along + ')' if arriving else along},2)"
-    padded = (
-        f",pad=w=3*iw:h=3*ih:x=iw:y=ih:color={fill.replace('#', '0x')}"
-        f",split={SAMPLES}" + "".join(f"[{label}{number}]" for number in range(SAMPLES))
-    )
-    drawn = ";".join(
-        f"[{label}{number}]{_cropped(on, reach, moved, sign, blur, number)}[{label}{number}c]"
-        for number in range(SAMPLES)
-    )
-    joined = "".join(f"[{label}{number}c]" for number in range(SAMPLES))
-    return f"{padded};{drawn};{joined}mix=inputs={SAMPLES}"
+    pad = f"pad=w=3*iw:h=3*ih:x=iw:y=ih:color={fill.replace('#', '0x')}"
+    crops = [
+        _cropped(on, reach, moved, sign, blur, number) for number in range(PUSH_SAMPLES)
+    ]
+    return smeared(label, crops, prefix=f",{pad}")
 
 
 def _cropped(
@@ -80,7 +76,7 @@ def _cropped(
     blur: float,
     number: int,
 ) -> str:
-    around = number / (SAMPLES - 1) - 0.5
+    around = number / (PUSH_SAMPLES - 1) - 0.5
     factor = f"{sign * (1 + blur * around):.6f}"
     x = f"{on.width}-({reach[0]:.6f})*{moved}*{factor}"
     y = f"{on.height}-({reach[1]:.6f})*{moved}*{factor}"

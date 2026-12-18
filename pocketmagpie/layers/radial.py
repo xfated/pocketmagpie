@@ -1,6 +1,19 @@
 SAMPLES = 5
 
 
+def smeared(label: str, samples: list[str], prefix: str = "") -> str:
+    names = [f"{label}_s{number}" for number in range(len(samples))]
+    copies = "".join(f"[{name}]" for name in names)
+    drawn = ";".join(
+        f"[{name}]{sample}[{name}z]"
+        for name, sample in zip(names, samples, strict=True)
+    )
+    joined = "".join(f"[{name}z]" for name in names)
+    return (
+        f"{prefix},split={len(names)}{copies};{drawn};{joined}mix=inputs={len(names)}"
+    )
+
+
 def radial_zoom(
     *,
     label: str,
@@ -11,15 +24,13 @@ def radial_zoom(
     y: float,
     spread: float,
 ) -> str:
-    """Filters to follow a filter in a chain: the frame zoomed about a point by `zoom` (an ffmpeg expression, 1 or more), blurred outwards by averaging zooms around it."""
-    names = [f"{label}{number}" for number in range(SAMPLES)]
-    copies = "".join(f"[{name}]" for name in names)
-    drawn = ";".join(
-        f"[{name}]{_scaled(zoom, number, spread, width, height, x, y)}[{name}z]"
-        for number, name in enumerate(names)
+    return smeared(
+        label,
+        [
+            _scaled(zoom, number, spread, width, height, x, y)
+            for number in range(SAMPLES)
+        ],
     )
-    joined = "".join(f"[{name}z]" for name in names)
-    return f",split={SAMPLES}{copies};{drawn};{joined}mix=inputs={SAMPLES}"
 
 
 def _scaled(

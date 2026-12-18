@@ -967,7 +967,7 @@ Zooms into a point with radial blur, and the next shot comes out of the same poi
 
 - `x`: {"default": 0.5, "description": "The point zoomed into, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "The point zoomed into, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `depth`: {"default": 3, "description": "How many times larger the shots get at the cut.", "maximum": 20, "minimum": 1.1, "title": "Depth", "type": "number"}
+- `depth`: {"default": 3, "description": "How many times larger the shots get at the cut.", "maximum": 8, "minimum": 1.1, "title": "Depth", "type": "number"}
 - `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
 
 Examples:

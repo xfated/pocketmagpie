@@ -20,7 +20,7 @@ def zoom(
     depth: Annotated[
         float,
         Field(
-            ge=1.1, le=20, description="How many times larger the shots get at the cut."
+            ge=1.1, le=8, description="How many times larger the shots get at the cut."
         ),
     ] = 3,
     blur: Annotated[
