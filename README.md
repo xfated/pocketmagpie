@@ -118,10 +118,10 @@ pmag make-reel --song ~/Music/song.mp3 --vibe upbeat --length 30 --formats reels
 ```
 
 `pmag open` says which folder it works on, how many videos the last scan found, and what
-to run next. `pmag active` shows that folder again with the settings in use. Every command that works on
-the folder starts with a `Folder:` line, so you can check each time that it works on the right
-one. The ones that don't need a folder (`taste`, `sounds`, `pictures`, `luts`, `fonts`,
-`tool-requests`, `docs`) have no such line.
+to run next. `pmag active` shows that folder again with the settings in use. Most commands that work on
+the folder start with a `Folder:` line, so you can check each time that it works on the right
+one. Commands that don't depend on a folder, such as `taste`, `sounds`, `effects` or `docs`, have
+no such line.
 
 `make-reel` runs every step for you: it makes small playable copies of your clips, finds
 their best moments, studies the song, cuts the reel and renders a draft of each format.
