@@ -5,6 +5,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from pocketmagpie import presets
 
@@ -92,6 +93,13 @@ def session_home(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def own_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+
+
+@pytest.fixture
+def pmag():
+    from pocketmagpie.cli import app
+
+    return lambda *args: CliRunner().invoke(app, [*map(str, args)])
 
 
 @pytest.fixture

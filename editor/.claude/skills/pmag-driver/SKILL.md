@@ -13,7 +13,9 @@ Every command is in [commands.md](commands.md). Read only the part you need.
    one such as `haiku` or `sonnet` for the first pass, with this model checking only the
    shortlist. The answer is for this session only. Don't save it.
 2. The app opens beside this chat. `pmag active` shows the folder and the settings in use, and every
-   plain command starts with a `Folder:` line (`--json` has none): check the folder each time.
+   plain command that works on the folder starts with a `Folder:` line (`--json` has none, and
+   neither do `taste`, `sounds`, `pictures`, `luts`, `fonts`, `tool-requests` or `docs`): check
+   the folder each time.
    If `pmag active` says no folder is open, ask the user to choose one in the app, or to run
    `pmag open <path>` in their own terminal. You can't.
 3. `pmag status --json` gives each step, `next`, approvals that wait and

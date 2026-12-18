@@ -263,3 +263,10 @@ def test_pitch_ids_are_logged_and_free_text_is_not(folder):
 )
 def test_ordinary_text_with_letters_and_numbers_is_not_taken_for_a_place(text):
     assert checked_text(text, 100, "A note") == text
+
+
+def test_missing_says_every_clip_has_a_note_only_when_it_is_so(folder):
+    for clip in ("c001", "c002", "c003"):
+        pmag("notes", "set", clip, "Waves.")
+    assert "Every clip has a note." in pmag("notes", "--missing").stdout
+    assert listed("--missing") == []

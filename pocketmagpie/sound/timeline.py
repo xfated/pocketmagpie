@@ -17,9 +17,9 @@ from pocketmagpie.state import (
     Seconds,
     State,
     UserError,
+    clip_fix,
     config,
     fingerprint,
-    which_clip,
 )
 from pocketmagpie.tools import run_tool
 
@@ -329,7 +329,7 @@ def sound_timeline(
 ) -> Timeline:
     files = {file.clip: file for file in library(folder).files if file.clip}
     if clip not in files:
-        raise UserError(f"{clip} isn't a clip. Fix: {which_clip(files)}")
+        raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(files)}")
     file = files[clip]
     if not file.video:
         raise UserError(f"{clip} is a photo. Fix: pick a video clip")

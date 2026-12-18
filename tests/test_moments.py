@@ -217,3 +217,13 @@ def test_a_known_word_given_as_a_tag_is_not_logged_as_one(folder):
     assert add("c001", 1, 2, "list", "Sea.").exit_code == 0
     logged = [a.command for a in activities(folder) if a.command.startswith("moments")]
     assert logged == ["moments add c001 --start <text> --end --tags --json --"]
+
+
+def test_a_filter_without_a_match_is_not_an_empty_list(folder):
+    assert "No moments yet. Fix: pmag moments add" in pmag("moments").stdout
+    assert add("c001", 1, 2, "cake", "Cake").exit_code == 0
+    for flag, value in (("--tag", "x"), ("--clip", "c002"), ("--person", "Jun")):
+        result = pmag("moments", "list", flag, value)
+        assert "No moment matches those filters. Fix: pmag moments" in result.stdout
+        assert "yet" not in result.stdout
+        assert listed(flag, value) == []

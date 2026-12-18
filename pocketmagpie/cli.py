@@ -10,7 +10,7 @@ from contextvars import ContextVar
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, NoReturn
 
 import typer
 from typer.core import TyperGroup
@@ -269,16 +269,26 @@ def _misuse(
     return Misuse(message, message)
 
 
-announced: ContextVar[bool] = ContextVar("announced", default=False)
-printing_json: ContextVar[bool] = ContextVar("printing_json", default=False)
+_announced: ContextVar[bool] = ContextVar("announced", default=False)
+_printing_json: ContextVar[bool] = ContextVar("printing_json", default=False)
 
 
-def active_folder(announce: bool = True) -> Folder:
+def announced_folder(announce: bool = True) -> Folder:
     folder = chosen_folder()
-    if announce and not announced.get() and not printing_json.get():
+    if announce and not _announced.get() and not _printing_json.get():
         say(f"Folder: {tilde(folder.root)}")
-        announced.set(True)
+        _announced.set(True)
     return folder
+
+
+def _asks_for_help(error: typer.TyperException) -> bool:
+    # Typer bundles Click on newer versions, so the class can't be imported on every one.
+    return type(error).__name__ == "NoArgsIsHelpError"
+
+
+def _fail(message: object, code: int) -> NoReturn:
+    say(message, err=True)
+    raise typer.Exit(code) from None
 
 
 class Commands(TyperGroup):
@@ -289,26 +299,34 @@ class Commands(TyperGroup):
         try:
             return super().parse_args(ctx, args)
         except typer.TyperException as error:
-            shown = _misuse(ctx.obj, self.list_commands(ctx), error).shown
-            say(shown, err=True)
-            raise typer.Exit(1) from None
+            if _asks_for_help(error):
+                raise
+            _fail(_misuse(ctx.obj, self.list_commands(ctx), error).shown, 1)
 
     def invoke(self, ctx: Any) -> Any:
         if "--help" in takewhile(lambda arg: arg != "--", ctx.obj):
             return super().invoke(ctx)
-        announced.set(False)
-        printing_json.set("--json" in takewhile(lambda arg: arg != "--", ctx.obj))
+        _announced.set(False)
+        _printing_json.set("--json" in takewhile(lambda arg: arg != "--", ctx.obj))
+        asked_for_help: typer.TyperException | None = None
         try:
             with recorded(_logged(ctx.obj, ctx.command.list_commands(ctx))):
                 try:
                     return super().invoke(ctx)
                 except typer.TyperException as error:
-                    raise _misuse(
-                        ctx.obj, ctx.command.list_commands(ctx), error
-                    ) from error
-        except (UserError, OSError) as error:
-            say(getattr(error, "shown", error), err=True)
-            raise typer.Exit(getattr(error, "code", 1)) from None
+                    if not _asks_for_help(error):
+                        raise _misuse(
+                            ctx.obj, ctx.command.list_commands(ctx), error
+                        ) from error
+                    asked_for_help = error
+        except Misuse as error:
+            _fail(error.shown, error.code)
+        except UserError as error:
+            _fail(error, error.code)
+        except OSError as error:
+            _fail(error, 1)
+        if asked_for_help:
+            raise asked_for_help
 
 
 class ListByDefault(TyperGroup):
@@ -425,7 +443,7 @@ def _print_json(result: dict[str, Any]) -> None:
 def _print_steps_to_run(
     names: list[str], as_json: bool, first_changed: str | None = None
 ) -> None:
-    found = pipeline.status(active_folder())
+    found = pipeline.status(announced_folder())
     every = found.steps | found.project
     steps = {name: every[name] for name in names if name in every}
     for name in names:
@@ -441,24 +459,31 @@ def _print_steps_to_run(
     _print_steps(waiting, "  ")
 
 
+_THEN_AFTER_OPEN = ["pmag app", "pmag chat"]
+
+
 @app.command("open")
 def open_(path: Path, as_json: Json = False) -> None:
     """Choose the folder of videos to work on, and say what to run next. Only a person can do this."""
     before = config().active_folder
     folder = open_folder(path)
-    opened = {
-        "active_folder": str(folder.root),
-        "already_active": before == folder.root,
-        "videos": scanned_videos(folder),
-    }
+    already_active = before == folder.root
+    videos = scanned_videos(folder)
     step = _next_step(folder)
     if as_json:
-        _print_json(opened | step | {"then": THEN_AFTER_OPEN})
+        _print_json(
+            {
+                "active_folder": str(folder.root),
+                "already_active": already_active,
+                "videos": videos,
+            }
+            | step
+            | {"then": _THEN_AFTER_OPEN}
+        )
         return
     say(
-        f"{'Already working on' if opened['already_active'] else 'Now working on'} {tilde(folder.root)}."
+        f"{'Already working on' if already_active else 'Now working on'} {tilde(folder.root)}."
     )
-    videos = opened["videos"]
     if videos is None:
         say("Not scanned yet.")
     else:
@@ -469,9 +494,6 @@ def open_(path: Path, as_json: Json = False) -> None:
         "To watch and choose: pmag app. To edit with Claude: pmag chat. "
         "To see every step: pmag status."
     )
-
-
-THEN_AFTER_OPEN = ["pmag app", "pmag chat"]
 
 
 def _next_step(folder: Folder) -> dict[str, str | None]:
@@ -494,15 +516,15 @@ def _setup(root: Path) -> dict[str, Any]:
 
 
 def _setup_line(label: str, value: Any, default: Any = None) -> str:
-    if value == default:
-        return f"{label}: {default} (default)" if default else f"{label}: default"
-    return f"{label}: {value}"
+    if value != default:
+        return f"{label}: {value}"
+    return f"{label}: {value} (default)" if value else f"{label}: default"
 
 
 @app.command()
 def active(as_json: Json = False) -> None:
     """Show the folder you are working on, and the settings in use."""
-    setup = _setup(active_folder().root)
+    setup = _setup(announced_folder().root)
     if as_json:
         _print_json(setup)
         return
@@ -522,7 +544,7 @@ def active(as_json: Json = False) -> None:
 @app.command()
 def status(as_json: Json = False) -> None:
     """Show the state of each step, and the next command to run."""
-    result = pipeline.status(active_folder())
+    result = pipeline.status(announced_folder())
     if as_json:
         _print_json(result.model_dump(mode="json"))
         return
@@ -558,7 +580,7 @@ def _print_steps(steps: dict[str, StepStatus], indent: str) -> None:
 @app.command()
 def why(step: str, as_json: Json = False) -> None:
     """Explain the status of a step: what changed, when and by whom."""
-    found = pipeline.why(active_folder(), step)
+    found = pipeline.why(announced_folder(), step)
     if as_json:
         _print_json(found.model_dump(mode="json"))
         return
@@ -579,7 +601,7 @@ def scan(dry_run: DryRun = False, as_json: Json = False) -> None:
     """Index the files in the folder, and find the ones that moved."""
     if dry_run:
         return _print_steps_to_run(["scan"], as_json)
-    result = scan_files(active_folder())
+    result = scan_files(announced_folder())
     if as_json:
         _print_json(result.model_dump())
         return
@@ -598,7 +620,7 @@ def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
     """Make a small copy of each clip, which the other steps work with."""
     if dry_run:
         return _print_steps_to_run(["proxies"], as_json)
-    result = make_proxies(active_folder())
+    result = make_proxies(announced_folder())
     if as_json:
         _print_json(
             {"ready": result.ready, "made": result.made, "warnings": result.warnings}
@@ -612,7 +634,7 @@ def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
 @app.command()
 def analyse(dry_run: DryRun = False, as_json: Json = False) -> None:
     """Find the best moments of each clip."""
-    folder = active_folder()
+    folder = announced_folder()
     if dry_run:
         return _print_steps_to_run(["analyse"], as_json)
     found = find_shots(folder)
@@ -626,7 +648,7 @@ def shots(
     as_json: Json = False,
 ) -> None:
     """List the best moments that were found."""
-    folder = active_folder()
+    folder = announced_folder()
     _print_shots(load_shots(folder).shots[:top], as_json)
 
 
@@ -659,7 +681,7 @@ def song(
     as_json: Json = False,
 ) -> None:
     """Copy a song into the project, and find its beats and bars. Claude can use only a file inside the open folder."""
-    folder = active_folder()
+    folder = announced_folder()
     if dry_run:
         given = "song" if file or downbeat_offset is not None else None
         return _print_steps_to_run(["song"], as_json, given)
@@ -691,7 +713,7 @@ def set_(
     as_json: Json = False,
 ) -> None:
     """Change settings. If there is a cut, a new revision follows them."""
-    folder = active_folder()
+    folder = announced_folder()
     if changes:
         wanted = parse_changes(changes)
         found, cut = pipeline.set_settings(
@@ -730,7 +752,7 @@ def set_folder(
 ) -> None:
     """Change the settings of the folder: camera colours, presets, how scenes and camera
     moves are found, and what the video model watches."""
-    folder = active_folder()
+    folder = announced_folder()
     found = change_folder(
         folder, parse_changes(changes or []), save=bool(changes) and not dry_run
     )
@@ -744,7 +766,7 @@ def set_folder(
 
 def _print_changed(changes: list[str] | None, dry_run: bool) -> None:
     if changes:
-        say(f"{'Would change' if dry_run else 'Changed'} {' '.join(changes)}.")
+        say(f"{'Would change' if dry_run else 'Changed'} {shlex.join(changes)}.")
 
 
 def _print_settings(settings: dict[str, Any], place: str = "") -> None:
@@ -758,7 +780,7 @@ def _print_settings(settings: dict[str, Any], place: str = "") -> None:
 @app.command("save-vibe")
 def save_vibe_(name: str, as_json: Json = False) -> None:
     """Keep the pacing, weights, look and fade of the project as a vibe for every folder."""
-    folder = active_folder()
+    folder = announced_folder()
     save_vibe(name, project_settings(folder).model_dump())
     if as_json:
         _print_json({"vibes": list(vibes())})
@@ -794,7 +816,7 @@ def assemble(
     as_json: Json = False,
 ) -> None:
     """Cut the reel: choose a shot for each part of the song."""
-    folder = active_folder()
+    folder = announced_folder()
     if dry_run:
         return _print_steps_to_run(["assemble"], as_json)
     cut = cut_reel(folder, alternatives=alternatives)
@@ -834,7 +856,7 @@ def captions(
     once. The text is kept in the project, and is out of date when a clip, its times or
     its speed change.
     """
-    folder = active_folder()
+    folder = announced_folder()
     if dry_run:
         needed = speech.pending(folder, language)
         if as_json:
@@ -912,7 +934,7 @@ def build(
     refused. Without `insets` the ones there are stay, `[]` removes them, and the printed
     edit shows each inset's `out` in its clip.
     """
-    folder = active_folder(announce=edit_ is not None)
+    folder = announced_folder(announce=edit_ is not None)
     if edit_ is None:
         # Never cut short: building from half a list would lose shots.
         say(json.dumps(edit.show(folder)))
@@ -1141,7 +1163,7 @@ def docs(
 
 
 def _edited(as_json: bool, edit: Callable[..., Revision], *args: Any, did: str) -> None:
-    folder = active_folder()
+    folder = announced_folder()
     cut = edit(folder, *args)
     length = round(sum(clip.length for clip in cut.clips), 3)
     head = {"alternative": cut.alternative, "revision": cut.revision}
@@ -1217,7 +1239,7 @@ def edit_hero(
 ) -> None:
     """Show this shot at a strong moment of the song."""
     if dry_run:
-        folder = active_folder()
+        folder = announced_folder()
         [(name, heroes)] = edit.with_hero(folder, shot, at).items()
         return set_([f"{name}={','.join(heroes)}"], dry_run, as_json)
     _edited(as_json, edit.hero, shot, at, did=f"Made {shot} a hero shot.")
@@ -1318,7 +1340,7 @@ def edit_grade(
         "saturation": saturation,
     }
     given = {name: value for name, value in controls.items() if value is not None}
-    target = f"clip {clip}" if clip else "the whole reel"
+    target = "the whole reel" if clip is None else f"clip {clip}"
     _edited(as_json, edit.grade, clip, given, reset, did=f"Graded {target}.")
 
 
@@ -1387,7 +1409,7 @@ def approve(
     as_json: Json = False,
 ) -> None:
     """Let Claude do what it asked for, once. Only a person can do this."""
-    found = answer(active_folder(), request, approve=not decline)
+    found = answer(announced_folder(), request, approve=not decline)
     if as_json:
         _print_json(found.model_dump(mode="json"))
         return
@@ -1440,7 +1462,7 @@ def render(
     as_json: Json = False,
 ) -> None:
     """Make the video of the reel: a quick draft, or the final one."""
-    folder = active_folder()
+    folder = announced_folder()
     if dry_run:
         kind = "final" if final else "draft"
         return _print_steps_to_run([kind], as_json)
@@ -1455,7 +1477,7 @@ def sizes(
     as_json: Json = False,
 ) -> None:
     """Show the width, height and framing of each video that render would make."""
-    folder = active_folder()
+    folder = announced_folder()
     planned = planned_sizes(folder, final=final)
     if as_json:
         _print_json({"sizes": [size.model_dump() for size in planned]})
@@ -1490,7 +1512,7 @@ def make_reel(
     as_json: Json = False,
 ) -> None:
     """Run every step from the clips and a song to a draft."""
-    folder = active_folder()
+    folder = announced_folder()
     wanted = {
         "vibe": vibe,
         "length": length,
@@ -1525,7 +1547,7 @@ def contact_sheet(
     as_json: Json = False,
 ) -> None:
     """Make one picture with a numbered thumbnail of each shot."""
-    folder = active_folder()
+    folder = announced_folder()
     path = (
         make_grade_sheet(folder) if grade else make_sheet(folder, top=top, draft=draft)
     )
@@ -1541,7 +1563,7 @@ def review_pack_(as_json: Json = False) -> None:
 
     A cut's off_by is the nearest beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
     """
-    pack = make_review_pack(active_folder())
+    pack = make_review_pack(announced_folder())
     if as_json:
         _print_json(pack.model_dump(mode="json"))
         return
@@ -1604,7 +1626,7 @@ def scenes(
     stills; every scene is listed. Look closer at a scene with
     pmag frames <clip> --start <start> --end <end>.
     """
-    made = scene_sheet(active_folder(), clip)
+    made = scene_sheet(announced_folder(), clip)
     if as_json:
         _print_json(made.model_dump())
         return
@@ -1646,7 +1668,7 @@ def motion_(
     --steps adds dx and dy (parts of the long edge per second, positive right and
     down), zoom (log of size per second) and jitter of each half second.
     """
-    made = clip_motion(active_folder(), clip, start, end, steps)
+    made = clip_motion(announced_folder(), clip, start, end, steps)
     if as_json:
         _print_json(made.model_dump())
         return
@@ -1689,7 +1711,7 @@ def frames(
 
     With --draft, the stills are of the reel, so that a transition can be checked.
     """
-    folder = active_folder()
+    folder = announced_folder()
     if draft == (clip is not None):
         raise typer.BadParameter("give a clip, or --draft without one")
     if clip is None:
@@ -1729,7 +1751,7 @@ def sound_timeline_(
     Each clip is heard once. For the words that were said, use `pmag captions`.
     """
     sure = config().sound_min_confidence if min_confidence is None else min_confidence
-    found = sound_timeline(active_folder(), clip, start, end, sure)
+    found = sound_timeline(announced_folder(), clip, start, end, sure)
     if as_json:
         _print_json(found.model_dump(mode="json"))
         return
@@ -1897,7 +1919,7 @@ def show_brief(context: typer.Context, as_json: Json = False) -> None:
         if as_json:
             raise UserError(f"Put --json after {context.invoked_subcommand}.")
         return
-    _print_brief(brief(active_folder()), as_json)
+    _print_brief(brief(announced_folder()), as_json)
 
 
 def _print_brief(found: Brief, as_json: bool) -> None:
@@ -1962,7 +1984,7 @@ def set_brief_(
         "avoid": avoid,
     }
     changes = {name: value for name, value in given.items() if value is not None}
-    made = set_brief(active_folder(), changes)
+    made = set_brief(announced_folder(), changes)
     if as_json:
         _print_brief(made, True)
     else:
@@ -1977,7 +1999,7 @@ def list_notes(
     as_json: Json = False,
 ) -> None:
     """Show each clip of the project with its length and note."""
-    folder = active_folder()
+    folder = announced_folder()
     rows = clip_notes(folder, missing=missing)
     if as_json:
         say(json.dumps({"clips": rows}))
@@ -1985,7 +2007,12 @@ def list_notes(
         for row in rows:
             say(f"{row['clip']}  {row['length']:g} s  {row['note'] or '-'}")
         if not rows:
-            say("Every clip has a note." if missing else "No clips yet. Fix: pmag scan")
+            has_clips = bool(clip_notes(folder, missing=False))
+            say(
+                "Every clip has a note."
+                if has_clips
+                else "No clips yet. Fix: pmag scan"
+            )
 
 
 @notes.command("set")
@@ -2000,7 +2027,7 @@ def set_clip_note(
 
     A text that starts with `-` goes after `--`.
     """
-    made = set_note(active_folder(), clip, text)
+    made = set_note(announced_folder(), clip, text)
     if as_json:
         _print_json({"clip": clip, "at": made.at.isoformat()})
     else:
@@ -2025,7 +2052,8 @@ def list_moments(
     Each filter keeps a moment that matches any of its values. Give several filters,
     and a moment must match all of them.
     """
-    rows = moment_rows(active_folder(), tag or [], clip or [], person or [])
+    folder = announced_folder()
+    rows = moment_rows(folder, tag or [], clip or [], person or [])
     if as_json:
         _print_json({"moments": rows})
         return
@@ -2034,7 +2062,11 @@ def list_moments(
         people = f"  ({', '.join(row['people'])})" if row["people"] else ""
         span = f"{row['start']:g}-{row['end']:g} s"
         say(f"{row['id']}  {row['clip']}  {span}  [{tags}]{people}  {row['text']}")
-    if not rows:
+    if rows:
+        return
+    if (tag or clip or person) and moment_rows(folder, [], [], []):
+        say("No moment matches those filters. Fix: pmag moments, to list them all")
+    else:
         say("No moments yet. Fix: pmag moments add")
 
 
@@ -2055,7 +2087,7 @@ def add_clip_moment(
     Tags are your own words, from the brief. People are named as in the brief. A text
     that starts with `-` goes after `--`.
     """
-    made = add_moment(active_folder(), clip, start, end, tags, people, text)
+    made = add_moment(announced_folder(), clip, start, end, tags, people, text)
     if as_json:
         _print_json({"id": made.id, "clip": clip, "start": made.start, "end": made.end})
     else:
@@ -2068,7 +2100,7 @@ def remove_clip_moments(
     as_json: Json = False,
 ) -> None:
     """Delete moments by id. Their ids are not used again."""
-    removed = remove_moments(active_folder(), ids)
+    removed = remove_moments(announced_folder(), ids)
     if as_json:
         _print_json({"removed": removed})
     else:
@@ -2094,7 +2126,11 @@ def list_tastes(
         return
     for row in rows:
         say(f"{row['id']}  {row['kind']}  {row['text']}")
-    if not rows:
+    if rows:
+        return
+    if kind and taste_rows([]):
+        say("No taste note is of that kind. Fix: pmag taste, to list them all")
+    else:
         say("No taste notes yet. Fix: pmag taste add <text> --kind like")
 
 
@@ -2138,7 +2174,7 @@ def remove_taste_notes(
 @pitches.command("list")
 def list_pitches(as_json: Json = False) -> None:
     """Show every kept pitch, oldest first, with its state."""
-    rows = kept_pitches(active_folder())
+    rows = kept_pitches(announced_folder())
     if as_json:
         _print_json(pitch_rows(rows))
         return
@@ -2167,7 +2203,7 @@ def add_a_pitch(
     the shots, from 1, that need it. A pitch is never edited: a changed idea is a new
     pitch. A JSON that starts with `-` goes after `--`.
     """
-    made, sheet = add_pitch(active_folder(), text)
+    made, sheet = add_pitch(announced_folder(), text)
     if as_json:
         _print_json(
             {
@@ -2193,7 +2229,7 @@ def show_a_pitch(
     as_json: Json = False,
 ) -> None:
     """Show the whole pitch, its shots by number, and its storyboard sheet."""
-    found, sheet = show_pitch(active_folder(), id_)
+    found, sheet = show_pitch(announced_folder(), id_)
     if as_json:
         _print_json(found.model_dump(mode="json") | {"file": str(sheet)})
         return
@@ -2213,7 +2249,7 @@ def choose_a_pitch(
     as_json: Json = False,
 ) -> None:
     """Mark the pitch that the owner chose. Only one is chosen at a time."""
-    made = choose_pitch(active_folder(), id_)
+    made = choose_pitch(announced_folder(), id_)
     if as_json:
         _print_json({"id": made.id, "state": made.state})
     else:
@@ -2227,7 +2263,7 @@ def send_a_pitch_back(
     as_json: Json = False,
 ) -> None:
     """Mark the pitch as sent back, with the owner's words."""
-    made = send_back(active_folder(), id_, why)
+    made = send_back(announced_folder(), id_, why)
     if as_json:
         _print_json({"id": made.id, "state": made.state})
     else:
@@ -2249,7 +2285,7 @@ def comment_(
 
     A text that starts with `-` goes after `--`.
     """
-    folder = active_folder()
+    folder = announced_folder()
     made = add_comment(folder, words, at, to, revision, alternative)
     if as_json:
         _print_json(describe(folder, made))
@@ -2276,7 +2312,7 @@ def comments_(
     For Claude, --done is refused until a revision has been made since the comment;
     undo, redo and restore do not count.
     """
-    folder = active_folder()
+    folder = announced_folder()
     if done is not None and reopen is not None:
         raise UserError("Choose one. Fix: use --done or --reopen, not both")
     if note and done is None:
@@ -2382,7 +2418,7 @@ def watch_(
     draft, code lists the stretches of half a second or more that are black or frozen,
     in seconds of the reel.
     """
-    folder = active_folder()
+    folder = announced_folder()
     if clip is not None and (draft or top is not None):
         raise typer.BadParameter("give a clip, or --top, or --draft")
     if clip is None and not draft and (start or end is not None):

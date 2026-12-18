@@ -4,11 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import pytest
-from typer.testing import CliRunner
 
 from pocketmagpie import cli, pipeline, state
 from pocketmagpie.assemble import assemble_step
-from pocketmagpie.cli import app
 from pocketmagpie.project import change_settings
 from pocketmagpie.scan import File, Library, scan_step
 from pocketmagpie.song import song_step
@@ -32,11 +30,6 @@ def folder(tmp_path):
     root = tmp_path / "Trip"
     root.mkdir()
     return Folder(root)
-
-
-@pytest.fixture
-def pmag(tmp_path, monkeypatch):
-    return lambda *args: CliRunner().invoke(app, [*map(str, args)])
 
 
 def test_open_remembers_the_folder_and_the_recent_ones(pmag, tmp_path):
@@ -357,7 +350,9 @@ def test_why_names_the_command_that_changed_something(pmag, folder, active):
     assert "It last ran at 20" in shown
     shown = pmag("why", "song").stdout
     assert "song.downbeat_offset changed at" in shown
-    assert pmag("why", "draft").stdout.count("\n") == 2
+    named, _, body = pmag("why", "draft").stdout.partition("\n")
+    assert named == f"Folder: {folder.root}"
+    assert body.count("\n") == 1
     assert "Choose from: scan, proxies" in pmag("why", "sing").stderr
     with recorded("scan"):
         library = folder.state / "library.json"

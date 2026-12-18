@@ -1087,17 +1087,28 @@ def test_build_refuses_steady_on_a_shot_that_is_frozen_or_reversed(folder, name)
         (["unpin", 1], "Let go of clip 1."),
         (["pick", "a"], "Switched to alternative a."),
         (["undo"], "Went back one revision."),
-        (["redo"], "Went forward one revision."),
         (["restore", 1], "Went back to revision 1."),
     ],
 )
 def test_each_edit_says_what_it_changed(folder, command, said):
     pmag("edit swap", 3, "c1")
-    if command == ["redo"]:
-        pmag("edit undo")
     result = pmag(f"edit {command[0]}", *command[1:])
     assert result.exit_code == 0, result.stderr
     assert f"{said} Now at a, revision " in result.stdout
+
+
+def test_redo_says_what_it_changed(folder):
+    pmag("edit swap", 3, "c1")
+    pmag("edit undo")
+    result = pmag("edit redo")
+    assert "Went forward one revision. Now at a, revision " in result.stdout
+
+
+def test_a_grade_of_clip_zero_is_not_the_whole_reel(folder):
+    result = pmag("edit grade", "--clip", 0, "--exposure", 0.1)
+    assert result.exit_code == 1
+    assert "There is no clip 0" in result.stderr
+    assert "whole reel" not in result.stdout
 
 
 @pytest.mark.parametrize(

@@ -26,8 +26,8 @@ from pocketmagpie.state import (
     Seconds,
     State,
     UserError,
+    clip_fix,
     replace_file,
-    which_clip,
 )
 from pocketmagpie.tools import run_tool
 from pocketmagpie.windows import plan
@@ -361,7 +361,7 @@ def storyboard_sheet(
 def _clip_file(folder: Folder, clip: str) -> File:
     files = {file.clip: file for file in clips(folder)}
     if clip not in files:
-        raise UserError(f"{clip} isn't a clip. Fix: {which_clip(files)}")
+        raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(files)}")
     return files[clip]
 
 

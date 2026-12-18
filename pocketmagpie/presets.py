@@ -195,7 +195,7 @@ def change_folder(
             name = ".".join(map(str, first["loc"]))
             message = first["msg"].removeprefix("Value error, ")
             raise UserError(
-                f"The setting {name} is wrong: {message}. Fix: see pmag set-folder"
+                f"The setting {name} is wrong: {message}. Fix: change {name} to a valid value"
             ) from None
         used = presets(folder, new)
         new.presets = _pick(new.presets, used.model_dump())

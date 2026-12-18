@@ -69,7 +69,7 @@ def printable(text: object) -> str:
     )
 
 
-def which_clip(clips: Iterable[object]) -> str:
+def clip_fix(clips: Iterable[object]) -> str:
     names = ", ".join(map(str, clips))
     return f"pick one of {names}" if names else "pmag scan"
 

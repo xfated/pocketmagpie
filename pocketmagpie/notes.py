@@ -12,8 +12,8 @@ from pocketmagpie.state import (
     Notes,
     UserError,
     actor,
+    clip_fix,
     locked,
-    which_clip,
 )
 
 NOTE_LENGTH = 1500
@@ -86,7 +86,7 @@ def clip_file(folder: Folder, clip: str) -> File:
     if clip not in files:
         # The text may be here by mistake, so a word that isn't a clip id isn't echoed.
         what = clip if re.fullmatch(r"c\d+", clip) else "That"
-        raise UserError(f"{what} isn't a clip. Fix: {which_clip(files)}")
+        raise UserError(f"{what} isn't a clip. Fix: {clip_fix(files)}")
     return files[clip]
 
 

@@ -453,11 +453,12 @@ def _plan(text: str, start: float, song: Song, fps: float) -> tuple[Plan, Beats]
         return Plan.model_validate(given), Beats.of(song, start, fps)
     except ValidationError as error:
         raise UserError(
-            "; ".join(_wrong(error, [])) + ". Fix: see pmag build"
+            "; ".join(_wrong(error, [])) + ". Fix: change those fields of the edit"
         ) from None
     except (ValueError, AttributeError):
         raise UserError(
-            "The edit isn't JSON that build can read. Fix: see pmag build"
+            "The edit isn't JSON that build can read. Fix: give one JSON object with a "
+            '"clips" list'
         ) from None
 
 

@@ -20,8 +20,8 @@ from pocketmagpie.state import (
     State,
     UserError,
     actor,
+    clip_fix,
     locked,
-    which_clip,
 )
 
 MAX_SHOTS = MAX_STILLS
@@ -157,7 +157,7 @@ def _shot_problems(folder: Folder, draft: PitchDraft) -> Iterator[str]:
     for number, shot in enumerate(draft.storyboard, 1):
         file = files.get(shot.clip)
         if file is None or not file.video:
-            yield f"shot {number}: {shot.clip} isn't a clip. Fix: {which_clip(files)}"
+            yield f"shot {number}: {shot.clip} isn't a clip. Fix: {clip_fix(files)}"
         elif not shot.start < shot.end <= file.video.duration:
             yield (
                 f"shot {number}: it must run from before its end to at most "
