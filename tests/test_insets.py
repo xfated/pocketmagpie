@@ -336,9 +336,9 @@ def test_shots_and_windows_without_insets_keep_the_segments_they_always_had(
     calls = []
     make, fed = render._make_segment, render._make_fed_segment
 
-    def spy(folder, made, sources, options, timeout):
+    def spy(folder, made, sources, options, timeout, measured=()):
         calls[-1] += (made, sources, options)
-        return make(folder, made, sources, options, timeout)
+        return make(folder, made, sources, options, timeout, measured)
 
     def spy_fed(folder, found, options, versions, final, timeout):
         calls.append([versions])

@@ -151,7 +151,9 @@ def prepare(
     first = span[0]
     timed = played(
         playback,
-        (stabilising.reading.first, stabilising.reading.frames) if stabilising else span,
+        (stabilising.reading.first, stabilising.reading.frames)
+        if stabilising
+        else span,
         fps,
     )
     if stabilising:
