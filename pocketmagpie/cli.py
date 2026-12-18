@@ -66,6 +66,7 @@ from pocketmagpie.sound import library
 from pocketmagpie.sound.timeline import sound_timeline
 from pocketmagpie.state import (
     Brief,
+    Folder,
     StepStatus,
     UserError,
     active_folder,
@@ -373,14 +374,24 @@ def _print_steps_to_run(
 
 @app.command("open")
 def open_(path: Path, as_json: Json = False) -> None:
-    """Choose the folder of videos to work on. Only a person can do this."""
-    _print_folder(open_folder(path).root, as_json)
+    """Choose the folder of videos to work on, and print what to run next. Only a person can do this."""
+    _print_opened(open_folder(path), as_json)
 
 
 @app.command()
 def active(as_json: Json = False) -> None:
     """Print the folder you are working on."""
     _print_folder(active_folder().root, as_json)
+
+
+def _print_opened(folder: Folder, as_json: bool) -> None:
+    following = pipeline.status(folder).next
+    if as_json:
+        _print_json({"active_folder": str(folder.root), "next": following})
+        return
+    say(f"Opened {tilde(folder.root)}")
+    say(f"Next: {following}" if following else "Everything is up to date.")
+    say("To edit with Claude: pmag chat. To see every step: pmag status.")
 
 
 def _print_folder(root: Path, as_json: bool) -> None:
