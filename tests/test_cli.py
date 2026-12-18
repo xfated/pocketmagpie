@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import eyes, models
+from pocketmagpie import captions, eyes, models
 from pocketmagpie.cli import app
 from pocketmagpie.state import Folder
 
@@ -35,6 +35,7 @@ def offline(tmp_path, monkeypatch):
     monkeypatch.setenv("https_proxy", "http://127.0.0.1:9")
     monkeypatch.setenv("no_proxy", "")
     monkeypatch.setattr(eyes, "pinned", lambda: False)
+    monkeypatch.setattr(captions, "fetch_model", lambda settings: None)
     return tmp_path
 
 

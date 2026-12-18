@@ -2093,7 +2093,7 @@ def comments_(
         say("No comments.")
 
 
-FETCHABLE = ("beat", "watch")
+FETCHABLE = ("beat", "watch", "whisper")
 
 
 @models.command()
@@ -2114,6 +2114,9 @@ def fetch(
 
         beat_model()
         say("The model weights are ready.")
+    if what == "whisper" or (what is None and config().whisper_model is None):
+        speech.fetch_model(config())
+        say("The captions model is ready.")
     if what is None and not eyes.runs_here():
         say("Skipped the video model: it needs a Mac with Apple silicon.")
     elif what == "watch" or (what is None and eyes.pinned()):

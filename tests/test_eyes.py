@@ -5,10 +5,15 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import eyes
+from pocketmagpie import captions, eyes
 from pocketmagpie.cli import app
 from pocketmagpie.eyes import Job, LocalWatcher, ModelList
 from pocketmagpie.state import Config, UserError
+
+
+@pytest.fixture(autouse=True)
+def no_whisper_download(monkeypatch):
+    monkeypatch.setattr(captions, "fetch_model", lambda settings: None)
 
 
 @pytest.fixture
@@ -136,8 +141,18 @@ def test_fetch_without_an_argument_fetches_a_pinned_model_too(mac, monkeypatch):
     result = CliRunner().invoke(app, ["models", "fetch"])
     assert result.stdout.splitlines() == [
         "The model weights are ready.",
+        "The captions model is ready.",
         "The video model is ready.",
     ]
+
+
+def test_fetch_whisper_fetches_only_the_captions_model(mac, monkeypatch):
+    from pocketmagpie import models
+
+    monkeypatch.setattr(models, "beat_model", lambda: pytest.fail("fetched beat"))
+    monkeypatch.setattr(eyes, "fetch_model", lambda settings: pytest.fail("fetched"))
+    result = CliRunner().invoke(app, ["models", "fetch", "whisper"])
+    assert result.stdout.splitlines() == ["The captions model is ready."]
 
 
 def test_the_watcher_needs_uv_and_the_model_folder(tmp_path, monkeypatch):
