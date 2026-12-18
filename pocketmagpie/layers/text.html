@@ -1,0 +1,145 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+html, body { margin: 0; background: transparent; }
+@font-face { font-family: "pmag-text"; src: __FONT__; }
+#root { position: relative; overflow: hidden; width: __WIDTH__px; height: __HEIGHT__px; }
+#where { position: absolute; width: max-content; }
+#text { position: relative; font-family: "pmag-text"; line-height: 1.2; white-space: normal; paint-order: stroke fill; }
+.word, .letter, .inner { display: inline-block; white-space: pre; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="text" data-no-timeline data-start="0"
+     data-duration="__DURATION__" data-width="__WIDTH__" data-height="__HEIGHT__"
+     data-fps="__FPS__">
+  <div id="where"><div id="text"></div></div>
+</div>
+<script id="settings" type="application/json">__SETTINGS__</script>
+<script>
+const S = JSON.parse(document.getElementById("settings").textContent);
+const W = __WIDTH__, H = __HEIGHT__, FPS = __FPS__, LAST = __LAST__;
+const where = document.getElementById("where");
+const text = document.getElementById("text");
+const fontSize = S.size * H;
+const toRadians = (degrees) => degrees * Math.PI / 180;
+
+function withAlpha(colour, alpha) {
+  const hex = { black: "#000000", white: "#ffffff" }[colour] || colour;
+  const [red, green, blue] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
+
+where.style.left = S.x * W + "px";
+where.style.top = S.y * H + "px";
+where.style.maxWidth = S.wrap * W + "px";
+where.style.transform = `translate(-50%, -50%) rotate(${S.angle}deg)`;
+text.style.fontSize = fontSize + "px";
+text.style.color = S.colour;
+text.style.textAlign = { left: "left", middle: "center", right: "right" }[S.align];
+text.style.letterSpacing = S.spacing * fontSize + "px";
+if (S.outline > 0) {
+  text.style.webkitTextStroke = `${2 * S.outline * fontSize}px ${S.outline_colour}`;
+}
+if (S.shadow > 0) {
+  const turn = toRadians(S.angle);
+  const across = S.shadow_x * H * Math.cos(turn) + S.shadow_y * H * Math.sin(turn);
+  const down = S.shadow_y * H * Math.cos(turn) - S.shadow_x * H * Math.sin(turn);
+  const blur = S.shadow_blur * H;
+  text.style.textShadow = `${across}px ${down}px ${blur}px ${withAlpha(S.shadow_colour, S.shadow)}`;
+}
+
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const splitLetters = S.piece === "letter" || S.curve !== 0;
+const pieces = [];
+const letters = [];
+
+function appendLetters(box, word) {
+  for (const { segment } of segmenter.segment(word)) {
+    const outer = box.appendChild(document.createElement("span"));
+    outer.className = "letter";
+    const inner = outer.appendChild(document.createElement("span"));
+    inner.className = "inner";
+    inner.textContent = segment;
+    letters.push(outer);
+    if (S.piece === "letter") { pieces.push(inner); }
+  }
+}
+
+for (const line of S.words.split("\n")) {
+  const row = text.appendChild(document.createElement("div"));
+  if (S.piece === "line") { pieces.push(row); }
+  const words = line.split(/\s+/).filter((word) => word !== "");
+  if (words.length === 0) { row.textContent = "\u200b"; }
+  words.forEach((word, n) => {
+    if (n > 0) { row.appendChild(document.createTextNode(" ")); }
+    const box = row.appendChild(document.createElement("span"));
+    box.className = "word";
+    if (S.piece === "word") { pieces.push(box); }
+    if (splitLetters) { appendLetters(box, word); } else { box.textContent = word; }
+  });
+}
+if (S.piece === "all") { pieces.push(text); }
+
+function placeLettersOnTheArc() {
+  const lines = new Map();
+  for (const letter of letters) {
+    letter.style.transform = "none";
+    const found = lines.get(letter.offsetTop) || [];
+    lines.set(letter.offsetTop, [...found, letter]);
+  }
+  for (const line of lines.values()) {
+    const left = Math.min(...line.map((letter) => letter.offsetLeft));
+    const right = Math.max(...line.map((letter) => letter.offsetLeft + letter.offsetWidth));
+    const radius = (right - left) / toRadians(S.curve);
+    for (const letter of line) {
+      const along = letter.offsetLeft + letter.offsetWidth / 2 - (left + right) / 2;
+      const turn = along / radius;
+      const across = radius * Math.sin(turn) - along;
+      const down = radius * (1 - Math.cos(turn));
+      letter.style.transform = `translate(${across}px, ${down}px) rotate(${turn}rad)`;
+    }
+  }
+}
+
+const power = { none: 1, power1: 2, power2: 3, power3: 4, power4: 5 }[S.ease];
+const slow = (p) => 1 - Math.pow(1 - p, power);
+const quick = (p) => Math.pow(p, power);
+const frameOf = (time) => Math.round(time * FPS);
+const part = (since, length) => length > 0 ? Math.min(Math.max(since / length, 0), 1) : Math.round(since * FPS) >= 0 ? 1 : 0;
+
+function drawAt(time) {
+  const last = pieces.length - 1;
+  pieces.forEach((piece, n) => {
+    const start = n * S.gap;
+    const leave = LAST - S.out_time - (last - n) * S.gap;
+    const started = frameOf(time) >= frameOf(start);
+    const left = S.out_time > 0 && frameOf(time) >= frameOf(leave + S.out_time);
+    const arrived = slow(part(time - start, S.in_time));
+    const gone = left ? 1 : S.out_time > 0 ? quick(part(time - leave, S.out_time)) : 0;
+    const coming = 1 - arrived;
+    const shown = started && !left ? 1 : 0;
+    piece.style.opacity = S.fade ? arrived * (1 - gone) : shown;
+    const across = (coming * S.from_x + gone * S.to_x) * W;
+    const down = (coming * S.from_y + gone * S.to_y) * H;
+    const scale = 1 + coming * (S.from_scale - 1) + gone * (S.to_scale - 1);
+    const turn = coming * S.from_turn + gone * S.to_turn;
+    const blur = (coming * S.from_blur + gone * S.to_blur) * H;
+    piece.style.transform = `translate(${across}px, ${down}px) scale(${scale}) rotate(${turn}deg)`;
+    piece.style.filter = blur > 0 ? `blur(${blur}px)` : "none";
+  });
+}
+
+let now = 0;
+function draw() {
+  if (S.curve !== 0) { placeLettersOnTheArc(); }
+  drawAt(now);
+}
+window.addEventListener("hf-seek", (event) => { now = event.detail.time; drawAt(now); });
+document.fonts.addEventListener("loadingdone", draw);
+draw();
+</script>
+</body>
+</html>

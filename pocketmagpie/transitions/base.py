@@ -55,4 +55,4 @@ def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:
 
 def graph(then: Then, on: Window) -> str:
     found = find(then.transition)
-    return found.make(on, **dict(found.settings.model_validate(then.settings)))
+    return str(found.make(on, **dict(found.settings.model_validate(then.settings))))

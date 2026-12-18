@@ -7,7 +7,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -61,13 +61,28 @@ def actor() -> str:
     return name
 
 
-def refuse_links(path: Path) -> None:
-    """Refuse a path that a link could lead out of `.pocketmagpie`."""
+def printable(text: object) -> str:
+    """Control characters shown as escapes, so a file name can't drive the terminal."""
+    return "".join(
+        c if c in "\n\t" or c.isprintable() else c.encode("unicode_escape").decode()
+        for c in str(text)
+    )
+
+
+def which_clip(clips: Iterable[object]) -> str:
+    names = ", ".join(map(str, clips))
+    return f"pick one of {names}" if names else "pmag scan"
+
+
+def refuse_links(path: Path, below: Path | None = None) -> None:
+    """Refuse a path that a link could lead out of `.pocketmagpie`, or out of `below`."""
     for parent in path.parents:
         if parent.name == ".pocketmagpie":
             break
         if parent.is_symlink():
             raise UserError(f"{parent} is a link. Fix: remove the link.")
+        if parent == below:
+            break
 
 
 def refuse_devices(path: Path) -> None:
@@ -93,13 +108,20 @@ def note_change(path: Path) -> None:
         log.changed[name] = datetime.now().astimezone()
 
 
-def _write_atomically(path: Path, write: Callable[[IO[bytes]], object]) -> None:
-    refuse_links(path)
+def _write_atomically(
+    path: Path,
+    write: Callable[[IO[bytes]], object],
+    below: Path | None = None,
+    mode: int | None = None,
+) -> None:
+    refuse_links(path, below)
     refuse_devices(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
         try:
             write(file)
+            if mode is not None:
+                os.fchmod(file.fileno(), mode)
             file.flush()
             os.fsync(file.fileno())
             os.replace(file.name, path)
@@ -116,6 +138,13 @@ def replace_file(path: Path, content: bytes) -> None:
     _write_atomically(path, lambda file: file.write(content))
     if changed and path.parent.name not in ("stamps", "features", "effects"):
         note_change(path)
+
+
+def replace_file_below(path: Path, content: bytes, below: Path) -> None:
+    """Like `replace_file` for a shared file: only links inside `below` are refused."""
+    if path.is_symlink():
+        raise UserError(f"{path} is a link. Fix: remove the link.")
+    _write_atomically(path, lambda file: file.write(content), below, 0o644)
 
 
 def add_own_file(source: Path, target: Path) -> None:
@@ -181,6 +210,8 @@ class State(BaseModel):
 
 
 DEFAULT_TRANSCRIBER = "ffmpeg_whisper"
+DEFAULT_SOUND_CLASSIFIER = "apple_sound_analysis"
+DEFAULT_WATCHER = "local"
 AUTO_LANGUAGE = "auto"
 LANGUAGE_PATTERN = r"^(auto|[a-z]{2,3})$"
 
@@ -194,6 +225,13 @@ class Config(State):
     captions_language: str = Field(default=AUTO_LANGUAGE, pattern=LANGUAGE_PATTERN)
     captions_transcriber: str = DEFAULT_TRANSCRIBER
     captions_queue: Seconds | None = Field(default=None, gt=0)
+    graphics_launcher: Path | None = None
+    graphics_node: Path | None = None
+    graphics_browser: Path | None = None
+    sound_classifier: str = DEFAULT_SOUND_CLASSIFIER
+    sound_min_confidence: float = Field(default=0.5, ge=0, le=1)
+    watcher: str = DEFAULT_WATCHER
+    watch_model: Path | None = None
 
     def save(self, path: Path) -> None:
         # Defaults stay out of the file, so that an older build still loads it.
@@ -202,11 +240,15 @@ class Config(State):
         )
 
 
+REQUEST_LENGTH = 1000
+
+
 class ToolRequest(State):
     id: int
     at: AwareDatetime
     what: str
     why: str
+    actor: str = "unknown"
     built: AwareDatetime | None = None
 
 
@@ -229,23 +271,38 @@ def _changed_requests() -> Iterator[list[ToolRequest]]:
         ToolRequests(requests=requests).save(path)
 
 
+def refuse_claude(message: str) -> None:
+    if actor() == "claude":
+        raise UserError(message)
+
+
+def refuse_claude_import(plural: str) -> None:
+    # An editor session that imported pictures, sounds or LUTs from anywhere on this Mac could
+    # then look at a private file through pmag frames, which sends it to the model.
+    refuse_claude(
+        f"Only the user adds {plural}, from files on their Mac. "
+        f"Fix: ask them to run pmag {plural} add <file> in their own terminal."
+    )
+
+
 def request_tool(what: str, why: str) -> ToolRequest:
-    if not all(0 < len(text.strip()) <= 1000 for text in (what, why)):
-        raise UserError("Say what and why, each in at most 1000 characters.")
+    from pocketmagpie.notes import checked_text
+
+    what = checked_text(what, REQUEST_LENGTH, "What", minimum=1)
+    why = checked_text(why, REQUEST_LENGTH, "Why", minimum=1)
     with _changed_requests() as requests:
         number = max((each.id for each in requests), default=0) + 1
         now = datetime.now().astimezone()
-        made = ToolRequest(id=number, at=now, what=what, why=why)
+        made = ToolRequest(id=number, at=now, what=what, why=why, actor=actor())
         requests.append(made)
     return made
 
 
 def mark_built(number: int) -> ToolRequest:
-    if actor() == "claude":
-        raise UserError(
-            "A builder marks a tool as built, not an editor session. "
-            "Fix: ask the user to tell the builder."
-        )
+    refuse_claude(
+        "A builder marks a tool as built, not an editor session. "
+        "Fix: ask the user to tell the builder."
+    )
     with _changed_requests() as requests:
         for found in requests:
             if found.id == number:
@@ -315,11 +372,11 @@ class Folder:
     def state(self) -> Path:
         return self.root / ".pocketmagpie"
 
-    def media(self) -> list[Path]:
+    def media_and_links(self) -> tuple[list[Path], list[Path]]:
         def stop(error: OSError) -> None:
             raise error
 
-        found = []
+        found, links = [], []
         for parent, folders, files in self.root.walk(on_error=stop):
             folders[:] = [
                 name
@@ -328,14 +385,17 @@ class Folder:
                 # The same folder as Exports on a normal Mac disk.
                 and not (parent == self.root and name.lower() == "exports")
             ]
-            found += [
-                parent / name
-                for name in files
-                if not name.startswith(".")
-                and Path(name).suffix.lower() in VIDEO | PHOTO | AUDIO
-                and (parent / name).is_file()
-            ]
-        return sorted(found)
+            for name in files:
+                path = parent / name
+                if name.startswith(".") or path.suffix.lower() not in (
+                    VIDEO | PHOTO | AUDIO
+                ):
+                    continue
+                if path.is_symlink():
+                    links.append(path)
+                elif path.is_file():
+                    found.append(path)
+        return sorted(found), sorted(links)
 
 
 def tilde(path: Path) -> str:
@@ -358,11 +418,10 @@ def config() -> Config:
 
 def open_folder(path: Path) -> Folder:
     # An editor session that chose folders could read, and write beside, any folder on this Mac.
-    if actor() == "claude":
-        raise UserError(
-            "Only the user chooses the folder. Fix: ask them to choose it in the app, "
-            "or to run pmag open <path> in their own terminal."
-        )
+    refuse_claude(
+        "Only the user chooses the folder. Fix: ask them to choose it in the app, "
+        "or to run pmag open <path> in their own terminal."
+    )
     folder = Folder(path.expanduser().resolve())
     with locked(config_lock()):
         new = config()
@@ -421,7 +480,10 @@ def recorded(command: str) -> Iterator[None]:
             try:
                 line.append(Folder(log.root).state / "activity.jsonl")
             except (UserError, OSError) as error:
-                print(f"The activity log can't be written: {error}", file=sys.stderr)
+                print(
+                    f"The activity log can't be written: {printable(error)}",
+                    file=sys.stderr,
+                )
 
 
 PATIENCE = 5.0
@@ -489,6 +551,22 @@ def fingerprint(value: object) -> str:
     return "b2:" + hashlib.blake2b(data, digest_size=16).hexdigest()
 
 
+def short_fingerprint(value: object, length: int = 12) -> str:
+    return fingerprint(value).removeprefix("b2:")[:length]
+
+
+def clamp_range(
+    start: Seconds, end: Seconds | None, length: Seconds, nothing: str, name: str
+) -> tuple[Seconds, Seconds]:
+    end = length if end is None else min(end, length)
+    if start >= end:
+        raise UserError(
+            f"There is {nothing} from {start:g} to {end:g} s. {name} is "
+            f"{length:.2f} s long. Fix: change --start or --end."
+        )
+    return start, end
+
+
 def file_hash(path: Path) -> str:
     refuse_devices(path)
     with path.open("rb") as file:
@@ -508,11 +586,80 @@ def storage(folder: Folder) -> dict[str, int]:
 NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 
 
+class SceneSettings(State):
+    method: Literal["colour_window", "tones"] = Field(
+        default="colour_window",
+        description="How a change of scene is found: the colours of the seconds "
+        "around it, or the tones of each second.",
+    )
+    threshold: float = Field(
+        default=0.4,
+        gt=0,
+        description="How much the picture must change for a new scene. "
+        "The scale depends on the method.",
+    )
+    min_seconds: Seconds = Field(default=3, ge=1, description="The shortest scene.")
+
+
+class MotionSettings(State):
+    pan: float = Field(
+        default=0.05,
+        gt=0,
+        description="How fast the picture must slide, in parts of its long edge "
+        "per second, to count as a pan or tilt.",
+    )
+    zoom: float = Field(
+        default=0.05,
+        gt=0,
+        description="How fast the picture must grow or shrink, as a log of its "
+        "size per second, to count as a push in or pull out.",
+    )
+    jolt: float = Field(
+        default=0.15,
+        gt=0,
+        description="How much the slide must change from frame to frame, per "
+        "second, for a step to be a jolt.",
+    )
+    subject_shift: float = Field(
+        default=0.15,
+        gt=0,
+        description="How far a subject must move across the frame, in parts of "
+        "the frame, to count as moving left, right, up or down.",
+    )
+    subject_grow: float = Field(
+        default=1.3,
+        gt=1,
+        description="How much taller a subject must get, as a ratio, to count as "
+        "coming closer. Its inverse counts as moving away.",
+    )
+
+
+class WatchSettings(State):
+    top: int = Field(
+        default=20, ge=1, le=100, description="How many of the best windows to watch."
+    )
+    margin: Seconds = Field(
+        default=1, ge=0, description="Added on each side of a window."
+    )
+    max_seconds: Seconds = Field(
+        default=20, ge=1, description="The longest part watched at once."
+    )
+    long_edge: int = Field(
+        default=480, ge=16, le=1920, description="The long side of the small copy."
+    )
+    fps: float = Field(
+        default=2, gt=0, le=30, description="Frames a second of the small copy."
+    )
+
+
 class FolderSettings(State):
     colour_profiles: dict[
         str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
     ] = {}
     presets: dict[str, Any] = {}
+    scenes: SceneSettings = SceneSettings()
+    motion: MotionSettings = MotionSettings()
+    watch: WatchSettings = WatchSettings()
 
 
 def folder_settings(folder: Folder) -> FolderSettings:

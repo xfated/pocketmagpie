@@ -5,7 +5,7 @@ import pytest
 from pocketmagpie import tools
 from scripts import doctor
 
-FEATURES = "zscale tonemap lut3d blend loudnorm h264_videotoolbox hevc_videotoolbox"
+FEATURES = " ".join([*doctor.FILTERS, *doctor.ENCODERS])
 
 
 @pytest.fixture
@@ -36,7 +36,10 @@ def test_names_every_missing_ffmpeg_feature(mac, capsys):
     mac("ffmpeg", "ffmpeg version 9.1")
     assert doctor.main() == 1
     err = capsys.readouterr().err
-    assert "filters: blend, loudnorm, lut3d, tonemap, zscale." in err
+    assert (
+        "filters: blend, loudnorm, lut3d, tonemap, vidstabdetect, vidstabtransform, zscale."
+        in err
+    )
     assert "encoders: h264_videotoolbox, hevc_videotoolbox." in err
     assert err.count("Fix: brew install ffmpeg-full") == 2
 

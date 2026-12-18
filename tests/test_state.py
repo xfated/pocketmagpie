@@ -58,11 +58,16 @@ def test_open_remembers_the_folder_and_the_recent_ones(pmag, tmp_path):
 
 
 def test_open_says_what_it_did_and_what_to_run_next(pmag, folder):
-    first = pmag("open", folder.root).stdout
-    assert f"Now working on {folder.root}." in first
-    assert "Not scanned yet." in first
-    assert "pmag app" in first
-    assert "pmag chat" in first
+    first = pmag("open", folder.root).stdout.splitlines()
+    assert first[0] == f"Now working on {folder.root}."
+    assert first[1] == "Not scanned yet."
+    assert first[2:] == [
+        "Next: pmag scan",
+        (
+            "To watch and choose: pmag app. To edit with Claude: pmag chat. "
+            "To see every step: pmag status."
+        ),
+    ]
     Library(
         files=[
             File(id="a", path="a.mp4", copies=[], kind="video"),
@@ -79,12 +84,23 @@ def test_open_says_what_it_did_and_what_to_run_next(pmag, folder):
 def test_open_json_gives_the_same_facts(pmag, folder):
     first = json.loads(pmag("open", folder.root, "--json").stdout)
     assert first == {
-        "active_folder": str(folder.root),
+        "active_folder": str(folder.root.resolve()),
         "already_active": False,
         "videos": None,
-        "next": ["pmag app", "pmag chat"],
+        "next": "pmag scan",
+        "then": ["pmag app", "pmag chat"],
     }
     assert json.loads(pmag("open", folder.root, "--json").stdout)["already_active"]
+
+
+def test_open_still_opens_a_folder_whose_status_is_broken(pmag, folder):
+    stamps = folder.state / "stamps"
+    stamps.mkdir(parents=True)
+    (stamps / "scan.json").write_text("{bad")
+    result = pmag("open", folder.root)
+    assert result.exit_code == 0
+    assert "Next:" not in result.stdout
+    assert "next" not in json.loads(pmag("open", folder.root, "--json").stdout)
 
 
 def test_active_shows_every_setting_in_use(pmag, folder, tmp_path):
@@ -156,7 +172,7 @@ def test_media_skips_hidden_and_our_own_files(folder):
         (folder.root / name).parent.mkdir(parents=True, exist_ok=True)
         (folder.root / name).touch()
     (folder.root / "dangling.mov").symlink_to(folder.root / "gone.mov")
-    names = [str(path.relative_to(folder.root)) for path in folder.media()]
+    names = [str(path.relative_to(folder.root)) for path in folder.media_and_links()[0]]
     assert names == ["a.MOV", "sub/Exports/c.mp3", "sub/b.jpg"]
 
 
@@ -247,7 +263,7 @@ def test_stamp_records_who_ran_the_step(folder, monkeypatch):
 def test_an_unreadable_folder_is_an_error_and_not_empty(folder):
     (folder.root / "sub").mkdir(mode=0o000)
     with pytest.raises(PermissionError):
-        folder.media()
+        folder.media_and_links()
 
 
 def test_status_says_to_scan_until_the_files_are_known(pmag, folder):

@@ -14,7 +14,15 @@ from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips
 from pocketmagpie.sheets import MAX_STILLS, storyboard_sheet
-from pocketmagpie.state import Folder, Seconds, State, UserError, actor, locked
+from pocketmagpie.state import (
+    Folder,
+    Seconds,
+    State,
+    UserError,
+    actor,
+    locked,
+    which_clip,
+)
 
 MAX_SHOTS = MAX_STILLS
 LONGEST_TEXT = 600
@@ -149,7 +157,7 @@ def _shot_problems(folder: Folder, draft: PitchDraft) -> Iterator[str]:
     for number, shot in enumerate(draft.storyboard, 1):
         file = files.get(shot.clip)
         if file is None or not file.video:
-            yield f"shot {number}: {shot.clip} isn't a clip. Fix: pick one of {', '.join(map(str, files))}"
+            yield f"shot {number}: {shot.clip} isn't a clip. Fix: {which_clip(files)}"
         elif not shot.start < shot.end <= file.video.duration:
             yield (
                 f"shot {number}: it must run from before its end to at most "
@@ -201,11 +209,15 @@ def _check(folder: Folder, draft: PitchDraft, known: set[int]) -> None:
     check_formats(presets(folder), draft.formats)
 
 
+def still_time(shot: StoryShot) -> Seconds:
+    return (shot.start + shot.end) / 2 if shot.still is None else shot.still
+
+
 def _captions(draft: PitchDraft) -> list[tuple[str, Seconds, str]]:
     return [
         (
             shot.clip,
-            (shot.start + shot.end) / 2 if shot.still is None else shot.still,
+            still_time(shot),
             f"{shot.clip} {shot.start:g}-{shot.end:g}s",
         )
         for shot in draft.storyboard
@@ -270,6 +282,7 @@ def pitch_rows(kept: list[Pitch]) -> dict[str, Any]:
                 "length": each.length,
                 "formats": each.formats,
                 "state": each.state,
+                "answer": each.answer,
                 "shots": len(each.storyboard),
                 "needs": len(each.needs),
                 "mixes": each.mixes,

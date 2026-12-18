@@ -6,16 +6,30 @@ from typing import Any
 
 from pydantic import AwareDatetime, Field, ValidationError
 
-from pocketmagpie.assemble import Clip, Head, Revision, load_revision, reel_starts
+from pocketmagpie.assemble import (
+    HISTORY,
+    Clip,
+    Edit,
+    Head,
+    Letter,
+    Revision,
+    load_revision,
+    reel_starts,
+)
+from pocketmagpie.notes import checked_text
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import library
-from pocketmagpie.state import Folder, State, UserError, actor, locked
+from pocketmagpie.state import Folder, State, UserError, actor, locked, replace_file
 from pocketmagpie.timing import clip_time
+
+COMMENT_LENGTH = 1000
 
 
 class Done(State):
     at: AwareDatetime
     note: str
+    alternative: Letter | None = None
+    revision: int | None = None
 
 
 class Comment(Head):
@@ -30,6 +44,10 @@ class Comment(Head):
 
 class Comments(State):
     comments: list[Comment] = Field(default_factory=list)
+
+    def save(self, path: Path) -> None:
+        text = self.model_dump_json(indent=2, exclude_none=True)
+        replace_file(path, text.encode() + b"\n")
 
 
 def _path(folder: Folder) -> Path:
@@ -47,12 +65,6 @@ def _changed(folder: Folder) -> Iterator[list[Comment]]:
         found = comments(folder)
         yield found
         Comments(comments=found).save(_path(folder))
-
-
-def _words(text: str) -> str:
-    if not 0 < len(text.strip()) <= 1000:
-        raise UserError("Write something, in at most 1000 characters.")
-    return text.strip()
 
 
 def _watched(folder: Folder, revision: int | None, alternative: str | None) -> Revision:
@@ -96,28 +108,66 @@ def add_comment(
             revision=cut.revision,
             start=round(start, 3),
             end=None if end is None else round(end, 3),
-            text=_words(text),
+            text=checked_text(text, COMMENT_LENGTH, "A comment", minimum=1),
         )
         found.append(made)
     return made
 
 
+def _made_at(folder: Folder, head: Head) -> datetime | None:
+    return min(
+        (
+            each.at
+            for each in Edit.load_lines(project_folder(folder) / HISTORY)
+            if (each.alternative, each.revision) == (head.alternative, head.revision)
+        ),
+        default=None,
+    )
+
+
+def _require_new_edit(number: int, made: datetime | None, commented: datetime) -> None:
+    if made is None:
+        raise UserError(
+            f"The edit history cannot show a new edit since comment {number} "
+            "was made. Fix: ask the user to mark it done"
+        )
+    if made <= commented:
+        raise UserError(
+            f"Nothing changed since comment {number} was made. Fix: make "
+            "the change with pmag edit or pmag build first; a comment "
+            "that needs no change stays open"
+        )
+
+
 def finish_comment(folder: Folder, number: int, note: str) -> Comment:
-    return _mark(folder, number, _words(note))
+    checked = checked_text(note, COMMENT_LENGTH, "A note on what changed", minimum=1)
+    with _changed(folder) as found:
+        comment = _find(found, number)
+        head = load_revision(folder)
+        made = _made_at(folder, head)
+        if actor() == "claude":
+            _require_new_edit(number, made, comment.at)
+        comment.done = Done(
+            at=datetime.now().astimezone(),
+            note=checked,
+            alternative=head.alternative,
+            revision=head.revision,
+        )
+        return comment
 
 
 def reopen_comment(folder: Folder, number: int) -> Comment:
-    return _mark(folder, number, None)
-
-
-def _mark(folder: Folder, number: int, note: str | None) -> Comment:
     with _changed(folder) as found:
-        for comment in found:
-            if comment.id == number:
-                now = datetime.now().astimezone()
-                comment.done = None if note is None else Done(at=now, note=note)
-                return comment
-        raise UserError(f"There is no comment {number}. Fix: pmag comments")
+        comment = _find(found, number)
+        comment.done = None
+        return comment
+
+
+def _find(found: list[Comment], number: int) -> Comment:
+    for comment in found:
+        if comment.id == number:
+            return comment
+    raise UserError(f"There is no comment {number}. Fix: pmag comments")
 
 
 CLIP_EDGE_SECONDS = 1e-3

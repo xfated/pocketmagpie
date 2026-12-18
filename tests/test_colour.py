@@ -1,4 +1,5 @@
 import subprocess
+from itertools import product
 from pathlib import Path
 
 import numpy as np
@@ -7,7 +8,16 @@ from typer.testing import CliRunner
 
 from pocketmagpie import colour
 from pocketmagpie.cli import app
-from pocketmagpie.colour import Tone, curves, match, measure_tone, middle
+from pocketmagpie.colour import (
+    LUMA,
+    Grade,
+    Tone,
+    curves,
+    grade,
+    match,
+    measure_tone,
+    middle,
+)
 from pocketmagpie.project import parse_settings
 from pocketmagpie.scan import File, Video
 from pocketmagpie.state import FolderSettings, UserError, open_folder
@@ -217,3 +227,189 @@ def test_a_missing_conversion_says_how_to_add_it(tmp_path, cube):
     FolderSettings(colour_profiles={"cam": "dlog2"}).save(folder.state / "folder.json")
     with pytest.raises(UserError, match="dlog2_to_rec709.cube is missing.*fetch_luts"):
         colour.check_lut(folder, file)
+
+
+def test_each_grade_control_moves_the_picture_its_way():
+    def after(*rgb, **controls):
+        return grade(np.array([rgb]), Grade(**controls))[0]
+
+    grey = np.linspace(0, 1, 101)[:, None] * np.ones(3)
+    assert grade(grey, Grade()) == pytest.approx(grey, abs=1e-6)
+    assert after(0.5, 0.5, 0.5, exposure=1)[0] > 0.6
+    assert after(0.5, 0.5, 0.5, exposure=-1)[0] < 0.4
+    assert after(0.7, 0.7, 0.7, contrast=0.5)[0] > 0.7
+    assert after(0.2, 0.2, 0.2, contrast=0.5)[0] < 0.2
+    assert after(0.7, 0.7, 0.7, contrast=-0.5)[0] < 0.7
+    assert after(0.2, 0.2, 0.2, shadows=1)[0] > 0.25
+    assert after(0.8, 0.8, 0.8, highlights=1)[0] > 0.85
+    assert after(0.5, 0.5, 0.5, shadows=1, highlights=-1)[0] == pytest.approx(
+        0.5, abs=0.1
+    )
+    warm = after(0.5, 0.5, 0.5, warmth=1)
+    assert warm[0] > warm[1] > warm[2]
+    magenta = after(0.5, 0.5, 0.5, tint=1)
+    assert magenta[1] < min(magenta[0], magenta[2])
+    assert after(1, 1, 1, warmth=1, tint=1) == pytest.approx([1, 1, 1], abs=0.01)
+    assert np.ptp(after(0.8, 0.4, 0.2, saturation=-1)) < 1e-6
+    assert np.ptp(after(0.6, 0.5, 0.4, saturation=1)) > 0.2
+
+
+def test_brightness_never_turns_back_with_every_control_at_its_extremes():
+    grey = np.linspace(0, 1, 101)[:, None] * np.ones(3)
+    names = ("exposure", "contrast", "highlights", "shadows", "warmth", "tint")
+    for extremes in product((-1, 1), repeat=len(names) + 1):
+        *others, saturation = extremes
+        controls = dict(zip(names, others, strict=True), saturation=saturation)
+        controls["exposure"] *= 2
+        graded = grade(grey, Grade(**controls))
+        assert np.diff(graded @ LUMA).min() > -1e-9
+
+
+PICTURE_POINTS = np.array(
+    [
+        [0.1, 0.1, 0.1],
+        [0.5, 0.5, 0.5],
+        [0.9, 0.9, 0.9],
+        [0.95, 0.97, 1.0],
+        [0.8, 0.4, 0.2],
+        [0.2, 0.5, 0.7],
+    ]
+)
+GRADED_AS_FIRST_WRITTEN = [
+    (
+        {"exposure": 1.2},
+        [
+            [0.145, 0.145, 0.145],
+            [0.652, 0.652, 0.652],
+            [0.952, 0.952, 0.952],
+            [0.977, 0.987, 1.0],
+            [0.895, 0.543, 0.287],
+            [0.287, 0.652, 0.827],
+        ],
+    ),
+    (
+        {"exposure": -1.5},
+        [
+            [0.062, 0.062, 0.062],
+            [0.334, 0.334, 0.334],
+            [0.778, 0.778, 0.778],
+            [0.876, 0.922, 1.0],
+            [0.627, 0.26, 0.126],
+            [0.126, 0.334, 0.511],
+        ],
+    ),
+    (
+        {"contrast": 0.6},
+        [
+            [0.046, 0.046, 0.046],
+            [0.524, 0.524, 0.524],
+            [0.958, 0.958, 0.958],
+            [0.985, 0.993, 1.0],
+            [0.881, 0.376, 0.132],
+            [0.132, 0.524, 0.781],
+        ],
+    ),
+    (
+        {"contrast": -0.6},
+        [
+            [0.205, 0.205, 0.205],
+            [0.485, 0.485, 0.485],
+            [0.765, 0.765, 0.765],
+            [0.8, 0.814, 0.835],
+            [0.695, 0.415, 0.275],
+            [0.275, 0.485, 0.625],
+        ],
+    ),
+    (
+        {"highlights": 0.7},
+        [
+            [0.101, 0.101, 0.101],
+            [0.541, 0.541, 0.541],
+            [0.948, 0.948, 0.948],
+            [0.978, 0.988, 1.0],
+            [0.868, 0.425, 0.204],
+            [0.204, 0.541, 0.768],
+        ],
+    ),
+    (
+        {"shadows": -0.7},
+        [
+            [0.052, 0.052, 0.052],
+            [0.459, 0.459, 0.459],
+            [0.899, 0.899, 0.899],
+            [0.95, 0.97, 1.0],
+            [0.796, 0.343, 0.132],
+            [0.132, 0.459, 0.687],
+        ],
+    ),
+    (
+        {"warmth": 0.8},
+        [
+            [0.109, 0.098, 0.089],
+            [0.544, 0.492, 0.444],
+            [0.979, 0.885, 0.8],
+            [0.992, 0.962, 0.946],
+            [0.87, 0.393, 0.178],
+            [0.217, 0.492, 0.622],
+        ],
+    ),
+    (
+        {"tint": -0.8},
+        [
+            [0.095, 0.102, 0.095],
+            [0.473, 0.51, 0.473],
+            [0.852, 0.918, 0.852],
+            [0.925, 0.98, 0.974],
+            [0.757, 0.408, 0.189],
+            [0.189, 0.51, 0.662],
+        ],
+    ),
+    (
+        {"saturation": 0.5},
+        [
+            [0.1, 0.1, 0.1],
+            [0.5, 0.5, 0.5],
+            [0.9, 0.9, 0.9],
+            [0.941, 0.971, 1.0],
+            [0.965, 0.365, 0.065],
+            [0.075, 0.525, 0.825],
+        ],
+    ),
+    (
+        {
+            "exposure": 0.7,
+            "contrast": 0.4,
+            "highlights": 0.3,
+            "shadows": 0.5,
+            "warmth": -0.4,
+            "tint": 0.3,
+            "saturation": -0.3,
+        },
+        [
+            [0.111, 0.113, 0.121],
+            [0.656, 0.666, 0.699],
+            [0.97, 0.975, 0.99],
+            [0.99, 0.995, 0.998],
+            [0.823, 0.556, 0.374],
+            [0.352, 0.644, 0.811],
+        ],
+    ),
+]
+
+
+def test_the_grade_maths_gives_the_same_colours_as_when_it_was_first_written():
+    for controls, wanted in GRADED_AS_FIRST_WRITTEN:
+        got = grade(PICTURE_POINTS, Grade(**controls))
+        assert got == pytest.approx(np.array(wanted), abs=0.0015), controls
+
+
+def test_a_neutral_grade_is_the_one_with_every_control_at_0():
+    assert Grade().is_neutral
+    assert not Grade(tint=0.1).is_neutral
+
+
+def test_colours_outside_the_range_are_graded_as_the_nearest_inside_it():
+    wild = np.array([[-0.5, 1.5, 2.0], [0.3, -1.0, 0.9]])
+    for controls, _ in GRADED_AS_FIRST_WRITTEN:
+        by = Grade(**controls)
+        assert grade(wild, by) == pytest.approx(grade(np.clip(wild, 0, 1), by))

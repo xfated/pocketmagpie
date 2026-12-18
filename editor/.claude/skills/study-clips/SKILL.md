@@ -14,14 +14,32 @@ those moments, not for everything.
 
 1. `pmag notes list --json` and `pmag moments list --json`. Plan from the notes and moments
    that exist. Don't look at those clips again unless you are choosing a moment in one.
-2. `pmag contact-sheet --top 20` shows the best moments of every clip on one sheet. It is the
-   cheapest first look.
-3. For a clip without a note, `pmag frames <clip> --json`, read the sheet, then
+2. The first look is `pmag watch --top 20 --json`, then `pmag watch <clip> --json` for each
+   clip without a note that it left out. A small video model on this Mac watches short
+   small copies of the best parts, and its notes are text that costs no tokens and sees
+   motion: `action_arc`, `camera`, `mood`, `reveal_at`, `best_in`, `best_out` and `awkward`,
+   in seconds of the clip. Write the clip note from them. Look at frames only to check what
+   they flag, or where they are unsure or `failed`. Its times and camera words are not
+   measured yet: check them on frames before you use them. If `pmag watch` stops because the
+   model isn't installed, tell the user to run `pmag models fetch watch`, and go on with
+   steps 3 to 7.
+3. `pmag contact-sheet --top 20` shows the best moments of every clip on one sheet. It is the
+   cheapest look with pictures.
+4. For a clip with sound and without a note, `pmag sound-timeline <clip> --json` first. Its
+   `events` say where laughter, cheering, applause, music and speech are, and `loudness`
+   where it gets loud. Look at stills only around those times:
+   `pmag frames <clip> --start <s> --end <s> --count 8`, then save the moment with
+   `pmag moments add`. On a computer that is not a Mac it gives an error: go on with frames.
+5. For a clip without a note, `pmag frames <clip> --json`, read the sheet, then
    `pmag notes set <clip> "<note>"`.
-4. A long clip can hold several scenes. Read it in parts, such as
-   `pmag frames <clip> --start 0 --end 60 --count 12`, then the next part, and note where the
-   scene changes.
-5. Before you use a moment, look closer: `pmag frames <clip> --start <s> --end <s> --count 8`
+6. A long clip can hold several scenes. `pmag scenes <clip> --json` lists them, each with its
+   start and end, on one sheet with a still for each. Read that sheet first. The cuts are
+   suggestions, because the settings behind them are not measured yet: confirm each one from
+   the stills, and look again where a pan may hide a change or a flash may make a false one.
+   Then look only at the scenes the brief needs, with
+   `pmag frames <clip> --start <start> --end <end> --count 12`, and say in the note where each
+   scene starts.
+7. Before you use a moment, look closer: `pmag frames <clip> --start <s> --end <s> --count 8`
    over two or three seconds.
 
 ## Many clips: batches
@@ -35,7 +53,7 @@ When many clips have no note:
    for every clip (see "What a moment says").
 3. Start no other kind of subagent.
 4. Wait for every report, then run `pmag notes list --json` and `pmag moments list --json`
-   and check the shortlist up close yourself (step 5 above).
+   and check the shortlist up close yourself (step 7 above).
 
 ## What a note says
 
@@ -63,11 +81,15 @@ command.
 ## What stills can't show
 
 - Shake and speed happen between stills. Judge them on a short part with many stills.
+- Camera moves and the subject's path are in text: `pmag motion <clip> --json` (see build-edit).
 - In `pmag frames --json`, each second has `steadiness`, `sharpness`, `exposure`, `motion`,
   `light`, `black` and `white`. Low steadiness can come from things passing close to the
   camera, not from shake. Check on a close sheet before you drop a clip for it.
 - `pmag shots --json` gives each moment a `total` score. A low score is a hint, not a
   verdict. It scores sharpness and steadiness, not expression: a blurry laugh can be the
   best shot of the party.
-- Laughter, cheering and loudness can't be found yet. Look for their signs in faces and
-  bodies.
+- `peak` is how sure the classifier is, not how good the moment is. It can miss quiet
+  laughs and take a loud room for cheering, so check the stills before you save a moment. How sure
+  it must be is a first guess that has not been measured yet. A
+  sudden jump in `loudness` with no event is worth a look too. For the words, use
+  `pmag captions` after the cut.

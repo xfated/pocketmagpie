@@ -32,11 +32,11 @@ def time_budget() -> int:
     from pocketmagpie.cli import app
     from pocketmagpie.effects import EFFECTS
     from pocketmagpie.mattes import MATTES
+    from pocketmagpie.moves import MOVES
     from pocketmagpie.transitions import TRANSITIONS
 
-    return 30 + 3 * (
-        len(get_command(app).commands) + len(EFFECTS) + len(TRANSITIONS) + len(MATTES)
-    )
+    registries = (EFFECTS, TRANSITIONS, MATTES, MOVES)
+    return 30 + 3 * (len(get_command(app).commands) + sum(map(len, registries)))
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -69,9 +69,28 @@ def software_video(request, monkeypatch):
         monkeypatch.setattr(presets, "HARDWARE", False)
 
 
+def real_config() -> Path:
+    return Path.home() / ".pocketmagpie/config.json"
+
+
+def read_or_none(path: Path) -> bytes | None:
+    return path.read_bytes() if path.exists() else None
+
+
+@pytest.fixture(scope="session", autouse=True)
+def session_home(tmp_path_factory):
+    """Fixtures of any scope run before the per-test home exists."""
+    real = real_config()
+    before = read_or_none(real)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TORCH_HOME", str(Path.home() / ".cache/torch"))
+        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+        yield real
+    assert read_or_none(real) == before, "The tests changed the real config.json."
+
+
 @pytest.fixture(autouse=True)
 def own_home(tmp_path, monkeypatch):
-    monkeypatch.setenv("TORCH_HOME", str(Path.home() / ".cache/torch"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
 
@@ -90,9 +109,10 @@ def cube(tmp_path):
 def scratch_tools():
     from pocketmagpie.effects import EFFECTS
     from pocketmagpie.mattes import MATTES
+    from pocketmagpie.moves import MOVES
     from pocketmagpie.transitions import TRANSITIONS
 
-    registries = (EFFECTS, TRANSITIONS, MATTES)
+    registries = (EFFECTS, TRANSITIONS, MATTES, MOVES)
     saved = [dict(registry) for registry in registries]
     yield
     for registry, tools in zip(registries, saved, strict=True):
@@ -101,7 +121,19 @@ def scratch_tools():
 
 
 @pytest.fixture
-def library(tmp_path, monkeypatch):
+def drawn(monkeypatch):
+    from helpers import stand_in_layer
+
+    from pocketmagpie.layers import text
+
+    found: list[tuple[int, int, int]] = []
+    monkeypatch.setattr(text, "installed_font", lambda name: (name, name))
+    monkeypatch.setattr(text, "_render", stand_in_layer(found))
+    return found
+
+
+@pytest.fixture
+def library(tmp_path, monkeypatch, drawn):
     from contracts.checks import make_picture
 
     monkeypatch.setenv("HOME", str(tmp_path / "home"))

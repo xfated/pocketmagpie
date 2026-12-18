@@ -455,7 +455,9 @@ dependencies = [
     { name = "numpy" },
     { name = "opencv-python-headless" },
     { name = "pydantic" },
+    { name = "pyobjc-framework-coremedia", marker = "sys_platform != 'linux'" },
     { name = "pyobjc-framework-quartz", marker = "sys_platform != 'linux'" },
+    { name = "pyobjc-framework-soundanalysis", marker = "sys_platform != 'linux'" },
     { name = "pyobjc-framework-vision", marker = "sys_platform != 'linux'" },
     { name = "rich" },
     { name = "starlette" },
@@ -485,7 +487,9 @@ requires-dist = [
     { name = "numpy", specifier = ">=2" },
     { name = "opencv-python-headless", specifier = ">=4.11" },
     { name = "pydantic", specifier = ">=2.11" },
+    { name = "pyobjc-framework-coremedia", marker = "sys_platform == 'darwin'", specifier = ">=11" },
     { name = "pyobjc-framework-quartz", marker = "sys_platform == 'darwin'", specifier = ">=11" },
+    { name = "pyobjc-framework-soundanalysis", marker = "sys_platform == 'darwin'", specifier = ">=11" },
     { name = "pyobjc-framework-vision", marker = "sys_platform == 'darwin'", specifier = ">=11" },
     { name = "rich", specifier = ">=14" },
     { name = "starlette", specifier = ">=0.47" },
@@ -587,6 +591,19 @@ wheels = [
 ]
 
 [[package]]
+name = "pyobjc-framework-coremedia"
+version = "13.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyobjc-core" },
+    { name = "pyobjc-framework-cocoa" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/64/06/03d13bb96dcf1a83b877a9a32989e9056e0fa5ad3fc6c71fd936e6ba8b1a/pyobjc_framework_coremedia-13.1.tar.gz", hash = "sha256:bdfe430324b55c2e99455847261836d9e5086e42156530c0b1bb5009ea83fb08", size = 99957, upload-time = "2026-11-24T20:25:14.622Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8a/1e/f588f7ea9f8d55c82a8335e11ecd592308cf92a9cceb492cda5ec97e28ee/pyobjc_framework_coremedia-13.1-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:a1030ef92817a6ee8ded1e36db23ad342f0115beb736c6af88c44cf3400117d6", size = 29298, upload-time = "2026-11-24T20:16:11.5Z" },
+]
+
+[[package]]
 name = "pyobjc-framework-coreml"
 version = "13.1"
 source = { registry = "https://pypi.org/simple" }
@@ -610,6 +627,19 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/76/07/8593e98a622f08b80b0d7622d1598be25ccdb506fce1bb38f5d46a2e6aec/pyobjc_framework_quartz-13.1.tar.gz", hash = "sha256:08ac31f4193e8f433cadc53d4e3681cc39021c5846de75424a317e51d20885b1", size = 3396157, upload-time = "2026-11-24T20:26:22.141Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a5/14/465bf0460f8f82d36d4dffe0abea6de9f95d0e2088fc6a6cc0345bae2336/pyobjc_framework_quartz-13.1-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:c7806ed9f79778b2668c79ce8dc1bc540bfc1de0f77a143eea289dcc078ffb77", size = 212534, upload-time = "2026-11-24T20:21:51.794Z" },
+]
+
+[[package]]
+name = "pyobjc-framework-soundanalysis"
+version = "13.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyobjc-core" },
+    { name = "pyobjc-framework-cocoa" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/a7/09/aa04d1ae7771fd2c1695dd2aa4a392cfb74e62dea32930efd5af0142a949/pyobjc_framework_soundanalysis-13.1.tar.gz", hash = "sha256:7785e9cb7d99d4185e864fe09553dca106361db1207213721aef1dfb831fff35", size = 16033, upload-time = "2026-11-24T20:26:37.856Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b0/8d/1fbc9386d1d70730e811718f2ff431e5850f497ca078715233da5b441676/pyobjc_framework_soundanalysis-13.1-py2.py3-none-any.whl", hash = "sha256:4b61b468c7225b30a0f2778c40fda28c7af6e7ab75eeb68fa77a07f4e37a1b55", size = 4225, upload-time = "2026-11-24T20:23:21.341Z" },
 ]
 
 [[package]]

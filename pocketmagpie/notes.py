@@ -5,7 +5,16 @@ from typing import Any
 
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import File, library
-from pocketmagpie.state import Brief, Folder, Note, Notes, UserError, actor, locked
+from pocketmagpie.state import (
+    Brief,
+    Folder,
+    Note,
+    Notes,
+    UserError,
+    actor,
+    locked,
+    which_clip,
+)
 
 NOTE_LENGTH = 1500
 BRIEF_FIELD_LENGTH = 500
@@ -32,24 +41,28 @@ def clip_notes(folder: Folder, *, missing: bool) -> list[dict[str, Any]]:
     return [row for row in rows if row["note"] is None or not missing]
 
 
-# Notes, moments and the brief never say where a clip was filmed: refuse coordinates.
+# Saved text never says where a clip was filmed: refuse coordinates.
 # Words or units between two numbers (1.2345 s to 2.5000 s) make them two measurements.
 _DOT = r"[.,\u066b\uff0e\uff0c]"
 _NUMBER = rf"[-+]?\d+{_DOT}\d{{3,}}"
 _JOINER = r"(?:[\s,;:/|\\\-_\u2010\u2011\u2013\u2014\u2212\uff0c&]|(?i:and|north|south|east|west))"
 _PLACES = {
     "a degree sign": r"[°º˚]",
-    "a compass letter next to a number": r"\b[NSEW]\s?\d|\d\s?[NSEW]\b",
+    "a compass letter next to a number": r"\b[NSEW]\s?\d{1,3}(?:[.,]\d|\s+\d)|\d[.,]\d+\s?[NSEW]\b",
     "degrees, minutes and seconds": r"(?i)\d\s?d\s?\d+\s?m\s?\d+(?:[.,]\d+)?\s?s",
     "two long decimal numbers": rf"{_NUMBER}{_JOINER}{{1,4}}{_NUMBER}",
     "lat or lon before a long decimal number": (
-        rf"(?i)\b(?:lat|lng|long?|latitude|longitude)\.?[\s:=]{{0,2}}{_NUMBER}"
+        rf"(?i)\b(?:lat|lng|lon|latitude|longitude)\.?[\s:=]{{0,2}}{_NUMBER}"
     ),
 }
 
 
 def _range(minimum: int, limit: int) -> str:
     return f"at most {limit:,}" if minimum == 0 else f"{minimum} to {limit:,}"
+
+
+def place_rule(text: str) -> str | None:
+    return next((rule for rule, p in _PLACES.items() if re.search(p, text)), None)
 
 
 def checked_text(text: str, limit: int, noun: str, minimum: int = 0) -> str:
@@ -60,12 +73,11 @@ def checked_text(text: str, limit: int, noun: str, minimum: int = 0) -> str:
         raise UserError(
             f"{noun} is one paragraph of visible text, without line breaks."
         )
-    for rule, pattern in _PLACES.items():
-        if re.search(pattern, text):
-            raise UserError(
-                "Notes, moments and the brief never say where a clip was filmed, "
-                f"and this has {rule}. Fix: describe what is seen instead"
-            )
+    if rule := place_rule(text):
+        raise UserError(
+            "Saved text never says where a clip was filmed, "
+            f"and this has {rule}. Fix: describe what is seen instead"
+        )
     return text
 
 
@@ -74,7 +86,7 @@ def clip_file(folder: Folder, clip: str) -> File:
     if clip not in files:
         # The text may be here by mistake, so a word that isn't a clip id isn't echoed.
         what = clip if re.fullmatch(r"c\d+", clip) else "That"
-        raise UserError(f"{what} isn't a clip. Fix: pick one of {', '.join(files)}")
+        raise UserError(f"{what} isn't a clip. Fix: {which_clip(files)}")
     return files[clip]
 
 

@@ -3,7 +3,8 @@ import json
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie.assemble import Clip, add_revision
+from pocketmagpie import edit
+from pocketmagpie.assemble import HISTORY, Clip, add_revision, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.comments import (
     add_comment,
@@ -99,7 +100,7 @@ def test_a_moment_past_the_reel_is_refused(folder):
 
 @pytest.mark.parametrize("text", ["  ", "x" * 1001])
 def test_text_of_no_use_or_too_long_is_refused(folder, text):
-    with pytest.raises(UserError, match="Write something"):
+    with pytest.raises(UserError, match="1 to 1,000 characters"):
         add_comment(folder, text, 1)
 
 
@@ -194,6 +195,22 @@ def test_done_needs_a_note(folder):
     assert comments(folder)[0].done is None
 
 
+@pytest.mark.parametrize("text", ["At 51.5072, -0.1276", "At 51\u00b0 north"])
+def test_a_comment_that_says_where_a_clip_was_filmed_is_refused_and_not_saved(
+    folder, text
+):
+    refused = pmag("comment", "--at", "1", "--", text)
+    assert refused.exit_code != 0 and "where a clip was filmed" in refused.output
+    assert comments(folder) == []
+
+
+def test_a_done_note_that_says_where_a_clip_was_filmed_is_refused(folder):
+    add_comment(folder, "x", 1)
+    refused = pmag("comments", "--done", "1", "--note", "Moved to 51.5072, -0.1276")
+    assert refused.exit_code != 0 and "where a clip was filmed" in refused.output
+    assert comments(folder)[0].done is None
+
+
 def test_a_note_without_done_is_refused(folder):
     refused = pmag("comments", "--note", "Held")
     assert refused.exit_code != 0 and "Fix:" in refused.output
@@ -216,3 +233,146 @@ def test_the_text_of_a_comment_is_not_logged(folder):
     pmag("comment", "--at", "1", "--", "- the lake house")
     pmag("comments", "--done", "1", "--note", "the lake house")
     assert all("lake" not in line.command for line in activities(folder))
+
+
+@pytest.fixture
+def as_claude(monkeypatch):
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    monkeypatch.setattr(edit, "_outlasts_song", lambda *_: False)
+
+
+def make_edit(folder):
+    add_revision(folder, load_revision(folder), "edit", [clip(1, 0, 1)])
+
+
+def assert_refused(folder, result):
+    assert result.exit_code == 1
+    assert "Nothing changed since comment 1" in result.output
+    assert "Fix: make the change with pmag edit or pmag build" in result.output
+    assert comments(folder)[0].done is None
+
+
+def finish():
+    return pmag("comments", "--done", "1", "--note", "Shorter")
+
+
+def test_claude_finishes_a_comment_only_after_an_edit(folder, as_claude):
+    add_comment(folder, "shorter", 1)
+    assert_refused(folder, finish())
+    make_edit(folder)
+    accepted = finish()
+    assert accepted.exit_code == 0
+    fixed = comments(folder)[0].done
+    assert (fixed.alternative, fixed.revision) == ("a", 2)
+    assert "Done in revision 2a: Shorter" in pmag("comments").output
+
+
+def test_claude_cannot_finish_by_undoing_to_the_watched_revision(folder, as_claude):
+    add_comment(folder, "shorter", 1)
+    make_edit(folder)
+    edit.undo(folder)
+    assert_refused(folder, finish())
+
+
+def test_claude_cannot_finish_an_older_revision_comment_with_a_no_op(folder, as_claude):
+    make_edit(folder)
+    add_comment(folder, "old", 1, revision=1)
+    edit.pick(folder, "a")
+    assert_refused(folder, finish())
+    edit.undo(folder)
+    edit.redo(folder)
+    assert_refused(folder, finish())
+
+
+def test_claude_cannot_finish_after_undo_and_redo_of_an_earlier_edit(folder, as_claude):
+    make_edit(folder)
+    add_comment(folder, "shorter", 1)
+    edit.undo(folder)
+    edit.redo(folder)
+    assert_refused(folder, finish())
+
+
+def test_claude_cannot_finish_by_restoring_an_older_revision(folder, as_claude):
+    make_edit(folder)
+    add_revision(folder, load_revision(folder), "edit", [clip(1, 0, 0.5)])
+    add_comment(folder, "shorter", 0.25)
+    edit.restore(folder, 2)
+    assert_refused(folder, finish())
+
+
+def test_comments_saved_by_an_older_build_still_load_and_can_be_finished(
+    folder, as_claude
+):
+    path = project_folder(folder) / "comments.json"
+    made = "2026-01-01T00:00:00Z"
+    path.write_text(
+        json.dumps(
+            {
+                "comments": [
+                    {
+                        "id": 1,
+                        "at": made,
+                        "actor": "you-ui",
+                        "start": 1.0,
+                        "text": "open",
+                        "alternative": "a",
+                        "revision": 1,
+                    },
+                    {
+                        "id": 2,
+                        "at": made,
+                        "actor": "you-ui",
+                        "start": 1.0,
+                        "text": "old",
+                        "alternative": "a",
+                        "revision": 1,
+                        "done": {"at": made, "note": "fixed"},
+                    },
+                ]
+            }
+        )
+    )
+    shown = pmag("comments").output
+    assert "1 (open)" in shown and "2 (done)" in shown
+    assert "Done in revision" not in shown and "Done: fixed" in shown
+    make_edit(folder)
+    assert finish().exit_code == 0
+    saved = json.loads(path.read_text())["comments"]
+    assert "head" not in saved[0] and saved[0]["done"]["revision"] == 2
+    assert saved[1]["done"] == {"at": made, "note": "fixed"}
+
+
+@pytest.mark.parametrize("who", ["you-terminal", "you-ui"])
+def test_a_person_may_finish_a_comment_without_an_edit(folder, monkeypatch, who):
+    monkeypatch.setenv("PMAG_ACTOR", who)
+    add_comment(folder, "x", 1)
+    assert finish().exit_code == 0
+    assert comments(folder)[0].done.revision == 1
+
+
+def lose_history(folder, how):
+    history = project_folder(folder) / HISTORY
+    if how == "missing":
+        history.unlink()
+    else:
+        history.write_text("not json\n")
+
+
+@pytest.mark.parametrize("how", ["missing", "garbage"])
+def test_claude_cannot_finish_when_the_history_shows_no_edit(folder, as_claude, how):
+    make_edit(folder)
+    add_comment(folder, "shorter", 1)
+    lose_history(folder, how)
+    result = finish()
+    assert result.exit_code == 1
+    assert "Fix: ask the user to mark it done" in result.output
+    assert comments(folder)[0].done is None
+
+
+@pytest.mark.parametrize("how", ["missing", "garbage"])
+def test_the_user_can_finish_when_the_history_shows_no_edit(folder, monkeypatch, how):
+    monkeypatch.setenv("PMAG_ACTOR", "you-terminal")
+    add_comment(folder, "shorter", 1)
+    lose_history(folder, how)
+    assert finish().exit_code == 0
+    assert comments(folder)[0].done is not None

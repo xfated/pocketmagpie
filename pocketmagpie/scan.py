@@ -91,7 +91,7 @@ def scanned_videos(folder: Folder) -> int | None:
 def scan_step(folder: Folder) -> Step:
     def inputs() -> dict[str, str]:
         files = []
-        for path in folder.media():
+        for path in folder.media_and_links()[0]:
             facts = path.stat()
             name = str(path.relative_to(folder.root))
             files.append([name, facts.st_size, facts.st_mtime_ns])
@@ -106,7 +106,7 @@ def scan(folder: Folder) -> ScanResult:
 
 def original(folder: Folder, file: File) -> Path:
     path = folder.root / file.path
-    if not path.parent.resolve().is_relative_to(folder.root.resolve()):
+    if path.is_symlink() or not path.resolve().is_relative_to(folder.root.resolve()):
         raise UserError(
             f"{file.path} is outside the folder, so it is not read. Fix: pmag scan"
         )
@@ -118,9 +118,10 @@ def original(folder: Folder, file: File) -> Path:
 def _scan(folder: Folder) -> tuple[ScanResult, list[Path]]:
     known = {file.id: file for file in library(folder).files}
     paths: dict[str, list[str]] = {}
-    unreadable = {}
+    media, links = folder.media_and_links()
+    unreadable = {str(path.relative_to(folder.root)): "link, skipped" for path in links}
     with ThreadPoolExecutor() as pool:
-        ids = {path: pool.submit(_file_id, path) for path in folder.media()}
+        ids = {path: pool.submit(_file_id, path) for path in media}
         for path, hashing in ids.items():
             name = str(path.relative_to(folder.root))
             try:

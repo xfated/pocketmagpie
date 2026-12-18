@@ -5,8 +5,19 @@ import threading
 from pathlib import Path
 
 import pytest
+from helpers import script
 
-from pocketmagpie.tools import ToolError, find_tool, run_tool, stop
+from pocketmagpie import tools
+from pocketmagpie.state import UserError
+from pocketmagpie.tools import (
+    ToolError,
+    find_tool,
+    node_version,
+    remote_addresses,
+    run_program,
+    run_tool,
+    stop,
+)
 
 CLIP = Path(__file__).parent / "synthetic/landscape.mp4"
 COPY = ("-i", CLIP, "-c", "copy")
@@ -161,3 +172,167 @@ def test_joined_videos_can_have_any_name_but_list_no_others(tmp_path):
     (folder / "list.m3u8").write_text(f"#EXTM3U\n#EXTINF:1,\n{ours}\n")
     with pytest.raises(ToolError, match="Invalid data"):
         run_tool("ffmpeg", *raw, join=[folder / "list.m3u8"])
+
+
+def test_connections_to_other_machines_are_found():
+    listed = """p1
+n192.168.1.18:61649->104.16.8.34:443
+n127.0.0.1:61433->127.0.0.1:61431
+n[::1]:5000->[::1]:6000
+n*:5353
+n[2001:db8::1]:50000->[2a00:1450::2]:443"""
+    assert remote_addresses(listed) == ["104.16.8.34", "2a00:1450::2"]
+    assert remote_addresses("n127.0.0.1:1->127.0.0.1:2") == []
+
+
+def test_the_engine_is_stopped_when_it_fails_connects_or_takes_too_long(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(tools, "LOOK_EVERY_SECONDS", 0.01)
+    monkeypatch.setattr(tools, "_below", lambda root: {})
+    calls = []
+    remote = []
+    monkeypatch.setattr(
+        tools, "_remote", lambda root, exempt: calls.append(root) or remote
+    )
+
+    def run(text, timeout=30):
+        program = [script(tmp_path / "p", text)]
+        run_program(
+            program,
+            env={},
+            cwd=tmp_path,
+            timeout=timeout,
+            what="text layer",
+            failure="could not be drawn",
+        )
+
+    run("exit 0")
+    with pytest.raises(UserError, match="could not be drawn: boom"):
+        run("echo boom >&2; pwd > where; exit 3")
+    with pytest.raises(UserError, match=r"drawn: b{400}$"):
+        run("printf a; head -c 400 /dev/zero | tr '\\0' b; exit 3")
+    assert (tmp_path / "where").read_text().strip() == str(tmp_path.resolve())
+    with pytest.raises(UserError, match="more than 0 s"):
+        run("sleep 30", timeout=0.2)
+    remote.append("8.8.8.8")
+    with pytest.raises(UserError, match="connection to 8.8.8.8, so it was stopped"):
+        run("sleep 30")
+    assert calls[0] > 0
+
+
+def test_a_failure_does_not_show_the_path_of_the_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "_below", lambda root: {})
+    monkeypatch.setattr(tools, "_remote", lambda root, exempt: [])
+    work = tmp_path / "Trip/.pocketmagpie/cache/watch/work-1"
+    work.mkdir(parents=True)
+    program = [script(tmp_path / "p", 'echo "no such file: $PWD/request.json"; exit 2')]
+    with pytest.raises(UserError) as caught:
+        run_program(
+            program,
+            env={},
+            cwd=work,
+            timeout=30,
+            what="video model",
+            failure="could not watch",
+        )
+    message = str(caught.value)
+    assert "<folder>/.pocketmagpie/cache/watch/work-1/request.json" in message
+    assert str(tmp_path.resolve()) not in message
+    assert str(tmp_path) not in message
+
+
+def test_a_stopped_program_is_named_in_the_message(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "LOOK_EVERY_SECONDS", 0.01)
+    monkeypatch.setattr(tools, "_below", lambda root: {})
+    remote = ["8.8.8.8"]
+    asked = []
+    monkeypatch.setattr(
+        tools, "_remote", lambda root, exempt: asked.append(exempt) or remote
+    )
+    program = [script(tmp_path / "p", "sleep 30")]
+
+    def run(**more):
+        run_program(
+            program,
+            env={},
+            cwd=tmp_path,
+            timeout=0.3,
+            what="video model",
+            failure="could not watch",
+            **more,
+        )
+
+    with pytest.raises(UserError, match="The video model opened a connection"):
+        run(exempt_launcher="npm exec ")
+    assert asked == ["npm exec "]
+    with pytest.raises(UserError, match="The video model took more than 0 s"):
+        run(online=True)
+    script(tmp_path / "p", "echo boom; exit 2")
+    with pytest.raises(UserError, match="The video model could not watch: boom"):
+        run(online=True)
+
+
+def test_only_the_programs_below_the_launcher_are_watched(monkeypatch):
+    table = " 1 0 init\n 7 1 npm exec x y\n 8 7 node a b\n 9 8 chrome\n 5 4 other\n"
+    listing = []
+    failing = []
+
+    def run(name, command, timeout):
+        assert timeout == tools.LOOK_UP_SECONDS
+        assert name in {"ps", "lsof"}
+        if name == "lsof":
+            if failing:
+                raise ToolError("none")
+            listing.append(command[-1])
+            return b"p9\nn1.1.1.1:5->8.8.8.8:443\n"
+        assert command[0] == "/bin/ps"
+        return table.encode()
+
+    monkeypatch.setattr(tools, "_run", run)
+    assert tools._below(7) == {8: "node a b", 9: "chrome"}
+    assert tools._remote(7, "npm exec ") == ["8.8.8.8"]
+    assert listing == ["8,9"]
+    assert tools._remote(5) == []
+    table = " 7 1 npm exec x y\n"
+    assert tools._remote(1, "npm exec ") == []
+    assert tools._remote(1) == ["8.8.8.8"]
+    failing.append(1)
+    table = " 1 0 init\n 8 1 node\n"
+    assert tools._remote(1) == []
+
+
+def test_what_the_engine_started_is_stopped_with_it(monkeypatch):
+    main = subprocess.Popen(["sleep", "30"])
+    other = subprocess.Popen(["sleep", "30"])
+    below = {other.pid: "sleep 30"}
+    monkeypatch.setattr(tools, "_below", lambda root: below if root == main.pid else {})
+    tools._stop(main)
+    assert (main.returncode, other.wait(5)) == (-9, -9)
+
+
+def test_the_engine_is_still_stopped_when_the_process_list_cannot_be_read(
+    monkeypatch,
+):
+    main = subprocess.Popen(["sleep", "30"])
+
+    def failing(root):
+        raise ToolError("ps failed")
+
+    monkeypatch.setattr(tools, "_below", failing)
+    tools._stop(main)
+    assert main.returncode == -9
+
+
+def test_the_version_of_node_is_read(tmp_path, monkeypatch):
+    node = script(tmp_path / "node", "echo v22.19.3")
+    assert node_version(node) == (22, 19)
+    seen = []
+
+    def run(*args, **options):
+        seen.append((args, options))
+        return b"v1.2.3"
+
+    monkeypatch.setattr(tools, "_run", run)
+    assert node_version(node) == (1, 2)
+    assert seen == [(("node", [node, "--version"]), {"timeout": 30})]

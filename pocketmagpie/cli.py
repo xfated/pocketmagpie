@@ -16,8 +16,19 @@ import typer
 from typer.core import TyperGroup
 
 from pocketmagpie import captions as speech
-from pocketmagpie import chat, colour, edit, effects, mattes, pipeline, transitions
-from pocketmagpie.analyse import Shot, load_shots
+from pocketmagpie import (
+    chat,
+    colour,
+    edit,
+    effects,
+    eyes,
+    mattes,
+    moves,
+    pipeline,
+    transitions,
+)
+from pocketmagpie import watch as watching
+from pocketmagpie.analyse import Shot, clip_motion, load_shots
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
@@ -29,6 +40,7 @@ from pocketmagpie.comments import (
     finish_comment,
     reopen_comment,
 )
+from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import answer
 from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
@@ -49,26 +61,33 @@ from pocketmagpie.render import Rendered, planned_sizes
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.scan import scanned_videos
-from pocketmagpie.sheets import MAX_STILLS, draft_sheet, frame_sheet
+from pocketmagpie.sheets import MAX_STILLS, draft_sheet, frame_sheet, scene_sheet
 from pocketmagpie.sheets import contact_sheet as make_sheet
+from pocketmagpie.sheets import grade_sheet as make_grade_sheet
+from pocketmagpie.sheets import review_pack as make_review_pack
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.sound import library
+from pocketmagpie.sound.timeline import sound_timeline
 from pocketmagpie.state import (
     Brief,
     Config,
     Folder,
     StepStatus,
     UserError,
+    actor,
     config,
     mark_built,
     merge_settings,
     open_folder,
+    printable,
     recorded,
+    replace_file_below,
     request_tool,
     tilde,
     tool_requests,
 )
 from pocketmagpie.state import active_folder as chosen_folder
+from pocketmagpie.taste import KINDS, add_taste, remove_tastes, taste_rows
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import open_in_chrome
 
@@ -78,6 +97,8 @@ _KNOWN = {
     "notes",
     "brief",
     "moments",
+    "taste",
+    "--kind",
     "pitch",
     "show",
     "choose",
@@ -116,10 +137,11 @@ _KNOWN = {
     "--note",
 }
 
-_PRIVATE = {"notes", "brief", "moments", "pitch", "comment", "comments"}
+_PRIVATE = {"notes", "brief", "moments", "taste", "pitch", "comment", "comments"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
 _TAKES_TEXT = {
     "--note",
+    "--kind",
     "--why",
     "--tags",
     "--tag",
@@ -153,7 +175,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
     for before, previous, arg in zip(["", "", *args], ["", *args], args):
         if (
             (arg in _KNOWN and previous not in _TAKES_TEXT)
-            or re.fullmatch(r"[cm]\d+", arg)
+            or re.fullmatch(r"[cmt]\d+", arg)
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
             or (
                 re.fullmatch(r"\d+", arg)
@@ -178,6 +200,12 @@ def _usage(args: list[str]) -> str:
         return (
             "That isn't `moments [list]`, `moments add <clip> ... <text>` or "
             "`moments remove <id>`. Fix: quote the text, and put -- before text "
+            "that starts with -"
+        )
+    if group == "taste":
+        return (
+            "That isn't `taste [list]`, `taste add <text> --kind like` or "
+            "`taste remove <id>`. Fix: quote the text, and put -- before text "
             "that starts with -"
         )
     if group == "brief":
@@ -248,7 +276,7 @@ printing_json: ContextVar[bool] = ContextVar("printing_json", default=False)
 def active_folder(announce: bool = True) -> Folder:
     folder = chosen_folder()
     if announce and not announced.get() and not printing_json.get():
-        typer.echo(f"Folder: {tilde(folder.root)}")
+        say(f"Folder: {tilde(folder.root)}")
         announced.set(True)
     return folder
 
@@ -262,7 +290,7 @@ class Commands(TyperGroup):
             return super().parse_args(ctx, args)
         except typer.TyperException as error:
             shown = _misuse(ctx.obj, self.list_commands(ctx), error).shown
-            typer.echo(shown, err=True)
+            say(shown, err=True)
             raise typer.Exit(1) from None
 
     def invoke(self, ctx: Any) -> Any:
@@ -279,7 +307,7 @@ class Commands(TyperGroup):
                         ctx.obj, ctx.command.list_commands(ctx), error
                     ) from error
         except (UserError, OSError) as error:
-            typer.echo(getattr(error, "shown", error), err=True)
+            say(getattr(error, "shown", error), err=True)
             raise typer.Exit(getattr(error, "code", 1)) from None
 
 
@@ -319,6 +347,11 @@ moments = typer.Typer(
     help="Timed, tagged moments in clips, to find and use in an edit.",
 )
 app.add_typer(moments, name="moments")
+tastes = typer.Typer(
+    cls=ListByDefault,
+    help="What the owner likes and dislikes, kept for every folder.",
+)
+app.add_typer(tastes, name="taste")
 pitches = typer.Typer(
     cls=ListByDefault, help="Ideas for the video, each with a storyboard."
 )
@@ -329,7 +362,7 @@ app.add_typer(edits, name="edit")
 
 def _print_version(show: bool) -> None:
     if show:
-        typer.echo(package_version("pocketmagpie"))
+        say(package_version("pocketmagpie"))
         raise typer.Exit
 
 
@@ -349,11 +382,17 @@ def main(
 
 
 Json = Annotated[bool, typer.Option("--json", help="Print a short JSON result.")]
+Port = Annotated[int, typer.Option(min=1024, max=65535)]
+DEFAULT_PORT = 4747
 DryRun = Annotated[
     bool, typer.Option("--dry-run", help="Show what it would do, and change nothing.")
 ]
 
 LIMIT = 8000  # Characters, about 2,000 tokens for Claude.
+
+
+def say(text: object = "", err: bool = False) -> None:
+    typer.echo(printable(text), err=err)
 
 
 def _print_json(result: dict[str, Any]) -> None:
@@ -380,7 +419,7 @@ def _print_json(result: dict[str, Any]) -> None:
             else items[:keep]
         )
         result = result | {name: kept, "left_out": left_out}
-    typer.echo(text)
+    say(text)
 
 
 def _print_steps_to_run(
@@ -398,38 +437,48 @@ def _print_steps_to_run(
     if as_json:
         _print_json({"would_run": {k: v.model_dump() for k, v in waiting.items()}})
         return
-    typer.echo("It would run:" if waiting else "Nothing would change.")
+    say("It would run:" if waiting else "Nothing would change.")
     _print_steps(waiting, "  ")
 
 
 @app.command("open")
 def open_(path: Path, as_json: Json = False) -> None:
-    """Choose the folder of videos to work on. Only a person can do this."""
+    """Choose the folder of videos to work on, and say what to run next. Only a person can do this."""
     before = config().active_folder
-    root = open_folder(path).root
-    videos = scanned_videos(Folder(root))
-    again = before == root
+    folder = open_folder(path)
+    opened = {
+        "active_folder": str(folder.root),
+        "already_active": before == folder.root,
+        "videos": scanned_videos(folder),
+    }
+    step = _next_step(folder)
     if as_json:
-        _print_json(
-            {
-                "active_folder": str(root),
-                "already_active": again,
-                "videos": videos,
-                "next": NEXT_AFTER_OPEN,
-            }
-        )
+        _print_json(opened | step | {"then": THEN_AFTER_OPEN})
         return
-    typer.echo(f"{'Already working on' if again else 'Now working on'} {tilde(root)}.")
+    say(
+        f"{'Already working on' if opened['already_active'] else 'Now working on'} {tilde(folder.root)}."
+    )
+    videos = opened["videos"]
     if videos is None:
-        typer.echo("Not scanned yet.")
+        say("Not scanned yet.")
     else:
-        typer.echo(
-            f"The last scan found {videos} video file{'' if videos == 1 else 's'}."
-        )
-    typer.echo("Next: pmag app to watch and choose, or pmag chat to edit with Claude.")
+        say(f"The last scan found {videos} video file{'' if videos == 1 else 's'}.")
+    if step:
+        say(f"Next: {step['next']}" if step["next"] else "Everything is up to date.")
+    say(
+        "To watch and choose: pmag app. To edit with Claude: pmag chat. "
+        "To see every step: pmag status."
+    )
 
 
-NEXT_AFTER_OPEN = ["pmag app", "pmag chat"]
+THEN_AFTER_OPEN = ["pmag app", "pmag chat"]
+
+
+def _next_step(folder: Folder) -> dict[str, str | None]:
+    try:
+        return {"next": pipeline.status(folder).next}
+    except (UserError, OSError):
+        return {}
 
 
 def _setup(root: Path) -> dict[str, Any]:
@@ -460,14 +509,14 @@ def active(as_json: Json = False) -> None:
     saved = Config()
     recent = ", ".join(tilde(Path(each)) for each in setup["recent_folders"])
     vibes_ = ", ".join(setup["saved_vibes"])
-    typer.echo(f"Recent folders: {recent or 'none'}")
-    typer.echo(f"Saved vibes: {vibes_ or 'none'}")
+    say(f"Recent folders: {recent or 'none'}")
+    say(f"Saved vibes: {vibes_ or 'none'}")
     for label, name in (
         ("Captions language", "captions_language"),
         ("Captions transcriber", "captions_transcriber"),
         ("Whisper model", "whisper_model"),
     ):
-        typer.echo(_setup_line(label, setup[name], getattr(saved, name)))
+        say(_setup_line(label, setup[name], getattr(saved, name)))
 
 
 @app.command()
@@ -480,30 +529,30 @@ def status(as_json: Json = False) -> None:
     _print_steps(result.steps, "  ")
     _print_steps(result.project, "  ")
     for heard in result.sounds:
-        typer.echo(f"  sound {heard}")
+        say(f"  sound {heard}")
     for job in result.jobs:
         if job.state in ("queued", "running", "failed"):
             reason = f" ({job.reason})" if job.reason else ""
-            typer.echo(f"  Last {job.step}: {job.state}{reason}")
+            say(f"  Last {job.step}: {job.state}{reason}")
     for request in result.approvals:
         if request.state == "approved":
-            typer.echo(
+            say(
                 f"Approved, not used yet: {request.command} (revision "
                 f"{request.revision}). To take it back: pmag approve {request.id} "
                 "--decline"
             )
             continue
-        typer.echo(
+        say(
             f"Waiting for you: {request.actor} wants to {request.command} "
             f"(revision {request.revision}). Run: pmag approve {request.id}"
         )
-    typer.echo(f"Next: {result.next}" if result.next else "Everything is up to date.")
+    say(f"Next: {result.next}" if result.next else "Everything is up to date.")
 
 
 def _print_steps(steps: dict[str, StepStatus], indent: str) -> None:
     for name, step in steps.items():
         reason = f" ({step.reason})" if step.reason else ""
-        typer.echo(f"{indent}{name}: {step.status}{reason}")
+        say(f"{indent}{name}: {step.status}{reason}")
 
 
 @app.command()
@@ -515,9 +564,9 @@ def why(step: str, as_json: Json = False) -> None:
         return
     _print_steps({step: found}, "")
     if found.ran_at:
-        typer.echo(f"  It last ran at {found.ran_at:%Y-%m-%d %H:%M} by {found.actor}.")
+        say(f"  It last ran at {found.ran_at:%Y-%m-%d %H:%M} by {found.actor}.")
     for cause in found.causes:
-        typer.echo(
+        say(
             f"  {cause.input} changed at {cause.at:%Y-%m-%d %H:%M} by {cause.actor}: "
             f"pmag {cause.command}"
             if cause.at
@@ -534,14 +583,14 @@ def scan(dry_run: DryRun = False, as_json: Json = False) -> None:
     if as_json:
         _print_json(result.model_dump())
         return
-    typer.echo(
+    say(
         f"{result.videos} videos, {result.photos} photos and {result.audio} audio files"
         f" ({result.new} new, {result.missing} missing, {result.slow_motion} slow motion)"
     )
     for path in result.duplicates:
-        typer.echo(f"  duplicate, ignored: {path}")
+        say(f"  duplicate, ignored: {path}")
     for path, reason in result.unreadable.items():
-        typer.echo(f"  can't be read, skipped: {path} ({reason})")
+        say(f"  can't be read, skipped: {path} ({reason})")
 
 
 @app.command()
@@ -555,9 +604,9 @@ def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
             {"ready": result.ready, "made": result.made, "warnings": result.warnings}
         )
         return
-    typer.echo(f"{result.ready} proxies ({result.made} new)")
+    say(f"{result.ready} proxies ({result.made} new)")
     for warning in result.warnings:
-        typer.echo(f"  {warning}")
+        say(f"  {warning}")
 
 
 @app.command()
@@ -589,12 +638,12 @@ def _print_shots(
         _print_json(shown if warnings is None else shown | {"warnings": warnings})
         return
     for warning in warnings or []:
-        typer.echo(warning)
+        say(warning)
+    if not shots:
+        say("No shots found. Fix: pmag scan, pmag proxies, then pmag analyse")
     for shot in shots:
         scores = " ".join(f"{k} {v:.2f}" for k, v in shot.scores.model_dump().items())
-        typer.echo(
-            f"{shot.id}  {shot.in_:g}-{shot.out:g} s  {shot.total:.2f}  ({scores})"
-        )
+        say(f"{shot.id}  {shot.in_:g}-{shot.out:g} s  {shot.total:.2f}  ({scores})")
 
 
 @app.command()
@@ -609,7 +658,7 @@ def song(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project, and find its beats and bars."""
+    """Copy a song into the project, and find its beats and bars. Claude can use only a file inside the open folder."""
     folder = active_folder()
     if dry_run:
         given = "song" if file or downbeat_offset is not None else None
@@ -625,7 +674,7 @@ def song(
         counts = {"beats": len(found.beats), "bars": len(found.bars)}
         _print_json({"duration": found.duration, **counts, "bands": bands})
         return
-    typer.echo(f"{found.duration:.1f} s, {len(found.beats)} beats, bars: {bands}")
+    say(f"{found.duration:.1f} s, {len(found.beats)} beats, bars: {bands}")
 
 
 @app.command("set")
@@ -659,9 +708,9 @@ def set_(
         return
     _print_changed(changes, dry_run)
     _print_settings(found.model_dump())
-    typer.echo(f"Vibes: {', '.join(names)}")
+    say(f"Vibes: {', '.join(names)}")
     if cut:
-        typer.echo(f"New revision: {cut.revision}.")
+        say(f"New revision: {cut.revision}.")
 
 
 @app.command("set-folder")
@@ -671,14 +720,16 @@ def set_folder(
         typer.Argument(
             metavar="[key=value]...",
             help="Such as colour_profiles.<camera>=dlog "
-            "presets.defaults.formats=square. "
+            "presets.defaults.formats=square scenes.threshold=0.4 motion.pan=0.05 "
+            "watch.fps=2. "
             "null clears a setting. Shows the settings, if left out.",
         ),
     ] = None,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Change the settings of the folder: camera colours, and presets."""
+    """Change the settings of the folder: camera colours, presets, how scenes and camera
+    moves are found, and what the video model watches."""
     folder = active_folder()
     found = change_folder(
         folder, parse_changes(changes or []), save=bool(changes) and not dry_run
@@ -693,7 +744,7 @@ def set_folder(
 
 def _print_changed(changes: list[str] | None, dry_run: bool) -> None:
     if changes:
-        typer.echo(f"{'Would change' if dry_run else 'Changed'} {' '.join(changes)}.")
+        say(f"{'Would change' if dry_run else 'Changed'} {' '.join(changes)}.")
 
 
 def _print_settings(settings: dict[str, Any], place: str = "") -> None:
@@ -701,7 +752,7 @@ def _print_settings(settings: dict[str, Any], place: str = "") -> None:
         if isinstance(value, dict):
             _print_settings(value, f"{place}{name}.")
         else:
-            typer.echo(f"{place}{name} = {value}")
+            say(f"{place}{name} = {value}")
 
 
 @app.command("save-vibe")
@@ -712,7 +763,7 @@ def save_vibe_(name: str, as_json: Json = False) -> None:
     if as_json:
         _print_json({"vibes": list(vibes())})
         return
-    typer.echo(f"Saved. To use it: pmag set vibe={name}")
+    say(f"Saved. To use it: pmag set vibe={name}")
 
 
 def parse_changes(changes: list[str]) -> dict[str, Any]:
@@ -758,10 +809,14 @@ def assemble(
             times += " at keyed speed"
         elif clip.speed != 1:
             times += f" at {clip.speed:.3g}x"
-        typer.echo(f"{clip.slot:3}  {clip.shot}  {times}  {clip.why}")
-    typer.echo(f"Revision {cut.revision}: {len(cut.clips)} clips, {length:.1f} s.")
+        if clip.freeze:
+            times += " frozen"
+        if clip.reverse:
+            times += " reversed"
+        say(f"{clip.slot:3}  {clip.shot}  {times}  {clip.why}")
+    say(f"Revision {cut.revision}: {len(cut.clips)} clips, {length:.1f} s.")
     if alternatives > 1:
-        typer.echo("To see another alternative: pmag edit pick b")
+        say("To see another alternative: pmag edit pick b")
 
 
 @app.command()
@@ -785,7 +840,7 @@ def captions(
         if as_json:
             _print_json({"would_transcribe": needed})
         else:
-            typer.echo(f"It would listen to {len(needed)} clips: {' '.join(needed)}")
+            say(f"It would listen to {len(needed)} clips: {' '.join(needed)}")
         return
     made = speech.make_captions(folder, language)
     found = made.captions
@@ -801,8 +856,8 @@ def captions(
         )
         return
     for each in found.captions:
-        typer.echo(f"{each.start:7.2f}-{each.end:.2f} s  {each.clip:3}  {each.text}")
-    typer.echo(f"{len(found.captions)} captions ({made.transcribed} clips heard).")
+        say(f"{each.start:7.2f}-{each.end:.2f} s  {each.clip:3}  {each.text}")
+    say(f"{len(found.captions)} captions ({made.transcribed} clips heard).")
 
 
 @app.command()
@@ -815,8 +870,14 @@ def build(
 ) -> None:
     """Make exactly the edit that is given. Without one, print the current edit.
 
-    Its keys are song_start, clips, effects and sounds. A clip's `sound` is the level in
-    dB of its own sound, which drafts read from the original file. A sound is {sound,
+    Its keys are song_start, clips, effects, insets, sounds and mix. A clip's `sound` is the
+    level in dB of its own sound, which drafts read from the original file. `low_cut`
+    (40 to 300) cuts that sound below that many Hz, for wind, and `clean` (1 to 40) is
+    the dB of noise taken out of it. `mix` is
+    {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or
+    keys in reel time, and duck is {threshold, ratio, attack, release} that lowers the
+    song while shots with sound are loud. Left out, `mix` is kept as it was, and `{}`
+    clears it. A sound is {sound,
     at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how
     it goes into the next shot: {transition, length, align, settings}, from `pmag
     transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's
@@ -824,26 +885,52 @@ def build(
     or beat inside the shot, so the shot slows into a moment and speeds out of it.
     `until` still fixes the cut, and build works out `out` from the speed. A keyed
     speed refuses `sound`. A clip's `in` can be "follow": where the shot before it
-    ended, in the same clip. A clip can be `{"moment": "m3", "until": ...}` in place of
-    `clip` and `in`: it starts where that moment starts, from `pmag moments`.
+    ended, in the same clip. A clip's `moves` are `[{move, settings}]` from `pmag moves`,
+    drawn in order inside the shot's picture: keys are times in the reel inside the shot.
+    Build warns with times where a move shows past the edge of the picture.
+    A clip can be `{"moment": "m3", "until": ...}` in place of `clip` and `in`: it
+    starts where that moment starts, from `pmag moments`.
+    `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and
+    `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to
+    `in`, with its sound backwards too. A freeze in the middle of a moving shot is three
+    shots of one clip, the last two with `"in": "follow"`. A clip's or inset's `steady` is
+    {smoothing, edges}, both required, to smooth the shake of a handheld shot: smoothing
+    is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. It is refused
+    with freeze or reverse, and the first render measures the shot once.
+    An inset is footage over the reel, on its own track: {clip, in, from, to, box,
+    speed, freeze, sound, clean, low_cut, steady, crops, moves}. `from` and `to` are reel
+    times, `in` is a number or "follow" (where the inset before it of the same clip
+    ended), and `box` is
+    {x, y, width, height, scale, opacity}: x and y are the centre and width and height
+    are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
+    and opacity can be keys in reel times. `freeze` holds the frame at `in`, and `reverse`
+    plays it backwards, from its `out` to `in`, with its sound backwards too. The inset
+    fills its box around the clip's subject and is over the shots and transitions, under the
+    effects. At most three insets can be on screen at once. An inset's `sound` is a level
+    in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
+    and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
+    refused. Without `insets` the ones there are stay, `[]` removes them, and the printed
+    edit shows each inset's `out` in its clip.
     """
     folder = active_folder(announce=edit_ is not None)
     if edit_ is None:
         # Never cut short: building from half a list would lose shots.
-        typer.echo(json.dumps(edit.show(folder)))
+        say(json.dumps(edit.show(folder)))
         return
     built = edit.build(folder, edit_, dry_run)
     if as_json:
         _print_json(built.model_dump())
         return
     done = "It would be" if dry_run else f"Revision {built.revision}:"
-    typer.echo(f"{done} {built.clips} clips, {built.length:.1f} s.")
+    say(f"{done} {built.clips} clips, {built.length:.1f} s.")
+    for warning in built.warnings:
+        say(f"  {warning}")
 
 
 KEYED_NOTE = (
     "A setting marked `keyed` is one number, or a list of keys that move it over time: "
     '`[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. '
-    "`at` is a time in the reel, in seconds or as a beat, inside the effect's time. "
+    "`at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. "
     "Keys must be in order, with no two at the same time, and every value inside the "
     "setting's range. `ease` shapes the move into the key: `linear` (default), "
     "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`."
@@ -875,7 +962,7 @@ def _print_listing(shown: dict[str, Any], lines: list[str], as_json: bool) -> No
     if as_json:
         _print_json(shown)
     else:
-        typer.echo("\n".join(lines))
+        say("\n".join(lines))
 
 
 def _tool_lines(name: str, shown: dict[str, Any]) -> list[str]:
@@ -887,19 +974,60 @@ def _tool_lines(name: str, shown: dict[str, Any]) -> list[str]:
     ]
 
 
+def _list_tools(
+    registries: dict[str, Registry], name: str | None, as_json: bool
+) -> None:
+    if name is None:
+        shown: dict[str, Any] = {
+            key: _descriptions(found) for key, found in registries.items()
+        }
+        many = len(registries) > 1
+        lines = [
+            f"{each}: {text}{f' ({key})' if many else ''}"
+            for key, found in shown.items()
+            for each, text in found.items()
+        ]
+    else:
+        registry = next((r for r in registries.values() if name in r), None)
+        if registry is None:
+            kinds = " or ".join(r.kind for r in registries.values())
+            known = ", ".join(each for r in registries.values() for each in r)
+            raise UserError(f"There is no {kinds} {name!r}. Choose from: {known}")
+        shown = _tool_facts(registry, name)
+        lines = _tool_lines(name, shown)
+    _print_listing(shown, lines, as_json)
+
+
+def _font_listing(find: str) -> tuple[dict[str, Any], list[str]]:
+    names = text_layer.font_names(find)
+    return {"fonts": names}, names or ["No font has that in its name."]
+
+
+@app.command()
+def fonts(
+    find: Annotated[str, typer.Argument(help="Only names with this in them.")] = "",
+    as_json: Json = False,
+) -> None:
+    """List the fonts installed on this Mac that text can use."""
+    _print_listing(*_font_listing(find), as_json)
+
+
 @app.command("effects")
 def effects_(
     name: Annotated[str | None, typer.Argument(help="Show its settings.")] = None,
     as_json: Json = False,
 ) -> None:
     """List the effects that an edit can use, or the settings of one."""
-    if name is None:
-        shown: dict[str, Any] = {"effects": _descriptions(effects.EFFECTS)}
-        lines = [f"{each}: {text}" for each, text in shown["effects"].items()]
-    else:
-        shown = _tool_facts(effects.EFFECTS, name)
-        lines = _tool_lines(name, shown)
-    _print_listing(shown, lines, as_json)
+    _list_tools({"effects": effects.EFFECTS}, name, as_json)
+
+
+@app.command("moves")
+def moves_(
+    name: Annotated[str | None, typer.Argument(help="Show its settings.")] = None,
+    as_json: Json = False,
+) -> None:
+    """List the moves that a shot can have, or the settings of one."""
+    _list_tools({"moves": moves.MOVES}, name, as_json)
 
 
 @app.command("transitions")
@@ -908,34 +1036,16 @@ def transitions_(
     as_json: Json = False,
 ) -> None:
     """List the transitions and mattes that an edit can use, or the settings of one."""
-    if name is None:
-        shown: dict[str, Any] = {
-            "transitions": _descriptions(transitions.TRANSITIONS),
-            "mattes": _descriptions(mattes.MATTES),
-        }
-        lines = [
-            f"{each}: {text} ({kind})"
-            for kind, found in shown.items()
-            for each, text in found.items()
-        ]
-    else:
-        registry = next(
-            (r for r in (transitions.TRANSITIONS, mattes.MATTES) if name in r), None
-        )
-        if registry is None:
-            known = ", ".join([*transitions.TRANSITIONS, *mattes.MATTES])
-            raise UserError(
-                f"There is no transition or matte {name!r}. Choose from: {known}"
-            )
-        shown = _tool_facts(registry, name)
-        lines = _tool_lines(name, shown)
-    _print_listing(shown, lines, as_json)
+    _list_tools(
+        {"transitions": transitions.TRANSITIONS, "mattes": mattes.MATTES}, name, as_json
+    )
 
 
 TOOL_SECTIONS = [
     ("Effects", effects.EFFECTS),
     ("Transitions", transitions.TRANSITIONS),
     ("Mattes", mattes.MATTES),
+    ("Moves", moves.MOVES),
 ]
 
 
@@ -1017,13 +1127,17 @@ def docs(
 ) -> None:
     """Make the command reference from the commands: print it, or write the kit's."""
     text = command_reference()
+    if for_editor and actor() == "claude":
+        raise UserError(
+            "An editor session can't change the kit it runs from."
+            " Fix: ask the person to run pmag docs --for-editor."
+        )
     if not for_editor:
-        _print_json({"text": text}) if as_json else typer.echo(text)
+        _print_json({"text": text}) if as_json else say(text)
         return
-    REFERENCE.parent.mkdir(parents=True, exist_ok=True)
-    REFERENCE.write_text(text)
+    replace_file_below(REFERENCE, text.encode(), KIT)
     path = str(REFERENCE.relative_to(ROOT))
-    _print_json({"path": path}) if as_json else typer.echo(f"Wrote {path}.")
+    _print_json({"path": path}) if as_json else say(f"Wrote {path}.")
 
 
 def _edited(as_json: bool, edit: Callable[..., Revision], *args: Any, did: str) -> None:
@@ -1035,7 +1149,7 @@ def _edited(as_json: bool, edit: Callable[..., Revision], *args: Any, did: str) 
         _print_json({**head, "clips": len(cut.clips), "length": length})
         return
     where = f"{cut.alternative}, revision {cut.revision}"
-    typer.echo(f"{did} Now at {where}: {len(cut.clips)} clips, {length:.1f} s.")
+    say(f"{did} Now at {where}: {len(cut.clips)} clips, {length:.1f} s.")
 
 
 Number = Annotated[int, typer.Argument(help="The number of the clip in the reel.")]
@@ -1158,6 +1272,56 @@ def edit_crop(
     )
 
 
+@edits.command("grade")
+def edit_grade(
+    clip: Annotated[
+        int | None,
+        typer.Option(help="The number of the clip. Without it, the whole reel."),
+    ] = None,
+    exposure: Annotated[
+        float | None,
+        typer.Option(help="From -2 to 2. 1 doubles the light of dark parts."),
+    ] = None,
+    contrast: Annotated[float | None, typer.Option(help="From -1 to 1.")] = None,
+    highlights: Annotated[
+        float | None, typer.Option(help="From -1 to 1. Brighter or darker lights.")
+    ] = None,
+    shadows: Annotated[
+        float | None, typer.Option(help="From -1 to 1. Lighter or darker darks.")
+    ] = None,
+    warmth: Annotated[
+        float | None,
+        typer.Option(help="From -1 to 1. White balance: above 0 is warmer."),
+    ] = None,
+    tint: Annotated[
+        float | None,
+        typer.Option(help="From -1 to 1. Above 0 is more magenta."),
+    ] = None,
+    saturation: Annotated[
+        float | None, typer.Option(help="From -1 to 1. -1 is black and white.")
+    ] = None,
+    reset: Annotated[
+        bool, typer.Option("--reset", help="Set every control to 0 first.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Grade the colours of a clip, or of the whole reel. 0 changes nothing, and
+    options that you leave out stay as they were. A graded clip is pinned. Look at
+    the result with pmag contact-sheet --grade."""
+    controls = {
+        "exposure": exposure,
+        "contrast": contrast,
+        "highlights": highlights,
+        "shadows": shadows,
+        "warmth": warmth,
+        "tint": tint,
+        "saturation": saturation,
+    }
+    given = {name: value for name, value in controls.items() if value is not None}
+    target = f"clip {clip}" if clip else "the whole reel"
+    _edited(as_json, edit.grade, clip, given, reset, did=f"Graded {target}.")
+
+
 @edits.command("pin")
 def edit_pin(clip: Number, as_json: Json = False) -> None:
     """Keep a clip when the reel is cut again."""
@@ -1227,30 +1391,31 @@ def approve(
     if as_json:
         _print_json(found.model_dump(mode="json"))
         return
-    typer.echo(f"{found.state}: {found.command} (revision {found.revision})")
+    say(f"{found.state}: {found.command} (revision {found.revision})")
 
 
 @app.command("chat")
 def chat_(
+    port: Port = DEFAULT_PORT,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Start Claude Code in the editor kit, to edit with Claude. Only a person can do this."""
-    chat.refuse_claude()
+    """Start the app and Claude Code in the editor kit, to edit with Claude. Only a person can do this."""
+    chat.refuse_claude_session()
     updated = chat.install_kit(dry_run=dry_run)
     kit = tilde(chat.installed_kit())
     if as_json:
         _print_json({"kit": kit, "updated": updated, "command": chat.COMMAND})
         return
     if dry_run:
-        typer.echo(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
+        say(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
         return
-    chat.start()
+    raise typer.Exit(chat.start(port))
 
 
 @app.command("app")
 def app_(
-    port: Annotated[int, typer.Option(min=1024, max=65535)] = 4747,
+    port: Port = DEFAULT_PORT,
     as_json: Json = False,
 ) -> None:
     """Start the app and open it in Chrome. It runs until you press Ctrl+C."""
@@ -1259,7 +1424,7 @@ def app_(
 
     listener = server.listen(port)
     url = f"http://{server.address(listener)}"
-    typer.echo(json.dumps({"url": url}) if as_json else f"PocketMagpie is at {url}")
+    say(json.dumps({"url": url}) if as_json else f"PocketMagpie is at {url}")
     # Not printed: only the page that opens now may change anything.
     key = secrets.token_urlsafe(16)
     open_in_chrome(f"{url}/#key={key}")
@@ -1296,7 +1461,7 @@ def sizes(
         _print_json({"sizes": [size.model_dump() for size in planned]})
         return
     for size in planned:
-        typer.echo(f"{size.format}: {size.width}x{size.height}, {size.mode}")
+        say(f"{size.format}: {size.width}x{size.height}, {size.mode}")
 
 
 def _print_videos(result: Rendered, as_json: bool) -> None:
@@ -1304,7 +1469,7 @@ def _print_videos(result: Rendered, as_json: bool) -> None:
         _print_json(result.model_dump())
         return
     for line in [*result.warnings, *result.files]:
-        typer.echo(line)
+        say(line)
 
 
 @app.command()
@@ -1348,15 +1513,45 @@ def contact_sheet(
     draft: Annotated[
         bool, typer.Option("--draft", help="The shots of the current draft instead.")
     ] = False,
+    grade: Annotated[
+        bool,
+        typer.Option(
+            "--grade",
+            help="The clips of the reel instead, each without and with its grade "
+            "and the grade of the reel, in rows of clips and in the shape of the "
+            "first draft format.",
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Make one picture with a numbered thumbnail of each shot."""
     folder = active_folder()
-    path = make_sheet(folder, top=top, draft=draft)
+    path = (
+        make_grade_sheet(folder) if grade else make_sheet(folder, top=top, draft=draft)
+    )
     if as_json:
         _print_json({"file": str(path)})
     else:
-        typer.echo(path)
+        say(path)
+
+
+@app.command("review-pack")
+def review_pack_(as_json: Json = False) -> None:
+    """Render the draft and give two sheets of stills, its edit, its cuts against the beats and the open comments.
+
+    A cut's off_by is the nearest beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
+    """
+    pack = make_review_pack(active_folder())
+    if as_json:
+        _print_json(pack.model_dump(mode="json"))
+        return
+    say(f"Revision {pack.revision}, {pack.length:.2f} s")
+    say(pack.shots_sheet)
+    say(pack.moments_sheet.file)
+    say(pack.video)
+    for warning in pack.warnings:
+        say(warning)
+    say(f"Open comments: {len(pack.open_comments)}")
 
 
 @app.command("request-tool")
@@ -1365,12 +1560,12 @@ def request_tool_(
     why: Annotated[str, typer.Option(help="The idea that needs it.")],
     as_json: Json = False,
 ) -> None:
-    """Record a tool that doesn't exist yet, for a builder to make."""
+    """Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates."""
     made = request_tool(what, why)
     if as_json:
         _print_json(made.model_dump(mode="json"))
     else:
-        typer.echo(f"Recorded as tool request {made.id}.")
+        say(f"Recorded as tool request {made.id}.")
 
 
 @app.command("tool-requests")
@@ -1381,7 +1576,7 @@ def tool_requests_(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """List the tools that were asked for, the open ones first."""
+    """List the tools that were asked for, the open ones first, and who asked."""
     if built is not None:
         mark_built(built)
     found = tool_requests()
@@ -1390,9 +1585,81 @@ def tool_requests_(
         return
     for each in found:
         state = "built" if each.built else "open"
-        typer.echo(f"{each.id} ({state}): {each.what}\n  For: {each.why}")
+        say(f"{each.id} ({state}, by {each.actor}): {each.what}\n  For: {each.why}")
     if not found:
-        typer.echo("No tools were asked for.")
+        say("No tools were asked for.")
+
+
+@app.command()
+def scenes(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    as_json: Json = False,
+) -> None:
+    """List the scenes of a clip, with one picture that holds a numbered still of each.
+
+    Each scene has its start, end and still time. A scene starts where the picture
+    changes at least scenes.threshold, and lasts at least scenes.min_seconds
+    (pmag set-folder). The defaults are placeholders and are not measured yet. A scene
+    list is a suggestion: confirm it from the stills. The picture shows at most 48
+    stills; every scene is listed. Look closer at a scene with
+    pmag frames <clip> --start <start> --end <end>.
+    """
+    made = scene_sheet(active_folder(), clip)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    say(made.file)
+    for scene in made.scenes:
+        say(f"{scene.scene}  {scene.start:g}-{scene.end:g} s  still {scene.still:g} s")
+    if made.stills < len(made.scenes):
+        say(
+            f"The picture stops at scene {made.stills}. Fix: raise scenes.min_seconds "
+            f"or scenes.threshold, or pmag frames {clip} --start "
+            f"{made.scenes[made.stills].start:g}"
+        )
+
+
+@app.command("motion")
+def motion_(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
+    end: Annotated[
+        float | None, typer.Option(min=0, help="Stop here, not at the end.")
+    ] = None,
+    steps: Annotated[
+        bool, typer.Option("--steps", help="Add the numbers of every half second.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Tell how the camera moves in a clip, which stills can't show.
+
+    Gives segments (start, end and move: static, pan_left, pan_right, tilt_up,
+    tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and
+    how the main subject moves across the range (left, right, up, down, closer, away or
+    still; null when it is in view for less than half of it, and always null off a
+    Mac). Cut on a boundary, not in the middle of a segment, and join a shot that ends
+    in a move to one that starts in the same direction. The picture moves the other way
+    from the camera: content going left is pan_right. The limits are the settings
+    motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow
+    (pmag set-folder). They are placeholders and are not measured yet: confirm a move
+    on pmag frames before you rely on it. Changing a setting needs no new measuring.
+    --steps adds dx and dy (parts of the long edge per second, positive right and
+    down), zoom (log of size per second) and jitter of each half second.
+    """
+    made = clip_motion(active_folder(), clip, start, end, steps)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    for segment in made.segments:
+        say(f"{segment.start:g}-{segment.end:g} s  {segment.move}")
+    for boundary in made.boundaries:
+        say(f"Boundary at {boundary.at:g} s: {boundary.from_} to {boundary.to}")
+    say(f"Subject: {made.subject or 'unknown'}")
+    for each in made.steps or []:
+        say(
+            f"{each.start:g} s  {each.move}  dx {each.dx:g}  dy {each.dy:g}  "
+            f"zoom {each.zoom:g}  jitter {each.jitter:g}"
+        )
 
 
 @app.command()
@@ -1432,10 +1699,48 @@ def frames(
     if as_json:
         _print_json(made.model_dump())
         return
-    typer.echo(made.file)
-    typer.echo(f"Stills at {', '.join(f'{time:g}' for time in made.times)} s")
+    say(made.file)
+    say(f"Stills at {', '.join(f'{time:g}' for time in made.times)} s")
     for second in made.seconds:
-        typer.echo("  ".join(f"{name} {value:g}" for name, value in second.items()))
+        say("  ".join(f"{name} {value:g}" for name, value in second.items()))
+
+
+@app.command("sound-timeline")
+def sound_timeline_(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
+    end: Annotated[
+        float | None, typer.Option(min=0, help="Stop here, not at the end.")
+    ] = None,
+    min_confidence: Annotated[
+        float | None,
+        typer.Option(
+            min=0,
+            max=1,
+            help="How sure the classifier must be. Left out: the setting "
+            "sound_min_confidence.",
+        ),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Hear one clip: its loudness in each second, and when it has laughter, cheering,
+    applause, music or speech, each with how sure the classifier is.
+
+    Each clip is heard once. For the words that were said, use `pmag captions`.
+    """
+    sure = config().sound_min_confidence if min_confidence is None else min_confidence
+    found = sound_timeline(active_folder(), clip, start, end, sure)
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    if not found.has_sound:
+        say("No sound track.")
+        return
+    for each in found.events:
+        say(f"{each.start:g}-{each.end:g} s  {each.label}  {each.peak:.2f}")
+    levels = " ".join("-" if x is None else f"{x:g}" for x in found.loudness)
+    say(f"Loudness (LUFS per second from {int(found.start)} s): {levels}")
+    say(f"{len(found.events)} events.")
 
 
 @luts.callback()
@@ -1461,7 +1766,7 @@ def _print_luts(as_json: bool) -> None:
         return
     for row in rows:
         place = row["file"] or ""
-        typer.echo(f"{row['kind']:<11} {row['name']:<20} {row['origin']:<9} {place}")
+        say(f"{row['kind']:<11} {row['name']:<20} {row['origin']:<9} {place}")
 
 
 @luts.command("add")
@@ -1477,7 +1782,7 @@ def add_lut(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused."""
+    """Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused. Only a person can do this."""
     made = colour.add_lut(file.absolute(), kind, name)
     shown = tilde(made)
     if as_json:
@@ -1488,7 +1793,7 @@ def add_lut(
         if kind == "look"
         else "pmag set-folder colour_profiles.<camera>="
     )
-    typer.echo(f"Added {made.stem} as a {kind} in {shown}. To use it: {use}{made.stem}")
+    say(f"Added {made.stem} as a {kind} in {shown}. To use it: {use}{made.stem}")
 
 
 @sounds.callback()
@@ -1513,9 +1818,9 @@ def _print_sounds(as_json: bool) -> None:
         _print_json({"sounds": rows})
         return
     for row in rows:
-        typer.echo(f"{row['name']:<20} {row['length']:>8.2f} s  {row['file']}")
+        say(f"{row['name']:<20} {row['length']:>8.2f} s  {row['file']}")
     if not rows:
-        typer.echo("No sounds yet. Fix: pmag sounds add <file>")
+        say("No sounds yet. Fix: pmag sounds add <file>")
 
 
 @sounds.command("add")
@@ -1527,12 +1832,12 @@ def add_sound(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused."""
+    """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Only a person can do this."""
     made = library.sounds.add(file.absolute(), name)
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
         return
-    typer.echo(f"Added {made.stem}. To use it: pmag build, with sounds: [{{...}}]")
+    say(f"Added {made.stem}. To use it: pmag build, with sounds: [{{...}}]")
 
 
 @pictures.callback()
@@ -1558,9 +1863,9 @@ def _print_pictures(as_json: bool) -> None:
         return
     for row in rows:
         size = f"{row['width']}x{row['height']}"
-        typer.echo(f"{row['name']:<20} {size:>11}  {row['file']}")
+        say(f"{row['name']:<20} {size:>11}  {row['file']}")
     if not rows:
-        typer.echo("No pictures yet. Fix: pmag pictures add <file>")
+        say("No pictures yet. Fix: pmag pictures add <file>")
 
 
 @pictures.command("add")
@@ -1574,12 +1879,12 @@ def add_picture(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused."""
+    """Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused. Only a person can do this."""
     made = pictures_library.add(file.absolute(), name)
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
         return
-    typer.echo(
+    say(
         f"Added {made.stem}. To use it: pmag build, with effects: "
         f'[{{"effect": "overlay", "settings": {{"picture": "{made.stem}"}}}}]'
     )
@@ -1599,13 +1904,11 @@ def _print_brief(found: Brief, as_json: bool) -> None:
     if as_json:
         _print_json(found.model_dump(mode="json", exclude={"actor"}))
     elif found.at is None:
-        typer.echo(
-            "No brief yet. Agree one with the owner, then save it with pmag brief set."
-        )
+        say("No brief yet. Agree one with the owner, then save it with pmag brief set.")
     else:
         for field, value in found.model_dump(exclude={"actor", "at"}).items():
             shown = ", ".join(value) if isinstance(value, list) else value
-            typer.echo(f"{field.replace('_', ' ')}  {shown or '(empty)'}")
+            say(f"{field.replace('_', ' ')}  {shown or '(empty)'}")
 
 
 @briefs.command("set")
@@ -1663,7 +1966,7 @@ def set_brief_(
     if as_json:
         _print_brief(made, True)
     else:
-        typer.echo("Saved the brief.")
+        say("Saved the brief.")
 
 
 @notes.command("list")
@@ -1677,10 +1980,12 @@ def list_notes(
     folder = active_folder()
     rows = clip_notes(folder, missing=missing)
     if as_json:
-        typer.echo(json.dumps({"clips": rows}))
+        say(json.dumps({"clips": rows}))
     else:
         for row in rows:
-            typer.echo(f"{row['clip']}  {row['length']:g} s  {row['note'] or '-'}")
+            say(f"{row['clip']}  {row['length']:g} s  {row['note'] or '-'}")
+        if not rows:
+            say("Every clip has a note." if missing else "No clips yet. Fix: pmag scan")
 
 
 @notes.command("set")
@@ -1699,7 +2004,7 @@ def set_clip_note(
     if as_json:
         _print_json({"clip": clip, "at": made.at.isoformat()})
     else:
-        typer.echo(f"Noted {clip}.")
+        say(f"Noted {clip}.")
 
 
 @moments.command("list")
@@ -1728,11 +2033,9 @@ def list_moments(
         tags = ", ".join(row["tags"])
         people = f"  ({', '.join(row['people'])})" if row["people"] else ""
         span = f"{row['start']:g}-{row['end']:g} s"
-        typer.echo(
-            f"{row['id']}  {row['clip']}  {span}  [{tags}]{people}  {row['text']}"
-        )
+        say(f"{row['id']}  {row['clip']}  {span}  [{tags}]{people}  {row['text']}")
     if not rows:
-        typer.echo("No moments yet. Fix: pmag moments add")
+        say("No moments yet. Fix: pmag moments add")
 
 
 @moments.command("add")
@@ -1756,7 +2059,7 @@ def add_clip_moment(
     if as_json:
         _print_json({"id": made.id, "clip": clip, "start": made.start, "end": made.end})
     else:
-        typer.echo(f"Saved {made.id} ({clip}, {made.start:g}-{made.end:g} s).")
+        say(f"Saved {made.id} ({clip}, {made.start:g}-{made.end:g} s).")
 
 
 @moments.command("remove")
@@ -1770,7 +2073,66 @@ def remove_clip_moments(
         _print_json({"removed": removed})
     else:
         for id in removed:
-            typer.echo(f"Removed {id}.")
+            say(f"Removed {id}.")
+
+
+@tastes.command("list")
+def list_tastes(
+    kind: Annotated[
+        list[str] | None,
+        typer.Option(help=f"Only this kind: {', '.join(KINDS)}."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Show the kept taste notes, oldest first.
+
+    They apply to every folder. Read them before pitching.
+    """
+    rows = taste_rows(kind or [])
+    if as_json:
+        _print_json({"taste": rows})
+        return
+    for row in rows:
+        say(f"{row['id']}  {row['kind']}  {row['text']}")
+    if not rows:
+        say("No taste notes yet. Fix: pmag taste add <text> --kind like")
+
+
+@tastes.command("add")
+def add_taste_note(
+    text: Annotated[str, typer.Argument(help="One sentence of 1 to 300 characters.")],
+    kind: Annotated[
+        str,
+        typer.Option(
+            help="like or dislike: what the owner said. habit: what their changes show."
+        ),
+    ],
+    as_json: Json = False,
+) -> None:
+    """Keep a note on what the owner likes, for every folder.
+
+    Keep what carries over between videos, never a place, and say it once. A text that
+    starts with `-` goes after `--`.
+    """
+    made = add_taste(kind, text)
+    if as_json:
+        _print_json({"id": made.id, "kind": made.kind})
+    else:
+        say(f"Kept {made.id} ({made.kind}).")
+
+
+@tastes.command("remove")
+def remove_taste_notes(
+    ids: Annotated[list[str], typer.Argument(help="Such as t3.")],
+    as_json: Json = False,
+) -> None:
+    """Delete taste notes by id. Their ids are not used again."""
+    removed = remove_tastes(ids)
+    if as_json:
+        _print_json({"removed": removed})
+    else:
+        for id in removed:
+            say(f"Removed {id}.")
 
 
 @pitches.command("list")
@@ -1784,11 +2146,9 @@ def list_pitches(as_json: Json = False) -> None:
         label = str(each.id)
         if each.state != "open":
             label += f" ({each.state.replace('_', ' ')})"
-        typer.echo(
-            f"{label} {each.title}, {each.length:g} s, {len(each.storyboard)} shots"
-        )
+        say(f"{label} {each.title}, {each.length:g} s, {len(each.storyboard)} shots")
     if not rows:
-        typer.echo("No pitches yet. Fix: pmag pitch add")
+        say("No pitches yet. Fix: pmag pitch add")
 
 
 @pitches.command("add")
@@ -1820,11 +2180,11 @@ def add_a_pitch(
         )
         return
     needs = len(made.needs)
-    typer.echo(
+    say(
         f"Pitch {made.id}: {len(made.storyboard)} shots, {needs} need"
         f"{'' if needs == 1 else 's'}."
     )
-    typer.echo(sheet)
+    say(sheet)
 
 
 @pitches.command("show")
@@ -1837,14 +2197,14 @@ def show_a_pitch(
     if as_json:
         _print_json(found.model_dump(mode="json") | {"file": str(sheet)})
         return
-    typer.echo(sheet)
+    say(sheet)
     for place, shot in enumerate(found.storyboard, 1):
-        typer.echo(
+        say(
             f"{place}  {shot.clip} {shot.start:g}-{shot.end:g} s  {shot.see}. {shot.why}"
         )
     for need in found.needs:
         shots = ", ".join(map(str, need.shots)) or "all"
-        typer.echo(f"Needs: {need.what} (shots: {shots})")
+        say(f"Needs: {need.what} (shots: {shots})")
 
 
 @pitches.command("choose")
@@ -1857,7 +2217,7 @@ def choose_a_pitch(
     if as_json:
         _print_json({"id": made.id, "state": made.state})
     else:
-        typer.echo(f"Pitch {made.id} is chosen.")
+        say(f"Pitch {made.id} is chosen.")
 
 
 @pitches.command("back")
@@ -1871,7 +2231,7 @@ def send_a_pitch_back(
     if as_json:
         _print_json({"id": made.id, "state": made.state})
     else:
-        typer.echo(f"Pitch {made.id} is sent back.")
+        say(f"Pitch {made.id} is sent back.")
 
 
 @app.command("comment")
@@ -1894,12 +2254,14 @@ def comment_(
     if as_json:
         _print_json(describe(folder, made))
     else:
-        typer.echo(f"Comment {made.id} is saved.")
+        say(f"Comment {made.id} is saved.")
 
 
 @app.command("comments")
 def comments_(
-    done: Annotated[int | None, typer.Option(help="Mark this one as done.")] = None,
+    done: Annotated[
+        int | None, typer.Option(help="Mark this one as done in the current revision.")
+    ] = None,
     note: Annotated[
         str, typer.Option(help="With --done: what changed, in 1 to 1,000 characters.")
     ] = "",
@@ -1910,6 +2272,9 @@ def comments_(
 
     Each has the clips that it is about, with the second of each clip on screen at its
     start. They are for the revision that was watched.
+
+    For Claude, --done is refused until a revision has been made since the comment;
+    undo, redo and restore do not count.
     """
     folder = active_folder()
     if done is not None and reopen is not None:
@@ -1931,22 +2296,112 @@ def comments_(
         end = "" if each["end"] is None else f" to {each['end']:.1f}"
         slots = ", ".join(str(clip["slot"]) for clip in each["clips"])
         place = f", slot {slots}" if slots else ""
-        typer.echo(
+        say(
             f"{each['id']} ({'done' if each['done'] else 'open'}) at "
             f"{each['start']:.1f}{end} s of revision {each['revision']}"
             f"{each['alternative']}{place}: {each['text']}"
         )
         if each["done"]:
-            typer.echo(f"  Done: {each['done']['note']}")
+            fixed = each["done"]
+            where = (
+                f" in revision {fixed['revision']}{fixed['alternative']}"
+                if fixed["revision"] is not None
+                else ""
+            )
+            say(f"  Done{where}: {fixed['note']}")
     if not shown:
-        typer.echo("No comments.")
+        say("No comments.")
+
+
+FETCHABLE = ("beat", "watch", "whisper")
 
 
 @models.command()
-def fetch() -> None:
+def fetch(
+    what: Annotated[
+        str | None,
+        typer.Argument(
+            help=f"One of {', '.join(FETCHABLE)}. Left out: everything that is pinned."
+        ),
+    ] = None,
+) -> None:
     """Download the model weights once, so that everything else works offline."""
-    # Imported here because loading torch would slow down every other command.
-    from pocketmagpie.models import beat_model
+    if what is not None and what not in FETCHABLE:
+        raise typer.BadParameter(f"choose from {', '.join(FETCHABLE)}")
+    if what in (None, "beat"):
+        # Imported here because loading torch would slow down every other command.
+        from pocketmagpie.models import beat_model
 
-    beat_model()
-    typer.echo("The model weights are ready.")
+        beat_model()
+        say("The model weights are ready.")
+    if what == "whisper" or (what is None and config().whisper_model is None):
+        speech.fetch_model(config())
+        say("The captions model is ready.")
+    if what is None and not eyes.runs_here():
+        say("Skipped the video model: it needs a Mac with Apple silicon.")
+    elif what == "watch" or (what is None and eyes.pinned()):
+        eyes.fetch_model(config())
+        say("The video model is ready.")
+    elif what is None:
+        say("Skipped the video model: it isn't pinned yet.")
+
+
+@app.command("watch")
+def watch_(
+    clip: Annotated[
+        str | None,
+        typer.Argument(help="Such as c014. Left out with --top or --draft."),
+    ] = None,
+    top: Annotated[
+        int | None,
+        typer.Option(
+            min=1,
+            max=100,
+            help="Watch the best windows of the shots. Left out: the setting watch.top.",
+        ),
+    ] = None,
+    draft: Annotated[
+        bool,
+        typer.Option(
+            "--draft",
+            help="Find black and frozen pictures in the newest draft. No model is used.",
+        ),
+    ] = False,
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
+    end: Annotated[
+        float | None, typer.Option(min=0, help="Stop here, not at the end.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Let a small video model on this Mac watch short, small copies of the best parts of
+    clips and write what it saw as text, or check the draft for black and frozen pictures.
+
+    For a clip it gives the action, the camera, the mood, the best in and out and the
+    awkward moments, in seconds of the clip. Each part is watched once, and the notes are
+    kept. Its times and camera words are not measured: check them on frames. For the
+    draft, code lists the stretches of half a second or more that are black or frozen,
+    in seconds of the reel.
+    """
+    folder = active_folder()
+    if clip is not None and (draft or top is not None):
+        raise typer.BadParameter("give a clip, or --top, or --draft")
+    if clip is None and not draft and (start or end is not None):
+        raise typer.BadParameter("--start and --end need a clip or --draft")
+    if draft:
+        checked = watching.check_draft(folder, start, end)
+        if as_json:
+            _print_json({"parts": [checked.model_dump(mode="json")]})
+        else:
+            say(watching.draft_summary(checked))
+        return
+    if clip is not None:
+        parts = watching.clip_parts(folder, clip, start, end)
+    else:
+        parts = watching.top_parts(folder, top)
+    found = watching.watch_parts(folder, parts)
+    if as_json:
+        _print_json({"parts": [each.model_dump(mode="json") for each in found]})
+        return
+    for each in found:
+        say(watching.summary(each))
+    say(f"{len(found)} parts ({sum(each.watched for each in found)} watched now).")

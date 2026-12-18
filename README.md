@@ -86,7 +86,17 @@ For captions, download the Whisper model `ggml-large-v3-turbo-q5_0.bin` yourself
 in `~/.pocketmagpie/models/whisper/`. ffmpeg-full brings about 100 Homebrew libraries and updates shared ones, which can break
 older Homebrew tools that rely on them.
 
+The small video model that watches your clips runs only on a Mac with Apple
+silicon. Run `pmag models fetch watch` once to download it. `just setup` skips it until its
+download is pinned.
+
 </details>
+
+Drawing text needs three more parts that `just setup` does not install: the
+[HyperFrames](https://github.com/heygen-com/hyperframes) plugin for Claude Code, Node 22.19
+or newer, and a Chrome headless shell. They are found where they usually are, or set as
+`graphics_launcher`, `graphics_node` and `graphics_browser` in `~/.pocketmagpie/config.json`.
+Without them, a shot with text says what is missing.
 
 Commands start with `uv run` from the `pocketmagpie` folder. To type just `pmag`, add an
 alias to your shell:
@@ -129,6 +139,7 @@ and see why each shot was chosen.
 pmag edit pace high "2 beats"   # cut less often in the loud parts
 pmag edit swap 3 c004_w02       # show another shot in place of clip 3
 pmag edit look warm_film --strength 0.6
+pmag edit grade --clip 2 --exposure 0.3   # brighten clip 2 (omit --clip for the whole reel)
 pmag edit undo                  # changed your mind
 pmag render                     # a new draft of the latest cut
 ```
@@ -144,6 +155,12 @@ folder, ready to post.
 
 The app is where you watch, decide and export. Claude and the commands do the editing; the
 app shows you what they did.
+
+### Pitches: choose an idea
+
+When you ask Claude for ideas, each one shows up here as a column: the idea, the shots with a
+still of each, and what it would need. Choose the one you like, or send one back with a few
+words on why. Claude sees your choice and your words the next time it looks.
 
 ### Review: watch the draft
 
@@ -189,8 +206,9 @@ Drafts and finals of every format, with a button to play each one or show it in 
 <details>
 <summary>Details and Activity</summary>
 
-**Details** lists your footage, the project's settings and history, how each camera records
-colour, and how much space the playable copies and drafts use.
+**Details** shows your footage, the project's settings and history, how each camera records
+colour, and how much space the playable copies and drafts use. It is read-only: to change a
+setting, ask Claude in a comment or use `pmag set` and `pmag set-folder`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/details-dark.png" />
@@ -221,16 +239,31 @@ pmag save-vibe my_style        # keep these settings for every folder
 **Formats and sizes.** Pick any of `landscape_4k`, `landscape_1080`, `reels_vertical`,
 `feed_portrait` and `square`, with `pmag set formats=...`. Run `pmag sizes` to see the exact
 size and framing of each video before you render. To choose which part of a wide shot a
-vertical video shows, use `pmag edit crop`.
+vertical video shows, use `pmag edit crop`. If the subject walks across a wide shot, run
+`pmag set framing.follow=true` and the crop follows it, second by second.
+`framing.follow_smoothing` is the number of seconds of the reel averaged around each moment
+(2 means a window of two seconds, 0 means none), and `framing.follow_speed` is the fastest
+the crop may move, as a part of the picture per second of the reel, whatever the speed of the
+shot. An axis you set by hand with `pmag edit crop --x` or `--y` stays where you put it, and
+the other axis still follows. In fit mode a shot shows the whole picture and has nothing to
+follow, unless you set a crop on it. Following applies to shots, not to insets, frozen shots or
+reversed shots. The two defaults were measured on a few real clips, but how the movement looks
+has not been judged by eye, so watch the draft.
 
 **Colour.** Use a built-in look (`pmag luts list`) or add your own LUT with
-`pmag luts add`. Shot in log? Tell PocketMagpie once per camera in **Details**, or with
+`pmag luts add`. Shot in log? Tell PocketMagpie once per camera with
 `pmag set-folder`, and every clip is converted for you.
 
 **Your own touches.** Add a logo or watermark with `pmag pictures add`, and sound effects
 with `pmag sounds add`. Claude, or you, can place them in the edit with `pmag build`. See
 what an edit can use with `pmag effects`, and the cuts, dips, mixes and wipes between shots
-with `pmag transitions`.
+with `pmag transitions`. A shot can also zoom, push, pan or turn inside its own picture:
+`pmag moves` lists how. A second clip can play over the first: a picture in a picture,
+two clips side by side, or one above the other (`insets` in `pmag build`), and one can
+freeze while the other plays. Add words to the picture with the `text` effect: any installed font
+(`pmag fonts`), any size and colour, and optionally an outline, a shadow, a curve, and words
+or letters that arrive one by one. Every look is a setting and no style is applied unless you
+choose it: `pmag effects text` lists every setting.
 
 **Captions.** `pmag captions` turns the speech in your clips into text, timed to the reel.
 It needs the optional speech model.
@@ -249,12 +282,13 @@ In its editing session, Claude works under firm rules:
 - It runs only `pmag` commands, can't change files or use the internet, and looks only at
   the sheets of stills that `pmag` makes.
 - A final render waits for your approval, in the app or with `pmag approve <id>`.
-- Notes about your clips never say where they were filmed.
+- Notes, comments and the brief never say where your clips were filmed.
 - It always says no when any tool offers to send usage data.
 
-Start it with `pmag chat`. It installs Claude's editing kit in `~/.pocketmagpie/editor/` and
-opens Claude Code there. Claude Code asks once whether to trust that folder, and every `pmag`
-command is refused until you say yes.
+Start it with `pmag chat`. It installs Claude's editing kit in `~/.pocketmagpie/editor/`,
+opens the app (`--port <number>` to change it) and starts Claude Code there. Claude greets
+you and starts. The app stops when you leave the chat. Claude Code asks once whether to trust
+that folder, and every `pmag` command is refused until you say yes.
 At the start Claude asks which model should study your clips, and it may hand them to helpers
 on that model. They have the same limits.
 
@@ -272,6 +306,7 @@ on that model. They have the same limits.
 | `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `speed`, `crop`, `pin`, `undo`, `redo` |
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag sizes` | Show the size and framing of each video |
+| `pmag fonts [<find>]` | List the installed fonts that text can use |
 | `pmag contact-sheet` | One picture of the best moments, numbered |
 | `pmag why <step>` | Explain why a step is out of date |
 

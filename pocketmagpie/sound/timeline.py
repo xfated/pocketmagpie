@@ -1,0 +1,356 @@
+import math
+import platform
+import re
+import sys
+import tempfile
+from collections.abc import Callable, Mapping, Sequence
+from functools import cache
+from pathlib import Path
+from typing import Any, Literal, NamedTuple, Protocol
+
+from pocketmagpie import colour
+from pocketmagpie.scan import File, library, original
+from pocketmagpie.sound.tracks import Track, best_track, probe_sound
+from pocketmagpie.state import (
+    DEFAULT_SOUND_CLASSIFIER,
+    Folder,
+    Seconds,
+    State,
+    UserError,
+    config,
+    fingerprint,
+    which_clip,
+)
+from pocketmagpie.tools import run_tool
+
+type Lufs = float
+type Label = Literal["laughter", "cheering", "applause", "music", "speech"]
+
+GROUPS: dict[Label, tuple[str, ...]] = {
+    "laughter": (
+        *("laughter", "baby_laughter", "giggling"),
+        *("snicker", "belly_laugh", "chuckle_chortle"),
+    ),
+    "cheering": ("cheering",),
+    "applause": ("applause", "clapping"),
+    "music": ("music",),
+    "speech": ("speech",),
+}
+WINDOW_SECONDS = 1.0
+OVERLAP = 0.5
+SILENCE_LUFS = -70
+TIMEOUT_BASE_SECONDS = 60
+TIMEOUT_SECONDS_PER_SECOND = 1
+CMTIME_RATE = 48000
+LOUDNESS_KEY = "lavfi.r128.M"
+LOUDNESS_LINE = re.compile(
+    rf"pts_time:(?P<time>[\d.]+)\s*\n{re.escape(LOUDNESS_KEY)}=(?P<value>\S+)"
+)
+
+
+class Window(NamedTuple):
+    start: Seconds
+    end: Seconds
+    scores: dict[str, float]
+
+
+class Heard(State):
+    classifier: str
+    length: Seconds
+    loudness: list[Lufs | None]
+    scores: dict[Label, list[float]]
+
+
+class Event(State):
+    label: Label
+    start: Seconds
+    end: Seconds
+    peak: float
+
+
+class Timeline(State):
+    clip: str
+    length: Seconds
+    start: Seconds
+    end: Seconds
+    classifier: str
+    min_confidence: float
+    has_sound: bool
+    heard: bool
+    loudness: list[Lufs | None]
+    events: list[Event]
+
+
+class SoundClassifier(Protocol):
+    name: str
+
+    @property
+    def version(self) -> str: ...
+
+    def check_ready(self) -> None: ...
+
+    def classify(self, wav: Path) -> list[Window]: ...
+
+
+class AppleSoundAnalysis:
+    name = DEFAULT_SOUND_CLASSIFIER
+
+    @property
+    def version(self) -> str:
+        # The built-in model can change with a macOS update.
+        return f"v1-{platform.mac_ver()[0]}-{WINDOW_SECONDS}-{OVERLAP}"
+
+    def check_ready(self) -> None:
+        if sys.platform != "darwin":
+            raise UserError("Sound events need a Mac.")
+        try:
+            import SoundAnalysis  # noqa: F401
+        except ImportError:
+            raise UserError(
+                "Apple's sound classifier is not installed. Fix: just setup"
+            ) from None
+
+    def classify(self, wav: Path) -> list[Window]:
+        # Imported here because they take long to load.
+        import CoreMedia
+        import objc
+        import SoundAnalysis
+        from Foundation import NSURL
+
+        with objc.autorelease_pool():
+            request, error = (
+                SoundAnalysis.SNClassifySoundRequest.alloc().initWithClassifierIdentifier_error_(
+                    SoundAnalysis.SNClassifierIdentifierVersion1, None
+                )
+            )
+            if request is None:
+                raise UserError(f"Apple's sound classifier failed: {error}")
+            width = CoreMedia.CMTimeMakeWithSeconds(WINDOW_SECONDS, CMTIME_RATE)
+            request.setWindowDuration_(width)
+            request.setOverlapFactor_(OVERLAP)
+            analyzer, error = (
+                SoundAnalysis.SNAudioFileAnalyzer.alloc().initWithURL_error_(
+                    NSURL.fileURLWithPath_(str(wav)), None
+                )
+            )
+            if analyzer is None:
+                raise UserError(f"Apple's sound classifier failed: {error}")
+            observer = _observer_class().alloc().init()
+            observer.windows, observer.failure = [], None
+            ok, error = analyzer.addRequest_withObserver_error_(request, observer, None)
+            if not ok:
+                raise UserError(f"Apple's sound classifier failed: {error}")
+            analyzer.analyze()
+            if observer.failure is not None:
+                raise UserError(f"Apple's sound classifier failed: {observer.failure}")
+            windows: list[Window] = observer.windows
+            return windows
+
+
+@cache
+def _observer_class() -> Any:
+    import objc
+    from Foundation import NSObject
+
+    protocol = objc.protocolNamed("SNResultsObserving")
+
+    class PmagSoundObserver(NSObject, protocols=[protocol]):  # type: ignore[misc,call-arg]
+        def request_didProduceResult_(self, request: Any, result: Any) -> None:
+            import CoreMedia
+
+            span = result.timeRange()
+            start = CoreMedia.CMTimeGetSeconds(span.start)
+            length = CoreMedia.CMTimeGetSeconds(span.duration)
+            scores = {
+                c.identifier(): float(c.confidence()) for c in result.classifications()
+            }
+            self.windows.append(Window(start, start + length, scores))
+
+        def request_didFailWithError_(self, request: Any, error: Any) -> None:
+            self.failure = error
+
+        def requestDidComplete_(self, request: Any) -> None:
+            pass
+
+    return PmagSoundObserver
+
+
+CLASSIFIERS: dict[str, Callable[[], SoundClassifier]] = {
+    DEFAULT_SOUND_CLASSIFIER: AppleSoundAnalysis
+}
+
+
+def _chosen_classifier() -> SoundClassifier:
+    name = config().sound_classifier
+    if name not in CLASSIFIERS:
+        raise UserError(
+            f"There is no sound classifier {name}. Choose from: {', '.join(CLASSIFIERS)}"
+        )
+    return CLASSIFIERS[name]()
+
+
+def parse_loudness(text: str) -> list[Lufs | None]:
+    loudest: dict[int, float] = {}
+    for found in LOUDNESS_LINE.finditer(text):
+        second = math.floor(float(found["time"]) + 1e-6)
+        value = float(found["value"])
+        loudest[second] = max(loudest.get(second, -math.inf), value)
+    return [
+        None if loudest.get(n, -math.inf) <= SILENCE_LUFS else round(loudest[n], 1)
+        for n in range(max(loudest, default=-1) + 1)
+    ]
+
+
+def loudness(wav: Path, scratch: Path, duration: Seconds) -> list[Lufs | None]:
+    printed = scratch / "loudness.txt"
+    filters = f"ebur128=metadata=1,ametadata=mode=print:key={LOUDNESS_KEY}"
+    filters += f":file={colour.quote(printed)}"
+    run_tool(
+        *("ffmpeg", "-i", wav, "-af", filters, "-f", "null"),
+        timeout=TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * duration,
+    )
+    return parse_loudness(printed.read_text() if printed.exists() else "")
+
+
+def per_second[Key: str](
+    windows: list[Window],
+    length: Seconds,
+    groups: Mapping[Key, Sequence[str]],
+) -> dict[Key, list[float]]:
+    seconds = math.ceil(length - 1e-6)
+    found: dict[Key, list[float]] = {label: [0.0] * seconds for label in groups}
+    for window in windows:
+        first = max(0, math.floor(window.start + 1e-6))
+        last = min(seconds, math.ceil(window.end - 1e-6))
+        for label, names in groups.items():
+            score = max((window.scores.get(name, 0.0) for name in names), default=0.0)
+            for n in range(first, last):
+                found[label][n] = max(found[label][n], score)
+    return found
+
+
+def events(
+    scores: dict[Label, list[float]],
+    min_confidence: float,
+    start: Seconds,
+    end: Seconds,
+    length: Seconds,
+) -> list[Event]:
+    found = []
+    shown = range(math.floor(start + 1e-6), math.ceil(min(end, length) - 1e-6))
+    for label, each in scores.items():
+        span: list[int] = []
+        for n in [*shown, None]:
+            if n is not None and n < len(each) and each[n] >= min_confidence:
+                span.append(n)
+                continue
+            if span:
+                found.append(
+                    Event(
+                        label=label,
+                        start=round(max(span[0], start), 3),
+                        end=round(min(span[-1] + 1, end, length), 3),
+                        peak=round(max(each[n] for n in span), 2),
+                    )
+                )
+            span = []
+    return sorted(found, key=lambda each: (each.start, each.label))
+
+
+def _cache_path(folder: Folder, file: File, classifier: SoundClassifier) -> Path:
+    key = fingerprint(
+        [classifier.name, classifier.version, GROUPS, SILENCE_LUFS]
+    ).removeprefix("b2:")[:12]
+    return folder.state / "cache/sounds" / f"{file.id}-{key}.json"
+
+
+def _listen(
+    folder: Folder,
+    source: Path,
+    track: Track,
+    duration: Seconds,
+    classifier: SoundClassifier,
+) -> Heard:
+    classifier.check_ready()
+    work = folder.state / "cache/sounds"
+    work.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=work, prefix="work-") as scratch:
+        wav = Path(scratch) / "sound.wav"
+        run_tool(
+            *("ffmpeg", "-i", source, "-map", f"0:a:{track.number}"),
+            *("-ac", "1", "-c:a", "pcm_s16le"),
+            output=wav,
+            folder=folder.state,
+            timeout=TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * duration,
+        )
+        quiet = loudness(wav, Path(scratch), duration)
+        windows = classifier.classify(wav)
+    if not windows:
+        raise UserError(
+            f"{classifier.name} heard nothing in a clip that has sound. "
+            "Fix: run it again, or choose another sound_classifier."
+        )
+    seconds = math.ceil(duration - 1e-6)
+    return Heard(
+        classifier=classifier.name,
+        length=duration,
+        loudness=[*quiet, *[None] * seconds][:seconds],
+        scores=per_second(windows, duration, GROUPS),
+    )
+
+
+def heard(
+    folder: Folder, file: File, classifier: SoundClassifier
+) -> tuple[Heard, bool]:
+    assert file.video
+    path = _cache_path(folder, file, classifier)
+    if path.exists():
+        return Heard.load(path), False
+    source = original(folder, file)
+    duration = file.video.duration
+    track = best_track(probe_sound(source))
+    if track:
+        found = _listen(folder, source, track, duration, classifier)
+    else:
+        found = Heard(
+            classifier=classifier.name, length=duration, loudness=[], scores={}
+        )
+    found.save(path)
+    return found, True
+
+
+def sound_timeline(
+    folder: Folder,
+    clip: str,
+    start: Seconds,
+    end: Seconds | None,
+    min_confidence: float,
+    classifier: SoundClassifier | None = None,
+) -> Timeline:
+    files = {file.clip: file for file in library(folder).files if file.clip}
+    if clip not in files:
+        raise UserError(f"{clip} isn't a clip. Fix: {which_clip(files)}")
+    file = files[clip]
+    if not file.video:
+        raise UserError(f"{clip} is a photo. Fix: pick a video clip")
+    length = file.video.duration
+    end = length if end is None else min(end, length)
+    if start >= end:
+        raise UserError(
+            f"There is no sound from {start:g} to {end:g} s. {clip} is {length:.2f} s "
+            "long. Fix: change --start or --end."
+        )
+    found, fresh = heard(folder, file, classifier or _chosen_classifier())
+    first = math.floor(start + 1e-6)
+    return Timeline(
+        clip=clip,
+        length=round(length, 3),
+        start=start,
+        end=round(end, 3),
+        classifier=found.classifier,
+        min_confidence=min_confidence,
+        has_sound=bool(found.loudness),
+        heard=fresh,
+        loudness=found.loudness[first : math.ceil(end - 1e-6)],
+        events=events(found.scores, min_confidence, start, end, length),
+    )

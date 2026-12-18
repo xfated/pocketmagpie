@@ -10,7 +10,15 @@ from collections.abc import Iterator
 
 from pocketmagpie.tools import find_tool
 
-FILTERS = {"zscale", "tonemap", "lut3d", "blend", "loudnorm"}
+FILTERS = {
+    "zscale",
+    "tonemap",
+    "lut3d",
+    "blend",
+    "loudnorm",
+    "vidstabdetect",
+    "vidstabtransform",
+}
 ENCODERS = {"h264_videotoolbox", "hevc_videotoolbox"}
 FIX_FFMPEG = "brew install ffmpeg-full"
 OPTIONAL_FILTER = "whisper"
