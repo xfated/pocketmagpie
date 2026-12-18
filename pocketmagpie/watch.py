@@ -195,9 +195,9 @@ def check_draft(folder: Folder, start: Seconds, end: Seconds | None) -> DraftRes
     draft = newest_draft(folder)
     first, last = clamp_range(start, end, draft.length, "nothing to watch", "The draft")
     filters = (
-        # freezedetect marks a freeze once `d` has passed, so with `d` at the full length
-        # one that lasts exactly that long at the end is missed.
-        f"freezedetect=n={FROZEN_NOISE_DB}dB:d={HELD_SECONDS - TIME_TOLERANCE},"
+        # freezedetect marks a freeze once `d` has passed on a later frame, so `d` is well
+        # under HELD_SECONDS, or one that ends a 10 fps draft is missed.
+        f"freezedetect=n={FROZEN_NOISE_DB}dB:d={HELD_SECONDS / 2},"
         "blackdetect,metadata=print:file=-"
     )
     found = run_tool(
