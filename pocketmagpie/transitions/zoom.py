@@ -29,8 +29,10 @@ def zoom(
 ) -> str:
     """Zooms into a point with radial blur, and the next shot comes out of the same point. Place it with align."""
     here = cut_frame(on.frames)
-    into = _grow("n", here, depth)
-    out = _grow("n", on.frames - here, depth, shrinking=True)
+    # scale's n does not start at 0 in ffmpeg 8, so the frame is counted from the time.
+    frame = f"(t*{on.fps:.6f})"
+    into = _grow(frame, here, depth)
+    out = _grow(frame, on.frames - here, depth, shrinking=True)
     return first_then_next(
         on,
         radial_zoom(
