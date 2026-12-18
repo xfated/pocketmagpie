@@ -63,6 +63,7 @@ from pocketmagpie.sound import (
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import Folder, Seconds, State, UserError, locked
+from pocketmagpie.steady import Steady
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
 from pocketmagpie.windows import plan as plan_windows
 
@@ -140,6 +141,11 @@ class Part(State):
         default=None,
         description="Cut the shot's own sound below this many Hz, for wind and rumble.",
     )
+    steady: Steady | None = Field(
+        default=None,
+        description="Smooths out the shake of a handheld shot. Left out: the shot "
+        "is shown as it was filmed. The first render measures the shot once.",
+    )
     then: Given = Field(default_factory=Given)
     moves: list[Moving] = Field(default_factory=list)
 
@@ -171,6 +177,11 @@ class Laid(State):
     low_cut: LowCut | None = Field(
         default=None,
         description="Cut the inset's own sound below this many Hz, for wind and rumble.",
+    )
+    steady: Steady | None = Field(
+        default=None,
+        description="Smooths out the shake of a handheld inset. Left out: the inset "
+        "is shown as it was filmed. The first render measures it once.",
     )
     out: float | None = Field(
         default=None,
@@ -257,6 +268,7 @@ def show(folder: Folder) -> dict[str, Any]:
                     "moves": [_shown(use, began, fps) for use in clip.moves],
                     "clean": clip.clean,
                     "low_cut": clip.low_cut,
+                    "steady": clip.steady,
                 }
             )
         )
@@ -319,6 +331,7 @@ def _printed_inset(
         "sound": inset.sound,
         "clean": inset.clean,
         "low_cut": inset.low_cut,
+        "steady": inset.steady,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -532,6 +545,17 @@ def _freeze_with_reverse(label: str) -> str:
     return f"{label}: freeze and reverse can't be used together"
 
 
+def _steady_problem(given: Part | Laid, label: str) -> str | None:
+    if given.steady is None:
+        return None
+    if given.freeze or given.reverse:
+        return (
+            f"{label}: steady is not allowed with freeze or reverse. "
+            "Fix: leave out steady"
+        )
+    return None
+
+
 def _refused(each: Laid, label: str) -> str | None:
     if each.sound is not None and isinstance(each.speed, list):
         return (
@@ -545,7 +569,7 @@ def _refused(each: Laid, label: str) -> str | None:
         return _freeze_with_reverse(label)
     if each.freeze and each.speed != 1:
         return f"{label}: speed is not allowed with freeze. Fix: leave out speed"
-    return None
+    return _steady_problem(each, label)
 
 
 def _inset(
@@ -623,6 +647,7 @@ def _inset(
             "sound": each.sound,
             "clean": each.clean,
             "low_cut": each.low_cut,
+            "steady": each.steady,
             "crops": each.crops,
         }
     )
@@ -845,6 +870,7 @@ def _clips(
                         sound=part.sound,
                         clean=part.clean,
                         low_cut=part.low_cut,
+                        steady=part.steady,
                         then=then,
                         moves=moved,
                     )
@@ -898,6 +924,8 @@ def _part_problem(
     end: Seconds,
     before: tuple[str, float] | None,
 ) -> str | None:
+    if problem := _steady_problem(part, label):
+        return problem
     if part.freeze:
         if part.reverse:
             return _freeze_with_reverse(label)
@@ -1009,6 +1037,7 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "reverse": False,
             "crops": {},
             "grade": Grade(),
+            "steady": None,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
         clips[number - 1] = old.model_copy(update=facts)

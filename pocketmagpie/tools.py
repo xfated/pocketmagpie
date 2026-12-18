@@ -134,6 +134,13 @@ def _run(
     return printed
 
 
+def ffmpeg_filters() -> str:
+    tool = find_tool("ffmpeg")
+    if tool is None:
+        raise ToolError("ffmpeg is missing. Fix: just setup")
+    return _run("ffmpeg", [tool, "-hide_banner", "-filters"], 30).decode()
+
+
 def choose_folder() -> Path | None:
     # Without `activate`, which keeps the dialog off the screen.
     script = 'POSIX path of (choose folder with prompt "Choose your folder of videos")'

@@ -776,10 +776,14 @@ def build(
     `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and
     `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to
     `in`, with its sound backwards too. A freeze in the middle of a moving shot is three
-    shots of one clip, the last two with `"in": "follow"`.
+    shots of one clip, the last two with `"in": "follow"`. A clip's or inset's `steady` is
+    {smoothing, edges}, both required, to smooth the shake of a handheld shot: smoothing
+    is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. It is refused
+    with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
-    speed, freeze, sound, clean, low_cut, crops, moves}. `from` and `to` are reel times,
-    `in` is a number or "follow" (where the inset before it of the same clip ended), and `box` is
+    speed, freeze, sound, clean, low_cut, steady, crops, moves}. `from` and `to` are reel
+    times, `in` is a number or "follow" (where the inset before it of the same clip
+    ended), and `box` is
     {x, y, width, height, scale, opacity}: x and y are the centre and width and height
     are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
     and opacity can be keys in reel times. `freeze` holds the frame at `in`, and `reverse`
