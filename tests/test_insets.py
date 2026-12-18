@@ -288,6 +288,7 @@ def test_insets_stay_until_an_empty_list_removes_them(folder, faded_in):
             "sound is not allowed with keyed speed",
         ),
         ({"clip": GREEN, "in": 0, "clean": 6}, "clean needs sound"),
+        ({"clip": GREEN, "in": 0, "low_cut": 120}, "low_cut needs sound"),
         (
             {"clip": GREEN, "in": 0, "freeze": True, "reverse": True},
             "freeze and reverse can't be used together",

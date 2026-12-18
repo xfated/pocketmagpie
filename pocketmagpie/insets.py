@@ -60,6 +60,7 @@ class Inset(State):
     reverse: bool = False
     sound: Decibels | None = None
     clean: Decibels | None = None
+    low_cut: float | None = None
     crops: dict[str, Crop] = Field(default_factory=dict)
     moves: list[Moved] = Field(default_factory=list)
     subject: Subject | None = None
