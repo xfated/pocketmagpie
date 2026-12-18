@@ -202,8 +202,9 @@ Drafts and finals of every format, with a button to play each one or show it in 
 <details>
 <summary>Details and Activity</summary>
 
-**Details** lists your footage, the project's settings and history, how each camera records
-colour, and how much space the playable copies and drafts use.
+**Details** shows your footage, the project's settings and history, how each camera records
+colour, and how much space the playable copies and drafts use. It is read-only: to change a
+setting, ask Claude in a comment or use `pmag set` and `pmag set-folder`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/details-dark.png" />
@@ -237,7 +238,7 @@ size and framing of each video before you render. To choose which part of a wide
 vertical video shows, use `pmag edit crop`.
 
 **Colour.** Use a built-in look (`pmag luts list`) or add your own LUT with
-`pmag luts add`. Shot in log? Tell PocketMagpie once per camera in **Details**, or with
+`pmag luts add`. Shot in log? Tell PocketMagpie once per camera with
 `pmag set-folder`, and every clip is converted for you.
 
 **Your own touches.** Add a logo or watermark with `pmag pictures add`, and sound effects
