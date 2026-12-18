@@ -115,11 +115,12 @@ def test_the_command_needs_both_halves_of_a_spot(folder):
     assert comments(folder) == []
 
 
-def draft_of_grey(folder, revision=1, format_="reels_vertical"):
+def draft_of_grey(folder, revision=1, then_blue_from=9):
     place = folder.state / "renders"
     place.mkdir(exist_ok=True)
-    video = place / f"trip-{format_}-r{revision}-draft-0123abcd.mp4"
-    source = "color=c=gray:s=108x192:r=30:d=5"
+    video = place / f"trip-reels_vertical-r{revision}-draft-0123abcd.mp4"
+    blue = f"drawbox=c=blue:t=fill:enable='gte(t,{then_blue_from})'"
+    source = f"color=c=gray:s=108x192:r=30:d=5,{blue}"
     make = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-y", video]
     subprocess.run(make, check=True)
 
@@ -138,6 +139,14 @@ def test_claude_sees_a_still_of_the_draft_with_the_spot_marked(folder):
     picture = cv2.imread(found["still"])
     assert red_at(picture, 0.25, 0.75)
     assert not red_at(picture, 0.75, 0.25)
+
+
+@pytest.mark.parametrize(("at", "blue"), [(29 / 30, False), (1, True)])
+def test_the_still_is_the_frame_that_the_comment_is_on(folder, at, blue):
+    draft_of_grey(folder, then_blue_from=1)
+    made = add_comment(folder, "this", at, spot=(0.5, 0.5, None))
+    corner = cv2.imread(comment_view(folder, made)["still"])[2, 2]
+    assert bool(corner[0] > 180 and corner[2] < 90) is blue
 
 
 def test_a_spot_with_no_draft_of_its_revision_has_no_still(folder):

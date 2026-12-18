@@ -478,6 +478,23 @@ def test_a_part_comment_on_an_older_revision_is_saved_with_both_and_can_be_reope
     assert comments(trip)[0].done is None
 
 
+def test_a_spot_comment_is_saved_and_recorded_as_the_command_that_makes_it(
+    address, trip
+):
+    add_cut(trip, 1)
+    add_cut(trip, 2)
+    body = {"folder": str(trip.root), "text": "x", "start": 0.5, "end": None}
+    body |= {"alternative": "a", "revision": 1}
+    body["spot"] = {"x": 0.25, "y": 0.75, "format": "square"}
+    assert post(address, "comment", **body)[0] == 200
+    [saved] = comments(trip)
+    assert (saved.revision, saved.x, saved.y, saved.format) == (1, 0.25, 0.75, "square")
+    assert [line.command for line in activities(trip)][-1] == (
+        "comment --at 0.5 --revision 1 --alternative a "
+        "--x 0.25 --y 0.75 --format square -- <text>"
+    )
+
+
 def wait_for(check):
     end = time.monotonic() + 5
     while not check():
