@@ -97,7 +97,7 @@ as text are over the insets. No layout is built in: these are all just boxes.
 - Fade an inset in or out with `opacity` keys. Send only `insets` to keep the shots as they are,
   and `"insets": []` to remove them. `pmag build` prints each inset's `out` in its clip.
 - At most three insets can be on screen at the same time, a clip that is too short is refused
-  with how much is missing, and an inset's own `sound` and `reverse` are refused for now.
+  with how much is missing, and `reverse` is refused for now.
 
 ## Speech and captions
 
