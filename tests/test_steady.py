@@ -186,6 +186,40 @@ def test_smoothing_is_seconds_of_the_reel_and_vidstab_wants_frames_on_each_side(
     assert smoothing_frames(smoothing, fps) == frames
 
 
+@pytest.mark.parametrize(
+    ("long_edge", "detect"),
+    [
+        (1280, ""),
+        (1920, ""),
+        (3840, ":accuracy=9:stepsize=32"),
+    ],
+)
+def test_only_pictures_over_full_hd_are_measured_with_the_fast_search(
+    long_edge, detect
+):
+    assert steady.search_options(long_edge) == detect
+
+
+def test_the_fast_search_goes_after_the_filter_name_and_before_the_result(tmp_path):
+    waiting = Stabilising(
+        Steady(smoothing=1, edges="zoom"),
+        Reading(0, 30),
+        tmp_path / "a.trf",
+        1,
+        30,
+        steady.search_options(3840),
+    )
+    found = waiting.measuring_filters(tmp_path / "b.trf")
+    assert ",vidstabdetect=result=" in found
+    assert found.endswith(":accuracy=9:stepsize=32")
+
+
+def test_a_trace_measured_with_other_settings_is_not_reused(tmp_path):
+    named = (tmp_path, "file", "0", Reading(0, 30), 1, 30)
+    plain, fast = (steady.search_options(edge) for edge in (1280, 3840))
+    assert steady.trace_path(*named, plain) != steady.trace_path(*named, fast)
+
+
 @pytest.mark.parametrize(("edges", "zoom"), [("zoom", 1), ("follow", 2), ("black", 0)])
 def test_the_edges_choose_how_vidstab_zooms(edges, zoom):
     steady = Steady(smoothing=1, edges=edges)
@@ -281,7 +315,7 @@ def test_measuring_stops_with_a_fix_before_running_when_vidstab_is_missing(
         render, "run_tool", lambda *arguments, **_: ran.append(arguments)
     )
     waiting = Stabilising(
-        Steady(smoothing=1, edges="zoom"), Reading(0, 30), tmp_path / "a.trf", 1, 30
+        Steady(smoothing=1, edges="zoom"), Reading(0, 30), tmp_path / "a.trf", 1, 30, ""
     )
     with pytest.raises(UserError, match="vidstab"):
         render._measure(waiting, tmp_path / "in.mp4", "0")
@@ -296,6 +330,6 @@ def test_the_measuring_timeout_follows_the_footage_read(
     speed, frames, expected, tmp_path
 ):
     reading = Stabilising(
-        Steady(smoothing=1, edges="zoom"), Reading(0, frames), tmp_path, speed, 30
+        Steady(smoothing=1, edges="zoom"), Reading(0, frames), tmp_path, speed, 30, ""
     )
     assert reading.measuring_timeout == expected

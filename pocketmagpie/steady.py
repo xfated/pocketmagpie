@@ -16,6 +16,11 @@ type Edges = Literal["zoom", "follow", "black"]
 
 DETECT_FILTER = "vidstabdetect"
 TRANSFORM_FILTER = "vidstabtransform"
+# vidstab's default search took over 60 times real time on 4K iPhone footage on an M1.
+# These two together were 14 times faster and left the same shake at 4K, but 4 to 7 times
+# more at 1280 and below, on synthetic shaking.
+FAST_SEARCH = ":accuracy=9:stepsize=32"
+FULL_HD_LONG_EDGE = 1920
 OPTIMAL_ZOOM: dict[Edges, int] = {"black": 0, "zoom": 1, "follow": 2}
 # vidstabtransform and vidstabdetect work only on 8-bit pictures. In a final, ffmpeg would
 # turn a 10-bit original into 8 bits before the tone mapping, and that bands the sky.
@@ -54,6 +59,7 @@ class Stabilising:
     trace: Path
     speed: Speed
     fps: float
+    search: str
 
     @property
     def retime(self) -> str:
@@ -76,7 +82,7 @@ class Stabilising:
     def measuring_filters(self, result: Path) -> str:
         return (
             f"setpts={self.retime},fps={self.fps}:start_time=0,"
-            f"{DETECT_FILTER}=result={colour.quote(result)}"
+            f"{DETECT_FILTER}=result={colour.quote(result)}{self.search}"
         )
 
 
@@ -90,6 +96,10 @@ def check_ready() -> None:
             f"This ffmpeg has no {' or '.join(missing)} filter (vidstab), so a shot "
             "can't be steadied. Fix: brew install ffmpeg-full, or run: just setup"
         )
+
+
+def search_options(long_edge: int) -> str:
+    return FAST_SEARCH if long_edge > FULL_HD_LONG_EDGE else ""
 
 
 def smoothing_frames(smoothing: Seconds, fps: float) -> int:
@@ -111,9 +121,10 @@ def trace_path(
     reading: Reading,
     speed: Speed,
     fps: float,
+    search: str,
 ) -> Path:
     retime = timing.retime(speed, reading.first, reading.frames, fps)
-    made = fingerprint([content, start, reading.frames, retime, fps, DETECT_FILTER])
+    made = fingerprint([content, start, reading.frames, retime, fps, search])
     return cache / "steady" / f"{made.removeprefix('b2:')[:24]}.trf"
 
 
