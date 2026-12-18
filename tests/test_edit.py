@@ -321,6 +321,28 @@ def test_a_grade_that_is_wrong_or_missing_is_refused(folder):
     assert "no clip 0" in pmag("edit grade", "--clip", 0, "--tint", 1).stderr
 
 
+def test_a_following_crop_keeps_the_subject_of_each_second_in_the_cut(folder):
+    place = folder.state / "project/shots.json"
+    shots = Shots.load(place)
+    people = [Subject(kind="person", box=(n / 10, 0, 0.1, 0.5)) for n in range(10)]
+    shots.subjects = {"c": [[person] for person in people]}
+    shots.save(place)
+    plain = edit(folder, "swap", 1, "c1")
+    assert (plain.clips[0].in_, plain.clips[0].out) == (3, 7)
+    assert plain.clips[0].track == []
+    followed = pmag("set", "framing.follow=true")
+    assert followed.exit_code == 0, followed.stderr
+    track = now(folder).clips[0].track
+    assert [point.at for point in track] == [2.5, 3.5, 4.5, 5.5, 6.5, 7.5]
+    assert track[0].box == pytest.approx((0.2, 0, 0.1, 0.5))
+    assert track[-1].box == pytest.approx((0.7, 0, 0.1, 0.5))
+    assert [clip.shot for clip in now(folder).clips] == [
+        clip.shot for clip in plain.clips
+    ]
+    pmag("set", "framing.follow=false")
+    assert all(clip.track == [] for clip in now(folder).clips)
+
+
 def test_slow_motion_files_are_slowed(folder):
     library = Library.load(folder.state / "library.json")
     library.files[0].video.fps = 120

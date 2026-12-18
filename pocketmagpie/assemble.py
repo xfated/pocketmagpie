@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from datetime import datetime
 from itertools import accumulate, combinations, groupby, pairwise
-from math import ceil
+from math import ceil, floor
 from pathlib import Path
 from random import Random
 from typing import Any, Literal, NamedTuple, get_args
@@ -13,7 +13,15 @@ from pocketmagpie import timing
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.colour import Gamma, Grade, match, middle
 from pocketmagpie.effects import Use
-from pocketmagpie.framing import Box, Crop, main_subject
+from pocketmagpie.framing import (
+    Box,
+    Crop,
+    Subject,
+    TrackPoint,
+    main_subject,
+    subject_kind,
+    subject_track,
+)
 from pocketmagpie.insets import Inset
 from pocketmagpie.moves import Use as Moved
 from pocketmagpie.presets import presets
@@ -54,6 +62,7 @@ class Clip(State):
     why: str
     pinned: bool = False
     subject: Box | None = None
+    track: list[TrackPoint] = Field(default_factory=list)
     crops: dict[str, Crop] = Field(default_factory=dict)
     grade: Grade = Field(default_factory=Grade)
     gamma: Gamma | None = None
@@ -253,6 +262,10 @@ def add_revision(
     if (project_folder(folder) / "shots.json").exists():
         shots = load_shots(folder)
         goal = middle(tone for tones in shots.tones.values() if (tone := middle(tones)))
+        for shot in clips:
+            shot.track = (
+                _follow_track(shots.subjects, shot) if settings.framing.follow else []
+            )
         analysed: list[Clip | Inset] = [*clips, *insets]
         for clip in analysed:
             clip.subject = main_subject(_seconds(shots.subjects, clip))
@@ -299,6 +312,16 @@ def _seconds[T](found: dict[str, list[T]], clip: Clip | Inset) -> list[T]:
     begin, end = footage_span(clip)
     first = min(int(begin + 1e-4), len(seconds) - 1)
     return seconds[first : max(ceil(end - 1e-4), first + 1)]
+
+
+def _follow_track(
+    found: dict[str, list[list[Subject]]], clip: Clip
+) -> list[TrackPoint]:
+    kind = subject_kind(_seconds(found, clip))
+    if kind is None:
+        return []
+    first = max(0, floor(clip.in_ - 1))
+    return subject_track(found[clip.file][first : ceil(clip.out + 1)], first, kind)
 
 
 def note_edit(folder: Folder, new: Revision, command: str) -> None:

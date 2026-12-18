@@ -7,11 +7,11 @@ from pocketmagpie import colour, moves, timing
 from pocketmagpie.effects.base import enabled_on
 from pocketmagpie.framing import Box, view
 from pocketmagpie.insets import OPACITY, POSITION, SCALE, Inset
-from pocketmagpie.keys import expression, frame_at
+from pocketmagpie.keys import UNIT, Key, expression, frame_at
 from pocketmagpie.project import Look
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds
-from pocketmagpie.timing import Playback, Speed
+from pocketmagpie.timing import FollowPath, Playback, Speed
 
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
 # Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the change to
@@ -99,6 +99,20 @@ def pixels(file: File, part: Box) -> tuple[float, float]:
     return file.video.width * part[2], file.video.height * part[3]
 
 
+def follow_corner(path: FollowPath, first: int, fps: float) -> tuple[str, str]:
+    def moving(size: str, values: list[float]) -> str:
+        keys = [
+            Key.model_construct(at=point.at - first / fps, value=value)
+            for point, value in zip(path, values, strict=True)
+        ]
+        return f"{size}*({expression(keys, fps, UNIT)})"
+
+    return (
+        moving("iw", [point.left for point in path]),
+        moving("ih", [point.top for point in path]),
+    )
+
+
 def prepare(
     folder: Folder,
     file: File,
@@ -125,7 +139,11 @@ def prepare(
     inner = [max(1, round(edge * scale / 2)) * 2 for edge in (wide, high)]
     # Proxies are in normal colour already.
     convert = colour.to_rgb(folder, file) if final else colour.FROM_709
-    filters = f"{timed}crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
+    corner = f"iw*{left:.6f}:ih*{top:.6f}"
+    if playback.follow:
+        x, y = follow_corner(playback.follow, first, fps)
+        corner = f"'{x}':'{y}'"
+    filters = f"{timed}crop=iw*{across:.6f}:ih*{down:.6f}:{corner},"
     moved = (
         moves.stage(shot_moves, (wide, high), inner, fps, first) if shot_moves else None
     )

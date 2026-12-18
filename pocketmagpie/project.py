@@ -42,6 +42,34 @@ class Look(State):
 
 class Framing(State):
     default_mode: Mode = "fill"
+    follow: bool = Field(
+        default=False,
+        description=(
+            "Whether the crop of a clip moves with the subject, second by second. "
+            "Not measured on real clips yet: judge the draft."
+        ),
+    )
+    follow_smoothing: Seconds = Field(
+        default=2.0,
+        ge=0,
+        le=10,
+        description=(
+            "Seconds of the reel over which the subject's position is averaged "
+            "when the crop follows it: 0 follows each second as it is, 2 averages a "
+            "window of two seconds centred on each moment. A placeholder, not "
+            "measured yet."
+        ),
+    )
+    follow_speed: float = Field(
+        default=0.25,
+        ge=0.01,
+        le=2,
+        description=(
+            "The fastest the crop moves when it follows the subject, as a part of "
+            "the picture's width (or height) per second of the reel, whatever the "
+            "speed of the shot. A placeholder, not measured yet."
+        ),
+    )
 
 
 Weight = Annotated[float, Field(ge=0, le=1)]

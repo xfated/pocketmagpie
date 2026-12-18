@@ -22,6 +22,7 @@ from pocketmagpie.assemble import (
     slowest,
 )
 from pocketmagpie.compose import HOLD_LAST, OUT, RGB
+from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.machines import job, use_approval
@@ -622,6 +623,25 @@ class Shoot:
         crop = clip.crops.get(self.name)
         return view(file.video, width / height, clip.subject, crop, self.mode)
 
+    def _playback(self, clip: Clip, file: File) -> Playback:
+        assert file.video
+        if clip.freeze or clip.reverse:
+            return clip.playback
+        width, height = self.size
+        framing = self.cut.settings.framing
+        path = follow_path(
+            file.video,
+            width / height,
+            clip.track,
+            clip.crops.get(self.name),
+            self.mode,
+            smoothing=framing.follow_smoothing,
+            limit=framing.follow_speed,
+            speed=clip.speed,
+            start=clip.in_,
+        )
+        return clip.playback._replace(follow=path)
+
     def shot(self, clip: Clip, first: int, frames: int, skip: int) -> Path:
         file = self.files[clip.file]
         under, versions = self._under(first, frames)
@@ -635,7 +655,7 @@ class Shoot:
                 self.style.fps,
                 self.cut.settings.look,
                 self.final,
-                clip.playback,
+                self._playback(clip, file),
                 (skip, frames),
                 clip.gamma,
                 first,
@@ -708,7 +728,7 @@ class Shoot:
                 fps,
                 self.cut.settings.look,
                 self.final,
-                each.playback,
+                self._playback(each, file),
                 span,
                 each.gamma,
                 each.moves,
