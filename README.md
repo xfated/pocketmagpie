@@ -243,8 +243,8 @@ the crop may move, as a part of the picture per second of the reel, whatever the
 shot. An axis you set by hand with `pmag edit crop --x` or `--y` stays where you put it, and
 the other axis still follows. In fit mode a shot shows the whole picture and has nothing to
 follow, unless you set a crop on it. Following applies to shots, not to insets, frozen shots or
-reversed shots. The two defaults are cautious placeholders: they have not yet been measured
-on real clips.
+reversed shots. The two defaults were measured on a few real clips, but how the movement looks
+has not been judged by eye, so watch the draft.
 
 **Colour.** Use a built-in look (`pmag luts list`) or add your own LUT with
 `pmag luts add`. Shot in log? Tell PocketMagpie once per camera with

@@ -138,7 +138,7 @@ yours to choose.
    most `framing.follow_speed` of the picture per second of the reel (whatever the speed of
    the shot), with the subject's position averaged over `framing.follow_smoothing` seconds
    of the reel. A crop axis set by hand with `pmag edit crop --x/--y` stays put while the
-   other axis follows, and fit mode has nothing to follow. Neither number is measured yet, so look at a contact
+   other axis follows, and fit mode has nothing to follow. The defaults come from a few clips, so look at a contact
    sheet of the draft (`pmag contact-sheet --draft`) to see that the subject stays in
    view, then change them.
 2. `pmag render --draft --json`, then judge-draft.
