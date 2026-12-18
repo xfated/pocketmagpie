@@ -5,9 +5,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 from helpers import build_two_shots, cut, make_trip, pmag
+from test_sound import RATE, beep_file, beep_time
 from typer.testing import CliRunner
 
-from pocketmagpie import captions, render, timing, windows
+from pocketmagpie import captions, render, sheets, timing, windows
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.captions import Segment
 from pocketmagpie.cli import app
@@ -151,7 +152,7 @@ def test_edit_commands_refuse_a_frozen_shot(folder):
         assert "frozen" in result.stderr
 
 
-def clip(**more):
+def made_clip(**more):
     return Clip(slot=1, shot="s", file="x", **{"in": 1}, out=2, why="", **more)
 
 
@@ -174,28 +175,35 @@ def after_in_reel(*clips):
 
 def test_spare_footage_for_a_window_is_checked_on_the_reversed_side():
     mix_window = Then(transition="mix", length=0.2)
-    problems = after_in_reel(clip(reverse=True, then=mix_window), clip())[1]
+    problems = after_in_reel(made_clip(reverse=True, then=mix_window), made_clip())[1]
     assert problems == []
     near_start = Clip(
         slot=1, shot="s", file="x", **{"in": 0.05}, out=1, why="", reverse=True
     ).model_copy(update={"then": mix_window})
-    [problem] = after_in_reel(near_start, clip())[1]
+    [problem] = after_in_reel(near_start, made_clip())[1]
     assert "more of x after shot 1" in problem
-    near_end = clip(reverse=True).model_copy(update={"out": 10})
-    [problem] = after_in_reel(clip(then=mix_window), near_end)[1]
+    near_end = made_clip(reverse=True).model_copy(update={"out": 10})
+    [problem] = after_in_reel(made_clip(then=mix_window), near_end)[1]
     assert "more of x before shot 1" in problem
-    room = clip(reverse=True).model_copy(update={"out": 9})
-    assert after_in_reel(clip(then=mix_window), room)[1] == []
-    assert after_in_reel(clip(freeze=True, then=mix_window), clip(freeze=True))[1] == []
+    room = made_clip(reverse=True).model_copy(update={"out": 9})
+    assert after_in_reel(made_clip(then=mix_window), room)[1] == []
+    assert (
+        after_in_reel(made_clip(freeze=True, then=mix_window), made_clip(freeze=True))[
+            1
+        ]
+        == []
+    )
 
 
-def test_a_reversed_sound_plays_backwards_and_lands_with_its_picture(tmp_path):
-    from test_sound import RATE, beep_file, beep_time
-
+@pytest.mark.parametrize("clean", [None, 12])
+@pytest.mark.parametrize("speed", [1, 0.5, 2])
+def test_reversed_sound_lands_with_its_picture_with_or_without_clean(
+    tmp_path, speed, clean
+):
     source = beep_file(tmp_path / "beep.wav")
-    start, first, end = 1, 0.5, 3.5
+    start, first, footage = 1, 0.5, 3
     inputs, chain = mix.clip_voice(
-        source, 44100, start, 1, (first, end), 0, reverse=True
+        source, 44100, start, speed, (first, first + footage / speed), 0, clean, True
     )
     assert "areverse" in chain
     raw = run_tool(
@@ -210,12 +218,36 @@ def test_a_reversed_sound_plays_backwards_and_lands_with_its_picture(tmp_path):
         "-f",
         "f32le",
     )
-    expected = first + (start + (end - first) - 2.05)
-    assert beep_time(raw) == pytest.approx(expected, abs=0.01)
+    expected = first + (start + footage - 2.05) / speed
+    assert beep_time(raw) == pytest.approx(expected, abs=0.003)
+
+
+@pytest.mark.parametrize("second", [1.0, 2.9])
+def test_the_grade_sheet_shows_the_frozen_frame(folder, monkeypatch, second):
+    pmag("build", json.dumps({"clips": [shot(second, 1, freeze=True)]}))
+    times = []
+    monkeypatch.setattr(
+        sheets, "_first_frame", lambda video, time, options, size: times.append(time)
+    )
+    cut = load_revision(folder)
+    [planned, *_] = sheets.planned_sizes(folder, final=False)
+    files = {file.id: file for file in sheets.clips(folder)}
+    clip = cut.clips[0]
+    sheets._frame(folder, cut, planned, clip, files[clip.file], (320, 180))
+    assert times == [second]
+
+
+def test_a_pinned_frozen_shot_near_the_end_of_its_file_survives_assemble(folder):
+    last = max(file.video.duration for file in sheets.clips(folder) if file.video)
+    pmag("build", json.dumps({"clips": [shot(last - 0.05, 1, freeze=True)]}))
+    pmag("edit", "pin", 1)
+    pmag("assemble")
+    [kept] = [clip for clip in load_revision(folder).clips if clip.pinned]
+    assert kept.freeze
 
 
 def test_captions_leave_out_frozen_and_reversed_shots():
     heard = {"x": [Segment(start=1.0, end=1.5, text="words")]}
-    playing = [clip(), clip(reverse=True), clip(freeze=True)]
+    playing = [made_clip(), made_clip(reverse=True), made_clip(freeze=True)]
     found = captions.to_reel(playing, heard)
     assert [each.clip for each in found] == [1]

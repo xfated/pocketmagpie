@@ -29,7 +29,7 @@ from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, so
 from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
-from pocketmagpie.timing import Speed
+from pocketmagpie.timing import Playback, Speed
 from pocketmagpie.transitions import Then
 
 HISTORY = "history.jsonl"
@@ -63,8 +63,22 @@ class Clip(State):
     moves: list[Moved] = Field(default_factory=list)
 
     @property
+    def playback(self) -> Playback:
+        return Playback(self.speed, self.reverse, self.freeze)
+
+    @property
     def length(self) -> float:
         return timing.reel_time(self.speed, self.out - self.in_)
+
+
+def footage_span(clip: Clip | Inset) -> tuple[float, float]:
+    if clip.freeze:
+        return clip.in_, clip.in_
+    return clip.in_, clip.out
+
+
+def follow_from(clip: Clip | Inset) -> float:
+    return clip.in_ if clip.freeze or clip.reverse else clip.out
 
 
 def reel_starts(clips: list[Clip]) -> list[tuple[Clip, float]]:
@@ -282,8 +296,9 @@ def add_revision(
 
 def _seconds[T](found: dict[str, list[T]], clip: Clip | Inset) -> list[T]:
     seconds = found.get(clip.file, [])
-    first = min(int(clip.in_ + 1e-4), len(seconds) - 1)
-    return seconds[first : max(ceil(clip.out - 1e-4), first + 1)]
+    begin, end = footage_span(clip)
+    first = min(int(begin + 1e-4), len(seconds) - 1)
+    return seconds[first : max(ceil(end - 1e-4), first + 1)]
 
 
 def note_edit(folder: Folder, new: Revision, command: str) -> None:
@@ -326,7 +341,7 @@ def assemble(
         pinned = [
             clip
             for clip in (old.clips if old else [])
-            if clip.pinned and clip.out <= lengths.get(clip.file, 0) + 1e-6
+            if clip.pinned and footage_span(clip)[1] <= lengths.get(clip.file, 0) + 1e-6
         ]
         fps = presets(folder).defaults.fps
         if song_step(folder).status(needs={}).status != "ready":
@@ -534,7 +549,7 @@ class _Reel:
         self.places: dict[int, _Place] = {}
         for number, slot in enumerate(slots):
             if clip := slot.pinned:
-                self.places[number] = _Place(number, clip.file, clip.in_, clip.out)
+                self.places[number] = _Place(number, clip.file, *footage_span(clip))
 
     def shown(self, file: str, *without: int) -> list[_Place]:
         return [

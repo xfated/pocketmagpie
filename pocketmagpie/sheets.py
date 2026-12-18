@@ -7,7 +7,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie.analyse import clip_features, load_shots
-from pocketmagpie.assemble import Clip, Revision, load_revision
+from pocketmagpie.assemble import Clip, Revision, footage_span, load_revision
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.colour import Grade
 from pocketmagpie.presets import presets
@@ -283,7 +283,7 @@ def _frame(
 ) -> Picture:
     options = frame_options(folder, cut, planned, clip, file, size)
     return _first_frame(
-        ready_proxy(folder, file), (clip.in_ + clip.out) / 2, options, size
+        ready_proxy(folder, file), sum(footage_span(clip)) / 2, options, size
     )
 
 

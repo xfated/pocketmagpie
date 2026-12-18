@@ -26,6 +26,7 @@ from pocketmagpie.assemble import (
     add_revision,
     assemble_step,
     centre,
+    follow_from,
     last_revision,
     load_revision,
     move_head,
@@ -516,6 +517,10 @@ class _Where(NamedTuple):
     reel_seconds: float
 
 
+def _freeze_with_reverse(label: str) -> str:
+    return f"{label}: freeze and reverse can't be used together"
+
+
 def _refused(each: Laid, label: str) -> str | None:
     if each.sound is not None and isinstance(each.speed, list):
         return (
@@ -526,7 +531,7 @@ def _refused(each: Laid, label: str) -> str | None:
     if each.clean is not None and each.sound is None:
         return f"{label}: clean needs sound. Fix: set sound, or leave out clean"
     if each.freeze and each.reverse:
-        return f"{label}: freeze and reverse can't be used together"
+        return _freeze_with_reverse(label)
     if each.freeze and each.speed != 1:
         return f"{label}: speed is not allowed with freeze. Fix: leave out speed"
     return None
@@ -572,7 +577,7 @@ def _inset(
             return refuse(
                 f"in follow needs an inset before it in the same clip, {each.clip}"
             )
-        start = same[-1].in_ if same[-1].reverse else same[-1].out
+        start = follow_from(same[-1])
     else:
         start = each.in_
     span = round(end_time - start_time, 6)
@@ -831,7 +836,7 @@ def _clips(
                         moves=moved,
                     )
                 )
-                ended = start if part.freeze or part.reverse else clips[-1].out
+                ended = follow_from(clips[-1])
                 earlier = (part.clip, ended)
         cuts.append(cut)
         last = max(last, cut)
@@ -875,7 +880,7 @@ def _part_problem(
 ) -> str | None:
     if part.freeze:
         if part.reverse:
-            return f"{label}: freeze and reverse can't be used together"
+            return _freeze_with_reverse(label)
         if "speed" in part.model_fields_set:
             return f"{label}: speed is not allowed with freeze. Fix: leave out speed"
         if part.sound is not None:

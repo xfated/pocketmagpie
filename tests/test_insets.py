@@ -382,11 +382,11 @@ def test_two_half_width_boxes_leave_no_seam_where_half_the_width_is_odd(folder):
 @pytest.mark.parametrize("second", [1.0, 2.0])
 def test_a_frozen_inset_on_a_whole_second_still_finds_its_second_of_analysis(second):
     found = {"c001": ["zero", "one", "two", "three"]}
-    frozen = SimpleNamespace(file="c001", in_=second, out=second)
+    frozen = SimpleNamespace(file="c001", in_=second, out=second, freeze=True)
     assert _seconds(found, frozen) == [found["c001"][int(second)]]
 
 
-def test_a_reversed_inset_plays_its_part_backwards_across_a_cut_and_follow_resumes_at_in(
+def test_a_reversed_inset_plays_backwards_and_follow_resumes_at_in(
     folder,
 ):
     wide = box(0.5, 0.5, 1, 1)
@@ -409,3 +409,15 @@ def test_a_reversed_inset_plays_its_part_backwards_across_a_cut_and_follow_resum
     printed = json.loads(CliRunner().invoke(app, ["build"]).stdout)["insets"]
     assert printed[0]["reverse"] is True
     assert "reverse" not in printed[1]
+
+
+def test_a_reversed_inset_over_a_long_shot_is_made_in_pieces(folder):
+    wide = box(0.5, 0.5, 1, 1)
+    back = {"clip": RAMP, "in": 0, "from": 0, "to": 2.5, "reverse": True, "box": wide}
+    long = {"clips": [{"clip": RAMP, "in": 0, "until": 3}], "insets": [back]}
+    pmag("build", json.dumps(long))
+    level = draft_frames()[:, 100:220, 20:160].mean(axis=(1, 2, 3))
+    assert level[0] == pytest.approx(20 + 74, abs=3)
+    assert level[60] == pytest.approx(20 + 14, abs=3)
+    made = list((folder.state / "cache/segments").glob("*.mp4"))
+    assert len(made) == -(-90 // render.REVERSED_PIECE_FRAMES)

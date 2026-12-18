@@ -75,7 +75,8 @@ def _footage_missing(
         return 0.0
     speed = timing.speed_at(clip.speed, clip.length if after_its_end else 0)
     spare = frames * speed / fps
-    if after_its_end != clip.reverse:
+    spare_is_past_out = after_its_end != clip.reverse
+    if spare_is_past_out:
         return clip.out + spare - length
     return spare - clip.in_
 

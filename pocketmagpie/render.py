@@ -10,6 +10,7 @@ from datetime import datetime
 from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
+from typing import NamedTuple
 
 from pocketmagpie import colour, compose, effects, moves, timing, transitions
 from pocketmagpie.assemble import (
@@ -42,7 +43,6 @@ from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import used_hashes
 from pocketmagpie.state import (
     Folder,
-    Seconds,
     State,
     Step,
     UserError,
@@ -52,7 +52,7 @@ from pocketmagpie.state import (
     locked,
     refuse_links,
 )
-from pocketmagpie.timing import Speed
+from pocketmagpie.timing import Playback, Speed
 from pocketmagpie.tools import ToolError, run_tool
 from pocketmagpie.windows import (
     Joined,
@@ -272,7 +272,10 @@ def _render(
         skip = windows[number - 1].after if number - 1 in windows else 0
         tail = windows[number].before if number in windows else 0
         shown = counts[number] - skip - tail
-        for done, frames in _pieces_of_shot(shown, clip.reverse):
+        in_pieces = clip.reverse or _reversed_inset_over(
+            layers, before[number] + skip, shown
+        )
+        for done, frames in _pieces_of_shot(shown, in_pieces):
             first = before[number] + skip + done
             segments.append(shoot.shot(clip, first, frames, skip + done))
         if number in windows:
@@ -327,20 +330,21 @@ def _render(
     return output, warnings
 
 
-def _pieces_of_shot(frames: int, reverse: bool) -> list[tuple[int, int]]:
-    step = REVERSED_PIECE_FRAMES if reverse else max(1, frames)
+class WindowShot(NamedTuple):
+    clip: Clip
+    offset: int
+    played: int
+    label: str
+    hold: str
+
+
+def _reversed_inset_over(layers: list[compose.Layer], first: int, frames: int) -> bool:
+    return any(on.layer.inset.reverse for on in compose.placed(layers, first, frames))
+
+
+def _pieces_of_shot(frames: int, in_pieces: bool) -> list[tuple[int, int]]:
+    step = REVERSED_PIECE_FRAMES if in_pieces else max(1, frames)
     return [(done, min(step, frames - done)) for done in range(0, frames, step)]
-
-
-def _seek(clip: Clip, span: tuple[int, int], fps: float) -> Seconds:
-    return compose.seek(
-        clip.speed,
-        span,
-        fps,
-        clip.out - clip.in_,
-        reverse=clip.reverse,
-        freeze=clip.freeze,
-    )
 
 
 def _files_of_cut(folder: Folder, cut: Revision) -> dict[str, File]:
@@ -409,7 +413,7 @@ def frame_options(
         presets(folder).formats[planned.format].fps,
         cut.settings.look,
         False,
-        1,
+        Playback(1),
         (0, 0),
         clip.gamma,
         grading=_clip_grading(folder, clip, cut),
@@ -488,7 +492,7 @@ def _filters(
     fps: float,
     look: Look,
     final: bool,
-    speed: Speed,
+    playback: Playback,
     span: tuple[int, int],
     gamma: colour.Gamma | None = None,
     before: int = 0,
@@ -496,9 +500,6 @@ def _filters(
     shot_moves: Sequence[moves.Use] = (),
     grading: str = "",
     scene: compose.Scene | None = None,
-    *,
-    reverse: bool = False,
-    freeze: bool = False,
 ) -> list[str]:
     width, height = size
     filters, _ = compose.prepare(
@@ -509,12 +510,11 @@ def _filters(
         fps,
         look,
         final,
-        compose.played(speed, span, fps, reverse=reverse, freeze=freeze),
-        span[0],
+        playback,
+        span,
         gamma,
         shot_moves,
         grading=grading,
-        reverse=reverse,
     )
     if scene and scene.over:
         stages, label = compose.stack("base", scene, 1, before)
@@ -635,7 +635,7 @@ class Shoot:
                 self.style.fps,
                 self.cut.settings.look,
                 self.final,
-                clip.speed,
+                clip.playback,
                 (skip, frames),
                 clip.gamma,
                 first,
@@ -643,13 +643,13 @@ class Shoot:
                 clip.moves,
                 grading=_clip_grading(self.folder, clip, self.cut),
                 scene=self._scene(over),
-                reverse=clip.reverse,
-                freeze=clip.freeze,
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
         ]
-        later = _seek(clip, (skip, frames), self.style.fps)
+        later = compose.seek(
+            clip.playback, (skip, frames), self.style.fps, clip.out - clip.in_
+        )
         return _segment(
             self.folder,
             clip,
@@ -677,26 +677,29 @@ class Shoot:
             f",tpad=start={joined.before}:start_mode=clone,{frame_count}"
         )
         shots = [
-            (
-                (clip, shot_frames - joined.before, "a"),
+            WindowShot(
+                clip,
+                shot_frames - joined.before,
                 joined.frames if overlap else joined.before,
+                "a",
                 "" if overlap else hold_a,
             ),
-            (
-                (after, -joined.before if overlap else 0, "b"),
+            WindowShot(
+                after,
+                -joined.before if overlap else 0,
                 joined.frames if overlap else joined.after,
+                "b",
                 "" if overlap else hold_b,
             ),
         ]
         chains: list[str] = []
         sources: list[compose.Fed] = []
-        for number, ((each, offset, label), played, hold) in enumerate(shots):
+        for number, (each, offset, played, label, hold) in enumerate(shots):
             file = self.files[each.file]
             assert file.video
             span = (offset, played if each.reverse else joined.frames)
-            sources.append(
-                compose.Fed(each.in_, file, _seek(each, span, fps), each.speed)
-            )
+            seek = compose.seek(each.playback, span, fps, each.out - each.in_)
+            sources.append(compose.Fed(each.in_, file, seek, each.speed))
             head, _ = compose.prepare(
                 self.folder,
                 file,
@@ -705,14 +708,11 @@ class Shoot:
                 fps,
                 self.cut.settings.look,
                 self.final,
-                compose.played(
-                    each.speed, span, fps, reverse=each.reverse, freeze=each.freeze
-                ),
-                offset,
+                each.playback,
+                span,
                 each.gamma,
                 each.moves,
                 grading=_clip_grading(self.folder, each, self.cut),
-                reverse=each.reverse,
             )
             fill = compose.fitted(self.size)
             chains.append(f"[{number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]")

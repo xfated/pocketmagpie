@@ -1,9 +1,17 @@
 from itertools import pairwise
+from typing import NamedTuple
 
 from pocketmagpie.keys import Key, value_at
 from pocketmagpie.state import Seconds
 
 type Speed = float | list[Key]
+
+
+class Playback(NamedTuple):
+    speed: Speed
+    reverse: bool = False
+    freeze: bool = False
+
 
 SIMPSON_INTERVALS = 32
 BISECTIONS = 60

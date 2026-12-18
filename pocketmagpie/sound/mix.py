@@ -6,6 +6,7 @@ from typing import NamedTuple
 import numpy as np
 
 from pocketmagpie.assemble import Revision, begin
+from pocketmagpie.insets import Inset
 from pocketmagpie.keys import expression
 from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, original
@@ -145,7 +146,7 @@ def inset_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     for number, inset in enumerate(cut.insets, 1):
         if inset.sound is not None and not inset.freeze and inset.from_ < reel.length:
             file = reel.files[inset.file]
-            span = (inset.from_, min(inset.to, reel.length))
+            span = _inset_span(inset, reel)
             found.append(
                 footage_source(
                     f"Inset {number}",
@@ -161,6 +162,12 @@ def inset_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
                 )
             )
     return join(*found)
+
+
+def _inset_span(inset: Inset, reel: Reel) -> tuple[Seconds, Seconds]:
+    if inset.reverse:
+        return inset.from_, inset.to
+    return inset.from_, min(inset.to, reel.length)
 
 
 def effect_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
@@ -322,6 +329,15 @@ def play(speed: float, rate: int, span: Seconds) -> list[str]:
     return [*_atempo(speed), *_trim(span - lag), _shift(lag)]
 
 
+def _window_read(
+    start: Seconds, footage: Seconds, reverse: bool
+) -> tuple[Seconds, Seconds]:
+    if not reverse:
+        return start, footage + CLIP_SLACK_SECONDS
+    begin_at = max(0.0, start - CLIP_SLACK_SECONDS)
+    return begin_at, start + footage - begin_at
+
+
 def clip_voice(
     source: Path,
     rate: int,
@@ -333,12 +349,7 @@ def clip_voice(
     reverse: bool = False,
 ) -> tuple[list[str | Path], list[str]]:
     first, end = span
-    reach = (end - first) * speed + CLIP_SLACK_SECONDS
-    if reverse:
-        # The slack is read before the part, so that after reversing it follows it.
-        begin_at = max(0.0, start - CLIP_SLACK_SECONDS)
-        reach = start + (end - first) * speed - begin_at
-        start = begin_at
+    start, reach = _window_read(start, (end - first) * speed, reverse)
     inputs: list[str | Path] = [
         "-ss",
         f"{start:.6f}",
@@ -349,8 +360,8 @@ def clip_voice(
     ]
     backwards = ["areverse"] if reverse else []
     chain = [
-        *_clean(clean),
         *backwards,
+        *_clean(clean),
         *play(speed, rate, end - first),
         f"volume={volume:g}dB",
         _delay(first),
