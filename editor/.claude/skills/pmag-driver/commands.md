@@ -887,6 +887,21 @@ Examples:
 - `{"amount": 0.6}`
 - `{"amount": 0.8, "x": 0.3, "y": 0.4}`
 
+### zoom_blur
+
+Punch in and blur outwards from a point, for a few frames on a hit.
+
+- `strength`: {"default": 0.5, "description": "0 is none, 1 is the full punch-in and blur.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
+- `x`: {"default": 0.5, "description": "The point zoomed from, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "The point zoomed from, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `depth`: {"default": 1.4, "description": "How many times larger the frame is at strength 1.", "maximum": 5, "minimum": 1.05, "title": "Depth", "type": "number"}
+- `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
+
+Examples:
+
+- `{"strength": 0.8}`
+- `{"strength": [{"at": 0.34, "value": 1}, {"at": 0.6, "value": 0.2}], "x": 0.3, "y": 0.6, "depth": 2, "blur": 1}`
+
 ## Transitions
 
 Settings of each transition that an edit can use.
@@ -920,6 +935,20 @@ Examples:
 
 - `{}`
 
+### push
+
+A whip: the shot before is pushed out and the next shot is pushed in, with motion blur. Place it with align.
+
+- `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the picture moves: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
+- `blur`: {"default": 0.5, "description": "How far the motion smears, as a part of the move. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
+- `travel`: {"default": 1, "description": "How far each shot moves at the cut, as a part of the frame. 1 moves it right out.", "maximum": 1, "minimum": 0, "title": "Travel", "type": "number"}
+- `fill`: {"default": "black", "description": "What shows where a shot has moved away.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Fill", "type": "string"}
+
+Examples:
+
+- `{}`
+- `{"angle": 90, "blur": 1, "travel": 0.5, "fill": "#202020"}`
+
 ### reveal
 
 Shows the next shot where a matte is white, over spare footage of both. Place it with align.
@@ -931,6 +960,20 @@ Examples:
 
 - `{"matte": {"matte": "wipe"}}`
 - `{"matte": {"matte": "shape", "settings": {"shape": "box"}}, "soft": 0.1}`
+
+### zoom
+
+Zooms into a point with radial blur, and the next shot comes out of the same point. Place it with align.
+
+- `x`: {"default": 0.5, "description": "The point zoomed into, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "The point zoomed into, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `depth`: {"default": 3, "description": "How many times larger the shots get at the cut.", "maximum": 8, "minimum": 1.1, "title": "Depth", "type": "number"}
+- `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"x": 0.3, "y": 0.6, "depth": 6, "blur": 1}`
 
 ## Mattes
 
