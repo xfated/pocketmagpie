@@ -11,8 +11,14 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 1. Read the warnings of `pmag render --draft --json`. A transition that fell back to a cut is
    named there.
-2. `pmag contact-sheet --draft` shows every shot once.
-3. `pmag frames --draft --start <s> --end <s> --count 6` around the opening, each transition,
+2. First pass: `pmag watch --draft --json`. A small video model on this Mac watches the draft
+   and gives each part a checklist of `defects`, each with `at` in seconds of the reel, a
+   `kind` and `why`, and a line on `pacing`. It costs no tokens, but it can miss defects and
+   see ones that aren't there: check each flagged time with
+   `pmag frames --draft --start <s> --end <s> --count 6` before you fix it. If `pmag watch`
+   stops because the model isn't installed, go on with the checks below.
+3. `pmag contact-sheet --draft` shows every shot once.
+4. `pmag frames --draft --start <s> --end <s> --count 6` around the opening, each transition,
    each effect and the ending.
 
 ## Check

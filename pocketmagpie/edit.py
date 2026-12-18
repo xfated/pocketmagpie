@@ -4,7 +4,7 @@ from collections.abc import Callable
 from itertools import accumulate, pairwise
 from pathlib import Path
 from statistics import median
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, NamedTuple, Self
 
 from pydantic import (
     BeforeValidator,
@@ -14,7 +14,7 @@ from pydantic import (
     field_validator,
 )
 
-from pocketmagpie import effects, timing, transitions
+from pocketmagpie import effects, insets, moves, timing, transitions
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     LETTERS,
@@ -36,15 +36,15 @@ from pocketmagpie.assemble import (
     same_cut,
     slowest,
 )
-from pocketmagpie.colour import look_path
-from pocketmagpie.framing import Crop
+from pocketmagpie.colour import Grade, look_path
+from pocketmagpie.framing import Crop, Mode, view
 from pocketmagpie.keys import Key, Keyed, frame_at
 from pocketmagpie.moments import moment_sources
 from pocketmagpie.pipeline import set_settings
-from pocketmagpie.presets import check_formats, presets
+from pocketmagpie.presets import Format, Presets, check_formats, presets
 from pocketmagpie.project import change_settings, project_folder, project_settings
 from pocketmagpie.proxies import clips as videos
-from pocketmagpie.scan import library
+from pocketmagpie.scan import File, library
 from pocketmagpie.song import (
     Beats,
     Song,
@@ -53,11 +53,22 @@ from pocketmagpie.song import (
     load_song,
     song_step,
 )
-from pocketmagpie.sound import LOUDEST_DECIBELS, QUIETEST_DECIBELS, Decibels, Placed
+from pocketmagpie.sound import (
+    LOUDEST_DECIBELS,
+    QUIETEST_DECIBELS,
+    Decibels,
+    Placed,
+)
+from pocketmagpie.sound.levels import Mix
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import Folder, Seconds, State, UserError, locked
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
 from pocketmagpie.windows import plan as plan_windows
+
+Level = Annotated[
+    Decibels, Field(ge=QUIETEST_DECIBELS, le=LOUDEST_DECIBELS, strict=True)
+]
+Cleaning = Annotated[Decibels, Field(ge=1, le=40, strict=True)]
 
 SLOWEST_SPEED = 0.01
 FASTEST_SPEED = 100
@@ -87,6 +98,19 @@ class Given(transitions.Then):
     length: Length | None = None
 
 
+class Moving(moves.Use):
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("move")
+    @classmethod
+    def _known(cls, name: str) -> str:
+        try:
+            moves.find(name)
+        except UserError as error:
+            raise ValueError(str(error)) from None
+        return name
+
+
 class Part(State):
     clip: str
     in_: Annotated[float, Field(ge=0, strict=True)] | Literal["follow"] = Field(
@@ -101,14 +125,49 @@ class Part(State):
     reverse: bool = Field(default=False, strict=True)
     why: str = ""
     crops: dict[str, Crop] = Field(default_factory=dict)
-    sound: Decibels | None = Field(
+    grade: Grade = Field(default_factory=Grade)
+    sound: Level | None = Field(
         default=None,
-        ge=QUIETEST_DECIBELS,
-        le=LOUDEST_DECIBELS,
-        strict=True,
         description="The level in dB of the shot's own sound. Left out: no sound.",
     )
+    clean: Cleaning | None = Field(
+        default=None,
+        description="The dB of noise taken out of the shot's own sound. Left out: none.",
+    )
     then: Given = Field(default_factory=Given)
+    moves: list[Moving] = Field(default_factory=list)
+
+
+class Laid(State):
+    clip: str
+    in_: Annotated[float, Field(ge=0, strict=True)] | Literal["follow"] = Field(
+        alias="in"
+    )
+    from_: Time = Field(alias="from")
+    to: Time
+    box: insets.InsetBox
+    speed: Annotated[
+        Annotated[float, Field(strict=True, gt=0)] | list[Key],
+        Keyed(SLOWEST_SPEED, FASTEST_SPEED, plain_too=False),
+    ] = 1
+    freeze: bool = Field(default=False, strict=True)
+    reverse: bool = Field(default=False, strict=True)
+    crops: dict[str, Crop] = Field(default_factory=dict)
+    moves: list[Moving] = Field(default_factory=list)
+    sound: Level | None = Field(
+        default=None,
+        description="The level in dB of the inset's own sound. Left out: no sound.",
+    )
+    clean: Cleaning | None = Field(
+        default=None,
+        description="The dB of noise taken out of the inset's own sound. Left out: none.",
+    )
+    out: float | None = Field(
+        default=None,
+        ge=0,
+        description="Printed by build to show where the inset ends in its clip. "
+        "Build works it out and ignores what is given.",
+    )
 
 
 class Heard(Placed):
@@ -142,7 +201,9 @@ class Plan(State):
     song_start: float | None = Field(default=None, ge=0, strict=True)
     clips: list[Any] | None = Field(default=None, min_length=1)
     effects: list[Any] | None = None
+    insets: list[Any] | None = None
     sounds: list[Any] | None = None
+    mix: dict[str, Any] | None = None
 
 
 class Built(State):
@@ -151,9 +212,11 @@ class Built(State):
     clips: int
     length: float
     effects: int
+    insets: int = 0
     sounds: int
     cuts: list[Seconds]
     bars: list[int]
+    warnings: list[str] = Field(default_factory=list)
 
 
 def show(folder: Folder) -> dict[str, Any]:
@@ -179,7 +242,10 @@ def show(folder: Folder) -> dict[str, Any]:
                     "reverse": clip.reverse,
                     "why": clip.why,
                     "crops": clip.crops,
+                    "grade": clip.grade,
                     "sound": clip.sound,
+                    "moves": [_shown(use, began, fps) for use in clip.moves],
+                    "clean": clip.clean,
                 }
             )
         )
@@ -201,14 +267,59 @@ def show(folder: Folder) -> dict[str, Any]:
         added.append(
             Added.model_validate(facts).model_dump(exclude_defaults=True, context=beats)
         )
+    laid = [
+        _printed_inset(inset, names, total, fps, beats)
+        for inset in cut.insets
+        if round(inset.from_ * fps) < round(total * fps)
+    ]
     heard = [
         Heard.from_placed(use).model_dump(exclude_defaults=True, context=beats)
         for use in cut.sounds
     ]
     plan = Plan(
-        song_start=start, clips=given, effects=added or None, sounds=heard or None
+        song_start=start,
+        clips=given,
+        effects=added or None,
+        insets=laid or None,
+        sounds=heard or None,
+        mix=cut.mix.model_dump(exclude_defaults=True, context=beats) or None,
     )
     return plan.model_dump(exclude_none=True)
+
+
+def _printed_inset(
+    inset: insets.Inset,
+    names: dict[str, str | None],
+    total: float,
+    fps: float,
+    beats: Beats,
+) -> dict[str, Any]:
+    to = min(inset.to, round(total, 6))
+    out = inset.in_ + insets.footage(inset.speed, to - inset.from_, freeze=inset.freeze)
+    facts = {
+        "clip": names[inset.file],
+        "in": inset.in_,
+        "from": inset.from_,
+        "to": to,
+        "box": inset.box,
+        "speed": timing.shifted(inset.speed, inset.from_),
+        "freeze": inset.freeze,
+        "reverse": inset.reverse,
+        "sound": inset.sound,
+        "clean": inset.clean,
+        "crops": inset.crops,
+        "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
+        "out": round(out, 6),
+    }
+    return Laid.model_validate(facts).model_dump(exclude_defaults=True, context=beats)
+
+
+def _shown(use: moves.Use, began: float, fps: float) -> dict[str, Any]:
+    found = moves.find(use.move).settings.model_validate(use.settings)
+    settings = moves.shifted(
+        found.model_dump(mode="json", exclude_defaults=True), began, fps
+    )
+    return {"move": use.move, "settings": settings}
 
 
 def _printed(then: transitions.Then) -> dict[str, Any]:
@@ -244,7 +355,11 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
         length = cuts[-1] if cuts else 0
         end = length if not problems else LONGEST_TIME_SECONDS
         added = None if plan.effects is None else _effects(plan, end, beats, problems)
+        laid = (
+            None if plan.insets is None else _insets(folder, plan, beats, end, problems)
+        )
         placed = None if plan.sounds is None else _sounds(plan, beats, problems)
+        mixed = None if plan.mix is None else _mix(plan, beats, problems)
         if plan.clips is not None and not problems:
             problems += _unjoinable(folder, clips, cuts)
         if problems:
@@ -268,9 +383,11 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
             clips=len(clips),
             length=length,
             effects=len(added if added is not None else old.effects if old else []),
+            insets=len(laid if laid is not None else old.insets if old else []),
             sounds=len(placed if placed is not None else old.sounds if old else []),
             cuts=cuts,
             bars=bars,
+            warnings=_edges(folder, clips, cuts),
         )
         if dry_run:
             return built
@@ -281,7 +398,14 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
 
         def work() -> tuple[Revision, list[Path]]:
             new = add_revision(
-                folder, old, "build", clips, effects=added, sounds=placed
+                folder,
+                old,
+                "build",
+                clips,
+                effects=added,
+                sounds=placed,
+                mix=mixed,
+                insets=laid,
             )
             head = step.stamps.parent / "edits/head.json"
             return new, [head, revision_path(folder, new)]
@@ -357,6 +481,143 @@ def _effects(
     return found
 
 
+def _insets(
+    folder: Folder, plan: Plan, beats: Beats, length: float, problems: list[str]
+) -> list[insets.Inset]:
+    where = _Where(
+        {file.clip: file for file in videos(folder) if file.clip},
+        load_shots(folder).lengths,
+        output_fps(folder, project_settings(folder)),
+        presets(folder),
+        beats,
+        length,
+    )
+    found: list[insets.Inset] = []
+    for number, given in enumerate(plan.insets or [], 1):
+        label = f"Inset {number}"
+        try:
+            each = Laid.model_validate(given, context=beats)
+        except ValidationError as error:
+            problems += _wrong(error, [label])
+            continue
+        if made := _inset(each, label, where, found, problems):
+            found.append(made)
+    if not problems and (crowded := insets.crowded(found, beats.fps)):
+        problems.append(crowded)
+    return found
+
+
+class _Where(NamedTuple):
+    files: dict[str, File]
+    lengths: dict[str, Seconds]
+    output_fps: float
+    formats: Presets
+    beats: Beats
+    reel_seconds: float
+
+
+def _refused(each: Laid, label: str) -> str | None:
+    if each.sound is not None and isinstance(each.speed, list):
+        return (
+            f"{label}: sound is not allowed with keyed speed, because how it "
+            "should sound when the speed changes is not measured yet. Fix: "
+            "leave out sound"
+        )
+    if each.clean is not None and each.sound is None:
+        return f"{label}: clean needs sound. Fix: set sound, or leave out clean"
+    if each.freeze and each.reverse:
+        return f"{label}: freeze and reverse can't be used together"
+    if each.freeze and each.speed != 1:
+        return f"{label}: speed is not allowed with freeze. Fix: leave out speed"
+    return None
+
+
+def _inset(
+    each: Laid,
+    label: str,
+    where: _Where,
+    found: list[insets.Inset],
+    problems: list[str],
+) -> insets.Inset | None:
+    def refuse(text: str) -> insets.Inset | None:
+        problems.append(f"{label}: {text}")
+        return None
+
+    fps = where.beats.fps
+    file = where.files.get(each.clip)
+    unknown = [name for name in each.crops if name not in where.formats.formats]
+    first, last = frame_at(each.from_, fps), frame_at(each.to, fps)
+    if not file or not file.video:
+        return refuse(f"{each.clip} isn't one of {', '.join(where.files)}")
+    if unknown:
+        return refuse(f"there is no format {unknown[0]!r}")
+    if problem := _refused(each, label):
+        problems.append(problem)
+        return None
+    if not 0 <= first < last:
+        return refuse("to must be after from")
+    if last > frame_at(where.reel_seconds, fps):
+        return refuse(f"the reel ends at {where.reel_seconds:.2f} s")
+    start_time, end_time = round(first / fps, 6), round(last / fps, 6)
+    if isinstance(each.speed, list):
+        for number, key in enumerate(each.speed, 1):
+            if not start_time - 1e-6 <= key.at <= end_time + 1e-6:
+                return refuse(
+                    f"speed key {number} (at {key.at:g}) is outside the inset, "
+                    f"{start_time:g} to {end_time:g}"
+                )
+    if isinstance(each.in_, str):
+        same = [before for before in found if before.shot == each.clip]
+        if not same:
+            return refuse(
+                f"in follow needs an inset before it in the same clip, {each.clip}"
+            )
+        start = same[-1].in_ if same[-1].reverse else same[-1].out
+    else:
+        start = each.in_
+    span = round(end_time - start_time, 6)
+    speed = timing.shifted(each.speed, -start_time)
+    out = round(start + insets.footage(speed, span, freeze=each.freeze), 6)
+    end = where.lengths[file.id]
+    limit = slowest(file.video, where.output_fps)
+    if timing.slowest(speed) < limit / TOLERANCE:
+        return refuse(f"the slowest speed of {each.clip} is {limit:.3g}")
+    if each.freeze and start > end - 1 / where.output_fps - 1e-4:
+        return refuse(f"{each.clip} has no frame at {start:.2f} s to hold")
+    if out > end + 1e-4:
+        room = timing.reel_time(speed, max(0, end - start))
+        most = int((start_time + room) * fps) / fps
+        return refuse(
+            f"{each.clip} ends at {end:.2f} s, so to can be at most "
+            f"{most:.2f} ({out - end:.2f} s of footage is missing)"
+        )
+    moved = _moves(each.moves, label, (start_time, end_time), where.beats, problems)
+    made = insets.Inset.model_validate(
+        {
+            "shot": each.clip,
+            "file": file.id,
+            "in": start,
+            "out": out,
+            "from": start_time,
+            "to": end_time,
+            "box": each.box,
+            "speed": speed,
+            "freeze": each.freeze,
+            "reverse": each.reverse,
+            "sound": each.sound,
+            "clean": each.clean,
+            "crops": each.crops,
+        }
+    )
+    try:
+        made.check_keys(fps)
+    except ValueError as error:
+        return refuse(f"box: {error}")
+    if moved is None:
+        return None
+    return made.model_copy(update={"moves": moved})
+
+
 def _sounds(plan: Plan, beats: Beats, problems: list[str]) -> list[Placed]:
     found = []
     for number, given in enumerate(plan.sounds or [], 1):
@@ -370,6 +631,49 @@ def _sounds(plan: Plan, beats: Beats, problems: list[str]) -> list[Placed]:
         except UserError as error:
             problems.append(f"{label}: {error}")
     return found
+
+
+def _drawn_shape(
+    style: Format, file: File, clip: Clip, name: str, mode: Mode
+) -> tuple[float, float]:
+    assert file.video
+    across, down = style.shape()
+    _, _, wide, high = view(
+        file.video, across / down, clip.subject, clip.crops.get(name), mode
+    )
+    return file.video.width * wide, file.video.height * high
+
+
+def _edges(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
+    found = presets(folder)
+    settings = project_settings(folder)
+    names = settings.formats or found.defaults.formats
+    fps = output_fps(folder, settings)
+    files = {file.id: file for file in videos(folder)}
+    warnings = []
+    for (number, clip), began in zip(enumerate(clips, 1), (0.0, *cuts), strict=False):
+        if not clip.moves or clip.file not in files:
+            continue
+        frames = round(clip.length * fps)
+        for name in (name for name in names if name in found.formats):
+            style = found.formats[name]
+            mode = style.mode or settings.framing.default_mode
+            shape = _drawn_shape(style, files[clip.file], clip, name, mode)
+            for first, last in moves.edges(clip.moves, shape, fps, frames):
+                warnings.append(
+                    f"Shot {number}: a move shows past the edge of the picture in "
+                    f"{name} from {began + first:.2f} to {began + last:.2f} s. Fix: "
+                    "zoom in more there"
+                )
+    return warnings
+
+
+def _mix(plan: Plan, beats: Beats, problems: list[str]) -> Mix | None:
+    try:
+        return Mix.model_validate(plan.mix, context=beats)
+    except ValidationError as error:
+        problems += _wrong(error, ["mix"])
+        return None
 
 
 def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
@@ -466,6 +770,7 @@ def _clips(
         cut = round(round(part.until * fps) / fps, 6)
         length = cut - last
         then = _then(part.then, label, output, problems)
+        moved = _moves(part.moves, label, (last, cut), beats, problems)
         file = files.get(part.clip)
         follow = before[1] if before else 0.0
         unknown = [name for name in part.crops if name not in formats.formats]
@@ -474,7 +779,7 @@ def _clips(
             problems.append(f"{label}: {part.clip} isn't one of {names}")
         elif unknown:
             problems.append(f"{label}: there is no format {unknown[0]!r}")
-        elif then is None:
+        elif then is None or moved is None:
             pass
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
@@ -519,8 +824,11 @@ def _clips(
                         why=part.why,
                         pinned=True,
                         crops=part.crops,
+                        grade=part.grade,
                         sound=part.sound,
+                        clean=part.clean,
                         then=then,
+                        moves=moved,
                     )
                 )
                 ended = start if part.freeze or part.reverse else clips[-1].out
@@ -528,6 +836,34 @@ def _clips(
         cuts.append(cut)
         last = max(last, cut)
     return clips, cuts
+
+
+def _moves(
+    uses: list[Moving],
+    label: str,
+    span: tuple[Seconds, Seconds],
+    beats: Beats,
+    problems: list[str],
+) -> list[moves.Use] | None:
+    found = []
+    for number, each in enumerate(uses, 1):
+        place = f"{label}: move {number}"
+        try:
+            settings = moves.check(
+                each.move, each.settings, beats=beats, within=(*span, beats.fps)
+            )
+        except ValidationError as error:
+            problems += _wrong(error, [place, each.move])
+            return None
+        except ValueError as error:
+            problems.append(f"{place}: {each.move}: {error}")
+            return None
+        found.append(
+            moves.Use(
+                move=each.move, settings=moves.shifted(settings, -span[0], beats.fps)
+            )
+        )
+    return found
 
 
 def _part_problem(
@@ -560,6 +896,8 @@ def _part_problem(
                 "should sound when the speed changes is not measured yet. Fix: "
                 "leave out sound"
             )
+    if part.clean is not None and part.sound is None:
+        return f"{label}: clean needs sound. Fix: set sound, or leave out clean"
     if part.in_ != "follow":
         return None
     if before is None:
@@ -645,6 +983,7 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "freeze": False,
             "reverse": False,
             "crops": {},
+            "grade": Grade(),
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
         clips[number - 1] = old.model_copy(update=facts)
@@ -680,6 +1019,11 @@ def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Rev
         old = _clip(clips, number)
         _forward(old, number)
         rate = _plain_speed(old, number)
+        if moves.keyed(old.moves):
+            raise UserError(
+                f"Clip {number} has keyed moves, which a trim would leave outside "
+                "the shot. Fix: change the shot with pmag build"
+            )
         in_ = old.in_ + (seconds(start) if start else 0) * rate
         out = old.out + (seconds(end) if end else 0) * rate
         length = round((out - in_) / rate * fps) / fps
@@ -760,6 +1104,41 @@ def crop(
 
     options = "".join(f" --{name} {value:g}" for name, value in new.items())
     command = f"edit crop {number} --format {format}{options}"
+    return _edit(folder, command, change)
+
+
+def grade(
+    folder: Folder, number: int | None, given: dict[str, float], reset: bool
+) -> Revision:
+    if not given and not reset:
+        options = ", ".join(f"--{name}" for name in Grade.model_fields)
+        raise UserError(f"Say what to change. Fix: use --reset or one of {options}")
+
+    def changed(old: Grade) -> Grade:
+        values = ({} if reset else old.model_dump()) | given
+        try:
+            return Grade.model_validate(values)
+        except ValidationError as error:
+            first = error.errors()[0]
+            raise UserError(
+                f"The setting {first['loc'][0]} is wrong: {first['msg']}. Fix: see "
+                "pmag edit grade --help"
+            ) from None
+
+    options = "".join(f" --{name} {value:g}" for name, value in given.items())
+    command = f"edit grade{f' --clip {number}' if number is not None else ''}"
+    command += f"{' --reset' if reset else ''}{options}"
+    if number is None:
+        new = changed(project_settings(folder).grade)
+        return _set(folder, {"grade": new.model_dump()}, command)
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        old = _clip(clips, number)
+        clips[number - 1] = old.model_copy(
+            update={"grade": changed(old.grade), "pinned": True}
+        )
+        return clips
+
     return _edit(folder, command, change)
 
 

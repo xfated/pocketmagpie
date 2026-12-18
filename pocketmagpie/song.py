@@ -1,4 +1,5 @@
 import math
+import os
 from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
@@ -21,9 +22,11 @@ from pocketmagpie.state import (
     State,
     Step,
     UserError,
+    actor,
     file_hash,
     locked,
     note_change,
+    refuse_claude,
     refuse_links,
 )
 from pocketmagpie.tools import run_tool
@@ -134,7 +137,17 @@ def song_step(folder: Folder) -> Step:
 
 
 def add_song(folder: Folder, source: Path) -> None:
-    source = source.expanduser().resolve()
+    source = source.expanduser()
+    if actor() == "claude":
+        # Checked before anything touches the disk, and the message names no path, so Claude
+        # can't learn whether a file outside the folder exists or where a link leads.
+        inside = Path(os.path.abspath(source)).is_relative_to(folder.root)
+        if not inside or not source.resolve().is_relative_to(folder.root):
+            refuse_claude(
+                "Claude takes a song only from a file inside the open folder. "
+                "Fix: ask the user to run pmag song <file> in their own terminal."
+            )
+    source = source.resolve()
     if not source.is_file():
         raise UserError(f"{source} is not a file.")
     probed = probe_sound(source)

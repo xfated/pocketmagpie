@@ -151,7 +151,15 @@ def _render(work: Path, fps: Fraction, engine: Path) -> None:
         "HYPERFRAMES_CACHE_DIR": str(engine),
         "HYPERFRAMES_BROWSER_PATH": str(browser),
     }
-    run_program(command, env=env, cwd=work, timeout=MOST_SECONDS)
+    run_program(
+        command,
+        env=env,
+        cwd=work,
+        timeout=MOST_SECONDS,
+        what="text layer",
+        failure="could not be drawn",
+        exempt_launcher="npm exec ",
+    )
 
 
 def _check(file: Path, n: int) -> None:

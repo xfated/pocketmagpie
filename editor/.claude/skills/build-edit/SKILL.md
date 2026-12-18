@@ -38,6 +38,13 @@ The values here are made up. Only the keys are fixed.
 - A shot can be `{"moment": "m7", "until": "8b"}`: it starts where the moment starts.
 - `why` says why the shot is there. The app shows it, and it helps the next change.
 - `sound` is the level in dB of the clip's own sound. Left out, the clip is silent.
+- `clean` (1 to 40, with `sound`) is the dB of noise taken out of the clip's own sound
+  before its level. You cannot listen, so ask the user how a draft sounds.
+- `mix` is `{"song_volume": ..., "duck": {...}}`. `song_volume` is the song's level in dB
+  (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by hand
+  for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release"}` and lowers
+  the song by itself while the clips' own sound is loud. Send `"mix": {}` to clear it. No
+  value is measured on real speech yet, so choose with the user.
 - `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
   need spare footage on both sides of the cut, and `build` says how much is missing. The last
   shot can only cut or dip.
@@ -46,11 +53,57 @@ The values here are made up. Only the keys are fixed.
   with `"in": "follow"`, play on with `"in": "follow"`. `reverse: true` plays the shot's part
   backwards, from `out` to `in`, with its sound backwards too, and works with `speed`.
   `edit trim` and `edit speed` refuse a frozen shot, and `edit trim` a reversed one.
-- Send only `clips`, or only `effects`, to keep the other part as it is.
+- Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
   `keyed` can move over time with keys.
 - `build` saves nothing when a shot is wrong, and says what to fix. Its answer lists the
   `cuts` and the `bars`.
+
+## Camera moves
+
+`pmag motion <clip> --start <s> --end <s> --json` gives the camera moves of a clip, and the
+`entry` and `exit` move of every shot in `pmag shots --json`.
+
+- Cut on a `boundary`, where one move ends, and not in the middle of a pan or push.
+- Join a shot that ends in a move to one that starts in the same direction: `pan_right` into
+  `pan_right`, not into `pan_left`. A `static` shot can join any.
+- Avoid `jolt`, unless it is the beat. Windows are not moved to boundaries for you: change
+  `in` with `pmag edit trim`.
+- Check a doubtful move with `pmag frames`.
+
+## Moving inside a shot
+
+A shot's `moves` are `[{"move", "settings"}]`, drawn in order inside its own picture.
+`pmag moves frame` gives the settings: `zoom`, `x`, `y` (the centre of the view) and
+`rotation`, each a number or keys. Keys' `at` is a time in the reel inside the shot.
+
+- **Punch-in on the beat:** `{"move": "frame", "settings": {"zoom": [{"at": "3b", "value": 1}, {"at": "4b", "value": 1.3, "ease": "hold"}]}}` jumps to 1.3 on the beat at 4b.
+- **Slow push:** `{"move": "frame", "settings": {"zoom": [{"at": 8.0, "value": 1}, {"at": 11.0, "value": 1.15}]}}` over the whole shot.
+- A zoom below 1, a centre near an edge or a turn shows black past the picture. `build`
+  lists those times in `warnings`: zoom in more there. A move is never added for you.
+
+## Footage over footage
+
+An inset is a second clip on its own track over the shots, in `insets` next to `effects`.
+It has `clip`, `in` (seconds, or `"follow"`), `from` and `to` (reel times or beats), a `box`
+and, as on a shot, `speed`, `freeze`, `crops` and `moves`. `box` is `x` and `y` (the centre),
+`width` and `height` (parts of the frame, so its shape is fixed), `scale` and `opacity`. `x`,
+`y`, `scale` and `opacity` can be keys in reel times. The clip fills the box around its
+subject and is never stretched. Insets are over the shots and transitions, and effects such
+as text are over the insets. No layout is built in: these are all just boxes.
+
+- **Side by side:** two insets with `"box": {"x": 0.25, "y": 0.5, "width": 0.5, "height": 1}` and `"box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}`.
+- **Top and bottom:** `"box": {"x": 0.5, "y": 0.25, "width": 1, "height": 0.5}` and the same with `"y": 0.75`.
+- **Picture in a picture:** `{"clip": "c021", "in": 2.0, "from": "8b", "to": "12b", "box": {"x": 0.8, "y": 0.2, "width": 0.3, "height": 0.2}}`.
+- **A pause:** play, then freeze with `follow`, so the clip stops on the frame where it was:
+  `{"clip": "c030", "in": 4.0, "from": "8b", "to": "10b", "box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}}` and
+  `{"clip": "c030", "in": "follow", "freeze": true, "from": "10b", "to": "12b", "box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}}`.
+  The other inset keeps playing while this one holds.
+- Fade an inset in or out with `opacity` keys. Send only `insets` to keep the shots as they are,
+  and `"insets": []` to remove them. `pmag build` prints each inset's `out` in its clip.
+- At most two insets can be on screen at the same time, a clip that is too short is refused
+  with how much is missing. An inset can be `freeze`d or `reverse`d like a shot, with its
+  sound backwards too.
 
 ## Speech and captions
 
@@ -69,6 +122,14 @@ The times must fit inside the effect's length, or the render says how long it ne
 - A line typed letter by letter: `{"piece": "letter", "gap": 0.05, "fade": false}`
 - An arched title with an outline: `{"curve": 90, "outline": 0.03, "spacing": 0.1}`
 - A caption near the bottom: `{"y": 0.85, "size": 0.04, "shadow": 0.6, "in_time": 0.2, "out_time": 0.2}`
+
+## Flat colour scenes
+
+The `flat` effect fills the frame, or a box of it, with one colour: `pmag effects flat`. Put it
+under a `text` effect for a colour scene with large type, and key its `x`, `width` or `opacity`
+to wipe a bar across or flash a colour on the beat. Combine it with the `frame` move on the
+shot under it for a fast camera move. Nothing here is a style: the colours, times and keys are
+yours to choose.
 
 ## After building
 

@@ -111,5 +111,7 @@ module = [
   "Quartz",
   "SoundAnalysis",
   "Vision",
-] # They have no type hints.
+  "huggingface_hub",
+  "mlx_vlm.*",
+] # They have no type hints, or are only installed for the separate video model program.
 ignore_missing_imports = true
