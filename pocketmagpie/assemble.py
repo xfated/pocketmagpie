@@ -68,6 +68,7 @@ class Clip(State):
     gamma: Gamma | None = None
     sound: Decibels | None = None
     clean: Decibels | None = None
+    low_cut: float | None = None
     then: Then = Field(default_factory=Then)
     moves: list[Moved] = Field(default_factory=list)
 
@@ -135,7 +136,7 @@ class Revision(Head):
         if self.settings.grade.is_neutral:
             del found["settings"]["grade"]
         for inset, shown in zip(self.insets, found.get("insets", []), strict=True):
-            for name in ("sound", "clean"):
+            for name in ("sound", "clean", "low_cut"):
                 if getattr(inset, name) is None:
                     del shown[name]
             if not inset.reverse:
@@ -146,10 +147,9 @@ class Revision(Head):
             for name in ("freeze", "reverse"):
                 if not shown[name]:
                     del shown[name]
-            if shown["sound"] is None:
-                del shown["sound"]
-            if shown["clean"] is None:
-                del shown["clean"]
+            for name in ("sound", "clean", "low_cut"):
+                if shown[name] is None:
+                    del shown[name]
             if shown["then"] == Then().model_dump():
                 del shown["then"]
             if not shown["moves"]:

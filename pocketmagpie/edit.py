@@ -70,6 +70,7 @@ Level = Annotated[
     Decibels, Field(ge=QUIETEST_DECIBELS, le=LOUDEST_DECIBELS, strict=True)
 ]
 Cleaning = Annotated[Decibels, Field(ge=1, le=40, strict=True)]
+LowCut = Annotated[float, Field(ge=40, le=300, strict=True)]
 
 SLOWEST_SPEED = 0.01
 FASTEST_SPEED = 100
@@ -135,6 +136,10 @@ class Part(State):
         default=None,
         description="The dB of noise taken out of the shot's own sound. Left out: none.",
     )
+    low_cut: LowCut | None = Field(
+        default=None,
+        description="Cut the shot's own sound below this many Hz, for wind and rumble.",
+    )
     then: Given = Field(default_factory=Given)
     moves: list[Moving] = Field(default_factory=list)
 
@@ -162,6 +167,10 @@ class Laid(State):
     clean: Cleaning | None = Field(
         default=None,
         description="The dB of noise taken out of the inset's own sound. Left out: none.",
+    )
+    low_cut: LowCut | None = Field(
+        default=None,
+        description="Cut the inset's own sound below this many Hz, for wind and rumble.",
     )
     out: float | None = Field(
         default=None,
@@ -247,6 +256,7 @@ def show(folder: Folder) -> dict[str, Any]:
                     "sound": clip.sound,
                     "moves": [_shown(use, began, fps) for use in clip.moves],
                     "clean": clip.clean,
+                    "low_cut": clip.low_cut,
                 }
             )
         )
@@ -308,6 +318,7 @@ def _printed_inset(
         "reverse": inset.reverse,
         "sound": inset.sound,
         "clean": inset.clean,
+        "low_cut": inset.low_cut,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -528,8 +539,8 @@ def _refused(each: Laid, label: str) -> str | None:
             "should sound when the speed changes is not measured yet. Fix: "
             "leave out sound"
         )
-    if each.clean is not None and each.sound is None:
-        return f"{label}: clean needs sound. Fix: set sound, or leave out clean"
+    if problem := _needs_sound(each, label):
+        return problem
     if each.freeze and each.reverse:
         return _freeze_with_reverse(label)
     if each.freeze and each.speed != 1:
@@ -611,6 +622,7 @@ def _inset(
             "reverse": each.reverse,
             "sound": each.sound,
             "clean": each.clean,
+            "low_cut": each.low_cut,
             "crops": each.crops,
         }
     )
@@ -832,6 +844,7 @@ def _clips(
                         grade=part.grade,
                         sound=part.sound,
                         clean=part.clean,
+                        low_cut=part.low_cut,
                         then=then,
                         moves=moved,
                     )
@@ -871,6 +884,13 @@ def _moves(
     return found
 
 
+def _needs_sound(given: Part | Laid, label: str) -> str | None:
+    for name in ("clean", "low_cut"):
+        if getattr(given, name) is not None and given.sound is None:
+            return f"{label}: {name} needs sound. Fix: set sound, or leave out {name}"
+    return None
+
+
 def _part_problem(
     part: Part,
     label: str,
@@ -901,8 +921,8 @@ def _part_problem(
                 "should sound when the speed changes is not measured yet. Fix: "
                 "leave out sound"
             )
-    if part.clean is not None and part.sound is None:
-        return f"{label}: clean needs sound. Fix: set sound, or leave out clean"
+    if problem := _needs_sound(part, label):
+        return problem
     if part.in_ != "follow":
         return None
     if before is None:
