@@ -2015,7 +2015,7 @@ def _print_sounds(as_json: bool) -> None:
         )
     if not rows:
         say(
-            "No sounds yet. Fix: pmag sounds make whoosh --name whoosh1, or pmag sounds add <file>"
+            "No sounds yet. Fix: pmag sounds add <file>, or make one with pmag sounds make whoosh --name whoosh1"
         )
 
 
