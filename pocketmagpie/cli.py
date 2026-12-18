@@ -4,7 +4,9 @@ import json
 import re
 import secrets
 import shlex
+import sys
 from collections.abc import Callable
+from contextlib import nullcontext
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
@@ -224,13 +226,18 @@ class Commands(TyperGroup):
 
     def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
         ctx.obj = list(args)
+        self.no_args_is_help = not _at_a_terminal()
         return super().parse_args(ctx, args)
 
     def invoke(self, ctx: Any) -> Any:
         if "--help" in takewhile(lambda arg: arg != "--", ctx.obj):
             return super().invoke(ctx)
         try:
-            with recorded(_logged(ctx.obj, ctx.command.list_commands(ctx))):
+            with (
+                recorded(_logged(ctx.obj, ctx.command.list_commands(ctx)))
+                if ctx.obj
+                else nullcontext()
+            ):
                 try:
                     return super().invoke(ctx)
                 except typer.TyperException as error:
@@ -249,7 +256,12 @@ class ListByDefault(TyperGroup):
         return super().parse_args(ctx, ["list", *args])
 
 
-app = typer.Typer(cls=Commands, no_args_is_help=True, add_completion=False)
+app = typer.Typer(
+    cls=Commands,
+    no_args_is_help=True,
+    invoke_without_command=True,
+    add_completion=False,
+)
 models = typer.Typer(no_args_is_help=True, help="Manage the model weights.")
 app.add_typer(models, name="models")
 luts = typer.Typer(
@@ -297,8 +309,24 @@ def _print_version(show: bool) -> None:
         raise typer.Exit
 
 
+def _at_a_terminal() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _open_the_shell(ctx: typer.Context) -> None:
+    if not _at_a_terminal():
+        typer.echo(ctx.get_help())
+        raise typer.Exit(2)
+    # Imported here because Textual would slow down every other command.
+    from pocketmagpie import shell
+
+    shell.refuse_claude_session()
+    raise typer.Exit(shell.open_shell(DEFAULT_PORT))
+
+
 @app.callback()
 def main(
+    ctx: typer.Context,
     version: Annotated[
         bool,
         typer.Option(
@@ -310,6 +338,8 @@ def main(
     ] = False,
 ) -> None:
     """Turn camera footage and a song into finished reels."""
+    if ctx.invoked_subcommand is None:
+        _open_the_shell(ctx)
 
 
 Json = Annotated[bool, typer.Option("--json", help="Print a short JSON result.")]
@@ -1238,6 +1268,10 @@ def approve(
 @app.command("chat")
 def chat_(
     port: Port = DEFAULT_PORT,
+    here: Annotated[
+        bool,
+        typer.Option("--here", help="Run Claude in this terminal, with no split."),
+    ] = False,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
@@ -1251,7 +1285,32 @@ def chat_(
     if dry_run:
         say(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
         return
-    raise typer.Exit(chat.start(port))
+    # Imported here because Textual would slow down every other command.
+    from pocketmagpie import shell
+
+    raise typer.Exit(shell.start_ai(port, here))
+
+
+@app.command("shell")
+def shell_(
+    ai: Annotated[
+        bool, typer.Option("--ai", help="Start with Claude beside the view.")
+    ] = False,
+    watch: Annotated[
+        bool, typer.Option("--watch", help="Only watch what happens. Change nothing.")
+    ] = False,
+    port: Port = DEFAULT_PORT,
+    as_json: Json = False,
+) -> None:
+    """Open the shell: the state of the folder and a line for commands. Only a person can do this."""
+    # Imported here because Textual would slow down every other command.
+    from pocketmagpie import shell
+
+    shell.refuse_claude_session()
+    if as_json:
+        _print_json(shell.ai_plan(port, ai, watch))
+        return
+    raise typer.Exit(shell.run_shell(port, ai, watch))
 
 
 @app.command("app")

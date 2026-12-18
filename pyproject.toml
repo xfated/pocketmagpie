@@ -16,6 +16,7 @@ dependencies = [
     "pyobjc-framework-Vision>=11; sys_platform == 'darwin'",
     "rich>=14",
     "starlette>=0.47",
+    "textual>=1",
     "torch>=2.7",
     "torchaudio>=2.7",
     "typer>=0.16",

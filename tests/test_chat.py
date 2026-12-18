@@ -8,7 +8,7 @@ from importlib.metadata import version as package_version
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, tools
+from pocketmagpie import chat, shell, tools
 from pocketmagpie.cli import app
 from pocketmagpie.state import Folder
 
@@ -89,6 +89,7 @@ def started(kit, tmp_path, monkeypatch):
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(chat.shutil, "which", lambda name: "/bin/claude")
+    monkeypatch.setattr(shell, "has_tmux", lambda: False)
     monkeypatch.setattr(chat, "port_in_use", lambda port: seen.checked.append(port))
     monkeypatch.setattr(chat.tools, "Detached", FakeApp)
     monkeypatch.setattr(chat.tools, "run_attached", fake_run)

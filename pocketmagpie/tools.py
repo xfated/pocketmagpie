@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from pathlib import Path
 from types import FrameType
@@ -305,3 +305,34 @@ def remote_addresses(listed: str) -> list[str]:
             if not ipaddress.ip_address(host).is_loopback:
                 found.add(host)
     return sorted(found)
+
+
+def run_streaming(
+    command: list[str], env: dict[str, str], on_line: Callable[[str], None]
+) -> int:
+    with subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=env,
+        text=True,
+        errors="replace",
+    ) as process:
+        assert process.stdout
+        for line in process.stdout:
+            on_line(line.rstrip("\n"))
+    return process.returncode
+
+
+def run_tmux(*args: str) -> str:
+    try:
+        done = subprocess.run(
+            ["tmux", *args], capture_output=True, text=True, timeout=10, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise UserError(f"tmux did not answer: {error}") from None
+    if done.returncode:
+        reason = done.stderr.strip() or "no reason"
+        raise UserError(f"tmux failed: {reason}")
+    return done.stdout.strip()
