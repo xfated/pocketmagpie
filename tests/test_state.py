@@ -69,6 +69,15 @@ def test_open_says_what_to_run_next(pmag, folder):
     }
 
 
+def test_open_still_opens_a_folder_whose_status_is_broken(pmag, folder):
+    stamps = folder.state / "stamps"
+    stamps.mkdir(parents=True)
+    (stamps / "scan.json").write_text("{bad")
+    result = pmag("open", folder.root)
+    assert result.exit_code == 0
+    assert "Next:" not in result.stdout
+
+
 def test_a_linked_state_folder_is_refused(folder, tmp_path):
     folder.state.symlink_to(tmp_path)
     with pytest.raises(UserError, match="is a link"):

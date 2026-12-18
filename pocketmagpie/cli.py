@@ -385,13 +385,21 @@ def active(as_json: Json = False) -> None:
 
 
 def _print_opened(folder: Folder, as_json: bool) -> None:
-    following = pipeline.status(folder).next
+    next_command = _next_command(folder)
     if as_json:
-        _print_json({"active_folder": str(folder.root), "next": following})
+        _print_json({"active_folder": str(folder.root), "next": next_command})
         return
     say(f"Opened {tilde(folder.root)}")
-    say(f"Next: {following}" if following else "Everything is up to date.")
+    if next_command:
+        say(f"Next: {next_command}")
     say("To edit with Claude: pmag chat. To see every step: pmag status.")
+
+
+def _next_command(folder: Folder) -> str | None:
+    try:
+        return pipeline.status(folder).next
+    except (UserError, OSError):
+        return None
 
 
 def _print_folder(root: Path, as_json: bool) -> None:
