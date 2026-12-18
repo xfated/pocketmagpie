@@ -48,6 +48,19 @@ def _limits(allow_stills: bool) -> list[str]:
     return [*options, f"{formats},{STILL_FORMATS}" if allow_stills else formats]
 
 
+def _required_tool(name: str) -> str:
+    tool = find_tool(name)
+    if tool is None:
+        raise ToolError(f"{name} is missing. Fix: just setup")
+    return tool
+
+
+def ffmpeg_filters() -> str:
+    # A query takes none of the output options that `run_tool` adds.
+    command: list[str | Path] = [_required_tool("ffmpeg"), "-hide_banner", "-filters"]
+    return _run("ffmpeg", command, timeout=60).decode()
+
+
 def run_tool(
     name: Literal["ffmpeg", "ffprobe", "exiftool"],
     *args: str | Path,
@@ -64,9 +77,7 @@ def run_tool(
     for arg in [*args, *join]:
         if isinstance(arg, Path) and not arg.is_absolute():
             raise ValueError(f"{arg} is not an absolute path")
-    tool = find_tool(name)
-    if tool is None:
-        raise ToolError(f"{name} is missing. Fix: just setup")
+    tool = _required_tool(name)
     command: list[str | Path] = [tool]
     if any(set(str(path)) & {"\n", "\r"} for path in join):
         # The concat list would read the rest of the name as another line.

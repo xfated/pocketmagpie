@@ -183,15 +183,15 @@ def test_a_language_that_is_not_a_code_is_refused_also_in_a_dry_run(
 def test_the_filter_and_the_model_must_be_there(tmp_path):
     model = tmp_path / "model.bin"
 
-    def runner(filters):
-        return lambda *args, **more: filters
+    def whisper(listed):
+        return FfmpegWhisper(model, filters=lambda: listed)
 
     with pytest.raises(UserError, match="no whisper filter.*Fix: brew install"):
-        FfmpegWhisper(model, run=runner(b" T. scale  V->V\n")).check_ready()
+        whisper(" T. scale  V->V\n").check_ready()
     with pytest.raises(UserError, match="model is missing.*pmag models fetch whisper"):
-        FfmpegWhisper(model, run=runner(b" ... whisper  A->A\n")).check_ready()
+        whisper(" ... whisper  A->A\n").check_ready()
     model.write_bytes(b"x")
-    FfmpegWhisper(model, run=runner(b" ... whisper  A->A\n")).check_ready()
+    whisper(" ... whisper  A->A\n").check_ready()
 
 
 def test_ffmpeg_whisper_builds_its_command_and_reads_the_segments(tmp_path):
@@ -201,8 +201,6 @@ def test_ffmpeg_whisper_builds_its_command_and_reads_the_segments(tmp_path):
 
     def runner(name, *args, **more):
         calls.append((name, args, more))
-        if "-filters" in args:
-            return b" TSC whisper  A->A\n"
         if name == "ffprobe":
             return b"0\n"
         Path(scratch, "segments.jsonl").write_text(SAMPLE)
@@ -248,7 +246,7 @@ def test_a_clip_without_sound_has_no_words_and_starts_no_transcription(tmp_path)
 
     def runner(name, *args, **more):
         calls.append(name)
-        return b" whisper " if "-filters" in args else b""
+        return b""
 
     silent = FfmpegWhisper(model, run=runner)
     assert silent.transcribe(tmp_path / "a.mp4", 0, 3, None, tmp_path) == []
