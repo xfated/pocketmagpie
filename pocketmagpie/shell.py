@@ -45,7 +45,6 @@ BUILT_INS = {
     "quit": "Close the shell.",
 }
 ALIASES = {"chat": "ai"}
-NOT_RUN_FROM_HERE = {"chat", "app", "shell"}
 SHELL_NOTE = "You are in the shell. Run pmag shell --watch in another terminal."
 USE_A_COMMAND = "Use a /command, or /ai to talk to Claude."
 WATCHING_NOTE = "Claude is working. This panel is read only. Ctrl+Q closes it."
@@ -97,8 +96,12 @@ def route(line: str, commands: dict[str, str]) -> Route:
 
 
 def _help_lines(commands: dict[str, str]) -> list[str]:
-    runnable = {n: t for n, t in commands.items() if n not in NOT_RUN_FROM_HERE}
-    return [f"/{name}  {text}" for name, text in sorted((BUILT_INS | runnable).items())]
+    listed = commands | BUILT_INS
+    return [
+        f"/{name}  {text}"
+        for name, text in sorted(listed.items())
+        if name not in (*ALIASES, "shell")
+    ]
 
 
 def suggestions(typed: str, commands: dict[str, str]) -> list[str]:
@@ -117,17 +120,26 @@ def _activity_line(activity: Activity) -> str:
     )
 
 
-def _new_activity(seen: int | None) -> tuple[int | None, list[Activity]]:
+class Seen(NamedTuple):
+    root: Path
+    total: int
+
+
+def _new_activity(seen: Seen | None) -> tuple[Seen | None, list[Activity]]:
     try:
-        found = activities(active_folder())
+        folder = active_folder()
+        found = activities(folder)
     except Exception:  # noqa: BLE001
         return seen, []
-    if seen is None or seen > len(found):
-        return len(found), []
-    return len(found), found[seen:]
+    now = Seen(folder.root, len(found))
+    if seen is None or seen.root != folder.root or seen.total > len(found):
+        return now, []
+    return now, found[seen.total :]
 
 
 def _brief_line(found: Brief) -> str:
+    if found == Brief():
+        return "Brief: none yet. Fix: ask Claude, or pmag brief set --help"
     parts = [
         f"{name}: {value}"
         for name, value in (
@@ -138,8 +150,6 @@ def _brief_line(found: Brief) -> str:
         )
         if value
     ]
-    if found == Brief():
-        return "Brief: none yet. Fix: ask Claude, or pmag brief set --help"
     if not parts:
         return "Brief: set. See it with /brief"
     return "Brief: " + "; ".join(parts)
@@ -178,14 +188,16 @@ def _status_lines(folder: Folder, port: int) -> list[str]:
 
 
 def panel_lines(port: int) -> list[str]:
-    folder = None
     try:
         folder = active_folder()
+    except UserError:
+        return [NO_FOLDER]
+    except Exception as error:  # noqa: BLE001
+        return [one_line(error)]
+    try:
         return _status_lines(folder, port)
     except Exception as error:  # noqa: BLE001
-        if folder is None and isinstance(error, UserError):
-            return [NO_FOLDER]
-        return [*([tilde(folder.root)] if folder else []), one_line(error)]
+        return [tilde(folder.root), one_line(error)]
 
 
 def _pane_finished(pane: str) -> bool:
@@ -204,7 +216,7 @@ class Refreshed(Message):
     def __init__(
         self,
         lines: list[str],
-        seen: int | None,
+        seen: Seen | None,
         fresh: list[Activity],
         finished: bool,
     ) -> None:
@@ -212,16 +224,10 @@ class Refreshed(Message):
         self.lines, self.seen, self.fresh, self.finished = lines, seen, fresh, finished
 
 
-class CommandLine(Message):
-    def __init__(self, line: str) -> None:
+class CommandOutput(Message):
+    def __init__(self, line: str = "", code: int | None = None) -> None:
         super().__init__()
-        self.line = line
-
-
-class CommandDone(Message):
-    def __init__(self, code: int) -> None:
-        super().__init__()
-        self.code = code
+        self.line, self.code = line, code
 
 
 class ShellApp(App[str | None]):
@@ -247,7 +253,7 @@ class ShellApp(App[str | None]):
         self.commands = _command_helps()
         self.history: list[str] = []
         self.place = 0
-        self.seen: int | None = None
+        self.seen: Seen | None = None
         self.process: tools.Streaming | None = None
         self.background: tools.Detached | None = None
 
@@ -371,14 +377,14 @@ class ShellApp(App[str | None]):
     @work(thread=True, group="command")
     def stream(self, process: tools.Streaming) -> None:
         code = tools.stream_lines(
-            process, lambda line: self.post_from_thread(CommandLine(line))
+            process, lambda line: self.post_from_thread(CommandOutput(line))
         )
-        self.post_from_thread(CommandDone(code))
+        self.post_from_thread(CommandOutput(code=code))
 
-    def on_command_line(self, message: CommandLine) -> None:
-        self.write(message.line)
-
-    def on_command_done(self, message: CommandDone) -> None:
+    def on_command_output(self, message: CommandOutput) -> None:
+        if message.code is None:
+            self.write(message.line)
+            return
         self.process = None
         if message.code:
             self.write(f"It stopped with code {message.code}.")
@@ -433,26 +439,32 @@ def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
     }
 
 
-def _launch_claude(port: int, here: bool) -> tuple[str | None, int]:
+def _prepare_ai(port: int, here: bool) -> AiPlan:
     chat.install_kit()
-    plan = _plan_ai(port, here)
-    if plan.where == "split":
-        return tools.run_tmux(*plan.tmux), 0
+    return _plan_ai(port, here)
+
+
+def _run_claude_in_place(plan: AiPlan, port: int, here: bool) -> int:
     if plan.where == "session":
-        code = tools.run_attached(["tmux", *plan.tmux], Path.cwd(), dict(os.environ))
-        return None, code
+        return tools.run_attached(["tmux", *plan.tmux], Path.cwd(), dict(os.environ))
     if not here:
         print(NO_TMUX_NOTE, flush=True)
-    return None, chat.start(port)
+    return chat.start(port)
 
 
 def start_ai(port: int, here: bool = False) -> int:
-    pane, code = _launch_claude(port, here)
-    return open_shell(port, "watch", pane) if pane else code
+    plan = _prepare_ai(port, here)
+    if plan.where == "split":
+        return open_shell(port, "watch", tools.run_tmux(*plan.tmux))
+    return _run_claude_in_place(plan, port, here)
 
 
 def open_shell(port: int, mode: Mode = "manual", follow: str | None = None) -> int:
     while ShellApp(port, mode, follow).run() == "ai":
-        pane, _ = _launch_claude(port, False)
-        mode, follow = ("watch", pane) if pane else ("manual", None)
+        plan = _prepare_ai(port, False)
+        if plan.where == "split":
+            mode, follow = "watch", tools.run_tmux(*plan.tmux)
+        else:
+            _run_claude_in_place(plan, port, False)
+            mode, follow = "manual", None
     return 0

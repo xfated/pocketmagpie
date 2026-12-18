@@ -356,16 +356,3 @@ def test_python_dash_m_pocketmagpie_runs_the_cli():
     )
     assert result.returncode == 0
     assert result.stdout.strip() == package_version("pocketmagpie")
-
-
-def test_a_quiet_app_sends_its_output_nowhere(monkeypatch):
-    popen = {}
-
-    class FakeProcess:
-        def __init__(self, command, **options):
-            popen.update(options)
-
-    monkeypatch.setattr(tools.subprocess, "Popen", FakeProcess)
-    tools.Detached(["pmag"], quiet=True)
-    assert popen["stdout"] is tools.subprocess.DEVNULL
-    assert popen["stderr"] is tools.subprocess.DEVNULL

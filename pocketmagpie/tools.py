@@ -156,15 +156,10 @@ def open_in_chrome(url: str) -> None:
 
 class Detached:
     def __init__(self, command: list[str], quiet: bool = False) -> None:
-        if quiet:
-            self._process = subprocess.Popen(
-                command,
-                start_new_session=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        else:
-            self._process = subprocess.Popen(command, start_new_session=True)
+        output = subprocess.DEVNULL if quiet else None
+        self._process = subprocess.Popen(
+            command, start_new_session=True, stdout=output, stderr=output
+        )
 
     def running(self) -> bool:
         return self._process.poll() is None
@@ -347,12 +342,15 @@ STOP_SECONDS = 5
 def stop_process(process: Streaming) -> None:
     if process.poll() is not None:
         return
-    process.terminate()
-    try:
-        process.wait(timeout=STOP_SECONDS)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
+    # SIGINT first: _run only kills and cleans up after ffmpeg on KeyboardInterrupt.
+    process.send_signal(signal.SIGINT)
+    for escalate in (process.terminate, process.kill):
+        try:
+            process.wait(timeout=STOP_SECONDS)
+            return
+        except subprocess.TimeoutExpired:
+            escalate()
+    process.wait()
 
 
 def run_tmux(*args: str) -> str:

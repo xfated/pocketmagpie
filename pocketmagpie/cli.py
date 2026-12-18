@@ -313,7 +313,7 @@ def _at_a_terminal() -> bool:
 
 def _open_the_shell(ctx: typer.Context) -> None:
     if not _at_a_terminal():
-        typer.echo(ctx.get_help(), nl=False)
+        typer.echo(ctx.get_help())
         raise typer.Exit(2)
     chat.refuse_claude_session("open the shell", "pmag")
     # Imported here because Textual would slow down every other command.

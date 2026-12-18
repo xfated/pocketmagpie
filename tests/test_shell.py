@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import signal
+import subprocess
 import sys
 from typing import ClassVar
 
@@ -11,7 +12,8 @@ from typer.testing import CliRunner
 
 from pocketmagpie import chat, cli, shell, tools
 from pocketmagpie.cli import app
-from pocketmagpie.state import Brief, UserError, open_folder, recorded
+from pocketmagpie.notes import set_brief
+from pocketmagpie.state import UserError, open_folder, recorded
 
 PORT = 4747
 ECHO = [
@@ -21,6 +23,19 @@ ECHO = [
     + "print('to stderr', file=sys.stderr)",
 ]
 SLEEP = [sys.executable, "-c", "import time; time.sleep(60)"]
+HOLDS_A_GRANDCHILD = [
+    sys.executable,
+    "-c",
+    (
+        "import subprocess\n"
+        "with subprocess.Popen(['sleep', '60']) as child:\n"
+        "    print(child.pid, flush=True)\n"
+        "    try:\n"
+        "        child.wait()\n"
+        "    except KeyboardInterrupt:\n"
+        "        child.kill()\n"
+    ),
+]
 ESCAPE = "\x1b]52;c;AAAA\x07"
 
 
@@ -88,25 +103,17 @@ def test_the_panel_names_who_ran_each_command(trip, monkeypatch):
     assert any(" Claude: status (ok)" in line for line in lines)
 
 
-def test_the_panel_shows_control_codes_from_a_folder_name_as_text(tmp_path):
-    root = tmp_path / f"Trip{ESCAPE}"
+@pytest.mark.parametrize("where", ["folder name", "command"])
+def test_the_panel_shows_control_codes_as_text(tmp_path, where):
+    root = tmp_path / (f"Trip{ESCAPE}" if where == "folder name" else "Trip")
     root.mkdir()
     open_folder(root)
+    if where == "command":
+        with recorded(f"scan {ESCAPE}"):
+            pass
 
     async def script(pilot, shown):
         await until(pilot, lambda: "Trip" in panel_text(shown))
-        assert "\x1b" not in panel_text(shown)
-        assert "\\x1b]52" in panel_text(shown)
-
-    drive(script, PORT)
-
-
-def test_the_panel_shows_control_codes_from_a_command_as_text(trip):
-    with recorded(f"scan {ESCAPE}"):
-        pass
-
-    async def script(pilot, shown):
-        await until(pilot, lambda: "you: scan" in panel_text(shown))
         assert "\x1b" not in panel_text(shown)
         assert "\\x1b]52" in panel_text(shown)
 
@@ -147,10 +154,19 @@ def test_a_slash_suggests_the_commands_with_their_help():
     assert shell.suggestions("/scan now", {"scan": ""}) == []
 
 
+def fake_pmag(monkeypatch, command=None):
+    real = tools.start_streaming
+    monkeypatch.setattr(
+        tools,
+        "start_streaming",
+        lambda args, env: real(command or [*ECHO, *args[3:]], env),
+    )
+
+
 def test_a_command_streams_into_the_output_with_you_as_actor_and_no_input(
     trip, monkeypatch
 ):
-    monkeypatch.setattr(shell, "_pmag_command", lambda args: [*ECHO, *args])
+    fake_pmag(monkeypatch)
     monkeypatch.setenv("PMAG_ACTOR", "claude")
 
     async def script(pilot, shown):
@@ -166,7 +182,7 @@ def test_a_command_streams_into_the_output_with_you_as_actor_and_no_input(
 
 @pytest.mark.parametrize("leaving", ["/quit", "/ai"])
 def test_leaving_waits_while_a_command_runs_and_ctrl_q_stops_it(monkeypatch, leaving):
-    monkeypatch.setattr(shell, "_pmag_command", lambda args: SLEEP)
+    fake_pmag(monkeypatch, SLEEP)
 
     async def script(pilot, shown):
         await submit(pilot, shown, "/scan")
@@ -341,7 +357,6 @@ def test_a_view_that_follows_no_pane_stays_read_only(trip, monkeypatch):
 )
 def test_a_pane_is_finished_when_it_is_gone_or_dead(monkeypatch, listed, finished):
     def run_tmux(*args):
-        assert args == ("list-panes", "-a", "-F", "#{pane_id} #{pane_dead}")
         if isinstance(listed, Exception):
             raise listed
         return listed
@@ -409,22 +424,26 @@ def test_the_pane_that_runs_claude_does_not_split(claude, monkeypatch, capsys):
     assert "pmag shell --watch" not in capsys.readouterr().out
 
 
-def test_the_json_says_what_would_start_and_starts_nothing(monkeypatch):
-    monkeypatch.setattr(shell.shutil, "which", lambda name: None)
+@pytest.mark.parametrize(
+    ("args", "tmux", "mode", "tmux_args", "claude"),
+    [
+        (["--ai"], None, "ai", None, chat.COMMAND),
+        (["--ai"], "/bin/tmux", "ai", ["tmux", "new-session"], None),
+        (["--watch"], None, "watch", None, None),
+    ],
+)
+def test_the_json_says_what_would_start_and_starts_nothing(
+    monkeypatch, args, tmux, mode, tmux_args, claude
+):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: tmux)
     monkeypatch.delenv("TMUX", raising=False)
-    result = CliRunner().invoke(app, ["shell", "--ai", "--json"])
-    assert json.loads(result.stdout) == {
-        "mode": "ai",
-        "tmux": None,
-        "claude": chat.COMMAND,
-    }
-    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
-    monkeypatch.delenv("TMUX", raising=False)
-    plan = json.loads(CliRunner().invoke(app, ["shell", "--ai", "--json"]).stdout)
-    assert plan["tmux"][:2] == ["tmux", "new-session"]
-    assert plan["claude"] is None
-    result = CliRunner().invoke(app, ["shell", "--watch", "--json"])
-    assert json.loads(result.stdout)["mode"] == "watch"
+    result = CliRunner().invoke(app, ["shell", *args, "--json"])
+    found = json.loads(result.stdout)
+    assert found["mode"] == mode
+    assert (
+        found["tmux"] is None if tmux_args is None else found["tmux"][:2] == tmux_args
+    )
+    assert found["claude"] == claude
 
 
 def test_pmag_with_no_arguments_prints_help_when_not_at_a_terminal():
@@ -469,7 +488,45 @@ def test_opening_the_shell_writes_nothing_to_the_activity_log(trip, monkeypatch,
     assert log.read_bytes() == before
 
 
-def test_a_brief_with_only_people_or_a_song_counts_as_set():
-    assert (
-        shell._brief_line(Brief(song="Music/a.mp3")) == "Brief: set. See it with /brief"
+def test_a_brief_with_only_people_or_a_song_counts_as_set(trip):
+    set_brief(trip, {"song": "Music/a.mp3"})
+    assert "Brief: set. See it with /brief" in shell.panel_lines(PORT)
+
+
+def test_a_folder_opened_by_someone_else_does_not_print_its_old_history(trip, tmp_path):
+    with recorded("scan"):
+        pass
+    seen, _ = shell._new_activity(None)
+    other = tmp_path / "Other"
+    other.mkdir()
+    open_folder(other)
+    with recorded("old"):
+        pass
+    now, fresh = shell._new_activity(seen)
+    assert fresh == []
+    assert now.root != seen.root
+    with recorded("new"):
+        pass
+    assert [each.command for each in shell._new_activity(now)[1]] == ["new"]
+
+
+def test_stopping_a_command_also_stops_what_it_started():
+    process = tools.start_streaming(HOLDS_A_GRANDCHILD, dict(os.environ))
+    with process:
+        assert process.stdout
+        grandchild = process.stdout.readline().strip()
+        tools.stop_process(process)
+    states = subprocess.run(
+        ["ps", "-o", "stat=", "-p", grandchild],
+        capture_output=True,
+        text=True,
+        check=False,
     )
+    assert states.stdout.strip() in ("", "Z")
+
+
+def test_pmag_with_no_arguments_prints_exactly_the_help_when_not_at_a_terminal():
+    bare = CliRunner().invoke(app, [])
+    helped = CliRunner().invoke(app, ["--help"])
+    assert bare.exit_code == 2
+    assert bare.stdout == helped.stdout

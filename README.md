@@ -289,14 +289,16 @@ commands, with who ran each. It refreshes every second.
 
 Type a command with a `/` in front to run it: `/scan` runs `pmag scan`, and `/status --json`
 runs `pmag status --json`. Type `/` to see the commands, `/help` to list them and
-`/help <command>` for one of them. `/app` starts the app, and it stops when you quit. `/clear`
-clears the output and `/quit` leaves. `/quit` and `/ai` wait while a command is running. To
-start the app, use `/app` and not `pmag app`.
+`/help <command>` for one of them. `/app` starts the app, and it stops when you quit.
+`pmag app` does not run inside the shell; use `/app`. `/clear` clears the output and
+`/quit` leaves. While a command is running, `/quit` and `/ai` are refused until it
+finishes. Ctrl+Q stops the command and quits.
 
-Type `/ai` (or run `pmag chat`) to talk to Claude. With tmux, the window
-splits: Claude on the left and the shell on the right, read only while Claude works. It shows
-each command Claude runs and the result. When Claude exits, the shell takes your commands again. Without tmux, Claude runs in the terminal as before, and
-`pmag shell --watch` in a second terminal gives the same read-only view.
+Type `/ai` (or run `pmag chat`) to talk to Claude. With tmux, the window splits: Claude
+on the left and the shell on the right, read only while Claude works. It shows each
+command Claude runs and the result. When Claude exits, the shell takes your commands
+again. Without tmux, Claude runs in the terminal as before, and `pmag shell --watch` in
+a second terminal gives the same read-only view.
 
 ## Command cheat sheet
 
