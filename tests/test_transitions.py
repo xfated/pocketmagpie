@@ -27,7 +27,6 @@ def trip(tmp_path_factory):
         open_folder(made).state / "folder.json"
     )
     with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
         patch.setattr("pocketmagpie.presets.HARDWARE", False)
         make_proxies(open_folder(made))
     return made
