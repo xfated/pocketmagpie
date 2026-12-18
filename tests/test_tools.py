@@ -11,6 +11,7 @@ from pocketmagpie import tools
 from pocketmagpie.state import UserError
 from pocketmagpie.tools import (
     ToolError,
+    ffmpeg_filters,
     find_tool,
     node_version,
     remote_addresses,
@@ -21,6 +22,10 @@ from pocketmagpie.tools import (
 
 CLIP = Path(__file__).parent / "synthetic/landscape.mp4"
 COPY = ("-i", CLIP, "-c", "copy")
+
+
+def test_the_filters_of_ffmpeg_can_be_listed():
+    assert " scale " in ffmpeg_filters()
 
 
 def test_internet_addresses_are_refused_without_connecting():
