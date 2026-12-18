@@ -2083,8 +2083,8 @@ def comments_(
     Each has the clips that it is about, with the second of each clip on screen at its
     start. They are for the revision that was watched.
 
-    For Claude, --done is refused until the current revision differs from the one
-    watched and from the one current when the comment was made.
+    For Claude, --done is refused until a revision has been made since the comment;
+    undo, redo and restore do not count.
     """
     folder = active_folder()
     if done is not None and reopen is not None:
@@ -2113,10 +2113,12 @@ def comments_(
         )
         if each["done"]:
             fixed = each["done"]
-            say(
-                f"  Done in revision {fixed['revision']}{fixed['alternative']}: "
-                f"{fixed['note']}"
+            where = (
+                f" in revision {fixed['revision']}{fixed['alternative']}"
+                if fixed["revision"] is not None
+                else ""
             )
+            say(f"  Done{where}: {fixed['note']}")
     if not shown:
         say("No comments.")
 

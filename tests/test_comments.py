@@ -284,6 +284,64 @@ def test_claude_cannot_finish_an_older_revision_comment_with_a_no_op(folder, as_
     assert_refused(folder, finish())
 
 
+def test_claude_cannot_finish_after_undo_and_redo_of_an_earlier_edit(folder, as_claude):
+    make_edit(folder)
+    add_comment(folder, "shorter", 1)
+    edit.undo(folder)
+    edit.redo(folder)
+    assert_refused(folder, finish())
+
+
+def test_claude_cannot_finish_by_restoring_an_older_revision(folder, as_claude):
+    make_edit(folder)
+    add_revision(folder, load_revision(folder), "edit", [clip(1, 0, 0.5)])
+    add_comment(folder, "shorter", 0.25)
+    edit.restore(folder, 2)
+    assert_refused(folder, finish())
+
+
+def test_comments_saved_by_an_older_build_still_load_and_can_be_finished(
+    folder, as_claude
+):
+    path = project_folder(folder) / "comments.json"
+    made = "2026-01-01T00:00:00Z"
+    path.write_text(
+        json.dumps(
+            {
+                "comments": [
+                    {
+                        "id": 1,
+                        "at": made,
+                        "actor": "you-ui",
+                        "start": 1.0,
+                        "text": "open",
+                        "alternative": "a",
+                        "revision": 1,
+                    },
+                    {
+                        "id": 2,
+                        "at": made,
+                        "actor": "you-ui",
+                        "start": 1.0,
+                        "text": "old",
+                        "alternative": "a",
+                        "revision": 1,
+                        "done": {"at": made, "note": "fixed"},
+                    },
+                ]
+            }
+        )
+    )
+    shown = pmag("comments").output
+    assert "1 (open)" in shown and "2 (done)" in shown
+    assert "Done in revision" not in shown and "Done: fixed" in shown
+    make_edit(folder)
+    assert finish().exit_code == 0
+    saved = json.loads(path.read_text())["comments"]
+    assert "head" not in saved[0] and saved[0]["done"]["revision"] == 2
+    assert saved[1]["done"] == {"at": made, "note": "fixed"}
+
+
 @pytest.mark.parametrize("who", ["you-terminal", "you-ui"])
 def test_a_person_may_finish_a_comment_without_an_edit(folder, monkeypatch, who):
     monkeypatch.setenv("PMAG_ACTOR", who)
