@@ -356,7 +356,7 @@ def test_black_shorter_than_half_a_second_is_not_a_defect_and_an_open_one_runs_t
     printed = "lavfi.black_start=1\nlavfi.black_end=1.125\nlavfi.black_start=1.5\nlavfi.black_end=2\nlavfi.freezedetect.freeze_start=2\n"
     assert [
         (each.kind, each.at, each.until) for each in watch._held(printed, 10, 14)
-    ] == [("frozen", 12, 14)]
+    ] == [("black", 11.5, 12), ("frozen", 12, 14)]
 
 
 def test_the_cli_refuses_a_clip_with_the_draft_and_times_without_either(folder):
