@@ -168,9 +168,10 @@ words on why. Claude sees your choice and your words the next time it looks.
 ### Review: watch the draft
 
 Play the draft, jump to any clip, and see the song's energy under the timeline. Each clip
-says which part of which file it uses and why it was picked. Press **C** to comment on
-the moment that you are at, or drag along the timeline to comment on a part. Claude reads your
-comments and says what it changed.
+says which part of which file it uses and why it was picked. Click or tap anywhere on the
+picture to comment on that spot, press **C** to comment on the moment that you are at, or
+drag along the timeline to comment on a part. Claude reads your comments, sees the spot
+you clicked, and says what it changed.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/review-dark.png" />

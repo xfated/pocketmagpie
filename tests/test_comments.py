@@ -1,11 +1,13 @@
 import json
+import subprocess
 
+import cv2
 import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie import edit
 from pocketmagpie.assemble import HISTORY, Clip, add_revision, load_revision
-from pocketmagpie.cli import app
+from pocketmagpie.cli import app, logged
 from pocketmagpie.comments import (
     add_comment,
     comments,
@@ -16,6 +18,7 @@ from pocketmagpie.comments import (
 from pocketmagpie.keys import Key
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Library
+from pocketmagpie.sheets import comment_view
 from pocketmagpie.state import UserError, activities, open_folder
 
 
@@ -58,6 +61,106 @@ def pmag(*args):
 def test_a_comment_keeps_its_moment_text_and_revision(folder):
     shown = describe(folder, add_comment(folder, " the sky ", 3.0))
     assert (shown["text"], shown["start"], shown["revision"]) == ("the sky", 3.0, 1)
+
+
+def test_a_spot_is_saved_on_a_frame_with_its_format_and_reads_back(folder):
+    made = add_comment(folder, "this sign", 1.249, spot=(0.25, 0.75, None))
+    [saved] = comments(folder)
+    assert saved == made
+    assert (saved.x, saved.y, saved.format) == (0.25, 0.75, "reels_vertical")
+    assert saved.start == pytest.approx(37 / 30, abs=0.001)
+
+
+def test_a_spot_at_the_very_end_is_on_the_last_frame(folder):
+    made = add_comment(folder, "end", 5, spot=(0, 1, None))
+    assert made.start == pytest.approx(149 / 30, abs=0.001)
+
+
+def test_a_comment_without_a_spot_is_saved_as_before(folder):
+    add_comment(folder, "the sky", 3.0)
+    [saved] = json.loads((project_folder(folder) / "comments.json").read_text())[
+        "comments"
+    ]
+    assert not {"x", "y", "format"} & set(saved)
+
+
+@pytest.mark.parametrize(
+    ("spot", "end", "message"),
+    [
+        ((1.01, 0.5, None), None, "from 0 to 1"),
+        ((0.5, -0.1, None), None, "from 0 to 1"),
+        ((float("nan"), 0.5, None), None, "from 0 to 1"),
+        ((0.5, 0.5, None), 2.0, "one moment"),
+        ((0.5, 0.5, "cinema"), None, "no format"),
+    ],
+)
+def test_a_spot_that_makes_no_sense_is_refused(folder, spot, end, message):
+    with pytest.raises(UserError, match=message):
+        add_comment(folder, "x", 1, end, spot=spot)
+    assert comments(folder) == []
+
+
+def test_the_record_of_a_spot_keeps_the_numbers_but_not_the_words():
+    args = ["comment", "--at", "1.5", "--x", "0.25", "--y", "0.75"]
+    args += ["--format", "reels_vertical", "--", "my house"]
+    assert logged(args) == (
+        "comment --at 1.5 --x 0.25 --y 0.75 --format reels_vertical -- <text>"
+    )
+
+
+def test_the_command_needs_both_halves_of_a_spot(folder):
+    result = pmag("comment", "x", "--at", "1", "--x", "0.5")
+    assert result.exit_code == 1
+    assert "both --x and --y" in result.output
+    assert comments(folder) == []
+
+
+def draft_of_grey(folder, revision=1, format_="reels_vertical"):
+    place = folder.state / "renders"
+    place.mkdir(exist_ok=True)
+    video = place / f"trip-{format_}-r{revision}-draft-0123abcd.mp4"
+    source = "color=c=gray:s=108x192:r=30:d=5"
+    make = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-y", video]
+    subprocess.run(make, check=True)
+
+
+def red_at(picture, x, y):
+    height, width = picture.shape[:2]
+    blue, green, red = picture[int(y * (height - 1)), int(x * (width - 1))]
+    return red > 180 and green < 90 and blue < 90
+
+
+def test_claude_sees_a_still_of_the_draft_with_the_spot_marked(folder):
+    draft_of_grey(folder)
+    made = add_comment(folder, "this", 1, spot=(0.25, 0.75, None))
+    found = comment_view(folder, made)
+    assert (found["x"], found["y"], found["format"]) == (0.25, 0.75, "reels_vertical")
+    picture = cv2.imread(found["still"])
+    assert red_at(picture, 0.25, 0.75)
+    assert not red_at(picture, 0.75, 0.25)
+
+
+def test_a_spot_with_no_draft_of_its_revision_has_no_still(folder):
+    draft_of_grey(folder, revision=2)
+    made = add_comment(folder, "this", 1, spot=(0.5, 0.5, None))
+    assert comment_view(folder, made)["still"] is None
+
+
+def test_a_comment_without_a_spot_has_no_still(folder):
+    assert "still" not in comment_view(folder, add_comment(folder, "sky", 1))
+
+
+def test_the_list_says_where_the_spot_is_and_which_still_shows_it(folder):
+    draft_of_grey(folder)
+    assert (
+        pmag("comment", "this", "--at", "1", "--x", "0.25", "--y", "0.75").exit_code
+        == 0
+    )
+    said = pmag("comments").output
+    assert "spot 25% across and 75% down" in said
+    assert "Still: " in said
+    listed = json.loads(pmag("comments", "--json").stdout)["comments"][0]
+    assert listed["still"].endswith("comment-1.jpg")
 
 
 def test_a_moment_says_the_clip_and_second_on_screen(folder):

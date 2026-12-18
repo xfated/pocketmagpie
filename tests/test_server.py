@@ -778,6 +778,37 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     second = json.loads(CliRunner().invoke(app, read).stdout)["comments"][1]
     assert (second["start"], second["end"]) == pytest.approx((1, 2), abs=0.05)
 
+    video.evaluate("video => (video.currentTime = 1)")
+    expect(page.locator("#clock")).to_have_text("1.0 / 4.0 s")
+    box = video.bounding_box()
+    size = video.evaluate("video => [video.videoWidth, video.videoHeight]")
+    scale = min(box["width"] / size[0], box["height"] / size[1])
+    width, height = size[0] * scale, size[1] * scale
+    left = (box["width"] - width) / 2
+    top = (box["height"] - height) / 2
+    video.click(position={"x": left + width * 0.25, "y": top + height * 0.75})
+    expect(page.locator("#moment")).to_have_text("At 1.0 s, on this spot")
+    marker = page.locator("#spots span")
+    expect(marker).to_have_count(1)
+    page.keyboard.type("This buoy")
+    page.keyboard.press("Enter")
+    expect(listed).to_have_count(3)
+    expect(listed.filter(has_text="This buoy")).to_contain_text("1.0 s, on a spot")
+    third = json.loads(CliRunner().invoke(app, read).stdout)["comments"][2]
+    assert (third["x"], third["y"]) == pytest.approx((0.25, 0.75), abs=0.01)
+    assert (third["start"], third["format"]) == (1, "square")
+    assert third["still"].endswith("comment-3.jpg")
+    expect(marker).to_have_attribute("title", "This buoy")
+    at = marker.bounding_box()
+    assert at["x"] + at["width"] / 2 == pytest.approx(
+        box["x"] + left + width * 0.25, abs=2
+    )
+    assert at["y"] + at["height"] / 2 == pytest.approx(
+        box["y"] + top + height * 0.75, abs=2
+    )
+    video.evaluate("video => (video.currentTime = 3)")
+    expect(marker).to_have_count(0)
+
     listing = project_folder(folder) / "comments.json"
     listing.write_text("{")
     expect(page.locator("#review-empty")).to_contain_text("comments.json")

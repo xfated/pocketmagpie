@@ -672,6 +672,26 @@ td:last-child,
   max-width: 100%;
 }
 
+#draft {
+  cursor: crosshair;
+}
+
+#screen {
+  position: relative;
+}
+
+#spots span {
+  background: var(--accent);
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #000;
+  height: 1rem;
+  pointer-events: none;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 1rem;
+}
+
 #grade img {
   border-radius: var(--radius-m);
   display: block;

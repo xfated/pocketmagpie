@@ -62,7 +62,13 @@ from pocketmagpie.render import Rendered, planned_sizes
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.scan import scanned_videos
-from pocketmagpie.sheets import MAX_STILLS, draft_sheet, frame_sheet, scene_sheet
+from pocketmagpie.sheets import (
+    MAX_STILLS,
+    comment_view,
+    draft_sheet,
+    frame_sheet,
+    scene_sheet,
+)
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.sheets import review_pack as make_review_pack
@@ -133,6 +139,9 @@ _KNOWN = {
     "--to",
     "--revision",
     "--alternative",
+    "--x",
+    "--y",
+    "--format",
     "--done",
     "--reopen",
     "--note",
@@ -140,6 +149,7 @@ _KNOWN = {
 
 _PRIVATE = {"notes", "brief", "moments", "taste", "pitch", "comment", "comments"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
+_NUMBERED |= {"--x", "--y"}
 _TAKES_TEXT = {
     "--note",
     "--kind",
@@ -178,6 +188,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
             (arg in _KNOWN and previous not in _TAKES_TEXT)
             or re.fullmatch(r"[cmt]\d+", arg)
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
+            or (re.fullmatch(r"[a-z0-9_]+", arg) and previous == "--format")
             or (
                 re.fullmatch(r"\d+", arg)
                 and before == "pitch"
@@ -2341,16 +2352,32 @@ def comment_(
         int | None, typer.Option(help="Of the draft. Otherwise the current one.")
     ] = None,
     alternative: Annotated[str | None, typer.Option(help="Of that revision.")] = None,
+    x: Annotated[
+        float | None,
+        typer.Option(help="A spot on the picture: parts of its width from the left."),
+    ] = None,
+    y: Annotated[
+        float | None, typer.Option(help="And parts of its height from the top.")
+    ] = None,
+    format_: Annotated[
+        str | None,
+        typer.Option("--format", help="The format of the draft the spot is on."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """Leave a comment at a moment, or on a part, of a draft.
 
-    A text that starts with `-` goes after `--`.
+    With --x and --y it is about that spot of the frame at --at, and --json and
+    `pmag comments` give a still with the spot marked. A text that starts with `-`
+    goes after `--`.
     """
+    if (x is None) != (y is None) or (format_ and x is None):
+        raise UserError("A spot has two parts. Fix: give both --x and --y")
+    spot = None if x is None or y is None else (x, y, format_)
     folder = announced_folder()
-    made = add_comment(folder, words, at, to, revision, alternative)
+    made = add_comment(folder, words, at, to, revision, alternative, spot)
     if as_json:
-        _print_json(describe(folder, made))
+        _print_json(comment_view(folder, made))
     else:
         say(f"Comment {made.id} is saved.")
 
@@ -2386,7 +2413,10 @@ def comments_(
     if reopen is not None:
         reopen_comment(folder, reopen)
     found = sorted(comments(folder), key=lambda each: each.done is not None)
-    shown = [describe(folder, each) for each in found]
+    shown = [
+        describe(folder, each) if each.done else comment_view(folder, each)
+        for each in found
+    ]
     if as_json:
         _print_json({"comments": shown})
         return
@@ -2399,6 +2429,11 @@ def comments_(
             f"{each['start']:.1f}{end} s of revision {each['revision']}"
             f"{each['alternative']}{place}: {each['text']}"
         )
+        if "x" in each and each["x"] is not None:
+            across, down = round(100 * each["x"]), round(100 * each["y"])
+            say(f"  At a spot {across}% across and {down}% down the picture.")
+        if each.get("still"):
+            say(f"  Still: {each['still']}")
         if each["done"]:
             fixed = each["done"]
             where = (

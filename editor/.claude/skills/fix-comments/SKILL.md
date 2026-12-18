@@ -15,6 +15,11 @@ description: Turn the user's comments on a draft into changes, and say what chan
 2. `clips` says where it is: the place (`slot`) and `second` of that clip on screen, for the
    revision that was watched. The edit may have changed since, so check it against the
    current one: `pmag build` prints the edit. The text says what the user wants of the video.
+   A comment with `x` and `y` points at a spot of the picture, as parts of the frame from
+   the left and the top. It is about whatever is there: a layer, text, an inset, or else
+   the footage. Read the picture at its `still`, which marks the spot, before you change
+   anything. In the chat, save one with `--x`, `--y` and `--format`. `still` is empty when
+   the draft that was watched is gone; then use the edit and a frame sheet.
 3. If the comment isn't clear from the edit, look at a frame sheet of the draft around it.
 4. Make the smallest change that answers it:
    - another shot: `pmag edit swap <number> <shot>`;

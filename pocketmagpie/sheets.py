@@ -12,12 +12,18 @@ from pocketmagpie.analyse import clip_features, load_shots
 from pocketmagpie.assemble import Clip, Revision, footage_span, load_revision
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.colour import Grade
-from pocketmagpie.comments import comments, describe
+from pocketmagpie.comments import Comment, comments, describe, draft_fps
 from pocketmagpie.edit import show
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
-from pocketmagpie.render import PlannedSize, frame_options, planned_sizes, render
+from pocketmagpie.render import (
+    PlannedSize,
+    frame_options,
+    planned_sizes,
+    render,
+    rendered,
+)
 from pocketmagpie.scan import File
 from pocketmagpie.scenes import Scene, clip_scenes
 from pocketmagpie.song import Beats, load_song
@@ -202,6 +208,61 @@ def _draft_stills(
     return str(share_sheet(folder, path)), times
 
 
+SPOT_PIXELS = 960
+SPOT_RED = (0, 0, 255)
+
+
+def comment_view(folder: Folder, comment: Comment) -> dict[str, Any]:
+    shown = describe(folder, comment)
+    if comment.x is None:
+        return shown
+    return shown | {"still": _spot_still(folder, comment)}
+
+
+def _spot_still(folder: Folder, comment: Comment) -> str | None:
+    assert comment.x is not None and comment.y is not None and comment.format
+    wanted = (comment.revision, comment.alternative, comment.format, False)
+    video = next(
+        (
+            path
+            for path, made in rendered(folder, None).items()
+            if (made.revision, made.alternative, made.format, made.final) == wanted
+        ),
+        None,
+    )
+    if video is None:
+        return None
+    fps = draft_fps(folder, comment.format)
+    time = max(0, (round(comment.start * fps) - 0.5) / fps)
+    picture = _whole_frame(video, time)
+    _mark(picture, comment.x, comment.y)
+    path = project_folder(folder) / "sheets" / f"comment-{comment.id}.jpg"
+    replace_file(path, _jpg(picture))
+    return str(share_sheet(folder, path))
+
+
+def _whole_frame(video: Path, time: float) -> Picture:
+    fit = f"scale='min({SPOT_PIXELS},iw)':'min({SPOT_PIXELS},ih)'"
+    fit += ":force_original_aspect_ratio=decrease"
+    raw = run_tool(
+        "ffmpeg",
+        *("-ss", f"{time:.6f}", "-i", video, "-vf", fit),
+        *("-frames:v", "1", "-f", "image2pipe", "-c:v", "png"),
+    )
+    picture = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+    assert picture is not None
+    return picture.astype(np.uint8)
+
+
+def _mark(picture: Picture, x: float, y: float) -> None:
+    height, width = picture.shape[:2]
+    centre = (round(x * (width - 1)), round(y * (height - 1)))
+    radius = max(6, min(width, height) // 25)
+    cv2.circle(picture, centre, radius, (255, 255, 255), 5, cv2.LINE_AA)
+    cv2.circle(picture, centre, radius, SPOT_RED, 2, cv2.LINE_AA)
+    cv2.circle(picture, centre, max(3, radius // 4), SPOT_RED, -1, cv2.LINE_AA)
+
+
 class MomentsSheet(State):
     file: str
     times: list[float]
@@ -309,7 +370,7 @@ def review_pack(folder: Folder) -> ReviewPack:
         mix=edit.get("mix", {}),
         sounds=edit.get("sounds", []),
         open_comments=[
-            describe(folder, each) for each in comments(folder) if each.done is None
+            comment_view(folder, each) for each in comments(folder) if each.done is None
         ],
     )
 
