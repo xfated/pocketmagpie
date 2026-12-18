@@ -313,21 +313,21 @@ def test_an_inset_that_cannot_be_made_is_refused_with_the_reason(folder, changes
     assert says in result.output + result.stderr
 
 
-def test_a_third_inset_at_the_same_time_is_refused_until_it_is_measured(folder):
+def test_a_fourth_inset_at_the_same_time_is_refused(folder):
     each = [
         {
             "clip": GREEN,
             "in": 0,
-            "from": 0.2 * n,
-            "to": 0.2 * n + 0.5,
+            "from": 0.1 * n,
+            "to": 0.1 * n + 0.5,
             "box": box(0.5, 0.5, 0.3, 0.3),
         }
-        for n in range(3)
+        for n in range(4)
     ]
     result = CliRunner().invoke(app, ["build", json.dumps(shots(*each))])
     assert result.exit_code != 0
-    assert "only 2 can be at once" in result.output + result.stderr
-    pmag("build", json.dumps(shots(*each[:2])))
+    assert "only 3 can be at once" in result.output + result.stderr
+    pmag("build", json.dumps(shots(*each[:3])))
 
 
 def test_shots_and_windows_without_insets_keep_the_segments_they_always_had(

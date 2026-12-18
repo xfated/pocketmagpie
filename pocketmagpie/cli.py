@@ -783,7 +783,7 @@ def build(
     and opacity can be keys in reel times. `freeze` holds the frame at `in`, and `reverse`
     plays it backwards, from its `out` to `in`, with its sound backwards too. The inset
     fills its box around the clip's subject and is over the shots and transitions, under the
-    effects. At most two insets can be on screen at once. An inset's `sound` is a level
+    effects. At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, and `clean` is
     the dB of noise taken out of it, as on a clip. A frozen inset is silent, and `sound`
     with keyed speed is refused. Without `insets` the ones there are stay, `[]` removes

@@ -48,11 +48,6 @@ The values here are made up. Only the keys are fixed.
 - `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
   need spare footage on both sides of the cut, and `build` says how much is missing. The last
   shot can only cut or dip.
-- `freeze: true` holds the frame at `in` for the whole shot, silent, and refuses `speed` and
-  `sound`. A freeze in the middle of a moving shot is three shots of one clip: play, freeze
-  with `"in": "follow"`, play on with `"in": "follow"`. `reverse: true` plays the shot's part
-  backwards, from `out` to `in`, with its sound backwards too, and works with `speed`.
-  `edit trim` and `edit speed` refuse a frozen shot, and `edit trim` a reversed one.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
   `keyed` can move over time with keys.
@@ -101,7 +96,7 @@ as text are over the insets. No layout is built in: these are all just boxes.
   The other inset keeps playing while this one holds.
 - Fade an inset in or out with `opacity` keys. Send only `insets` to keep the shots as they are,
   and `"insets": []` to remove them. `pmag build` prints each inset's `out` in its clip.
-- At most two insets can be on screen at the same time, a clip that is too short is refused
+- At most three insets can be on screen at the same time, a clip that is too short is refused
   with how much is missing. An inset can be `freeze`d or `reverse`d like a shot, with its
   sound backwards too.
 
