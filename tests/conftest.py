@@ -69,9 +69,28 @@ def software_video(request, monkeypatch):
         monkeypatch.setattr(presets, "HARDWARE", False)
 
 
+def real_config() -> Path:
+    return Path.home() / ".pocketmagpie/config.json"
+
+
+def read_or_none(path: Path) -> bytes | None:
+    return path.read_bytes() if path.exists() else None
+
+
+@pytest.fixture(scope="session", autouse=True)
+def session_home(tmp_path_factory):
+    """Fixtures of any scope run before the per-test home exists."""
+    real = real_config()
+    before = read_or_none(real)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TORCH_HOME", str(Path.home() / ".cache/torch"))
+        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+        yield real
+    assert read_or_none(real) == before, "The tests changed the real config.json."
+
+
 @pytest.fixture(autouse=True)
 def own_home(tmp_path, monkeypatch):
-    monkeypatch.setenv("TORCH_HOME", str(Path.home() / ".cache/torch"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
 
