@@ -26,6 +26,7 @@ from pocketmagpie.state import (
 
 MAX_SHOTS = MAX_STILLS
 LONGEST_TEXT = 600
+MAX_MOTIFS = 5
 
 
 class StoryShot(State):
@@ -44,6 +45,32 @@ class StoryShot(State):
     )
     tools: list[str] = Field(
         [], description="Names from pmag effects and pmag transitions."
+    )
+
+
+class Motif(State):
+    name: str = Field(
+        min_length=1,
+        max_length=60,
+        description="For example: white flash on every chorus downbeat.",
+    )
+    tools: list[str] = Field(
+        min_length=1,
+        max_length=4,
+        description="Names from pmag effects and pmag transitions.",
+    )
+    sound: str = Field(
+        "",
+        max_length=60,
+        description="What sells it: a kind from pmag sounds make, or a sound's name.",
+    )
+    returns: str = Field(
+        "", max_length=200, description="Where in the video it comes back."
+    )
+    budget: int | None = Field(
+        None,
+        ge=1,
+        description="The most times it is used in the video. Left out: no limit.",
     )
 
 
@@ -70,6 +97,15 @@ class PitchDraft(State):
     )
     left_out: str = Field("", max_length=LONGEST_TEXT)
     unsure: str = Field("", max_length=LONGEST_TEXT)
+    motifs: list[Motif] = Field(
+        [],
+        max_length=MAX_MOTIFS,
+        description="The techniques that come back, with their sounds, so the edit feels "
+        "like one piece.",
+    )
+    accent: str = Field(
+        "", max_length=40, description="The accent colour of flashes and lines."
+    )
     needs: list[Need] = Field([])
     mixes: list[int] = Field([], description="The pitches this one mixes.")
     storyboard: list[StoryShot] = Field(min_length=1, max_length=MAX_SHOTS)
@@ -187,6 +223,16 @@ def _tool_problems(draft: PitchDraft) -> Iterator[str]:
                 )
 
 
+def _motif_problems(draft: PitchDraft) -> Iterator[str]:
+    for number, motif in enumerate(draft.motifs, 1):
+        for tool in motif.tools:
+            if tool not in effects.EFFECTS and tool not in transitions.TRANSITIONS:
+                yield (
+                    f"motif {number}: there is no tool{_named(tool)}. Fix: use one from "
+                    "pmag effects or pmag transitions"
+                )
+
+
 def _need_problems(draft: PitchDraft) -> Iterator[str]:
     for need in draft.needs:
         for number in need.shots:
@@ -204,6 +250,7 @@ def _problems(folder: Folder, draft: PitchDraft, known: set[int]) -> Iterator[st
     yield from _word_problems(draft)
     yield from _shot_problems(folder, draft)
     yield from _tool_problems(draft)
+    yield from _motif_problems(draft)
     yield from _need_problems(draft)
     yield from _mix_problems(draft, known)
 

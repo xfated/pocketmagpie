@@ -2428,7 +2428,8 @@ def add_a_pitch(
     The JSON has title, idea, shape (the kind of pacing, in words), length (seconds),
     formats (names such as reels_vertical), song (the part of the song, if any), look,
     from_reference (which parts follow the reference video, if there is one), left_out,
-    unsure, needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the
+    unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques
+    that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the
     storyboard is {clip, start, end, still, see, why, text, tools}: start, end and still
     are seconds in the clip, and tools are names from pmag effects and pmag
     transitions. What no tool does goes in needs, as {what, shots}, with the numbers of
