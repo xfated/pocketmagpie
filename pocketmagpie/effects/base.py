@@ -11,8 +11,14 @@ from pocketmagpie.toolkit import Registry
 
 FINE_TIME_BASE = "settb=AVTB"
 Colour = Annotated[str, Field(pattern="^(black|white|#[0-9a-fA-F]{6})$")]
+NAMED_COLOURS = {"black": "#000000", "white": "#ffffff"}
 Fraction = Annotated[float, Field(ge=0, le=1)]
 KeyedFraction = Annotated[float | list[Key], UNIT]
+
+
+def colour_channels(colour: str) -> list[int]:
+    hexed = NAMED_COLOURS.get(colour, colour).removeprefix("#")
+    return [int(hexed[n : n + 2], 16) for n in (0, 2, 4)]
 
 
 class Canvas(NamedTuple):
@@ -72,7 +78,7 @@ def used_hashes(uses: list[Use]) -> dict[str, str]:
 
 def filters(use: Use, on: Canvas) -> str:
     found = find(use.effect)
-    return found.make(on, **dict(found.settings.model_validate(use.settings)))
+    return str(found.make(on, **dict(found.settings.model_validate(use.settings))))
 
 
 def frames_between(start: Seconds, end: Seconds, fps: float) -> range:

@@ -34,6 +34,8 @@ jobs:
         run: uv sync --locked
       - name: Check every locked package for known vulnerabilities
         run: uv audit --locked --preview-features audit-command
+      - name: Check the packages of the video model program for known vulnerabilities
+        run: uv audit --script pocketmagpie/engines/watch_mlx.py --locked --preview-features audit-command
       - name: Run the pre-commit hooks on every file
         run: uv run --no-sync pre-commit run --all-files
       - name: Install ffmpeg and exiftool for the media tests

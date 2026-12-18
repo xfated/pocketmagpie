@@ -1,5 +1,7 @@
 import json
+import math
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Annotated
 
@@ -10,10 +12,10 @@ from helpers import CLICKS, build_two_shots, cut, ffmpeg, make_trip, pmag
 from pydantic import Field
 from typer.testing import CliRunner
 
-from pocketmagpie import effects, pipeline, render
+from pocketmagpie import colour, compose, effects, moves, pipeline, render, sheets
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
-from pocketmagpie.colour import FROM_709, to_rgb
+from pocketmagpie.colour import FROM_709, Grade, grade, to_rgb
 from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
 from pocketmagpie.project import (
@@ -21,10 +23,13 @@ from pocketmagpie.project import (
     ProjectSettings,
 )
 from pocketmagpie.proxies import make_proxies
+from pocketmagpie.render import planned_sizes
 from pocketmagpie.scan import File, Video, library, scan
+from pocketmagpie.sheets import CAPTION_PIXELS, GAP_PIXELS, GRADE_COLUMNS, SHEET_PIXELS
 from pocketmagpie.sound import mix
 from pocketmagpie.state import FolderSettings, UserError, open_folder
-from pocketmagpie.tools import run_tool
+from pocketmagpie.timing import Playback
+from pocketmagpie.tools import find_tool, run_tool
 
 SQUARE = (0, 0.21875, 1, 0.5625)  # Of a vertical clip.
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
@@ -34,8 +39,7 @@ cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
 def trip(tmp_path_factory):
     """With proxies, which several tests need and one test must do without."""
     made = make_trip(tmp_path_factory.mktemp("Trip"), 640)
-    with pytest.MonkeyPatch.context() as patch:  # Nothing of the person's own.
-        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+    with pytest.MonkeyPatch.context() as patch:
         patch.setattr("pocketmagpie.presets.HARDWARE", False)
         folder = open_folder(made)
         make_proxies(folder)
@@ -204,7 +208,16 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     def colour(gamma=None, **look):
         settings = ProjectSettings.model_validate({"look": look}).look
         options = render._filters(
-            folder, file, SQUARE, (64, 64), 30, settings, False, 1, (0, 0), gamma
+            folder,
+            file,
+            SQUARE,
+            (64, 64),
+            30,
+            settings,
+            False,
+            Playback(1),
+            (0, 0),
+            gamma,
         )
         picture = ["-i", folder.root / "a.mp4", *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "rgb24", "-f", "rawvideo")
@@ -215,7 +228,7 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     hdr = next(f for f in library(folder).files if f.path == "portrait_hlg.mov")
     for final, convert in ((True, to_rgb(folder, hdr)), (False, FROM_709)):
         made = render._filters(
-            folder, hdr, SQUARE, (64, 64), 30, Look(), final, 1, (0, 0)
+            folder, hdr, SQUARE, (64, 64), 30, Look(), final, Playback(1), (0, 0)
         )
         assert convert in made[-1]
 
@@ -225,6 +238,55 @@ def test_a_look_is_mixed_in_at_its_strength(folder):
     matched = colour(gamma=(1.5, 1, 1), preset=None)  # Less red.
     assert matched[0] < plain[0] - 3
     assert matched[1:] == pytest.approx(plain[1:], abs=1)
+
+
+def test_a_move_is_drawn_in_8_bits_after_the_colour_work_with_no_hidden_conversion(
+    folder,
+):
+    file = next(f for f in library(folder).files if f.path == "a.mp4")
+    push = {"zoom": [{"at": 0, "value": 1}, {"at": 1, "value": 1.3}]}
+    shot_moves = [moves.Use(move="frame", settings=moves.check("frame", push))]
+    look = ProjectSettings.model_validate({"look": {"strength": 1}}).look
+    options = render._filters(
+        folder, file, SQUARE, (64, 64), 30, look, False, Playback(1), (0, 4), (1.5, 1, 1),
+        shot_moves=shot_moves,
+    )  # fmt: skip
+    chain = options[options.index("-vf") + 1]
+    assert (
+        chain.index("curves=") < chain.index(render.RGB) < chain.index("perspective=")
+    )
+    command = [find_tool("ffmpeg"), "-v", "verbose", "-i", folder.root / "a.mp4"]
+    run = subprocess.run(
+        [*command, *options, "-frames:v", "2", "-f", "null", "-"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    inserted = [line for line in run.stderr.splitlines() if "auto-inserting" in line]
+    assert not [line for line in inserted if "perspective" in line]
+
+
+def test_a_grade_is_the_function_in_drafts_and_finals(folder):
+    file = next(f for f in library(folder).files if f.path == "b.mov")
+    clip = Grade(exposure=0.4, warmth=0.3, shadows=0.4)
+    reel = Grade(contrast=0.3, saturation=-0.3, tint=0.2)
+
+    def frame(final, clip=None, reel=None):
+        cache = folder.state / "cache/grades"
+        grading = colour.grade_filter(cache, clip or Grade(), reel or Grade())
+        look, whole = Look(preset=None), (0, 0, 1, 1)
+        args = (folder, file, whole, (128, 72), 30, look, final, Playback(1), (0, 0))
+        options = render._filters(*args, grading=grading)
+        picture = ["-i", folder.root / "b.mov", *options, "-frames:v", "1"]
+        raw = run_tool("ffmpeg", *picture, "-pix_fmt", "rgb24", "-f", "rawvideo")
+        return np.frombuffer(raw, np.uint8).reshape(-1, 3).astype(float)
+
+    for final in (False, True):
+        plain, graded = frame(final), frame(final, clip, reel)
+        wanted = grade(grade(plain / 255, clip), reel) * 255
+        assert abs(graded - plain).max() > 20
+        assert np.percentile(abs(graded - wanted), 99) < 3
+    assert frame(False, reel=reel) == pytest.approx(frame(False, reel, Grade()), abs=1)
 
 
 def test_own_luts_change_the_colours_as_they_say(folder, cube):
@@ -252,7 +314,7 @@ def test_own_luts_change_the_colours_as_they_say(folder, cube):
             {"look": {"preset": preset, "strength": 1}}
         )
         options = render._filters(
-            folder, file, SQUARE, (64, 64), 30, look.look, final, 1, (0, 0)
+            folder, file, SQUARE, (64, 64), 30, look.look, final, Playback(1), (0, 0)
         )
         picture = ["-i", folder.root / "a.mp4", *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "rgb24", "-f", "rawvideo")
@@ -295,7 +357,9 @@ def test_the_chosen_part_is_shown_or_the_whole_picture_with_bars(folder):
 
     def rows_and_columns(part, size=(64, 64)):
         plain = Look(preset=None)
-        options = render._filters(folder, wide, part, size, 30, plain, False, 1, (0, 0))
+        options = render._filters(
+            folder, wide, part, size, 30, plain, False, Playback(1), (0, 0)
+        )
         picture = ["-i", folder.root / "b.mov", *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "gray", "-f", "rawvideo")
         picture = np.frombuffer(raw, np.uint8).reshape(size[::-1])
@@ -352,7 +416,15 @@ def test_clips_with_missing_frames(folder):
         look = Look(preset=None)
         options = [
             *render._filters(
-                folder, file, (0, 0, 1, 1), (360, 640), 10, look, True, speed, (0, 0)
+                folder,
+                file,
+                (0, 0, 1, 1),
+                (360, 640),
+                10,
+                look,
+                True,
+                Playback(speed),
+                (0, 0),
             ),
             *("-frames:v", "6", "-c:v", "libx264"),
         ]
@@ -474,6 +546,58 @@ def test_a_built_edit_is_cut_on_the_frames_it_says(folder, monkeypatch):
 
 def segments(folder):
     return {path.name for path in (folder.state / "cache/segments").glob("*.mp4")}
+
+
+def test_a_grade_remakes_only_the_shots_that_it_changes(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    plain, before = brightness(), segments(folder)
+    pmag("edit", "grade", "--clip", 2, "--exposure", 0.8)
+    one = brightness()
+    assert one[:15] == pytest.approx(plain[:15], abs=0.5)
+    assert one[15:].mean() > plain[15:].mean() + 5
+    assert len(segments(folder) - before) == 1
+    assert len(one) == len(plain)
+    pmag("edit", "grade", "--exposure", -0.8)
+    assert brightness()[:15].mean() < plain[:15].mean() - 5
+    assert len(segments(folder) - before) == 3
+
+
+def test_the_grade_sheet_shows_each_clip_before_and_after(folder):
+    clips = len(load_revision(folder).clips)
+    columns = min(GRADE_COLUMNS, clips)
+    [planned, *_] = planned_sizes(folder, final=False)
+    cell = SHEET_PIXELS // columns - GAP_PIXELS
+    height = round(cell * planned.height / planned.width / 2) * 2
+    row = CAPTION_PIXELS + height
+    half = row * math.ceil(clips / columns)
+
+    def sheet():
+        picture = cv2.imread(pmag("contact-sheet", "--grade")["file"])
+        assert picture.shape == (2 * half, SHEET_PIXELS, 3)
+        return picture[CAPTION_PIXELS:half], picture[half + CAPTION_PIXELS :]
+
+    pmag("edit", "pin", 3)
+    before, after = sheet()
+    assert abs(before.astype(int) - after).max() < 5  # The rows start in other blocks.
+    pmag("edit", "grade", "--clip", 2, "--exposure", 1)
+    pmag("edit", "grade", "--contrast", 0.3)
+    graded_before, graded_after = sheet()
+    assert abs(graded_before.astype(int) - before).max() < 5
+    assert abs(graded_after.mean() - before.mean()) > 5
+    first_cell = slice(0, cell)
+    assert (
+        abs(graded_after[:, first_cell].astype(int) - before[:, first_cell]).max() > 5
+    )
+
+
+def test_a_grade_sheet_is_made_once_for_a_revision(folder):
+    cut = load_revision(folder)
+    path = Path(pmag("contact-sheet", "--grade")["file"])
+    made = path.stat().st_mtime_ns
+    assert path.name == f"grade-{cut.alternative}-{cut.revision}.jpg"
+    assert Path(pmag("contact-sheet", "--grade")["file"]).stat().st_mtime_ns == made
+    pmag("edit", "grade", "--exposure", 0.5)
+    assert Path(pmag("contact-sheet", "--grade")["file"]) != path
 
 
 def test_an_effect_changes_only_its_own_time(folder, monkeypatch):
@@ -817,13 +941,11 @@ def test_a_following_crop_leaves_a_hand_set_crop_and_a_whole_picture_alone(
 
 
 def test_the_moving_corner_is_timed_from_the_start_of_the_segment_in_the_reel():
-    clip = Clip(slot=1, shot="s", file="f", **{"in": 0.5}, out=2.5, why="", speed=0.5)
-    path = [(0.5, 0.1, 0.2), (1.5, 0.3, 0.2)]
-    across, down = render._moves(path, clip, 15, 30)
-    assert "lt(t,-0.516667)" in across  # Half a second before the segment starts.
-    assert "lt(t,1.483333)" in across  # At half speed, a second takes two.
+    path = [(0.0, 0.1, 0.2), (1.0, 0.3, 0.2)]
+    across, down = compose.followed(path, Playback(0.5), 15, 30)
+    assert "lt(t,-0.516667)" in across
+    assert "lt(t,1.483333)" in across
     assert across.startswith("iw*(") and down.startswith("ih*(")
-    assert render._moves([], clip, 15, 30) is None
 
 
 def test_a_long_filter_chain_goes_in_a_script_in_the_cache(folder):
@@ -831,11 +953,92 @@ def test_a_long_filter_chain_goes_in_a_script_in_the_cache(folder):
     keys = [Key(at=0, value=1), Key(at=100, value=2)]
     args = (folder, file, SQUARE, (64, 64), 30, Look(), False)
 
-    short = render._filters(*args, 1, (0, 30))
+    short = render._filters(*args, Playback(1), (0, 30))
     assert short[-2] == "-vf"
-    long = render._filters(*args, keys, (0, 2500))
+    long = render._filters(*args, Playback(keys), (0, 2500))
     script = Path(long[long.index("-filter_script:v") + 1])
     assert script.is_relative_to(folder.state / "cache")
     assert "-vf" not in long
     assert len(script.read_text()) > 100_000
-    assert render._filters(*args, keys, (0, 2500)) == long
+    assert render._filters(*args, Playback(keys), (0, 2500)) == long
+
+
+def frame_means(folder):
+    [video] = pmag("render", "--draft")["files"]
+    raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")
+    return video, np.frombuffer(raw, np.uint8).reshape(33, -1).mean(axis=1)
+
+
+def test_a_move_is_drawn_inside_its_shot_and_leaves_other_shots_alone(
+    folder, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    plain_video, plain = frame_means(folder)
+    shrink = [{"at": 0.5, "value": 1}, {"at": 0.8, "value": 0.5, "ease": "hold"}]
+    move = {"move": "frame", "settings": {"zoom": shrink}}
+    plan = [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.5, "until": 1.1, "moves": [move]},
+    ]
+    warned = pmag("build", json.dumps({"clips": plan}))["warnings"]
+    assert warned and "from 0.80 to 1.10 s" in warned[0]
+    moved_video, moved = frame_means(folder)
+    assert moved_video != plain_video
+    assert moved.shape == plain.shape
+    assert (moved[:15] == plain[:15]).all()
+    assert abs(moved[15:24] - plain[15:24]).max() <= 1
+    assert moved[24:].mean() < plain[24:].mean() * 0.8
+
+
+def test_a_frame_after_the_end_of_a_short_clip_is_read_from_the_start(monkeypatch):
+    calls = []
+
+    def fake(*args):
+        calls.append(args)
+        return b"" if len(calls) == 1 else bytes(2 * 3 * 3)
+
+    monkeypatch.setattr(sheets, "run_tool", fake)
+    picture = sheets._first_frame(Path("v.mp4"), 1.5, ["-vf", "x"], (3, 2))
+    assert picture.shape == (2, 3, 3)
+    assert calls[0][:4] == ("ffmpeg", "-ss", "1.500000", "-i")
+    assert calls[1][:3] == ("ffmpeg", "-i", Path("v.mp4"))
+    assert "-ss" not in calls[1]
+
+
+def test_the_grade_sheet_pairs_each_clip_with_its_ungraded_self(folder, monkeypatch):
+    pmag("edit", "grade", "--clip", 2, "--exposure", 0.5)
+    pmag("edit", "grade", "--contrast", 0.2)
+    seen, laid = [], {}
+
+    def fake_frame(folder, cut, planned, clip, file, size):
+        seen.append((cut.settings.grade, clip.grade))
+        return np.zeros((size[1], size[0], 3), np.uint8)
+
+    def fake_cells(cells, columns, box):
+        laid.update(cells=cells, columns=columns, box=box)
+        return np.zeros((1, 1, 3), np.uint8)
+
+    monkeypatch.setattr(sheets, "_frame", fake_frame)
+    monkeypatch.setattr(sheets, "_cells", fake_cells)
+    cut = load_revision(folder)
+    sheets._graded_cells(folder, cut)
+    columns, cells = laid["columns"], laid["cells"]
+    count = len(cut.clips)
+    assert columns == min(GRADE_COLUMNS, count)
+    assert len(cells) % columns == 0
+    captions = [caption for caption, _ in cells]
+    assert captions[0] == "1 before"
+    assert captions[columns] == "1 after"
+    shown = [caption for caption in captions if caption]
+    assert len(shown) == 2 * count
+    assert f"{count} after" in shown
+    pictures = [picture for caption, picture in cells if not caption]
+    assert all(
+        picture.shape == (laid["box"][1], laid["box"][0], 3) for picture in pictures
+    )
+    neutral = (Grade(), Grade())
+    graded = [pair for pair in seen if pair != neutral]
+    assert len(seen) == 2 * count
+    assert seen.count(neutral) == count
+    assert (cut.settings.grade, cut.clips[1].grade) in graded
+    assert (cut.settings.grade, Grade()) in graded

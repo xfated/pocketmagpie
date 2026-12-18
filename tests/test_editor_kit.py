@@ -4,8 +4,9 @@ import re
 import pytest
 
 from pocketmagpie import chat, effects, transitions
-from pocketmagpie.cli import ROOT
-from pocketmagpie.edit import Added, Heard, Part, Plan
+from pocketmagpie.cli import ROOT, edits
+from pocketmagpie.edit import Added, Heard, Laid, Part, Plan
+from pocketmagpie.insets import InsetBox
 from pocketmagpie.pitches import PitchDraft
 from pocketmagpie.song import Beats
 
@@ -108,3 +109,59 @@ def test_the_text_presets_are_settings_that_text_reads(drawn):
     required = {"words": "Hi", "font": "Helvetica", "size": 0.1, "colour": "white"}
     for preset in presets:
         effects.check("text", required | preset)
+
+
+def test_the_inset_examples_are_ones_that_build_reads():
+    text = (SKILLS / "build-edit/SKILL.md").read_text()
+    section = text.split("## Footage over footage")[1].split("\n## ")[0]
+    found = [json.loads(each) for each in re.findall(r"`(\{\"clip\".+?\}\})`", section)]
+    boxes = re.findall(r'`"box": (\{.+?\})`', section)
+    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30)
+    assert len(found) >= 3
+    assert len(boxes) >= 3
+    for each in found:
+        Laid.model_validate(each, context=beats)
+    for each in boxes:
+        InsetBox.model_validate(json.loads(each))
+
+
+def test_the_session_may_run_only_pmag_and_may_not_approve():
+    permissions = json.loads(SETTINGS.read_text())["permissions"]
+    assert permissions["defaultMode"] == "dontAsk"
+    assert permissions["allow"] == ["Bash(pmag *)"]
+    assert permissions["deny"] == [
+        "Bash(pmag approve *)",
+        "Bash(pmag -* approve *)",
+        "Agent(general-purpose)",
+        "Agent(Explore)",
+        "Agent(Plan)",
+        "Agent(fork)",
+        "Agent(claude)",
+        "Agent(claude-code-guide)",
+        "Agent(statusline-setup)",
+        "Edit",
+        "Write",
+        "NotebookEdit",
+        "WebFetch",
+        "WebSearch",
+    ]
+    assert permissions["blockReadsOutsideWorkingDirectories"] is True
+    assert permissions["blockWritesOutsideWorkingDirectories"] is True
+    assert permissions["disableBypassPermissionsMode"] == "disable"
+    settings = json.loads(SETTINGS.read_text())
+    assert settings["env"] == {"PMAG_ACTOR": "claude"}
+    assert settings["autoMemoryEnabled"] is False
+    assert settings["disableBundledSkills"] is True
+
+
+def test_fix_comments_turns_comments_into_edits_the_cli_has():
+    skill = " ".join((SKILLS / "fix-comments/SKILL.md").read_text().split())
+    example = (ROOT / "editor/examples/good-session-fix-comments.md").read_text()
+    edit_commands = {
+        each.name or each.callback.__name__ for each in edits.registered_commands
+    }
+    named = set(re.findall(r"pmag edit (\w+)", skill + example))
+    assert named - edit_commands == set()
+    assert "refused until the current revision differs" in skill
+    assert "say in one line what changed" in skill
+    assert example.index("pmag edit trim") < example.index("pmag comments --done")

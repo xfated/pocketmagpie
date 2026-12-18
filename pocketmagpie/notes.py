@@ -52,6 +52,10 @@ def _range(minimum: int, limit: int) -> str:
     return f"at most {limit:,}" if minimum == 0 else f"{minimum} to {limit:,}"
 
 
+def place_rule(text: str) -> str | None:
+    return next((rule for rule, p in _PLACES.items() if re.search(p, text)), None)
+
+
 def checked_text(text: str, limit: int, noun: str, minimum: int = 0) -> str:
     text = text.strip()
     if not minimum <= len(text) <= limit:
@@ -60,12 +64,11 @@ def checked_text(text: str, limit: int, noun: str, minimum: int = 0) -> str:
         raise UserError(
             f"{noun} is one paragraph of visible text, without line breaks."
         )
-    for rule, pattern in _PLACES.items():
-        if re.search(pattern, text):
-            raise UserError(
-                "Saved text never says where a clip was filmed, "
-                f"and this has {rule}. Fix: describe what is seen instead"
-            )
+    if rule := place_rule(text):
+        raise UserError(
+            "Saved text never says where a clip was filmed, "
+            f"and this has {rule}. Fix: describe what is seen instead"
+        )
     return text
 
 

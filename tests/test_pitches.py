@@ -18,8 +18,7 @@ cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
 @pytest.fixture(scope="module")
 def trip(tmp_path_factory):
     made = make_trip(tmp_path_factory.mktemp("Trip"), 192)
-    with pytest.MonkeyPatch.context() as patch:  # Nothing of the person's own.
-        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+    with pytest.MonkeyPatch.context() as patch:
         patch.setattr("pocketmagpie.presets.HARDWARE", False)
         make_proxies(open_folder(made))
     return made
@@ -148,6 +147,8 @@ def test_several_pitches_are_kept_and_one_is_chosen_at_a_time(folder):
     assert run("pitch", "back", 3, "--why", "Too slow", "--json").exit_code == 0
     third = json.loads(run("pitch", "show", 3, "--json").stdout)
     assert (third["state"], third["answer"]) == ("sent_back", "Too slow")
+    rows = state()["pitches"]
+    assert [row["answer"] for row in rows] == [None, None, "Too slow"]
     assert add(pitch(mixes=[9])).exit_code == 1
     for result in (add(pitch(mixes=[9])), run("pitch", "choose", 9)):
         assert "Fix: pmag pitch" in result.stderr
