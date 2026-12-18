@@ -117,12 +117,9 @@ class Revision(Head):
         for clip, shown in zip(self.clips, found["clips"], strict=True):
             if clip.grade.is_neutral:
                 del shown["grade"]
-            if shown["sound"] is None:
-                del shown["sound"]
-            if shown["clean"] is None:
-                del shown["clean"]
-            if shown["low_cut"] is None:
-                del shown["low_cut"]
+            for name in ("sound", "clean", "low_cut"):
+                if shown[name] is None:
+                    del shown[name]
             if shown["then"] == Then().model_dump():
                 del shown["then"]
             if not shown["moves"]:
