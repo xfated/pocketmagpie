@@ -72,14 +72,13 @@ def test_a_pan_or_a_flash_inside_one_shot_is_no_transition():
 
 
 def test_a_cut_between_shots_of_the_same_colours_is_found():
-    assert found([*shot(1, WARM, 20, every=1), *shot(2, WARM, 20, every=1)]) == [
-        ("cut", 0.667, 0.667)
-    ]
+    assert found([*shot(1, WARM, 20), *shot(2, WARM, 20)]) == [("cut", 0.667, 0.667)]
 
 
 def test_a_cut_between_still_pictures_is_found():
-    stills = [[texture(seed, tint)] * 20 for seed, tint in ((1, WARM), (2, COOL))]
-    assert found([*stills[0], *stills[1]]) == [("cut", 0.667, 0.667)]
+    for second in (COOL, WARM):
+        stills = [texture(1, WARM)] * 20 + [texture(2, second)] * 20
+        assert found(stills) == [("cut", 0.667, 0.667)]
 
 
 def a_shot(number: int, start: float, end: float, then: str | None) -> ReferenceShot:

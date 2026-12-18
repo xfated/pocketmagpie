@@ -1,4 +1,5 @@
 import math
+from bisect import bisect_left
 import re
 import sys
 import tempfile
@@ -59,8 +60,6 @@ RAMP_STEP = 0.01
 MIX_MISFIT = 0.35
 MIX_RISE = 0.9
 MIX_EDGE = 0.1
-# Around a still picture, such as a title card or a photo, nothing moves, so only a
-# change of colour can show a cut there.
 SAME_PICTURE = 0.002
 
 Kind = Literal["cut", "mix", "dip", "flash"]
@@ -337,11 +336,12 @@ def light_transitions(
 ) -> list[Transition]:
     light, count = measures.light, len(measures.light)
     found: list[Transition] = []
+    after_last = 0
     for first, last, dark in _extreme_runs(light, settings):
         if first == 0 or last == count - 1 or last - first >= longest:
             continue
         start, end = _ramp(light, first, last, dark, longest)
-        if found and start / fps < found[-1].end:
+        if start < after_last:
             continue
         before = np.mean(measures.histograms[max(0, start - 2) : start], axis=0)
         after = np.mean(measures.histograms[end + 1 : end + 3], axis=0)
@@ -358,6 +358,7 @@ def light_transitions(
                 sure=round(min(1.0, far / (2 * settings.cut)), 2),
             )
         )
+        after_last = end + 1
     return found
 
 
@@ -400,14 +401,18 @@ def cuts(
     measures: Measures, taken: set[int], fps: float, threshold: float
 ) -> list[Transition]:
     colour, picture = measures.change, measures.picture_change
+    moving = [n for n in range(1, len(picture)) if picture[n] > SAME_PICTURE]
     leads = {}
-    for frame in range(1, len(colour)):
-        if frame in taken or picture[frame] <= SAME_PICTURE:
+    for frame in moving:
+        if frame in taken:
             continue
         colour_lead = colour[frame] / max(_side(colour, frame), 1e-6)
         picture_side = _side(picture, frame)
         if picture_side <= SAME_PICTURE:
-            is_cut = colour[frame] >= threshold
+            picture_side = _moving_side(picture, moving, frame)
+            is_cut = (
+                colour[frame] >= threshold or picture[frame] >= JUMP_LEAD * picture_side
+            )
         else:
             by_colour = colour[frame] >= threshold and colour_lead >= CUT_LEAD
             is_cut = by_colour or picture[frame] / picture_side >= JUMP_LEAD
@@ -424,6 +429,13 @@ def cuts(
         for frame, lead in sorted(leads.items())
         if frame not in flashes
     ]
+
+
+def _moving_side(change: list[float], moving: list[int], frame: int) -> float:
+    place = bisect_left(moving, frame)
+    near = moving[max(0, place - CUT_SIDE_FRAMES) : place]
+    near += moving[place + 1 : place + 1 + CUT_SIDE_FRAMES]
+    return max((change[n] for n in near), default=0.0)
 
 
 def _side(change: list[float], frame: int) -> float:
