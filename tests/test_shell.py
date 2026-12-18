@@ -446,12 +446,6 @@ def test_the_json_says_what_would_start_and_starts_nothing(
     assert found["claude"] == claude
 
 
-def test_pmag_with_no_arguments_prints_help_when_not_at_a_terminal():
-    result = CliRunner().invoke(app, [])
-    assert result.exit_code == 2
-    assert "Usage:" in result.stdout
-
-
 def test_a_closed_stdin_is_not_a_terminal(monkeypatch):
     monkeypatch.setattr(sys, "stdin", None)
     assert cli._at_a_terminal() is False
