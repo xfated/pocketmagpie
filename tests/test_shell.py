@@ -542,3 +542,10 @@ def test_pmag_with_no_arguments_prints_exactly_the_help_when_not_at_a_terminal()
     assert (bare.exit_code, helped.exit_code) == (2, 0)
     assert "Usage:" in helped.stdout
     assert bare.stdout == helped.stdout
+
+
+def test_two_dashes_alone_do_not_open_the_shell(monkeypatch):
+    monkeypatch.setattr(cli, "_at_a_terminal", lambda: True)
+    monkeypatch.setattr(shell, "open_shell", lambda port: pytest.fail("opened"))
+    result = CliRunner().invoke(app, ["--"])
+    assert "Fix: pmag --help" in result.stderr

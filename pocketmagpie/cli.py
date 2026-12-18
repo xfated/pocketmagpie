@@ -400,6 +400,9 @@ def _at_a_terminal() -> bool:
 
 
 def _open_the_shell(ctx: typer.Context) -> None:
+    if ctx.obj:
+        message = "Nothing comes after --. Fix: pmag --help"
+        raise Misuse(message, message)
     if not _at_a_terminal():
         typer.echo(ctx.get_help())
         raise typer.Exit(2)
