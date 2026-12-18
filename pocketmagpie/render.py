@@ -375,7 +375,7 @@ def _stabilising(
     long_edge = max(file.video.width, file.video.height)
     if not final:
         long_edge = min(long_edge, presets(folder).proxy.long_edge)
-    detect = steady.detect_filter(long_edge)
+    search = steady.search_options(long_edge)
     trace = steady.trace_path(
         folder.state / "cache",
         file.id if final else path.name,
@@ -383,9 +383,9 @@ def _stabilising(
         reading,
         speed,
         fps,
-        detect,
+        search,
     )
-    return Stabilising(shown.steady, reading, trace, speed, fps, detect)
+    return Stabilising(shown.steady, reading, trace, speed, fps, search)
 
 
 def _with_stabilising(
