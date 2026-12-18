@@ -61,6 +61,7 @@ from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.sheets import MAX_STILLS, draft_sheet, frame_sheet, scene_sheet
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
+from pocketmagpie.sheets import review_pack as make_review_pack
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.sound import library
 from pocketmagpie.sound.timeline import sound_timeline
@@ -1374,6 +1375,25 @@ def contact_sheet(
         _print_json({"file": str(path)})
     else:
         say(path)
+
+
+@app.command("review-pack")
+def review_pack_(as_json: Json = False) -> None:
+    """Render the draft and give two sheets of stills, its edit, its cuts against the beats and the open comments.
+
+    A cut's off_by is the nearest beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
+    """
+    pack = make_review_pack(active_folder())
+    if as_json:
+        _print_json(pack.model_dump(mode="json"))
+        return
+    say(f"Revision {pack.revision}, {pack.length:.2f} s")
+    say(pack.shots_sheet)
+    say(pack.moments_sheet.file)
+    say(pack.video)
+    for warning in pack.warnings:
+        say(warning)
+    say(f"Open comments: {len(pack.open_comments)}")
 
 
 @app.command("request-tool")

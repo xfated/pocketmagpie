@@ -32,7 +32,7 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 | Ideas for the video | pitch |
 | Make the chosen idea | build-edit |
 | Colour | grade |
-| Check a draft before the user sees it | judge-draft |
+| Check a draft before the user sees it (`pmag review-pack`) | judge-draft |
 | Act on the user's comments (`pmag comments`) | fix-comments |
 | What this user likes | taste |
 | Story, shots, cutting, pacing and the modes | craft |

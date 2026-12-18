@@ -205,6 +205,12 @@ Make one picture with a numbered thumbnail of each shot.
 - `--grade` (bool): The clips of the reel instead, each without and with its grade and the grade of the reel, in rows of clips and in the shape of the first draft format.
 - `--json` (bool): Print a short JSON result.
 
+### pmag review-pack
+
+Render the draft and give two sheets of stills, its edit, its cuts against the beats and the open comments. A cut's off_by is the nearest beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
+
+- `--json` (bool): Print a short JSON result.
+
 ### pmag request-tool
 
 Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates.
