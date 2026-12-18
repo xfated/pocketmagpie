@@ -18,8 +18,7 @@ cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
 @pytest.fixture(scope="module")
 def trip(tmp_path_factory):
     made = make_trip(tmp_path_factory.mktemp("Trip"), 192)
-    with pytest.MonkeyPatch.context() as patch:  # Nothing of the person's own.
-        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+    with pytest.MonkeyPatch.context() as patch:
         patch.setattr("pocketmagpie.presets.HARDWARE", False)
         make_proxies(open_folder(made))
     return made
