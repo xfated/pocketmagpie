@@ -394,7 +394,7 @@ pitches = typer.Typer(
 app.add_typer(pitches, name="pitch")
 references = typer.Typer(
     cls=ListByDefault,
-    help="Videos the owner likes, to learn a style from. Only the owner adds one.",
+    help="Videos the user likes, to learn a style from. Only the user adds one.",
 )
 app.add_typer(references, name="reference")
 edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
@@ -1926,7 +1926,7 @@ def show_references(
             f"{row['name']:<20} {row['length']:>8.2f} s  {row['width']}x{row['height']}"
         )
     if not rows:
-        say("No references yet. Fix: ask the owner to run pmag reference add <file>")
+        say("No references yet. Fix: ask the user to run pmag reference add <file>")
 
 
 def _print_reading(found: Reading, as_json: bool) -> None:
@@ -1955,7 +1955,7 @@ def _print_reading(found: Reading, as_json: bool) -> None:
 
 
 @references.command("add")
-def add_reference_(
+def add_a_reference(
     file: Annotated[Path, typer.Argument(help="A video. It is only read.")],
     name: Annotated[
         str | None,
@@ -2366,9 +2366,10 @@ def add_a_pitch(
 
     The JSON has title, idea, shape (the kind of pacing, in words), length (seconds),
     formats (names such as reels_vertical), song (the part of the song, if any), look,
-    from_reference (which parts follow the reference video, if there is one), left_out, unsure, needs, mixes (ids of the pitches it mixes) and storyboard. A shot
-    in the storyboard is {clip, start, end, still, see, why, text, tools}: start, end
-    and still are seconds in the clip, and tools are names from pmag effects and pmag
+    from_reference (which parts follow the reference video, if there is one), left_out,
+    unsure, needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the
+    storyboard is {clip, start, end, still, see, why, text, tools}: start, end and still
+    are seconds in the clip, and tools are names from pmag effects and pmag
     transitions. What no tool does goes in needs, as {what, shots}, with the numbers of
     the shots, from 1, that need it. A pitch is never edited: a changed idea is a new
     pitch. A JSON that starts with `-` goes after `--`.

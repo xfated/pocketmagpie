@@ -71,9 +71,10 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   approved, run `pmag render --final` again: approving doesn't render.
 - Adding LUTs, sounds, pictures and reference videos reads files you can't see. Ask the
   user to run `pmag luts add <file> --kind <look or conversion>`, `pmag sounds add <file>`,
-  `pmag pictures add <file>` or `pmag reference add <file>`. The engine refuses these from you, and `pmag song <file>`
-  too unless the file is inside the open folder. You can list them with `pmag luts list`,
-  `pmag sounds list`, `pmag pictures list` and `pmag reference`.
+  `pmag pictures add <file>` or `pmag reference add <file>`. The engine refuses these
+  from you, and `pmag song <file>` too unless the file is inside the open folder. You can
+  list them with `pmag luts list`, `pmag sounds list`, `pmag pictures list` and
+  `pmag reference`.
 
 ## A tool that doesn't exist
 

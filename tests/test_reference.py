@@ -72,7 +72,14 @@ def test_a_pan_or_a_flash_inside_one_shot_is_no_transition():
 
 
 def test_a_cut_between_shots_of_the_same_colours_is_found():
-    assert found([*shot(1, WARM, 20), *shot(2, WARM, 20)]) == [("cut", 0.667, 0.667)]
+    assert found([*shot(1, WARM, 20, every=1), *shot(2, WARM, 20, every=1)]) == [
+        ("cut", 0.667, 0.667)
+    ]
+
+
+def test_a_cut_between_still_pictures_is_found():
+    stills = [[texture(seed, tint)] * 20 for seed, tint in ((1, WARM), (2, COOL))]
+    assert found([*stills[0], *stills[1]]) == [("cut", 0.667, 0.667)]
 
 
 def a_shot(number: int, start: float, end: float, then: str | None) -> ReferenceShot:
@@ -160,7 +167,10 @@ class Fake:
 
     def transcribe(self, audio_source, start, end, language, scratch):
         self.calls += 1
-        return [Segment(start=1, end=2, text="hi")]
+        return [
+            Segment(start=1, end=2, text="hi"),
+            Segment(start=2, end=3, text="at 1.2345, 103.8765"),
+        ]
 
 
 def pmag(*args):
@@ -180,6 +190,7 @@ def test_a_reference_is_kept_without_its_location_and_read(folder, reel, monkeyp
     [copy] = (folder.state / "references").iterdir()
     assert b"12.3456" not in copy.read_bytes()
     assert "is used" in pmag("reference", "add", str(reel)).output
+    assert "not allowed" in pmag("reference", "add", str(reel), "--name", "add").output
     listed = json.loads(pmag("reference", "--json").output)
     assert listed["references"][0]["name"] == "my_reel"
 
@@ -190,7 +201,7 @@ def test_a_reference_is_kept_without_its_location_and_read(folder, reel, monkeyp
     assert read["rhythm"]["cuts"] == [
         {"shot": 2, "at": 3, "from_beat": 0, "on_beat": True}
     ]
-    assert read["speech"] == [{"start": 1, "end": 2, "text": "hi"}]
+    assert [line["text"] for line in read["speech"]] == ["hi", reference.HIDDEN_PLACE]
     assert len(read["loudness"]) == 6
     assert read["stills"] == 2 and Path(read["storyboard"]).is_file()
     assert heard.calls == 1 and beats == [1]

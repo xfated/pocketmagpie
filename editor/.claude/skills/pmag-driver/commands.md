@@ -517,7 +517,7 @@ Mark the pitch as sent back, with the owner's words.
 
 ### pmag reference
 
-Videos the owner likes, to learn a style from. Only the owner adds one.
+Videos the user likes, to learn a style from. Only the user adds one.
 
 ### pmag reference list
 

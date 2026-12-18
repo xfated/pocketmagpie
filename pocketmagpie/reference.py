@@ -17,7 +17,7 @@ from pocketmagpie.captions import Segment, chosen_language, chosen_transcriber
 from pocketmagpie.colour import LUMA
 from pocketmagpie.framing import cg_image
 from pocketmagpie.notes import place_rule
-from pocketmagpie.presets import fit
+from pocketmagpie.presets import fit, h264, presets
 from pocketmagpie.scan import Video, read_video
 from pocketmagpie.scenes import colour_histogram
 from pocketmagpie.sheets import reference_sheet
@@ -31,37 +31,37 @@ from pocketmagpie.state import (
     State,
     UserError,
     file_hash,
-    fingerprint,
     folder_settings,
     locked,
     refuse_claude,
     refuse_devices,
     refuse_links,
+    short_fingerprint,
 )
 from pocketmagpie.tools import run_tool
 
 READING_VERSION = 1
 NAME_RULE = r"[a-z0-9_]{1,40}"
 LONGEST_SECONDS = 10 * 60
-MOST_FPS = 60
-MEASURE_EDGE = 96
 TIMEOUT_BASE_SECONDS = 60
 TIMEOUT_SECONDS_PER_SECOND = 10
 LOOK_SAMPLES = 5
 HIDDEN_PLACE = "[hidden: it looks like a location]"
+COMMAND_NAMES = {"add", "list"}
 # Chosen on a test reel of seven stock clips joined by known cuts, mixes, dips and
-# flashes, with pans and pushes inside the shots (spec section 8.14).
+# flashes, with pans and pushes inside the shots, and on those clips alone (spec 8.14).
+MEASURE_EDGE = 96
 CUT_LEAD = 2.0
 JUMP_LEAD = 4.0
-# A repeated frame, as in 24 fps footage in a 30 fps file, would hide the motion around a
-# frame, so it is left out of the comparison.
-SAME_PICTURE = 0.002
 CUT_SIDE_FRAMES = 2
 FLASH_SECONDS = 0.25
 RAMP_STEP = 0.01
 MIX_MISFIT = 0.35
 MIX_RISE = 0.9
 MIX_EDGE = 0.1
+# Around a still picture, such as a title card or a photo, nothing moves, so only a
+# change of colour can show a cut there.
+SAME_PICTURE = 0.002
 
 Kind = Literal["cut", "mix", "dip", "flash"]
 Pictures = NDArray[np.uint8]
@@ -169,15 +169,20 @@ def references_folder(folder: Folder) -> Path:
     return folder.state / "references"
 
 
-def reference_path(folder: Folder, name: str) -> Path:
+def _valid_name(name: str) -> bool:
+    return bool(re.fullmatch(NAME_RULE, name)) and name not in COMMAND_NAMES
+
+
+def reference_path(folder: Folder, name: str) -> tuple[Path, Video]:
     path = references_folder(folder) / f"{name}.mp4"
-    if not re.fullmatch(NAME_RULE, name) or not path.is_file():
+    video = read_video(path) if _valid_name(name) and path.is_file() else None
+    if video is None:
         found = ", ".join(each["name"] for each in list_references(folder))
         raise UserError(
             f"There is no reference called {name}. Fix: choose from "
             f"{found or 'none yet'}, or ask the user to run pmag reference add <file>"
         )
-    return path
+    return path, video
 
 
 def list_references(folder: Folder) -> list[dict[str, Any]]:
@@ -207,10 +212,10 @@ def add_reference(folder: Folder, source: Path, name: str | None) -> str:
         raise UserError(f"{source.name} is not a file. Fix: give the path of a video")
     refuse_devices(source)
     name = name or re.sub(r"[^a-z0-9_]", "_", source.stem.lower())[:40]
-    if not re.fullmatch(NAME_RULE, name):
+    if not _valid_name(name):
         raise UserError(
             f"The name {name!r} is not allowed. Fix: --name with 1 to 40 letters, "
-            "digits or _"
+            "digits or _, other than add and list"
         )
     video = read_video(source)
     if video is None:
@@ -226,21 +231,25 @@ def add_reference(folder: Folder, source: Path, name: str | None) -> str:
             raise UserError(f"The name {name} is used. Fix: choose another --name")
         refuse_links(target)
         target.parent.mkdir(parents=True, exist_ok=True)
-        _copy(source, video, target, folder_settings(folder).reference.long_edge)
+        _copy(folder, source, video, target)
     return name
 
 
-def _copy(source: Path, video: Video, target: Path, long_edge: int) -> None:
-    width, height = fit(video.width, video.height, long_edge)
-    fps = min(video.fps, MOST_FPS)
+def _copy(folder: Folder, source: Path, video: Video, target: Path) -> None:
+    width, height = fit(
+        video.width, video.height, folder_settings(folder).reference.long_edge
+    )
+    proxy = presets(folder).proxy
+    fps = min(video.fps, proxy.max_fps)
     track = best_track(probe_sound(source))
     sound = ["-map", f"0:a:{track.number}", "-c:a", "aac"] if track else ["-an"]
     picture = f"scale={width}:{height}:flags=area,fps={fps:.6g},setsar=1,format=yuv420p"
+    encoder = h264(proxy.bitrate_mbps, keyframe_every=max(1, round(fps / 2)))
     run_tool(
         "ffmpeg",
         "-i",
         source,
-        *("-map", "0:V:0", *sound, "-vf", picture, "-c:v", "libx264", "-crf", "20"),
+        *("-map", "0:V:0", *sound, "-vf", picture, *encoder),
         output=target,
         folder=target.parent,
         timeout=TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * video.duration,
@@ -248,9 +257,7 @@ def _copy(source: Path, video: Video, target: Path, long_edge: int) -> None:
 
 
 def read_reference(folder: Folder, name: str) -> Reading:
-    path = reference_path(folder, name)
-    video = read_video(path)
-    assert video
+    path, video = reference_path(folder, name)
     settings = folder_settings(folder).reference
     pictures = small_pictures(path, video)
     fps = video.fps
@@ -264,8 +271,7 @@ def read_reference(folder: Folder, name: str) -> Reading:
         (video.width, video.height),
         [(s.start, s.end) for s in shots],
     )
-    missing: dict[str, str] = {}
-    parts = Parts(folder, path, missing)
+    parts = Parts(folder, path)
     beats = parts.beats()
     return Reading(
         name=name,
@@ -281,7 +287,7 @@ def read_reference(folder: Folder, name: str) -> Reading:
         loudness=parts.loudness(length),
         storyboard=storyboard,
         stills=stills,
-        missing=missing,
+        missing=parts.missing,
     )
 
 
@@ -330,11 +336,13 @@ def light_transitions(
     measures: Measures, fps: float, settings: ReferenceSettings, longest: int
 ) -> list[Transition]:
     light, count = measures.light, len(measures.light)
-    found = []
+    found: list[Transition] = []
     for first, last, dark in _extreme_runs(light, settings):
         if first == 0 or last == count - 1 or last - first >= longest:
             continue
         start, end = _ramp(light, first, last, dark, longest)
+        if found and start / fps < found[-1].end:
+            continue
         before = np.mean(measures.histograms[max(0, start - 2) : start], axis=0)
         after = np.mean(measures.histograms[end + 1 : end + 3], axis=0)
         far = distance(before, after)
@@ -374,7 +382,7 @@ def _ramp(
     toward = -1 if dark else 1
     start, end = first, last
     while (
-        start > 2
+        start > 1
         and last - start < longest
         and toward * (light[start - 1] - light[start - 2]) > RAMP_STEP
     ):
@@ -392,14 +400,19 @@ def cuts(
     measures: Measures, taken: set[int], fps: float, threshold: float
 ) -> list[Transition]:
     colour, picture = measures.change, measures.picture_change
-    moving = [n for n in range(1, len(picture)) if picture[n] > SAME_PICTURE]
-    colour_leads, picture_leads = _leads(colour, moving), _leads(picture, moving)
     leads = {}
-    for frame in moving:
-        colour_lead, picture_lead = colour_leads[frame], picture_leads[frame]
-        by_colour = colour[frame] >= threshold and colour_lead >= CUT_LEAD
-        if frame not in taken and (by_colour or picture_lead >= JUMP_LEAD):
-            leads[frame] = max(colour_lead, picture_lead)
+    for frame in range(1, len(colour)):
+        if frame in taken or picture[frame] <= SAME_PICTURE:
+            continue
+        colour_lead = colour[frame] / max(_side(colour, frame), 1e-6)
+        picture_side = _side(picture, frame)
+        if picture_side <= SAME_PICTURE:
+            is_cut = colour[frame] >= threshold
+        else:
+            by_colour = colour[frame] >= threshold and colour_lead >= CUT_LEAD
+            is_cut = by_colour or picture[frame] / picture_side >= JUMP_LEAD
+        if is_cut:
+            leads[frame] = max(colour_lead, picture[frame] / max(picture_side, 1e-6))
     flashes = _flashes_inside_shots(sorted(leads), measures, fps, threshold)
     return [
         Transition(
@@ -413,14 +426,11 @@ def cuts(
     ]
 
 
-def _leads(change: list[float], moving: list[int]) -> dict[int, float]:
-    leads = {}
-    for place, frame in enumerate(moving):
-        before = moving[max(0, place - CUT_SIDE_FRAMES) : place]
-        after = moving[place + 1 : place + 1 + CUT_SIDE_FRAMES]
-        side = max((change[n] for n in [*before, *after]), default=0.0)
-        leads[frame] = change[frame] / max(side, 1e-6)
-    return leads
+def _side(change: list[float], frame: int) -> float:
+    near = range(frame - CUT_SIDE_FRAMES, frame + CUT_SIDE_FRAMES + 1)
+    return max(
+        (change[n] for n in near if n != frame and 0 < n < len(change)), default=0.0
+    )
 
 
 def _flashes_inside_shots(
@@ -453,15 +463,10 @@ def mixes(
         window = range(middle - half, middle + half + 1)
         if taken & set(window):
             continue
-        blend = blend_fit(measures.grey, window.start, window.stop - 1)
-        if blend is None:
+        bounds = mix_bounds(measures.grey, window.start, window.stop - 1)
+        if bounds is None:
             continue
-        alphas, misfit = blend
-        if misfit > MIX_MISFIT:
-            continue
-        inside = np.flatnonzero((alphas > MIX_EDGE) & (alphas < 1 - MIX_EDGE))
-        start = window.start + 1 + int(inside[0]) if len(inside) else middle
-        end = window.start + 1 + int(inside[-1]) if len(inside) else middle
+        start, end, misfit = bounds
         found.append(
             Transition(
                 kind="mix",
@@ -472,6 +477,19 @@ def mixes(
         )
         taken |= set(window)
     return found
+
+
+def mix_bounds(
+    grey: NDArray[np.float64], first: int, last: int
+) -> tuple[int, int, float] | None:
+    blend = blend_fit(grey, first, last)
+    if blend is None or blend[1] > MIX_MISFIT:
+        return None
+    alphas, misfit = blend
+    inside = np.flatnonzero((alphas > MIX_EDGE) & (alphas < 1 - MIX_EDGE))
+    if not len(inside):
+        return None
+    return first + 1 + int(inside[0]), first + 1 + int(inside[-1]), misfit
 
 
 def blend_fit(
@@ -486,8 +504,10 @@ def blend_fit(
     alphas = between @ span / size
     rest = between - np.outer(alphas, span)
     misfit = float(np.linalg.norm(rest) / (math.sqrt(len(between)) * math.sqrt(size)))
+    if np.ptp(alphas) == 0:
+        return None
     rising = np.corrcoef(np.arange(len(alphas)), alphas)[0, 1]
-    if not rising >= MIX_RISE:
+    if rising < MIX_RISE:
         return None
     return alphas, misfit
 
@@ -582,13 +602,11 @@ def _on_beat(shot: int, at: Seconds, beats: list[Seconds], near: Seconds) -> Cut
 
 
 class Parts:
-    def __init__(self, folder: Folder, path: Path, missing: dict[str, str]) -> None:
+    def __init__(self, folder: Folder, path: Path) -> None:
         self.path = path
-        self.missing = missing
+        self.missing: dict[str, str] = {}
         self.cache = folder.state / "cache/references"
-        self.key = fingerprint([READING_VERSION, file_hash(path)]).removeprefix("b2:")[
-            :12
-        ]
+        self.key = short_fingerprint([READING_VERSION, file_hash(path)])
         self.track = best_track(probe_sound(path))
 
     def _kept[T: State](
@@ -652,7 +670,7 @@ class Parts:
             return None
         transcriber = chosen_transcriber()
         language = chosen_language(None)
-        source = fingerprint([transcriber.name, str(transcriber.model), language])
+        source = short_fingerprint([transcriber.name, str(transcriber.model), language])
 
         def heard() -> Speech:
             transcriber.check_ready()
@@ -661,9 +679,9 @@ class Parts:
                 said = transcriber.transcribe(
                     self.path, 0, length, language, Path(scratch)
                 )
-            return Speech(segments=said)
+            return Speech(segments=[_without_places(line) for line in said])
 
-        kept = self._kept(f"speech-{source.removeprefix('b2:')[:12]}", Speech, heard)
+        kept = self._kept(f"speech-{source}", Speech, heard)
         return kept.segments if kept else None
 
     def text(self, video: Video, every: Seconds) -> list[OnScreenText] | None:
@@ -702,6 +720,14 @@ def text_spans(seen: list[list[str]], every: Seconds) -> list[OnScreenText]:
             shown = HIDDEN_PLACE if place_rule(text) else text
             open_.setdefault(text, OnScreenText(start=at, end=at, text=shown))
     return sorted(spans, key=lambda span: (span.start, span.text))
+
+
+def _without_places(line: Segment) -> Segment:
+    return (
+        line.model_copy(update={"text": HIDDEN_PLACE})
+        if place_rule(line.text)
+        else line
+    )
 
 
 def recognise_text(picture: Pictures) -> list[str]:
