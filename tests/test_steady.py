@@ -186,19 +186,24 @@ def test_smoothing_is_seconds_of_the_reel_and_vidstab_wants_frames_on_each_side(
     assert smoothing_frames(smoothing, fps) == frames
 
 
-def test_measuring_uses_the_fast_search_that_a_4k_final_needs(tmp_path):
-    waiting = Stabilising(
-        Steady(smoothing=1, edges="zoom"), Reading(0, 30), tmp_path / "a.trf", 1, 30
-    )
-    found = waiting.measuring_filters(tmp_path / "b.trf")
-    assert ",vidstabdetect=accuracy=9:stepsize=32:result=" in found
+@pytest.mark.parametrize(
+    ("long_edge", "detect"),
+    [
+        (1280, "vidstabdetect"),
+        (1920, "vidstabdetect"),
+        (3840, "vidstabdetect=accuracy=9:stepsize=32"),
+    ],
+)
+def test_only_pictures_over_full_hd_are_measured_with_the_fast_search(
+    long_edge, detect
+):
+    assert steady.detect_filter(long_edge) == detect
 
 
-def test_a_trace_measured_with_other_settings_is_not_reused(tmp_path, monkeypatch):
+def test_a_trace_measured_with_other_settings_is_not_reused(tmp_path):
     named = (tmp_path, "file", "0", Reading(0, 30), 1, 30)
-    before = steady.trace_path(*named)
-    monkeypatch.setattr(steady, "DETECT", "vidstabdetect=accuracy=15")
-    assert steady.trace_path(*named) != before
+    plain, fast = (steady.detect_filter(edge) for edge in (1280, 3840))
+    assert steady.trace_path(*named, plain) != steady.trace_path(*named, fast)
 
 
 @pytest.mark.parametrize(("edges", "zoom"), [("zoom", 1), ("follow", 2), ("black", 0)])

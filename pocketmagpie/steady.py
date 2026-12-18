@@ -17,8 +17,10 @@ type Edges = Literal["zoom", "follow", "black"]
 DETECT_FILTER = "vidstabdetect"
 TRANSFORM_FILTER = "vidstabtransform"
 # vidstab's default search took over 60 times real time on 4K iPhone footage on an M1.
-# These two together were 14 times faster and left the same shake.
-DETECT = f"{DETECT_FILTER}=accuracy=9:stepsize=32"
+# These two together were 14 times faster and left the same shake at 4K, but 4 to 7 times
+# more at 1280 and below, on synthetic shaking.
+FAST_DETECT = f"{DETECT_FILTER}=accuracy=9:stepsize=32"
+FULL_HD_LONG_EDGE = 1920
 OPTIMAL_ZOOM: dict[Edges, int] = {"black": 0, "zoom": 1, "follow": 2}
 # vidstabtransform and vidstabdetect work only on 8-bit pictures. In a final, ffmpeg would
 # turn a 10-bit original into 8 bits before the tone mapping, and that bands the sky.
@@ -57,6 +59,7 @@ class Stabilising:
     trace: Path
     speed: Speed
     fps: float
+    detect: str = DETECT_FILTER
 
     @property
     def retime(self) -> str:
@@ -77,9 +80,10 @@ class Stabilising:
         return transform_filter(self.steady, self.fps, self.trace)
 
     def measuring_filters(self, result: Path) -> str:
+        first = ":" if "=" in self.detect else "="
         return (
             f"setpts={self.retime},fps={self.fps}:start_time=0,"
-            f"{DETECT}:result={colour.quote(result)}"
+            f"{self.detect}{first}result={colour.quote(result)}"
         )
 
 
@@ -93,6 +97,10 @@ def check_ready() -> None:
             f"This ffmpeg has no {' or '.join(missing)} filter (vidstab), so a shot "
             "can't be steadied. Fix: brew install ffmpeg-full, or run: just setup"
         )
+
+
+def detect_filter(long_edge: int) -> str:
+    return FAST_DETECT if long_edge > FULL_HD_LONG_EDGE else DETECT_FILTER
 
 
 def smoothing_frames(smoothing: Seconds, fps: float) -> int:
@@ -114,9 +122,10 @@ def trace_path(
     reading: Reading,
     speed: Speed,
     fps: float,
+    detect: str,
 ) -> Path:
     retime = timing.retime(speed, reading.first, reading.frames, fps)
-    made = fingerprint([content, start, reading.frames, retime, fps, DETECT])
+    made = fingerprint([content, start, reading.frames, retime, fps, detect])
     return cache / "steady" / f"{made.removeprefix('b2:')[:24]}.trf"
 
 
