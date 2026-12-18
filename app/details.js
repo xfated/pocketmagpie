@@ -137,19 +137,27 @@ const fields = (rows, place = "") =>
       : [[place + name, value]],
   );
 
-const label = (name) =>
-  LABELS[name] ?? named(name.replace(/^(presets\.formats|presets|colour_profiles)\./, "").replaceAll(".", ", "));
+const label = (name) => {
+  if (LABELS[name]) return LABELS[name];
+  const parts = name.replace(/^(presets\.formats|presets|colour_profiles)\./, "").split(".");
+  return [...parts.slice(0, -1), named(parts.at(-1))].join(", ");
+};
 
 const shown = (value) =>
   Array.isArray(value)
-    ? value.map((item) => named(String(item))).join(", ") || "None"
+    ? value.join(", ") || "None"
     : value === null || value === undefined || value === ""
       ? "None"
-      : named(String(value));
+      : String(value);
 
 const values = (rows) => facts(Object.fromEntries(fields(rows).map(([name, value]) => [label(name), shown(value)])));
 
 function table(history, cut) {
+  const head = el(
+    "tr",
+    {},
+    ...["When", "Who", "What", "Alternative, revision", "State"].map((text) => el("th", {}, text)),
+  );
   const rows = history.map(({ at, actor, command, alternative, revision }) => {
     const here = cut?.alternative === alternative && cut.revision === revision;
     const name = `${alternative}, ${revision}`;
@@ -160,8 +168,8 @@ function table(history, cut) {
       el("td", {}, who(actor)),
       el("td", {}, el("code", {}, command)),
       el("td", {}, name),
-      el("td", {}, here ? "Current" : ""),
+      el("td", {}, here ? "Current" : "Earlier"),
     );
   });
-  return el("table", {}, ...rows);
+  return el("table", {}, el("thead", {}, head), el("tbody", {}, ...rows));
 }

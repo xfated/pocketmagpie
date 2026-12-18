@@ -39,7 +39,7 @@ from pocketmagpie.cli import logged
 from pocketmagpie.comments import add_comment, comments, reopen_comment
 from pocketmagpie.machines import answer as answer_request
 from pocketmagpie.pitches import choose_pitch, pitches, send_back, still_time
-from pocketmagpie.presets import presets, vibes
+from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
 from pocketmagpie.render import Made, render, rendered
@@ -517,8 +517,6 @@ def _details(request: Request) -> Response:
                     "warnings": part(lambda: _warnings(folder)),
                 }
             ),
-            "formats": part(lambda: list(presets(folder).formats)),
-            "vibes": list(vibes()),
             "storage": part(lambda: storage(folder)),
         }
     )

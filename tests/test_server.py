@@ -29,6 +29,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, Tone
 from pocketmagpie.comments import comments, finish_comment
 from pocketmagpie.machines import Approval
+from pocketmagpie.pipeline import set_settings
 from pocketmagpie.pitches import pitches
 from pocketmagpie.project import (
     ProjectSettings,
@@ -637,6 +638,9 @@ def test_details_show_the_settings_and_the_history_and_change_nothing_in_chrome(
     song_step(trip).run(lambda: (None, []))
     flat = {known.files[0].id: [Tone(light=0.4, black=0.2, white=0.5)]}
     Shots(shots=[], lengths={}, tones=flat).save(place / "shots.json")
+    FolderSettings(colour_profiles={"dji": "dlog"}).save(trip.state / "folder.json")
+    formats = ["feed_portrait", "square"]
+    set_settings(trip, {"formats": formats}, "set formats=feed_portrait,square")
     other = load_revision(trip).model_dump(by_alias=True)
     other |= {"alternative": "b", "revision": 1}
     Revision.model_validate(other).save(place / "edits/b/r0001.json")
@@ -662,7 +666,7 @@ def test_details_show_the_settings_and_the_history_and_change_nothing_in_chrome(
     expect(
         page.locator("#details input, #details select, #details button")
     ).to_have_count(0)
-    assert project_settings(trip).formats == ["square"]
+    assert project_settings(trip).formats == formats
     assert activities(trip) == before
     assert errors == []
 

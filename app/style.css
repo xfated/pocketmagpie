@@ -650,39 +650,6 @@ td:last-child,
 }
 
 /* Details */
-.settings {
-  align-items: end;
-  display: grid;
-  gap: var(--space-3) var(--space-5);
-  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
-}
-
-.settings input:not([type="checkbox"]),
-.settings select {
-  box-sizing: border-box;
-  display: block;
-  margin-top: var(--space-1);
-  width: 100%;
-}
-
-.settings fieldset {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  grid-column: 1 / -1;
-}
-
-.settings legend {
-  color: var(--quiet);
-  padding: 0 var(--space-1);
-}
-
-.settings button {
-  justify-self: start;
-}
-
 #saved dl {
   margin: 0;
 }
