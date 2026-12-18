@@ -358,6 +358,23 @@ def storyboard_sheet(
     return share_sheet(folder, path)
 
 
+def reference_sheet(
+    folder: Folder,
+    name: str,
+    video: Path,
+    size: tuple[int, int],
+    shots: list[tuple[Seconds, Seconds]],
+) -> tuple[str, int]:
+    shown = shots[:MAX_STILLS]
+    columns, box = _grid(len(shown), *size)
+    moments = [
+        (video, (start + end) / 2, f"{start:.2f}-{end:.2f}s") for start, end in shown
+    ]
+    path = project_folder(folder) / "sheets" / f"reference-{name}.jpg"
+    replace_file(path, _jpg(_sheet(moments, columns, box)))
+    return str(share_sheet(folder, path)), len(shown)
+
+
 def _clip_file(folder: Folder, clip: str) -> File:
     files = {file.clip: file for file in clips(folder)}
     if clip not in files:

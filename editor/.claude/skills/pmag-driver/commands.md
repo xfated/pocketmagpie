@@ -395,6 +395,8 @@ Change the fields given, and keep the rest. `''` empties a field. A text that st
 - `--formats` (str): In the owner's words. `pmag set formats=` sets the sizes.
 - `--song` (str): The song to use, if any.
 - `--avoid` (str): People, moments or effects to leave out.
+- `--reference` (str): The name of the reference video, from pmag reference.
+- `--from-reference` (str): What to take from the reference and what to change, such as its pacing and look, but not its text.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag notes
@@ -486,7 +488,7 @@ Show every kept pitch, oldest first, with its state.
 
 ### pmag pitch add
 
-Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, left_out, unsure, needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, text, tools}: start, end and still are seconds in the clip, and tools are names from pmag effects and pmag transitions. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. A pitch is never edited: a changed idea is a new pitch. A JSON that starts with `-` goes after `--`.
+Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, text, tools}: start, end and still are seconds in the clip, and tools are names from pmag effects and pmag transitions. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. A pitch is never edited: a changed idea is a new pitch. A JSON that starts with `-` goes after `--`.
 
 - `<text>` (str, required): The pitch, as JSON.
 - `--json` (bool): Print a short JSON result.
@@ -511,6 +513,25 @@ Mark the pitch as sent back, with the owner's words.
 
 - `<id>` (int, required): The pitch.
 - `--why` (str): The owner's words.
+- `--json` (bool): Print a short JSON result.
+
+### pmag reference
+
+Videos the user likes, to learn a style from. Only the user adds one.
+
+### pmag reference list
+
+List the reference videos, or read one to learn its style. A reading has the shots, each with its start, end, length, look (light, contrast and saturation from 0 to 1, and warmth, above 0 warmer) and then (the transition into the next shot: cut, mix, dip or flash, with its start, end and how sure it is, 0 to 1); the pace (cuts and average shot length in each part of reference.pace_seconds); the rhythm (tempo, and for each cut its seconds from the nearest beat and whether that is within reference.on_beat); the text on screen with when it shows (on a Mac); the speech as text; the loudness in each second; and storyboard, a sheet with one still per shot (at most 48). missing says which parts could not be read, and why. The limits are the reference settings (pmag set-folder). Look at the storyboard before you trust a transition. Use what you learn to shape the brief: never copy a reference's footage, music or text.
+
+- `<name>` (str): A reference to read. Left out: list them.
+- `--json` (bool): Print a short JSON result.
+
+### pmag reference add
+
+Keep a small copy of a video you like, without its location, in this folder's .pocketmagpie. Names are never reused. Only a person can do this.
+
+- `<file>` (path, required): A video. It is only read.
+- `--name` (str): Letters, digits and _. The file's name, if left out.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit
@@ -761,6 +782,31 @@ Examples:
 
 - `{"amount": 0.02}`
 - `{"amount": 0.03, "angle": 90}`
+
+### shape
+
+A box or an ellipse over the video, filled or as a line, whose place, size, turn and drawn part can move: bars, dots, rings and wipes.
+
+- `shape`: {"default": "box", "description": "A box, or an ellipse that fits the same box.", "enum": ["box", "ellipse"], "title": "Shape", "type": "string"}
+- `colour`: {"default": "white", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
+- `x`: {"default": 0.5, "description": "Where the anchor is, from the left edge, part of the width.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Where the anchor is, from the top edge, part of the height.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Y", "type": "number"}
+- `anchor`: {"default": "middle", "description": "The point of the shape at x and y; it grows away from it.", "enum": ["middle", "left", "right", "top", "bottom"], "title": "Anchor", "type": "string"}
+- `width`: {"default": 0.2, "description": "Part of the frame's height, so a circle stays round in every format.", "keyed": true, "maximum": 2, "minimum": 0, "title": "Width", "type": "number"}
+- `height`: {"default": 0.2, "description": "Part of the frame's height.", "keyed": true, "maximum": 2, "minimum": 0, "title": "Height", "type": "number"}
+- `rotation`: {"default": 0, "description": "Degrees, clockwise, around the anchor.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
+- `corner`: {"default": 0, "description": "Corner radius of a box, part of the height.", "maximum": 1, "minimum": 0, "title": "Corner", "type": "number"}
+- `fill`: {"default": true, "description": "Fill the shape, or draw only its line.", "title": "Fill", "type": "boolean"}
+- `line`: {"default": 0.02, "description": "Width of the line inside the edge when fill is false, part of the height.", "keyed": true, "maximum": 0.5, "minimum": 0, "title": "Line", "type": "number"}
+- `sweep`: {"default": 1, "description": "The part that is drawn, clockwise from the top: key it from 0 to 1 to draw a ring or a pie on.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Sweep", "type": "number"}
+- `softness`: {"default": 0, "description": "Width of a soft edge, part of the height.", "maximum": 0.2, "minimum": 0, "title": "Softness", "type": "number"}
+
+Examples:
+
+- `{"shape": "ellipse", "width": 0.6, "height": 0.6, "fill": false, "line": 0.05, "sweep": 0.75, "colour": "#ff3000"}`
+- `{"x": 0.05, "y": 0.85, "anchor": "left", "width": 0.8, "height": 0.08, "corner": 0.02, "colour": "white"}`
+- `{"shape": "ellipse", "width": 0.1, "height": 0.1, "softness": 0.05, "colour": "#ffd400"}`
 
 ### text
 
