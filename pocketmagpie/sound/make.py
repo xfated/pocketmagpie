@@ -36,7 +36,7 @@ class Kind(NamedTuple):
 
 
 def _noise(count: int, rng: np.random.Generator) -> np.ndarray:
-    return rng.standard_normal(count)
+    return np.asarray(rng.standard_normal(count), dtype=float)
 
 
 def _lowpassed(noise: np.ndarray, cutoffs: np.ndarray) -> np.ndarray:
@@ -62,7 +62,7 @@ def _swell(count: int, peak_at: float) -> np.ndarray:
     along = np.linspace(0, 1, count)
     up = np.sin(np.clip(along / peak_at, 0, 1) * np.pi / 2) ** 2
     down = np.cos(np.clip((along - peak_at) / (1 - peak_at), 0, 1) * np.pi / 2) ** 2
-    return np.where(along < peak_at, up, down)
+    return np.asarray(np.where(along < peak_at, up, down), dtype=float)
 
 
 def _whoosh(
@@ -71,7 +71,7 @@ def _whoosh(
     noise = _lowpassed(
         _noise(len(time), rng), _cutoffs(len(time), settings.brightness, True)
     )
-    return noise * _swell(len(time), 0.6)
+    return np.asarray(noise * _swell(len(time), 0.6), dtype=float)
 
 
 def _swish(
@@ -80,7 +80,7 @@ def _swish(
     noise = _lowpassed(
         _noise(len(time), rng), _cutoffs(len(time), settings.brightness, False)
     )
-    return noise * _swell(len(time), 0.3)
+    return np.asarray(noise * _swell(len(time), 0.3), dtype=float)
 
 
 def _riser(
@@ -119,7 +119,7 @@ def _whoomp(
     time: np.ndarray, settings: Settings, rng: np.random.Generator
 ) -> np.ndarray:
     hit = _drop(140, 35, 6, 0.1)(time, settings, rng)
-    return hit * _swell(len(time), 0.35)
+    return np.asarray(hit * _swell(len(time), 0.35), dtype=float)
 
 
 def _burst(decay: float, hz: float, grit: float) -> Callable[..., np.ndarray]:
@@ -147,11 +147,14 @@ def _bell(base_hz: float, decay: float) -> Callable[..., np.ndarray]:
     ) -> np.ndarray:
         lift = 0.7 + 0.8 * settings.brightness
         partials = [(1, 1.0), (2.76, 0.6), (5.4, 0.35), (8.93, 0.2)]
-        return sum(
-            level
-            * np.sin(TWO_PI * base_hz * lift * ratio * time)
-            * np.exp(-time * decay * ratio**0.5)
-            for ratio, level in partials
+        return np.asarray(
+            sum(
+                level
+                * np.sin(TWO_PI * base_hz * lift * ratio * time)
+                * np.exp(-time * decay * ratio**0.5)
+                for ratio, level in partials
+            ),
+            dtype=float,
         )
 
     return make
@@ -216,7 +219,7 @@ def render(kind: str, settings: Settings) -> np.ndarray:
     fade = max(min(int(FADE_SECONDS * RATE), len(made) // 2), 1)
     made[:fade] *= np.linspace(0, 1, fade)
     made[-fade:] *= np.linspace(1, 0, fade)
-    return made / max(np.abs(made).max(), 1e-9) * LOUDEST_PEAK
+    return made / max(float(np.abs(made).max()), 1e-9) * LOUDEST_PEAK
 
 
 def write_wav(path: Path, samples: np.ndarray) -> None:

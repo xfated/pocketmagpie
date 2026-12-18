@@ -52,9 +52,10 @@ def _role_file(path: Path) -> Path:
 def role_of(path: Path) -> str | None:
     record = _role_file(path)
     try:
-        return json.loads(record.read_text()).get("role")
+        role = json.loads(record.read_text()).get("role")
     except (OSError, ValueError, AttributeError):
         return None
+    return role if isinstance(role, str) else None
 
 
 def tag(name: str, role: str) -> None:
