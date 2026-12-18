@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 import shlex
+import sys
 from collections.abc import Callable
 from contextlib import suppress
 from contextvars import ContextVar
@@ -291,6 +292,10 @@ def _fail(message: object, code: int) -> NoReturn:
     raise typer.Exit(code) from None
 
 
+def _unrecorded(args: list[str]) -> bool:
+    return args[:1] in ([], ["shell"])
+
+
 class Commands(TyperGroup):
     """Logs each command, and prints a problem that the user can fix as one line."""
 
@@ -310,6 +315,8 @@ class Commands(TyperGroup):
         _printing_json.set("--json" in takewhile(lambda arg: arg != "--", ctx.obj))
         asked_for_help: typer.TyperException | None = None
         try:
+            if _unrecorded(ctx.obj):
+                return super().invoke(ctx)
             with recorded(_logged(ctx.obj, ctx.command.list_commands(ctx))):
                 try:
                     return super().invoke(ctx)
@@ -336,7 +343,11 @@ class ListByDefault(TyperGroup):
         return super().parse_args(ctx, ["list", *args])
 
 
-app = typer.Typer(cls=Commands, no_args_is_help=True, add_completion=False)
+app = typer.Typer(
+    cls=Commands,
+    invoke_without_command=True,
+    add_completion=False,
+)
 models = typer.Typer(no_args_is_help=True, help="Manage the model weights.")
 app.add_typer(models, name="models")
 luts = typer.Typer(
@@ -384,8 +395,27 @@ def _print_version(show: bool) -> None:
         raise typer.Exit
 
 
+def _at_a_terminal() -> bool:
+    return bool(sys.stdin and sys.stdout and sys.stdin.isatty() and sys.stdout.isatty())
+
+
+def _open_the_shell(ctx: typer.Context) -> None:
+    if ctx.obj:
+        message = "Nothing comes after --. Fix: pmag --help"
+        raise Misuse(message, message)
+    if not _at_a_terminal():
+        typer.echo(ctx.get_help())
+        raise typer.Exit(2)
+    chat.refuse_claude_session("open the shell", "pmag")
+    # Imported here because Textual would slow down every other command.
+    from pocketmagpie import shell
+
+    raise typer.Exit(shell.open_shell(DEFAULT_PORT))
+
+
 @app.callback()
 def main(
+    ctx: typer.Context,
     version: Annotated[
         bool,
         typer.Option(
@@ -397,6 +427,8 @@ def main(
     ] = False,
 ) -> None:
     """Turn camera footage and a song into finished reels."""
+    if ctx.invoked_subcommand is None:
+        _open_the_shell(ctx)
 
 
 Json = Annotated[bool, typer.Option("--json", help="Print a short JSON result.")]
@@ -1419,20 +1451,50 @@ def approve(
 @app.command("chat")
 def chat_(
     port: Port = DEFAULT_PORT,
+    here: Annotated[
+        bool,
+        typer.Option("--here", help="Run Claude in this terminal, with no split."),
+    ] = False,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
     """Start the app and Claude Code in the editor kit, to edit with Claude. Only a person can do this."""
-    chat.refuse_claude_session()
+    chat.refuse_claude_session("start another editor session", "pmag chat")
+    if not (dry_run or as_json):
+        # Imported here because Textual would slow down every other command.
+        from pocketmagpie import shell
+
+        raise typer.Exit(shell.start_ai(port, here))
     updated = chat.install_kit(dry_run=dry_run)
     kit = tilde(chat.installed_kit())
     if as_json:
         _print_json({"kit": kit, "updated": updated, "command": chat.COMMAND})
         return
-    if dry_run:
-        say(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
+    say(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
+
+
+@app.command("shell")
+def shell_(
+    ai: Annotated[
+        bool, typer.Option("--ai", help="Start with Claude beside the view.")
+    ] = False,
+    watch: Annotated[
+        bool, typer.Option("--watch", help="Only watch what happens. Change nothing.")
+    ] = False,
+    port: Port = DEFAULT_PORT,
+    as_json: Json = False,
+) -> None:
+    """Open the shell: the state of the folder and a line for commands. Only a person can do this."""
+    chat.refuse_claude_session("open the shell", "pmag")
+    # Imported here because Textual would slow down every other command.
+    from pocketmagpie import shell
+
+    if as_json:
+        _print_json(shell.describe(port, ai, watch))
         return
-    raise typer.Exit(chat.start(port))
+    if ai:
+        raise typer.Exit(shell.start_ai(port))
+    raise typer.Exit(shell.open_shell(port, "watch" if watch else "manual"))
 
 
 @app.command("app")

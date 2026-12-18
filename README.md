@@ -77,6 +77,7 @@ anything that is wrong. Run that check yourself at any time with `just doctor`.
 | [just](https://just.systems) | Runs the project's commands, such as `just setup` |
 | ffmpeg-full | Reads and renders video. The standard `ffmpeg` lacks a filter we need |
 | exiftool | Reads the camera and lens details of a clip |
+| tmux | Splits the terminal, so you can watch Claude work beside it |
 | uv | Installs Python 3.12 and the exact package versions in `uv.lock` |
 | Google Chrome | Shows the app |
 | Git hooks | Check every commit for errors and forbidden files |
@@ -294,6 +295,26 @@ that folder, and every `pmag` command is refused until you say yes.
 At the start Claude asks which model should study your clips, and it may hand them to helpers
 on that model. They have the same limits.
 
+## The shell
+
+Type `pmag` on its own in a terminal to open the shell. It stays open. The top shows the
+folder you work on, the status of each step, the next command, your brief, the current
+revision, anything waiting for your approval, whether the app is running and the last few
+commands, with who ran each. It refreshes every second.
+
+Type a command with a `/` in front to run it: `/scan` runs `pmag scan`, and `/status --json`
+runs `pmag status --json`. Type `/` to see the commands, `/help` to list them and
+`/help <command>` for one of them. `/app` starts the app, and it stops when you quit.
+`pmag app` does not run inside the shell; use `/app`. `/clear` clears the output and
+`/quit` leaves. While a command is running, `/quit` and `/ai` are refused until it
+finishes. Ctrl+Q stops the command and quits.
+
+Type `/ai` (or run `pmag chat`) to talk to Claude. With tmux, the window splits: Claude
+on the left and the shell on the right, read only while Claude works. It shows each
+command Claude runs and the result. When Claude exits, the shell takes your commands
+again. Without tmux, Claude runs in the terminal as before, and `pmag shell --watch` in
+a second terminal gives the same read-only view.
+
 ## Command cheat sheet
 
 | Command | What it does |
@@ -303,6 +324,7 @@ on that model. They have the same limits.
 | `pmag status` | Show each step and the next command to run |
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
 | `pmag app` | Open the app in Chrome |
+| `pmag` | Open the shell: the folder's state and a line for commands |
 | `pmag chat` | Edit with Claude |
 | `pmag set key=value` | Change settings, such as `vibe=calm length=20` |
 | `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `speed`, `crop`, `pin`, `undo`, `redo` |

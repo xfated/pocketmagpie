@@ -160,7 +160,17 @@ Let Claude do what it asked for, once. Only a person can do this.
 Start the app and Claude Code in the editor kit, to edit with Claude. Only a person can do this.
 
 - `--port` (int range, default 4747)
+- `--here` (bool): Run Claude in this terminal, with no split.
 - `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
+### pmag shell
+
+Open the shell: the state of the folder and a line for commands. Only a person can do this.
+
+- `--ai` (bool): Start with Claude beside the view.
+- `--watch` (bool): Only watch what happens. Change nothing.
+- `--port` (int range, default 4747)
 - `--json` (bool): Print a short JSON result.
 
 ### pmag app

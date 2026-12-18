@@ -12,6 +12,7 @@ are covered by the automatic checks below.
 | opencv-python-headless | Reading and comparing frames | OpenCV | Apache 2.0; includes FFmpeg (LGPL) | Media formats |
 | pydantic | Checking saved state | Pydantic | MIT | Many edge cases |
 | typer, rich | Commands and progress bars | FastAPI, Textualize | MIT | Many edge cases |
+| Textual | The pmag shell: a live status view in the terminal | Textualize | MIT | Many edge cases (terminal input, drawing) |
 | starlette, uvicorn | Local web server | Kludex | BSD | Security |
 | pyobjc (Vision, Quartz, AppKit, SoundAnalysis, CoreMedia) | Apple's face, person and sound detection, and the installed fonts | Ronald Oussoren | MIT | System interface |
 | HyperFrames 0.10.46 | Draws text as a transparent layer, behind `pmag`; run as a separate program through its pinned launcher, with Node 22.19 or newer. Not installed by `uv` | HeyGen | Apache 2.0 | Drawing text in a browser engine |
@@ -26,6 +27,7 @@ are covered by the automatic checks below.
 | **Homebrew** | | | | |
 | ffmpeg-full | Reading and writing video | FFmpeg | GPL; run as a separate program | Media formats |
 | exiftool | Camera details | Phil Harvey | Artistic or GPL; run as a separate program | Media formats |
+| tmux | Splits the terminal for the shell's AI mode | Nicholas Marriott and contributors | ISC; run as a separate program | Terminal handling |
 | Google Chrome | Shows the app | Google | Proprietary; installed only if missing | Browser |
 | uv, just | Python packages, project commands | Astral, Casey Rodarmor | Apache 2.0 or MIT, CC0 | Standard tools |
 
