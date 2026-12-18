@@ -14,6 +14,7 @@ from pocketmagpie.render import render_step
 from pocketmagpie.scan import library
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
+from pocketmagpie.transitions import Then, Window, graph
 
 FPS = 30
 SIZE = 320 * 180
@@ -27,7 +28,6 @@ def trip(tmp_path_factory):
         open_folder(made).state / "folder.json"
     )
     with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
         patch.setattr("pocketmagpie.presets.HARDWARE", False)
         make_proxies(open_folder(made))
     return made
@@ -279,3 +279,22 @@ def test_a_ramped_shot_shows_the_frames_that_its_speed_adds_up_to(folder, monkey
     for frame in range(30):
         numbered = 20 + round(frame + frame**2 / 60)
         assert shown[frame] == pytest.approx(numbered, abs=2)
+
+
+@pytest.mark.parametrize("level", [87, 100, 107, 200])
+def test_a_flat_shot_mixed_with_itself_keeps_its_level_on_every_frame(level):
+    window = Window(32, 32, FPS, 12, Path("."))
+    flat = (
+        f"color=c=0x{level:02x}{level:02x}{level:02x}:s=32x32:r={FPS}:d=1,format=gbrp"
+    )
+    mixed = graph(Then(transition="mix", length=0.4), window)
+    raw = run_tool(
+        "ffmpeg",
+        "-filter_complex",
+        f"{flat},split[a][b];{mixed},format=gray",
+        "-frames:v",
+        "12",
+        "-f",
+        "rawvideo",
+    )
+    assert set(np.frombuffer(raw, np.uint8)) == {level}

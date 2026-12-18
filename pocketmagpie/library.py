@@ -10,6 +10,7 @@ from pocketmagpie.state import (
     add_own_file,
     file_hash,
     locked,
+    refuse_claude_import,
     refuse_devices,
 )
 
@@ -104,6 +105,7 @@ class Library[Facts]:
         return suffix
 
     def add(self, source: Path, name: str | None) -> Path:
+        refuse_claude_import(self.folder_name)
         name = name or self._default_name(source)
         suffix = self._check_source(source)
         if not re.fullmatch(self.name_rule, name):

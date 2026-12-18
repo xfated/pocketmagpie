@@ -50,8 +50,6 @@ class Stabilising:
     steady: Steady
     reading: Reading
     trace: Path
-    source: Path
-    start: str
     speed: Speed
     fps: float
 

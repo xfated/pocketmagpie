@@ -1,13 +1,13 @@
 import sys
 from statistics import median
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie.scan import Video
-from pocketmagpie.state import State
+from pocketmagpie.state import Seconds, State
 
 type Box = tuple[float, float, float, float]
 Mode = Literal["fill", "fit"]
@@ -19,8 +19,16 @@ SUREST = 0.5
 HEADROOM = 0.1
 
 
+Kind = Literal["person", "object"]
+
+
 class Subject(State):
-    kind: Literal["person", "object"]
+    kind: Kind
+    box: Box
+
+
+class TrackPoint(State):
+    at: Seconds
     box: Box
 
 
@@ -77,23 +85,48 @@ def _box(found: Any) -> Box:
     return round(left, 3), round(top, 3), round(right - left, 3), round(bottom - top, 3)
 
 
-def main_subject(seconds: list[list[Subject]]) -> Box | None:
-    for kind in ("person", "object"):
-        found = [[s.box for s in second if s.kind == kind] for second in seconds]
-        around = [
-            (
-                min(left for left, _, _, _ in boxes),
-                min(top for _, top, _, _ in boxes),
-                max(left + width for left, _, width, _ in boxes),
-                max(top + height for _, top, _, height in boxes),
-            )
-            for boxes in found
-            if boxes
-        ]
-        if around and len(around) * 2 >= len(seconds):
-            left, top, right, bottom = map(median, zip(*around, strict=True))
-            return left, top, right - left, bottom - top
+def _union(boxes: list[Box]) -> Box:
+    left = min(left for left, _, _, _ in boxes)
+    top = min(top for _, top, _, _ in boxes)
+    right = max(left + width for left, _, width, _ in boxes)
+    bottom = max(top + height for _, top, _, height in boxes)
+    return left, top, right - left, bottom - top
+
+
+def _around(seconds: list[list[Subject]], kind: Kind) -> list[Box | None]:
+    found = [[s.box for s in second if s.kind == kind] for second in seconds]
+    return [_union(boxes) if boxes else None for boxes in found]
+
+
+def subject_kind(seconds: list[list[Subject]]) -> Kind | None:
+    kinds: tuple[Kind, ...] = get_args(Kind)
+    for kind in kinds:
+        seen = sum(box is not None for box in _around(seconds, kind))
+        if seen and seen * 2 >= len(seconds):
+            return kind
     return None
+
+
+def main_subject(seconds: list[list[Subject]]) -> Box | None:
+    kind = subject_kind(seconds)
+    if kind is None:
+        return None
+    edges = [
+        (left, top, left + width, top + height)
+        for left, top, width, height in filter(None, _around(seconds, kind))
+    ]
+    left, top, right, bottom = map(median, zip(*edges, strict=True))
+    return left, top, right - left, bottom - top
+
+
+def subject_track(
+    seconds: list[list[Subject]], first: int, kind: Kind
+) -> list[TrackPoint]:
+    return [
+        TrackPoint(at=number + 0.5, box=box)
+        for number, box in enumerate(_around(seconds, kind), first)
+        if box
+    ]
 
 
 def view(

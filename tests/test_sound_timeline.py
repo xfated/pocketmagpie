@@ -52,9 +52,7 @@ class Fake:
 @pytest.fixture(scope="module")
 def trip(tmp_path_factory):
     made = make_trip(tmp_path_factory.mktemp("Trip"), 160)
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
-        open_folder(made)
+    open_folder(made)
     return made
 
 

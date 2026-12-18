@@ -6,6 +6,7 @@ from pocketmagpie.effects.base import (
     Canvas,
     Colour,
     KeyedFraction,
+    colour_channels,
     covered_frames,
     effect,
     enabled_on,
@@ -18,13 +19,7 @@ from pocketmagpie.keys import UNIT, Key, Keyed, expression
 
 SIZE = Keyed(0.05, 3)
 PLANE_ROWS = 48
-NAMED_COLOURS = {"black": "#000000", "white": "#ffffff"}
 X_VARIABLE, Y_VARIABLE, SIZE_VARIABLE, STRENGTH_VARIABLE, GLOW_VARIABLE = range(4, 9)
-
-
-def _channels(colour: str) -> list[float]:
-    hexed = NAMED_COLOURS.get(colour, colour).removeprefix("#")
-    return [int(hexed[n : n + 2], 16) / 255 for n in (0, 2, 4)]
 
 
 def _glow(on: Canvas, plane_width: int, settings: dict[str, float | list[Key]]) -> str:
@@ -75,7 +70,7 @@ def light_leak(
         return "null"
     plane_width = max(1, round(PLANE_ROWS * on.width / on.height))
     glow = _glow(on, plane_width, {"x": x, "y": y, "size": size, "strength": strength})
-    red, green, blue = _channels(colour)
+    red, green, blue = (level / 255 for level in colour_channels(colour))
     light = ":".join(
         f"{plane}='{glow};ld({GLOW_VARIABLE})*{share:.6f}'"
         for plane, share in (("r", red), ("g", green), ("b", blue))

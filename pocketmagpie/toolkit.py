@@ -15,7 +15,7 @@ TOOL_NAME = re.compile("[a-z_]+")
 class Tool(NamedTuple):
     description: str
     settings: type[State]
-    make: Callable[..., str]
+    make: Callable[..., Any]
     examples: list[dict[str, Any]]
     version: int
     extra: dict[str, Any]
@@ -26,7 +26,7 @@ class Registry(dict[str, Tool]):
         super().__init__()
         self.kind = kind
 
-    def register[F: Callable[..., str]](
+    def register[F: Callable[..., Any]](
         self,
         *,
         examples: list[dict[str, Any]],

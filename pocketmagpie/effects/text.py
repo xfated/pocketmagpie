@@ -216,7 +216,7 @@ def text(
     )
     start, stop = shown.start - covered.start, shown.stop - covered.start
     source = (
-        f"movie={colours.quote(made)},trim=start_frame={start}:end_frame={stop}"
+        f"{colours.movie_filter(made)},trim=start_frame={start}:end_frame={stop}"
         f",format=gbrap,{on_reel_time(on, shown)},{just_before_each_frame(on)}"
     )
     mix = "overlay=format=gbrp:eof_action=pass:repeatlast=0"

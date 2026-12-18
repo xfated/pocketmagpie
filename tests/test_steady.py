@@ -12,6 +12,7 @@ from pocketmagpie.project import Look
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import library, scan
 from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.timing import Playback
 from pocketmagpie.steady import Reading, Steady, smoothing_frames, transform_filter
 from pocketmagpie.tools import run_tool
 from pocketmagpie.transitions import Then
@@ -140,7 +141,7 @@ def test_a_dissolve_from_and_into_a_steady_shot_has_every_frame(folder, align):
 def test_a_shot_without_steady_has_no_stabilising_in_its_filters(folder):
     file = library(folder).files[0]
     made = render._filters(
-        folder, file, (0, 0, 1, 1), (WIDTH, HEIGHT), 30, Look(), False, 1, (0, 30)
+        folder, file, (0, 0, 1, 1), (WIDTH, HEIGHT), 30, Look(), False, Playback(1), (0, 30)
     )
     assert "vidstab" not in made[-1]
 

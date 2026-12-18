@@ -24,25 +24,28 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from pocketmagpie import colour, edit, pipeline, proxies, tools
+from pocketmagpie import colour, pipeline, proxies, tools
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     HISTORY,
     Edit,
     Head,
     Revision,
+    footage_span,
     last_revision,
     load_revision,
     reel_starts,
 )
-from pocketmagpie.cli import logged, parse_changes
+from pocketmagpie.cli import logged
 from pocketmagpie.comments import add_comment, comments, reopen_comment
 from pocketmagpie.machines import answer as answer_request
-from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
+from pocketmagpie.pitches import choose_pitch, pitches, send_back, still_time
+from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
 from pocketmagpie.render import Made, render, rendered
 from pocketmagpie.scan import File, library
+from pocketmagpie.sheets import grade_sheet
 from pocketmagpie.song import Waveform, load_song, song_path
 from pocketmagpie.state import (
     Busy,
@@ -154,14 +157,14 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/review", _review),
             _post("/api/comment", NewComment, _comment),
             _post("/api/reopen", Reopen, _reopen),
+            Route("/api/pitches", _pitches),
+            _post("/api/pitch/choose", Choose, _choose_pitch),
+            _post("/api/pitch/back", SendBack, _send_back),
             Route("/api/details", _details),
-            _post("/api/set-folder", FolderChanges, _set_folder),
-            _post("/api/set", Changes, _set_project),
-            _post("/api/save-vibe", Vibe, _save_vibe),
-            _post("/api/restore", Restore, _restore),
             Route("/api/activity", _activity),
             Route("/thumbnail/{id}", _thumbnail),
             Route("/still/{id}", _still),
+            Route("/grade-sheet", _grade_sheet),
             Route("/video/{id}", _video),
             Route("/made/{name}", _made_video),
             Mount("/", StaticFiles(directory=PAGES, html=True)),
@@ -262,7 +265,7 @@ def _cut(folder: Folder, cut: Revision, inputs: str) -> dict[str, Any]:
             {
                 "file": clip.file,
                 "clip": names.get(clip.file),
-                "at": (clip.in_ + clip.out) / 2,
+                "at": sum(footage_span(clip)) / 2,
             }
             for clip in cut.clips
         ],
@@ -276,6 +279,35 @@ def _review(request: Request) -> Response:
     except (UserError, OSError, ValidationError) as error:
         shown = {"error": str(error)}
     return JSONResponse(shown)
+
+
+def _pitches(request: Request) -> Response:
+    folder = active_folder()
+    try:
+        shown = _pitch_cards(folder)
+    except (UserError, OSError, ValidationError) as error:
+        shown = {"error": str(error)}
+    return JSONResponse(shown)
+
+
+def _clip_ids(folder: Folder) -> dict[str | None, str]:
+    try:
+        return {file.clip: file.id for file in library(folder).files}
+    except (UserError, OSError, ValidationError):
+        return {}
+
+
+def _pitch_cards(folder: Folder) -> dict[str, Any]:
+    kept = pitches(folder)
+    files = _clip_ids(folder)
+    cards = []
+    for each in kept:
+        card = each.model_dump(mode="json")
+        for shot, made in zip(each.storyboard, card["storyboard"], strict=True):
+            made["file"] = files.get(shot.clip)
+            made["at"] = still_time(shot)
+        cards.append(card)
+    return {"pitches": cards}
 
 
 def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
@@ -315,6 +347,10 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
     start = cut.settings.song.start
     return {
         "length": length,
+        "graded": any(
+            not grade.is_neutral
+            for grade in [cut.settings.grade, *(clip.grade for clip in cut.clips)]
+        ),
         "clips": [
             clip.model_dump(by_alias=True) | {"start": at, "length": clip.length}
             for clip, at in reel_starts(cut.clips)
@@ -357,6 +393,31 @@ class InFolder(State):
         if folder.root != self.folder:
             raise UserError("Another folder was opened. Fix: reload the page.")
         return folder
+
+
+class Choose(InFolder):
+    id: int
+
+
+def _choose_pitch(asked: Choose) -> dict[str, Any]:
+    folder = asked.open()
+    with recorded(logged(["pitch", "choose", str(asked.id)])):
+        choose_pitch(folder, asked.id)
+    return {}
+
+
+class SendBack(InFolder):
+    id: int
+    why: str
+
+
+def _send_back(asked: SendBack) -> dict[str, Any]:
+    folder = asked.open()
+    why = asked.why.strip() or None
+    words = ["pitch", "back", str(asked.id), *(["--why", why] if why else [])]
+    with recorded(logged(words)):
+        send_back(folder, asked.id, why)
+    return {}
 
 
 class Answer(InFolder):
@@ -457,8 +518,6 @@ def _details(request: Request) -> Response:
                     "warnings": part(lambda: _warnings(folder)),
                 }
             ),
-            "formats": part(lambda: list(presets(folder).formats)),
-            "vibes": list(vibes()),
             "storage": part(lambda: storage(folder)),
         }
     )
@@ -502,54 +561,6 @@ def _warnings(folder: Folder) -> list[str]:
     analysed = (project_folder(folder) / "shots.json").exists()
     tones = load_shots(folder).tones if analysed else {}
     return colour.warnings(folder, proxies.clips(folder), tones)
-
-
-class FolderChanges(InFolder):
-    changes: list[str]
-
-
-def _set_folder(asked: FolderChanges) -> dict[str, Any]:
-    folder = asked.open()
-    with recorded(shlex.join(["set-folder", *asked.changes])):
-        change_folder(folder, parse_changes(asked.changes))
-    return {}
-
-
-class Changes(InFolder):
-    changes: list[str]
-
-
-def _set_project(asked: Changes) -> dict[str, Any]:
-    folder = asked.open()
-    changes = shlex.join(asked.changes)
-    with recorded(f"set {changes}"):
-        wanted = parse_changes(asked.changes)
-        pipeline.set_settings(folder, wanted, f"set {changes}")
-    return {}
-
-
-class Vibe(InFolder):
-    name: str
-
-
-def _save_vibe(asked: Vibe) -> dict[str, Any]:
-    folder = asked.open()
-    with recorded(shlex.join(["save-vibe", asked.name])):
-        save_vibe(asked.name, project_settings(folder).model_dump())
-    return {}
-
-
-class Restore(InFolder):
-    alternative: str
-    revision: int
-
-
-def _restore(asked: Restore) -> dict[str, Any]:
-    folder = asked.open()
-    to = [str(asked.revision), "--alternative", asked.alternative]
-    with recorded(shlex.join(["edit", "restore", *to])):
-        edit.restore(folder, asked.revision, asked.alternative)
-    return {}
 
 
 class NewComment(InFolder):
@@ -619,6 +630,21 @@ def _still(request: Request) -> Response:
     except ValueError:
         raise HTTPException(404) from None
     return _send(folder, still(folder, _clip(folder, request), at))
+
+
+def _grade_sheet(request: Request) -> Response:
+    folder = active_folder()
+    cut = None
+    if wanted := request.query_params.get("draft"):
+        drafts = {v.name: v for v in rendered(folder, None).values() if not v.final}
+        if wanted not in drafts:
+            raise HTTPException(404)
+        made = drafts[wanted]
+        cut = load_revision(
+            folder,
+            Head.model_validate(made.model_dump(include={"alternative", "revision"})),
+        )
+    return _send(folder, grade_sheet(folder, cut))
 
 
 def _clip(folder: Folder, request: Request) -> File:
