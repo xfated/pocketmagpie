@@ -2,7 +2,6 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from pocketmagpie import colour as colours
 from pocketmagpie.effects.base import (
     Canvas,
     Colour,
@@ -10,9 +9,7 @@ from pocketmagpie.effects.base import (
     colour_channels,
     covered_frames,
     effect,
-    just_before_each_frame,
-    on_reel_time,
-    over_the_shot,
+    layer_over_shot,
     shown_frames,
 )
 from pocketmagpie.keys import UNIT, Key, Keyed, on_frames
@@ -26,10 +23,21 @@ LINE = Keyed(0, 0.5)
 Moving = float | list[Key]
 
 
-def _poses(on: Canvas, moving: dict[str, tuple[Moving, Keyed]]) -> list[Pose]:
+BOUNDS = {
+    "x": POSITION,
+    "y": POSITION,
+    "width": SIZE,
+    "height": SIZE,
+    "rotation": TURN,
+    "line": LINE,
+    "sweep": UNIT,
+    "opacity": UNIT,
+}
+
+
+def _poses(on: Canvas, moving: dict[str, Moving]) -> list[Pose]:
     at = {
-        name: on_frames(value, on.fps, bounds)
-        for name, (value, bounds) in moving.items()
+        name: on_frames(value, on.fps, BOUNDS[name]) for name, value in moving.items()
     }
     return [
         Pose(
@@ -147,27 +155,11 @@ def shape(
     if not shown:
         return "null"
     form = Form(shape, anchor, corner * on.height, fill, max(1.0, softness * on.height))
-    poses = _poses(
-        on,
-        {
-            "x": (x, POSITION),
-            "y": (y, POSITION),
-            "width": (width, SIZE),
-            "height": (height, SIZE),
-            "rotation": (rotation, TURN),
-            "line": (line, LINE),
-            "sweep": (sweep, UNIT),
-            "opacity": (opacity, UNIT),
-        },
+    moving = {"x": x, "y": y, "width": width, "height": height, "rotation": rotation}
+    moving |= {"line": line, "sweep": sweep, "opacity": opacity}
+    made = drawing.layer(
+        form, _poses(on, moving), (on.width, on.height), on.fps, on.cache
     )
-    made = drawing.layer(form, poses, (on.width, on.height), on.fps, on.cache)
-    covered = covered_frames(on)
-    start, stop = shown.start - covered.start, shown.stop - covered.start
     red, green, blue = colour_channels(colour)
-    source = (
-        f"{colours.movie_filter(made)},trim=start_frame={start}:end_frame={stop}"
-        f",format=gbrap,colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
-        f",{on_reel_time(on, shown)},{just_before_each_frame(on)}"
-    )
-    mix = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
-    return over_the_shot(source, "shape", mix)
+    alpha_from_mask = f",colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
+    return layer_over_shot(on, made, "shape", alpha_from_mask)

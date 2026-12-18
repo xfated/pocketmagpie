@@ -55,6 +55,14 @@ def test_a_line_leaves_the_middle_showing_the_video(first_frame):
     assert is_red(frame[MIDDLE, round(EDGE * 0.13)])
 
 
+def test_a_thin_ellipse_has_the_same_line_at_its_ends_and_its_sides(first_frame):
+    frame = first_frame(shape="ellipse", width=0.9, height=0.3, fill=False, line=0.08)
+    reds = (np.abs(frame - RED) <= 40).all(axis=2)
+    end = int(reds[MIDDLE, :MIDDLE].sum())
+    side = int(reds[:MIDDLE, MIDDLE].sum())
+    assert end == pytest.approx(side, abs=1)
+
+
 def test_a_turn_moves_the_corners_of_a_box(first_frame):
     reach = MIDDLE + round(EDGE * 0.3)
     assert is_grey(first_frame(width=0.5, height=0.5)[MIDDLE, reach])

@@ -114,9 +114,8 @@ def check_key_changes_the_picture_at_its_time(
     on = effect_canvas(cache)
     first, last = effects.covered_frames(on)[0], effects.covered_frames(on)[-1]
     for name, (low, high) in keyed_numbers(tool).items():
-        small, large = (
-            low + share * (high - low) for share in (SMALL_SHARE, LARGE_SHARE)
-        )
+        small = low + SMALL_SHARE * (high - low)
+        large = low + LARGE_SHARE * (high - low)
         keys = [
             {"at": first / FPS, "value": small},
             {"at": last / FPS, "value": large},

@@ -6,8 +6,8 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from pocketmagpie.state import UserError, config, fingerprint, refuse_links
-from pocketmagpie.tools import node_version, run_program, run_tool
+from pocketmagpie.state import UserError, config, refuse_links, short_fingerprint
+from pocketmagpie.tools import frame_rate, node_version, run_program, run_tool
 
 VERSION = "0.10.46"  # The one that was measured. Updates are reviewed first.
 NODE_FROM = (22, 19)
@@ -24,7 +24,6 @@ OFF = {
 }
 # Keeps the words from ending the script or starting an entity in the page.
 SCRIPT_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026"}
-NTSC_DENOMINATOR = 1001
 ANY_POINT_SIZE = 12
 
 
@@ -120,7 +119,7 @@ def layer(
     settings: dict[str, Any], size: tuple[int, int], fps: float, n: int, cache: Path
 ) -> Path:
     html = page(settings, *size, fps, n)
-    made = fingerprint([html, VERSION]).removeprefix("b2:")[:24]
+    made = short_fingerprint([html, VERSION], 24)
     output = cache / f"text-{made}.mov"
     if output.exists():
         return output
@@ -130,9 +129,7 @@ def layer(
     work.mkdir(parents=True)
     try:
         (work / "index.html").write_text(html)
-        _render(
-            work, Fraction(fps).limit_denominator(NTSC_DENOMINATOR), cache / "engine"
-        )
+        _render(work, frame_rate(fps), cache / "engine")
         _check(work / "layer.mov", n)
         (work / "layer.mov").replace(output)
     finally:

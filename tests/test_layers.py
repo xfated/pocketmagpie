@@ -115,7 +115,7 @@ def test_a_layer_is_drawn_by_the_launcher_once_and_checked(tmp_path, monkeypatch
 def test_what_a_stopped_run_left_behind_is_cleared_before_drawing(
     tmp_path, drawn, monkeypatch
 ):
-    monkeypatch.setattr(drawing, "fingerprint", lambda value: "b2:" + "f" * 32)
+    monkeypatch.setattr(drawing, "short_fingerprint", lambda value, length: "f" * length)
     left = tmp_path / f"work-{'f' * 24}"
     left.mkdir()
     (left / "old.txt").write_text("left by a run that was stopped")

@@ -1,6 +1,5 @@
 import math
 from collections.abc import Iterator
-from fractions import Fraction
 from pathlib import Path
 from typing import Literal, NamedTuple
 
@@ -10,7 +9,6 @@ from pocketmagpie.state import refuse_links, short_fingerprint
 from pocketmagpie.tools import encode_gray_frames
 
 VERSION = 1
-NTSC_DENOMINATOR = 1001
 Anchor = Literal["middle", "left", "right", "top", "bottom"]
 ANCHOR_SIDES: dict[Anchor, tuple[int, int]] = {
     "middle": (0, 0),
@@ -26,7 +24,7 @@ class Form(NamedTuple):
     anchor: Anchor
     corner: float
     fill: bool
-    edge: float
+    soft_edge: float
 
 
 class Pose(NamedTuple):
@@ -52,7 +50,10 @@ def _centre(form: Form, pose: Pose) -> tuple[float, float]:
 
 def _ellipse_distance(u: np.ndarray, v: np.ndarray, pose: Pose) -> np.ndarray:
     across, down = pose.half_width, pose.half_height
-    return (np.hypot(u / across, v / down) - 1) * min(across, down)
+    reach = np.hypot(u / across, v / down)
+    slope = np.maximum(np.hypot(u / across**2, v / down**2), 1e-9)
+    distance: np.ndarray = reach * (reach - 1) / slope
+    return distance
 
 
 def _box_distance(
@@ -70,30 +71,33 @@ def _visible(form: Form, pose: Pose) -> bool:
     return min(sizes) > 0 and (form.fill or pose.line > 0)
 
 
-def _reach(form: Form, pose: Pose, size: tuple[int, int]) -> tuple[slice, slice]:
-    centre_x, centre_y = _centre(form, pose)
-    far = math.hypot(pose.half_width, pose.half_height) + form.edge
-    width, height = size
-    columns = slice(
-        max(0, math.floor(centre_x - far)), min(width, math.ceil(centre_x + far))
+def _reach(
+    centre: tuple[float, float], far: float, size: tuple[int, int]
+) -> tuple[slice, slice]:
+    (centre_x, centre_y), (width, height) = centre, size
+    left, right = (
+        max(0, math.floor(centre_x - far)),
+        min(width, math.ceil(centre_x + far)),
     )
-    rows = slice(
-        max(0, math.floor(centre_y - far)), min(height, math.ceil(centre_y + far))
+    top, bottom = (
+        max(0, math.floor(centre_y - far)),
+        min(height, math.ceil(centre_y + far)),
     )
-    return rows, columns
+    return slice(top, max(top, bottom)), slice(left, max(left, right))
 
 
 def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
     width, height = size
     drawn = np.zeros((height, width), np.uint8)
-    rows, columns = _reach(form, pose, size)
+    centre_x, centre_y = _centre(form, pose)
+    far = math.hypot(pose.half_width, pose.half_height) + form.soft_edge
+    rows, columns = _reach((centre_x, centre_y), far, size)
     if (
         not _visible(form, pose)
-        or rows.start >= rows.stop
-        or columns.start >= columns.stop
+        or rows.start == rows.stop
+        or columns.start == columns.stop
     ):
         return drawn
-    centre_x, centre_y = _centre(form, pose)
     ys, xs = np.mgrid[rows, columns].astype(np.float32) + 0.5
     dx, dy = xs - centre_x, ys - centre_y
     turn = math.radians(pose.degrees)
@@ -105,7 +109,7 @@ def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
         distance = _box_distance(u, v, pose, form.corner)
     if not form.fill:
         distance = np.abs(distance + pose.line / 2) - pose.line / 2
-    shown = np.clip(0.5 - distance / form.edge, 0, 1) * pose.opacity
+    shown = np.clip(0.5 - distance / form.soft_edge, 0, 1) * pose.opacity
     if pose.sweep < 1:
         clockwise_from_top = np.mod(np.arctan2(u, -v), 2 * math.pi)
         shown *= clockwise_from_top < pose.sweep * 2 * math.pi
@@ -130,6 +134,5 @@ def layer(
         return output
     refuse_links(output)
     cache.mkdir(parents=True, exist_ok=True)
-    rate = Fraction(fps).limit_denominator(NTSC_DENOMINATOR)
-    encode_gray_frames(_frames(form, poses, size), size, rate, output)
+    encode_gray_frames(_frames(form, poses, size), size, fps, output)
     return output
