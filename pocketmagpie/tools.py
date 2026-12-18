@@ -155,8 +155,19 @@ def open_in_chrome(url: str) -> None:
 
 
 class Detached:
-    def __init__(self, command: list[str]) -> None:
-        self._process = subprocess.Popen(command, start_new_session=True)
+    def __init__(self, command: list[str], quiet: bool = False) -> None:
+        if quiet:
+            self._process = subprocess.Popen(
+                command,
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        else:
+            self._process = subprocess.Popen(command, start_new_session=True)
+
+    def running(self) -> bool:
+        return self._process.poll() is None
 
     def stop(self) -> None:
         self._process.terminate()
@@ -307,10 +318,11 @@ def remote_addresses(listed: str) -> list[str]:
     return sorted(found)
 
 
-def run_streaming(
-    command: list[str], env: dict[str, str], on_line: Callable[[str], None]
-) -> int:
-    with subprocess.Popen(
+Streaming = subprocess.Popen[str]
+
+
+def start_streaming(command: list[str], env: dict[str, str]) -> Streaming:
+    return subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
@@ -318,11 +330,29 @@ def run_streaming(
         env=env,
         text=True,
         errors="replace",
-    ) as process:
+    )
+
+
+def stream_lines(process: Streaming, on_line: Callable[[str], None]) -> int:
+    with process:
         assert process.stdout
         for line in process.stdout:
             on_line(line.rstrip("\n"))
     return process.returncode
+
+
+STOP_SECONDS = 5
+
+
+def stop_process(process: Streaming) -> None:
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=STOP_SECONDS)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
 
 
 def run_tmux(*args: str) -> str:

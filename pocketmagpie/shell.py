@@ -1,10 +1,13 @@
+import asyncio
 import os
 import shlex
 import shutil
+import signal
 import sys
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, NamedTuple
 
 import typer.main
 from rich.text import Text
@@ -12,6 +15,7 @@ from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.events import Key
+from textual.message import Message
 from textual.widgets import Input, RichLog, Static
 from textual.worker import get_current_worker
 
@@ -19,47 +23,41 @@ from pocketmagpie import chat, cli, pipeline, tools
 from pocketmagpie.assemble import last_revision
 from pocketmagpie.notes import brief
 from pocketmagpie.state import (
+    TERMINAL_ACTOR,
     Activity,
     Brief,
+    Folder,
     UserError,
     active_folder,
     activities,
     one_line,
     printable,
-    refuse_claude,
     tilde,
 )
 
 Mode = Literal["manual", "watch"]
 
-NOT_FROM_SHELL = {
-    "chat": "That command talks to Claude. Use /ai.",
-    "app": "Use /app to start the app.",
-    "shell": "You are in the shell. Run pmag shell --watch in another terminal.",
-}
 BUILT_INS = {
     "ai": "Talk to Claude, with this view beside it.",
-    "chat": "Same as /ai.",
     "app": "Start the app in the background. It stops when you quit.",
     "help": "List the commands, or show the help of one: /help <command>.",
     "clear": "Clear the output.",
     "quit": "Close the shell.",
 }
+ALIASES = {"chat": "ai"}
+NOT_RUN_FROM_HERE = {"chat", "app", "shell"}
+SHELL_NOTE = "You are in the shell. Run pmag shell --watch in another terminal."
 USE_A_COMMAND = "Use a /command, or /ai to talk to Claude."
 WATCHING_NOTE = "Claude is working. This panel is read only. Ctrl+Q closes it."
+NO_FOLDER = "No folder is open. Fix: /open <path>"
+NO_TMUX_NOTE = "To watch what Claude does, run pmag shell --watch in a second terminal."
 PANEL_ACTIVITY_LINES = 5
 MAX_SUGGESTIONS = 8
-RUN_ENV = {"PMAG_ACTOR": "you-terminal", "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
+RUN_ENV = {"PMAG_ACTOR": TERMINAL_ACTOR, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
 SESSION_PREFIX = "pocketmagpie"
 
 
-def refuse_claude_session() -> None:
-    refuse_claude(
-        "Claude can't open the shell. Fix: ask the user to run pmag in their own terminal."
-    )
-
-
-def command_helps() -> dict[str, str]:
+def _command_helps() -> dict[str, str]:
     found: dict[str, str] = {}
     tree = typer.main.get_command(cli.app)
     for name, command in tree.commands.items():  # type: ignore[attr-defined]
@@ -69,77 +67,67 @@ def command_helps() -> dict[str, str]:
     return found
 
 
-def pmag_command(args: list[str]) -> list[str]:
+def _pmag_command(args: list[str]) -> list[str]:
     return [sys.executable, "-m", "pocketmagpie", *args]
 
 
 @dataclass(frozen=True)
 class Route:
-    kind: Literal["say", "builtin", "run"]
-    words: list[str]
+    words: list[str] = field(default_factory=list)
     message: str = ""
 
 
 def route(line: str, commands: dict[str, str]) -> Route:
     if not line.startswith("/"):
-        return Route("say", [], USE_A_COMMAND)
+        return Route(message=USE_A_COMMAND)
     try:
         words = shlex.split(line[1:])
     except ValueError:
-        return Route("say", [], "The quotes don't match. Fix: close the quote.")
+        return Route(message="The quotes don't match. Fix: close the quote.")
     if not words:
-        return Route("say", [], "Type a command after the /. Fix: /help")
-    name = words[0]
+        return Route(message="Type a command after the /. Fix: /help")
+    name = ALIASES.get(words[0], words[0])
     if name in BUILT_INS:
-        return Route("builtin", words)
-    if name in NOT_FROM_SHELL:
-        return Route("say", [], NOT_FROM_SHELL[name])
+        return Route([name, *words[1:]])
+    if name == "shell":
+        return Route(message=SHELL_NOTE)
     if name not in commands:
-        return Route("say", [], f"/{name} is not a command. Fix: /help")
-    return Route("run", words)
+        return Route(message=f"/{name} is not a command. Fix: /help")
+    return Route(words)
 
 
-def _listed(commands: dict[str, str]) -> dict[str, str]:
-    runnable = {n: t for n, t in commands.items() if n not in NOT_FROM_SHELL}
-    return BUILT_INS | runnable
-
-
-def help_lines(commands: dict[str, str]) -> list[str]:
-    return [f"/{name}  {text}" for name, text in sorted(_listed(commands).items())]
+def _help_lines(commands: dict[str, str]) -> list[str]:
+    runnable = {n: t for n, t in commands.items() if n not in NOT_RUN_FROM_HERE}
+    return [f"/{name}  {text}" for name, text in sorted((BUILT_INS | runnable).items())]
 
 
 def suggestions(typed: str, commands: dict[str, str]) -> list[str]:
     if not typed.startswith("/") or " " in typed:
         return []
-    return [line for line in help_lines(commands) if line.startswith(typed)][
+    return [line for line in _help_lines(commands) if line.startswith(typed)][
         :MAX_SUGGESTIONS
     ]
 
 
-def who(name: str) -> str:
-    return "Claude" if name == "claude" else "you"
-
-
-def activity_line(activity: Activity) -> str:
+def _activity_line(activity: Activity) -> str:
+    who = "Claude" if activity.actor == "claude" else "you"
     return (
-        f"{activity.at.astimezone():%H:%M:%S} {who(activity.actor)}: "
+        f"{activity.at.astimezone():%H:%M:%S} {who}: "
         f"{activity.command} ({activity.result})"
     )
 
 
-def new_activity(seen: int | None) -> tuple[int, list[str]]:
+def _new_activity(seen: int | None) -> tuple[int | None, list[Activity]]:
     try:
         found = activities(active_folder())
     except Exception:  # noqa: BLE001
-        return seen or 0, []
+        return seen, []
     if seen is None or seen > len(found):
         return len(found), []
-    return len(found), [activity_line(each) for each in found[seen:]]
+    return len(found), found[seen:]
 
 
-def brief_line(found: Brief) -> str:
-    if found == Brief():
-        return "Brief: none yet. Fix: ask Claude, or pmag brief set --help"
+def _brief_line(found: Brief) -> str:
     parts = [
         f"{name}: {value}"
         for name, value in (
@@ -150,51 +138,88 @@ def brief_line(found: Brief) -> str:
         )
         if value
     ]
-    return "Brief: " + ("; ".join(parts) or "set")
+    if not parts:
+        return "Brief: none yet. Fix: ask Claude, or pmag brief set --help"
+    return "Brief: " + "; ".join(parts)
+
+
+def _waiting_lines(found: pipeline.Status) -> list[str]:
+    return [
+        f"Waiting for you: {each.actor} wants to {each.command}. Run: /approve {each.id}"
+        for each in found.approvals
+        if each.state == "pending"
+    ]
+
+
+def _app_line(port: int) -> str:
+    if chat.port_in_use(port):
+        return f"App: running at http://127.0.0.1:{port}"
+    return "App: not running. Fix: /app"
+
+
+def _status_lines(folder: Folder, port: int) -> list[str]:
+    found = pipeline.status(folder)
+    cut = last_revision(folder)
+    return [
+        tilde(folder.root),
+        "  ".join(
+            f"{name}: {step.status}"
+            for name, step in (found.steps | found.project).items()
+        ),
+        f"Next: {found.next}" if found.next else "Everything is up to date.",
+        _brief_line(brief(folder)),
+        f"Revision: {cut.revision}{cut.alternative}" if cut else "Revision: no cut yet",
+        *_waiting_lines(found),
+        _app_line(port),
+        *map(_activity_line, activities(folder)[-PANEL_ACTIVITY_LINES:]),
+    ]
 
 
 def panel_lines(port: int) -> list[str]:
+    folder = None
     try:
         folder = active_folder()
-    except UserError:
-        return ["No folder is open. Fix: /open <path>"]
+        return _status_lines(folder, port)
     except Exception as error:  # noqa: BLE001
-        return [one_line(error)]
-    try:
-        found = pipeline.status(folder)
-        everything = found.steps | found.project
-        cut = last_revision(folder)
-        waiting = [each for each in found.approvals if each.state == "pending"]
-        recent = activities(folder)[-PANEL_ACTIVITY_LINES:]
-        running = chat.port_in_use(port)
-        lines = [
-            tilde(folder.root),
-            "  ".join(f"{name}: {step.status}" for name, step in everything.items()),
-            f"Next: {found.next}" if found.next else "Everything is up to date.",
-            brief_line(brief(folder)),
-            f"Revision: {cut.revision}{cut.alternative}"
-            if cut
-            else "Revision: no cut yet",
-        ]
-    except Exception as error:  # noqa: BLE001
-        return [tilde(folder.root), one_line(error)]
-    lines += [
-        f"Waiting for you: {each.actor} wants to {each.command}. Run: /approve {each.id}"
-        for each in waiting
-    ]
-    lines.append(
-        f"App: running at http://127.0.0.1:{port}"
-        if running
-        else "App: not running. Fix: /app"
-    )
-    return lines + [activity_line(each) for each in recent]
+        if folder is None and isinstance(error, UserError):
+            return [NO_FOLDER]
+        return [*([tilde(folder.root)] if folder else []), one_line(error)]
 
 
-def pane_exists(pane: str) -> bool:
+def _pane_finished(pane: str) -> bool:
     try:
-        return pane in tools.run_tmux("list-panes", "-a", "-F", "#{pane_id}").split()
+        listed = tools.run_tmux("list-panes", "-a", "-F", "#{pane_id} #{pane_dead}")
     except UserError:
         return False
+    return (pane, "0") not in (tuple(line.split()) for line in listed.splitlines())
+
+
+def _text(lines: Iterable[str]) -> Text:
+    return Text("\n".join(printable(line) for line in lines))
+
+
+class Refreshed(Message):
+    def __init__(
+        self,
+        lines: list[str],
+        seen: int | None,
+        fresh: list[Activity],
+        finished: bool,
+    ) -> None:
+        super().__init__()
+        self.lines, self.seen, self.fresh, self.finished = lines, seen, fresh, finished
+
+
+class CommandLine(Message):
+    def __init__(self, line: str) -> None:
+        super().__init__()
+        self.line = line
+
+
+class CommandDone(Message):
+    def __init__(self, code: int) -> None:
+        super().__init__()
+        self.code = code
 
 
 class ShellApp(App[str | None]):
@@ -217,11 +242,11 @@ class ShellApp(App[str | None]):
         self.port = port
         self.mode = mode
         self.follow = follow
-        self.commands = command_helps()
+        self.commands = _command_helps()
         self.history: list[str] = []
         self.place = 0
         self.seen: int | None = None
-        self.running = False
+        self.process: tools.Streaming | None = None
         self.background: tools.Detached | None = None
 
     def compose(self) -> ComposeResult:
@@ -232,7 +257,10 @@ class ShellApp(App[str | None]):
         yield Static(WATCHING_NOTE, id="watching")
 
     def on_mount(self) -> None:
-        self.seen, _ = new_activity(None)
+        self.seen, _ = _new_activity(None)
+        loop = asyncio.get_running_loop()
+        for number in (signal.SIGHUP, signal.SIGTERM):
+            loop.add_signal_handler(number, self.exit, None)
         self.show_mode()
         self.set_interval(1, self.refresh_view)
         self.refresh_view()
@@ -240,6 +268,15 @@ class ShellApp(App[str | None]):
     def on_unmount(self) -> None:
         if self.background:
             self.background.stop()
+        if self.process:
+            tools.stop_process(self.process)
+
+    def post_from_thread(self, message: Message) -> None:
+        try:
+            self.post_message(message)
+        except RuntimeError:
+            # A thread can still be reading after the loop has closed.
+            pass
 
     def show_mode(self) -> None:
         reading = self.mode == "watch"
@@ -251,20 +288,19 @@ class ShellApp(App[str | None]):
     @work(thread=True, exclusive=True, group="refresh")
     def refresh_view(self) -> None:
         lines = panel_lines(self.port)
-        seen, fresh = new_activity(self.seen)
-        finished = bool(self.follow) and not pane_exists(str(self.follow))
+        seen, fresh = _new_activity(self.seen)
+        finished = bool(self.follow) and _pane_finished(str(self.follow))
         if not get_current_worker().is_cancelled:
-            self.call_from_thread(self.show, lines, seen, fresh, finished)
+            self.post_from_thread(Refreshed(lines, seen, fresh, finished))
 
-    def show(
-        self, lines: list[str], seen: int, fresh: list[str], finished: bool
-    ) -> None:
-        self.query_one("#panel", Static).update(Text("\n".join(lines)))
-        self.seen = seen
-        if self.mode == "watch":
-            for line in fresh:
-                self.write(line)
-        if finished and self.mode == "watch":
+    def on_refreshed(self, message: Refreshed) -> None:
+        self.query_one("#panel", Static).update(_text(message.lines))
+        self.seen = message.seen
+        if self.mode != "watch":
+            return
+        for each in message.fresh:
+            self.write(_activity_line(each))
+        if message.finished:
             self.follow, self.mode = None, "manual"
             self.show_mode()
             self.write("Claude has finished. You can type commands again.")
@@ -274,7 +310,7 @@ class ShellApp(App[str | None]):
 
     def on_input_changed(self, event: Input.Changed) -> None:
         shown = suggestions(event.value, self.commands)
-        self.query_one("#hints", Static).update(Text("\n".join(shown)))
+        self.query_one("#hints", Static).update(_text(shown))
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         line = event.value.strip()
@@ -284,19 +320,19 @@ class ShellApp(App[str | None]):
         self.history.append(line)
         self.place = len(self.history)
         self.write(f"> {line}")
-        self.act(route(line, self.commands))
-
-    def act(self, found: Route) -> None:
-        if found.kind == "say":
+        found = route(line, self.commands)
+        if found.message:
             self.write(found.message)
-        elif found.kind == "run":
-            self.run_command(found.words)
-        else:
+        elif found.words[0] in BUILT_INS:
             self.builtin(found.words)
+        else:
+            self.run_command(found.words)
 
     def builtin(self, words: list[str]) -> None:
         name, rest = words[0], words[1:]
-        if name in ("ai", "chat"):
+        if name in ("ai", "quit") and self.process:
+            self.write(f"Wait for the running command to finish before /{name}.")
+        elif name == "ai":
             self.exit("ai")
         elif name == "quit":
             self.exit(None)
@@ -309,43 +345,41 @@ class ShellApp(App[str | None]):
         elif rest:
             self.write(f"/{rest[0]} is not a command. Fix: /help")
         else:
-            for line in help_lines(self.commands):
+            for line in _help_lines(self.commands):
                 self.write(line)
 
     def start_app(self) -> None:
-        address = f"http://127.0.0.1:{self.port}"
-        if self.background or chat.port_in_use(self.port):
-            self.write(f"The app may already be running at {address}.")
+        if self.background and not self.background.running():
+            self.background = None
+        if self.background:
+            self.write(f"The app is already running at http://127.0.0.1:{self.port}.")
             return
-        self.background = tools.Detached(
-            pmag_command(["app", "--port", str(self.port)])
-        )
-        self.write(f"Starting the app at {address}.")
+        self.background = chat.start_app(self.port, self.write, quiet=True)
+        if self.background:
+            self.write(f"Starting the app at http://127.0.0.1:{self.port}.")
 
     def run_command(self, args: list[str]) -> None:
-        if self.running:
+        if self.process:
             self.write("Wait: the last command is still running.")
             return
-        self.running = True
-        self.stream(args)
+        env = dict(os.environ) | RUN_ENV
+        self.process = tools.start_streaming(_pmag_command(args), env)
+        self.stream(self.process)
 
     @work(thread=True, group="command")
-    def stream(self, args: list[str]) -> None:
-        env = dict(os.environ) | RUN_ENV
-        code = 1
-        try:
-            code = tools.run_streaming(
-                pmag_command(args),
-                env,
-                lambda line: self.call_from_thread(self.write, line),
-            )
-        finally:
-            self.call_from_thread(self.finish, code)
+    def stream(self, process: tools.Streaming) -> None:
+        code = tools.stream_lines(
+            process, lambda line: self.post_from_thread(CommandLine(line))
+        )
+        self.post_from_thread(CommandDone(code))
 
-    def finish(self, code: int) -> None:
-        self.running = False
-        if code:
-            self.write(f"It stopped with code {code}.")
+    def on_command_line(self, message: CommandLine) -> None:
+        self.write(message.line)
+
+    def on_command_done(self, message: CommandDone) -> None:
+        self.process = None
+        if message.code:
+            self.write(f"It stopped with code {message.code}.")
 
     def action_history(self, step: int) -> None:
         if self.mode != "manual" or not self.history:
@@ -367,90 +401,56 @@ class ShellApp(App[str | None]):
             self.exit(None)
 
 
-def has_tmux() -> bool:
-    return shutil.which("tmux") is not None
+class AiPlan(NamedTuple):
+    where: Literal["here", "split", "session"]
+    tmux: list[str]
 
 
-def inside_tmux() -> bool:
-    return bool(os.environ.get("TMUX"))
-
-
-def claude_pane_command(port: int) -> list[str]:
-    return pmag_command(["chat", "--here", "--port", str(port)])
-
-
-def split_command(port: int, folder: Path, pane: str) -> list[str]:
-    return [
-        "tmux", "split-window", "-h", "-b", "-d", "-P", "-F", "#{pane_id}",
-        "-t", pane, "-c", str(folder), *claude_pane_command(port),
-    ]  # fmt: skip
-
-
-def session_command(port: int) -> list[str]:
+def _plan_ai(port: int, here: bool) -> AiPlan:
+    pane = os.environ.get("TMUX_PANE")
+    if here or not shutil.which("tmux") or (os.environ.get("TMUX") and not pane):
+        return AiPlan("here", [])
+    if os.environ.get("TMUX"):
+        split = [
+            "split-window", "-h", "-b", "-d", "-P", "-F", "#{pane_id}",
+            "-t", str(pane), "-c", str(Path.cwd()),
+            *_pmag_command(["chat", "--here", "--port", str(port)]),
+        ]  # fmt: skip
+        return AiPlan("split", split)
     name = f"{SESSION_PREFIX}-{os.getpid()}"
-    return [
-        "tmux",
-        "new-session",
-        "-s",
-        name,
-        *pmag_command(["chat", "--port", str(port)]),
-    ]
+    session = ["new-session", "-s", name, *_pmag_command(["chat", "--port", str(port)])]
+    return AiPlan("session", session)
 
 
-def watch_hint() -> str:
-    return (
-        "To watch what Claude does, run pmag shell --watch in a second terminal. "
-        "just setup installs tmux, which does this for you."
-    )
-
-
-def ai_plan(port: int, ai: bool, watch: bool) -> dict[str, object]:
-    plan: dict[str, object] = {
+def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
+    plan = _plan_ai(port, False) if ai else None
+    return {
         "mode": "ai" if ai else "watch" if watch else "manual",
-        "tmux": None,
-        "claude": None,
+        "tmux": ["tmux", *plan.tmux] if plan and plan.tmux else None,
+        "claude": chat.COMMAND if plan and plan.where == "here" else None,
     }
-    if not ai:
-        return plan
-    if not has_tmux():
-        plan["claude"] = chat.COMMAND
-    elif inside_tmux():
-        pane = os.environ.get("TMUX_PANE", "")
-        plan["tmux"] = split_command(port, Path.cwd(), pane)
-    else:
-        plan["tmux"] = session_command(port)
-    return plan
 
 
-def split_off_claude(port: int) -> str:
-    command = split_command(port, Path.cwd(), os.environ.get("TMUX_PANE", ""))
-    return tools.run_tmux(*command[1:])
+def _launch_claude(port: int, here: bool) -> tuple[str | None, int]:
+    chat.install_kit()
+    plan = _plan_ai(port, here)
+    if plan.where == "split":
+        return tools.run_tmux(*plan.tmux), 0
+    if plan.where == "session":
+        code = tools.run_attached(["tmux", *plan.tmux], Path.cwd(), dict(os.environ))
+        return None, code
+    if not here:
+        print(NO_TMUX_NOTE, flush=True)
+    return None, chat.start(port)
 
 
 def start_ai(port: int, here: bool = False) -> int:
-    if here:
-        return chat.start(port)
-    if not has_tmux():
-        print(watch_hint(), flush=True)
-        return chat.start(port)
-    if inside_tmux():
-        return open_shell(port, "watch", split_off_claude(port))
-    return tools.run_attached(session_command(port), Path.cwd(), dict(os.environ))
+    pane, code = _launch_claude(port, here)
+    return open_shell(port, "watch", pane) if pane else code
 
 
 def open_shell(port: int, mode: Mode = "manual", follow: str | None = None) -> int:
     while ShellApp(port, mode, follow).run() == "ai":
-        chat.install_kit()
-        if has_tmux() and inside_tmux():
-            mode, follow = "watch", split_off_claude(port)
-        else:
-            start_ai(port)
-            mode, follow = "manual", None
+        pane, _ = _launch_claude(port, False)
+        mode, follow = ("watch", pane) if pane else ("manual", None)
     return 0
-
-
-def run_shell(port: int, ai: bool, watch: bool) -> int:
-    if ai:
-        chat.install_kit()
-        return start_ai(port)
-    return open_shell(port, "watch" if watch else "manual")

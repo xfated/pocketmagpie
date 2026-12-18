@@ -6,7 +6,6 @@ import secrets
 import shlex
 import sys
 from collections.abc import Callable
-from contextlib import nullcontext
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
@@ -226,27 +225,27 @@ class Commands(TyperGroup):
 
     def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
         ctx.obj = list(args)
-        self.no_args_is_help = not _at_a_terminal()
         return super().parse_args(ctx, args)
 
     def invoke(self, ctx: Any) -> Any:
         if "--help" in takewhile(lambda arg: arg != "--", ctx.obj):
             return super().invoke(ctx)
         try:
-            with (
-                recorded(_logged(ctx.obj, ctx.command.list_commands(ctx)))
-                if ctx.obj
-                else nullcontext()
-            ):
-                try:
-                    return super().invoke(ctx)
-                except typer.TyperException as error:
-                    if not _redacts(ctx.obj, ctx.command.list_commands(ctx)):
-                        raise
-                    raise UserError(_usage(ctx.obj)) from error
+            return self._invoke_recorded(ctx)
         except (UserError, OSError) as error:
             say(error, err=True)
             raise typer.Exit(getattr(error, "code", 1)) from None
+
+    def _invoke_recorded(self, ctx: Any) -> Any:
+        if ctx.obj[:1] in ([], ["shell"]):
+            return super().invoke(ctx)
+        with recorded(_logged(ctx.obj, ctx.command.list_commands(ctx))):
+            try:
+                return super().invoke(ctx)
+            except typer.TyperException as error:
+                if not _redacts(ctx.obj, ctx.command.list_commands(ctx)):
+                    raise
+                raise UserError(_usage(ctx.obj)) from error
 
 
 class ListByDefault(TyperGroup):
@@ -258,7 +257,6 @@ class ListByDefault(TyperGroup):
 
 app = typer.Typer(
     cls=Commands,
-    no_args_is_help=True,
     invoke_without_command=True,
     add_completion=False,
 )
@@ -310,17 +308,17 @@ def _print_version(show: bool) -> None:
 
 
 def _at_a_terminal() -> bool:
-    return sys.stdin.isatty() and sys.stdout.isatty()
+    return bool(sys.stdin and sys.stdout and sys.stdin.isatty() and sys.stdout.isatty())
 
 
 def _open_the_shell(ctx: typer.Context) -> None:
     if not _at_a_terminal():
-        typer.echo(ctx.get_help())
+        typer.echo(ctx.get_help(), nl=False)
         raise typer.Exit(2)
+    chat.refuse_claude_session("open the shell", "pmag")
     # Imported here because Textual would slow down every other command.
     from pocketmagpie import shell
 
-    shell.refuse_claude_session()
     raise typer.Exit(shell.open_shell(DEFAULT_PORT))
 
 
@@ -1276,19 +1274,18 @@ def chat_(
     as_json: Json = False,
 ) -> None:
     """Start the app and Claude Code in the editor kit, to edit with Claude. Only a person can do this."""
-    chat.refuse_claude_session()
+    chat.refuse_claude_session("start another editor session", "pmag chat")
+    if not (dry_run or as_json):
+        # Imported here because Textual would slow down every other command.
+        from pocketmagpie import shell
+
+        raise typer.Exit(shell.start_ai(port, here))
     updated = chat.install_kit(dry_run=dry_run)
     kit = tilde(chat.installed_kit())
     if as_json:
         _print_json({"kit": kit, "updated": updated, "command": chat.COMMAND})
         return
-    if dry_run:
-        say(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
-        return
-    # Imported here because Textual would slow down every other command.
-    from pocketmagpie import shell
-
-    raise typer.Exit(shell.start_ai(port, here))
+    say(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
 
 
 @app.command("shell")
@@ -1303,14 +1300,16 @@ def shell_(
     as_json: Json = False,
 ) -> None:
     """Open the shell: the state of the folder and a line for commands. Only a person can do this."""
+    chat.refuse_claude_session("open the shell", "pmag")
     # Imported here because Textual would slow down every other command.
     from pocketmagpie import shell
 
-    shell.refuse_claude_session()
     if as_json:
-        _print_json(shell.ai_plan(port, ai, watch))
+        _print_json(shell.describe(port, ai, watch))
         return
-    raise typer.Exit(shell.run_shell(port, ai, watch))
+    if ai:
+        raise typer.Exit(shell.start_ai(port))
+    raise typer.Exit(shell.open_shell(port, "watch" if watch else "manual"))
 
 
 @app.command("app")

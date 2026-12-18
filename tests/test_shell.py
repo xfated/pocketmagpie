@@ -1,14 +1,17 @@
 import asyncio
 import json
+import os
+import signal
 import sys
+from typing import ClassVar
 
 import pytest
 from textual.widgets import Input, RichLog, Static
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, shell
+from pocketmagpie import chat, cli, shell, tools
 from pocketmagpie.cli import app
-from pocketmagpie.state import open_folder, recorded
+from pocketmagpie.state import UserError, open_folder, recorded
 
 PORT = 4747
 ECHO = [
@@ -17,6 +20,8 @@ ECHO = [
     "import os, sys; print(sys.argv[1:], os.environ['PMAG_ACTOR'], repr(sys.stdin.read()));"
     + "print('to stderr', file=sys.stderr)",
 ]
+SLEEP = [sys.executable, "-c", "import time; time.sleep(60)"]
+ESCAPE = "\x1b]52;c;AAAA\x07"
 
 
 @pytest.fixture
@@ -42,12 +47,20 @@ async def until(pilot, condition):
     raise AssertionError("it did not happen")
 
 
-def drive(shown, script):
+def drive(script, *args):
+    shown = shell.ShellApp(*args)
+
     async def run():
         async with shown.run_test(size=(100, 40)) as pilot:
-            await script(pilot)
+            await script(pilot, shown)
 
     asyncio.run(run())
+    return shown
+
+
+async def submit(pilot, shown, line):
+    shown.query_one(Input).value = line
+    await pilot.press("enter")
 
 
 def test_the_panel_says_no_folder_is_open_and_the_fix():
@@ -64,14 +77,6 @@ def test_the_panel_shows_the_folder_next_step_brief_and_app(trip):
     assert "App: not running" in text
 
 
-def test_the_panel_shows_one_error_line_when_state_is_broken(trip, monkeypatch):
-    def broken(folder):
-        raise ValueError("bad state")
-
-    monkeypatch.setattr(shell.pipeline, "status", broken)
-    assert shell.panel_lines(PORT)[1] == "ValueError: bad state"
-
-
 def test_the_panel_names_who_ran_each_command(trip, monkeypatch):
     with recorded("scan"):
         pass
@@ -83,231 +88,359 @@ def test_the_panel_names_who_ran_each_command(trip, monkeypatch):
     assert any(" Claude: status (ok)" in line for line in lines)
 
 
+def test_the_panel_shows_control_codes_from_a_folder_name_as_text(tmp_path):
+    root = tmp_path / f"Trip{ESCAPE}"
+    root.mkdir()
+    open_folder(root)
+
+    async def script(pilot, shown):
+        await until(pilot, lambda: "Trip" in panel_text(shown))
+        assert "\x1b" not in panel_text(shown)
+        assert "\\x1b]52" in panel_text(shown)
+
+    drive(script, PORT)
+
+
+def test_the_panel_shows_control_codes_from_a_command_as_text(trip):
+    with recorded(f"scan {ESCAPE}"):
+        pass
+
+    async def script(pilot, shown):
+        await until(pilot, lambda: "you: scan" in panel_text(shown))
+        assert "\x1b" not in panel_text(shown)
+        assert "\\x1b]52" in panel_text(shown)
+
+    drive(script, PORT)
+
+
 @pytest.mark.parametrize(
-    ("line", "kind", "says"),
+    ("line", "words", "says"),
     [
-        ("hello", "say", "Use a /command, or /ai"),
-        ("/", "say", "Type a command"),
-        ("/scan", "run", ""),
-        ("/set --fps 30", "run", ""),
-        ("/nothing", "say", "not a command"),
-        ("/app", "builtin", ""),
-        ("/chat", "builtin", ""),
-        ("/shell", "say", "pmag shell --watch"),
-        ("/set 'x", "say", "quotes"),
+        ("hello", [], "Use a /command, or /ai"),
+        ("/", [], "Type a command"),
+        ("/scan", ["scan"], ""),
+        ("/set --fps 30", ["set", "--fps", "30"], ""),
+        ('/comment "a b" --at 3', ["comment", "a b", "--at", "3"], ""),
+        ("/nothing", [], "not a command"),
+        ("/app", ["app"], ""),
+        ("/shell", [], "pmag shell --watch"),
+        ("/set 'x", [], "quotes"),
     ],
 )
-def test_a_line_is_routed(line, kind, says):
-    found = shell.route(line, {"scan": "", "set": ""})
-    assert found.kind == kind
+def test_a_line_is_routed(line, words, says):
+    found = shell.route(line, {"scan": "", "set": "", "comment": ""})
+    assert found.words == words
     assert says in found.message
 
 
-def test_a_command_with_arguments_is_split_like_a_shell():
-    assert shell.route('/comment "a b" --at 3', {"comment": ""}).words == [
-        "comment",
-        "a b",
-        "--at",
-        "3",
-    ]
-
-
-def test_no_command_that_never_ends_is_run_from_the_shell():
-    commands = shell.command_helps()
-    assert {"chat", "app", "shell"} <= set(shell.NOT_FROM_SHELL)
-    assert "scan" in commands
-    assert not set(shell.NOT_FROM_SHELL) & set(shell.help_lines(commands))
-    assert not any(line.startswith("/shell ") for line in shell.help_lines(commands))
+def test_chat_is_another_name_for_ai_and_is_listed_once():
+    commands = {"chat": "", "app": "", "shell": "", "scan": ""}
+    assert shell.route("/chat", commands).words == ["ai"]
+    listed = [line.split("  ")[0] for line in shell.suggestions("/", commands)]
+    assert listed == ["/ai", "/app", "/clear", "/help", "/quit", "/scan"]
 
 
 def test_a_slash_suggests_the_commands_with_their_help():
     found = shell.suggestions("/sc", {"scan": "Index the files.", "set": "Change."})
     assert found == ["/scan  Index the files."]
-    assert shell.suggestions("/", {})[0].startswith("/ai  ")
     assert shell.suggestions("scan", {"scan": ""}) == []
     assert shell.suggestions("/scan now", {"scan": ""}) == []
-
-
-def test_the_shell_runs_pmag_as_a_separate_process():
-    assert shell.pmag_command(["scan", "-x"]) == [
-        sys.executable,
-        "-m",
-        "pocketmagpie",
-        "scan",
-        "-x",
-    ]
 
 
 def test_a_command_streams_into_the_output_with_you_as_actor_and_no_input(
     trip, monkeypatch
 ):
-    monkeypatch.setattr(shell, "pmag_command", lambda args: [*ECHO, *args])
+    monkeypatch.setattr(shell, "_pmag_command", lambda args: [*ECHO, *args])
     monkeypatch.setenv("PMAG_ACTOR", "claude")
-    shown = shell.ShellApp(PORT)
 
-    async def script(pilot):
-        await pilot.pause()
-        shown.query_one(Input).value = "/status --json 'a b'"
-        await pilot.press("enter")
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/status --json 'a b'")
         await until(
-            pilot, lambda: not shown.running and "to stderr" in output_text(shown)
+            pilot, lambda: not shown.process and "to stderr" in output_text(shown)
         )
-        text = output_text(shown)
-        assert "['status', '--json', 'a b'] you-terminal ''" in text
-        assert "to stderr" in text
+        assert "['status', '--json', 'a b'] you-terminal ''" in output_text(shown)
         assert "Trip" in panel_text(shown)
 
-    drive(shown, script)
+    drive(script, PORT)
+
+
+@pytest.mark.parametrize("leaving", ["/quit", "/ai"])
+def test_leaving_waits_while_a_command_runs_and_ctrl_q_stops_it(monkeypatch, leaving):
+    monkeypatch.setattr(shell, "_pmag_command", lambda args: SLEEP)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/scan")
+        await submit(pilot, shown, leaving)
+        await until(pilot, lambda: "Wait for the running command" in output_text(shown))
+        running.append(shown.process)
+        await pilot.press("ctrl+q")
+
+    running = []
+    drive(script, PORT)
+    assert running[0].poll() is not None
+
+
+def test_a_signal_stops_the_app_and_what_it_started():
+    stopped = []
+
+    class Background:
+        def stop(self):
+            stopped.append("app")
+
+    async def script(pilot, shown):
+        shown.background = Background()
+        os.kill(os.getpid(), signal.SIGTERM)
+        await until(pilot, lambda: not shown.is_running)
+
+    drive(script, PORT)
+    assert stopped == ["app"]
+
+
+class FakeBackground:
+    started: ClassVar[list] = []
+    alive = True
+
+    def __init__(self, command, quiet=False):
+        self.started.append((command, quiet))
+
+    def running(self):
+        return self.alive
+
+    def stop(self):
+        pass
+
+
+@pytest.fixture
+def background(monkeypatch):
+    FakeBackground.started = []
+    FakeBackground.alive = True
+    monkeypatch.setattr(chat, "port_in_use", lambda port: False)
+    monkeypatch.setattr(tools, "Detached", FakeBackground)
+    return FakeBackground
+
+
+def test_the_app_started_from_the_shell_does_not_write_over_the_view(background):
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: "Starting the app" in output_text(shown))
+
+    drive(script, PORT)
+    [(command, quiet)] = background.started
+    assert command[-2:] == ["--port", str(PORT)]
+    assert quiet
+
+
+def test_an_app_that_is_running_is_not_started_twice(background):
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: "already running" in output_text(shown))
+
+    drive(script, PORT)
+    assert len(background.started) == 1
+
+
+def test_an_app_that_failed_to_start_can_be_started_again(background):
+    FakeBackground.alive = False
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: len(background.started) == 2)
+
+    drive(script, PORT)
 
 
 def test_text_without_a_slash_gets_the_hint():
-    shown = shell.ShellApp(PORT)
+    async def script(pilot, shown):
+        await submit(pilot, shown, "hello")
+        await until(pilot, lambda: shell.USE_A_COMMAND in output_text(shown))
 
-    async def script(pilot):
-        await pilot.pause()
-        shown.query_one(Input).value = "hello"
-        await pilot.press("enter")
-        await pilot.pause()
-        assert shell.USE_A_COMMAND in output_text(shown)
-
-    drive(shown, script)
+    drive(script, PORT)
 
 
 def test_the_arrow_keys_bring_back_earlier_lines():
-    shown = shell.ShellApp(PORT)
-
-    async def script(pilot):
-        await pilot.pause()
+    async def script(pilot, shown):
         line = shown.query_one(Input)
         for text in ("one", "two"):
-            line.value = text
-            await pilot.press("enter")
+            await submit(pilot, shown, text)
         await pilot.press("up", "up")
         assert line.value == "one"
         await pilot.press("down", "down")
         assert line.value == ""
 
-    drive(shown, script)
+    drive(script, PORT)
 
 
 def test_watching_has_no_input_and_shows_new_activity_lines(trip):
-    shown = shell.ShellApp(PORT, "watch")
-
-    async def script(pilot):
-        await pilot.pause()
+    async def script(pilot, shown):
         assert not shown.query_one(Input).display
         with recorded("scan"):
             pass
         await until(pilot, lambda: "you: scan (ok)" in output_text(shown))
         assert shell.WATCHING_NOTE in str(shown.query_one("#watching", Static).render())
 
-    drive(shown, script)
+    drive(script, PORT, "watch")
+
+
+def test_watching_does_not_replay_the_history_of_a_folder_opened_later(
+    trip, monkeypatch
+):
+    with recorded("old"):
+        pass
+    opened = []
+    real = shell.active_folder
+
+    def active_folder():
+        if not opened:
+            raise UserError("No folder is open.")
+        return real()
+
+    monkeypatch.setattr(shell, "active_folder", active_folder)
+
+    async def script(pilot, shown):
+        opened.append(True)
+        await until(pilot, lambda: "Trip" in panel_text(shown))
+        with recorded("new"):
+            pass
+        await until(pilot, lambda: "you: new (ok)" in output_text(shown))
+        assert "old" not in output_text(shown)
+
+    drive(script, PORT, "watch")
 
 
 def test_the_view_goes_back_to_manual_when_claudes_pane_is_gone(trip, monkeypatch):
-    monkeypatch.setattr(shell, "pane_exists", lambda pane: False)
-    shown = shell.ShellApp(PORT, "watch", "%7")
+    monkeypatch.setattr(shell, "_pane_finished", lambda pane: True)
 
-    async def script(pilot):
+    async def script(pilot, shown):
         await until(pilot, lambda: shown.mode == "manual")
         assert shown.query_one(Input).display
         assert "Claude has finished" in output_text(shown)
 
-    drive(shown, script)
+    drive(script, PORT, "watch", "%7")
 
 
 def test_a_view_that_follows_no_pane_stays_read_only(trip, monkeypatch):
-    monkeypatch.setattr(shell, "pane_exists", lambda pane: pytest.fail("asked"))
-    shown = shell.ShellApp(PORT, "watch")
+    monkeypatch.setattr(shell, "_pane_finished", lambda pane: pytest.fail("asked"))
 
-    async def script(pilot):
-        await pilot.pause(1.5)
+    async def script(pilot, shown):
+        await until(pilot, lambda: "Trip" in panel_text(shown))
         assert shown.mode == "watch"
 
-    drive(shown, script)
-
-
-def test_ai_in_the_shell_leaves_the_view_to_start_claude():
-    shown = shell.ShellApp(PORT)
-
-    async def script(pilot):
-        await pilot.pause()
-        shown.query_one(Input).value = "/ai"
-        await pilot.press("enter")
-
-    async def run():
-        async with shown.run_test() as pilot:
-            await script(pilot)
-            await pilot.pause()
-        assert shown.return_value == "ai"
-
-    asyncio.run(run())
-
-
-def test_inside_tmux_the_window_is_split_with_claude_on_the_left(tmp_path):
-    command = shell.split_command(5000, tmp_path, "%2")
-    assert command[:8] == [
-        "tmux",
-        "split-window",
-        "-h",
-        "-b",
-        "-d",
-        "-P",
-        "-F",
-        "#{pane_id}",
-    ]
-    assert command[8:12] == ["-t", "%2", "-c", str(tmp_path)]
-    assert command[12:] == shell.pmag_command(["chat", "--here", "--port", "5000"])
-
-
-def test_outside_tmux_a_session_runs_pmag_chat():
-    command = shell.session_command(5000)
-    assert command[:3] == ["tmux", "new-session", "-s"]
-    assert command[4:] == shell.pmag_command(["chat", "--port", "5000"])
+    drive(script, PORT, "watch")
 
 
 @pytest.mark.parametrize(
-    ("tmux", "inside", "key"),
-    [(False, False, "claude"), (True, False, "tmux"), (True, True, "tmux")],
+    ("listed", "finished"),
+    [
+        ("%1 0\n%7 0", False),
+        ("%1 0\n%7 1", True),
+        ("%1 0", True),
+        (UserError("tmux did not answer"), False),
+    ],
 )
-def test_the_plan_names_tmux_or_the_claude_command(monkeypatch, tmux, inside, key):
-    monkeypatch.setattr(shell, "has_tmux", lambda: tmux)
-    monkeypatch.setattr(shell, "inside_tmux", lambda: inside)
-    monkeypatch.setenv("TMUX_PANE", "%1")
-    plan = shell.ai_plan(PORT, True, False)
-    assert plan["mode"] == "ai"
-    assert plan[key]
-    assert plan["claude" if key == "tmux" else "tmux"] is None
-    if key == "claude":
-        assert plan["claude"] == chat.COMMAND
-    elif inside:
-        assert "split-window" in plan["tmux"]
+def test_a_pane_is_finished_when_it_is_gone_or_dead(monkeypatch, listed, finished):
+    def run_tmux(*args):
+        assert args == ("list-panes", "-a", "-F", "#{pane_id} #{pane_dead}")
+        if isinstance(listed, Exception):
+            raise listed
+        return listed
+
+    monkeypatch.setattr(shell.tools, "run_tmux", run_tmux)
+    assert shell._pane_finished("%7") is finished
 
 
-def test_without_tmux_claude_starts_here_after_saying_how_to_watch(monkeypatch, capsys):
-    monkeypatch.setattr(shell, "has_tmux", lambda: False)
-    monkeypatch.setattr(shell.chat, "start", lambda port: 4)
+def test_ai_in_the_shell_leaves_the_view_to_start_claude():
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/ai")
+
+    assert drive(script, PORT).return_value == "ai"
+
+
+@pytest.fixture
+def claude(monkeypatch):
+    seen = {"kit": 0, "started": []}
+    monkeypatch.setattr(chat, "install_kit", lambda: seen.update(kit=seen["kit"] + 1))
+    monkeypatch.setattr(chat, "start", lambda port: seen["started"].append(port) or 4)
+    monkeypatch.setattr(shell.shutil, "which", lambda name: None)
+    monkeypatch.delenv("TMUX", raising=False)
+    monkeypatch.delenv("TMUX_PANE", raising=False)
+    return seen
+
+
+def test_inside_tmux_claude_is_split_off_to_the_left_and_the_view_follows(
+    claude, monkeypatch
+):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
+    monkeypatch.setenv("TMUX", "x")
+    monkeypatch.setenv("TMUX_PANE", "%2")
+    opened = []
+    monkeypatch.setattr(
+        shell.tools, "run_tmux", lambda *args: opened.append(args) or "%9"
+    )
+    monkeypatch.setattr(shell, "open_shell", lambda *args: opened.append(args) or 0)
+    assert shell.start_ai(PORT) == 0
+    [split, view] = opened
+    assert split[0] == "split-window"
+    assert "-b" in split
+    assert split[-3:] == ("--here", "--port", str(PORT))
+    assert view == (PORT, "watch", "%9")
+    assert claude["kit"] == 1
+
+
+def test_inside_tmux_with_no_pane_claude_starts_here_not_in_a_broken_split(
+    claude, monkeypatch
+):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
+    monkeypatch.setenv("TMUX", "x")
     assert shell.start_ai(PORT) == 4
-    out = capsys.readouterr().out
-    assert "pmag shell --watch" in out
-    assert "just setup" in out
+    assert claude["started"] == [PORT]
 
 
-def test_the_pane_that_runs_claude_does_not_split(monkeypatch, capsys):
-    monkeypatch.setattr(shell.chat, "start", lambda port: 5)
-    monkeypatch.setattr(shell, "has_tmux", lambda: pytest.fail("looked for tmux"))
-    assert shell.start_ai(PORT, here=True) == 5
+def test_without_tmux_claude_starts_here_after_saying_how_to_watch(claude, capsys):
+    assert shell.start_ai(PORT) == 4
+    assert "pmag shell --watch" in capsys.readouterr().out
+    assert claude["kit"] == 1
+
+
+def test_the_pane_that_runs_claude_does_not_split(claude, monkeypatch, capsys):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: pytest.fail("looked"))
+    assert shell.start_ai(PORT, here=True) == 4
+    assert "pmag shell --watch" not in capsys.readouterr().out
+
+
+def test_the_json_says_what_would_start_and_starts_nothing(monkeypatch):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: None)
+    monkeypatch.delenv("TMUX", raising=False)
+    result = CliRunner().invoke(app, ["shell", "--ai", "--json"])
+    assert json.loads(result.stdout) == {
+        "mode": "ai",
+        "tmux": None,
+        "claude": chat.COMMAND,
+    }
+    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
+    monkeypatch.delenv("TMUX", raising=False)
+    plan = json.loads(CliRunner().invoke(app, ["shell", "--ai", "--json"]).stdout)
+    assert plan["tmux"][:2] == ["tmux", "new-session"]
+    assert plan["claude"] is None
+    result = CliRunner().invoke(app, ["shell", "--watch", "--json"])
+    assert json.loads(result.stdout)["mode"] == "watch"
 
 
 def test_pmag_with_no_arguments_prints_help_when_not_at_a_terminal():
     result = CliRunner().invoke(app, [])
     assert result.exit_code == 2
-    assert "Usage:" in result.output
+    assert "Usage:" in result.stdout
+
+
+def test_a_closed_stdin_is_not_a_terminal(monkeypatch):
+    monkeypatch.setattr(sys, "stdin", None)
+    assert cli._at_a_terminal() is False
 
 
 def test_pmag_with_no_arguments_opens_the_shell_at_a_terminal(monkeypatch):
     opened = []
-    monkeypatch.setattr("pocketmagpie.cli._at_a_terminal", lambda: True)
+    monkeypatch.setattr(cli, "_at_a_terminal", lambda: True)
     monkeypatch.setattr(shell, "open_shell", lambda port: opened.append(port) or 0)
     result = CliRunner().invoke(app, [])
     assert result.exit_code == 0
@@ -316,7 +449,7 @@ def test_pmag_with_no_arguments_opens_the_shell_at_a_terminal(monkeypatch):
 
 def test_claude_can_not_open_the_shell(monkeypatch):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
-    monkeypatch.setattr("pocketmagpie.cli._at_a_terminal", lambda: True)
+    monkeypatch.setattr(cli, "_at_a_terminal", lambda: True)
     monkeypatch.setattr(shell, "open_shell", lambda port: pytest.fail("opened"))
     for args in ([], ["shell"], ["shell", "--json"], ["shell", "--ai"]):
         result = CliRunner().invoke(app, args)
@@ -324,13 +457,13 @@ def test_claude_can_not_open_the_shell(monkeypatch):
         assert "Fix:" in result.stderr
 
 
-def test_the_json_says_what_would_start_and_starts_nothing(monkeypatch):
-    monkeypatch.setattr(shell, "has_tmux", lambda: False)
-    result = CliRunner().invoke(app, ["shell", "--ai", "--json"])
-    assert json.loads(result.stdout) == {
-        "mode": "ai",
-        "tmux": None,
-        "claude": chat.COMMAND,
-    }
-    result = CliRunner().invoke(app, ["shell", "--watch", "--json"])
-    assert json.loads(result.stdout)["mode"] == "watch"
+@pytest.mark.parametrize("args", [[], ["shell"], ["shell", "--watch"]])
+def test_opening_the_shell_writes_nothing_to_the_activity_log(trip, monkeypatch, args):
+    with recorded("scan"):
+        pass
+    log = trip.state / "activity.jsonl"
+    before = log.read_bytes()
+    monkeypatch.setattr(cli, "_at_a_terminal", lambda: True)
+    monkeypatch.setattr(shell, "open_shell", lambda *a: 0)
+    assert CliRunner().invoke(app, args).exit_code == 0
+    assert log.read_bytes() == before
