@@ -195,7 +195,7 @@ def check_draft(folder: Folder, start: Seconds, end: Seconds | None) -> DraftRes
     first, last = clamp_range(start, end, draft.length, "nothing to watch", "The draft")
     filters = (
         f"freezedetect=n={FROZEN_NOISE_DB}dB:d={HELD_SECONDS},"
-        f"blackdetect=d={HELD_SECONDS},metadata=print:file=-"
+        "blackdetect,metadata=print:file=-"
     )
     found = run_tool(
         *("ffmpeg", "-ss", f"{first:.3f}", "-t", f"{last - first:.3f}"),

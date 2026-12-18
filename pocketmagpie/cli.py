@@ -2173,7 +2173,7 @@ def watch_(
     as_json: Json = False,
 ) -> None:
     """Let a small video model on this Mac watch short, small copies of the best parts of
-    clips and write what it saw as text, or check the draft for held pictures.
+    clips and write what it saw as text, or check the draft for black and frozen pictures.
 
     For a clip it gives the action, the camera, the mood, the best in and out and the
     awkward moments, in seconds of the clip. Each part is watched once, and the notes are
