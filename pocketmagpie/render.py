@@ -22,7 +22,8 @@ from pocketmagpie.assemble import (
     slowest,
 )
 from pocketmagpie.compose import HOLD_LAST, OUT, RGB
-from pocketmagpie.framing import Box, Mode, follow_path, view
+from pocketmagpie.follow import follow_path
+from pocketmagpie.framing import Box, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.machines import job, use_approval
 from pocketmagpie.presets import (
@@ -500,7 +501,6 @@ def _filters(
     shot_moves: Sequence[moves.Use] = (),
     grading: str = "",
     scene: compose.Scene | None = None,
-    follow: compose.Follow = (),
 ) -> list[str]:
     width, height = size
     filters, _ = compose.prepare(
@@ -516,7 +516,6 @@ def _filters(
         gamma,
         shot_moves,
         grading=grading,
-        follow=follow,
     )
     if scene and scene.over:
         stages, label = compose.stack("base", scene, 1, before)
@@ -624,20 +623,24 @@ class Shoot:
         crop = clip.crops.get(self.name)
         return view(file.video, width / height, clip.subject, crop, self.mode)
 
-    def _follow(self, clip: Clip, file: File) -> compose.Follow:
+    def _playback(self, clip: Clip, file: File) -> Playback:
         assert file.video
+        if clip.freeze or clip.reverse:
+            return clip.playback
         width, height = self.size
         framing = self.cut.settings.framing
         path = follow_path(
             file.video,
             width / height,
-            clip.track or [],
+            clip.track,
             clip.crops.get(self.name),
             self.mode,
-            framing.follow_smoothing,
-            framing.follow_speed,
+            smoothing=framing.follow_smoothing,
+            limit=framing.follow_speed,
+            speed=clip.speed,
+            start=clip.in_,
         )
-        return [(at - clip.in_, left, top) for at, left, top in path]
+        return clip.playback._replace(follow=path)
 
     def shot(self, clip: Clip, first: int, frames: int, skip: int) -> Path:
         file = self.files[clip.file]
@@ -652,7 +655,7 @@ class Shoot:
                 self.style.fps,
                 self.cut.settings.look,
                 self.final,
-                clip.playback,
+                self._playback(clip, file),
                 (skip, frames),
                 clip.gamma,
                 first,
@@ -660,7 +663,6 @@ class Shoot:
                 clip.moves,
                 grading=_clip_grading(self.folder, clip, self.cut),
                 scene=self._scene(over),
-                follow=self._follow(clip, file),
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
@@ -726,12 +728,11 @@ class Shoot:
                 fps,
                 self.cut.settings.look,
                 self.final,
-                each.playback,
+                self._playback(each, file),
                 span,
                 each.gamma,
                 each.moves,
                 grading=_clip_grading(self.folder, each, self.cut),
-                follow=self._follow(each, file),
             )
             fill = compose.fitted(self.size)
             chains.append(f"[{number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]")

@@ -62,7 +62,7 @@ class Clip(State):
     why: str
     pinned: bool = False
     subject: Box | None = None
-    track: list[TrackPoint] | None = None
+    track: list[TrackPoint] = Field(default_factory=list)
     crops: dict[str, Crop] = Field(default_factory=dict)
     grade: Grade = Field(default_factory=Grade)
     gamma: Gamma | None = None
@@ -262,9 +262,9 @@ def add_revision(
     if (project_folder(folder) / "shots.json").exists():
         shots = load_shots(folder)
         goal = middle(tone for tones in shots.tones.values() if (tone := middle(tones)))
-        for each in clips:
-            each.track = (
-                _track(shots.subjects, each) if settings.framing.follow else None
+        for shot in clips:
+            shot.track = (
+                _follow_track(shots.subjects, shot) if settings.framing.follow else []
             )
         analysed: list[Clip | Inset] = [*clips, *insets]
         for clip in analysed:
@@ -314,7 +314,9 @@ def _seconds[T](found: dict[str, list[T]], clip: Clip | Inset) -> list[T]:
     return seconds[first : max(ceil(end - 1e-4), first + 1)]
 
 
-def _track(found: dict[str, list[list[Subject]]], clip: Clip) -> list[TrackPoint]:
+def _follow_track(
+    found: dict[str, list[list[Subject]]], clip: Clip
+) -> list[TrackPoint]:
     kind = subject_kind(_seconds(found, clip))
     if kind is None:
         return []

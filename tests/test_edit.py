@@ -329,7 +329,7 @@ def test_a_following_crop_keeps_the_subject_of_each_second_in_the_cut(folder):
     shots.save(place)
     plain = edit(folder, "swap", 1, "c1")
     assert (plain.clips[0].in_, plain.clips[0].out) == (3, 7)
-    assert plain.clips[0].track is None
+    assert plain.clips[0].track == []
     followed = pmag("set", "framing.follow=true")
     assert followed.exit_code == 0, followed.stderr
     track = now(folder).clips[0].track
@@ -340,7 +340,7 @@ def test_a_following_crop_keeps_the_subject_of_each_second_in_the_cut(folder):
         clip.shot for clip in plain.clips
     ]
     pmag("set", "framing.follow=false")
-    assert all(clip.track is None for clip in now(folder).clips)
+    assert all(clip.track == [] for clip in now(folder).clips)
 
 
 def test_slow_motion_files_are_slowed(folder):

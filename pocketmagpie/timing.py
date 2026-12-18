@@ -7,10 +7,20 @@ from pocketmagpie.state import Seconds
 type Speed = float | list[Key]
 
 
+class FollowPoint(NamedTuple):
+    at: Seconds
+    left: float
+    top: float
+
+
+type FollowPath = tuple[FollowPoint, ...]
+
+
 class Playback(NamedTuple):
     speed: Speed
     reverse: bool = False
     freeze: bool = False
+    follow: FollowPath = ()
 
 
 SIMPSON_INTERVALS = 32

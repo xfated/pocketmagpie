@@ -28,7 +28,7 @@ from pocketmagpie.scan import File, Video, library, scan
 from pocketmagpie.sheets import CAPTION_PIXELS, GAP_PIXELS, GRADE_COLUMNS, SHEET_PIXELS
 from pocketmagpie.sound import mix
 from pocketmagpie.state import FolderSettings, UserError, open_folder
-from pocketmagpie.timing import Playback
+from pocketmagpie.timing import FollowPoint, Playback
 from pocketmagpie.tools import find_tool, run_tool
 
 SQUARE = (0, 0.21875, 1, 0.5625)  # Of a vertical clip.
@@ -884,24 +884,35 @@ def moving_square(tmp_path, monkeypatch):
 
 
 def square_columns(follow, folder, *more):
-    pmag("set", f"framing.follow={follow}", "framing.follow_smoothing=0", *more)
-    pmag("set", "framing.follow_speed=0.25")
+    pmag(
+        "set",
+        f"framing.follow={follow}",
+        "framing.follow_smoothing=0",
+        "framing.follow_speed=0.25",
+        *more,
+    )
     pmag("build", json.dumps({"clips": [{"clip": "c001", "in": 0.5, "until": 2}]}))
     return shown_columns()
 
 
-def shown_columns():
+def shown_frames():
     [video] = pmag("render", "--draft")["files"]
     wide, high = map(int, picture_size(video).split("x"))
     raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")
-    frames = np.frombuffer(raw, np.uint8).reshape(-1, high, wide)
-    first, last = (
-        np.flatnonzero((frame > 200).any(axis=0)) for frame in frames[[0, -1]]
-    )
+    return wide, np.frombuffer(raw, np.uint8).reshape(-1, high, wide)
+
+
+def bright_columns(frame, level=200):
+    return np.flatnonzero((frame > level).any(axis=0))
+
+
+def shown_columns():
+    wide, frames = shown_frames()
+    first, last = (bright_columns(frame) for frame in frames[[0, -1]])
     return wide, first, last
 
 
-def test_a_following_crop_also_follows_through_a_transition(moving_square):
+def test_a_following_crop_moves_smoothly_through_a_transition(moving_square):
     pmag("set", "framing.follow=true", "framing.follow_smoothing=0")
     plan = [
         {
@@ -913,8 +924,10 @@ def test_a_following_crop_also_follows_through_a_transition(moving_square):
         {"clip": "c001", "in": 1.5, "until": 2},
     ]
     pmag("build", json.dumps({"clips": plan}))
-    [video] = pmag("render", "--draft")["files"]
-    assert picture_size(video) == "288x512"
+    wide, frames = shown_frames()
+    centres = [bright_columns(frame, 100).mean() for frame in frames]
+    assert all(abs(centre - wide / 2) < wide * 0.2 for centre in centres)
+    assert max(abs(np.diff(centres))) < wide * 0.05
 
 
 def test_a_following_crop_keeps_a_moving_subject_in_the_middle(moving_square):
@@ -940,12 +953,30 @@ def test_a_following_crop_leaves_a_hand_set_crop_and_a_whole_picture_alone(
     assert last.mean() > wide * 0.6
 
 
-def test_the_moving_corner_is_timed_from_the_start_of_the_segment_in_the_reel():
-    path = [(0.0, 0.1, 0.2), (1.0, 0.3, 0.2)]
-    across, down = compose.followed(path, Playback(0.5), 15, 30)
-    assert "lt(t,-0.516667)" in across
-    assert "lt(t,1.483333)" in across
-    assert across.startswith("iw*(") and down.startswith("ih*(")
+def test_the_moving_corner_is_timed_from_the_start_of_the_segment_in_the_reel(
+    tmp_path,
+):
+    ramp = "color=s=256x16:r=30:d=2,format=gray,geq=lum='X'"
+    ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        ramp,
+        "-c:v",
+        "ffv1",
+        "-pix_fmt",
+        "gray",
+        tmp_path / "ramp.mkv",
+    )
+    path = (FollowPoint(0.0, 0.1, 0.2), FollowPoint(1.0, 0.5, 0.2))
+    across, down = compose.follow_corner(path, 15, 30)
+    crop = f"crop=iw*0.25:ih*0.5:'{across}':'{down}',format=gray"
+    ffmpeg("-i", tmp_path / "ramp.mkv", "-vf", crop, "-f", "rawvideo", tmp_path / "out")
+    frames = np.fromfile(tmp_path / "out", np.uint8).reshape(-1, 8, 64)
+    left = frames[:, 0, 0].astype(float)
+    assert left[0] == pytest.approx(0.3 * 256, abs=3)
+    assert left[-1] == pytest.approx(0.5 * 256, abs=3)
+    assert list(left) == sorted(left)
 
 
 def test_a_long_filter_chain_goes_in_a_script_in_the_cache(folder):

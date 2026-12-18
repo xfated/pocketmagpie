@@ -54,8 +54,10 @@ class Framing(State):
         ge=0,
         le=10,
         description=(
-            "Seconds over which the subject's position is averaged when the crop "
-            "follows it. A placeholder, not measured yet."
+            "Seconds of the reel over which the subject's position is averaged "
+            "when the crop follows it: 0 follows each second as it is, 2 averages a "
+            "window of two seconds centred on each moment. A placeholder, not "
+            "measured yet."
         ),
     )
     follow_speed: float = Field(
@@ -64,8 +66,8 @@ class Framing(State):
         le=2,
         description=(
             "The fastest the crop moves when it follows the subject, as a part of "
-            "the picture's width (or height) per second of the clip. A placeholder, "
-            "not measured yet."
+            "the picture's width (or height) per second of the reel, whatever the "
+            "speed of the shot. A placeholder, not measured yet."
         ),
     )
 

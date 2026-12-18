@@ -135,8 +135,10 @@ yours to choose.
 1. `pmag sizes --json` if the edit has more than one format, and `pmag edit crop` where a
    subject is cut off. For a vertical reel of horizontal clips whose subject walks, try
    `pmag set framing.follow=true`: the crop then follows the subject second by second, at
-   most `framing.follow_speed` of the picture per second, averaged over
-   `framing.follow_smoothing` seconds. Neither number is measured yet, so look at a contact
+   most `framing.follow_speed` of the picture per second of the reel (whatever the speed of
+   the shot), with the subject's position averaged over `framing.follow_smoothing` seconds
+   of the reel. A crop axis set by hand with `pmag edit crop --x/--y` stays put while the
+   other axis follows, and fit mode has nothing to follow. Neither number is measured yet, so look at a contact
    sheet of the draft (`pmag contact-sheet --draft`) to see that the subject stays in
    view, then change them.
 2. `pmag render --draft --json`, then judge-draft.

@@ -236,8 +236,13 @@ pmag save-vibe my_style        # keep these settings for every folder
 `feed_portrait` and `square`, with `pmag set formats=...`. Run `pmag sizes` to see the exact
 size and framing of each video before you render. To choose which part of a wide shot a
 vertical video shows, use `pmag edit crop`. If the subject walks across a wide shot, run
-`pmag set framing.follow=true` and the crop follows it (`framing.follow_smoothing` and
-`framing.follow_speed` tune how smoothly and how fast). It applies to shots, not to insets, frozen shots or
+`pmag set framing.follow=true` and the crop follows it, second by second.
+`framing.follow_smoothing` is the number of seconds of the reel averaged around each moment
+(2 means a window of two seconds, 0 means none), and `framing.follow_speed` is the fastest
+the crop may move, as a part of the picture per second of the reel, whatever the speed of the
+shot. An axis you set by hand with `pmag edit crop --x` or `--y` stays where you put it, and
+the other axis still follows. In fit mode a shot shows the whole picture and has nothing to
+follow, unless you set a crop on it. Following applies to shots, not to insets, frozen shots or
 reversed shots. The two defaults are cautious placeholders: they have not yet been measured
 on real clips.
 

@@ -11,7 +11,7 @@ from pocketmagpie.keys import UNIT, Key, expression, frame_at
 from pocketmagpie.project import Look
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds
-from pocketmagpie.timing import Playback, Speed
+from pocketmagpie.timing import FollowPath, Playback, Speed
 
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
 # Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the change to
@@ -99,23 +99,18 @@ def pixels(file: File, part: Box) -> tuple[float, float]:
     return file.video.width * part[2], file.video.height * part[3]
 
 
-type Follow = Sequence[tuple[Seconds, float, float]]
-
-
-def followed(
-    path: Follow, playback: Playback, first: int, fps: float
-) -> tuple[str, str]:
-    def along(column: int, size: str) -> str:
+def follow_corner(path: FollowPath, first: int, fps: float) -> tuple[str, str]:
+    def moving(size: str, values: list[float]) -> str:
         keys = [
-            Key.model_construct(
-                at=timing.reel_time(playback.speed, point[0]) - first / fps,
-                value=point[column],
-            )
-            for point in path
+            Key.model_construct(at=point.at - first / fps, value=value)
+            for point, value in zip(path, values, strict=True)
         ]
         return f"{size}*({expression(keys, fps, UNIT)})"
 
-    return along(1, "iw"), along(2, "ih")
+    return (
+        moving("iw", [point.left for point in path]),
+        moving("ih", [point.top for point in path]),
+    )
 
 
 def prepare(
@@ -132,7 +127,6 @@ def prepare(
     shot_moves: Sequence[moves.Use] = (),
     *,
     grading: str,
-    follow: Follow = (),
 ) -> tuple[str, list[int]]:
     first = span[0]
     timed = played(playback, span, fps)
@@ -146,8 +140,8 @@ def prepare(
     # Proxies are in normal colour already.
     convert = colour.to_rgb(folder, file) if final else colour.FROM_709
     corner = f"iw*{left:.6f}:ih*{top:.6f}"
-    if follow and not playback.freeze and not playback.reverse:
-        x, y = followed(follow, playback, first, fps)
+    if playback.follow:
+        x, y = follow_corner(playback.follow, first, fps)
         corner = f"'{x}':'{y}'"
     filters = f"{timed}crop=iw*{across:.6f}:ih*{down:.6f}:{corner},"
     moved = (
