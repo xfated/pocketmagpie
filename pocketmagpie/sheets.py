@@ -35,7 +35,7 @@ from pocketmagpie.state import (
     clip_fix,
     replace_file,
 )
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import ToolError, run_tool
 from pocketmagpie.windows import plan
 
 SHEET_PIXELS = 1200  # Claude pays for every pixel, and can't use many more.
@@ -232,26 +232,34 @@ def _spot_still(folder: Folder, comment: Comment) -> str | None:
     )
     if video is None:
         return None
-    fps = presets(folder).formats[comment.format].fps
+    if comment.format not in (formats := presets(folder).formats):
+        return None
+    fps = formats[comment.format].fps
     time = max(0, (round(comment.start * fps) - 0.5) / fps)
     picture = _whole_frame(video, time)
+    if picture is None:
+        return None
     _mark(picture, comment.x, comment.y)
     path = project_folder(folder) / "sheets" / f"comment-{comment.id}.jpg"
     replace_file(path, _jpg(picture))
     return str(share_sheet(folder, path))
 
 
-def _whole_frame(video: Path, time: float) -> Picture:
+def _whole_frame(video: Path, time: float) -> Picture | None:
     fit = f"scale='min({SPOT_PIXELS},iw)':'min({SPOT_PIXELS},ih)'"
     fit += ":force_original_aspect_ratio=decrease"
-    raw = run_tool(
-        "ffmpeg",
-        *("-ss", f"{time:.6f}", "-i", video, "-vf", fit),
-        *("-frames:v", "1", "-f", "image2pipe", "-c:v", "png"),
-    )
+    try:
+        raw = run_tool(
+            "ffmpeg",
+            *("-ss", f"{time:.6f}", "-i", video, "-vf", fit),
+            *("-frames:v", "1", "-f", "image2pipe", "-c:v", "png"),
+        )
+    except ToolError:
+        return None
+    if not raw:
+        return None
     picture = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
-    assert picture is not None
-    return picture.astype(np.uint8)
+    return None if picture is None else picture.astype(np.uint8)
 
 
 def _mark(picture: Picture, x: float, y: float) -> None:

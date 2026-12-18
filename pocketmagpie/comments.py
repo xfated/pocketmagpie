@@ -101,7 +101,7 @@ def _checked_spot(folder: Folder, cut: Revision, spot: Spot) -> Spot:
     format_ = spot.format or (cut.settings.formats or found.defaults.formats)[0]
     if format_ not in found.formats:
         raise UserError(f"There is no format {format_!r}. Fix: pmag sizes")
-    return spot._replace(format=format_)
+    return Spot(round(spot.x, 4) + 0.0, round(spot.y, 4) + 0.0, format_)
 
 
 def _frame_start(start: float, length: float, fps: float) -> float:

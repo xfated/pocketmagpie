@@ -491,7 +491,7 @@ def test_a_spot_comment_is_saved_and_recorded_as_the_command_that_makes_it(
     assert (saved.revision, saved.x, saved.y, saved.format) == (1, 0.25, 0.75, "square")
     assert [line.command for line in activities(trip)][-1] == (
         "comment --at 0.5 --revision 1 --alternative a "
-        "--x 0.25 --y 0.75 --format square -- <text>"
+        "--x 0.25 --y 0.75 --format <name> -- <text>"
     )
 
 

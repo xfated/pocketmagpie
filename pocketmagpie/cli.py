@@ -188,7 +188,6 @@ def _logged(args: list[str], commands: list[str]) -> str:
             (arg in _KNOWN and previous not in _TAKES_TEXT)
             or re.fullmatch(r"[cmt]\d+", arg)
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
-            or (re.fullmatch(r"[a-z0-9_]+", arg) and previous == "--format")
             or (
                 re.fullmatch(r"\d+", arg)
                 and before == "pitch"
@@ -196,9 +195,12 @@ def _logged(args: list[str], commands: list[str]) -> str:
             )
         ):
             kept.append(arg)
+        elif previous == "--format":
+            kept.append("<name>")
         elif "<text>" not in kept:
             kept.append("<text>")
-    return shlex.join(kept).replace("'<text>'", "<text>")
+    joined = shlex.join(kept).replace("'<name>'", "<name>")
+    return joined.replace("'<text>'", "<text>")
 
 
 def logged(args: list[str]) -> str:
@@ -2371,7 +2373,9 @@ def comment_(
     `pmag comments` give a still with the spot marked. A text that starts with `-`
     goes after `--`.
     """
-    if (x is None) != (y is None) or (format_ and x is None):
+    if format_ and x is None and y is None:
+        raise UserError("--format goes with a spot. Fix: add --x and --y")
+    if (x is None) != (y is None):
         raise UserError("A spot has two parts. Fix: give both --x and --y")
     spot = None if x is None or y is None else (x, y, format_)
     folder = announced_folder()

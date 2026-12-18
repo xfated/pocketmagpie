@@ -1,8 +1,8 @@
 import json
-import subprocess
 
 import cv2
 import pytest
+from helpers import ffmpeg
 from typer.testing import CliRunner
 
 from pocketmagpie import edit
@@ -100,6 +100,11 @@ def test_a_spot_that_makes_no_sense_is_refused(folder, spot, end, message):
     assert comments(folder) == []
 
 
+def test_a_spot_is_kept_to_four_decimals_with_no_minus_zero(folder):
+    made = add_comment(folder, "edge", 1, spot=(-0.0, 1e-05, None))
+    assert (str(made.x), str(made.y)) == ("0.0", "0.0")
+
+
 def test_the_command_needs_both_halves_of_a_spot(folder):
     result = pmag("comment", "x", "--at", "1", "--x", "0.5")
     assert result.exit_code == 1
@@ -113,8 +118,7 @@ def draft_of_grey(folder, revision=1, then_blue_from=9):
     video = place / f"trip-reels_vertical-r{revision}-draft-0123abcd.mp4"
     blue = f"drawbox=c=blue:t=fill:enable='gte(t,{then_blue_from})'"
     source = f"color=c=gray:s=108x192:r=30:d=5,{blue}"
-    make = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-y", video]
-    subprocess.run(make, check=True)
+    ffmpeg("-f", "lavfi", "-i", source, "-y", video)
 
 
 def red_at(picture, x, y):
@@ -142,8 +146,26 @@ def test_the_still_is_the_frame_that_the_comment_is_on(folder, at, blue):
 
 
 def test_a_spot_with_no_draft_of_its_revision_has_no_still(folder):
-    draft_of_grey(folder, revision=2)
+    other_revision = folder.state / "renders/trip-reels_vertical-r2-draft-0123abcd.mp4"
+    other_revision.parent.mkdir(exist_ok=True)
+    other_revision.touch()
     made = add_comment(folder, "this", 1, spot=(0.5, 0.5, None))
+    assert comment_view(folder, made)["still"] is None
+
+
+@pytest.mark.parametrize("damage", ["not a video", "too short", "format removed"])
+def test_a_draft_that_cannot_be_read_leaves_only_that_still_empty(folder, damage):
+    draft_of_grey(folder)
+    made = add_comment(folder, "this", 4, spot=(0.5, 0.5, None))
+    [video] = (folder.state / "renders").glob("*.mp4")
+    if damage == "not a video":
+        video.write_bytes(b"nothing")
+    elif damage == "too short":
+        source = "color=c=gray:s=108x192:r=30:d=1"
+        ffmpeg("-f", "lavfi", "-i", source, "-y", video)
+    else:
+        video.rename(video.with_name("trip-gone-r1-draft-0123abcd.mp4"))
+        made = made.model_copy(update={"format": "gone"})
     assert comment_view(folder, made)["still"] is None
 
 
