@@ -11,9 +11,11 @@ from pydantic import AwareDatetime, Field
 
 from pocketmagpie import timing
 from pocketmagpie.analyse import Shot, load_shots
-from pocketmagpie.colour import Gamma, match, middle
+from pocketmagpie.colour import Gamma, Grade, match, middle
 from pocketmagpie.effects import Use
 from pocketmagpie.framing import Box, Crop, main_subject
+from pocketmagpie.insets import Inset
+from pocketmagpie.moves import Use as Moved
 from pocketmagpie.presets import presets
 from pocketmagpie.project import (
     Pacing,
@@ -25,6 +27,7 @@ from pocketmagpie.proxies import clips
 from pocketmagpie.scan import Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
 from pocketmagpie.sound import Decibels, Placed
+from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
 from pocketmagpie.timing import Speed
 from pocketmagpie.transitions import Then
@@ -50,9 +53,12 @@ class Clip(State):
     pinned: bool = False
     subject: Box | None = None
     crops: dict[str, Crop] = Field(default_factory=dict)
+    grade: Grade = Field(default_factory=Grade)
     gamma: Gamma | None = None
     sound: Decibels | None = None
+    clean: Decibels | None = None
     then: Then = Field(default_factory=Then)
+    moves: list[Moved] = Field(default_factory=list)
 
     @property
     def length(self) -> float:
@@ -89,25 +95,41 @@ class Revision(Head):
     settings: ProjectSettings
     clips: list[Clip]
     effects: list[Use] = Field(default_factory=list)
+    insets: list[Inset] = Field(default_factory=list)
     sounds: list[Placed] = Field(default_factory=list)
+    mix: Mix = Field(default_factory=Mix)
 
     def fingerprinted(self) -> dict[str, Any]:
-        """What the fingerprint of a cut is made of. A revision without sound or
-        transitions has the same one as before they existed."""
         found = self.model_dump()
         if not found["sounds"]:
             del found["sounds"]
-        for clip in found["clips"]:
-            if clip["sound"] is None:
-                del clip["sound"]
-            if clip["then"] == Then().model_dump():
-                del clip["then"]
+        if not found["insets"]:
+            del found["insets"]
+        if self.mix == Mix():
+            del found["mix"]
+        if self.settings.grade.is_neutral:
+            del found["settings"]["grade"]
+        for inset, shown in zip(self.insets, found.get("insets", []), strict=True):
+            for name in ("sound", "clean"):
+                if getattr(inset, name) is None:
+                    del shown[name]
+        for clip, shown in zip(self.clips, found["clips"], strict=True):
+            if clip.grade.is_neutral:
+                del shown["grade"]
+            if shown["sound"] is None:
+                del shown["sound"]
+            if shown["clean"] is None:
+                del shown["clean"]
+            if shown["then"] == Then().model_dump():
+                del shown["then"]
+            if not shown["moves"]:
+                del shown["moves"]
         return found
 
 
-def begin(clip: Clip, video: Video) -> float:
+def begin(in_: float, video: Video) -> float:
     # Early enough to find a frame, even when the clip has only a few per second.
-    return max(0, min(clip.in_, video.duration - 1.5 / video.fps))
+    return max(0, min(in_, video.duration - 1.5 / video.fps))
 
 
 def _edits(folder: Folder) -> Path:
@@ -136,7 +158,8 @@ def last_revision(folder: Folder) -> Revision | None:
 
 
 def _setting_inputs(settings: ProjectSettings) -> dict[str, str]:
-    return {f"settings.{k}": str(v) for k, v in settings.model_dump().items()}
+    kept = settings.model_dump(exclude={"grade"})
+    return {f"settings.{k}": str(v) for k, v in kept.items()}
 
 
 def same_cut(old: ProjectSettings, new: ProjectSettings) -> bool:
@@ -144,6 +167,7 @@ def same_cut(old: ProjectSettings, new: ProjectSettings) -> bool:
         "exclude": {
             "vibe": True,
             "look": True,
+            "grade": True,
             "formats": True,
             "framing": True,
             "colour_match": True,
@@ -197,13 +221,19 @@ def add_revision(
     current: bool = True,
     effects: list[Use] | None = None,
     sounds: list[Placed] | None = None,
+    mix: Mix | None = None,
+    insets: list[Inset] | None = None,
 ) -> Revision:
     settings = project_settings(folder)
+    if insets is None:
+        insets = old.insets if old else []
+    insets = [each.model_copy() for each in insets]
     clips = [clip.model_copy(update={"slot": n}) for n, clip in enumerate(clips, 1)]
     if (project_folder(folder) / "shots.json").exists():
         shots = load_shots(folder)
         goal = middle(tone for tones in shots.tones.values() if (tone := middle(tones)))
-        for clip in clips:
+        analysed: list[Clip | Inset] = [*clips, *insets]
+        for clip in analysed:
             clip.subject = main_subject(_seconds(shots.subjects, clip))
             mine = middle(_seconds(shots.tones, clip))
             clip.gamma = (
@@ -213,8 +243,14 @@ def add_revision(
         effects = old.effects if old else []
     if sounds is None:
         sounds = old.sounds if old else []
-    same = (old.clips, old.settings, old.effects, old.sounds) if old else None
-    if old and same == (clips, settings, effects, sounds):
+    if mix is None:
+        mix = old.mix if old else Mix()
+    same = (
+        (old.clips, old.settings, old.effects, old.sounds, old.mix, old.insets)
+        if old
+        else None
+    )
+    if old and same == (clips, settings, effects, sounds, mix, insets):
         return old
     alternative = old.alternative if old else alternative
     new = Revision(
@@ -226,7 +262,9 @@ def add_revision(
         settings=settings,
         clips=clips,
         effects=effects,
+        insets=insets,
         sounds=sounds,
+        mix=mix,
     )
     note_edit(folder, new, command)
     new.save(revision_path(folder, new))
@@ -235,10 +273,10 @@ def add_revision(
     return new
 
 
-def _seconds[T](found: dict[str, list[T]], clip: Clip) -> list[T]:
+def _seconds[T](found: dict[str, list[T]], clip: Clip | Inset) -> list[T]:
     seconds = found.get(clip.file, [])
     first = min(int(clip.in_ + 1e-4), len(seconds) - 1)
-    return seconds[first : ceil(clip.out - 1e-4)]
+    return seconds[first : max(ceil(clip.out - 1e-4), first + 1)]
 
 
 def note_edit(folder: Folder, new: Revision, command: str) -> None:

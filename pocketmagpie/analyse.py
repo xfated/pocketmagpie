@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 from itertools import count, pairwise
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -9,16 +10,33 @@ from pydantic import Field
 
 from pocketmagpie.colour import Tone, measure_tone
 from pocketmagpie.framing import Subject, find_subjects
+from pocketmagpie.motion import (
+    MotionReport,
+    MotionStep,
+    Move,
+    motion_report,
+    second_steps,
+    window_edges,
+)
 from pocketmagpie.presets import fit
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, proxy_path, ready_proxy
 from pocketmagpie.scan import File
-from pocketmagpie.state import Folder, Seconds, State, Step, UserError
+from pocketmagpie.state import (
+    Folder,
+    MotionSettings,
+    Seconds,
+    State,
+    Step,
+    UserError,
+    clamp_range,
+    folder_settings,
+)
 from pocketmagpie.tools import ToolError, run_tool
 
 Frames = NDArray[np.uint8]
 
-MEASURING_VERSION = 5
+MEASURING_VERSION = 6
 TARGET_FPS = 10
 LONG_EDGE = 320
 SUBJECT_EDGE = 640  # Small people are missed in smaller pictures.
@@ -44,6 +62,7 @@ class Features(State):
     length: Seconds
     subjects: list[list[Subject]]
     tones: list[Tone]
+    steps: list[MotionStep] = Field(default_factory=list)
 
 
 class Shot(State):
@@ -53,6 +72,8 @@ class Shot(State):
     out: Seconds
     scores: Scores
     total: float
+    entry: Move | None = None
+    exit: Move | None = None
 
 
 class Shots(State):
@@ -72,7 +93,9 @@ def load_shots(folder: Folder) -> Shots:
 def analyse_step(folder: Folder) -> Step:
     def inputs() -> dict[str, str]:
         files = clips(folder)
-        return {str(file.clip): _features_path(folder, file).stem for file in files}
+        found = {str(file.clip): _features_path(folder, file).stem for file in files}
+        motion = folder_settings(folder).motion
+        return found | {"motion": motion.model_dump_json()}
 
     return Step("analyse", project_folder(folder) / "stamps", inputs)
 
@@ -80,7 +103,8 @@ def analyse_step(folder: Folder) -> Step:
 def analyse(folder: Folder) -> Shots:
     def work() -> tuple[Shots, list[Path]]:
         measured = [(file, clip_features(folder, file)) for file in clips(folder)]
-        found = [shot for each in measured for shot in best_windows(*each)]
+        motion = folder_settings(folder).motion
+        found = [shot for each in measured for shot in best_windows(*each, motion)]
         shots = Shots(
             shots=sorted(found, key=lambda shot: (-shot.total, shot.id)),
             lengths={
@@ -98,7 +122,7 @@ def analyse(folder: Folder) -> Shots:
     return analyse_step(folder).run(work)
 
 
-def best_windows(file: File, features: Features) -> list[Shot]:
+def best_windows(file: File, features: Features, motion: MotionSettings) -> list[Shot]:
     assert file.video
     seconds, duration = features.seconds, file.video.duration
     length = min(WINDOW_SECONDS, len(seconds))
@@ -110,28 +134,39 @@ def best_windows(file: File, features: Features) -> list[Shot]:
     for start, scores in sorted(windows, key=lambda w: (-w[1].total, w[0])):
         if all(abs(start - other) >= length for other, _ in chosen):
             chosen.append((start, scores))
-    return [
-        Shot(
-            id=f"{file.clip}_w{number:02}",
-            file=file.id,
-            **{"in": start},
-            out=round(duration, 3)
-            if len(seconds) == 1 and duration < 1
-            else start + length,
-            scores=scores,
-            total=scores.total,
+    shots = []
+    for number, (start, scores) in enumerate(chosen, 1):
+        out = (
+            round(duration, 3) if len(seconds) == 1 and duration < 1 else start + length
         )
-        for number, (start, scores) in enumerate(chosen, 1)
-    ]
+        entry, exit_ = window_edges(features.steps, start, out, motion)
+        shots.append(
+            Shot(
+                id=f"{file.clip}_w{number:02}",
+                file=file.id,
+                **{"in": start},
+                out=out,
+                scores=scores,
+                total=scores.total,
+                entry=entry,
+                exit=exit_,
+            )
+        )
+    return shots
 
 
-def measure(frames: Frames, fps: float) -> Scores:
+class Track(NamedTuple):
+    shift: NDArray[np.float64]
+    scale: float
+
+
+def measure(frames: Frames, fps: float, tracks: list[Track]) -> Scores:
     size = max(frames.shape[1:])
     light = frames / 255
     clipped = np.mean((frames < 4) | (frames > 251))
     exposure = (1 - abs(light.mean() - 0.45) / 0.55) * (1 - clipped)
     detail = np.mean([cv2.Laplacian(frame, cv2.CV_64F).var() for frame in frames])
-    speeds = [_shift(a, b) * fps / size for a, b in pairwise(frames)]
+    speeds = [track.shift * fps / size for track in tracks]
     shake = np.abs(np.diff(speeds, axis=0)).sum(axis=1).mean() if len(speeds) > 1 else 0
     change = np.abs(np.diff(light, axis=0)).mean() if len(frames) > 1 else 0
     # The scales were chosen so that nine real iPhone clips spread over them.
@@ -144,15 +179,38 @@ def measure(frames: Frames, fps: float) -> Scores:
     return Scores(**{k: round(float(np.clip(v, 0, 1)), 3) for k, v in scores.items()})
 
 
-def _shift(before: Frames, after: Frames) -> NDArray[np.float64]:
+def track(frames: Frames) -> list[Track]:
+    return [_track_pair(a, b) for a, b in pairwise(frames)]
+
+
+def _track_pair(before: Frames, after: Frames) -> Track:
     points = cv2.goodFeaturesToTrack(before, 200, 0.01, 8)
     if points is None:
-        return np.zeros(2)
+        return Track(np.zeros(2), 1.0)
     moved, found, _ = cv2.calcOpticalFlowPyrLK(before, after, points, None)
     kept = found.ravel() == 1
     if not kept.any():
-        return np.zeros(2)
-    return np.asarray(np.median((moved - points)[kept], axis=0).ravel())
+        return Track(np.zeros(2), 1.0)
+    shift = np.asarray(np.median((moved - points)[kept], axis=0).ravel())
+    return Track(shift, _scale(points[kept].reshape(-1, 2), moved[kept].reshape(-1, 2)))
+
+
+def _scale(before: NDArray[np.float32], after: NDArray[np.float32]) -> float:
+    far = np.linalg.norm(before - before.mean(axis=0), axis=1)
+    near = np.linalg.norm(after - after.mean(axis=0), axis=1)
+    usable = far > 1
+    if not usable.any():
+        return 1.0
+    return float(np.median(near[usable] / far[usable]))
+
+
+def _rates(tracks: list[Track], fps: float, size: int) -> NDArray[np.float64]:
+    return (
+        np.array(
+            [[*(t.shift / size), np.log(max(t.scale, 1e-6))] for t in tracks]
+        ).reshape(-1, 3)
+        * fps
+    )
 
 
 def _average(seconds: list[Scores]) -> Scores:
@@ -179,7 +237,12 @@ def clip_features(folder: Folder, file: File) -> Features:
     step = max(1, round(rate / TARGET_FPS))
     fps = rate / step
     try:
-        seconds = [measure(frames, fps) for frames in _seconds(proxy, file, step, fps)]
+        seconds, steps = [], []
+        for second, frames in enumerate(_seconds(proxy, file, step, fps)):
+            tracks = track(frames)
+            seconds.append(measure(frames, fps, tracks))
+            rates = _rates(tracks, fps, max(frames.shape[1:]))
+            steps += second_steps(rates, second)
         seen = [
             (find_subjects(p), measure_tone(p))
             for p in pictures_per_second(proxy, file)
@@ -192,7 +255,9 @@ def clip_features(folder: Folder, file: File) -> Features:
             "then: pmag proxies"
         ) from None
     subjects, tones = [each[0] for each in seen], [each[1] for each in seen]
-    features = Features(seconds=seconds, length=length, subjects=subjects, tones=tones)
+    features = Features(
+        seconds=seconds, length=length, subjects=subjects, tones=tones, steps=steps
+    )
     features.save(path)
     return features
 
@@ -227,3 +292,28 @@ def pictures_per_second(proxy: Path, file: File) -> Iterator[Frames]:
         yield from pictures
         if len(pictures) < CHUNK_SECONDS:
             return
+
+
+def clip_motion(
+    folder: Folder, clip: str, start: Seconds, end: Seconds | None, with_steps: bool
+) -> MotionReport:
+    files = {file.clip: file for file in clips(folder)}
+    if clip not in files:
+        raise UserError(
+            f"{clip} isn't a clip. Fix: pick one of {', '.join(map(str, files))}"
+        )
+    file = files[clip]
+    if not file.video:
+        raise UserError(f"{clip} is a photo. Fix: pick a video clip")
+    features = clip_features(folder, file)
+    length = min(file.video.duration, features.length)
+    start, end = clamp_range(start, end, length, "no motion", clip)
+    return motion_report(
+        clip,
+        features.steps,
+        features.subjects,
+        folder_settings(folder).motion,
+        start,
+        end,
+        with_steps,
+    )

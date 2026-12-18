@@ -153,6 +153,7 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
         moments_sheet=MomentsSheet(file="m", times=[0]),
         song_start=0,
         shots=[shot] * 40,
+        cuts=[],
         effects=[{"effect": "text", "settings": {"words": "Hello there"}}],
         sounds=[],
         open_comments=[],
@@ -162,3 +163,10 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
     assert "Hello there" in json.dumps(shown["effects"])
     assert 0 < len(shown["shots"]) < 40
     assert len(shown["shots"]) + shown["left_out"]["shots"] == 40
+
+
+def test_the_pack_says_how_far_each_cut_is_from_a_beat(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    [cut] = pmag("review-pack")["cuts"]
+    assert cut["at"] == 0.5
+    assert set(cut) == {"at", "beat", "off_by"}

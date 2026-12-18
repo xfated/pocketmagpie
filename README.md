@@ -86,6 +86,10 @@ For captions, download the Whisper model `ggml-large-v3-turbo-q5_0.bin` yourself
 in `~/.pocketmagpie/models/whisper/`. ffmpeg-full brings about 100 Homebrew libraries and updates shared ones, which can break
 older Homebrew tools that rely on them.
 
+The small video model that watches your clips and drafts runs only on a Mac with Apple
+silicon. Run `pmag models fetch watch` once to download it. `just setup` skips it until its
+download is pinned.
+
 </details>
 
 Drawing text needs three more parts that `just setup` does not install: the
@@ -131,6 +135,7 @@ and see why each shot was chosen.
 pmag edit pace high "2 beats"   # cut less often in the loud parts
 pmag edit swap 3 c004_w02       # show another shot in place of clip 3
 pmag edit look warm_film --strength 0.6
+pmag edit grade --clip 2 --exposure 0.3   # brighten clip 2 (omit --clip for the whole reel)
 pmag edit undo                  # changed your mind
 pmag render                     # a new draft of the latest cut
 ```
@@ -146,6 +151,12 @@ folder, ready to post.
 
 The app is where you watch, decide and export. Claude and the commands do the editing; the
 app shows you what they did.
+
+### Pitches: choose an idea
+
+When you ask Claude for ideas, each one shows up here as a column: the idea, the shots with a
+still of each, and what it would need. Choose the one you like, or send one back with a few
+words on why. Claude sees your choice and your words the next time it looks.
 
 ### Review: watch the draft
 
@@ -191,8 +202,9 @@ Drafts and finals of every format, with a button to play each one or show it in 
 <details>
 <summary>Details and Activity</summary>
 
-**Details** lists your footage, the project's settings and history, how each camera records
-colour, and how much space the playable copies and drafts use.
+**Details** shows your footage, the project's settings and history, how each camera records
+colour, and how much space the playable copies and drafts use. It is read-only: to change a
+setting, ask Claude in a comment or use `pmag set` and `pmag set-folder`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/details-dark.png" />
@@ -226,13 +238,16 @@ size and framing of each video before you render. To choose which part of a wide
 vertical video shows, use `pmag edit crop`.
 
 **Colour.** Use a built-in look (`pmag luts list`) or add your own LUT with
-`pmag luts add`. Shot in log? Tell PocketMagpie once per camera in **Details**, or with
+`pmag luts add`. Shot in log? Tell PocketMagpie once per camera with
 `pmag set-folder`, and every clip is converted for you.
 
 **Your own touches.** Add a logo or watermark with `pmag pictures add`, and sound effects
 with `pmag sounds add`. Claude, or you, can place them in the edit with `pmag build`. See
 what an edit can use with `pmag effects`, and the cuts, dips, mixes and wipes between shots
-with `pmag transitions`. Add words to the picture with the `text` effect: any installed font
+with `pmag transitions`. A shot can also zoom, push, pan or turn inside its own picture:
+`pmag moves` lists how. A second clip can play over the first: a picture in a picture,
+two clips side by side, or one above the other (`insets` in `pmag build`), and one can
+freeze while the other plays. Add words to the picture with the `text` effect: any installed font
 (`pmag fonts`), any size and colour, and optionally an outline, a shadow, a curve, and words
 or letters that arrive one by one. Every look is a setting and no style is applied unless you
 choose it: `pmag effects text` lists every setting.
@@ -257,9 +272,10 @@ In its editing session, Claude works under firm rules:
 - Notes, comments and the brief never say where your clips were filmed.
 - It always says no when any tool offers to send usage data.
 
-Start it with `pmag chat`. It installs Claude's editing kit in `~/.pocketmagpie/editor/` and
-opens Claude Code there. Claude Code asks once whether to trust that folder, and every `pmag`
-command is refused until you say yes.
+Start it with `pmag chat`. It installs Claude's editing kit in `~/.pocketmagpie/editor/`,
+opens the app (`--port <number>` to change it) and starts Claude Code there. Claude greets
+you and starts. The app stops when you leave the chat. Claude Code asks once whether to trust
+that folder, and every `pmag` command is refused until you say yes.
 At the start Claude asks which model should study your clips, and it may hand them to helpers
 on that model. They have the same limits.
 

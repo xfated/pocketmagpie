@@ -148,6 +148,8 @@ def test_several_pitches_are_kept_and_one_is_chosen_at_a_time(folder):
     assert run("pitch", "back", 3, "--why", "Too slow", "--json").exit_code == 0
     third = json.loads(run("pitch", "show", 3, "--json").stdout)
     assert (third["state"], third["answer"]) == ("sent_back", "Too slow")
+    rows = state()["pitches"]
+    assert [row["answer"] for row in rows] == [None, None, "Too slow"]
     assert add(pitch(mixes=[9])).exit_code == 1
     for result in (add(pitch(mixes=[9])), run("pitch", "choose", 9)):
         assert "Fix: pmag pitch" in result.stderr

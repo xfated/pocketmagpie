@@ -9,8 +9,18 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 ## Look
 
-1. Run `pmag review-pack --json`, then read both sheets.
-2. `pmag frames --draft --start <s> --end <s> --count 6` only where something needs a closer
+1. Run `pmag review-pack --json`: the draft, its warnings (a transition that fell back to a
+   cut is named there), the shots, effects (text too) and sounds with their times, `cuts` (each cut's time, the
+   beat it falls on, and how many seconds it is off the nearest beat), the open comments,
+   and two sheets to read: every shot once, and the moments that matter (the opening, each
+   transition, each effect, the ending).
+2. First pass: `pmag watch --draft --json`. A small video model on this Mac watches the draft
+   and gives each part a checklist of `defects`, each with `at` in seconds of the reel, a
+   `kind` and `why`, and a line on `pacing`. It costs no tokens, but it can miss defects and
+   see ones that aren't there: check each flagged time with
+   `pmag frames --draft --start <s> --end <s> --count 6` before you fix it. If `pmag watch`
+   stops because the model isn't installed, go on with the checks below.
+3. `pmag frames --draft --start <s> --end <s> --count 6` only where something needs a closer
    look.
 
 ## Check

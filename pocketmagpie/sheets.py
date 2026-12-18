@@ -1,7 +1,7 @@
 import math
 from itertools import accumulate, pairwise
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import cv2
 import numpy as np
@@ -9,16 +9,18 @@ from numpy.typing import NDArray
 
 from pocketmagpie import effects
 from pocketmagpie.analyse import clip_features, load_shots
-from pocketmagpie.assemble import Revision, load_revision
+from pocketmagpie.assemble import Clip, Revision, load_revision
 from pocketmagpie.chat import share_sheet
+from pocketmagpie.colour import Grade
 from pocketmagpie.comments import comments, describe
 from pocketmagpie.edit import show
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
-from pocketmagpie.render import PlannedSize, planned_sizes, render
+from pocketmagpie.render import PlannedSize, frame_options, planned_sizes, render
 from pocketmagpie.scan import File
 from pocketmagpie.scenes import Scene, clip_scenes
+from pocketmagpie.song import Beats, load_song
 from pocketmagpie.state import Folder, Seconds, State, UserError, replace_file
 from pocketmagpie.tools import run_tool
 from pocketmagpie.windows import plan
@@ -27,6 +29,7 @@ SHEET_PIXELS = 1200  # Claude pays for every pixel, and can't use many more.
 CAPTION_PIXELS = 20
 GAP_PIXELS = 4
 MAX_STILLS = 48
+GRADE_COLUMNS = 6
 
 Picture = NDArray[np.uint8]
 
@@ -128,12 +131,24 @@ def scene_sheet(folder: Folder, clip: str) -> SceneSheet:
     )
 
 
-def draft_sheet(
-    folder: Folder, *, start: float, end: float | None, count: int
-) -> FrameSheet:
+class DraftVideo(NamedTuple):
+    video: Path
+    size: PlannedSize
+    fps: float
+    length: Seconds
+
+
+def newest_draft(folder: Folder) -> DraftVideo:
     [video, *_] = render(folder, final=False).files
     size, fps = _draft_format(folder)
     total = _reel_length(load_revision(folder), fps)
+    return DraftVideo(Path(video), size, fps, total)
+
+
+def draft_sheet(
+    folder: Folder, *, start: float, end: float | None, count: int
+) -> FrameSheet:
+    video, size, fps, total = newest_draft(folder)
     end = total if end is None else min(end, total)
     first, last = math.floor(start * fps + 1e-3), math.ceil(end * fps - 1e-3) - 1
     if start > end or first > last:
@@ -185,6 +200,12 @@ class MomentsSheet(State):
     times: list[float]
 
 
+class CutOnBeat(State):
+    at: Seconds
+    beat: str | None
+    off_by: Seconds
+
+
 class ReviewPack(State):
     revision: str
     length: Seconds
@@ -194,6 +215,7 @@ class ReviewPack(State):
     moments_sheet: MomentsSheet
     song_start: float | None
     shots: list[dict[str, Any]]
+    cuts: list[CutOnBeat]
     effects: list[dict[str, Any]]
     sounds: list[dict[str, Any]]
     open_comments: list[dict[str, Any]]
@@ -223,6 +245,20 @@ def moment_frames(cut: Revision, fps: float, footage: dict[str, Seconds]) -> lis
     return spread_frames(wanted)
 
 
+def cuts_on_beats(cut: Revision, beats: Beats, fps: float) -> list[CutOnBeat]:
+    if not beats.times:
+        return []
+    ends = list(accumulate(clip.length for clip in cut.clips))[:-1]
+    return [
+        CutOnBeat(
+            at=round(end, 3),
+            beat=beats.name(end),
+            off_by=round(min(beats.times, key=lambda beat: abs(beat - end)) - end, 3),
+        )
+        for end in ends
+    ]
+
+
 def review_pack(folder: Folder) -> ReviewPack:
     rendered = render(folder, final=False)
     cut = load_revision(folder)
@@ -246,6 +282,9 @@ def review_pack(folder: Folder) -> ReviewPack:
         moments_sheet=MomentsSheet(file=file, times=times),
         song_start=edit.get("song_start"),
         shots=edit["clips"],
+        cuts=cuts_on_beats(
+            cut, Beats.of(load_song(folder), cut.settings.song.start, fps), fps
+        ),
         effects=edit.get("effects", []),
         sounds=edit.get("sounds", []),
         open_comments=[
@@ -316,6 +355,61 @@ def _moment(frame: float, fps: float) -> float:
     return max(0, (frame - 0.5) / fps)
 
 
+def grade_sheet(folder: Folder, cut: Revision | None = None) -> Path:
+    cut = cut or load_revision(folder)
+    path = (
+        project_folder(folder)
+        / "sheets"
+        / f"grade-{cut.alternative}-{cut.revision}.jpg"
+    )
+    if not path.exists():
+        replace_file(path, _jpg(_graded_cells(folder, cut)))
+    return share_sheet(folder, path)
+
+
+def _graded_cells(folder: Folder, cut: Revision) -> Picture:
+    files = {file.id: file for file in clips(folder)}
+    [planned, *_] = planned_sizes(folder, final=False)
+    columns = min(GRADE_COLUMNS, len(cut.clips))
+    width = SHEET_PIXELS // columns - GAP_PIXELS
+    size = width, round(width * planned.height / planned.width / 2) * 2
+    neutral = {"grade": Grade()}
+    plain = cut.model_copy(
+        update={
+            "settings": cut.settings.model_copy(update=neutral),
+            "clips": [clip.model_copy(update=neutral) for clip in cut.clips],
+        }
+    )
+    blank = "", np.zeros((size[1], size[0], 3), np.uint8)
+    cells: list[tuple[str, Picture]] = []
+    for first in range(0, len(cut.clips), columns):
+        for label, shown in (("before", plain), ("after", cut)):
+            row = enumerate(shown.clips[first : first + columns], first + 1)
+            pictures = [
+                (
+                    f"{number} {label}",
+                    _frame(folder, shown, planned, clip, files[clip.file], size),
+                )
+                for number, clip in row
+            ]
+            cells += [*pictures, *[blank] * (columns - len(pictures))]
+    return _cells(cells, columns, size)
+
+
+def _frame(
+    folder: Folder,
+    cut: Revision,
+    planned: PlannedSize,
+    clip: Clip,
+    file: File,
+    size: tuple[int, int],
+) -> Picture:
+    options = frame_options(folder, cut, planned, clip, file, size)
+    return _first_frame(
+        ready_proxy(folder, file), (clip.in_ + clip.out) / 2, options, size
+    )
+
+
 def _jpg(picture: Picture) -> bytes:
     """Only the pixels, so that no location goes with them."""
     return cv2.imencode(".jpg", picture)[1].tobytes()
@@ -324,16 +418,29 @@ def _jpg(picture: Picture) -> bytes:
 def _sheet(
     moments: list[tuple[Path, float, str]], columns: int, box: tuple[int, int]
 ) -> Picture:
+    return _cells(
+        [
+            (f"{place + 1}  {caption}", _thumbnail(video, time, box))
+            for place, (video, time, caption) in enumerate(moments)
+        ],
+        columns,
+        box,
+    )
+
+
+def _cells(
+    cells: list[tuple[str, Picture]], columns: int, box: tuple[int, int]
+) -> Picture:
     width, height = box
     cell = SHEET_PIXELS // columns
-    rows = math.ceil(len(moments) / columns)
+    rows = math.ceil(len(cells) / columns)
     sheet = np.zeros((rows * (CAPTION_PIXELS + height), SHEET_PIXELS, 3), np.uint8)
-    for place, (video, time, caption) in enumerate(moments):
+    for place, (caption, picture) in enumerate(cells):
         row, column = divmod(place, columns)
         y, x = row * (CAPTION_PIXELS + height), column * cell
         cv2.putText(
             sheet,
-            f"{place + 1}  {caption}",
+            caption,
             (x + 4, y + CAPTION_PIXELS - 5),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.45,
@@ -341,9 +448,7 @@ def _sheet(
             1,
             cv2.LINE_AA,
         )
-        sheet[y + CAPTION_PIXELS : y + CAPTION_PIXELS + height, x : x + width] = (
-            _thumbnail(video, time, box)
-        )
+        sheet[y + CAPTION_PIXELS : y + CAPTION_PIXELS + height, x : x + width] = picture
     return sheet
 
 
@@ -351,7 +456,14 @@ def _thumbnail(video: Path, time: float, size: tuple[int, int]) -> Picture:
     width, height = size
     fit = f"scale={width}:{height}:force_original_aspect_ratio=decrease"
     fit += f",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
-    show = ["-frames:v", "1", "-vf", fit, "-pix_fmt", "bgr24", "-f", "rawvideo"]
+    return _first_frame(video, time, ["-vf", fit], size)
+
+
+def _first_frame(
+    video: Path, time: float, options: list[str], size: tuple[int, int]
+) -> Picture:
+    width, height = size
+    show = [*options, "-frames:v", "1", "-pix_fmt", "bgr24", "-f", "rawvideo"]
     raw = run_tool("ffmpeg", "-ss", f"{time:.6f}", "-i", video, *show)
     if not raw:  # The time is after the last frame of a very short clip.
         raw = run_tool("ffmpeg", "-i", video, *show)
