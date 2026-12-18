@@ -65,6 +65,9 @@ footage and the user's comments, and the pitch says why.
   the song under it.
 - A sound effect should sell a cut or a movement, not fill space. Align a whoosh to its
   peak so that the peak lands on the cut.
+- Energy comes from contrast: a burst of very short shots, then a hold. Every big picture
+  change gets a sound. For a creative reel, read the `effects` skill and propose its
+  techniques in the pitch yourself, with the sound for each.
 
 ## The modes
 
