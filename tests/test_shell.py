@@ -69,7 +69,14 @@ def drive(script, *args):
         async with shown.run_test(size=(100, 40)) as pilot:
             await script(pilot, shown)
 
-    asyncio.run(run())
+    # Playwright's sync API in test_server.py keeps its event loop marked as running in this
+    # thread for the whole session, so asyncio.run refuses to start until it is set aside.
+    paused = asyncio.events._get_running_loop()
+    asyncio.events._set_running_loop(None)
+    try:
+        asyncio.run(run())
+    finally:
+        asyncio.events._set_running_loop(paused)
     return shown
 
 
