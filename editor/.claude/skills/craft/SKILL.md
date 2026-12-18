@@ -63,7 +63,8 @@ footage and the user's comments, and the pitch says why.
   on screen long enough to read.
 - Real sound, such as laughter, a cheer or a line of speech, often beats any effect. Lower
   the song under it.
-- A sound effect should sell a cut or a movement, not fill space.
+- A sound effect should sell a cut or a movement, not fill space. Align a whoosh to its
+  peak so that the peak lands on the cut.
 
 ## The modes
 

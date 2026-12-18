@@ -11,6 +11,7 @@ from pocketmagpie.keys import expression
 from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, original
 from pocketmagpie.sound import Decibels, Placed
+from pocketmagpie.sound.facts import measure
 from pocketmagpie.sound.levels import SONG_LEVEL, Duck, SongLevel
 from pocketmagpie.sound.library import read_sound, sounds
 from pocketmagpie.state import Folder, Seconds, file_hash
@@ -187,7 +188,8 @@ def effect_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
             warnings.append(
                 f"Sound {number}, {use.sound} is cut short at {reel.length:.2f} s."
             )
-        voice = Voice(["-i", path], effect_voice(use, played), hash_of(path))
+        lead = measure(path).peak if use.align == "peak" else 0
+        voice = Voice(["-i", path], effect_voice(use, played, lead), hash_of(path))
         found.append(Voices([voice]))
     return join(*found)
 
@@ -410,11 +412,14 @@ def footage_source(
     return Voices([voice], keys=(voice,))
 
 
-def effect_voice(use: Placed, played: Seconds) -> list[str]:
+def effect_voice(use: Placed, played: Seconds, lead: Seconds = 0) -> list[str]:
     chain = [f"atrim=duration={played:.6f}", RESTART]
     if use.fade_in:
         chain.append(f"afade=t=in:d={min(use.fade_in, played):.6f}")
     if use.fade_out:
         out = min(use.fade_out, played)
         chain.append(f"afade=t=out:st={played - out:.6f}:d={out:.6f}")
-    return [*chain, f"volume={use.volume:g}dB", _delay(use.at)]
+    if lead > use.at:
+        chain.append(f"atrim=start={lead - use.at:.6f}")
+        chain.append(RESTART)
+    return [*chain, f"volume={use.volume:g}dB", _delay(max(use.at - lead, 0))]

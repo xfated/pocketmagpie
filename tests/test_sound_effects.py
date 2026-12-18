@@ -1,0 +1,108 @@
+import json
+
+import numpy as np
+import pytest
+from helpers import pmag
+from typer.testing import CliRunner
+
+from pocketmagpie.cli import app
+from pocketmagpie.sound import Placed, mix
+from pocketmagpie.sound.facts import RATE, decode, measure
+from pocketmagpie.sound.library import read_sound, sounds
+from pocketmagpie.sound.make import KINDS
+from pocketmagpie.tools import run_tool
+
+STEP = 0.01
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    return tmp_path / "home"
+
+
+def make(kind, name, *options):
+    return pmag("sounds", "make", kind, "--name", name, *options)
+
+
+def test_every_kind_makes_a_sound_that_can_be_used(home):
+    for kind in KINDS:
+        made = make(kind, f"s_{kind}")
+        assert made["kind"] == kind
+        assert sounds.check(made["name"])
+
+
+def test_the_same_seed_makes_the_same_sound_and_another_makes_another(home):
+    for name, seed in [("a", 1), ("b", 1), ("c", 2)]:
+        make("whoosh", name, "--seed", str(seed))
+    first, same, other = (decode(sounds.check(name)) for name in "abc")
+    assert np.array_equal(first, same)
+    assert not np.array_equal(first, other)
+
+
+def test_a_made_sound_has_its_length_and_a_name_is_never_reused(home):
+    make("tick", "t", "--length", "0.25")
+    assert read_sound(sounds.check("t")) == pytest.approx(0.25, abs=0.01)
+    refused = CliRunner().invoke(app, ["sounds", "make", "tick", "--name", "t"])
+    assert "already used" in refused.stderr
+    assert (
+        "no sound kind"
+        in CliRunner().invoke(app, ["sounds", "make", "nope", "--name", "x"]).stderr
+    )
+
+
+def test_the_list_gives_facts_so_a_sound_can_be_chosen_without_listening(home):
+    make("whoosh", "w")
+    make("tick", "t")
+    make("sparkle", "s", "--brightness", "1")
+    make("boom", "b", "--brightness", "0")
+    rows = {row["name"]: row for row in pmag("sounds", "list")["sounds"]}
+    assert rows["w"]["role"] == "whoosh"
+    assert rows["w"]["peak"] > 0.15
+    assert rows["w"]["rise"] > 0.15
+    assert rows["t"]["length"] < 0.1
+    assert rows["s"]["brightness"] > rows["b"]["brightness"]
+    assert rows["b"]["tail"] > rows["t"]["tail"]
+
+
+def test_a_role_can_be_set_by_hand(home):
+    make("hit", "h")
+    pmag("sounds", "tag", "h", "impact")
+    assert pmag("sounds", "list")["sounds"][0]["role"] == "impact"
+    assert (
+        "not allowed"
+        in CliRunner().invoke(app, ["sounds", "tag", "h", "No Way"]).stderr
+    )
+
+
+def peak_time(path, at, align, lead):
+    use = Placed(sound="w", at=at, align=align)
+    chain = ",".join(mix.effect_voice(use, 1.0, lead))
+    raw = run_tool(
+        "ffmpeg", "-i", path, "-t", "2", "-af", f"{chain},apad=whole_dur=2",
+        "-ac", "1", "-ar", str(RATE), "-f", "f32le",
+    )  # fmt: skip
+    samples = np.frombuffer(raw, np.float32) ** 2
+    window = int(0.005 * RATE)
+    envelope = np.convolve(samples, np.ones(window), mode="same")
+    return envelope.argmax() / RATE
+
+
+@pytest.mark.parametrize("at", [0.8, 0.1])
+def test_aligned_to_the_peak_a_sound_peaks_on_its_time(home, at):
+    make("whoosh", "w")
+    path = sounds.check("w")
+    peak = measure(path).peak
+    assert peak > 0.2
+    started = peak_time(path, at, "start", 0)
+    assert started == pytest.approx(at + peak, abs=STEP * 3)
+    aligned = peak_time(path, at, "peak", peak)
+    assert aligned == pytest.approx(at, abs=STEP * 3)
+
+
+def test_an_edit_keeps_the_align_of_a_sound(home):
+    assert (
+        json.loads(Placed(sound="w", at=1, align="peak").model_dump_json())["align"]
+        == "peak"
+    )
+    assert Placed(sound="w", at=1).align == "start"

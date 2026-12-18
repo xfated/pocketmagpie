@@ -259,7 +259,9 @@ has not been judged by eye, so watch the draft.
 `pmag set-folder`, and every clip is converted for you.
 
 **Your own touches.** Add a logo or watermark with `pmag pictures add`, and sound effects
-with `pmag sounds add`. Claude, or you, can place them in the edit with `pmag build`. See
+with `pmag sounds add`, or make some with `pmag sounds make whoosh --name whoosh1` (no licence
+question; `pmag sounds make --help` lists the kinds). Free packs such as Kenney's Interface
+Sounds (CC0) work with `pmag sounds add`; keep any pack on your own Mac, never in the repo. Claude, or you, can place them in the edit with `pmag build`. See
 what an edit can use with `pmag effects`, and the cuts, dips, mixes and wipes between shots
 with `pmag transitions`. A shot can also zoom, push, pan or turn inside its own picture:
 `pmag moves` lists how. A second clip can play over the first: a picture in a picture,
