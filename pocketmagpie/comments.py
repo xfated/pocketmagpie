@@ -91,10 +91,6 @@ class Spot(NamedTuple):
     format: str | None
 
 
-def draft_fps(folder: Folder, format_: str) -> float:
-    return presets(folder).formats[format_].fps
-
-
 def _checked_spot(folder: Folder, cut: Revision, spot: Spot) -> Spot:
     if not (0 <= spot.x <= 1 and 0 <= spot.y <= 1):
         raise UserError(
@@ -137,7 +133,8 @@ def add_comment(
     placed = spot and _checked_spot(folder, cut, Spot(*spot))
     if placed:
         assert placed.format
-        start = _frame_start(start, length, draft_fps(folder, placed.format))
+        fps = presets(folder).formats[placed.format].fps
+        start = _frame_start(start, length, fps)
     with _changed(folder) as found:
         made = Comment(
             id=max((each.id for each in found), default=0) + 1,

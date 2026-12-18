@@ -12,7 +12,7 @@ from pocketmagpie.analyse import clip_features, load_shots
 from pocketmagpie.assemble import Clip, Revision, footage_span, load_revision
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.colour import Grade
-from pocketmagpie.comments import Comment, comments, describe, draft_fps
+from pocketmagpie.comments import Comment, comments, describe
 from pocketmagpie.edit import show
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
@@ -232,7 +232,7 @@ def _spot_still(folder: Folder, comment: Comment) -> str | None:
     )
     if video is None:
         return None
-    fps = draft_fps(folder, comment.format)
+    fps = presets(folder).formats[comment.format].fps
     time = max(0, (round(comment.start * fps) - 0.5) / fps)
     picture = _whole_frame(video, time)
     _mark(picture, comment.x, comment.y)

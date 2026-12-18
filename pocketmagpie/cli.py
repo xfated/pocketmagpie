@@ -2429,7 +2429,7 @@ def comments_(
             f"{each['start']:.1f}{end} s of revision {each['revision']}"
             f"{each['alternative']}{place}: {each['text']}"
         )
-        if "x" in each and each["x"] is not None:
+        if each["x"] is not None:
             across, down = round(100 * each["x"]), round(100 * each["y"])
             say(f"  At a spot {across}% across and {down}% down the picture.")
         if each.get("still"):

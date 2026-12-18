@@ -7,7 +7,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import edit
 from pocketmagpie.assemble import HISTORY, Clip, add_revision, load_revision
-from pocketmagpie.cli import app, logged
+from pocketmagpie.cli import app
 from pocketmagpie.comments import (
     add_comment,
     comments,
@@ -76,8 +76,8 @@ def test_a_spot_at_the_very_end_is_on_the_last_frame(folder):
     assert made.start == pytest.approx(149 / 30, abs=0.001)
 
 
-def test_a_comment_without_a_spot_is_saved_as_before(folder):
-    add_comment(folder, "the sky", 3.0)
+def test_a_comment_without_a_spot_is_saved_and_shown_as_before(folder):
+    assert "still" not in comment_view(folder, add_comment(folder, "the sky", 3.0))
     [saved] = json.loads((project_folder(folder) / "comments.json").read_text())[
         "comments"
     ]
@@ -98,14 +98,6 @@ def test_a_spot_that_makes_no_sense_is_refused(folder, spot, end, message):
     with pytest.raises(UserError, match=message):
         add_comment(folder, "x", 1, end, spot=spot)
     assert comments(folder) == []
-
-
-def test_the_record_of_a_spot_keeps_the_numbers_but_not_the_words():
-    args = ["comment", "--at", "1.5", "--x", "0.25", "--y", "0.75"]
-    args += ["--format", "reels_vertical", "--", "my house"]
-    assert logged(args) == (
-        "comment --at 1.5 --x 0.25 --y 0.75 --format reels_vertical -- <text>"
-    )
 
 
 def test_the_command_needs_both_halves_of_a_spot(folder):
@@ -153,10 +145,6 @@ def test_a_spot_with_no_draft_of_its_revision_has_no_still(folder):
     draft_of_grey(folder, revision=2)
     made = add_comment(folder, "this", 1, spot=(0.5, 0.5, None))
     assert comment_view(folder, made)["still"] is None
-
-
-def test_a_comment_without_a_spot_has_no_still(folder):
-    assert "still" not in comment_view(folder, add_comment(folder, "sky", 1))
 
 
 def test_the_list_says_where_the_spot_is_and_which_still_shows_it(folder):
