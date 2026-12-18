@@ -12,8 +12,12 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 1. Before the brief, ask which model studies the clips: this session's model, or a cheaper
    one such as `haiku` or `sonnet` for the first pass, with this model checking only the
    shortlist. The answer is for this session only. Don't save it.
-2. The app opens beside this chat. If `pmag active` shows no folder, ask the user to choose
-   one in the app, or to run `pmag open <path>` in their own terminal. You can't.
+2. The app opens beside this chat. `pmag active` shows the folder and the settings in use, and most
+   plain commands that work on the folder start with a `Folder:` line (`--json` has none, and
+   neither do commands that don't depend on a folder, such as `taste`, `sounds`, `effects` or
+   `docs`, or `build` without an edit, which prints JSON): check the folder each time.
+   If `pmag active` says no folder is open, ask the user to choose one in the app, or to run
+   `pmag open <path>` in their own terminal. You can't.
 3. `pmag status --json` gives each step, `next`, approvals that wait and
    `clips_without_notes`. `pmag brief --json` gives the saved brief. An empty one means:
    start the brief skill's questions right away. `pmag pitch --json` shows the kept pitches

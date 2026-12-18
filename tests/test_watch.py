@@ -348,7 +348,9 @@ def test_the_draft_check_finds_a_frozen_and_a_black_stretch_and_uses_no_model(
     [later] = pmag("watch", "--draft", "--start", 3)["parts"]
     assert later["defects"][0]["at"] == 3
     plain = CliRunner().invoke(app, ["watch", "--draft", "--end", "1"])
-    assert plain.stdout.strip() == "draft  0.00-1.00 s  no black or frozen pictures"
+    assert plain.stdout.splitlines()[1:] == [
+        "draft  0.00-1.00 s  no black or frozen pictures"
+    ]
 
 
 def test_black_shorter_than_half_a_second_is_not_a_defect_and_an_open_one_runs_to_the_end():
@@ -407,7 +409,7 @@ def test_cli_prints_parts_as_json_and_as_one_line_each(folder, monkeypatch):
     assert part["notes"]["best_in"] == 1
     assert (part["clip"], part["watched"]) == ("c001", True)
     plain = CliRunner().invoke(app, ["watch", "c001", "--start", "0.5", "--end", "2"])
-    assert plain.stdout.splitlines() == [
+    assert plain.stdout.splitlines()[1:] == [
         "c001  0.50-2.00 s  best 1.00-2.00 s, 0 awkward: A person walks across.",
         "1 parts (0 watched now).",
     ]

@@ -210,6 +210,6 @@ def test_an_unreadable_file_is_reported_and_tried_again(folder):
     assert "Invalid data" in shown["unreadable"]["bad.mp4"]
     assert shown["unreadable"]["locked.mp4"] == "Permission denied"
     add(folder, "landscape.mp4", "bad.mp4")
-    assert CliRunner().invoke(app, ["scan"]).stdout.startswith("2 videos")
+    assert "2 videos" in CliRunner().invoke(app, ["scan"]).stdout
     status = CliRunner().invoke(app, ["status", "--json"]).stdout
     assert json.loads(status)["steps"]["scan"]["status"] == "ready"

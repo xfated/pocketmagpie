@@ -14,7 +14,15 @@ from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips
 from pocketmagpie.sheets import MAX_STILLS, storyboard_sheet
-from pocketmagpie.state import Folder, Seconds, State, UserError, actor, locked
+from pocketmagpie.state import (
+    Folder,
+    Seconds,
+    State,
+    UserError,
+    actor,
+    clip_fix,
+    locked,
+)
 
 MAX_SHOTS = MAX_STILLS
 LONGEST_TEXT = 600
@@ -149,7 +157,7 @@ def _shot_problems(folder: Folder, draft: PitchDraft) -> Iterator[str]:
     for number, shot in enumerate(draft.storyboard, 1):
         file = files.get(shot.clip)
         if file is None or not file.video:
-            yield f"shot {number}: {shot.clip} isn't a clip. Fix: pick one of {', '.join(map(str, files))}"
+            yield f"shot {number}: {shot.clip} isn't a clip. Fix: {clip_fix(files)}"
         elif not shot.start < shot.end <= file.video.duration:
             yield (
                 f"shot {number}: it must run from before its end to at most "

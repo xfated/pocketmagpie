@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import captions, eyes, models
 from pocketmagpie.cli import app
-from pocketmagpie.state import Folder
+from pocketmagpie.state import Folder, active_folder, activities
 
 ROOT = Path(__file__).parents[1]
 
@@ -177,6 +177,121 @@ def test_completion_is_not_offered():
     assert "--install-completion" not in CliRunner().invoke(app, ["--help"]).stdout
 
 
+def test_a_word_that_is_not_a_command_says_so_and_how_to_go_on(pmag):
+    result = pmag("zzzz")
+    assert result.exit_code == 1
+    assert "'zzzz' isn't a pmag command. Fix: pmag --help" in result.stderr
+    assert "notes" not in result.stderr
+    assert "Usage:" not in result.stderr
+
+
+def test_a_folder_that_is_not_a_command_is_offered_to_open(pmag, tmp_path):
+    result = pmag(tmp_path)
+    assert f"Fix: pmag open {tmp_path}" in result.stderr
+    assert "notes" not in result.stderr
+
+
+def test_a_word_close_to_a_command_gets_the_suggestion(pmag):
+    assert "Did you mean 'status'?" in pmag("statuss").stderr
+
+
+def test_a_word_that_is_not_an_option_says_so(pmag):
+    result = pmag("--bogus")
+    assert result.exit_code == 1
+    assert "'--bogus' isn't a pmag option. Fix: pmag --help" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("args", "sentence"),
+    [
+        (["open"], "Missing argument 'path'"),
+        (["edit", "trim"], "Missing argument 'clip'"),
+        (["frames", "c1", "--count", "x"], "valid integer"),
+        (["edit", "undo", "extra"], "unexpected extra argument"),
+    ],
+)
+def test_wrong_input_is_one_line_with_a_fix(pmag, args, sentence):
+    result = pmag(*args)
+    assert result.exit_code == 1
+    assert sentence in result.stderr
+    assert f"Fix: pmag {' '.join(args[:1])}" in result.stderr
+    assert len(result.stderr.strip().splitlines()) == 1
+
+
+def test_a_word_that_is_not_a_command_is_still_not_logged(pmag, tmp_path):
+    pmag("open", tmp_path)
+    pmag("secretword", "moresecret")
+    lines = (tmp_path / ".pocketmagpie/activity.jsonl").read_text()
+    assert "secretword" not in lines
+    assert "moresecret" not in lines
+    assert "<text>" in lines
+
+
+def test_a_group_usage_is_given_only_when_that_group_was_typed(pmag):
+    assert "That isn't `moments [list]`" in pmag("moments", "add", "c1").stderr
+    assert "moments" not in pmag("zzzz").stderr
+
+
+@pytest.fixture
+def opened(pmag, tmp_path):
+    (tmp_path / "Trip").mkdir()
+    pmag("open", tmp_path / "Trip")
+
+
+@pytest.mark.parametrize(
+    ("command", "said"),
+    [
+        (["sounds"], "No sounds yet. Fix: pmag sounds add <file>"),
+        (["pictures"], "No pictures yet. Fix: pmag pictures add <file>"),
+        (["moments"], "No moments yet. Fix: pmag moments add"),
+        (["pitch"], "No pitches yet. Fix: pmag pitch add"),
+    ],
+)
+def test_an_empty_list_says_so_and_how_to_fill_it(pmag, opened, command, said):
+    assert said in pmag(*command).stdout
+
+
+def test_set_and_set_folder_say_what_they_changed(pmag, opened):
+    assert "Changed length=20." in pmag("set", "length=20").stdout
+    assert "Would change length=30." in pmag("set", "length=30", "--dry-run").stdout
+    assert (
+        "Changed colour_profiles.cam=dlog."
+        in pmag("set-folder", "colour_profiles.cam=dlog").stdout
+    )
+    assert "Changed" not in pmag("set").stdout
+
+
+def test_a_wrong_command_in_a_group_names_the_group(pmag, opened):
+    assert (
+        "No such command 'bogus'. Fix: pmag luts --help" in pmag("luts", "bogus").stderr
+    )
+
+
+def test_the_word_after_two_dashes_is_the_one_named(pmag):
+    assert "'zzzz' isn't a pmag command" in pmag("--", "zzzz").stderr
+
+
+def test_nothing_after_two_dashes_is_not_the_current_folder(pmag):
+    result = pmag("--")
+    assert "Fix: pmag --help" in result.stderr
+    assert "open" not in result.stderr
+
+
+def test_a_name_too_long_for_the_disk_is_not_a_folder(pmag):
+    assert "Fix: pmag --help" in pmag("a" * 5000).stderr
+
+
+def test_a_command_that_could_not_be_used_is_logged_without_what_was_typed(
+    pmag, opened
+):
+    pmag("secretword")
+    pmag("edit", "undo", "extra")
+    pmag("notes", "secretword")
+    done = [each.result for each in activities(active_folder())][-3:]
+    assert all(line.startswith("Misuse:") for line in done)
+    assert not any("secretword" in line for line in done)
+
+
 @pytest.mark.parametrize(
     ("args", "code", "refusal"),
     [
@@ -190,7 +305,7 @@ def test_completion_is_not_offered():
 def test_every_command_only_a_person_may_run_refuses_actor_claude(
     args, code, refusal, tmp_path, monkeypatch
 ):
-    monkeypatch.setattr("pocketmagpie.cli.active_folder", lambda: Folder(tmp_path))
+    monkeypatch.setattr("pocketmagpie.cli.announced_folder", lambda: Folder(tmp_path))
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     result = CliRunner().invoke(app, args)
     assert result.exit_code == code
@@ -202,3 +317,42 @@ def test_an_unknown_actor_is_refused_not_trusted(monkeypatch):
     result = CliRunner().invoke(app, ["tool-requests"])
     assert result.exit_code == 1
     assert "PMAG_ACTOR" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("command", "said"),
+    [
+        (
+            ["analyse"],
+            "No shots found. Fix: pmag scan, pmag proxies, then pmag analyse",
+        ),
+        (["notes"], "No clips yet. Fix: pmag scan"),
+        (["taste"], "No taste notes yet. Fix: pmag taste add <text> --kind like"),
+    ],
+)
+def test_an_empty_analyse_notes_or_taste_says_so(pmag, opened, command, said):
+    assert said in pmag(*command).stdout
+
+
+@pytest.mark.parametrize(
+    "command", [["notes", "set", "c9", "hi"], ["motion", "c9"], ["scenes", "c9"]]
+)
+def test_a_clip_that_is_not_there_in_an_empty_folder_says_to_scan(
+    pmag, opened, command
+):
+    assert "Fix: pmag scan" in pmag(*command).stderr
+
+
+def test_no_clips_is_said_before_every_clip_has_a_note(pmag, opened):
+    assert "No clips yet. Fix: pmag scan" in pmag("notes", "--missing").stdout
+
+
+@pytest.mark.parametrize("args", [[], ["edit"], ["models"]])
+def test_a_group_without_a_command_shows_its_help_and_nothing_else(pmag, opened, args):
+    result = pmag(*args)
+    assert result.exit_code == 2
+    assert "Usage:" in result.stdout
+    assert result.stderr == ""
+    assert not any(
+        each.result.startswith("Misuse") for each in activities(active_folder())
+    )

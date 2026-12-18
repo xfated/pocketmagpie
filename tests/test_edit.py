@@ -1069,3 +1069,66 @@ def test_build_refuses_steady_on_a_shot_that_is_frozen_or_reversed(folder, name)
     result = pmag("build", json.dumps({"clips": [clip]}))
     assert result.exit_code == 1
     assert "steady is not allowed with freeze or reverse" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("command", "said"),
+    [
+        (["swap", 2, "d1"], "Swapped clip 2 for d1."),
+        (["move", 2, "--to", 4], "Moved clip 2 to place 4."),
+        (["trim", 1, "--in", "+0.5"], "Trimmed clip 1."),
+        (["pace", "low", "1 bar"], "Cut the low energy parts every 1 bar."),
+        (["hero", "d1"], "Made d1 a hero shot."),
+        (["look", "warm_film"], "Changed the look to warm_film."),
+        (["look", "null"], "Took the look away."),
+        (["speed", 1, 2], "Set clip 1 to 2x."),
+        (["crop", 1, "--format", "square"], "Changed the square crop of clip 1."),
+        (["pin", 2], "Pinned clip 2."),
+        (["unpin", 1], "Let go of clip 1."),
+        (["pick", "a"], "Switched to alternative a."),
+        (["undo"], "Went back one revision."),
+        (["restore", 1], "Went back to revision 1."),
+    ],
+)
+def test_each_edit_says_what_it_changed(folder, command, said):
+    pmag("edit swap", 3, "c1")
+    result = pmag(f"edit {command[0]}", *command[1:])
+    assert result.exit_code == 0, result.stderr
+    assert f"{said} Now at a, revision " in result.stdout
+
+
+def test_redo_says_what_it_changed(folder):
+    pmag("edit swap", 3, "c1")
+    pmag("edit undo")
+    result = pmag("edit redo")
+    assert "Went forward one revision. Now at a, revision " in result.stdout
+
+
+def test_a_grade_of_clip_zero_is_not_the_whole_reel(folder):
+    result = pmag("edit grade", "--clip", 0, "--exposure", 0.1)
+    assert result.exit_code == 1
+    assert "There is no clip 0" in result.stderr
+    assert "whole reel" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["song", "nope.mp3"],
+        ["set-folder", "x=1"],
+        ["comment", "hi", "--at", "999"],
+        ["moments", "add", "c001", "hi", "--start", "1", "--end", "0", "--tags", "a"],
+        ["edit", "restore", "99"],
+        ["build", '{"clips": []}'],
+    ],
+)
+def test_a_refusal_always_gives_a_fix(folder, args):
+    result = pmag(args[0], *args[1:])
+    assert result.exit_code == 1
+    assert "Fix:" in result.stderr
+
+
+def test_a_command_that_looks_for_the_folder_twice_names_it_once(folder):
+    result = pmag("edit hero", "d1", "--dry-run")
+    assert result.exit_code == 0, result.stderr
+    assert result.stdout.count("Folder:") == 1

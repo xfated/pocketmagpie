@@ -4,13 +4,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import pytest
-from typer.testing import CliRunner
 
 from pocketmagpie import cli, pipeline, state
 from pocketmagpie.assemble import assemble_step
-from pocketmagpie.cli import app
 from pocketmagpie.project import change_settings
-from pocketmagpie.scan import scan_step
+from pocketmagpie.scan import File, Library, scan_step
 from pocketmagpie.song import song_step
 from pocketmagpie.state import (
     Busy,
@@ -34,11 +32,6 @@ def folder(tmp_path):
     return Folder(root)
 
 
-@pytest.fixture
-def pmag(tmp_path, monkeypatch):
-    return lambda *args: CliRunner().invoke(app, [*map(str, args)])
-
-
 def test_open_remembers_the_folder_and_the_recent_ones(pmag, tmp_path):
     folders = [tmp_path / f"trip{number}" for number in range(12)]
     result = pmag("active")
@@ -46,10 +39,10 @@ def test_open_remembers_the_folder_and_the_recent_ones(pmag, tmp_path):
     for path in [*folders, folders[5]]:
         path.mkdir(exist_ok=True)
         assert pmag("open", path).exit_code == 0
-    assert json.loads(pmag("active", "--json").stdout) == {
-        "active_folder": str(folders[5].resolve())
-    }
-    assert pmag("active").stdout == f"{folders[5].resolve()}\n"
+    assert json.loads(pmag("active", "--json").stdout)["active_folder"] == str(
+        folders[5].resolve()
+    )
+    assert pmag("active").stdout.startswith(f"Folder: {folders[5].resolve()}\n")
     config = Config.load(tmp_path / "home/.pocketmagpie/config.json")
     newest = [folders[n].resolve() for n in (5, 11, 10, 9, 8, 7, 6, 4, 3, 2)]
     assert config.recent_folders == newest
@@ -57,16 +50,40 @@ def test_open_remembers_the_folder_and_the_recent_ones(pmag, tmp_path):
     assert "connect the drive" in pmag("status").stderr
 
 
-def test_open_says_what_to_run_next(pmag, folder):
-    result = pmag("open", folder.root)
-    assert result.stdout.splitlines()[1:] == [
+def test_open_says_what_it_did_and_what_to_run_next(pmag, folder):
+    first = pmag("open", folder.root).stdout.splitlines()
+    assert first[0] == f"Now working on {folder.root}."
+    assert first[1] == "Not scanned yet."
+    assert first[2:] == [
         "Next: pmag scan",
-        "To edit with Claude: pmag chat. To see every step: pmag status.",
+        (
+            "To watch and choose: pmag app. To edit with Claude: pmag chat. "
+            "To see every step: pmag status."
+        ),
     ]
-    assert json.loads(pmag("open", folder.root, "--json").stdout) == {
+    Library(
+        files=[
+            File(id="a", path="a.mp4", copies=[], kind="video"),
+            File(id="e", path="e.mp4", copies=[], kind="video"),
+            File(id="b", path="b.mp4", copies=[], kind="video", missing=True),
+            File(id="c", path="c.jpg", copies=[], kind="photo"),
+        ]
+    ).save(folder.state / "library.json")
+    again = pmag("open", folder.root).stdout
+    assert f"Already working on {folder.root}." in again
+    assert "The last scan found 2 video files." in again
+
+
+def test_open_json_gives_the_same_facts(pmag, folder):
+    first = json.loads(pmag("open", folder.root, "--json").stdout)
+    assert first == {
         "active_folder": str(folder.root.resolve()),
+        "already_active": False,
+        "videos": None,
         "next": "pmag scan",
+        "then": ["pmag app", "pmag chat"],
     }
+    assert json.loads(pmag("open", folder.root, "--json").stdout)["already_active"]
 
 
 def test_open_still_opens_a_folder_whose_status_is_broken(pmag, folder):
@@ -77,6 +94,48 @@ def test_open_still_opens_a_folder_whose_status_is_broken(pmag, folder):
     assert result.exit_code == 0
     assert "Next:" not in result.stdout
     assert "next" not in json.loads(pmag("open", folder.root, "--json").stdout)
+
+
+def test_active_shows_every_setting_in_use(pmag, folder, tmp_path):
+    pmag("open", folder.root)
+    plain = pmag("active").stdout
+    assert plain.splitlines()[0] == f"Folder: {folder.root}"
+    assert "Saved vibes: none" in plain
+    assert "Captions language: auto (default)" in plain
+    assert "Captions transcriber: ffmpeg_whisper (default)" in plain
+    assert "Whisper model: default" in plain
+    config = state.config()
+    config.vibes = {"calm_day": {"length": 20}}
+    config.captions_language = "fr"
+    config.whisper_model = tmp_path / "model.bin"
+    config.save(state.config_path())
+    plain = pmag("active").stdout
+    assert "Recent folders: " + str(folder.root) in plain
+    assert "Saved vibes: calm_day" in plain
+    assert "Captions language: fr\n" in plain
+    assert f"Whisper model: {tmp_path}/model.bin" in plain
+    assert json.loads(pmag("active", "--json").stdout) == {
+        "active_folder": str(folder.root),
+        "recent_folders": [str(folder.root)],
+        "saved_vibes": ["calm_day"],
+        "captions_language": "fr",
+        "captions_transcriber": "ffmpeg_whisper",
+        "whisper_model": str(tmp_path / "model.bin"),
+    }
+
+
+def test_a_plain_command_names_its_folder_once_and_json_does_not(
+    pmag, folder, active, monkeypatch
+):
+    plain = pmag("set", "length=20").stdout
+    assert plain.splitlines()[0] == f"Folder: {folder.root}"
+    assert plain.count("Folder:") == 1
+    assert (
+        pmag("edit", "pace", "low", "1 bar", "--dry-run").stdout.count("Folder:") == 1
+    )
+    assert "Folder:" not in pmag("set", "--json").stdout
+    monkeypatch.setattr(cli.edit, "show", lambda folder: {"clips": []})
+    assert json.loads(pmag("build").stdout) == {"clips": []}
 
 
 def test_a_linked_state_folder_is_refused(folder, tmp_path):
@@ -291,7 +350,9 @@ def test_why_names_the_command_that_changed_something(pmag, folder, active):
     assert "It last ran at 20" in shown
     shown = pmag("why", "song").stdout
     assert "song.downbeat_offset changed at" in shown
-    assert pmag("why", "draft").stdout.count("\n") == 1
+    named, _, body = pmag("why", "draft").stdout.partition("\n")
+    assert named == f"Folder: {folder.root}"
+    assert body.count("\n") == 1
     assert "Choose from: scan, proxies" in pmag("why", "sing").stderr
     with recorded("scan"):
         library = folder.state / "library.json"
@@ -397,7 +458,7 @@ def test_a_dry_run_changes_nothing(pmag, folder, active, command):
     assert {p: v for p, v in saved().items() if p.suffix != ".lock"} == before
     if command == "scan":
         shown = "It would run:\n  scan: missing (never run)"
-        assert result.stdout.startswith(shown)
+        assert shown in result.stdout
 
 
 def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):

@@ -21,7 +21,14 @@ from pocketmagpie.render import PlannedSize, frame_options, planned_sizes, rende
 from pocketmagpie.scan import File
 from pocketmagpie.scenes import Scene, clip_scenes
 from pocketmagpie.song import Beats, load_song
-from pocketmagpie.state import Folder, Seconds, State, UserError, replace_file
+from pocketmagpie.state import (
+    Folder,
+    Seconds,
+    State,
+    UserError,
+    clip_fix,
+    replace_file,
+)
 from pocketmagpie.tools import run_tool
 from pocketmagpie.windows import plan
 
@@ -354,9 +361,7 @@ def storyboard_sheet(
 def _clip_file(folder: Folder, clip: str) -> File:
     files = {file.clip: file for file in clips(folder)}
     if clip not in files:
-        raise UserError(
-            f"{clip} isn't a clip. Fix: pick one of {', '.join(map(str, files))}"
-        )
+        raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(files)}")
     return files[clip]
 
 

@@ -90,7 +90,8 @@ def test_only_open_comments_are_in_the_pack_and_the_plain_answer_counts_them(
     pmag("comments", "--done", 2, "--note", "changed")
     texts = [each["text"] for each in pmag("review-pack")["open_comments"]]
     assert texts == ["too slow"]
-    lines = CliRunner().invoke(app, ["review-pack"]).stdout.splitlines()
+    named, *lines = CliRunner().invoke(app, ["review-pack"]).stdout.splitlines()
+    assert named.startswith("Folder: ")
     assert lines[0] == "Revision 2a, 1.10 s"
     assert [Path(line).suffix for line in lines[1:4]] == [".jpg", ".jpg", ".mp4"]
     assert lines[-1] == "Open comments: 1"

@@ -140,7 +140,7 @@ def test_several_pitches_are_kept_and_one_is_chosen_at_a_time(folder):
     assert kept["pitches"][2]["mixes"] == [1, 2]
     assert (kept["pitches"][0]["shots"], kept["pitches"][0]["needs"]) == (3, 0)
     assert run("pitch", "choose", 1).exit_code == 0
-    assert run("pitch", "choose", 2).stdout.strip() == "Pitch 2 is chosen."
+    assert run("pitch", "choose", 2).stdout.splitlines()[-1] == "Pitch 2 is chosen."
     kept = state()
     assert [p["state"] for p in kept["pitches"]] == ["open", "chosen", "open"]
     assert kept["chosen"] == 2

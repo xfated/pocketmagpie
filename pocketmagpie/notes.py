@@ -5,7 +5,16 @@ from typing import Any
 
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import File, library
-from pocketmagpie.state import Brief, Folder, Note, Notes, UserError, actor, locked
+from pocketmagpie.state import (
+    Brief,
+    Folder,
+    Note,
+    Notes,
+    UserError,
+    actor,
+    clip_fix,
+    locked,
+)
 
 NOTE_LENGTH = 1500
 BRIEF_FIELD_LENGTH = 500
@@ -77,7 +86,7 @@ def clip_file(folder: Folder, clip: str) -> File:
     if clip not in files:
         # The text may be here by mistake, so a word that isn't a clip id isn't echoed.
         what = clip if re.fullmatch(r"c\d+", clip) else "That"
-        raise UserError(f"{what} isn't a clip. Fix: pick one of {', '.join(files)}")
+        raise UserError(f"{what} isn't a clip. Fix: {clip_fix(files)}")
     return files[clip]
 
 

@@ -30,6 +30,7 @@ from pocketmagpie.state import (
     Step,
     UserError,
     clamp_range,
+    clip_fix,
     folder_settings,
 )
 from pocketmagpie.tools import ToolError, run_tool
@@ -299,9 +300,7 @@ def clip_motion(
 ) -> MotionReport:
     files = {file.clip: file for file in clips(folder)}
     if clip not in files:
-        raise UserError(
-            f"{clip} isn't a clip. Fix: pick one of {', '.join(map(str, files))}"
-        )
+        raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(files)}")
     file = files[clip]
     if not file.video:
         raise UserError(f"{clip} is a photo. Fix: pick a video clip")

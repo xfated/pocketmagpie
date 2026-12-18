@@ -452,10 +452,13 @@ def _plan(text: str, start: float, song: Song, fps: float) -> tuple[Plan, Beats]
             start = first
         return Plan.model_validate(given), Beats.of(song, start, fps)
     except ValidationError as error:
-        raise UserError("; ".join(_wrong(error, []))) from None
+        raise UserError(
+            "; ".join(_wrong(error, [])) + ". Fix: change those fields of the edit"
+        ) from None
     except (ValueError, AttributeError):
         raise UserError(
-            "The edit isn't JSON that build can read. Fix: see pmag build"
+            "The edit isn't JSON that build can read. Fix: give one JSON object with a "
+            '"clips" list'
         ) from None
 
 
@@ -1298,7 +1301,10 @@ def _go(
         here = load_revision(folder)
         number = find(here)
         if number is None:
-            raise UserError(f"There is no revision to go to with {command}.")
+            raise UserError(
+                f"There is no revision to go to with {command}. "
+                "Fix: pick a revision that was made, counting from 1"
+            )
         place = {"alternative": alternative or here.alternative, "revision": number}
         head = Head.model_validate(place)
         new = load_revision(folder, head)

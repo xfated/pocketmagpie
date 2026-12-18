@@ -95,7 +95,10 @@ def add_comment(
     length = sum(clip.length for clip in cut.clips)
     last = start if end is None else end
     if not 0 <= start <= last <= length:
-        raise UserError(f"The reel runs from 0 to {length:.2f} s.")
+        raise UserError(
+            f"The reel runs from 0 to {length:.2f} s. Fix: choose a time inside it, "
+            "and --to after --at"
+        )
     with _changed(folder) as found:
         made = Comment(
             id=max((each.id for each in found), default=0) + 1,
