@@ -27,7 +27,6 @@ FROM, TO = 7 / 30, 0.8
 def trip(tmp_path_factory):
     made = make_trip(tmp_path_factory.mktemp("Trip"), 640)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
         patch.setattr("pocketmagpie.presets.HARDWARE", False)
         folder = open_folder(made)
         make_proxies(folder)
