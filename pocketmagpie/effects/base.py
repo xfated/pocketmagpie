@@ -14,6 +14,7 @@ FINE_TIME_BASE = "settb=AVTB"
 Colour = Annotated[str, Field(pattern="^(black|white|#[0-9a-fA-F]{6})$")]
 NAMED_COLOURS = {"black": "#000000", "white": "#ffffff"}
 Fraction = Annotated[float, Field(ge=0, le=1)]
+CellCount = Annotated[int, Field(ge=1, le=24)]
 KeyedFraction = Annotated[float | list[Key], UNIT]
 
 
