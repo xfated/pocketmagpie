@@ -84,7 +84,7 @@ def test_media_skips_hidden_and_our_own_files(folder):
         (folder.root / name).parent.mkdir(parents=True, exist_ok=True)
         (folder.root / name).touch()
     (folder.root / "dangling.mov").symlink_to(folder.root / "gone.mov")
-    names = [str(path.relative_to(folder.root)) for path in folder.media()]
+    names = [str(path.relative_to(folder.root)) for path in folder.media_and_links()[0]]
     assert names == ["a.MOV", "sub/Exports/c.mp3", "sub/b.jpg"]
 
 
@@ -175,7 +175,7 @@ def test_stamp_records_who_ran_the_step(folder, monkeypatch):
 def test_an_unreadable_folder_is_an_error_and_not_empty(folder):
     (folder.root / "sub").mkdir(mode=0o000)
     with pytest.raises(PermissionError):
-        folder.media()
+        folder.media_and_links()
 
 
 def test_status_says_to_scan_until_the_files_are_known(pmag, folder):

@@ -113,9 +113,9 @@ def prepare(
         filters += colour.curves(gamma)
     filters += grading
     if look.preset and look.strength:
-        lut = colour.quote(colour.look_path(look.preset))
+        lut = colour.lut_filter(colour.look_path(look.preset))
         filters += (
-            f"split[plain][l];[l]lut3d={lut}[look];"
+            f"split[plain][l];[l]{lut}[look];"
             f"[look][plain]blend=all_mode=normal:all_opacity={look.strength},"
         )
     if moved:

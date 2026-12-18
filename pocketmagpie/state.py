@@ -61,13 +61,23 @@ def actor() -> str:
     return name
 
 
-def refuse_links(path: Path) -> None:
-    """Refuse a path that a link could lead out of `.pocketmagpie`."""
+def printable(text: object) -> str:
+    """Control characters shown as escapes, so a file name can't drive the terminal."""
+    return "".join(
+        c if c in "\n\t" or c.isprintable() else c.encode("unicode_escape").decode()
+        for c in str(text)
+    )
+
+
+def refuse_links(path: Path, below: Path | None = None) -> None:
+    """Refuse a path that a link could lead out of `.pocketmagpie`, or out of `below`."""
     for parent in path.parents:
         if parent.name == ".pocketmagpie":
             break
         if parent.is_symlink():
             raise UserError(f"{parent} is a link. Fix: remove the link.")
+        if parent == below:
+            break
 
 
 def refuse_devices(path: Path) -> None:
@@ -93,13 +103,20 @@ def note_change(path: Path) -> None:
         log.changed[name] = datetime.now().astimezone()
 
 
-def _write_atomically(path: Path, write: Callable[[IO[bytes]], object]) -> None:
-    refuse_links(path)
+def _write_atomically(
+    path: Path,
+    write: Callable[[IO[bytes]], object],
+    below: Path | None = None,
+    mode: int | None = None,
+) -> None:
+    refuse_links(path, below)
     refuse_devices(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
         try:
             write(file)
+            if mode is not None:
+                os.fchmod(file.fileno(), mode)
             file.flush()
             os.fsync(file.fileno())
             os.replace(file.name, path)
@@ -116,6 +133,13 @@ def replace_file(path: Path, content: bytes) -> None:
     _write_atomically(path, lambda file: file.write(content))
     if changed and path.parent.name not in ("stamps", "features", "effects"):
         note_change(path)
+
+
+def replace_file_below(path: Path, content: bytes, below: Path) -> None:
+    """Like `replace_file` for a shared file: only links inside `below` are refused."""
+    if path.is_symlink():
+        raise UserError(f"{path} is a link. Fix: remove the link.")
+    _write_atomically(path, lambda file: file.write(content), below, 0o644)
 
 
 def add_own_file(source: Path, target: Path) -> None:
@@ -211,11 +235,15 @@ class Config(State):
         )
 
 
+REQUEST_LENGTH = 1000
+
+
 class ToolRequest(State):
     id: int
     at: AwareDatetime
     what: str
     why: str
+    actor: str = "unknown"
     built: AwareDatetime | None = None
 
 
@@ -238,23 +266,38 @@ def _changed_requests() -> Iterator[list[ToolRequest]]:
         ToolRequests(requests=requests).save(path)
 
 
+def refuse_claude(message: str) -> None:
+    if actor() == "claude":
+        raise UserError(message)
+
+
+def refuse_claude_import(plural: str) -> None:
+    # An editor session that imported pictures, sounds or LUTs from anywhere on this Mac could
+    # then look at a private file through pmag frames, which sends it to the model.
+    refuse_claude(
+        f"Only the user adds {plural}, from files on their Mac. "
+        f"Fix: ask them to run pmag {plural} add <file> in their own terminal."
+    )
+
+
 def request_tool(what: str, why: str) -> ToolRequest:
-    if not all(0 < len(text.strip()) <= 1000 for text in (what, why)):
-        raise UserError("Say what and why, each in at most 1000 characters.")
+    from pocketmagpie.notes import checked_text
+
+    what = checked_text(what, REQUEST_LENGTH, "What", minimum=1)
+    why = checked_text(why, REQUEST_LENGTH, "Why", minimum=1)
     with _changed_requests() as requests:
         number = max((each.id for each in requests), default=0) + 1
         now = datetime.now().astimezone()
-        made = ToolRequest(id=number, at=now, what=what, why=why)
+        made = ToolRequest(id=number, at=now, what=what, why=why, actor=actor())
         requests.append(made)
     return made
 
 
 def mark_built(number: int) -> ToolRequest:
-    if actor() == "claude":
-        raise UserError(
-            "A builder marks a tool as built, not an editor session. "
-            "Fix: ask the user to tell the builder."
-        )
+    refuse_claude(
+        "A builder marks a tool as built, not an editor session. "
+        "Fix: ask the user to tell the builder."
+    )
     with _changed_requests() as requests:
         for found in requests:
             if found.id == number:
@@ -324,11 +367,11 @@ class Folder:
     def state(self) -> Path:
         return self.root / ".pocketmagpie"
 
-    def media(self) -> list[Path]:
+    def media_and_links(self) -> tuple[list[Path], list[Path]]:
         def stop(error: OSError) -> None:
             raise error
 
-        found = []
+        found, links = [], []
         for parent, folders, files in self.root.walk(on_error=stop):
             folders[:] = [
                 name
@@ -337,14 +380,17 @@ class Folder:
                 # The same folder as Exports on a normal Mac disk.
                 and not (parent == self.root and name.lower() == "exports")
             ]
-            found += [
-                parent / name
-                for name in files
-                if not name.startswith(".")
-                and Path(name).suffix.lower() in VIDEO | PHOTO | AUDIO
-                and (parent / name).is_file()
-            ]
-        return sorted(found)
+            for name in files:
+                path = parent / name
+                if name.startswith(".") or path.suffix.lower() not in (
+                    VIDEO | PHOTO | AUDIO
+                ):
+                    continue
+                if path.is_symlink():
+                    links.append(path)
+                elif path.is_file():
+                    found.append(path)
+        return sorted(found), sorted(links)
 
 
 def tilde(path: Path) -> str:
@@ -367,11 +413,10 @@ def config() -> Config:
 
 def open_folder(path: Path) -> Folder:
     # An editor session that chose folders could read, and write beside, any folder on this Mac.
-    if actor() == "claude":
-        raise UserError(
-            "Only the user chooses the folder. Fix: ask them to choose it in the app, "
-            "or to run pmag open <path> in their own terminal."
-        )
+    refuse_claude(
+        "Only the user chooses the folder. Fix: ask them to choose it in the app, "
+        "or to run pmag open <path> in their own terminal."
+    )
     folder = Folder(path.expanduser().resolve())
     with locked(config_lock()):
         new = config()
@@ -430,7 +475,10 @@ def recorded(command: str) -> Iterator[None]:
             try:
                 line.append(Folder(log.root).state / "activity.jsonl")
             except (UserError, OSError) as error:
-                print(f"The activity log can't be written: {error}", file=sys.stderr)
+                print(
+                    f"The activity log can't be written: {printable(error)}",
+                    file=sys.stderr,
+                )
 
 
 PATIENCE = 5.0

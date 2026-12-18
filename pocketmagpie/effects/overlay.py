@@ -92,14 +92,14 @@ def overlay(
     ] = 0,
 ) -> str:
     """Put a picture from `pmag pictures` over the video, in its own shape and colours."""
-    path = colour.quote(_cached_copy(picture, on.cache))
+    path = colour.movie_filter(_cached_copy(picture, on.cache))
     shown = shown_frames(on)
     if not shown:
         return "null"
     first_width = WIDTH.high if isinstance(width, list) else width
     first_scale = f",scale={_pixels(on, first_width)}:-1"
     source = (
-        f"movie={path}:f=png_pipe{first_scale}"
+        f"{path}:f=png_pipe{first_scale}"
         f",format=gbrap{_turned(rotation)},loop=loop={len(shown) - 1}:size=1"
         f",{on_reel_time(on, shown)}"
         f"{_faded(on, fade_in, fade_out)}{_translucent(on, opacity)}"

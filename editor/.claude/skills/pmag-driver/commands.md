@@ -58,7 +58,7 @@ List the best moments that were found.
 
 ### pmag song
 
-Copy a song into the project, and find its beats and bars.
+Copy a song into the project, and find its beats and bars. Claude can use only a file inside the open folder.
 
 - `<file>` (path): An audio file, or a video with sound.
 - `--downbeat-offset` (int range): Beats to move the start of every bar by.
@@ -207,7 +207,7 @@ Make one picture with a numbered thumbnail of each shot.
 
 ### pmag request-tool
 
-Record a tool that doesn't exist yet, for a builder to make.
+Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates.
 
 - `<what>` (str, required): What the tool must do.
 - `--why` (str, required): The idea that needs it.
@@ -215,7 +215,7 @@ Record a tool that doesn't exist yet, for a builder to make.
 
 ### pmag tool-requests
 
-List the tools that were asked for, the open ones first.
+List the tools that were asked for, the open ones first, and who asked.
 
 - `--built` (int): Mark this one as built. Only a builder can do this.
 - `--json` (bool): Print a short JSON result.
@@ -313,7 +313,7 @@ List the built-in looks, your own, and the conversions.
 
 ### pmag luts add
 
-Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused.
+Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused. Only a person can do this.
 
 - `<file>` (path, required): A 3D .cube file. It is only read.
 - `--kind` (Kind, required): look goes on normal colour. conversion turns log into it.
@@ -334,7 +334,7 @@ List your sound effects with their lengths.
 
 ### pmag sounds add
 
-Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused.
+Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Only a person can do this.
 
 - `<file>` (path, required): An audio file. It is only read.
 - `--name` (str): Letters, digits and _. The file's name, if left out.
@@ -354,7 +354,7 @@ List your pictures with their sizes.
 
 ### pmag pictures add
 
-Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused.
+Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused. Only a person can do this.
 
 - `<file>` (path, required): A PNG, JPEG or WebP picture. It is only read.
 - `--name` (str): Letters, digits, _ and -. The file's name, if left out.
@@ -430,6 +430,32 @@ Keep a moment of a clip: its time, tags and what happens. Tags are your own word
 Delete moments by id. Their ids are not used again.
 
 - `<ids>` (list[str], repeatable, required): Such as m7.
+- `--json` (bool): Print a short JSON result.
+
+### pmag taste
+
+What the owner likes and dislikes, kept for every folder.
+
+### pmag taste list
+
+Show the kept taste notes, oldest first. They apply to every folder. Read them before pitching.
+
+- `--kind` (list[str]): Only this kind: like, dislike, habit.
+- `--json` (bool): Print a short JSON result.
+
+### pmag taste add
+
+Keep a note on what the owner likes, for every folder. Keep what carries over between videos, never a place, and say it once. A text that starts with `-` goes after `--`.
+
+- `<text>` (str, required): One sentence of 1 to 300 characters.
+- `--kind` (str, required): like or dislike: what the owner said. habit: what their changes show.
+- `--json` (bool): Print a short JSON result.
+
+### pmag taste remove
+
+Delete taste notes by id. Their ids are not used again.
+
+- `<ids>` (list[str], repeatable, required): Such as t3.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag pitch
@@ -629,6 +655,22 @@ Examples:
 
 - `{"way": "in"}`
 - `{"way": "out", "colour": "white"}`
+
+### flat
+
+Fill the frame, or a box of it, with one flat colour: a colour scene or a bar.
+
+- `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `opacity`: {"default": 1, "description": "0 shows the video, 1 hides it.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre of the colour, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre of the colour, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `width`: {"default": 1, "description": "Width, as a part of the frame's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
+- `height`: {"default": 1, "description": "Height, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Height", "type": "number"}
+
+Examples:
+
+- `{"colour": "#ff3000", "x": 0.5, "y": 0.5, "width": 0.5, "height": 0.5, "opacity": 0.8}`
+- `{"colour": "white"}`
 
 ### glitch
 

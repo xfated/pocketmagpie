@@ -11,8 +11,14 @@ from pocketmagpie.toolkit import Registry
 
 FINE_TIME_BASE = "settb=AVTB"
 Colour = Annotated[str, Field(pattern="^(black|white|#[0-9a-fA-F]{6})$")]
+NAMED_COLOURS = {"black": "#000000", "white": "#ffffff"}
 Fraction = Annotated[float, Field(ge=0, le=1)]
 KeyedFraction = Annotated[float | list[Key], UNIT]
+
+
+def colour_channels(colour: str) -> list[int]:
+    hexed = NAMED_COLOURS.get(colour, colour).removeprefix("#")
+    return [int(hexed[n : n + 2], 16) for n in (0, 2, 4)]
 
 
 class Canvas(NamedTuple):
