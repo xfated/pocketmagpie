@@ -55,8 +55,8 @@ def shot(start=0, until=1, clip="c001", **more):
 def levels(*clips):
     pmag("build", json.dumps({"clips": list(clips)}))
     [video] = pmag("render", "--draft")["files"]
-    # ffmpeg 9.1 turns a picture tagged bt709 into gray 2 levels low, though its luma is
-    # right, so the tag is dropped before the conversion.
+    # ffmpeg 9.1 can turn a picture tagged bt709 into gray a few levels low, though its
+    # luma is right, so the tag is dropped before the conversion.
     gray = ["-vf", "setparams=colorspace=unknown", "-pix_fmt", "gray"]
     raw = run_tool("ffmpeg", "-i", Path(video), *gray, "-f", "rawvideo")
     return np.frombuffer(raw, np.uint8).reshape(-1, SIZE).mean(axis=1)
