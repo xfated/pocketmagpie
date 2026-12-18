@@ -9,8 +9,9 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextvars import ContextVar
+from fractions import Fraction
 from pathlib import Path
 from types import FrameType
 from typing import Any, Literal
@@ -35,6 +36,7 @@ stop: ContextVar[threading.Event | None] = ContextVar("stop", default=None)
 # Homebrew may leave ffmpeg-full off the PATH, and the ffmpeg that is on the
 # PATH may be the standard build, which has no zscale.
 FFMPEG_FULL_BIN = "/opt/homebrew/opt/ffmpeg-full/bin"
+NTSC_DENOMINATOR = 1001
 
 
 def find_tool(name: str) -> str | None:
@@ -105,6 +107,64 @@ def run_tool(
     return printed
 
 
+def frame_rate(fps: float) -> Fraction:
+    return Fraction(fps).limit_denominator(NTSC_DENOMINATOR)
+
+
+def _ffmpeg() -> str:
+    tool = find_tool("ffmpeg")
+    if tool is None:
+        raise ToolError("ffmpeg is missing. Fix: just setup")
+    return tool
+
+
+def _failed(name: str, errors: bytes) -> ToolError:
+    lines = errors.decode(errors="replace").strip().splitlines()
+    return ToolError(f"{name} failed: {lines[-1] if lines else 'no reason'}")
+
+
+def _feed(process: subprocess.Popen[bytes], frames: Iterable[bytes]) -> None:
+    assert process.stdin
+    stopped = stop.get()
+    try:
+        for frame in frames:
+            if stopped and stopped.is_set():
+                raise KeyboardInterrupt
+            process.stdin.write(frame)
+        process.stdin.close()
+    except BrokenPipeError:
+        pass
+    except BaseException:
+        process.kill()
+        raise
+
+
+def encode_gray_frames(
+    frames: Iterable[bytes], size: tuple[int, int], fps: float, output: Path
+) -> None:
+    width, height = size
+    command: list[str | Path] = [_ffmpeg(), "-v", "error", "-n", "-f", "rawvideo"]
+    command += ["-pix_fmt", "gray", "-s", f"{width}x{height}"]
+    command += ["-framerate", str(frame_rate(fps)), "-i", "pipe:0", "-c:v", "ffv1"]
+    command += ["-abort_on", "empty_output_stream"]
+    with tempfile.TemporaryDirectory(prefix=".partial-", dir=output.parent) as new:
+        partial = Path(new, "out" + output.suffix)
+        with subprocess.Popen(
+            [*command, partial],
+            bufsize=0,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            env={},
+        ) as process:
+            _feed(process, frames)
+            assert process.stderr
+            errors = process.stderr.read()
+        if process.returncode:
+            raise _failed("ffmpeg", errors)
+        partial.replace(output)
+
+
 def _run(
     name: str, command: list[str | Path], timeout: float, stdin: bytes = b""
 ) -> bytes:
@@ -130,16 +190,12 @@ def _run(
     if stopped and stopped.is_set():
         raise KeyboardInterrupt
     if process.returncode:
-        lines = errors.decode(errors="replace").strip().splitlines()
-        raise ToolError(f"{name} failed: {lines[-1] if lines else 'no reason'}")
+        raise _failed(name, errors)
     return printed
 
 
 def ffmpeg_filters() -> str:
-    tool = find_tool("ffmpeg")
-    if tool is None:
-        raise ToolError("ffmpeg is missing. Fix: just setup")
-    return _run("ffmpeg", [tool, "-hide_banner", "-filters"], 30).decode()
+    return _run("ffmpeg", [_ffmpeg(), "-hide_banner", "-filters"], 30).decode()
 
 
 def choose_folder() -> Path | None:
