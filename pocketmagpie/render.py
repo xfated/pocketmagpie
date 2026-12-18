@@ -53,7 +53,7 @@ from pocketmagpie.state import (
     locked,
     refuse_links,
 )
-from pocketmagpie.steady import Reading, Stabilising, Steady
+from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import Playback, Speed
 from pocketmagpie.tools import ToolError, run_tool
 from pocketmagpie.windows import (
@@ -363,14 +363,14 @@ def _stabilising(
     folder: Folder,
     final: bool,
     file: File,
-    in_: float,
-    speed: Speed,
-    given: Steady,
+    shown: Clip | Inset,
     reading: Reading,
     fps: float,
 ) -> Stabilising:
+    assert shown.steady
+    speed = shown.speed
     path = original(folder, file) if final else ready_proxy(folder, file)
-    start = _start(in_, file, timing.clip_time(speed, reading.first / fps), final)
+    start = _start(shown.in_, file, timing.clip_time(speed, reading.first / fps), final)
     trace = steady.trace_path(
         folder.state / "cache",
         file.id if final else path.name,
@@ -379,7 +379,7 @@ def _stabilising(
         speed,
         fps,
     )
-    return Stabilising(given, reading, trace, speed, fps)
+    return Stabilising(shown.steady, reading, trace, speed, fps)
 
 
 def _with_stabilising(
@@ -389,9 +389,7 @@ def _with_stabilising(
     if inset.steady is None:
         return layer
     reading = Reading(0, layer.stop - layer.first)
-    made = _stabilising(
-        folder, final, layer.file, inset.in_, inset.speed, inset.steady, reading, fps
-    )
+    made = _stabilising(folder, final, layer.file, inset, reading, fps)
     return layer._replace(stabilising=made)
 
 
@@ -640,7 +638,7 @@ class Shoot:
     layers: list[compose.Layer]
     readings: list[Reading]
 
-    def _steady(self, number: int) -> Stabilising | None:
+    def _stabilising_of(self, number: int) -> Stabilising | None:
         clip = self.cut.clips[number]
         if clip.steady is None:
             return None
@@ -648,9 +646,7 @@ class Shoot:
             self.folder,
             self.final,
             self.files[clip.file],
-            clip.in_,
-            clip.speed,
-            clip.steady,
+            clip,
             self.readings[number],
             self.style.fps,
         )
@@ -728,7 +724,7 @@ class Shoot:
     def shot(self, number: int, first: int, frames: int, skip: int) -> Path:
         clip = self.cut.clips[number]
         file = self.files[clip.file]
-        stabilising = self._steady(number)
+        stabilising = self._stabilising_of(number)
         under, versions = self._under(first, frames)
         over = compose.placed(self.layers, first, frames)
         options = [
@@ -793,7 +789,7 @@ class Shoot:
                 joined.frames if overlap else joined.before,
                 "a",
                 "" if overlap else hold_a,
-                self._steady(number),
+                self._stabilising_of(number),
             ),
             WindowShot(
                 after,
@@ -801,7 +797,7 @@ class Shoot:
                 joined.frames if overlap else joined.after,
                 "b",
                 "" if overlap else hold_b,
-                self._steady(number + 1),
+                self._stabilising_of(number + 1),
             ),
         ]
         chains: list[str] = []
@@ -931,7 +927,14 @@ def _make_fed_segment(
         else [*named, options, *([versions] if versions else [])]
     )
     made = fingerprint(key).removeprefix("b2:")
-    return _make_segment(folder, made, seeking, options, timeout, measured)
+    if not _segment_file(folder, made).exists():
+        for stabilising, path, start in measured:
+            _measure(stabilising, path, start)
+    return _make_segment(folder, made, seeking, options, timeout)
+
+
+def _segment_file(folder: Folder, made: str) -> Path:
+    return folder.state / "cache/segments" / f"{made[:24]}.mp4"
 
 
 def _make_segment(
@@ -940,15 +943,12 @@ def _make_segment(
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
     timeout: float,
-    measured: Sequence[tuple[Stabilising, Path, str]] = (),
 ) -> Path:
-    output = folder.state / "cache/segments" / f"{made[:24]}.mp4"
+    output = _segment_file(folder, made)
     if output.exists():
         return output
     refuse_links(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    for stabilising, path, start in measured:
-        _measure(stabilising, path, start, timeout)
     make = partial(
         run_tool, "ffmpeg", output=output, folder=folder.state, timeout=timeout
     )
@@ -956,11 +956,10 @@ def _make_segment(
     return output
 
 
-def _measure(
-    stabilising: Stabilising, source: Path, start: str, timeout: float
-) -> None:
+def _measure(stabilising: Stabilising, source: Path, start: str) -> None:
     if stabilising.trace.exists():
         return
+    steady.check_ready()
     with steady.writing(stabilising.trace) as result:
         options = [
             *("-map", "0:V:0", "-an"),
@@ -968,7 +967,7 @@ def _measure(
             *("-frames:v", str(stabilising.reading.frames), "-f", "null"),
         ]
         _play(
-            partial(run_tool, "ffmpeg", timeout=timeout),
+            partial(run_tool, "ffmpeg", timeout=stabilising.measuring_timeout),
             [(source, start, stabilising.speed)],
             options,
         )

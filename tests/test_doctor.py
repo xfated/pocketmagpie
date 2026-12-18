@@ -5,7 +5,7 @@ import pytest
 from pocketmagpie import tools
 from scripts import doctor
 
-FEATURES = "zscale tonemap lut3d blend loudnorm vidstabdetect vidstabtransform h264_videotoolbox hevc_videotoolbox"
+FEATURES = " ".join([*doctor.FILTERS, *doctor.ENCODERS])
 
 
 @pytest.fixture

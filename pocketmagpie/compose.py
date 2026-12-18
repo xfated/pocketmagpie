@@ -86,7 +86,7 @@ def seek(
     if playback.freeze:
         return 0.0
     if stabilising:
-        span = (stabilising.reading.first, stabilising.reading.frames)
+        span = stabilising.span
     first, frames = span
     return timing.seek(playback.speed, first, frames, fps, playback.reverse, footage)
 
@@ -98,10 +98,21 @@ def frozen(fps: float) -> str:
     )
 
 
-def stabilised(
-    folder: Folder, file: File, stabilising: Stabilising, offset: int, final: bool
-) -> str:
-    before = f"{colour.to_rgb(folder, file)},{steady.EIGHT_BIT_709}," if final else ""
+def converted(
+    folder: Folder, file: File, final: bool, stabilising: Stabilising | None
+) -> tuple[str, str]:
+    if not final:
+        # Proxies are in normal colour already.
+        return "", colour.FROM_709
+    if stabilising:
+        return (
+            f"{colour.to_rgb(folder, file)},{steady.EIGHT_BIT_709},",
+            colour.FROM_709,
+        )
+    return "", colour.to_rgb(folder, file)
+
+
+def stabilised(stabilising: Stabilising, offset: int, before: str) -> str:
     skipped = offset - stabilising.reading.first
     return (
         f"{before}{stabilising.transform()},"
@@ -149,15 +160,10 @@ def prepare(
     stabilising: Stabilising | None = None,
 ) -> tuple[str, list[int]]:
     first = span[0]
-    timed = played(
-        playback,
-        (stabilising.reading.first, stabilising.reading.frames)
-        if stabilising
-        else span,
-        fps,
-    )
+    timed = played(playback, stabilising.span if stabilising else span, fps)
+    prepared, convert = converted(folder, file, final, stabilising)
     if stabilising:
-        timed += stabilised(folder, file, stabilising, first, final)
+        timed += stabilised(stabilising, first, prepared)
     width, height = size
     left, top, across, down = part
     assert file.video
@@ -165,10 +171,6 @@ def prepare(
     scale = min(width / wide, height / high)
     # A crop has the shape of the video. A whole picture may need bars.
     inner = [max(1, round(edge * scale / 2)) * 2 for edge in (wide, high)]
-    # Proxies are in normal colour already.
-    convert = (
-        colour.to_rgb(folder, file) if final and not stabilising else colour.FROM_709
-    )
     corner = f"iw*{left:.6f}:ih*{top:.6f}"
     if playback.follow:
         x, y = follow_corner(playback.follow, first, fps)

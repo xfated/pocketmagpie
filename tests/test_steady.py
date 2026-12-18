@@ -6,13 +6,19 @@ import numpy as np
 import pytest
 from helpers import CLICKS, ffmpeg, pmag
 
-from pocketmagpie import render
+from pocketmagpie import render, steady
 from pocketmagpie.assemble import Clip
 from pocketmagpie.project import Look
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import library, scan
-from pocketmagpie.state import FolderSettings, open_folder
-from pocketmagpie.steady import Reading, Steady, smoothing_frames, transform_filter
+from pocketmagpie.state import FolderSettings, UserError, open_folder
+from pocketmagpie.steady import (
+    Reading,
+    Stabilising,
+    Steady,
+    smoothing_frames,
+    transform_filter,
+)
 from pocketmagpie.timing import Playback
 from pocketmagpie.tools import run_tool
 from pocketmagpie.transitions import Then
@@ -20,6 +26,19 @@ from pocketmagpie.windows import Joined
 
 WIDTH, HEIGHT = 180, 320
 STEADY = {"smoothing": 1, "edges": "zoom"}
+
+
+def _has_vidstab():
+    try:
+        steady.check_ready()
+    except (UserError, OSError):
+        return False
+    return True
+
+
+needs_vidstab = pytest.mark.skipif(
+    not _has_vidstab(), reason="this ffmpeg has no vidstabdetect or vidstabtransform"
+)
 
 
 def shaking_clip(path):
@@ -98,6 +117,7 @@ def segments(folder):
     return set((folder.state / "cache/segments").iterdir())
 
 
+@needs_vidstab
 def test_a_steady_shot_moves_less_from_frame_to_frame(folder):
     build([shot(2)])
     plain = draft_frames()
@@ -107,6 +127,7 @@ def test_a_steady_shot_moves_less_from_frame_to_frame(folder):
     assert shaking_of(steadied[3:-3]) < 0.5 * shaking_of(plain[3:-3])
 
 
+@needs_vidstab
 def test_another_smoothing_makes_the_shot_again_but_measures_nothing_again(folder):
     build([shot(1, steady=STEADY), shot(2, 1)])
     draft_frames()
@@ -126,6 +147,7 @@ def test_another_smoothing_makes_the_shot_again_but_measures_nothing_again(folde
     assert traces(folder) == [trace]
 
 
+@needs_vidstab
 @pytest.mark.parametrize("align", ["centre", "before", "after"])
 def test_a_dissolve_from_and_into_a_steady_shot_has_every_frame(folder, align):
     then = {"transition": "mix", "length": 0.2, "align": align}
@@ -151,7 +173,7 @@ def test_a_shot_without_steady_has_no_stabilising_in_its_filters(folder):
         Playback(1),
         (0, 30),
     )
-    assert "vidstab" not in made[-1]
+    assert not any("vidstab" in each for each in made)
 
 
 @pytest.mark.parametrize(
@@ -209,6 +231,7 @@ def test_a_window_that_holds_instead_of_overlapping_reads_nothing_before_the_sho
     assert render._reading(1, clips, [30, 30], {0: Joined(10, 5)}) == Reading(0, 30)
 
 
+@needs_vidstab
 def test_a_final_steadies_the_original_and_keeps_its_colour(folder):
     build([shot(2)])
     plain = frames_of("final")
@@ -218,3 +241,61 @@ def test_a_final_steadies_the_original_and_keeps_its_colour(folder):
     assert shaking_of(steadied[3:-3]) < 0.5 * shaking_of(plain[3:-3])
     assert steadied.mean() == pytest.approx(plain.mean(), abs=3)
     assert len(traces(folder)) == 1
+
+
+def filters_listing(*names):
+    lines = "".join(f" T.. {name:<16} V->V  Filter\n" for name in names)
+    return f"Filters:\n{lines}"
+
+
+@pytest.mark.parametrize(
+    ("present", "missing"),
+    [
+        (["vidstabdetect"], "vidstabtransform"),
+        (["vidstabtransform"], "vidstabdetect"),
+        ([], "vidstabdetect or vidstabtransform"),
+    ],
+)
+def test_a_steady_needs_both_vidstab_filters_and_names_the_fix(
+    monkeypatch, present, missing
+):
+    monkeypatch.setattr(
+        steady, "ffmpeg_filters", lambda: filters_listing("zscale", *present)
+    )
+    with pytest.raises(UserError, match=f"no {missing} filter.*Fix: brew install"):
+        steady.check_ready()
+
+
+def test_both_vidstab_filters_in_the_list_are_ready(monkeypatch):
+    both = filters_listing("vidstabdetect", "vidstabtransform")
+    monkeypatch.setattr(steady, "ffmpeg_filters", lambda: both)
+    steady.check_ready()
+
+
+def test_measuring_stops_with_a_fix_before_running_when_vidstab_is_missing(
+    tmp_path, monkeypatch
+):
+    ran = []
+    monkeypatch.setattr(steady, "ffmpeg_filters", lambda: filters_listing("zscale"))
+    monkeypatch.setattr(
+        render, "run_tool", lambda *arguments, **_: ran.append(arguments)
+    )
+    waiting = Stabilising(
+        Steady(smoothing=1, edges="zoom"), Reading(0, 30), tmp_path / "a.trf", 1, 30
+    )
+    with pytest.raises(UserError, match="vidstab"):
+        render._measure(waiting, tmp_path / "in.mp4", "0")
+    assert ran == []
+
+
+@pytest.mark.parametrize(
+    ("speed", "frames", "expected"),
+    [(1, 300, 60 + 600), (2, 90, 60 + 360)],
+)
+def test_the_measuring_timeout_follows_the_footage_read(
+    speed, frames, expected, tmp_path
+):
+    reading = Stabilising(
+        Steady(smoothing=1, edges="zoom"), Reading(0, frames), tmp_path, speed, 30
+    )
+    assert reading.measuring_timeout == expected

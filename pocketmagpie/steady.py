@@ -8,12 +8,14 @@ from typing import Literal, NamedTuple
 from pydantic import Field
 
 from pocketmagpie import colour, timing
-from pocketmagpie.state import Seconds, State, fingerprint, refuse_links
+from pocketmagpie.state import Seconds, State, UserError, fingerprint, refuse_links
 from pocketmagpie.timing import Speed
+from pocketmagpie.tools import ffmpeg_filters
 
 type Edges = Literal["zoom", "follow", "black"]
 
 DETECT_FILTER = "vidstabdetect"
+TRANSFORM_FILTER = "vidstabtransform"
 OPTIMAL_ZOOM: dict[Edges, int] = {"black": 0, "zoom": 1, "follow": 2}
 # vidstabtransform and vidstabdetect work only on 8-bit pictures. In a final, ffmpeg would
 # turn a 10-bit original into 8 bits before the tone mapping, and that bands the sky.
@@ -59,6 +61,15 @@ class Stabilising:
             self.speed, self.reading.first, self.reading.frames, self.fps
         )
 
+    @property
+    def span(self) -> tuple[int, int]:
+        return self.reading.first, self.reading.frames
+
+    @property
+    def measuring_timeout(self) -> Seconds:
+        footage = timing.clip_time(self.speed, self.reading.frames / self.fps)
+        return 60 + 60 * footage
+
     def transform(self) -> str:
         return transform_filter(self.steady, self.fps, self.trace)
 
@@ -69,13 +80,25 @@ class Stabilising:
         )
 
 
+def check_ready() -> None:
+    filters = ffmpeg_filters()
+    missing = [
+        name for name in (DETECT_FILTER, TRANSFORM_FILTER) if f" {name} " not in filters
+    ]
+    if missing:
+        raise UserError(
+            f"This ffmpeg has no {' or '.join(missing)} filter (vidstab), so a shot "
+            "can't be steadied. Fix: brew install ffmpeg-full, or run: just setup"
+        )
+
+
 def smoothing_frames(smoothing: Seconds, fps: float) -> int:
     return max(1, round(smoothing * fps / 2))
 
 
 def transform_filter(steady: Steady, fps: float, trace: Path) -> str:
     return (
-        f"vidstabtransform=input={colour.quote(trace)}"
+        f"{TRANSFORM_FILTER}=input={colour.quote(trace)}"
         f":smoothing={smoothing_frames(steady.smoothing, fps)}"
         f":optzoom={OPTIMAL_ZOOM[steady.edges]}:crop=black:interpol=bicubic"
     )
