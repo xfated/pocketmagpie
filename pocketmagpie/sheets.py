@@ -217,6 +217,8 @@ class ReviewPack(State):
     shots: list[dict[str, Any]]
     cuts: list[CutOnBeat]
     effects: list[dict[str, Any]]
+    insets: list[dict[str, Any]]
+    mix: dict[str, Any]
     sounds: list[dict[str, Any]]
     open_comments: list[dict[str, Any]]
 
@@ -242,6 +244,10 @@ def moment_frames(cut: Revision, fps: float, footage: dict[str, Seconds]) -> lis
         shown = effects.frames_between(use.from_, min(use.to, total / fps), fps)
         if shown:
             wanted.append(shown.start + len(shown) // 2)
+    for inset in cut.insets:
+        shown = effects.frames_between(inset.from_, min(inset.to, total / fps), fps)
+        if shown:
+            wanted.append(shown.start + len(shown) // 2)
     return spread_frames(wanted)
 
 
@@ -249,13 +255,14 @@ def cuts_on_beats(cut: Revision, beats: Beats, fps: float) -> list[CutOnBeat]:
     if not beats.times:
         return []
     ends = list(accumulate(clip.length for clip in cut.clips))[:-1]
+    landed = [round(end * fps) / fps for end in ends]
     return [
         CutOnBeat(
             at=round(end, 3),
             beat=beats.name(end),
             off_by=round(min(beats.times, key=lambda beat: abs(beat - end)) - end, 3),
         )
-        for end in ends
+        for end in landed
     ]
 
 
@@ -278,7 +285,11 @@ def review_pack(folder: Folder) -> ReviewPack:
         length=_reel_length(cut, fps),
         video=rendered.files[0],
         warnings=rendered.warnings,
-        shots_sheet=str(contact_sheet(folder, top=MAX_STILLS, draft=True)),
+        shots_sheet=str(
+            contact_sheet(
+                folder, top=MAX_STILLS, draft=True, video=Path(rendered.files[0])
+            )
+        ),
         moments_sheet=MomentsSheet(file=file, times=times),
         song_start=edit.get("song_start"),
         shots=edit["clips"],
@@ -286,6 +297,8 @@ def review_pack(folder: Folder) -> ReviewPack:
             cut, Beats.of(load_song(folder), cut.settings.song.start, fps), fps
         ),
         effects=edit.get("effects", []),
+        insets=edit.get("insets", []),
+        mix=edit.get("mix", {}),
         sounds=edit.get("sounds", []),
         open_comments=[
             describe(folder, each) for each in comments(folder) if each.done is None
@@ -293,10 +306,12 @@ def review_pack(folder: Folder) -> ReviewPack:
     )
 
 
-def contact_sheet(folder: Folder, *, top: int, draft: bool) -> Path:
+def contact_sheet(
+    folder: Folder, *, top: int, draft: bool, video: Path | None = None
+) -> Path:
     moments: list[tuple[Path, float, str]] = []
     if draft:
-        [video, *_] = render(folder, final=False).files
+        video = video or Path(render(folder, final=False).files[0])
         time = 0.0
         for clip in load_revision(folder).clips:
             length = clip.length

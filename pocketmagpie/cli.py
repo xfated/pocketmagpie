@@ -1381,7 +1381,7 @@ def contact_sheet(
 def review_pack_(as_json: Json = False) -> None:
     """Render the draft and give two sheets of stills, its edit, its cuts against the beats and the open comments.
 
-    The JSON cuts a long edit; `pmag build` prints it in full.
+    A cut's off_by is the nearest beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
     """
     pack = make_review_pack(active_folder())
     if as_json:

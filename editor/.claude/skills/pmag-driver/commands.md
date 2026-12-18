@@ -207,7 +207,7 @@ Make one picture with a numbered thumbnail of each shot.
 
 ### pmag review-pack
 
-Render the draft and give two sheets of stills, its edit, its cuts against the beats and the open comments. The JSON cuts a long edit; `pmag build` prints it in full.
+Render the draft and give two sheets of stills, its edit, its cuts against the beats and the open comments. A cut's off_by is the nearest beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
 
 - `--json` (bool): Print a short JSON result.
 

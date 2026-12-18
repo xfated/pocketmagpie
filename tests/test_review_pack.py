@@ -9,14 +9,17 @@ from typer.testing import CliRunner
 from pocketmagpie import cli
 from pocketmagpie.assemble import Clip, Revision
 from pocketmagpie.cli import app
+from pocketmagpie.insets import Inset
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.sheets import (
     MAX_STILLS,
     MomentsSheet,
     ReviewPack,
+    cuts_on_beats,
     moment_frames,
     spread_frames,
 )
+from pocketmagpie.song import Beats
 
 FPS = 30
 CUT = {"transition": "cut"}
@@ -93,7 +96,7 @@ def test_only_open_comments_are_in_the_pack_and_the_plain_answer_counts_them(
     assert lines[-1] == "Open comments: 1"
 
 
-def reel(lengths, thens, effects=()):
+def reel(lengths, thens, effects=(), insets=()):
     clips = [
         Clip.model_validate(
             {
@@ -116,6 +119,22 @@ def reel(lengths, thens, effects=()):
         settings=ProjectSettings.model_validate({}),
         clips=clips,
         effects=list(effects),
+        insets=list(insets),
+    )
+
+
+def inset(start, end, **more):
+    return Inset.model_validate(
+        {
+            "shot": "s9",
+            "file": "f",
+            "in": 1,
+            "out": 1,
+            "from": start,
+            "to": end,
+            "box": {"width": 0.5, "height": 0.5},
+            **more,
+        }
     )
 
 
@@ -137,6 +156,11 @@ def test_moments_are_on_frames_inside_the_reel(cut, found):
     assert moment_frames(cut, FPS, {"f": 100}) == found
 
 
+def test_a_frozen_inset_over_two_shots_adds_its_middle_as_a_moment():
+    cut = reel([0.5, 0.5], [CUT, CUT], insets=[inset(0.2, 0.8, freeze=True)])
+    assert moment_frames(cut, FPS, {"f": 100}) == [0, 15, 29]
+
+
 def test_a_transition_that_falls_back_to_a_cut_adds_no_moment():
     cut = reel([0.5, 0.5, 0.5], [CUT, MIX, CUT])
     assert moment_frames(cut, FPS, {"f": 0.5}) == [0, 44]
@@ -154,6 +178,8 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
         song_start=0,
         shots=[shot] * 40,
         cuts=[],
+        insets=[],
+        mix={},
         effects=[{"effect": "text", "settings": {"words": "Hello there"}}],
         sounds=[],
         open_comments=[],
@@ -170,3 +196,35 @@ def test_the_pack_says_how_far_each_cut_is_from_a_beat(folder, monkeypatch):
     [cut] = pmag("review-pack")["cuts"]
     assert cut["at"] == 0.5
     assert set(cut) == {"at", "beat", "off_by"}
+
+
+def test_the_pack_has_the_insets_and_the_mix(folder, monkeypatch):
+    first = {"clip": "c001", "in": 1, "until": 0.5}
+    second = {"clip": "c002", "in": 0.5, "until": 1.1}
+    frozen = {
+        "clip": "c001",
+        "in": 1,
+        "freeze": True,
+        "from": 0.2,
+        "to": 0.8,
+        "box": {"x": 0.5, "y": 0.5, "width": 0.5, "height": 0.5},
+    }
+    test_transitions.build_two_shots(folder, monkeypatch)
+    pmag(
+        "build",
+        json.dumps(
+            {"clips": [first, second], "insets": [frozen], "mix": {"song_volume": -6}}
+        ),
+    )
+    pack = pmag("review-pack")
+    assert [each["from"] for each in pack["insets"]] == [0.2]
+    assert pack["insets"][0]["freeze"] is True
+    assert pack["mix"] == json.loads(CliRunner().invoke(app, ["build"]).stdout)["mix"]
+    assert 0.5 in pack["moments_sheet"]["times"]
+
+
+def test_a_cut_is_judged_on_the_frame_it_lands_on_and_off_by_is_beat_minus_cut():
+    cut = reel([0.516, 0.5, 0.5], [CUT, CUT, CUT])
+    [first, second] = cuts_on_beats(cut, Beats([0, 0.5, 1.2], FPS), FPS)
+    assert (first.at, first.beat, first.off_by) == (0.5, "1b", 0)
+    assert (second.at, second.beat, second.off_by) == (1.0, None, 0.2)
