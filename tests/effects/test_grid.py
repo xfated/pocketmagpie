@@ -1,0 +1,36 @@
+from looks import look_frames
+
+EDGE = 90
+SOLID = {"columns": 3, "rows": 3, "line": 0.05, "colour": "white"}
+
+
+def frame(**settings):
+    return look_frames(
+        "grid", EDGE, backdrop="black", frames=1, **{**SOLID, **settings}
+    )[0].mean(axis=2)
+
+
+def test_lines_fall_between_the_cells_and_the_cells_stay_clear():
+    lit = frame()
+    assert lit[EDGE // 2, EDGE // 3] > 200
+    assert lit[EDGE // 2, EDGE // 6] < 5
+
+
+def test_nothing_is_drawn_at_draw_zero():
+    assert frame(draw=0).max() < 5
+
+
+def test_vertical_lines_draw_downwards_first():
+    lit = frame(draw=0.4)
+    assert lit[EDGE // 5, EDGE // 3] > 200
+    assert lit[EDGE * 4 // 5, EDGE // 3] < 5
+
+
+def test_an_inset_moves_the_outer_lines_in():
+    lit = frame(inset=0.2)
+    assert lit[EDGE // 2, 1] < 5
+    assert lit[EDGE // 2, EDGE // 5] > 200
+
+
+def test_opacity_blends_with_the_picture():
+    assert 100 < frame(opacity=0.5)[EDGE // 2, EDGE // 3] < 160

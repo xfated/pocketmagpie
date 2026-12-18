@@ -740,6 +740,23 @@ Examples:
 - `{"amount": 0.5}`
 - `{"amount": 0.8, "size": 0.005, "colour": true, "seed": 7}`
 
+### grid
+
+Thin lines of a grid over the shot, which can draw themselves on.
+
+- `columns`: {"default": 3, "description": "Cells across.", "maximum": 24, "minimum": 1, "title": "Columns", "type": "integer"}
+- `rows`: {"default": 3, "description": "Cells down.", "maximum": 24, "minimum": 1, "title": "Rows", "type": "integer"}
+- `line`: {"default": 0.004, "description": "Line width, as a part of the frame's height.", "exclusiveMinimum": 0, "maximum": 0.2, "title": "Line", "type": "number"}
+- `colour`: {"default": "white", "description": "Line colour.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `opacity`: {"default": 1, "description": "0 is invisible, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
+- `inset`: {"default": 0, "description": "Distance of the outer lines from the frame's edges, as a part of its height.", "exclusiveMaximum": 0.5, "minimum": 0, "title": "Inset", "type": "number"}
+- `draw`: {"default": 1, "description": "How much of the lines is drawn: 0 none, 1 all. Vertical lines draw downwards and horizontal lines draw to the right.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Draw", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"columns": 3, "rows": 5, "line": 0.01, "colour": "#ff3000", "opacity": 0.8, "inset": 0.05, "draw": [{"at": 0, "value": 0}, {"at": 0.3, "value": 1}]}`
+
 ### light_leak
 
 Add a soft glow of colour over the frame.
@@ -931,6 +948,24 @@ Examples:
 
 - `{}`
 - `{"shape": "box", "x": 0.2, "y": 0.8}`
+
+### tiles
+
+A grid of tiles that each turn from black to white at their own time.
+
+- `columns`: {"default": 4, "description": "Tiles across.", "maximum": 24, "minimum": 1, "title": "Columns", "type": "integer"}
+- `rows`: {"default": 4, "description": "Tiles down.", "maximum": 24, "minimum": 1, "title": "Rows", "type": "integer"}
+- `order`: {"default": "random", "description": "Which tiles turn white first: random (see seed), rows from the top left, columns from the top left, spiral out from the centre, or from the point x, y.", "enum": ["random", "rows", "columns", "spiral", "from"], "title": "Order", "type": "string"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "minimum": 0, "title": "Seed", "type": "integer"}
+- `stagger`: {"default": 0.8, "description": "How much of the window the tiles' starts are spread over. 1 is one tile at a time, 0 is every tile at once.", "maximum": 1, "minimum": 0, "title": "Stagger", "type": "number"}
+- `x`: {"default": 0.5, "description": "With order from: its point, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "With order from: its point, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"columns": 6, "rows": 4, "order": "from", "x": 0.2, "y": 0.8}`
+- `{"columns": 3, "rows": 3, "order": "spiral", "stagger": 0.5}`
 
 ### wipe
 
