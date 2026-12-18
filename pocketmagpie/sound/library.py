@@ -1,12 +1,16 @@
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 from pocketmagpie.library import Library
 from pocketmagpie.sound import SOUND_NAME, Placed
-from pocketmagpie.state import AUDIO, Seconds, UserError, tilde
+from pocketmagpie.sound.facts import measure
+from pocketmagpie.sound.make import Settings, render, write_wav
+from pocketmagpie.state import AUDIO, Seconds, UserError, locked, tilde
 from pocketmagpie.tools import ToolError, run_tool
 
+ROLE_NAME = "^[a-z_]{1,40}$"
 MOST_SOUND_BYTES = 500 * 1024 * 1024
 
 
@@ -41,11 +45,59 @@ sounds = Library(
 )
 
 
+def _role_file(path: Path) -> Path:
+    return path.with_suffix(".json")
+
+
+def role_of(path: Path) -> str | None:
+    record = _role_file(path)
+    try:
+        role = json.loads(record.read_text()).get("role")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return role if isinstance(role, str) else None
+
+
+def tag(name: str, role: str) -> None:
+    if not re.fullmatch(ROLE_NAME, role):
+        raise UserError(f"The role {role!r} is not allowed. Fix: letters and _")
+    path = sounds.check(name)
+    record = _role_file(path)
+    kept = json.loads(record.read_text()) if record.is_file() else {}
+    record.write_text(json.dumps(kept | {"role": role}))
+
+
+def make_sound(kind: str, name: str, settings: Settings) -> Path:
+    if not re.fullmatch(SOUND_NAME, name):
+        raise UserError(
+            f"The name {name!r} is not allowed. Fix: --name with letters, digits or _"
+        )
+    samples = render(kind, settings)
+    target = sounds.folder / f"{name}.wav"
+    sounds.folder.mkdir(parents=True, exist_ok=True)
+    with locked(sounds.folder.parent / f"{sounds.folder_name}.lock"):
+        if sounds.path(name):
+            raise UserError(
+                f"The name {name} is already used. Fix: choose another --name"
+            )
+        write_wav(target, samples)
+        _role_file(target).write_text(json.dumps({"role": kind, "made": True}))
+    return target
+
+
 def list_sounds() -> list[dict[str, Any]]:
-    return [
-        {"name": name, "file": tilde(path), "length": round(length, 3)}
-        for name, path, length in sounds.entries()
-    ]
+    rows = []
+    for name, path, length in sounds.entries():
+        try:
+            found = measure(path)
+        except ToolError:
+            continue
+        rows.append(
+            {"name": name, "file": tilde(path), "length": round(length, 3)}
+            | found._asdict()
+            | {"role": role_of(path)}
+        )
+    return rows
 
 
 def used_hashes(uses: list[Placed]) -> dict[str, str]:

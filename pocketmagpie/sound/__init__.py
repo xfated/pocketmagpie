@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import Field
 
 from pocketmagpie.library import name_rule
@@ -11,6 +13,9 @@ QUIETEST_DECIBELS = -100
 LONGEST_SECONDS = 3600
 
 
+Align = Literal["start", "peak"]
+
+
 class Placed(State):
     sound: str = Field(pattern=SOUND_NAME)
     at: Seconds = Field(ge=0)
@@ -18,3 +23,4 @@ class Placed(State):
     fade_in: Seconds = Field(default=0, ge=0, le=LONGEST_SECONDS)
     fade_out: Seconds = Field(default=0, ge=0, le=LONGEST_SECONDS)
     length: Seconds | None = Field(default=None, gt=0, le=LONGEST_SECONDS)
+    align: Align = "start"

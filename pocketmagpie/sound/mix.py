@@ -11,6 +11,7 @@ from pocketmagpie.keys import expression
 from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, original
 from pocketmagpie.sound import Decibels, Placed
+from pocketmagpie.sound.facts import measure
 from pocketmagpie.sound.levels import SONG_LEVEL, Duck, SongLevel
 from pocketmagpie.sound.library import read_sound, sounds
 from pocketmagpie.state import Folder, Seconds, file_hash
@@ -178,16 +179,27 @@ def effect_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
         path = sounds.check(use.sound)
         whole = read_sound(path)
         played = min(whole, use.length or whole)
-        if use.at >= reel.length:
+        lead = measure(path).peak if use.align == "peak" else 0
+        head = max(lead - use.at, 0)
+        begins = max(use.at - lead, 0)
+        heard = played - head
+        if heard <= 0:
+            warnings.append(
+                f"Sound {number}, {use.sound} is left out: its peak is after the end of its length."
+            )
+            continue
+        if begins >= reel.length:
             warnings.append(
                 f"Sound {number}, {use.sound} is left out: it starts after the reel ends."
             )
             continue
-        if use.at + played > reel.length:
+        if begins + heard > reel.length:
             warnings.append(
                 f"Sound {number}, {use.sound} is cut short at {reel.length:.2f} s."
             )
-        voice = Voice(["-i", path], effect_voice(use, played), hash_of(path))
+        voice = Voice(
+            ["-i", path], effect_voice(use, heard, head, begins), hash_of(path)
+        )
         found.append(Voices([voice]))
     return join(*found)
 
@@ -410,11 +422,14 @@ def footage_source(
     return Voices([voice], keys=(voice,))
 
 
-def effect_voice(use: Placed, played: Seconds) -> list[str]:
-    chain = [f"atrim=duration={played:.6f}", RESTART]
+def effect_voice(
+    use: Placed, heard: Seconds, head: Seconds = 0, begins: Seconds | None = None
+) -> list[str]:
+    chain = [f"atrim=start={head:.6f}:duration={heard:.6f}", RESTART]
     if use.fade_in:
-        chain.append(f"afade=t=in:d={min(use.fade_in, played):.6f}")
+        chain.append(f"afade=t=in:d={min(use.fade_in, heard):.6f}")
     if use.fade_out:
-        out = min(use.fade_out, played)
-        chain.append(f"afade=t=out:st={played - out:.6f}:d={out:.6f}")
-    return [*chain, f"volume={use.volume:g}dB", _delay(use.at)]
+        out = min(use.fade_out, heard)
+        chain.append(f"afade=t=out:st={heard - out:.6f}:d={out:.6f}")
+    start = use.at if begins is None else begins
+    return [*chain, f"volume={use.volume:g}dB", _delay(start)]
