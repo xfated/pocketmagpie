@@ -9,20 +9,18 @@ from pydantic import Field
 from pocketmagpie.state import Seconds, State, UserError
 
 RATE = 44100
+SHORTEST_SECONDS, LONGEST_SECONDS = 0.02, 5
 NOISE_LOWEST_HZ, NOISE_HIGHEST_HZ = 200.0, 12000.0
 TWO_PI = 2 * np.pi
 
 
 class Settings(State):
-    length: Annotated[
-        Seconds | None,
-        Field(
-            default=None,
-            gt=0,
-            le=5,
-            description="Seconds. Each kind has its own length if left out.",
-        ),
-    ] = None
+    length: Seconds | None = Field(
+        default=None,
+        ge=SHORTEST_SECONDS,
+        le=LONGEST_SECONDS,
+        description="Seconds. Each kind has its own length if left out.",
+    )
     brightness: Annotated[
         float, Field(ge=0, le=1, description="0 is dark and low, 1 is bright and high.")
     ] = 0.5
@@ -215,7 +213,7 @@ def render(kind: str, settings: Settings) -> np.ndarray:
     length = settings.length or found.length
     time = np.arange(int(length * RATE)) / RATE
     made = found.make(time, settings, np.random.default_rng(settings.seed))
-    fade = max(int(FADE_SECONDS * RATE), 1)
+    fade = max(min(int(FADE_SECONDS * RATE), len(made) // 2), 1)
     made[:fade] *= np.linspace(0, 1, fade)
     made[-fade:] *= np.linspace(1, 0, fade)
     return made / max(np.abs(made).max(), 1e-9) * LOUDEST_PEAK

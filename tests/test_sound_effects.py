@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -77,7 +78,11 @@ def test_a_role_can_be_set_by_hand(home):
 
 def peak_time(path, at, align, lead):
     use = Placed(sound="w", at=at, align=align)
-    chain = ",".join(mix.effect_voice(use, 1.0, lead))
+    chain = ",".join(
+        mix.effect_voice(
+            use, 1.0 - max(lead - at, 0), max(lead - at, 0), max(at - lead, 0)
+        )
+    )
     raw = run_tool(
         "ffmpeg", "-i", path, "-t", "2", "-af", f"{chain},apad=whole_dur=2",
         "-ac", "1", "-ar", str(RATE), "-f", "f32le",
@@ -106,3 +111,21 @@ def test_an_edit_keeps_the_align_of_a_sound(home):
         == "peak"
     )
     assert Placed(sound="w", at=1).align == "start"
+
+
+def test_a_sound_whose_peak_is_after_its_length_is_left_out_with_a_reason(home):
+    make("whoosh", "w")
+    uses = [Placed(sound="w", at=0.1, align="peak", length=0.2)]
+    warnings = []
+    voices = mix.effect_voices(
+        SimpleNamespace(sounds=uses), SimpleNamespace(length=5), warnings
+    )
+    assert not voices.each
+    assert "peak is after" in warnings[0]
+
+
+def test_a_sound_that_is_too_short_to_make_is_refused(home):
+    refused = CliRunner().invoke(
+        app, ["sounds", "make", "tick", "--name", "t", "--length", "0.001"]
+    )
+    assert refused.exit_code != 0

@@ -31,6 +31,8 @@ def measure(path: Path) -> SoundFacts:
         return SoundFacts(0, -120, 0, 0, 0)
     step = max(int(STEP_SECONDS * RATE), 1)
     steps = len(samples) // step
+    if not steps:
+        return SoundFacts(0, -120, 0, 0, 0)
     envelope = np.sqrt((samples[: steps * step].reshape(steps, step) ** 2).mean(axis=1))
     loudest = int(envelope.argmax())
     audible = np.flatnonzero(envelope >= envelope[loudest] * AUDIBLE_RATIO)

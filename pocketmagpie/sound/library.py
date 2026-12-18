@@ -51,16 +51,19 @@ def _role_file(path: Path) -> Path:
 
 def role_of(path: Path) -> str | None:
     record = _role_file(path)
-    if record.is_file():
+    try:
         return json.loads(record.read_text()).get("role")
-    return None
+    except (OSError, ValueError, AttributeError):
+        return None
 
 
 def tag(name: str, role: str) -> None:
     if not re.fullmatch(ROLE_NAME, role):
         raise UserError(f"The role {role!r} is not allowed. Fix: letters and _")
     path = sounds.check(name)
-    _role_file(path).write_text(json.dumps({"role": role}))
+    record = _role_file(path)
+    kept = json.loads(record.read_text()) if record.is_file() else {}
+    record.write_text(json.dumps(kept | {"role": role}))
 
 
 def make_sound(kind: str, name: str, settings: Settings) -> Path:
@@ -77,14 +80,17 @@ def make_sound(kind: str, name: str, settings: Settings) -> Path:
                 f"The name {name} is already used. Fix: choose another --name"
             )
         write_wav(target, samples)
-    _role_file(target).write_text(json.dumps({"role": kind, "made": True}))
+        _role_file(target).write_text(json.dumps({"role": kind, "made": True}))
     return target
 
 
 def list_sounds() -> list[dict[str, Any]]:
     rows = []
     for name, path, length in sounds.entries():
-        found = measure(path)
+        try:
+            found = measure(path)
+        except ToolError:
+            continue
         rows.append(
             {"name": name, "file": tilde(path), "length": round(length, 3)}
             | found._asdict()
