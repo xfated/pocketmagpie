@@ -15,6 +15,7 @@ are covered by the automatic checks below.
 | starlette, uvicorn | Local web server | Kludex | BSD | Security |
 | pyobjc (Vision, Quartz, AppKit, SoundAnalysis, CoreMedia) | Apple's face, person and sound detection, and the installed fonts | Ronald Oussoren | MIT | System interface |
 | HyperFrames 0.10.46 | Draws text as a transparent layer, behind `pmag`; run as a separate program through its pinned launcher, with Node 22.19 or newer. Not installed by `uv` | HeyGen | Apache 2.0 | Drawing text in a browser engine |
+| mlx-vlm 0.8.4 | Runs the local video model that watches clips and drafts, in `pocketmagpie/engines/watch_mlx.py`. A separate program with its own lock file, not installed by `uv sync`; it runs only on a Mac with Apple silicon, and with no network | Prince Canuma | MIT | Machine learning |
 | **Development** | | | | |
 | pytest, pytest-timeout, pytest-xdist | Tests, on every core | pytest-dev | MIT | Standard tool |
 | mutmut | Finding rules that no test protects | Anders Hovmöller | BSD | Large |
@@ -31,6 +32,10 @@ are covered by the automatic checks below.
 beat-this downloads its model by itself and loads it unsafely, so always use `beat_model()`
 in `pocketmagpie/models.py`.
 
+mlx-vlm and what it brings in are locked in `pocketmagpie/engines/watch_mlx.py.lock`, which
+`pmag` runs with `uv run --script --locked --offline`. Its model weights are downloaded only
+by `pmag models fetch watch`, at the revision and file hashes in `watch_models.json`.
+
 ## Automatic checks
 
 - `uv.lock` fixes every version and file hash. Actions are fixed to a commit.
@@ -39,6 +44,11 @@ in `pocketmagpie/models.py`.
   changes before accepting it.
 - CI fails on a package with a known vulnerability. It also runs weekly.
 - Tests fail on any deprecation warning.
+
+To update the video model's packages: set `exclude-newer` in the script's header to a date at least 7 days ago, run
+`uv lock --script pocketmagpie/engines/watch_mlx.py`, and commit the lock file. A security
+fix less than 7 days old follows step 3 below, with `exclude-newer-package` in the same
+header.
 
 ## Adding or updating
 

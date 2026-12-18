@@ -7,7 +7,7 @@ import numpy as np
 from helpers import ffmpeg
 from typer.testing import CliRunner
 
-from pocketmagpie import effects, transitions
+from pocketmagpie import effects, moves, transitions
 from pocketmagpie.cli import app
 from pocketmagpie.toolkit import Registry, Tool
 from pocketmagpie.tools import find_tool
@@ -28,6 +28,14 @@ def decode(args: list[str]) -> np.ndarray:
     command += ["-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
     raw = subprocess.run(command, check=True, capture_output=True).stdout
     return np.frombuffer(raw, np.uint8).reshape(-1, EDGE, EDGE, 3).astype(int)
+
+
+def drawn(
+    uses: list[moves.Use], source_args: list[str] | None = None
+) -> tuple[np.ndarray, tuple[int, int]]:
+    size, stage = moves.stage(uses, (EDGE, EDGE), [EDGE, EDGE], FPS, 0)
+    frames = decode([*(source_args or source("a")), "-vf", f"format=gbrp,{stage}"])
+    return frames, size
 
 
 def decode_gray(value: str, frames: int) -> list[int]:

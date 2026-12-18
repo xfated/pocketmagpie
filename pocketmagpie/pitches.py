@@ -201,11 +201,15 @@ def _check(folder: Folder, draft: PitchDraft, known: set[int]) -> None:
     check_formats(presets(folder), draft.formats)
 
 
+def still_time(shot: StoryShot) -> Seconds:
+    return (shot.start + shot.end) / 2 if shot.still is None else shot.still
+
+
 def _captions(draft: PitchDraft) -> list[tuple[str, Seconds, str]]:
     return [
         (
             shot.clip,
-            (shot.start + shot.end) / 2 if shot.still is None else shot.still,
+            still_time(shot),
             f"{shot.clip} {shot.start:g}-{shot.end:g}s",
         )
         for shot in draft.storyboard
@@ -270,6 +274,7 @@ def pitch_rows(kept: list[Pitch]) -> dict[str, Any]:
                 "length": each.length,
                 "formats": each.formats,
                 "state": each.state,
+                "answer": each.answer,
                 "shots": len(each.storyboard),
                 "needs": len(each.needs),
                 "mixes": each.mixes,

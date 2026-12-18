@@ -1,4 +1,6 @@
-import { $, ask, askAndWait, count, day, drawAll, el, named, say, shownFolder, time, who } from "./common.js";
+import { $, ask, count, day, drawAll, el, named, time, who } from "./common.js";
+
+const CHANGE_HINT = "To change these, ask Claude in a comment, or use pmag set and pmag set-folder in a terminal.";
 
 const LABELS = {
   vibe: "Vibe",
@@ -27,23 +29,17 @@ const LABELS = {
   "presets.defaults.formats": "Formats, unless the project has its own",
   "presets.defaults.fps": "Pictures per second, for the cuts",
 };
-const PACES = ["1 beat", "2 beats", "3 beats", "1 bar", ...[2, 3, 4, 5, 6, 7, 8].map((n) => `${n} bars`)];
-const PARTS = { low: "quiet", mid: "medium", high: "loud" };
-const LOOKS = ["", "muted_film", "warm_film"];
-const PROFILES = ["auto", "normal", "hdr", "dlog", "dlog2"];
 
 export async function refresh() {
   const found = await ask("/api/details");
   if (!found) return false;
-  const { footage, settings, project, storage, vibes } = found;
-  const formats = found.formats.error ? [] : found.formats;
-  const cameras = Object.keys(footage.cameras ?? {});
+  const { footage, settings, project, storage } = found;
   const cards = [
     { name: "Footage", ...footage, make: "footage" },
     project.error
       ? { name: "Project", ...project }
-      : { ...project, ...project.saved, formats, vibes, make: "project" },
-    { name: "Settings of this folder", ...settings, cameras, make: "settings" },
+      : { ...project, ...project.saved, make: "project" },
+    { name: "Settings of this folder", ...settings, make: "settings" },
     { name: "Storage", ...(storage.error ? storage : { sizes: storage }), make: "storage" },
   ];
   drawAll($("saved"), cards, (card) => [
@@ -74,18 +70,7 @@ const MAKE = {
   },
 
   project(project) {
-    const { clips, song, cut, settings, formats, vibes, history, warnings } = project;
-    const save = (changes) => change("/api/set", { changes });
-    const choices = {
-      vibe: ["", ...vibes],
-      formats,
-      slowmo_in: Object.keys(PARTS),
-      "framing.default_mode": ["fill", "fit"],
-      "look.preset": LOOKS,
-      "pacing.low": PACES,
-      "pacing.mid": PACES,
-      "pacing.high": PACES,
-    };
+    const { clips, song, cut, settings, history, warnings } = project;
     return [
       el(
         "p",
@@ -103,56 +88,25 @@ const MAKE = {
         "details",
         {},
         el("summary", {}, "Settings"),
-        el(
-          "p",
-          { className: "quiet" },
-          "A vibe fills in the pacing, the weights, the look and the fade when you save. If there is a cut, " +
-            "saving makes a new revision. Without a format, the folder's own is used. Put commas between shots.",
-        ),
-        form("", settings, choices, save),
-        vibeForm(),
+        el("p", { className: "quiet" }, CHANGE_HINT),
+        values(settings),
       ),
       history.length > 0 &&
         el("details", {}, el("summary", {}, `History (${history.length})`), table(history, cut)),
     ];
   },
 
-  settings({ cameras, colour_profiles, presets }) {
-    const each = (value, saved) => ({ ...Object.fromEntries(cameras.map((camera) => [camera, value])), ...saved });
-    const profiles = each("auto", { unknown: "auto", ...colour_profiles });
+  settings({ colour_profiles, presets }) {
     const { defaults, ...quality } = presets;
-    const withChoices = (format) => ({ size: null, mode: null, ...format });
-    quality.formats = Object.fromEntries(Object.entries(presets.formats).map(([name, format]) => [name, withChoices(format)]));
-    const save = (changes) => change("/api/set-folder", { changes });
-    const modeChoices = ["", "fill", "fit"];
-    const modeOfEachFormat = Object.keys(presets.formats).map((name) => [`presets.formats.${name}.mode`, modeChoices]);
-    const choices = {
-      "presets.defaults.formats": Object.keys(presets.formats),
-      ...Object.fromEntries(modeOfEachFormat),
-    };
     return [
+      el("p", { className: "quiet" }, CHANGE_HINT),
       el("h3", {}, "New reels"),
-      form("", { presets: { defaults } }, choices, save),
+      values({ presets: { defaults } }),
       el("h3", {}, "Camera colours"),
-      el(
-        "p",
-        { className: "quiet" },
-        "How each camera records colour. Auto goes by what the file says. Set it for log, which looks grey and flat. A conversion LUT of your own works too: add it with pmag luts. " +
-          "The playable copies of that camera are then made again.",
-      ),
-      form(
-        "",
-        { colour_profiles: profiles },
-        Object.fromEntries(Object.keys(profiles).map((camera) => [`colour_profiles.${camera}`, PROFILES])),
-        save,
-      ),
-      el(
-        "details",
-        {},
-        el("summary", {}, "Sizes and quality"),
-        el("p", { className: "quiet" }, "Empty a field to undo this folder's own value."),
-        form("", { presets: quality }, choices, save),
-      ),
+      Object.keys(colour_profiles).length
+        ? values({ colour_profiles })
+        : el("p", { className: "quiet" }, "Every camera goes by what its files say."),
+      el("details", {}, el("summary", {}, "Sizes and quality"), values({ presets: quality })),
     ];
   },
 
@@ -176,89 +130,37 @@ const size = (bytes) =>
 const facts = (rows) =>
   el("dl", {}, ...Object.entries(rows).flatMap(([name, value]) => [el("dt", {}, name), el("dd", {}, value)]));
 
-const change = (path, details) => askAndWait(path, { folder: shownFolder(), ...details });
-
-async function send(path, details, done) {
-  if (!(await change(path, details))) return;
-  if (await refresh()) say(done);
-}
-
-const typed = new Map();
-
-function form(place, values, choices, save) {
-  const inputs = fields(values).map(([name, value]) => field(place, name, value, choices[name]));
-  const onsubmit = async (event) => {
-    event.preventDefault();
-    const changes = inputs.filter(({ old, read }) => read() !== old).map(({ name, read }) => `${name}=${read() || "null"}`);
-    if (!changes.length) return say("Nothing was changed.");
-    const card = event.target.closest("section");
-    if (!(await save(changes))) return;
-    for (const { key } of inputs) typed.delete(key);
-    card.drawn = null;
-    if (await refresh()) say("Saved the settings.");
-  };
-  return el(
-    "form",
-    { className: "settings", onsubmit },
-    ...inputs.map(({ shown }) => shown),
-    el("button", { className: "main" }, "Save"),
-  );
-}
-
-const fields = (values, place = "") =>
-  Object.entries(values).flatMap(([name, value]) =>
+const fields = (rows, place = "") =>
+  Object.entries(rows).flatMap(([name, value]) =>
     value && typeof value === "object" && !Array.isArray(value)
       ? fields(value, `${place}${name}.`)
       : [[place + name, value]],
   );
 
-function field(place, name, value, options) {
-  const plain = named(name.replace(/^(presets\.formats|presets|colour_profiles)\./, "").replaceAll(".", ", "));
-  const label = LABELS[name] ?? plain;
-  if (name.endsWith("formats") || name === "slowmo_in") {
-    const boxes = options.map((option) =>
-      el("input", { type: "checkbox", value: option, checked: value?.includes(option) }),
-    );
-    const read = () => boxes.filter((box) => box.checked).map((box) => box.value).join(",");
-    const write = (text) => boxes.forEach((box) => (box.checked = text.split(",").includes(box.value)));
-    const all = boxes.map((box) => el("label", {}, box, ` ${PARTS[box.value] ?? named(box.value)}`));
-    return kept(place, name, read, write, el("fieldset", {}, el("legend", {}, label), ...all));
-  }
-  const input = options
-    ? el("select", {}, ...options.map((option) => el("option", { value: option }, named(option) || "None")))
-    : el("input", typeof value === "number" ? { type: "number", step: "any" } : {});
-  input.value = value ?? "";
-  return kept(place, name, () => input.value, (text) => (input.value = text), el("label", {}, label, input));
-}
+const label = (name) => {
+  if (LABELS[name]) return LABELS[name];
+  const parts = name.replace(/^(presets\.formats|presets|colour_profiles)\./, "").split(".");
+  return [...parts.slice(0, -1), named(parts.at(-1))].join(", ");
+};
 
-function kept(place, name, read, write, shown) {
-  const key = `${place} ${name}`;
-  const old = read();
-  if (typed.has(key)) write(typed.get(key));
-  shown.addEventListener("input", () => (read() === old ? typed.delete(key) : typed.set(key, read())));
-  return { key, name, old, read, shown };
-}
+const shown = (value) =>
+  Array.isArray(value)
+    ? value.join(", ") || "None"
+    : value === null || value === undefined || value === ""
+      ? "None"
+      : String(value);
 
-function vibeForm() {
-  const name = el("input", { required: true, pattern: "[a-z0-9_]+", title: "a-z, 0-9 and _ only" });
-  const onsubmit = (event) => {
-    event.preventDefault();
-    send("/api/save-vibe", { name: name.value }, "Saved the vibe. Every folder can use it now.");
-  };
-  return el(
-    "form",
-    { className: "work", onsubmit },
-    el("label", {}, "Keep the saved pacing, weights, look and fade as a vibe named ", name),
-    el("button", {}, "Save as vibe"),
-  );
-}
+const values = (rows) => facts(Object.fromEntries(fields(rows).map(([name, value]) => [label(name), shown(value)])));
 
 function table(history, cut) {
+  const head = el(
+    "tr",
+    {},
+    ...["When", "Who", "What", "Alternative, revision", "State"].map((text) => el("th", {}, text)),
+  );
   const rows = history.map(({ at, actor, command, alternative, revision }) => {
     const here = cut?.alternative === alternative && cut.revision === revision;
     const name = `${alternative}, ${revision}`;
-    const restore = () =>
-      send("/api/restore", { alternative, revision }, `Went back to alternative ${name}.`);
     return el(
       "tr",
       {},
@@ -266,8 +168,8 @@ function table(history, cut) {
       el("td", {}, who(actor)),
       el("td", {}, el("code", {}, command)),
       el("td", {}, name),
-      el("td", {}, here ? "Current" : el("button", { onclick: restore, ariaLabel: `Restore ${name}` }, "Restore")),
+      el("td", {}, here ? "Current" : "Earlier"),
     );
   });
-  return el("table", {}, ...rows);
+  return el("table", {}, el("thead", {}, head), el("tbody", {}, ...rows));
 }

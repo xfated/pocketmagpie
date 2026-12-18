@@ -3,6 +3,7 @@
 import ipaddress
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -10,7 +11,8 @@ import time
 from collections.abc import Sequence
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Literal
+from types import FrameType
+from typing import Any, Literal
 
 from pocketmagpie.state import UserError
 
@@ -152,6 +154,37 @@ def open_in_chrome(url: str) -> None:
     _run("open", ["open", "-a", "Google Chrome", url], timeout=30)
 
 
+class Detached:
+    def __init__(self, command: list[str]) -> None:
+        self._process = subprocess.Popen(command, start_new_session=True)
+
+    def stop(self) -> None:
+        self._process.terminate()
+        self._process.wait()
+
+
+def _exit_on(number: int, frame: FrameType | None) -> None:
+    raise SystemExit(128 + number)
+
+
+def run_attached(command: list[str], cwd: Path, env: dict[str, str]) -> int:
+    process = subprocess.Popen(command, cwd=cwd, env=env)
+    handlers: dict[signal.Signals, Any] = {
+        signal.SIGINT: signal.SIG_IGN,
+        signal.SIGHUP: _exit_on,
+        signal.SIGTERM: _exit_on,
+    }
+    before = {
+        number: signal.signal(number, handler) for number, handler in handlers.items()
+    }
+    try:
+        code = process.wait()
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+    return 128 - code if code < 0 else code
+
+
 LOOK_EVERY_SECONDS = 0.25
 LOOK_UP_SECONDS = 30
 
@@ -163,10 +196,20 @@ def node_version(node: Path) -> tuple[int, int]:
 
 
 def run_program(
-    command: list[str | Path], *, env: dict[str, str], cwd: Path, timeout: float
+    command: list[str | Path],
+    *,
+    env: dict[str, str],
+    cwd: Path,
+    timeout: float,
+    what: str,
+    failure: str,
+    exempt_launcher: str | None = None,
+    online: bool = False,
 ) -> None:
-    # Nothing may leave this Mac, so any connection to another machine stops the engine.
-    # The launcher's own `npm exec` reaches the package registry once at the start, so it is not watched.
+    # Nothing may leave this Mac, so any connection to another machine stops the program.
+    # `online` is only for downloading a model that was asked for.
+    # A launcher such as `npm exec` may reach a package registry once at the start, so
+    # a program that starts with `exempt_launcher` is not watched.
     log = cwd / "log.txt"
     with log.open("w") as out:
         process = subprocess.Popen(
@@ -175,21 +218,28 @@ def run_program(
         started = time.monotonic()
         try:
             while process.poll() is None:
-                if remote := _remote(process.pid):
+                if not online and (remote := _remote(process.pid, exempt_launcher)):
                     raise UserError(
-                        f"The text layer opened a connection to {', '.join(remote)}, so "
+                        f"The {what} opened a connection to {', '.join(remote)}, so "
                         "it was stopped. Nothing may leave this Mac."
                     )
                 if time.monotonic() - started > timeout:
-                    raise UserError(f"The text layer took more than {timeout:.0f} s.")
+                    raise UserError(f"The {what} took more than {timeout:.0f} s.")
                 time.sleep(LOOK_EVERY_SECONDS)
         except BaseException:
             _stop(process)
             raise
     if process.returncode:
-        raise UserError(
-            f"The text layer could not be drawn: {log.read_text()[-400:].strip()}"
-        )
+        raise UserError(f"The {what} {failure}: {_without_folder(log, cwd)}")
+
+
+def _without_folder(log: Path, cwd: Path) -> str:
+    text = log.read_text()
+    for parent in cwd.parents:
+        if parent.name == ".pocketmagpie":
+            for root in {parent.parent, parent.parent.resolve()}:
+                text = text.replace(str(root), "<folder>")
+    return text[-400:].strip()
 
 
 def _below(root: int) -> dict[int, str]:
@@ -221,9 +271,11 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
     process.wait()
 
 
-def _remote(root: int) -> list[str]:
+def _remote(root: int, exempt_launcher: str | None = None) -> list[str]:
     below = {
-        p for p, command in _below(root).items() if not command.startswith("npm exec ")
+        p
+        for p, command in _below(root).items()
+        if not (exempt_launcher and command.startswith(exempt_launcher))
     }
     if not below:
         return []

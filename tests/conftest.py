@@ -32,11 +32,11 @@ def time_budget() -> int:
     from pocketmagpie.cli import app
     from pocketmagpie.effects import EFFECTS
     from pocketmagpie.mattes import MATTES
+    from pocketmagpie.moves import MOVES
     from pocketmagpie.transitions import TRANSITIONS
 
-    return 30 + 3 * (
-        len(get_command(app).commands) + len(EFFECTS) + len(TRANSITIONS) + len(MATTES)
-    )
+    registries = (EFFECTS, TRANSITIONS, MATTES, MOVES)
+    return 30 + 3 * (len(get_command(app).commands) + sum(map(len, registries)))
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -90,9 +90,10 @@ def cube(tmp_path):
 def scratch_tools():
     from pocketmagpie.effects import EFFECTS
     from pocketmagpie.mattes import MATTES
+    from pocketmagpie.moves import MOVES
     from pocketmagpie.transitions import TRANSITIONS
 
-    registries = (EFFECTS, TRANSITIONS, MATTES)
+    registries = (EFFECTS, TRANSITIONS, MATTES, MOVES)
     saved = [dict(registry) for registry in registries]
     yield
     for registry, tools in zip(registries, saved, strict=True):

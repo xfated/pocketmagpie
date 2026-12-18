@@ -650,39 +650,6 @@ td:last-child,
 }
 
 /* Details */
-.settings {
-  align-items: end;
-  display: grid;
-  gap: var(--space-3) var(--space-5);
-  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
-}
-
-.settings input:not([type="checkbox"]),
-.settings select {
-  box-sizing: border-box;
-  display: block;
-  margin-top: var(--space-1);
-  width: 100%;
-}
-
-.settings fieldset {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  grid-column: 1 / -1;
-}
-
-.settings legend {
-  color: var(--quiet);
-  padding: 0 var(--space-1);
-}
-
-.settings button {
-  justify-self: start;
-}
-
 #saved dl {
   margin: 0;
 }
@@ -702,6 +669,13 @@ td:last-child,
   display: block;
   height: 42vh;
   margin: 0 auto;
+  max-width: 100%;
+}
+
+#grade img {
+  border-radius: var(--radius-m);
+  display: block;
+  margin: var(--space-3) auto 0;
   max-width: 100%;
 }
 
@@ -958,4 +932,66 @@ td:last-child,
   .steps {
     grid-template-columns: 1fr;
   }
+}
+
+/* Pitches */
+.columns {
+  align-items: flex-start;
+  display: flex;
+  gap: var(--space-4);
+  overflow-x: auto;
+}
+
+.pitch {
+  flex: 0 0 22rem;
+  width: 22rem;
+}
+
+.pitch.chosen {
+  border-color: var(--accent);
+}
+
+.storyboard {
+  list-style: none;
+  margin: var(--space-3) 0;
+  padding: 0;
+}
+
+.shot {
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+}
+
+.shot img {
+  align-self: flex-start;
+  background: var(--video-back);
+  border-radius: var(--radius-s);
+  flex: 0 0 8rem;
+  width: 8rem;
+}
+
+.shot blockquote {
+  color: var(--quiet);
+  font-style: italic;
+  margin: var(--space-1) 0;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.tag {
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  font-size: var(--text-xs);
+  padding: 0 var(--space-2);
+}
+
+.pitch h3 {
+  margin: var(--space-3) 0 var(--space-1);
 }
