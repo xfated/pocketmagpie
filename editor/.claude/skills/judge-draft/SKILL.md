@@ -17,7 +17,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
    that matter (the opening, each transition, each effect and inset, the ending).
 2. `pmag watch --draft --json` lists the stretches of the draft that are black or frozen for
    half a second or more, with `at` and `until` in seconds of the reel. It costs no tokens.
-   A freeze or a fade to black that the edit asks for is listed too: fix only the others.
+   A freeze or a fade to black that the edit asks for is listed too, and so can be a photo or a
+   very still tripod shot: look before you fix one.
    It does not judge anything else, so do the checks below.
 3. `pmag frames --draft --start <s> --end <s> --count 6` only where something needs a closer
    look.

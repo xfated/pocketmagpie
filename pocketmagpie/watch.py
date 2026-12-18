@@ -44,7 +44,8 @@ CODE_FENCE = re.compile(r"```(?:json)?")
 
 HeldKind = Literal["black", "frozen"]
 HELD_SECONDS = 0.5
-# Camera noise keeps a still scene above this, so only a repeated picture falls under it.
+ROUNDING_SECONDS = 0.001
+# On the 10 iPhone clips of test_videos, nothing that was filmed fell under this.
 FROZEN_NOISE_DB = -60
 HELD_MARK = re.compile(r"lavfi\.(freezedetect\.freeze|black)_(start|end)=([\d.]+)")
 
@@ -194,7 +195,9 @@ def check_draft(folder: Folder, start: Seconds, end: Seconds | None) -> DraftRes
     draft = newest_draft(folder)
     first, last = clamp_range(start, end, draft.length, "nothing to watch", "The draft")
     filters = (
-        f"freezedetect=n={FROZEN_NOISE_DB}dB:d={HELD_SECONDS},"
+        # freezedetect marks a freeze once `d` has passed, so with `d` at the full length
+        # one that lasts exactly that long at the end is missed.
+        f"freezedetect=n={FROZEN_NOISE_DB}dB:d={HELD_SECONDS - TIME_TOLERANCE},"
         "blackdetect,metadata=print:file=-"
     )
     found = run_tool(
@@ -218,10 +221,17 @@ def _held(printed: str, first: Seconds, last: Seconds) -> list[Held]:
             spans.append((began.pop(kind), first + float(time), kind))
     spans += [(at, last, kind) for kind, at in began.items()]
     # blackdetect marks every black picture, however short.
-    return [
+    held = [
         Held(at=round(at, 3), until=round(until, 3), kind=kind)
         for at, until, kind in sorted(spans)
-        if until - at >= HELD_SECONDS - TIME_TOLERANCE
+        if until - at >= HELD_SECONDS - ROUNDING_SECONDS
+    ]
+    black = [each for each in held if each.kind == "black"]
+    return [
+        each
+        for each in held
+        if each.kind == "black"
+        or not any(b.at <= each.at and each.until <= b.until for b in black)
     ]
 
 

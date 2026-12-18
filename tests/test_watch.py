@@ -344,7 +344,7 @@ def test_the_draft_check_finds_a_frozen_and_a_black_stretch_and_uses_no_model(
     [part] = pmag("watch", "--draft")["parts"]
     assert part["draft"] is True
     held = [(each["kind"], each["at"], each["until"]) for each in part["defects"]]
-    assert held == [("frozen", 1.9, 3.0), ("black", 3.0, 4.0), ("frozen", 3.0, 4.0)]
+    assert held == [("frozen", 1.9, 3.0), ("black", 3.0, 4.0)]
     [later] = pmag("watch", "--draft", "--start", 3)["parts"]
     assert later["defects"][0]["at"] == 3
     plain = CliRunner().invoke(app, ["watch", "--draft", "--end", "1"])
@@ -352,7 +352,7 @@ def test_the_draft_check_finds_a_frozen_and_a_black_stretch_and_uses_no_model(
 
 
 def test_black_shorter_than_half_a_second_is_not_a_defect_and_an_open_one_runs_to_the_end():
-    printed = "lavfi.black_start=1\nlavfi.black_end=1.125\nlavfi.black_start=1.5\nlavfi.black_end=2\nlavfi.freezedetect.freeze_start=2\n"
+    printed = "lavfi.black_start=1\nlavfi.black_end=1.467\nlavfi.black_start=1.5\nlavfi.black_end=2\nlavfi.freezedetect.freeze_start=2\n"
     assert [
         (each.kind, each.at, each.until) for each in watch._held(printed, 10, 14)
     ] == [("black", 11.5, 12), ("frozen", 12, 14)]
