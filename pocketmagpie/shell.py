@@ -138,8 +138,10 @@ def _brief_line(found: Brief) -> str:
         )
         if value
     ]
-    if not parts:
+    if found == Brief():
         return "Brief: none yet. Fix: ask Claude, or pmag brief set --help"
+    if not parts:
+        return "Brief: set. See it with /brief"
     return "Brief: " + "; ".join(parts)
 
 

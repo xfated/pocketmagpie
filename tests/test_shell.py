@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import chat, cli, shell, tools
 from pocketmagpie.cli import app
-from pocketmagpie.state import UserError, open_folder, recorded
+from pocketmagpie.state import Brief, UserError, open_folder, recorded
 
 PORT = 4747
 ECHO = [
@@ -467,3 +467,9 @@ def test_opening_the_shell_writes_nothing_to_the_activity_log(trip, monkeypatch,
     monkeypatch.setattr(shell, "open_shell", lambda *a: 0)
     assert CliRunner().invoke(app, args).exit_code == 0
     assert log.read_bytes() == before
+
+
+def test_a_brief_with_only_people_or_a_song_counts_as_set():
+    assert (
+        shell._brief_line(Brief(song="Music/a.mp3")) == "Brief: set. See it with /brief"
+    )
