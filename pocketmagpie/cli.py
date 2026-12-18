@@ -2069,7 +2069,9 @@ def comment_(
 
 @app.command("comments")
 def comments_(
-    done: Annotated[int | None, typer.Option(help="Mark this one as done.")] = None,
+    done: Annotated[
+        int | None, typer.Option(help="Mark this one as done in the current revision.")
+    ] = None,
     note: Annotated[
         str, typer.Option(help="With --done: what changed, in 1 to 1,000 characters.")
     ] = "",
@@ -2080,6 +2082,9 @@ def comments_(
 
     Each has the clips that it is about, with the second of each clip on screen at its
     start. They are for the revision that was watched.
+
+    For Claude, --done is refused until a revision has been made since the comment;
+    undo, redo and restore do not count.
     """
     folder = active_folder()
     if done is not None and reopen is not None:
@@ -2107,7 +2112,13 @@ def comments_(
             f"{each['alternative']}{place}: {each['text']}"
         )
         if each["done"]:
-            say(f"  Done: {each['done']['note']}")
+            fixed = each["done"]
+            where = (
+                f" in revision {fixed['revision']}{fixed['alternative']}"
+                if fixed["revision"] is not None
+                else ""
+            )
+            say(f"  Done{where}: {fixed['note']}")
     if not shown:
         say("No comments.")
 
