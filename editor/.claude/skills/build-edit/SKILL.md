@@ -40,11 +40,15 @@ The values here are made up. Only the keys are fixed.
 - `sound` is the level in dB of the clip's own sound. Left out, the clip is silent.
 - `clean` (1 to 40, with `sound`) is the dB of noise taken out of the clip's own sound
   before its level. You cannot listen, so ask the user how a draft sounds.
+- `low_cut` (40 to 300 Hz, with `sound`) cuts the clip's own sound below that frequency.
+  For wind and traffic rumble, start at 120, and ask the user how it sounds.
 - `mix` is `{"song_volume": ..., "duck": {...}}`. `song_volume` is the song's level in dB
   (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by hand
   for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release"}` and lowers
-  the song by itself while the clips' own sound is loud. Send `"mix": {}` to clear it. No
-  value is measured on real speech yet, so choose with the user.
+  the song by itself while the clips' own sound is loud. It follows loudness only, so wind
+  ducks the song as much as speech does: on a windy shot, lower `song_volume` with keys
+  under the speech instead. Send `"mix": {}` to clear it. No value is measured on real
+  speech yet, so choose with the user.
 - `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
   need spare footage on both sides of the cut, and `build` says how much is missing. The last
   shot can only cut or dip.
