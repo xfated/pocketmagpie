@@ -171,6 +171,8 @@ def test_the_brief_is_empty_until_set_and_set_changes_only_the_fields_given(fold
         "formats": "",
         "song": "",
         "avoid": "",
+        "reference": "",
+        "from_reference": "",
         "at": None,
     }
     assert "No brief yet" in pmag("brief").stdout

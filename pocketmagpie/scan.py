@@ -189,7 +189,7 @@ def _read(folder: Folder, file_id: str, name: str) -> File:
     tags = ["-Make", "-Model", "-CreationDate", "-CreateDate"]
     tags += ["-DateTimeOriginal", "-OffsetTimeOriginal"]
     facts = json.loads(run_tool("exiftool", "-j", *tags, path))[0]
-    video = None if suffix in PHOTO else _read_video(path)
+    video = None if suffix in PHOTO else read_video(path)
     camera = f"{facts.get('Make', '')} {facts.get('Model', '')}".lower()
     return File(
         id=file_id,
@@ -217,7 +217,7 @@ def _taken(facts: dict[str, Any], is_photo: bool) -> datetime | None:
         return None
 
 
-def _read_video(path: Path) -> Video | None:
+def read_video(path: Path) -> Video | None:
     show = ["-select_streams", "V:0", "-show_entries", PROBE, "-of", "json"]
     probed = json.loads(run_tool("ffprobe", *show, path))
     if not probed["streams"]:

@@ -62,6 +62,12 @@ class PitchDraft(State):
     formats: list[str] = Field(min_length=1)
     song: str | None = Field(None, max_length=200, description="The part of the song.")
     look: str = Field("", max_length=300)
+    from_reference: str = Field(
+        "",
+        max_length=300,
+        description="Which parts follow the reference video: its pacing, "
+        "structure, look, text or transitions.",
+    )
     left_out: str = Field("", max_length=LONGEST_TEXT)
     unsure: str = Field("", max_length=LONGEST_TEXT)
     needs: list[Need] = Field([])
