@@ -599,3 +599,15 @@ def test_a_gradient_with_a_shadow_draws_the_shadow_under_the_letters(chrome, dra
     _blue, green, red, _ = picture[(top + bottom) // 2, (left + right) // 2]
     assert red > 200 and green < 60
     page.close()
+
+
+def test_the_last_letter_leaves_last_when_the_page_counts_letters_differently(chrome, drawn):
+    page = opened(
+        chrome, words="OK \U0001f44d\U0001f3fd", piece="letter", gap=0.1, out_time=0.1
+    )
+    shown = "(all) => all.map((a) => +getComputedStyle(a).opacity)"
+    seek(page, 1)
+    assert page.eval_on_selector_all(".inner", shown) == [1, 1, 1]
+    seek(page, LAST_FRAME - 0.1)
+    assert page.eval_on_selector_all(".inner", shown)[-1] == 1
+    page.close()

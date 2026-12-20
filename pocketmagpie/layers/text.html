@@ -22,7 +22,7 @@ __FONTFACES__
 <script id="settings" type="application/json">__SETTINGS__</script>
 <script>
 const S = JSON.parse(document.getElementById("settings").textContent);
-const W = __WIDTH__, H = __HEIGHT__, FPS = __FPS__;
+const W = __WIDTH__, H = __HEIGHT__, FPS = __FPS__, LAST = __LAST__;
 const where = document.getElementById("where");
 const text = document.getElementById("text");
 const fontSize = S.size * H;
@@ -177,8 +177,16 @@ function arrivalOrder(count, order, seed) {
 
 const rankOf = Array(pieces.length);
 arrivalOrder(pieces.length, S.order, S.seed).forEach((n, rank) => { rankOf[n] = rank; });
-const startOf = (n) => S.starts[rankOf[n]];
-const leaveEndOf = (n) => S.leave_ends[rankOf[n]];
+const arrivals = S.times || pieces.map((_, rank) => rank * S.gap);
+function leaveEndOfRank(rank) {
+  const next = arrivals[rank + 1];
+  if (S.one_at_a_time && next !== undefined) { return next; }
+  if (S.out_time === 0) { return null; }
+  if (S.one_at_a_time || S.times) { return LAST; }
+  return LAST - (arrivals[arrivals.length - 1] - arrivals[rank]);
+}
+const startOf = (n) => arrivals[rankOf[n]];
+const leaveEndOf = (n) => leaveEndOfRank(rankOf[n]);
 
 const framesPerFont = Math.max(1, Math.round(S.font_every * FPS));
 const familyAt = (time) => S.families[Math.floor(frameOf(time) / framesPerFont) % S.families.length];

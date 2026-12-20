@@ -131,27 +131,6 @@ def _arrival_seconds(on: Canvas, settings: dict[str, Any]) -> list[float]:
     return arrivals
 
 
-def _leave_ends(
-    settings: dict[str, Any], arrivals: list[float], last: float
-) -> list[float | None]:
-    leaves_together = settings["times"] is not None
-    ends: list[float | None] = []
-    for rank, start in enumerate(arrivals):
-        if settings["one_at_a_time"]:
-            following = arrivals[rank + 1 :]
-            ends.append(following[0] if following else last)
-        elif leaves_together:
-            ends.append(last)
-        else:
-            ends.append(last - (arrivals[-1] - start))
-    if settings["out_time"] > 0:
-        return ends
-    return [
-        end if settings["one_at_a_time"] and rank < len(ends) - 1 else None
-        for rank, end in enumerate(ends)
-    ]
-
-
 DRAWN_AS_OLD_EASE: dict[str, str] = {
     **{old: old for old in get_args(OldEase)},
     "linear": "none",
@@ -165,16 +144,8 @@ def _page_ease(ease: Ease | OldEase) -> str | list[float]:
     return ease_rises(cast(Ease, ease))
 
 
-def _paced(
-    settings: dict[str, Any], fps: float, frames: int, starts: list[float]
-) -> dict[str, Any]:
-    last = (frames - 1) / fps
-    return {
-        **settings,
-        "ease": _page_ease(settings["ease"]),
-        "starts": starts,
-        "leave_ends": _leave_ends(settings, starts, last),
-    }
+def _with_page_ease(settings: dict[str, Any]) -> dict[str, Any]:
+    return {**settings, "ease": _page_ease(settings["ease"])}
 
 
 def _starts(settings: dict[str, Any]) -> list[float]:
@@ -193,7 +164,7 @@ def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
             made[name] = [at(frame) for frame in covered]
     if isinstance(settings["colour"], list):
         made["colour"] = colour_on_frames(settings["colour"], on.fps, covered)
-    return _paced(made, on.fps, len(covered), _starts(settings))
+    return _with_page_ease(made)
 
 
 def still_layer(
@@ -203,7 +174,7 @@ def still_layer(
     frames: int,
     cache: Path,
 ) -> Path:
-    page = _paced(settings, fps, frames, _starts(settings))
+    page = _with_page_ease(settings)
     return drawing.layer(page, size, fps, frames, cache)
 
 

@@ -119,6 +119,7 @@ def page(settings: dict[str, Any], width: int, height: int, fps: float, n: int) 
         "HEIGHT": str(height),
         "FPS": f"{fps:.6f}",
         "DURATION": f"{n / fps:.6f}",
+        "LAST": f"{(n - 1) / fps:.6f}",
         "SETTINGS": _script_safe({**settings, "families": families}),
     }
     return _filled(PAGE.read_text(), values)
