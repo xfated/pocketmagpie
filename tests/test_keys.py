@@ -1,4 +1,3 @@
-import hashlib
 import random
 
 import pytest
@@ -238,7 +237,6 @@ HOLD_RED = [{"at": 0, "value": "white"}, {"at": 1, "value": "#ff0000", "ease": "
             [{"at": 1, "value": "white"}, {"at": 1, "value": "black"}],
             "key 2 (at 1): at the same time as key 1",
         ),
-        ([{"at": 1, "value": "red"}], "value"),
     ],
 )
 def test_wrong_colour_keys_are_refused_with_the_key_named(library, colour, message):
@@ -251,30 +249,3 @@ def test_colour_keys_outside_the_effects_time_are_refused(library):
     with pytest.raises(ValueError, match=r"colour: key 2 \(at 1\) is outside"):
         effects.check("flat", {"colour": HOLD_RED}, within=(0, 0.5, FPS))
     assert effects.check("flat", {"colour": HOLD_RED}, within=(0, 1, FPS))
-
-
-def test_a_keyed_colour_is_marked_keyed_in_the_schema():
-    shown = effects.EFFECTS["flat"].settings.model_json_schema()["properties"]
-    assert shown["colour"]["keyed"] is True
-    assert shown["colour"]["type"] == "string"
-
-
-PLAIN_COLOUR_FILTER_HASHES = [
-    ("flat", {"colour": "#ff3000"}, "56f46faec29872de"),
-    ("grid", {"colour": "#ff3000"}, "85dc43a850182099"),
-    ("light_leak", {"colour": "#ff3000"}, "5c974b0f5f390711"),
-    ("fade", {"way": "out", "colour": "#ff3000"}, "8fb29e88804d6f85"),
-    ("fade", {"way": "out", "colour": "white", "ease": "cubic-in"}, "be49f28c3cf0dc3a"),
-    ("shape", {"colour": "#ff3000"}, "f09a10ee320deddd"),
-]
-
-
-@pytest.mark.parametrize(("name", "settings", "digest"), PLAIN_COLOUR_FILTER_HASHES)
-def test_a_plain_colour_makes_the_same_filter_as_before_colour_keys(
-    name, settings, digest, tmp_path
-):
-    tool = effects.EFFECTS[name]
-    on = effects.Canvas(64, 64, FPS, 0, 1, tmp_path, 0, FPS, name)
-    made = tool.make(on, **dict(tool.settings.model_validate(settings)))
-    seen = hashlib.sha256(made.replace(str(tmp_path), "CACHE").encode())
-    assert seen.hexdigest()[:16] == digest

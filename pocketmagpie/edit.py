@@ -2,7 +2,7 @@ import json
 import re
 from collections.abc import Callable
 from functools import partial
-from itertools import accumulate, pairwise
+from itertools import accumulate, groupby, pairwise
 from pathlib import Path
 from statistics import median
 from typing import Annotated, Any, Literal, NamedTuple, Self
@@ -546,7 +546,7 @@ def _plan(text: str, start: float, song: Song, fps: float) -> tuple[Plan, Beats]
 def _wrong(error: ValidationError, place: list[Any]) -> list[str]:
     found = []
     for each in error.errors():
-        where = ": ".join(map(str, [*place, *each["loc"]]))
+        where = ": ".join(name for name, _ in groupby(map(str, [*place, *each["loc"]])))
         found.append(f"{where}: {each['msg'].removeprefix('Value error, ')}")
     return found
 

@@ -1195,8 +1195,8 @@ KEYED_NOTE = (
     "Keys must be in order, with no two at the same time, and every value inside the "
     "setting's range. `ease` shapes the move into the key: `linear` (default), "
     "`hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`. "
-    "A colour setting marked `keyed` takes keys of colours the same way: they blend "
-    "per channel, or with `hold` snap to the new colour on the key's frame."
+    "A colour setting marked `keyed` takes keys of colours: they blend per channel, "
+    "or with `hold` snap on the key's frame."
 )
 
 

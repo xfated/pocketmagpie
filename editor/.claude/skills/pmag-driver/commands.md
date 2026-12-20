@@ -838,7 +838,7 @@ Go back to any revision, with its settings.
 
 Settings of each effect that an edit can use.
 
-A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`. A colour setting marked `keyed` takes keys of colours the same way: they blend per channel, or with `hold` snap to the new colour on the key's frame.
+A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`. A colour setting marked `keyed` takes keys of colours: they blend per channel, or with `hold` snap on the key's frame.
 
 ### blur
 
@@ -1296,7 +1296,7 @@ Examples:
 
 Settings of each move that an edit can use.
 
-A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`. A colour setting marked `keyed` takes keys of colours the same way: they blend per channel, or with `hold` snap to the new colour on the key's frame.
+A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`. A colour setting marked `keyed` takes keys of colours: they blend per channel, or with `hold` snap on the key's frame.
 
 ### frame
 

@@ -4,15 +4,17 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import (
+    AfterValidator,
+    Discriminator,
     Field,
-    GetCoreSchemaHandler,
     GetJsonSchemaHandler,
+    Tag,
     ValidationInfo,
     create_model,
     field_validator,
 )
 from pydantic.json_schema import JsonSchemaValue
-from pydantic_core import CoreSchema, core_schema
+from pydantic_core import CoreSchema
 
 from pocketmagpie import colour as colours
 from pocketmagpie.keys import (
@@ -52,50 +54,49 @@ class ColourKey(State):
     ease: Ease | Literal["hold"] = "linear"
 
 
+def _keyed_or_plain(value: Any) -> str:
+    return "keys" if isinstance(value, list) else "colour"
+
+
+def _checked_keys(keys: list[ColourKey]) -> list[ColourKey]:
+    check_key_order(keys)
+    return keys
+
+
 @dataclass(frozen=True)
-class _KeyedColour:
-    def __get_pydantic_core_schema__(
-        self, source: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        def check(value: str | list[ColourKey]) -> str | list[ColourKey]:
-            if isinstance(value, list):
-                check_key_order(value)
-            return value
-
-        return core_schema.no_info_after_validator_function(check, handler(source))
-
+class _KeyedColourSchema:
     def __get_pydantic_json_schema__(
         self, schema: CoreSchema, handler: GetJsonSchemaHandler
     ) -> JsonSchemaValue:
         shown = handler(schema)
-        shown.pop("anyOf", None)
+        shown.pop("oneOf", None)
+        shown.pop("discriminator", None)
         return shown | {"type": "string", "pattern": COLOUR_PATTERN, "keyed": True}
 
 
-KeyedColour = Annotated[Colour | list[ColourKey], _KeyedColour()]
+KeyedColour = Annotated[
+    Annotated[Colour, Tag("colour")]
+    | Annotated[Annotated[list[ColourKey], AfterValidator(_checked_keys)], Tag("keys")],
+    Discriminator(_keyed_or_plain),
+    _KeyedColourSchema(),
+]
 KEYED_COLOUR_HELP = "black, white or #rrggbb, or keys of them."
-ChannelKeys = float | list[Key]
 
 
-def channel_keys(colour: str | list[ColourKey]) -> tuple[ChannelKeys, ...]:
-    if not isinstance(colour, list):
-        return tuple(float(level) for level in colour_channels(colour))
-    return tuple(
-        [
-            Key(at=key.at, value=colour_channels(key.value)[channel], ease=key.ease)
-            for key in colour
-        ]
-        for channel in range(3)
-    )
-
-
-def channel_expressions(
-    colour: str | list[ColourKey], fps: float, variable: str = "T"
-) -> list[str]:
+def channel_expressions(colour: str | list[ColourKey], fps: float) -> list[str]:
     if not isinstance(colour, list):
         return [str(level) for level in colour_channels(colour)]
     return [
-        expression(keys, fps, LEVEL, variable=variable) for keys in channel_keys(colour)
+        expression(
+            [
+                Key(at=key.at, value=colour_channels(key.value)[channel], ease=key.ease)
+                for key in colour
+            ],
+            fps,
+            LEVEL,
+            variable="T",
+        )
+        for channel in range(3)
     ]
 
 
@@ -401,14 +402,12 @@ def over_the_shot(layer: str, label: str, mix: str) -> str:
     return f"null[shot];{layer}[{label}];[shot][{label}]{mix}"
 
 
-def layer_over_shot(
-    on: Canvas, made: Path, label: str, recolour: str = "", on_reel: str = ""
-) -> str:
+def layer_over_shot(on: Canvas, made: Path, label: str, recolour: str = "") -> str:
     shown, covered = shown_frames(on), covered_frames(on)
     start, stop = shown.start - covered.start, shown.stop - covered.start
     source = (
         f"{colours.movie_filter(made)},trim=start_frame={start}:end_frame={stop}"
-        f",format=gbrap{recolour},{on_reel_time(on, shown)}{on_reel},{just_before_each_frame(on)}"
+        f",format=gbrap,{on_reel_time(on, shown)}{recolour},{just_before_each_frame(on)}"
     )
     mix = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
     return over_the_shot(source, label, mix)

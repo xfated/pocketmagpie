@@ -101,7 +101,7 @@ def keyed_numbers(tool: Tool) -> dict[str, tuple[float, float]]:
     return {
         name: (facts["minimum"], facts["maximum"])
         for name, facts in tool.settings.model_json_schema()["properties"].items()
-        if facts.get("keyed") and "minimum" in facts
+        if facts.get("keyed") and facts["type"] == "number"
     }
 
 
@@ -145,7 +145,7 @@ def keyed_colours(tool: Tool) -> list[str]:
     return [
         name
         for name, facts in tool.settings.model_json_schema()["properties"].items()
-        if facts.get("keyed") and "minimum" not in facts
+        if facts.get("keyed") and facts["type"] == "string"
     ]
 
 
@@ -162,13 +162,10 @@ def check_colour_keys_change_the_colour_at_their_time(
         keyed = keyed_run(tool, example, on, name, keys)
         with_red = keyed_run(tool, example, on, name, still("#ff0000", first, last))
         with_blue = keyed_run(tool, example, on, name, still("#0000ff", first, last))
-        ends = [(first, with_red, with_blue), (last, with_blue, with_red)]
-        for frame, same, _ in ends:
-            assert np.abs(keyed[frame] - same[frame]).max() <= ROUNDING, name
-        assert any(
-            np.abs(keyed[frame] - other[frame]).max() > ROUNDING
-            for frame, _, other in ends
-        ), name
+        assert np.abs(keyed[first] - with_red[first]).max() <= ROUNDING, name
+        assert np.abs(keyed[last] - with_blue[last]).max() <= ROUNDING, name
+        assert np.abs(keyed[first] - with_blue[first]).max() > ROUNDING, name
+        assert np.abs(keyed[last] - with_red[last]).max() > ROUNDING, name
 
 
 def changed_box(frame: np.ndarray, background: np.ndarray) -> tuple[int, ...]:

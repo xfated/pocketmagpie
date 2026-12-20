@@ -49,8 +49,7 @@ def frame_at(seconds: Seconds, fps: float) -> int:
 
 
 class Timed(Protocol):
-    @property
-    def at(self) -> float: ...
+    at: float
 
 
 def check_key_order(keys: Sequence[Timed]) -> None:

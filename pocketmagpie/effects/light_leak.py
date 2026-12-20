@@ -25,7 +25,7 @@ PLANE_ROWS = 48
 X_VARIABLE, Y_VARIABLE, SIZE_VARIABLE, STRENGTH_VARIABLE, GLOW_VARIABLE = range(4, 9)
 
 
-def _shares(colour: str | list[ColourKey], fps: float) -> list[str]:
+def channel_shares(colour: str | list[ColourKey], fps: float) -> list[str]:
     if isinstance(colour, list):
         return [f"({level})/255" for level in channel_expressions(colour, fps)]
     return [f"{level / 255:.6f}" for level in colour_channels(colour)]
@@ -79,7 +79,7 @@ def light_leak(
     glow = _glow(on, plane_width, {"x": x, "y": y, "size": size, "strength": strength})
     light = ":".join(
         f"{plane}='{glow};ld({GLOW_VARIABLE})*{share}'"
-        for plane, share in zip("rgb", _shares(colour, on.fps), strict=True)
+        for plane, share in zip("rgb", channel_shares(colour, on.fps), strict=True)
     )
     plane = (
         f"color=c=black:s={plane_width}x{PLANE_ROWS}:r={on.fps},format=gbrp"
