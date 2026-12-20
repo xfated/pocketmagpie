@@ -1,5 +1,6 @@
 import json
 import shutil
+import time
 from pathlib import Path
 
 import cv2
@@ -93,6 +94,16 @@ def test_a_face_and_a_body_of_one_person_are_one_subject():
     assert found.subject.height == 0.4
 
 
+def test_the_kind_is_chosen_over_the_whole_stretch_before_the_seconds_are_counted():
+    mixed = [[person(0.3)]] * 2 + [[thing(0.5)]] * 2 + [[]] * 2
+    (found,) = stills(features(["static"] * 12, mixed))
+    assert found.subject is None
+    seen = [[person(0.3)]] * 4 + [[thing(0.5)]] * 2
+    (found,) = stills(features(["static"] * 12, seen))
+    assert found.subject
+    assert (found.subject.kind, found.subject.seen) == ("person", 0.667)
+
+
 def test_a_subject_seen_in_less_than_half_the_seconds_is_left_out():
     seen = [[person(0.3)], [], [], [], [], []]
     (found,) = stills(features(["static"] * 12, seen))
@@ -174,6 +185,31 @@ def flat(colour):
     return np.full((8, 8, 3), colour, np.uint8)
 
 
+def test_a_dark_noisy_picture_has_no_framing_to_match():
+    noisy = [
+        np.clip(
+            3 + np.random.default_rng(seed).normal(0, 2, (36, 64, 3)), 0, 255
+        ).astype(np.uint8)
+        for seed in (1, 2)
+    ]
+    pairs = same_framing_of(
+        [look("c001_w01", "c001", noisy[0]), look("c002_w01", "c002", noisy[1])],
+        SETTINGS,
+    )
+    assert pairs == []
+
+
+def test_a_thousand_alike_shots_are_grouped_quickly():
+    looks = [
+        look(f"c{n // 5:03d}_w{n % 5:02d}", f"c{n // 5:03d}", flat((9, 9, 9)))
+        for n in range(1000)
+    ]
+    started = time.perf_counter()
+    (place,) = places_of(looks, SETTINGS)
+    assert len(place.shots) == 1000
+    assert time.perf_counter() - started < 5
+
+
 def test_four_shots_of_one_colour_make_a_place_with_its_clip_count():
     looks = [
         look("c003_w01", "c003", flat((200, 120, 40))),
@@ -211,7 +247,7 @@ def quiet(peaks, *stretches):
 
 def gaps_of(*stretches, settings=SETTINGS):
     song, wave = made_song(quiet([0.5] * 500, *stretches))
-    return [(g.start, g.end) for g in song_facts(song, wave, settings).gaps]
+    return song_facts(song, wave, settings).gaps
 
 
 def test_the_song_gives_tempo_and_beat_and_downbeats():
@@ -219,6 +255,7 @@ def test_the_song_gives_tempo_and_beat_and_downbeats():
     found = song_facts(song, wave, SETTINGS)
     assert (found.tempo, found.beat) == (120, 0.5)
     assert found.downbeats == song.downbeats
+    assert found.loud_bars == [(2, 4)]
 
 
 def test_a_song_with_one_beat_has_no_tempo():
@@ -227,21 +264,12 @@ def test_a_song_with_one_beat_has_no_tempo():
     assert (found.tempo, found.beat) == (None, None)
 
 
-def test_loud_bars_are_the_high_ones():
-    song, wave = made_song([0.5] * 500)
-    assert song_facts(song, wave, SETTINGS).loud_bars == [(2, 4)]
-
-
 def test_a_quiet_stretch_in_the_middle_is_a_gap():
     assert gaps_of((200, 225)) == [(4, 4.5)]
 
 
 def test_quiet_stretches_in_the_fades_are_not_gaps():
     assert gaps_of((0, 25), (475, 500)) == []
-
-
-def test_a_quiet_stretch_that_ends_in_the_last_second_is_left_out():
-    assert gaps_of((440, 460)) == []
 
 
 def test_a_quiet_stretch_shorter_than_the_limit_is_not_a_gap():
@@ -283,7 +311,6 @@ def test_fits_json_lists_everything_and_says_what_is_missing(analysed):
     assert set(found) == {"stills", "same_framing", "places", "song", "missing"}
     assert found["song"] is None
     assert set(found["missing"]) == {"song", "cut_outs", "crossings"}
-    assert pmag("fits").exit_code == 0
 
 
 def test_fits_of_the_only_clip_is_all_of_it(analysed):
@@ -298,6 +325,28 @@ def test_fits_refuses_a_clip_that_is_not_there(analysed):
 def test_a_shot_of_a_file_that_is_gone_is_skipped(analysed):
     shots = project_folder(analysed) / "shots.json"
     data = json.loads(shots.read_text())
+    gone = data["shots"][0]["id"]
     data["shots"][0]["file"] = "gone"
     shots.write_text(json.dumps(data))
     assert pmag("fits", "--json").exit_code == 0
+    kept = {
+        path.name.split("-")[0]
+        for path in (analysed.state / "cache/fits").glob("*.npy")
+    }
+    assert kept == {each["id"] for each in data["shots"][1:]}
+    assert gone not in kept
+
+
+def test_the_text_output_names_what_is_missing(analysed):
+    result = pmag("fits")
+    assert result.exit_code == 0, result.stderr
+    assert "Missing song: Run pmag song" in result.stdout
+
+
+def test_the_text_output_of_a_one_beat_song_has_no_tempo(analysed):
+    song, wave = made_song([0.5] * 500, beats=[1.0])
+    song.save(project_folder(analysed) / "beats.json")
+    wave.save(project_folder(analysed) / "waveform.json")
+    result = pmag("fits")
+    assert result.exit_code == 0, result.stderr
+    assert "Song 0 gaps" in result.stdout

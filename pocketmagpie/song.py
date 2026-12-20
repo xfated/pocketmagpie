@@ -124,18 +124,19 @@ def song_path(folder: Folder) -> Path:
     return project_folder(folder) / "audio/song.flac"
 
 
-def load_song(folder: Folder) -> Song:
-    path = project_folder(folder) / "beats.json"
+def _song_file(folder: Folder, name: str) -> Path:
+    path = project_folder(folder) / name
     if not path.exists():
         raise UserError("There is no song. Fix: pmag song <file>")
-    return Song.load(path)
+    return path
+
+
+def load_song(folder: Folder) -> Song:
+    return Song.load(_song_file(folder, "beats.json"))
 
 
 def load_waveform(folder: Folder) -> Waveform:
-    path = project_folder(folder) / "waveform.json"
-    if not path.exists():
-        raise UserError("There is no song. Fix: pmag song <file>")
-    return Waveform.load(path)
+    return Waveform.load(_song_file(folder, "waveform.json"))
 
 
 def beat_of(beats: Sequence[Seconds]) -> Seconds:

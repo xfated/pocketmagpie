@@ -39,15 +39,14 @@ from pocketmagpie.state import (
     short_fingerprint,
 )
 
-LOOK_VERSION = 1
 CANNY_BAND = 0.33
+CANNY_FLOOR = 25
 MISSING = {
     "cut_outs": "Needs cut-outs, which are not built yet, for a matte on most "
     "frames, free space beside the subject and one clear close object.",
     "crossings": "Needs cut-outs, which are not built yet, for a foreground "
     "object crossing the frame.",
 }
-NO_SONG = "Run pmag song <file> for the song facts."
 
 
 class FitSubject(State):
@@ -76,17 +75,12 @@ class Place(State):
     clips: int
 
 
-class Gap(State):
-    start: Seconds
-    end: Seconds
-
-
 class SongFacts(State):
     tempo: float | None
     beat: Seconds | None
     downbeats: list[Seconds]
     loud_bars: list[tuple[Seconds, Seconds]]
-    gaps: list[Gap]
+    gaps: list[tuple[Seconds, Seconds]]
 
 
 class Fits(State):
@@ -200,20 +194,31 @@ def clip_fits(folder: Folder, clip: str | None) -> Fits:
         same_framing=same_framing_of(looks, settings.fits, clip),
         places=[p for p in places if set(p.shots) & taken],
         song=song,
-        missing=MISSING if song else {"song": NO_SONG, **MISSING},
+        missing=MISSING
+        if song
+        else {"song": "Run pmag song <file> for the song facts.", **MISSING},
     )
 
 
 def _subject_of(
     seconds: Sequence[Sequence[Subject]], settings: FitsSettings
 ) -> FitSubject | None:
-    mains = [main for second in seconds if (main := main_subject(second))]
+    kind: Kind = (
+        "person"
+        if any(s.kind == "person" for second in seconds for s in second)
+        else "object"
+    )
+    mains = [
+        main
+        for second in seconds
+        if (main := main_subject([s for s in second if s.kind == kind]))
+    ]
     seen = len(mains) / len(seconds) if seconds else 0
     if not mains or seen < settings.subject_seen:
         return None
     boxes = [main.box for main in mains]
     return FitSubject(
-        kind=Counter(main.kind for main in mains).most_common(1)[0][0],
+        kind=kind,
         seen=round(seen, 3),
         height=round(float(median(box[3] for box in boxes)), 3),
         centre=(
@@ -238,13 +243,19 @@ def _by_shape(looks: Sequence[Look]) -> list[list[Look]]:
 
 
 def _components(count: int, linked: Iterable[tuple[int, int]]) -> list[list[int]]:
-    group = list(range(count))
+    parent = list(range(count))
+
+    def root(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
     for first, second in linked:
-        old, new = group[second], group[first]
-        group = [new if each == old else each for each in group]
+        parent[root(second)] = root(first)
     members: dict[int, list[int]] = {}
-    for index, each in enumerate(group):
-        members.setdefault(each, []).append(index)
+    for index in range(count):
+        members.setdefault(root(index), []).append(index)
     return list(members.values())
 
 
@@ -261,13 +272,14 @@ def _overlap(layouts: NDArray[np.float32]) -> NDArray[np.float32]:
 def _layout(picture: Picture) -> NDArray[np.float32]:
     grey = cv2.GaussianBlur(cv2.cvtColor(picture, cv2.COLOR_RGB2GRAY), (3, 3), 0)
     middle = float(np.median(grey))
-    low, high = (round(middle * (1 + sign * CANNY_BAND)) for sign in (-1, 1))
-    edges = cv2.Canny(grey, max(0, low), min(255, high))
+    low = round(middle * (1 - CANNY_BAND))
+    high = max(CANNY_FLOOR, min(255, round(middle * (1 + CANNY_BAND))))
+    edges = cv2.Canny(grey, min(low, high), high)
     thick = cv2.dilate(edges, np.ones((3, 3), np.uint8)) > 0
     return thick.astype(np.float32).ravel()
 
 
-def _gaps(wave: Waveform, settings: FitsSettings) -> list[Gap]:
+def _gaps(wave: Waveform, settings: FitsSettings) -> list[tuple[Seconds, Seconds]]:
     rate = wave.peaks_per_second
     peaks = np.array(wave.peaks)
     if len(peaks) <= 2 * rate:
@@ -276,7 +288,7 @@ def _gaps(wave: Waveform, settings: FitsSettings) -> list[Gap]:
     edges = np.flatnonzero(np.diff(np.concatenate([[False], quiet, [False]])))
     shortest = ceil(settings.gap_seconds * rate)
     return [
-        Gap(start=round(start / rate, 3), end=round(end / rate, 3))
+        (round(start / rate, 3), round(end / rate, 3))
         for start, end in zip(edges[::2], edges[1::2], strict=True)
         if end - start >= shortest and start >= rate and end <= len(peaks) - rate
     ]
@@ -284,9 +296,9 @@ def _gaps(wave: Waveform, settings: FitsSettings) -> list[Gap]:
 
 def _look(folder: Folder, shot: Shot, file: File, settings: FitsSettings) -> Look:
     key = short_fingerprint(
-        [proxy_path(folder, file).stem, shot.in_, shot.out, settings.look_edge]
+        [proxy_path(folder, file).stem, shot.in_, shot.out, settings.look_edge, "look1"]
     )
-    path = folder.state / "cache/fits" / f"{shot.id}-{LOOK_VERSION}-{key}.npy"
+    path = folder.state / "cache/fits" / f"{shot.id}-{key}.npy"
     if path.exists():
         picture = np.load(path)
     else:

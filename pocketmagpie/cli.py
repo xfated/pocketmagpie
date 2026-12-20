@@ -1843,7 +1843,8 @@ def fits_(
     for place in made.places:
         say(f"Place of {len(place.shots)} shots from {place.clips} clips")
     if made.song:
-        say(f"Song {made.song.tempo:g} bpm, {len(made.song.gaps)} gaps")
+        tempo = f"{made.song.tempo:g} bpm, " if made.song.tempo else ""
+        say(f"Song {tempo}{len(made.song.gaps)} gaps")
     for name, text in made.missing.items():
         say(f"Missing {name}: {text}")
 
