@@ -1,8 +1,10 @@
+import errno
 import fcntl
 import hashlib
 import json
 import os
 import shutil
+import stat
 import sys
 import tempfile
 import threading
@@ -118,7 +120,9 @@ def _write_atomically(
     refuse_links(path, below)
     refuse_devices(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent, prefix=".partial-", delete=False
+    ) as file:
         try:
             write(file)
             if mode is not None:
@@ -576,14 +580,91 @@ def file_hash(path: Path) -> str:
         return "b2:" + hashlib.file_digest(file, "blake2b").hexdigest()[:32]
 
 
+CLEANABLE = ("proxies", "cache", "renders")
+
+
 def storage(folder: Folder) -> dict[str, int]:
-    places = [folder.state / name for name in ("proxies", "cache", "renders")]
+    places = [folder.state / name for name in CLEANABLE]
     return {
-        place.name: sum(
-            path.lstat().st_size for path in place.rglob("*") if path.is_file()
-        )
-        for place in [*places, folder.root / "Exports"]
+        place.name: _bytes_in(place) for place in [*places, folder.root / "Exports"]
     }
+
+
+SCRATCH_PREFIXES = ("work-", ".partial-")
+# No pmag command runs for a day, so older scratch was left by a crash.
+SCRATCH_SECONDS = 24 * 3600
+_OPEN_FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def _bytes_in(path: Path) -> int:
+    return sum(
+        each.lstat().st_size
+        for each in path.rglob("*")
+        if each.is_file() and not each.is_symlink()
+    )
+
+
+def empty_place(folder: Folder, place: str) -> int:
+    if place not in CLEANABLE:
+        raise UserError(
+            f"{place} is not cleaned. Fix: choose from {', '.join(CLEANABLE)}"
+        )
+    path = folder.state / place
+    if path.is_symlink():
+        raise UserError(f"{path} is a link. Fix: remove the link.")
+    if not path.is_dir():
+        return 0
+    try:
+        fd = os.open(path, _OPEN_FOLDER)
+    except FileNotFoundError:
+        return 0
+    except OSError as error:
+        if error.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise UserError(f"{path} is a link. Fix: remove the link.") from error
+        raise
+    try:
+        return _empty_folder(fd)
+    finally:
+        os.close(fd)
+
+
+def _is_fresh_scratch(name: str, fd: int) -> bool:
+    if not name.startswith(SCRATCH_PREFIXES):
+        return False
+    try:
+        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return info.st_mtime > time.time() - SCRATCH_SECONDS
+
+
+def _empty_folder(fd: int) -> int:
+    freed = 0
+    for entry in list(os.scandir(fd)):
+        if _is_fresh_scratch(entry.name, fd):
+            continue
+        with suppress(FileNotFoundError):
+            freed += _remove_entry(entry.name, fd)
+    return freed
+
+
+def _remove_entry(name: str, fd: int) -> int:
+    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    if not stat.S_ISDIR(info.st_mode):
+        os.unlink(name, dir_fd=fd)
+        return info.st_size if stat.S_ISREG(info.st_mode) else 0
+    try:
+        child = os.open(name, _OPEN_FOLDER, dir_fd=fd)
+    except OSError as error:
+        if error.errno in (errno.ELOOP, errno.ENOTDIR):
+            return 0
+        raise
+    try:
+        return _empty_folder(child)
+    finally:
+        os.close(child)
+        with suppress(OSError):
+            os.rmdir(name, dir_fd=fd)
 
 
 NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"

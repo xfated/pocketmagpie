@@ -147,7 +147,9 @@ def still(folder: Folder, file: File, at: float) -> Path:
 def _save_picture(raw: bytes, width: int, height: int, path: Path) -> Path:
     picture = np.frombuffer(raw, np.uint8).reshape(height, width, 3)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as new:
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent, prefix=".partial-", delete=False
+    ) as new:
         new.write(cv2.imencode(".jpg", picture)[1].tobytes())
     Path(new.name).replace(path)
     return path

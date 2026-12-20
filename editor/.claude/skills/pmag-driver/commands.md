@@ -42,6 +42,14 @@ Make a small copy of each clip, which the other steps work with.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
+### pmag clean
+
+Free space by deleting proxies, cache and renders. Originals and Exports stay.
+
+- `<places>` (list[proxies|cache|renders], repeatable): Which to empty. Default: all of them.
+- `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag analyse
 
 Find the best moments of each clip.
