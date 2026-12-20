@@ -100,6 +100,24 @@ function directionOf(words) {
   return afterLatin === afterHebrew ? afterLatin : null;
 }
 
+/* Arabic numbers and number signs (bidi class AN, which \p{N} doesn't fully cover) take
+   right-to-left places under the bidi rules; other numbers follow the strong letters before
+   them, or the line when none come before. */
+const ARABIC_NUMBER = /[\u0600-\u0605\u0660-\u0669\u066b\u066c\u06dd\u0890\u0891\u08e2\u{10d30}-\u{10d39}\u{10e60}-\u{10e7e}]/u;
+
+function wordDirections(words, lineDirection) {
+  let directionBefore = lineDirection;
+  return words.map((word) => {
+    const strong = directionOf(word);
+    if (strong) {
+      directionBefore = strong;
+      return strong;
+    }
+    if (ARABIC_NUMBER.test(word)) { return "rtl"; }
+    return /\p{N}/u.test(word) ? directionBefore : null;
+  });
+}
+
 for (const line of S.words.split("\n")) {
   const row = text.appendChild(document.createElement("div"));
   const content = row.appendChild(document.createElement("span"));
@@ -113,17 +131,13 @@ for (const line of S.words.split("\n")) {
   content.dir = lineDirection;
   let run = null;
   let runDirection = null;
-  const strong = words.map(directionOf);
-  const isNumber = (word) => /\p{N}/u.test(word);
-  const nextDirection = (n) => {
-    const next = words.findIndex((word, m) => m > n && (strong[m] || isNumber(word)));
-    return next === -1 ? lineDirection : strong[next] || runDirection;
-  };
-  const betweenRuns = (word, n) => !strong[n] && !isNumber(word) && runDirection !== null
+  const directions = wordDirections(words, lineDirection);
+  const nextDirection = (n) => directions.slice(n + 1).find(Boolean) || lineDirection;
+  const betweenRuns = (n) => !directions[n] && runDirection !== null
     && nextDirection(n) !== runDirection;
   words.forEach((word, n) => {
-    const between = betweenRuns(word, n);
-    const wordDirection = strong[n] || (between ? lineDirection : runDirection || lineDirection);
+    const between = betweenRuns(n);
+    const wordDirection = directions[n] || (between ? lineDirection : runDirection || lineDirection);
     const newRun = between || wordDirection !== runDirection;
     if (n > 0) {
       const space = (newRun ? content : run).appendChild(document.createElement("span"));
