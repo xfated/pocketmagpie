@@ -27,6 +27,10 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   with the `make` kind and length it gives.
 - To copy a technique from a reference, read `pmag reference <name> --json`: it names the
   tiles, wipes, zooms and whips, the cut-outs and the sounds that line up with a change.
+- Read `pmag fits --json` once per project to see what the clips allow: still shots with
+  one subject for clones and text behind, same framing for match cuts and day/night swaps,
+  places with many shots for bursts and grids, the song's gaps for drop-outs. Say in the
+  pitch which fact a motif rests on.
 - Big moments sit on downbeats, small ones on 8th and 16th notes (`pmag song`).
 - Keep a budget: a heavy transition (zoom, push, tiles) at most once every four bars, and
   one accent colour for flashes and lines.

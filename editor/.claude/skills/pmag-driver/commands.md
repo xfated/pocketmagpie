@@ -251,6 +251,13 @@ List the scenes of a clip, with one picture that holds a numbered still of each.
 - `<clip>` (str, required): Such as c014.
 - `--json` (bool): Print a short JSON result.
 
+### pmag fits
+
+List what the clips allow, as facts and never as a style choice. Needs pmag analyse first. still: stretches where the camera is still for at least fits.still_seconds, with the main subject (person first, else object: kind, count, seen, height and centre as parts of the frame; null when it is in view for too little of it, and always null off a Mac) and the median light. same_framing: pairs of shots from different clips whose edges overlap, so the layout matches by day or night. places: groups of at least fits.place_shots shots with close colours, and how many clips they come from. song: tempo, beat, sixteenth, downbeats, loud bars and gaps (drop-outs), or null without a song. missing names the facts that need pmag cutouts and are not listed yet. The limits are the settings fits.still_seconds, fits.subject_seen, fits.still_edge, fits.same_framing, fits.most_pairs, fits.same_place, fits.place_shots, fits.gap_seconds and fits.gap_db (pmag set-folder). They are placeholders chosen on synthetic tests and are not measured yet: check a fact on pmag frames before you rely on it. --clip limits the stills to that clip, and the pairs and places to those with a shot of it.
+
+- `--clip` (str): Only what this clip, such as c014, allows.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag motion
 
 Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it, and always null off a Mac). Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.

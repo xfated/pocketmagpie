@@ -43,6 +43,7 @@ from pocketmagpie.comments import (
     finish_comment,
     reopen_comment,
 )
+from pocketmagpie.fits import clip_fits
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import (
     NeedsApproval,
@@ -1807,6 +1808,46 @@ def scenes(
             f"or scenes.threshold, or pmag frames {clip} --start "
             f"{made.scenes[made.stills].start:g}"
         )
+
+
+@app.command("fits")
+def fits_(
+    clip: Annotated[
+        str | None, typer.Option(help="Only what this clip, such as c014, allows.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """List what the clips allow, as facts and never as a style choice.
+
+    Needs pmag analyse first. still: stretches where the camera is still for at least
+    fits.still_seconds, with the main subject (person first, else object: kind, count,
+    seen, height and centre as parts of the frame; null when it is in view for too
+    little of it, and always null off a Mac) and the median light. same_framing: pairs
+    of shots from different clips whose edges overlap, so the layout matches by day or
+    night. places: groups of at least fits.place_shots shots with close colours, and how
+    many clips they come from. song: tempo, beat, sixteenth, downbeats, loud bars and
+    gaps (drop-outs), or null without a song. missing names the facts that need
+    pmag cutouts and are not listed yet. The limits are the settings fits.still_seconds,
+    fits.subject_seen, fits.still_edge, fits.same_framing, fits.most_pairs,
+    fits.same_place, fits.place_shots, fits.gap_seconds and fits.gap_db (pmag
+    set-folder). They are placeholders chosen on synthetic tests and are not measured
+    yet: check a fact on pmag frames before you rely on it. --clip limits the stills
+    to that clip, and the pairs and places to those with a shot of it.
+    """
+    made = clip_fits(announced_folder(), clip)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    for each in made.still:
+        say(f"Still {each.clip}  {each.start:g}-{each.end:g} s  light {each.light}")
+    for pair in made.same_framing:
+        say(f"Same framing {pair.a} {pair.b}  match {pair.match:g}")
+    for place in made.places:
+        say(f"Place of {len(place.shots)} shots from {place.clips} clips")
+    if made.song:
+        say(f"Song {made.song.tempo:g} bpm, {len(made.song.gaps)} gaps")
+    for name, text in made.missing.items():
+        say(f"Missing {name}: {text}")
 
 
 @app.command("motion")
