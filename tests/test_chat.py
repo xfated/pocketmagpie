@@ -913,6 +913,14 @@ def test_an_empty_answer_and_then_a_bad_path_ask_again(typed, tmp_path, capsys):
     assert "is not a folder" in out
 
 
+def test_a_home_folder_of_an_unknown_user_asks_again(typed, tmp_path, capsys):
+    typed.extend(["~nosuchuserxx/clips", str(tmp_path)])
+    assert chat.ask_for_folder() == tmp_path
+    assert (
+        "There is no such home folder: ~nosuchuserxx/clips" in capsys.readouterr().out
+    )
+
+
 def test_ctrl_c_and_ctrl_d_say_nothing_started(typed, capsys):
     for stop in (EOFError, KeyboardInterrupt):
         typed.append(stop)

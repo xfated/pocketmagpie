@@ -482,12 +482,14 @@ def _chosen(answer: str, recent: list[Folder]) -> Folder:
         if not 1 <= number <= len(recent):
             raise UserError(f"There is no folder number {number}.")
         return recent[number - 1]
-    path = Path(answer).expanduser()
+    path = Path(answer)
     try:
         path = _typed_path(answer)
         return Folder(path)
     except PermissionError as error:
         raise UserError(unreadable(path)) from error
+    except RuntimeError:
+        raise UserError(f"There is no such home folder: {answer}") from None
 
 
 def ask_for_folder() -> Path:

@@ -305,8 +305,9 @@ folder, `pmag chat` asks which one: it lists your recent folders (type a number)
 folder path (Tab completes it). Ctrl+C or Ctrl+D at the question starts nothing. A folder that
 has never been scanned starts a new project, and a folder you used before carries on where it
 stopped. Where there is no terminal to ask in, `pmag chat` uses the open folder. If a chat is
-already running on another folder, `pmag chat <folder>` refuses with "A chat is already running
-on <folder>" and tells you to quit it first. It installs Claude's editing kit in `~/.pocketmagpie/editor/`, starts the app
+already running in tmux on another folder, `pmag chat <folder>` refuses with "A chat is already
+running on <folder>" and tells you to quit it first.
+It installs Claude's editing kit in `~/.pocketmagpie/editor/`, starts the app
 (`--port <number>` to change it), prints the link to it and starts Claude Code there. Claude
 greets you and starts. The app stops when you leave the chat. If another program already
 uses the port, `pmag chat` says so and starts Claude without the app. Claude Code asks once
