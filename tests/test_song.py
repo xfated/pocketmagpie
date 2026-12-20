@@ -303,6 +303,7 @@ def test_the_next_song_does_not_replace_a_kept_one_and_kept_comes_back(
         "checked": ["silence", "ending stitch"],
         "cut_from": None,
         "cuts": [],
+        "lyrics": None,
     }
     assert counted == [1, 1]
     shutil.copy(tmp_path / "hum.flac", copy)

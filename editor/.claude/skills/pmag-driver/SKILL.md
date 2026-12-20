@@ -98,11 +98,19 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `pmag song --kept <parent>`. A cut copy proposes nothing. If `kept.checked` is not empty and lacks
   `talking`, say talking was not checked.
 - Check `pmag recommend "<words>" --json` before looking online. It ranks kept songs and
-  sounds by their tags, role, description and what was heard. Unless a pick's `posting` is
+  sounds by their tags, role, description, lyrics and what was heard. Unless a pick's `posting` is
   `cleared`, it is for drafts: say so. After you use a new song or sound, run
   `pmag songs describe <name> --tag <word>` (or `pmag sounds describe`) on it, and
   `pmag songs listen <name>` (or `pmag sounds listen`). `listen` needs the Mac; when it
   fails, `describe` and `recommend` still work.
+- `pmag songs lyrics <name>` saves a kept song's timed lyrics (Mac; if it fails, the rest
+  works). `recommend` then matches the words and gives `lines` with times; `no_lyrics`
+  names the songs to run it on. `pmag song --json` gives `kept.lyrics`, each line with
+  `start` and `end` in song seconds, `at` (its time in the reel) and `beat` (the reel beat
+  it starts on: write `<beat>b` in an edit to land on the line). `at` and `beat` are null
+  for a line before the song start; `beat` alone is null for a line before the first
+  beat. A model heard the lyrics on the whole mix, and it can be wrong: quote them as "heard", never as fact, and never put them on
+  screen without the owner's yes: they are someone else's words.
 
 ## A tool that doesn't exist
 

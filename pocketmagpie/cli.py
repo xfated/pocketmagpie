@@ -49,6 +49,7 @@ from pocketmagpie.comments import (
 from pocketmagpie.describe import Described
 from pocketmagpie.fits import Still, clip_fits
 from pocketmagpie.layers import text as text_layer
+from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
 from pocketmagpie.machines import (
     NeedsApproval,
     answer,
@@ -873,6 +874,7 @@ def song(
             f"To use it again: pmag song --kept {kept_as['name']}"
         )
         _say_proposals(kept_as)
+        _say_lyrics(kept_as)
 
 
 def _read_span(text: str) -> song_library.Span:
@@ -882,6 +884,24 @@ def _read_span(text: str) -> song_library.Span:
             f"{text!r} is not START-END in seconds, such as 12.5-20"
         )
     return float(found[1]), float(found[2])
+
+
+MOST_LYRIC_LINES_SHOWN = 20
+
+
+def _say_lyrics(kept_as: dict[str, Any]) -> None:
+    lines = kept_as["lyrics"] or []
+    for line in lines[:MOST_LYRIC_LINES_SHOWN]:
+        where = (
+            "before the song start"
+            if line["at"] is None
+            else "before the first beat"
+            if line["beat"] is None
+            else f"{line['beat']}b in an edit"
+        )
+        say(f"{line['start']:.2f} s ({where}): {printable(line['text'])}")
+    if len(lines) > MOST_LYRIC_LINES_SHOWN:
+        say(f"... and {len(lines) - MOST_LYRIC_LINES_SHOWN} more lines (--json)")
 
 
 def _say_proposals(kept_as: dict[str, Any]) -> None:
@@ -2639,6 +2659,32 @@ def listen_to_a_song(
     _say_heard(name, song_library.listen_to_song(name, again=again), as_json)
 
 
+@songs_group.command("lyrics")
+def lyrics_of_a_song(
+    name: Annotated[str, typer.Argument(help="A song from pmag songs.")],
+    language: Annotated[
+        str | None,
+        typer.Option(
+            help="A language code such as en, or auto. The captions setting, if left out."
+        ),
+    ] = None,
+    again: Annotated[
+        bool, typer.Option(help="Transcribe again, even if the lyrics are saved.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Save the timed lyrics of a kept song, heard by the speech model (it needs a Mac, like captions). They run on the whole mix, because there is no vocal separator yet, and can be wrong: quote them as heard, never as fact. It is done once per language; `pmag recommend` then matches the words."""
+    found = lyrics_of_song(name, language, again=again)
+    if as_json:
+        _print_json({"name": name, "lyrics": found.model_dump(), "on": LYRICS_ON})
+        return
+    for line in found.lines:
+        say(f"{line.start:.2f} s: {printable(line.text)}")
+    if not found.lines:
+        say(f"{name}: no words were heard")
+    say(f"Lyrics of {name} ran on {LYRICS_ON}.")
+
+
 @sounds.command("describe")
 def describe_a_sound(
     name: Annotated[str, typer.Argument(help="A sound from pmag sounds.")],
@@ -2677,7 +2723,7 @@ def recommend_command(
     ] = recommend.DEFAULT_COUNT,
     as_json: Json = False,
 ) -> None:
-    """Find kept songs and sounds that match some words, by their tags, role, description, what was heard and name. Each item says whether it may be posted: `posting` is cleared, reference only or unknown. A tag or role made only of short words, such as lo-fi, matches when the words name it whole. `not_heard` and `not_described` name what to `listen` to and `describe`."""
+    """Find kept songs and sounds that match some words, by their tags, role, description, what was heard, lyrics and name. Each item says whether it may be posted: `posting` is cleared, reference only or unknown. A tag or role made only of short words, such as lo-fi, matches when the words name it whole. A song whose lyrics match also gives `lines`: up to three matched lines with their times. `not_heard`, `no_lyrics` and `not_described` name what to `listen` to, run `songs lyrics` on and `describe`."""
     found = recommend.rank(
         " ".join(words),
         with_songs=songs_only or not sounds_only,
