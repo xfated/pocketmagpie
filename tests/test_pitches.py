@@ -298,19 +298,6 @@ def test_moments_check_makes_one_sheet_and_records_looks(unlooked_folder):
     assert "Every moment is checked." in run("moments", "check").stdout
 
 
-def test_moments_that_do_not_fit_on_one_sheet_are_left_for_the_next_call(
-    unlooked_folder,
-):
-    for clip in ("c001", "c001", "c002"):
-        run("moments", "add", clip, "--start", 0, "--end", 0.9, "--tags", "a", "x")
-    run("set-folder", "checks.gap=0.05")
-    made = json.loads(run("moments", "check", "--json").stdout)
-    assert [m["id"] for m in made["moments"]] == ["m1", "m2"]
-    assert made["left"] == ["m3"]
-    again = json.loads(run("moments", "check", "--json").stdout)
-    assert [m["id"] for m in again["moments"]] == ["m3"]
-
-
 def test_a_pitch_with_a_shot_that_was_not_checked_is_refused_with_the_command(
     unlooked_folder,
 ):

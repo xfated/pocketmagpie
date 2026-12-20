@@ -144,3 +144,9 @@ def test_spans_that_exactly_fill_the_sheet_are_all_shown():
     spans = [CheckSpan(id=f"m{n}", clip="c1", start=0, end=23) for n in (1, 2)]
     shown, left, _ = _fitting(spans, 1)
     assert (len(shown), left) == (2, [])
+
+
+def test_a_span_that_does_not_fit_after_others_is_left_for_the_next_call():
+    spans = [CheckSpan(id=f"m{n}", clip="c1", start=0, end=20) for n in (1, 2, 3)]
+    shown, left, _ = _fitting(spans, 1)
+    assert ([span.id for span in shown], left) == (["m1", "m2"], ["m3"])
