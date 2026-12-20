@@ -13,6 +13,9 @@ description: Two or three ideas for the video that really differ, honest about t
 - What the tools can do: `pmag effects --json`, `pmag transitions --json`,
   `pmag luts list --json`, `pmag sounds list --json`, `pmag pictures list --json`,
   `pmag songs --json`.
+- For a sound or a song that fits a mood, run `pmag recommend "<mood words>" --json` before
+  looking online. A pick whose `posting` is reference only is for drafts: say so in the pitch.
+  After you use a new sound, run `pmag sounds listen <name>` and `pmag sounds describe <name> --tag <word>`.
 
 ## Each pitch
 

@@ -90,6 +90,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - `pmag song` keeps every song it takes. `pmag songs --json` lists them with `licence` and
   `cleared` (null: nobody has said yet); use one with `pmag song --kept <name>`. Only the
   user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
+- `pmag recommend "<words>" --json` ranks kept songs and sounds by their tags, role,
+  description and what was heard. You may run `describe` and `listen` on songs and sounds.
 
 ## A tool that doesn't exist
 

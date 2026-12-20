@@ -1,5 +1,6 @@
 import os
 import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ from typing import Any, NamedTuple
 
 from pydantic import AwareDatetime
 
+from pocketmagpie.describe import Described, described
 from pocketmagpie.library import (
     MOST_NAME_LENGTH,
     Library,
@@ -23,12 +25,12 @@ from pocketmagpie.song import (
     song_facts,
     to_flac,
 )
+from pocketmagpie.sound.labels import heard_labels
 from pocketmagpie.state import (
     AUDIO,
     VIDEO,
     Folder,
     Seconds,
-    State,
     UserError,
     file_hash,
     locked,
@@ -44,7 +46,7 @@ MOST_SOURCE_BYTES = 16 * 2**30
 FALLBACK_NAME = "song"
 
 
-class KeptSong(State):
+class KeptSong(Described):
     source: str
     added: AwareDatetime
     sound_hash: str
@@ -245,16 +247,41 @@ def set_song(
         "Only the user says where a song may be used and whether it may be posted. "
         f"Fix: ask them to run pmag songs set {name} --cleared in their own terminal."
     )
-    refuse_linked_library()
     said = {"licence": licence, "credit": credit, "cleared": cleared}
+    return edit_song(
+        name,
+        lambda record: record.model_copy(
+            update={key: value for key, value in said.items() if value is not None}
+        ),
+    )
+
+
+def edit_song(name: str, change: Callable[[KeptSong], KeptSong]) -> KeptSong:
+    refuse_linked_library()
     with locked(songs.lock):
         path = songs.check(name)
-        record = read_kept(path)
-        changed = record.model_copy(
-            update={key: value for key, value in said.items() if value is not None}
-        )
+        changed = change(read_kept(path))
         changed.save(record_file(path))
     return changed
+
+
+def describe_song(
+    name: str, tags: list[str], description: str | None, *, clear_tags: bool
+) -> KeptSong:
+    return edit_song(
+        name,
+        lambda record: described(record, tags, description, clear_tags=clear_tags),
+    )
+
+
+def listen_to_song(name: str, *, again: bool) -> KeptSong:
+    refuse_linked_library()
+    path = songs.check(name)
+    record = read_kept(path)
+    if record.heard is not None and not again:
+        return record
+    labels = heard_labels(path)
+    return edit_song(name, lambda kept: kept.model_copy(update={"heard": labels}))
 
 
 def song_row(name: str, record: KeptSong) -> dict[str, Any]:
@@ -268,6 +295,9 @@ def song_row(name: str, record: KeptSong) -> dict[str, Any]:
         "licence": record.licence,
         "credit": record.credit,
         "cleared": record.cleared,
+        "tags": record.tags,
+        "description": record.description,
+        "heard": record.heard,
     }
 
 

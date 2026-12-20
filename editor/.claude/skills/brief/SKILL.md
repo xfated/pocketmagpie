@@ -47,7 +47,9 @@ Ask in small groups, in plain words, and skip what the user or the settings alre
 - **Length, formats and song.** For a new song, `pmag song <file> --json`. For a song used
   before, `pmag songs --json`, then `pmag song --kept <name> --json`. If the song's
   `cleared` is not true, tell the user before a final render and ask them to run
-  `pmag songs set`.
+  `pmag songs set`. To find a song by mood, run `pmag recommend "<mood words>" --songs --json`
+  before looking online, and say when a pick is reference only or its `posting` is unknown.
+  After you use a new song, run `pmag songs listen <name>` and `pmag songs describe <name> --tag <word>`.
 - **Avoid.** Anything to leave out: a person, a moment, an effect.
 
 Keep asking while an answer would change the pitch. Stop when it wouldn't.

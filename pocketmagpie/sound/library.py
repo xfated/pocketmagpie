@@ -8,15 +8,16 @@ from typing import Any, Literal
 
 from pydantic import model_validator
 
+from pocketmagpie.describe import Described, described
 from pocketmagpie.library import Library, plain_record, record_file, write_with_record
 from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.facts import measure
+from pocketmagpie.sound.labels import heard_labels
 from pocketmagpie.sound.make import Settings, render, wav_bytes
 from pocketmagpie.state import (
     AUDIO,
     Seconds,
-    State,
     UserError,
     add_own_file,
     locked,
@@ -65,7 +66,7 @@ MOST_CLOSEST = 5
 OTHER_ROLE_DISTANCE = 1
 
 
-class SoundRecord(State):
+class SoundRecord(Described):
     role: str | None = None
     source: SoundSource = "added"
     licence: str | None = None
@@ -84,10 +85,6 @@ class SoundRecord(State):
             return data
         old = {"source": "made"} if data.get("made") else {}
         return old | {key: value for key, value in data.items() if key != "made"}
-
-    def save(self, path: Path) -> None:
-        text = self.model_dump_json(indent=2, exclude_defaults=True)
-        replace_file(path, text.encode() + b"\n")
 
 
 def read_record(path: Path) -> SoundRecord:
@@ -111,6 +108,32 @@ def tag(name: str, role: str) -> None:
     check_role(role)
     path = sounds.check(name)
     read_record(path).model_copy(update={"role": role}).save(record_file(path))
+
+
+def edit_sound(name: str, change: Callable[[SoundRecord], SoundRecord]) -> SoundRecord:
+    path = sounds.check(name)
+    with locked(sounds.lock):
+        changed = change(read_record(path))
+        changed.save(record_file(path))
+    return changed
+
+
+def describe_sound(
+    name: str, tags: list[str], description: str | None, *, clear_tags: bool
+) -> SoundRecord:
+    return edit_sound(
+        name,
+        lambda record: described(record, tags, description, clear_tags=clear_tags),
+    )
+
+
+def listen_to_sound(name: str, *, again: bool) -> SoundRecord:
+    path = sounds.check(name)
+    record = read_record(path)
+    if record.heard is not None and not again:
+        return record
+    labels = heard_labels(path)
+    return edit_sound(name, lambda kept: kept.model_copy(update={"heard": labels}))
 
 
 def check_free_name(name: str) -> None:
@@ -196,6 +219,9 @@ def sound_row(name: str, path: Path, length: Seconds) -> dict[str, Any]:
             "credit": record.credit,
             "url": record.url,
             "clip": record.clip,
+            "tags": record.tags,
+            "description": record.description,
+            "heard": record.heard,
         }
     )
 
