@@ -1,4 +1,5 @@
 import json
+import tempfile
 import wave
 from pathlib import Path
 
@@ -140,6 +141,19 @@ def test_talking_over_no_music_is_proposed_when_the_classifier_is_ready(
     kept = pmag(plain)["kept"]
     assert kept["proposed"] == [{"start": 4, "end": 7, "reason": "talking"}]
     assert kept["checked"] == ["silence", "ending stitch", "talking"]
+
+
+def test_talking_is_checked_when_the_temporary_folder_is_behind_a_link(
+    folder, tmp_path, beats, monkeypatch
+):
+    real = tmp_path / "private-tmp"
+    real.mkdir()
+    (tmp_path / "tmp").symlink_to(real)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "tmp"))
+    monkeypatch.setitem(timeline.CLASSIFIERS, "talker", Talker)
+    config().model_copy(update={"sound_classifier": "talker"}).save(config_path())
+    plain = write_wav(tmp_path / "plain.wav", [clicks(CLICKS_SECONDS)])
+    assert "talking" in pmag(plain)["kept"]["checked"]
 
 
 def test_a_cut_makes_a_new_kept_song_and_leaves_the_others_alone(
