@@ -38,8 +38,9 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   `busy_scenery: true` means no frame has a clear subject: propose no cut-out effect there.
   To get the matte, run `pmag cutouts` with the same `clip`, `start`, `end` and `of` as
   `cut_out`; it is cached, so it costs nothing twice. A `crossings` entry is a foreground
-  object that enters across one edge and leaves across the opposite one; its `widest`
-  moment may suit an object wipe into the next shot.
+  object that enters across one edge and leaves across the opposite one (two crossers
+  that overlap in the frame may be missed); its `widest` moment may suit an object wipe
+  into the next shot.
 - Big moments sit on downbeats, small ones on 8th and 16th notes. `pmag hits --json` lists
   the song's hits in reel seconds with their names (`12.25b`) when they land on a step of a
   beat, and `busy` in `pmag fits --json` where they come fast.

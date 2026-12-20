@@ -2140,19 +2140,20 @@ def fits_(
     it, else an object: kind, seen, height and centre as parts of the frame; null when
     it is in view for too little of it, and always null off a Mac) and the median
     light. On a Mac each still also has cut_out, measured on the middle
-    fits.cutout_seconds of it (start and end: ask pmag cutouts for the same seconds to
-    get the matte, which is cached): of (people when the subject is a person, else
-    things), matte_share (the share of frames with a matte), cover (median share of the
-    frame), box and free, the sides (above, left, right) with at least fits.free_share
-    of the frame beside the subject, each with share and detail (the share of edge
-    pixels there: low is sky or a wall). busy_scenery is true when no frame has a clear
-    subject: no cut-out effect; it is null off a Mac, where it is not known.
+    fits.cutout_seconds of it (start and end: run pmag cutouts with the same clip,
+    start, end and of to get the matte, which is cached): of (people when the subject
+    is a person, else things), matte_share (the share of frames with a matte), cover
+    (median share of the frame), box and free, the sides (above, left, right) with at
+    least fits.free_share of the frame beside the subject, each with share and detail
+    (the share of edge pixels there: low is sky or a wall). busy_scenery is true when
+    no frame has a clear subject: no cut-out effect; it is null off a Mac.
     crossings: a foreground object that enters across one edge of a still and leaves
     across the opposite one (entry, exit as left, right, top or bottom, start, end,
     widest: the moment it takes up the most of the frame, and cover: its largest share
-    of the frame's height, or width for top and bottom entries), found from the
-    frames, on any machine; two that overlap in the frame count as one, and one that
-    takes up more than half the frame is missed. same_framing: pairs of shots from
+    of the frame's height, or width for top and bottom), found from the frames on any
+    machine, also when it is big or fast; two crossers that overlap in the frame may be
+    missed.
+    same_framing: pairs of shots from
     different clips whose edges overlap more than chance (match 0 to 1), so the layout
     matches by day or night.
     places: groups of at least fits.place_shots shots with close colours, and how many
