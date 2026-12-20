@@ -46,7 +46,7 @@ def slide(
 ) -> str:
     """One shot slides over the other, which stays still. Place it with align."""
     still, moving = ("a", "b") if way == "in" else ("b", "a")
-    across, down = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    across, down = _off_the_frame(angle)
     shifts = _shifts(blur)
     copies = len(shifts)
     stills = "".join(f"[still{number}]" for number in range(copies))
@@ -86,3 +86,9 @@ def _travelled(on: Window, ease: NamedEase, shift: float, way: str) -> str:
     progress = f"min(1,max(0,{frame}/{steps}+{smear}))"
     eased = NAMED_EASES[ease][1].format(p=progress)
     return f"({eased})" if way == "out" else f"(({eased})-1)"
+
+
+def _off_the_frame(angle: float) -> tuple[float, float]:
+    across, down = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    longest = max(abs(across), abs(down))
+    return across / longest, down / longest

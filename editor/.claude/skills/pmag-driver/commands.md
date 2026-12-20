@@ -1090,7 +1090,7 @@ Settings of each matte that an edit can use.
 
 A band that opens both ways from a line through a point: a bar that grows, a barn door.
 
-- `angle`: {"default": 90, "description": "Degrees of the way the band's two edges move apart: 0 is left and right, 90 is up and down.", "maximum": 180, "minimum": 0, "title": "Angle", "type": "number"}
+- `angle`: {"default": 90, "description": "Degrees, clockwise, of the way the band's two edges move apart: 0 is left and right, 90 is up and down.", "maximum": 180, "minimum": 0, "title": "Angle", "type": "number"}
 - `x`: {"default": 0.5, "description": "A point on its line, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "A point on its line, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
 

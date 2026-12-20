@@ -16,7 +16,7 @@ def band(
         Field(
             ge=0,
             le=180,
-            description="Degrees of the way the band's two edges move apart: 0 is left and right, 90 is up and down.",
+            description="Degrees, clockwise, of the way the band's two edges move apart: 0 is left and right, 90 is up and down.",
         ),
     ] = 90,
     x: Annotated[
