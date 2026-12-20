@@ -143,3 +143,28 @@ def test_a_place_outside_the_three_is_refused(tmp_path):
 def test_a_missing_place_frees_nothing(tmp_path):
     assert empty_place(Folder(tmp_path), "cache") == 0
     assert not os.path.lexists(tmp_path / ".pocketmagpie/cache")
+
+
+def test_a_clean_leaves_the_scratch_folders_of_running_commands_alone(pmag, trip):
+    fill(trip, {"proxies": 5, "cache": 5, "renders": 5})
+    state_folder = trip / ".pocketmagpie"
+    scratch = [
+        state_folder / "cache/captions/work-abc",
+        state_folder / "cache/captions/deep/work-def/inner",
+        state_folder / "renders/.partial-xyz",
+        state_folder / "proxies/.partial-clip",
+    ]
+    for folder in scratch:
+        folder.mkdir(parents=True)
+        (folder / "half.bin").write_bytes(b"z" * 3)
+
+    result = pmag("clean", "--json")
+
+    assert json.loads(result.stdout)["freed"] == {
+        "proxies": 10,
+        "cache": 10,
+        "renders": 10,
+    }
+    assert all((folder / "half.bin").read_bytes() == b"zzz" for folder in scratch)
+    assert not (state_folder / "cache/a.bin").exists()
+    assert not (state_folder / "cache/deep").exists()

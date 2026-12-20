@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -127,8 +128,9 @@ def project_folder(folder: Folder) -> Path:
     return folder.state / PROJECT
 
 
-def clean(folder: Folder, places: list[str], dry_run: bool) -> dict[str, int]:
-    chosen = [place for place in CLEANABLE if place in places or not places]
+def clean(folder: Folder, places: Sequence[str], dry_run: bool) -> dict[str, int]:
+    wanted = places or CLEANABLE
+    chosen = [place for place in CLEANABLE if place in wanted]
     if dry_run:
         sizes = storage(folder)
         return {place: sizes[place] for place in chosen}

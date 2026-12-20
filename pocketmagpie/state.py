@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import sys
 import tempfile
 import threading
@@ -594,6 +595,19 @@ def _bytes_in(path: Path) -> int:
     )
 
 
+SCRATCH_PREFIXES = ("work-", ".partial-")
+
+
+def _is_scratch(name: str) -> bool:
+    return name.startswith(SCRATCH_PREFIXES)
+
+
+def _is_folder(name: str, fd: int) -> bool:
+    with suppress(FileNotFoundError):
+        return stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode)
+    return False
+
+
 def empty_place(folder: Folder, place: str) -> int:
     if place not in CLEANABLE:
         raise UserError(
@@ -604,13 +618,30 @@ def empty_place(folder: Folder, place: str) -> int:
         raise UserError(f"{path} is a link. Fix: remove the link.")
     if not path.is_dir():
         return 0
-    freed = _bytes_in(path)
-    for child in path.iterdir():
-        if child.is_symlink() or not child.is_dir():
-            child.unlink()
-        else:
-            shutil.rmtree(child)
+    freed = 0
+    for _, folders, files, fd in os.fwalk(path, follow_symlinks=False):
+        for name in [*files, *folders]:
+            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if stat.S_ISDIR(info.st_mode):
+                continue
+            if stat.S_ISREG(info.st_mode):
+                freed += info.st_size
+            os.unlink(name, dir_fd=fd)
+        folders[:] = [
+            name
+            for name in folders
+            if not _is_scratch(name) and _is_folder(name, fd)
+        ]
+    _remove_empty_folders(path)
     return freed
+
+
+def _remove_empty_folders(path: Path) -> None:
+    for _, folders, _, fd in os.fwalk(path, topdown=False, follow_symlinks=False):
+        for name in folders:
+            if not _is_scratch(name):
+                with suppress(OSError):
+                    os.rmdir(name, dir_fd=fd)
 
 
 NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"

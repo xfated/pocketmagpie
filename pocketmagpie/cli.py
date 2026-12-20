@@ -86,6 +86,7 @@ from pocketmagpie.sound import library
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.timeline import sound_timeline
 from pocketmagpie.state import (
+    CLEANABLE,
     Brief,
     Config,
     Folder,
@@ -693,16 +694,15 @@ def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
         say(f"  {warning}")
 
 
-Place = StrEnum("Place", ["proxies", "cache", "renders"])
+Place = StrEnum("Place", CLEANABLE)  # type: ignore[misc]
 
 
-def _size(count: int) -> str:
-    amount = float(count)
+def _size(count: float) -> str:
     for unit in ("B", "kB", "MB", "GB"):
-        if amount < 1000:
-            return f"{count} B" if unit == "B" else f"{amount:.1f} {unit}"
-        amount /= 1000
-    return f"{amount:.1f} TB"
+        if count < 1000:
+            return f"{count:.0f} B" if unit == "B" else f"{count:.1f} {unit}"
+        count /= 1000
+    return f"{count:.1f} TB"
 
 
 @app.command("clean")
@@ -716,7 +716,7 @@ def clean_up(
 ) -> None:
     """Free space by deleting proxies, cache and renders. Originals and Exports stay."""
     folder = announced_folder(announce=not as_json)
-    sizes = clean(folder, [str(place) for place in places or []], dry_run)
+    sizes = clean(folder, places or [], dry_run)
     exports = storage(folder)["Exports"]
     if as_json:
         _print_json({"would_free" if dry_run else "freed": sizes, "exports": exports})
