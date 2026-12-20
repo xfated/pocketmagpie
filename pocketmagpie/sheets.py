@@ -416,7 +416,7 @@ def review_pack(folder: Folder) -> ReviewPack:
         kept_comments=[
             comment_view(folder, each)
             for each in comments(folder)
-            if each.done and each.sorted and each.sorted.keep
+            if each.done and each.sort and each.sort.keep
         ],
     )
 

@@ -152,6 +152,8 @@ _KNOWN = {
     "choose",
     "back",
     "--why",
+    "request-tool",
+    "--skill",
     "set",
     "add",
     "remove",
@@ -192,6 +194,7 @@ _KNOWN = {
 }
 
 _PRIVATE = {"notes", "brief", "moments", "taste", "pitch", "comment", "comments"}
+_PRIVATE |= {"request-tool"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
 _NUMBERED |= {"--x", "--y", "--sort"}
 _TAKES_TEXT = {
@@ -253,6 +256,11 @@ def logged(args: list[str]) -> str:
 
 
 def _usage(group: str) -> str:
+    if group == "request-tool":
+        return (
+            "That isn't `request-tool <what> --why <why>`. "
+            "Fix: quote the text, and put -- before text that starts with -"
+        )
     if group == "moments":
         return (
             "That isn't `moments [list]`, `moments add <clip> ... <text>` or "
@@ -3522,11 +3530,11 @@ def comment_(
         say(f"Comment {made.id} is saved.")
 
 
-def _sort_line(sorted_: dict[str, Any]) -> str:
-    taught = ", ".join(sorted_["tastes"])
-    if sorted_["keep"] and taught:
+def _sort_line(sort: dict[str, Any]) -> str:
+    taught = ", ".join(sort["tastes"])
+    if sort["keep"] and taught:
         return f"Kept for this video; taught {taught}."
-    if sorted_["keep"]:
+    if sort["keep"]:
         return "Kept for this video."
     return f"Taught {taught}." if taught else "A one-off."
 
@@ -3571,14 +3579,14 @@ def comments_(
         raise UserError("Choose one. Fix: use --done or --reopen, not both")
     if note and done is None:
         raise UserError("A note goes with --done. Fix: add --done <number>")
+    if done is not None and not note:
+        raise UserError('Say what changed. Fix: add --note "..."')
+    if sort is not None:
+        sort_comment(folder, sort, keep=keep, tastes=taste or [])
     if done is not None:
-        if not note:
-            raise UserError('Say what changed. Fix: add --note "..."')
         finish_comment(folder, done, note)
     if reopen is not None:
         reopen_comment(folder, reopen)
-    if sort is not None:
-        sort_comment(folder, sort, keep=keep, tastes=taste or [])
     found = sorted(comments(folder), key=lambda each: each.done is not None)
     shown = [
         describe(folder, each) if each.done else comment_view(folder, each)
@@ -3609,8 +3617,8 @@ def comments_(
                 else ""
             )
             say(f"  Done{where}: {fixed['note']}")
-        if each.get("sorted"):
-            say(f"  {_sort_line(each['sorted'])}")
+        if each.get("sort"):
+            say(f"  {_sort_line(each['sort'])}")
     if not shown:
         say("No comments.")
 

@@ -376,19 +376,14 @@ def refuse_claude_import(plural: str, required: str = "") -> None:
     )
 
 
-def _checked_skill(skill: str | None, kit_skills: list[str]) -> str | None:
-    if skill is None or skill in kit_skills:
-        return skill
-    raise UserError(f"That isn't a kit skill. Fix: one of {', '.join(kit_skills)}")
-
-
 def request_tool(what: str, why: str, skill: str | None = None) -> ToolRequest:
     from pocketmagpie.chat import kit_skills
     from pocketmagpie.notes import checked_text
 
     what = checked_text(what, REQUEST_LENGTH, "What", minimum=1)
     why = checked_text(why, REQUEST_LENGTH, "Why", minimum=1)
-    skill = _checked_skill(skill, kit_skills())
+    if skill is not None and skill not in (known := kit_skills()):
+        raise UserError(f"That isn't a kit skill. Fix: one of {', '.join(known)}")
     with _changed_requests() as requests:
         number = max((each.id for each in requests), default=0) + 1
         now = datetime.now().astimezone()

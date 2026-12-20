@@ -69,7 +69,9 @@ ALREADY_RUNNING = (
 
 
 def kit_skills() -> list[str]:
-    return sorted(each.name for each in (KIT / ".claude/skills").iterdir())
+    return sorted(
+        each.name for each in (KIT / ".claude/skills").iterdir() if each.is_dir()
+    )
 
 
 def installed_kit() -> Path:

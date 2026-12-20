@@ -516,14 +516,14 @@ def test_the_user_can_finish_when_the_history_shows_no_edit(folder, monkeypatch,
 
 
 def sorted_of(folder, number=1):
-    return next(c for c in comments(folder) if c.id == number).sorted
+    return next(c for c in comments(folder) if c.id == number).sort
 
 
 def test_a_comment_is_sorted_by_the_cli_as_kept_and_taught(folder):
     add_comment(folder, "cuts too fast", 1)
     pmag("taste", "add", "--kind", "dislike", "cuts too fast")
     sorting = pmag("comments", "--sort", "1", "--keep", "--taste", "t1", "--json")
-    shown = json.loads(sorting.stdout)["comments"][0]["sorted"]
+    shown = json.loads(sorting.stdout)["comments"][0]["sort"]
     assert (shown["keep"], shown["tastes"]) == (True, ["t1"])
     plain = pmag("comments", "--sort", "1", "--keep", "--taste", "t1", "--taste", "t1")
     assert "  Kept for this video; taught t1." in plain.stdout
@@ -556,10 +556,13 @@ def test_a_comment_is_done_and_sorted_in_one_call(folder):
     done = pmag("comments", "--done", "1", "--note", "Held", "--sort", "1", "--keep")
     assert done.exit_code == 0
     [saved] = comments(folder)
-    assert saved.done and saved.sorted and saved.sorted.keep
+    assert saved.done and saved.sort and saved.sort.keep
 
 
-def test_sorting_a_comment_that_is_not_there_is_refused(folder):
+def test_a_bad_sort_refuses_the_done_in_the_same_call(folder):
+    add_comment(folder, "x", 1)
+    pmag("comments", "--done", "1", "--note", "Held", "--sort", "1", "--taste", "t9")
+    assert comments(folder)[0].done is None
     assert "no comment 4" in pmag("comments", "--sort", "4").output
 
 
@@ -572,4 +575,4 @@ def test_the_listing_says_what_a_sort_kept_or_taught(folder, flags, line):
     pmag("taste", "add", "--kind", "like", "slow")
     plain = pmag("comments", "--sort", "1", *flags)
     assert line in plain.stdout.splitlines()
-    assert comments(folder)[0].sorted.actor
+    assert comments(folder)[0].sort.actor

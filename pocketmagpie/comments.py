@@ -34,7 +34,7 @@ class Done(State):
     revision: int | None = None
 
 
-class Sorted(State):
+class Sort(State):
     at: AwareDatetime
     actor: str
     keep: bool
@@ -52,7 +52,7 @@ class Comment(Head):
     y: float | None = None
     format: str | None = None
     done: Done | None = None
-    sorted: Sorted | None = None
+    sort: Sort | None = None
 
 
 class Comments(State):
@@ -230,7 +230,7 @@ def sort_comment(
 ) -> Comment:
     with _changed(folder) as found:
         comment = _find(found, number)
-        comment.sorted = Sorted(
+        comment.sort = Sort(
             at=datetime.now().astimezone(),
             actor=actor(),
             keep=keep,
