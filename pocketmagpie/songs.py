@@ -533,22 +533,16 @@ def edit_song(name: str, change: Callable[[KeptSong], KeptSong]) -> KeptSong:
 
 
 class Removed(NamedTuple):
-    name: str
     files: list[str]
     cut_copies: list[str]
     left: list[str]
 
 
-def _cut_copies_of(name: str, path: Path) -> list[str]:
+def _sound_hash_if_readable(path: Path) -> str | None:
     try:
-        sound_hash = read_kept(path).sound_hash
+        return read_kept(path).sound_hash
     except UserError:
-        return []
-    return [
-        other
-        for other, _, record in songs.entries()
-        if other != name and record.cut_from_hash == sound_hash
-    ]
+        return None
 
 
 def remove_song(name: str) -> Removed:
@@ -565,16 +559,28 @@ def remove_song(name: str) -> Removed:
                 f"There is no song called {name}. Fix: choose from "
                 f"{', '.join(songs.names()) or 'none yet'} (pmag songs)"
             )
-        cut_copies = _cut_copies_of(name, path)
+        if not (path.is_symlink() or path.is_file()):
+            raise UserError(
+                f"{path.name} is not a file. Fix: move it out of "
+                "~/.pocketmagpie/songs yourself"
+            )
+        sound_hash = _sound_hash_if_readable(path)
+        cut_copies = [
+            other
+            for other, _, record in songs.entries()
+            if other != name
+            and (
+                record.cut_from == name
+                or (sound_hash and record.cut_from_hash == sound_hash)
+            )
+        ]
         record = plain_record(path)
-        files, left = [path.name], []
+        files = [path.name] + ([record.name] if record else [])
+        left = [record_file(path).name] if odd_record(path) else []
         path.unlink()
         if record:
             record.unlink()
-            files.append(record.name)
-        elif odd_record(path):
-            left.append(record_file(path).name)
-    return Removed(name, files, cut_copies, left)
+    return Removed(files, cut_copies, left)
 
 
 def describe_song(

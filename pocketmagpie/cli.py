@@ -2686,19 +2686,19 @@ def remove_a_song(
     name: Annotated[str, typer.Argument(help="A song from pmag songs.")],
     as_json: Json = False,
 ) -> None:
-    """Delete a kept song, its sound and its record, from ~/.pocketmagpie/songs. Projects that used it keep their own copy. Cut copies of it stay. Only a person can do this."""
+    """Delete a kept song from ~/.pocketmagpie/songs. Projects that used it keep their own copy. Cut copies of it stay. Only a person can do this."""
     removed = song_library.remove_song(name)
     if as_json:
         _print_json(
             {
-                "removed": removed.name,
+                "removed": name,
                 "files": removed.files,
                 "cut_copies": removed.cut_copies,
                 "left": removed.left,
             }
         )
         return
-    say(f"Removed song {removed.name}.")
+    say(f"Removed song {name}.")
     if removed.cut_copies:
         say(
             f"Cut copies stay and still play: {', '.join(removed.cut_copies)}. "
@@ -2706,9 +2706,10 @@ def remove_a_song(
         )
     if removed.left:
         say(
-            f"Left, not a plain file: {', '.join(removed.left)}. Fix: remove it yourself"
+            f"Left, not a plain file: {', '.join(removed.left)}. "
+            "Fix: remove it yourself."
         )
-    say("Projects keep their own copy; they lose the song's proposed cuts and lyrics.")
+    say("Projects that used it keep their copy but lose its proposed cuts and lyrics.")
 
 
 @sounds.command("add")

@@ -528,7 +528,7 @@ Say where a kept song may be used, the credit it needs and whether it may be pos
 
 ### pmag songs remove
 
-Delete a kept song, its sound and its record, from ~/.pocketmagpie/songs. Projects that used it keep their own copy. Cut copies of it stay. Only a person can do this.
+Delete a kept song from ~/.pocketmagpie/songs. Projects that used it keep their own copy. Cut copies of it stay. Only a person can do this.
 
 - `<name>` (str, required): A song from pmag songs.
 - `--json` (bool): Print a short JSON result.
