@@ -93,18 +93,18 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
     found = presets(folder)
     return {
         "revision": fingerprint(cut.fingerprinted()),
-        "audio/song.flac": file_hash(song) if song.exists() else "missing",
+        recipes.SONG_KEY: file_hash(song) if song.exists() else recipes.MISSING,
         **used_hashes(cut.sounds),
         **effects.used_hashes(cut.effects),
         **mattes.used_versions(insets.matte_names(cut.insets)),
         **used_versions(cut.clips),
         **moves.used_versions([use for each in used for use in each.moves]),
         "presets": fingerprint(found.model_dump(exclude={"proxy"})),
-        "clips": fingerprint(
+        recipes.CLIPS_KEY: fingerprint(
             [
                 proxy_path(folder, files[clip.file]).name
                 if clip.file in files
-                else "missing"
+                else recipes.MISSING
                 for clip in used
             ]
         ),
@@ -181,10 +181,12 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
         paths, warnings = [], []
         names = cut.settings.formats or found.defaults.formats
         check_formats(found, names)
+        inputs = render_inputs(folder, cut)
         for name in names:
-            path, warning = _render(folder, cut, name, check, final=final)
+            path, warning = render_cut(folder, cut, name, check, final=final)
             paths.append(path)
             warnings += warning
+            warnings += _keep_recipe(folder, cut, name, path, final, inputs)
         sound_warnings, credits = sound_notes(use.sound for use in cut.sounds)
         return (
             Rendered(
@@ -218,21 +220,28 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
             return step.run(work)
 
 
-def _unchecked() -> None:
-    return None
-
-
-def render_into(
-    folder: Folder, cut: Revision, name: str, *, final: bool, into: Path
-) -> tuple[Path, list[str]]:
-    return _render(folder, cut, name, final=final, into=into)
-
-
-def _render(
+def _keep_recipe(
     folder: Folder,
     cut: Revision,
     name: str,
-    check: Callable[[], None] = _unchecked,
+    output: Path,
+    final: bool,
+    inputs: dict[str, str],
+) -> list[str]:
+    if (recipes.recipes_folder(folder) / f"{output.stem}.json").exists():
+        return []
+    try:
+        recipes.write(folder, cut, name, output, final, inputs)
+    except Exception as error:  # noqa: BLE001
+        return [f"The recipe of {output.name} couldn't be written: {error}"]
+    return []
+
+
+def render_cut(
+    folder: Folder,
+    cut: Revision,
+    name: str,
+    check: Callable[[], None] | None = None,
     *,
     final: bool,
     into: Path | None = None,
@@ -359,7 +368,8 @@ def _render(
         place
         / f"{project_name(folder)}-{name}-r{cut.revision}{letter}{kind}-{short}.mp4"
     )
-    check()
+    if check:
+        check()
     if not output.exists():
         refuse_links(output)
         place.mkdir(exist_ok=True)
@@ -378,14 +388,6 @@ def _render(
                 f"The shots couldn't be joined. Fix: delete {segments[0].parent} and "
                 f"try again. {error}"
             ) from error
-    if (
-        into is None
-        and not (recipes.recipes_folder(folder) / f"{output.stem}.json").exists()
-    ):
-        try:
-            recipes.write(folder, cut, name, output, final, render_inputs(folder, cut))
-        except (UserError, OSError) as error:
-            warnings.append(f"The recipe of {output.name} couldn't be written: {error}")
     return output, warnings
 
 

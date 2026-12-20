@@ -68,7 +68,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - `pmag recipe list` and `pmag recipe show <video>` say how a video was made.
   `pmag recipe diff <a> <b>` shows what differs between two. `pmag recipe rebuild <video>`
   renders it again into `.pocketmagpie/renders/rebuilt` and compares, and refuses when an
-  input (an original, the song, a setting) changed.
+  input (an original, the song, a setting) changed. Changed
+  proxies only warn.
 
 ## What only the user does
 

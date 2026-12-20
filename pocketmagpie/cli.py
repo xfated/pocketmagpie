@@ -68,10 +68,10 @@ from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
 from pocketmagpie.project import change_settings, clean, project_settings
 from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.recipes import (
-    Known,
     difference_lines,
     differences,
     find,
+    find_recipe,
     list_recipes,
     listing_lines,
     summary,
@@ -1698,11 +1698,7 @@ def diff_recipes(
 ) -> None:
     """Show what differs between the recipes of two videos."""
     folder = announced_folder()
-    first, second = find(folder, a), find(folder, b)
-    if isinstance(first, Known) or isinstance(second, Known):
-        raise UserError(
-            "A video without a recipe can't be compared. Fix: render it again"
-        )
+    first, second = find_recipe(folder, a), find_recipe(folder, b)
     found = differences(first, second)
     if as_json:
         _print_json({"differences": [each.model_dump(mode="json") for each in found]})

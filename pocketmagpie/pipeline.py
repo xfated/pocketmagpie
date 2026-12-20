@@ -28,12 +28,13 @@ from pocketmagpie.project import (
 )
 from pocketmagpie.proxies import clips, make_proxies, proxies_step
 from pocketmagpie.recipes import (
-    Known,
+    CLIPS_KEY,
+    SONG_KEY,
     Recipe,
     changed_input_names,
     changed_surroundings,
     compare_videos,
-    find,
+    find_recipe,
     full_hash,
     missing_proxies,
     video_to_compare,
@@ -41,8 +42,8 @@ from pocketmagpie.recipes import (
 from pocketmagpie.render import (
     Rendered,
     render,
+    render_cut,
     render_inputs,
-    render_into,
     render_step,
 )
 from pocketmagpie.scan import scan, scan_step
@@ -349,25 +350,12 @@ class Rebuilt(State):
     warnings: list[str]
 
 
-def _recipe_of(folder: Folder, target: str) -> Recipe:
-    recipe = find(folder, target)
-    if isinstance(recipe, Known):
-        raise UserError(
-            f"{recipe.name} has no recipe: it was made before recipes were kept. "
-            "Fix: render it again"
-        )
-    return recipe
-
-
-def _refuse_changed_inputs(folder: Folder, recipe: Recipe) -> None:
-    cut = Revision.model_validate(recipe.revision)
-    names = changed_input_names(folder, recipe, proxies=False)
-    now = render_inputs(folder, cut)
-    for key in sorted(now.keys() | recipe.render_fingerprints.keys()):
-        if key != "audio/song.flac" and recipe.render_fingerprints.get(key) != now.get(
-            key
-        ):
-            names.append(key)
+def _refuse_changed_inputs(folder: Folder, recipe: Recipe, now: dict[str, str]) -> None:
+    kept = [each for each in recipe.inputs if each.role != "proxy"]
+    names = changed_input_names(folder, kept)
+    names += [
+        key for key in _changed_keys(recipe, now) if key not in (SONG_KEY, CLIPS_KEY)
+    ]
     if names:
         raise UserError(
             f"{recipe.video.name} can't be rebuilt: {', '.join(names)} changed since "
@@ -375,40 +363,59 @@ def _refuse_changed_inputs(folder: Folder, recipe: Recipe) -> None:
         )
 
 
-def _ready_proxies(folder: Folder, recipe: Recipe) -> list[str]:
+def _changed_keys(recipe: Recipe, now: dict[str, str]) -> list[str]:
+    before = recipe.render_fingerprints
+    return sorted(
+        key for key in before.keys() | now.keys() if before.get(key) != now.get(key)
+    )
+
+
+def _ready_proxies(
+    folder: Folder, recipe: Recipe, cut: Revision, now: dict[str, str]
+) -> list[str]:
     if recipe.video.final:
         return []
-    if missing_proxies(folder, Revision.model_validate(recipe.revision)):
+    if missing_proxies(folder, cut):
         make_proxies(folder)
-    return [
+    proxies = [each for each in recipe.inputs if each.role == "proxy"]
+    warnings = [
         f"{name} is not the one the video was made with, so the pictures may differ."
-        for name in changed_input_names(folder, recipe, proxies=True)
+        for name in changed_input_names(folder, proxies)
     ]
+    if CLIPS_KEY in _changed_keys(recipe, now):
+        warnings.append(
+            "The proxies are made with other settings now, so the draft can differ."
+        )
+    return warnings
 
 
-def _render_again(folder: Folder, recipe: Recipe) -> tuple[Path, list[str]]:
+def _render_again(
+    folder: Folder, recipe: Recipe, cut: Revision
+) -> tuple[Path, list[str]]:
     video = recipe.video
-    cut = Revision.model_validate(recipe.revision)
     place = folder.state / "renders/rebuilt"
     with locked(render_step(folder, final=video.final).lock):
         empty_place(folder, "renders", "rebuilt")
         place.mkdir(parents=True, exist_ok=True)
-        return render_into(folder, cut, video.format, final=video.final, into=place)
+        return render_cut(folder, cut, video.format, final=video.final, into=place)
 
 
 def _compared(
-    folder: Folder, recipe: Recipe, made: Path, kept: Path, warnings: list[str]
+    folder: Folder,
+    recipe: Recipe,
+    cut: Revision,
+    made: Path,
+    kept: Path,
+    warnings: list[str],
 ) -> Rebuilt:
     video = recipe.video
     identical = full_hash(folder, made) == video.sha256
     comparison = None
     if not identical and kept.is_file():
-        length = sum(
-            clip.length for clip in Revision.model_validate(recipe.revision).clips
-        )
+        length = sum(clip.length for clip in cut.clips)
         comparison = compare_videos(kept, made, length)
     elif not identical:
-        warnings.append(f"{kept} is gone, so only its hash was compared.")
+        warnings = [*warnings, f"{kept} is gone, so only its hash was compared."]
     return Rebuilt(
         video=video.name,
         rebuilt=str(made),
@@ -426,15 +433,17 @@ def rebuild(folder: Folder, target: str, fresh: bool) -> Rebuilt:
             "Only the user empties the cache. Fix: ask them to run "
             "pmag recipe rebuild --fresh in their own terminal."
         )
-    recipe = _recipe_of(folder, target)
-    _refuse_changed_inputs(folder, recipe)
+    recipe = find_recipe(folder, target)
+    cut = recipe.cut()
+    now = render_inputs(folder, cut)
+    _refuse_changed_inputs(folder, recipe, now)
     warnings = [
         f"{each.place} was {each.a} and is now {each.b}."
         for each in changed_surroundings(recipe)
     ]
     if fresh:
         empty_what_a_render_reuses(folder, proxies=not recipe.video.final)
-    warnings += _ready_proxies(folder, recipe)
-    made, more = _render_again(folder, recipe)
+    warnings += _ready_proxies(folder, recipe, cut, now)
+    made, more = _render_again(folder, recipe, cut)
     kept = video_to_compare(folder, target, recipe)
-    return _compared(folder, recipe, made, kept, warnings + more)
+    return _compared(folder, recipe, cut, made, kept, warnings + more)

@@ -141,7 +141,7 @@ def clean(folder: Folder, places: Sequence[str], dry_run: bool) -> dict[str, int
         return {place: empty_place(folder, place) for place in chosen}
 
 
-RENDER_CACHES = ("segments", "effects", "grades", "filters", "sounds", "steady")
+RENDER_CACHES = ("segments", "effects", "grades", "filters", "steady")
 
 
 def empty_what_a_render_reuses(folder: Folder, *, proxies: bool) -> None:
