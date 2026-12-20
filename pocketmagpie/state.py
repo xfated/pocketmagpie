@@ -655,6 +655,12 @@ def file_hash(path: Path) -> str:
         return "b2:" + hashlib.file_digest(file, "blake2b").hexdigest()[:32]
 
 
+def file_sha256(path: Path) -> str:
+    refuse_devices(path)
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
 CLEANABLE = ("proxies", "cache", "renders")
 
 
@@ -679,14 +685,15 @@ def _bytes_in(path: Path) -> int:
     )
 
 
-def empty_place(folder: Folder, place: str) -> int:
+def empty_place(folder: Folder, place: str, inside: str = "") -> int:
     if place not in CLEANABLE:
         raise UserError(
             f"{place} is not cleaned. Fix: choose from {', '.join(CLEANABLE)}"
         )
-    path = folder.state / place
-    if path.is_symlink():
-        raise UserError(f"{path} is a link. Fix: remove the link.")
+    path = folder.state / place / inside
+    for linked in (folder.state / place, path):
+        if linked.is_symlink():
+            raise UserError(f"{linked} is a link. Fix: remove the link.")
     if not path.is_dir():
         return 0
     try:

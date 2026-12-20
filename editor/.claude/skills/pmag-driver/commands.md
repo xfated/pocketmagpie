@@ -634,7 +634,7 @@ Show what differs between the recipes of two videos.
 Make the video again from its recipe, into .pocketmagpie/renders/rebuilt, and compare.
 
 - `<video>` (str, required): A video's name or path, or a recipe.
-- `--fresh` (bool): Empty the cache first, and for a draft the proxies.
+- `--fresh` (bool): Empty what a render reuses first, and for a draft the proxies. Only the user.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit

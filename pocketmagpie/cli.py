@@ -73,7 +73,7 @@ from pocketmagpie.recipes import (
     differences,
     find,
     list_recipes,
-    listing,
+    listing_lines,
     summary,
 )
 from pocketmagpie.reference import (
@@ -1672,7 +1672,7 @@ def list_the_recipes(as_json: Json = False) -> None:
     if as_json:
         _print_json({"recipes": [each.video.model_dump(mode="json") for each in found]})
         return
-    for line in listing(found) or ["No recipes yet. Fix: pmag render"]:
+    for line in listing_lines(found) or ["No recipes yet. Fix: pmag render"]:
         say(line)
 
 
@@ -1717,7 +1717,9 @@ def rebuild_video(
     fresh: Annotated[
         bool,
         typer.Option(
-            "--fresh", help="Empty the cache first, and for a draft the proxies."
+            "--fresh",
+            help="Empty what a render reuses first, and for a draft the proxies. "
+            "Only the user.",
         ),
     ] = False,
     as_json: Json = False,

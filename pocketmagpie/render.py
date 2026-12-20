@@ -218,11 +218,21 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
             return step.run(work)
 
 
+def _unchecked() -> None:
+    return None
+
+
+def render_into(
+    folder: Folder, cut: Revision, name: str, *, final: bool, into: Path
+) -> tuple[Path, list[str]]:
+    return _render(folder, cut, name, final=final, into=into)
+
+
 def _render(
     folder: Folder,
     cut: Revision,
     name: str,
-    check: Callable[[], None],
+    check: Callable[[], None] = _unchecked,
     *,
     final: bool,
     into: Path | None = None,
@@ -372,7 +382,10 @@ def _render(
         into is None
         and not (recipes.recipes_folder(folder) / f"{output.stem}.json").exists()
     ):
-        recipes.write(folder, cut, name, output, final, render_inputs(folder, cut))
+        try:
+            recipes.write(folder, cut, name, output, final, render_inputs(folder, cut))
+        except (UserError, OSError) as error:
+            warnings.append(f"The recipe of {output.name} couldn't be written: {error}")
     return output, warnings
 
 

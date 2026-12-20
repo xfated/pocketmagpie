@@ -66,7 +66,9 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   clips of the folder.
 - `pmag set` shows the settings and vibes. `pmag sizes --json` shows the size of each video.
 - `pmag recipe list` and `pmag recipe show <video>` say how a video was made.
-  `pmag recipe rebuild <video>` makes it again beside the others and compares.
+  `pmag recipe diff <a> <b>` shows what differs between two. `pmag recipe rebuild <video>`
+  renders it again into `.pocketmagpie/renders/rebuilt` and compares, and refuses when an
+  input (an original, the song, a setting) changed.
 
 ## What only the user does
 

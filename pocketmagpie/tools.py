@@ -47,7 +47,6 @@ def find_tool(name: str) -> str | None:
 
 
 def printed_by(program: str, *args: str | Path, timeout: float = 20) -> str | None:
-    """What a program prints, or None. Only for questions about the tools themselves."""
     try:
         done = subprocess.run(
             [program, *args],
@@ -58,7 +57,7 @@ def printed_by(program: str, *args: str | Path, timeout: float = 20) -> str | No
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    return done.stdout
+    return done.stdout if done.returncode == 0 else None
 
 
 class ToolError(UserError): ...
