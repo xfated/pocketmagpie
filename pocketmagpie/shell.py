@@ -51,7 +51,15 @@ BUILT_INS = {
 }
 ALIASES = {"chat": "ai"}
 SHELL_NOTE = "You are in the shell. Run pmag shell --watch in another terminal."
-USE_A_COMMAND = "Use a /command, or /ai to talk to Claude."
+USE_A_COMMAND = "Use a /command, !command for the terminal, or /ai to talk to Claude."
+TERMINAL_HELP = [
+    "!<command>  Run a terminal command here, such as !ls. Full-screen programs such as vim and less don't work.",
+    "!cd <folder>  Change the folder that terminal commands and pmag commands run in.",
+]
+NO_TERMINAL_COMMAND = "Type a terminal command after the !, such as !ls."
+TERMINAL_CLASS = "-terminal"
+SPECIAL_CHARACTERS = re.compile(r"[^\w@%+=:,./~-]")
+ESCAPED = re.compile(r"\\(.)")
 WATCHING_NOTE = "Claude is working. This panel is read only. Ctrl+Q closes it."
 READ_ONLY_NOTE = "Keys do nothing here while Claude works."
 IDLE_PLACEHOLDER = "/command, /help, or /ai"
@@ -96,9 +104,13 @@ def _pmag_command(args: list[str]) -> list[str]:
 class Route:
     words: list[str] = field(default_factory=list)
     message: str = ""
+    terminal: str = ""
 
 
 def route(line: str, commands: dict[str, str]) -> Route:
+    if line.startswith("!"):
+        text = line[1:].strip()
+        return Route(terminal=text) if text else Route(message=NO_TERMINAL_COMMAND)
     if not line.startswith("/"):
         return Route(message=USE_A_COMMAND)
     try:
@@ -132,6 +144,54 @@ def _help_lines(commands: dict[str, str]) -> list[str]:
         for name, text in sorted(listed.items())
         if name not in (*ALIASES, "shell")
     ]
+
+
+class PathCompletion(NamedTuple):
+    text: str
+    choices: list[str]
+
+
+def _escaped(name: str) -> str:
+    return SPECIAL_CHARACTERS.sub(lambda found: "\\" + found[0], name)
+
+
+def last_word_start(line: str) -> int:
+    for index in range(len(line) - 1, -1, -1):
+        if line[index] == " " and (index == 0 or line[index - 1] != "\\"):
+            return index + 1
+    return 0
+
+
+def _entries(folder: Path, prefix: str) -> list[Path]:
+    try:
+        found = [each for each in folder.iterdir() if each.name.startswith(prefix)]
+    except OSError:
+        return []
+    shown = prefix.startswith(".")
+    return sorted(
+        (each for each in found if shown or not each.name.startswith(".")),
+        key=lambda each: each.name,
+    )
+
+
+def _listed(entry: Path) -> str:
+    return entry.name + "/" if entry.is_dir() else entry.name
+
+
+def complete_path(word: str, here: Path) -> PathCompletion:
+    typed = ESCAPED.sub(r"\1", word)
+    folder_text, slash, prefix = typed.rpartition("/")
+    folder_text += slash
+    folder = here / Path(folder_text or ".").expanduser()
+    found = _entries(folder, prefix)
+    if not found:
+        return PathCompletion(word, [])
+    if len(found) == 1:
+        ending = "/" if found[0].is_dir() else " "
+        return PathCompletion(_escaped(folder_text + found[0].name) + ending, [])
+    shared = os.path.commonprefix([each.name for each in found])
+    choices = [_listed(each) for each in found[:MAX_SUGGESTIONS]]
+    return PathCompletion(_escaped(folder_text + shared), choices)
 
 
 def suggestions(typed: str, commands: dict[str, str]) -> list[str]:
@@ -294,6 +354,7 @@ class ShellApp(App[str | None]):
     #output { height: 1fr; }
     #hints { height: auto; color: $text-muted; }
     #watching { height: 1; color: $warning; }
+    #line.-terminal { border: tall $warning; }
     """
     BINDINGS: ClassVar = [
         Binding("up", "history(-1)", show=False),
@@ -314,6 +375,7 @@ class ShellApp(App[str | None]):
         self.process: tools.Streaming | None = None
         self.background: tools.Detached | None = None
         self.printing_json = False
+        self.offered: tuple[str, list[str]] = ("", [])
         self.said_read_only = False
         self.parts = Panel([], [])
 
@@ -392,8 +454,18 @@ class ShellApp(App[str | None]):
         self.query_one("#output", RichLog).write(Text(printable(shown)))
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        shown = suggestions(event.value, self.commands)
+        value = event.value
+        offered_for, choices = self.offered
+        shown = choices if value == offered_for else suggestions(value, self.commands)
         self.query_one("#hints", Static).update(_text(shown))
+        terminal = value.startswith("!")
+        event.input.set_class(terminal, TERMINAL_CLASS)
+        if not self.process:
+            event.input.placeholder = (
+                f"! terminal command in {tilde(Path.cwd())}"
+                if terminal
+                else IDLE_PLACEHOLDER
+            )
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         line = event.value.strip()
@@ -406,6 +478,8 @@ class ShellApp(App[str | None]):
         found = route(line, self.commands)
         if found.message:
             self.write(found.message)
+        elif found.terminal:
+            self.terminal(found.terminal)
         elif found.words[0] in BUILT_INS:
             self.builtin(found.words)
         else:
@@ -428,8 +502,8 @@ class ShellApp(App[str | None]):
         elif rest:
             self.write(f"/{rest[0]} is not a command. Fix: /help")
         else:
-            for line in _help_lines(self.commands):
-                self.write(line)
+            for line in [*_help_lines(self.commands), *TERMINAL_HELP]:
+                self.write(line, verbatim=True)
 
     def leave_for_ai(self) -> None:
         try:
@@ -450,14 +524,45 @@ class ShellApp(App[str | None]):
             self.write(f"Starting the app at http://127.0.0.1:{self.port}.")
 
     def run_command(self, args: list[str], label: str | None = None) -> None:
+        env = dict(os.environ) | RUN_ENV
+        self.start(
+            _pmag_command(args),
+            env,
+            f"/{label or args[0]}",
+            cli.prints_json(args),
+        )
+
+    def terminal(self, text: str) -> None:
+        try:
+            words = shlex.split(text)
+        except ValueError:
+            words = []
+        if words[:1] == ["cd"] and len(words) <= 2:
+            self.change_folder(words[1:])
+            return
+        env = dict(os.environ) | {"NO_COLOR": "1"}
+        command = [os.environ.get("SHELL") or "/bin/sh", "-c", text]
+        self.start(command, env, f"!{text}", True)
+
+    def change_folder(self, words: list[str]) -> None:
+        target = Path(words[0] if words else "~").expanduser()
+        try:
+            os.chdir(target)
+        except OSError:
+            self.write(f"No such folder: {target}", verbatim=True)
+            return
+        self.write(f"Now in {tilde(Path.cwd())}.", verbatim=True)
+
+    def start(
+        self, command: list[str], env: dict[str, str], label: str, verbatim: bool
+    ) -> None:
         if self.process:
             self.write("Wait: the last command is still running.")
             return
-        env = dict(os.environ) | RUN_ENV
-        self.printing_json = cli.prints_json(args)
-        self.process = tools.start_streaming(_pmag_command(args), env)
+        self.printing_json = verbatim
+        self.process = tools.start_streaming(command, env)
         line = self.query_one("#line", Input)
-        line.placeholder = f"Running /{label or args[0]}… Ctrl+Q stops it and quits"
+        line.placeholder = f"Running {label}… Ctrl+Q stops it and quits"
         self.stream(self.process)
 
     @work(thread=True, group="command")
@@ -486,10 +591,24 @@ class ShellApp(App[str | None]):
 
     def action_complete(self) -> None:
         line = self.query_one("#line", Input)
+        if self.mode != "manual":
+            return
         shown = suggestions(line.value, self.commands)
-        if self.mode == "manual" and shown:
+        if shown:
             line.value = shown[0].split("  ")[0] + " "
-            line.cursor_position = len(line.value)
+        elif line.value.startswith("!") or (
+            line.value.startswith("/") and " " in line.value
+        ):
+            self.complete_word(line)
+        line.cursor_position = len(line.value)
+
+    def complete_word(self, line: Input) -> None:
+        start = last_word_start(line.value)
+        word = line.value[start:]
+        found = complete_path(word, Path.cwd())
+        line.value = line.value[:start] + found.text
+        self.offered = (line.value, found.choices)
+        self.query_one("#hints", Static).update(_text(found.choices))
 
     def on_key(self, event: Key) -> None:
         if self.mode != "watch":
