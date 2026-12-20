@@ -1,5 +1,6 @@
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import cv2
@@ -8,19 +9,21 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie import fits
-from pocketmagpie.cutouts import CutoutsReport, NoSubject, Of
 from pocketmagpie.analyse import Features, Scores, load_shots
 from pocketmagpie.cli import _still_facts, app
 from pocketmagpie.colour import Tone
+from pocketmagpie.cutouts import CutoutsReport, NoSubject, Of
 from pocketmagpie.fits import (
     FitSubject,
     Look,
     Still,
     _look,
+    crossings_in,
     places_of,
     same_framing_of,
     song_facts,
     still_cut_out,
+    still_frames,
     stills_of,
 )
 from pocketmagpie.framing import Subject
@@ -478,9 +481,16 @@ def test_fits_json_lists_everything_and_says_what_is_missing(analysed):
     result = pmag("fits", "--json")
     assert result.exit_code == 0, result.stderr
     found = json.loads(result.stdout)
-    assert set(found) == {"stills", "same_framing", "places", "song", "missing"}
+    assert set(found) == {
+        "stills",
+        "crossings",
+        "same_framing",
+        "places",
+        "song",
+        "missing",
+    }
     assert found["song"] is None
-    assert set(found["missing"]) == {"song", "cut_outs", "crossings"}
+    assert set(found["missing"]) == {"song", "cut_outs"}
 
 
 def test_fits_of_the_only_clip_is_all_of_it(analysed):
@@ -688,3 +698,76 @@ def test_busy_scenery_has_no_cut_out_and_says_so(folder, monkeypatch):
     found = still_cut_out(folder, file, a_still(end=4), SETTINGS)
     assert found.cut_out is None
     assert found.busy_scenery
+
+
+def sliding(path, x):
+    graph = (
+        "color=c=gray:s=128x72:r=12:d=3[back];color=c=white:s=40x40:r=12:d=3[box];"
+        f"[back][box]overlay=x='{x}':y=10"
+    )
+    subprocess.run(
+        [shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", graph, "-y", path],
+        check=True,
+    )
+    return path
+
+
+def crossings_of_clip(path):
+    frames = still_frames(path, 0, 3, (64, 36), SETTINGS.crossing_fps)
+    return crossings_in(frames, "c001", 0, SETTINGS)
+
+
+def test_a_box_sliding_across_a_still_clip_is_a_crossing(tmp_path):
+    clip = sliding(tmp_path / "slide.mp4", "-40+t*60")
+    (found,) = crossings_of_clip(clip)
+    assert (found.clip, found.entry, found.exit) == ("c001", "left", "right")
+    assert found.start < 0.5
+    assert 1 < found.widest < 2
+    assert found.end > 2.5
+    assert found.cover == pytest.approx(0.55, abs=0.1)
+
+
+def test_a_box_that_enters_and_leaves_on_one_side_is_not_a_crossing(tmp_path):
+    clip = sliding(tmp_path / "back.mp4", "-40+60*t*(2-t)")
+    assert crossings_of_clip(clip) == []
+
+
+def test_noise_only_has_no_crossing():
+    noise = np.random.default_rng(2).integers(100, 106, (18, 36, 64), np.uint8)
+    assert crossings_in(noise, "c001", 0, SETTINGS) == []
+
+
+def test_the_text_output_shows_the_cut_out_and_the_crossing(analysed, monkeypatch):
+    asked = []
+    fake_cutouts(monkeypatch, asked)
+    cut = fits.CutOut(
+        of="things",
+        start=1,
+        end=4,
+        matte_share=0.96,
+        cover=0.2,
+        box=(0.4, 0.3, 0.2, 0.5),
+        free=[fits.FreeSide(side="above", share=0.3, detail=0.01)],
+    )
+    still = a_still(end=6).model_copy(update={"cut_out": cut})
+    busy = a_still().model_copy(update={"busy_scenery": True})
+    crossing = fits.Crossing(
+        clip="c001", start=1, end=3, entry="left", exit="right", widest=2, cover=0.5
+    )
+    monkeypatch.setattr(
+        fits,
+        "clip_fits",
+        lambda folder, clip: fits.Fits(
+            stills=[still, busy],
+            crossings=[crossing],
+            same_framing=[],
+            places=[],
+            song=None,
+            missing={},
+        ),
+    )
+    monkeypatch.setattr("pocketmagpie.cli.clip_fits", fits.clip_fits)
+    text = pmag("fits").stdout
+    assert "Cut-out of things 1-4 s  matte 0.96  cover 0.2  free above 0.3" in text
+    assert "Cut-out: busy scenery, no matte" in text
+    assert "Crossing c001  1-3 s  left to right  widest at 2 s  cover 0.5" in text

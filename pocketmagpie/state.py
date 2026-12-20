@@ -857,6 +857,27 @@ class FitsSettings(State):
         "facts are measured on. Ask pmag cutouts for the same seconds to get the "
         "matte.",
     )
+    crossing_fps: float = Field(
+        default=6,
+        gt=0,
+        description="How many frames a second a still shot is read at to find "
+        "something crossing the frame.",
+    )
+    crossing_level: float = Field(
+        default=0.12,
+        gt=0,
+        lt=1,
+        description="How far a pixel must differ from the median of the still "
+        "shot (0 to 1 of the full range) to count as moving.",
+    )
+    crossing_cover: float = Field(
+        default=0.3,
+        gt=0,
+        le=1,
+        description="The share of the frame's height (or width for a crossing "
+        "from the top or bottom) that something crossing must cover at its "
+        "largest to be listed.",
+    )
     free_share: float = Field(
         default=0.2,
         gt=0,

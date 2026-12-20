@@ -48,7 +48,7 @@ from pocketmagpie.comments import (
 )
 from pocketmagpie.cutouts import Of, clip_cutouts, parse_point
 from pocketmagpie.describe import Described
-from pocketmagpie.fits import Still, clip_fits
+from pocketmagpie.fits import Crossing, Still, clip_fits
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
 from pocketmagpie.machines import (
@@ -2104,6 +2104,28 @@ def _still_facts(still: Still) -> str:
     return subject + light
 
 
+def _cut_out_facts(still: Still) -> str:
+    if still.busy_scenery:
+        return "  Cut-out: busy scenery, no matte"
+    cut_out = still.cut_out
+    if not cut_out:
+        return ""
+    free = ", ".join(f"{each.side} {each.share:g}" for each in cut_out.free)
+    return (
+        f"  Cut-out of {cut_out.of} {cut_out.start:g}-{cut_out.end:g} s  "
+        f"matte {cut_out.matte_share:g}  cover {cut_out.cover:g}  "
+        f"free {free or 'none'}"
+    )
+
+
+def _crossing_facts(each: Crossing) -> str:
+    return (
+        f"Crossing {each.clip}  {each.start:g}-{each.end:g} s  "
+        f"{each.entry} to {each.exit}  widest at {each.widest:g} s  "
+        f"cover {each.cover:g}"
+    )
+
+
 @app.command("fits")
 def fits_(
     clip: Annotated[
@@ -2117,7 +2139,18 @@ def fits_(
     fits.still_seconds, with the main subject (a person when people are in enough of
     it, else an object: kind, seen, height and centre as parts of the frame; null when
     it is in view for too little of it, and always null off a Mac) and the median
-    light. same_framing: pairs of shots from different clips whose edges overlap more
+    light. On a Mac each still also has cut_out, measured on the middle
+    fits.cutout_seconds of it (start and end: ask pmag cutouts for the same seconds to
+    get the matte, which is cached): of (people when the subject is a person, else
+    things), matte_share (of the frames with a matte), cover (median share of the
+    frame), box and free, the sides (above, left, right) with at least fits.free_share
+    of the frame beside the subject, each with share and detail (the share of edge
+    pixels there: low is sky or a wall). busy_scenery is true when no frame has a clear
+    subject: no cut-out effect. crossings: a foreground object that enters across one
+    edge of a still and leaves across the opposite one (entry, exit as left, right, top
+    or bottom, start, end, widest: the moment it covers most of the frame, and cover:
+    its largest share of the frame's height, or width), found from the frames and so
+    on every machine. same_framing: pairs of shots from different clips whose edges overlap more
     than chance (match 0 to 1), so the layout matches by day or night.
     places: groups of at least fits.place_shots shots with close colours, and how many
     clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs;
@@ -2135,6 +2168,10 @@ def fits_(
         return
     for each in made.stills:
         say(f"Still {each.clip}  {each.start:g}-{each.end:g} s{_still_facts(each)}")
+        if line := _cut_out_facts(each):
+            say(line)
+    for crossing in made.crossings:
+        say(_crossing_facts(crossing))
     for pair in made.same_framing:
         say(f"Same framing {pair.a} {pair.b}  match {pair.match:g}")
     for place in made.places:
