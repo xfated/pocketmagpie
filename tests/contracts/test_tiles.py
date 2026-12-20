@@ -152,3 +152,61 @@ def test_a_list_opens_its_tiles_first(library):
 def test_a_list_position_outside_the_tiles_is_refused():
     with pytest.raises(ValueError, match="outside"):
         mattes.check("tiles", {"columns": 2, "order": "list", "sequence": [[3, 1]]})
+
+
+def first_white_frames(frames):
+    opened_at = np.argmax(frames > 127, axis=0)
+    opened_at[(frames <= 127).all(axis=0)] = len(frames)
+    return opened_at
+
+
+def block_areas(frames):
+    _, areas = np.unique(first_white_frames(frames), return_counts=True)
+    return areas
+
+
+def test_scattered_blocks_cover_the_frame_by_the_end(library):
+    frames = opened(library, layout="scatter", count=7, stagger=0.95)
+    assert frames[0].max() <= 3 and frames[-1].min() >= 252
+
+
+def test_scattered_blocks_differ_in_size(library):
+    areas = block_areas(opened(library, layout="scatter", count=6, stagger=0.95))
+    assert 1 < len(areas) <= 6
+    assert areas.min() < areas.max()
+
+
+def test_another_seed_scatters_other_blocks(library):
+    one, other = (
+        first_white_frames(opened(library, layout="scatter", seed=seed, stagger=0.95))
+        for seed in (0, 1)
+    )
+    assert not np.array_equal(one, other)
+
+
+def test_scattered_blocks_from_a_point_open_the_block_there_first(library):
+    frames = opened(
+        library, layout="scatter", count=8, order="from", x=0.05, y=0.05, stagger=0.95
+    )
+    opened_at = first_white_frames(frames)
+    assert opened_at[1, 1] == opened_at.min()
+    assert opened_at[EDGE - 2, EDGE - 2] > opened_at[1, 1]
+
+
+def test_scattered_blocks_in_rows_open_top_before_bottom(library):
+    frames = opened(library, layout="scatter", count=8, order="rows", stagger=0.95)
+    opened_at = first_white_frames(frames)
+    assert opened_at[1, 1] <= opened_at[EDGE - 2, EDGE - 2]
+
+
+def test_a_list_order_with_scattered_blocks_is_refused():
+    with pytest.raises(ValueError, match="scatter"):
+        mattes.check(
+            "tiles", {"layout": "scatter", "order": "list", "sequence": [[1, 1]]}
+        )
+
+
+def test_scatter_settings_are_saved_and_grid_defaults_are_not():
+    assert "layout" not in mattes.check("tiles", {"layout": "grid"})
+    saved = mattes.check("tiles", {"layout": "scatter", "count": 9})
+    assert saved["layout"] == "scatter" and saved["count"] == 9

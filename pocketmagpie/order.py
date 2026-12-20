@@ -135,3 +135,19 @@ def landing_groups(
         if wanted is None or spot in wanted
     ]
     return [list(group) for group in batched(picked, turns.together)]
+
+
+POINT_STEPS = 1000
+
+
+def ranked_points(turns: Turns, points: Sequence[tuple[float, float]]) -> list[int]:
+    def start(number: int) -> float:
+        x, y = points[number]
+        last = POINT_STEPS - 1
+        spot = Position(
+            min(int(x * POINT_STEPS), last), min(int(y * POINT_STEPS), last)
+        )
+        return _start_of(turns, spot, POINT_STEPS, POINT_STEPS)
+
+    found = sorted(range(len(points)), key=start)
+    return found[::-1] if turns.reverse else found

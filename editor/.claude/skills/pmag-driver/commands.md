@@ -1171,7 +1171,7 @@ Examples:
 
 ### tiles
 
-A grid of tiles that each turn from black to white at their own time.
+Tiles that each turn from black to white at their own time: a grid, or blocks of random sizes scattered over the frame.
 
 - `columns`: {"default": 4, "description": "Tiles across.", "maximum": 24, "minimum": 1, "title": "Columns", "type": "integer"}
 - `rows`: {"default": 4, "description": "Tiles down.", "maximum": 24, "minimum": 1, "title": "Rows", "type": "integer"}
@@ -1183,6 +1183,8 @@ A grid of tiles that each turn from black to white at their own time.
 - `reverse`: {"default": false, "description": "Turn the order around: the last tile goes first.", "title": "Reverse", "type": "boolean"}
 - `sequence`: {"default": [], "description": "With order list: the tiles that go first, in turn.", "items": {"description": "[column, row], counted from 1.", "items": {"type": "integer"}, "maxItems": 2, "minItems": 2, "type": "array"}, "title": "Sequence", "type": "array"}
 - `together`: {"default": 1, "description": "How many land at the same time, in order.", "maximum": 576, "minimum": 1, "title": "Together", "type": "integer"}
+- `layout`: {"default": "grid", "description": "grid: columns \u00d7 rows of equal tiles. scatter: count blocks of random sizes and places (see seed) that together cover the frame; the order goes by each block's centre.", "enum": ["grid", "scatter"], "title": "Layout", "type": "string"}
+- `count`: {"default": 16, "description": "With layout scatter: how many blocks.", "maximum": 576, "minimum": 2, "title": "Count", "type": "integer"}
 
 Examples:
 
@@ -1190,6 +1192,7 @@ Examples:
 - `{"columns": 6, "rows": 4, "order": "from", "x": 0.2, "y": 0.8}`
 - `{"columns": 3, "rows": 3, "order": "spiral", "stagger": 0.5}`
 - `{"columns": 4, "rows": 2, "order": "list", "sequence": [[4, 2]], "together": 2}`
+- `{"layout": "scatter", "count": 10, "seed": 4}`
 
 ### wipe
 

@@ -1,12 +1,16 @@
 import hashlib
+import random
+from collections.abc import Sequence
+from itertools import batched
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, NamedTuple
 
+import numpy as np
 from pydantic import Field
 
 from pocketmagpie import colour
-from pocketmagpie.effects.base import CellCount, Fraction
-from pocketmagpie.mattes.base import grey_frames, matte, progress
+from pocketmagpie.effects.base import MOST_CELLS_ON_A_SIDE, CellCount, Fraction
+from pocketmagpie.mattes.base import SCATTER_COUNT, grey_frames, matte, progress
 from pocketmagpie.order import (
     ORDER_HELP,
     OrderName,
@@ -17,14 +21,28 @@ from pocketmagpie.order import (
     Turns,
     landing_groups,
     listed,
+    ranked_points,
     start_expression,
 )
 from pocketmagpie.transitions.base import Window
 
 PGM_DEEPEST = 65535
+NARROWEST_SPLIT, WIDEST_SPLIT = 0.25, 0.75
+
+
+class Block(NamedTuple):
+    left: float
+    top: float
+    right: float
+    bottom: float
 
 
 def _settled(settings: dict[str, Any]) -> None:
+    if settings["layout"] == "scatter" and settings["order"] == "list":
+        raise ValueError(
+            "order list names grid tiles, and scattered blocks have no grid. "
+            "Fix: pick another order, or use layout grid"
+        )
     listed(settings["sequence"], settings["columns"], settings["rows"])
 
 
@@ -35,6 +53,7 @@ def _settled(settings: dict[str, Any]) -> None:
         {"columns": 6, "rows": 4, "order": "from", "x": 0.2, "y": 0.8},
         {"columns": 3, "rows": 3, "order": "spiral", "stagger": 0.5},
         {"columns": 4, "rows": 2, "order": "list", "sequence": [[4, 2]], "together": 2},
+        {"layout": "scatter", "count": 10, "seed": 4},
     ],
 )
 def tiles(
@@ -63,10 +82,26 @@ def tiles(
         Field(description="With order list: the tiles that go first, in turn."),
     ] = (),
     together: Together = 1,
+    layout: Annotated[
+        Literal["grid", "scatter"],
+        Field(
+            description="grid: columns × rows of equal tiles. scatter: count blocks of random sizes and places (see seed) that together cover the frame; the order goes by each block's centre."
+        ),
+    ] = "grid",
+    count: Annotated[
+        int,
+        Field(
+            ge=2,
+            le=MOST_CELLS_ON_A_SIDE**2,
+            description="With layout scatter: how many blocks.",
+        ),
+    ] = SCATTER_COUNT,
 ) -> str:
-    """A grid of tiles that each turn from black to white at their own time."""
+    """Tiles that each turn from black to white at their own time: a grid, or blocks of random sizes scattered over the frame."""
     turns = Turns(order, seed, x, y, reverse, sequence, together)
     spread = min(stagger, 0.999)
+    if layout == "scatter":
+        return _scattered(on, turns, count, spread)
     if _beyond_expression(turns):
         return _from_table(on, turns, columns, rows, spread)
     column = f"floor(X/{on.width / columns:.9f})"
@@ -96,7 +131,50 @@ def _from_table(
         for row in range(rows)
         for column in range(columns)
     ]
-    table = _table_file(on.cache, columns, rows, levels)
+    return _from_levels(on, np.array(levels).reshape(rows, columns), spread)
+
+
+def _scattered(on: Window, turns: Turns, count: int, spread: float) -> str:
+    blocks = _blocks(count, turns.seed, on.width / on.height)
+    centres = [((b.left + b.right) / 2, (b.top + b.bottom) / 2) for b in blocks]
+    groups = list(batched(ranked_points(turns, centres), turns.together))
+    last = max(len(groups) - 1, 1)
+    levels = np.zeros((on.height, on.width), np.uint16)
+    for number, group in enumerate(groups):
+        for block in (blocks[each] for each in group):
+            rows = _pixels(block.top, block.bottom, on.height)
+            columns = _pixels(block.left, block.right, on.width)
+            levels[rows, columns] = round(number / last * PGM_DEEPEST)
+    return _from_levels(on, levels, spread)
+
+
+def _pixels(start: float, end: float, size: int) -> slice:
+    return slice(round(start * size), round(end * size))
+
+
+def _blocks(count: int, seed: int, aspect: float) -> list[Block]:
+    chance = random.Random(seed)
+    blocks = [Block(0.0, 0.0, 1.0, 1.0)]
+    while len(blocks) < count:
+        areas = [(b.right - b.left) * (b.bottom - b.top) for b in blocks]
+        cut = blocks.pop(chance.choices(range(len(blocks)), weights=areas)[0])
+        blocks.extend(
+            _split(cut, chance.uniform(NARROWEST_SPLIT, WIDEST_SPLIT), aspect)
+        )
+    return blocks
+
+
+def _split(block: Block, at: float, aspect: float) -> Sequence[Block]:
+    left, top, right, bottom = block
+    if (right - left) * aspect >= bottom - top:
+        middle = left + (right - left) * at
+        return Block(left, top, middle, bottom), Block(middle, top, right, bottom)
+    middle = top + (bottom - top) * at
+    return Block(left, top, right, middle), Block(left, middle, right, bottom)
+
+
+def _from_levels(on: Window, levels: np.ndarray, spread: float) -> str:
+    table = _table_file(on.cache, levels)
     start = f"lum(X,Y)/{PGM_DEEPEST}"
     return (
         f"{colour.movie_filter(table)}:loop=0,setpts=N/({on.fps:.6f}*TB),"
@@ -106,10 +184,10 @@ def _from_table(
     )
 
 
-def _table_file(cache: Path, columns: int, rows: int, levels: list[int]) -> Path:
+def _table_file(cache: Path, levels: np.ndarray) -> Path:
+    rows, columns = levels.shape
     header = f"P5\n{columns} {rows}\n{PGM_DEEPEST}\n".encode()
-    body = b"".join(level.to_bytes(2, "big") for level in levels)
-    made = header + body
+    made = header + levels.astype(">u2").tobytes()
     path = cache / "mattes" / f"tiles-{hashlib.sha256(made).hexdigest()[:16]}.pgm"
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
