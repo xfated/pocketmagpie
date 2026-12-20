@@ -1,12 +1,15 @@
 import os
 import re
+from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple
 
 from pydantic import AwareDatetime
 
+from pocketmagpie.describe import Described, described
 from pocketmagpie.library import (
     MOST_NAME_LENGTH,
     Library,
@@ -23,18 +26,17 @@ from pocketmagpie.song import (
     song_facts,
     to_flac,
 )
+from pocketmagpie.sound.labels import listened
 from pocketmagpie.state import (
     AUDIO,
     VIDEO,
     Folder,
     Seconds,
-    State,
     UserError,
     file_hash,
     locked,
     refuse_claude,
     refuse_devices,
-    tilde,
 )
 from pocketmagpie.tools import run_tool
 
@@ -44,7 +46,7 @@ MOST_SOURCE_BYTES = 16 * 2**30
 FALLBACK_NAME = "song"
 
 
-class KeptSong(State):
+class KeptSong(Described):
     source: str
     added: AwareDatetime
     sound_hash: str
@@ -97,13 +99,6 @@ class PlacedSong(NamedTuple):
     record: KeptSong
 
 
-def refuse_linked_library() -> None:
-    # A linked songs folder would let a kept song, or its record, be read from or
-    # written to wherever the link leads.
-    if songs.folder.is_symlink():
-        raise UserError(f"{tilde(songs.folder)} is a link. Fix: remove the link")
-
-
 def hash_sound(flac: Path) -> str:
     printed = run_tool(
         "ffmpeg", "-i", flac, "-map", "0:a:0", "-f", "hash", "-hash", "sha256"
@@ -153,7 +148,7 @@ def keep(
     credit: str | None = None,
     cleared: bool | None = None,
 ) -> Kept:
-    refuse_linked_library()
+    songs.refuse_linked()
     source = source.expanduser().resolve()
     songs.check_source(source)
     if name is not None:
@@ -195,7 +190,7 @@ def take(folder: Folder, source: Path, name: str | None) -> Kept:
 
 
 def take_kept(folder: Folder, name: str) -> None:
-    refuse_linked_library()
+    songs.refuse_linked()
     path = songs.path(name)
     if path is None:
         raise UserError(
@@ -245,16 +240,37 @@ def set_song(
         "Only the user says where a song may be used and whether it may be posted. "
         f"Fix: ask them to run pmag songs set {name} --cleared in their own terminal."
     )
-    refuse_linked_library()
     said = {"licence": licence, "credit": credit, "cleared": cleared}
+    return edit_song(
+        name,
+        lambda record: record.model_copy(
+            update={key: value for key, value in said.items() if value is not None}
+        ),
+    )
+
+
+def edit_song(name: str, change: Callable[[KeptSong], KeptSong]) -> KeptSong:
+    songs.refuse_linked()
     with locked(songs.lock):
         path = songs.check(name)
-        record = read_kept(path)
-        changed = record.model_copy(
-            update={key: value for key, value in said.items() if value is not None}
-        )
+        changed = change(read_kept(path))
         changed.save(record_file(path))
     return changed
+
+
+def describe_song(
+    name: str, tags: list[str], description: str | None, *, clear_tags: bool
+) -> KeptSong:
+    return edit_song(
+        name,
+        partial(described, tags=tags, description=description, clear_tags=clear_tags),
+    )
+
+
+def listen_to_song(name: str, *, again: bool) -> KeptSong:
+    songs.refuse_linked()
+    path = songs.check(name)
+    return listened(path, read_kept(path), partial(edit_song, name), again=again)
 
 
 def song_row(name: str, record: KeptSong) -> dict[str, Any]:
@@ -268,6 +284,9 @@ def song_row(name: str, record: KeptSong) -> dict[str, Any]:
         "licence": record.licence,
         "credit": record.credit,
         "cleared": record.cleared,
+        "tags": record.tags,
+        "description": record.description,
+        "heard": record.heard,
     }
 
 

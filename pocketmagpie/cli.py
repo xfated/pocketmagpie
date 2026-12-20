@@ -29,6 +29,7 @@ from pocketmagpie import (
     mattes,
     moves,
     pipeline,
+    recommend,
     transitions,
 )
 from pocketmagpie import songs as song_library
@@ -45,6 +46,7 @@ from pocketmagpie.comments import (
     finish_comment,
     reopen_comment,
 )
+from pocketmagpie.describe import Described
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import (
     NeedsApproval,
@@ -2487,6 +2489,119 @@ def tag_sound(
         _print_json({"name": name, "role": role})
         return
     say(f"{name} is now a {role}.")
+
+
+Tags = Annotated[
+    list[str] | None,
+    typer.Option("--tag", help="A short word or phrase. Added to the tags there."),
+]
+Description = Annotated[
+    str | None, typer.Option(help="One line, at most 300 characters.")
+]
+ClearTags = Annotated[bool, typer.Option(help="Start the tags over.")]
+Again = Annotated[bool, typer.Option(help="Listen again, even if it was heard.")]
+
+
+def _say_described(name: str, record: Described, as_json: bool) -> None:
+    facts = {"name": name} | record.model_dump(include={"tags", "description", "heard"})
+    if as_json:
+        _print_json(facts)
+        return
+    tags = ", ".join(record.tags) or "-"
+    say(f"{name}: tags {printable(tags)}; {printable(record.description or '-')}")
+
+
+def _say_heard(name: str, record: Described, as_json: bool) -> None:
+    heard = record.heard or []
+    if as_json:
+        _print_json({"name": name, "heard": record.heard})
+        return
+    say(f"{name} sounds like: {printable(', '.join(heard) or 'nothing sure')}")
+
+
+@songs_group.command("describe")
+def describe_a_song(
+    name: Annotated[str, typer.Argument(help="A song from pmag songs.")],
+    tag: Tags = None,
+    description: Description = None,
+    clear_tags: ClearTags = False,
+    as_json: Json = False,
+) -> None:
+    """Add tags and a one line description to a kept song, so that `pmag recommend` finds it. They never change its licence or credit."""
+    record = song_library.describe_song(
+        name, tag or [], description, clear_tags=clear_tags
+    )
+    _say_described(name, record, as_json)
+
+
+@songs_group.command("listen")
+def listen_to_a_song(
+    name: Annotated[str, typer.Argument(help="A song from pmag songs.")],
+    again: Again = False,
+    as_json: Json = False,
+) -> None:
+    """Save what the sound classifier hears in the first two minutes of a song. It needs a Mac. It is done once."""
+    _say_heard(name, song_library.listen_to_song(name, again=again), as_json)
+
+
+@sounds.command("describe")
+def describe_a_sound(
+    name: Annotated[str, typer.Argument(help="A sound from pmag sounds.")],
+    tag: Tags = None,
+    description: Description = None,
+    clear_tags: ClearTags = False,
+    as_json: Json = False,
+) -> None:
+    """Add tags and a one line description to a sound, so that `pmag recommend` finds it. They never change its licence or credit."""
+    record = library.describe_sound(name, tag or [], description, clear_tags=clear_tags)
+    _say_described(name, record, as_json)
+
+
+@sounds.command("listen")
+def listen_to_a_sound(
+    name: Annotated[str, typer.Argument(help="A sound from pmag sounds.")],
+    again: Again = False,
+    as_json: Json = False,
+) -> None:
+    """Save what the sound classifier hears in a sound. It needs a Mac. It is done once."""
+    _say_heard(name, library.listen_to_sound(name, again=again), as_json)
+
+
+@app.command("recommend")
+def recommend_command(
+    words: Annotated[
+        list[str], typer.Argument(help="Mood or subject words, such as: calm beach.")
+    ],
+    songs_only: Annotated[bool, typer.Option("--songs", help="Only songs.")] = False,
+    sounds_only: Annotated[bool, typer.Option("--sounds", help="Only sounds.")] = False,
+    cleared: Annotated[
+        bool, typer.Option("--cleared", help="Only what may be posted.")
+    ] = False,
+    count: Annotated[
+        int, typer.Option(min=1, help="Most items to show.")
+    ] = recommend.DEFAULT_COUNT,
+    as_json: Json = False,
+) -> None:
+    """Find kept songs and sounds that match some words, by their tags, role, description, what was heard and name. Each item says whether it may be posted: `posting` is cleared, reference only or unknown. A tag or role made only of short words, such as lo-fi, matches when the words name it whole. `not_heard` and `not_described` name what to `listen` to and `describe`."""
+    found = recommend.rank(
+        " ".join(words),
+        with_songs=songs_only or not sounds_only,
+        with_sounds=sounds_only or not songs_only,
+        cleared_only=cleared,
+        count=count,
+    )
+    if as_json:
+        _print_json(found)
+        return
+    for row in found["recommended"]:
+        say(
+            f"{row['kind']:<6} {row['name']:<20} score {row['score']:>2}  "
+            f"{row['posting']}  {printable(', '.join(row['tags']) or '-')}"
+        )
+    if not found["recommended"]:
+        say(
+            "Nothing matches. Fix: other words, or pmag songs describe <name> --tag <word>"
+        )
 
 
 @pictures.callback()

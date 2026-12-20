@@ -284,6 +284,17 @@ Hear one clip: its loudness in each second, and when it has laughter, cheering, 
 - `--min-confidence` (float range): How sure the classifier must be. Left out: the setting sound_min_confidence.
 - `--json` (bool): Print a short JSON result.
 
+### pmag recommend
+
+Find kept songs and sounds that match some words, by their tags, role, description, what was heard and name. Each item says whether it may be posted: `posting` is cleared, reference only or unknown. A tag or role made only of short words, such as lo-fi, matches when the words name it whole. `not_heard` and `not_described` name what to `listen` to and `describe`.
+
+- `<words>` (list[str], repeatable, required): Mood or subject words, such as: calm beach.
+- `--songs` (bool): Only songs.
+- `--sounds` (bool): Only sounds.
+- `--cleared` (bool): Only what may be posted.
+- `--count` (int range, default 10): Most items to show.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag comment
 
 Leave a comment at a moment, or on a part, of a draft. With --x and --y it is about that spot of the frame at --at, and --json and `pmag comments` give a still with the spot marked. A text that starts with `-` goes after `--`.
@@ -428,6 +439,24 @@ Say what a sound is for, so that it can be found by its role.
 - `<role>` (str, required): For example whoosh, hit, tick, riser.
 - `--json` (bool): Print a short JSON result.
 
+### pmag sounds describe
+
+Add tags and a one line description to a sound, so that `pmag recommend` finds it. They never change its licence or credit.
+
+- `<name>` (str, required): A sound from pmag sounds.
+- `--tag` (list[str]): A short word or phrase. Added to the tags there.
+- `--description` (str): One line, at most 300 characters.
+- `--clear-tags, --no-clear-tags` (bool): Start the tags over.
+- `--json` (bool): Print a short JSON result.
+
+### pmag sounds listen
+
+Save what the sound classifier hears in a sound. It needs a Mac. It is done once.
+
+- `<name>` (str, required): A sound from pmag sounds.
+- `--again, --no-again` (bool): Listen again, even if it was heard.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag songs
 
 Songs kept in ~/.pocketmagpie/songs, to use again with `pmag song --kept`.
@@ -459,6 +488,24 @@ Say where a kept song may be used, the credit it needs and whether it may be pos
 - `--licence` (str): Where it may be used: own, cc0, by, or the terms you have.
 - `--credit` (str): The line to put in the caption, if one is due.
 - `--cleared, --not-cleared` (bool): Whether it may be posted. Left out, nobody has said yet.
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs describe
+
+Add tags and a one line description to a kept song, so that `pmag recommend` finds it. They never change its licence or credit.
+
+- `<name>` (str, required): A song from pmag songs.
+- `--tag` (list[str]): A short word or phrase. Added to the tags there.
+- `--description` (str): One line, at most 300 characters.
+- `--clear-tags, --no-clear-tags` (bool): Start the tags over.
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs listen
+
+Save what the sound classifier hears in the first two minutes of a song. It needs a Mac. It is done once.
+
+- `<name>` (str, required): A song from pmag songs.
+- `--again, --no-again` (bool): Listen again, even if it was heard.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag pictures

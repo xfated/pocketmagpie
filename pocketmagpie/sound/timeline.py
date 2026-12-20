@@ -180,7 +180,7 @@ CLASSIFIERS: dict[str, Callable[[], SoundClassifier]] = {
 }
 
 
-def _chosen_classifier() -> SoundClassifier:
+def chosen_classifier() -> SoundClassifier:
     name = config().sound_classifier
     if name not in CLASSIFIERS:
         raise UserError(
@@ -340,7 +340,7 @@ def sound_timeline(
             f"There is no sound from {start:g} to {end:g} s. {clip} is {length:.2f} s "
             "long. Fix: change --start or --end."
         )
-    found, fresh = heard(folder, file, classifier or _chosen_classifier())
+    found, fresh = heard(folder, file, classifier or chosen_classifier())
     first = math.floor(start + 1e-6)
     return Timeline(
         clip=clip,
