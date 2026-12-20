@@ -2,6 +2,7 @@ import json
 import subprocess
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 from typer.testing import CliRunner
@@ -13,12 +14,16 @@ from pocketmagpie.reference import (
     Look,
     ReferenceShot,
     Transition,
+    find_onsets,
     find_transitions,
+    heard_sounds,
     measure,
     pace,
     rhythm,
+    shots_between,
     text_spans,
 )
+from pocketmagpie.song import RATE
 from pocketmagpie.state import ReferenceSettings, open_folder
 from pocketmagpie.tools import find_tool
 
@@ -79,6 +84,174 @@ def test_a_cut_between_still_pictures_is_found():
     for second in (COOL, WARM):
         stills = [texture(1, WARM)] * 20 + [texture(2, second)] * 20
         assert found(stills) == [("cut", 0.667, 0.667)]
+
+
+def tile_steps(switch_frames: list[int], total: int = 12) -> list[np.ndarray]:
+    before, after = texture(1, WARM), texture(2, COOL)
+    steps = []
+    for frame in range(total):
+        picture = before.copy()
+        for tile, switched_at in enumerate(switch_frames):
+            top, left = tile // 3 * 18, tile % 3 * 32
+            if switched_at <= frame:
+                picture[top : top + 18, left : left + 32] = after[
+                    top : top + 18, left : left + 32
+                ]
+        steps.append(picture)
+    return steps
+
+
+def test_tiles_that_switch_in_a_random_order_are_one_tile_change():
+    order = np.random.default_rng(3).permutation(9).tolist()
+    pictures = [
+        *[texture(1, WARM)] * 20,
+        *tile_steps(order, 12),
+        *[texture(2, COOL)] * 20,
+    ]
+    [(kind, start, end)] = found(pictures)
+    assert kind == "tiles"
+    assert start == pytest.approx((20 + min(order)) / FPS, abs=0.001)
+    assert end == pytest.approx((20 + max(order)) / FPS, abs=0.001)
+
+
+def test_a_wipe_across_the_picture_is_one_wipe():
+    before, after = texture(1, WARM), texture(2, COOL)
+    steps = []
+    for frame in range(10):
+        picture = before.copy()
+        edge = 96 * (frame + 1) // 10
+        picture[:, :edge] = after[:, :edge]
+        steps.append(picture)
+    [(kind, start, end)] = found([*[before] * 20, *steps, *[after] * 20])
+    assert kind == "wipe"
+    assert 20 / FPS <= start < end <= 30 / FPS
+
+
+def zoom_blur(picture: np.ndarray, strength: float) -> np.ndarray:
+    height, width = picture.shape[:2]
+    scaled = []
+    for step in np.linspace(1.0, 1 + strength, 5):
+        big = cv2.resize(picture, None, fx=step, fy=step)
+        top, left = (big.shape[0] - height) // 2, (big.shape[1] - width) // 2
+        scaled.append(big[top : top + height, left : left + width].astype(float))
+    return np.mean(scaled, axis=0).astype(np.uint8)
+
+
+def side_blur(picture: np.ndarray, strength: float) -> np.ndarray:
+    return cv2.blur(picture, (15, 1))
+
+
+@pytest.mark.parametrize(("blur", "kind"), [(zoom_blur, "zoom"), (side_blur, "whip")])
+def test_a_cut_hidden_in_heavy_blur_is_a_zoom_or_a_whip(blur, kind):
+    before, after = shot(1, WARM, 40, every=1000), shot(2, COOL, 40, every=1000)
+    blurred = [
+        blur(before[-1], 0.4),
+        blur(before[-1], 0.4),
+        blur(after[0], 0.4),
+        blur(after[0], 0.4),
+    ]
+    [(found_kind, start, end)] = found([*before, *blurred, *after])
+    assert found_kind == kind
+    assert start == pytest.approx(40 / FPS, abs=0.001)
+    assert end == pytest.approx(44 / FPS, abs=0.001)
+
+
+def cut_out_of(pictures: list[np.ndarray]):
+    return shots_between([], len(pictures) / FPS, np.stack(pictures), FPS)[0].cut_out
+
+
+def test_a_flat_colour_behind_an_irregular_subject_is_a_cut_out():
+    picture = np.full((54, 96, 3), (200, 30, 30), np.uint8)
+    mask = np.zeros((54, 96), np.uint8)
+    cv2.circle(mask, (30, 20), 12, 1, -1)
+    cv2.fillPoly(mask, [np.array([[36, 30], [75, 52], [20, 52]])], 1)
+    picture[mask == 1] = texture(7, (1, 1, 1))[mask == 1]
+    found_cut_out = cut_out_of([picture] * 5)
+    assert found_cut_out is not None
+    assert found_cut_out.colour == "#c81e1e"
+    assert 0.3 <= found_cut_out.flat <= 0.9
+    assert (found_cut_out.start, found_cut_out.end) == (
+        0,
+        pytest.approx(5 / FPS, abs=0.001),
+    )
+
+
+def test_boxes_on_black_and_plain_texture_are_no_cut_out():
+    grid = np.zeros((54, 96, 3), np.uint8)
+    for row in range(3):
+        for column in range(3):
+            top, left = 3 + row * 18, 4 + column * 32
+            grid[top : top + 12, left : left + 24] = texture(5, (1, 1, 1))[
+                top : top + 12, left : left + 24
+            ]
+    assert cut_out_of([grid] * 5) is None
+    assert cut_out_of(shot(1, WARM, 5)) is None
+
+
+def quiet() -> np.ndarray:
+    return np.zeros(8 * RATE, np.float32)
+
+
+def place(samples: np.ndarray, at: float, sound: np.ndarray) -> None:
+    first = round(at * RATE)
+    samples[first : first + len(sound)] += sound[: len(samples) - first]
+
+
+def band_noise(seconds: float, low: float, high: float, seed: int) -> np.ndarray:
+    spectrum = np.fft.rfft(
+        np.random.default_rng(seed).normal(size=round(seconds * RATE))
+    )
+    freqs = np.fft.rfftfreq(round(seconds * RATE), 1 / RATE)
+    spectrum[(freqs < low) | (freqs > high)] = 0
+    heard = np.fft.irfft(spectrum)
+    return (heard / np.abs(heard).max()).astype(np.float32)
+
+
+def thump(seconds: float, pitch: float) -> np.ndarray:
+    times = np.arange(round(seconds * RATE)) / RATE
+    return (np.sin(2 * np.pi * pitch * times) * np.exp(-times * 60)).astype(np.float32)
+
+
+@pytest.fixture
+def song():
+    samples = quiet()
+    for beat in np.arange(0.5, 8, 0.5):
+        place(samples, beat, thump(0.15, 55) * 0.8)
+    place(samples, 2.27, band_noise(0.03, 5000, 9000, 1) * 0.6)
+    place(samples, 3.27, band_noise(0.03, 5000, 9000, 2) * 0.6)
+    place(samples, 5.2, thump(0.2, 70))
+    swell = band_noise(0.25, 800, 3000, 3) * np.linspace(0, 0.8, round(0.25 * RATE))
+    place(samples, 6.8, swell.astype(np.float32))
+    return samples
+
+
+def test_onsets_are_found_with_their_band_and_how_long_they_swell(song):
+    onsets = {round(each.at, 1): each for each in find_onsets(song)}
+    assert [onsets[at].band for at in (2.3, 3.3, 5.2)] == ["high", "high", "low"]
+    assert onsets[6.8].band == "mid" and onsets[6.8].rise >= 0.12
+    assert all(onsets[at].rise < 0.12 for at in (2.3, 3.3, 5.2))
+
+
+def test_sounds_off_the_beat_that_line_up_with_a_change_get_a_role(song):
+    shots = [
+        a_shot(1, 0, 1.0, "cut"),
+        a_shot(2, 1.0, 3.3, "cut"),
+        a_shot(3, 3.3, 5.22, "cut"),
+        a_shot(4, 5.22, 7.05, "cut"),
+        a_shot(5, 7.05, 8, None),
+    ]
+    beats = [round(n * 0.5, 3) for n in range(1, 16)]
+    heard = heard_sounds(find_onsets(song), shots, beats, ReferenceSettings())
+    assert [(h.role, h.shot, h.change) for h in heard] == [
+        ("tick", 3, "cut"),
+        ("hit", 4, "cut"),
+        ("whoosh", 5, "cut"),
+    ]
+    assert heard[0].from_beat == pytest.approx(-0.23, abs=0.05)
+    assert [
+        h.shot
+        for h in heard_sounds(find_onsets(song), shots, None, ReferenceSettings())
+    ][:1] == [2]
 
 
 def a_shot(number: int, start: float, end: float, then: str | None) -> ReferenceShot:

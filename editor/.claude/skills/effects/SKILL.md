@@ -21,6 +21,8 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   thump, boom, whoomp, tick, click, pop, shutter, sparkle, ting, glitch) and read
   `pmag sounds list --json` for each one's `peak`. Put `"align": "peak"` on a whoosh, a
   riser or a whoomp so that its peak lands on the cut.
+- To copy a technique from a reference, read `pmag reference <name> --json`: it names the
+  tiles, wipes, zooms and whips, the cut-outs and the sounds that sell each change.
 - Big moments sit on downbeats, small ones on 8th and 16th notes (`pmag song`).
 - Keep a budget: a heavy transition (zoom, push, tiles) at most once every four bars, and
   one accent colour for flashes and lines.
