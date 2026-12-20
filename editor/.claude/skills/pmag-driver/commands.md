@@ -841,6 +841,8 @@ Fade in from a colour, or out to it.
 
 - `way` (required): {"description": "In or out.", "enum": ["in", "out"], "title": "Way", "type": "string"}
 - `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the fade moves over its time: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
+- `amount`: {"default": 1, "description": "How far it fades: 1 reaches the colour, 0.5 dims to half.", "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
@@ -848,6 +850,7 @@ Examples:
 
 - `{"way": "in"}`
 - `{"way": "out", "colour": "white"}`
+- `{"way": "out", "ease": "cubic-in", "amount": 0.5}`
 
 ### flat
 
@@ -1125,20 +1128,24 @@ Examples:
 The shot before fades out to a colour and the next fades in from it, with no overlap, so it has no align.
 
 - `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `hold`: {"default": 0, "description": "Seconds the picture stays all colour between the fade out and the fade in, as part of the length. A hold too long for the length is cut short to leave a frame of fade on each side. At the end of the reel the colour holds to the last frame.", "maximum": 10, "minimum": 0, "title": "Hold", "type": "number"}
 
 Examples:
 
 - `{}`
 - `{"colour": "white"}`
+- `{"colour": "white", "hold": 0.1}`
 
 ### mix
 
 Blends one shot into the next, over spare footage of both. Place it with align.
 
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the blend moves over its length: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
 
 Examples:
 
 - `{}`
+- `{"ease": "cubic-in-out"}`
 
 ### push
 
@@ -1148,11 +1155,13 @@ A whip: the shot before is pushed out and the next shot is pushed in, with motio
 - `blur`: {"default": 0.5, "description": "How far the motion smears, as a part of the move. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
 - `travel`: {"default": 1, "description": "How far each shot moves at the cut, as a part of the frame. 1 moves it right out.", "maximum": 1, "minimum": 0, "title": "Travel", "type": "number"}
 - `fill`: {"default": "black", "description": "What shows where a shot has moved away.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Fill", "type": "string"}
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"type": "null"}], "default": null, "description": "How the move runs over the whole length, the shot before leaving and the next arriving as one move: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. linear keeps one speed through the cut. Left out, it speeds up into the cut and slows down after it.", "title": "Ease"}
 
 Examples:
 
 - `{}`
 - `{"angle": 90, "blur": 1, "travel": 0.5, "fill": "#202020"}`
+- `{"angle": 180, "ease": "linear"}`
 
 ### reveal
 
@@ -1182,17 +1191,21 @@ Examples:
 
 ### zoom
 
-Zooms into a point with radial blur, and the next shot comes out of the same point. Place it with align.
+Zooms into a point with radial blur, and the next shot comes out of the same point, or the mirror with way out. Place it with align.
 
-- `x`: {"default": 0.5, "description": "The point zoomed into, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "The point zoomed into, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `depth`: {"default": 3, "description": "How many times larger the shots get at the cut.", "maximum": 8, "minimum": 1.1, "title": "Depth", "type": "number"}
+- `x`: {"default": 0.5, "description": "The point zoomed into or away from, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "The point zoomed into or away from, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `depth`: {"default": 3, "description": "How many times larger the shots get at the cut, or smaller with way out.", "maximum": 8, "minimum": 1.1, "title": "Depth", "type": "number"}
 - `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
+- `way`: {"default": "in", "description": "in zooms into the point and the next shot comes out of it. out is the mirror: the shot before pulls back, getting smaller around the point, and the next shot starts small there and grows to fill the frame.", "enum": ["in", "out"], "title": "Way", "type": "string"}
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"type": "null"}], "default": null, "description": "How the zoom runs over the whole length, into the cut and out of it as one move: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. linear keeps one speed through the cut. Left out, it speeds up into the cut and slows down after it.", "title": "Ease"}
+- `fill`: {"default": "black", "description": "What shows around a shot smaller than the frame, with way out.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Fill", "type": "string"}
 
 Examples:
 
 - `{}`
 - `{"x": 0.3, "y": 0.6, "depth": 6, "blur": 1}`
+- `{"way": "out", "depth": 2.5, "ease": [0.3, 0, 0.2, 1], "fill": "white"}`
 
 ## Mattes
 
