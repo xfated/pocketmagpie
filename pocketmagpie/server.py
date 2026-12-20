@@ -45,7 +45,11 @@ from pocketmagpie.pitches import choose_pitch, pitches, send_back, still_time
 from pocketmagpie.presets import FORMAT_NAME, presets
 from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
-from pocketmagpie.reference import list_references, references_folder
+from pocketmagpie.reference import (
+    is_reference_name,
+    list_references,
+    references_folder,
+)
 from pocketmagpie.render import Made, render, rendered
 from pocketmagpie.scan import File, library
 from pocketmagpie.sheets import grade_sheet
@@ -695,7 +699,8 @@ def _part(read: Callable[[], Any]) -> Any:
 def _project(request: Request) -> Response:
     folder = active_folder()
     listed = _part(lambda: list(_sheet_files(folder)))
-    names = listed if isinstance(listed, list) else []
+    sheets = listed if isinstance(listed, list) else None
+    names = sheets or []
     cut = _part(lambda: pipeline.current_cut(folder))
     inputs = cut[1] if isinstance(cut, tuple) else None
     return JSONResponse(
@@ -705,17 +710,19 @@ def _project(request: Request) -> Response:
             "clips": _part(lambda: _clip_facts(folder, names)),
             "references": _part(lambda: _reference_facts(folder, names)),
             "pitches": _part(lambda: _pitch_facts(folder)),
-            "videos": _part(
-                lambda: [
-                    video.model_dump(mode="json")
-                    for video in rendered(folder, inputs).values()
-                ]
-            ),
-            "sheets": [{"name": name, "group": _sheet_group(name)} for name in names]
-            if isinstance(listed, list)
-            else listed,
+            "videos": _part(lambda: _video_facts(folder, inputs)),
+            "sheets": listed
+            if sheets is None
+            else [{"name": name, "group": _sheet_group(name)} for name in sheets],
         }
     )
+
+
+def _video_facts(folder: Folder, inputs: str | None) -> list[dict[str, Any]]:
+    newest_first = sorted(
+        rendered(folder, inputs).values(), key=lambda video: video.at, reverse=True
+    )
+    return [video.model_dump(mode="json") for video in newest_first]
 
 
 def _if_listed(name: str, listed: list[str]) -> str | None:
@@ -731,7 +738,9 @@ def _song_facts(folder: Folder) -> dict[str, Any] | None:
     if not song_path(folder).is_file():
         return None
     source = load_source(folder)
+    stat = song_path(folder).stat()
     facts: dict[str, Any] = {
+        "version": f"{stat.st_mtime_ns:x}-{stat.st_size:x}",
         "kept": source and source.kept,
         "from_reference": source and source.from_reference,
         "tempo": None,
@@ -783,11 +792,13 @@ def _watched(folder: Folder) -> dict[str, list[dict[str, Any]]]:
     return results
 
 
+def _loaded[Saved: State](path: Path, model: type[Saved]) -> Saved:
+    return model.load(path) if path.exists() else model()
+
+
 def _clip_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
-    path = folder.state / "notes.json"
-    notes = Notes.load(path).notes if path.exists() else {}
-    path = folder.state / "moments.json"
-    moments = Moments.load(path).moments if path.exists() else []
+    notes = _loaded(folder.state / "notes.json", Notes).notes
+    moments = _loaded(folder.state / "moments.json", Moments).moments
     watched = _watched(folder)
     return [
         {
@@ -864,9 +875,10 @@ def _song(request: Request) -> Response:
 def _reference(request: Request) -> Response:
     folder = active_folder()
     name = request.path_params["name"]
-    if name not in {each["name"] for each in list_references(folder)}:
+    path = references_folder(folder) / f"{name}.mp4"
+    if not is_reference_name(name) or not path.is_file():
         raise HTTPException(404)
-    return _send(folder, references_folder(folder) / f"{name}.mp4")
+    return _send(folder, path)
 
 
 def _sheet(request: Request) -> Response:

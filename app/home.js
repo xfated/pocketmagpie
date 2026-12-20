@@ -21,6 +21,11 @@ const STATES = {
 const PROJECT_EVERY = 5;
 let ticks = 0;
 let seen = "";
+let projectLoaded = true;
+
+export function restart() {
+  ticks = 0;
+}
 
 export async function refresh({ folder, recent }) {
   draw($("recent"), [folder, recent], () => (folder ? [] : recentFolders(recent)));
@@ -40,8 +45,10 @@ export async function refresh({ folder, recent }) {
   draw($("reels"), project, () => [el("section", { className: "card" }, ...projectCard(project))]);
   const stamp = JSON.stringify(project);
   const due = ticks++ % PROJECT_EVERY === 0 || stamp !== seen;
-  seen = stamp;
-  return due ? refreshProject() : true;
+  if (!due) return projectLoaded;
+  projectLoaded = await refreshProject();
+  seen = projectLoaded ? stamp : "";
+  return projectLoaded;
 }
 
 function recentFolders(recent) {

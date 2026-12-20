@@ -72,7 +72,7 @@ const filterOf = (name) => ({ clips: clipFilter, sheets: sheetFilter })[name];
 // A redraw that removed the player would stop the song, so players keep to what is listed.
 const shape = (name, part) => {
   if (part?.error) return part.error;
-  if (name === "song") return Boolean(part);
+  if (name === "song") return part?.version ?? false;
   if (name === "references") return part.map(({ name }) => name);
   return part;
 };
@@ -88,13 +88,15 @@ function drawFacts({ song, references }) {
 const contents = () => el("nav", { id: "contents", className: "chips", ariaLabel: "Project contents" });
 const frame = (name) => el("section", { id: `section-${name}`, className: "card inventory" });
 
+const quiet = (text) => el("p", { className: "quiet" }, text);
+
 const total = (part) => (Array.isArray(part) ? part.length : null);
 
 function chips(found) {
   return SECTIONS.map(([name, title]) => {
     const number = total(found[name]);
     const go = () => $(`section-${name}`).scrollIntoView({ behavior: "smooth", block: "start" });
-    return chip(number === null ? title : `${title} ${number}`, false, go);
+    return el("button", { className: "chip", onclick: go }, number === null ? title : `${title} ${number}`);
   });
 }
 
@@ -105,11 +107,14 @@ function section(name, title, part) {
   const head = el("div", { className: "heading" }, el("h2", {}, title));
   if (part?.error) return [head, el("p", { className: "failed" }, part.error)];
   const empty = Array.isArray(part) ? part.length === 0 : !part;
-  if (empty) return [head, el("p", { className: "quiet" }, EMPTY[name])];
+  if (empty) return [head, quiet(EMPTY[name])];
   return [head, ...BODIES[name](part)];
 }
 
-const clock = (length) => `${Math.floor(length / 60)}:${String(Math.round(length % 60)).padStart(2, "0")}`;
+const clock = (length) => {
+  const whole = Math.round(length);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+};
 const when = (at) => `${day(at.slice(0, 10))}, ${time(at)}`;
 
 function facts(pairs) {
@@ -130,7 +135,7 @@ function player(tag, src, props = {}) {
   return players.get(src);
 }
 
-const songBody = () => [player("audio", "/song"), el("div", { id: "song-facts" })];
+const songBody = (song) => [player("audio", `/song?v=${song.version}`), el("div", { id: "song-facts" })];
 
 const songFacts = (song) =>
   facts([
@@ -139,7 +144,7 @@ const songFacts = (song) =>
     ["Tempo", song.tempo && `${song.tempo} beats a minute`],
     ["Length", song.length && clock(song.length)],
     ["Bars", song.bars && `${song.bars}`],
-  ]) ?? el("p", { className: "quiet" }, "Not analysed yet.");
+  ]) ?? quiet("Not analysed yet.");
 
 const hasNotes = (clip) => Boolean(clip.note) || clip.watched.length > 0;
 
@@ -153,7 +158,7 @@ function clipsBody(clips) {
     }),
     kept.length
       ? el("ul", { className: "tiles" }, ...kept.map((clip) => el("li", {}, clipTile(clip))))
-      : el("p", { className: "quiet" }, "No clips here."),
+      : quiet("No clips here."),
   ];
 }
 
@@ -200,7 +205,7 @@ const referenceFacts = (reference) =>
     "div",
     {},
     el("b", {}, reference.name),
-    el("p", { className: "quiet" }, `${seconds(reference.length)} · ${reference.width} × ${reference.height}`),
+    quiet(`${seconds(reference.length)} · ${reference.width} × ${reference.height}`),
     reference.sheet && el("button", { className: "link", onclick: () => openSheet(reference.sheet) }, "Look at its sheet"),
   );
 
@@ -245,6 +250,7 @@ function sheetsBody(sheets) {
   const present = Object.fromEntries(
     Object.entries(SHEET_GROUPS).filter(([group]) => sheets.some((sheet) => sheet.group === group)),
   );
+  if (!(sheetFilter in present)) sheetFilter = "all";
   const kept = sheets.filter((sheet) => sheetFilter === "all" || sheet.group === sheetFilter);
   return [
     filters({ all: "All", ...present }, sheetFilter, (name) => {
@@ -292,8 +298,6 @@ function closeInspect() {
   $("inspect").replaceChildren();
 }
 
-const quiet = (text) => el("p", { className: "quiet" }, text);
-
 function openClip(clip) {
   const picture = clip.proxy
     ? el("video", { controls: true, preload: "metadata", playsInline: true, src: `/video/${clip.id}` })
@@ -324,7 +328,7 @@ function watchedPart({ start, end, notes }) {
   return el(
     "div",
     { className: "part" },
-    el("p", { className: "quiet" }, `${seconds(start)} to ${seconds(end)}`),
+    quiet(`${seconds(start)} to ${seconds(end)}`),
     facts([
       ["Action", notes.action_arc],
       ["Camera", notes.camera],

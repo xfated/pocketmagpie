@@ -15,7 +15,7 @@ export function remember({ folder, recent }, reopen) {
 }
 
 async function another() {
-  $("folders").hidePopover();
+  $("folders").hidePopover?.();
   say("Choose a folder in the dialog.");
   if (await askAndWait("/api/folder/choose", {})) after();
 }

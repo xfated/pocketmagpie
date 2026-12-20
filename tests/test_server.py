@@ -1150,29 +1150,21 @@ def open_project(address, kept, chrome):
     return page, errors
 
 
-def test_the_project_page_has_a_section_for_each_part_in_chrome(address, kept, chrome):
+def test_the_project_page_shows_its_sections_and_sheets_in_chrome(
+    address, kept, chrome
+):
     page, errors = open_project(address, kept, chrome)
     expect(page.locator("#project h2")).to_have_text(
         ["Brief", "Song", "Clips", "References", "Pitches", "Videos", "Sheets"]
     )
     expect(page.locator("#section-clips .tile")).to_have_count(2)
-    assert errors == []
-
-
-def test_the_sheets_filter_by_group_in_chrome(address, kept, chrome):
-    page, errors = open_project(address, kept, chrome)
     tiles = page.locator("#section-sheets .tile")
     expect(tiles).to_have_count(len(SHEETS))
     page.locator("#section-sheets .chip", has_text="Storyboards").click()
     expect(tiles).to_have_text(["pitch-1"])
     page.locator("#section-sheets .chip", has_text="Contact").click()
     expect(tiles).to_have_text(["top"])
-    assert errors == []
-
-
-def test_a_sheet_opens_large_in_chrome(address, kept, chrome):
-    page, errors = open_project(address, kept, chrome)
-    page.locator("#section-sheets .tile", has_text="top").click()
+    tiles.first.click()
     expect(page.locator("#inspect img")).to_have_attribute("src", "/sheet/top.jpg")
     page.keyboard.press("Escape")
     expect(page.locator("#inspect")).to_be_hidden()

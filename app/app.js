@@ -56,12 +56,15 @@ function open() {
     else link.removeAttribute("aria-current");
   }
   say("");
+  home.restart();
   refresh();
 }
 
 window.addEventListener("hashchange", open);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && SCREENS[current()].live) refresh();
+  if (document.hidden || !SCREENS[current()].live) return;
+  home.restart();
+  refresh();
 });
 
 open();
