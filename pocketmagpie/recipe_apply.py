@@ -1,5 +1,6 @@
 import json
 import re
+from collections.abc import Callable
 from functools import partial
 from typing import Any, NamedTuple
 
@@ -24,12 +25,15 @@ from pocketmagpie.recipes import (
     Input,
     Recipe,
     all_cells,
+    apply_command,
+    assemble_command,
     bound_setting_values,
     cell_change,
     difference_lines,
     find_recipe,
     inset_change,
     preset_differences,
+    revisions,
 )
 from pocketmagpie.render import render
 from pocketmagpie.song import song_path
@@ -66,6 +70,7 @@ class Instruction(State):
     actor: str | None
     rule: str
     original: list[BoundPart]
+    taken_out: list[str] = Field(default_factory=list)
 
 
 class Placement(NamedTuple):
@@ -117,7 +122,7 @@ def _lay_effects(
         elif starts >= end:
             dropped.append(_dropped(what, use.from_, use.to, ends))
         elif stops >= old_end:
-            kept.append(use.model_copy(update={"to": new_length}))
+            kept.append(use.model_copy(update={"to": round(new_length, 6)}))
         elif stops > end:
             dropped.append(_dropped(what, use.from_, use.to, ends))
         else:
@@ -235,13 +240,8 @@ def _part_line(part: BoundPart) -> str:
     return f"Re-pick collage cell {part.number} ({where}): {was}."
 
 
-def _taken_out(rule: str) -> list[str]:
-    found = re.findall(r"(?:clip|inset|collage cell) \d+ is taken out", rule)
-    return [f"{each[0].upper()}{each[1:]}." for each in found]
-
-
 def instruction_line(each: Instruction) -> str:
-    said = [_part_line(part) for part in each.original] + _taken_out(each.rule)
+    said = [_part_line(part) for part in each.original] + each.taken_out
     return f"{each.number}. " + (" ".join(said) or f"Redo {each.command}: {each.rule}.")
 
 
@@ -276,6 +276,7 @@ def instructions_of(recipe: Recipe) -> list[Instruction]:
             "actor": step.actor,
             "rule": step.rule or "",
             "original": step.bound,
+            "taken_out": step.taken_out,
         }
         for step in recipe.steps
         if step.name == "edit" and not step.carries_over
@@ -309,8 +310,18 @@ def instructions_of(recipe: Recipe) -> list[Instruction]:
     ]
 
 
+def _unknown(names: list[tuple[str, Callable[[str], object]]]) -> list[str]:
+    unknown = set()
+    for name, check in names:
+        try:
+            check(name)
+        except UserError:
+            unknown.add(name)
+    return sorted(unknown)
+
+
 def _unknown_code(cut: Revision) -> list[str]:
-    named = (
+    return _unknown(
         [(use.effect, effects.find) for use in cut.effects]
         + [
             (use.move, moves.find)
@@ -319,23 +330,10 @@ def _unknown_code(cut: Revision) -> list[str]:
         ]
         + [(each.then.transition, transitions.find) for each in cut.clips]
     )
-    unknown = set()
-    for name, find in named:
-        try:
-            find(name)
-        except UserError:
-            unknown.add(name)
-    return sorted(unknown)
 
 
 def _unknown_sounds(cut: Revision) -> list[str]:
-    unknown = set()
-    for use in cut.sounds:
-        try:
-            sounds.check(use.sound)
-        except UserError:
-            unknown.add(use.sound)
-    return sorted(unknown)
+    return _unknown([(use.sound, sounds.check) for use in cut.sounds])
 
 
 def _song_input(recipe: Recipe) -> Input | None:
@@ -347,36 +345,54 @@ def _kept_song(recipe: Recipe) -> Kept | None:
     return find_kept_file(made.sha256, made.bytes) if made else None
 
 
-def check_recipe(folder: Folder, recipe: Recipe) -> Kept:
-    name = recipe.video.name
-    problems: list[str] = []
-    fixes: list[str] = []
+def _problems(
+    folder: Folder, recipe: Recipe, kept: Kept | None
+) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
     if recipe.version > RECIPE_VERSION:
-        problems.append(
-            f"it was made by a newer pmag (recipe version {recipe.version})"
+        found.append(
+            (
+                f"it was made by a newer pmag (recipe version {recipe.version})",
+                "update pmag",
+            )
         )
-        fixes.append("update pmag")
-    kept = _kept_song(recipe)
     if kept is None:
-        problems.append("its song is not in the song library")
-        fixes.append("ask the user to run pmag songs add <file> with that song")
-    code, heard = _unknown_code(recipe.cut()), _unknown_sounds(recipe.cut())
-    if code:
-        problems.append(f"this pmag does not know {', '.join(code)}")
-        fixes.append("update pmag")
-    if heard:
-        problems.append(f"the sounds {', '.join(heard)} are not in the sound library")
-        fixes.append("ask the user to pmag sounds add them")
+        found.append(
+            (
+                "its song is not in the song library",
+                "ask the user to run pmag songs add <file> with that song",
+            )
+        )
+    cut = recipe.cut()
+    if code := _unknown_code(cut):
+        found.append((f"this pmag does not know {', '.join(code)}", "update pmag"))
+    if heard := _unknown_sounds(cut):
+        found.append(
+            (
+                f"the sounds {', '.join(heard)} are not in the sound library",
+                "ask the user to pmag sounds add them",
+            )
+        )
     try:
-        check_formats(presets(folder), recipe.cut().settings.formats or [])
+        check_formats(presets(folder), cut.settings.formats or [])
     except UserError as error:
-        problems.append(str(error))
-        fixes.append("ask the user to add the format to the presets (pmag set-folder)")
-    if kept is not None and not problems:
+        found.append(
+            (
+                str(error),
+                "ask the user to add the format to the presets (pmag set-folder)",
+            )
+        )
+    return found
+
+
+def check_recipe(folder: Folder, recipe: Recipe) -> Kept:
+    kept = _kept_song(recipe)
+    found = _problems(folder, recipe, kept)
+    if kept is not None and not found:
         return kept
-    raise UserError(
-        f"{name} can't be applied: {'; '.join(problems)}. Fix: {'; '.join(dict.fromkeys(fixes))}"
-    )
+    problems = "; ".join(problem for problem, _ in found)
+    fixes = "; ".join(dict.fromkeys(fix for _, fix in found))
+    raise UserError(f"{recipe.video.name} can't be applied: {problems}. Fix: {fixes}")
 
 
 def _carried_settings(cut: Revision) -> dict[str, Any]:
@@ -389,13 +405,29 @@ def _applied_settings(folder: Folder, carried: dict[str, Any]) -> list[str]:
     return [name for name, value in carried.items() if now.get(name) != value]
 
 
+def _without_what_build_writes(settings: dict[str, Any]) -> dict[str, Any]:
+    song = {name: value for name, value in settings["song"].items() if name != "start"}
+    kept = {name: value for name, value in settings.items() if name != "length"}
+    return kept | {"song": song}
+
+
+def _settings_differ(folder: Folder, carried: dict[str, Any]) -> bool:
+    now = project_settings(folder).model_dump(mode="json", by_alias=True)
+    now = _without_what_build_writes(now)
+    return any(
+        now.get(name) != value
+        for name, value in _without_what_build_writes(carried).items()
+    )
+
+
 def _needs_song(folder: Folder, sha256: str) -> bool:
     path = song_path(folder)
     return not path.is_file() or "sha256:" + file_sha256(path) != sha256
 
 
-def _step_states(folder: Folder, needs_song: bool, dry_run: bool) -> dict[str, str]:
-    found = pipeline.status(folder)
+def _step_states(
+    found: pipeline.Status, needs_song: bool, dry_run: bool, unchanged: bool
+) -> dict[str, str]:
     every = found.steps | found.project
     waiting = WOULD_RUN if dry_run else RAN
     states = {
@@ -403,6 +435,8 @@ def _step_states(folder: Folder, needs_song: bool, dry_run: bool) -> dict[str, s
     }
     if needs_song:
         states["song"] = waiting
+    if not unchanged:
+        states["assemble"] = states["draft"] = waiting
     return states
 
 
@@ -439,15 +473,24 @@ def _laid_counts(placed: Placement, mix: Mix) -> Laid:
     )
 
 
+def _before_the_recipe(folder: Folder, name: str) -> Revision | None:
+    own = {apply_command(name), assemble_command(name)}
+    head = last_revision(folder)
+    chain = revisions(folder, head) if head else []
+    return next((each for each in reversed(chain) if each.command not in own), None)
+
+
 def _lay_on_new_cut(
-    folder: Folder, recipe: Recipe, command: str, before: Revision | None
+    folder: Folder, recipe: Recipe, unchanged: bool, before: Revision | None
 ) -> Placement:
     fps = presets(folder).defaults.fps
-    spans = edit.reel_spans(load_revision(folder), fps)
+    new = load_revision(folder)
+    spans = edit.reel_spans(new, fps)
     parts = edit.reel_time_parts(recipe.cut(), fps)
-    placed = lay(spans, parts, spans[-1][1], fps)
-    if not _is_applied(folder, command):
+    placed = lay(spans, parts, edit.reel_length(new), fps)
+    if not unchanged:
         text = json.dumps(_with_placement(edit.show(folder), placed, parts.mix))
+        command = apply_command(recipe.video.name)
         try:
             edit.build(folder, text, dry_run=False, command=command)
         except UserError as error:
@@ -470,37 +513,45 @@ def apply_recipe(folder: Folder, target: str, dry_run: bool) -> Applied:
     recipe = find_recipe(folder, target)
     kept = check_recipe(folder, recipe)
     cut = recipe.cut()
+    name = recipe.video.name
     song = _song_input(recipe)
     carried = _carried_settings(cut)
-    settings = {
-        "applied": _applied_settings(folder, carried),
-        "kept_from_folder": list(bound_setting_values(cut)),
-    }
     needs_song = _needs_song(folder, song.sha256 if song else "")
+    found = pipeline.status(folder)
+    applied = _is_applied(folder, apply_command(name)) and not _settings_differ(
+        folder, carried
+    )
     result = Applied(
-        recipe=recipe.video.name,
-        steps=_step_states(folder, needs_song, dry_run),
-        settings=settings,
+        recipe=name,
+        steps={},
+        settings={
+            "applied": _applied_settings(folder, carried),
+            "kept_from_folder": list(bound_setting_values(cut)),
+        },
         instructions=instructions_of(recipe),
         warnings=difference_lines(preset_differences(folder, recipe)),
     )
     if dry_run:
-        return result
+        unchanged = applied and found.steps["scan"].status == READY
+        steps = _step_states(found, needs_song, True, unchanged)
+        return result.model_copy(update={"steps": steps})
 
-    command = f"recipe apply {recipe.video.name}"
-    already = _is_applied(folder, command)
-    before = last_revision(folder)
-    pipeline.prepare(folder, partial(_place_song, needs_song=needs_song, kept=kept))
-    if not already:
-        assembling = f"assemble --recipe {recipe.video.name}"
+    before = _before_the_recipe(folder, name)
+    prepared = pipeline.prepare(
+        folder, partial(_place_song, needs_song=needs_song, kept=kept)
+    )
+    unchanged = applied and not (prepared.scanned.new or prepared.scanned.missing)
+    if not unchanged:
+        assembling = assemble_command(name)
         pipeline.set_settings(folder, carried, assembling)
         if assemble_step(folder).status(needs={}).status != READY:
             assemble(folder, assembling)
-    placed = _lay_on_new_cut(folder, recipe, command, before)
+    placed = _lay_on_new_cut(folder, recipe, unchanged, before)
     draft = render(folder, final=False)
     head = load_revision(folder)
     return result.model_copy(
         update={
+            "steps": _step_states(found, needs_song, False, unchanged),
             "alternative": head.alternative,
             "revision": head.revision,
             "laid": _laid_counts(placed, cut.mix),

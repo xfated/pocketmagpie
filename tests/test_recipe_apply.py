@@ -3,20 +3,20 @@ import json
 import shutil
 
 import pytest
-from helpers import CLICKS, cut, make_trip, pmag
+from helpers import CLICKS, cut, ffmpeg, make_trip, pmag
 from test_recipes import edit_steps, edited, kept
 from typer.testing import CliRunner
 
 from pocketmagpie import edit, recipe_apply
-from pocketmagpie.assemble import load_revision, revision_path
+from pocketmagpie.assemble import assemble_step, load_revision, revision_path
 from pocketmagpie.cli import app
 from pocketmagpie.effects import Use
 from pocketmagpie.recipes import BoundPart, Recipe, recipes_folder
-from pocketmagpie.scan import scan_step
+from pocketmagpie.scan import library, scan_step
 from pocketmagpie.songs import keep
 from pocketmagpie.sound import Placed
 from pocketmagpie.sound.levels import Mix
-from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.transitions import Then
 
 SMALL = {
@@ -145,11 +145,49 @@ def test_applying_a_recipe_leaves_the_originals_untouched(source, target):
     assert fingerprints(target.root.glob("*.m*")) == originals
 
 
-def test_applying_a_recipe_twice_makes_one_revision(source, target):
+def add_clip(folder):
+    ffmpeg(
+        "-f", "lavfi", "-i", "testsrc2=s=144x256:r=30:d=4", "-pix_fmt", "yuv420p",
+        folder.root / "c.mp4",
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("options", [[], ["--dry-run"]])
+def test_applying_a_recipe_twice_makes_no_new_revision(source, target, options):
     apply(source)
     revision = load_revision(target).revision
-    apply(source)
+    again = apply(source, *options)
     assert load_revision(target).revision == revision
+    assert set(again["steps"].values()) <= {"ready"}
+
+
+def test_applying_again_after_new_clips_assembles_the_new_footage_again(source, target):
+    apply(source)
+    add_clip(target)
+    assert apply(source, "--dry-run")["steps"]["assemble"] == "would run"
+    result = apply(source)
+    assert result["steps"]["assemble"] == "ran"
+    assert assemble_step(target).status(needs={}).status == "ready"
+    assert "c.mp4" in {file.path for file in library(target).files}
+
+
+def test_applying_to_a_folder_with_other_settings_reassembles(source, target):
+    apply(source)
+    pmag("set", "length=1.5")
+    assert apply(source, "--dry-run")["steps"]["assemble"] == "would run"
+    assert apply(source)["steps"]["assemble"] == "ran"
+
+
+def test_a_second_refused_apply_does_not_offer_the_recipes_own_cut_as_before(
+    source, target, monkeypatch
+):
+    def refuse(*args, **kwargs):
+        raise UserError("Nope. Fix: do something")
+
+    monkeypatch.setattr("pocketmagpie.edit.build", refuse)
+    for _ in range(2):
+        with pytest.raises(UserError, match="there was no cut before the recipe"):
+            recipe_apply.apply_recipe(target, str(recipe_path(source)), False)
 
 
 def effect(start, end):
@@ -265,11 +303,10 @@ def test_a_song_that_is_not_in_the_library_is_refused_before_anything_runs(
     assert not (other.state / "project/edits").exists()
 
 
-def test_a_dry_run_lists_steps_and_instructions_and_writes_nothing(source, target):
+def test_a_dry_run_lists_steps_and_writes_nothing(source, target):
     before = fingerprints(target.root.rglob("*"))
     result = apply(source, "--dry-run")
-    assert result["steps"]["proxies"] == "would run"
-    assert result["revision"] is None
+    assert result["steps"]["assemble"] == "would run"
     assert fingerprints(target.root.rglob("*")) == before
 
 
@@ -280,6 +317,7 @@ def test_a_clip_taken_out_is_still_told_when_other_clips_were_changed():
         command="edit remove",
         actor=None,
         rule="clip 2: s2 from 0.5 to 1 s, no reason given; clip 3 is taken out",
+        taken_out=["Clip 3 is taken out."],
         original=[
             BoundPart.model_validate(
                 {

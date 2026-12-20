@@ -35,6 +35,7 @@ from pocketmagpie.assemble import (
     move_head,
     note_edit,
     output_fps,
+    reel_starts,
     revision_numbers,
     revision_path,
     same_cut,
@@ -289,7 +290,7 @@ def show(folder: Folder) -> dict[str, Any]:
     fps = presets(folder).defaults.fps
     beats = Beats.of(load_song(folder), start, fps, cut.settings.song.steps_per_beat)
     spans = reel_spans(cut, fps)
-    total = spans[-1][1] if spans else 0.0
+    total = reel_length(cut)
     parts = []
     for clip, (began, until) in zip(cut.clips, spans, strict=True):
         if clip.file not in names:
@@ -320,7 +321,7 @@ def show(folder: Folder) -> dict[str, Any]:
         for part, clip in zip(parts, cut.clips, strict=True)
     ]
     added = [
-        printed_effect(use, min(use.to, total), beats)
+        printed_effect(use, min(use.to, round(total, 6)), beats)
         for use in cut.effects
         if _starts_before_the_end(use.from_, total, fps)
     ]
@@ -370,13 +371,15 @@ class ReelParts(NamedTuple):
     moves: dict[tuple[int, int], list[dict[str, Any]]]
 
 
+def reel_length(cut: Revision) -> Seconds:
+    return sum((clip.length for clip in cut.clips), 0.0)
+
+
 def reel_spans(cut: Revision, fps: float) -> list[tuple[float, float]]:
-    spans, total = [], 0.0
-    for clip in cut.clips:
-        began = round(round(total * fps) / fps, 6)
-        total += clip.length
-        spans.append((began, round(total, 6)))
-    return spans
+    return [
+        (round(round(start * fps) / fps, 6), round(start + clip.length, 6))
+        for clip, start in reel_starts(cut.clips)
+    ]
 
 
 def frames_of(spans: list[tuple[float, float]], fps: float) -> list[tuple[int, int]]:
@@ -388,7 +391,7 @@ def reel_time_parts(cut: Revision, fps: float) -> ReelParts:
     frames = frames_of(spans, fps)
     plain = transitions.Then()
     return ReelParts(
-        length=spans[-1][1] if spans else 0.0,
+        length=reel_length(cut),
         effects=cut.effects,
         sounds=cut.sounds,
         mix=cut.mix,

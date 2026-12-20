@@ -5,6 +5,7 @@ from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from pocketmagpie import assemble as assembler
+from pocketmagpie import edit as edit_module
 from pocketmagpie.analyse import Scores, Shot, Shots
 from pocketmagpie.assemble import (
     TOLERANCE,
@@ -17,6 +18,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, Tone
 from pocketmagpie.edit import Part, _wrong
+from pocketmagpie.effects import Use
 from pocketmagpie.effects.base import KeyedColour
 from pocketmagpie.framing import Crop, Subject, main_subject
 from pocketmagpie.insets import Inset, InsetBox
@@ -29,6 +31,7 @@ from pocketmagpie.state import FolderSettings, State, open_folder
 from pocketmagpie.steady import Steady
 
 BEAT = 0.5
+FADE = {"way": "out", "colour": "black", "ease": "linear", "amount": 1.0}
 
 
 @pytest.fixture
@@ -1283,3 +1286,13 @@ def test_an_error_names_each_part_of_its_place_but_not_the_colour_union():
         wrong = _wrong(error, ["effect 1"])
     assert wrong[0].startswith("effect 1: inner: inner: ")
     assert wrong[1].startswith("effect 1: colour: String should match")
+
+
+def test_show_leaves_out_an_effect_that_starts_at_a_half_frame_end(folder):
+    cut = now(folder)
+    cut.clips = cut.clips[:2]
+    cut.clips[0].in_, cut.clips[0].out = 1, 1.5
+    cut.clips[1].in_, cut.clips[1].out, cut.clips[1].speed = 0.5, 0.8875, 0.75
+    cut.effects = [Use(effect="fade", **{"from": 1.0}, to=1.2, settings=FADE)]
+    cut.save(assembler.revision_path(folder, cut))
+    assert "effects" not in edit_module.show(folder)

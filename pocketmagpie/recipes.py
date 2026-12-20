@@ -50,7 +50,8 @@ CLIPS_KEY = "clips"
 COMPARE_PIXELS = 64
 COMPARE_SAMPLE_RATE = 16000
 RECIPE_VERSION = 1
-CARRIED_COMMANDS = ("assemble", "recipe apply")
+APPLY_COMMAND = "recipe apply"
+CARRIED_COMMANDS = ("assemble", APPLY_COMMAND)
 BOUND_SETTINGS = ("hero_shots", "must_include", "exclude", "ratings")
 CLIP_FIELDS = {"file", "in_", "out", "speed", "freeze", "reverse", "crops", "shot"}
 INSET_FIELDS = {"file", "in_", "out"}
@@ -96,6 +97,14 @@ class BoundPart(State):
     reel_to: float | None = None
 
 
+def apply_command(name: str) -> str:
+    return f"{APPLY_COMMAND} {name}"
+
+
+def assemble_command(name: str) -> str:
+    return f"assemble --recipe {name}"
+
+
 class RecipeStep(State):
     number: int
     name: str
@@ -108,6 +117,7 @@ class RecipeStep(State):
         description="What ties this step to the footage it was made on.",
     )
     bound: list[BoundPart] = Field(default_factory=list)
+    taken_out: list[str] = Field(default_factory=list)
     details: dict[str, str] = Field(default_factory=dict)
 
 
@@ -274,6 +284,7 @@ def not_exact(cut: Revision, where: Environment) -> list[str]:
 class Changes(NamedTuple):
     rules: list[str]
     parts: list[BoundPart]
+    taken_out: list[str]
 
 
 def _bound(
@@ -346,7 +357,11 @@ def _part_changes(
         f"{noun} {number} is taken out"
         for number in range(len(shown) + 1, len(before) + 1)
     ]
-    return Changes([rule for rule, _ in changed] + gone, [part for _, part in changed])
+    return Changes(
+        [rule for rule, _ in changed] + gone,
+        [part for _, part in changed],
+        [f"{each[0].upper()}{each[1:]}." for each in gone],
+    )
 
 
 def _clip_change(starts: list[float]) -> Callable[[int, Clip], tuple[str, BoundPart]]:
@@ -393,9 +408,9 @@ def _was_reassembled_by_the_app(cut: Revision, parent: Revision | None) -> bool:
 
 def _changes(cut: Revision, parent: Revision | None) -> Changes:
     if cut.command.startswith(CARRIED_COMMANDS):
-        return Changes([], [])
+        return Changes([], [], [])
     if parent and _was_reassembled_by_the_app(cut, parent):
-        return Changes(_bound_setting_changes(cut, parent), [])
+        return Changes(_bound_setting_changes(cut, parent), [], [])
     clips_before = parent.clips if parent else []
     insets_before = parent.insets if parent else []
     found = [
@@ -414,10 +429,11 @@ def _changes(cut: Revision, parent: Revision | None) -> Changes:
     return Changes(
         [rule for each in found for rule in each.rules],
         [part for each in found for part in each.parts],
+        [text for each in found for text in each.taken_out],
     )
 
 
-def _revisions(folder: Folder, cut: Revision) -> list[Revision]:
+def revisions(folder: Folder, cut: Revision) -> list[Revision]:
     found = [cut]
     while found[-1].parent is not None:
         head = Head(alternative=cut.alternative, revision=found[-1].parent)
@@ -441,7 +457,7 @@ def _edit_steps(folder: Folder, cut: Revision, first: int) -> list[RecipeStep]:
     edits = Edit.load_lines(project_folder(folder) / HISTORY)
     found: list[RecipeStep] = []
     before = None
-    for each in _revisions(folder, cut):
+    for each in revisions(folder, cut):
         changes = _changes(each, before)
         found.append(
             RecipeStep(
@@ -453,6 +469,7 @@ def _edit_steps(folder: Folder, cut: Revision, first: int) -> list[RecipeStep]:
                 carries_over=not changes.rules,
                 rule="; ".join(changes.rules) or None,
                 bound=changes.parts,
+                taken_out=changes.taken_out,
                 details={"revision": f"{each.alternative}{each.revision}"},
             )
         )
