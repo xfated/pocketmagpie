@@ -31,6 +31,15 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   a clear subject for clones, same framing for match cuts and day/night swaps, places
   with many shots for bursts and grids, the song's gaps for drop-outs. Say in the pitch
   which fact a motif rests on.
+- Read a still's `cut_out` (on a Mac) as facts to judge by. A `matte_share` of about 0.95
+  or more opens clones, vanish/appear and text behind the subject. A `free` side with
+  low `detail` (sky or a wall) takes a title behind the subject. `of: things` with a
+  large `cover` is one clear close object: a cut-out on a colour, a glint, a sticker.
+  `busy_scenery: true` means no frame has a clear subject: propose no cut-out effect
+  there. Run `pmag cutouts` with the same `clip`, `start` and `end` as `cut_out` to get
+  the matte; it is cached, so it costs nothing twice. A `crossings` entry is a
+  foreground object that enters across one edge and leaves across the opposite one;
+  its `widest` moment is where an object wipe into the next shot goes.
 - Big moments sit on downbeats, small ones on 8th and 16th notes. `pmag hits --json` lists
   the song's hits in reel seconds with their names (`12.25b`) when they land on a step of a
   beat, and `busy` in `pmag fits --json` where they come fast.
