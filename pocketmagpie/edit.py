@@ -322,7 +322,7 @@ def show(folder: Folder) -> dict[str, Any]:
     added = [
         printed_effect(use, min(use.to, round(total, 6)), beats)
         for use in cut.effects
-        if round(use.from_ * fps) < round(total * fps)  # Not shown, as when rendered.
+        if _starts_before_the_end(use.from_, total, fps)
     ]
     laid = [
         _printed_inset(inset, names, total, fps, beats)
@@ -341,6 +341,10 @@ def show(folder: Folder) -> dict[str, Any]:
         mix=printed_mix(cut.mix, beats) or None,
     )
     return plan.model_dump(exclude_none=True)
+
+
+def _starts_before_the_end(start: float, total: float, fps: float) -> bool:
+    return round(start * fps) < round(total * fps)
 
 
 def printed_effect(use: effects.Use, to: float, beats: Beats | None) -> dict[str, Any]:
