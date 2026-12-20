@@ -309,7 +309,7 @@ def _gaps(wave: Waveform, settings: FitsSettings) -> list[tuple[Seconds, Seconds
     shortest = round(settings.gap_seconds * rate)
     return [
         (round(start / rate, 3), round(end / rate, 3))
-        for start, end in zip(edges[::2], edges[1::2], strict=True)
+        for start, end in zip(edges[::2], edges[1::2])
         if end - start >= shortest and start >= rate and end <= len(peaks) - rate
     ]
 
