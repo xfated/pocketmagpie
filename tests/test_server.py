@@ -14,7 +14,7 @@ from helpers import make_trip
 from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
-from pocketmagpie import edit, server, tools
+from pocketmagpie import chat, edit, server, tools
 from pocketmagpie.analyse import Shots, analyse
 from pocketmagpie.assemble import (
     HISTORY,
@@ -46,6 +46,7 @@ from pocketmagpie.state import (
     active_folder,
     activities,
     open_folder,
+    recorded,
 )
 from pocketmagpie.tools import ToolError
 
@@ -365,6 +366,28 @@ def test_the_app_is_only_sent_requests_to_render_a_final_video(address, trip):
     assert status(address)["approvals"] == []
 
 
+def test_status_says_claude_is_working_with_its_last_command_of_this_chat(
+    address, trip, monkeypatch
+):
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    with recorded("brief"):
+        pass
+    assert status(address)["claude"] is None
+    with chat.chat_lock():
+        assert status(address)["claude"] == {"last": None}
+        with recorded("notes"):
+            pass
+        monkeypatch.setenv("PMAG_ACTOR", "you-terminal")
+        with recorded("status"):
+            pass
+        last = status(address)["claude"]["last"]
+        unknown_start = chat.RunningChat(pid=0, pane=None)
+        monkeypatch.setattr(chat, "running_chat", lambda: unknown_start)
+        assert status(address)["claude"] == {"last": None}
+    assert last["command"] == "notes"
+    assert datetime.fromisoformat(last["at"]) == activities(trip)[-2].at
+
+
 def test_a_request_shows_the_cut_that_it_is_for(address, trip):
     add_cut(trip, 1)
     request(trip)
@@ -633,6 +656,26 @@ def test_claude_is_answered_in_chrome(address, trip, chrome, monkeypatch):
     expect(commands).to_contain_text(
         ["--final", "proxies", "--decline", "--decline", "pmag approve"]
     )
+    assert errors == []
+
+
+def test_home_says_claude_is_working_and_where_the_next_step_is_in_chrome(
+    address, folder, chrome, monkeypatch
+):
+    page, errors = chrome
+    page.goto(f"http://{address}")
+    expect(page.locator("#next")).to_contain_text("Next, in a terminal: pmag scan")
+    expect(page.locator("#claude")).to_be_empty()
+    with chat.chat_lock():
+        expect(page.locator("#claude")).to_contain_text("Claude is working.")
+        expect(page.locator("#claude")).to_contain_text("hasn't run a command yet")
+        monkeypatch.setenv("PMAG_ACTOR", "claude")
+        with recorded("notes"):
+            pass
+        expect(page.locator("#claude")).to_contain_text("Last: pmag notes at ")
+        expect(page.locator("#next")).to_contain_text("Next, in the chat: pmag scan")
+    expect(page.locator("#claude")).to_be_empty()
+    expect(page.locator("#next")).to_contain_text("Next, in a terminal: pmag scan")
     assert errors == []
 
 
