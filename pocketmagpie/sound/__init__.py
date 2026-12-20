@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import Field
 
 from pocketmagpie.library import name_rule
+from pocketmagpie.sound.facts import MEASURED_SECONDS
 from pocketmagpie.state import Seconds, State
 
 Decibels = float
@@ -23,4 +24,8 @@ class Placed(State):
     fade_in: Seconds = Field(default=0, ge=0, le=LONGEST_SECONDS)
     fade_out: Seconds = Field(default=0, ge=0, le=LONGEST_SECONDS)
     length: Seconds | None = Field(default=None, gt=0, le=LONGEST_SECONDS)
-    align: Align = "start"
+    align: Align = Field(
+        default="start",
+        description="start: the sound begins at `at`. peak: its loudest moment in "
+        f"its first {MEASURED_SECONDS} s is at `at`.",
+    )

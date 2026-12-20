@@ -132,10 +132,12 @@ def test_text_is_kept_while_it_shows_and_a_location_is_hidden():
     ]
 
 
-def test_read_text_is_one_short_line_of_visible_characters():
-    [span] = text_spans([["SAY\u202e this\nnow" + "x" * 2000]], 0.5)
-    assert span.text.startswith("SAY this now")
-    assert len(span.text) == reference.READ_TEXT_LENGTH
+def test_read_text_is_cleaned_and_capped():
+    spans = text_spans([["SAY\u202e this\nnow", "x" * 2000]], 0.5)
+    assert [span.text for span in spans] == [
+        "SAY this now",
+        "x" * reference.READ_TEXT_CHARACTERS,
+    ]
 
 
 @pytest.fixture

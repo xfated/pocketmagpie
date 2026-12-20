@@ -213,6 +213,7 @@ def test_files_the_kit_did_not_install_under_claude_are_removed(kit, tmp_path):
         ".claude/settings.local.json",
         "CLAUDE.local.md",
         "sheets/CLAUDE.md",
+        "sheets/claude.md",
         ".mcp.json",
     ):
         (installed / stray).parent.mkdir(parents=True, exist_ok=True)
@@ -224,7 +225,12 @@ def test_files_the_kit_did_not_install_under_claude_are_removed(kit, tmp_path):
         for path in (installed / ".claude").rglob("*")
         if path.is_file()
     ) == [".claude/settings.json"]
-    for gone in ("CLAUDE.local.md", "sheets/CLAUDE.md", ".mcp.json"):
+    for gone in (
+        "CLAUDE.local.md",
+        "sheets/CLAUDE.md",
+        "sheets/claude.md",
+        ".mcp.json",
+    ):
         assert not (installed / gone).exists()
     assert (installed / "notes.txt").read_text() == "mine"
     assert json.loads(run_chat("--json").stdout)["updated"] is False

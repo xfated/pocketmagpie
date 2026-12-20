@@ -11,7 +11,7 @@ from pocketmagpie.sound import Placed, mix
 from pocketmagpie.sound.facts import MEASURED_SECONDS, RATE, decode, measure
 from pocketmagpie.sound.library import read_sound, sounds
 from pocketmagpie.sound.make import KINDS, wav_bytes
-from pocketmagpie.sound.make import RATE as make_rate
+from pocketmagpie.sound.make import RATE as MADE_RATE
 from pocketmagpie.tools import run_tool
 
 STEP = 0.01
@@ -77,19 +77,28 @@ def test_a_role_can_be_set_by_hand(home):
     )
 
 
-def test_a_sound_replaces_a_link_and_never_writes_through_it(home, tmp_path):
+@pytest.fixture
+def linked(home, tmp_path):
     victim = tmp_path / "victim.json"
     victim.write_text('{"role": "mine"}')
-    folder = home / ".pocketmagpie/sounds"
-    folder.mkdir(parents=True)
-    (folder / "z.json").symlink_to(victim)
+    (home / ".pocketmagpie/sounds").mkdir(parents=True)
+    return victim
+
+
+def test_a_made_sound_replaces_a_link_and_never_writes_through_it(home, linked):
+    (home / ".pocketmagpie/sounds/z.json").symlink_to(linked)
     make("tick", "z")
+    assert linked.read_text() == '{"role": "mine"}'
+
+
+def test_a_role_replaces_a_link_and_never_reads_or_writes_through_it(home, linked):
     make("hit", "h")
-    (folder / "h.json").unlink()
-    (folder / "h.json").symlink_to(victim)
+    sidecar = home / ".pocketmagpie/sounds/h.json"
+    sidecar.unlink()
+    sidecar.symlink_to(linked)
     pmag("sounds", "tag", "h", "impact")
-    assert victim.read_text() == '{"role": "mine"}'
-    assert json.loads((folder / "h.json").read_text()) == {"role": "impact"}
+    assert linked.read_text() == '{"role": "mine"}'
+    assert json.loads(sidecar.read_text()) == {"role": "impact"}
 
 
 def test_a_broken_role_file_is_replaced_by_the_new_role(home):
@@ -156,5 +165,5 @@ def test_a_sound_that_is_too_short_to_make_is_refused(home):
 
 def test_only_the_start_of_a_long_sound_is_measured(tmp_path):
     long = tmp_path / "long.wav"
-    long.write_bytes(wav_bytes(np.full((MEASURED_SECONDS + 10) * make_rate, 0.5)))
+    long.write_bytes(wav_bytes(np.full((MEASURED_SECONDS + 10) * MADE_RATE, 0.5)))
     assert len(decode(long)) == MEASURED_SECONDS * RATE

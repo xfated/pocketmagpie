@@ -56,8 +56,9 @@ def _role_file(path: Path) -> Path:
     return path.with_suffix(".json")
 
 
-def _record(path: Path) -> dict[str, Any]:
+def _sidecar(path: Path) -> dict[str, Any]:
     record = _role_file(path)
+    # A linked sidecar is never read, so tag can't copy another file's content into it.
     if record.is_symlink():
         return {}
     try:
@@ -67,12 +68,12 @@ def _record(path: Path) -> dict[str, Any]:
     return found if isinstance(found, dict) else {}
 
 
-def _keep_record(path: Path, record: dict[str, Any]) -> None:
+def _keep_sidecar(path: Path, record: dict[str, Any]) -> None:
     replace_file(_role_file(path), json.dumps(record).encode())
 
 
 def role_of(path: Path) -> str | None:
-    role = _record(path).get("role")
+    role = _sidecar(path).get("role")
     return role if isinstance(role, str) else None
 
 
@@ -80,7 +81,7 @@ def tag(name: str, role: str) -> None:
     if not re.fullmatch(ROLE_NAME, role):
         raise UserError(f"The role {role!r} is not allowed. Fix: letters and _")
     path = sounds.check(name)
-    _keep_record(path, _record(path) | {"role": role})
+    _keep_sidecar(path, _sidecar(path) | {"role": role})
 
 
 def make_sound(kind: str, name: str, settings: Settings) -> Path:
@@ -97,7 +98,7 @@ def make_sound(kind: str, name: str, settings: Settings) -> Path:
                 f"The name {name} is already used. Fix: choose another --name"
             )
         replace_file(target, wav_bytes(samples))
-        _keep_record(target, {"role": kind, "made": True})
+        _keep_sidecar(target, {"role": kind, "made": True})
     return target
 
 

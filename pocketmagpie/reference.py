@@ -41,14 +41,14 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import run_tool
 
-READING_VERSION = 1
+READING_VERSION = 2
 NAME_RULE = r"[a-z0-9_]{1,40}"
 LONGEST_SECONDS = 10 * 60
 TIMEOUT_BASE_SECONDS = 60
 TIMEOUT_SECONDS_PER_SECOND = 10
 LOOK_SAMPLES = 5
 HIDDEN_PLACE = "[hidden: it looks like a location]"
-READ_TEXT_LENGTH = 300
+READ_TEXT_CHARACTERS = 300
 COMMAND_NAMES = {"add", "list"}
 # Chosen on a test reel of seven stock clips joined by known cuts, mixes, dips and
 # flashes, with pans and pushes inside the shots, and on those clips alone (spec 8.14).
@@ -692,7 +692,7 @@ class Parts:
                 said = transcriber.transcribe(
                     self.path, 0, length, language, Path(scratch)
                 )
-            return Speech(segments=[_shown_line(line) for line in said])
+            return Speech(segments=[_cleaned_line(line) for line in said])
 
         kept = self._kept(f"speech-{source}", Speech, heard)
         return kept.segments if kept else None
@@ -730,18 +730,20 @@ def text_spans(seen: list[list[str]], every: Seconds) -> list[OnScreenText]:
             if text not in texts:
                 spans.append(open_.pop(text).model_copy(update={"end": at}))
         for text in texts:
-            open_.setdefault(text, OnScreenText(start=at, end=at, text=_shown(text)))
+            open_.setdefault(
+                text, OnScreenText(start=at, end=at, text=_cleaned_text(text))
+            )
     return sorted(spans, key=lambda span: (span.start, span.text))
 
 
-def _shown(text: str) -> str:
+def _cleaned_text(text: str) -> str:
     visible = " ".join("".join(" " if invisible(c) else c for c in text).split())
-    kept = visible[:READ_TEXT_LENGTH]
-    return HIDDEN_PLACE if place_rule(kept) else kept
+    visible = visible[:READ_TEXT_CHARACTERS]
+    return HIDDEN_PLACE if place_rule(visible) else visible
 
 
-def _shown_line(line: Segment) -> Segment:
-    return line.model_copy(update={"text": _shown(line.text)})
+def _cleaned_line(line: Segment) -> Segment:
+    return line.model_copy(update={"text": _cleaned_text(line.text)})
 
 
 def recognise_text(picture: Pictures) -> list[str]:

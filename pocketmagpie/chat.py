@@ -56,7 +56,7 @@ def _strays(target: Path, wanted: set[Path]) -> set[Path]:
     # Claude Code loads skills, agents, settings, MCP servers and instructions from these
     # in the next session (a CLAUDE*.md at any depth), so only kit files stay.
     loaded = [
-        *target.rglob("CLAUDE*.md"),
+        *target.rglob("CLAUDE*.md", case_sensitive=False),
         *(target / ".claude").rglob("*"),
         target / ".mcp.json",
     ]
