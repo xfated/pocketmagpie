@@ -26,6 +26,8 @@ class Form(NamedTuple):
     corner: float
     fill: bool
     soft_edge: float
+    sweep_from_degrees: float
+    clockwise: bool
 
 
 class Pose(NamedTuple):
@@ -109,8 +111,10 @@ def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
         distance = np.abs(distance + pose.line / 2) - pose.line / 2
     shown = np.clip(0.5 - distance / form.soft_edge, 0, 1) * pose.opacity
     if pose.sweep < 1:
-        clockwise_from_top = np.mod(np.arctan2(u, -v), 2 * math.pi)
-        shown *= clockwise_from_top < pose.sweep * 2 * math.pi
+        way = 1 if form.clockwise else -1
+        start = math.radians(form.sweep_from_degrees)
+        swept = np.mod(way * (np.arctan2(u, -v) - start), 2 * math.pi)
+        shown *= swept < pose.sweep * 2 * math.pi
     drawn[rows, columns] = np.rint(shown * 255).astype(np.uint8)
     return drawn
 

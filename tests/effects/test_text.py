@@ -182,3 +182,47 @@ def test_a_curve_puts_the_outer_letters_lower_than_the_middle_one(chrome, drawn)
     valley = opened(chrome, drawn, words="ABCDE", curve=-120)
     first, _, middle, _, last = letter_tops(valley)
     assert first < middle - 10 and last < middle - 10
+
+
+def first_frames(page, frames, shown):
+    found = {}
+    for frame in frames:
+        seek(page, frame / 30)
+        for n, opacity in enumerate(opacities(page)):
+            if (opacity > 0) == shown:
+                found.setdefault(n, frame)
+    return sorted(found, key=found.get)
+
+
+def arrivals_and_leavings(page):
+    arrived = first_frames(page, range(60), shown=True)
+    left = first_frames(page, range(30, 60), shown=False)
+    return arrived, left
+
+
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [
+        ("forward", [0, 1, 2, 3]),
+        ("backward", [3, 2, 1, 0]),
+        ("middle", [1, 2, 0, 3]),
+        ("edges", [0, 3, 1, 2]),
+    ],
+)
+def test_pieces_arrive_and_leave_in_their_order(chrome, drawn, order, expected):
+    page = opened(
+        chrome, drawn, words="a b c d", piece="word", gap=0.1, out_time=0.1, order=order
+    )
+    assert arrivals_and_leavings(page) == (expected, expected)
+    page.close()
+
+
+def test_a_random_order_is_the_same_for_a_seed(chrome, drawn):
+    settings = {"words": "a b c d e f", "piece": "word", "gap": 0.1, "order": "random"}
+    orders = []
+    for seed in (3, 3, 4):
+        page = opened(chrome, drawn, **settings, seed=seed)
+        orders.append(first_frames(page, range(30), shown=True))
+        page.close()
+    assert orders[0] == orders[1] == [2, 3, 5, 1, 0, 4]
+    assert orders[2] != orders[0]
