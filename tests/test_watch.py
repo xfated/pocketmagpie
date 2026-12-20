@@ -977,10 +977,8 @@ def test_a_clip_with_more_than_a_hundred_shots_is_watched_in_merged_parts(
     summary = {
         each["clip"]: each for each in watch.saved_summary(folder).model_dump()["clips"]
     }
-    assert (summary["c001"]["parts"], "unwatched" in summary["c001"]) == (
-        len(own),
-        False,
-    )
+    assert summary["c001"]["parts"] == len(own)
+    assert "unwatched" not in summary["c001"]
 
 
 def test_a_clip_whose_shot_parts_are_too_many_is_watched_as_whole_pieces(

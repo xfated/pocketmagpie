@@ -3573,7 +3573,7 @@ def _check_watch_options(
     progress: bool,
     wait: float,
     results: bool,
-) -> None:
+) -> bool:
     picks = top is not None or draft or ranged
     others = clip is not None or picks
     if clip is not None and (draft or top is not None):
@@ -3590,6 +3590,7 @@ def _check_watch_options(
         raise typer.BadParameter("--wait needs --progress")
     if clip is None and not draft and ranged:
         raise typer.BadParameter("--start and --end need a clip or --draft")
+    return all_ and not (others or background or results or progress or wait)
 
 
 def _show_progress(folder: Folder, wait: float, as_json: bool) -> None:
@@ -3759,7 +3760,7 @@ def watch_(
     in seconds of the reel.
     """
     ranged = bool(start) or end is not None
-    _check_watch_options(
+    all_alone = _check_watch_options(
         clip,
         top=top,
         draft=draft,
@@ -3770,19 +3771,7 @@ def watch_(
         wait=wait,
         results=results,
     )
-    nothing_else = not any(
-        (
-            clip is not None,
-            top is not None,
-            draft,
-            ranged,
-            background,
-            results,
-            progress,
-            wait,
-        )
-    )
-    folder = _queue_folder(folder_path, all_ and nothing_else)
+    folder = _queue_folder(folder_path, all_alone)
     if results:
         if clip is None:
             _show_summary(folder, as_json)

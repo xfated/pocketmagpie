@@ -768,15 +768,14 @@ def _cut(text: str | None, characters: int) -> str | None:
 def _clip_summary(
     clip: str, kept: KeptResults, reason: str | None, characters: int, with_notes: bool
 ) -> ClipSummary:
-    clip_failed = reason is not None
-    missing = {"failed" if clip_failed else "unwatched": kept.missing}
     notes = [_part_note(each, characters) for each in kept.parts]
     return ClipSummary(
         clip=clip,
         parts=len(kept.parts) + kept.missing,
         notes=notes if with_notes else [],
         reason=_cut(reason, characters),
-        **missing,
+        failed=kept.missing if reason is not None else 0,
+        unwatched=0 if reason is not None else kept.missing,
     )
 
 

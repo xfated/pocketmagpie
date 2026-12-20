@@ -24,7 +24,7 @@ those moments, not for everything.
       run `pmag watch --all --background --json` again. It goes on where it stopped.
       `failed` in the `--progress` answer names each clip it couldn't read, with the reason.
    3. Read `pmag watch --results --json`. It gives, for each clip, how many parts it has, how
-      many failed and one short line per part. It leaves out a count that is zero. When there
+      many failed and one short line per part. It leaves out a failed or unwatched count of zero. When there
       are many clips it shortens the lines and adds a `hint`. Then
       `pmag watch --results <clip> --json` for the clips you need in full: `action_arc`,
       `camera`, `mood`, `reveal_at`, `best_in`, `best_out` and `awkward`, in seconds of the
