@@ -204,6 +204,6 @@ def test_fix_comments_turns_comments_into_edits_the_cli_has():
     }
     named = set(re.findall(r"pmag edit (\w+)", skill + example))
     assert named - edit_commands == set()
-    assert "refused until the current revision differs" in skill
-    assert "say in one line what changed" in skill
+    assert "refused until a new revision has been made" in skill
+    assert "Say in one line what changed" in skill
     assert example.index("pmag edit trim") < example.index("pmag comments --done")

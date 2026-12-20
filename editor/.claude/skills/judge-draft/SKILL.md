@@ -9,12 +9,15 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 ## Look
 
-1. Run `pmag review-pack --json`: the draft, its warnings (a transition that fell back to a
-   cut is named there), the shots, effects (text too), insets, mix and sounds with their
-   times, `cuts` (each cut's time on the frame it lands on, the beat it falls on, and
-   `off_by`: the nearest beat minus the cut, in seconds, so negative means the beat came
-   earlier), the open comments, and two sheets to read: every shot once, and the moments
-   that matter (the opening, each transition, each effect and inset, the ending).
+1. Run `pmag review-pack --json`. It gives:
+   - the draft and its warnings (a transition that fell back to a cut is named there);
+   - the edit: shots, effects (text too), insets, mix and sounds with their times;
+   - `cuts`: each cut's time on the frame it lands on, the beat or half beat it falls on,
+     and `off_by`: the nearest beat or half beat minus the cut, in seconds, so negative
+     means it came earlier;
+   - the open comments;
+   - two sheets to read: every shot once, and the moments that matter (the opening, each
+     transition, each effect and inset, the ending).
 2. `pmag watch --draft --json` lists the stretches of the draft that are black or frozen for
    half a second or more, with `at` and `until` in seconds of the reel. It costs no tokens.
    A freeze or a fade to black that the edit asks for is listed too, and so can be a photo or a

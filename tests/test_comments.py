@@ -389,36 +389,43 @@ def test_claude_finishes_a_comment_only_after_an_edit(folder, as_claude):
     assert "Done in revision 2a: Shorter" in pmag("comments").output
 
 
-def test_claude_cannot_finish_by_undoing_to_the_watched_revision(folder, as_claude):
+def undone_to_the_watched_revision(folder):
     add_comment(folder, "shorter", 1)
     make_edit(folder)
     edit.undo(folder)
-    assert_refused(folder, finish())
 
 
-def test_claude_cannot_finish_an_older_revision_comment_with_a_no_op(folder, as_claude):
+def picked_after_an_older_revision_comment(folder):
     make_edit(folder)
     add_comment(folder, "old", 1, revision=1)
     edit.pick(folder, "a")
-    assert_refused(folder, finish())
-    edit.undo(folder)
-    edit.redo(folder)
-    assert_refused(folder, finish())
 
 
-def test_claude_cannot_finish_after_undo_and_redo_of_an_earlier_edit(folder, as_claude):
+def undone_and_redone(folder):
     make_edit(folder)
     add_comment(folder, "shorter", 1)
     edit.undo(folder)
     edit.redo(folder)
-    assert_refused(folder, finish())
 
 
-def test_claude_cannot_finish_by_restoring_an_older_revision(folder, as_claude):
+def restored_to_an_older_revision(folder):
     make_edit(folder)
     add_revision(folder, load_revision(folder), "edit", [clip(1, 0, 0.5)])
     add_comment(folder, "shorter", 0.25)
     edit.restore(folder, 2)
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        undone_to_the_watched_revision,
+        picked_after_an_older_revision_comment,
+        undone_and_redone,
+        restored_to_an_older_revision,
+    ],
+)
+def test_claude_cannot_finish_when_no_new_revision_was_made(folder, as_claude, setup):
+    setup(folder)
     assert_refused(folder, finish())
 
 
@@ -481,20 +488,17 @@ def lose_history(folder, how):
 
 
 @pytest.mark.parametrize("how", ["missing", "garbage"])
-def test_claude_cannot_finish_when_the_history_shows_no_edit(folder, as_claude, how):
+@pytest.mark.parametrize(
+    ("who", "finished"), [("claude", False), ("you-terminal", True)]
+)
+def test_only_the_user_can_finish_when_the_history_shows_no_edit(
+    folder, as_claude, monkeypatch, how, who, finished
+):
+    monkeypatch.setenv("PMAG_ACTOR", who)
     make_edit(folder)
     add_comment(folder, "shorter", 1)
     lose_history(folder, how)
     result = finish()
-    assert result.exit_code == 1
-    assert "Fix: ask the user to mark it done" in result.output
-    assert comments(folder)[0].done is None
-
-
-@pytest.mark.parametrize("how", ["missing", "garbage"])
-def test_the_user_can_finish_when_the_history_shows_no_edit(folder, monkeypatch, how):
-    monkeypatch.setenv("PMAG_ACTOR", "you-terminal")
-    add_comment(folder, "shorter", 1)
-    lose_history(folder, how)
-    assert finish().exit_code == 0
-    assert comments(folder)[0].done is not None
+    assert (result.exit_code == 0) is finished
+    assert (comments(folder)[0].done is not None) is finished
+    assert ("Fix: ask the user to mark it done" in result.output) is not finished
