@@ -40,6 +40,7 @@ PAGE_SPACES = re.compile(
     "[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+"
 )
 INVISIBLE_CLUSTER = regex.compile(r"\p{Default_Ignorable_Code_Point}+")
+GRAPHEME = regex.compile(r"\X")
 
 
 def _some_words(words: str) -> str:
@@ -87,7 +88,7 @@ def _split_as_the_page_does(words: str) -> list[str]:
 def _letters_in(word: str) -> int:
     return sum(
         not INVISIBLE_CLUSTER.fullmatch(cluster)
-        for cluster in regex.findall(r"\X", word)
+        for cluster in GRAPHEME.findall(word)
     )
 
 

@@ -88,6 +88,18 @@ function appendLetters(box, word) {
   }
 }
 
+/* Browser bidi treats inline-blocks as neutral, so words of one direction are grouped in a run. */
+function directionOf(words) {
+  const probe = document.body.appendChild(document.createElement("span"));
+  probe.dir = "auto";
+  const [afterLatin, afterHebrew] = ["a", "\u05d0"].map((tail) => {
+    probe.textContent = words + tail;
+    return getComputedStyle(probe).direction;
+  });
+  probe.remove();
+  return afterLatin === afterHebrew ? afterLatin : null;
+}
+
 for (const line of S.words.split("\n")) {
   const row = text.appendChild(document.createElement("div"));
   const content = row.appendChild(document.createElement("span"));
@@ -97,19 +109,29 @@ for (const line of S.words.split("\n")) {
   if (S.piece === "line") { pieces.push(content); }
   const words = line.split(/\s+/).filter((word) => word !== "");
   if (words.length === 0) { content.textContent = "\u200b"; }
+  const lineDirection = directionOf(line) || "ltr";
+  content.dir = lineDirection;
+  let run = null;
+  let runDirection = null;
   words.forEach((word, n) => {
+    const wordDirection = directionOf(word) || runDirection || lineDirection;
+    const newRun = wordDirection !== runDirection;
     if (n > 0) {
-      const space = content.appendChild(document.createElement("span"));
+      const space = (newRun ? content : run).appendChild(document.createElement("span"));
       space.textContent = " ";
       if (hideSpaces) { space.className = "gone"; }
     }
-    const box = content.appendChild(document.createElement("span"));
+    if (newRun) {
+      run = content.appendChild(document.createElement("span"));
+      run.dir = wordDirection;
+      runDirection = wordDirection;
+    }
+    const box = run.appendChild(document.createElement("span"));
     box.className = "word";
     box.dir = "auto";
     holders.push(box);
     if (S.piece === "word") { pieces.push(box); }
     if (splitLetters) { appendLetters(box, word); } else { box.textContent = word; }
-    if (n === 0) { content.dir = getComputedStyle(box).direction; }
   });
 }
 if (S.piece === "all") { pieces.push(text); }
@@ -182,7 +204,7 @@ function arrivalOrder(count, order, seed) {
 
 const rankOf = Array(pieces.length);
 arrivalOrder(pieces.length, S.order, S.seed).forEach((n, rank) => { rankOf[n] = rank; });
-const arrivals = S.times || pieces.map((_, rank) => rank * S.gap);
+const arrivals = S.times ? pieces.map((_, rank) => S.times[Math.min(rank, S.times.length - 1)]) : pieces.map((_, rank) => rank * S.gap);
 function leaveEndOfRank(rank) {
   const next = arrivals[rank + 1];
   if (S.one_at_a_time && next !== undefined) { return next; }

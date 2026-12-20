@@ -664,6 +664,8 @@ def test_python_and_the_page_count_pieces_alike_around_invisible_characters(
 
 # Counted in Chrome 158 (Unicode 15.1 grapheme breaks): what its Intl.Segmenter gives
 # for the page's letters of each text.
+# Python's regex and Chrome disagree on a virama followed by a letter that is not
+# its conjunct partner: "\u0905\u094d\u0915" is 1 letter in Python and 2 in Chrome 158.
 CHROME_LETTER_COUNTS = [
     ("\U0001f468\u200d\U0001f469\u200d\U0001f467 hi", 3),
     ("\U0001f44d\U0001f3fd", 1),
@@ -781,4 +783,53 @@ def test_a_piece_shown_alone_is_centred_down_despite_rows_with_no_piece(
             page, ".word" if piece == "word" else ".inner"
         )
         assert down == pytest.approx(320, abs=2)
+    page.close()
+
+
+def words_left_to_right(page):
+    return page.eval_on_selector_all(
+        ".word",
+        "(all) => all.map((w) => [w.textContent, w.getBoundingClientRect().left])"
+        ".sort((a, b) => a[1] - b[1]).map((a) => a[0])",
+    )
+
+
+HEBREW_HELLO = "\u05e9\u05dc\u05d5\u05dd"
+HEBREW_WORLD = "\u05e2\u05d5\u05dc\u05dd"
+ARABIC_HELLO = "\u0645\u0631\u062d\u0628\u0627"
+ARABIC_WORLD = "\u0628\u0627\u0644\u0639\u0627\u0644\u0645"
+
+
+@pytest.mark.parametrize("piece", ["all", "word", "letter"])
+@pytest.mark.parametrize(
+    ("words", "visual"),
+    [
+        (
+            f"{HEBREW_HELLO} Hello World",
+            ["Hello", "World", HEBREW_HELLO],
+        ),
+        (
+            f"Hello {HEBREW_HELLO} {HEBREW_WORLD}",
+            ["Hello", HEBREW_WORLD, HEBREW_HELLO],
+        ),
+        (
+            f"2024 {ARABIC_HELLO} {ARABIC_WORLD}",
+            [ARABIC_WORLD, ARABIC_HELLO, "2024"],
+        ),
+    ],
+)
+def test_a_line_with_both_directions_reads_in_the_order_of_its_first_strong_letter(
+    chrome, drawn, piece, words, visual
+):
+    page = opened(chrome, words=words, piece=piece, size=0.04)
+    seek(page, 1)
+    assert words_left_to_right(page) == visual
+    page.close()
+
+
+def test_a_virama_cluster_chrome_splits_still_gives_every_letter_a_time(chrome, drawn):
+    page = opened(chrome, words="\u0905\u094d\u0915", piece="letter", times=[0.1])
+    seek(page, 0.5)
+    shown = "(all) => all.map((a) => +getComputedStyle(a).opacity)"
+    assert page.eval_on_selector_all(".inner", shown) == [1, 1]
     page.close()
