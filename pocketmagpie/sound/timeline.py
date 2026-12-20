@@ -331,8 +331,9 @@ def sound_timeline(
     if clip not in files:
         raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(files)}")
     file = files[clip]
-    if not file.video:
-        raise UserError(f"{clip} is a photo. Fix: pick a video clip")
+    if file.kind == "photo":
+        raise UserError(f"{clip} is a photo, so it has no sound")
+    assert file.video
     length = file.video.duration
     end = length if end is None else min(end, length)
     if start >= end:

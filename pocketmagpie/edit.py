@@ -699,6 +699,27 @@ def _steady_problem(given: Part | Laid, label: str) -> str | None:
     return None
 
 
+def _photo_problem(given: Part | Laid, label: str, file: File) -> str | None:
+    if file.kind != "photo":
+        return None
+    refused = {
+        "speed": given.speed != 1,
+        "reverse": given.reverse,
+        "sound": given.sound is not None,
+        "clean": given.clean is not None,
+        "low_cut": given.low_cut is not None,
+        "steady": given.steady is not None,
+        "in follow": given.in_ == "follow",
+    }
+    for name, used in refused.items():
+        if used:
+            return (
+                f"{label}: {name} is not allowed, because {given.clip} is a photo, "
+                f"which is a still picture without sound. Fix: leave out {name}"
+            )
+    return None
+
+
 def _refused(each: Laid, label: str) -> str | None:
     if each.sound is not None and isinstance(each.speed, list):
         return (
@@ -755,9 +776,11 @@ def _inset(
         return refuse(f"{each.clip} isn't one of {', '.join(where.files)}")
     if unknown:
         return refuse(f"there is no format {unknown[0]!r}")
-    if problem := _refused(each, label):
+    if problem := _photo_problem(each, label, file) or _refused(each, label):
         problems.append(problem)
         return None
+    if file.kind == "photo":
+        each = each.model_copy(update={"freeze": True})
     if each.window and (problem := _window_problem(each)):
         return refuse(problem)
     if not 0 <= first < last:
@@ -982,6 +1005,8 @@ def _clips(
         then = _then(part.then, label, output, problems)
         moved = _moves(part.moves, label, (last, cut), beats, problems)
         file = files.get(part.clip)
+        if file and file.kind == "photo":
+            part = part.model_copy(update={"freeze": True})
         follow = before[1] if before else 0.0
         unknown = [name for name in part.crops if name not in formats.formats]
         if not file or not file.video:
@@ -993,6 +1018,8 @@ def _clips(
             pass
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
+        elif problem := _photo_problem(part, label, file):
+            problems.append(problem)
         elif problem := _part_problem(part, label, last, cut, before):
             problems.append(problem)
         else:
@@ -1182,26 +1209,27 @@ def _forward(clip: Clip, number: int) -> None:
 def swap(folder: Folder, number: int, shot: str) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
         old, found = _clip(clips, number), load_shots(folder)
-        here = {file.id for file in videos(folder)}
+        here = {file.id: file for file in videos(folder)}
         shots = [each for each in found.shots if each.file in here]
         new = next((each for each in shots if each.id == shot), None)
         if not new:
             raise UserError(f"There is no shot {shot!r}. Fix: pmag shots")
         length = old.length
+        photo = here[new.file].kind == "photo"
         room = found.lengths[new.file] - length
-        if room < 0:
+        if room < 0 and not photo:
             raise UserError(
                 f"{shot} is from a clip that is shorter than {length:.2f} s. Fix: trim "
                 f"clip {number} first, or choose another shot"
             )
-        start = round(centre(new, length, room), 6)
+        start = 0.0 if photo else round(centre(new, length, room), 6)
         facts = {
             "shot": new.id,
             "file": new.file,
             "in_": start,
             "pinned": True,
             "speed": 1,
-            "freeze": False,
+            "freeze": photo,
             "reverse": False,
             "crops": {},
             "grade": Grade(),

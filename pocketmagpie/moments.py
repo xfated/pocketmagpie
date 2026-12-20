@@ -61,8 +61,9 @@ def add_moment(
     text: str,
 ) -> Moment:
     file = clip_file(folder, clip)
-    if not file.video:
+    if file.kind == "photo":
         raise UserError(f"{clip} is a photo. Fix: pick a video clip")
+    assert file.video
     duration = file.video.duration
     start, end = round(start, 3), round(end, 3)
     if not 0 <= start < end <= duration:

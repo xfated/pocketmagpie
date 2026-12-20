@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from helpers import build_two_shots, cut, make_trip, pmag
+from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag
 from test_sound import RATE, beep_file, beep_time
 from typer.testing import CliRunner
 
@@ -14,6 +14,7 @@ from pocketmagpie.captions import Segment
 from pocketmagpie.cli import app
 from pocketmagpie.keys import Key
 from pocketmagpie.proxies import make_proxies
+from pocketmagpie.scan import library, scan
 from pocketmagpie.sound import mix
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
@@ -254,3 +255,40 @@ def test_captions_leave_out_frozen_and_reversed_shots():
     playing = [made_clip(), made_clip(reverse=True), made_clip(freeze=True)]
     found = captions.to_reel(playing, heard)
     assert [each.clip for each in found] == [1]
+
+
+@pytest.fixture
+def photo(folder):
+    ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "color=gray:s=160x90",
+        "-frames:v",
+        "1",
+        folder.root / "p.jpg",
+    )
+    scan(folder)
+    make_proxies(folder)
+    [file] = [each for each in library(folder).files if each.kind == "photo"]
+    path = folder.state / "project/shots.json"
+    found = json.loads(path.read_text())
+    path.write_text(json.dumps(found | {"lengths": found["lengths"] | {file.id: 1}}))
+    return file.clip
+
+
+def test_a_photo_shot_is_held_for_its_whole_length_with_a_move(folder, photo):
+    zoom = {
+        "move": "frame",
+        "settings": {"zoom": [{"at": 1, "value": 1}, {"at": 3, "value": 1.4}]},
+    }
+    found = levels(shot(0, 1), shot(0, 4, clip=photo, moves=[zoom]))
+    assert len(found) == 120
+    assert found[30:].min() > 60
+
+
+@pytest.mark.parametrize("more", [{"speed": 2}, {"reverse": True}, {"sound": -6}])
+def test_a_photo_shot_refuses_what_needs_moving_pictures_or_sound(folder, photo, more):
+    result = run("build", json.dumps({"clips": [shot(0, 1, clip=photo, **more)]}))
+    assert result.exit_code == 1, result.stdout
+    assert "is a photo" in result.stderr

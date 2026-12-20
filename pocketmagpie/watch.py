@@ -183,8 +183,7 @@ def clip_parts(
     folder: Folder, clip: str, start: Seconds, end: Seconds | None
 ) -> list[Part]:
     file = clip_file(folder, clip)
-    if not file.video:
-        raise UserError(f"{clip} is a photo. Fix: pick a video clip")
+    assert file.video
     settings = folder_settings(folder).watch
     first, last = clamp_range(start, end, file.video.duration, "nothing to watch", clip)
     windows = _window(file, first, last, settings)

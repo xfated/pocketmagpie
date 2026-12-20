@@ -406,7 +406,10 @@ def assemble(
         if song_step(folder).status(needs={}).status != "ready":
             analyse_song(folder, partial(known_beats, folder))
         song = load_song(folder)
-        usable = [lengths[s.file] for s in _usable(found.shots, lengths, settings)]
+        shots = [
+            s for s in found.shots if s.file in here and here[s.file].kind == "video"
+        ]
+        usable = [lengths[s.file] for s in _usable(shots, lengths, settings)]
         longest = max(usable or lengths.values(), default=0)
         slots = cut_points(song, settings, fps, longest)
         slots = keep_pinned(slots, pinned, int(longest * fps) / fps)
@@ -428,7 +431,7 @@ def assemble(
                     if numbers
                     else None
                 )
-            chosen = fill(slots, found.shots, lengths, settings, song, letter, slow)
+            chosen = fill(slots, shots, lengths, settings, song, letter, slow)
             new = add_revision(
                 folder, before, command, chosen, letter, letter == current
             )

@@ -302,8 +302,9 @@ def clip_motion(
     if clip not in files:
         raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(files)}")
     file = files[clip]
-    if not file.video:
+    if file.kind == "photo":
         raise UserError(f"{clip} is a photo. Fix: pick a video clip")
+    assert file.video
     features = clip_features(folder, file)
     length = min(file.video.duration, features.length)
     start, end = clamp_range(start, end, length, "no motion", clip)

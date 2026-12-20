@@ -5,6 +5,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from helpers import rotated_jpeg
 from typer.testing import CliRunner
 
 from pocketmagpie import pipeline
@@ -176,6 +177,19 @@ def test_which_conversion_is_used(folder):
         untagged = clip.video.model_copy(update={"matrix": None})
         other = clip.model_copy(update={"video": untagged})
         assert to_rgb(folder, other).startswith("zscale=pin=")
+
+
+def test_a_photo_gets_a_one_frame_still_upright_and_capped_by_the_photo_preset(folder):
+    rotated_jpeg(folder.root / "turned.jpg")
+    FolderSettings(presets={"photo": {"long_edge": 24}}).save(
+        folder.state / "folder.json"
+    )
+    scan(folder)
+    make_proxies(folder)
+    [photo] = clips(folder)
+    still = proxy_path(folder, photo)
+    assert probe(still, "width", "height", "nb_read_packets") == ("12", "24", "1")
+    assert thumbnail(folder, photo).exists()
 
 
 def test_presets_can_be_changed_for_every_folder_or_for_one(folder):

@@ -51,7 +51,7 @@ from pocketmagpie.presets import (
     presets,
 )
 from pocketmagpie.project import Look, project_folder, project_name
-from pocketmagpie.proxies import clips, proxy_path, ready_proxy
+from pocketmagpie.proxies import clips, proxy_path, ready_proxy, reads_original
 from pocketmagpie.scan import File, original
 from pocketmagpie.song import load_song, song_path
 from pocketmagpie.sound import mix
@@ -400,7 +400,11 @@ def _stabilising(
 ) -> Stabilising:
     assert shown.steady
     speed = shown.speed
-    path = original(folder, file) if final else ready_proxy(folder, file)
+    path = (
+        original(folder, file)
+        if reads_original(file, final)
+        else ready_proxy(folder, file)
+    )
     start = _start(shown.in_, file, timing.clip_time(speed, reading.first / fps), final)
     assert file.video
     long_edge = max(file.video.width, file.video.height)
@@ -409,7 +413,7 @@ def _stabilising(
     search = steady.search_options(long_edge)
     trace = steady.trace_path(
         folder.state / "cache",
-        file.id if final else path.name,
+        file.id if reads_original(file, final) else path.name,
         start,
         reading,
         speed,
@@ -1069,15 +1073,16 @@ def _make_fed_segment(
     measured: list[tuple[Stabilising, Path, str]] = []
     for each in fed:
         assert each.file.video
-        if final:
+        direct = reads_original(each.file, final)
+        if direct:
             colour.check_lut(folder, each.file)
-        path = original(folder, each.file) if final else ready_proxy(folder, each.file)
+        path = original(folder, each.file) if direct else ready_proxy(folder, each.file)
         start = _start(each.in_, each.file, each.offset, final)
         seeking.append((path, start, each.speed))
         if each.stabilising:
             measured.append((each.stabilising, path, start))
         # Originals can be renamed.
-        named += [each.file.id if final else path.name, start]
+        named += [each.file.id if direct else path.name, start]
     key = (
         [named, options, versions]
         if len(fed) > 1
@@ -1170,5 +1175,9 @@ def _start(in_: float, file: File, offset: float, final: bool) -> str:
     assert file.video
     # ffmpeg counts from the start of the file, which can be before the video's. With
     # fewer decimals, the cut can start one frame late.
-    seconds = begin(in_, file.video) + (file.video.start if final else 0) + offset
+    seconds = (
+        begin(in_, file.video)
+        + (file.video.start if reads_original(file, final) else 0)
+        + offset
+    )
     return f"{max(0.0, seconds):.6f}"

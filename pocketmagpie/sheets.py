@@ -117,8 +117,9 @@ class SceneSheet(State):
 
 def scene_sheet(folder: Folder, clip: str) -> SceneSheet:
     file = _clip_file(folder, clip)
-    if not file.video:
+    if file.kind == "photo":
         raise UserError(f"{clip} is a photo. Fix: pick a video clip")
+    assert file.video
     proxy = ready_proxy(folder, file)
     fps = proxy_fps(folder, file)
     found = clip_scenes(folder, file)

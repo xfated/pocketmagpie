@@ -213,6 +213,8 @@ def warnings(
 ) -> list[str]:
     found = defaultdict(list)
     for file in files:
+        if file.kind == "photo":
+            continue
         profile, transfer = _declared(folder, file), _transfer(file)
         problem = None
         if profile == "auto" and transfer not in HDR | NORMAL:

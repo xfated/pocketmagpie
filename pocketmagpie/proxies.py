@@ -17,7 +17,7 @@ from pocketmagpie.state import (
     is_locked,
     refuse_links,
 )
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import run_tool, still_format
 
 THUMBNAIL_PIXELS = 480
 
@@ -47,6 +47,10 @@ def proxy_fps(folder: Folder, file: File) -> float:
 def proxy_path(folder: Folder, file: File) -> Path:
     settings = fingerprint(_options(folder, file)).removeprefix("b2:")[:12]
     return folder.state / "proxies" / f"{file.id}-{settings}.mp4"
+
+
+def reads_original(file: File, final: bool) -> bool:
+    return final and file.kind == "video"
 
 
 def ready_proxy(folder: Folder, file: File) -> Path:
@@ -106,6 +110,8 @@ def make_proxies(folder: Folder) -> ProxiesResult:
 
 def thumbnail(folder: Folder, file: File) -> Path:
     assert file.video
+    if file.kind == "photo":
+        return still(folder, file, 0)
     path = folder.state / "cache/thumbnails" / f"{proxy_path(folder, file).stem}.jpg"
     if path.exists():
         return path
@@ -155,8 +161,24 @@ def _save_picture(raw: bytes, width: int, height: int, path: Path) -> Path:
     return path
 
 
+def _photo_options(folder: Folder, file: File) -> list[str]:
+    assert file.video
+    preset = presets(folder).photo
+    width, height = fit(file.video.width, file.video.height, preset.long_edge)
+    filters = (
+        f"scale={width}:{height}:flags=lanczos,format=gbrp,"
+        "zscale=m=709:r=limited,setsar=1,format=yuv420p"
+    )
+    return [
+        *("-frames:v", "1", "-an", "-vf", filters, "-c:v", "libx264"),
+        *("-crf", str(preset.crf)),
+    ]
+
+
 def _options(folder: Folder, file: File) -> list[str]:
     assert file.video
+    if file.kind == "photo":
+        return _photo_options(folder, file)
     preset = presets(folder).proxy
     fps = proxy_fps(folder, file)
     width, height = fit(file.video.width, file.video.height, preset.long_edge)
@@ -171,16 +193,22 @@ def _options(folder: Folder, file: File) -> list[str]:
 
 def _make(folder: Folder, file: File) -> None:
     assert file.video
-    colour.check_lut(folder, file)
+    if file.kind == "video":
+        colour.check_lut(folder, file)
     output = proxy_path(folder, file)
     refuse_links(output)
     output.parent.mkdir(exist_ok=True)
+    source = original(folder, file)
+    start = (
+        ["-f", still_format(source) or "image2"] if file.kind == "photo" else decoder()
+    )
     run_tool(
         "ffmpeg",
-        *decoder(),
-        *("-i", original(folder, file)),
+        *start,
+        *("-i", source),
         *_options(folder, file),
         output=output,
         folder=folder.state,
         timeout=60 + 30 * file.video.duration,
+        allow_stills=file.kind == "photo",
     )
