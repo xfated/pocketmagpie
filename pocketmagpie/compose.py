@@ -35,6 +35,7 @@ class Layer(NamedTuple):
     first: int
     stop: int
     stabilising: Stabilising | None = None
+    follow: FollowPath = ()
 
 
 class Placed(NamedTuple):
@@ -129,6 +130,11 @@ def pixels(file: File, part: Box) -> tuple[float, float]:
     return file.video.width * part[2], file.video.height * part[3]
 
 
+def follow_first(span: tuple[int, int], reverse: bool) -> int:
+    first, frames = span
+    return -(first + frames) if reverse else first
+
+
 def follow_corner(path: FollowPath, first: int, fps: float) -> tuple[str, str]:
     def moving(size: str, values: list[float]) -> str:
         keys = [
@@ -173,7 +179,7 @@ def prepare(
     inner = [max(1, round(edge * scale / 2)) * 2 for edge in (wide, high)]
     corner = f"iw*{left:.6f}:ih*{top:.6f}"
     if playback.follow:
-        x, y = follow_corner(playback.follow, first, fps)
+        x, y = follow_corner(playback.follow, follow_first(span, playback.reverse), fps)
         corner = f"'{x}':'{y}'"
     filters = f"{timed}crop=iw*{across:.6f}:ih*{down:.6f}:{corner},"
     moved = (
@@ -249,7 +255,7 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
         scene.fps,
         scene.look,
         scene.final,
-        inset.playback,
+        inset.playback._replace(follow=layer.follow),
         (skipped, frames),
         inset.gamma,
         inset.moves,

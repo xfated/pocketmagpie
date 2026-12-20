@@ -23,9 +23,9 @@ from pocketmagpie.assemble import (
     load_revision,
     slowest,
 )
-from pocketmagpie.compose import HOLD_LAST, OUT, RGB
+from pocketmagpie.compose import HOLD_LAST, OUT, RGB, box_pixels
 from pocketmagpie.follow import follow_path
-from pocketmagpie.framing import Box, Mode, view
+from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.machines import job, use_approval
 from pocketmagpie.presets import (
@@ -56,7 +56,7 @@ from pocketmagpie.state import (
     refuse_links,
 )
 from pocketmagpie.steady import Reading, Stabilising
-from pocketmagpie.timing import Playback, Speed
+from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.tools import ToolError, run_tool
 from pocketmagpie.windows import (
     Joined,
@@ -243,7 +243,9 @@ def _render(
                 f"Effect {number}, {use.effect} is cut short at {total_frames / style.fps:.2f} s."
             )
     layers = [
-        _with_stabilising(folder, final, layer, style.fps)
+        _with_stabilising(
+            folder, final, _with_follow(layer, cut, (width, height), name), style.fps
+        )
         for layer in compose.layers_of(
             cut.insets, files, style.fps, total_frames, warnings
         )
@@ -397,6 +399,44 @@ def _stabilising(
         search,
     )
     return Stabilising(shown.steady, reading, trace, speed, fps, search)
+
+
+def _followed(
+    shown: Clip | Inset,
+    file: File,
+    shape: float,
+    crop: Crop | None,
+    mode: Mode,
+    cut: Revision,
+) -> FollowPath:
+    assert file.video
+    if shown.freeze:
+        return ()
+    framing = cut.settings.framing
+    return follow_path(
+        file.video,
+        shape,
+        shown.track,
+        crop,
+        mode,
+        smoothing=framing.follow_smoothing,
+        limit=framing.follow_speed,
+        speed=shown.speed,
+        start=shown.in_,
+        reverse=shown.reverse,
+        footage=shown.out - shown.in_,
+    )
+
+
+def _with_follow(
+    layer: compose.Layer, cut: Revision, frame: tuple[int, int], format: str
+) -> compose.Layer:
+    inset = layer.inset
+    width, height = box_pixels(inset, frame, inset.box.largest_scale())
+    path = _followed(
+        inset, layer.file, width / height, inset.crops.get(format), "fill", cut
+    )
+    return layer._replace(follow=path)
 
 
 def _with_stabilising(
@@ -722,21 +762,9 @@ class Shoot:
         return view(file.video, width / height, clip.subject, crop, self.mode)
 
     def _playback(self, clip: Clip, file: File) -> Playback:
-        assert file.video
-        if clip.freeze or clip.reverse:
-            return clip.playback
         width, height = self.size
-        framing = self.cut.settings.framing
-        path = follow_path(
-            file.video,
-            width / height,
-            clip.track,
-            clip.crops.get(self.name),
-            self.mode,
-            smoothing=framing.follow_smoothing,
-            limit=framing.follow_speed,
-            speed=clip.speed,
-            start=clip.in_,
+        path = _followed(
+            clip, file, width / height, clip.crops.get(self.name), self.mode, self.cut
         )
         return clip.playback._replace(follow=path)
 
