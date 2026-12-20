@@ -36,7 +36,8 @@ if sys.argv[1:] == ["--version"]:
     raise SystemExit
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps({{"argv": sys.argv[1:], "cwd": os.getcwd(), "actor": os.environ.get("PMAG_ACTOR")}}) + "\\n")
-open(os.path.join(os.getcwd(), "sheets", "made.png"), "w").close()
+for name in (os.environ["FAKE_SHEET"], "foreign.png"):
+    open(os.path.join(os.getcwd(), "sheets", name), "w").close()
 if os.environ.get("FAKE_FAIL"):
     raise SystemExit(1)
 print(os.environ["FAKE_RESULT"])
@@ -55,7 +56,13 @@ def fake_claude(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_LOG", str(log))
     monkeypatch.setenv("FAKE_RESULT", json.dumps(RESULT))
     monkeypatch.delenv("CI", raising=False)
-    monkeypatch.setattr(measure_tokens, "prepare", open_folder)
+
+    def open_and_name_sheet(folder):
+        monkeypatch.setenv(
+            "FAKE_SHEET", chat.sheet_prefix(open_folder(folder)) + "made.png"
+        )
+
+    monkeypatch.setattr(measure_tokens, "prepare", open_and_name_sheet)
     return lambda: (
         [json.loads(line) for line in log.read_text().splitlines()]
         if log.exists()
@@ -105,7 +112,40 @@ def test_run_measures_both_scenarios_in_the_kit_and_leaves_nothing_behind(
     assert "3255" in out
     assert config().active_folder == mine.resolve()
     assert config().recent_folders == [mine.resolve()]
-    assert [path.name for path in sheet.parent.iterdir()] == ["mine.png"]
+    assert sorted(path.name for path in sheet.parent.iterdir()) == [
+        "foreign.png",
+        "mine.png",
+    ]
+
+
+def test_ten_recent_folders_all_survive_a_run(fake_claude, tmp_path):
+    folders = []
+    for number in range(10):
+        folder = tmp_path / f"f{number}"
+        folder.mkdir()
+        open_folder(folder)
+        folders.append(folder.resolve())
+    expected = config().recent_folders
+
+    measure_tokens.main(["0.5", "--yes"])
+
+    assert config().recent_folders == expected
+    assert config().active_folder == folders[-1]
+
+
+def test_a_folder_opened_during_the_run_stays_active(fake_claude, monkeypatch, tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+
+    def open_then_switch(folder):
+        open_folder(folder)
+        open_folder(other)
+
+    monkeypatch.setattr(measure_tokens, "prepare", open_then_switch)
+
+    measure_tokens.main(["0.5", "--yes"])
+
+    assert config().active_folder == other.resolve()
 
 
 def test_a_permission_denial_is_flagged(fake_claude, monkeypatch, capsys):
@@ -151,3 +191,25 @@ def test_refuses_in_ci(fake_claude, monkeypatch):
         measure_tokens.main(["0.5", "--yes"])
 
     assert fake_claude() == []
+
+
+def test_refuses_without_a_terminal_unless_told_to(fake_claude):
+    with pytest.raises(SystemExit, match="Not a terminal"):
+        measure_tokens.main(["0.5"])
+
+    assert fake_claude() == []
+
+
+def test_setup_that_scans_fewer_clips_than_copied_stops_plainly(tmp_path, monkeypatch):
+    def pmag(args, cwd):
+        return json.dumps({"videos": 0, "ready": 0})
+
+    monkeypatch.setattr(measure_tokens, "pmag", pmag)
+
+    with pytest.raises(SystemExit, match="Setup skipped clips"):
+        measure_tokens.prepare(tmp_path)
+
+
+def test_a_failing_setup_command_shows_its_own_message(tmp_path):
+    with pytest.raises(SystemExit, match="No folder is open"):
+        measure_tokens.pmag(["scan", "--json"], tmp_path)

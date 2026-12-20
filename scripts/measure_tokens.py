@@ -11,7 +11,15 @@ from pathlib import Path
 from typing import Any
 
 from pocketmagpie import chat
-from pocketmagpie.state import config, config_lock, config_path, locked, replace_file
+from pocketmagpie.state import (
+    RECENT_FOLDERS_LIMIT,
+    Folder,
+    config,
+    config_lock,
+    config_path,
+    locked,
+    replace_file,
+)
 
 SYNTHETIC = Path(__file__).parents[1] / "tests/synthetic"
 SONG = "clicks.flac"
@@ -46,8 +54,13 @@ def pmag(args: Sequence[str], cwd: Path) -> str:
     env = os.environ | {"PMAG_ACTOR": "you-terminal"}
     command = [sys.executable, "-m", "pocketmagpie", *args]
     done = subprocess.run(
-        command, cwd=cwd, env=env, check=True, capture_output=True, text=True
+        command, cwd=cwd, env=env, check=False, capture_output=True, text=True
     )
+    if done.returncode:
+        last_lines = " | ".join(
+            (done.stderr.strip() or done.stdout.strip()).splitlines()[-3:]
+        )
+        raise SystemExit(f"pmag {' '.join(args)} failed: {last_lines}")
     return done.stdout
 
 
@@ -150,34 +163,44 @@ def table(rows: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def sheets_folder() -> Path:
+    return chat.installed_kit() / chat.SHEETS
+
+
 def sheet_names() -> set[str]:
-    sheets = chat.installed_kit() / chat.SHEETS
+    sheets = sheets_folder()
     return {sheet.name for sheet in sheets.iterdir()} if sheets.is_dir() else set()
 
 
-def remove_new_sheets(before: set[str]) -> None:
+def remove_new_sheets(before: set[str], temporary: Path) -> None:
+    prefix = chat.sheet_prefix(Folder(temporary))
     for name in sheet_names() - before:
-        sheet = chat.installed_kit() / chat.SHEETS / name
+        if not name.startswith(prefix):
+            continue
+        sheet = sheets_folder() / name
         if sheet.is_dir():
             shutil.rmtree(sheet)
         else:
             sheet.unlink()
 
 
-def restore_config(active: Path | None, temporary: Path) -> None:
+def restore_config(
+    active: Path | None, recent: list[Path], temporary: Path
+) -> None:
     with locked(config_lock()):
         current = config()
-        current.active_folder = active
-        current.recent_folders = [
-            recent for recent in current.recent_folders if recent != temporary
-        ]
+        if current.active_folder == temporary:
+            current.active_folder = active
+        kept = [folder for folder in current.recent_folders if folder != temporary]
+        fallen_off = [folder for folder in recent if folder not in kept]
+        current.recent_folders = [*kept, *fallen_off][:RECENT_FOLDERS_LIMIT]
         current.save(config_path())
 
 
 def measure(
     cap: float, model: str | None, record: Callable[[list[dict[str, Any]]], None]
 ) -> list[dict[str, Any]]:
-    active = config().active_folder
+    before = config()
     chat.install_kit()
     sheets_before = sheet_names()
     rows: list[dict[str, Any]] = []
@@ -195,8 +218,8 @@ def measure(
             record(rows)
         return rows
     finally:
-        restore_config(active, temporary)
-        remove_new_sheets(sheets_before)
+        restore_config(before.active_folder, before.recent_folders, temporary)
+        remove_new_sheets(sheets_before, temporary)
         shutil.rmtree(temporary, ignore_errors=True)
 
 
@@ -207,10 +230,14 @@ def save(path: Path, summary: dict[str, Any]) -> None:
 def confirm(cap: float, runs: int) -> None:
     print(
         f"This can cost about ${cap * runs:.2f} in total; each run stops once it passes "
-        f"${cap:.2f}, so the last call can go a little over.",
+        f"${cap:.2f}, so the last call can go a little over.\n"
+        "While it runs, the active folder is a temporary one: don't use pmag, "
+        "pmag chat or the app until it ends.",
         flush=True,
     )
-    if sys.stdin.isatty() and input("Run it? [y/N] ").strip().lower() != "y":
+    if not sys.stdin.isatty():
+        raise SystemExit("Not a terminal: pass --yes to run without asking.")
+    if input("Run it? [y/N] ").strip().lower() != "y":
         raise SystemExit("Stopped.")
 
 

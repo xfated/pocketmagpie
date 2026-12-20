@@ -149,12 +149,16 @@ def start(port: int) -> int:
             app.stop()
 
 
+def sheet_prefix(folder: Folder) -> str:
+    place = hashlib.sha256(str(folder.root).encode()).hexdigest()[:8]
+    return f"{project_name(folder)}-{place}-"
+
+
 def share_sheet(folder: Folder, sheet: Path) -> Path:
     """The editor session reads only its kit folder, so it gets a copy of the sheet."""
     if actor() != "claude":
         return sheet
-    place = hashlib.sha256(str(folder.root).encode()).hexdigest()[:8]
-    name = f"{project_name(folder)}-{place}-{sheet.name}"
+    name = f"{sheet_prefix(folder)}{sheet.name}"
     copy = installed_kit() / SHEETS / name
     replace_file(copy, sheet.read_bytes())
     return copy
