@@ -1204,8 +1204,8 @@ A whip: the shot before is pushed out and the next shot is pushed in, with motio
 
 - `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the picture moves: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
 - `blur`: {"default": 0.5, "description": "How far the motion smears, as a part of the move. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
-- `travel`: {"default": 1, "description": "How far each shot moves at the cut, as a part of the frame. 1 moves it right out.", "maximum": 1, "minimum": 0, "title": "Travel", "type": "number"}
-- `fill`: {"default": "black", "description": "What shows where a shot has moved away.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Fill", "type": "string"}
+- `travel`: {"default": 1, "description": "With a colour fill: how far each shot moves at the cut, as a part of the frame. 1 moves it right out. Not used when fill is \"shots\".", "maximum": 1, "minimum": 0, "title": "Travel", "type": "number"}
+- `fill`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"const": "shots", "type": "string"}], "default": "shots", "description": "What shows where a shot has moved away. \"shots\": the next shot follows right behind the shot before, as in a whip pan, and the two cross the frame together. A colour: each shot moves alone, with the colour behind it.", "title": "Fill"}
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"type": "null"}], "default": null, "description": "How the move runs over the whole length, the shot before leaving and the next arriving as one move: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. linear keeps one speed through the cut. Left out, it speeds up into the cut and slows down after it.", "title": "Ease"}
 
 Examples:
@@ -1213,6 +1213,7 @@ Examples:
 - `{}`
 - `{"angle": 90, "blur": 1, "travel": 0.5, "fill": "#202020"}`
 - `{"angle": 180, "ease": "linear"}`
+- `{"angle": 45, "blur": 0}`
 
 ### reveal
 
