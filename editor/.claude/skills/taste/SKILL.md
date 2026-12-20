@@ -22,8 +22,7 @@ There is no fixed style. What the user likes is kept in two places:
   the style, never a place:
   `pmag taste add --kind like "slow, warm cuts on faces"` (or `--kind dislike`).
 - When the user likes a motif, in a pitch, a draft or a comment, keep it with
-  `pmag taste add --kind like "<motif and its sound, where it returns>"`. The pitch skill
-  reads taste, and motifs from taste come first.
+  `pmag taste add --kind like "<motif and its sound, where it returns>"`.
 - Notice what the user changes in your drafts. Say once what you think it shows, and when
   they agree keep it with `--kind habit`.
 - Keep only what carries over between videos. One-off requests belong in the brief or a

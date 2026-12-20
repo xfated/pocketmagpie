@@ -7,8 +7,10 @@ from pocketmagpie import chat, effects, transitions
 from pocketmagpie.cli import ROOT, edits
 from pocketmagpie.edit import Added, Heard, Laid, Part, Plan
 from pocketmagpie.insets import InsetBox
+from pocketmagpie.keys import check_within
 from pocketmagpie.pitches import PitchDraft
 from pocketmagpie.song import Beats
+from pocketmagpie.sound.levels import Mix
 from pocketmagpie.transitions.base import Then
 
 SKILLS = ROOT / "editor/.claude/skills"
@@ -146,7 +148,9 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
         for use in recipe.get("clips", []):
             Part.model_validate(use, context=beats)
         for use in recipe.get("insets", []):
-            Laid.model_validate(use, context=beats)
+            laid = Laid.model_validate(use, context=beats)
+            check_within(laid.box.keyed(), laid.from_, laid.to, beats.fps, "inset")
+        Mix.model_validate(recipe.get("mix", {}))
 
 
 def test_the_inset_examples_are_ones_that_build_reads():
