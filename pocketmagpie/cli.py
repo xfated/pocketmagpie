@@ -47,6 +47,7 @@ from pocketmagpie.comments import (
     reopen_comment,
 )
 from pocketmagpie.describe import Described
+from pocketmagpie.fits import Still, clip_fits
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import (
     NeedsApproval,
@@ -1907,6 +1908,56 @@ def scenes(
             f"or scenes.threshold, or pmag frames {clip} --start "
             f"{made.scenes[made.stills].start:g}"
         )
+
+
+def _still_facts(still: Still) -> str:
+    subject = (
+        f"  {still.subject.kind} height {still.subject.height:g}"
+        if still.subject
+        else ""
+    )
+    light = f"  light {still.light:g}" if still.light is not None else ""
+    return subject + light
+
+
+@app.command("fits")
+def fits_(
+    clip: Annotated[
+        str | None, typer.Option(help="Only what this clip, such as c014, allows.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """List what the clips allow, as facts and never as a style choice.
+
+    Needs pmag analyse first. stills: stretches where the camera is still for at least
+    fits.still_seconds, with the main subject (a person when people are in enough of
+    it, else an object: kind, seen, height and centre as parts of the frame; null when
+    it is in view for too little of it, and always null off a Mac) and the median
+    light. same_framing: pairs of shots from different clips whose edges overlap more
+    than chance (match 0 to 1), so the layout matches by day or night.
+    places: groups of at least fits.place_shots shots with close colours, and how many
+    clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs;
+    a quiet stretch that touches the first or last second is a fade and is left out),
+    or null without a song. missing names what is not listed and why. The limits are the
+    fits.* settings (pmag set-folder), placeholders not measured yet: check on pmag
+    frames before relying on them. --clip limits the stills to that clip, and the pairs
+    and places to those with a shot of it.
+    """
+    made = clip_fits(announced_folder(), clip)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    for each in made.stills:
+        say(f"Still {each.clip}  {each.start:g}-{each.end:g} s{_still_facts(each)}")
+    for pair in made.same_framing:
+        say(f"Same framing {pair.a} {pair.b}  match {pair.match:g}")
+    for place in made.places:
+        say(f"Place of {len(place.shots)} shots from {place.clips} clips")
+    if made.song:
+        tempo = f"{made.song.tempo:g} bpm, " if made.song.tempo else ""
+        say(f"Song {tempo}{len(made.song.gaps)} gaps")
+    for name, text in made.missing.items():
+        say(f"Missing {name}: {text}")
 
 
 @app.command("motion")

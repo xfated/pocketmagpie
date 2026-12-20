@@ -46,7 +46,7 @@ from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thum
 from pocketmagpie.render import Made, render, rendered
 from pocketmagpie.scan import File, library
 from pocketmagpie.sheets import grade_sheet
-from pocketmagpie.song import Waveform, load_song, song_path
+from pocketmagpie.song import load_song, load_waveform, song_path
 from pocketmagpie.state import (
     Busy,
     Folder,
@@ -373,7 +373,7 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
 
 def _heard(folder: Folder, start: float, end: float) -> dict[str, Any]:
     song = load_song(folder)
-    wave = Waveform.load(project_folder(folder) / "waveform.json")
+    wave = load_waveform(folder)
     first, last = (round(time * wave.peaks_per_second) for time in (start, end))
 
     def inside(times: list[float]) -> list[float]:

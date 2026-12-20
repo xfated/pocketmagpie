@@ -255,6 +255,13 @@ List the scenes of a clip, with one picture that holds a numbered still of each.
 - `<clip>` (str, required): Such as c014.
 - `--json` (bool): Print a short JSON result.
 
+### pmag fits
+
+List what the clips allow, as facts and never as a style choice. Needs pmag analyse first. stills: stretches where the camera is still for at least fits.still_seconds, with the main subject (a person when people are in enough of it, else an object: kind, seen, height and centre as parts of the frame; null when it is in view for too little of it, and always null off a Mac) and the median light. same_framing: pairs of shots from different clips whose edges overlap more than chance (match 0 to 1), so the layout matches by day or night. places: groups of at least fits.place_shots shots with close colours, and how many clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs; a quiet stretch that touches the first or last second is a fade and is left out), or null without a song. missing names what is not listed and why. The limits are the fits.* settings (pmag set-folder), placeholders not measured yet: check on pmag frames before relying on them. --clip limits the stills to that clip, and the pairs and places to those with a shot of it.
+
+- `--clip` (str): Only what this clip, such as c014, allows.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag motion
 
 Tell how the camera moves in a clip, which stills can't show. Gives segments (start, end and move: static, pan_left, pan_right, tilt_up, tilt_down, push_in, pull_out or jolt), the boundaries where the move changes, and how the main subject moves across the range (left, right, up, down, closer, away or still; null when it is in view for less than half of it, and always null off a Mac). Cut on a boundary, not in the middle of a segment, and join a shot that ends in a move to one that starts in the same direction. The picture moves the other way from the camera: content going left is pan_right. The limits are the settings motion.pan, motion.zoom, motion.jolt, motion.subject_shift and motion.subject_grow (pmag set-folder). They are placeholders and are not measured yet: confirm a move on pmag frames before you rely on it. Changing a setting needs no new measuring. --steps adds dx and dy (parts of the long edge per second, positive right and down), zoom (log of size per second) and jitter of each half second.

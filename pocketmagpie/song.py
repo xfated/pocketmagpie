@@ -1,8 +1,9 @@
 import math
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from itertools import pairwise
 from pathlib import Path
+from statistics import median
 from typing import Annotated, Any, Literal, NamedTuple
 
 import numpy as np
@@ -138,11 +139,27 @@ def song_path(folder: Folder) -> Path:
     return project_folder(folder) / "audio/song.flac"
 
 
-def load_song(folder: Folder) -> Song:
-    path = project_folder(folder) / "beats.json"
+def _song_file(folder: Folder, name: str) -> Path:
+    path = project_folder(folder) / name
     if not path.exists():
         raise UserError("There is no song. Fix: pmag song <file>")
-    return Song.load(path)
+    return path
+
+
+def load_song(folder: Folder) -> Song:
+    return Song.load(_song_file(folder, "beats.json"))
+
+
+def load_waveform(folder: Folder) -> Waveform:
+    return Waveform.load(_song_file(folder, "waveform.json"))
+
+
+def beat_of(beats: Sequence[Seconds]) -> Seconds:
+    return float(median(b - a for a, b in pairwise(beats)))
+
+
+def tempo_of(beats: Sequence[Seconds]) -> float:
+    return round(60 / beat_of(beats), 1)
 
 
 def song_step(folder: Folder) -> Step:

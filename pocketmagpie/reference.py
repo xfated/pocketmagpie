@@ -23,7 +23,7 @@ from pocketmagpie.presets import fit, h264, presets
 from pocketmagpie.scan import Video, read_video
 from pocketmagpie.scenes import colour_histogram
 from pocketmagpie.sheets import reference_sheet
-from pocketmagpie.song import RATE, find_beats
+from pocketmagpie.song import RATE, find_beats, tempo_of
 from pocketmagpie.sound.timeline import Lufs, loudness
 from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import (
@@ -834,7 +834,7 @@ def rhythm(
         if shot.then
     ]
     return Rhythm(
-        tempo=round(60 / median(b - a for a, b in pairwise(beats)), 1),
+        tempo=tempo_of(beats),
         beats=len(beats),
         on_beat=round(sum(c.on_beat for c in found) / len(found), 2) if found else 0,
         cuts=found,

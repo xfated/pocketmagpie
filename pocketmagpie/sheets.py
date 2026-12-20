@@ -521,7 +521,7 @@ def _frame(
     size: tuple[int, int],
 ) -> Picture:
     options = frame_options(folder, cut, planned, clip, file, size)
-    return _first_frame(
+    return first_frame(
         ready_proxy(folder, file), sum(footage_span(clip)) / 2, options, size
     )
 
@@ -572,14 +572,18 @@ def _thumbnail(video: Path, time: float, size: tuple[int, int]) -> Picture:
     width, height = size
     fit = f"scale={width}:{height}:force_original_aspect_ratio=decrease"
     fit += f",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
-    return _first_frame(video, time, ["-vf", fit], size)
+    return first_frame(video, time, ["-vf", fit], size)
 
 
-def _first_frame(
-    video: Path, time: float, options: list[str], size: tuple[int, int]
+def first_frame(
+    video: Path,
+    time: float,
+    options: list[str],
+    size: tuple[int, int],
+    pix_fmt: str = "bgr24",
 ) -> Picture:
     width, height = size
-    show = [*options, "-frames:v", "1", "-pix_fmt", "bgr24", "-f", "rawvideo"]
+    show = [*options, "-frames:v", "1", "-pix_fmt", pix_fmt, "-f", "rawvideo"]
     raw = run_tool("ffmpeg", "-ss", f"{time:.6f}", "-i", video, *show)
     if not raw:  # The time is after the last frame of a very short clip.
         raw = run_tool("ffmpeg", "-i", video, *show)

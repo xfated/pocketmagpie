@@ -1118,7 +1118,7 @@ def test_a_frame_after_the_end_of_a_short_clip_is_read_from_the_start(monkeypatc
         return b"" if len(calls) == 1 else bytes(2 * 3 * 3)
 
     monkeypatch.setattr(sheets, "run_tool", fake)
-    picture = sheets._first_frame(Path("v.mp4"), 1.5, ["-vf", "x"], (3, 2))
+    picture = sheets.first_frame(Path("v.mp4"), 1.5, ["-vf", "x"], (3, 2))
     assert picture.shape == (2, 3, 3)
     assert calls[0][:4] == ("ffmpeg", "-ss", "1.500000", "-i")
     assert calls[1][:3] == ("ffmpeg", "-i", Path("v.mp4"))
