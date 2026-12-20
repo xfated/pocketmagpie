@@ -1902,6 +1902,23 @@ def test_the_tmux_session_carries_the_chosen_folder(claude, other_folder, monkey
     assert command[-4:] == ["chat", str(other_folder), "--port", str(PORT)]
 
 
+def test_ai_from_the_shell_outside_tmux_carries_the_open_folder(
+    claude, other_folder, monkeypatch
+):
+    open_folder(other_folder)
+    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
+    attached = []
+    monkeypatch.setattr(
+        shell.tools,
+        "run_attached",
+        lambda command, cwd, env: attached.append(command) or 0,
+    )
+    monkeypatch.setattr(shell, "ShellApp", FakeShell(["ai", None]))
+    shell.open_shell(PORT)
+    [command] = attached
+    assert command[-4:] == ["chat", str(other_folder.resolve()), "--port", str(PORT)]
+
+
 def test_a_multi_byte_key_goes_to_claude_as_every_byte_in_hex(trip, followed_pane):
     async def script(pilot, shown):
         shown.post_message(Key("euro_sign", "€"))

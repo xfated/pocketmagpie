@@ -353,9 +353,13 @@ def wait_for_enter(message: str, code: int) -> None:
         sys.stdin.readline()
 
 
-def start(port: int, wait: str | None) -> int:
+def require_claude() -> None:
     if not shutil.which("claude"):
         raise UserError(CLAUDE_MISSING)
+
+
+def start(port: int, wait: str | None) -> int:
+    require_claude()
     with chat_lock():
         app = None
         try:
@@ -461,11 +465,14 @@ def _question(recent: list[Folder]) -> str:
 
 def _typed_path(answer: str) -> Path:
     path = Path(answer).expanduser()
-    if not path.exists():
-        with suppress(ValueError):
-            words = shlex.split(answer)
-            if len(words) == 1:
-                path = Path(words[0]).expanduser()
+    if path.exists():
+        return path.resolve()
+    try:
+        words = shlex.split(answer)
+    except ValueError:
+        words = []
+    if len(words) == 1:
+        path = Path(words[0]).expanduser()
     return path.resolve()
 
 
@@ -475,8 +482,9 @@ def _chosen(answer: str, recent: list[Folder]) -> Folder:
         if not 1 <= number <= len(recent):
             raise UserError(f"There is no folder number {number}.")
         return recent[number - 1]
-    path = _typed_path(answer)
+    path = Path(answer).expanduser()
     try:
+        path = _typed_path(answer)
         return Folder(path)
     except PermissionError as error:
         raise UserError(unreadable(path)) from error
@@ -500,7 +508,7 @@ def ask_for_folder() -> Path:
         raise NothingStarted from None
 
 
-def work_on(path: Path) -> Path:
+def open_and_announce(path: Path) -> Path:
     folder = open_folder(path)
     note = f"Working on {tilde(folder.root)}."
     if scanned_videos(folder) is None:

@@ -975,6 +975,22 @@ def test_an_unreadable_typed_folder_says_so_and_asks_again(
     assert "You can't read" in capsys.readouterr().out
 
 
+def test_a_typed_path_that_cannot_be_looked_at_says_so_and_asks_again(
+    typed, tmp_path, monkeypatch, capsys
+):
+    real = Path.exists
+
+    def exists(path):
+        if path.name == "clips":
+            raise PermissionError(13, "Permission denied")
+        return real(path)
+
+    monkeypatch.setattr(Path, "exists", exists)
+    typed.extend([str(tmp_path / "sealed" / "clips"), str(tmp_path)])
+    assert chat.ask_for_folder() == tmp_path
+    assert "can't read" in capsys.readouterr().out
+
+
 def test_a_folder_whose_clips_cannot_be_counted_says_so(
     typed, two_folders, monkeypatch, capsys
 ):

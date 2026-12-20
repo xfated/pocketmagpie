@@ -993,8 +993,7 @@ def _refuse_a_chat_that_cannot_start() -> None:
         if not root:
             raise
         raise UserError(chat.unreadable(root)) from error
-    if not shutil.which("claude"):
-        raise UserError(chat.CLAUDE_MISSING)
+    chat.require_claude()
 
 
 def chat_to_join() -> chat.RunningChat | None:
@@ -1073,12 +1072,11 @@ def _folder_to_work_on(given: Path | None, pane: bool) -> Path | None:
                 f"Fix: quit it first, then run pmag chat {tilde(given)}."
             )
         return None
-    if not shutil.which("claude"):
-        raise UserError(chat.CLAUDE_MISSING)
+    chat.require_claude()
     if given:
-        return chat.work_on(given)
+        return chat.open_and_announce(given)
     if not pane and chat.at_a_terminal():
-        return chat.work_on(chat.ask_for_folder())
+        return chat.open_and_announce(chat.ask_for_folder())
     return None
 
 
@@ -1101,7 +1099,7 @@ def open_shell(
 ) -> int:
     while ShellApp(port, mode, follow, note=note).run() == "ai":
         try:
-            run = _start_claude(port, False, BACK_TO_THE_SHELL, None)
+            run = _start_claude(port, False, BACK_TO_THE_SHELL, config().active_folder)
         except UserError as error:
             mode, follow, note = "manual", None, str(error)
             continue
