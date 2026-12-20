@@ -476,6 +476,8 @@ class Folder:
 
 
 def tilde(path: Path) -> str:
+    if path == Path.home():
+        return "~"
     if path.is_relative_to(Path.home()):
         return f"~/{path.relative_to(Path.home())}"
     return str(path)
