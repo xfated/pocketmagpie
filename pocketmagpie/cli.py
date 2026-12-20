@@ -1830,10 +1830,11 @@ def fits_(
     """List what the clips allow, as facts and never as a style choice.
 
     Needs pmag analyse first. stills: stretches where the camera is still for at least
-    fits.still_seconds, with the main subject (person first, else object: kind, seen,
-    height and centre as parts of the frame; null when it is in view for too little of
-    it, and always null off a Mac) and the median light. same_framing: pairs of shots
-    from different clips whose edges overlap, so the layout matches by day or night.
+    fits.still_seconds, with the main subject (a person when people are in enough of
+    it, else an object: kind, seen, height and centre as parts of the frame; null when
+    it is in view for too little of it, and always null off a Mac) and the median
+    light. same_framing: pairs of shots from different clips whose edges overlap more
+    than chance (match 0 to 1), so the layout matches by day or night.
     places: groups of at least fits.place_shots shots with close colours, and how many
     clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs;
     a quiet stretch that touches the first or last second is a fade and is left out),

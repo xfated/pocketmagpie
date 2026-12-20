@@ -817,8 +817,9 @@ class FitsSettings(State):
         default=0.5,
         gt=0,
         le=1,
-        description="How much the edges of two shots from different clips must "
-        "overlap (0 to 1) to count as the same framing.",
+        description="How much more the edges of two shots from different clips "
+        "must overlap than two unrelated pictures with as many edges would (0 to 1) "
+        "to count as the same framing.",
     )
     most_pairs: int = Field(
         default=20, ge=1, description="The most same-framing pairs to list."
