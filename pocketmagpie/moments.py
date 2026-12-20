@@ -4,6 +4,7 @@ from typing import Any
 
 from pocketmagpie.notes import brief, checked_text, clip_file
 from pocketmagpie.proxies import clips
+from pocketmagpie.scan import clip_video
 from pocketmagpie.state import (
     Folder,
     Moment,
@@ -61,10 +62,7 @@ def add_moment(
     text: str,
 ) -> Moment:
     file = clip_file(folder, clip)
-    if file.kind == "photo":
-        raise UserError(f"{clip} is a photo. Fix: pick a video clip")
-    assert file.video
-    duration = file.video.duration
+    duration = clip_video(file).duration
     start, end = round(start, 3), round(end, 3)
     if not 0 <= start < end <= duration:
         raise UserError(

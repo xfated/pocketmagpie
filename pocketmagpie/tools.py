@@ -3,6 +3,7 @@
 import codecs
 import contextlib
 import ipaddress
+import json
 import os
 import re
 import select
@@ -71,6 +72,32 @@ class ToolError(UserError): ...
 def _limits(allow_stills: bool) -> list[str]:
     *options, formats = INPUT_LIMITS
     return [*options, f"{formats},{STILL_FORMATS}" if allow_stills else formats]
+
+
+def still_input(path: Path) -> list[str]:
+    format_name = still_format(path)
+    if format_name is None:
+        raise _not_a_still(path)
+    return ["-f", format_name]
+
+
+def still_size(path: Path) -> tuple[int, int]:
+    show = ["-select_streams", "v:0", "-show_entries", "stream=width,height"]
+    try:
+        text = run_tool(
+            "ffprobe", *still_input(path), *show, "-of", "json", path, allow_stills=True
+        )
+        [stream] = json.loads(text)["streams"]
+        return int(stream["width"]), int(stream["height"])
+    except (ToolError, KeyError, ValueError):
+        raise _not_a_still(path) from None
+
+
+def _not_a_still(path: Path) -> ToolError:
+    return ToolError(
+        f"{path.name} can't be read as one still picture. "
+        "Fix: use a JPEG, PNG, WebP, TIFF or HEIC file"
+    )
 
 
 def run_tool(

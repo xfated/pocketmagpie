@@ -14,7 +14,7 @@ from pocketmagpie.eyes import Job, Watcher
 from pocketmagpie.notes import clip_file, place_rule
 from pocketmagpie.presets import fit, h264
 from pocketmagpie.proxies import clips, ready_proxy
-from pocketmagpie.scan import File
+from pocketmagpie.scan import File, clip_video
 from pocketmagpie.sheets import newest_draft
 from pocketmagpie.state import (
     Folder,
@@ -183,9 +183,9 @@ def clip_parts(
     folder: Folder, clip: str, start: Seconds, end: Seconds | None
 ) -> list[Part]:
     file = clip_file(folder, clip)
-    assert file.video
+    video = clip_video(file, moving=False)
     settings = folder_settings(folder).watch
-    first, last = clamp_range(start, end, file.video.duration, "nothing to watch", clip)
+    first, last = clamp_range(start, end, video.duration, "nothing to watch", clip)
     windows = _window(file, first, last, settings)
     return _checked_parts(_clip_parts(folder, file, windows, settings))
 

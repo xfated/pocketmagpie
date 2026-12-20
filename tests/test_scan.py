@@ -102,6 +102,19 @@ def test_photos_become_clips_with_their_upright_size(folder):
     }
 
 
+def test_a_photo_saved_without_facts_by_an_older_scan_is_read_again(folder):
+    rotated_jpeg(folder.root / "turned.jpg")
+    scan(folder)
+    saved = library(folder)
+    saved.files[0].video = None
+    saved.files[0].clip = None
+    saved.save(folder.state / "library.json")
+    (folder.root / "new.mp4").write_bytes(b"")
+    scan(folder)
+    [photo] = [file for file in library(folder).files if file.kind == "photo"]
+    assert (photo.video.width, photo.clip) == (16, "c001")
+
+
 def test_file_id_depends_on_the_size_and_three_places(tmp_path, monkeypatch):
     monkeypatch.setattr(scanning, "MB", 2)
 

@@ -19,7 +19,7 @@ from pocketmagpie.state import (
     UserError,
     fingerprint,
 )
-from pocketmagpie.tools import ToolError, run_tool, still_format
+from pocketmagpie.tools import run_tool, still_size
 
 MB = 1024 * 1024
 SIDEWAYS = {5, 6, 7, 8}
@@ -132,7 +132,7 @@ def _scan(folder: Folder) -> tuple[ScanResult, list[Path]]:
         new = {
             file_id: pool.submit(_read, folder, file_id, same[0])
             for file_id, same in paths.items()
-            if file_id not in known
+            if file_id not in known or _unread_photo(known[file_id])
         }
     for file_id, reading in new.items():
         try:
@@ -162,6 +162,10 @@ def _scan(folder: Folder) -> tuple[ScanResult, list[Path]]:
         unreadable=unreadable,
     )
     return result, [saved]
+
+
+def _unread_photo(file: File) -> bool:
+    return file.kind == "photo" and file.video is None
 
 
 def _file_id(path: Path) -> str:
@@ -256,17 +260,19 @@ def read_video(path: Path) -> Video | None:
         raise UserError("its size, length or frame rate is missing or wrong") from None
 
 
+def clip_video(file: File, moving: bool = True) -> Video:
+    if moving and file.kind == "photo":
+        raise UserError(
+            f"{file.clip} is a photo, so it has no moving picture or sound. "
+            "Fix: pick a video clip"
+        )
+    if not file.video:
+        raise UserError(f"{file.clip} could not be read. Fix: pmag scan")
+    return file.video
+
+
 def read_photo(path: Path, orientation: int) -> Video:
-    format_name = still_format(path)
-    if format_name is None:
-        raise UserError("it is not a photo ffmpeg can read")
-    show = ["-f", format_name, "-select_streams", "v:0"]
-    show += ["-show_entries", "stream=width,height", "-of", "json"]
-    try:
-        found = json.loads(run_tool("ffprobe", *show, path, allow_stills=True))
-        width, height = found["streams"][0]["width"], found["streams"][0]["height"]
-    except (ToolError, KeyError, IndexError):
-        raise UserError("it is not a photo ffmpeg can read") from None
+    width, height = still_size(path)
     if orientation in SIDEWAYS:
         width, height = height, width
     return Video(

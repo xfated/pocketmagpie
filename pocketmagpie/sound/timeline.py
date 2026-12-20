@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, Protocol
 
 from pocketmagpie import colour
-from pocketmagpie.scan import File, library, original
+from pocketmagpie.scan import File, clip_video, library, original
 from pocketmagpie.sound.tracks import Track, best_track, probe_sound
 from pocketmagpie.state import (
     DEFAULT_SOUND_CLASSIFIER,
@@ -331,10 +331,7 @@ def sound_timeline(
     if clip not in files:
         raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(files)}")
     file = files[clip]
-    if file.kind == "photo":
-        raise UserError(f"{clip} is a photo, so it has no sound")
-    assert file.video
-    length = file.video.duration
+    length = clip_video(file).duration
     end = length if end is None else min(end, length)
     if start >= end:
         raise UserError(

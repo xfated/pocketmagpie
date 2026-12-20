@@ -5,14 +5,22 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
-from helpers import rotated_jpeg
+from helpers import blue_strip_photo, rotated_jpeg
 from typer.testing import CliRunner
 
 from pocketmagpie import pipeline
 from pocketmagpie.cli import app
 from pocketmagpie.colour import quote, to_rgb
 from pocketmagpie.presets import fit, presets
-from pocketmagpie.proxies import clips, make_proxies, proxy_path, thumbnail
+from pocketmagpie.proxies import (
+    clips,
+    make_proxies,
+    proxy_path,
+    thumbnail,
+)
+from pocketmagpie.proxies import (
+    still as still_at,
+)
 from pocketmagpie.scan import library, scan
 from pocketmagpie.state import Config, FolderSettings, UserError, config, open_folder
 from pocketmagpie.tools import find_tool, run_tool
@@ -188,8 +196,25 @@ def test_a_photo_gets_a_one_frame_still_upright_and_capped_by_the_photo_preset(f
     make_proxies(folder)
     [photo] = clips(folder)
     still = proxy_path(folder, photo)
-    assert probe(still, "width", "height", "nb_read_packets") == ("12", "24", "1")
+    found = probe(still, "width", "height", "nb_read_packets", "duration")
+    assert found == ("12", "24", "1", "1.000000")
     assert thumbnail(folder, photo).exists()
+    assert still_at(folder, photo, 5).exists()
+
+
+@pytest.mark.parametrize("suffix", [".jpg", ".png"])
+def test_a_photo_in_any_format_is_turned_by_its_orientation(folder, suffix):
+    blue_strip_photo(folder.root / f"strip{suffix}")
+    scan(folder)
+    make_proxies(folder)
+    [photo] = clips(folder)
+    raw = run_tool(
+        "ffmpeg", *("-i", proxy_path(folder, photo), "-frames:v", "1"),
+        *("-pix_fmt", "rgb24", "-f", "rawvideo"),
+    )  # fmt: skip
+    picture = np.frombuffer(raw, np.uint8).reshape(40, 20, 3).astype(int)
+    assert picture[:6, :, 2].min() - picture[:6, :, 0].max() > 100
+    assert abs(picture[14:, :, 2] - picture[14:, :, 0]).max() < 30
 
 
 def test_presets_can_be_changed_for_every_folder_or_for_one(folder):

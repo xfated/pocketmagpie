@@ -264,6 +264,8 @@ def camera(file: File) -> str:
 
 
 def check_lut(folder: Folder, file: File) -> None:
+    if file.kind == "photo":
+        return
     profile = _declared(folder, file)
     lut = _conversion(profile)
     if lut and not lut.exists():

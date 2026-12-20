@@ -1,3 +1,4 @@
+import json
 import tempfile
 from pathlib import Path
 
@@ -17,9 +18,20 @@ from pocketmagpie.state import (
     is_locked,
     refuse_links,
 )
-from pocketmagpie.tools import run_tool, still_format
+from pocketmagpie.tools import run_tool, still_input
 
 THUMBNAIL_PIXELS = 480
+
+# ffmpeg 6.1 turns only JPEGs by their EXIF orientation, so every photo is turned here.
+ORIENTATION_FILTERS = {
+    2: "hflip",
+    3: "hflip,vflip",
+    4: "vflip",
+    5: "transpose=0",
+    6: "transpose=1",
+    7: "transpose=3",
+    8: "transpose=2",
+}
 
 
 class ProxiesResult(State):
@@ -109,9 +121,9 @@ def make_proxies(folder: Folder) -> ProxiesResult:
 
 
 def thumbnail(folder: Folder, file: File) -> Path:
-    assert file.video
     if file.kind == "photo":
         return still(folder, file, 0)
+    assert file.video
     path = folder.state / "cache/thumbnails" / f"{proxy_path(folder, file).stem}.jpg"
     if path.exists():
         return path
@@ -136,7 +148,7 @@ def still(folder: Folder, file: File, at: float) -> Path:
     assert file.video
     proxy = ready_proxy(folder, file)
     last = max(0, file.video.duration - 0.2)
-    at = round(min(max(0.0, at), last), 1)
+    at = 0.0 if file.kind == "photo" else round(min(max(0.0, at), last), 1)
     path = folder.state / "cache/thumbnails" / f"{proxy.stem}-{at}.jpg"
     if path.exists():
         return path
@@ -161,18 +173,24 @@ def _save_picture(raw: bytes, width: int, height: int, path: Path) -> Path:
     return path
 
 
-def _photo_options(folder: Folder, file: File) -> list[str]:
+def _photo_options(folder: Folder, file: File, turn: str = "") -> list[str]:
     assert file.video
     preset = presets(folder).photo
     width, height = fit(file.video.width, file.video.height, preset.long_edge)
     filters = (
-        f"scale={width}:{height}:flags=lanczos,format=gbrp,"
+        f"{turn}scale={width}:{height}:flags=lanczos,format=gbrp,"
         "zscale=m=709:r=limited,setsar=1,format=yuv420p"
     )
     return [
-        *("-frames:v", "1", "-an", "-vf", filters, "-c:v", "libx264"),
+        *("-frames:v", "1", "-r", "1", "-an", "-vf", filters, "-c:v", "libx264"),
         *("-crf", str(preset.crf)),
     ]
+
+
+def _turn(source: Path) -> str:
+    facts = json.loads(run_tool("exiftool", "-j", "-Orientation#", source))[0]
+    turn = ORIENTATION_FILTERS.get(int(facts.get("Orientation", 1)))
+    return f"{turn}," if turn else ""
 
 
 def _options(folder: Folder, file: File) -> list[str]:
@@ -193,20 +211,21 @@ def _options(folder: Folder, file: File) -> list[str]:
 
 def _make(folder: Folder, file: File) -> None:
     assert file.video
-    if file.kind == "video":
-        colour.check_lut(folder, file)
+    colour.check_lut(folder, file)
     output = proxy_path(folder, file)
     refuse_links(output)
     output.parent.mkdir(exist_ok=True)
     source = original(folder, file)
-    start = (
-        ["-f", still_format(source) or "image2"] if file.kind == "photo" else decoder()
-    )
+    if file.kind == "photo":
+        reading = ["-noautorotate", *still_input(source)]
+        options = _photo_options(folder, file, _turn(source))
+    else:
+        reading, options = decoder(), _options(folder, file)
     run_tool(
         "ffmpeg",
-        *start,
+        *reading,
         *("-i", source),
-        *_options(folder, file),
+        *options,
         output=output,
         folder=folder.state,
         timeout=60 + 30 * file.video.duration,

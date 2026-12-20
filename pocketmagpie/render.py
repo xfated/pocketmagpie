@@ -400,12 +400,11 @@ def _stabilising(
 ) -> Stabilising:
     assert shown.steady
     speed = shown.speed
-    path = (
-        original(folder, file)
-        if reads_original(file, final)
-        else ready_proxy(folder, file)
+    direct = reads_original(file, final)
+    path = original(folder, file) if direct else ready_proxy(folder, file)
+    start = _start(
+        shown.in_, file, timing.clip_time(speed, reading.first / fps), direct
     )
-    start = _start(shown.in_, file, timing.clip_time(speed, reading.first / fps), final)
     assert file.video
     long_edge = max(file.video.width, file.video.height)
     if not final:
@@ -413,7 +412,7 @@ def _stabilising(
     search = steady.search_options(long_edge)
     trace = steady.trace_path(
         folder.state / "cache",
-        file.id if reads_original(file, final) else path.name,
+        file.id if direct else path.name,
         start,
         reading,
         speed,
@@ -1077,7 +1076,7 @@ def _make_fed_segment(
         if direct:
             colour.check_lut(folder, each.file)
         path = original(folder, each.file) if direct else ready_proxy(folder, each.file)
-        start = _start(each.in_, each.file, each.offset, final)
+        start = _start(each.in_, each.file, each.offset, direct)
         seeking.append((path, start, each.speed))
         if each.stabilising:
             measured.append((each.stabilising, path, start))
@@ -1171,13 +1170,9 @@ def _trimmed(option: str, starts: list[float]) -> str:
     return re.sub(":start_time=0,", trim, option)
 
 
-def _start(in_: float, file: File, offset: float, final: bool) -> str:
+def _start(in_: float, file: File, offset: float, direct: bool) -> str:
     assert file.video
     # ffmpeg counts from the start of the file, which can be before the video's. With
     # fewer decimals, the cut can start one frame late.
-    seconds = (
-        begin(in_, file.video)
-        + (file.video.start if reads_original(file, final) else 0)
-        + offset
-    )
+    seconds = begin(in_, file.video) + offset + (file.video.start if direct else 0)
     return f"{max(0.0, seconds):.6f}"
