@@ -1,4 +1,8 @@
+import math
+import re
 import unicodedata
+from itertools import pairwise
+from pathlib import Path
 from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import AfterValidator, Field
@@ -31,12 +35,21 @@ Scale = Annotated[float, Field(ge=0, le=10)]
 POSITION = Keyed(-2, 2)
 KeyedPart = Annotated[float | list[Key], POSITION]
 SEAMS = {"Mn", "Me", "Cf"}
+SLACK = 1e-6
+MOST_FONTS = 12
+PAGE_SPACES = re.compile(
+    "[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+"
+)
 
 
 def _some_words(words: str) -> str:
-    if not words.strip():
-        raise ValueError("words are only spaces")
+    if pieces_of(words, "letter") == 0:
+        raise ValueError("words are only spaces or invisible characters")
     return words
+
+
+def _page_frame(time: Seconds, fps: float) -> int:
+    return math.floor(time * fps + 0.5)
 
 
 def _installed(name: str) -> str:
@@ -47,26 +60,86 @@ def _installed(name: str) -> str:
     return name
 
 
+Words = Annotated[
+    str,
+    Field(min_length=1, max_length=500, description="Use \\n for a new line."),
+    AfterValidator(_some_words),
+]
+Font = Annotated[
+    str,
+    Field(description="Installed on this Mac: pmag fonts."),
+    AfterValidator(_installed),
+]
+Size = Annotated[float, Field(gt=0, le=1, description="Part of the video's height.")]
+Wrap = Annotated[
+    float, Field(gt=0, le=1, description="Widest line, part of the width.")
+]
+Align = Annotated[Alignment, Field(description="Of the lines.")]
+Spacing = Annotated[
+    float, Field(ge=-0.5, le=2, description="Between letters, part of size.")
+]
+
+
+def _split_as_the_page_does(words: str) -> list[str]:
+    return [word for word in PAGE_SPACES.split(words) if word]
+
+
 def pieces_of(words: str, piece: Piece) -> int:
-    letters = "".join(words.split())
+    letters = "".join(_split_as_the_page_does(words))
     return {
         "all": 1,
         "line": words.count("\n") + 1,
-        "word": len(words.split()),
+        "word": len(_split_as_the_page_does(words)),
         "letter": sum(unicodedata.category(c) not in SEAMS for c in letters),
     }[piece]
 
 
-def _refuse_if_too_long(
-    on: Canvas, pieces: int, in_time: float, out_time: float, gap: float
-) -> None:
-    needed = in_time + out_time + (pieces - 1) * gap
-    available = (len(covered_frames(on)) - 1) / on.fps
-    if needed > available + 1e-6:
+def _refuse_bad_timing(on: Canvas, settings: dict[str, Any]) -> None:
+    piece, times, gap = settings["piece"], settings["times"], settings["gap"]
+    pieces = pieces_of(settings["words"], piece)
+    if times is not None:
+        if piece == "letter":
+            raise UserError(
+                "times cannot count letters the way the page does. "
+                "Fix: use piece word or line, or gap"
+            )
+        if len(times) != pieces:
+            raise UserError(
+                f"The text has {pieces} pieces and times has {len(times)} times. "
+                "Fix: give one time for each piece"
+            )
+        if any(later <= earlier for earlier, later in pairwise(times)):
+            raise UserError("times must be increasing, one after the other")
+        if gap != 0 or settings["order"] != "forward":
+            raise UserError(
+                "times replaces gap and order. Fix: leave gap at 0 and order at forward"
+            )
+    if settings["one_at_a_time"] and pieces == 1:
         raise UserError(
-            f"The text is too long for its time: in_time, out_time and the gaps "
-            f"between {pieces} pieces need {needed:.2f} s, and the effect has "
-            f"{available:.2f} s. Fix: make the effect longer, or these times shorter"
+            "one_at_a_time has nothing to swap in a single piece. "
+            "Fix: set piece to line, word or letter"
+        )
+    arrivals = _starts(settings, pieces)
+    in_time, out_time = settings["in_time"], settings["out_time"]
+    if settings["one_at_a_time"]:
+        for n, (earlier, later) in enumerate(pairwise(arrivals)):
+            whole_frames = _page_frame(later, on.fps) - _page_frame(earlier, on.fps)
+            if whole_frames < 1 or later - earlier < in_time + out_time - SLACK:
+                raise UserError(
+                    f"With one_at_a_time each piece must arrive and leave before the "
+                    f"next: the step from arrival {n + 1} to {n + 2} is "
+                    f"{later - earlier:.2f} s, and it needs in_time + out_time "
+                    f"({in_time + out_time:.2f} s) and at least one frame. "
+                    "Fix: a longer step, or shorter in_time and out_time"
+                )
+    needed = arrivals[-1] + in_time + out_time
+    available = (len(covered_frames(on)) - 1) / on.fps
+    if needed > available + SLACK:
+        raise UserError(
+            f"The text is too long for its time: its {pieces} pieces need "
+            f"{needed:.2f} s from the last arrival, in_time and out_time, and the "
+            f"effect has {available:.2f} s. Fix: make the effect longer, or these "
+            "times shorter"
         )
 
 
@@ -83,6 +156,16 @@ def _page_ease(ease: Ease | OldEase) -> str | list[float]:
     return ease_rises(cast(Ease, ease))
 
 
+def _with_page_ease(settings: dict[str, Any]) -> dict[str, Any]:
+    return {**settings, "ease": _page_ease(settings["ease"])}
+
+
+def _starts(settings: dict[str, Any], pieces: int) -> list[float]:
+    if settings["times"] is not None:
+        return list(settings["times"])
+    return [n * settings["gap"] for n in range(pieces)]
+
+
 def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
     covered = covered_frames(on)
     made = dict(settings)
@@ -92,8 +175,18 @@ def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
             made[name] = [at(frame) for frame in covered]
     if isinstance(settings["colour"], list):
         made["colour"] = colour_on_frames(settings["colour"], on.fps, covered)
-    made["ease"] = _page_ease(settings["ease"])
-    return made
+    return _with_page_ease(made)
+
+
+def still_layer(
+    settings: dict[str, Any],
+    size: tuple[int, int],
+    fps: float,
+    frames: int,
+    cache: Path,
+) -> Path:
+    page = _with_page_ease(settings)
+    return drawing.layer(page, size, fps, frames, cache)
 
 
 @effect(
@@ -148,30 +241,45 @@ def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
 )
 def text(
     on: Canvas,
-    words: Annotated[
-        str,
-        Field(min_length=1, max_length=500, description="Use \\n for a new line."),
-        AfterValidator(_some_words),
-    ],
-    font: Annotated[
-        str,
-        Field(description="Installed on this Mac: pmag fonts."),
-        AfterValidator(_installed),
-    ],
-    size: Annotated[
-        float, Field(gt=0, le=1, description="Part of the video's height.")
-    ],
+    words: Words,
+    font: Font,
+    size: Size,
     colour: Annotated[KeyedColour, Field(description=KEYED_COLOUR_HELP)],
+    colour_to: Annotated[
+        Colour | None,
+        Field(
+            description="A second colour: the fill runs from colour to this one "
+            "across each piece (across each letter with a curve, and across the whole "
+            "text with piece all). A keyed colour is the first stop. An outline is "
+            "drawn over the fill, so it covers the fill's inner half: keep it thin."
+        ),
+    ] = None,
+    gradient_angle: Annotated[
+        Degrees,
+        Field(
+            description="CSS degrees of the gradient: 180 runs from colour at the "
+            "top to colour_to at the bottom, 90 from the left to the right."
+        ),
+    ] = 180,
+    fonts: Annotated[
+        tuple[Annotated[str, AfterValidator(_installed)], ...],
+        Field(
+            max_length=MOST_FONTS,
+            description="Other installed fonts (pmag fonts): the text swaps through "
+            "font and then these, one every font_every seconds, from the effect's start.",
+        ),
+    ] = (),
+    font_every: Annotated[
+        float, Field(gt=0, le=10, description="Seconds each font stays, with fonts.")
+    ] = 0.1,
     x: Annotated[
         KeyedPart, Field(description="Middle of the text, part of the width.")
     ] = 0.5,
     y: Annotated[
         KeyedPart, Field(description="Middle of the text, part of the height.")
     ] = 0.5,
-    wrap: Annotated[
-        float, Field(gt=0, le=1, description="Widest line, part of the width.")
-    ] = 0.9,
-    align: Annotated[Alignment, Field(description="Of the lines.")] = "middle",
+    wrap: Wrap = 0.9,
+    align: Align = "middle",
     angle: Annotated[Degrees, Field(description="Degrees, clockwise.")] = 0,
     curve: Annotated[
         Degrees,
@@ -180,9 +288,7 @@ def text(
             "positive bows the middle up like an arch."
         ),
     ] = 0,
-    spacing: Annotated[
-        float, Field(ge=-0.5, le=2, description="Between letters, part of size.")
-    ] = 0,
+    spacing: Spacing = 0,
     outline: Annotated[
         float, Field(ge=0, le=0.3, description="Width, part of size.")
     ] = 0,
@@ -209,6 +315,22 @@ def text(
         ),
     ] = "all",
     gap: Annotated[Duration, Field(description="Seconds between pieces.")] = 0,
+    times: Annotated[
+        list[Duration] | None,
+        Field(
+            description="Seconds after the effect starts when each piece arrives, in "
+            "reading order, one time per piece, increasing. Replaces gap and order, "
+            "and the pieces leave together at the end."
+        ),
+    ] = None,
+    one_at_a_time: Annotated[
+        bool,
+        Field(
+            description="Each piece shows alone at the text's spot and leaves as the "
+            "next one arrives. The last stays to the end. Needs a piece other than "
+            "all, and each step between pieces at least in_time + out_time."
+        ),
+    ] = False,
     order: Annotated[
         Order,
         Field(
@@ -262,7 +384,7 @@ def text(
     """Words over the video, whole or as lines, words or letters that arrive and leave one by one."""
     settings = {**locals()}
     del settings["on"]
-    _refuse_if_too_long(on, pieces_of(words, piece), in_time, out_time, gap)
+    _refuse_bad_timing(on, settings)
     shown = shown_frames(on)
     if not shown:
         return "null"

@@ -10,8 +10,12 @@ from pocketmagpie.mattes.base import progress
 from pocketmagpie.transitions.base import Window
 
 NAMES = list(mattes.MATTES)
+NOT_OPENING = {"text"}
 EXAMPLES = [
-    (name, n) for name in NAMES for n in range(len(mattes.MATTES[name].examples))
+    (name, n)
+    for name in NAMES
+    if name not in NOT_OPENING
+    for n in range(len(mattes.MATTES[name].examples))
 ]
 
 
@@ -21,7 +25,7 @@ def test_a_matte_is_listed_and_described(name):
 
 
 @pytest.mark.parametrize("name", NAMES)
-def test_the_examples_of_a_matte_are_valid_and_the_same_after_saving(name):
+def test_the_examples_of_a_matte_are_valid_and_the_same_after_saving(name, drawn):
     checks.check_examples_are_valid_and_stable(mattes.MATTES[name])
 
 
