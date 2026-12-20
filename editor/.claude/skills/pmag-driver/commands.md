@@ -704,6 +704,39 @@ Keep a small copy of a video you like, without its location, in this folder's .p
 - `--name` (str): Letters, digits and _. The file's name, if left out.
 - `--json` (bool): Print a short JSON result.
 
+### pmag recipe
+
+How each video was made, kept beside it as a recipe.
+
+### pmag recipe list
+
+List the videos that have a recipe, newest first.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag recipe show
+
+Show how a video was made: its steps, inputs and what a rebuild can't repeat.
+
+- `<video>` (str, required): A video's name or path, or a recipe.
+- `--json` (bool): Print a short JSON result.
+
+### pmag recipe diff
+
+Show what differs between the recipes of two videos.
+
+- `<a>` (str, required): A video's name or path, or a recipe.
+- `<b>` (str, required): The video to compare it with.
+- `--json` (bool): Print a short JSON result.
+
+### pmag recipe rebuild
+
+Make the video again from its recipe, into .pocketmagpie/renders/rebuilt, and compare.
+
+- `<video>` (str, required): A video's name or path, or a recipe.
+- `--fresh` (bool): Empty what a render reuses first, and for a draft the proxies. Only the user.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag edit
 
 Change the cut. Each is a revision.

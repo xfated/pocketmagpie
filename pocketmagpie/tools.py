@@ -81,6 +81,20 @@ def find_tool(name: str) -> str | None:
     return shutil.which(name, path=FFMPEG_FULL_BIN) or shutil.which(name)
 
 
+def printed_by(program: str, *args: str | Path, timeout: float = 20) -> str | None:
+    try:
+        done = subprocess.run(
+            [program, *args],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
 class ToolError(UserError): ...
 
 

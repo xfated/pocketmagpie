@@ -73,6 +73,15 @@ from pocketmagpie.pitches import pitches as kept_pitches
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
 from pocketmagpie.project import change_settings, clean, project_settings
 from pocketmagpie.proxies import clips, make_proxies
+from pocketmagpie.recipes import (
+    difference_lines,
+    differences,
+    find,
+    find_recipe,
+    list_recipes,
+    listing_lines,
+    summary,
+)
 from pocketmagpie.reference import (
     Reading,
     add_reference,
@@ -446,6 +455,10 @@ references = typer.Typer(
     help="Videos the user likes, to learn a style from. Only the user adds one.",
 )
 app.add_typer(references, name="reference")
+recipe = typer.Typer(
+    cls=ListByDefault, help="How each video was made, kept beside it as a recipe."
+)
+app.add_typer(recipe, name="recipe")
 edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
 app.add_typer(edits, name="edit")
 
@@ -1773,6 +1786,78 @@ def sizes(
         return
     for size in planned:
         say(f"{size.format}: {size.width}x{size.height}, {size.mode}")
+
+
+@recipe.command("list")
+def list_the_recipes(as_json: Json = False) -> None:
+    """List the videos that have a recipe, newest first."""
+    found = list_recipes(announced_folder())
+    if as_json:
+        _print_json({"recipes": [each.video.model_dump(mode="json") for each in found]})
+        return
+    for line in listing_lines(found) or ["No recipes yet. Fix: pmag render"]:
+        say(line)
+
+
+@recipe.command("show")
+def show_recipe(
+    video: Annotated[str, typer.Argument(help="A video's name or path, or a recipe.")],
+    as_json: Json = False,
+) -> None:
+    """Show how a video was made: its steps, inputs and what a rebuild can't repeat."""
+    found = find(announced_folder(), video)
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    for line in summary(found):
+        say(line)
+
+
+@recipe.command("diff")
+def diff_recipes(
+    a: Annotated[str, typer.Argument(help="A video's name or path, or a recipe.")],
+    b: Annotated[str, typer.Argument(help="The video to compare it with.")],
+    as_json: Json = False,
+) -> None:
+    """Show what differs between the recipes of two videos."""
+    folder = announced_folder()
+    first, second = find_recipe(folder, a), find_recipe(folder, b)
+    found = differences(first, second)
+    if as_json:
+        _print_json({"differences": [each.model_dump(mode="json") for each in found]})
+        return
+    for line in difference_lines(found) or ["The recipes are the same."]:
+        say(line)
+
+
+@recipe.command("rebuild")
+def rebuild_video(
+    video: Annotated[str, typer.Argument(help="A video's name or path, or a recipe.")],
+    fresh: Annotated[
+        bool,
+        typer.Option(
+            "--fresh",
+            help="Empty what a render reuses first, and for a draft the proxies. "
+            "Only the user.",
+        ),
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Make the video again from its recipe, into .pocketmagpie/renders/rebuilt, and compare."""
+    result = pipeline.rebuild(announced_folder(), video, fresh)
+    if as_json:
+        _print_json(result.model_dump(mode="json"))
+        return
+    for line in result.warnings:
+        say(line)
+    say(f"Rebuilt: {result.rebuilt}")
+    if result.identical:
+        say("It is identical to the video.")
+    elif result.picture_difference is not None:
+        say(
+            f"Pictures differ by {result.picture_difference} of 255 at most, "
+            f"sound by {result.sound_difference}."
+        )
 
 
 def _print_videos(result: Rendered, as_json: bool) -> None:

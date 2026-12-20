@@ -53,7 +53,7 @@ def folder(tmp_path, monkeypatch):
         path.write_text(path.read_text() + "f" if final else "d")
         return path, []
 
-    monkeypatch.setattr(render, "_render", make)
+    monkeypatch.setattr(render, "render_cut", make)
     return folder
 
 
@@ -167,7 +167,7 @@ def test_requests_expire_and_failed_renders_use_the_approval_up(folder, monkeypa
         raise OSError("full")
 
     with monkeypatch.context() as patch:
-        patch.setattr(render, "_render", fail)
+        patch.setattr(render, "render_cut", fail)
         assert ask()[0] == 1
     assert ask()[0] == 4
 
@@ -195,9 +195,9 @@ def test_the_state_of_a_render(folder, monkeypatch):
     cut(folder, 2)
     assert states() == [("draft", "stale")]
     with monkeypatch.context() as patch:
-        patch.setattr(render, "_render", stop)
+        patch.setattr(render, "render_cut", stop)
         pmag("render")
-        patch.setattr(render, "_render", lambda *_, **__: 1 / 0)
+        patch.setattr(render, "render_cut", lambda *_, **__: 1 / 0)
         pmag("render", "--final")
     assert seen == [("draft", "running")]
     assert states() == [("draft", "cancelled"), ("final", "failed")]

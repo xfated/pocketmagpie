@@ -1,4 +1,3 @@
-import hashlib
 import json
 import re
 import shutil
@@ -25,6 +24,7 @@ from pocketmagpie.state import (
     State,
     UserError,
     config,
+    file_sha256,
     fingerprint,
     refuse_links,
     tilde,
@@ -193,11 +193,6 @@ def model_path(settings: Config) -> Path:
     return (settings.whisper_model or DEFAULT_MODEL).expanduser().resolve()
 
 
-def _sha256(path: Path) -> str:
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
-
-
 def fetch_model(settings: Config) -> None:
     if settings.whisper_model is not None:
         raise UserError(
@@ -211,7 +206,7 @@ def fetch_model(settings: Config) -> None:
     if path.is_symlink():
         raise UserError(f"{path} is a link. Fix: remove the link.")
     try:
-        if path.is_file() and _sha256(path) == WHISPER_SHA256:
+        if path.is_file() and file_sha256(path) == WHISPER_SHA256:
             return
         path.unlink(missing_ok=True)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -224,7 +219,7 @@ def fetch_model(settings: Config) -> None:
                 part.open("wb") as out,
             ):
                 shutil.copyfileobj(reply, out)
-            if _sha256(part) != WHISPER_SHA256:
+            if file_sha256(part) != WHISPER_SHA256:
                 raise UserError(
                     "The downloaded captions model is not the pinned model, so it "
                     f"was not kept. Fix: run {FETCH_COMMAND} again, and if it keeps "

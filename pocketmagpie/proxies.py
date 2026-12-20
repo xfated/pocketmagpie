@@ -59,7 +59,7 @@ def proxy_size(folder: Folder, file: File) -> tuple[int, int]:
 
 
 def proxy_path(folder: Folder, file: File) -> Path:
-    settings = fingerprint(_options(folder, file)).removeprefix("b2:")[:12]
+    settings = fingerprint(proxy_options(folder, file)).removeprefix("b2:")[:12]
     return folder.state / "proxies" / f"{file.id}-{settings}.mp4"
 
 
@@ -197,7 +197,7 @@ def _turn(source: Path) -> str:
     return f"{turn}," if turn else ""
 
 
-def _options(folder: Folder, file: File) -> list[str]:
+def proxy_options(folder: Folder, file: File) -> list[str]:
     assert file.video
     if file.kind == "photo":
         return _photo_options(folder, file, "")
@@ -224,7 +224,7 @@ def _make(folder: Folder, file: File) -> None:
         reading = ["-noautorotate", "-display_rotation", "0", *still_input(source)]
         options = _photo_options(folder, file, _turn(source))
     else:
-        reading, options = decoder(), _options(folder, file)
+        reading, options = decoder(), proxy_options(folder, file)
     run_tool(
         "ffmpeg",
         *reading,

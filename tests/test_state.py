@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -22,6 +23,7 @@ from pocketmagpie.state import (
     UserError,
     activities,
     file_hash,
+    file_sha256,
     locked,
     note_change,
     recorded,
@@ -554,3 +556,8 @@ def test_old_activity_results_read_in_words(old, new):
         "command": "x",
     }
     assert state.Activity(**line, changed={}, result=old).result == new
+
+
+def test_a_file_has_a_sha256(tmp_path):
+    (tmp_path / "a").write_bytes(b"abc")
+    assert file_sha256(tmp_path / "a") == hashlib.sha256(b"abc").hexdigest()
