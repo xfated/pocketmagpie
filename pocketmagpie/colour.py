@@ -213,6 +213,8 @@ def warnings(
 ) -> list[str]:
     found = defaultdict(list)
     for file in files:
+        if file.kind == "photo":
+            continue
         profile, transfer = _declared(folder, file), _transfer(file)
         problem = None
         if profile == "auto" and transfer not in HDR | NORMAL:
@@ -262,6 +264,8 @@ def camera(file: File) -> str:
 
 
 def check_lut(folder: Folder, file: File) -> None:
+    if file.kind == "photo":
+        return
     profile = _declared(folder, file)
     lut = _conversion(profile)
     if lut and not lut.exists():

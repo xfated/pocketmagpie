@@ -26,7 +26,7 @@ from pocketmagpie.render import (
     render,
     rendered,
 )
-from pocketmagpie.scan import File
+from pocketmagpie.scan import File, moving_video
 from pocketmagpie.scenes import Scene, clip_scenes
 from pocketmagpie.song import Beats, load_song
 from pocketmagpie.state import (
@@ -117,13 +117,12 @@ class SceneSheet(State):
 
 def scene_sheet(folder: Folder, clip: str) -> SceneSheet:
     file = _clip_file(folder, clip)
-    if not file.video:
-        raise UserError(f"{clip} is a photo. Fix: pick a video clip")
+    video = moving_video(file)
     proxy = ready_proxy(folder, file)
     fps = proxy_fps(folder, file)
     found = clip_scenes(folder, file)
     shown = found[:MAX_STILLS]
-    columns, box = _grid(len(shown), file.video.width, file.video.height)
+    columns, box = _grid(len(shown), video.width, video.height)
     moments = [
         (
             proxy,

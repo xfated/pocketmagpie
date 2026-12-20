@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from pocketmagpie import colour
-from pocketmagpie.analyse import analyse, analyse_step, load_shots
+from pocketmagpie.analyse import Shot, analyse, analyse_step, load_shots
 from pocketmagpie.assemble import (
     Revision,
     add_revision,
@@ -99,6 +99,16 @@ def set_settings(
             raise
 
 
+def _refuse_photo_shots(folder: Folder, wanted: list[Shot]) -> None:
+    photos = {file.id for file in clips(folder) if file.kind == "photo"}
+    for shot in wanted:
+        if shot.file in photos:
+            raise UserError(
+                f"{shot.id} is from a photo, so assemble doesn't place it. "
+                "Fix: place it with pmag build or pmag edit swap"
+            )
+
+
 def _check_shots(folder: Folder, old: ProjectSettings, new: ProjectSettings) -> None:
     def named(settings: ProjectSettings) -> tuple[set[str], set[str]]:
         heroes = (hero.partition("@")[0] for hero in settings.hero_shots)
@@ -108,10 +118,14 @@ def _check_shots(folder: Folder, old: ProjectSettings, new: ProjectSettings) -> 
     added = (
         (wanted | excluded | {*new.ratings}) - before[0] - before[1] - {*old.ratings}
     )
-    if added:
-        known = {shot.id for shot in load_shots(folder).shots}
-        if unknown := sorted(added - known):
+    newly_wanted = wanted - before[0]
+    if added or newly_wanted:
+        shots = {shot.id: shot for shot in load_shots(folder).shots}
+        if unknown := sorted(added - shots.keys()):
             raise UserError(f"There is no shot {', '.join(unknown)}. Fix: pmag shots")
+        _refuse_photo_shots(
+            folder, [shots[id] for id in sorted(newly_wanted) if id in shots]
+        )
     both = sorted(wanted & excluded)
     if both and (wanted, excluded) != before:
         raise UserError(

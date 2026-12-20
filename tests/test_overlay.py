@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag
+from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag, rotated_jpeg
 from typer.testing import CliRunner
 
 from pocketmagpie import effects, render
@@ -429,14 +429,6 @@ def test_a_picture_is_clear_on_its_first_and_last_frame_when_it_fades(home, tmp_
     assert values[14] == 255
 
 
-def rotated_jpeg(path):
-    ffmpeg("-f", "lavfi", "-i", "color=red:s=32x16", "-frames:v", "1", path)
-    data = path.read_bytes()
-    exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0"
-    segment = b"\xff\xe1" + (len(exif) + 2).to_bytes(2, "big") + exif
-    path.write_bytes(data[:2] + segment + data[2:])
-
-
 def test_a_picture_is_stored_as_our_own_png_the_right_way_up(home, tmp_path):
     rotated_jpeg(tmp_path / "photo.jpg")
     made = json.loads(add(tmp_path / "photo.jpg").stdout)
@@ -445,6 +437,13 @@ def test_a_picture_is_stored_as_our_own_png_the_right_way_up(home, tmp_path):
     assert stored.read_bytes().startswith(b"\x89PNG")
     shown = json.loads(CliRunner().invoke(app, ["pictures", "--json"]).stdout)
     assert [(row["width"], row["height"]) for row in shown["pictures"]] == [(16, 32)]
+
+
+def test_a_jpeg_made_by_ffmpeg_is_accepted(home, tmp_path):
+    ffmpeg(
+        "-f", "lavfi", "-i", "testsrc2=s=640x480", "-frames:v", "1", tmp_path / "a.jpg"
+    )
+    assert json.loads(add(tmp_path / "a.jpg").stdout)["file"].endswith("a.png")
 
 
 def test_only_picture_files_are_in_the_library_and_names_keep_dashes(home, tmp_path):

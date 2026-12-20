@@ -7,6 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from helpers import ffmpeg, rotated_jpeg
 from typer.testing import CliRunner
 
 from pocketmagpie import scan as scanning
@@ -71,8 +72,64 @@ def test_scan_records_how_each_clip_was_shot(folder):
     assert dated.taken.isoformat() == "2027-03-04T10:00:00-08:00"
     assert (found["sound.mp4"].video, found["sound.mp4"].camera) == (None, None)
     clips = {file.clip: path for path, file in found.items() if file.clip}
-    assert len(clips) == 5
-    assert (clips["c001"], clips["c005"]) == ("dated.mov", "wide.mkv")
+    assert len(clips) == 6
+    assert (clips["c001"], clips["c006"]) == ("dated.mov", "wide.mkv")
+    assert found["photo.jpg"].video.width == 8
+
+
+def test_photos_become_clips_with_their_upright_size(folder):
+    rotated_jpeg(folder.root / "turned.jpg")
+    ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "color=red:s=40x20",
+        "-frames:v",
+        "1",
+        folder.root / "flat.png",
+    )
+    add(folder, "landscape.mp4")
+    assert scan(folder).unreadable == {}
+    found = files(folder)
+    turned, flat = found["turned.jpg"], found["flat.png"]
+    assert (turned.video.width, turned.video.height) == (16, 32)
+    assert (flat.video.width, flat.video.height) == (40, 20)
+    assert (turned.video.rotation, turned.video.fps, turned.video.duration) == (0, 1, 1)
+    assert {turned.clip, flat.clip, found["landscape.mp4"].clip} == {
+        "c001",
+        "c002",
+        "c003",
+    }
+
+
+def test_a_photo_saved_without_facts_by_an_older_scan_is_read_again(folder):
+    rotated_jpeg(folder.root / "turned.jpg")
+    scan(folder)
+    saved = library(folder)
+    saved.files[0].video = None
+    saved.files[0].clip = None
+    saved.save(folder.state / "library.json")
+    (folder.root / "new.mp4").write_bytes(b"")
+    scan(folder)
+    [photo] = [file for file in library(folder).files if file.kind == "photo"]
+    assert (photo.video.width, photo.clip) == (16, "c001")
+
+
+def test_a_dng_stays_a_photo_file_without_a_clip_and_is_not_unreadable(folder):
+    ffmpeg(
+        "-f", "lavfi", "-i", "color=red:s=16x8", "-frames:v", "1", folder.root / "r.tif"
+    )
+    (folder.root / "r.tif").rename(folder.root / "raw.dng")
+    assert scan(folder).unreadable == {}
+    scan(folder)
+    [raw] = library(folder).files
+    assert (raw.kind, raw.video, raw.clip) == ("photo", None, None)
+
+
+def test_an_animated_webp_is_unreadable_and_does_not_stop_the_scan(folder):
+    animation = ["-f", "lavfi", "-i", "testsrc=s=64x48:d=0.5:r=4"]
+    ffmpeg(*animation, "-c:v", "libwebp_anim", folder.root / "moving.webp")
+    assert "moving.webp" in scan(folder).unreadable
 
 
 def test_file_id_depends_on_the_size_and_three_places(tmp_path, monkeypatch):
@@ -167,7 +224,7 @@ def test_files_with_impossible_facts_dont_stop_a_scan(folder, monkeypatch):
         monkeypatch.setattr(scanning, "run_tool", answer)
         assert "is missing or wrong" in scan(folder).unreadable["wide.mp4"], change
     (folder.root / "odd.jpg").write_bytes(b"photo")
-    assert scan(folder).photos == 1
+    assert "odd.jpg" in scan(folder).unreadable
 
 
 @pytest.mark.parametrize(

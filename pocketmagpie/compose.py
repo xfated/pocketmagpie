@@ -9,6 +9,7 @@ from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
 from pocketmagpie.keys import UNIT, Key, expression, frame_at
 from pocketmagpie.project import Look
+from pocketmagpie.proxies import reads_original
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds
 from pocketmagpie.steady import Stabilising
@@ -101,7 +102,7 @@ def frozen(fps: float) -> str:
 def converted(
     folder: Folder, file: File, final: bool, stabilising: Stabilising | None
 ) -> tuple[str, str]:
-    if not final:
+    if not reads_original(file, final):
         # Proxies are in normal colour already.
         return "", colour.FROM_709
     if stabilising:

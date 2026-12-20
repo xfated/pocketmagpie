@@ -8,6 +8,7 @@ from statistics import median
 from typing import Annotated, Any, Literal, NamedTuple, Self
 
 from pydantic import (
+    BaseModel,
     BeforeValidator,
     Field,
     ValidationError,
@@ -699,6 +700,33 @@ def _steady_problem(given: Part | Laid, label: str) -> str | None:
     return None
 
 
+PHOTO_UNSET = ("sound", "clean", "low_cut", "steady")
+
+
+def _photo_problem(given: Part | Laid, label: str, file: File) -> str | None:
+    if file.kind != "photo":
+        return None
+    used = {
+        "speed": given.speed != 1,
+        "reverse": given.reverse,
+        **{name: getattr(given, name) is not None for name in PHOTO_UNSET},
+        "in follow": given.in_ == "follow",
+    }
+    name = next((name for name, on in used.items() if on), None)
+    if name is None:
+        return None
+    return (
+        f"{label}: {name} is not allowed, because {given.clip} is a photo, "
+        f"which is a still picture without sound. Fix: leave out {name}"
+    )
+
+
+def _held[Shown: BaseModel](shown: Shown, file: File) -> Shown:
+    if file.kind != "photo":
+        return shown
+    return shown.model_copy(update={"freeze": True, "in_": 0.0})
+
+
 def _refused(each: Laid, label: str) -> str | None:
     if each.sound is not None and isinstance(each.speed, list):
         return (
@@ -755,9 +783,10 @@ def _inset(
         return refuse(f"{each.clip} isn't one of {', '.join(where.files)}")
     if unknown:
         return refuse(f"there is no format {unknown[0]!r}")
-    if problem := _refused(each, label):
+    if problem := _photo_problem(each, label, file) or _refused(each, label):
         problems.append(problem)
         return None
+    each = _held(each, file)
     if each.window and (problem := _window_problem(each)):
         return refuse(problem)
     if not 0 <= first < last:
@@ -993,7 +1022,9 @@ def _clips(
             pass
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
-        elif problem := _part_problem(part, label, last, cut, before):
+        elif problem := _photo_problem(part, label, file) or _part_problem(
+            (part := _held(part, file)), label, last, cut, before
+        ):
             problems.append(problem)
         else:
             start = part.in_ if isinstance(part.in_, float) else follow
@@ -1182,19 +1213,21 @@ def _forward(clip: Clip, number: int) -> None:
 def swap(folder: Folder, number: int, shot: str) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
         old, found = _clip(clips, number), load_shots(folder)
-        here = {file.id for file in videos(folder)}
+        here = {file.id: file for file in videos(folder)}
         shots = [each for each in found.shots if each.file in here]
         new = next((each for each in shots if each.id == shot), None)
         if not new:
             raise UserError(f"There is no shot {shot!r}. Fix: pmag shots")
         length = old.length
-        room = found.lengths[new.file] - length
-        if room < 0:
+        file = here[new.file]
+        photo = file.kind == "photo"
+        room = found.lengths[file.id] - length
+        if room < 0 and not photo:
             raise UserError(
                 f"{shot} is from a clip that is shorter than {length:.2f} s. Fix: trim "
                 f"clip {number} first, or choose another shot"
             )
-        start = round(centre(new, length, room), 6)
+        start = 0.0 if photo else round(centre(new, length, room), 6)
         facts = {
             "shot": new.id,
             "file": new.file,
@@ -1208,7 +1241,10 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "steady": None,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
-        clips[number - 1] = old.model_copy(update=facts)
+        if photo:
+            facts |= dict.fromkeys((*PHOTO_UNSET, "subject"))
+            facts["track"] = []
+        clips[number - 1] = _held(old.model_copy(update=facts), file)
         return clips
 
     return _edit(folder, f"edit swap {number} {shot}", change)
