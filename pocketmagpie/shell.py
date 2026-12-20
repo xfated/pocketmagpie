@@ -341,7 +341,7 @@ class ShellApp(App[str | None]):
         if name in ("ai", "quit") and self.process:
             self.write(f"Wait for the running command to finish before /{name}.")
         elif name == "ai":
-            self.exit("ai")
+            self.start_ai()
         elif name == "quit":
             self.exit(None)
         elif name == "clear":
@@ -355,6 +355,19 @@ class ShellApp(App[str | None]):
         else:
             for line in _help_lines(self.commands):
                 self.write(line)
+
+    def start_ai(self) -> None:
+        try:
+            active_folder()
+        except UserError:
+            self.write(NO_FOLDER)
+            return
+        try:
+            _refuse_an_ai_that_cannot_start()
+        except UserError as error:
+            self.write(str(error))
+            return
+        self.exit("ai")
 
     def start_app(self) -> None:
         if self.background and not self.background.running():
@@ -432,11 +445,32 @@ def _plan_ai(port: int, here: bool) -> AiPlan:
 
 def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
     plan = _plan_ai(port, False) if ai else None
+    running = chat.running_chat() if ai else None
     return {
         "mode": "ai" if ai else "watch" if watch else "manual",
         "tmux": ["tmux", *plan.tmux] if plan and plan.tmux else None,
         "claude": chat.COMMAND if plan and plan.where == "here" else None,
+        "running": running and {"pid": running.pid, "pane": running.pane},
     }
+
+
+def _refuse_an_ai_that_cannot_start() -> chat.RunningChat | None:
+    active_folder()
+    running = chat.running_chat()
+    if running and not running.pane:
+        raise UserError(chat.ALREADY_RUNNING)
+    return running
+
+
+def _join(running: chat.RunningChat) -> int:
+    pane = str(running.pane)
+    if os.environ.get("TMUX"):
+        tools.run_tmux("switch-client", "-t", pane)
+        tools.run_tmux("select-pane", "-t", pane)
+        return 0
+    return tools.run_attached(
+        ["tmux", "attach-session", "-t", pane], Path.cwd(), dict(os.environ)
+    )
 
 
 def _prepare_ai(port: int, here: bool) -> AiPlan:
@@ -453,6 +487,9 @@ def _run_claude_in_place(plan: AiPlan, port: int, here: bool) -> int:
 
 
 def start_ai(port: int, here: bool = False) -> int:
+    running = _refuse_an_ai_that_cannot_start()
+    if running:
+        return _join(running)
     plan = _prepare_ai(port, here)
     if plan.where == "split":
         return open_shell(port, "watch", tools.run_tmux(*plan.tmux))
@@ -461,6 +498,11 @@ def start_ai(port: int, here: bool = False) -> int:
 
 def open_shell(port: int, mode: Mode = "manual", follow: str | None = None) -> int:
     while ShellApp(port, mode, follow).run() == "ai":
+        running = chat.running_chat()
+        if running:
+            _join(running)
+            mode, follow = "manual", None
+            continue
         plan = _prepare_ai(port, False)
         if plan.where == "split":
             mode, follow = "watch", tools.run_tmux(*plan.tmux)

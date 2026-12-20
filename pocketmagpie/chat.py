@@ -4,12 +4,23 @@ import os
 import shutil
 import socket
 import sys
+import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
+
+from pydantic import AwareDatetime
 
 from pocketmagpie import tools
 from pocketmagpie.project import project_name
-from pocketmagpie.state import Folder, UserError, actor, refuse_claude, replace_file
+from pocketmagpie.state import (
+    Folder,
+    State,
+    UserError,
+    actor,
+    refuse_claude,
+    replace_file,
+)
 
 KIT = Path(__file__).parents[1] / "editor"
 SHEETS = "sheets"
@@ -29,6 +40,12 @@ COMMAND = [
 TRUST_NOTE = (
     "Claude Code asks once whether to trust this folder. Every pmag command is "
     "refused until you say yes."
+)
+APP_START_SECONDS = 10
+APP_POLL_SECONDS = 0.1
+ALREADY_RUNNING = (
+    "Claude is already running in another terminal. "
+    "Fix: go back to it, or quit it first."
 )
 
 
@@ -121,6 +138,52 @@ def start_app(
     )
 
 
+class RunningChat(State):
+    pid: int
+    pane: str | None
+    started: AwareDatetime
+
+
+def _marker() -> Path:
+    return Path.home() / ".pocketmagpie/chat.json"
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def running_chat() -> RunningChat | None:
+    try:
+        found = RunningChat.load(_marker())
+    except (UserError, OSError):
+        found = None
+    if found and _alive(found.pid):
+        return found
+    _marker().unlink(missing_ok=True)
+    return None
+
+
+def wait_for_app(port: int) -> bool:
+    for _ in range(round(APP_START_SECONDS / APP_POLL_SECONDS)):
+        if port_in_use(port):
+            return True
+        time.sleep(APP_POLL_SECONDS)
+    return False
+
+
+def _mark_running() -> None:
+    marker = RunningChat(
+        pid=os.getpid(), pane=os.environ.get("TMUX_PANE"), started=datetime.now(UTC)
+    )
+    replace_file(_marker(), marker.model_dump_json().encode())
+
+
 def start(port: int) -> int:
     if not shutil.which("claude"):
         raise UserError(
@@ -128,11 +191,20 @@ def start(port: int) -> int:
             "https://claude.com/claude-code"
         )
     print(TRUST_NOTE, flush=True)
-    app = start_app(port, lambda message: print(message, flush=True))
+    app = start_app(port, lambda message: print(message, flush=True), quiet=True)
     try:
+        if wait_for_app(port):
+            print(f"PocketMagpie is at http://127.0.0.1:{port}", flush=True)
+        else:
+            print(
+                "The app didn't start. Fix: run pmag app in another terminal.",
+                flush=True,
+            )
         env = dict(os.environ) | {"PMAG_ACTOR": "claude"}
+        _mark_running()
         return tools.run_attached(COMMAND, installed_kit(), env)
     finally:
+        _marker().unlink(missing_ok=True)
         if app:
             app.stop()
 

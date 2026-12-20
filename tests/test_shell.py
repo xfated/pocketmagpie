@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import ClassVar
 
 import pytest
@@ -373,15 +374,45 @@ def test_a_pane_is_finished_when_it_is_gone_or_dead(monkeypatch, listed, finishe
     assert shell._pane_finished("%7") is finished
 
 
-def test_ai_in_the_shell_leaves_the_view_to_start_claude():
+def test_ai_in_the_shell_leaves_the_view_to_start_claude(trip):
     async def script(pilot, shown):
         await submit(pilot, shown, "/ai")
 
     assert drive(script, PORT).return_value == "ai"
 
 
+def test_ai_in_the_shell_with_no_folder_says_the_fix_and_stays():
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/ai")
+        await until(pilot, lambda: shell.NO_FOLDER in output_text(shown))
+        assert shown.is_running
+
+    assert drive(script, PORT).return_value is None
+
+
+def write_chat_marker(pane):
+    marker = Path.home() / ".pocketmagpie/chat.json"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(
+        json.dumps(
+            {"pid": os.getpid(), "pane": pane, "started": "2026-12-20T03:00:00+00:00"}
+        )
+    )
+
+
+def test_ai_in_the_shell_with_a_chat_in_another_terminal_says_so_and_stays(trip):
+    write_chat_marker(None)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/ai")
+        await until(pilot, lambda: "Claude is already running" in output_text(shown))
+        assert shown.is_running
+
+    assert drive(script, PORT).return_value is None
+
+
 @pytest.fixture
-def claude(monkeypatch):
+def claude(monkeypatch, trip):
     seen = {"kit": 0, "started": []}
     monkeypatch.setattr(chat, "install_kit", lambda: seen.update(kit=seen["kit"] + 1))
     monkeypatch.setattr(chat, "start", lambda port: seen["started"].append(port) or 4)
@@ -549,3 +580,45 @@ def test_two_dashes_alone_do_not_open_the_shell(monkeypatch):
     monkeypatch.setattr(shell, "open_shell", lambda port: pytest.fail("opened"))
     result = CliRunner().invoke(app, ["--"])
     assert "Fix: pmag --help" in result.stderr
+
+
+def test_without_a_folder_no_chat_starts(monkeypatch):
+    monkeypatch.setattr(chat, "install_kit", lambda: pytest.fail("installed"))
+    with pytest.raises(UserError, match="pmag open"):
+        shell.start_ai(PORT)
+
+
+def test_a_chat_that_is_running_in_a_pane_is_attached_to_from_outside_tmux(
+    claude, monkeypatch
+):
+    write_chat_marker("%3")
+    attached = []
+    monkeypatch.setattr(
+        shell.tools,
+        "run_attached",
+        lambda command, cwd, env: attached.append(command) or 5,
+    )
+    assert shell.start_ai(PORT) == 5
+    assert attached == [["tmux", "attach-session", "-t", "%3"]]
+    assert claude["kit"] == 0 and claude["started"] == []
+
+
+def test_a_chat_that_is_running_in_a_pane_is_switched_to_from_inside_tmux(
+    claude, monkeypatch
+):
+    write_chat_marker("%3")
+    monkeypatch.setenv("TMUX", "x")
+    asked = []
+    monkeypatch.setattr(shell.tools, "run_tmux", lambda *args: asked.append(args) or "")
+    assert shell.start_ai(PORT) == 0
+    assert asked == [("switch-client", "-t", "%3"), ("select-pane", "-t", "%3")]
+    assert claude["started"] == []
+
+
+def test_the_shell_json_says_what_is_running():
+    assert shell.describe(PORT, True, False)["running"] is None
+    write_chat_marker("%3")
+    assert shell.describe(PORT, True, False)["running"] == {
+        "pid": os.getpid(),
+        "pane": "%3",
+    }
