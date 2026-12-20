@@ -46,10 +46,6 @@ COMMAND = [
 CLAUDE_MISSING = (
     "Claude Code isn't installed. Fix: install it from https://claude.com/claude-code"
 )
-NO_FOLDER = (
-    "No folder is open. Fix: pmag open <path>, or choose one in the app with pmag app, "
-    "then run pmag chat again."
-)
 TRUST_NOTE = (
     "Claude Code asks once whether to trust this folder. Every pmag command is "
     "refused until you say yes."
@@ -146,7 +142,7 @@ def _install_kit(dry_run: bool) -> Installed:
     before = _installed_before(target)
     strays = _strays(target, set(wanted))
     stale = (before - wanted.keys()) | strays
-    yours = sorted(strays - before)
+    yours = sorted(strays - before) if before else []
     if dry_run:
         return Installed(bool(stale or _changed(target, wanted)), yours)
     for name in stale:
@@ -209,8 +205,12 @@ def app_log_file() -> Path:
     return Path.home() / ".pocketmagpie/app.log"
 
 
+def say(note: str) -> None:
+    print(note, flush=True)
+
+
 def start_app(
-    port: int, say: Callable[[str], None], again: str = "pmag chat"
+    port: int, say: Callable[[str], None], again: str
 ) -> tools.Detached | None:
     if port_in_use(port):
         say(_port_taken(port, again))
@@ -257,15 +257,14 @@ def wait_for_app(app: tools.Detached) -> AppLine | None:
 def _say_where_the_app_is(app: tools.Detached) -> None:
     answer = wait_for_app(app)
     if not answer:
-        print(
+        say(
             f"The app didn't start. Fix: see {tilde(app_log_file())}, "
-            "or run pmag app in another terminal.",
-            flush=True,
+            "or run pmag app in another terminal."
         )
         return
-    print(f"PocketMagpie is at {answer.url}", flush=True)
+    say(f"PocketMagpie is at {answer.url}")
     if not answer.opened:
-        print(no_browser_note(answer.url), flush=True)
+        say(no_browser_note(answer.url))
 
 
 class RunningChat(State):
@@ -329,11 +328,11 @@ def session_env() -> dict[str, str]:
     return dict(os.environ) | {"PMAG_ACTOR": "claude"}
 
 
-def failed(code: int) -> bool:
+def is_failure_exit(code: int) -> bool:
     return bool(code) and code not in SIGNAL_EXIT_CODES
 
 
-def claude_failed(code: int, then: str) -> str:
+def claude_failed_note(code: int, then: str) -> str:
     return (
         f"Claude failed with code {code}. Its last lines are above. Fix: if it says "
         f"you're not signed in, run claude once to sign in, then {then}."
@@ -348,22 +347,26 @@ def wait_for_enter(message: str, code: int) -> None:
         sys.stdin.readline()
 
 
-def start(port: int) -> int:
+def start(port: int, retry: str, wait: str | None) -> int:
     if not shutil.which("claude"):
         raise UserError(CLAUDE_MISSING)
     with chat_lock():
         app = None
         try:
-            print(TRUST_NOTE, flush=True)
-            app = start_app(port, lambda message: print(message, flush=True))
+            say(TRUST_NOTE)
+            app = start_app(port, say, "pmag chat")
             if app:
                 _say_where_the_app_is(app)
             code = tools.run_attached(COMMAND, installed_kit(), session_env())
         finally:
             if app:
                 app.stop()
-    if failed(code) and os.environ.get("TMUX"):
-        wait_for_enter(f"{claude_failed(code, '/ai')} Press Enter to close.", code)
+    if is_failure_exit(code):
+        note = claude_failed_note(code, retry)
+        if wait:
+            wait_for_enter(f"{note} {wait}", code)
+        else:
+            say(note)
     return code
 
 

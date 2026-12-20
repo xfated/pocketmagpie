@@ -134,10 +134,7 @@ def test_with_no_folder_open_chat_stops_before_claude_and_the_app(started, tmp_p
     (tmp_path / "home/.pocketmagpie/config.json").unlink()
     result = run_chat()
     assert result.exit_code != 0
-    assert (
-        "No folder is open. Fix: pmag open <path>, or choose one in the app with "
-        "pmag app, then run pmag chat again." in result.stderr
-    )
+    assert "No folder is open. Fix: pmag open <path>" in result.stderr
     assert started.claudes == [] and started.apps == []
 
 
@@ -201,6 +198,17 @@ def test_the_app_runs_in_its_own_session(monkeypatch):
 def test_the_app_is_stopped_after_claude_exits(started):
     run_chat()
     assert started.events == ["claude", "stop"]
+
+
+def test_an_editor_kit_with_no_record_does_not_name_the_files_left_in_it(
+    started, tmp_path
+):
+    installed = tmp_path / "home/.pocketmagpie/editor"
+    installed.mkdir(parents=True)
+    (installed / "CLAUDE.local.md").write_text("mine")
+    result = run_chat()
+    assert "CLAUDE.local.md" not in result.stdout
+    assert "Removed" not in result.stdout
 
 
 def test_the_app_is_stopped_when_claude_cannot_start(started, monkeypatch):
@@ -783,37 +791,40 @@ class Terminal:
         return "\n"
 
 
-def run_start(monkeypatch, code, tmux, terminal):
+def run_start(monkeypatch, code, tmux, terminal, wait="Press Enter to close."):
     monkeypatch.setattr(chat.tools, "run_attached", lambda *a: code)
     monkeypatch.setattr(chat.sys, "stdin", terminal)
     if tmux:
         monkeypatch.setenv("TMUX", tmux)
     else:
         monkeypatch.delenv("TMUX", raising=False)
-    return chat.start(4793)
+    return chat.start(4793, "/ai", wait)
 
 
 @pytest.mark.parametrize(
-    ("code", "tmux", "tty", "waits"),
-    [
-        (1, "1", True, True),
-        (0, "1", True, False),
-        (143, "1", True, False),
-        (1, None, True, False),
-        (1, "1", False, False),
-    ],
+    ("code", "tty", "waits"),
+    [(1, True, True), (0, True, False), (143, True, False), (1, False, False)],
 )
-def test_the_pane_waits_for_enter_only_when_claude_failed_under_tmux(
-    started, monkeypatch, capsys, code, tmux, tty, waits
+def test_the_chat_waits_for_enter_only_when_asked_and_claude_failed(
+    started, monkeypatch, capsys, code, tty, waits
 ):
     terminal = Terminal(tty)
-    assert run_start(monkeypatch, code, tmux, terminal) == code
+    assert run_start(monkeypatch, code, "1", terminal) == code
     assert terminal.reads == waits
     fix = (
         "Fix: if it says you're not signed in, run claude once to sign in, then /ai. "
         "Press Enter to close."
     )
     assert (fix in capsys.readouterr().out) == waits
+
+
+def test_the_chat_asked_not_to_wait_says_how_to_retry_and_reads_nothing(
+    started, monkeypatch, capsys
+):
+    terminal = Terminal(True)
+    assert run_start(monkeypatch, 1, "1", terminal, wait=None) == 1
+    assert terminal.reads == 0
+    assert "run claude once to sign in, then /ai." in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, EOFError])

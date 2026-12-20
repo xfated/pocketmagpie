@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -204,6 +205,17 @@ def test_a_line_is_routed(line, words, says):
     assert says in found.message
 
 
+def test_typed_command_names_what_to_type_in_the_shell():
+    assert shell.typed_command("chat", {"chat": ""}) == "ai"
+    assert shell.typed_command("scan", {"scan": ""}) == "scan"
+    assert shell.typed_command("nothing", {}) is None
+
+
+def test_cd_with_an_option_is_not_told_to_quote_its_folder():
+    line = "!cd -P foo bar"
+    assert shell.route(line, {}) == shell.Route(terminal="cd -P foo bar")
+
+
 @pytest.mark.parametrize(
     ("line", "says"),
     [
@@ -217,6 +229,7 @@ def test_a_line_is_routed(line, words, says):
         ),
         ("!cd sub;ls", "!cd works only on its own line. Fix: !cd sub, then !ls."),
         ("!cd ~/x | cat", "!cd works only on its own line. Fix: !cd ~/x, then !cat."),
+        ("!cd ~/x ; ls", "!cd works only on its own line. Fix: !cd ~/x, then !ls."),
         (
             "!cd my folder",
             (
@@ -375,6 +388,23 @@ def test_ctrl_c_stops_the_running_command_and_says_so(monkeypatch):
     assert running[0].poll() is not None
 
 
+def test_ctrl_c_with_the_output_focused_stops_the_running_terminal_command():
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!sleep 60")
+        await until(pilot, lambda: shown.process is not None)
+        running.append(shown.process)
+        shown.query_one("#output").focus()
+        await pilot.pause()
+        assert shown.focused is shown.query_one("#output")
+        await pilot.press("ctrl+c")
+        await until(pilot, lambda: shown.process is None)
+        assert "Stopped" in output_text(shown)
+
+    running = []
+    drive(script, PORT)
+    assert running[0].poll() is not None
+
+
 def test_ctrl_c_with_nothing_running_leaves_the_shell_as_it_was():
     async def script(pilot, shown):
         await pilot.press("ctrl+c")
@@ -475,6 +505,22 @@ def test_a_port_taken_by_another_program_says_so_in_the_shell(monkeypatch):
         await until(pilot, lambda: says in " ".join(output_text(shown).split()))
 
     drive(script, PORT)
+
+
+def test_the_app_probe_does_not_run_on_the_thread_of_the_view(monkeypatch):
+    probed = []
+    monkeypatch.setattr(
+        chat, "port_in_use", lambda port: probed.append(threading.get_ident()) or False
+    )
+    monkeypatch.setattr(tools, "Detached", FakeBackground)
+    FakeBackground.started = []
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: probed)
+
+    drive(script, PORT)
+    assert probed[0] != threading.get_ident()
 
 
 def test_an_app_that_is_running_is_not_started_twice(background):
@@ -631,7 +677,7 @@ def chat_lock():
 def test_ai_in_the_shell_with_no_folder_open_says_to_open_one_and_stays(
     claude_installed,
 ):
-    fix = "Fix: /open <path>, or choose one in the app with /app, then run /ai again."
+    fix = "No folder is open. Fix: /open <path>"
 
     async def script(pilot, shown):
         await submit(pilot, shown, "/ai")
@@ -669,14 +715,20 @@ def test_ai_in_the_shell_with_a_chat_in_another_terminal_says_so_and_stays(
 
 @pytest.fixture
 def claude(monkeypatch, trip, claude_installed):
-    seen = {"kit": 0, "started": []}
+    seen = {"kit": 0, "started": [], "retries": []}
 
     def install_kit():
         seen["kit"] += 1
         return chat.Installed(True, [])
 
     monkeypatch.setattr(chat, "install_kit", install_kit)
-    monkeypatch.setattr(chat, "start", lambda port: seen["started"].append(port) or 4)
+
+    def start(port, retry, wait):
+        seen["started"].append(port)
+        seen["retries"].append((retry, wait))
+        return 4
+
+    monkeypatch.setattr(chat, "start", start)
     monkeypatch.delenv("TMUX", raising=False)
     monkeypatch.delenv("TMUX_PANE", raising=False)
     return seen
@@ -699,7 +751,7 @@ def test_inside_tmux_claude_is_split_off_to_the_left_and_the_view_follows(
     [split, view] = opened
     assert split[0] == "split-window"
     assert "-b" in split
-    assert split[-3:] == ("--here", "--port", str(PORT))
+    assert split[-4:] == ("--here", "--pane", "--port", str(PORT))
     assert view == (PORT, "watch", "%9")
     assert claude["kit"] == 1
 
@@ -922,31 +974,22 @@ def test_detaching_from_the_chat_started_in_the_shell_says_so_in_the_shell(
     assert shown.made == [None, shell.STILL_IN_TMUX]
 
 
-def test_claude_failing_outside_tmux_waits_for_enter_before_the_shell_returns(
+def test_the_chat_started_from_the_shell_retries_with_ai_and_waits_to_go_back(
     claude, monkeypatch
 ):
-    read = []
-    monkeypatch.setattr(chat, "start", lambda port: 1)
     monkeypatch.setattr(shell, "ShellApp", FakeShell(["ai", None]))
-    monkeypatch.setattr(
-        chat, "wait_for_enter", lambda message, code: read.append((message, code))
-    )
     shell.open_shell(PORT)
-    message = (
-        "Claude failed with code 1. Its last lines are above. Fix: if it says you're "
-        "not signed in, run claude once to sign in, then /ai. Press Enter to go back "
-        "to the shell."
-    )
-    assert read == [(message, 1)]
+    assert claude["retries"] == [("/ai", shell.BACK_TO_THE_SHELL)]
 
 
-def test_claude_failing_from_pmag_chat_outside_tmux_says_how_to_sign_in(claude, capsys):
-    assert shell.start_ai(PORT) == 4
-    assert (
-        "Claude failed with code 4. Its last lines are above. Fix: if it says you're "
-        "not signed in, run claude once to sign in, then pmag chat again."
-        in capsys.readouterr().out
-    )
+def test_the_chat_started_by_pmag_chat_retries_with_pmag_chat_and_does_not_wait(claude):
+    shell.start_ai(PORT)
+    assert claude["retries"] == [("pmag chat", None)]
+
+
+def test_the_chat_in_the_split_pane_retries_with_ai_and_waits_to_close(claude):
+    shell.start_ai(PORT, here=True, pane=True)
+    assert claude["retries"] == [("/ai", "Press Enter to close.")]
 
 
 @pytest.fixture
@@ -973,6 +1016,7 @@ def test_a_split_that_tmux_refuses_runs_claude_in_this_terminal(
     assert shell.start_ai(PORT) == 4
     assert claude["started"] == [PORT]
     assert SPLIT_REFUSED in capsys.readouterr().out
+    assert claude["retries"] == [("pmag chat", None)]
 
 
 def test_a_split_that_tmux_refuses_from_the_shell_runs_claude_in_this_terminal(
