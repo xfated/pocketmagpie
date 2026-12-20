@@ -153,3 +153,23 @@ def test_a_zoom_out_keeps_its_point_still(library):
     corner = frames[here - 1]
     assert corner[:4, :4].max() < 250
     assert corner[-4:, -4:].min() > 250
+
+
+def test_zoom_blur_point_follows_its_keys():
+    keys = [{"at": 0, "value": 0}, {"at": 29 / 30, "value": 1}]
+    settings = {"strength": 1, "blur": 0, "frames": 30, "source": "testsrc2"}
+    moving = look_frames("zoom_blur", 64, x=keys, y=keys, **settings)
+    for frame, point in [(0, 0), (29, 1)]:
+        fixed = look_frames("zoom_blur", 64, x=point, y=point, **settings)
+        assert np.abs(moving[frame] - fixed[frame]).max() < 3
+    assert np.abs(moving[0] - moving[29]).max() > 30
+
+
+def test_zoom_blur_spread_follows_its_keys():
+    keys = [{"at": 0, "value": 0}, {"at": 29 / 30, "value": 1}]
+    settings = {"strength": 1, "frames": 30, "source": "testsrc2"}
+    moving = look_frames("zoom_blur", 64, blur=keys, **settings)
+    sharp = look_frames("zoom_blur", 64, blur=0, **settings)
+    smeared = look_frames("zoom_blur", 64, blur=1, **settings)
+    assert np.abs(moving[0] - sharp[0]).max() < 3
+    assert np.abs(moving[29] - smeared[29]).max() < 3

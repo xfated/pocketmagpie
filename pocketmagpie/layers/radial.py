@@ -2,6 +2,8 @@ from typing import Literal
 
 SAMPLES = 5
 
+Plain = float | str
+
 
 def smeared(label: str, samples: list[str], prefix: str = "") -> str:
     names = [f"{label}_s{number}" for number in range(len(samples))]
@@ -22,9 +24,9 @@ def radial_zoom(
     zoom: str,
     width: int,
     height: int,
-    x: float,
-    y: float,
-    spread: float,
+    x: Plain,
+    y: Plain,
+    spread: Plain,
     way: Literal["in", "out"] = "in",
     fill: str = "black",
 ) -> str:
@@ -41,34 +43,46 @@ def radial_zoom(
     return smeared(label, samples)
 
 
-def _factor(zoom: str, number: int, spread: float) -> str:
+def _text(value: Plain) -> str:
+    return f"{value:.6f}" if isinstance(value, float) else f"({value})"
+
+
+def _times(extent: int, value: Plain) -> str:
+    return (
+        f"{extent * value:.6f}" if isinstance(value, float) else f"{extent}*({value})"
+    )
+
+
+def _factor(zoom: str, number: int, spread: Plain) -> str:
     around = number / (SAMPLES - 1) - 0.5
-    return f"(1+({zoom}-1)*{1 + spread * around:.6f})"
+    if isinstance(spread, float):
+        return f"(1+({zoom}-1)*{1 + spread * around:.6f})"
+    return f"(1+({zoom}-1)*(1+{spread}*{around:.6f}))"
 
 
 def _scaled(
-    zoom: str, number: int, spread: float, width: int, height: int, x: float, y: float
+    zoom: str, number: int, spread: Plain, width: int, height: int, x: Plain, y: Plain
 ) -> str:
     factor = _factor(zoom, number, spread)
     return (
         f"scale=w='iw*{factor}':h='ih*{factor}':eval=frame,"
-        f"crop=w={width}:h={height}:x='{width * x:.6f}*({factor}-1)':y='{height * y:.6f}*({factor}-1)',setsar=1"
+        f"crop=w={width}:h={height}:x='{_times(width, x)}*({factor}-1)':y='{_times(height, y)}*({factor}-1)',setsar=1"
     )
 
 
 def _shrunk(
     zoom: str,
     number: int,
-    spread: float,
+    spread: Plain,
     width: int,
     height: int,
-    x: float,
-    y: float,
+    x: Plain,
+    y: Plain,
     fill: str,
 ) -> str:
     factor = f"1/{_factor(zoom, number, spread)}"
     return (
         f"scale=w='iw*{factor}':h='ih*{factor}':eval=frame,"
-        f"pad=w={width}:h={height}:x='(ow-iw)*{x:.6f}':y='(oh-ih)*{y:.6f}'"
+        f"pad=w={width}:h={height}:x='(ow-iw)*{_text(x)}':y='(oh-ih)*{_text(y)}'"
         f":color={fill.replace('#', '0x')}:eval=frame,setsar=1"
     )
