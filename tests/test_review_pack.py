@@ -6,10 +6,11 @@ import test_transitions
 from helpers import pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import cli
+from pocketmagpie import cli, sheets
 from pocketmagpie.assemble import Clip, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.insets import Inset
+from pocketmagpie.presets import presets
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.sheets import (
     MAX_STILLS,
@@ -228,18 +229,39 @@ def test_a_cut_is_judged_on_the_frame_it_lands_on_and_off_by_is_beat_minus_cut()
 
 
 @pytest.mark.parametrize(
-    ("length", "beats", "expected"),
+    ("length", "beats", "render_fps", "expected"),
     [
-        (0.52, Beats([0, 0.5, 1.0], 24), (0.533, "1b", 0)),
-        (0.54, Beats([0, 0.52, 1.0], 30), (0.533, "1b", 0)),
+        (0.52, Beats([0, 0.5, 1.0], 24), 30, (0.533, "1b", 0)),
+        (0.54, Beats([0, 0.52, 1.0], 30), 24, (0.542, "1b", 0)),
     ],
 )
 def test_a_cut_lands_on_the_render_fps_and_is_named_on_the_beat_grid_as_build_prints_it(
-    length, beats, expected
+    length, beats, render_fps, expected
 ):
     cut = reel([length, 0.5], [CUT, CUT])
-    [only] = cuts_on_beats(cut, beats, 30)
+    [only] = cuts_on_beats(cut, beats, render_fps)
     assert (only.at, only.beat, only.off_by) == expected
+
+
+def test_the_pack_names_beats_at_the_project_fps_and_cuts_at_the_draft_fps(
+    folder, monkeypatch
+):
+    two_shots(folder, monkeypatch, CUT)
+    drafted = sheets._draft_format
+    monkeypatch.setattr(
+        sheets, "_draft_format", lambda folder: (drafted(folder)[0], 24)
+    )
+    asked = []
+    measured = sheets.cuts_on_beats
+    monkeypatch.setattr(
+        sheets,
+        "cuts_on_beats",
+        lambda cut, beats, fps: (
+            asked.append((beats.fps, fps)) or measured(cut, beats, fps)
+        ),
+    )
+    pmag("review-pack")
+    assert asked == [(presets(folder).defaults.fps, 24)]
 
 
 def test_off_by_is_zero_when_the_beat_and_the_cut_share_a_frame():
