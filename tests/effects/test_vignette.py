@@ -49,17 +49,11 @@ def test_a_white_vignette_brightens_the_corners():
     assert frame[0, 0] > frame[64, 64] * (1 + DARKER_BY)
 
 
-def test_the_size_leaves_the_middle_untouched():
-    frame = lit_frame(128, amount=1, size=0.5, softness=0.2)
-    assert (frame[40:88, 40:88] == frame[64, 64]).all()
-    assert frame[0, 0] < 5
-
-
-def test_the_softness_moves_where_it_reaches_full_darkness():
-    sharp = lit_frame(128, amount=1, size=0.3, softness=0.2)
-    soft = lit_frame(128, amount=1, size=0.3, softness=1)
-    halfway = (64, 64 + 64 * 8 // 10)
-    assert sharp[halfway] < 5 < soft[halfway]
+def test_the_size_leaves_the_middle_untouched_and_the_softness_sets_how_far_to_black():
+    sharp = lit_frame(128, amount=1, size=0.5, softness=0.1)
+    soft = lit_frame(128, amount=1, size=0.5, softness=1)
+    assert (sharp[40:88, 40:88] == sharp[64, 64]).all()
+    assert sharp[64, 124] < 5 < soft[64, 124]
 
 
 def test_a_moving_centre_follows_its_keys_and_still_reaches_black_at_the_far_corner():

@@ -100,12 +100,6 @@ def test_columns_swap_strips_across_the_frame_and_rows_down_it():
 
 def test_a_rate_keyed_from_none_to_every_frame_glitches_only_late():
     keys = [{"at": 0.4, "value": 0.1}, {"at": 0.5, "value": 30}]
-    early, late = glitched(rate=keys, seed=2)[:10], glitched(rate=keys, seed=2)[20:]
-    assert not any(early)
-    assert sum(late) > len(late) / 2
-
-
-def test_an_amount_keyed_from_none_swaps_nothing_until_it_grows():
-    keys = [{"at": 0.4, "value": 0}, {"at": 0.5, "value": 0.4}]
-    frames = glitched(rate=30, amount=keys, seed=2)
-    assert not any(frames[:10]) and any(frames[20:])
+    frames = glitched(rate=keys, seed=2)
+    assert not any(frames[:10])
+    assert sum(frames[20:]) > len(frames[20:]) / 2

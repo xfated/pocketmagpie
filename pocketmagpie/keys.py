@@ -288,23 +288,41 @@ def value_at(keys: list[Key], at: Seconds) -> float:
 
 
 def sendcmd_script(
-    keys: list[Key],
+    frames: range,
+    fps: float,
+    target: str,
+    values_on: Callable[[int], dict[str, float]],
+) -> str:
+    lines: list[str] = []
+    sent: dict[str, str] = {}
+    for frame in frames:
+        changed = {
+            option: f"{value:.6f}"
+            for option, value in values_on(frame).items()
+            if f"{value:.6f}" != sent.get(option)
+        }
+        if not changed:
+            continue
+        sent |= changed
+        sends = ", ".join(
+            f"{target} {option} {value}" for option, value in changed.items()
+        )
+        lines.append(f"{(frame - 0.5) / fps:.6f} {sends}")
+    return ";".join(lines)
+
+
+def sendcmd_prefix(
+    amount: float | list[Key],
     fps: float,
     frames: range,
     target: str,
     options: list[str],
-    *,
     bounds: Keyed,
 ) -> str:
-    times = [frame_at(key.at, fps) / fps for key in keys]
-    lines: list[str] = []
-    sent: str | None = None
-    for frame in frames:
-        value = f"{_value_on_frame(keys, times, fps, bounds, frame):.6f}"
-        if value == sent:
-            continue
-        sent = value
-        when = (frame - 0.5) / fps
-        sends = ", ".join(f"{target} {option} {value}" for option in options)
-        lines.append(f"{when:.6f} {sends}")
-    return ";".join(lines)
+    if not isinstance(amount, list):
+        return ""
+    amount_on = on_frames(amount, fps, bounds)
+    script = sendcmd_script(
+        frames, fps, target, lambda frame: dict.fromkeys(options, amount_on(frame))
+    )
+    return f"sendcmd=c='{script}',"

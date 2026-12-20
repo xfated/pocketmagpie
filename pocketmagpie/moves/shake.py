@@ -9,7 +9,7 @@ from pocketmagpie.keys import Key, Keyed
 from pocketmagpie.moves.base import Canvas, Pose, View, frame_time, move
 
 AMOUNT = Keyed(0, 0.2)
-TURN = Keyed(0, 10)
+SHAKE_TURN = Keyed(0, 10)
 WAVES_PER_AXIS = 3
 SPEED_SPREAD = (0.5, 1.5)
 
@@ -55,7 +55,7 @@ def shake(
     ] = 6,
     turn: Annotated[
         float | list[Key],
-        TURN,
+        SHAKE_TURN,
         Field(description="The largest turn of the view, in degrees."),
     ] = 0,
     seed: Annotated[
@@ -69,8 +69,8 @@ def shake(
     time = frame_time(on)
     amount_expression = keys.expression(amount, on.fps, AMOUNT, time)
     amount_on_frame = keys.on_frames(amount, on.fps, AMOUNT)
-    turn_expression = keys.expression(turn, on.fps, TURN, time)
-    turn_on_frame = keys.on_frames(turn, on.fps, TURN)
+    turn_expression = keys.expression(turn, on.fps, SHAKE_TURN, time)
+    turn_on_frame = keys.on_frames(turn, on.fps, SHAKE_TURN)
 
     def pose(number: int) -> Pose:
         frame = number + on.first_frame

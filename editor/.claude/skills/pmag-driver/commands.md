@@ -927,7 +927,7 @@ Thin lines of a grid over the shot, which can draw themselves on.
 
 - `columns`: {"default": 3, "description": "Cells across.", "maximum": 24, "minimum": 1, "title": "Columns", "type": "integer"}
 - `rows`: {"default": 3, "description": "Cells down.", "maximum": 24, "minimum": 1, "title": "Rows", "type": "integer"}
-- `line`: {"default": 0.004, "description": "Line width, as a part of the frame's height.", "keyed": true, "maximum": 0.2, "minimum": 0.0005, "title": "Line", "type": "number"}
+- `line`: {"default": 0.004, "description": "Line width, as a part of the frame's height.", "keyed": true, "maximum": 0.2, "minimum": 0, "title": "Line", "type": "number"}
 - `colour`: {"default": "white", "description": "Line colour: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `opacity`: {"default": 1, "description": "0 is invisible, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
 - `inset`: {"default": 0, "description": "Distance of the outer lines from the frame's edges, as a part of its height.", "exclusiveMaximum": 0.5, "minimum": 0, "title": "Inset", "type": "number"}

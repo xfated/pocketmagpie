@@ -93,3 +93,7 @@ def test_one_kind_of_line_draws_in_the_first_half_and_the_other_in_the_second(
     late = frame(draw=0.75, draw_order=draw_order)
     assert late[first] > 200
     assert late[second] > 200
+
+
+def test_an_older_edit_with_a_very_thin_line_still_loads():
+    assert frame(line=0.0003).shape[0] > 0

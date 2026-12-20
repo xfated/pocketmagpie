@@ -4,9 +4,10 @@ from typing import Annotated
 from pydantic import Field
 
 from pocketmagpie.effects.base import Canvas, effect, enabled_on, shown_frames
-from pocketmagpie.keys import TURN, Key, Keyed, on_frames
+from pocketmagpie.keys import TURN, Key, Keyed, on_frames, sendcmd_script
 
 AMOUNT = Keyed(0, 0.05)
+ANGLE = Keyed(TURN.low, TURN.high, plain_too=False)
 MOVES = {
     "rh": (1, math.cos),
     "rv": (1, math.sin),
@@ -21,35 +22,6 @@ def _moves(width: int, amount: float, angle: float) -> dict[str, float]:
         option: width * amount * sign * direction(turn) / 2
         for option, (sign, direction) in MOVES.items()
     }
-
-
-def _script(
-    name: str,
-    on: Canvas,
-    shown: range,
-    amount: float | list[Key],
-    angle: float | list[Key],
-) -> str:
-    amount_on = on_frames(amount, on.fps, AMOUNT)
-    angle_on = on_frames(angle, on.fps, TURN)
-    lines: list[str] = []
-    sent: dict[str, str] = {}
-    for frame in shown:
-        moves = _moves(on.width, amount_on(frame), angle_on(frame))
-        changed = {
-            option: f"{value:.6f}"
-            for option, value in moves.items()
-            if f"{value:.6f}" != sent.get(option)
-        }
-        if not changed:
-            continue
-        sent |= changed
-        when = (frame - 0.5) / on.fps
-        sends = ", ".join(
-            f"{name} {option} {value}" for option, value in changed.items()
-        )
-        lines.append(f"{when:.6f} {sends}")
-    return ";".join(lines)
 
 
 @effect(
@@ -68,7 +40,7 @@ def rgb_split(
     ] = 0.01,
     angle: Annotated[
         float | list[Key],
-        TURN,
+        ANGLE,
         Field(description="Degrees, clockwise from pointing right; red goes this way."),
     ] = 0,
 ) -> str:
@@ -77,13 +49,17 @@ def rgb_split(
     if not shown:
         return "null"
     name = f"rgbashift@{on.instance}"
-    first = _moves(
-        on.width,
-        on_frames(amount, on.fps, AMOUNT)(shown.start),
-        on_frames(angle, on.fps, TURN)(shown.start),
+    amount_on = on_frames(amount, on.fps, AMOUNT)
+    angle_on = on_frames(angle, on.fps, ANGLE)
+
+    def moves_on(frame: int) -> dict[str, float]:
+        return _moves(on.width, amount_on(frame), angle_on(frame))
+
+    options = ":".join(
+        f"{option}={round(value)}" for option, value in moves_on(shown.start).items()
     )
-    options = ":".join(f"{option}={round(value)}" for option, value in first.items())
     shifted = f"{name}={options}:{enabled_on(shown, on.fps)}"
     if not isinstance(amount, list) and not isinstance(angle, list):
         return shifted
-    return f"sendcmd=c='{_script(name, on, shown, amount, angle)}',{shifted}"
+    script = sendcmd_script(shown, on.fps, name, moves_on)
+    return f"sendcmd=c='{script}',{shifted}"

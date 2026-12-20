@@ -8,14 +8,8 @@ from pocketmagpie.effects.base import (
     covered_frames,
     effect,
 )
-from pocketmagpie.keys import UNIT, Key, expression
+from pocketmagpie.keys import UNIT, expression
 from pocketmagpie.layers.radial import radial_zoom
-
-
-def _plain_or_expression(keys: float | list[Key], fps: float) -> float | str:
-    if isinstance(keys, list):
-        return expression(keys, fps, UNIT, variable="t")
-    return keys
 
 
 @effect(
@@ -64,7 +58,7 @@ def zoom_blur(
         zoom=f"(1+{punch})",
         width=on.width,
         height=on.height,
-        x=_plain_or_expression(x, on.fps),
-        y=_plain_or_expression(y, on.fps),
-        spread=_plain_or_expression(blur, on.fps),
+        x=f"({expression(x, on.fps, UNIT, variable='t')})",
+        y=f"({expression(y, on.fps, UNIT, variable='t')})",
+        spread=f"({expression(blur, on.fps, UNIT, variable='t')})",
     ).removeprefix(",")

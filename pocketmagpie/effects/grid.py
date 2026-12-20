@@ -16,7 +16,7 @@ from pocketmagpie.effects.base import (
 from pocketmagpie.keys import UNIT, Key, Keyed, expression
 
 MINIMUM_HALF_LINE = 0.5
-LINE = Keyed(0.0005, 0.2)
+LINE = Keyed(0, 0.2)
 DrawFrom = Literal["start", "end", "middle"]
 DrawOrder = Literal["together", "columns-first", "rows-first"]
 
@@ -88,12 +88,12 @@ def grid(
     down_share, across_share = _shares(f"({drawn})", draw_order)
     a, b = f"(X-{left:.6f})", f"(Y-{top:.6f})"
     vertical = (
-        f"between({a},-{_number(half)},{_added(across, half)})*{_span(b, down_share, down, half, draw_from)}"
-        f"*lt({_distance(a, across / columns)},{_number(half)})*gt({down_share},0)"
+        f"between({a},-{half},{_added(across, half)})*{_span(b, down_share, down, half, draw_from)}"
+        f"*lt({_distance(a, across / columns)},{half})*gt({down_share},0)"
     )
     horizontal = (
-        f"between({b},-{_number(half)},{_added(down, half)})*{_span(a, across_share, across, half, draw_from)}"
-        f"*lt({_distance(b, down / rows)},{_number(half)})*gt({across_share},0)"
+        f"between({b},-{half},{_added(down, half)})*{_span(a, across_share, across, half, draw_from)}"
+        f"*lt({_distance(b, down / rows)},{half})*gt({across_share},0)"
     )
     visible = expression(opacity, on.fps, UNIT, variable="T")
     covered = f"max({vertical},{horizontal})*gt({drawn},0)*({visible})"
@@ -115,30 +115,20 @@ def _shares(drawn: str, draw_order: DrawOrder) -> tuple[str, str]:
     return (first, second) if draw_order == "columns-first" else (second, first)
 
 
-def _half_line(line: float | list[Key], on: Canvas) -> float | str:
-    if isinstance(line, list):
-        width = expression(line, on.fps, LINE, variable="T")
-        return f"max(({width})*{on.height / 2:.6f},{MINIMUM_HALF_LINE})"
-    return max(line * on.height / 2, MINIMUM_HALF_LINE)
+def _half_line(line: float | list[Key], on: Canvas) -> str:
+    width = expression(line, on.fps, LINE, variable="T")
+    return f"(max(({width})*{on.height / 2:.6f},{MINIMUM_HALF_LINE}))"
 
 
-def _number(value: float | str) -> str:
-    return f"{value:.6f}" if isinstance(value, float) else f"({value})"
-
-
-def _added(length: float, half: float | str) -> str:
-    if isinstance(half, float):
-        return f"{length + half:.6f}"
+def _added(length: float, half: str) -> str:
     return f"({length:.6f}+{half})"
 
 
-def _span(
-    along: str, share: str, length: float, half: float | str, draw_from: DrawFrom
-) -> str:
+def _span(along: str, share: str, length: float, half: str, draw_from: DrawFrom) -> str:
     if draw_from == "end":
         reach = f"{share}*{_added(length, half)}"
         return f"between({along},{length:.6f}-{reach},{_added(length, half)})"
     if draw_from == "middle":
         reach = f"{share}*{_added(length / 2, half)}"
         return f"between({along},{length / 2:.6f}-{reach},{length / 2:.6f}+{reach})"
-    return f"between({along},-{_number(half)},{share}*{length:.6f})"
+    return f"between({along},-{half},{share}*{length:.6f})"

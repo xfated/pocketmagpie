@@ -66,9 +66,9 @@ def vignette(
 
 
 def _centre(place: float | list[Key], length: int, fps: float) -> str:
-    if isinstance(place, list):
-        return f"({expression(place, fps, UNIT, variable='T')})*{length}"
-    return f"{place * length:.6f}"
+    if not isinstance(place, list):
+        return f"{place * length:.6f}"
+    return f"({expression(place, fps, UNIT, variable='T')})*{length}"
 
 
 def _farthest_corner(x: float | list[Key], y: float | list[Key], on: Canvas) -> str:

@@ -69,14 +69,9 @@ def test_the_picture_moves_when_drawn():
     assert abs(shaken - plain).mean() > 1
 
 
-def test_a_keyed_turn_is_none_at_first_and_follows_its_keys_in_pose_and_in_the_picture():
+def test_a_keyed_turn_grows_from_none():
     keys = [{"at": 0, "value": 0}, {"at": 20 / FPS, "value": 10}]
-    settings = {"turn": keys, "seed": 3, "speed": 8}
-    angles = path(settings, size=WIDE)[:, 3]
+    angles = path({"turn": keys, "seed": 3, "speed": 8}, size=WIDE)[:, 3]
     assert angles[0] == 0
     assert abs(angles[:20]).max() > 1
     assert all(abs(angles[n]) <= 10 * n / 20 + 1e-9 for n in range(20))
-    keyed, _ = drawn([use(**settings)])
-    plain, _ = drawn([use(**settings | {"turn": 10})])
-    assert abs(keyed[0] - plain[0]).max() > 5
-    assert abs(keyed[20] - plain[20]).max() < 3

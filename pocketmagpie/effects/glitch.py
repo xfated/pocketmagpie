@@ -1,5 +1,6 @@
 import random
-from typing import Annotated, Literal
+from collections.abc import Callable
+from typing import Annotated, Literal, NamedTuple
 
 from pydantic import Field
 
@@ -16,41 +17,31 @@ SPLIT_PER_AMOUNT = 0.13
 RGBASHIFT_RANGE = 255
 
 
+class Direction(NamedTuple):
+    start_axis: str
+    size_option: str
+    across: Callable[[Canvas], int]
+    rect: Callable[[Canvas], str]
+
+
+DIRECTIONS: dict[Way, Direction] = {
+    "rows": Direction("y", "h", lambda on: on.height, lambda on: f"w={on.width}:h=1"),
+    "columns": Direction(
+        "x", "w", lambda on: on.width, lambda on: f"w=1:h={on.height}"
+    ),
+}
+
+
 def _glitch_frames(
-    on: Canvas, rate: float | list[Key], amount: float | list[Key], seed: int
+    on: Canvas, rate: float | list[Key], amount_on: Callable[[int], float], seed: int
 ) -> set[int]:
     rate_on = keys.on_frames(rate, on.fps, RATE)
-    amount_on = keys.on_frames(amount, on.fps, AMOUNT)
     return {
         frame
         for frame in shown_frames(on)
         if amount_on(frame) > 0
         and random.Random(f"{seed}:{frame}").random() < rate_on(frame) / on.fps
     }
-
-
-def _slots(strips: int, amount: float) -> int:
-    return int(strips / amount)
-
-
-def _across(on: Canvas, way: Way) -> int:
-    return on.height if way == "rows" else on.width
-
-
-def _slot_start(on: Canvas, way: Way, slot: int, slots: int) -> int:
-    return slot * _across(on, way) // slots
-
-
-def _strip_size(on: Canvas, way: Way, amount: float, strips: int) -> int:
-    return max(1, _across(on, way) // _slots(strips, amount))
-
-
-def _start_axis(way: Way) -> str:
-    return "y" if way == "rows" else "x"
-
-
-def _size_option(way: Way) -> str:
-    return "h" if way == "rows" else "w"
 
 
 def _swap_name(on: Canvas, strip: int) -> str:
@@ -60,17 +51,19 @@ def _swap_name(on: Canvas, strip: int) -> str:
 def _swaps(
     on: Canvas, frame: int, seed: int, strips: int, amount: float, way: Way
 ) -> list[str]:
-    slots = _slots(strips, amount)
-    axis = _start_axis(way)
+    direction = DIRECTIONS[way]
+    across = direction.across(on)
+    slots = int(strips / amount)
+    size = max(1, across // slots)
     drawn = random.Random(f"{seed}:{frame}:strips").sample(range(slots), 2 * strips)
     commands = []
     for strip in range(strips):
         source, target = drawn[2 * strip : 2 * strip + 2]
         name = _swap_name(on, strip)
         commands += [
-            f"{name} {_size_option(way)} {_strip_size(on, way, amount, strips)}",
-            f"{name} {axis}1 {_slot_start(on, way, source, slots)}",
-            f"{name} {axis}2 {_slot_start(on, way, target, slots)}",
+            f"{name} {direction.size_option} {size}",
+            f"{name} {direction.start_axis}1 {source * across // slots}",
+            f"{name} {direction.start_axis}2 {target * across // slots}",
             f"{name} enable 1",
         ]
     return commands
@@ -126,10 +119,10 @@ def glitch(
 ) -> str:
     """Swap strips of the frame and split its colour, on some frames."""
     shown = shown_frames(on)
-    glitched = _glitch_frames(on, rate, amount, seed)
+    amount_on = keys.on_frames(amount, on.fps, AMOUNT)
+    glitched = _glitch_frames(on, rate, amount_on, seed)
     if not glitched:
         return "null"
-    amount_on = keys.on_frames(amount, on.fps, AMOUNT)
     lines = []
     for frame in range(shown.start, shown.stop + 1):
         if frame in glitched:
@@ -143,7 +136,7 @@ def glitch(
         else:
             continue
         lines.append(f"{(frame - 0.5) / on.fps:.6f} {', '.join(commands)}")
-    rect = f"w=1:h={on.height}" if way == "columns" else f"w={on.width}:h=1"
+    rect = DIRECTIONS[way].rect(on)
     swaps = ",".join(
         f"{_swap_name(on, strip)}={rect}:x1=0:y1=0:x2=0:y2=0:enable=0"
         for strip in range(strips)

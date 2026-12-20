@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import Colour, Fraction
-from pocketmagpie.keys import EASES_LISTED
+from pocketmagpie.keys import EASES_LISTED, UNIT, expression
 from pocketmagpie.layers.radial import radial_zoom
 from pocketmagpie.transitions.base import CutEase, Window, transition, travelled
 from pocketmagpie.transitions.cut import first_then_next
@@ -72,9 +72,9 @@ def zoom(
             zoom=f"(1+({depth - 1:.6f})*{moved})",
             width=on.width,
             height=on.height,
-            x=x,
-            y=y,
-            spread=blur,
+            x=f"({expression(x, on.fps, UNIT)})",
+            y=f"({expression(y, on.fps, UNIT)})",
+            spread=f"({expression(blur, on.fps, UNIT)})",
             way=way,
             fill=fill,
         )
