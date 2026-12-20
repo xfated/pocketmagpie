@@ -73,8 +73,10 @@ def pushed(width, height, frames, **settings):
 def test_a_push_moves_the_next_shot_in_right_behind_on_every_frame(frames, ease):
     next_shot, gap = pushed(64, 36, frames, blur=0, ease=ease)
     shares = next_shot.mean(axis=(1, 2))
+    steps = np.diff(shares)
     assert shares[0] == 0 and shares[-1] == 1
-    assert (np.diff(shares) >= 0).all() and (np.diff(shares)[1:-1] > 0).all()
+    assert (steps >= 0).all()
+    assert (steps[1:-1] > 0).all()
     assert not gap.any()
 
 
@@ -91,19 +93,23 @@ def test_a_push_at_any_angle_brings_the_next_shot_from_behind_with_no_gap(angle)
 
 
 def test_a_push_at_zero_degrees_brings_the_next_shot_in_from_the_left():
-    halfway = pushed(64, 36, 12, angle=0, blur=0)[0][6]
+    next_shot, _ = pushed(64, 36, 12, angle=0, blur=0)
+    halfway = next_shot[6]
     assert halfway[:, 0].all() and not halfway[:, -1].any()
 
 
 def test_a_push_at_ninety_degrees_brings_the_next_shot_in_from_the_top():
-    halfway = pushed(64, 36, 12, angle=90, blur=0)[0][6]
+    next_shot, _ = pushed(64, 36, 12, angle=90, blur=0)
+    halfway = next_shot[6]
     assert halfway[0].all() and not halfway[-1].any()
 
 
 def rows_run_on(shade, next_shot, rows):
     step = 255 / rows
     jumps = np.diff(shade, axis=0)[next_shot[1:] & next_shot[:-1]]
-    return bool(((np.abs(jumps) <= 2 * step) | (jumps <= -(255 - 3 * step))).all())
+    next_row = np.abs(jumps) <= 2 * step
+    bottom_to_top = jumps <= -(255 - 3 * step)
+    return bool((next_row | bottom_to_top).all())
 
 
 @pytest.mark.parametrize("angle", [30, 60, 210])
