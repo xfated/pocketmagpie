@@ -302,10 +302,14 @@ In its editing session, Claude works under firm rules:
 
 Start it with `pmag chat`. It installs Claude's editing kit in `~/.pocketmagpie/editor/`, starts the app
 (`--port <number>` to change it), prints the link to it and starts Claude Code there. Claude
-greets you and starts. The app stops when you leave the chat. Claude Code asks once whether
-to trust that folder, and every `pmag` command is refused until you say yes.
+greets you and starts. The app stops when you leave the chat. If another program already
+uses the port, `pmag chat` says so and starts Claude without the app. Claude Code asks once
+whether to trust that folder, and every `pmag` command is refused until you say yes.
 Only one chat runs at a time. If the running chat is in tmux, `pmag chat` switches to it. If
-it runs outside tmux, `pmag chat` tells you to go back to that terminal.
+it runs outside tmux, `pmag chat` tells you to go back to that terminal. A chat needs an open
+folder and Claude Code: without either, `pmag chat` stops before anything starts and says
+what to do. The kit folder keeps only its own Claude files: a file of yours there that Claude
+Code would load, such as `CLAUDE.local.md`, is removed, and `pmag chat` names it.
 `pmag app` opens Chrome, or your default browser when Chrome can't open. If no browser opens,
 it keeps running and prints the link to open yourself. That page can watch but not comment
 or approve; start the app again once a browser can open for that.
@@ -317,32 +321,41 @@ on that model. They have the same limits.
 Type `pmag` on its own in a terminal to open the shell. It stays open. The top shows the
 folder you work on, the status of each step, the next command, your brief, the current
 revision, anything waiting for your approval, whether the app is running and the last few
-commands, with who ran each. It refreshes every second.
+commands, with who ran each. It refreshes every second. If the folder has moved, is on a
+drive that isn't connected or can't be read, the top says so and how to fix it.
 
 Type a command with a `/` in front to run it: `/scan` runs `pmag scan`, and `/status --json`
 runs `pmag status --json`. Type `/` to see the commands, Tab to complete the one you are
 typing, `/help` to list them and `/help <command>` for one of them. Inside the shell,
 next steps and fixes name commands as you type them there, such as `/scan`. `/app` starts the app, and it stops when you quit.
+Its errors go to `~/.pocketmagpie/app.log`; if it stops at once, no browser opens or another
+program uses the port, the shell says what to do.
 `pmag app` does not run inside the shell; use `/app`. `/clear` clears the output and
 `/quit` leaves. While a command is running, `/quit` and `/ai` are refused until it
-finishes. Ctrl+Q stops the command and quits.
+finishes. Ctrl+C stops the running command, and Ctrl+Q stops it and quits.
 
 Tab also completes folders and files: after `/open ~/Mo`, Tab gives `/open ~/Movies/`, and
-when several names fit it fills the shared start and lists them under the line. Start a
-line with `!` to run a terminal command without leaving the shell: `!ls`, `!pwd`. `!cd
-<folder>` changes the folder that terminal commands and pmag commands run in. The line gets
-a yellow border while it starts with `!`. Programs that take over the screen, such as `vim`
-and `less`, don't work here. A job left running with `&` is stopped when its command ends.
+when several names fit it fills the shared start and lists them under the line. After an
+opening quote, such as `!ls "my`, Tab completes inside the quote and closes it after a
+file. Start a line with `!` to run a terminal command without leaving the shell: `!ls`,
+`!pwd`. `!cd <folder>` changes the folder that terminal commands and pmag commands run in;
+it works only on its own line, and a folder name with spaces needs quotes. `!pmag
+<command>` is refused and names the `/` command to type instead. The line gets a yellow
+border while it starts with `!`. Programs that take over the screen, such as `vim` and
+`less`, don't work here. A job left running with `&` is stopped when its command ends.
 Terminal commands other than `pmag` are not written to the activity log, and Claude can't
 use them.
 
-Type `/ai` (or run `pmag chat`) to talk to Claude. With tmux, the window splits: Claude
-on the left (about two thirds of the width) and the shell on the right, read only while
-Claude works. It shows each command Claude runs and the result. When Claude exits, the
-shell takes your commands again. The first key pressed in the read-only view says so. If
-Claude stops with an error, for example when it is not signed in, the Claude pane stays
-open with a note until you press Enter. Without tmux, Claude runs in the terminal as
-before, and `pmag shell --watch` in a second terminal gives the same read-only view.
+Type `/ai` (or run `pmag chat`) to talk to Claude. With tmux, the window splits: Claude on
+the left (about two thirds of the width) and the shell on the right, read only while Claude
+works. It shows each command Claude runs and the result. When Claude exits, the shell takes
+your commands again. The first key pressed in the read-only view says so. If Claude stops
+with an error, for example when it is not signed in, the Claude pane stays open with a note
+until you press Enter. Without tmux, Claude runs in the terminal as before, and `pmag shell
+--watch` in a second terminal gives the same read-only view; if Claude stops with an error
+there, the note waits for Enter before the shell comes back. If tmux can't split the window
+(too narrow, or tmux before 3.1), Claude runs in the same terminal. If you detach from tmux
+while Claude runs, `pmag chat` takes you back to it.
 
 ## Command cheat sheet
 

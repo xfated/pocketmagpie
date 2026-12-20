@@ -1287,7 +1287,11 @@ def _command_lines(command: Any, path: str, ctx: Any) -> list[str]:
     lines = [f"### {path}", ""]
     if command.help:
         lines += [" ".join(command.help.split()), ""]
-    params = [each for each in command.params if each.name not in ("help", "version")]
+    params = [
+        each
+        for each in command.params
+        if each.name not in ("help", "version") and not each.hidden
+    ]
     lines += [_param_line(each, ctx) for each in params]
     lines += [""] * bool(params)
     for name, sub in getattr(command, "commands", {}).items():
@@ -1595,6 +1599,7 @@ def chat_(
         bool,
         typer.Option("--here", help="Run Claude in this terminal, with no split."),
     ] = False,
+    pane: Annotated[bool, typer.Option("--pane", hidden=True)] = False,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
@@ -1604,8 +1609,8 @@ def chat_(
         # Imported here because Textual would slow down every other command.
         from pocketmagpie import shell
 
-        raise typer.Exit(shell.start_ai(port, here))
-    updated = chat.install_kit(dry_run=dry_run)
+        raise typer.Exit(shell.start_ai(port, here, pane))
+    updated = chat.install_kit(dry_run=dry_run).updated
     kit = tilde(chat.installed_kit())
     if as_json:
         running = chat.running_chat()
