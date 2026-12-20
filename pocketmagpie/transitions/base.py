@@ -14,12 +14,20 @@ MOVES_LITTLE = 0.01
 type Align = Literal["centre", "before", "after"]
 
 
+class Pace(NamedTuple):
+    ease: Ease = "linear"
+    way: Literal["open", "close"] = "open"
+    start: float = 0
+    stop: float = 1
+
+
 class Window(NamedTuple):
     width: int
     height: int
     fps: float
     frames: int
     cache: Path
+    pace: Pace = Pace()
 
 
 class Then(State):

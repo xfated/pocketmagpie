@@ -86,15 +86,15 @@ def test_a_transition_that_does_not_start_on_the_first_shot_fails_the_contract(
 def test_a_matte_that_does_not_open_from_black_to_white_fails_the_contract(
     scratch_tools, library
 ):
-    def grey(on, to: float = 1):
+    def grey(on, level: float = 1):
         size = f"s={on.width}x{on.height}:r={on.fps}:d={on.frames / on.fps}"
-        return f"color=black:{size},format=gray,geq=lum='{255 * to}*N/{on.frames - 1}'"
+        return f"color=black:{size},format=gray,geq=lum='{255 * level}*N/{on.frames - 1}'"
 
     mattes.matte(examples=[{}])(grey)
     checks.check_matte_opens_from_black_to_white(mattes.find("grey"), {}, library)
     with pytest.raises(AssertionError):
         checks.check_matte_opens_from_black_to_white(
-            mattes.find("grey"), {"to": 0.5}, library
+            mattes.find("grey"), {"level": 0.5}, library
         )
 
 
