@@ -15,6 +15,7 @@ from typing import NamedTuple
 from pydantic import Field
 
 from pocketmagpie import (
+    collage,
     colour,
     compose,
     effects,
@@ -37,6 +38,7 @@ from pocketmagpie.compose import HOLD_LAST, OUT, RGB, box_pixels
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
+from pocketmagpie.keys import frame_at
 from pocketmagpie.machines import job, use_approval
 from pocketmagpie.presets import (
     MAX_EDGE,
@@ -90,6 +92,7 @@ def render_step(folder: Folder, *, final: bool) -> Step:
         files = {file.id: file for file in clips(folder)}
         cut, song = load_revision(folder), song_path(folder)
         used: list[Clip | Inset] = [*cut.clips, *cut.insets]
+        cells = [cell for each in cut.collages for cell in each.cells]
         found = presets(folder)
         return {
             "revision": fingerprint(cut.fingerprinted()),
@@ -105,9 +108,10 @@ def render_step(folder: Folder, *, final: bool) -> Step:
                     proxy_path(folder, files[clip.file]).name
                     if clip.file in files
                     else "missing"
-                    for clip in used
+                    for clip in [*used, *cells]
                 ]
             ),
+            **({"collage": str(collage.VERSION)} if cells else {}),
         }
 
     name = "final" if final else "draft"
@@ -768,12 +772,91 @@ class Shoot:
             for number, use in enumerate(self.uses)
         ]
         touching = [(use, c) for use, c in canvases if effects.touches(c)]
-        under = [effects.filters(use, canvas) for use, canvas in touching]
+        gathered = self._collages(first, frames)
+        under = [
+            *gathered,
+            *(effects.filters(use, canvas) for use, canvas in touching),
+        ]
         versions: dict[str, int | str] = {
             use.effect: effects.find(use.effect).version for use, _ in touching
         }
+        if gathered:
+            versions["collage"] = collage.VERSION
         used = [use for use, _ in touching]
         return under, versions | effects.matte_versions(used)
+
+    def _collages(self, first: int, frames: int) -> list[str]:
+        chains = []
+        for number, each in enumerate(self.cut.collages):
+            whole = effects.Canvas(
+                *self.size,
+                self.style.fps,
+                each.from_,
+                each.to,
+                self.cache,
+                first,
+                frames,
+                f"collage{number}",
+            )
+            if not effects.touches(whole):
+                continue
+            if each.background:
+                chains.append(collage.background_chain(whole, each.background))
+            for place, cell in enumerate(each.cells):
+                on = whole._replace(
+                    start=cell.lands, instance=f"collage{number}cell{place}"
+                )
+                if effects.touches(on):
+                    box = collage.cell_pixels(each, cell, self.size)
+                    made = self.cell(each, cell)
+                    chains.append(collage.cell_chain(on, made, box, on.instance))
+        return chains
+
+    def cell(self, shown: collage.Collage, cell: collage.Cell) -> Path:
+        file = self.files[cell.file]
+        assert file.video
+        fps = self.style.fps
+        box = collage.cell_pixels(shown, cell, self.size)
+        size = collage.even_size(box)
+        crop = cell.crops.get(self.name)
+        part = view(file.video, size[0] / size[1], cell.subject, crop, "fill")
+        share = presets(self.folder).proxy.long_edge / max(
+            file.video.width, file.video.height
+        )
+        from_original = self.final and not collage.from_proxy(
+            compose.pixels(file, part), share, box
+        )
+        frames = frame_at(shown.to, fps) - frame_at(cell.lands, fps)
+        playback = Playback(cell.speed, freeze=cell.freeze)
+        grading = colour.grade_filter(
+            self.folder.state / "cache/grades", colour.Grade(), self.cut.settings.grade
+        )
+        filters, _ = compose.prepare(
+            self.folder,
+            file,
+            part,
+            size,
+            fps,
+            self.cut.settings.look,
+            from_original,
+            playback,
+            (0, frames),
+            cell.gamma,
+            grading=grading,
+        )
+        options = [
+            *("-map", "0:V:0", "-an"),
+            *("-vf", f"{filters}{OUT},pad={size[0]}:{size[1]}:-1:-1,{HOLD_LAST}"),
+            *self._encode(),
+            *("-frames:v", str(frames)),
+        ]
+        later = compose.seek(playback, (0, frames), fps, cell.out - cell.in_)
+        fed = [compose.Fed(cell.in_, file, later, cell.speed)]
+        timeout = 60 + 60 * frames / fps
+        versions = {"collage": collage.VERSION}
+        return _make_fed_segment(
+            self.folder, fed, options, versions, from_original, timeout
+        )
 
     def _encode(self) -> list[str]:
         # Without B-frames, so that joined segments keep even times.

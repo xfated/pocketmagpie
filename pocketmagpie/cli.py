@@ -1056,6 +1056,15 @@ def build(
     `moves`. The box can't have keyed x, y or scale and must lie inside the frame.
     Without `insets` the ones there are stay, `[]` removes them, and the printed edit
     shows each inset's `out` in its clip.
+    A collage is many clips at once in a grid, over the shots and insets and under the
+    effects, silent: {from, to, columns, rows, area, gap, background, order, reverse, seed,
+    x, y, sequence, together, spacing, cells}. Each cell is {clip, in, column, row, across,
+    down, lands, speed, freeze, crops}, filled around its clip's subject. A cell left
+    without column and row takes the next free place; one without `lands` lands by the
+    order (as the `tiles` matte's), `together` at a time, `spacing` seconds apart from
+    `from`. Without `collages` the ones there are stay, and `[]` removes them. The answer
+    gives `cells`: each cell's column, row, `lands`, and its box in each format, which a
+    `flat` or `tone` with the same x, y, width and height covers.
     """
     folder = announced_folder(announce=edit_ is not None)
     if edit_ is None:
