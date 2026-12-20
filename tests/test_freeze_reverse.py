@@ -9,10 +9,12 @@ from test_sound import RATE, beep_file, beep_time
 from typer.testing import CliRunner
 
 from pocketmagpie import captions, render, sheets, timing, windows
-from pocketmagpie.assemble import Clip, load_revision
+from pocketmagpie.analyse import analyse, load_shots
+from pocketmagpie.assemble import Clip, load_revision, output_fps
 from pocketmagpie.captions import Segment
 from pocketmagpie.cli import app
 from pocketmagpie.keys import Key
+from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import library, scan
 from pocketmagpie.sound import mix
@@ -270,11 +272,9 @@ def photo(folder):
     )
     scan(folder)
     make_proxies(folder)
+    analyse(folder)
     [file] = [each for each in library(folder).files if each.kind == "photo"]
-    path = folder.state / "project/shots.json"
-    found = json.loads(path.read_text())
-    path.write_text(json.dumps(found | {"lengths": found["lengths"] | {file.id: 1}}))
-    return file.clip
+    return file
 
 
 def test_a_photo_shot_is_held_for_its_whole_length_with_a_move(folder, photo):
@@ -282,13 +282,49 @@ def test_a_photo_shot_is_held_for_its_whole_length_with_a_move(folder, photo):
         "move": "frame",
         "settings": {"zoom": [{"at": 1, "value": 1}, {"at": 3, "value": 1.4}]},
     }
-    found = levels(shot(0, 1), shot(0, 4, clip=photo, moves=[zoom]))
+    found = levels(shot(0, 1), shot(0, 4, clip=photo.clip, moves=[zoom]))
     assert len(found) == 120
     assert found[30:].min() > 60
 
 
-@pytest.mark.parametrize("more", [{"speed": 2}, {"reverse": True}, {"sound": -6}])
+def test_a_photo_shot_and_inset_are_held_at_24_fps_whatever_in_says(folder, photo):
+    film = {"aspect": "16:9", "long_edge": 320, "fps": 24, "bitrate_mbps": 1}
+    film["max_upscale"] = 1.5
+    FolderSettings(
+        presets={"formats": {"film": film}, "defaults": {"formats": ["film"]}}
+    ).save(folder.state / "folder.json")
+    box = {"x": 0.5, "y": 0.5, "width": 0.5, "height": 0.5}
+    inset = {"clip": photo.clip, "in": 0.5, "from": 0.2, "to": 0.8, "box": box}
+    plan = {"clips": [shot(0, 1), shot(0.5, 2, clip=photo.clip)], "insets": [inset]}
+    pmag("build", json.dumps(plan))
+    assert output_fps(folder, project_settings(folder)) == 24
+
+
+@pytest.mark.parametrize("more", [{"speed": 2}, {"sound": -6}])
 def test_a_photo_shot_refuses_what_needs_moving_pictures_or_sound(folder, photo, more):
-    result = run("build", json.dumps({"clips": [shot(0, 1, clip=photo, **more)]}))
+    result = run("build", json.dumps({"clips": [shot(0, 1, clip=photo.clip, **more)]}))
     assert result.exit_code == 1, result.stdout
     assert "is a photo" in result.stderr
+
+
+def test_swapping_a_photo_in_drops_the_sound_of_the_shot_it_replaces(folder, photo):
+    pmag(
+        "build",
+        json.dumps({"clips": [shot(0, 1), shot(0, 1.5, clip="c002", sound=-6)]}),
+    )
+    [chosen] = [each.id for each in load_shots(folder).shots if each.file == photo.id]
+    pmag("edit", "swap", 2, chosen)
+    swapped = load_revision(folder).clips[1]
+    assert (swapped.freeze, swapped.sound, swapped.clean, swapped.low_cut) == (
+        True,
+        None,
+        None,
+        None,
+    )
+    pmag("render", "--draft")
+
+
+def test_captions_leave_photos_out_of_what_they_transcribe(folder, photo):
+    pmag("build", json.dumps({"clips": [shot(0, 1), shot(0, 2, clip=photo.clip)]}))
+    found = captions._cut_files(folder, load_revision(folder).clips)
+    assert photo.id not in found

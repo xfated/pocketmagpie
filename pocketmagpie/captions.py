@@ -310,6 +310,8 @@ def _cut_files(folder: Folder, clips: list[Clip]) -> dict[str, tuple[File, Video
                 f"The cut uses {id}, which is not in the folder. Fix: pmag scan"
             )
         video = known[id].video
+        if known[id].kind == "photo":
+            continue
         if not video:
             raise UserError(f"{known[id].path} is not a video. Fix: pmag scan")
         found[id] = known[id], video

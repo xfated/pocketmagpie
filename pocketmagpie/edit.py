@@ -8,6 +8,7 @@ from statistics import median
 from typing import Annotated, Any, Literal, NamedTuple, Self
 
 from pydantic import (
+    BaseModel,
     BeforeValidator,
     Field,
     ValidationError,
@@ -702,7 +703,7 @@ def _steady_problem(given: Part | Laid, label: str) -> str | None:
 def _photo_problem(given: Part | Laid, label: str, file: File) -> str | None:
     if file.kind != "photo":
         return None
-    refused = {
+    used = {
         "speed": given.speed != 1,
         "reverse": given.reverse,
         "sound": given.sound is not None,
@@ -711,13 +712,19 @@ def _photo_problem(given: Part | Laid, label: str, file: File) -> str | None:
         "steady": given.steady is not None,
         "in follow": given.in_ == "follow",
     }
-    for name, used in refused.items():
-        if used:
-            return (
-                f"{label}: {name} is not allowed, because {given.clip} is a photo, "
-                f"which is a still picture without sound. Fix: leave out {name}"
-            )
-    return None
+    name = next((name for name, on in used.items() if on), None)
+    if name is None:
+        return None
+    return (
+        f"{label}: {name} is not allowed, because {given.clip} is a photo, "
+        f"which is a still picture without sound. Fix: leave out {name}"
+    )
+
+
+def _held[Shown: BaseModel](shown: Shown, file: File) -> Shown:
+    if file.kind != "photo":
+        return shown
+    return shown.model_copy(update={"freeze": True, "in_": 0.0})
 
 
 def _refused(each: Laid, label: str) -> str | None:
@@ -779,8 +786,7 @@ def _inset(
     if problem := _photo_problem(each, label, file) or _refused(each, label):
         problems.append(problem)
         return None
-    if file.kind == "photo":
-        each = each.model_copy(update={"freeze": True})
+    each = _held(each, file)
     if each.window and (problem := _window_problem(each)):
         return refuse(problem)
     if not 0 <= first < last:
@@ -1005,8 +1011,8 @@ def _clips(
         then = _then(part.then, label, output, problems)
         moved = _moves(part.moves, label, (last, cut), beats, problems)
         file = files.get(part.clip)
-        if file and file.kind == "photo":
-            part = part.model_copy(update={"freeze": True})
+        photo_problem = _photo_problem(part, label, file) if file else None
+        part = _held(part, file) if file else part
         follow = before[1] if before else 0.0
         unknown = [name for name in part.crops if name not in formats.formats]
         if not file or not file.video:
@@ -1018,7 +1024,7 @@ def _clips(
             pass
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
-        elif (problem := _photo_problem(part, label, file)) or (problem := _part_problem(part, label, last, cut, before)):
+        elif problem := photo_problem or _part_problem(part, label, last, cut, before):
             problems.append(problem)
         else:
             start = part.in_ if isinstance(part.in_, float) else follow
@@ -1213,28 +1219,31 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
         if not new:
             raise UserError(f"There is no shot {shot!r}. Fix: pmag shots")
         length = old.length
-        photo = here[new.file].kind == "photo"
-        room = found.lengths[new.file] - length
-        if room < 0 and not photo:
+        file = here[new.file]
+        room = 0 if file.kind == "photo" else found.lengths[file.id] - length
+        if room < 0:
             raise UserError(
                 f"{shot} is from a clip that is shorter than {length:.2f} s. Fix: trim "
                 f"clip {number} first, or choose another shot"
             )
-        start = 0.0 if photo else round(centre(new, length, room), 6)
+        start = round(centre(new, length, room), 6)
         facts = {
             "shot": new.id,
             "file": new.file,
             "in_": start,
             "pinned": True,
             "speed": 1,
-            "freeze": photo,
+            "freeze": False,
             "reverse": False,
             "crops": {},
             "grade": Grade(),
             "steady": None,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
-        clips[number - 1] = old.model_copy(update=facts)
+        if file.kind == "photo":
+            facts |= dict.fromkeys(("sound", "clean", "low_cut", "subject"))
+            facts["track"] = []
+        clips[number - 1] = _held(old.model_copy(update=facts), file)
         return clips
 
     return _edit(folder, f"edit swap {number} {shot}", change)
