@@ -806,7 +806,7 @@ class FitsSettings(State):
         description="The share of a still shot's seconds a subject must be in, "
         "or the shot has none.",
     )
-    still_edge: int = Field(
+    look_edge: int = Field(
         default=64,
         ge=16,
         le=256,
@@ -833,7 +833,10 @@ class FitsSettings(State):
         default=4, ge=2, description="How many shots a place needs to be listed."
     )
     gap_seconds: Seconds = Field(
-        default=0.2, gt=0, description="The shortest drop-out in the song."
+        default=0.2,
+        gt=0,
+        description="The shortest drop-out in the song. A quiet stretch that "
+        "touches the first or last second is a fade and is left out.",
     )
     gap_db: float = Field(
         default=20,

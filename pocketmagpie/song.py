@@ -1,7 +1,9 @@
 import math
 import os
+from collections.abc import Sequence
 from itertools import pairwise
 from pathlib import Path
+from statistics import median
 from typing import Annotated, Any, Literal, NamedTuple
 
 import numpy as np
@@ -127,6 +129,21 @@ def load_song(folder: Folder) -> Song:
     if not path.exists():
         raise UserError("There is no song. Fix: pmag song <file>")
     return Song.load(path)
+
+
+def load_waveform(folder: Folder) -> Waveform:
+    path = project_folder(folder) / "waveform.json"
+    if not path.exists():
+        raise UserError("There is no song. Fix: pmag song <file>")
+    return Waveform.load(path)
+
+
+def beat_of(beats: Sequence[Seconds]) -> Seconds:
+    return float(median(b - a for a, b in pairwise(beats)))
+
+
+def tempo_of(beats: Sequence[Seconds]) -> float:
+    return round(60 / beat_of(beats), 1)
 
 
 def song_step(folder: Folder) -> Step:

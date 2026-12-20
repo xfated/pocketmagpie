@@ -230,7 +230,7 @@ def test_the_grade_sheet_shows_the_frozen_frame(folder, monkeypatch, second):
     pmag("build", json.dumps({"clips": [shot(second, 1, freeze=True)]}))
     times = []
     monkeypatch.setattr(
-        sheets, "_first_frame", lambda video, time, options, size: times.append(time)
+        sheets, "first_frame", lambda video, time, options, size: times.append(time)
     )
     cut = load_revision(folder)
     [planned, *_] = sheets.planned_sizes(folder, final=False)

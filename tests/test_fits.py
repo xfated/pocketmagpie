@@ -18,6 +18,8 @@ from pocketmagpie.fits import (
     stills_of,
 )
 from pocketmagpie.framing import Subject
+from pocketmagpie.motion import STEP_SECONDS
+from pocketmagpie.project import project_folder
 from pocketmagpie.scan import scan
 from pocketmagpie.song import Bar, Song, Waveform
 from pocketmagpie.state import FitsSettings, MotionSettings, open_folder
@@ -29,8 +31,8 @@ cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
 
 
 def features(moves, subjects=(), light=0.4):
-    steps = [step(n / 2, move) for n, move in enumerate(moves)]
-    seconds = len(moves) // 2
+    steps = [step(n * STEP_SECONDS, move) for n, move in enumerate(moves)]
+    seconds = int(len(moves) * STEP_SECONDS)
     return Features(
         seconds=[
             Scores(steadiness=1, sharpness=1, exposure=1, motion=0)
@@ -47,6 +49,10 @@ def person(top, height=0.4):
     return Subject(kind="person", box=(0.4, top, 0.2, height))
 
 
+def thing(top, height=0.2):
+    return Subject(kind="object", box=(0.1, top, 0.2, height))
+
+
 def stills(made):
     return stills_of("c014", made, MotionSettings(), SETTINGS)
 
@@ -54,7 +60,7 @@ def stills(made):
 def test_a_clip_still_for_long_enough_is_a_still_shot():
     made = features(["static"] * 12 + ["pan_left"] * 4)
     (found,) = stills(made)
-    assert (found.clip, found.start, found.end, found.length) == ("c014", 0, 6, 6)
+    assert (found.clip, found.start, found.end) == ("c014", 0, 6)
     assert found.light == 0.4
     assert found.subject is None
 
@@ -68,10 +74,23 @@ def test_the_subject_of_a_still_shot_is_the_median_of_the_seconds_it_is_seen():
     (found,) = stills(features(["static"] * 12, [*seen, []]))
     assert found.subject
     assert found.subject.kind == "person"
-    assert found.subject.count == 1
     assert found.subject.seen == pytest.approx(0.833, abs=0.001)
     assert found.subject.height == 0.4
     assert found.subject.centre == pytest.approx((0.5, 0.52), abs=0.001)
+
+
+def test_an_object_is_the_subject_when_no_person_is_seen():
+    (found,) = stills(features(["static"] * 12, [[thing(0.5)]] * 6))
+    assert found.subject
+    assert found.subject.kind == "object"
+    assert found.subject.height == 0.2
+
+
+def test_a_face_and_a_body_of_one_person_are_one_subject():
+    both = [[person(0.3, 0.1), person(0.3, 0.4)]] * 6
+    (found,) = stills(features(["static"] * 12, both))
+    assert found.subject
+    assert found.subject.height == 0.4
 
 
 def test_a_subject_seen_in_less_than_half_the_seconds_is_left_out():
@@ -95,6 +114,14 @@ def look(shot, clip, picture):
     return Look(shot=shot, clip=clip, picture=picture)
 
 
+def test_a_blank_picture_has_no_framing_to_match():
+    blank = np.zeros((36, 64, 3), np.uint8)
+    pairs = same_framing_of(
+        [look("c014_w01", "c014", blank), look("c021_w01", "c021", blank)], SETTINGS
+    )
+    assert pairs == []
+
+
 def test_the_same_view_by_day_and_by_night_has_the_same_framing():
     night = scene(1, mix=0.4, tint=(0, 0, 40))
     pairs = same_framing_of(
@@ -111,6 +138,19 @@ def test_a_different_view_does_not_have_the_same_framing():
         SETTINGS,
     )
     assert pairs == []
+
+
+def test_the_clip_is_filtered_before_the_most_pairs_cut():
+    few = FitsSettings(most_pairs=1)
+    looks = [
+        look("c001_w01", "c001", scene(1)),
+        look("c002_w01", "c002", scene(1)),
+        look("c003_w01", "c003", scene(2)),
+        look("c004_w01", "c004", scene(2, mix=0.5)),
+    ]
+    assert len(same_framing_of(looks, few)) == 1
+    (pair,) = same_framing_of(looks, few, "c004")
+    assert pair.a == "c003_w01" and pair.b == "c004_w01"
 
 
 def test_two_shots_of_one_clip_are_not_paired():
@@ -152,8 +192,8 @@ def test_three_shots_of_one_colour_are_not_a_place():
     assert places_of(looks, SETTINGS) == []
 
 
-def made_song(peaks):
-    beats = [n * 0.5 for n in range(20)]
+def made_song(peaks, beats=None):
+    beats = beats if beats is not None else [n * 0.5 for n in range(20)]
     bars = [
         Bar(start=0, end=2, energy=0.1, band="low"),
         Bar(start=2, end=4, energy=0.5, band="high"),
@@ -163,17 +203,53 @@ def made_song(peaks):
     return song, Waveform(peaks_per_second=50, peaks=peaks)
 
 
-def test_the_song_gives_tempo_loud_bars_and_gaps_but_not_in_the_fades():
-    peaks = [0.5] * 500
-    peaks[:25] = [0.0] * 25
-    peaks[200:225] = [0.0] * 25
-    peaks[300:305] = [0.0] * 5
-    song, wave = made_song(peaks)
+def quiet(peaks, *stretches):
+    for start, end in stretches:
+        peaks[start:end] = [0.0] * (end - start)
+    return peaks
+
+
+def gaps_of(*stretches, settings=SETTINGS):
+    song, wave = made_song(quiet([0.5] * 500, *stretches))
+    return [(g.start, g.end) for g in song_facts(song, wave, settings).gaps]
+
+
+def test_the_song_gives_tempo_and_beat_and_downbeats():
+    song, wave = made_song([0.5] * 500)
     found = song_facts(song, wave, SETTINGS)
-    assert (found.tempo, found.beat, found.sixteenth) == (120, 0.5, 0.125)
+    assert (found.tempo, found.beat) == (120, 0.5)
     assert found.downbeats == song.downbeats
-    assert found.loud_bars == [(2, 4)]
-    assert [(gap.start, gap.end) for gap in found.gaps] == [(4, 4.5)]
+
+
+def test_a_song_with_one_beat_has_no_tempo():
+    song, wave = made_song([0.5] * 500, beats=[1.0])
+    found = song_facts(song, wave, SETTINGS)
+    assert (found.tempo, found.beat) == (None, None)
+
+
+def test_loud_bars_are_the_high_ones():
+    song, wave = made_song([0.5] * 500)
+    assert song_facts(song, wave, SETTINGS).loud_bars == [(2, 4)]
+
+
+def test_a_quiet_stretch_in_the_middle_is_a_gap():
+    assert gaps_of((200, 225)) == [(4, 4.5)]
+
+
+def test_quiet_stretches_in_the_fades_are_not_gaps():
+    assert gaps_of((0, 25), (475, 500)) == []
+
+
+def test_a_quiet_stretch_that_ends_in_the_last_second_is_left_out():
+    assert gaps_of((440, 460)) == []
+
+
+def test_a_quiet_stretch_shorter_than_the_limit_is_not_a_gap():
+    assert gaps_of((300, 305)) == []
+
+
+def test_a_quiet_stretch_of_exactly_the_limit_is_a_gap():
+    assert gaps_of((300, 310)) == [(6, 6.2)]
 
 
 @pytest.fixture
@@ -189,17 +265,39 @@ def pmag(*args):
     return CliRunner().invoke(app, args)
 
 
-def test_fits_needs_the_shots_and_then_lists_what_the_clips_allow(folder):
-    assert "Fix: pmag analyse" in pmag("fits").stderr
+@pytest.fixture
+def analysed(folder):
     assert pmag("proxies").exit_code == 0
     assert pmag("analyse").exit_code == 0
+    return folder
+
+
+def test_fits_needs_the_shots_first(folder):
+    assert "Fix: pmag analyse" in pmag("fits").stderr
+
+
+def test_fits_json_lists_everything_and_says_what_is_missing(analysed):
     result = pmag("fits", "--json")
     assert result.exit_code == 0, result.stderr
     found = json.loads(result.stdout)
-    assert set(found) == {"still", "same_framing", "places", "song", "missing"}
+    assert set(found) == {"stills", "same_framing", "places", "song", "missing"}
     assert found["song"] is None
-    assert "pmag song" in found["missing"]["song"]
-    assert "cut_outs" in found["missing"] and "crossings" in found["missing"]
-    assert json.loads(pmag("fits", "--clip", "c001", "--json").stdout) == found
-    assert "isn't a clip" in pmag("fits", "--clip", "c099").stderr
+    assert set(found["missing"]) == {"song", "cut_outs", "crossings"}
     assert pmag("fits").exit_code == 0
+
+
+def test_fits_of_the_only_clip_is_all_of_it(analysed):
+    everything = json.loads(pmag("fits", "--json").stdout)
+    assert json.loads(pmag("fits", "--clip", "c001", "--json").stdout) == everything
+
+
+def test_fits_refuses_a_clip_that_is_not_there(analysed):
+    assert "isn't a clip" in pmag("fits", "--clip", "c099").stderr
+
+
+def test_a_shot_of_a_file_that_is_gone_is_skipped(analysed):
+    shots = project_folder(analysed) / "shots.json"
+    data = json.loads(shots.read_text())
+    data["shots"][0]["file"] = "gone"
+    shots.write_text(json.dumps(data))
+    assert pmag("fits", "--json").exit_code == 0

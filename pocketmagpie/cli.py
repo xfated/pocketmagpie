@@ -1819,26 +1819,24 @@ def fits_(
 ) -> None:
     """List what the clips allow, as facts and never as a style choice.
 
-    Needs pmag analyse first. still: stretches where the camera is still for at least
-    fits.still_seconds, with the main subject (person first, else object: kind, count,
-    seen, height and centre as parts of the frame; null when it is in view for too
-    little of it, and always null off a Mac) and the median light. same_framing: pairs
-    of shots from different clips whose edges overlap, so the layout matches by day or
-    night. places: groups of at least fits.place_shots shots with close colours, and how
-    many clips they come from. song: tempo, beat, sixteenth, downbeats, loud bars and
-    gaps (drop-outs), or null without a song. missing names the facts that need
-    cut-outs, which are not built yet. The limits are the settings fits.still_seconds,
-    fits.subject_seen, fits.still_edge, fits.same_framing, fits.most_pairs,
-    fits.same_place, fits.place_shots, fits.gap_seconds and fits.gap_db (pmag
-    set-folder). They are placeholders chosen on synthetic tests and are not measured
-    yet: check a fact on pmag frames before you rely on it. --clip limits the stills
-    to that clip, and the pairs and places to those with a shot of it.
+    Needs pmag analyse first. stills: stretches where the camera is still for at least
+    fits.still_seconds, with the main subject (person first, else object: kind, seen,
+    height and centre as parts of the frame; null when it is in view for too little of
+    it, and always null off a Mac) and the median light. same_framing: pairs of shots
+    from different clips whose edges overlap, so the layout matches by day or night.
+    places: groups of at least fits.place_shots shots with close colours, and how many
+    clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs;
+    a quiet stretch that touches the first or last second is a fade and is left out),
+    or null without a song. missing names what is not listed and why. The limits are the
+    fits.* settings (pmag set-folder), placeholders not measured yet: check on pmag
+    frames before relying on them. --clip limits the stills to that clip, and the pairs
+    and places to those with a shot of it.
     """
     made = clip_fits(announced_folder(), clip)
     if as_json:
         _print_json(made.model_dump())
         return
-    for each in made.still:
+    for each in made.stills:
         say(f"Still {each.clip}  {each.start:g}-{each.end:g} s  light {each.light}")
     for pair in made.same_framing:
         say(f"Same framing {pair.a} {pair.b}  match {pair.match:g}")

@@ -1,6 +1,6 @@
 from collections import Counter
-from collections.abc import Sequence
-from itertools import combinations, pairwise
+from collections.abc import Iterable, Sequence
+from itertools import combinations
 from math import ceil, floor
 from statistics import median
 from typing import NamedTuple
@@ -11,14 +11,22 @@ from numpy.typing import NDArray
 
 from pocketmagpie.analyse import Features, Shot, clip_features, load_shots
 from pocketmagpie.framing import Kind, Subject
-from pocketmagpie.motion import segments_of
+from pocketmagpie.motion import main_subject, segments_of
 from pocketmagpie.presets import fit
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_path, ready_proxy
 from pocketmagpie.reference import distance
 from pocketmagpie.scan import File
 from pocketmagpie.scenes import Picture, colour_histogram
-from pocketmagpie.song import Song, Waveform, load_song
+from pocketmagpie.sheets import first_frame
+from pocketmagpie.song import (
+    Song,
+    Waveform,
+    beat_of,
+    load_song,
+    load_waveform,
+    tempo_of,
+)
 from pocketmagpie.state import (
     FitsSettings,
     Folder,
@@ -30,24 +38,20 @@ from pocketmagpie.state import (
     folder_settings,
     short_fingerprint,
 )
-from pocketmagpie.tools import run_tool
 
-STILLS_VERSION = 1
-CANNY_SPREAD = 0.33
-KINDS: tuple[Kind, ...] = ("person", "object")
+LOOK_VERSION = 1
+CANNY_BAND = 0.33
 MISSING = {
-    "cut_outs": "Needs cut-outs, which are not built yet: a matte on most frames, "
-    "free space beside "
-    "the subject and one clear close object are not listed yet.",
-    "crossings": "Needs cut-outs, which are not built yet: a foreground object "
-    "crossing the frame "
-    "is not listed yet.",
+    "cut_outs": "Needs cut-outs, which are not built yet, for a matte on most "
+    "frames, free space beside the subject and one clear close object.",
+    "crossings": "Needs cut-outs, which are not built yet, for a foreground "
+    "object crossing the frame.",
 }
+NO_SONG = "Run pmag song <file> for the song facts."
 
 
 class FitSubject(State):
     kind: Kind
-    count: int
     seen: float
     height: float
     centre: tuple[float, float]
@@ -57,7 +61,6 @@ class Still(State):
     clip: str
     start: Seconds
     end: Seconds
-    length: Seconds
     subject: FitSubject | None
     light: float | None
 
@@ -79,16 +82,15 @@ class Gap(State):
 
 
 class SongFacts(State):
-    tempo: float
-    beat: Seconds
-    sixteenth: Seconds
+    tempo: float | None
+    beat: Seconds | None
     downbeats: list[Seconds]
     loud_bars: list[tuple[Seconds, Seconds]]
     gaps: list[Gap]
 
 
 class Fits(State):
-    still: list[Still]
+    stills: list[Still]
     same_framing: list[Pair]
     places: list[Place]
     song: SongFacts | None
@@ -110,8 +112,7 @@ def stills_of(
             clip=clip,
             start=run.start,
             end=run.end,
-            length=round(run.end - run.start, 3),
-            subject=_still_subject(
+            subject=_subject_of(
                 features.subjects[floor(run.start) : ceil(run.end)], settings
             ),
             light=_still_light(features, run.start, run.end),
@@ -121,18 +122,20 @@ def stills_of(
     ]
 
 
-def same_framing_of(looks: Sequence[Look], settings: FitsSettings) -> list[Pair]:
+def same_framing_of(
+    looks: Sequence[Look], settings: FitsSettings, clip: str | None = None
+) -> list[Pair]:
     pairs = []
     for same in _by_shape(looks):
-        layouts = np.stack([_layout(each.picture).ravel() for each in same])
-        floats = layouts.astype(np.float32)
-        both = floats @ floats.T
-        sizes = floats.sum(axis=1)
-        either = sizes[:, None] + sizes[None, :] - both
+        overlap = _overlap(np.stack([_layout(each.picture) for each in same]))
         for first, second in combinations(range(len(same)), 2):
             a, b = same[first], same[second]
-            match = both[first, second] / either[first, second]
-            if a.clip != b.clip and match >= settings.same_framing:
+            match = overlap[first, second]
+            if (
+                a.clip != b.clip
+                and clip in (None, a.clip, b.clip)
+                and match >= settings.same_framing
+            ):
                 pairs.append(Pair(a=a.shot, b=b.shot, match=round(float(match), 3)))
     pairs.sort(key=lambda pair: (-pair.match, pair.a, pair.b))
     return pairs[: settings.most_pairs]
@@ -140,36 +143,29 @@ def same_framing_of(looks: Sequence[Look], settings: FitsSettings) -> list[Pair]
 
 def places_of(looks: Sequence[Look], settings: FitsSettings) -> list[Place]:
     histograms = [colour_histogram(each.picture) for each in looks]
-    parent = list(range(len(looks)))
-
-    def root(index: int) -> int:
-        while parent[index] != index:
-            parent[index] = parent[parent[index]]
-            index = parent[index]
-        return index
-
-    for first, second in combinations(range(len(looks)), 2):
-        if distance(histograms[first], histograms[second]) < settings.same_place:
-            parent[root(second)] = root(first)
-    groups: dict[int, list[Look]] = {}
-    for index, each in enumerate(looks):
-        groups.setdefault(root(index), []).append(each)
+    close = [
+        (first, second)
+        for first, second in combinations(range(len(looks)), 2)
+        if distance(histograms[first], histograms[second]) < settings.same_place
+    ]
+    groups = [
+        [looks[index] for index in group] for group in _components(len(looks), close)
+    ]
     return [
         Place(
             shots=sorted(each.shot for each in group),
             clips=len({each.clip for each in group}),
         )
-        for group in sorted(groups.values(), key=lambda g: min(e.shot for e in g))
+        for group in sorted(groups, key=lambda g: min(e.shot for e in g))
         if len(group) >= settings.place_shots
     ]
 
 
 def song_facts(song: Song, wave: Waveform, settings: FitsSettings) -> SongFacts:
-    beat = float(median(b - a for a, b in pairwise(song.beats)))
+    enough = len(song.beats) >= 2
     return SongFacts(
-        tempo=round(60 / beat, 1),
-        beat=round(beat, 3),
-        sixteenth=round(beat / 4, 3),
+        tempo=tempo_of(song.beats) if enough else None,
+        beat=round(beat_of(song.beats), 3) if enough else None,
         downbeats=song.downbeats,
         loud_bars=[(bar.start, bar.end) for bar in song.bars if bar.band == "high"],
         gaps=_gaps(wave, settings),
@@ -183,7 +179,7 @@ def clip_fits(folder: Folder, clip: str | None) -> Fits:
     if clip is not None and clip not in names:
         raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(sorted(names))}")
     settings = folder_settings(folder)
-    still = [
+    stills = [
         found
         for file in files.values()
         if clip in (None, file.clip)
@@ -191,40 +187,40 @@ def clip_fits(folder: Folder, clip: str | None) -> Fits:
             str(file.clip), clip_features(folder, file), settings.motion, settings.fits
         )
     ]
-    looks = [_look(folder, shot, files[shot.file], settings.fits) for shot in shots]
+    looks = [
+        _look(folder, shot, files[shot.file], settings.fits)
+        for shot in shots
+        if shot.file in files
+    ]
     taken = {each.shot for each in looks if clip in (None, each.clip)}
-    pairs = same_framing_of(looks, settings.fits)
     places = places_of(looks, settings.fits)
     song = _song(folder, settings.fits)
     return Fits(
-        still=still,
-        same_framing=[p for p in pairs if {p.a, p.b} & taken],
+        stills=stills,
+        same_framing=same_framing_of(looks, settings.fits, clip),
         places=[p for p in places if set(p.shots) & taken],
         song=song,
-        missing=MISSING if song else {"song": "pmag song <file>", **MISSING},
+        missing=MISSING if song else {"song": NO_SONG, **MISSING},
     )
 
 
-def _still_subject(
+def _subject_of(
     seconds: Sequence[Sequence[Subject]], settings: FitsSettings
 ) -> FitSubject | None:
-    for kind in KINDS:
-        found = [[s.box for s in second if s.kind == kind] for second in seconds]
-        present = [boxes for boxes in found if boxes]
-        seen = len(present) / len(seconds) if seconds else 0
-        if present and seen >= settings.subject_seen:
-            mains = [max(boxes, key=lambda box: box[2] * box[3]) for boxes in present]
-            return FitSubject(
-                kind=kind,
-                count=round(median(len(boxes) for boxes in present)),
-                seen=round(seen, 3),
-                height=round(float(median(box[3] for box in mains)), 3),
-                centre=(
-                    round(float(median(b[0] + b[2] / 2 for b in mains)), 3),
-                    round(float(median(b[1] + b[3] / 2 for b in mains)), 3),
-                ),
-            )
-    return None
+    mains = [main for second in seconds if (main := main_subject(second))]
+    seen = len(mains) / len(seconds) if seconds else 0
+    if not mains or seen < settings.subject_seen:
+        return None
+    boxes = [main.box for main in mains]
+    return FitSubject(
+        kind=Counter(main.kind for main in mains).most_common(1)[0][0],
+        seen=round(seen, 3),
+        height=round(float(median(box[3] for box in boxes)), 3),
+        centre=(
+            round(float(median(b[0] + b[2] / 2 for b in boxes)), 3),
+            round(float(median(b[1] + b[3] / 2 for b in boxes)), 3),
+        ),
+    )
 
 
 def _still_light(features: Features, start: Seconds, end: Seconds) -> float | None:
@@ -241,12 +237,34 @@ def _by_shape(looks: Sequence[Look]) -> list[list[Look]]:
     ]
 
 
-def _layout(picture: Picture) -> NDArray[np.bool_]:
+def _components(count: int, linked: Iterable[tuple[int, int]]) -> list[list[int]]:
+    group = list(range(count))
+    for first, second in linked:
+        old, new = group[second], group[first]
+        group = [new if each == old else each for each in group]
+    members: dict[int, list[int]] = {}
+    for index, each in enumerate(group):
+        members.setdefault(each, []).append(index)
+    return list(members.values())
+
+
+def _overlap(layouts: NDArray[np.float32]) -> NDArray[np.float32]:
+    both = layouts @ layouts.T
+    sizes = layouts.sum(axis=1)
+    either = sizes[:, None] + sizes[None, :] - both
+    match: NDArray[np.float32] = np.divide(
+        both, either, out=np.zeros_like(both), where=either > 0
+    )
+    return match
+
+
+def _layout(picture: Picture) -> NDArray[np.float32]:
     grey = cv2.GaussianBlur(cv2.cvtColor(picture, cv2.COLOR_RGB2GRAY), (3, 3), 0)
     middle = float(np.median(grey))
-    low, high = (round(middle * (1 + sign * CANNY_SPREAD)) for sign in (-1, 1))
+    low, high = (round(middle * (1 + sign * CANNY_BAND)) for sign in (-1, 1))
     edges = cv2.Canny(grey, max(0, low), min(255, high))
-    return cv2.dilate(edges, np.ones((3, 3), np.uint8)) > 0
+    thick = cv2.dilate(edges, np.ones((3, 3), np.uint8)) > 0
+    return thick.astype(np.float32).ravel()
 
 
 def _gaps(wave: Waveform, settings: FitsSettings) -> list[Gap]:
@@ -255,44 +273,39 @@ def _gaps(wave: Waveform, settings: FitsSettings) -> list[Gap]:
     if len(peaks) <= 2 * rate:
         return []
     quiet = peaks < np.median(peaks) * 10 ** (-settings.gap_db / 20)
-    quiet[:rate] = False
-    quiet[len(peaks) - rate :] = False
     edges = np.flatnonzero(np.diff(np.concatenate([[False], quiet, [False]])))
+    shortest = ceil(settings.gap_seconds * rate)
     return [
         Gap(start=round(start / rate, 3), end=round(end / rate, 3))
         for start, end in zip(edges[::2], edges[1::2], strict=True)
-        if (end - start) / rate >= settings.gap_seconds - 1e-9
+        if end - start >= shortest and start >= rate and end <= len(peaks) - rate
     ]
 
 
 def _look(folder: Folder, shot: Shot, file: File, settings: FitsSettings) -> Look:
     key = short_fingerprint(
-        [proxy_path(folder, file).stem, shot.in_, shot.out, settings.still_edge]
+        [proxy_path(folder, file).stem, shot.in_, shot.out, settings.look_edge]
     )
-    path = folder.state / "cache/fits" / f"{shot.id}-{STILLS_VERSION}-{key}.npy"
+    path = folder.state / "cache/fits" / f"{shot.id}-{LOOK_VERSION}-{key}.npy"
     if path.exists():
         picture = np.load(path)
     else:
-        picture = _still(folder, file, (shot.in_ + shot.out) / 2, settings.still_edge)
+        picture = _frame(folder, file, (shot.in_ + shot.out) / 2, settings.look_edge)
         path.parent.mkdir(parents=True, exist_ok=True)
         np.save(path, picture)
     return Look(shot=shot.id, clip=str(file.clip), picture=picture)
 
 
-def _still(folder: Folder, file: File, time: Seconds, edge: int) -> Picture:
+def _frame(folder: Folder, file: File, time: Seconds, edge: int) -> Picture:
     assert file.video
     width, height = fit(file.video.width, file.video.height, edge)
-    small = f"scale={width}:{height}:flags=area"
-    show = ["-vf", small, "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo"]
-    proxy = ready_proxy(folder, file)
-    raw = run_tool("ffmpeg", "-ss", f"{time:.6f}", "-i", proxy, *show)
-    if not raw:  # The time is after the last frame of a very short clip.
-        raw = run_tool("ffmpeg", "-i", proxy, *show)
-    return np.frombuffer(raw, np.uint8).reshape(height, width, 3)
+    small = ["-vf", f"scale={width}:{height}:flags=area"]
+    return first_frame(
+        ready_proxy(folder, file), time, small, (width, height), pix_fmt="rgb24"
+    )
 
 
 def _song(folder: Folder, settings: FitsSettings) -> SongFacts | None:
     if not (project_folder(folder) / "beats.json").exists():
         return None
-    wave = Waveform.load(project_folder(folder) / "waveform.json")
-    return song_facts(load_song(folder), wave, settings)
+    return song_facts(load_song(folder), load_waveform(folder), settings)
