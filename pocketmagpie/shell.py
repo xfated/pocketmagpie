@@ -154,7 +154,7 @@ def _new_activity(seen: Seen | None) -> tuple[Seen | None, list[Activity]]:
 
 def _brief_line(found: Brief) -> str:
     if found == Brief():
-        return "Brief: none yet. Fix: ask Claude, or pmag brief set --help"
+        return "Brief: none yet. Fix: ask Claude, or /brief set --help"
     parts = [
         f"{name}: {value}"
         for name, value in (
@@ -193,7 +193,9 @@ def _status_lines(folder: Folder, port: int) -> list[str]:
             f"{name}: {step.status}"
             for name, step in (found.steps | found.project).items()
         ),
-        f"Next: {found.next}" if found.next else "Everything is up to date.",
+        f"Next: {found.next.replace('pmag ', '/', 1)}"
+        if found.next
+        else "Everything is up to date.",
         _brief_line(brief(folder)),
         f"Revision: {cut.revision}{cut.alternative}" if cut else "Revision: no cut yet",
         *_waiting_lines(found),
@@ -321,8 +323,7 @@ class ShellApp(App[str | None]):
             self.post_from_thread(Refreshed(lines, seen, fresh, finished))
 
     def on_refreshed(self, message: Refreshed) -> None:
-        shown = (in_shell(line, self.commands) for line in message.lines)
-        self.query_one("#panel", Static).update(_text(shown))
+        self.query_one("#panel", Static).update(_text(message.lines))
         self.seen = message.seen
         if self.mode != "watch":
             return
@@ -333,8 +334,8 @@ class ShellApp(App[str | None]):
             self.show_mode()
             self.write("Claude has finished. You can type commands again.")
 
-    def write(self, line: str, as_printed: bool = False) -> None:
-        shown = line if as_printed else in_shell(line, self.commands)
+    def write(self, line: str, verbatim: bool = False) -> None:
+        shown = line if verbatim else in_shell(line, self.commands)
         self.query_one("#output", RichLog).write(Text(printable(shown)))
 
     def on_input_changed(self, event: Input.Changed) -> None:
@@ -348,7 +349,7 @@ class ShellApp(App[str | None]):
             return
         self.history.append(line)
         self.place = len(self.history)
-        self.write(f"> {line}")
+        self.write(f"> {line}", verbatim=True)
         found = route(line, self.commands)
         if found.message:
             self.write(found.message)
@@ -400,7 +401,7 @@ class ShellApp(App[str | None]):
             self.write("Wait: the last command is still running.")
             return
         env = dict(os.environ) | RUN_ENV
-        self.printing_json = "--json" in args
+        self.printing_json = cli.prints_json(args)
         self.process = tools.start_streaming(_pmag_command(args), env)
         self.stream(self.process)
 
@@ -413,7 +414,7 @@ class ShellApp(App[str | None]):
 
     def on_command_output(self, message: CommandOutput) -> None:
         if message.code is None:
-            self.write(message.line, as_printed=self.printing_json)
+            self.write(message.line, verbatim=self.printing_json)
             return
         self.process = None
         if message.code:

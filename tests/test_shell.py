@@ -97,17 +97,10 @@ def test_the_panel_shows_the_folder_next_step_brief_and_app(trip):
     text = "\n".join(shell.panel_lines(PORT))
     assert "Trip" in text
     assert "scan: missing" in text
-    assert "Next: pmag scan" in text
+    assert "Next: /scan" in text
     assert "Brief: none yet" in text
     assert "Revision: no cut yet" in text
     assert "App: not running" in text
-
-
-def test_the_panel_in_the_shell_gives_the_next_step_as_a_slash_command(trip):
-    async def script(pilot, shown):
-        await until(pilot, lambda: "Next: /scan" in panel_text(shown))
-
-    drive(script, PORT)
 
 
 def test_the_panel_names_who_ran_each_command(trip, monkeypatch):
@@ -172,10 +165,15 @@ def test_a_slash_suggests_the_commands_with_their_help():
     assert shell.suggestions("/scan now", {"scan": ""}) == []
 
 
+def send_keys_without_waiting(shown, keys):
+    for key, character in keys:
+        shown._driver.send_message(Key(key, character))
+
+
 def test_tab_completes_what_was_typed_just_before_it():
     async def script(pilot, shown):
-        for key, character in [("slash", "/"), ("s", "s"), ("c", "c"), ("tab", None)]:
-            shown._driver.send_message(Key(key, character))
+        typed = [("slash", "/"), ("s", "s"), ("c", "c"), ("tab", None)]
+        send_keys_without_waiting(shown, typed)
         await until(pilot, lambda: shown.query_one(Input).value == "/scan ")
 
     drive(script, PORT)
@@ -195,17 +193,17 @@ def test_next_steps_in_the_shell_read_as_slash_commands():
 
 
 def test_help_gives_each_command_its_whole_first_sentence():
-    helps = shell._command_helps()
-    assert helps["watch"] == (
-        "Let a small video model on this Mac watch short, small copies of the best "
-        "parts of clips and write what it saw as text, or check the draft for black "
-        "and frozen pictures."
-    )
-    assert helps["clean"] == "Free space by deleting proxies, cache and renders."
-    assert (
-        helps["sounds"]
-        == "Your own sound effects, to put in an edit with `pmag build`."
-    )
+    wrapped = "Joins\n    wrapped lines. Then stops."
+    assert shell._first_sentence(wrapped) == "Joins wrapped lines."
+
+
+@pytest.mark.parametrize(
+    ("args", "json"),
+    [(["notes", "--json"], True), (["notes", "--", "--json"], False),
+     (["notes", "--json", "--help"], False)],
+)  # fmt: skip
+def test_the_shell_reads_json_output_as_the_cli_decides_it(args, json):
+    assert cli.prints_json(args) is json
 
 
 def test_help_and_hints_in_the_shell_name_slash_commands():
