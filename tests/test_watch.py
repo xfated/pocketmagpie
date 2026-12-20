@@ -196,6 +196,19 @@ def test_an_event_that_ends_before_it_starts_is_dropped(folder):
     assert found.notes.events == []
 
 
+def test_an_event_with_a_missing_time_or_words_is_dropped_and_the_rest_are_kept(folder):
+    reply = notes_reply(
+        events=[
+            {"start": None, "end": 0.5, "what": "No start."},
+            {"start": 0.1, "end": None, "what": "No end."},
+            {"start": 0.1, "end": 0.5, "what": None},
+            {"start": 0.1, "end": 0.5, "what": "Kept."},
+        ]
+    )
+    [found] = watch_clip(folder, "c001", 0, 1, Fake(lambda job: reply))
+    assert [(e.what, e.sure) for e in found.notes.events] == [("Kept.", False)]
+
+
 def test_only_eight_events_are_kept(folder):
     many = [{"start": 0.1, "end": 0.2, "what": f"Step {n}."} for n in range(12)]
     [found] = watch_clip(
@@ -330,7 +343,17 @@ def test_a_part_that_was_watched_is_not_watched_again(folder):
     assert name.startswith(f"{library(folder).files[0].id}-0.000-1.000-")
 
 
-@pytest.mark.parametrize("setting", ["watch.fps=3", "watch.long_edge=100"])
+def test_a_kept_part_becomes_the_newest_file_of_the_cache(folder):
+    watch_clip(folder, "c001", 0, 1, Fake())
+    [path] = (folder.state / "cache/watch").glob("*.json")
+    os.utime(path, (1, 1))
+    watch_clip(folder, "c001", 0, 1, Fake())
+    assert path.stat().st_mtime > 1_000_000
+
+
+@pytest.mark.parametrize(
+    "setting", ["watch.fps=3", "watch.long_edge=100", "watch.max_seconds=5"]
+)
 def test_a_changed_setting_of_the_small_copy_watches_the_part_again(folder, setting):
     watch_clip(folder, "c001", 0, 1, Fake())
     pmag("set-folder", setting)
@@ -350,7 +373,7 @@ def test_another_model_or_prompt_watches_the_part_again(folder, monkeypatch):
 
 
 def test_the_prompt_asks_for_json_and_never_for_places():
-    text = watch.CLIP_PROMPT.format(length=4)
+    text = watch.clip_prompt(4)
     assert "JSON" in text
     for word in (
         "Never name a place",
@@ -360,8 +383,9 @@ def test_the_prompt_asks_for_json_and_never_for_places():
         "written text",
     ):
         assert word in text
-    assert "events" in watch.CLIP_PROMPT
-    assert "something" in watch.CLIP_PROMPT
+    assert "at most 8 objects" in text
+    assert "at most 5 objects" in text
+    assert "something" in text
 
 
 def test_the_draft_check_finds_a_frozen_and_a_black_stretch_and_uses_no_model(
@@ -447,7 +471,7 @@ def test_cli_prints_parts_as_json_and_as_one_line_each(folder, monkeypatch):
     assert (part["clip"], part["watched"]) == ("c001", True)
     plain = CliRunner().invoke(app, ["watch", "c001", "--start", "0.5", "--end", "2"])
     assert plain.stdout.splitlines()[1:] == [
-        "c001  0.50-2.00 s  1 events, 0 awkward: A person walks across.",
+        "c001  0.50-2.00 s  (events: 1, awkward: 0) A person walks across.",
         "1 parts (0 watched now).",
     ]
     top = pmag("watch", "--top", 2)
@@ -527,7 +551,7 @@ def test_a_part_asks_for_the_clip_notes(folder):
     watch_clip(folder, "c001", 0, 1, fake)
     [[(job, _, _)]] = fake.batches
     assert job.max_tokens == watch.CLIP_MAX_TOKENS
-    assert job.prompt == watch.CLIP_PROMPT.format(length=1)
+    assert job.prompt == watch.clip_prompt(1)
 
 
 def test_the_cache_name_has_the_part_and_twelve_characters_of_what_it_depends_on(
@@ -559,10 +583,10 @@ def test_a_line_says_what_was_watched_in_the_part():
         awkward=[watch.Awkward(at=1.2, why="x")],
     )
     result = watch.ClipResult(clip="c001", start=0, end=3, watched=True, notes=notes)
-    assert watch.summary(result) == "c001  0.00-3.00 s  1 events, 1 awkward: Walks."
+    assert watch.summary(result) == "c001  0.00-3.00 s  (events: 1, awkward: 1) Walks."
     dropped = result.model_copy(update={"dropped": 2})
     assert watch.summary(dropped) == (
-        "c001  0.00-3.00 s  1 events, 1 awkward: Walks. (2 texts dropped)"
+        "c001  0.00-3.00 s  (events: 1, awkward: 1) Walks. (2 texts dropped)"
     )
     long = result.model_copy(
         update={"notes": notes.model_copy(update={"action_arc": "w" * 500})}

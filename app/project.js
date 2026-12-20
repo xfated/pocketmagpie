@@ -325,7 +325,7 @@ function openClip(clip) {
 
 function watchedPart({ start, end, notes }) {
   const events = notes.events
-    .map(({ start, end, what, sure }) => `${start.toFixed(1)} to ${seconds(end)} ${what}${sure ? "" : " (unsure)"}`)
+    .map(({ start, end, what, sure }) => `${seconds(start)} to ${seconds(end)} ${what}${sure ? "" : " (unsure)"}`)
     .join("; ");
   return el(
     "div",

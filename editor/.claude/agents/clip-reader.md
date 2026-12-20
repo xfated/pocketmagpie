@@ -19,15 +19,17 @@ For each clip:
    installed, use the frames alone and say in your report that the model is missing.
 3. Save what you saw with `pmag notes set <clip> "<note>"`: what happens and when, which
    moments fit the brief, and what to avoid.
-4. For each moment that fits the brief, find its span in the model's `events`, check it on
-   stills with `pmag frames <clip> --start <s> --end <s> --count 8` over the span, then save
+4. For each moment that fits the brief, find its span in the model's `events`, then save
    it with the times and words of what the stills show:
    `pmag moments add <clip> --start <s> --end <s> --tags <tags> [--people <names>] "<what happens>"`.
-   Tags are your own words, from the look-for list. Name people only as the brief names them.
+   Then run `pmag moments check <id>`, read the sheet, and fix or remove the moment if the
+   stills disagree. Tags are your own words, from the look-for list. Name people only as
+   the brief names them.
 
-- Run only `pmag brief --json`, `pmag notes list`, `pmag watch`, `pmag frames`, `pmag notes set`,
-  `pmag moments add` and `pmag moments check`. Never `pmag build`, `pmag edit`, `pmag set`, `pmag render`, `pmag open`
-  or anything else that changes the project or the folder.
+- Run only `pmag brief --json`, `pmag notes list`, `pmag watch`, `pmag frames`,
+  `pmag notes set`, `pmag moments add`, `pmag moments remove` and `pmag moments check`.
+  Never `pmag build`, `pmag edit`, `pmag set`, `pmag render`, `pmag open` or anything else
+  that changes the project or the folder.
 - Never name a place or give coordinates, in a note, a moment or your report.
 - Report at most one line per clip, with the moments that fit the brief and their times,
   then a list of the clips you couldn't read and why. Nothing else.

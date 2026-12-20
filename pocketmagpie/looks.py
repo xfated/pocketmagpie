@@ -1,6 +1,4 @@
-import math
 from pathlib import Path
-from typing import NamedTuple
 
 from pydantic import Field
 
@@ -14,6 +12,7 @@ class Look(State):
     first: Seconds
     last: Seconds
     spacing: Seconds
+    frame: Seconds = 0
 
 
 class Looks(State):
@@ -29,9 +28,11 @@ def _saved_looks(folder: Folder) -> list[Look]:
     return Looks.load(path).looks if path.exists() else []
 
 
-def look_at(file_id: str, times: list[Seconds]) -> Look:
+def look_at(file_id: str, times: list[Seconds], frame: Seconds) -> Look:
     spacing = (times[-1] - times[0]) / (len(times) - 1) if len(times) > 1 else 0
-    return Look(file=file_id, first=times[0], last=times[-1], spacing=round(spacing, 6))
+    return Look(
+        file=file_id, first=times[0], last=times[-1], spacing=spacing, frame=frame
+    )
 
 
 def record_looks(folder: Folder, made: list[Look]) -> None:
@@ -39,12 +40,19 @@ def record_looks(folder: Folder, made: list[Look]) -> None:
         Looks(looks=[*_saved_looks(folder), *made]).save(_looks_path(folder))
 
 
+def _covered(look: Look, gap: Seconds) -> tuple[Seconds, Seconds] | None:
+    if look.spacing > max(gap, look.frame) + STILL_ROUNDING_SECONDS:
+        return None
+    reach = max(gap / 2, look.frame)
+    return look.first - reach, look.last + reach
+
+
 def checked(folder: Folder, file_id: str, start: Seconds, end: Seconds) -> bool:
     gap = folder_settings(folder).checks.gap
     close = sorted(
-        (look.first - gap / 2, look.last + gap / 2)
+        covered
         for look in _saved_looks(folder)
-        if look.file == file_id and look.spacing <= gap + STILL_ROUNDING_SECONDS
+        if look.file == file_id and (covered := _covered(look, gap))
     )
     spans: list[list[Seconds]] = []
     for first, last in close:
@@ -56,14 +64,3 @@ def checked(folder: Folder, file_id: str, start: Seconds, end: Seconds) -> bool:
         first - STILL_ROUNDING_SECONDS <= start and end <= last + STILL_ROUNDING_SECONDS
         for first, last in spans
     )
-
-
-def stills_needed(start: Seconds, end: Seconds, gap: Seconds) -> int:
-    return math.ceil((end - start) / gap - 1e-6) + 1
-
-
-class CheckSpan(NamedTuple):
-    id: str
-    clip: str
-    start: Seconds
-    end: Seconds

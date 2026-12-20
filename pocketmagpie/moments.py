@@ -2,7 +2,7 @@ import re
 from datetime import datetime
 from typing import Any
 
-from pocketmagpie.looks import CheckSpan, checked
+from pocketmagpie.looks import checked
 from pocketmagpie.notes import brief, checked_text, clip_file
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import moving_video
@@ -96,14 +96,6 @@ def _number(moment: Moment) -> int:
     return int(moment.id[1:])
 
 
-def _oldest_clip_first(folder: Folder, found: list[Moment]) -> list[Moment]:
-    order = {file.id: number for number, file in enumerate(clips(folder))}
-    return sorted(
-        (moment for moment in found if moment.file in order),
-        key=lambda m: (order[m.file], m.start, _number(m)),
-    )
-
-
 def moment_rows(
     folder: Folder, tags: list[str], names: list[str], people: list[str]
 ) -> list[dict[str, Any]]:
@@ -142,20 +134,8 @@ def _known(saved: Moments, ids: list[str]) -> None:
             raise UserError(f"There is no {what}. Fix: pmag moments list")
 
 
-def moments_to_check(folder: Folder, ids: list[str]) -> list[CheckSpan]:
-    saved = _moments(folder)
-    _known(saved, ids)
-    names = {file.id: file.clip for file in clips(folder) if file.clip}
-    wanted = [
-        moment
-        for moment in _oldest_clip_first(folder, saved.moments)
-        if (
-            moment.id in ids
-            if ids
-            else not checked(folder, moment.file, moment.start, moment.end)
-        )
-    ]
-    return [CheckSpan(m.id, names[m.file], m.start, m.end) for m in wanted]
+def require_moments(folder: Folder, ids: list[str]) -> None:
+    _known(_moments(folder), ids)
 
 
 def remove_moments(folder: Folder, ids: list[str]) -> list[str]:

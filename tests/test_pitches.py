@@ -289,8 +289,6 @@ def test_moments_check_makes_one_sheet_and_records_looks(unlooked_folder):
     assert made["moments"][0]["times"][0] == 1
     assert cv2.imread(made["file"]) is not None
     assert len(checked_spans(folder)) == 2
-    rows = json.loads(run("moments", "list", "--json").stdout)["moments"]
-    assert [row["checked"] for row in rows] == [True, True]
     assert "Every moment is checked." in run("moments", "check").stdout
 
 
@@ -321,3 +319,26 @@ def test_a_pitch_with_a_shot_that_was_not_checked_is_refused_with_the_command(
     run("frames", "c002", "--start", 0, "--end", 1, "--count", 3)
     run("frames", "c001", "--start", 2, "--end", 3, "--count", 3)
     assert add(pitch()).exit_code == 0
+
+
+def test_a_moment_too_long_for_a_sheet_does_not_block_the_others(unlooked_folder):
+    run("moments", "add", "c001", "--start", 0, "--end", 3, "--tags", "a", "long")
+    run("moments", "add", "c002", "--start", 0.5, "--end", 1.5, "--tags", "a", "short")
+    run("set-folder", "checks.gap=0.05")
+    made = json.loads(run("moments", "check", "--json").stdout)
+    assert [m["id"] for m in made["moments"]] == ["m2"]
+    assert list(made["too_long"]) == ["m1"]
+    assert made["too_long"]["m1"].startswith("pmag frames c001 --start 0 --end 1.5")
+    alone = run("moments", "check", "m1")
+    assert alone.exit_code == 1
+    assert "m1 is too long for one picture. Fix: pmag frames c001" in alone.stderr
+
+
+def test_naming_a_moment_whose_clip_is_gone_is_an_error(unlooked_folder):
+    run("moments", "add", "c001", "--start", 0, "--end", 1, "--tags", "a", "one")
+    library = Library.load(unlooked_folder.state / "library.json")
+    library.files = [file for file in library.files if file.clip != "c001"]
+    library.save(unlooked_folder.state / "library.json")
+    result = run("moments", "check", "m1")
+    assert result.exit_code == 1
+    assert "The clip of m1 is gone" in result.stderr

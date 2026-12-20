@@ -10,11 +10,12 @@ Looking costs tokens, so look once and keep what you saw as a note.
 ## The order
 
 Hard rule: the video model's times and actions are hints. It can name the wrong person,
-object or action and be seconds off. Never save a moment from its text alone. Find the span
-in its `events`, run `pmag moments check` (or `pmag frames` over the span), and save the
-moment with the times and words of what the stills show. Before you pitch, run
-`pmag moments check` again for any moment that is not checked: `pmag moments list` marks
-each one `(not checked)`.
+object or action and be seconds off. Never trust a moment from its text alone. Either check
+the span before you save it, with `pmag frames <clip> --start <s> --end <s> --count <n>`
+where `<n>` is (end - start) / `checks.gap` + 1, rounded up. Or save it, then run
+`pmag moments check <id>` and fix or remove the moment if the stills disagree. Save the
+times and words of what the stills show. Before you pitch, every moment you use must be
+checked: `pmag moments list` marks the others `(not checked)`.
 
 Start with `pmag brief --json` and the brief's list of what to look for (brief). Look for
 those moments, not for everything.
@@ -36,12 +37,10 @@ those moments, not for everything.
       `pmag watch --results <clip> --json` for the clips you need in full: `action_arc`,
       `camera`, `mood`, `events` (each with `start`, `end`, `what` and `sure`, in order) and
       `awkward`, in seconds of the clip. `--results` never starts the model.
-   4. Write each clip's note from that text with `pmag notes set`. For each moment that
-      fits the brief, check its span on stills first (the hard rule above), then
-      `pmag moments add` with what the stills show.
-   5. Look at frames for every moment you shortlist, and where the model failed, an event
-      has `sure` false or two events could be mixed up. Its times and camera words are not
-      measured yet.
+   4. Write each clip's note from that text with `pmag notes set`. Save each moment that
+      fits the brief with `pmag moments add`, and check it (the hard rule above).
+   5. Look at frames where the model failed, an event has `sure` false or two events could
+      be mixed up. Its times and camera words are not measured yet.
    If `pmag watch` stops because the model isn't installed, tell the user to run
    `pmag models fetch watch`, and go on with steps 3 to 7.
 3. `pmag contact-sheet --top 20` shows the best moments of every clip on one sheet. It is the
@@ -49,7 +48,7 @@ those moments, not for everything.
 4. For a clip with sound and without a note, `pmag sound-timeline <clip> --json` first. Its
    `events` say where laughter, cheering, applause, music and speech are, and `loudness`
    where it gets loud. Look at stills only around those times:
-   `pmag frames <clip> --start <s> --end <s> --count 8`, then save the moment with
+   `pmag frames <clip> --start <s> --end <s> --count <n>`, then save the moment with
    `pmag moments add`. On a computer that is not a Mac it gives an error: go on with frames.
 5. For a clip without a note, `pmag frames <clip> --json`, read the sheet, then
    `pmag notes set <clip> "<note>"`.
@@ -60,9 +59,8 @@ those moments, not for everything.
    Then look only at the scenes the brief needs, with
    `pmag frames <clip> --start <start> --end <end> --count 12`, and say in the note where each
    scene starts.
-7. Before you use a moment, look closer: `pmag moments check <ids>` makes one sheet of close
-   stills for several moments. For one span, `pmag frames <clip> --start <s> --end <s>
-   --count 8` over two or three seconds. A pitch can only use checked spans.
+7. `pmag moments check <ids>` makes one sheet of close stills for several saved moments,
+   and with no ids for every moment not checked yet.
 
 ## Clip readers, when the user asks
 
@@ -79,7 +77,7 @@ Otherwise read the video model's text yourself, as in step 2.
    for every clip (see "What a moment says").
 3. Start no other kind of subagent.
 4. Wait for every report, then run `pmag notes list --json` and `pmag moments list --json`
-   and check the shortlist up close yourself (step 7 above).
+   and run `pmag moments check` on the shortlist yourself.
 
 ## What a note says
 

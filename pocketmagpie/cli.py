@@ -62,7 +62,6 @@ from pocketmagpie.machines import (
 from pocketmagpie.moments import (
     add_moment,
     moment_rows,
-    moments_to_check,
     remove_moments,
 )
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
@@ -105,6 +104,7 @@ from pocketmagpie.sheets import (
     comment_view,
     draft_sheet,
     frame_sheet,
+    moments_to_check,
     scene_sheet,
 )
 from pocketmagpie.sheets import contact_sheet as make_sheet
@@ -3307,27 +3307,31 @@ def check_clip_moments(
     The stills are `checks.gap` seconds apart over each moment, captioned with the
     moment's id and time. A moment counts as checked once its stills are made, here or
     with pmag frames. A pitch can only use checked moments. Moments that do not fit on
-    one picture are left for the next call.
+    one picture are left for the next call. A moment that needs more than one picture
+    gets the `pmag frames` commands that check it in pieces.
     """
     folder = announced_folder()
     spans = moments_to_check(folder, ids or [])
-    made = check_sheet(folder, spans) if spans else None
-    if as_json:
-        _print_json(
-            {"file": None, "moments": [], "left": []}
-            if made is None
-            else made.model_dump()
+    made = check_sheet(folder, spans)
+    if ids and len(ids) == 1 and made.too_long:
+        raise UserError(
+            f"{ids[0]} is too long for one picture. Fix: {made.too_long[ids[0]]}"
         )
+    if as_json:
+        _print_json(made.model_dump())
         return
-    if made is None:
+    if not spans:
         say("Every moment is checked.")
         return
-    say(made.file)
+    if made.file:
+        say(made.file)
     for each in made.moments:
         times = ", ".join(f"{time:g}" for time in each.times)
         say(f"{each.id}  {each.clip}  {each.start:g}-{each.end:g} s  stills at {times}")
     if made.left:
         say(f"Left for the next call: {', '.join(made.left)}")
+    for id, fix in made.too_long.items():
+        say(f"{id} is too long for one picture. Fix: {fix}")
 
 
 @moments.command("remove")

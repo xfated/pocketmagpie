@@ -7,6 +7,7 @@ from typing import Any, NamedTuple
 import cv2
 import numpy as np
 from numpy.typing import NDArray
+from pydantic import Field
 
 from pocketmagpie import effects
 from pocketmagpie.analyse import clip_features, load_shots
@@ -17,7 +18,8 @@ from pocketmagpie.comments import Comment, comments, describe
 from pocketmagpie.edit import show
 from pocketmagpie.effects import Use
 from pocketmagpie.insets import Inset
-from pocketmagpie.looks import CheckSpan, Look, look_at, record_looks, stills_needed
+from pocketmagpie.looks import Look, look_at, record_looks
+from pocketmagpie.moments import moment_rows, require_moments
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
@@ -49,6 +51,7 @@ CAPTION_PIXELS = 20
 GAP_PIXELS = 4
 MAX_STILLS = 48
 GRADE_COLUMNS = 6
+STILL_COUNT_ROUNDING = 1e-6
 
 Picture = NDArray[np.uint8]
 
@@ -60,15 +63,23 @@ class FrameSheet(State):
     seconds: list[dict[str, float]]
 
 
+def stills_needed(start: Seconds, end: Seconds, gap: Seconds) -> int:
+    return math.ceil((end - start) / gap - STILL_COUNT_ROUNDING) + 1
+
+
 def check_command(clip: str, start: Seconds, end: Seconds, gap: Seconds) -> str:
     pieces = 1
-    while stills_needed(start, start + (end - start) / pieces, gap) > MAX_STILLS:
+    while True:
+        edges = [
+            round(start + (end - start) * n / pieces, 3) for n in range(pieces + 1)
+        ]
+        counts = [stills_needed(first, last, gap) for first, last in pairwise(edges)]
+        if max(counts) <= MAX_STILLS:
+            break
         pieces += 1
-    edges = [round(start + (end - start) * n / pieces, 3) for n in range(pieces + 1)]
     return " and ".join(
-        f"pmag frames {clip} --start {first:g} --end {last:g} "
-        f"--count {stills_needed(first, last, gap)}"
-        for first, last in pairwise(edges)
+        f"pmag frames {clip} --start {first:g} --end {last:g} --count {count}"
+        for (first, last), count in zip(pairwise(edges), counts, strict=True)
     )
 
 
@@ -126,7 +137,7 @@ def frame_sheet(
         / f"{clip}-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}.jpg"
     )
     replace_file(path, _jpg(_sheet(moments, columns, box)))
-    record_looks(folder, [look_at(file.id, times)])
+    record_looks(folder, [look_at(file.id, times, 1 / fps)])
     seconds = [
         {"second": n}
         | features.seconds[n].model_dump()
@@ -139,41 +150,64 @@ def frame_sheet(
     )
 
 
-class CheckedMoment(State):
+class CheckSpan(State):
     id: str
     clip: str
     start: Seconds
     end: Seconds
+
+
+class CheckedMoment(CheckSpan):
     times: list[Seconds]
 
 
+def moments_to_check(folder: Folder, ids: list[str]) -> list[CheckSpan]:
+    require_moments(folder, ids)
+    rows = moment_rows(folder, [], [], [])
+    gone = [id for id in ids if id not in {row["id"] for row in rows}]
+    if gone:
+        raise UserError(
+            f"The clip of {', '.join(gone)} is gone. Fix: pmag moments remove {gone[0]}"
+        )
+    return [
+        CheckSpan(id=row["id"], clip=row["clip"], start=row["start"], end=row["end"])
+        for row in rows
+        if (row["id"] in ids if ids else not row["checked"])
+    ]
+
+
 class CheckSheet(State):
-    file: str
-    moments: list[CheckedMoment]
-    left: list[str]
+    file: str | None = None
+    moments: list[CheckedMoment] = Field(default_factory=list)
+    left: list[str] = Field(default_factory=list)
+    too_long: dict[str, str] = Field(default_factory=dict)
 
 
-def _fitting(spans: list[CheckSpan], gap: Seconds) -> tuple[list[CheckSpan], list[str]]:
+def _fitting(
+    spans: list[CheckSpan], gap: Seconds
+) -> tuple[list[CheckSpan], CheckSheet]:
     shown: list[CheckSpan] = []
+    too_long: dict[str, str] = {}
+    left: list[str] = []
     room = MAX_STILLS
     for span in spans:
         needed = stills_needed(span.start, span.end, gap)
         if needed > MAX_STILLS:
-            raise UserError(
-                f"{span.id} is too long for one sheet. "
-                f"Fix: {check_command(span.clip, span.start, span.end, gap)}"
-            )
-        if needed <= room:
+            too_long[span.id] = check_command(span.clip, span.start, span.end, gap)
+        elif needed <= room:
             shown.append(span)
             room -= needed
-    return shown, [span.id for span in spans if span not in shown]
+        else:
+            left.append(span.id)
+    return shown, CheckSheet(left=left, too_long=too_long)
 
 
 def check_sheet(folder: Folder, spans: list[CheckSpan]) -> CheckSheet:
     gap = folder_settings(folder).checks.gap
-    shown, left = _fitting(spans, gap)
+    shown, result = _fitting(spans, gap)
+    if not shown:
+        return result
     cells: list[tuple[Path, float, str]] = []
-    made: list[CheckedMoment] = []
     looks: list[Look] = []
     for span in shown:
         file = _clip_file(folder, span.clip)
@@ -187,19 +221,19 @@ def check_sheet(folder: Folder, spans: list[CheckSpan]) -> CheckSheet:
             (proxy, _moment(frame, fps), f"{span.id} {time:.2f}s")
             for frame, time in zip(frames, times, strict=True)
         ]
-        looks.append(look_at(file.id, times))
-        made.append(CheckedMoment(**span._asdict(), times=times))
-    first = _clip_file(folder, shown[0].clip)
-    assert first.video
-    columns, box = _grid(len(cells), first.video.width, first.video.height)
+        looks.append(look_at(file.id, times, 1 / fps))
+        result.moments.append(CheckedMoment(**span.model_dump(), times=times))
+    columns = max(3, math.ceil(math.sqrt(len(cells))))
+    side = SHEET_PIXELS // columns - CAPTION_PIXELS
     path = (
         project_folder(folder)
         / "sheets"
         / f"check-{shown[0].id}-{shown[-1].id}-{len(cells)}.jpg"
     )
-    replace_file(path, _jpg(_sheet(cells, columns, box)))
+    replace_file(path, _jpg(_sheet(cells, columns, (side, side))))
     record_looks(folder, looks)
-    return CheckSheet(file=str(share_sheet(folder, path)), moments=made, left=left)
+    result.file = str(share_sheet(folder, path))
+    return result
 
 
 class NumberedScene(Scene):

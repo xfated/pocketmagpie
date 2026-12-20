@@ -982,7 +982,7 @@ class WatchSettings(State):
 
 
 class CheckSettings(State):
-    # The actions in Kai's c015 report last 1 to 3 s.
+    # Actions in the first user report lasted 1 to 3 s.
     gap: Seconds = Field(
         default=0.5,
         gt=0,
