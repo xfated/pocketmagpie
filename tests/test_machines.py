@@ -173,7 +173,7 @@ def test_requests_expire_and_failed_renders_use_the_approval_up(folder, monkeypa
 
 
 def test_claude_cannot_start_the_app(folder, monkeypatch):
-    monkeypatch.setattr("pocketmagpie.cli.open_in_chrome", lambda url: None)
+    monkeypatch.setattr("pocketmagpie.cli.open_page", lambda url: True)
     assert "Claude can't start the app" in pmag("app", claude=True).stderr
     assert "PMAG_ACTOR" not in os.environ
 
