@@ -55,6 +55,7 @@ USE_A_COMMAND = "Use a /command, !command for the terminal, or /ai to talk to Cl
 TERMINAL_HELP = [
     "!<command>  Run a terminal command here, such as !ls. Full-screen programs such as vim and less don't work.",
     "!cd <folder>  Change the folder that terminal commands and pmag commands run in.",
+    "A job left running with & is stopped when its command ends.",
 ]
 NO_TERMINAL_COMMAND = "Type a terminal command after the !, such as !ls."
 TERMINAL_CLASS = "-terminal"

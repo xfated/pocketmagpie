@@ -428,6 +428,9 @@ def start_streaming(command: list[str], env: dict[str, str]) -> Streaming:
 
 
 def stream_lines(process: Streaming, on_line: Callable[[str], None]) -> int:
+    threading.Thread(
+        target=_stop_group_when_leader_ends, args=(process,), daemon=True
+    ).start()
     with process:
         assert process.stdout
         for line in process.stdout:
@@ -437,6 +440,13 @@ def stream_lines(process: Streaming, on_line: Callable[[str], None]) -> int:
 
 STOP_SECONDS = 5
 GROUP_CHECK_SECONDS = 0.05
+
+
+def _stop_group_when_leader_ends(process: Streaming) -> None:
+    # A job left in the background (`sleep 40 &`) holds the output open after its shell has
+    # ended. Nothing can reach it once the command is over, so it is stopped with the shell.
+    process.wait()
+    stop_process(process)
 
 
 def stop_process(process: Streaming) -> None:

@@ -1034,6 +1034,19 @@ def test_a_terminal_command_writes_its_output():
     drive(script, PORT)
 
 
+def test_a_job_left_in_the_background_does_not_keep_the_command_running():
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!sleep 40 & echo started")
+        await until(pilot, lambda: "started" in output_text(shown))
+        for _ in range(240):
+            if shown.process is None:
+                break
+            await pilot.pause(0.05)
+        assert shown.process is None
+
+    drive(script, PORT)
+
+
 def test_a_missing_shell_program_falls_back_to_sh(monkeypatch):
     monkeypatch.setenv("SHELL", "/nonexistent/zsh")
 
