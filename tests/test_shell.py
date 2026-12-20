@@ -2048,6 +2048,16 @@ def test_the_shell_with_another_folder_is_refused_while_a_chat_runs(
     assert config().active_folder == other_folder.resolve()
 
 
+def test_another_folder_is_refused_while_a_chat_runs_with_no_folder_saved(
+    at_a_terminal, chat_lock, other_folder, opened_shells
+):
+    chat_lock("%3")
+    result = CliRunner().invoke(app, ["shell", str(other_folder)])
+    assert result.exit_code != 0
+    assert "already running on another folder" in result.stderr
+    assert opened_shells == []
+
+
 def test_the_json_with_a_folder_puts_it_in_the_tmux_session(other_folder, monkeypatch):
     monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
     monkeypatch.delenv("TMUX", raising=False)

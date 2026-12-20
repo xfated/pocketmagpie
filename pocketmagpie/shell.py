@@ -1071,9 +1071,10 @@ def _chat_is_running_on(given: Path | None) -> bool:
     if not running:
         return False
     active = config().active_folder
-    if given and (not active or given.expanduser().resolve() != active):
+    if given and given.expanduser().resolve() != active:
+        where = tilde(active) if active else "another folder"
         raise UserError(
-            f"A chat is already running on {tilde(active)}. "
+            f"A chat is already running on {where}. "
             f"Fix: quit it first, then run pmag chat {tilde(given)}."
         )
     return True
