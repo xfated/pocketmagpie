@@ -1,6 +1,6 @@
 from itertools import pairwise
 
-from pocketmagpie.framing import Crop, Mode, TrackPoint, view
+from pocketmagpie.framing import Crop, Mode, TrackPoint, fits_whole, view
 from pocketmagpie.scan import Video
 from pocketmagpie.state import Seconds
 from pocketmagpie.timing import FollowPath, FollowPoint, Speed, reel_time
@@ -56,7 +56,7 @@ def follow_path(
     start: Seconds,
     footage: Seconds | None = None,
 ) -> FollowPath:
-    if len(track) < 2 or (mode == "fit" and not crop):
+    if len(track) < 2 or fits_whole(crop, mode):
         return ()
     boxes = [view(video, shape, point.box, crop, mode) for point in track]
     if footage is None:

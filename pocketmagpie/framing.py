@@ -1,16 +1,35 @@
+import re
 import sys
 from statistics import median
-from typing import Any, Literal, get_args
+from typing import Annotated, Any, Literal, Self, get_args
 
 import numpy as np
 from numpy.typing import NDArray
-from pydantic import Field
+from pydantic import (
+    AfterValidator,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from pocketmagpie.scan import Video
 from pocketmagpie.state import Seconds, State
 
 type Box = tuple[float, float, float, float]
 Mode = Literal["fill", "fit"]
+
+
+def _a_place_to_look(value: str) -> str:
+    if not re.fullmatch("black|blur|#[0-9a-fA-F]{6}", value):
+        raise ValueError(
+            f"{value!r} is not what can show behind a clip. "
+            "Fix: use black, blur or a colour such as #1a1a1a"
+        )
+    return value
+
+
+Behind = Annotated[str, AfterValidator(_a_place_to_look)]
 
 # On nine real clips, people who were smaller than this were passers-by, and objects
 # that were less sure were patches of sky or water.
@@ -32,10 +51,57 @@ class TrackPoint(State):
     box: Box
 
 
+OPTIONAL_CHOICES = ("mode", "behind")
+
+
 class Crop(State):
     x: float | None = Field(default=None, ge=0, le=1)
     y: float | None = Field(default=None, ge=0, le=1)
     zoom: float = Field(default=1, ge=1, le=10)
+    mode: Mode | None = Field(
+        default=None,
+        description="fit or fill for this clip in this format. Left out: the format's.",
+    )
+    behind: Behind | None = Field(
+        default=None,
+        description=(
+            "What shows around a fitted clip: black, blur (a blurred, filled copy of "
+            "the clip) or a colour such as #1a1a1a. Left out: the project's "
+            "framing.behind."
+        ),
+    )
+
+    @property
+    def is_placed(self) -> bool:
+        return self.x is not None or self.y is not None or self.zoom != 1
+
+    @model_validator(mode="after")
+    def _fitted_clips_are_not_placed(self) -> Self:
+        if self.mode == "fit" and self.is_placed:
+            raise ValueError(
+                "a fitted clip shows the whole picture. Fix: leave out x, y and zoom, "
+                "or use mode fill"
+            )
+        return self
+
+    @model_serializer(mode="wrap")
+    def _leave_out_what_is_not_chosen(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        shown: dict[str, Any] = handler(self)
+        return {
+            name: value
+            for name, value in shown.items()
+            if name not in OPTIONAL_CHOICES or value is not None
+        }
+
+
+def fits_whole(crop: Crop | None, mode: Mode) -> bool:
+    if crop is None:
+        return mode == "fit"
+    if crop.mode:
+        return crop.mode == "fit"
+    return mode == "fit" and crop.behind is not None and not crop.is_placed
 
 
 def find_subjects(picture: NDArray[np.uint8]) -> list[Subject]:
@@ -137,7 +203,7 @@ def subject_track(
 def view(
     video: Video, shape: float, subject: Box | None, crop: Crop | None, mode: Mode
 ) -> Box:
-    if mode == "fit" and not crop:
+    if fits_whole(crop, mode):
         return 0, 0, 1, 1
     crop = crop or Crop()
     ratio = shape / (video.width / video.height)

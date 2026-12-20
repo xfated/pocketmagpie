@@ -4,10 +4,16 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BeforeValidator, Field, ValidationError
+from pydantic import (
+    BeforeValidator,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    model_serializer,
+)
 
 from pocketmagpie.colour import Grade
-from pocketmagpie.framing import Mode
+from pocketmagpie.framing import Behind, Mode
 from pocketmagpie.state import (
     CLEANABLE,
     NAME_PATTERN,
@@ -45,8 +51,28 @@ class Look(State):
     strength: float = Field(default=0.6, ge=0, le=1)
 
 
+BEHIND_BLUR = 0.05
+LEFT_OUT_AT_THEIR_DEFAULT = ("behind", "behind_blur")
+
+
 class Framing(State):
     default_mode: Mode = "fill"
+    behind: Behind = Field(
+        default="black",
+        description=(
+            "What shows around a fitted shot unless its crop says otherwise: black, "
+            "blur (a blurred, filled copy of the shot) or a colour such as #1a1a1a."
+        ),
+    )
+    behind_blur: float = Field(
+        default=BEHIND_BLUR,
+        gt=0,
+        le=0.5,
+        description=(
+            "How strongly the blur behind a fitted shot is blurred, as a share of the "
+            "short edge of the frame. Judge it on the draft."
+        ),
+    )
     follow: bool = Field(
         default=False,
         description=(
@@ -77,6 +103,18 @@ class Framing(State):
             "default smoothing."
         ),
     )
+
+    @model_serializer(mode="wrap")
+    def _leave_out_a_behind_that_is_not_chosen(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        shown: dict[str, Any] = handler(self)
+        return {
+            name: value
+            for name, value in shown.items()
+            if name not in LEFT_OUT_AT_THEIR_DEFAULT
+            or value != Framing.model_fields[name].default
+        }
 
 
 Weight = Annotated[float, Field(ge=0, le=1)]
@@ -172,10 +210,11 @@ def parse_settings(values: dict[str, Any]) -> ProjectSettings:
     except ValidationError as error:
         first = error.errors()[0]
         name = ".".join(map(str, first["loc"]))
-        raise UserError(
-            f"The setting {name} is wrong: {first['msg']}. Fix: see pmag set, or the "
-            "vibes in config.json"
-        ) from None
+        said = first["msg"].removeprefix("Value error, ")
+        fix = (
+            "" if "Fix:" in said else ". Fix: see pmag set, or the vibes in config.json"
+        )
+        raise UserError(f"The setting {name} is wrong: {said}{fix}") from None
 
 
 def change_settings(

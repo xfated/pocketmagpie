@@ -21,10 +21,7 @@ from pocketmagpie.framing import TrackPoint
 from pocketmagpie.insets import Inset, InsetBox
 from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
-from pocketmagpie.project import (
-    Look,
-    ProjectSettings,
-)
+from pocketmagpie.project import BEHIND_BLUR, Look, ProjectSettings
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import planned_sizes
 from pocketmagpie.scan import File, Video, library, scan
@@ -1188,3 +1185,172 @@ def test_a_window_follows_its_subject_as_the_shot_does(moving_square):
             )
             < wide * 0.02
         )
+
+
+FRAME, PICTURE = (200, 120), (60, 100)
+SOURCE = (
+    f"color=c=0x6090c0:s={PICTURE[0]}x{PICTURE[1]}:r=30:d=1,"
+    "drawbox=x=20:y=30:w=20:h=40:color=red:t=fill,format=yuv420p"
+)
+AS_RGB = f"format=gbrp,{compose.RGB},"
+MIDDLE_OF_THE_FIRST_SHOT = 5
+NEAR_THE_END = -3
+
+
+def raw_frame(graph, *, inputs=1):
+    sources = [part for _ in range(inputs) for part in ("-f", "lavfi", "-i", SOURCE)]
+    options = ["-filter_complex" if inputs > 1 else "-vf", graph]
+    command = [find_tool("ffmpeg"), "-v", "error", *sources, *options]
+    command += ["-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-"]
+    return subprocess.run(command, capture_output=True, check=True).stdout
+
+
+def padded_frame(graph):
+    return np.frombuffer(raw_frame(graph), np.uint8).reshape(FRAME[::-1])
+
+
+def fitted_middle(frame):
+    left, top = (FRAME[0] - PICTURE[0]) // 2, (FRAME[1] - PICTURE[1]) // 2
+    return frame[top : top + PICTURE[1], left : left + PICTURE[0]]
+
+
+def fitted_in_rgb(behind, label=""):
+    return compose.fitted(FRAME, behind, BEHIND_BLUR, label=label)
+
+
+def fitted_in_the_output_format(behind):
+    return compose.converted_and_fitted(FRAME, behind, BEHIND_BLUR)
+
+
+def blurred_contrast(blur):
+    frame = np.frombuffer(raw_frame(compose._blurred_copy(FRAME, blur)), np.uint8)
+    middle_row = frame.reshape(FRAME[::-1])[FRAME[1] // 2].astype(int)
+    return middle_row[: FRAME[0] // 8].mean() - middle_row[FRAME[0] // 2]
+
+
+def test_a_stronger_blur_behind_shows_less_of_the_picture():
+    assert blurred_contrast(0.02) > blurred_contrast(0.2) > 0
+
+
+def test_black_is_padded_as_before():
+    black = f"pad=200:120:{compose.EVEN_MIDDLE},{compose.HOLD_LAST}"
+    assert fitted_in_rgb("black") == black
+
+
+@pytest.mark.parametrize("behind", ["blur", "#00ff00"])
+@pytest.mark.parametrize("fit", [fitted_in_rgb, fitted_in_the_output_format])
+def test_what_is_behind_a_picture_leaves_the_middle_as_it_was(fit, behind):
+    black = padded_frame(AS_RGB + fit("black"))
+    around = padded_frame(AS_RGB + fit(behind))
+    assert np.abs(fitted_middle(around).astype(int) - fitted_middle(black)).max() <= 1
+
+
+@pytest.mark.parametrize("fit", [fitted_in_rgb, fitted_in_the_output_format])
+def test_a_blurred_copy_fills_the_sides(fit):
+    blurred = padded_frame(AS_RGB + fit("blur"))
+    assert blurred[:, :20].min() > 16 and blurred[:, -20:].min() > 16
+
+
+def test_blurred_copies_in_one_graph_need_labels_of_their_own():
+    each = [fitted_in_rgb("blur", f"{name}_") for name in "ab"]
+    graph = f"[0:v]{AS_RGB}{each[0]}[x];[1:v]{AS_RGB}{each[1]}[y];[x][y]hstack"
+    both = np.frombuffer(raw_frame(graph, inputs=2), np.uint8)
+    both = both.reshape(FRAME[1], 2 * FRAME[0])
+    first, second = both[:, : FRAME[0]], both[:, FRAME[0] :]
+    assert first[:, :20].min() > 16 and second[:, :20].min() > 16
+    assert (fitted_middle(first) == fitted_middle(second)).all()
+
+
+def test_the_picture_of_an_hdr_clip_is_the_same_whatever_is_behind_it(folder):
+    shutil.copy(CLICKS.parent / "portrait_hlg.mov", folder.root)
+    pipeline.scan(folder)
+    hdr = next(f for f in library(folder).files if f.path == "portrait_hlg.mov")
+    frame = (320, 180)
+    middle = (slice(10, 170), slice(130, 190))
+
+    def centre(behind):
+        options = render._filters(
+            folder,
+            hdr,
+            (0, 0, 1, 1),
+            frame,
+            30,
+            Look(preset=None),
+            True,
+            Playback(1),
+            (0, 0),
+            behind=behind,
+        )
+        picture = ["-i", folder.root / hdr.path, *options, "-frames:v", "1"]
+        raw = run_tool("ffmpeg", *picture, "-pix_fmt", "gray", "-f", "rawvideo")
+        return np.frombuffer(raw, np.uint8).reshape(frame[::-1]).astype(int)[middle]
+
+    black = centre("black")
+    for behind in ("blur", "#1a3b5c"):
+        assert np.abs(centre(behind) - black).max() <= 1
+
+
+def first_frames(path, count, size, pixels="gray"):
+    raw = run_tool(
+        "ffmpeg",
+        *("-i", Path(path)),
+        *("-frames:v", str(count)),
+        *("-pix_fmt", pixels),
+        *("-f", "rawvideo"),
+    )
+    shape = (-1, size[1], size[0], *([3] if pixels == "rgb24" else []))
+    return np.frombuffer(raw, np.uint8).reshape(shape)
+
+
+def exact_reel(folder, mode):
+    cut(folder, {"look": {"preset": None}})
+    pmag("set", "formats=exact", f"framing.default_mode={mode}")
+
+
+@pytest.mark.parametrize(
+    ("flags", "choose"),
+    [
+        (("--draft",), ("edit", "crop", 1, "--format", "exact", "--behind", "blur")),
+        ((), ("set", "framing.behind=blur")),
+    ],
+)
+def test_a_fitted_shot_keeps_its_picture_with_a_blurred_copy_behind_it(
+    formats_folder, flags, choose
+):
+    exact_reel(formats_folder, "fit")
+
+    def first_shot():
+        [path] = pmag("render", *flags)["files"]
+        wide, high = map(int, picture_size(path).split("x"))
+        return first_frames(path, 10, (wide, high))[MIDDLE_OF_THE_FIRST_SHOT]
+
+    def middle(frame):
+        high, wide = frame.shape
+        return frame[high // 3 : -high // 3, wide * 2 // 5 : wide * 3 // 5].astype(int)
+
+    black = first_shot()
+    pmag(*choose)
+    blurred = first_shot()
+    assert blurred[:, :40].min() > 5 and blurred[:, -40:].min() > 5
+    assert np.abs(middle(blurred) - middle(black)).max() <= 1
+
+
+def test_a_colour_behind_a_fitted_shot_is_the_colour_asked_for(formats_folder):
+    colour = "#c04080"
+    exact_reel(formats_folder, "fit")
+    pmag("set", f"framing.behind={colour}")
+    [path] = pmag("render", "--draft")["files"]
+    bars = first_frames(path, 10, (512, 308), "rgb24")[MIDDLE_OF_THE_FIRST_SHOT]
+    bars = bars[:, :40]
+    asked = [int(colour[place : place + 2], 16) for place in (1, 3, 5)]
+    assert np.abs(bars.reshape(-1, 3).mean(0) - asked).max() < 8
+
+
+def test_a_clip_can_fit_in_a_reel_that_fills(formats_folder):
+    exact_reel(formats_folder, "fill")
+    pmag("edit", "crop", 1, "--format", "exact", "--mode", "fit")
+    [path] = pmag("render", "--draft")["files"]
+    frames = first_frames(path, 1000, (512, 308))
+    fitted, filled = frames[MIDDLE_OF_THE_FIRST_SHOT], frames[NEAR_THE_END]
+    assert fitted[:, :40].max() < 5 and fitted[:, -40:].max() < 5
+    assert filled[:, :40].min() > 5 and filled[:, -40:].min() > 5

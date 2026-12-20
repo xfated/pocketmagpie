@@ -1,5 +1,6 @@
 import json
 import re
+import shlex
 from collections.abc import Callable
 from functools import partial
 from itertools import accumulate, pairwise
@@ -41,7 +42,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.effects.base import UNION_TAGS, Mask
-from pocketmagpie.framing import Crop, Mode, view
+from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed, frame_at
 from pocketmagpie.moments import moment_sources
 from pocketmagpie.pipeline import set_settings
@@ -1341,6 +1342,39 @@ def speed(folder: Folder, number: int, value: float) -> Revision:
     return _edit(folder, f"edit speed {number} {value:g}", change)
 
 
+NO_CHOICE = "null"
+
+
+def _cropped(old: Crop, new: dict[str, Any]) -> Crop:
+    base = old.model_dump()
+    if new.get("mode") == "fit":
+        base |= {"x": None, "y": None, "zoom": 1}
+    try:
+        return Crop.model_validate(base | new)
+    except ValidationError as error:
+        said = "; ".join(
+            each["msg"].removeprefix("Value error, ") for each in error.errors()
+        )
+        raise UserError(f"This crop is not possible: {said}") from error
+
+
+def _said(value: float | str) -> str:
+    return f"{value:g}" if isinstance(value, float) else shlex.quote(value)
+
+
+def _refuse_behind_on_a_clip_that_fills(
+    folder: Folder, format: str, made: Crop, number: int
+) -> None:
+    style = presets(folder).formats[format]
+    if not fits_whole(
+        made, style.mode or project_settings(folder).framing.default_mode
+    ):
+        raise UserError(
+            f"Clip {number} fills {format}, so nothing shows behind it. "
+            "Fix: add --mode fit"
+        )
+
+
 def crop(
     folder: Folder,
     number: int,
@@ -1348,21 +1382,33 @@ def crop(
     x: float | None,
     y: float | None,
     zoom: float | None,
+    mode: str | None = None,
+    behind: str | None = None,
 ) -> Revision:
     check_formats(presets(folder), [format])
-    given = {"x": x, "y": y, "zoom": zoom}
-    new = {name: value for name, value in given.items() if value is not None}
+    given = {"x": x, "y": y, "zoom": zoom, "mode": mode, "behind": behind}
+    new = {
+        name: None if value == NO_CHOICE else value
+        for name, value in given.items()
+        if value is not None
+    }
 
     def change(clips: list[Clip]) -> list[Clip]:
         old = _clip(clips, number)
         crops = {**old.crops}
         crop = crops.pop(format, Crop())
         if new:
-            crops[format] = crop.model_copy(update=new)
+            crops[format] = made = _cropped(crop, new)
+            if new.get("behind"):
+                _refuse_behind_on_a_clip_that_fills(folder, format, made, number)
         clips[number - 1] = old.model_copy(update={"crops": crops, "pinned": True})
         return clips
 
-    options = "".join(f" --{name} {value:g}" for name, value in new.items())
+    options = "".join(
+        f" --{name} {_said(value)}"
+        for name, value in given.items()
+        if value is not None
+    )
     command = f"edit crop {number} --format {format}{options}"
     return _edit(folder, command, change)
 
