@@ -326,22 +326,27 @@ def moment_frames(cut: Revision, fps: float, footage: dict[str, Seconds]) -> lis
     return spread_frames(wanted)
 
 
+def _on_frame(time: float, fps: float) -> float:
+    return round(time * fps) / fps
+
+
 def cuts_on_beats(cut: Revision, beats: Beats, fps: float) -> list[CutOnBeat]:
     if not beats.times:
         return []
     ends = list(accumulate(clip.length for clip in cut.clips))[:-1]
-    landed = [round(end * fps) / fps for end in ends]
-    on_frames = [
-        round(beat * beats.fps) / beats.fps for _, beat in beats.half_beat_times()
-    ]
-    return [
-        CutOnBeat(
-            at=round(end, 3),
-            beat=beats.name(end),
-            off_by=round(min(on_frames, key=lambda beat: abs(beat - end)) - end, 3),
+    grid = [_on_frame(beat, beats.fps) for _, beat in beats.half_beat_times()]
+    found = []
+    for end in ends:
+        on_grid = _on_frame(end, beats.fps)
+        nearest = min(grid, key=lambda beat: abs(beat - on_grid))
+        found.append(
+            CutOnBeat(
+                at=round(_on_frame(end, fps), 3),
+                beat=beats.name(end),
+                off_by=round(nearest - on_grid, 3),
+            )
         )
-        for end in landed
-    ]
+    return found
 
 
 def review_pack(folder: Folder) -> ReviewPack:

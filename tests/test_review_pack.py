@@ -227,10 +227,19 @@ def test_a_cut_is_judged_on_the_frame_it_lands_on_and_off_by_is_beat_minus_cut()
     assert (second.at, second.beat, second.off_by) == (1.0, None, -0.133)
 
 
-def test_a_cut_lands_on_the_render_fps_and_is_compared_with_beats_on_the_grid_fps():
-    cut = reel([0.52, 0.5], [CUT, CUT])
-    [only] = cuts_on_beats(cut, Beats([0, 0.5, 1.0], 24), 30)
-    assert (only.at, only.beat, only.off_by) == (0.533, None, -0.033)
+@pytest.mark.parametrize(
+    ("length", "beats", "expected"),
+    [
+        (0.52, Beats([0, 0.5, 1.0], 24), (0.533, "1b", 0)),
+        (0.54, Beats([0, 0.52, 1.0], 30), (0.533, "1b", 0)),
+    ],
+)
+def test_a_cut_lands_on_the_render_fps_and_is_named_on_the_beat_grid_as_build_prints_it(
+    length, beats, expected
+):
+    cut = reel([length, 0.5], [CUT, CUT])
+    [only] = cuts_on_beats(cut, beats, 30)
+    assert (only.at, only.beat, only.off_by) == expected
 
 
 def test_off_by_is_zero_when_the_beat_and_the_cut_share_a_frame():
