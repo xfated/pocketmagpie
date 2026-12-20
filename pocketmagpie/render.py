@@ -14,7 +14,17 @@ from typing import NamedTuple
 
 from pydantic import Field
 
-from pocketmagpie import colour, compose, effects, moves, steady, timing, transitions
+from pocketmagpie import (
+    colour,
+    compose,
+    effects,
+    insets,
+    mattes,
+    moves,
+    steady,
+    timing,
+    transitions,
+)
 from pocketmagpie.assemble import (
     TOLERANCE,
     Clip,
@@ -86,6 +96,7 @@ def render_step(folder: Folder, *, final: bool) -> Step:
             "audio/song.flac": file_hash(song) if song.exists() else "missing",
             **used_hashes(cut.sounds),
             **effects.used_hashes(cut.effects),
+            **mattes.used_versions(insets.matte_names(cut.insets)),
             **used_versions(cut.clips),
             **moves.used_versions([use for each in used for use in each.moves]),
             "presets": fingerprint(found.model_dump(exclude={"proxy"})),
@@ -244,7 +255,10 @@ def _render(
             )
     layers = [
         _with_stabilising(
-            folder, final, _with_follow(layer, cut, (width, height), name), style.fps
+            folder,
+            final,
+            _with_follow(layer, cut, (width, height), name, mode),
+            style.fps,
         )
         for layer in compose.layers_of(
             cut.insets, files, style.fps, total_frames, warnings
@@ -428,12 +442,19 @@ def _followed(
 
 
 def _with_follow(
-    layer: compose.Layer, cut: Revision, frame: tuple[int, int], name: str
+    layer: compose.Layer,
+    cut: Revision,
+    frame: tuple[int, int],
+    name: str,
+    shot_mode: Mode,
 ) -> compose.Layer:
     inset = layer.inset
-    width, height = box_pixels(inset, frame, inset.box.largest_scale())
+    width, height = (
+        frame if inset.window else box_pixels(inset, frame, inset.box.largest_scale())
+    )
+    mode = shot_mode if inset.window else "fill"
     path = _followed(
-        inset, layer.file, width / height, inset.crops.get(name), "fill", cut
+        inset, layer.file, width / height, inset.crops.get(name), mode, cut
     )
     return layer._replace(follow=path)
 
@@ -593,6 +614,10 @@ def _size(style: Format, long_edge: float, *, floor: bool = False) -> tuple[int,
     return max(1, rounding(across * scale)) * 2, max(1, rounding(down * scale)) * 2
 
 
+def _inset_matte_versions(over: Sequence[compose.Placed]) -> dict[str, str]:
+    return mattes.used_versions(insets.matte_names(on.layer.inset for on in over))
+
+
 def _clip_grading(folder: Folder, clip: Clip, cut: Revision) -> str:
     return colour.grade_filter(
         folder.state / "cache/grades", clip.grade, cut.settings.grade
@@ -719,6 +744,7 @@ class Shoot:
             self.cut.settings.look,
             self.final,
             grading,
+            self.mode,
             over,
         )
 
@@ -773,6 +799,7 @@ class Shoot:
         stabilising = self._stabilising_of(number)
         under, versions = self._under(first, frames)
         over = compose.placed(self.layers, first, frames)
+        versions |= _inset_matte_versions(over)
         options = [
             *_filters(
                 self.folder,
@@ -881,6 +908,7 @@ class Shoot:
         on = transitions.Window(width, height, fps, frames, self.cache)
         graph = transitions.graph(clip.then, on)
         over = compose.placed(self.layers, first, frames)
+        versions |= _inset_matte_versions(over)
         scene = self._scene(over)
         stages, label = compose.stack("window", scene, 2, first)
         sources += [compose.fed(each, fps) for each in over]

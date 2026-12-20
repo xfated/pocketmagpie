@@ -34,6 +34,13 @@ def ramp(path):
     ffmpeg("-f", "lavfi", "-i", look, "-pix_fmt", "yuv420p", path)
 
 
+def gradient(path):
+    look = (
+        f"color=s=320x240:r={FPS}:d=3,format=gray,geq=lum='128+100*sin(X/4)*cos(Y/5)'"
+    )
+    ffmpeg("-f", "lavfi", "-i", look, "-pix_fmt", "yuv420p", path)
+
+
 def steps(path):
     look = f"color=s=320x240:r={FPS}:d=3,format=gray,geq=lum='min(20+{STEP}*N,250)'"
     ffmpeg("-f", "lavfi", "-i", look, "-pix_fmt", "yuv420p", path)
@@ -45,7 +52,8 @@ def trip(tmp_path_factory):
     for name, colour in COLOURS.items():
         solid(made / f"{name}.mp4", colour)
     ramp(made / "d_ramp.mp4")
-    steps(made / "e_steps.mp4")
+    gradient(made / "e_gradient.mp4")
+    steps(made / "f_steps.mp4")
     folder = open_folder(made)
     scan(folder)
     FolderSettings(presets={"draft": {"long_edge": LONG_EDGE}}).save(
@@ -64,7 +72,8 @@ def folder(tmp_path, trip, monkeypatch):
     return folder
 
 
-RED, BLUE, GREEN, RAMP, STEPS = "c001", "c002", "c003", "c004", "c005"
+RED, BLUE, GREEN, RAMP = "c001", "c002", "c003", "c004"
+GRADIENT, STEPS = "c005", "c006"
 
 
 def shots(*insets, then=None):
@@ -296,6 +305,19 @@ def test_insets_stay_until_an_empty_list_removes_them(folder, faded_in):
     assert load_revision(folder).insets == []
 
 
+def test_a_window_lines_up_with_the_shot_in_a_fit_format_with_black_over_the_bars(
+    folder,
+):
+    over_the_top_bar = (0.27, 0.53, 0.42, 0.78)
+    pmag("set", "framing.default_mode=fit")
+    pmag("build", json.dumps({"clips": [{"clip": GRADIENT, "in": 0, "until": 1}]}))
+    alone = box_pixels(draft_frames(), over_the_top_bar)
+    pmag("build", json.dumps(window_shot(GRADIENT, box(0.6, 0.4, 0.4, 0.3))))
+    windowed = box_pixels(draft_frames(), over_the_top_bar)
+    assert np.abs(windowed - alone).max() <= 3
+    assert alone[0].max() == 0
+
+
 @pytest.mark.parametrize(
     ("changes", "says"),
     [
@@ -443,3 +465,180 @@ def test_a_reversed_inset_over_a_long_shot_is_made_in_pieces(folder):
     assert level[60] == pytest.approx(20 + 14, abs=3)
     made = list((folder.state / "cache/segments").glob("*.mp4"))
     assert len(made) == -(-90 // render.REVERSED_PIECE_FRAMES)
+
+
+def matted(matte, **more):
+    inset = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 0.2,
+        "to": 0.8,
+        "box": box(0.5, 0.5, 0.6, 0.6),
+    }
+    return shots(inset | {"matte": matte} | more)
+
+
+def test_a_wipe_matte_opens_the_inset_from_one_side_and_invert_flips_it(folder):
+    pmag("build", json.dumps(matted({"matte": "wipe"})))
+    frames = draft_frames()
+    assert [seen(frames, 13, x, 0.5) for x in (0.25, 0.75)] == ["green", "red"]
+    assert [seen(frames, 23, x, 0.5) for x in (0.25, 0.75)] == ["green", "green"]
+    pmag("build", json.dumps(matted({"matte": "wipe", "invert": True})))
+    frames = draft_frames()
+    assert [seen(frames, 13, x, 0.5) for x in (0.25, 0.75)] == ["red", "green"]
+
+
+def test_a_shape_matte_makes_an_iris_that_leaves_the_corners_to_the_shot(folder):
+    pmag("build", json.dumps(matted({"matte": "shape"})))
+    frames = draft_frames()
+    assert seen(frames, 15, 0.5, 0.5) == "green"
+    assert seen(frames, 15, 0.22, 0.21) == "blue"
+    assert seen(frames, 23, 0.22, 0.21) == "green"
+
+
+def window_shot(clip, placed=None):
+    return {
+        "clips": [{"clip": GRADIENT, "in": 0, "until": 1}],
+        "insets": [
+            {
+                "clip": clip,
+                "in": 0,
+                "from": 0.2,
+                "to": 0.8,
+                "window": True,
+                "box": placed or box(0.45, 0.45, 0.25, 0.25),
+            }
+        ],
+    }
+
+
+def box_pixels(frames, region=(0.36, 0.54, 0.36, 0.54)):
+    height, width = frames.shape[1:3]
+    top, bottom, left, right = region
+    return frames[
+        12,
+        int(top * height) : int(bottom * height),
+        int(left * width) : int(right * width),
+    ].astype(int)
+
+
+def test_a_window_shows_the_shot_through_its_box_only_for_the_same_clip(folder):
+    pmag("build", json.dumps({"clips": [{"clip": GRADIENT, "in": 0, "until": 1}]}))
+    alone = box_pixels(draft_frames())
+    pmag("build", json.dumps(window_shot(GRADIENT)))
+    assert np.abs(box_pixels(draft_frames()) - alone).max() <= 3
+    pmag("build", json.dumps(window_shot(RED)))
+    assert np.abs(box_pixels(draft_frames()) - alone).max() > 40
+
+
+@pytest.mark.parametrize(
+    ("changes", "says"),
+    [
+        (
+            {
+                "box": box(0.5, 0.5, 0.4, 0.4)
+                | {"x": [{"at": 0.2, "value": 0.4}, {"at": 0.8, "value": 0.6}]}
+            },
+            "x is not allowed with window",
+        ),
+        (
+            {
+                "box": box(0.5, 0.5, 0.4, 0.4)
+                | {"scale": [{"at": 0.2, "value": 1}, {"at": 0.8, "value": 2}]}
+            },
+            "scale is not allowed with window",
+        ),
+        ({"box": box(0.9, 0.5, 0.4, 0.4)}, "reaches outside the frame"),
+    ],
+)
+def test_a_window_that_cannot_stay_in_place_is_refused_with_its_fix(
+    folder, changes, says
+):
+    plan = window_shot(GRADIENT)
+    plan["insets"][0] |= changes
+    result = CliRunner().invoke(app, ["build", json.dumps(plan)])
+    assert result.exit_code != 0
+    assert says in result.output + result.stderr
+    assert "Fix:" in result.output + result.stderr
+
+
+def test_an_inset_without_matte_or_window_keeps_its_fingerprint(folder):
+    plain = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 0.2,
+        "to": 0.8,
+        "box": box(0.5, 0.5, 0.5, 0.5),
+    }
+    pmag("build", json.dumps(shots(plain)))
+    [saved] = load_revision(folder).fingerprinted()["insets"]
+    assert "matte" not in saved
+    assert "window" not in saved
+    printed = json.loads(CliRunner().invoke(app, ["build"]).stdout)["insets"][0]
+    assert "matte" not in printed
+    assert "window" not in printed
+
+
+def test_a_matted_inset_puts_its_matte_version_in_the_render_stamp(folder):
+    pmag("build", json.dumps(shots()))
+    assert "mattes/wipe" not in render.render_step(folder, final=False).inputs()
+    pmag("build", json.dumps(matted({"matte": "wipe"})))
+    assert "mattes/wipe" in render.render_step(folder, final=False).inputs()
+
+
+def through_box_of(file_size, frame, box_edges, mode="fit"):
+    from pocketmagpie import compose
+    from pocketmagpie.insets import InsetBox
+
+    x, y, width, height = box_edges
+    inset = SimpleNamespace(
+        subject=None,
+        box=InsetBox(x=x, y=y, width=width, height=height),
+    )
+    file = SimpleNamespace(
+        video=SimpleNamespace(width=file_size[0], height=file_size[1])
+    )
+    scene = SimpleNamespace(frame=frame, mode=mode)
+    through = compose._through_box(inset, file, scene, None)
+    return through, compose.box_pixels(inset, frame, 1)
+
+
+@pytest.mark.parametrize(
+    "box_edges",
+    [
+        (0.3722, 0.333, 0.4403, 0.3822),
+        (0.5647, 0.2455, 0.1659, 0.4448),
+        (0.5, 0.05, 0.3, 0.1),
+        (0.5, 0.5, 0.3333, 0.3333),
+        (0.1667, 0.5, 0.3333, 1),
+        (0.5, 0.9, 0.2, 0.2),
+    ],
+)
+def test_a_window_picture_never_reaches_past_its_box(box_edges):
+    through, box = through_box_of((3840, 2160), (1080, 1920), box_edges)
+    shown = through.cut.size if through.cut else (2, 2)
+    at_x, at_y = (int(each) for each in through.at.split(":"))
+    assert at_x + shown[0] <= box[0]
+    assert at_y + shown[1] <= box[1]
+
+
+@pytest.mark.parametrize(
+    "box_edges",
+    [(0.456, 0.2428, 0.6896, 0.1374), (0.3722, 0.333, 0.4403, 0.3822)],
+)
+def test_a_window_inside_a_filled_frame_fills_its_whole_box(box_edges):
+    through, box = through_box_of((1080, 1920), (1920, 1080), box_edges, mode="fill")
+    assert through.cut.size == box
+    assert through.at == "0:0"
+
+
+def test_a_window_wholly_over_a_bar_shows_black(folder):
+    pmag("set", "framing.default_mode=fit")
+    plan = window_shot(RED, box(0.5, 0.1, 0.5, 0.1))
+    pmag("build", json.dumps(plan))
+    frames = draft_frames()
+    height, width = frames.shape[1:3]
+    over_the_bar = frames[
+        12, int(0.06 * height) : int(0.14 * height), width // 3 : -width // 3
+    ]
+    assert over_the_bar.max() <= 3

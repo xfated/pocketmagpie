@@ -81,5 +81,8 @@ These wait for the engine. Do not promise them to the user until `pmag effects` 
   and glints.
 - A command that lists what each shot allows: a still camera, one clear subject, two shots
   with the same framing. Until then, read `pmag motion` and stills.
-- Inset mattes and windows: an iris composite and a block collage.
 - A 3x3 grid build, which needs more than three insets at once.
+
+Built now, as insets in `build-edit`: an iris composite (an inset with a `shape` matte), and
+a block collage or clones of rectangles (`"window": true` insets, with `tiles` mattes).
+Masks and blend modes on effects work with `shape`, `tiles` and `wipe` mattes too.

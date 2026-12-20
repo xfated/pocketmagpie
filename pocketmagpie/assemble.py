@@ -145,6 +145,10 @@ class Revision(Head):
                 del shown["reverse"]
             if inset.steady is None:
                 del shown["steady"]
+            if inset.matte is None:
+                del shown["matte"]
+            if not inset.window:
+                del shown["window"]
             if not inset.track:
                 del shown["track"]
         for clip, shown in zip(self.clips, found["clips"], strict=True):

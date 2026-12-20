@@ -1162,3 +1162,29 @@ def test_the_grade_sheet_pairs_each_clip_with_its_ungraded_self(folder, monkeypa
     assert seen.count(neutral) == count
     assert (cut.settings.grade, cut.clips[1].grade) in graded
     assert (cut.settings.grade, Grade()) in graded
+
+
+def test_a_window_follows_its_subject_as_the_shot_does(moving_square):
+    pmag("set", "framing.follow=true", "framing.follow_smoothing=0")
+    pmag("set", "framing.follow_speed=0.25")
+    shot = {"clip": "c001", "in": 0.5, "until": 2}
+    pmag("build", json.dumps({"clips": [shot]}))
+    _, plain = shown_frames()
+    window = {
+        "clip": "c001",
+        "in": 0.7,
+        "from": 0.2,
+        "to": 1.2,
+        "window": True,
+        "box": {"x": 0.5, "y": 0.5, "width": 0.9, "height": 0.3},
+    }
+    pmag("build", json.dumps({"clips": [shot], "insets": [window]}))
+    wide, framed = shown_frames()
+    for number in (15, 30):
+        assert (
+            abs(
+                bright_columns(framed[number]).mean()
+                - bright_columns(plain[number]).mean()
+            )
+            < wide * 0.02
+        )

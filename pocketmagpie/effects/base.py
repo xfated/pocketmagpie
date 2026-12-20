@@ -178,13 +178,17 @@ def used_hashes(uses: list[Use]) -> dict[str, str]:
     )
 
 
-def _matte_frames(on: Canvas, mask: Mask) -> str:
+def matte_frames(
+    mask: Mask, size: tuple[int, int], fps: float, frames: int, cache: Path
+) -> str:
     from pocketmagpie import mattes
     from pocketmagpie.transitions.base import Window
 
-    window = Window(on.width, on.height, on.fps, len(covered_frames(on)), on.cache)
     found = mattes.find(mask.matte)
-    drawn = found.make(window, **dict(found.settings.model_validate(mask.settings)))
+    drawn = found.make(
+        Window(*size, fps, frames, cache),
+        **dict(found.settings.model_validate(mask.settings)),
+    )
     return f"{drawn},format=gray{',negate' if mask.invert else ''}"
 
 
@@ -219,7 +223,7 @@ def _masked(on: Canvas, chain: str, mask: Mask, blend: Blend) -> str:
         f"trim=start_frame={shot_start}:end_frame={shot_start + count},{reel_time}[{name}_timed]"
     )
     matte = (
-        f"{_matte_frames(on, mask)},"
+        f"{matte_frames(mask, (on.width, on.height), on.fps, len(covered), on.cache)},"
         f"trim=start_frame={matte_start}:end_frame={matte_start + count},{reel_time}[{name}_matte]"
     )
     layer = f"[{name}_timed][{name}_matte]alphamerge,{just_before_each_frame(on)}[{name}_layer]"

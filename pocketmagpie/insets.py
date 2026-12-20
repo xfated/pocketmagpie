@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from itertools import pairwise
 from typing import Annotated, Any
 
@@ -5,6 +6,7 @@ from pydantic import Field
 
 from pocketmagpie import timing
 from pocketmagpie.colour import Gamma
+from pocketmagpie.effects.base import Mask
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop, TrackPoint
 from pocketmagpie.keys import Key, Keyed, check_within, frame_at
@@ -21,6 +23,8 @@ OPACITY = Keyed(0, 1)
 LONGEST_EDGE = 4
 
 KeyedNumber = float | list[Key]
+
+ROUNDING_NOISE = 1e-6
 
 
 class InsetBox(State):
@@ -47,6 +51,12 @@ class InsetBox(State):
     def largest_scale(self) -> float:
         return max(timing.values(self.scale))
 
+    def still_edges(self) -> tuple[float, float, float, float]:
+        scale = self.largest_scale()
+        wide, high = self.width * scale, self.height * scale
+        x, y = timing.values(self.x)[0], timing.values(self.y)[0]
+        return x - wide / 2, y - high / 2, x + wide / 2, y + high / 2
+
 
 class Inset(State):
     shot: str
@@ -68,6 +78,8 @@ class Inset(State):
     track: list[TrackPoint] = Field(default_factory=list)
     gamma: Gamma | None = None
     steady: Steady | None = None
+    matte: Mask | None = None
+    window: bool = False
 
     @property
     def playback(self) -> Playback:
@@ -99,3 +111,7 @@ def crowded(found: list[Inset], fps: float) -> str | None:
                 "that a final was timed with. Fix: move one so that they don't overlap"
             )
     return None
+
+
+def matte_names(found: Iterable[Inset]) -> list[str]:
+    return [each.matte.matte for each in found if each.matte]

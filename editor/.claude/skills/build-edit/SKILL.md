@@ -107,6 +107,18 @@ as text are over the insets. No layout is built in: these are all just boxes.
   `{"clip": "c030", "in": 4.0, "from": "8b", "to": "10b", "box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}}` and
   `{"clip": "c030", "in": "follow", "freeze": true, "from": "10b", "to": "12b", "box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}}`.
   The other inset keeps playing while this one holds.
+- **Iris:** a `matte` makes the inset show only where a matte from `pmag transitions` is
+  white, drawn in the inset's box over the inset's own time, so a `shape` circle opens the
+  inset from a point and a `wipe` wipes it on. `invert` shows it where the matte is black:
+  `{"clip": "c021", "in": 2.0, "from": "8b", "to": "10b", "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "matte": {"matte": "shape", "settings": {"shape": "circle", "x": 0.5, "y": 0.4}}}`.
+  The `subject` matte is not built: it waits for the cut-out tool, which is not built yet, so do not promise it.
+- **Block collage, clones, rectangles of the same shot:** with `"window": true` the clip is
+  framed for the whole frame, as a shot is, and the inset shows only the part under its
+  box, in the same place. With the shot's own clip and `in`, boxes pop in as cut-outs of the
+  shot: `{"clip": "c021", "in": 2.0, "from": "8b", "to": "10b", "window": true, "box": {"x": 0.7, "y": 0.35, "width": 0.4, "height": 0.3}}`.
+  Add a `tiles` matte to open a box tile by tile. A window can't have keyed `x`, `y` or
+  `scale` and must lie inside the frame; `opacity` can still be keyed. A window is framed
+  and follows its subject as a shot is, in fill and fit, but does not copy the shot's `moves`.
 - Fade an inset in or out with `opacity` keys. Send only `insets` to keep the shots as they are,
   and `"insets": []` to remove them. `pmag build` prints each inset's `out` in its clip.
 - At most three insets can be on screen at the same time, a clip that is too short is refused
