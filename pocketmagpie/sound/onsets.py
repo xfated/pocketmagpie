@@ -191,7 +191,7 @@ def song_hits(folder: Folder) -> list[Onset]:
 
 def reel_onsets(folder: Folder, song_start: Seconds) -> list[Onset]:
     return [
-        each.model_copy(update={"at": each.at - song_start})
+        each.model_copy(update={"at": round(each.at - song_start, 3)})
         for each in song_hits(folder)
         if each.at >= song_start
     ]

@@ -2080,10 +2080,10 @@ def fits_(
     clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs;
     a quiet stretch that touches the first or last second is a fade and is left out),
     or null without a song. The song's busy lists the stretches where hits come fast:
-    start, end (reel seconds, as in pmag hits) and hits, and level_db against the song's median. missing
-    names what is not listed and why. The limits are the fits.* and hits.* settings
-    (pmag set-folder), placeholders not measured yet: check on pmag frames before
-    relying on them. For the hits one by one, see pmag hits. --clip limits the stills
+    start, end (reel seconds, as in pmag hits) and hits, and level_db against the
+    song's median. missing names what is not listed and why. The limits are the
+    fits.* and hits.* settings (pmag set-folder), placeholders not measured yet: check
+    on pmag frames before relying on them. For the hits one by one, see pmag hits. --clip limits the stills
     to that clip, and the pairs and places to those with a shot of it.
     """
     made = clip_fits(announced_folder(), clip)

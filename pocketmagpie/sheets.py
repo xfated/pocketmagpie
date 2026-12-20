@@ -346,8 +346,8 @@ def cuts_on_beats(
     ends = list(accumulate(clip.length for clip in cut.clips))[:-1]
     found = []
     for end in ends:
-        on_grid = _on_frame(end, beats.fps)
         frame = round(end * beats.fps)
+        on_grid = frame / beats.fps
         nearest = min(beats.step_frames, key=lambda each: abs(each - frame))
         found.append(
             CutOnBeat(
