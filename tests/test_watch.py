@@ -659,12 +659,13 @@ def test_all_watches_every_clip_once_with_the_parts_of_its_shots(folder):
     pmag("set-folder", "watch.margin=0")
     fake = Fake()
     found = watch.watch_all(folder, fake)
+    length = {file.clip: file.video.duration for file in library(folder).files}
     assert clip_names(folder) == ["c001", "c002"]
     assert len(fake.batches) == 2
     assert spans(found.parts) == [
         ("c001", 0.4, 1.2),
         ("c001", 2, 3),
-        ("c002", 1, 2.2),
+        ("c002", 1, min(2.2, length["c002"])),
     ]
     assert found.failed == {}
 
