@@ -974,8 +974,10 @@ def _plan_ai(port: int, here: bool, folder: Path | None = None) -> AiPlan:
     return AiPlan("session", session)
 
 
-def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
-    plan = _plan_ai(port, False) if ai else None
+def describe(
+    port: int, ai: bool, watch: bool, folder: Path | None = None
+) -> dict[str, object]:
+    plan = _plan_ai(port, False, folder) if ai else None
     running = chat.running_chat() if ai else None
     return {
         "mode": "ai" if ai else "watch" if watch else "manual",
@@ -1062,15 +1064,21 @@ def _start_claude(
     return AiRun(_run_claude_in_place(plan, port, here, wait), note=_left_in_tmux())
 
 
-def _folder_to_work_on(given: Path | None, pane: bool) -> Path | None:
+def _chat_is_running_on(given: Path | None) -> bool:
     running = chat.running_chat()
-    if running:
-        active = config().active_folder
-        if given and running.pane and active and given.expanduser().resolve() != active:
-            raise UserError(
-                f"A chat is already running on {tilde(active)}. "
-                f"Fix: quit it first, then run pmag chat {tilde(given)}."
-            )
+    if not running:
+        return False
+    active = config().active_folder
+    if given and running.pane and active and given.expanduser().resolve() != active:
+        raise UserError(
+            f"A chat is already running on {tilde(active)}. "
+            f"Fix: quit it first, then run pmag chat {tilde(given)}."
+        )
+    return True
+
+
+def _folder_to_work_on(given: Path | None, pane: bool) -> Path | None:
+    if _chat_is_running_on(given):
         return None
     chat.require_claude()
     return _chosen_folder(given, ask=not pane)
@@ -1099,10 +1107,8 @@ def start_ai(
 
 
 def start_shell(port: int, mode: Mode = "manual", folder: Path | None = None) -> int:
-    if mode == "watch" and folder:
-        raise UserError("--watch changes nothing. Fix: leave out the folder.")
     try:
-        if mode == "manual":
+        if mode == "manual" and not _chat_is_running_on(folder):
             _chosen_folder(folder, ask=True)
     except chat.NothingStarted:
         return 0

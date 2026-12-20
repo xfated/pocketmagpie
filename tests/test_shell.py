@@ -904,19 +904,6 @@ def test_a_closed_stdin_is_not_a_terminal(monkeypatch):
     assert chat.at_a_terminal() is False
 
 
-def test_pmag_with_no_arguments_opens_the_shell_at_a_terminal(
-    at_a_terminal, other_folder, monkeypatch
-):
-    opened = []
-    answers_with(monkeypatch, other_folder)
-    monkeypatch.setattr(
-        shell, "open_shell", lambda port, mode: opened.append(port) or 0
-    )
-    result = CliRunner().invoke(app, [])
-    assert result.exit_code == 0
-    assert opened == [4747]
-
-
 def test_claude_can_not_open_the_shell(monkeypatch):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     monkeypatch.setattr(chat, "at_a_terminal", lambda: True)
@@ -2033,6 +2020,44 @@ def test_the_shell_asks_nothing_when_watching(
     assert CliRunner().invoke(app, ["shell", "--watch"]).exit_code == 0
     assert asked == []
     assert [mode for mode, _ in opened_shells] == ["watch"]
+
+
+@pytest.mark.parametrize("args", [[], ["shell"]])
+def test_the_shell_asks_nothing_while_a_chat_runs(
+    at_a_terminal, chat_lock, other_folder, opened_shells, monkeypatch, args
+):
+    chat_lock("%3")
+    asked = answers_with(monkeypatch, other_folder)
+    assert CliRunner().invoke(app, args).exit_code == 0
+    assert asked == []
+    assert len(opened_shells) == 1
+
+
+def test_the_shell_with_another_folder_is_refused_while_a_chat_runs(
+    at_a_terminal, chat_lock, other_folder, opened_shells
+):
+    chat_lock("%3")
+    open_folder(other_folder)
+    elsewhere = other_folder.parent / "Elsewhere"
+    elsewhere.mkdir()
+    result = CliRunner().invoke(app, ["shell", str(elsewhere)])
+    assert result.exit_code != 0
+    assert "already running on" in result.stderr
+    assert opened_shells == []
+    assert config().active_folder == other_folder.resolve()
+
+
+def test_the_json_with_a_folder_puts_it_in_the_tmux_session(other_folder, monkeypatch):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
+    monkeypatch.delenv("TMUX", raising=False)
+    result = CliRunner().invoke(app, ["shell", "--ai", str(other_folder), "--json"])
+    assert str(other_folder) in json.loads(result.stdout)["tmux"]
+
+
+def test_watching_with_a_folder_is_refused_before_the_json(other_folder):
+    result = CliRunner().invoke(app, ["shell", "--watch", str(other_folder), "--json"])
+    assert result.exit_code != 0
+    assert "leave out the folder" in result.stderr
 
 
 def test_watching_refuses_a_folder(at_a_terminal, other_folder, opened_shells):

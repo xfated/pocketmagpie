@@ -1731,8 +1731,10 @@ def shell_(
     # Imported here because Textual would slow down every other command.
     from pocketmagpie import shell
 
+    if watch and folder:
+        raise UserError("--watch changes nothing. Fix: leave out the folder.")
     if as_json:
-        _print_json(shell.describe(port, ai, watch))
+        _print_json(shell.describe(port, ai, watch, folder))
         return
     if ai:
         raise typer.Exit(shell.start_ai(port, folder=folder))
