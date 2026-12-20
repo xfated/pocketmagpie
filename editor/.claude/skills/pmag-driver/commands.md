@@ -526,6 +526,13 @@ Say where a kept song may be used, the credit it needs and whether it may be pos
 - `--cleared, --not-cleared` (bool): Whether it may be posted. Left out, nobody has said yet.
 - `--json` (bool): Print a short JSON result.
 
+### pmag songs remove
+
+Delete a kept song from ~/.pocketmagpie/songs. Projects that used it keep their own copy. Cut copies of it stay. Only a person can do this.
+
+- `<name>` (str, required): A song from pmag songs.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag songs describe
 
 Add tags and a one line description to a kept song, so that `pmag recommend` finds it. They never change its licence or credit.

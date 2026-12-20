@@ -2681,6 +2681,37 @@ def set_a_song(
     )
 
 
+@songs_group.command("remove")
+def remove_a_song(
+    name: Annotated[str, typer.Argument(help="A song from pmag songs.")],
+    as_json: Json = False,
+) -> None:
+    """Delete a kept song from ~/.pocketmagpie/songs. Projects that used it keep their own copy. Cut copies of it stay. Only a person can do this."""
+    removed = song_library.remove_song(name)
+    if as_json:
+        _print_json(
+            {
+                "removed": name,
+                "files": removed.files,
+                "cut_copies": removed.cut_copies,
+                "left": removed.left,
+            }
+        )
+        return
+    say(f"Removed song {name}.")
+    if removed.cut_copies:
+        say(
+            f"Cut copies stay and still play: {', '.join(removed.cut_copies)}. "
+            "They can't be cut again from the whole song."
+        )
+    if removed.left:
+        say(
+            f"Left, not a plain file: {', '.join(removed.left)}. "
+            "Fix: delete it from ~/.pocketmagpie/songs yourself."
+        )
+    say("Projects that used it keep their copy but lose its proposed cuts and lyrics.")
+
+
 @sounds.command("add")
 def add_sound(
     file: Annotated[Path, typer.Argument(help="An audio file. It is only read.")],
