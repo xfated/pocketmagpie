@@ -889,11 +889,32 @@ def test_stopping_also_stops_a_background_child_after_the_shell_has_exited():
     assert eventually(lambda: _state(child) in ("", "Z"))
 
 
-def test_a_command_runs_in_its_own_session_so_it_cannot_read_the_terminal():
-    process = tools.start_streaming(["sleep", "5"], dict(os.environ))
-    with process:
-        assert os.getsid(process.pid) == process.pid
-        tools.stop_process(process)
+def test_a_command_that_reads_the_terminal_fails_instead_of_hanging():
+    process = tools.start_streaming(["sh", "-c", "cat /dev/tty"], dict(os.environ))
+    assert tools.stream_lines(process, lambda line: None) != 0
+
+
+def test_output_lines_split_on_any_newline_and_keep_an_unfinished_last_line():
+    process = tools.start_streaming(
+        ["printf", "one\\r\\ntwo\\rthree\\nfour"], dict(os.environ)
+    )
+    lines: list[str] = []
+    tools.stream_lines(process, lines.append)
+    assert lines == ["one", "two", "three", "four"]
+
+
+def test_a_job_in_its_own_session_does_not_keep_the_output_open():
+    leaves_its_group = (
+        f"{sys.executable} -c 'import os, time; os.setsid(); time.sleep(10)'"
+    )
+    process = tools.start_streaming(
+        ["sh", "-c", f"{leaves_its_group} & echo started"], dict(os.environ)
+    )
+    started = time.monotonic()
+    lines: list[str] = []
+    tools.stream_lines(process, lines.append)
+    assert lines == ["started"]
+    assert time.monotonic() - started < 5
 
 
 def press_tab(shown, line):
@@ -946,14 +967,21 @@ def test_hidden_names_complete_only_after_a_dot(tmp_path):
     assert shell.complete_path(".c", tmp_path).text == ".config/"
 
 
-def test_a_name_with_a_space_comes_back_escaped_and_is_read_escaped(tmp_path):
+def test_a_name_with_a_space_comes_back_escaped(tmp_path):
     (tmp_path / "My Trip").mkdir()
     assert shell.complete_path("My", tmp_path).text == "My\\ Trip/"
+
+
+def test_an_escaped_space_in_the_typed_word_is_read_as_a_space(tmp_path):
+    (tmp_path / "My Trip").mkdir()
     assert shell.complete_path("My\\ T", tmp_path).text == "My\\ Trip/"
 
 
-def test_nothing_found_or_a_missing_folder_leaves_the_word_unchanged(tmp_path):
+def test_nothing_found_leaves_the_word_unchanged(tmp_path):
     assert shell.complete_path("zzz", tmp_path) == shell.PathCompletion("zzz", [])
+
+
+def test_a_missing_folder_leaves_the_word_unchanged(tmp_path):
     assert shell.complete_path("nope/a", tmp_path) == shell.PathCompletion("nope/a", [])
 
 
@@ -986,18 +1014,27 @@ def test_tab_completes_the_word_before_the_cursor_and_keeps_the_rest(
     drive(script, PORT)
 
 
-def test_in_a_deleted_folder_tab_and_terminal_mode_say_how_to_leave(
-    tmp_path, monkeypatch
-):
+@pytest.fixture
+def in_a_deleted_folder(tmp_path, monkeypatch):
     gone = tmp_path / "gone"
     gone.mkdir()
     monkeypatch.chdir(gone)
     gone.rmdir()
 
+
+def test_tab_in_a_deleted_folder_says_how_to_leave(in_a_deleted_folder):
     async def script(pilot, shown):
         press_tab(shown, "!ls x")
         await until(pilot, lambda: "This folder was deleted" in output_text(shown))
-        assert "!cd ~" in str(shown.query_one(Input).border_title)
+
+    drive(script, PORT)
+
+
+def test_terminal_mode_in_a_deleted_folder_says_how_to_leave(in_a_deleted_folder):
+    async def script(pilot, shown):
+        line = shown.query_one(Input)
+        line.value = "!"
+        await until(pilot, lambda: shell.GO_HOME in str(line.border_title))
 
     drive(script, PORT)
 
@@ -1038,11 +1075,7 @@ def test_a_job_left_in_the_background_does_not_keep_the_command_running():
     async def script(pilot, shown):
         await submit(pilot, shown, "!sleep 40 & echo started")
         await until(pilot, lambda: "started" in output_text(shown))
-        for _ in range(240):
-            if shown.process is None:
-                break
-            await pilot.pause(0.05)
-        assert shown.process is None
+        await until(pilot, lambda: shown.process is None)
 
     drive(script, PORT)
 
@@ -1068,7 +1101,7 @@ def test_the_output_area_keeps_only_the_latest_lines(monkeypatch):
     drive(script, PORT)
 
 
-def test_cd_changes_the_folder_and_a_missing_folder_does_not(tmp_path, monkeypatch):
+def test_cd_changes_the_folder(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "inside").mkdir()
 
@@ -1076,14 +1109,55 @@ def test_cd_changes_the_folder_and_a_missing_folder_does_not(tmp_path, monkeypat
         await submit(pilot, shown, "!cd inside")
         await until(pilot, lambda: "Now in" in output_text(shown))
         assert Path.cwd() == tmp_path / "inside"
+
+    drive(script, PORT)
+
+
+def test_cd_to_a_missing_folder_stays_and_says_what_to_do(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    async def script(pilot, shown):
         await submit(pilot, shown, "!cd /nope")
         await until(pilot, lambda: "There is no folder /nope." in output_text(shown))
         assert "Fix: !ls" in output_text(shown)
-        assert Path.cwd() == tmp_path / "inside"
+        assert Path.cwd() == tmp_path
+
+    drive(script, PORT)
+
+
+def test_cd_to_an_unknown_users_home_says_what_to_do():
+    async def script(pilot, shown):
         await submit(pilot, shown, "!cd ~nosuchuser9")
         await until(
             pilot, lambda: "There is no user ~nosuchuser9" in output_text(shown)
         )
+
+    drive(script, PORT)
+
+
+def test_cd_expands_variables(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "inside").mkdir()
+    monkeypatch.setenv("PLACE", str(tmp_path / "inside"))
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!cd $PLACE")
+        await until(pilot, lambda: "Now in" in output_text(shown))
+        assert Path.cwd() == tmp_path / "inside"
+
+    drive(script, PORT)
+
+
+def test_cd_dash_goes_back_to_the_previous_folder(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "inside").mkdir()
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!cd -")
+        await until(pilot, lambda: shell.NO_PREVIOUS_FOLDER in output_text(shown))
+        await submit(pilot, shown, "!cd inside")
+        await submit(pilot, shown, "!cd -")
+        await until(pilot, lambda: Path.cwd() == tmp_path)
 
     drive(script, PORT)
 

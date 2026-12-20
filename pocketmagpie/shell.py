@@ -59,7 +59,8 @@ TERMINAL_HELP = [
 ]
 NO_TERMINAL_COMMAND = "Type a terminal command after the !, such as !ls."
 TERMINAL_CLASS = "-terminal"
-LEAVE_DELETED_FOLDER = "Fix: !cd ~"
+GO_HOME = "Fix: !cd ~"
+NO_PREVIOUS_FOLDER = "There is no previous folder yet. Fix: !cd <folder>"
 SPECIAL_CHARACTERS = re.compile(r"[^\w@%+=:,./~-]")
 ESCAPED = re.compile(r"\\(.)")
 WATCHING_NOTE = "Claude is working. This panel is read only. Ctrl+Q closes it."
@@ -185,10 +186,6 @@ def _listed(entry: Path) -> str:
     return entry.name + "/" if entry.is_dir() else entry.name
 
 
-def _more(count: int) -> list[str]:
-    return [f"…and {count} more"] if count > 0 else []
-
-
 def complete_path(word: str, here: Path) -> PathCompletion:
     typed = ESCAPED.sub(r"\1", word)
     if typed == "~":
@@ -207,7 +204,8 @@ def complete_path(word: str, here: Path) -> PathCompletion:
         return PathCompletion(_escaped(folder_text + found[0].name) + ending, [])
     shared = os.path.commonprefix([each.name for each in found])
     choices = [_listed(each) for each in found[:MAX_SUGGESTIONS]]
-    more = _more(len(found) - MAX_SUGGESTIONS)
+    extra = len(found) - MAX_SUGGESTIONS
+    more = [f"…and {extra} more"] if extra > 0 else []
     return PathCompletion(_escaped(folder_text + shared), choices + more)
 
 
@@ -221,7 +219,7 @@ def _current_folder() -> Path | None:
 def _terminal_title() -> str:
     here = _current_folder()
     if here is None:
-        return f"terminal: this folder was deleted. {LEAVE_DELETED_FOLDER}"
+        return f"terminal: this folder was deleted. {GO_HOME}"
     return f"terminal in {tilde(here)}"
 
 
@@ -426,6 +424,7 @@ class ShellApp(App[str | None]):
         self.background: tools.Detached | None = None
         self.verbatim_output = False
         self.offered: tuple[str, list[str]] = ("", [])
+        self.previous_folder: Path | None = None
         self.said_read_only = False
         self.parts = Panel([], [])
 
@@ -588,15 +587,23 @@ class ShellApp(App[str | None]):
         self.start([_terminal_shell(), "-c", text], f"!{text}", True)
 
     def change_folder(self, words: list[str]) -> None:
-        target = Path(words[0] if words else "~")
+        if words == ["-"]:
+            if self.previous_folder is None:
+                self.write(NO_PREVIOUS_FOLDER, verbatim=True)
+                return
+            target = self.previous_folder
+        else:
+            target = Path(os.path.expandvars(words[0] if words else "~"))
+        leaving = _current_folder()
         try:
             os.chdir(target.expanduser())
         except RuntimeError:
-            self.write(f"There is no user {target.parts[0]}. Fix: !cd ~", verbatim=True)
+            self.write(f"There is no user {target.parts[0]}. {GO_HOME}", verbatim=True)
             return
         except OSError as error:
             self.write(_cd_failure(target, error), verbatim=True)
             return
+        self.previous_folder = leaving
         self.write(f"Now in {tilde(Path.cwd())}.", verbatim=True)
 
     def start(self, command: list[str], label: str, verbatim: bool) -> None:
@@ -655,9 +662,7 @@ class ShellApp(App[str | None]):
     def complete_word(self, line: Input) -> None:
         here = _current_folder()
         if here is None:
-            self.write(
-                f"This folder was deleted. {LEAVE_DELETED_FOLDER}", verbatim=True
-            )
+            self.write(f"This folder was deleted. {GO_HOME}", verbatim=True)
             return
         before, after = (
             line.value[: line.cursor_position],

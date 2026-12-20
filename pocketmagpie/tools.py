@@ -1,8 +1,11 @@
 """Files may come from other people, so every call goes through `run_tool`, which limits what a tool can reach."""
 
+import codecs
 import contextlib
 import ipaddress
 import os
+import re
+import select
 import shutil
 import signal
 import subprocess
@@ -410,6 +413,7 @@ def remote_addresses(listed: str) -> list[str]:
 
 
 Streaming = subprocess.Popen[str]
+OUTPUT_ENCODING = "utf-8"
 
 
 def start_streaming(command: list[str], env: dict[str, str]) -> Streaming:
@@ -419,7 +423,7 @@ def start_streaming(command: list[str], env: dict[str, str]) -> Streaming:
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         env=env,
-        text=True,
+        encoding=OUTPUT_ENCODING,
         errors="replace",
         # A new session has no terminal, so a command that reads /dev/tty fails at once
         # instead of being stopped by SIGTTIN and hanging the shell.
@@ -428,33 +432,67 @@ def start_streaming(command: list[str], env: dict[str, str]) -> Streaming:
 
 
 def stream_lines(process: Streaming, on_line: Callable[[str], None]) -> int:
-    threading.Thread(
-        target=_stop_group_when_leader_ends, args=(process,), daemon=True
-    ).start()
     with process:
-        assert process.stdout
-        for line in process.stdout:
-            on_line(line.rstrip("\n"))
+        for line in _lines_while_leader_runs(process):
+            on_line(line)
     return process.returncode
 
 
 STOP_SECONDS = 5
 GROUP_CHECK_SECONDS = 0.05
+READ_CHECK_SECONDS = 0.1
+LEFTOVER_SECONDS = 0.5
+READ_BYTES = 65536
+NEWLINE = re.compile(r"\r\n|\r|\n")
 
 
-def _stop_group_when_leader_ends(process: Streaming) -> None:
-    # A job left in the background (`sleep 40 &`) holds the output open after its shell has
-    # ended. Nothing can reach it once the command is over, so it is stopped with the shell.
-    process.wait()
-    stop_process(process)
+def _lines_while_leader_runs(process: Streaming) -> Iterator[str]:
+    # A job left in the background (`sleep 40 &`, or one in its own session that killpg can't
+    # reach) keeps the output open after the command has ended, so reading stops shortly
+    # after the leader exits instead of at the end of the output.
+    assert process.stdout
+    output = process.stdout.fileno()
+    decoder = codecs.getincrementaldecoder(OUTPUT_ENCODING)(errors="replace")
+    pending = ""
+    ended_at: float | None = None
+    while True:
+        ready = select.select([output], [], [], READ_CHECK_SECONDS)[0]
+        chunk = os.read(output, READ_BYTES) if ready else b""
+        if ready and not chunk:
+            break
+        pending += decoder.decode(chunk)
+        lines, pending = _split_lines(pending)
+        yield from lines
+        if process.poll() is not None:
+            ended_at = ended_at or time.monotonic()
+            if not ready or time.monotonic() - ended_at > LEFTOVER_SECONDS:
+                _stop_leftovers(process)
+                break
+    pending += decoder.decode(b"", final=True)
+    if pending.rstrip("\r"):
+        yield pending.rstrip("\r")
 
 
-def stop_process(process: Streaming) -> None:
+def _split_lines(text: str) -> tuple[list[str], str]:
+    held = "\r" if text.endswith("\r") else ""
+    *lines, rest = NEWLINE.split(text.removesuffix(held))
+    return lines, rest + held
+
+
+def _stop_leftovers(process: Streaming) -> None:
+    # Background jobs ignore SIGINT (POSIX starts them so), so they get SIGTERM at once.
+    stop_process(process, (signal.SIGTERM, signal.SIGKILL))
+
+
+def stop_process(
+    process: Streaming,
+    signals: Sequence[int] = (signal.SIGINT, signal.SIGTERM, signal.SIGKILL),
+) -> None:
     # SIGINT first: _run only kills and cleans up after ffmpeg on KeyboardInterrupt. The whole
     # group gets each signal, because a shell started with SIGINT ignored passes that on, and
     # ffmpeg would outlive a pmag that was only terminated. The group is signalled even after
     # its leader has exited, because `sleep 40 &` keeps the output open without it.
-    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
+    for number in signals:
         if not _group_running(process):
             return
         _signal_group(process, number)
@@ -469,7 +507,7 @@ def _group_running(process: Streaming) -> bool:
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
+        pass
     return True
 
 
