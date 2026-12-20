@@ -238,3 +238,15 @@ def check_matte_opens_from_black_to_white(
 def make_picture(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     ffmpeg("-f", "lavfi", "-i", "color=red:s=16x16", "-frames:v", "1", path)
+
+
+def transitioned(name: str, cache: Path, **settings: Any) -> np.ndarray:
+    tool = transitions.TRANSITIONS[name]
+    graph = tool.make(window_of(cache), **dict(tool.settings.model_validate(settings)))
+    inputs = [*source("a", WINDOW_FRAMES), *source("b", WINDOW_FRAMES)]
+    prefix = "[0:v]format=gbrp,fps=30[a];[1:v]format=gbrp,fps=30[b];"
+    return decode([*inputs, "-filter_complex", prefix + graph]).astype(float)
+
+
+def shot_frames(name: str) -> np.ndarray:
+    return decode([*source(name, WINDOW_FRAMES), "-vf", "format=gbrp"]).astype(float)
