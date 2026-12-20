@@ -962,7 +962,7 @@ def test_a_reversed_shot_follows_its_subject_in_every_piece(moving_square, monke
     )
 
 
-def inset_columns(folder, follow):
+def inset_columns(folder, follow, **more):
     pmag("set", f"framing.follow={follow}", "framing.follow_smoothing=0")
     pmag("set", "framing.follow_speed=0.25")
     base = {"clip": "c001", "in": 0, "until": 2}
@@ -972,6 +972,7 @@ def inset_columns(folder, follow):
         "from": 0,
         "to": 1.5,
         "box": {"x": 0.2, "y": 0.5, "width": 0.3, "height": 1},
+        **more,
     }
     pmag("build", json.dumps({"clips": [base], "insets": [inset]}))
     wide, frames = shown_frames()
@@ -987,6 +988,12 @@ def test_an_inset_follows_its_subject_inside_its_box(moving_square):
     middle = wide * 0.2
     assert all(len(columns) for columns in shown)
     assert all(abs(columns.mean() - middle) < wide * 0.05 for columns in shown)
+
+
+def test_an_inset_with_a_hand_set_crop_does_not_follow(moving_square):
+    crops = {"reels_vertical": {"x": 0.9}}
+    _, shown = inset_columns(moving_square, "true", crops=crops)
+    assert all(len(columns) == 0 for columns in shown)
 
 
 def test_an_inset_without_follow_loses_its_subject(moving_square):

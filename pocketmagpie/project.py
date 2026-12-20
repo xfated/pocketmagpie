@@ -50,7 +50,7 @@ class Framing(State):
     follow: bool = Field(
         default=False,
         description=(
-            "Whether the crop of a clip moves with the subject, second by second. "
+            "Whether the crop of a shot or an inset moves with the subject, second by second. "
             "How it looks has not been judged by eye: judge the draft."
         ),
     )
