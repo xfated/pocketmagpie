@@ -5,7 +5,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from pocketmagpie import colour
+from pocketmagpie import colour, health
 from pocketmagpie.presets import decoder, fit, h264, presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, library, original
@@ -15,6 +15,7 @@ from pocketmagpie.state import (
     Step,
     UserError,
     fingerprint,
+    folder_settings,
     is_locked,
     refuse_links,
 )
@@ -98,7 +99,10 @@ def progress(folder: Folder) -> Progress:
 
 
 def make_proxies(folder: Folder) -> ProxiesResult:
+    health.wait_for_room("making proxies", folder_settings(folder).health)
+
     def work() -> tuple[ProxiesResult, list[Path]]:
+        health.require_room(folder_settings(folder).health)
         files = clips(folder)
         failed, made = [], 0
         for file in files:

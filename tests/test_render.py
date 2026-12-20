@@ -27,6 +27,7 @@ from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.colour import FROM_709, Grade, grade, to_rgb
 from pocketmagpie.framing import TrackPoint
+from pocketmagpie.health import SHORT_OF_MEMORY, ShortOfMemory
 from pocketmagpie.insets import Inset, InsetBox
 from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
@@ -36,7 +37,7 @@ from pocketmagpie.render import planned_sizes
 from pocketmagpie.scan import File, Video, library, scan
 from pocketmagpie.sheets import CAPTION_PIXELS, GAP_PIXELS, GRADE_COLUMNS, SHEET_PIXELS
 from pocketmagpie.sound import mix
-from pocketmagpie.state import FolderSettings, UserError, open_folder
+from pocketmagpie.state import FolderSettings, UserError, is_locked, open_folder
 from pocketmagpie.timing import FollowPoint, Playback
 from pocketmagpie.tools import find_tool, run_tool
 
@@ -1485,3 +1486,27 @@ def test_only_a_final_collage_cell_reads_the_original_when_the_proxy_is_too_smal
     assert seen["make"][3] is from_original
     assert seen["prepare"].final is from_original
     assert seen["prepare"].playback == Playback(1, freeze=True)
+
+
+def test_a_render_waits_for_room_and_stops_when_memory_stays_short(folder, monkeypatch):
+    def short(kind, settings):
+        raise ShortOfMemory(SHORT_OF_MEMORY)
+
+    monkeypatch.setattr("pocketmagpie.health.wait_for_room", short)
+    with pytest.raises(ShortOfMemory):
+        render.render(folder, final=False)
+    assert not list(folder.state.glob("renders/**/*.mp4"))
+
+
+def test_a_final_render_waits_for_room_before_taking_any_lock(folder, monkeypatch):
+    held = []
+
+    def short(kind, settings):
+        step = render.render_step(folder, final=True)
+        held.append(is_locked(step.lock) or is_locked(step.stamps / "edit.lock"))
+        raise ShortOfMemory(SHORT_OF_MEMORY)
+
+    monkeypatch.setattr("pocketmagpie.health.wait_for_room", short)
+    with pytest.raises(ShortOfMemory):
+        render.render(folder, final=True, confirmed="anything")
+    assert held == [False]

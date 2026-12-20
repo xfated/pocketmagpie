@@ -21,6 +21,12 @@ Show the state of each step, and the next command to run.
 
 - `--json` (bool): Print a short JSON result.
 
+### pmag health
+
+Show the memory pressure, the swap used and the heaviest programs PocketMagpie runs. Start nothing heavy when room is false. It never shows file names or arguments.
+
+- `--json` (bool): Print a short JSON result.
+
 ### pmag why
 
 Explain the status of a step: what changed, when and by whom.
