@@ -46,6 +46,21 @@ FFMPEG_FULL_BIN = "/opt/homebrew/opt/ffmpeg-full/bin"
 NTSC_DENOMINATOR = 1001
 
 
+# ffmpeg 6.1 turns only JPEGs by their EXIF orientation, so every photo is turned here.
+ORIENTATION_FILTERS = {
+    2: "hflip",
+    3: "hflip,vflip",
+    4: "vflip",
+    5: "transpose=0",
+    6: "transpose=1",
+    7: "transpose=3",
+    8: "transpose=2",
+}
+SIDEWAYS = {
+    number for number, turn in ORIENTATION_FILTERS.items() if "transpose" in turn
+}
+
+
 def still_format(path: Path) -> str | None:
     with path.open("rb") as file:
         start = file.read(12)
@@ -82,8 +97,10 @@ def still_input(path: Path) -> list[str]:
 
 
 def still_size(path: Path) -> tuple[int, int]:
-    show = ["-select_streams", "v:0", "-show_entries", "stream=width,height"]
     try:
+        if still_format(path) == "mov":
+            return _heif_size(path)
+        show = ["-select_streams", "v:0", "-show_entries", "stream=width,height"]
         text = run_tool(
             "ffprobe", *still_input(path), *show, "-of", "json", path, allow_stills=True
         )
@@ -91,6 +108,14 @@ def still_size(path: Path) -> tuple[int, int]:
         return int(stream["width"]), int(stream["height"])
     except (ToolError, KeyError, ValueError):
         raise _not_a_still(path) from None
+
+
+def _heif_size(path: Path) -> tuple[int, int]:
+    # From ffmpeg 7.1, a HEIF stream is one tile of the picture's grid, not the picture.
+    facts = json.loads(
+        run_tool("exiftool", "-j", "-n", "-ImageWidth", "-ImageHeight", path)
+    )
+    return int(facts[0]["ImageWidth"]), int(facts[0]["ImageHeight"])
 
 
 def _not_a_still(path: Path) -> ToolError:

@@ -12,6 +12,7 @@ from pydantic import AwareDatetime, Field
 from pocketmagpie.state import (
     AUDIO,
     PHOTO,
+    RAW_PHOTO,
     Folder,
     Seconds,
     State,
@@ -19,10 +20,9 @@ from pocketmagpie.state import (
     UserError,
     fingerprint,
 )
-from pocketmagpie.tools import run_tool, still_size
+from pocketmagpie.tools import SIDEWAYS, run_tool, still_size
 
 MB = 1024 * 1024
-SIDEWAYS = {5, 6, 7, 8}
 PROBE = (
     "stream=width,height,r_frame_rate,avg_frame_rate,start_time,duration,pix_fmt,"
     "color_primaries,color_transfer,color_space,sample_aspect_ratio"
@@ -165,7 +165,11 @@ def _scan(folder: Folder) -> tuple[ScanResult, list[Path]]:
 
 
 def _unread_photo(file: File) -> bool:
-    return file.kind == "photo" and file.video is None
+    return (
+        file.kind == "photo"
+        and file.video is None
+        and Path(file.path).suffix.lower() not in RAW_PHOTO
+    )
 
 
 def _file_id(path: Path) -> str:
@@ -195,7 +199,9 @@ def _read(folder: Folder, file_id: str, name: str) -> File:
     tags += ["-DateTimeOriginal", "-OffsetTimeOriginal", "-Orientation#"]
     facts = json.loads(run_tool("exiftool", "-j", *tags, path))[0]
     video = (
-        read_photo(path, facts.get("Orientation", 1))
+        None
+        if suffix in RAW_PHOTO
+        else read_photo(path, facts.get("Orientation", 1))
         if suffix in PHOTO
         else read_video(path)
     )
@@ -260,12 +266,16 @@ def read_video(path: Path) -> Video | None:
         raise UserError("its size, length or frame rate is missing or wrong") from None
 
 
-def clip_video(file: File, moving: bool = True) -> Video:
-    if moving and file.kind == "photo":
+def moving_video(file: File) -> Video:
+    if file.kind == "photo":
         raise UserError(
             f"{file.clip} is a photo, so it has no moving picture or sound. "
             "Fix: pick a video clip"
         )
+    return clip_video(file)
+
+
+def clip_video(file: File) -> Video:
     if not file.video:
         raise UserError(f"{file.clip} could not be read. Fix: pmag scan")
     return file.video

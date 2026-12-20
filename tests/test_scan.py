@@ -115,6 +115,17 @@ def test_a_photo_saved_without_facts_by_an_older_scan_is_read_again(folder):
     assert (photo.video.width, photo.clip) == (16, "c001")
 
 
+def test_a_dng_stays_a_photo_file_without_a_clip_and_is_not_unreadable(folder):
+    ffmpeg(
+        "-f", "lavfi", "-i", "color=red:s=16x8", "-frames:v", "1", folder.root / "r.tif"
+    )
+    (folder.root / "r.tif").rename(folder.root / "raw.dng")
+    assert scan(folder).unreadable == {}
+    scan(folder)
+    [raw] = library(folder).files
+    assert (raw.kind, raw.video, raw.clip) == ("photo", None, None)
+
+
 def test_file_id_depends_on_the_size_and_three_places(tmp_path, monkeypatch):
     monkeypatch.setattr(scanning, "MB", 2)
 

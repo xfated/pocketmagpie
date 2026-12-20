@@ -109,9 +109,16 @@ def _check_shots(folder: Folder, old: ProjectSettings, new: ProjectSettings) -> 
         (wanted | excluded | {*new.ratings}) - before[0] - before[1] - {*old.ratings}
     )
     if added:
-        known = {shot.id for shot in load_shots(folder).shots}
-        if unknown := sorted(added - known):
+        shots = {shot.id: shot for shot in load_shots(folder).shots}
+        if unknown := sorted(added - shots.keys()):
             raise UserError(f"There is no shot {', '.join(unknown)}. Fix: pmag shots")
+        photos = {file.id for file in clips(folder) if file.kind == "photo"}
+        for shot in sorted(wanted & added):
+            if shots[shot].file in photos:
+                raise UserError(
+                    f"{shot} is from a photo, so assemble doesn't place it. "
+                    "Fix: place it with pmag build or pmag edit swap"
+                )
     both = sorted(wanted & excluded)
     if both and (wanted, excluded) != before:
         raise UserError(

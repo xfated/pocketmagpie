@@ -183,7 +183,7 @@ def clip_parts(
     folder: Folder, clip: str, start: Seconds, end: Seconds | None
 ) -> list[Part]:
     file = clip_file(folder, clip)
-    video = clip_video(file, moving=False)
+    video = clip_video(file)
     settings = folder_settings(folder).watch
     first, last = clamp_range(start, end, video.duration, "nothing to watch", clip)
     windows = _window(file, first, last, settings)

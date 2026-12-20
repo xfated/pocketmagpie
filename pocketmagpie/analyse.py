@@ -21,7 +21,7 @@ from pocketmagpie.motion import (
 from pocketmagpie.presets import fit
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, proxy_path, ready_proxy
-from pocketmagpie.scan import File, clip_video
+from pocketmagpie.scan import File, moving_video
 from pocketmagpie.state import (
     Folder,
     MotionSettings,
@@ -302,7 +302,7 @@ def clip_motion(
     if clip not in files:
         raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(files)}")
     file = files[clip]
-    video = clip_video(file)
+    video = moving_video(file)
     features = clip_features(folder, file)
     length = min(video.duration, features.length)
     start, end = clamp_range(start, end, length, "no motion", clip)

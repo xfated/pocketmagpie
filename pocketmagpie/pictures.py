@@ -17,7 +17,7 @@ class Size(NamedTuple):
     height: int
 
 
-def _checked(path: Path) -> Size:
+def read_picture(path: Path) -> Size:
     if _is_animated_png(path):
         raise UserError(
             f"{path.name} is an animated PNG, not one still picture. "
@@ -30,10 +30,6 @@ def _checked(path: Path) -> Size:
             "high) for a picture"
         )
     return size
-
-
-def read_picture(path: Path) -> Size:
-    return _checked(path)
 
 
 def _is_animated_png(path: Path) -> bool:
@@ -57,7 +53,7 @@ def _is_animated_png(path: Path) -> bool:
 def store_as_png(source: Path, target: Path) -> None:
     refuse_links(target)
     target.parent.mkdir(parents=True, exist_ok=True)
-    _checked(source)
+    read_picture(source)
     try:
         run_tool(
             "ffmpeg",

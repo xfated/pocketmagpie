@@ -298,6 +298,15 @@ def test_a_photo_shot_and_inset_are_held_at_24_fps_whatever_in_says(folder, phot
     plan = {"clips": [shot(0, 1), shot(0.5, 2, clip=photo.clip)], "insets": [inset]}
     pmag("build", json.dumps(plan))
     assert output_fps(folder, project_settings(folder)) == 24
+    cut = load_revision(folder)
+    [held] = [clip for clip in cut.clips if clip.file == photo.id]
+    [held_inset] = cut.insets
+    assert (held.in_, held.freeze, held_inset.in_, held_inset.freeze) == (
+        0,
+        True,
+        0,
+        True,
+    )
 
 
 @pytest.mark.parametrize("more", [{"speed": 2}, {"sound": -6}])
@@ -328,3 +337,14 @@ def test_captions_leave_photos_out_of_what_they_transcribe(folder, photo):
     pmag("build", json.dumps({"clips": [shot(0, 1), shot(0, 2, clip=photo.clip)]}))
     found = captions._cut_files(folder, load_revision(folder).clips)
     assert photo.id not in found
+
+
+@pytest.mark.parametrize("setting", ["must_include", "hero_shots"])
+def test_a_photo_shot_cannot_be_asked_for_from_automatic_assembly(
+    folder, photo, setting
+):
+    [chosen] = [each.id for each in load_shots(folder).shots if each.file == photo.id]
+    result = run("set", f"{setting}={chosen}")
+    assert result.exit_code == 1, result.stdout
+    assert f"{chosen} is from a photo" in result.stderr
+    assert "pmag build" in result.stderr

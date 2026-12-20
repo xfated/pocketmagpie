@@ -18,20 +18,9 @@ from pocketmagpie.state import (
     is_locked,
     refuse_links,
 )
-from pocketmagpie.tools import run_tool, still_input
+from pocketmagpie.tools import ORIENTATION_FILTERS, run_tool, still_input
 
 THUMBNAIL_PIXELS = 480
-
-# ffmpeg 6.1 turns only JPEGs by their EXIF orientation, so every photo is turned here.
-ORIENTATION_FILTERS = {
-    2: "hflip",
-    3: "hflip,vflip",
-    4: "vflip",
-    5: "transpose=0",
-    6: "transpose=1",
-    7: "transpose=3",
-    8: "transpose=2",
-}
 
 
 class ProxiesResult(State):
@@ -173,12 +162,13 @@ def _save_picture(raw: bytes, width: int, height: int, path: Path) -> Path:
     return path
 
 
-def _photo_options(folder: Folder, file: File, turn: str = "") -> list[str]:
+def _photo_options(folder: Folder, file: File, turn: str) -> list[str]:
     assert file.video
     preset = presets(folder).photo
     width, height = fit(file.video.width, file.video.height, preset.long_edge)
     filters = (
-        f"{turn}scale={width}:{height}:flags=lanczos,format=gbrp,"
+        f"{turn}sidedata=mode=delete:type=DISPLAYMATRIX,"
+        f"scale={width}:{height}:flags=lanczos,format=gbrp,"
         "zscale=m=709:r=limited,setsar=1,format=yuv420p"
     )
     return [
@@ -196,7 +186,7 @@ def _turn(source: Path) -> str:
 def _options(folder: Folder, file: File) -> list[str]:
     assert file.video
     if file.kind == "photo":
-        return _photo_options(folder, file)
+        return _photo_options(folder, file, "")
     preset = presets(folder).proxy
     fps = proxy_fps(folder, file)
     width, height = fit(file.video.width, file.video.height, preset.long_edge)
@@ -217,7 +207,7 @@ def _make(folder: Folder, file: File) -> None:
     output.parent.mkdir(exist_ok=True)
     source = original(folder, file)
     if file.kind == "photo":
-        reading = ["-noautorotate", *still_input(source)]
+        reading = ["-noautorotate", "-display_rotation", "0", *still_input(source)]
         options = _photo_options(folder, file, _turn(source))
     else:
         reading, options = decoder(), _options(folder, file)

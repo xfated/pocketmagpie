@@ -700,16 +700,16 @@ def _steady_problem(given: Part | Laid, label: str) -> str | None:
     return None
 
 
+PHOTO_UNSET = ("sound", "clean", "low_cut", "steady")
+
+
 def _photo_problem(given: Part | Laid, label: str, file: File) -> str | None:
     if file.kind != "photo":
         return None
     used = {
         "speed": given.speed != 1,
         "reverse": given.reverse,
-        "sound": given.sound is not None,
-        "clean": given.clean is not None,
-        "low_cut": given.low_cut is not None,
-        "steady": given.steady is not None,
+        **{name: getattr(given, name) is not None for name in PHOTO_UNSET},
         "in follow": given.in_ == "follow",
     }
     name = next((name for name, on in used.items() if on), None)
@@ -1011,8 +1011,6 @@ def _clips(
         then = _then(part.then, label, output, problems)
         moved = _moves(part.moves, label, (last, cut), beats, problems)
         file = files.get(part.clip)
-        photo_problem = _photo_problem(part, label, file) if file else None
-        part = _held(part, file) if file else part
         follow = before[1] if before else 0.0
         unknown = [name for name in part.crops if name not in formats.formats]
         if not file or not file.video:
@@ -1024,9 +1022,12 @@ def _clips(
             pass
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
-        elif problem := photo_problem or _part_problem(part, label, last, cut, before):
+        elif problem := _photo_problem(part, label, file) or _part_problem(
+            _held(part, file), label, last, cut, before
+        ):
             problems.append(problem)
         else:
+            part = _held(part, file)
             start = part.in_ if isinstance(part.in_, float) else follow
             speed = timing.shifted(part.speed, -last)
             end = lengths[file.id]
@@ -1220,13 +1221,14 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             raise UserError(f"There is no shot {shot!r}. Fix: pmag shots")
         length = old.length
         file = here[new.file]
-        room = 0 if file.kind == "photo" else found.lengths[file.id] - length
-        if room < 0:
+        photo = file.kind == "photo"
+        room = found.lengths[file.id] - length
+        if room < 0 and not photo:
             raise UserError(
                 f"{shot} is from a clip that is shorter than {length:.2f} s. Fix: trim "
                 f"clip {number} first, or choose another shot"
             )
-        start = round(centre(new, length, room), 6)
+        start = 0.0 if photo else round(centre(new, length, room), 6)
         facts = {
             "shot": new.id,
             "file": new.file,
@@ -1240,8 +1242,8 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "steady": None,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
-        if file.kind == "photo":
-            facts |= dict.fromkeys(("sound", "clean", "low_cut", "subject"))
+        if photo:
+            facts |= dict.fromkeys((*PHOTO_UNSET, "subject"))
             facts["track"] = []
         clips[number - 1] = _held(old.model_copy(update=facts), file)
         return clips
