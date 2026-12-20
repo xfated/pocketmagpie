@@ -71,18 +71,21 @@ Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of
 - **Tile flash**, white landing tile by tile over the shot with a pop (a `flat` masked by a `tiles` matte, which opens over the effect's time): `{"effects": [{"effect": "flat", "from": 12.0, "to": 12.4, "settings": {"colour": "white", "mask": {"matte": "tiles", "settings": {"columns": 8, "rows": 5, "order": "random", "seed": 2, "stagger": 0.8}}}}], "sounds": [{"sound": "pop", "at": 12.0}]}`
 - **Title wipe**, words wiped on from the left in 0.4 s, then held with the same settings and a whoosh: `{"effects": [{"effect": "text", "from": 20.0, "to": 20.4, "settings": {"words": "Old town hotel", "font": "Helvetica", "size": 0.08, "colour": "white", "mask": {"matte": "wipe", "settings": {"angle": 0}}}}, {"effect": "text", "from": 20.4, "to": 23.0, "settings": {"words": "Old town hotel", "font": "Helvetica", "size": 0.08, "colour": "white"}}], "sounds": [{"sound": "whoosh", "at": 20.2, "align": "peak", "volume": -10}]}`
 - **Warm wash**, a colour that climbs from the bottom of the shot and only lights it (`screen` under a `wipe` mask that moves up): `{"effects": [{"effect": "flat", "from": 14.0, "to": 16.0, "settings": {"colour": "#ff8a3c", "opacity": 0.5, "blend": "screen", "mask": {"matte": "wipe", "settings": {"angle": 270}}}}], "sounds": [{"sound": "riser", "at": 16.0, "align": "peak", "volume": -10}]}`
+- **Iris open**, the next place opening in a circle from a point in this shot, with a swell that peaks as the circle fills the frame, then a cut to that clip where the inset leaves it (here 3.4 s). The inset is the next shot's clip over the whole frame, with a `shape` matte that grows from the point: `{"insets": [{"clip": "c021", "in": 2.0, "from": 14.6, "to": 16.0, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "matte": {"matte": "shape", "settings": {"shape": "circle", "x": 0.52, "y": 0.45}}}], "sounds": [{"sound": "whoomp", "at": 16.0, "align": "peak", "volume": -8}]}`
+- **Block reveal**, rectangles of the next shot popping in at their own places on 8th notes (take the times from `pmag song`), each with a hit, then a cut to that clip at 2.0 s. Each is a `window` inset of the next clip, so it shows that clip's own picture in its place; give each `in` the next clip's time at its `from`: `{"insets": [{"clip": "c022", "in": 1.0, "from": 45.0, "to": 46.0, "window": true, "box": {"x": 0.25, "y": 0.3, "width": 0.5, "height": 0.4}}, {"clip": "c022", "in": 1.25, "from": 45.25, "to": 46.0, "window": true, "box": {"x": 0.7, "y": 0.65, "width": 0.6, "height": 0.5}}, {"clip": "c022", "in": 1.5, "from": 45.5, "to": 46.0, "window": true, "box": {"x": 0.3, "y": 0.8, "width": 0.4, "height": 0.4}}], "sounds": [{"sound": "hit", "at": 45.0, "volume": -8}, {"sound": "hit", "at": 45.25, "volume": -8}, {"sound": "hit", "at": 45.5, "volume": -8}]}`
+- **Window tiles**, one part of the next shot turning over tile by tile inside this one, with a tick: a `window` inset with a `tiles` matte: `{"insets": [{"clip": "c022", "in": 0.0, "from": 30.0, "to": 31.0, "window": true, "box": {"x": 0.5, "y": 0.5, "width": 0.6, "height": 0.6}, "matte": {"matte": "tiles", "settings": {"columns": 4, "rows": 4, "order": "random", "seed": 5, "stagger": 0.8}}}], "sounds": [{"sound": "tick", "at": 30.0}, {"sound": "tick", "at": 30.25}, {"sound": "tick", "at": 30.5}]}`
+- **Falling sticker**, a picture from `pmag pictures` that drops in from the top and overshoots a little (the curve on `y`), then swings to rest, with a pop as it lands. Any picture works; a cut-out of a thing in the footage waits for the cut-out tool: `{"effects": [{"effect": "overlay", "from": 17.5, "to": 19.0, "settings": {"picture": "logo", "width": 0.2, "x": 0.7, "y": [{"at": 17.5, "value": 0}, {"at": 18.0, "value": 0.35, "ease": [0.3, 1.4, 0.6, 1]}], "rotation": [{"at": 18.0, "value": 0}, {"at": 18.3, "value": 12, "ease": "cubic-out"}, {"at": 18.6, "value": -8, "ease": "cubic-in-out"}, {"at": 19.0, "value": 0, "ease": "cubic-in-out"}]}}], "sounds": [{"sound": "pop", "at": 18.0, "volume": -6}]}`
+
+A `shape` matte works as an effect `mask` too, like `wipe` and `tiles`.
 
 ## Not built yet
 
 These wait for the engine. Do not promise them to the user until `pmag effects` and
 `pmag transitions` list them.
 
-- Cut-outs: text behind a subject, silhouettes, clones, object wipes, a cut-out on a colour
-  and glints.
+- Cut-outs: text behind a subject, silhouettes, clones, object wipes, a cut-out on a colour,
+  glints on an object, and stickers cut from the footage.
 - A command that lists what each shot allows: a still camera, one clear subject, two shots
   with the same framing. Until then, read `pmag motion` and stills.
 - A 3x3 grid build, which needs more than three insets at once.
 
-Built now, as insets in `build-edit`: an iris composite (an inset with a `shape` matte), and
-a block collage or clones of rectangles (`"window": true` insets, with `tiles` mattes).
-Masks and blend modes on effects work with `shape`, `tiles` and `wipe` mattes too.
