@@ -1,5 +1,6 @@
 import json
 import re
+from functools import partial
 from typing import Any, NamedTuple
 
 from pydantic import Field
@@ -70,10 +71,17 @@ class Instruction(State):
 class Placement(NamedTuple):
     effects: list[Use]
     sounds: list[Placed]
-    mix: Mix
     thens: dict[int, Then]
     moves: dict[int, list[dict[str, Any]]]
     dropped: list[Dropped]
+
+
+class Laid(State):
+    effects: int
+    sounds: int
+    mix: bool
+    transitions: int
+    moves: int
 
 
 class Applied(State):
@@ -82,7 +90,7 @@ class Applied(State):
     settings: dict[str, list[str]]
     alternative: str | None = None
     revision: int | None = None
-    laid: dict[str, Any] | None = None
+    laid: Laid | None = None
     dropped: list[Dropped] = Field(default_factory=list)
     instructions: list[Instruction]
     warnings: list[str]
@@ -93,50 +101,74 @@ def _dropped(what: str, start: Seconds, end: Seconds | None, why: str) -> Droppe
     return Dropped.model_validate({"what": what, "from": start, "to": end, "why": why})
 
 
-def lay(
-    spans: list[tuple[Seconds, Seconds]],
-    parts: edit.ReelParts,
-    new_length: Seconds,
-    fps: float,
-) -> Placement:
-    end, old_end = round(new_length * fps), round(parts.length * fps)
+def _lay_effects(
+    uses: list[Use], old_end: int, new_length: Seconds, fps: float
+) -> tuple[list[Use], list[Dropped]]:
+    end = round(new_length * fps)
     ends = f"the reel ends at {new_length:.1f} s"
+    unseen = "it started after the end of the recipe's reel, where it was never seen"
+    kept: list[Use] = []
     dropped: list[Dropped] = []
-    kept_effects: list[Use] = []
-    for number, use in enumerate(parts.effects, 1):
+    for number, use in enumerate(uses, 1):
         what = f"effect {number} {use.effect}"
-        if round(use.from_ * fps) >= end:
+        starts, stops = round(use.from_ * fps), round(use.to * fps)
+        if starts >= old_end:
+            dropped.append(_dropped(what, use.from_, use.to, unseen))
+        elif starts >= end:
             dropped.append(_dropped(what, use.from_, use.to, ends))
-        elif round(use.to * fps) == old_end:
-            kept_effects.append(use.model_copy(update={"to": new_length}))
-        elif round(use.to * fps) > end:
+        elif stops >= old_end:
+            kept.append(use.model_copy(update={"to": new_length}))
+        elif stops > end:
             dropped.append(_dropped(what, use.from_, use.to, ends))
         else:
-            kept_effects.append(use)
-    kept_sounds: list[Placed] = []
-    for number, heard in enumerate(parts.sounds, 1):
-        if round(heard.at * fps) >= end:
-            what = f"sound {number} {heard.sound}"
-            dropped.append(_dropped(what, heard.at, None, ends))
+            kept.append(use)
+    return kept, dropped
+
+
+def _lay_sounds(
+    heard: list[Placed], new_length: Seconds, fps: float
+) -> tuple[list[Placed], list[Dropped]]:
+    ends = f"the reel ends at {new_length:.1f} s"
+    kept: list[Placed] = []
+    dropped: list[Dropped] = []
+    for number, each in enumerate(heard, 1):
+        if round(each.at * fps) >= round(new_length * fps):
+            what = f"sound {number} {each.sound}"
+            dropped.append(_dropped(what, each.at, None, ends))
         else:
-            kept_sounds.append(heard)
-    frames = [(round(began * fps), round(until * fps)) for began, until in spans]
+            kept.append(each)
+    return kept, dropped
+
+
+def _lay_thens(
+    thens: dict[int, Then], frames: list[tuple[int, int]], fps: float
+) -> tuple[dict[int, Then], list[Dropped]]:
     cuts = {until: number for number, (_, until) in enumerate(frames[:-1])}
-    thens: dict[int, Then] = {}
-    for frame, then in parts.thens.items():
+    kept: dict[int, Then] = {}
+    dropped: list[Dropped] = []
+    for frame, then in thens.items():
         if frame in cuts:
-            thens[cuts[frame]] = then
+            kept[cuts[frame]] = then
         else:
             what = f"{then.transition} transition"
             why = "the new reel has no cut there"
             dropped.append(_dropped(what, round(frame / fps, 6), None, why))
+    return kept, dropped
+
+
+def _lay_moves(
+    moves_by_span: dict[tuple[int, int], list[dict[str, Any]]],
+    frames: list[tuple[int, int]],
+    fps: float,
+) -> tuple[dict[int, list[dict[str, Any]]], list[Dropped]]:
     clips_by_span = {span: number for number, span in enumerate(frames)}
-    laid_moves: dict[int, list[dict[str, Any]]] = {}
-    for span, found in parts.moves.items():
+    why = "no shot of the new reel has the same time"
+    kept: dict[int, list[dict[str, Any]]] = {}
+    dropped: list[Dropped] = []
+    for span, found in moves_by_span.items():
         if span in clips_by_span:
-            laid_moves[clips_by_span[span]] = found
+            kept[clips_by_span[span]] = found
             continue
-        why = "no shot of the new reel has the same time"
         dropped += [
             _dropped(
                 f"move {each['move']}",
@@ -146,10 +178,33 @@ def lay(
             )
             for each in found
         ]
-    return Placement(kept_effects, kept_sounds, parts.mix, thens, laid_moves, dropped)
+    return kept, dropped
 
 
-def _with_placement(plan: dict[str, Any], placed: Placement) -> dict[str, Any]:
+def lay(
+    spans: list[tuple[Seconds, Seconds]],
+    parts: edit.ReelParts,
+    new_length: Seconds,
+    fps: float,
+) -> Placement:
+    frames = edit.frames_of(spans, fps)
+    old_end = round(parts.length * fps)
+    laid_effects, lost_effects = _lay_effects(parts.effects, old_end, new_length, fps)
+    laid_sounds, lost_sounds = _lay_sounds(parts.sounds, new_length, fps)
+    laid_thens, lost_thens = _lay_thens(parts.thens, frames, fps)
+    laid_moves, lost_moves = _lay_moves(parts.moves, frames, fps)
+    return Placement(
+        laid_effects,
+        laid_sounds,
+        laid_thens,
+        laid_moves,
+        lost_effects + lost_sounds + lost_thens + lost_moves,
+    )
+
+
+def _with_placement(
+    plan: dict[str, Any], placed: Placement, mix: Mix
+) -> dict[str, Any]:
     shots = [dict(each) for each in plan["clips"]]
     for number, then in placed.thens.items():
         shots[number]["then"] = edit.printed_then(then)
@@ -159,25 +214,34 @@ def _with_placement(plan: dict[str, Any], placed: Placement) -> dict[str, Any]:
         "clips": shots,
         "effects": [edit.printed_effect(use, use.to, None) for use in placed.effects],
         "sounds": [edit.printed_sound(use, None) for use in placed.sounds],
-        "mix": edit.printed_mix(placed.mix, None),
+        "mix": mix.model_dump(exclude_defaults=True),
     }
+
+
+def _reel_span(part: BoundPart) -> str:
+    if part.reel_to is None:
+        return f"lands at {part.reel_from:g} s of the reel"
+    return f"{part.reel_from:g} to {part.reel_to:g} s of the reel"
 
 
 def _part_line(part: BoundPart) -> str:
     was = f"was {part.shot} {part.in_:g} to {part.out:g} s"
+    where = _reel_span(part)
     if part.part == "clip":
         why = f", '{part.why or 'no reason given'}'"
-        where = f"{part.reel_from:g} to {part.reel_to:g} s of the reel"
         return f"Re-pick clip {part.number} ({where}): {was}{why}."
     if part.part == "inset":
-        where = f"{part.reel_from:g} to {part.reel_to:g} s of the reel"
         return f"Re-pick inset {part.number} ({where}): {was}."
-    where = f"lands at {part.reel_from:g} s of the reel"
     return f"Re-pick collage cell {part.number} ({where}): {was}."
 
 
+def _taken_out(rule: str) -> list[str]:
+    found = re.findall(r"(?:clip|inset|collage cell) \d+ is taken out", rule)
+    return [f"{each[0].upper()}{each[1:]}." for each in found]
+
+
 def instruction_line(each: Instruction) -> str:
-    said = [_part_line(part) for part in each.original]
+    said = [_part_line(part) for part in each.original] + _taken_out(each.rule)
     return f"{each.number}. " + (" ".join(said) or f"Redo {each.command}: {each.rule}.")
 
 
@@ -206,48 +270,46 @@ def _unnamed_parts(recipe: Recipe, cut: Revision) -> list[tuple[str, BoundPart]]
 
 def instructions_of(recipe: Recipe) -> list[Instruction]:
     found = [
-        Instruction(
-            number=0,
-            step=step.number,
-            command=step.command,
-            actor=step.actor,
-            rule=step.rule or "",
-            original=step.bound,
-        )
+        {
+            "step": step.number,
+            "command": step.command,
+            "actor": step.actor,
+            "rule": step.rule or "",
+            "original": step.bound,
+        }
         for step in recipe.steps
         if step.name == "edit" and not step.carries_over
     ]
     cut = recipe.cut()
-    rules = " ".join(each.rule for each in found)
-    for name, text in bound_setting_values(cut).items():
-        if f"{name}:" not in rules:
-            found.append(
-                Instruction(
-                    number=0,
-                    step=None,
-                    command=f"set {name}",
-                    actor=None,
-                    rule=f"{name}: {text}",
-                    original=[],
-                )
-            )
+    rules = " ".join(str(each["rule"]) for each in found)
     found += [
-        Instruction(
-            number=0,
-            step=None,
-            command="inset" if part.part == "inset" else "collage",
-            actor=None,
-            rule=rule,
-            original=[part],
-        )
+        {
+            "step": None,
+            "command": f"set {name}",
+            "actor": None,
+            "rule": f"{name}: {text}",
+            "original": [],
+        }
+        for name, text in bound_setting_values(cut).items()
+        if f"{name}:" not in rules
+    ]
+    found += [
+        {
+            "step": None,
+            "command": "inset" if part.part == "inset" else "collage",
+            "actor": None,
+            "rule": rule,
+            "original": [part],
+        }
         for rule, part in _unnamed_parts(recipe, cut)
     ]
-    return [each.model_copy(update={"number": n}) for n, each in enumerate(found, 1)]
+    return [
+        Instruction.model_validate({"number": n, **each})
+        for n, each in enumerate(found, 1)
+    ]
 
 
-def _unknown_names(cut: Revision) -> tuple[list[str], list[str]]:
-    code: list[str] = []
-    heard: list[str] = []
+def _unknown_code(cut: Revision) -> list[str]:
     named = (
         [(use.effect, effects.find) for use in cut.effects]
         + [
@@ -257,17 +319,23 @@ def _unknown_names(cut: Revision) -> tuple[list[str], list[str]]:
         ]
         + [(each.then.transition, transitions.find) for each in cut.clips]
     )
+    unknown = set()
     for name, find in named:
         try:
             find(name)
         except UserError:
-            code.append(name)
+            unknown.add(name)
+    return sorted(unknown)
+
+
+def _unknown_sounds(cut: Revision) -> list[str]:
+    unknown = set()
     for use in cut.sounds:
         try:
             sounds.check(use.sound)
         except UserError:
-            heard.append(use.sound)
-    return sorted(set(code)), sorted(set(heard))
+            unknown.add(use.sound)
+    return sorted(unknown)
 
 
 def _song_input(recipe: Recipe) -> Input | None:
@@ -289,10 +357,10 @@ def check_recipe(folder: Folder, recipe: Recipe) -> Kept:
         )
         fixes.append("update pmag")
     kept = _kept_song(recipe)
-    if not kept:
+    if kept is None:
         problems.append("its song is not in the song library")
         fixes.append("ask the user to run pmag songs add <file> with that song")
-    code, heard = _unknown_names(recipe.cut())
+    code, heard = _unknown_code(recipe.cut()), _unknown_sounds(recipe.cut())
     if code:
         problems.append(f"this pmag does not know {', '.join(code)}")
         fixes.append("update pmag")
@@ -304,11 +372,11 @@ def check_recipe(folder: Folder, recipe: Recipe) -> Kept:
     except UserError as error:
         problems.append(str(error))
         fixes.append("ask the user to add the format to the presets (pmag set-folder)")
-    if problems or not kept:
-        raise UserError(
-            f"{name} can't be applied: {'; '.join(problems)}. Fix: {'; '.join(dict.fromkeys(fixes))}"
-        )
-    return kept
+    if kept is not None and not problems:
+        return kept
+    raise UserError(
+        f"{name} can't be applied: {'; '.join(problems)}. Fix: {'; '.join(dict.fromkeys(fixes))}"
+    )
 
 
 def _carried_settings(cut: Revision) -> dict[str, Any]:
@@ -329,7 +397,7 @@ def _needs_song(folder: Folder, sha256: str) -> bool:
 def _step_states(folder: Folder, needs_song: bool, dry_run: bool) -> dict[str, str]:
     found = pipeline.status(folder)
     every = found.steps | found.project
-    waiting = RAN if not dry_run else WOULD_RUN
+    waiting = WOULD_RUN if dry_run else RAN
     states = {
         name: READY if every[name].status == "ready" else waiting for name in STEPS
     }
@@ -345,41 +413,61 @@ def _refuse_without_clips(folder: Folder) -> None:
         )
 
 
-def _refused_by_build(error: UserError, name: str) -> UserError:
+def _refused_by_build(
+    error: UserError, name: str, before: Revision | None
+) -> UserError:
     problems = re.sub(r"\.? ?Fix:[^;]*", "", str(error)).rstrip(". ")
+    undo = (
+        f"pmag edit restore {before.revision} goes back to the cut before the recipe"
+        if before
+        else "there was no cut before the recipe"
+    )
     return UserError(
         f"The recipe of {name} can't be laid on this footage: {problems}. "
-        "Fix: place the parts that build refused by hand with pmag build"
+        "The song, settings and cut of this folder were already changed to the recipe's; "
+        f"{undo}. Fix: place the parts that build refused by hand with pmag build"
     )
 
 
-def _laid_counts(placed: Placement) -> dict[str, Any]:
-    return {
-        "effects": len(placed.effects),
-        "sounds": len(placed.sounds),
-        "mix": placed.mix != Mix(),
-        "transitions": len(placed.thens),
-        "moves": sum(len(each) for each in placed.moves.values()),
-    }
+def _laid_counts(placed: Placement, mix: Mix) -> Laid:
+    return Laid(
+        effects=len(placed.effects),
+        sounds=len(placed.sounds),
+        mix=mix != Mix(),
+        transitions=len(placed.thens),
+        moves=sum(len(each) for each in placed.moves.values()),
+    )
 
 
-def _lay_on_new_cut(folder: Folder, recipe: Recipe, command: str) -> Placement:
+def _lay_on_new_cut(
+    folder: Folder, recipe: Recipe, command: str, before: Revision | None
+) -> Placement:
     fps = presets(folder).defaults.fps
     spans = edit.reel_spans(load_revision(folder), fps)
     parts = edit.reel_time_parts(recipe.cut(), fps)
     placed = lay(spans, parts, spans[-1][1], fps)
-    head = last_revision(folder)
-    if not head or head.command != command:
-        text = json.dumps(_with_placement(edit.show(folder), placed))
+    if not _is_applied(folder, command):
+        text = json.dumps(_with_placement(edit.show(folder), placed, parts.mix))
         try:
-            edit.build(folder, text, False, command)
+            edit.build(folder, text, dry_run=False, command=command)
         except UserError as error:
-            raise _refused_by_build(error, recipe.video.name) from None
+            raise _refused_by_build(error, recipe.video.name, before) from None
     return placed
 
 
+def _is_applied(folder: Folder, command: str) -> bool:
+    head = last_revision(folder)
+    return head is not None and head.command == command
+
+
+def _place_song(here: Folder, needs_song: bool, kept: Kept) -> None:
+    _refuse_without_clips(here)
+    if needs_song:
+        take_kept(here, kept.name)
+
+
 def apply_recipe(folder: Folder, target: str, dry_run: bool) -> Applied:
-    recipe = find_recipe(folder, target, "ask the user to run pmag recipe apply <path>")
+    recipe = find_recipe(folder, target)
     kept = check_recipe(folder, recipe)
     cut = recipe.cut()
     song = _song_input(recipe)
@@ -399,24 +487,23 @@ def apply_recipe(folder: Folder, target: str, dry_run: bool) -> Applied:
     if dry_run:
         return result
 
-    def place_song(here: Folder) -> None:
-        _refuse_without_clips(here)
-        if needs_song:
-            take_kept(here, kept.name)
-
-    pipeline.prepare(folder, place_song)
-    assembling = f"assemble --recipe {recipe.video.name}"
-    pipeline.set_settings(folder, carried, assembling)
-    if assemble_step(folder).status(needs={}).status != READY:
-        assemble(folder, assembling)
-    placed = _lay_on_new_cut(folder, recipe, f"recipe apply {recipe.video.name}")
+    command = f"recipe apply {recipe.video.name}"
+    already = _is_applied(folder, command)
+    before = last_revision(folder)
+    pipeline.prepare(folder, partial(_place_song, needs_song=needs_song, kept=kept))
+    if not already:
+        assembling = f"assemble --recipe {recipe.video.name}"
+        pipeline.set_settings(folder, carried, assembling)
+        if assemble_step(folder).status(needs={}).status != READY:
+            assemble(folder, assembling)
+    placed = _lay_on_new_cut(folder, recipe, command, before)
     draft = render(folder, final=False)
     head = load_revision(folder)
     return result.model_copy(
         update={
             "alternative": head.alternative,
             "revision": head.revision,
-            "laid": _laid_counts(placed),
+            "laid": _laid_counts(placed, cut.mix),
             "dropped": placed.dropped,
             "warnings": result.warnings + draft.warnings,
             "files": draft.files,

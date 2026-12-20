@@ -750,7 +750,7 @@ Make the video again from its recipe, into .pocketmagpie/renders/rebuilt, and co
 
 ### pmag recipe apply
 
-Make a draft of the folder's footage from the recipe of a video: its song, settings, effects, sounds, mix, transitions and moves, laid on this footage's own cuts. What the recipe tied to the footage it was made on (the shots picked by hand) is not copied: it is listed as instructions to carry out here, with the original values. Run it in a folder with the new footage; the song must be in the song library. Never makes a final: render --final as usual. --dry-run lists the steps that would run and the instructions, and writes nothing.
+Make a draft of this folder's footage from the recipe of a video, with its song, settings, effects, sounds, mix, transitions and moves laid on the cut that assemble makes here. What the recipe tied to the footage it was made on, such as shots picked by hand, is listed as instructions with the original values. Never makes a final. --dry-run lists the steps and instructions and writes nothing.
 
 - `<video>` (str, required): A video's name or path, or a recipe.
 - `--dry-run` (bool): Show what it would do, and change nothing.

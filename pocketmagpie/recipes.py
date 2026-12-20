@@ -611,15 +611,13 @@ def _existing(folder: Folder, target: str) -> Path | None:
     return None
 
 
-def find(
-    folder: Folder,
-    target: str,
-    outside_fix: str = "use the name of a video in the folder",
-) -> Recipe | Known:
+def find(folder: Folder, target: str) -> Recipe | Known:
     path = _existing(folder, target)
     if path and _outside(folder, path):
         refuse_claude(
-            f"Only the user looks at a file outside the folder. Fix: {outside_fix}."
+            "Only the user looks at a file outside the folder. "
+            "Fix: use the name of a video in the folder, or ask the user to run "
+            "the command with the path"
         )
     if path and path.suffix == ".json":
         return Recipe.load(path)
@@ -639,12 +637,8 @@ def find(
     )
 
 
-def find_recipe(
-    folder: Folder,
-    target: str,
-    outside_fix: str = "use the name of a video in the folder",
-) -> Recipe:
-    found = find(folder, target, outside_fix)
+def find_recipe(folder: Folder, target: str) -> Recipe:
+    found = find(folder, target)
     if isinstance(found, Known):
         raise UserError(
             f"{found.name} has no recipe: it was made before recipes were kept. "

@@ -288,18 +288,18 @@ def show(folder: Folder) -> dict[str, Any]:
     start = cut.settings.song.start
     fps = presets(folder).defaults.fps
     beats = Beats.of(load_song(folder), start, fps, cut.settings.song.steps_per_beat)
-    parts, total = [], 0.0
-    for clip in cut.clips:
+    spans = reel_spans(cut, fps)
+    total = spans[-1][1] if spans else 0.0
+    parts = []
+    for clip, (began, until) in zip(cut.clips, spans, strict=True):
         if clip.file not in names:
             raise UserError(f"The file of clip {clip.slot} is gone. Fix: pmag assemble")
-        began = round(round(total * fps) / fps, 6)
-        total += clip.length
         parts.append(
             Part.model_validate(
                 {
                     "clip": names[clip.file],
                     "in": clip.in_,
-                    "until": round(total, 6),
+                    "until": until,
                     "speed": timing.shifted(clip.speed, began),
                     "freeze": clip.freeze,
                     "reverse": clip.reverse,
@@ -320,14 +320,14 @@ def show(folder: Folder) -> dict[str, Any]:
         for part, clip in zip(parts, cut.clips, strict=True)
     ]
     added = [
-        printed_effect(use, min(use.to, round(total, 6)), beats)
+        printed_effect(use, min(use.to, total), beats)
         for use in cut.effects
         if _starts_before_the_end(use.from_, total, fps)
     ]
     laid = [
         _printed_inset(inset, names, total, fps, beats)
         for inset in cut.insets
-        if round(inset.from_ * fps) < round(total * fps)
+        if _starts_before_the_end(inset.from_, total, fps)
     ]
     heard = [printed_sound(use, beats) for use in cut.sounds]
     gathered = [_printed_collage(each, names, beats) for each in cut.collages]
@@ -338,7 +338,7 @@ def show(folder: Folder) -> dict[str, Any]:
         insets=laid or None,
         collages=gathered or None,
         sounds=heard or None,
-        mix=printed_mix(cut.mix, beats) or None,
+        mix=cut.mix.model_dump(exclude_defaults=True, context=beats) or None,
     )
     return plan.model_dump(exclude_none=True)
 
@@ -361,10 +361,6 @@ def printed_sound(use: Placed, beats: Beats | None) -> dict[str, Any]:
     return Heard.from_placed(use).model_dump(exclude_defaults=True, context=beats)
 
 
-def printed_mix(mix: Mix, beats: Beats | None) -> dict[str, Any]:
-    return mix.model_dump(exclude_defaults=True, context=beats)
-
-
 class ReelParts(NamedTuple):
     length: Seconds
     effects: list[effects.Use]
@@ -383,9 +379,13 @@ def reel_spans(cut: Revision, fps: float) -> list[tuple[float, float]]:
     return spans
 
 
+def frames_of(spans: list[tuple[float, float]], fps: float) -> list[tuple[int, int]]:
+    return [(round(began * fps), round(until * fps)) for began, until in spans]
+
+
 def reel_time_parts(cut: Revision, fps: float) -> ReelParts:
     spans = reel_spans(cut, fps)
-    frames = [(round(began * fps), round(until * fps)) for began, until in spans]
+    frames = frames_of(spans, fps)
     plain = transitions.Then()
     return ReelParts(
         length=spans[-1][1] if spans else 0.0,

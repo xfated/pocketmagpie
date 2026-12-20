@@ -1,4 +1,5 @@
 import hashlib
+import json
 import shutil
 
 import pytest
@@ -10,7 +11,7 @@ from pocketmagpie import edit, recipe_apply
 from pocketmagpie.assemble import load_revision, revision_path
 from pocketmagpie.cli import app
 from pocketmagpie.effects import Use
-from pocketmagpie.recipes import Recipe, recipes_folder
+from pocketmagpie.recipes import BoundPart, Recipe, recipes_folder
 from pocketmagpie.scan import scan_step
 from pocketmagpie.songs import keep
 from pocketmagpie.sound import Placed
@@ -93,21 +94,14 @@ def apply(source, *options):
     return pmag("recipe", "apply", recipe_path(source), *options)
 
 
-def fingerprints(folder):
-    return sorted(
-        (str(path), path.stat().st_mtime_ns)
-        for path in folder.root.rglob("*")
-        if path.is_file() and path.name != "activity.jsonl"
-    )
-
-
-def originals_of(folder):
+def fingerprints(paths):
     return {
-        path.name: (
+        str(path): (
             hashlib.sha256(path.read_bytes()).hexdigest(),
             path.stat().st_mtime_ns,
         )
-        for path in folder.root.glob("*.m*")
+        for path in paths
+        if path.is_file() and path.name != "activity.jsonl"
     }
 
 
@@ -115,7 +109,6 @@ def test_applying_a_recipe_to_new_footage_lays_what_carries_over_and_leaves_the_
     source, target
 ):
     carried = Recipe.load(recipe_path(source)).cut()
-    originals = originals_of(target)
     result = apply(source)
     head = load_revision(target)
     assert head.command == f"recipe apply {source[1].name}"
@@ -144,9 +137,19 @@ def test_applying_a_recipe_to_new_footage_lays_what_carries_over_and_leaves_the_
     assert result["warnings"] == []
     assert list((target.state / "renders").glob("*.mp4"))
     assert not (target.root / "Exports").exists()
-    assert originals_of(target) == originals
+
+
+def test_applying_a_recipe_leaves_the_originals_untouched(source, target):
+    originals = fingerprints(target.root.glob("*.m*"))
     apply(source)
-    assert load_revision(target).revision == head.revision
+    assert fingerprints(target.root.glob("*.m*")) == originals
+
+
+def test_applying_a_recipe_twice_makes_one_revision(source, target):
+    apply(source)
+    revision = load_revision(target).revision
+    apply(source)
+    assert load_revision(target).revision == revision
 
 
 def effect(start, end):
@@ -191,15 +194,34 @@ def test_laying_on_a_shorter_reel_drops_what_starts_past_the_end_and_keeps_the_e
     ]
 
 
+def test_an_effect_that_ran_to_the_old_end_runs_to_the_new_end_even_when_it_ran_past_it():
+    spans = [(0.0, 1.0), (1.0, 2.0)]
+    placed = recipe_apply.lay(
+        spans,
+        parts(effects=[effect(1.0, 3.5), effect(3.2, 3.8), effect(0.0, 2.5)]),
+        2.0,
+        FPS,
+    )
+    assert [(use.from_, use.to) for use in placed.effects] == [(1.0, 2.0)]
+    assert [(each.what, each.why) for each in placed.dropped] == [
+        (
+            "effect 2 fade",
+            "it started after the end of the recipe's reel, where it was never seen",
+        ),
+        ("effect 3 fade", "the reel ends at 2.0 s"),
+    ]
+
+
 def test_a_transition_and_moves_stay_only_where_the_new_cut_and_clip_match():
     spans = [(0.0, 1.0), (1.0, 2.5), (2.5, 3.0)]
+    first_cut, second_cut, mid_clip = 30, 75, 60
     dip = Then(transition="dip", length=0.2)
     move = {"move": "shake", "settings": {}}
     placed = recipe_apply.lay(
         spans,
         parts(
-            thens={30: dip, 60: dip},
-            moves={(30, 75): [move], (0, 30): [move]},
+            thens={first_cut: dip, mid_clip: dip},
+            moves={(first_cut, second_cut): [move], (0, first_cut): [move]},
         ),
         3.0,
         FPS,
@@ -244,8 +266,45 @@ def test_a_song_that_is_not_in_the_library_is_refused_before_anything_runs(
 
 
 def test_a_dry_run_lists_steps_and_instructions_and_writes_nothing(source, target):
-    before = fingerprints(target)
+    before = fingerprints(target.root.rglob("*"))
     result = apply(source, "--dry-run")
     assert result["steps"]["proxies"] == "would run"
     assert result["revision"] is None
-    assert fingerprints(target) == before
+    assert fingerprints(target.root.rglob("*")) == before
+
+
+def test_a_clip_taken_out_is_still_told_when_other_clips_were_changed():
+    changed = recipe_apply.Instruction(
+        number=1,
+        step=2,
+        command="edit remove",
+        actor=None,
+        rule="clip 2: s2 from 0.5 to 1 s, no reason given; clip 3 is taken out",
+        original=[
+            BoundPart.model_validate(
+                {
+                    "part": "clip",
+                    "number": 2,
+                    "shot": "s2",
+                    "in": 0.5,
+                    "out": 1.0,
+                    "reel_from": 0.5,
+                    "reel_to": 1.0,
+                }
+            )
+        ],
+    )
+    assert "Clip 3 is taken out." in recipe_apply.instruction_line(changed)
+
+
+def test_a_recipe_whose_length_is_not_on_a_frame_is_applied_once(source, target):
+    path = recipe_path(source)
+    recipe = json.loads(path.read_text())
+    recipe["revision"]["settings"]["length"] = 2.05
+    path.write_text(json.dumps(recipe))
+    apply(source)
+    revision = load_revision(target).revision
+    again = apply(source)
+    assert load_revision(target).revision == revision
+    assert again["revision"] == revision
+    assert set(again["steps"].values()) <= {"ready"}
