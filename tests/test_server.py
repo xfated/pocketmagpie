@@ -381,6 +381,9 @@ def test_status_says_claude_is_working_with_its_last_command_of_this_chat(
         with recorded("status"):
             pass
         last = status(address)["claude"]["last"]
+        unknown_start = chat.RunningChat(pid=0, pane=None)
+        monkeypatch.setattr(chat, "running_chat", lambda: unknown_start)
+        assert status(address)["claude"] == {"last": None}
     assert last["command"] == "notes"
     assert datetime.fromisoformat(last["at"]) == activities(trip)[-2].at
 
@@ -672,6 +675,7 @@ def test_home_says_claude_is_working_and_where_the_next_step_is_in_chrome(
         expect(page.locator("#claude")).to_contain_text("Last: pmag notes at ")
         expect(page.locator("#next")).to_contain_text("Next, in the chat: pmag scan")
     expect(page.locator("#claude")).to_be_empty()
+    expect(page.locator("#next")).to_contain_text("Next, in a terminal: pmag scan")
     assert errors == []
 
 

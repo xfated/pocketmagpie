@@ -616,6 +616,13 @@ def test_the_json_says_what_is_running(kit, tmp_path):
         os.close(fd)
 
 
+def test_the_json_of_chat_and_shell_says_when_the_running_chat_started(kit):
+    with chat.chat_lock():
+        for command in (["chat", "--json"], ["shell", "--ai", "--json"]):
+            result = CliRunner().invoke(app, command)
+            assert json.loads(result.stdout)["running"]["started"]
+
+
 KEY = "secret-key-for-the-test"
 
 

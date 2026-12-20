@@ -224,11 +224,11 @@ def _claude_working(folder: Folder) -> dict[str, Any] | None:
     if not running:
         return None
     since = running.started
-    last = next(
+    last = since and next(
         (
             each
             for each in reversed(activities(folder))
-            if each.actor == "claude" and (since is None or each.at >= since)
+            if each.actor == "claude" and each.at >= since
         ),
         None,
     )
