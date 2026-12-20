@@ -51,8 +51,9 @@ def shot(
 
 def shots_of(pictures: list[np.ndarray]) -> list[ReferenceShot]:
     stacked = np.stack(pictures)
-    made = find_transitions(measure(stacked), FPS, ReferenceSettings())
-    return shots_between(made, len(pictures) / FPS, stacked, FPS)
+    measures = measure(stacked)
+    made = find_transitions(measures, FPS, ReferenceSettings())
+    return shots_between(made, len(pictures) / FPS, stacked, FPS, measures.box)
 
 
 def found(pictures: list[np.ndarray]) -> list[tuple[str, float, float]]:
@@ -251,7 +252,9 @@ def test_cuts_around_a_short_soft_shot_stay_cuts():
 
 
 def cut_out_of(pictures: list[np.ndarray]):
-    return shots_between([], len(pictures) / FPS, np.stack(pictures), FPS)[0].cut_out
+    stacked = np.stack(pictures)
+    box = measure(stacked).box
+    return shots_between([], len(pictures) / FPS, stacked, FPS, box)[0].cut_out
 
 
 def test_a_flat_colour_behind_an_irregular_subject_is_a_cut_out():
@@ -372,8 +375,7 @@ def test_sounds_off_the_beat_that_line_up_with_a_change_get_a_role(song):
         a_shot(4, 5.22, 7.05, "cut"),
         a_shot(5, 7.05, 8, None),
     ]
-    beats = [round(n * 0.5, 3) for n in range(1, 16)]
-    heard = heard_sounds(find_onsets(song), shots, beats, ON_BEAT)
+    heard = heard_sounds(find_onsets(song), shots, BEATS, ON_BEAT)
     assert [(h.role, h.shot, h.change) for h in heard] == [
         ("tick", 3, "cut"),
         ("hit", 4, "cut"),
@@ -405,6 +407,37 @@ def test_a_click_over_a_music_bed_starts_where_it_is_heard():
     assert click.at == pytest.approx(1.5, abs=0.01)
 
 
+def test_a_burst_has_the_same_strength_wherever_it_falls_between_hops():
+    burst = band_noise(0.03, 5000, 9000, 7) * 0.3
+    strengths = []
+    for offset in range(0, 512, 64):
+        samples = quiet()
+        place(samples, 2 + offset / RATE, burst)
+        [each] = [x for x in find_onsets(samples) if abs(x.at - 2) < 0.05]
+        strengths.append(each.strength)
+    assert max(strengths) - min(strengths) < 2
+
+
+def test_a_click_over_a_loud_bass_bed_starts_where_it_is_heard():
+    times = np.arange(4 * RATE) / RATE
+    samples = (0.4 * np.sin(2 * np.pi * 55 * times)).astype(np.float32)
+    place(samples, 1.5, band_noise(0.03, 5000, 9000, 6) * 0.2)
+    [click] = [each for each in find_onsets(samples) if abs(each.at - 1.5) < 0.1]
+    assert click.at == pytest.approx(1.5, abs=0.015)
+
+
+def test_hats_in_the_loud_part_of_a_building_song_give_no_sound_at_cuts():
+    samples = np.concatenate([quiet(), quiet(), quiet()])
+    for beat in np.arange(0.5, 24, 0.5):
+        gain = 0.1 if beat < 12 else 0.8
+        place(samples, beat, thump(0.15, 55) * gain)
+        hat = band_noise(0.03, 5000, 9000, int(beat * 10)) * gain * 0.2
+        place(samples, beat + 0.25, hat)
+    shots = shots_cut_at([16.76, 18.26, 20.76], length=24)
+    beats = [round(n * 0.5, 3) for n in range(1, 48)]
+    assert heard_sounds(find_onsets(samples), shots, beats, ON_BEAT) == []
+
+
 def test_an_empty_beat_list_counts_as_no_beats(song):
     shots = [a_shot(1, 0, 3.35, "cut"), a_shot(2, 3.35, 8, None)]
     with_none = heard_sounds(find_onsets(song), shots, None, ON_BEAT)
@@ -424,29 +457,17 @@ def test_busy_off_beat_hats_give_no_sound_at_cuts():
     for beat in np.arange(0.5, 8, 0.5):
         place(samples, beat, thump(0.15, 55) * 0.5)
         place(samples, beat + 0.25, band_noise(0.03, 5000, 9000, int(beat * 10)) * 0.1)
-    cuts = [1.26, 2.76, 4.26, 5.76]
-    edges = [0, *cuts, 8]
-    shots = [
-        a_shot(number, start, end, "cut" if number <= len(cuts) else None)
-        for number, (start, end) in enumerate(pairwise(edges), 1)
-    ]
-    beats = [round(n * 0.5, 3) for n in range(1, 16)]
+    shots = shots_cut_at([1.26, 2.76, 4.26, 5.76])
     assert len(find_onsets(samples)) > 15
-    assert heard_sounds(find_onsets(samples), shots, beats, ON_BEAT) == []
+    assert heard_sounds(find_onsets(samples), shots, BEATS, ON_BEAT) == []
 
 
 def test_a_steady_kick_under_quiet_noise_gives_no_sound_off_the_beat():
     samples = quiet()
     for beat in np.arange(0.5, 8, 0.5):
         place(samples, beat, thump(0.15, 55) * 0.8)
-    cuts = [1.23, 2.37, 3.61, 4.82, 6.13, 7.29]
-    edges = [0, *cuts, 8]
-    shots = [
-        a_shot(number, start, end, "cut" if number <= len(cuts) else None)
-        for number, (start, end) in enumerate(pairwise(edges), 1)
-    ]
-    beats = [round(n * 0.5, 3) for n in range(1, 16)]
-    assert heard_sounds(find_onsets(samples), shots, beats, ON_BEAT) == []
+    shots = shots_cut_at([1.23, 2.37, 3.61, 4.82, 6.13, 7.29])
+    assert heard_sounds(find_onsets(samples), shots, BEATS, ON_BEAT) == []
 
 
 def a_shot(number: int, start: float, end: float, then: str | None) -> ReferenceShot:
@@ -459,6 +480,17 @@ def a_shot(number: int, start: float, end: float, then: str | None) -> Reference
         look=PLAIN,
         then=into or None,
     )
+
+
+def shots_cut_at(cuts: list[float], length: float = 8) -> list[ReferenceShot]:
+    edges = [0, *cuts, length]
+    return [
+        a_shot(number, start, end, "cut" if number <= len(cuts) else None)
+        for number, (start, end) in enumerate(pairwise(edges), 1)
+    ]
+
+
+BEATS = [round(n * 0.5, 3) for n in range(1, 16)]
 
 
 SHOTS = [

@@ -8,7 +8,7 @@ from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
 from statistics import median
-from typing import Any, Literal, NamedTuple, get_args
+from typing import Any, Literal, NamedTuple
 
 import cv2
 import numpy as np
@@ -42,7 +42,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import run_tool
 
-READING_VERSION = 3
+READING_VERSION = 4
 NAME_RULE = r"[a-z0-9_]{1,40}"
 LONGEST_SECONDS = 10 * 60
 TIMEOUT_BASE_SECONDS = 60
@@ -62,8 +62,8 @@ MIX_MISFIT = 0.35
 MIX_RISE = 0.9
 MIX_EDGE = 0.1
 SAME_PICTURE = 0.002
-# Chosen on synthetic test reels (tiles, wipes, blurred cuts, flat frames with a
-# subject, built sounds); not yet measured on real reels (XFA-153).
+# Chosen against the synthetic reels in tests/test_reference.py (tiles, wipes, blurred
+# cuts, flat frames with a subject, built sounds). Not measured on real reels yet.
 TILE_PIXEL_SPAN = 0.15
 TILE_MIN_SHARE = 0.3
 TILE_STAGES = 3
@@ -104,19 +104,20 @@ ONSET_SMOOTH = 3
 ONSET_START_SHARE = 0.2
 ONSET_BED_SAMPLES = round(0.05 * RATE)
 ONSET_ENVELOPE_SAMPLES = round(0.003 * RATE)
-LOW_BAND_TOP = 250
-MID_BAND_TOP = 4000
+BAND_EDGES = [(0, 250), (250, 4000), (4000, math.inf)]
 SOUND_LEAD_SECONDS = 0.3
 SOUND_NEAR_SECONDS = 0.1
-SOUND_LAG_SECONDS = 0.1
 SOUND_STANDOUT_DB = 6
+SOUND_STANDOUT_REACH = 6.0
+SOUND_STANDOUT_LEAST = 3
+ONSET_PEAK_HOPS = 4
 WHOOSH_RISE = 0.12
 
 Kind = Literal["cut", "mix", "dip", "flash", "tiles", "wipe", "zoom", "whip"]
 Band = Literal["low", "mid", "high"]
 Role = Literal["whoosh", "hit", "click", "tick"]
-BANDS = get_args(Band)
 ROLE_OF_BAND: dict[Band, Role] = {"low": "hit", "mid": "click", "high": "tick"}
+Picture = NDArray[np.uint8]
 Pictures = NDArray[np.uint8]
 Box = tuple[slice, slice]
 
@@ -345,8 +346,9 @@ def read_reference(folder: Folder, name: str) -> Reading:
     pictures = small_pictures(path, video)
     fps = video.fps
     length = len(pictures) / fps
-    found = find_transitions(measure(pictures), fps, settings)
-    shots = shots_between(found, length, pictures, fps)
+    measures = measure(pictures)
+    found = find_transitions(measures, fps, settings)
+    shots = shots_between(found, length, pictures, fps, measures.box)
     storyboard, stills = reference_sheet(
         folder,
         name,
@@ -613,18 +615,17 @@ def _around_change(
     histograms: list[NDArray[np.float32]], window: range
 ) -> tuple[int, int]:
     first, last = window.start, window.stop - 1
-    total = distance(histograms[first], histograms[last])
-    near_first = [
-        distance(histograms[each], histograms[first]) <= TILE_SETTLED * total
-        for each in window
-    ]
-    near_last = [
-        distance(histograms[each], histograms[last]) <= TILE_SETTLED * total
-        for each in window
-    ]
-    settled_first = _leading(np.array(near_first))
-    settled_last = _leading(np.array(near_last[::-1]))
+    reach = TILE_SETTLED * distance(histograms[first], histograms[last])
+    settled_first = _settled(histograms, window, first, reach)
+    settled_last = _settled(histograms, window[::-1], last, reach)
     return first + max(settled_first - 1, 0), last - max(settled_last - 1, 0)
+
+
+def _settled(
+    histograms: list[NDArray[np.float32]], frames: range, anchor: int, reach: float
+) -> int:
+    near = [distance(histograms[each], histograms[anchor]) <= reach for each in frames]
+    return _leading(np.array(near))
 
 
 def _lasts(
@@ -656,8 +657,6 @@ def tile_change(
         return None
     off_ends = np.minimum(to_first, to_last) / span[changing]
     partly = np.flatnonzero((switched > TILE_EDGE) & (switched < 1 - TILE_EDGE))
-    if not len(partly):
-        return None
     worst = float(off_ends.mean(axis=1)[partly].max())
     if worst > TILE_BETWEEN:
         return None
@@ -757,12 +756,11 @@ def blend_fit(
 
 
 def shots_between(
-    found: list[Transition], length: Seconds, pictures: Pictures, fps: float
+    found: list[Transition], length: Seconds, pictures: Pictures, fps: float, box: Box
 ) -> list[ReferenceShot]:
     starts = [0.0, *(each.end for each in found)]
     ends = [*(each.start for each in found), length]
     thens: list[Transition | None] = [*found, None]
-    box = active_box(pictures)
     shots = []
     for number, (start, end, then) in enumerate(
         zip(starts, ends, thens, strict=True), 1
@@ -854,8 +852,7 @@ def band_decibels(samples: NDArray[np.float32]) -> NDArray[np.float64]:
         ::ONSET_HOP
     ]
     pitch = np.fft.rfftfreq(ONSET_WINDOW, 1 / RATE)
-    edges = [(0, LOW_BAND_TOP), (LOW_BAND_TOP, MID_BAND_TOP), (MID_BAND_TOP, math.inf)]
-    in_band = [(pitch >= low) & (pitch < high) for low, high in edges]
+    in_band = [(pitch >= low) & (pitch < high) for low, high in BAND_EDGES]
     chunks = [
         _band_power(windows[first : first + ONSET_CHUNK_FRAMES], in_band)
         for first in range(0, len(windows), ONSET_CHUNK_FRAMES)
@@ -878,6 +875,7 @@ def find_onsets(samples: NDArray[np.float32]) -> list[Onset]:
     )
     levels = np.maximum(decibels, floor)
     gap = round(ONSET_GAP * RATE / ONSET_HOP)
+    bands = list(ROLE_OF_BAND)
     candidates = [
         (_added_power(band_levels, hop), hop, band)
         for band, band_levels in enumerate(levels)
@@ -889,8 +887,8 @@ def find_onsets(samples: NDArray[np.float32]) -> list[Onset]:
             kept.append((added, hop, band))
     return [
         Onset(
-            at=round(_sound_start(samples, hop) / RATE, 3),
-            band=BANDS[band],
+            at=round(_sound_start(samples, hop, band) / RATE, 3),
+            band=bands[band],
             rise=round(_rise(levels[band], hop) * ONSET_HOP / RATE, 3),
             strength=round(10 * math.log10(max(added, 1e-12)), 1),
         )
@@ -899,17 +897,29 @@ def find_onsets(samples: NDArray[np.float32]) -> list[Onset]:
 
 
 def _added_power(levels: NDArray[np.float64], hop: int) -> float:
-    return float(10 ** (levels[hop] / 10) - 10 ** (levels[max(0, hop - 1)] / 10))
+    peak = levels[hop : hop + ONSET_PEAK_HOPS].max()
+    return float(10 ** (peak / 10) - 10 ** (levels[max(0, hop - 1)] / 10))
 
 
-def _sound_start(samples: NDArray[np.float32], hop: int) -> int:
+def _sound_start(samples: NDArray[np.float32], hop: int, band: int) -> int:
     first = max(0, (hop - 1) * ONSET_HOP + ONSET_WINDOW // 2)
-    near = _envelope(samples[first : hop * ONSET_HOP + ONSET_WINDOW])
+    bed_first = max(0, first - ONSET_BED_SAMPLES)
+    heard = _envelope(
+        _in_band(samples[bed_first : hop * ONSET_HOP + ONSET_WINDOW], band)
+    )
+    before, near = heard[: first - bed_first], heard[first - bed_first :]
     if not len(near):
         return first
-    before = _envelope(samples[max(0, first - ONSET_BED_SAMPLES) : first])
-    bed = float(np.median(before)) if len(before) else 0.0
+    bed = float(before.max()) if len(before) else 0.0
     return first + int(np.argmax(near >= bed + ONSET_START_SHARE * (near.max() - bed)))
+
+
+def _in_band(samples: NDArray[np.float32], band: int) -> NDArray[np.float32]:
+    low, high = BAND_EDGES[band]
+    spectrum = np.fft.rfft(samples)
+    pitch = np.fft.rfftfreq(len(samples), 1 / RATE)
+    spectrum[(pitch < low) | (pitch >= high)] = 0
+    return np.fft.irfft(spectrum, len(samples)).astype(np.float32)
 
 
 def _envelope(samples: NDArray[np.float32]) -> NDArray[np.float64]:
@@ -919,10 +929,14 @@ def _envelope(samples: NDArray[np.float32]) -> NDArray[np.float64]:
 
 def _flux_peaks(levels: NDArray[np.float64], gap: int) -> list[int]:
     flux = np.maximum(np.diff(levels, prepend=levels[0]), 0)
+    jumps = np.flatnonzero(flux > ONSET_JUMP_DB)
+    added = {int(hop): _added_power(levels, int(hop)) for hop in jumps}
     return [
-        int(hop)
-        for hop in np.flatnonzero(flux > ONSET_JUMP_DB)
-        if flux[hop] >= flux[max(0, hop - gap) : hop + gap + 1].max()
+        hop
+        for hop, power in added.items()
+        if all(
+            power >= other for near, other in added.items() if abs(near - hop) <= gap
+        )
     ]
 
 
@@ -943,20 +957,17 @@ def heard_sounds(
     on_beat: Seconds,
 ) -> list[HeardSound]:
     changes = [(each.then, each.shot + 1) for each in shots if each.then]
-    off_beat = [
-        each for each in onsets if not beats or abs(_beat_gap(each.at, beats)) > on_beat
-    ]
-    lined_up = [(each, _nearest_change(each, changes)) for each in off_beat]
-    typical = _standout_levels(
-        [each for each in onsets if _nearest_change(each, changes) is None]
-    )
+    nearest = [_nearest_change(each, changes) for each in onsets]
+    music = [each for each, change in zip(onsets, nearest, strict=True) if not change]
     heard = []
-    for onset, nearest in lined_up:
-        if nearest is None or onset.strength < typical.get(onset.band, -math.inf):
-            continue
-        change, shot = nearest
-        role: Role = "whoosh" if onset.rise >= WHOOSH_RISE else ROLE_OF_BAND[onset.band]
+    for onset, lined_up in zip(onsets, nearest, strict=True):
         gap = _beat_gap(onset.at, beats) if beats else None
+        if lined_up is None or (gap is not None and abs(gap) <= on_beat):
+            continue
+        if onset.strength < _standout_level(onset, music):
+            continue
+        change, shot = lined_up
+        role: Role = "whoosh" if onset.rise >= WHOOSH_RISE else ROLE_OF_BAND[onset.band]
         heard.append(
             HeardSound(
                 at=onset.at,
@@ -969,12 +980,15 @@ def heard_sounds(
     return heard
 
 
-def _standout_levels(music: list[Onset]) -> dict[Band, float]:
-    return {
-        band: median(each.strength for each in music if each.band == band)
-        + SOUND_STANDOUT_DB
-        for band in {each.band for each in music}
-    }
+def _standout_level(onset: Onset, music: list[Onset]) -> float:
+    same_band = [each for each in music if each.band == onset.band]
+    nearby = [
+        each for each in same_band if abs(each.at - onset.at) <= SOUND_STANDOUT_REACH
+    ]
+    usual = nearby if len(nearby) >= SOUND_STANDOUT_LEAST else same_band
+    if not usual:
+        return -math.inf
+    return median(each.strength for each in usual) + SOUND_STANDOUT_DB
 
 
 def _nearest_change(
@@ -984,7 +998,7 @@ def _nearest_change(
     reached = [
         each
         for each in changes
-        if each[0].start - lead <= onset.at <= each[0].end + SOUND_LAG_SECONDS
+        if each[0].start - lead <= onset.at <= each[0].end + SOUND_NEAR_SECONDS
     ]
     return min(reached, key=lambda each: _gap(onset.at, each[0]), default=None)
 
@@ -1136,7 +1150,7 @@ def _without_places(line: Segment) -> Segment:
     )
 
 
-def recognise_text(picture: Pictures) -> list[str]:
+def recognise_text(picture: Picture) -> list[str]:
     # Imported here because they take long to load.
     import objc
     import Vision
@@ -1269,7 +1283,7 @@ def blur_kind(blurred: NDArray[np.float64], calm: NDArray[np.float64]) -> Kind |
     return "zoom" if zoom < whip else "whip"
 
 
-def flat_with_cut_out(picture: Pictures) -> tuple[str, float] | None:
+def flat_with_cut_out(picture: Picture) -> tuple[str, float] | None:
     rgb = picture / 255
     step = 256 // FLAT_LEVELS
     levels = (picture // step).astype(int)
