@@ -29,6 +29,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, Tone
 from pocketmagpie.comments import comments, finish_comment
 from pocketmagpie.machines import Approval
+from pocketmagpie.notes import set_note
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.pitches import pitches
 from pocketmagpie.project import (
@@ -43,13 +44,17 @@ from pocketmagpie.scan import File, Library, Video, library, scan
 from pocketmagpie.song import Bar, Song, analyse_song, song_step
 from pocketmagpie.songs import take
 from pocketmagpie.state import (
+    Brief,
     FolderSettings,
+    Moment,
+    Moments,
     active_folder,
     activities,
     open_folder,
     recorded,
 )
 from pocketmagpie.tools import ToolError
+from pocketmagpie.watch import ClipNotes, ClipResult
 
 SYNTHETIC = Path(__file__).parent / "synthetic"
 FACTS = dict.fromkeys(["primaries", "transfer", "matrix"]) | {"bit_depth": 8}
@@ -1025,3 +1030,86 @@ def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
     path.write_text("{")
     expect(page.locator("#pitches")).to_contain_text("pitches.json")
     assert errors == []
+
+
+def project(address):
+    return json.loads(ask(address, "/api/project")[2])
+
+
+@pytest.fixture
+def kept(trip):
+    set_note(trip, "c001", "Sunrise at the pier")
+    seen = ClipNotes(
+        action_arc="Waves roll in",
+        camera="static",
+        mood="calm",
+        best_in=0.2,
+        best_out=0.8,
+    )
+    result = ClipResult(clip="c001", start=0, end=1, watched=True, notes=seen)
+    result.save(trip.state / "cache/watch/f_1-0.000-1.000-local.json")
+    at = datetime.now().astimezone()
+    moment = Moment(
+        id="m1",
+        file="f_1",
+        start=0.1,
+        end=0.5,
+        tags=["wave"],
+        text="Big",
+        actor="x",
+        at=at,
+    )
+    Moments(moments=[moment]).save(trip.state / "moments.json")
+    place = trip.state / "project"
+    (place / "sheets").mkdir(parents=True)
+    for name in ("top.jpg", "c001-scenes.jpg", "reference-ref.jpg"):
+        (place / "sheets" / name).write_bytes(b"\xff\xd8jpg")
+    (place / "audio").mkdir()
+    (place / "audio/song.flac").write_bytes(b"flac")
+    (trip.state / "references").mkdir()
+    shutil.copy(SYNTHETIC / "landscape.mp4", trip.state / "references/ref.mp4")
+    Brief(mood="calm", at=at, actor="claude").save(trip.state / "brief.json")
+    return trip
+
+
+def test_the_project_lists_what_the_engine_made(address, kept):
+    found = project(address)
+    assert found["brief"]["mood"] == "calm"
+    assert found["song"]["kept"] is None
+    assert found["song"]["tempo"] is None
+    first, second = found["clips"]
+    assert (first["id"], first["clip"], first["proxy"]) == ("f_1", "c001", False)
+    assert first["note"]["text"] == "Sunrise at the pier"
+    [watched] = first["watched"]
+    assert (watched["start"], watched["notes"]["mood"]) == (0, "calm")
+    assert first["moments"][0]["tags"] == ["wave"]
+    assert first["scenes"] == "c001-scenes.jpg"
+    assert (second["note"], second["watched"], second["scenes"]) == (None, [], None)
+    [reference] = found["references"]
+    assert (reference["name"], reference["sheet"]) == ("ref", "reference-ref.jpg")
+    groups = {each["name"]: each["group"] for each in found["sheets"]}
+    expected = {"top.jpg": "contact", "c001-scenes.jpg": "scenes"}
+    assert groups == expected | {"reference-ref.jpg": "reference"}
+    assert found["videos"] == []
+
+
+def test_a_broken_file_hides_only_its_own_part_of_the_project(address, kept):
+    (kept.state / "notes.json").write_text("{")
+    found = project(address)
+    assert "notes.json" in found["clips"]["error"]
+    assert found["brief"]["mood"] == "calm"
+    assert len(found["sheets"]) == 3
+
+
+def test_a_sheet_a_reference_and_the_song_are_served_by_a_listed_name(address, kept):
+    assert ask(address, "/sheet/top.jpg")[2] == b"\xff\xd8jpg"
+    assert ask(address, "/song")[2] == b"flac"
+    status, headers, body = ask(address, "/reference/ref")
+    assert (status, headers["Content-Type"]) == (200, "video/mp4")
+    assert body == (kept.state / "references/ref.mp4").read_bytes()
+    for path in ("/sheet/missing.jpg", "/sheet/..", "/sheet/%2e%2e%2ffolder.json"):
+        assert ask(address, path)[0] == 404
+    for path in ("/reference/nope", "/reference/..%2fref", "/reference/.."):
+        assert ask(address, path)[0] == 404
+    (kept.state / "project/audio/song.flac").unlink()
+    assert ask(address, "/song")[0] == 404

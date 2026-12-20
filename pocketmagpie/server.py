@@ -2,12 +2,14 @@
 
 import logging
 import os
+import re
 import secrets
 import shlex
 import socket
 import threading
 from collections import Counter
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from types import FrameType
 from typing import Annotated, Any
@@ -39,17 +41,27 @@ from pocketmagpie.assemble import (
 from pocketmagpie.cli import logged
 from pocketmagpie.comments import add_comment, comments, reopen_comment
 from pocketmagpie.machines import answer as answer_request
+from pocketmagpie.notes import brief
 from pocketmagpie.pitches import choose_pitch, pitches, send_back, still_time
 from pocketmagpie.presets import FORMAT_NAME, presets
 from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
+from pocketmagpie.reference import list_references, references_folder
 from pocketmagpie.render import Made, render, rendered
 from pocketmagpie.scan import File, library
 from pocketmagpie.sheets import grade_sheet
-from pocketmagpie.song import load_song, load_waveform, song_path
+from pocketmagpie.song import (
+    load_song,
+    load_source,
+    load_waveform,
+    song_path,
+    tempo_of,
+)
 from pocketmagpie.state import (
     Busy,
     Folder,
+    Moments,
+    Notes,
     State,
     UserError,
     active_folder,
@@ -62,6 +74,7 @@ from pocketmagpie.state import (
     storage,
 )
 from pocketmagpie.tools import choose_folder, show_in_finder
+from pocketmagpie.watch import ClipResult
 
 PAGES = Path(__file__).parents[1] / "app"
 
@@ -162,6 +175,10 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/pitch/back", SendBack, _send_back),
             Route("/api/details", _details),
             Route("/api/activity", _activity),
+            Route("/api/project", _project),
+            Route("/song", _song),
+            Route("/reference/{name}", _reference),
+            Route("/sheet/{name}", _sheet),
             Route("/thumbnail/{id}", _thumbnail),
             Route("/still/{id}", _still),
             Route("/grade-sheet", _grade_sheet),
@@ -675,6 +692,220 @@ def _grade_sheet(request: Request) -> Response:
     return _send(folder, grade_sheet(folder, cut))
 
 
+def _part(read: Callable[[], Any]) -> Any:
+    try:
+        return read()
+    except (UserError, OSError, ValidationError) as error:
+        return {"error": str(error)}
+
+
+def _project(request: Request) -> Response:
+    folder = active_folder()
+    sheets = _part(lambda: _sheet_files(folder))
+    listed = sheets if _is_listed(sheets) else {}
+    cut = _part(lambda: pipeline.current_cut(folder))
+    inputs = cut[1] if isinstance(cut, tuple) else None
+    return JSONResponse(
+        {
+            "brief": _part(lambda: _brief(folder)),
+            "song": _part(lambda: _song_facts(folder)),
+            "clips": _part(lambda: _clip_facts(folder, set(listed))),
+            "references": _part(lambda: _reference_facts(folder, set(listed))),
+            "pitches": _part(lambda: _pitch_facts(folder)),
+            "videos": _part(lambda: _video_facts(folder, inputs)),
+            "sheets": (
+                [_sheet_facts(name, path) for name, path in sheets.items()]
+                if _is_listed(sheets)
+                else sheets
+            ),
+        }
+    )
+
+
+def _is_listed(sheets: Any) -> bool:
+    return not (isinstance(sheets, dict) and set(sheets) == {"error"})
+
+
+def _brief(folder: Folder) -> dict[str, Any] | None:
+    found = brief(folder)
+    return found.model_dump(mode="json") if found.at else None
+
+
+def _song_facts(folder: Folder) -> dict[str, Any] | None:
+    if not song_path(folder).is_file():
+        return None
+    source = load_source(folder)
+    facts: dict[str, Any] = {
+        "kept": source and source.kept,
+        "from_reference": source and source.from_reference,
+        "tempo": None,
+        "length": None,
+        "bars": None,
+    }
+    if (project_folder(folder) / "beats.json").exists():
+        song = load_song(folder)
+        facts |= {
+            "tempo": tempo_of(song.beats) if len(song.beats) > 1 else None,
+            "length": song.duration,
+            "bars": len(song.bars),
+        }
+    return facts
+
+
+WATCHED = re.compile(r"(.+?)-(\d+[.]\d{3})-(\d+[.]\d{3})-.+[.]json")
+
+
+def _watched(folder: Folder) -> dict[str, list[dict[str, Any]]]:
+    newest: dict[tuple[str, ...], Path] = {}
+    place = folder.state / "cache/watch"
+    for path in sorted(place.glob("*.json"), key=lambda path: path.stat().st_mtime):
+        if found := WATCHED.fullmatch(path.name):
+            newest[found.groups()] = path
+    results: dict[str, list[dict[str, Any]]] = {}
+    for (file, _, _), path in newest.items():
+        try:
+            read = ClipResult.load(path)
+        except (UserError, OSError, ValidationError):
+            continue
+        if read.notes:
+            part = read.model_dump(mode="json", include={"start", "end", "notes"})
+            results.setdefault(file, []).append(part)
+    for parts in results.values():
+        parts.sort(key=lambda part: part["start"])
+    return results
+
+
+def _clip_facts(folder: Folder, sheets: set[str]) -> list[dict[str, Any]]:
+    path = folder.state / "notes.json"
+    notes = Notes.load(path).notes if path.exists() else {}
+    path = folder.state / "moments.json"
+    moments = Moments.load(path).moments if path.exists() else []
+    watched = _watched(folder)
+    return [
+        {
+            "id": file.id,
+            "clip": file.clip,
+            "kind": file.kind,
+            "length": file.video and round(file.video.duration, 2),
+            "taken": file.taken and file.taken.isoformat(),
+            "proxy": proxy_path(folder, file).is_file(),
+            "note": notes[file.id].model_dump(
+                mode="json", include={"text", "actor", "at"}
+            )
+            if file.id in notes
+            else None,
+            "watched": watched.get(file.id, []),
+            "moments": [
+                moment.model_dump(
+                    mode="json", include={"start", "end", "tags", "people", "text"}
+                )
+                for moment in moments
+                if moment.file == file.id
+            ],
+            "scenes": f"{file.clip}-scenes.jpg"
+            if f"{file.clip}-scenes.jpg" in sheets
+            else None,
+        }
+        for file in proxies.clips(folder)
+    ]
+
+
+def _reference_facts(folder: Folder, sheets: set[str]) -> list[dict[str, Any]]:
+    return [
+        {
+            **each,
+            "sheet": f"reference-{each['name']}.jpg"
+            if f"reference-{each['name']}.jpg" in sheets
+            else None,
+        }
+        for each in _listed_references(folder)
+    ]
+
+
+_probed: dict[tuple[tuple[str, int, int], ...], list[dict[str, Any]]] = {}
+
+
+def _listed_references(folder: Folder) -> list[dict[str, Any]]:
+    places = sorted(references_folder(folder).glob("*.mp4"))
+    key = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in places)
+    if key not in _probed:
+        _probed.clear()
+        _probed[key] = list_references(folder)
+    return _probed[key]
+
+
+def _pitch_facts(folder: Folder) -> dict[str, Any]:
+    kept = pitches(folder)
+    chosen = next((each.id for each in kept if each.state == "chosen"), None)
+    return {
+        "chosen": chosen,
+        "items": [
+            each.model_dump(
+                mode="json", include={"id", "title", "state", "length", "formats"}
+            )
+            for each in kept
+        ],
+    }
+
+
+def _video_facts(folder: Folder, inputs: str | None) -> list[dict[str, Any]]:
+    return [
+        video.model_dump(mode="json") for video in rendered(folder, inputs).values()
+    ]
+
+
+SHEET_GROUPS = (
+    ("scenes", re.compile(r".+-scenes[.]jpg")),
+    ("comment", re.compile(r"comment-.+")),
+    ("reference", re.compile(r"reference-.+")),
+    ("grade", re.compile(r"grade-.+")),
+    ("storyboard", re.compile(r"pitch-.+")),
+    ("contact", re.compile(r"(top|draft)[.]jpg")),
+)
+
+
+def _sheet_group(name: str) -> str:
+    return next(
+        (group for group, rule in SHEET_GROUPS if rule.fullmatch(name)), "frames"
+    )
+
+
+def _sheet_files(folder: Folder) -> dict[str, Path]:
+    place = project_folder(folder)
+    found = [*place.glob("pitches/pitch-*.jpg"), *place.glob("sheets/*.jpg")]
+    newest = sorted(found, key=lambda path: path.stat().st_mtime, reverse=True)
+    listed: dict[str, Path] = {}
+    for path in newest:
+        listed.setdefault(path.name, path)
+    return listed
+
+
+def _sheet_facts(name: str, path: Path) -> dict[str, Any]:
+    at = datetime.fromtimestamp(path.stat().st_mtime).astimezone()
+    return {"name": name, "group": _sheet_group(name), "at": at.isoformat()}
+
+
+def _song(request: Request) -> Response:
+    folder = active_folder()
+    return _send(folder, song_path(folder), "audio/flac")
+
+
+def _reference(request: Request) -> Response:
+    folder = active_folder()
+    name = request.path_params["name"]
+    if name not in {each["name"] for each in _listed_references(folder)}:
+        raise HTTPException(404)
+    return _send(folder, references_folder(folder) / f"{name}.mp4")
+
+
+def _sheet(request: Request) -> Response:
+    folder = active_folder()
+    path = _sheet_files(folder).get(request.path_params["name"])
+    if not path:
+        raise HTTPException(404)
+    return _send(folder, path)
+
+
 def _clip(folder: Folder, request: Request) -> File:
     for file in library(folder).files:
         if file.id == request.path_params["id"] and file.video:
@@ -682,9 +913,9 @@ def _clip(folder: Folder, request: Request) -> File:
     raise HTTPException(404)
 
 
-def _send(folder: Folder, path: Path) -> Response:
+def _send(folder: Folder, path: Path, media_type: str | None = None) -> Response:
     # A link, or an odd id in a folder from someone else, could lead elsewhere.
     inside = folder.root.resolve() / path.relative_to(folder.root)
     if path.is_file() and path.resolve() == inside:
-        return FileResponse(path)
+        return FileResponse(path, media_type=media_type)
     raise HTTPException(404)
