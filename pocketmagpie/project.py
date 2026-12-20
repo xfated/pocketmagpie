@@ -129,8 +129,7 @@ def project_folder(folder: Folder) -> Path:
 
 
 def clean(folder: Folder, places: Sequence[str], dry_run: bool) -> dict[str, int]:
-    wanted = places or CLEANABLE
-    chosen = [place for place in CLEANABLE if place in wanted]
+    chosen = [place for place in CLEANABLE if not places or place in places]
     if dry_run:
         sizes = storage(folder)
         return {place: sizes[place] for place in chosen}

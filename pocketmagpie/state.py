@@ -591,19 +591,16 @@ def storage(folder: Folder) -> dict[str, int]:
 
 
 SCRATCH_PREFIXES = ("work-", ".partial-")
-
-
-def _is_scratch(name: str) -> bool:
-    return name.startswith(SCRATCH_PREFIXES)
+# No pmag command runs for a day, so older scratch was left by a crash.
+SCRATCH_SECONDS = 24 * 3600
+_OPEN_FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
 def _bytes_in(path: Path) -> int:
     return sum(
         each.lstat().st_size
         for each in path.rglob("*")
-        if each.is_file()
-        and not each.is_symlink()
-        and not any(_is_scratch(part) for part in each.relative_to(path).parts)
+        if each.is_file() and not each.is_symlink()
     )
 
 
@@ -631,13 +628,20 @@ def empty_place(folder: Folder, place: str) -> int:
         os.close(fd)
 
 
-_OPEN_FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+def _is_fresh_scratch(name: str, fd: int) -> bool:
+    if not name.startswith(SCRATCH_PREFIXES):
+        return False
+    try:
+        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return info.st_mtime > time.time() - SCRATCH_SECONDS
 
 
 def _empty_folder(fd: int) -> int:
     freed = 0
     for entry in list(os.scandir(fd)):
-        if _is_scratch(entry.name):
+        if _is_fresh_scratch(entry.name, fd):
             continue
         with suppress(FileNotFoundError):
             freed += _remove_entry(entry.name, fd)
