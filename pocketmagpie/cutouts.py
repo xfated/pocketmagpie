@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 import cv2
 import numpy as np
-from numpy.typing import ArrayLike, NDArray
+from numpy.typing import NDArray
 
 from pocketmagpie.analyse import CHUNK_SECONDS, SUBJECT_EDGE
 from pocketmagpie.framing import Box, cg_image
@@ -397,7 +397,7 @@ def save_no_subject(path: Path, message: str) -> None:
     _write_npz(path, no_subject=message)
 
 
-def _write_npz(path: Path, **arrays: ArrayLike) -> None:
+def _write_npz(path: Path, **arrays: Any) -> None:
     out = io.BytesIO()
     np.savez_compressed(out, **arrays)
     refuse_links(path)

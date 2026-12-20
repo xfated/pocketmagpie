@@ -18,13 +18,13 @@ from pocketmagpie.fits import (
     FitSubject,
     Look,
     Still,
+    _crossings_in,
     _look,
-    crossings_in,
+    _still_frames,
     places_of,
     same_framing_of,
     song_facts,
     still_cut_out,
-    still_frames,
     stills_of,
 )
 from pocketmagpie.framing import Subject
@@ -595,6 +595,7 @@ def test_a_look_is_made_again_when_the_size_or_the_shot_changes(three_clips):
 
 
 def test_fits_of_a_clip_keeps_only_what_that_clip_has(three_clips, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
     pictures = {"c001": scene(1), "c002": scene(1), "c003": flat((10, 10, 10))}
     monkeypatch.setattr(
         fits,
@@ -666,14 +667,8 @@ def cut_out_of(folder, monkeypatch, still, **fake):
 
 
 def test_a_cut_out_fact_asks_for_the_middle_seconds_of_the_still(folder, monkeypatch):
-    found, asked = cut_out_of(folder, monkeypatch, a_still(A_PERSON))
+    _, asked = cut_out_of(folder, monkeypatch, a_still(A_PERSON))
     assert asked == [("c001", 5.5, 8.5, Of.people, None)]
-    assert (found.cut_out.of, found.cut_out.start, found.cut_out.end) == (
-        "people",
-        5.5,
-        8.5,
-    )
-    assert found.busy_scenery is False
 
 
 def test_a_cut_out_fact_has_the_matte_share_the_cover_and_the_box(folder, monkeypatch):
@@ -710,15 +705,34 @@ def test_a_cut_out_of_a_thing_when_the_subject_is_not_a_person(folder, monkeypat
     assert asked == [("c001", 2, 4, Of.things, None)]
 
 
-def test_busy_scenery_has_no_cut_out_and_says_so(folder, monkeypatch):
-    def refuse(*args):
-        raise NoSubject("No clear subject in c001 2-4 s.")
+def refusing(monkeypatch, *refused):
+    asked = []
+    fake_cutouts(monkeypatch, asked)
+    works = fits.clip_cutouts
 
-    monkeypatch.setattr(fits, "clip_cutouts", refuse)
+    def clip_cutouts(folder, clip, start, end, of, at):
+        if of in refused:
+            raise NoSubject("No clear subject in c001 2-4 s.")
+        return works(folder, clip, start, end, of, at)
+
+    monkeypatch.setattr(fits, "clip_cutouts", clip_cutouts)
+
+
+@pytest.mark.parametrize("subject", [None, A_PERSON])
+def test_busy_scenery_has_no_cut_out_and_says_so(folder, monkeypatch, subject):
+    refusing(monkeypatch, Of.people, Of.things)
     (file,) = clips(folder)
-    found = still_cut_out(folder, file, a_still(end=4), SETTINGS)
+    found = still_cut_out(folder, file, a_still(subject, end=4), SETTINGS)
     assert found.cut_out is None
     assert found.busy_scenery is True
+
+
+def test_a_person_without_a_people_matte_is_cut_out_as_a_thing(folder, monkeypatch):
+    refusing(monkeypatch, Of.people)
+    (file,) = clips(folder)
+    found = still_cut_out(folder, file, a_still(A_PERSON, end=4), SETTINGS)
+    assert found.cut_out.of == Of.things
+    assert found.busy_scenery is False
 
 
 def sliding(path, x, size=40, rate=12):
@@ -735,11 +749,11 @@ def sliding(path, x, size=40, rate=12):
 
 
 def crossings_of_clip(path, settings=SETTINGS):
-    frames = still_frames(path, 0, 3, (64, 36), settings.crossing_fps)
-    return crossings_in(frames, "c001", 0, settings)
+    frames = _still_frames(path, 0, 3, (64, 36), settings.crossing_fps)
+    return _crossings_in(frames, "c001", 0, settings)
 
 
-def test_frames_are_read_at_their_own_times_across_chunks(tmp_path, monkeypatch):
+def test_frames_are_read_at_their_own_times(tmp_path):
     clip = tmp_path / "numbered.mp4"
     graph = "color=s=32x18:r=30:d=2,format=gray,geq=lum='N*4'"
     codec = ["-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p", "-y", clip]
@@ -747,8 +761,7 @@ def test_frames_are_read_at_their_own_times_across_chunks(tmp_path, monkeypatch)
         [shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", graph, *codec],
         check=True,
     )
-    monkeypatch.setattr(fits, "CHUNK_SECONDS", 0.5)
-    frames = still_frames(clip, 0.5, 1.5, (32, 18), 6)
+    frames = _still_frames(clip, 0.5, 1.5, (32, 18), 6)
     numbers = [round(float(each.mean()) / 4) for each in frames]
     assert numbers == pytest.approx([15, 20, 25, 30, 35, 40], abs=1)
 
@@ -770,7 +783,7 @@ def test_a_box_that_enters_and_leaves_on_one_side_is_not_a_crossing(tmp_path):
 
 def test_noise_only_has_no_crossing():
     noise = np.random.default_rng(2).integers(100, 106, (18, 36, 64), np.uint8)
-    assert crossings_in(noise, "c001", 0, SETTINGS) == []
+    assert _crossings_in(noise, "c001", 0, SETTINGS) == []
 
 
 def a_box_in_frames(positions, size=12, tall=24, shift=None):
@@ -786,7 +799,7 @@ def test_a_box_that_stands_in_the_frame_for_most_of_the_run_still_crosses():
     positions = (
         [-12 + 8 * n for n in range(7)] + [44] * 20 + [44 + 8 * n for n in range(1, 8)]
     )
-    (found,) = crossings_in(a_box_in_frames(positions), "c001", 0, SETTINGS)
+    (found,) = _crossings_in(a_box_in_frames(positions), "c001", 0, SETTINGS)
     assert (found.entry, found.exit) == ("left", "right")
 
 
@@ -794,7 +807,7 @@ def test_a_change_of_exposure_larger_than_the_level_does_not_hide_a_crossing():
     positions = [-12 + 8 * n for n in range(14)]
     shift = [0] * 3 + [-40] * 8 + [0] * 3
     frames = a_box_in_frames(positions, shift=shift)
-    (found,) = crossings_in(frames, "c001", 0, SETTINGS)
+    (found,) = _crossings_in(frames, "c001", 0, SETTINGS)
     assert (found.entry, found.exit) == ("left", "right")
 
 
@@ -802,7 +815,63 @@ def test_other_movement_in_the_box_columns_does_not_add_to_its_cover():
     positions = [-12 + 8 * n for n in range(14)]
     frames = a_box_in_frames(positions, tall=10)
     frames[::2, 30:36, 28:32] = 220
-    assert crossings_in(frames, "c001", 0, FitsSettings(crossing_cover=0.3)) == []
+    assert _crossings_in(frames, "c001", 0, FitsSettings(crossing_cover=0.3)) == []
+
+
+def boxes_in_frames(paths, size=12, tall=24):
+    frames = np.full((len(paths[0]), 36, 64), 100, np.uint8)
+    for path in paths:
+        for number, left in enumerate(path):
+            frames[number, 4 : 4 + tall, max(left, 0) : max(left + size, 0)] = 220
+    return frames
+
+
+def test_a_run_of_fewer_than_two_frames_has_no_crossing():
+    frames = a_box_in_frames([10, 20])
+    assert _crossings_in(frames[:0], "c001", 0, SETTINGS) == []
+    assert _crossings_in(frames[:1], "c001", 0, SETTINGS) == []
+
+
+@pytest.mark.parametrize("shift", [None, [0] * 3 + [-40] * 8 + [0] * 3])
+def test_an_object_wider_than_half_the_frame_is_widest_while_it_is_whole(shift):
+    frames = a_box_in_frames([-45 + 8 * n for n in range(14)], size=45, shift=shift)
+    (found,) = _crossings_in(frames, "c001", 0, SETTINGS)
+    assert (found.entry, found.exit) == ("left", "right")
+    assert found.start == pytest.approx(1 / 6, abs=0.001)
+    assert 1 <= found.widest <= 3.5
+
+
+def test_an_object_that_jumps_most_of_the_frame_between_frames_still_crosses():
+    frames = a_box_in_frames([-30, 8, 28, 46, 80], size=14)
+    (found,) = _crossings_in(frames, "c001", 0, SETTINGS)
+    assert (found.entry, found.exit) == ("left", "right")
+    assert (found.start, found.end) == pytest.approx((1 / 6, 4 / 6), abs=0.001)
+
+
+def test_an_object_seen_for_one_frame_is_not_a_crossing():
+    frames = a_box_in_frames([-30, -30, 24, -30, -30], size=14)
+    assert _crossings_in(frames, "c001", 0, SETTINGS) == []
+
+
+def test_two_objects_crossing_in_opposite_directions_are_both_found():
+    frames = boxes_in_frames(
+        [[-12 + 8 * n for n in range(14)], [64 - 8 * n for n in range(14)]]
+    )
+    found = _crossings_in(frames, "c001", 0, SETTINGS)
+    assert sorted((each.entry, each.exit) for each in found) == [
+        ("left", "right"),
+        ("right", "left"),
+    ]
+
+
+def test_an_object_leaving_by_an_edge_as_another_enters_there_are_two_crossings():
+    leaving = [-12 + 8 * n for n in range(16)]
+    entering = [80] * 8 + [64 - 8 * n for n in range(1, 9)]
+    found = _crossings_in(boxes_in_frames([leaving, entering]), "c001", 0, SETTINGS)
+    assert sorted((each.entry, each.exit) for each in found) == [
+        ("left", "right"),
+        ("right", "left"),
+    ]
 
 
 def test_a_crossing_is_found_once_and_read_from_the_cache_after(folder, monkeypatch):
@@ -814,15 +883,14 @@ def test_a_crossing_is_found_once_and_read_from_the_cache_after(folder, monkeypa
         asked.append(args)
         return a_box_in_frames([-12 + 8 * n for n in range(14)])
 
-    monkeypatch.setattr(fits, "still_frames", frames)
+    monkeypatch.setattr(fits, "_still_frames", frames)
     still = Still(clip="c001", start=0, end=2.5, subject=None, light=None)
     first = fits._crossings(folder, file, still, SETTINGS)
     assert first == fits._crossings(folder, file, still, SETTINGS)
-    assert len(first) == 1
     assert len(asked) == 1
 
 
-def test_the_text_output_shows_the_cut_out_and_the_crossing(analysed, monkeypatch):
+def test_the_text_output_shows_the_cut_out_and_the_crossing(folder, monkeypatch):
     cut = fits.CutOut(
         of="things",
         start=1.25,

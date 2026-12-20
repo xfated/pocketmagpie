@@ -212,7 +212,13 @@ def replace_file(path: Path, content: bytes) -> None:
     refuse_devices(path)
     changed = not path.exists() or path.read_bytes() != content
     _write_atomically(path, lambda file: file.write(content))
-    if changed and path.parent.name not in ("stamps", "features", "effects", "masks"):
+    if changed and path.parent.name not in (
+        "stamps",
+        "features",
+        "effects",
+        "masks",
+        "fits",
+    ):
         note_change(path)
 
 
@@ -870,6 +876,15 @@ class FitsSettings(State):
         "after each frame's overall brightness is taken out (0 to 1 of the full "
         "range), to count as moving.",
     )
+    crossing_exposure_share: float = Field(
+        default=0.05,
+        gt=0,
+        le=1,
+        description="The least share of a frame that must keep the brightness of "
+        "the frame before it (within fits.crossing_level) for that brightness to "
+        "be followed through changes of exposure. Under it, the nearest brightness "
+        "that this share of the frame has is taken.",
+    )
     crossing_cover: float = Field(
         default=0.3,
         gt=0,
@@ -878,6 +893,32 @@ class FitsSettings(State):
         "from the top or bottom) that a moving column must stand tall for "
         "something crossing to be followed, and that it must reach at its "
         "largest to be listed.",
+    )
+    crossing_gap: float = Field(
+        default=0.15,
+        ge=0,
+        le=1,
+        description="The widest gap, as a share of the frame's width (or height "
+        "for a crossing from the top or bottom), that is closed within one frame "
+        "when something crossing is followed.",
+    )
+    crossing_jump: float = Field(
+        default=0.5,
+        ge=0,
+        le=1,
+        description="The farthest, as a share of the frame's width (or height for "
+        "a crossing from the top or bottom), that something crossing may move "
+        "between frames, up to two frames apart, and still be followed as one "
+        "object.",
+    )
+    crossing_travel: float = Field(
+        default=0.5,
+        gt=0,
+        le=1,
+        description="How much of the frame's width (or height for a crossing from "
+        "the top or bottom), as a share, something seen in two or more frames must "
+        "travel for it to count as crossing when it is not seen at the edges: its "
+        "speed carries it in and out.",
     )
     free_share: float = Field(
         default=0.2,

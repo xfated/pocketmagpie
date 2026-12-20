@@ -1,3 +1,4 @@
+import io
 import sys
 from collections import Counter
 from collections.abc import Iterable, Sequence
@@ -13,13 +14,18 @@ from numpy.typing import NDArray
 from pydantic import TypeAdapter
 
 from pocketmagpie.analyse import (
-    CHUNK_SECONDS,
     Features,
     Shot,
     clip_features,
     load_shots,
 )
-from pocketmagpie.cutouts import NoSubject, Of, clip_cutouts
+from pocketmagpie.cutouts import (
+    NoSubject,
+    Of,
+    clip_cutouts,
+    frame_range,
+    pictures_of,
+)
 from pocketmagpie.framing import Box, Kind, Subject
 from pocketmagpie.motion import segments_of
 from pocketmagpie.presets import fit
@@ -48,9 +54,9 @@ from pocketmagpie.state import (
     UserError,
     clip_fix,
     folder_settings,
+    replace_file,
     short_fingerprint,
 )
-from pocketmagpie.tools import run_tool
 
 CANNY_BAND = 0.33
 CANNY_FLOOR = 25
@@ -72,6 +78,16 @@ FreeName = Literal["above", "left", "right"]
 ACROSS: tuple[Side, Side] = ("left", "right")
 DOWN: tuple[Side, Side] = ("top", "bottom")
 Frames = NDArray[np.uint8]
+CROSSING_SETTINGS = {
+    "look_edge",
+    "crossing_fps",
+    "crossing_level",
+    "crossing_exposure_share",
+    "crossing_cover",
+    "crossing_gap",
+    "crossing_jump",
+    "crossing_travel",
+}
 
 
 class FreeSide(State):
@@ -245,15 +261,19 @@ def clip_fits(folder: Folder, clip: str | None) -> Fits:
     if clip is not None and clip not in names:
         raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(sorted(names))}")
     settings = folder_settings(folder)
-    stills = [
-        (file, found)
-        for file in files.values()
-        if clip in (None, file.clip)
+    on_a_mac = sys.platform == "darwin"
+    stills: list[Still] = []
+    crossings: list[Crossing] = []
+    for file in files.values():
+        if clip not in (None, file.clip):
+            continue
         for found in stills_of(
             str(file.clip), clip_features(folder, file), settings.motion, settings.fits
-        )
-    ]
-    on_a_mac = sys.platform == "darwin"
+        ):
+            stills.append(
+                still_cut_out(folder, file, found, settings.fits) if on_a_mac else found
+            )
+            crossings += _crossings(folder, file, found, settings.fits)
     looks = [
         _look(folder, shot, files[shot.file], settings.fits)
         for shot in shots
@@ -262,23 +282,18 @@ def clip_fits(folder: Folder, clip: str | None) -> Fits:
     taken = {each.shot for each in looks if clip in (None, each.clip)}
     places = places_of(looks, settings.fits)
     song = _song(folder, settings.fits)
+    missing = {}
+    if not song:
+        missing["song"] = "Run pmag song <file> for the song facts."
+    if not on_a_mac:
+        missing["cut_outs"] = NEEDS_A_MAC
     return Fits(
-        stills=[
-            still_cut_out(folder, file, found, settings.fits) if on_a_mac else found
-            for file, found in stills
-        ],
-        crossings=[
-            crossing
-            for file, found in stills
-            for crossing in _crossings(folder, file, found, settings.fits)
-        ],
+        stills=stills,
+        crossings=crossings,
         same_framing=same_framing_of(looks, settings.fits, clip),
         places=[p for p in places if set(p.shots) & taken],
         song=song,
-        missing={
-            **({} if song else {"song": "Run pmag song <file> for the song facts."}),
-            **({} if on_a_mac else {"cut_outs": NEEDS_A_MAC}),
-        },
+        missing=missing,
     )
 
 
@@ -289,10 +304,14 @@ def still_cut_out(
     seconds = min(length, settings.cutout_seconds)
     start = round(still.start + (length - seconds) / 2, 3)
     end = round(start + seconds, 3)
-    of = Of.people if still.subject and still.subject.kind == "person" else Of.things
-    try:
-        report = clip_cutouts(folder, still.clip, start, end, of, None)
-    except NoSubject:
+    person = still.subject and still.subject.kind == "person"
+    for of in (Of.people, Of.things) if person else (Of.things,):
+        try:
+            report = clip_cutouts(folder, still.clip, start, end, of, None)
+            break
+        except NoSubject:
+            continue
+    else:
         return still.model_copy(update={"busy_scenery": True})
     edges = _edge_map(_frame(folder, file, (start + end) / 2, settings.look_edge))
     return still.model_copy(
@@ -313,7 +332,7 @@ def still_cut_out(
 
 def _free_sides(box: Box, edges: NDArray[np.bool_], least: float) -> list[FreeSide]:
     height, width = edges.shape
-    left, top, across, _down = box
+    left, top, across = box[:3]
     strips: dict[FreeName, tuple[float, NDArray[np.bool_]]] = {
         "above": (top, edges[: ceil(top * height)]),
         "left": (left, edges[:, : ceil(left * width)]),
@@ -326,32 +345,38 @@ def _free_sides(box: Box, edges: NDArray[np.bool_], least: float) -> list[FreeSi
     ]
 
 
-def still_frames(
+FULL_RANGE = 255
+
+
+class Span(NamedTuple):
+    entry: Side
+    exit: Side
+    first: int
+    last: int
+
+
+class Touch(NamedTuple):
+    first: int
+    last: int
+    side: Side
+
+
+def _still_frames(
     proxy: Path, start: Seconds, end: Seconds, size: tuple[int, int], fps: float
 ) -> Frames:
+    first, total = frame_range(start, end, fps)
     width, height = size
-    total = int((end - start) * fps)
-    per_chunk = max(1, round(CHUNK_SECONDS * fps))
-    scale = f"fps={fps:g}:round=up:start_time=0,scale={width}:{height}:flags=area"
-    raw = ["-vf", scale, "-pix_fmt", "gray", "-f", "rawvideo"]
-    chunks = []
-    for done in range(0, total, per_chunk):
-        count = min(per_chunk, total - done)
-        seconds = ["-ss", f"{start + done / fps:.6f}", "-t", f"{count / fps:.6f}"]
-        data = run_tool("ffmpeg", *seconds, "-i", proxy, *raw)
-        chunks.append(np.frombuffer(data, np.uint8).reshape(-1, height, width)[:count])
-    frames: Frames = (
-        np.concatenate(chunks) if chunks else np.zeros((0, height, width), np.uint8)
-    )
+    pictures = pictures_of(proxy, size, first, total, fps, "gray", resample=True)
+    frames: Frames = np.array(list(pictures), np.uint8).reshape(-1, height, width)
     return frames
 
 
-def crossings_in(
+def _crossings_in(
     frames: Frames, clip: str, start: Seconds, settings: FitsSettings
 ) -> list[Crossing]:
-    level = settings.crossing_level * 255
-    levelled = frames - np.median(frames, axis=(1, 2), keepdims=True)
-    moving = np.abs(levelled - _background(levelled, level)) > level
+    if len(frames) < 2:
+        return []
+    moving = _moving(frames, settings)
     found = [
         crossing
         for along, sides in ((2, ACROSS), (1, DOWN))
@@ -362,85 +387,219 @@ def crossings_in(
     return sorted(found, key=lambda each: each.start)
 
 
-def _background(levelled: NDArray[np.float64], level: float) -> NDArray[np.float64]:
+def _moving(frames: Frames, settings: FitsSettings) -> NDArray[np.bool_]:
+    level = settings.crossing_level * FULL_RANGE
+    differences = frames.astype(np.float32)
+    levelled = differences - np.median(differences, axis=(1, 2), keepdims=True)
+    differences -= _background(levelled, level)
+    del levelled
+    offsets = _exposure_offsets(differences, level, settings.crossing_exposure_share)
+    differences -= offsets[:, None, None]
+    moving: NDArray[np.bool_] = np.abs(differences, out=differences) > level
+    return moving
+
+
+def _background(levelled: NDArray[np.float32], level: float) -> NDArray[np.float32]:
     ends = (levelled[0] + levelled[-1]) / 2
-    return np.where(
+    background: NDArray[np.float32] = np.where(
         np.abs(levelled[0] - levelled[-1]) <= level, ends, np.median(levelled, axis=0)
     )
+    return background
 
 
-def _heights(moving: NDArray[np.bool_]) -> NDArray[np.float64]:
+def _exposure_offsets(
+    differences: NDArray[np.float32], level: float, least: float
+) -> NDArray[np.float32]:
+    guesses = np.median(differences, axis=(1, 2)).astype(np.float32)
+    moving_share = (np.abs(differences - guesses[:, None, None]) > level).mean(
+        axis=(1, 2)
+    )
+    anchor = int(moving_share.argmin())
+    offsets = guesses.copy()
+    count = len(differences)
+    for walk in (range(anchor + 1, count), range(anchor - 1, -1, -1)):
+        offset = float(guesses[anchor])
+        for number in walk:
+            offset = _follow_offset(differences[number], offset, level, least)
+            offsets[number] = offset
+    return offsets
+
+
+def _follow_offset(
+    picture: NDArray[np.float32], previous: float, level: float, least: float
+) -> float:
+    agree = np.abs(picture - previous) <= level
+    if agree.mean() < least:
+        previous = _nearest_peak(picture, previous, level, least)
+        agree = np.abs(picture - previous) <= level
+    return float(np.median(picture[agree])) if agree.mean() >= least else previous
+
+
+def _nearest_peak(
+    picture: NDArray[np.float32], previous: float, level: float, least: float
+) -> float:
+    width = level / 2
+    bins = np.arange(-2 * FULL_RANGE, 2 * FULL_RANGE + width, width)
+    counts, edges = np.histogram(picture, bins=bins)
+    centres = ((edges[:-1] + edges[1:]) / 2)[counts >= least * picture.size]
+    if not len(centres):
+        return previous
+    return float(centres[np.abs(centres - previous).argmin()])
+
+
+def _heights(moving: NDArray[np.bool_]) -> NDArray[np.float32]:
     run = np.zeros(moving.shape[:2], np.int32)
     longest = run.copy()
     for each in np.moveaxis(moving, 2, 0):
         run = (run + 1) * each
         longest = np.maximum(longest, run)
-    heights: NDArray[np.float64] = longest / moving.shape[2]
+    heights: NDArray[np.float32] = (longest / moving.shape[2]).astype(np.float32)
     return heights
 
 
 def _passes(
-    heights: NDArray[np.float64],
+    heights: NDArray[np.float32],
     sides: tuple[Side, Side],
     clip: str,
     start: Seconds,
     settings: FitsSettings,
 ) -> list[Crossing]:
-    reaches = heights >= settings.crossing_cover
-    count, labels, boxes, _ = cv2.connectedComponentsWithStats(reaches.astype(np.uint8))
+    positions = heights.shape[1]
+    reaches = (heights >= settings.crossing_cover).astype(np.uint8)
+    gap = round(positions * settings.crossing_gap)
+    closed = cv2.morphologyEx(
+        reaches, cv2.MORPH_CLOSE, np.ones((1, 2 * gap + 1), np.uint8)
+    )
+    count, labels = cv2.connectedComponents(closed)
+    objects = _linked(
+        np.asarray(labels, np.int32), count, round(positions * settings.crossing_jump)
+    )
     found = []
-    for label in range(1, count):
-        first, rows = int(boxes[label, 1]), int(boxes[label, 3])
-        last = first + rows - 1
-        inside = labels == label
-        entry, leave = _touched(inside[first], sides), _touched(inside[last], sides)
-        if entry and leave and entry != leave:
+    for label in range(1, int(objects.max()) + 1):
+        inside = objects == label
+        for span in _spans(inside, sides, settings):
+            rows = slice(span.first, span.last + 1)
             area = np.where(inside, heights, 0).sum(axis=1)
             found.append(
                 Crossing(
                     clip=clip,
-                    start=round(start + first / settings.crossing_fps, 3),
-                    end=round(start + (last + 1) / settings.crossing_fps, 3),
-                    entry=entry,
-                    exit=leave,
-                    widest=round(start + int(area.argmax()) / settings.crossing_fps, 3),
-                    cover=round(float(heights[inside].max()), 3),
+                    start=round(start + span.first / settings.crossing_fps, 3),
+                    end=round(start + (span.last + 1) / settings.crossing_fps, 3),
+                    entry=span.entry,
+                    exit=span.exit,
+                    widest=round(
+                        start
+                        + (span.first + int(area[rows].argmax()))
+                        / settings.crossing_fps,
+                        3,
+                    ),
+                    cover=round(float(heights[rows][inside[rows]].max()), 3),
                 )
             )
     return found
 
 
-def _touched(reach: NDArray[np.bool_], sides: tuple[Side, Side]) -> Side | None:
-    low, high = bool(reach[0]), bool(reach[-1])
-    return sides[0] if low and not high else sides[1] if high and not low else None
+def _linked(labels: NDArray[np.int32], count: int, jump: int) -> NDArray[np.int32]:
+    ends = [_ends_of(labels == label) for label in range(1, count)]
+    close = [
+        (before, after)
+        for before, (_, last, _, (low, high)) in enumerate(ends)
+        for after, (first, _, (next_low, next_high), _) in enumerate(ends)
+        if last < first <= last + 2 and max(next_low - high, low - next_high, 0) <= jump
+    ]
+    objects = np.zeros(count, np.int32)
+    for number, group in enumerate(_components(len(ends), close), 1):
+        objects[[label + 1 for label in group]] = number
+    return objects[labels]
+
+
+def _ends_of(
+    inside: NDArray[np.bool_],
+) -> tuple[int, int, tuple[int, int], tuple[int, int]]:
+    rows = np.flatnonzero(inside.any(axis=1))
+    first, last = int(rows[0]), int(rows[-1])
+    return first, last, _extent(inside[first]), _extent(inside[last])
+
+
+def _extent(row: NDArray[np.bool_]) -> tuple[int, int]:
+    columns = np.flatnonzero(row)
+    return int(columns[0]), int(columns[-1])
+
+
+def _spans(
+    inside: NDArray[np.bool_], sides: tuple[Side, Side], settings: FitsSettings
+) -> list[Span]:
+    touches = sorted(
+        Touch(first, last, side)
+        for side, column in zip(sides, (inside[:, 0], inside[:, -1]))
+        for first, last in _runs(column)
+    )
+    return _by_touching(touches) or _by_travel(inside, sides, settings)
+
+
+def _runs(rows: NDArray[np.bool_]) -> list[tuple[int, int]]:
+    edges = np.flatnonzero(np.diff(np.concatenate([[False], rows, [False]])))
+    return [(int(start), int(end) - 1) for start, end in zip(edges[::2], edges[1::2])]
+
+
+def _by_touching(touches: list[Touch]) -> list[Span]:
+    left_over = list(touches)
+    spans = []
+    for entry in touches:
+        for leave in left_over:
+            if (
+                leave.side != entry.side
+                and leave.first > entry.first
+                and leave.last > entry.last
+            ):
+                left_over.remove(leave)
+                spans.append(Span(entry.side, leave.side, entry.first, leave.last))
+                break
+    return spans
+
+
+def _by_travel(
+    inside: NDArray[np.bool_], sides: tuple[Side, Side], settings: FitsSettings
+) -> list[Span]:
+    first, last, (low, high), (next_low, next_high) = _ends_of(inside)
+    if last == first:
+        return []
+    width = inside.shape[1]
+    travel = ((next_low + next_high) - (low + high)) / 2
+    step = travel / (last - first)
+    if abs(travel) < settings.crossing_travel * width:
+        return []
+    if step > 0 and low - step <= 0 and next_high + step >= width - 1:
+        return [Span(sides[0], sides[1], first, last)]
+    if step < 0 and high - step >= width - 1 and next_low + step <= 0:
+        return [Span(sides[1], sides[0], first, last)]
+    return []
 
 
 def _crossings(
     folder: Folder, file: File, still: Still, settings: FitsSettings
 ) -> list[Crossing]:
     assert file.video
-    key = short_fingerprint(
+    path = _cache_path(
+        folder,
+        f"{still.clip}-crossings",
         [
             proxy_path(folder, file).stem,
             still.start,
             still.end,
-            settings.look_edge,
-            settings.crossing_fps,
-            settings.crossing_level,
-            settings.crossing_cover,
-            "crossings1",
-        ]
+            *settings.model_dump(include=CROSSING_SETTINGS).values(),
+            "crossings2",
+        ],
+        "json",
     )
-    path = folder.state / "cache/fits" / f"{still.clip}-crossings-{key}.json"
     if path.exists():
         return CROSSINGS.validate_json(path.read_bytes())
     size = fit(file.video.width, file.video.height, settings.look_edge)
-    frames = still_frames(
+    frames = _still_frames(
         ready_proxy(folder, file), still.start, still.end, size, settings.crossing_fps
     )
-    found = crossings_in(frames, still.clip, still.start, settings)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(CROSSINGS.dump_json(found))
+    found = _crossings_in(frames, still.clip, still.start, settings)
+    replace_file(path, CROSSINGS.dump_json(found))
     return found
 
 
@@ -596,17 +755,32 @@ def _level_db(wave: Waveform, start: Seconds, end: Seconds) -> float:
     return round(20 * float(np.log10(max(inside.mean(), 1e-9) / typical)), 1)
 
 
+def _cache_path(
+    folder: Folder, name: str, parts: Sequence[object], suffix: str
+) -> Path:
+    return folder.state / "cache/fits" / f"{name}-{short_fingerprint(parts)}.{suffix}"
+
+
 def _look(folder: Folder, shot: Shot, file: File, settings: FitsSettings) -> Look:
-    key = short_fingerprint(
-        [proxy_path(folder, file).stem, shot.in_, shot.out, settings.look_edge, "look1"]
+    path = _cache_path(
+        folder,
+        shot.id,
+        [
+            proxy_path(folder, file).stem,
+            shot.in_,
+            shot.out,
+            settings.look_edge,
+            "look1",
+        ],
+        "npy",
     )
-    path = folder.state / "cache/fits" / f"{shot.id}-{key}.npy"
     if path.exists():
         picture = np.load(path)
     else:
         picture = _frame(folder, file, (shot.in_ + shot.out) / 2, settings.look_edge)
-        path.parent.mkdir(exist_ok=True)
-        np.save(path, picture)
+        saved = io.BytesIO()
+        np.save(saved, picture)
+        replace_file(path, saved.getvalue())
     return Look(shot=shot.id, clip=str(file.clip), picture=picture)
 
 
