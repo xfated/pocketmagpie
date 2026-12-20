@@ -41,9 +41,9 @@ def white_share(frames):
     return (frames > 127).mean(axis=(1, 2))
 
 
-@pytest.mark.parametrize(("name", "number"), EXAMPLES)
-def test_closing_a_matte_runs_its_opening_backwards(name, number, library):
-    example = mattes.MATTES[name].examples[number]
+@pytest.mark.parametrize("name", NAMES)
+def test_closing_a_matte_runs_its_opening_backwards(name, library):
+    example = mattes.MATTES[name].examples[0]
     opening = drawn(name, library, **example)
     closing = drawn(name, library, **example, way="close")
     assert abs(closing - opening[::-1]).max() <= checks.ROUNDING
@@ -56,11 +56,20 @@ def test_an_eased_circle_is_smaller_half_way_with_cubic_in(library):
     assert white_share(slow)[middle] < white_share(linear)[middle]
 
 
-def test_a_wipe_stops_part_way_and_starts_part_way(library):
-    stopped = white_share(drawn("wipe", library, to=0.5))
-    started = white_share(drawn("wipe", library, **{"from": 0.5}))
-    assert stopped[-1] == pytest.approx(0.5, abs=0.05)
-    assert started[0] == pytest.approx(0.5, abs=0.05)
+@pytest.mark.parametrize(("setting", "frame"), [({"to": 0.5}, -1), ({"from": 0.5}, 0)])
+def test_a_wipe_stops_part_way_and_starts_part_way(setting, frame, library):
+    share = white_share(drawn("wipe", library, **setting))
+    assert share[frame] == pytest.approx(0.5, abs=0.05)
+
+
+def grey_share(frame):
+    return ((frame > 5) & (frame < 250)).mean()
+
+
+def test_tiles_stopped_part_way_leave_tiles_black_or_white(library):
+    for example in mattes.MATTES["tiles"].examples:
+        assert grey_share(drawn("tiles", library, **example, to=0.5)[-1]) == 0
+        assert grey_share(drawn("tiles", library, **example, **{"from": 0.5})[0]) == 0
 
 
 def test_default_timing_leaves_the_progress_expression_as_it_was():

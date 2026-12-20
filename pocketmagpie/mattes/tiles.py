@@ -9,7 +9,7 @@ from pydantic import Field
 
 from pocketmagpie import colour
 from pocketmagpie.effects.base import MOST_CELLS_ON_A_SIDE, CellCount, Fraction
-from pocketmagpie.mattes.base import SCATTER_COUNT, grey_frames, matte, progress
+from pocketmagpie.mattes.base import PACE, SCATTER_COUNT, grey_frames, matte, progress
 from pocketmagpie.order import (
     ORDER_HELP,
     OrderName,
@@ -116,7 +116,19 @@ def _beyond_expression(turns: Turns) -> bool:
 
 
 def _opened(on: Window, start: str, spread: float) -> str:
-    return f"clip(({progress(on)}-({start})*{spread:.6f})/{1 - spread:.6f},0,1)"
+    first, last = on.pace.from_, on.pace.to
+    whole = on._replace(pace=on.pace._replace(from_=PACE.from_, to=PACE.to))
+    taking_part = start
+    if (first, last) != (PACE.from_, PACE.to):
+        taking_part = f"(({start})-{first:.6f})/{last - first:.6f}"
+    opened = (
+        f"clip(({progress(whole)}-({taking_part})*{spread:.6f})/{1 - spread:.6f},0,1)"
+    )
+    if first > PACE.from_:
+        opened = f"if(lt({start},{first:.6f}),1,{opened})"
+    if last < PACE.to:
+        opened = f"if(gte({start},{last:.6f}),0,{opened})"
+    return opened
 
 
 def _from_table(

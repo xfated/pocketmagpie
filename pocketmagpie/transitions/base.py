@@ -17,8 +17,8 @@ type Align = Literal["centre", "before", "after"]
 class Pace(NamedTuple):
     ease: Ease = "linear"
     way: Literal["open", "close"] = "open"
-    start: float = 0
-    stop: float = 1
+    from_: float = 0
+    to: float = 1
 
 
 class Window(NamedTuple):

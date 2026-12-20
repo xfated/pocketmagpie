@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from helpers import build_two_shots, cut, make_trip, pmag
+from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from pocketmagpie.assemble import load_revision
@@ -16,6 +17,7 @@ from pocketmagpie.scan import library
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
 from pocketmagpie.transitions import Then, Window, graph
+from pocketmagpie.transitions.reveal import MatteUse
 
 FPS = 30
 SIZE = 320 * 180
@@ -371,3 +373,15 @@ def test_an_eased_zoom_in_renders_at_a_wide_frame():
     then = Then(transition="zoom", length=0.4, settings={"ease": "linear", "blur": 0})
     levels = levels_through(then, width=96, height=54)
     assert len(levels) == 12
+
+
+@pytest.mark.parametrize(
+    "timing", [{"way": "close"}, {"to": 0.5}, {"from": 0.5}], ids=str
+)
+def test_a_reveal_that_would_not_end_on_the_next_shot_is_refused(timing):
+    with pytest.raises(ValidationError, match="must end on the next shot"):
+        MatteUse(matte="wipe", settings=timing)
+
+
+def test_a_reveal_may_ease_its_matte():
+    MatteUse(matte="wipe", settings={"ease": "cubic-in"})

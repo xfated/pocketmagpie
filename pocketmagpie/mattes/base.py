@@ -14,16 +14,17 @@ find = MATTES.find
 
 
 SCATTER_COUNT = 16
+PACE = Pace()
 UNSAVED_DEFAULTS: dict[str, Any] = {
     "reverse": False,
     "sequence": [],
     "together": 1,
     "layout": "grid",
     "count": SCATTER_COUNT,
-    "ease": "linear",
-    "way": "open",
-    "from": 0,
-    "to": 1,
+    "ease": PACE.ease,
+    "way": PACE.way,
+    "from": PACE.from_,
+    "to": PACE.to,
 }
 
 
@@ -33,26 +34,24 @@ class Pacing(State):
         Field(
             description=f"How the matte's opening eases over its window: {EASES_LISTED}"
         ),
-    ] = "linear"
+    ] = PACE.ease
     way: Annotated[
         Literal["open", "close"],
         Field(
             description="open: black to white. close: runs the opening backwards, white to black."
         ),
-    ] = "open"
+    ] = PACE.way
     from_: Annotated[
         Fraction,
         Field(
             alias="from",
-            description="Where in its opening the matte starts, 0 to 1: 0.5 starts half open.",
+            description="Where the matte starts, 0 to 1.",
         ),
-    ] = 0
+    ] = PACE.from_
     to: Annotated[
         Fraction,
-        Field(
-            description="Where in its opening the matte stops and holds, 0 to 1: 0.3 on a shape circle grows to 30% and stays."
-        ),
-    ] = 1
+        Field(description="Where it stops and holds, 0 to 1."),
+    ] = PACE.to
 
     @model_validator(mode="after")
     def _starts_before_it_stops(self) -> Self:
@@ -72,16 +71,9 @@ def matte[F: Callable[..., str]](
         registered = MATTES[make.__name__]
         settings = create_model(make.__name__, __base__=(registered.settings, Pacing))
 
-        def paced(
-            on: Window,
-            *given: Any,
-            ease: Ease = "linear",
-            way: Literal["open", "close"] = "open",
-            from_: float = 0,
-            to: float = 1,
-            **named: Any,
-        ) -> str:
-            return make(on._replace(pace=Pace(ease, way, from_, to)), *given, **named)
+        def paced(on: Window, *given: Any, **named: Any) -> str:
+            pace = Pace(**{key: named.pop(key) for key in Pace._fields if key in named})
+            return make(on._replace(pace=pace), *given, **named)
 
         MATTES[make.__name__] = registered._replace(settings=settings, make=paced)
         return make
@@ -108,7 +100,7 @@ def grey_frames(on: Window, lum: str) -> str:
 
 def progress(on: Window) -> str:
     opened = f"N/{on.frames - 1}" if on.frames > 1 else "1"
-    if on.pace == Pace():
+    if on.pace == PACE:
         return opened
     ease, way, start, stop = on.pace
     along = opened if way == "open" else f"(1-{opened})"

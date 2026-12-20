@@ -1275,8 +1275,8 @@ A band that opens both ways from a line through a point: a bar that grows, a bar
 
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
 - `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
-- `from`: {"default": 0, "description": "Where in its opening the matte starts, 0 to 1: 0.5 starts half open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
-- `to`: {"default": 1, "description": "Where in its opening the matte stops and holds, 0 to 1: 0.3 on a shape circle grows to 30% and stays.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
+- `from`: {"default": 0, "description": "Where the matte starts, 0 to 1.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
+- `to`: {"default": 1, "description": "Where it stops and holds, 0 to 1.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
 - `angle`: {"default": 90, "description": "Degrees, clockwise, of the way the band's two edges move apart: 0 is left and right, 90 is up and down.", "maximum": 180, "minimum": 0, "title": "Angle", "type": "number"}
 - `x`: {"default": 0.5, "description": "A point on its line, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "A point on its line, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
@@ -1293,8 +1293,8 @@ A circle or a box that grows from a point.
 
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
 - `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
-- `from`: {"default": 0, "description": "Where in its opening the matte starts, 0 to 1: 0.5 starts half open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
-- `to`: {"default": 1, "description": "Where in its opening the matte stops and holds, 0 to 1: 0.3 on a shape circle grows to 30% and stays.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
+- `from`: {"default": 0, "description": "Where the matte starts, 0 to 1.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
+- `to`: {"default": 1, "description": "Where it stops and holds, 0 to 1.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
 - `shape`: {"default": "circle", "description": "What grows from the point.", "enum": ["circle", "box"], "title": "Shape", "type": "string"}
 - `x`: {"default": 0.5, "description": "Its point, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "Its point, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
@@ -1310,8 +1310,8 @@ Tiles that each turn from black to white at their own time: a grid, or blocks of
 
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
 - `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
-- `from`: {"default": 0, "description": "Where in its opening the matte starts, 0 to 1: 0.5 starts half open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
-- `to`: {"default": 1, "description": "Where in its opening the matte stops and holds, 0 to 1: 0.3 on a shape circle grows to 30% and stays.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
+- `from`: {"default": 0, "description": "Where the matte starts, 0 to 1.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
+- `to`: {"default": 1, "description": "Where it stops and holds, 0 to 1.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
 - `columns`: {"default": 4, "description": "With layout grid: tiles across.", "maximum": 24, "minimum": 1, "title": "Columns", "type": "integer"}
 - `rows`: {"default": 4, "description": "With layout grid: tiles down.", "maximum": 24, "minimum": 1, "title": "Rows", "type": "integer"}
 - `order`: {"$ref": "#/$defs/OrderName", "default": "random", "description": "Which go first: random (see seed), rows from the top left, columns from the top left, spiral out from the centre, from the point x, y, or list (sequence first, then the rest in rows)."}
@@ -1339,8 +1339,8 @@ A straight edge at any angle.
 
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
 - `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
-- `from`: {"default": 0, "description": "Where in its opening the matte starts, 0 to 1: 0.5 starts half open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
-- `to`: {"default": 1, "description": "Where in its opening the matte stops and holds, 0 to 1: 0.3 on a shape circle grows to 30% and stays.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
+- `from`: {"default": 0, "description": "Where the matte starts, 0 to 1.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
+- `to`: {"default": 1, "description": "Where it stops and holds, 0 to 1.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
 - `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the edge moves: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
 
 Examples:
