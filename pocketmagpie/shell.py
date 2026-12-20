@@ -4,7 +4,7 @@ import shlex
 import shutil
 import signal
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar, Literal, NamedTuple
@@ -357,10 +357,12 @@ class ShellApp(App[str | None]):
                 self.write(line)
 
     def leave_for_ai(self) -> None:
-        if not _refused(
-            _check_chat, lambda text: self.write(text.replace("pmag open", "/open"))
-        ):
-            self.exit("ai")
+        try:
+            chat_to_join()
+        except UserError as error:
+            self.write(str(error).replace("pmag open", "/open"))
+            return
+        self.exit("ai")
 
     def start_app(self) -> None:
         if self.background and not self.background.running():
@@ -455,19 +457,6 @@ def chat_to_join() -> chat.RunningChat | None:
     return running
 
 
-def _check_chat() -> bool:
-    chat_to_join()
-    return False
-
-
-def _refused(action: Callable[[], bool], say: Callable[[str], object]) -> bool:
-    try:
-        return action()
-    except UserError as error:
-        say(str(error))
-        return True
-
-
 def _join(running: chat.RunningChat) -> int:
     pane = str(running.pane)
     if os.environ.get("TMUX"):
@@ -479,10 +468,14 @@ def _join(running: chat.RunningChat) -> int:
     )
 
 
-def _join_running_chat() -> bool:
-    running = chat_to_join()
-    if running:
-        _join(running)
+def _joined_or_refused() -> bool:
+    try:
+        running = chat_to_join()
+        if running:
+            _join(running)
+    except UserError as error:
+        print(error, flush=True)
+        return True
     return running is not None
 
 
@@ -511,7 +504,7 @@ def start_ai(port: int, here: bool = False) -> int:
 
 def open_shell(port: int, mode: Mode = "manual", follow: str | None = None) -> int:
     while ShellApp(port, mode, follow).run() == "ai":
-        if _refused(_join_running_chat, lambda text: print(text, flush=True)):
+        if _joined_or_refused():
             mode, follow = "manual", None
             continue
         plan = _prepare_ai(port, False)
