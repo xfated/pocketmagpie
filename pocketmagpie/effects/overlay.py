@@ -14,6 +14,7 @@ from pocketmagpie.effects.base import (
     over_the_shot,
     shown_frames,
 )
+from pocketmagpie.effects.shape import TURN
 from pocketmagpie.keys import UNIT, WIDTH, Key, expression
 from pocketmagpie.library import digest
 from pocketmagpie.pictures import PICTURE_NAME, pictures
@@ -33,6 +34,22 @@ def _turned(rotation: float) -> str:
     return (
         f",rotate=a={turn}:c=none:ow=rotw({turn}):oh=roth({turn})" if rotation else ""
     )
+
+
+_DIAGONAL = "2*ceil(hypot(iw,ih)/2)"
+
+
+def _turning(on: Canvas, rotation: list[Key]) -> str:
+    degrees = expression(rotation, on.fps, TURN)
+    return (
+        f",pad=iw+2:ih+2:1:1:color=black@0"
+        f",rotate=a='({degrees})*PI/180':c=none"
+        f":ow='{_DIAGONAL}+mod(iw,2)':oh='{_DIAGONAL}+mod(ih,2)'"
+    )
+
+
+def _corner(position: str, rotation: float | list[Key]) -> str:
+    return f"floor({position})" if isinstance(rotation, list) else position
 
 
 def _pixels(on: Canvas, width: float) -> int:
@@ -88,7 +105,7 @@ def overlay(
     fade_in: Annotated[float, Field(ge=0, description="Seconds.")] = 0,
     fade_out: Annotated[float, Field(ge=0, description="Seconds.")] = 0,
     rotation: Annotated[
-        float, Field(ge=-360, le=360, description="Degrees, clockwise.")
+        float | list[Key], TURN, Field(description="Degrees, clockwise.")
     ] = 0,
 ) -> str:
     """Put a picture from `pmag pictures` over the video, in its own shape and colours."""
@@ -96,12 +113,14 @@ def overlay(
     shown = shown_frames(on)
     if not shown:
         return "null"
+    turned_by_keys = _turning(on, rotation) if isinstance(rotation, list) else ""
+    turned_before = "" if isinstance(rotation, list) else _turned(rotation)
     first_width = WIDTH.high if isinstance(width, list) else width
     first_scale = f",scale={_pixels(on, first_width)}:-1"
     source = (
         f"{path}:f=png_pipe{first_scale}"
-        f",format=gbrap{_turned(rotation)},loop=loop={len(shown) - 1}:size=1"
-        f",{on_reel_time(on, shown)}"
+        f",format=gbrap{turned_before},loop=loop={len(shown) - 1}:size=1"
+        f",{on_reel_time(on, shown)}{turned_by_keys}"
         f"{_faded(on, fade_in, fade_out)}{_translucent(on, opacity)}"
         f"{_resized(on, width)}"
         f",{just_before_each_frame(on)}"
@@ -109,8 +128,8 @@ def overlay(
     where_x = expression(x, on.fps, UNIT)
     where_y = expression(y, on.fps, UNIT)
     place = (
-        f"overlay=x='main_w*{where_x}-overlay_w/2'"
-        f":y='main_h*{where_y}-overlay_h/2'"
+        f"overlay=x='{_corner(f'main_w*{where_x}-overlay_w/2', rotation)}'"
+        f":y='{_corner(f'main_h*{where_y}-overlay_h/2', rotation)}'"
         ":format=gbrp:eof_action=pass:repeatlast=0"
     )
     return over_the_shot(source, "picture", place)

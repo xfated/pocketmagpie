@@ -853,41 +853,6 @@ Examples:
 - `{}`
 - `{"colour": "#ff3000", "x": 0.1, "y": 0.2, "size": 0.8, "strength": 0.6}`
 
-### overlay
-
-Put a picture from `pmag pictures` over the video, in its own shape and colours.
-
-- `picture` (required): {"description": "A name from `pmag pictures`.", "pattern": "^[a-z0-9_-]{1,40}$", "title": "Picture", "type": "string"}
-- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
-- `width`: {"default": 0.25, "description": "Of the video's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
-- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
-- `fade_in`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade In", "type": "number"}
-- `fade_out`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade Out", "type": "number"}
-- `rotation`: {"default": 0, "description": "Degrees, clockwise.", "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
-
-Examples:
-
-- `{"picture": "logo"}`
-- `{"picture": "logo", "x": 0.2, "opacity": 0.5}`
-- `{"picture": "logo", "width": 0.5, "rotation": 45}`
-
-### rgb_split
-
-Move the red and the blue apart.
-
-- `amount`: {"default": 0.01, "description": "Distance of red from blue, as a part of the frame's width.", "keyed": true, "maximum": 0.05, "minimum": 0, "title": "Amount", "type": "number"}
-- `angle`: {"default": 0, "description": "Degrees, clockwise from pointing right; red goes this way.", "title": "Angle", "type": "number"}
-- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
-
-Examples:
-
-- `{"amount": 0.02}`
-- `{"amount": 0.03, "angle": 90}`
-
 ### shape
 
 A box or an ellipse over the video, filled or as a line, whose place, size, turn and drawn part can move: bars, dots, rings and wipes.
@@ -914,6 +879,41 @@ Examples:
 - `{"shape": "ellipse", "width": 0.6, "height": 0.6, "fill": false, "line": 0.05, "sweep": 0.75, "colour": "#ff3000"}`
 - `{"x": 0.05, "y": 0.85, "anchor": "left", "width": 0.8, "height": 0.08, "corner": 0.02, "colour": "white"}`
 - `{"shape": "ellipse", "width": 0.1, "height": 0.1, "softness": 0.05, "colour": "#ffd400"}`
+
+### overlay
+
+Put a picture from `pmag pictures` over the video, in its own shape and colours.
+
+- `picture` (required): {"description": "A name from `pmag pictures`.", "pattern": "^[a-z0-9_-]{1,40}$", "title": "Picture", "type": "string"}
+- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `width`: {"default": 0.25, "description": "Of the video's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
+- `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
+- `fade_in`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade In", "type": "number"}
+- `fade_out`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade Out", "type": "number"}
+- `rotation`: {"default": 0, "description": "Degrees, clockwise.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+
+Examples:
+
+- `{"picture": "logo"}`
+- `{"picture": "logo", "x": 0.2, "opacity": 0.5}`
+- `{"picture": "logo", "width": 0.5, "rotation": 45}`
+
+### rgb_split
+
+Move the red and the blue apart.
+
+- `amount`: {"default": 0.01, "description": "Distance of red from blue, as a part of the frame's width.", "keyed": true, "maximum": 0.05, "minimum": 0, "title": "Amount", "type": "number"}
+- `angle`: {"default": 0, "description": "Degrees, clockwise from pointing right; red goes this way.", "title": "Angle", "type": "number"}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+
+Examples:
+
+- `{"amount": 0.02}`
+- `{"amount": 0.03, "angle": 90}`
 
 ### text
 

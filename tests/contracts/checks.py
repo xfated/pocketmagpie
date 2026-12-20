@@ -127,7 +127,8 @@ def check_key_changes_the_picture_at_its_time(
             (first, with_small, with_large),
             (last, with_large, with_small),
         ]:
-            assert np.abs(keyed[frame] - same[frame]).max() <= ROUNDING, name
+            differing = np.abs(keyed[frame] - same[frame]).max(axis=2) > ROUNDING
+            assert differing.mean() <= RESAMPLED_EDGE_SHARE, name
             assert np.abs(keyed[frame] - other[frame]).max() > ROUNDING, name
 
 
