@@ -21,7 +21,7 @@ def drawn(canvas, **settings) -> np.ndarray:
     )
 
 
-def frames_of_effect(canvas):
+def first_middle_last_frames(canvas):
     covered = effects.covered_frames(canvas)
     return covered[0], covered[len(covered) // 2], covered[-1]
 
@@ -35,7 +35,7 @@ def test_no_mask_and_normal_blend_change_nothing(canvas):
 def test_a_wipe_mask_shows_the_effect_only_where_the_wipe_has_opened(canvas):
     before = run_effect("null")
     frames = drawn(canvas, mask={"matte": "wipe"})
-    first, middle, last = frames_of_effect(canvas)
+    first, middle, last = first_middle_last_frames(canvas)
     assert np.abs(frames[first] - before[first]).max() <= 3
     shown = np.abs(frames[middle] - before[middle]).max(axis=2) > 3
     assert shown[:, : HALF // 2].mean() > 0.9
@@ -46,7 +46,7 @@ def test_a_wipe_mask_shows_the_effect_only_where_the_wipe_has_opened(canvas):
 def test_an_inverted_mask_shows_the_effect_where_the_matte_is_black(canvas):
     before = run_effect("null")
     frames = drawn(canvas, mask={"matte": "wipe", "invert": True})
-    _, middle, _ = frames_of_effect(canvas)
+    _, middle, _ = first_middle_last_frames(canvas)
     shown = np.abs(frames[middle] - before[middle]).max(axis=2) > 3
     assert shown[:, : HALF // 2].mean() < 0.1
     assert shown[:, -HALF // 2 :].mean() > 0.9
@@ -65,7 +65,7 @@ def test_a_blend_joins_what_the_effect_draws_to_the_shot(
 ):
     before = run_effect("null")
     frames = drawn(canvas, colour=colour, blend=blend)
-    _, middle, _ = frames_of_effect(canvas)
+    _, middle, _ = first_middle_last_frames(canvas)
     assert np.abs(frames[middle] - expected(before[middle])).max() <= 4
 
 
@@ -87,7 +87,7 @@ def test_the_frames_outside_the_effect_are_untouched(canvas, settings):
 def test_a_mask_and_a_blend_work_together(canvas):
     before = run_effect("null")
     frames = drawn(canvas, colour="#404040", blend="add", mask={"matte": "wipe"})
-    _, middle, _ = frames_of_effect(canvas)
+    _, middle, _ = first_middle_last_frames(canvas)
     added = np.minimum(before[middle] + 64, 255)
     shown = np.abs(frames[middle] - added).max(axis=2) <= 4
     untouched = np.abs(frames[middle] - before[middle]).max(axis=2) <= 3

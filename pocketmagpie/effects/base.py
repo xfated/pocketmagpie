@@ -60,7 +60,7 @@ DEFAULTS = {"mask": None, "blend": "normal"}
 type Blend = Literal["normal", "add", "screen", "multiply"]
 
 
-# mattes and transitions import this module, so they are imported inside the functions
+# mattes and transitions import this module, so the functions below import them when called
 class Mask(State):
     matte: str
     settings: dict[str, Any] = Field(default_factory=dict, validate_default=True)
@@ -153,16 +153,12 @@ def check(
     """The settings with the defaults filled in. Raises `ValidationError`."""
     valid = find(name).settings.model_validate(settings, context=beats)
     found = valid.model_dump(mode="json")
-    found = {k: v for k, v in found.items() if not _is_default(k, v)}
+    found = {k: v for k, v in found.items() if k not in DEFAULTS or DEFAULTS[k] != v}
     if within:
         check_within(found, *within)
     if picture := picture_of(name, found):
         pictures.check(picture)
     return found
-
-
-def _is_default(setting: str, value: Any) -> bool:
-    return setting in DEFAULTS and DEFAULTS[setting] == value
 
 
 def matte_versions(uses: list[Use]) -> dict[str, str]:

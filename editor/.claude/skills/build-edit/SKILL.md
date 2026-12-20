@@ -145,8 +145,8 @@ them for a fast camera move.
 Every effect also takes `mask` and `blend`. `mask` is `{"matte": "tiles", "settings": {...},
 "invert": false}`: the effect shows only where a matte from `pmag transitions` is white, and
 the matte opens over the effect's time, so a `wipe` mask wipes the effect on. `blend` is
-`normal`, or `add`, `screen` or `multiply` to join what a drawing effect (flat, shape, text,
-overlay, grid) draws to the shot, such as a bright glint with `add`. On effects that change
+`normal`, or `add`, `screen` or `multiply` to join what an effect that draws (such as flat, shape,
+text, overlay, grid, light_leak) adds to the shot, such as a bright glint with `add`. On effects that change
 the shot (blur, glitch, rgb_split, zoom_blur, grain) a blend changes little or nothing. Masks
 cost render time, so try them on a draft first.
 
