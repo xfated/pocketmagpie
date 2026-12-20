@@ -423,18 +423,17 @@ def _followed(
         limit=framing.follow_speed,
         speed=shown.speed,
         start=shown.in_,
-        reverse=shown.reverse,
-        footage=shown.out - shown.in_,
+        footage=shown.out - shown.in_ if shown.reverse else None,
     )
 
 
 def _with_follow(
-    layer: compose.Layer, cut: Revision, frame: tuple[int, int], format: str
+    layer: compose.Layer, cut: Revision, frame: tuple[int, int], name: str
 ) -> compose.Layer:
     inset = layer.inset
     width, height = box_pixels(inset, frame, inset.box.largest_scale())
     path = _followed(
-        inset, layer.file, width / height, inset.crops.get(format), "fill", cut
+        inset, layer.file, width / height, inset.crops.get(name), "fill", cut
     )
     return layer._replace(follow=path)
 

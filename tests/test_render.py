@@ -3,6 +3,7 @@ import math
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Annotated
 
 import cv2
@@ -10,12 +11,14 @@ import numpy as np
 import pytest
 from helpers import CLICKS, build_two_shots, cut, ffmpeg, make_trip, pmag
 from pydantic import Field
+from test_framing import WIDE
 from typer.testing import CliRunner
 
 from pocketmagpie import colour, compose, effects, moves, pipeline, render, sheets
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.colour import FROM_709, Grade, grade, to_rgb
+from pocketmagpie.framing import TrackPoint
 from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
 from pocketmagpie.project import (
@@ -960,10 +963,13 @@ def test_a_reversed_shot_follows_its_subject_in_every_piece(moving_square, monke
     assert any(
         len(each) == 0 or abs(each.mean() - wide / 2) > wide * 0.2 for each in seen
     )
+    seen = [each.mean() for each in seen if len(each)]
+    assert len(seen) > 1
+    assert seen[0] > seen[-1]
 
 
-def inset_columns(folder, follow, **more):
-    pmag("set", f"framing.follow={follow}", "framing.follow_smoothing=0")
+def inset_columns(folder, **more):
+    pmag("set", "framing.follow=true", "framing.follow_smoothing=0")
     pmag("set", "framing.follow_speed=0.25")
     base = {"clip": "c001", "in": 0, "until": 2}
     inset = {
@@ -983,8 +989,9 @@ def inset_columns(folder, follow, **more):
     ]
 
 
-def test_an_inset_follows_its_subject_inside_its_box(moving_square):
-    wide, shown = inset_columns(moving_square, "true")
+@pytest.mark.parametrize("reverse", [False, True])
+def test_an_inset_follows_its_subject_inside_its_box(moving_square, reverse):
+    wide, shown = inset_columns(moving_square, reverse=reverse)
     middle = wide * 0.2
     assert all(len(columns) for columns in shown)
     assert all(abs(columns.mean() - middle) < wide * 0.05 for columns in shown)
@@ -992,16 +999,24 @@ def test_an_inset_follows_its_subject_inside_its_box(moving_square):
 
 def test_an_inset_with_a_hand_set_crop_does_not_follow(moving_square):
     crops = {"reels_vertical": {"x": 0.9}}
-    _, shown = inset_columns(moving_square, "true", crops=crops)
+    _, shown = inset_columns(moving_square, crops=crops)
     assert all(len(columns) == 0 for columns in shown)
 
 
-def test_an_inset_without_follow_loses_its_subject(moving_square):
-    wide, shown = inset_columns(moving_square, "false")
-    assert any(
-        len(columns) == 0 or abs(columns.mean() - wide * 0.2) > wide * 0.05
-        for columns in shown
-    )
+def test_a_frozen_shot_and_a_frozen_inset_get_no_follow_path():
+    track = [TrackPoint(at=n + 0.5, box=(n * 0.2, 0.4, 0.1, 0.2)) for n in range(3)]
+    file = SimpleNamespace(video=WIDE)
+    framing = SimpleNamespace(follow_smoothing=0, follow_speed=1)
+    cut = SimpleNamespace(settings=SimpleNamespace(framing=framing))
+
+    def followed(freeze):
+        shown = SimpleNamespace(
+            freeze=freeze, track=track, speed=1, in_=0, out=3, reverse=False
+        )
+        return render._followed(shown, file, 9 / 16, None, "fill", cut)
+
+    assert followed(False)
+    assert followed(True) == ()
 
 
 def test_a_following_crop_leaves_a_hand_set_crop_and_a_whole_picture_alone(
@@ -1016,21 +1031,6 @@ def test_a_following_crop_leaves_a_hand_set_crop_and_a_whole_picture_alone(
     wide, first, last = shown_columns()
     assert first.mean() < wide * 0.3
     assert last.mean() > wide * 0.6
-
-
-@pytest.mark.parametrize(
-    ("span", "reverse", "first"),
-    [
-        ((12, 30), False, 12),
-        ((12, 30), True, -42),
-        ((0, 64), True, -64),
-        ((-5, 20), True, -15),
-    ],
-)
-def test_a_piece_of_a_reversed_shot_is_timed_back_from_the_end_of_the_shot(
-    span, reverse, first
-):
-    assert compose.follow_first(span, reverse) == first
 
 
 def test_the_moving_corner_is_timed_from_the_start_of_the_segment_in_the_reel(

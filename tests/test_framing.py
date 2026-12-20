@@ -94,11 +94,19 @@ def lefts(path):
 
 
 def follow(
-    track, *, crop=None, mode="fill", smoothing=0, limit=2, speed=1, start=0, **more
+    track,
+    *,
+    crop=None,
+    mode="fill",
+    smoothing=0,
+    limit=2,
+    speed=1,
+    start=0,
+    footage=None,
 ):
     return follow_path(
         WIDE, VERTICAL, track, crop, mode,
-        smoothing=smoothing, limit=limit, speed=speed, start=start, **more,
+        smoothing=smoothing, limit=limit, speed=speed, start=start, footage=footage,
     )  # fmt: skip
 
 
@@ -207,6 +215,6 @@ def test_the_track_has_a_box_for_each_second_of_the_main_kind():
 
 def test_a_reversed_path_counts_back_from_the_end_of_the_shot():
     track = walking(0.2, 0.3, 0.4)
-    path = follow(track, speed=2, start=0.5, reverse=True, footage=2)
+    path = follow(track, speed=2, start=0.5, footage=2)
     assert [point.at for point in path] == [-1.0, -0.5, 0.0]
     assert lefts(path) == lefts(follow(track, speed=2, start=0.5))

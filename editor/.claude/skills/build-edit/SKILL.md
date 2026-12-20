@@ -166,8 +166,8 @@ times to fit the reel, or build something else from the same effects.
    most `framing.follow_speed` of the picture per second of the reel (whatever the speed of
    the shot), with the subject's position averaged over `framing.follow_smoothing` seconds
    of the reel. A crop axis set by hand with `pmag edit crop --x/--y` stays put while the
-   other axis follows, and fit mode has nothing to follow. Reversed shots and insets follow
-   too, an inset inside its box; frozen shots do not. The defaults come from a few clips, so look at a contact
-   sheet of the draft (`pmag contact-sheet --draft`) to see that the subject stays in
-   view, then change them.
+   other axis follows, and fit mode has nothing to follow. Following applies to shots,
+   reversed shots and insets (inside the inset's box), but not to frozen shots. The
+   defaults come from a few clips, so look at a contact sheet of the draft
+   (`pmag contact-sheet --draft`) to see that the subject stays in view, then change them.
 2. `pmag render --draft --json`, then judge-draft.
