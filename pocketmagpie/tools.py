@@ -412,7 +412,7 @@ def remote_addresses(listed: str) -> list[str]:
     return sorted(found)
 
 
-Streaming = subprocess.Popen[str]
+Streaming = subprocess.Popen[bytes]
 OUTPUT_ENCODING = "utf-8"
 
 
@@ -423,8 +423,6 @@ def start_streaming(command: list[str], env: dict[str, str]) -> Streaming:
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         env=env,
-        encoding=OUTPUT_ENCODING,
-        errors="replace",
         # A new session has no terminal, so a command that reads /dev/tty fails at once
         # instead of being stopped by SIGTTIN and hanging the shell.
         start_new_session=True,

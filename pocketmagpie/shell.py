@@ -177,9 +177,9 @@ def _entries(folder: Path, prefix: str) -> list[Path]:
         found = [each for each in folder.iterdir() if each.name.startswith(prefix)]
     except OSError:
         return []
-    shown = prefix.startswith(".")
+    show_hidden = prefix.startswith(".")
     return sorted(
-        (each for each in found if shown or not each.name.startswith(".")),
+        (each for each in found if show_hidden or not each.name.startswith(".")),
         key=lambda each: each.name,
     )
 
@@ -396,7 +396,6 @@ class CommandOutput(Message):
 
 class WaitingOutput:
     def __init__(self, keep: int) -> None:
-        self.keep = keep
         self.lines: deque[str] = deque(maxlen=keep)
         self.skipped = 0
         self.announced = False
@@ -404,7 +403,9 @@ class WaitingOutput:
 
     def add(self, lines: list[str]) -> bool:
         with self.lock:
-            self.skipped += max(0, len(self.lines) + len(lines) - self.keep)
+            self.skipped += max(
+                0, len(self.lines) + len(lines) - (self.lines.maxlen or 0)
+            )
             self.lines.extend(lines)
             first, self.announced = not self.announced, True
             return first
@@ -582,6 +583,9 @@ class ShellApp(App[str | None]):
                 self.write(line, verbatim=True)
 
     def leave_for_ai(self) -> None:
+        if _current_folder() is None:
+            self.write(f"This folder was deleted. {GO_HOME}", verbatim=True)
+            return
         try:
             chat_to_join()
         except UserError as error:
@@ -600,7 +604,8 @@ class ShellApp(App[str | None]):
             self.write(f"Starting the app at http://127.0.0.1:{self.port}.")
 
     def run_command(self, args: list[str], label: str | None = None) -> None:
-        self.start(_pmag_command(args), f"/{label or args[0]}", cli.prints_json(args))
+        label = f"/{label or args[0]}"
+        self.start(_pmag_command(args), label, verbatim=cli.prints_json(args))
 
     def terminal(self, text: str) -> None:
         try:
@@ -610,7 +615,7 @@ class ShellApp(App[str | None]):
         if words[:1] == ["cd"] and len(words) <= 2:
             self.change_folder(words[1:])
             return
-        self.start([_terminal_shell(), "-c", text], f"!{text}", True)
+        self.start([_terminal_shell(), "-c", text], f"!{text}", verbatim=True)
 
     def change_folder(self, words: list[str]) -> None:
         if words == ["-"]:

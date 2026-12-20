@@ -632,7 +632,7 @@ def test_stopping_a_command_also_stops_what_it_started():
     process = tools.start_streaming(HOLDS_A_GRANDCHILD, dict(os.environ))
     with process:
         assert process.stdout
-        grandchild = process.stdout.readline().strip()
+        grandchild = process.stdout.readline().decode().strip()
         tools.stop_process(process)
     assert eventually(lambda: _state(grandchild) in ("", "Z"))
 
@@ -883,7 +883,7 @@ def test_stopping_also_stops_a_background_child_after_the_shell_has_exited():
     )
     with process:
         assert process.stdout
-        child = process.stdout.readline().strip()
+        child = process.stdout.readline().decode().strip()
         process.wait()
         tools.stop_process(process)
     assert eventually(lambda: _state(child) in ("", "Z"))
@@ -1025,6 +1025,14 @@ def in_a_deleted_folder(tmp_path, monkeypatch):
 def test_tab_in_a_deleted_folder_says_how_to_leave(in_a_deleted_folder):
     async def script(pilot, shown):
         press_tab(shown, "!ls x")
+        await until(pilot, lambda: "This folder was deleted" in output_text(shown))
+
+    drive(script, PORT)
+
+
+def test_ai_in_a_deleted_folder_says_how_to_leave(in_a_deleted_folder):
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/ai")
         await until(pilot, lambda: "This folder was deleted" in output_text(shown))
 
     drive(script, PORT)
