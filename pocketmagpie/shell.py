@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -55,6 +56,13 @@ PANEL_ACTIVITY_LINES = 5
 MAX_SUGGESTIONS = 8
 RUN_ENV = {"PMAG_ACTOR": TERMINAL_ACTOR, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
 SESSION_PREFIX = "pocketmagpie"
+PMAG_COMMAND = re.compile(r"(?<![\w-])pmag ([a-z][a-z-]*)")
+SENTENCE_END = re.compile(r"(?<=[.!?])\s")
+
+
+def _first_sentence(help_text: str) -> str:
+    paragraph = " ".join(help_text.strip().split("\n\n")[0].split())
+    return SENTENCE_END.split(paragraph, maxsplit=1)[0]
 
 
 def _command_helps() -> dict[str, str]:
@@ -62,8 +70,7 @@ def _command_helps() -> dict[str, str]:
     tree = typer.main.get_command(cli.app)
     for name, command in tree.commands.items():  # type: ignore[attr-defined]
         if not command.hidden:
-            text = (command.short_help or command.help or "").strip()
-            found[name] = text.splitlines()[0] if text else ""
+            found[name] = _first_sentence(command.short_help or command.help or "")
     return found
 
 
@@ -96,10 +103,19 @@ def route(line: str, commands: dict[str, str]) -> Route:
     return Route(words)
 
 
+def in_shell(text: str, commands: dict[str, str]) -> str:
+    def typed_here(found: re.Match[str]) -> str:
+        name = found[1]
+        runs_here = name in commands or name in BUILT_INS
+        return f"/{name}" if runs_here and name != "shell" else found[0]
+
+    return PMAG_COMMAND.sub(typed_here, text)
+
+
 def _help_lines(commands: dict[str, str]) -> list[str]:
     listed = commands | BUILT_INS
     return [
-        f"/{name}  {text}"
+        f"/{name}  {in_shell(text, commands)}"
         for name, text in sorted(listed.items())
         if name not in (*ALIASES, "shell")
     ]
@@ -231,6 +247,10 @@ class CommandOutput(Message):
         self.line, self.code = line, code
 
 
+class CommandLine(Input):
+    BINDINGS: ClassVar = [Binding("tab", "app.complete", show=False)]
+
+
 class ShellApp(App[str | None]):
     CSS = """
     #panel { height: auto; border: round $primary; padding: 0 1; }
@@ -241,7 +261,6 @@ class ShellApp(App[str | None]):
     BINDINGS: ClassVar = [
         Binding("up", "history(-1)", show=False),
         Binding("down", "history(1)", show=False),
-        Binding("tab", "complete", show=False, priority=True),
     ]
 
     def __init__(
@@ -262,7 +281,7 @@ class ShellApp(App[str | None]):
         yield Static(id="panel")
         yield RichLog(id="output", wrap=True, markup=False, highlight=False)
         yield Static(id="hints")
-        yield Input(id="line", placeholder="/command, /help, or /ai")
+        yield CommandLine(id="line", placeholder="/command, /help, or /ai")
         yield Static(WATCHING_NOTE, id="watching")
 
     def on_mount(self) -> None:
@@ -303,7 +322,8 @@ class ShellApp(App[str | None]):
             self.post_from_thread(Refreshed(lines, seen, fresh, finished))
 
     def on_refreshed(self, message: Refreshed) -> None:
-        self.query_one("#panel", Static).update(_text(message.lines))
+        shown = (in_shell(line, self.commands) for line in message.lines)
+        self.query_one("#panel", Static).update(_text(shown))
         self.seen = message.seen
         if self.mode != "watch":
             return
@@ -392,7 +412,7 @@ class ShellApp(App[str | None]):
 
     def on_command_output(self, message: CommandOutput) -> None:
         if message.code is None:
-            self.write(message.line)
+            self.write(in_shell(message.line, self.commands))
             return
         self.process = None
         if message.code:

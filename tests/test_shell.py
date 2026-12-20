@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import ClassVar
 
 import pytest
+from textual.events import Key
 from textual.widgets import Input, RichLog, Static
 from typer.testing import CliRunner
 
@@ -102,6 +103,13 @@ def test_the_panel_shows_the_folder_next_step_brief_and_app(trip):
     assert "App: not running" in text
 
 
+def test_the_panel_in_the_shell_gives_the_next_step_as_a_slash_command(trip):
+    async def script(pilot, shown):
+        await until(pilot, lambda: "Next: /scan" in panel_text(shown))
+
+    drive(script, PORT)
+
+
 def test_the_panel_names_who_ran_each_command(trip, monkeypatch):
     with recorded("scan"):
         pass
@@ -164,6 +172,54 @@ def test_a_slash_suggests_the_commands_with_their_help():
     assert shell.suggestions("/scan now", {"scan": ""}) == []
 
 
+def type_at_once(shown, *keys):
+    for key in keys:
+        shown._driver.send_message(Key(key, {"slash": "/", "tab": None}.get(key, key)))
+
+
+@pytest.mark.parametrize("pause", [False, True])
+def test_tab_completes_from_what_is_typed_however_fast(pause):
+    async def script(pilot, shown):
+        if pause:
+            await pilot.press("slash")
+            type_at_once(shown, "s", "c", "tab")
+        else:
+            type_at_once(shown, "slash", "s", "c", "tab")
+        await until(pilot, lambda: shown.query_one(Input).value == "/scan ")
+
+    drive(script, PORT)
+
+
+def test_next_steps_in_the_shell_read_as_slash_commands():
+    commands = {"scan": "", "song": "", "pitch": "", "shell": "", "chat": ""}
+    assert shell.in_shell("Fix: pmag song <file>", commands) == "Fix: /song <file>"
+    assert shell.in_shell("`pmag pitch add --help`", commands) == "`/pitch add --help`"
+    assert shell.in_shell("Run pmag chat, then pmag scan", commands) == (
+        "Run /chat, then /scan"
+    )
+    unchanged = "run pmag shell --watch, pmag --help, pmag nothing or xpmag scan"
+    assert shell.in_shell(unchanged, commands) == unchanged
+
+
+def test_help_gives_each_command_its_whole_first_sentence():
+    helps = shell._command_helps()
+    assert helps["watch"] == (
+        "Let a small video model on this Mac watch short, small copies of the best "
+        "parts of clips and write what it saw as text, or check the draft for black "
+        "and frozen pictures."
+    )
+    assert helps["clean"] == "Free space by deleting proxies, cache and renders."
+    assert (
+        helps["sounds"]
+        == "Your own sound effects, to put in an edit with `pmag build`."
+    )
+
+
+def test_help_and_hints_in_the_shell_name_slash_commands():
+    commands = {"sounds": "Effects to use with `pmag build`.", "build": "Make it."}
+    assert "/sounds  Effects to use with `/build`." in shell._help_lines(commands)
+
+
 def fake_pmag(monkeypatch, command=None):
     real = tools.start_streaming
     monkeypatch.setattr(
@@ -186,6 +242,18 @@ def test_a_command_streams_into_the_output_with_you_as_actor_and_no_input(
         )
         assert "['status', '--json', 'a b'] you-terminal ''" in output_text(shown)
         assert "Trip" in panel_text(shown)
+
+    drive(script, PORT)
+
+
+def test_a_command_s_next_step_reads_as_a_slash_command(trip, monkeypatch):
+    fake_pmag(
+        monkeypatch, [sys.executable, "-c", "print('No clips yet. Fix: pmag scan')"]
+    )
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/notes")
+        await until(pilot, lambda: "Fix: /scan" in output_text(shown))
 
     drive(script, PORT)
 
