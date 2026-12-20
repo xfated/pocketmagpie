@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from pocketmagpie import colour, moves, steady, timing
-from pocketmagpie.effects.base import enabled_on
-from pocketmagpie.framing import Box, view
+from pocketmagpie.effects.base import enabled_on, matte_frames, versions_of_mattes
+from pocketmagpie.framing import Box, Crop, view
 from pocketmagpie.insets import OPACITY, POSITION, SCALE, Inset
 from pocketmagpie.keys import UNIT, Key, expression, frame_at
 from pocketmagpie.project import Look
@@ -13,6 +13,7 @@ from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds
 from pocketmagpie.steady import Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
+from pocketmagpie.transitions.base import Window
 
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
 # Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the change to
@@ -201,6 +202,12 @@ def _even(edge: float) -> int:
     return max(2, math.ceil(edge / 2 - ROUNDING_NOISE) * 2)
 
 
+def matte_versions(over: Sequence[Placed]) -> dict[str, str]:
+    return versions_of_mattes(
+        on.layer.inset.matte.matte for on in over if on.layer.inset.matte
+    )
+
+
 def box_pixels(inset: Inset, frame: tuple[int, int], scale: float) -> tuple[int, int]:
     width, height = frame
     return (
@@ -233,6 +240,39 @@ def _translucent(on: Placed, scene: Scene, offset: float) -> str:
     return ""
 
 
+def _under_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> Box:
+    assert file.video
+    width, height = scene.frame
+    left, top, across, down = view(
+        file.video, width / height, inset.subject, crop, "fill"
+    )
+    wide, high = (
+        edge * inset.box.scale for edge in (inset.box.width, inset.box.height)
+    )
+    assert not isinstance(wide, list)
+    return (
+        left + across * (inset.box.x - wide / 2),
+        top + down * (inset.box.y - high / 2),
+        across * wide,
+        down * high,
+    )
+
+
+def _matted(on: Placed, scene: Scene, size: tuple[int, int]) -> str:
+    inset = on.layer.inset
+    assert inset.matte
+    skipped = on.first - on.layer.first
+    own_frames = frame_at(inset.to, scene.fps) - frame_at(inset.from_, scene.fps)
+    drawn = matte_frames(
+        Window(*size, scene.fps, own_frames, scene.folder.state / "cache/effects"),
+        inset.matte,
+    )
+    return (
+        f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
+        f"setpts=N/({scene.fps}*TB)"
+    )
+
+
 def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     layer = on.layer
     inset, file = layer.inset, layer.file
@@ -240,7 +280,10 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     frames, skipped = on.stop - on.first, on.first - layer.first
     size = box_pixels(inset, scene.frame, inset.box.largest_scale())
     crop = inset.crops.get(scene.format)
-    part = view(file.video, size[0] / size[1], inset.subject, crop, "fill")
+    if inset.window:
+        part = _under_box(inset, file, scene, crop)
+    else:
+        part = view(file.video, size[0] / size[1], inset.subject, crop, "fill")
     head, _ = prepare(
         scene.folder,
         file,
@@ -257,8 +300,14 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
         stabilising=layer.stabilising,
     )
     offset = on.first / scene.fps
+    picture = f"[{number}:V:0]{head}{fitted(size)},{RGB}"
+    if inset.matte:
+        picture += (
+            f"[inset{number}_picture];{_matted(on, scene, size)}"
+            f"[inset{number}_matte];[inset{number}_picture][inset{number}_matte]alphamerge"
+        )
     return (
-        f"[{number}:V:0]{head}{fitted(size)},{RGB}"
+        f"{picture}"
         f"{_resized(on, scene, offset)}{_translucent(on, scene, offset)}"
         f",setpts=PTS+{on.first - shot_first - JUST_BEFORE_FRAME}"
     )

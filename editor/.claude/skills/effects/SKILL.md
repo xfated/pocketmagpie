@@ -47,5 +47,10 @@ Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of
 
 ## Not built yet
 
-Cut-outs, so no text behind a subject, silhouette flashes, clones or object wipes. Do not
+Cut-outs of a subject, so no text behind a subject, silhouette flashes, clones of a subject
+or object wipes: they need the `subject` matte, which waits for a cut-out tool that is not built yet. Do not
 promise those to the user until `pmag effects` and `pmag transitions` list them.
+
+Built now, as insets in `build-edit`: an iris composite (an inset with a `shape` matte), and
+a block collage or clones of rectangles (`"window": true` insets, with `tiles` mattes).
+Masks and blend modes on effects work with `shape`, `tiles` and `wipe` mattes too.

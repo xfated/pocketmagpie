@@ -5,6 +5,7 @@ from pydantic import Field
 
 from pocketmagpie import timing
 from pocketmagpie.colour import Gamma
+from pocketmagpie.effects.base import Mask
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop
 from pocketmagpie.keys import Key, Keyed, check_within, frame_at
@@ -67,6 +68,8 @@ class Inset(State):
     subject: Subject | None = None
     gamma: Gamma | None = None
     steady: Steady | None = None
+    matte: Mask | None = None
+    window: bool = False
 
     @property
     def playback(self) -> Playback:

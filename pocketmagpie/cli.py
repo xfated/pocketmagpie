@@ -990,7 +990,11 @@ def build(
     effects. At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
-    refused. Without `insets` the ones there are stay, `[]` removes them, and the printed
+    refused. An inset's `matte` is {matte, settings, invert}: it shows only where a matte
+    from `pmag transitions` is white, drawn in its box over its own time, so a `shape`
+    matte makes an iris. With `window` true the clip is framed for the whole frame and the
+    inset shows only the part under its box, in the same place, so the box can't have keyed
+    x, y or scale and must lie inside the frame. Without `insets` the ones there are stay, `[]` removes them, and the printed
     edit shows each inset's `out` in its clip.
     """
     folder = announced_folder(announce=edit_ is not None)

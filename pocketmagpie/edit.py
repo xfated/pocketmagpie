@@ -38,6 +38,7 @@ from pocketmagpie.assemble import (
     slowest,
 )
 from pocketmagpie.colour import Grade, look_path
+from pocketmagpie.effects.base import Mask
 from pocketmagpie.framing import Crop, Mode, view
 from pocketmagpie.keys import Key, Keyed, frame_at
 from pocketmagpie.moments import moment_sources
@@ -182,6 +183,22 @@ class Laid(State):
         default=None,
         description="Smooths out the shake of a handheld inset. Left out: the inset "
         "is shown as it was filmed. The first render measures it once.",
+    )
+    matte: Mask | None = Field(
+        default=None,
+        description="{matte, settings, invert}: the inset shows only where a matte from "
+        "`pmag transitions` is white, drawn in the inset's box over the inset's own "
+        "time, so a wipe matte wipes it on and a shape matte makes an iris. invert "
+        "shows it where the matte is black. Left out: the whole box is shown.",
+    )
+    window: bool = Field(
+        default=False,
+        strict=True,
+        description="true: the clip is framed for the whole frame, as a shot is, and "
+        "the inset shows only the part that lies under its box, in the same place, so "
+        "a box of the same clip as the shot is a cut-out of it. The box can't move or "
+        "scale by keys and must lie inside the frame. Left out: the whole clip fits "
+        "in the box.",
     )
     out: float | None = Field(
         default=None,
@@ -332,6 +349,8 @@ def _printed_inset(
         "clean": inset.clean,
         "low_cut": inset.low_cut,
         "steady": inset.steady,
+        "matte": inset.matte,
+        "window": inset.window,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -575,6 +594,25 @@ def _refused(each: Laid, label: str) -> str | None:
     return _steady_problem(each, label)
 
 
+def _window_problem(each: Laid) -> str | None:
+    box = each.box
+    for name in ("x", "y", "scale"):
+        if isinstance(getattr(box, name), list):
+            return (
+                f"{name} is not allowed with window, because a window stays in place. "
+                f"Fix: give {name} as one number, or leave out window"
+            )
+    scale = box.scale
+    for middle, edge in ((box.x, box.width), (box.y, box.height)):
+        if abs(middle - 0.5) + edge * scale / 2 > 0.5 + 1e-6:
+            return (
+                "the box reaches outside the frame, and a window shows only what is "
+                "under it. Fix: move or shrink the box to lie inside the frame, or "
+                "leave out window"
+            )
+    return None
+
+
 def _inset(
     each: Laid,
     label: str,
@@ -597,6 +635,8 @@ def _inset(
     if problem := _refused(each, label):
         problems.append(problem)
         return None
+    if each.window and (problem := _window_problem(each)):
+        return refuse(problem)
     if not 0 <= first < last:
         return refuse("to must be after from")
     if last > frame_at(where.reel_seconds, fps):
@@ -651,6 +691,8 @@ def _inset(
             "clean": each.clean,
             "low_cut": each.low_cut,
             "steady": each.steady,
+            "matte": each.matte,
+            "window": each.window,
             "crops": each.crops,
         }
     )

@@ -83,6 +83,9 @@ def render_step(folder: Folder, *, final: bool) -> Step:
             "audio/song.flac": file_hash(song) if song.exists() else "missing",
             **used_hashes(cut.sounds),
             **effects.used_hashes(cut.effects),
+            **effects.versions_of_mattes(
+                each.matte.matte for each in cut.insets if each.matte
+            ),
             **used_versions(cut.clips),
             **moves.used_versions([use for each in used for use in each.moves]),
             "presets": fingerprint(found.model_dump(exclude={"proxy"})),
@@ -735,6 +738,7 @@ class Shoot:
         stabilising = self._stabilising_of(number)
         under, versions = self._under(first, frames)
         over = compose.placed(self.layers, first, frames)
+        versions |= compose.matte_versions(over)
         options = [
             *_filters(
                 self.folder,
@@ -843,6 +847,7 @@ class Shoot:
         on = transitions.Window(width, height, fps, frames, self.cache)
         graph = transitions.graph(clip.then, on)
         over = compose.placed(self.layers, first, frames)
+        versions |= compose.matte_versions(over)
         scene = self._scene(over)
         stages, label = compose.stack("window", scene, 2, first)
         sources += [compose.fed(each, fps) for each in over]
