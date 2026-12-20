@@ -1,5 +1,6 @@
 import unicodedata
 from itertools import pairwise
+from pathlib import Path
 from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import AfterValidator, Field
@@ -47,6 +48,26 @@ def _installed(name: str) -> str:
     except UserError as error:
         raise ValueError(str(error)) from None
     return name
+
+
+Words = Annotated[
+    str,
+    Field(min_length=1, max_length=500, description="Use \\n for a new line."),
+    AfterValidator(_some_words),
+]
+Font = Annotated[
+    str,
+    Field(description="Installed on this Mac: pmag fonts."),
+    AfterValidator(_installed),
+]
+Size = Annotated[float, Field(gt=0, le=1, description="Part of the video's height.")]
+Wrap = Annotated[
+    float, Field(gt=0, le=1, description="Widest line, part of the width.")
+]
+Align = Annotated[Alignment, Field(description="Of the lines.")]
+Spacing = Annotated[
+    float, Field(ge=-0.5, le=2, description="Between letters, part of size.")
+]
 
 
 def pieces_of(words: str, piece: Piece) -> int:
@@ -134,6 +155,17 @@ def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
     return made
 
 
+def still_layer(
+    settings: dict[str, Any],
+    size: tuple[int, int],
+    fps: float,
+    frames: int,
+    cache: Path,
+) -> Path:
+    page = {**settings, "ease": _page_ease(settings["ease"])}
+    return drawing.layer(page, size, fps, frames, cache)
+
+
 @effect(
     examples=[
         {"words": "Hello", "font": "Helvetica", "size": 0.08, "colour": "white"},
@@ -186,19 +218,9 @@ def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
 )
 def text(
     on: Canvas,
-    words: Annotated[
-        str,
-        Field(min_length=1, max_length=500, description="Use \\n for a new line."),
-        AfterValidator(_some_words),
-    ],
-    font: Annotated[
-        str,
-        Field(description="Installed on this Mac: pmag fonts."),
-        AfterValidator(_installed),
-    ],
-    size: Annotated[
-        float, Field(gt=0, le=1, description="Part of the video's height.")
-    ],
+    words: Words,
+    font: Font,
+    size: Size,
     colour: Annotated[KeyedColour, Field(description=KEYED_COLOUR_HELP)],
     colour_to: Annotated[
         Colour | None,
@@ -233,10 +255,8 @@ def text(
     y: Annotated[
         KeyedPart, Field(description="Middle of the text, part of the height.")
     ] = 0.5,
-    wrap: Annotated[
-        float, Field(gt=0, le=1, description="Widest line, part of the width.")
-    ] = 0.9,
-    align: Annotated[Alignment, Field(description="Of the lines.")] = "middle",
+    wrap: Wrap = 0.9,
+    align: Align = "middle",
     angle: Annotated[Degrees, Field(description="Degrees, clockwise.")] = 0,
     curve: Annotated[
         Degrees,
@@ -245,9 +265,7 @@ def text(
             "positive bows the middle up like an arch."
         ),
     ] = 0,
-    spacing: Annotated[
-        float, Field(ge=-0.5, le=2, description="Between letters, part of size.")
-    ] = 0,
+    spacing: Spacing = 0,
     outline: Annotated[
         float, Field(ge=0, le=0.3, description="Width, part of size.")
     ] = 0,
