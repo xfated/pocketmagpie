@@ -105,8 +105,10 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   fails, `describe` and `recommend` still work.
 - `pmag songs lyrics <name>` saves a kept song's timed lyrics (Mac; if it fails, the rest
   works). `recommend` then matches the words and gives `lines` with times; `no_lyrics`
-  names the songs to run it on. `pmag song --json` gives `kept.lyrics`, each line with the
-  `beat` it starts on, so a cut can land on a line. A model heard the lyrics, on the whole
+  names the songs to run it on. `pmag song --json` gives `kept.lyrics`, each line with
+  `start` and `end` in song seconds, `at` (its time in the reel) and `beat` (the reel beat
+  it starts on: write `<beat>b` in an edit to land on the line). `at` and `beat` are null
+  for a line before the song start. A model heard the lyrics, on the whole
   mix, and it can be wrong: quote them as "heard", never as fact, and never put them on
   screen without the owner's yes: they are someone else's words.
 

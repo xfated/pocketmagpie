@@ -19,11 +19,10 @@ class Item(NamedTuple):
     row: dict[str, Any]
     heard: list[str] | None
     lyrics: Lyrics | None = None
-    is_song: bool = False
 
 
 def tokens(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9]+", text.lower())
+    return re.findall(r"[^\W_]+", text.casefold())
 
 
 def words(text: str) -> list[str]:
@@ -101,7 +100,7 @@ def candidates(*, with_songs: bool, with_sounds: bool) -> list[Item]:
         for name, _, kept in songs.entries():
             row = {"kind": "song", "name": name, "tempo": kept.tempo}
             found.append(
-                Item(row | _shared(kept, kept.length), kept.heard, kept.lyrics, True)
+                Item(row | _shared(kept, kept.length), kept.heard, kept.lyrics)
             )
     if with_sounds:
         for name, path, length in library.sounds.entries():
@@ -148,7 +147,9 @@ def rank(
         "recommended": rows[:count],
         "not_heard": [_ref(item) for item in items if item.heard is None],
         "no_lyrics": [
-            _ref(item) for item in items if item.is_song and item.lyrics is None
+            _ref(item)
+            for item in items
+            if item.row["kind"] == "song" and item.lyrics is None
         ],
         "not_described": [
             _ref(item)

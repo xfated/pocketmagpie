@@ -48,7 +48,7 @@ from pocketmagpie.comments import (
 )
 from pocketmagpie.describe import Described
 from pocketmagpie.layers import text as text_layer
-from pocketmagpie.lyrics import lyrics_of_song
+from pocketmagpie.lyrics import LYRICS_ON, MOST_LYRIC_LINES_SHOWN, lyrics_of_song
 from pocketmagpie.machines import (
     NeedsApproval,
     answer,
@@ -796,10 +796,6 @@ def _print_shots(
         say(f"{shot.id}  {shot.in_:g}-{shot.out:g} s  {shot.total:.2f}  ({scores})")
 
 
-LYRICS_ON = "the whole mix"
-MOST_LYRIC_LINES_SHOWN = 20
-
-
 @app.command()
 def song(
     file: Annotated[
@@ -892,10 +888,12 @@ def _read_span(text: str) -> song_library.Span:
 def _say_lyrics(kept_as: dict[str, Any]) -> None:
     lines = kept_as["lyrics"] or []
     for line in lines[:MOST_LYRIC_LINES_SHOWN]:
-        beat = (
-            "before the first beat" if line["beat"] is None else f"beat {line['beat']}"
+        where = (
+            "before the song start"
+            if line["beat"] is None
+            else f"{line['beat']}b in an edit"
         )
-        say(f"{line['start']:.2f} s ({beat}): {printable(line['text'])}")
+        say(f"{line['start']:.2f} s ({where}): {printable(line['text'])}")
     if len(lines) > MOST_LYRIC_LINES_SHOWN:
         say(f"... and {len(lines) - MOST_LYRIC_LINES_SHOWN} more lines (--json)")
 

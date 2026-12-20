@@ -19,7 +19,9 @@ from pocketmagpie.library import (
     record_file,
     write_with_record,
 )
+from pocketmagpie.project import project_settings
 from pocketmagpie.song import (
+    Beats,
     BeatTimes,
     decode_song,
     load_song,
@@ -73,7 +75,6 @@ class Lyrics(State):
     transcriber: str
     model: str
     language: str
-    separated: bool = False
     lines: list[LyricLine]
 
 
@@ -438,16 +439,21 @@ def placed_facts(folder: Folder) -> dict[str, Any] | None:
 def _placed_lyrics(folder: Folder, record: KeptSong) -> list[dict[str, Any]] | None:
     if not record.lyrics:
         return None
-    beats = load_song(folder).beats
-    return [
-        line.model_dump() | {"beat": _beat_at(beats, line.start)}
-        for line in record.lyrics.lines
-    ]
+    start = project_settings(folder).song.start
+    beats = Beats.of(load_song(folder), start, 1).times
+    return [_placed_line(line, start, beats) for line in record.lyrics.lines]
 
 
-def _beat_at(beats: list[Seconds], time: Seconds) -> int | None:
-    before = bisect_right(beats, time) - 1
-    return before if before >= 0 else None
+def _placed_line(
+    line: LyricLine, song_start: Seconds, beats: list[Seconds]
+) -> dict[str, Any]:
+    at = line.start - song_start
+    beat = bisect_right(beats, at) - 1
+    reel = at >= 0 and beat >= 0
+    return line.model_dump() | {
+        "at": at if at >= 0 else None,
+        "beat": beat if reel else None,
+    }
 
 
 def said_facts(record: KeptSong) -> dict[str, Any]:

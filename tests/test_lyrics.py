@@ -78,17 +78,48 @@ def test_lyrics_are_saved_once_and_again_on_request(tmp_path, fake):
     first = lyrics()
     assert fake.calls == 1
     assert first["on"] == "the whole mix"
-    assert first["lyrics"]["model"] == "ggml-test.bin"
     assert [line["text"] for line in first["lyrics"]["lines"]] == [
         "sailing on the sea",
         "hold my hand",
         "boat at night",
     ]
-    assert "private" not in (Path.home() / ".pocketmagpie/songs/tune.json").read_text()
     lyrics()
     assert fake.calls == 1
     lyrics("--again")
     assert fake.calls == 2
+
+
+def test_lyrics_keep_the_model_file_name_and_never_its_path(tmp_path, fake):
+    keep_song(tmp_path)
+    assert lyrics()["lyrics"]["model"] == "ggml-test.bin"
+    assert "private" not in (Path.home() / ".pocketmagpie/songs/tune.json").read_text()
+
+
+def test_another_language_is_transcribed_again(tmp_path, fake):
+    keep_song(tmp_path)
+    lyrics("--language", "en")
+    lyrics("--language", "en")
+    assert fake.calls == 1
+    assert lyrics("--language", "de")["lyrics"]["language"] == "de"
+    assert fake.calls == 2
+
+
+def test_no_language_asked_returns_the_saved_lyrics(tmp_path, fake):
+    keep_song(tmp_path)
+    lyrics("--language", "de")
+    assert lyrics()["lyrics"]["language"] == "de"
+    assert fake.calls == 1
+
+
+def test_lines_without_a_letter_or_digit_are_dropped(tmp_path, fake, monkeypatch):
+    keep_song(tmp_path)
+    noise = [
+        Segment(start=0.0, end=1.0, text="♪"),
+        Segment(start=1.0, end=2.0, text="♪ ♪"),
+        Segment(start=2.0, end=3.0, text="la la"),
+    ]
+    monkeypatch.setattr(fake, "transcribe", lambda *args: noise)
+    assert [line["text"] for line in lyrics()["lyrics"]["lines"]] == ["la la"]
 
 
 def test_lyrics_without_a_ready_transcriber_refuse_and_save_nothing(tmp_path, fake):
@@ -99,9 +130,8 @@ def test_lyrics_without_a_ready_transcriber_refuse_and_save_nothing(tmp_path, fa
     assert "lyrics" not in (Path.home() / ".pocketmagpie/songs/tune.json").read_text()
 
 
-def test_recommend_matches_lyrics_and_lists_songs_without(tmp_path, fake):
+def test_recommend_matches_lyrics_and_gives_the_matched_lines(tmp_path, fake):
     keep_song(tmp_path)
-    keep_song(tmp_path, "quiet", 220)
     lyrics()
     found = run_pmag("recommend", "sea", "boat")
     row = found["recommended"][0]
@@ -111,22 +141,59 @@ def test_recommend_matches_lyrics_and_lists_songs_without(tmp_path, fake):
         {"start": 1.0, "end": 2.0, "text": "sailing on the sea"},
         {"start": 5.0, "end": 6.0, "text": "boat at night"},
     ]
-    assert found["no_lyrics"] == [{"kind": "song", "name": "quiet"}]
-    assert len(found["recommended"]) == 1
+
+
+def test_recommend_lists_songs_without_lyrics(tmp_path, fake):
+    keep_song(tmp_path)
+    keep_song(tmp_path, "quiet", 220)
+    lyrics()
+    assert run_pmag("recommend", "sea")["no_lyrics"] == [
+        {"kind": "song", "name": "quiet"}
+    ]
+
+
+def test_recommend_matches_an_accented_lyric_word(tmp_path, fake, monkeypatch):
+    keep_song(tmp_path)
+    accented = [Segment(start=1.0, end=2.0, text="mi corazón")]
+    monkeypatch.setattr(fake, "transcribe", lambda *args: accented)
+    lyrics()
+    found = run_pmag("recommend", "corazón")
+    assert found["recommended"][0]["matched"] == {"lyrics": ["corazón"]}
 
 
 def test_the_projects_song_shows_the_beat_each_line_starts_on(folder, tmp_path, fake):
     keep_song(tmp_path)
-    assert run_pmag("song", "--kept", "tune")["kept"]["lyrics"] is None
     lyrics()
     shown = run_pmag("song", "--kept", "tune")["kept"]["lyrics"]
-    assert [(line["start"], line["beat"]) for line in shown] == [
-        (1.0, 2),
-        (3.0, 6),
-        (5.0, 10),
+    assert [(line["start"], line["at"], line["beat"]) for line in shown] == [
+        (1.0, 1.0, 2),
+        (3.0, 3.0, 6),
+        (5.0, 5.0, 10),
     ]
-    plain = run("song")
-    assert "3.00 s (beat 6): hold my hand" in plain.stdout
+
+
+def test_the_beat_counts_reel_beats_from_the_song_start(folder, tmp_path, fake):
+    keep_song(tmp_path)
+    lyrics()
+    run_pmag("set", "song.start=2")
+    shown = run_pmag("song", "--kept", "tune")["kept"]["lyrics"]
+    assert [(line["start"], line["at"], line["beat"]) for line in shown] == [
+        (1.0, None, None),
+        (3.0, 1.0, 2),
+        (5.0, 3.0, 6),
+    ]
+
+
+def test_the_projects_song_has_no_lyrics_before_they_are_saved(folder, tmp_path, fake):
+    keep_song(tmp_path)
+    assert run_pmag("song", "--kept", "tune")["kept"]["lyrics"] is None
+
+
+def test_the_plain_answer_names_the_beat_to_use_in_an_edit(folder, tmp_path, fake):
+    keep_song(tmp_path)
+    lyrics()
+    run_pmag("song", "--kept", "tune")
+    assert "3.00 s (6b in an edit): hold my hand" in run("song").stdout
 
 
 def test_lines_inside_kept_audio_move_earlier_and_lines_over_a_cut_go():
@@ -162,9 +229,7 @@ def test_a_cut_copy_has_its_parents_lyrics_mapped_through_the_cuts(
     ]
 
 
-def test_the_transcriber_runs_with_the_library_free_and_nothing_is_saved_if_the_song_changed(
-    tmp_path, fake
-):
+def test_the_transcriber_runs_with_the_library_free(tmp_path, fake):
     keep_song(tmp_path)
     free = []
 
@@ -177,8 +242,12 @@ def test_the_transcriber_runs_with_the_library_free_and_nothing_is_saved_if_the_
     fake.during = check
     lyrics()
     assert free == [True]
+
+
+def test_nothing_is_saved_if_the_song_changed_while_transcribing(tmp_path, fake):
+    keep_song(tmp_path)
     fake.during = lambda audio: os.utime(audio, (1, 1))
-    changed = run("songs", "lyrics", "tune", "--again")
+    changed = run("songs", "lyrics", "tune")
     assert (changed.exit_code, "changed while" in changed.stderr) == (1, True)
     kept = json.loads((Path.home() / ".pocketmagpie/songs/tune.json").read_text())
-    assert kept["lyrics"]["lines"][0]["text"] == "sailing on the sea"
+    assert kept.get("lyrics") is None
