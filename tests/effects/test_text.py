@@ -601,7 +601,9 @@ def test_a_gradient_with_a_shadow_draws_the_shadow_under_the_letters(chrome, dra
     page.close()
 
 
-def test_the_last_letter_leaves_last_when_the_page_counts_letters_differently(chrome, drawn):
+def test_the_last_letter_leaves_last_when_the_page_counts_letters_differently(
+    chrome, drawn
+):
     page = opened(
         chrome, words="OK \U0001f44d\U0001f3fd", piece="letter", gap=0.1, out_time=0.1
     )
@@ -645,7 +647,9 @@ def test_python_and_the_page_count_pieces_alike_around_invisible_characters(
     page.close()
 
 
-@pytest.mark.parametrize("words", ["\u06dd\u0661\u0662", "\u05e9\u05dc\u05d5\u05dd!\u200f"])
+@pytest.mark.parametrize(
+    "words", ["\u06dd\u0661\u0662", "\u05e9\u05dc\u05d5\u05dd!\u200f"]
+)
 def test_format_characters_are_kept_in_the_words(drawn, words):
     assert effects.check("text", {**WORDS, "words": words})["words"] == words
 
@@ -685,6 +689,8 @@ def test_a_piece_shown_alone_is_centred_down_despite_rows_with_no_piece(
     page = opened(chrome, words=words, piece=piece, gap=0.2, one_at_a_time=True)
     for frame in [1, 8]:
         seek(page, frame / FPS)
-        [(_, down)] = centres_of_displayed(page, ".word" if piece == "word" else ".inner")
+        [(_, down)] = centres_of_displayed(
+            page, ".word" if piece == "word" else ".inner"
+        )
         assert down == pytest.approx(320, abs=2)
     page.close()
