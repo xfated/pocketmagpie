@@ -631,6 +631,7 @@ def test_a_step_that_rounds_to_no_frame_on_the_page_is_refused(tmp_path, drawn):
     ("words", "piece", "selector"),
     [
         ("a\ufeffb", "word", ".word"),
+        ("a\x85b", "word", ".word"),
         ("a\u200bb", "letter", ".inner"),
         ("\u06dd\u0661\u0662", "letter", ".inner"),
         ("\u05e9\u05dc\u05d5\u05dd!\u200f", "letter", ".inner"),
@@ -645,6 +646,12 @@ def test_python_and_the_page_count_pieces_alike_around_invisible_characters(
         text_effect.pieces_of(checked["words"], piece)
     )
     page.close()
+
+
+@pytest.mark.parametrize("words", ["\u200b", "\ufeff \u200f"])
+def test_words_with_nothing_to_show_are_refused(drawn, words):
+    with pytest.raises(ValueError, match="invisible"):
+        effects.check("text", {**WORDS, "words": words})
 
 
 @pytest.mark.parametrize(

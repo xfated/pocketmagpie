@@ -1,4 +1,5 @@
 import math
+import re
 import unicodedata
 from itertools import pairwise
 from pathlib import Path
@@ -36,12 +37,14 @@ KeyedPart = Annotated[float | list[Key], POSITION]
 SEAMS = {"Mn", "Me", "Cf"}
 SLACK = 1e-6
 MOST_FONTS = 12
-PAGE_ONLY_SPACE = "\ufeff"
+PAGE_SPACES = re.compile(
+    "[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+"
+)
 
 
 def _some_words(words: str) -> str:
-    if not words.strip():
-        raise ValueError("words are only spaces")
+    if pieces_of(words, "letter") == 0:
+        raise ValueError("words are only spaces or invisible characters")
     return words
 
 
@@ -78,7 +81,7 @@ Spacing = Annotated[
 
 
 def _split_as_the_page_does(words: str) -> list[str]:
-    return words.replace(PAGE_ONLY_SPACE, " ").split()
+    return [word for word in PAGE_SPACES.split(words) if word]
 
 
 def pieces_of(words: str, piece: Piece) -> int:
