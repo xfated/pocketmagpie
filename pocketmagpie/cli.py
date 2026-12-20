@@ -44,6 +44,7 @@ from pocketmagpie.comments import (
 )
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import (
+    NeedsApproval,
     answer,
     asked_text,
     check_approval,
@@ -2103,6 +2104,7 @@ def get_sound(
 ) -> None:
     """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). Freesound gives a preview quality file."""
     library.check_free_name(name)
+    library.check_role(role)
     row = online.details(identifier)
     approval = None
     if actor() == "claude":
@@ -2116,7 +2118,11 @@ def get_sound(
         )
     made = online.get_sound(row, name, role)
     if approval:
-        mark_used(folder, approval)
+        try:
+            mark_used(folder, approval)
+        except NeedsApproval:
+            library.remove_sound(made["name"])
+            raise
     if as_json:
         _print_json(made)
         return

@@ -97,7 +97,7 @@ def asked_text(request: Approval) -> str:
 
 
 def _approved(
-    folder: Folder, *, command: str, revision: int, inputs: str, detail: str, use: bool
+    folder: Folder, *, command: str, revision: int, inputs: str, detail: str
 ) -> Approval:
     path = folder.state / "approvals.jsonl"
     with locked(folder.state / "stamps/approvals.lock"):
@@ -105,7 +105,7 @@ def _approved(
             if (request.command, request.inputs) != (command, inputs):
                 continue
             if request.state == "approved":
-                return request.move(APPROVAL, "used").write(path) if use else request
+                return request
             if request.state == "declined":
                 raise NeedsApproval(
                     f"The user declined request {request.id}. Fix: ask what to change."
@@ -128,29 +128,22 @@ def _approved(
     )
 
 
-def use_approval(
-    folder: Folder, *, command: str, revision: int, inputs: str, detail: str = ""
-) -> None:
-    _approved(
-        folder,
-        command=command,
-        revision=revision,
-        inputs=inputs,
-        detail=detail,
-        use=True,
-    )
-
-
 def check_approval(
     folder: Folder, *, command: str, revision: int, inputs: str, detail: str = ""
 ) -> Approval:
     return _approved(
+        folder, command=command, revision=revision, inputs=inputs, detail=detail
+    )
+
+
+def use_approval(
+    folder: Folder, *, command: str, revision: int, inputs: str, detail: str = ""
+) -> None:
+    mark_used(
         folder,
-        command=command,
-        revision=revision,
-        inputs=inputs,
-        detail=detail,
-        use=False,
+        _approved(
+            folder, command=command, revision=revision, inputs=inputs, detail=detail
+        ),
     )
 
 

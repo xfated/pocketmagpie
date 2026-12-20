@@ -156,6 +156,13 @@ def store_sound(name: str, record: SoundRecord, write: Callable[[Path], None]) -
     return target
 
 
+def remove_sound(name: str) -> None:
+    target = sounds.folder / f"{name}.wav"
+    with locked(sounds.folder.parent / f"{sounds.folder_name}.lock"):
+        target.unlink(missing_ok=True)
+        _record_file(target).unlink(missing_ok=True)
+
+
 def make_sound(kind: str, name: str, settings: Settings) -> Path:
     check_free_name(name)
     samples = render(kind, settings)

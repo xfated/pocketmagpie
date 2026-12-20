@@ -21,6 +21,10 @@ OPENVERSE = "https://api.openverse.org/v1/audio/"
 FREESOUND = "https://freesound.org/apiv2/"
 FREESOUND_FIELDS = "id,name,username,license,duration,previews,url"
 USER_AGENT = "PocketMagpie"
+FREESOUND_KEY_FIX = (
+    "Fix: ask the user to add freesound_key to ~/.pocketmagpie/config.json "
+    "(a free key from freesound.org/apiv2/apply)"
+)
 TIMEOUT_SECONDS = 30
 MOST_JSON_BYTES = 4 * 1024 * 1024
 CHUNK_BYTES = 1 << 16
@@ -241,11 +245,7 @@ def find(words: str, licence: str, count: int) -> dict[str, Any]:
         notes.append(f"{error}. Openverse was skipped.")
     key = config().freesound_key
     if key is None:
-        notes.append(
-            "Freesound was skipped: there is no key. Fix: ask the user to add "
-            "freesound_key to ~/.pocketmagpie/config.json (a free key from "
-            "freesound.org/apiv2/apply)"
-        )
+        notes.append(f"Freesound was skipped: there is no key. {FREESOUND_KEY_FIX}")
     else:
         try:
             rows += _search_freesound(key, words, licence, count)
@@ -277,10 +277,7 @@ def details(identifier: str) -> dict[str, Any]:
     else:
         secret = config().freesound_key
         if secret is None:
-            raise UserError(
-                "Freesound needs a key. Fix: ask the user to add freesound_key to "
-                "~/.pocketmagpie/config.json (a free key from freesound.org/apiv2/apply)"
-            )
+            raise UserError(f"Freesound needs a key. {FREESOUND_KEY_FIX}")
         query = urllib.parse.urlencode({"fields": FREESOUND_FIELDS, "token": secret})
         row = _freesound_row(
             _ask("Freesound", f"{FREESOUND}sounds/{key}/?{query}") or {}

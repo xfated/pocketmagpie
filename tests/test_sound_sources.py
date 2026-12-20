@@ -7,6 +7,7 @@ import pytest
 from helpers import ffmpeg, pmag
 from typer.testing import CliRunner
 
+from pocketmagpie import machines
 from pocketmagpie.cli import app
 from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound.library import sounds
@@ -227,6 +228,37 @@ def test_claude_needs_a_yes_for_each_get_and_it_works_once(folder, served, monke
     assert sounds.names() == ["click"]
     again = CliRunner().invoke(app, [*command[:-1], "click2"])
     assert again.exit_code == 4
+    bad_role = CliRunner().invoke(app, [*command[:-1], "click3", "--role", "no way"])
+    assert bad_role.exit_code == 1 and "role" in bad_role.stderr
+    assert "pmag approve" not in bad_role.stderr
+
+
+def test_a_yes_used_during_the_download_leaves_no_sound(folder, served, monkeypatch):
+    command = ["sounds", "get", f"openverse:{FIRST}", "--name", "click"]
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    request = (
+        CliRunner().invoke(app, command).stderr.split("pmag approve ")[1].split()[0]
+    )
+    monkeypatch.delenv("PMAG_ACTOR")
+    CliRunner().invoke(app, ["approve", request])
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    store = online.get_sound
+
+    def store_then_lose_the_yes(row, name, role):
+        made = store(row, name, role)
+        machines.use_approval(
+            folder,
+            command="sounds get",
+            revision=machines.current_revision(folder),
+            inputs=f"openverse:{FIRST}",
+        )
+        return made
+
+    monkeypatch.setattr(online, "get_sound", store_then_lose_the_yes)
+    lost = CliRunner().invoke(app, command)
+    assert lost.exit_code == 4 and "took back" in lost.stderr
+    assert not sounds.names()
+    assert not (sounds.folder / "click.json").exists()
 
 
 def test_a_failed_download_keeps_the_yes(folder, served, monkeypatch):
