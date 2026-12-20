@@ -91,6 +91,10 @@ The small video model that watches your clips runs only on a Mac with Apple
 silicon. Run `pmag models fetch watch` once to download it. `just setup` skips it until its
 download is pinned.
 
+To have it watch every clip, run `pmag watch --all --background`. It works through the
+clips one at a time, and `pmag watch --progress` shows how far it is. Claude then reads
+what it wrote instead of watching the clips itself.
+
 </details>
 
 Drawing text needs three more parts that `just setup` does not install: the

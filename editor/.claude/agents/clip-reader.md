@@ -1,6 +1,6 @@
 ---
 name: clip-reader
-description: Studies one batch of clips for the brief and saves a note and timed moments for each. Use when the clips to study are too many for one look.
+description: Studies one batch of clips for the brief and saves a note and timed moments for each. Use only when the user asks for a cheaper first pass by subagents.
 tools: Bash, Read
 model: inherit
 ---

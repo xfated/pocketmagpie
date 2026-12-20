@@ -9,9 +9,12 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 
 ## Start
 
-1. Before the brief, ask which model studies the clips: this session's model, or a cheaper
-   one such as `haiku` or `sonnet` for the first pass, with this model checking only the
-   shortlist. The answer is for this session only. Don't save it.
+1. Qwen on this Mac watches the clips, and you (this model) read its notes. Don't ask which
+   model studies them. Ask about a cheaper first pass, such as `haiku` or `sonnet` in
+   clip-reader subagents, only when there are many clips, or when the user brings it up.
+   The answer is for this session only. Don't save it.
+   If `pmag watch` can't run (the model is missing, or this isn't an Apple-silicon Mac), ask
+   about the cheaper first pass for any folder with clips without notes.
 2. The app opens beside the chat. `pmag active` shows the folder and the settings in use, and most
    plain commands that work on the folder start with a `Folder:` line (`--json` has none, and
    neither do commands that don't depend on a folder, such as `taste`, `sounds`, `effects` or
@@ -33,7 +36,7 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 | -- | -- |
 | Understand what the user needs | brief |
 | Learn what each clip offers | study-clips |
-| Study many clips | study-clips, which hands batches to clip-reader |
+| Study many clips | study-clips |
 | Ideas for the video | pitch |
 | Make the chosen idea | build-edit |
 | Colour | grade |
@@ -55,6 +58,7 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   answer can be kept short too: `pmag sound-timeline c014 --start 30 --end 90 --json`. If
   `left_out` appears, narrow with more filters.
 - `pmag watch <clip>` gives a small video model's notes as text: look at frames only to check them.
+  For every clip, follow study-clips step 2.
 - A sheet is the `file` in the answer. Read it once, and keep what you saw in a note.
 - An error ends with `Fix: ...`. Run the fix if it is a `pmag` command inside the ask.
   Otherwise tell the user.

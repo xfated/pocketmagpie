@@ -164,6 +164,25 @@ def test_the_panel_shows_the_folder_next_step_brief_and_app(trip):
     assert "App: not running" in text
 
 
+def test_the_panel_shows_how_far_the_clip_watching_is_while_it_runs(trip):
+    queue = {
+        "started": "2026-12-20T10:00:00+00:00",
+        "finished": None,
+        "total": 40,
+        "done": 12,
+        "current": "c013",
+        "failed": {},
+    }
+    trip.state.mkdir(exist_ok=True)
+    (trip.state / "watch-queue.json").write_text(json.dumps(queue))
+    before = shell.panel_lines(PORT, COMMANDS).lines
+    with open(trip.state / "watch-queue.lock", "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        lines = shell.panel_lines(PORT, COMMANDS).lines
+    assert "Watching clips: 12 of 40 (c013 now)" in lines
+    assert not [line for line in before if "Watching clips" in str(line)]
+
+
 def test_the_panel_names_who_ran_each_command(trip, monkeypatch):
     with recorded("scan"):
         pass

@@ -54,9 +54,11 @@ pmag set length=45 formats=reels_vertical
 **Claude** writes its list of what to look for: faces turned to one person with open mouths,
 the cake and candles, hands and table details in warm light, Mia's face close. It runs
 `pmag song song.m4a --json`, `pmag notes list --json` and `pmag contact-sheet --top 20`.
-Twelve clips have no note, so it runs three clip-readers on haiku one after another, one for
-each four clips from `c001` to `c012`; each saves a note and timed moments for its clips. Clip `c021` is
-four minutes long, so it checks that one itself.
+Twelve clips have no note, so it runs `pmag watch --all --background --json` and tells Mia's
+friend that the video model on their Mac watches the clips one at a time. It asks the
+brief's questions, then waits with `pmag watch --progress --wait 100 --json`, reads
+`pmag watch --results --json` as text, and saves a note and timed moments for `c001` to
+`c012` from it. Clip `c021` is four minutes long, so it checks that one itself.
 It runs `pmag scenes c021 --json`, which suggests three scenes, confirms them from the
 stills, reads the cake scene with `pmag frames c021 --start 71 --end 152 --count 12`, and
 keeps one note and two moments:

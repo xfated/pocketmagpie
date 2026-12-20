@@ -1,22 +1,28 @@
 import json
 import math
 import re
+import sys
 import tempfile
+from collections.abc import Callable
+from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
+from time import monotonic, sleep
 from typing import Any, Literal, NamedTuple
 
-from pydantic import ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
 
-from pocketmagpie import eyes
-from pocketmagpie.analyse import load_shots
+from pocketmagpie import eyes, tools
+from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.eyes import Job, Watcher
 from pocketmagpie.notes import clip_file, place_rule
 from pocketmagpie.presets import fit, h264
-from pocketmagpie.proxies import clips, ready_proxy
+from pocketmagpie.project import project_folder
+from pocketmagpie.proxies import clips, proxy_path, ready_proxy
 from pocketmagpie.scan import File, clip_video
 from pocketmagpie.sheets import newest_draft
 from pocketmagpie.state import (
+    Busy,
     Folder,
     Seconds,
     State,
@@ -24,6 +30,8 @@ from pocketmagpie.state import (
     WatchSettings,
     clamp_range,
     folder_settings,
+    is_locked,
+    locked,
     short_fingerprint,
 )
 from pocketmagpie.tools import run_tool
@@ -41,6 +49,17 @@ TIME_TOLERANCE = 0.05
 RETRY_TEMPERATURE = 0.3
 RETRY_PROMPT = " Your last reply was not valid JSON. Reply with only the JSON object."
 CODE_FENCE = re.compile(r"```(?:json)?")
+
+START_COMMAND = "pmag watch --all --background"
+QUEUE_LOCK_PATIENCE_SECONDS = 1
+QUEUE_POLL_SECONDS = 2
+START_SECONDS = 10
+START_POLL_SECONDS = 0.05
+# Claude Code's Bash tool stops a command after 120 seconds unless told otherwise.
+MAX_WAIT_SECONDS = 100
+# Keeps the results summary under LIMIT in cli.py, which cuts longer lists.
+SUMMARY_BUDGET_CHARACTERS = 7000
+FULL_TEXT_CHARACTERS = 120
 
 HeldKind = Literal["black", "frozen"]
 HELD_SECONDS = 0.5
@@ -88,6 +107,8 @@ class ClipNotes(Reading):
 
 
 OMIT_NONE: Any = Field(default=None, exclude_if=lambda value: value is None)
+OMIT_ZERO: Any = Field(default=0, exclude_if=lambda value: value == 0)
+OMIT_EMPTY: Any = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class ClipResult(State):
@@ -141,15 +162,19 @@ def _window(
     return pieces(max(0, start), min(end, file.video.duration), settings.max_seconds)
 
 
+ProxyOf = Callable[[Folder, File], Path]
+
+
 def _clip_parts(
     folder: Folder,
     file: File,
     windows: list[tuple[Seconds, Seconds]],
     settings: WatchSettings,
+    proxy_of: ProxyOf,
 ) -> list[Part]:
     assert file.video and file.clip
     size = fit(file.video.width, file.video.height, settings.long_edge)
-    proxy = ready_proxy(folder, file)
+    proxy = proxy_of(folder, file)
     return [Part(file.id, proxy, file.clip, a, b, size) for a, b in windows]
 
 
@@ -162,6 +187,18 @@ def _checked_parts(parts: list[Part]) -> list[Part]:
     return parts
 
 
+def _shot_parts(
+    folder: Folder,
+    file: File,
+    shot: Shot,
+    settings: WatchSettings,
+) -> list[Part]:
+    windows = _window(
+        file, shot.in_ - settings.margin, shot.out + settings.margin, settings
+    )
+    return _clip_parts(folder, file, windows, settings, ready_proxy)
+
+
 def top_parts(folder: Folder, top: int | None) -> list[Part]:
     settings = folder_settings(folder).watch
     count = settings.top if top is None else top
@@ -171,23 +208,23 @@ def top_parts(folder: Folder, top: int | None) -> list[Part]:
         raise UserError("There are no shots to watch. Fix: pmag analyse")
     parts: list[Part] = []
     for shot in chosen:
-        file = files[shot.file]
-        windows = _window(
-            file, shot.in_ - settings.margin, shot.out + settings.margin, settings
-        )
-        parts += _clip_parts(folder, file, windows, settings)
+        parts += _shot_parts(folder, files[shot.file], shot, settings)
     return _checked_parts(parts)
 
 
 def clip_parts(
-    folder: Folder, clip: str, start: Seconds, end: Seconds | None
+    folder: Folder,
+    clip: str,
+    start: Seconds,
+    end: Seconds | None,
+    proxy_of: ProxyOf = ready_proxy,
 ) -> list[Part]:
     file = clip_file(folder, clip)
     video = clip_video(file)
     settings = folder_settings(folder).watch
     first, last = clamp_range(start, end, video.duration, "nothing to watch", clip)
     windows = _window(file, first, last, settings)
-    return _checked_parts(_clip_parts(folder, file, windows, settings))
+    return _checked_parts(_clip_parts(folder, file, windows, settings, proxy_of))
 
 
 def check_draft(folder: Folder, start: Seconds, end: Seconds | None) -> DraftResult:
@@ -443,3 +480,336 @@ def draft_summary(result: DraftResult) -> str:
     held = [f"{each.kind} {each.at:.2f}-{each.until:.2f} s" for each in result.defects]
     found = ", ".join(held) or "no black or frozen pictures"
     return f"draft  {result.start:.2f}-{result.end:.2f} s  {found}"
+
+
+class Queue(State):
+    started: AwareDatetime | None = None
+    finished: AwareDatetime | None = None
+    total: int = 0
+    done: int = 0
+    current: str | None = None
+    failed: dict[str, str] = Field(default_factory=dict)
+    error: str | None = OMIT_NONE
+
+
+class Progress(Queue):
+    running: bool
+
+    @property
+    def stopped(self) -> bool:
+        return not (self.running or self.finished or self.error)
+
+
+NO_QUEUE = Queue()
+NO_QUEUE_LINE = f"No clips are being watched. Fix: {START_COMMAND}"
+ALREADY_RUNNING = (
+    "Clips are already being watched in the background. "
+    f"Fix: pmag watch --progress --wait {MAX_WAIT_SECONDS}"
+)
+
+
+class Started(State):
+    started: bool
+    total: int
+
+
+class Everything(NamedTuple):
+    parts: list[ClipResult]
+    failed: dict[str, str]
+
+
+class ClipSummary(State):
+    clip: str
+    parts: int
+    failed: int = OMIT_ZERO
+    unwatched: int = OMIT_ZERO
+    notes: list[str] = OMIT_EMPTY
+    reason: str | None = OMIT_NONE
+
+
+class Summary(State):
+    clips: list[ClipSummary]
+    hint: str | None = OMIT_NONE
+
+
+class KeptResults(NamedTuple):
+    parts: list[ClipResult]
+    missing: int
+
+
+def _queue_path(folder: Folder) -> Path:
+    return folder.state / "watch-queue.json"
+
+
+def _lock_path(folder: Folder) -> Path:
+    return folder.state / "watch-queue.lock"
+
+
+def _now() -> datetime:
+    return datetime.now().astimezone()
+
+
+def _current(clip: str | None) -> str:
+    return f" ({clip} now)" if clip else ""
+
+
+def _saved_queue(folder: Folder) -> Queue | None:
+    path = _queue_path(folder)
+    if not path.is_file():
+        return None
+    try:
+        return Queue.load(path)
+    except UserError:
+        return None
+
+
+def _queue_running(folder: Folder) -> bool:
+    return is_locked(_lock_path(folder))
+
+
+def _merged_windows(
+    file: File, shots: list[Shot], settings: WatchSettings
+) -> list[tuple[Seconds, Seconds]]:
+    assert file.video
+    around = sorted(
+        (
+            max(0, shot.in_ - settings.margin),
+            min(shot.out + settings.margin, file.video.duration),
+        )
+        for shot in shots
+    )
+    spans: list[tuple[Seconds, Seconds]] = []
+    for start, end in around:
+        if spans and start <= spans[-1][1]:
+            spans[-1] = (spans[-1][0], max(spans[-1][1], end))
+        else:
+            spans.append((start, end))
+    return [
+        piece
+        for start, end in spans
+        for piece in pieces(start, end, settings.max_seconds)
+    ]
+
+
+def _clip_all_parts(
+    folder: Folder,
+    file: File,
+    shots: list[Shot],
+    settings: WatchSettings,
+    proxy_of: ProxyOf,
+) -> list[Part]:
+    assert file.clip
+    windows = _merged_windows(file, shots, settings)
+    if not shots or len(windows) > MAX_PARTS:
+        return clip_parts(folder, file.clip, 0, None, proxy_of)
+    return _clip_parts(folder, file, windows, settings, proxy_of)
+
+
+def _known_shots(folder: Folder) -> list[Shot]:
+    if not (project_folder(folder) / "shots.json").exists():
+        return []
+    return load_shots(folder).shots
+
+
+def _watch_each(
+    folder: Folder, watcher: Watcher, queue: Queue, files: list[File]
+) -> list[ClipResult]:
+    settings = folder_settings(folder).watch
+    shots = _known_shots(folder)
+    results: list[ClipResult] = []
+    for file in files:
+        assert file.clip
+        queue.current = file.clip
+        queue.save(_queue_path(folder))
+        try:
+            parts = _clip_all_parts(
+                folder,
+                file,
+                [shot for shot in shots if shot.file == file.id],
+                settings,
+                ready_proxy,
+            )
+            found = watch_parts(folder, parts, watcher)
+        except Busy:
+            raise
+        except UserError as error:
+            queue.failed[file.clip] = str(error)
+        else:
+            results += found
+            if reason := next((each.failed for each in found if each.failed), None):
+                queue.failed[file.clip] = reason
+        queue.done += 1
+    return results
+
+
+def watch_all(folder: Folder, watcher: Watcher | None = None) -> Everything:
+    with locked(_lock_path(folder), QUEUE_LOCK_PATIENCE_SECONDS, ALREADY_RUNNING):
+        files = clips(folder)
+        queue = Queue(started=_now(), total=len(files))
+        queue.save(_queue_path(folder))
+        try:
+            watcher = watcher or eyes.chosen_watcher()
+            watcher.check_ready()
+            results = _watch_each(folder, watcher, queue, files)
+        except UserError as error:
+            queue.error, queue.current = str(error), None
+            queue.save(_queue_path(folder))
+            raise
+        queue.current = None
+        queue.finished = _now()
+        queue.save(_queue_path(folder))
+    return Everything(results, queue.failed)
+
+
+def _wait_until_running(folder: Folder, process: tools.Detached) -> None:
+    deadline = monotonic() + START_SECONDS
+    while process.running() and not _queue_running(folder) and monotonic() < deadline:
+        sleep(START_POLL_SECONDS)
+
+
+def start_queue(folder: Folder, watcher: Watcher | None = None) -> Started:
+    if _queue_running(folder):
+        return Started(started=False, total=(_saved_queue(folder) or NO_QUEUE).total)
+    (watcher or eyes.chosen_watcher()).check_ready()
+    total = len(clips(folder))
+    if not total:
+        raise UserError("There are no clips to watch. Fix: pmag scan")
+    process = tools.Detached(
+        [
+            *(sys.executable, "-m", "pocketmagpie", "watch", "--all"),
+            *("--folder", str(folder.root)),
+        ],
+        output=folder.state / "watch-queue.log",
+        errors=folder.state / "watch-queue-errors.log",
+    )
+    _wait_until_running(folder, process)
+    return Started(started=True, total=total)
+
+
+def progress(folder: Folder, wait: float = 0) -> Progress:
+    deadline = monotonic() + min(wait, MAX_WAIT_SECONDS)
+    while True:
+        running = _queue_running(folder)
+        left = deadline - monotonic()
+        if not running or left <= 0:
+            queue = _saved_queue(folder) or NO_QUEUE
+            return Progress.model_validate(dict(queue) | {"running": running})
+        sleep(min(QUEUE_POLL_SECONDS, left))
+
+
+def status_line(folder: Folder) -> str | None:
+    queue = _saved_queue(folder) or NO_QUEUE
+    if _queue_running(folder):
+        return f"Watching clips: {queue.done} of {queue.total}{_current(queue.current)}"
+    if queue.error:
+        return f"Watching clips stopped: {queue.error}"
+    return None
+
+
+def progress_line(found: Progress) -> str:
+    if found.stopped and not found.started:
+        return NO_QUEUE_LINE
+    if found.running:
+        line = f"Watched {found.done} of {found.total} clips{_current(found.current)}."
+    elif found.finished:
+        line = f"Watched all {found.total} clips."
+    elif found.error:
+        line = f"The watching stopped after {found.done} of {found.total} clips: "
+        line += found.error
+    else:
+        line = (
+            f"The watching stopped after {found.done} of {found.total} clips. "
+            f"Fix: {START_COMMAND}"
+        )
+    if found.failed:
+        line += f" {len(found.failed)} failed: {', '.join(found.failed)}."
+    return line
+
+
+def _kept_parts(folder: Folder, parts: list[Part], source: str) -> list[ClipResult]:
+    paths = [_cache_path(folder, part, source) for part in parts]
+    return [_kept(part, path) for part, path in zip(parts, paths) if path.exists()]
+
+
+def _kept_results(
+    folder: Folder, file: File, shots: list[Shot], settings: WatchSettings, source: str
+) -> KeptResults:
+    own = [shot for shot in shots if shot.file == file.id]
+    parts = _clip_all_parts(folder, file, own, settings, proxy_path)
+    kept = _kept_parts(folder, parts, source)
+    return KeptResults(kept, len(parts) - len(kept))
+
+
+def saved_results(folder: Folder, clip: str) -> KeptResults:
+    settings = folder_settings(folder).watch
+    source = _source(eyes.chosen_watcher(), settings)
+    return _kept_results(
+        folder, clip_file(folder, clip), _known_shots(folder), settings, source
+    )
+
+
+def _part_note(result: ClipResult, characters: int) -> str:
+    arc = result.notes.action_arc if result.notes else ""
+    return f"{result.start:g}-{result.end:g} {arc}"[:characters]
+
+
+SUMMARY_HINT = (
+    "Notes were shortened or left out to fit. For full notes: pmag watch --results "
+    "<clip>. For the reasons: pmag watch --progress"
+)
+
+
+def _cut(text: str | None, characters: int) -> str | None:
+    if text is None or characters == 0:
+        return None
+    return text if len(text) <= characters else f"{text[: characters - 1]}…"
+
+
+def _clip_summary(
+    clip: str, kept: KeptResults, reason: str | None, characters: int, with_notes: bool
+) -> ClipSummary:
+    notes = [_part_note(each, characters) for each in kept.parts]
+    return ClipSummary(
+        clip=clip,
+        parts=len(kept.parts) + kept.missing,
+        notes=notes if with_notes else [],
+        reason=_cut(reason, characters),
+        failed=kept.missing if reason is not None else 0,
+        unwatched=0 if reason is not None else kept.missing,
+    )
+
+
+def _shortenings() -> list[tuple[int, bool]]:
+    lengths = [FULL_TEXT_CHARACTERS >> step for step in range(8)]
+    return [(each, True) for each in lengths if each] + [
+        (each, False) for each in lengths
+    ]
+
+
+def saved_summary(folder: Folder) -> Summary:
+    reasons = dict((_saved_queue(folder) or NO_QUEUE).failed)
+    settings = folder_settings(folder).watch
+    shots = _known_shots(folder)
+    source = _source(eyes.chosen_watcher(), settings)
+    found: dict[str, KeptResults] = {}
+    for file in clips(folder):
+        assert file.clip
+        try:
+            found[file.clip] = _kept_results(folder, file, shots, settings, source)
+        except UserError as error:
+            found[file.clip] = KeptResults([], 0)
+            reasons[file.clip] = str(error)
+    for attempt, (characters, with_notes) in enumerate(_shortenings()):
+        summary = Summary(
+            clips=[
+                _clip_summary(clip, kept, reasons.get(clip), characters, with_notes)
+                for clip, kept in found.items()
+            ],
+            hint=SUMMARY_HINT if attempt else None,
+        )
+        if (
+            len(json.dumps(summary.model_dump(mode="json")))
+            <= SUMMARY_BUDGET_CHARACTERS
+        ):
+            break
+    return summary

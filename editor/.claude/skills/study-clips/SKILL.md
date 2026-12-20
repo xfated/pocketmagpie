@@ -14,15 +14,27 @@ those moments, not for everything.
 
 1. `pmag notes list --json` and `pmag moments list --json`. Plan from the notes and moments
    that exist. Don't look at those clips again unless you are choosing a moment in one.
-2. The first look is `pmag watch --top 20 --json`, then `pmag watch <clip> --json` for each
-   clip without a note that it left out. A small video model on this Mac watches short
-   small copies of the best parts, and its notes are text that costs no tokens and sees
-   motion: `action_arc`, `camera`, `mood`, `reveal_at`, `best_in`, `best_out` and `awkward`,
-   in seconds of the clip. Write the clip note from them. Look at frames only to check what
-   they flag, or where they are unsure or `failed`. Its times and camera words are not
-   measured yet: check them on frames before you use them. If `pmag watch` stops because the
-   model isn't installed, tell the user to run `pmag models fetch watch`, and go on with
-   steps 3 to 7.
+2. The first look at clips without notes is the video model on this Mac, which watches every
+   clip in the background, so you don't:
+   1. Run `pmag watch --all --background --json` and tell the user it runs on their Mac, one
+      clip at a time. If it says `started: false`, a queue is already running.
+   2. Ask the brief's questions first. Then wait with `pmag watch --progress --wait 100 --json`
+      and repeat it until `finished` is set. If `error` is set, or `running` is false and
+      `finished` is null, the queue stopped: tell the user the error, and once it is fixed,
+      run `pmag watch --all --background --json` again. It goes on where it stopped.
+      `failed` in the `--progress` answer names each clip it couldn't read, with the reason.
+   3. Read `pmag watch --results --json`. It gives, for each clip, how many parts it has, how
+      many failed and one short line per part. It leaves out a failed or unwatched count of zero. When there
+      are many clips it shortens the lines and adds a `hint`. Then
+      `pmag watch --results <clip> --json` for the clips you need in full: `action_arc`,
+      `camera`, `mood`, `reveal_at`, `best_in`, `best_out` and `awkward`, in seconds of the
+      clip. `--results` never starts the model.
+   4. Write each clip's note and the moments that fit the brief from that text, with
+      `pmag notes set` and `pmag moments add`.
+   5. Look at frames only for the moments you shortlist, and where the model failed or is
+      unsure. Its times and camera words are not measured yet: check them on frames.
+   If `pmag watch` stops because the model isn't installed, tell the user to run
+   `pmag models fetch watch`, and go on with steps 3 to 7.
 3. `pmag contact-sheet --top 20` shows the best moments of every clip on one sheet. It is the
    cheapest look with pictures.
 4. For a clip with sound and without a note, `pmag sound-timeline <clip> --json` first. Its
@@ -42,11 +54,12 @@ those moments, not for everything.
 7. Before you use a moment, look closer: `pmag frames <clip> --start <s> --end <s> --count 8`
    over two or three seconds.
 
-## Many clips: batches
+## Clip readers, when the user asks
 
-When many clips have no note:
+Use clip-reader subagents only when the user asks, such as "use haiku for a first pass".
+Otherwise read the video model's text yourself, as in step 2.
 
-1. Split them into batches of a few clips each.
+1. Split the clips without a note into batches of a few clips each.
 2. Start one `clip-reader` per batch, one at a time: start the next batch when the last one
    reports. Each reader runs the video model on this Mac, and readers side by side made it
    too slow to use. Run more at once only when the user asks, up to the number they give; if
