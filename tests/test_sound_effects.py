@@ -139,7 +139,7 @@ def test_an_old_record_reads_as_made_and_cleared_and_a_tag_keeps_the_rest(home):
     assert (row["source"], row["cleared"], row["licence"]) == ("made", True, None)
     pmag("sounds", "tag", "w", "hit")
     kept = json.loads(path.with_suffix(".json").read_text())
-    assert (kept["role"], kept["made"]) == ("hit", True)
+    assert kept == {"role": "hit", "source": "made"}
 
 
 def test_a_sound_added_as_not_cleared_lists_as_added_and_uncleared(home, tmp_path):

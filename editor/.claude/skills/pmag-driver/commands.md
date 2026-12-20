@@ -364,7 +364,7 @@ Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Onl
 
 ### pmag sounds find
 
-Look for sounds that may be used, on Openverse and, with a key, Freesound. Only the words are sent.
+Look for sounds that may be used, on Openverse and, with a key, Freesound. Only the words are sent. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown.
 
 - `<words>` (list[str], repeatable, required): What to look for, such as whoosh or camera click.
 - `--licence` (str, default any): any: cc0, public domain or by (needs a credit). cc0: no credit.
@@ -382,7 +382,7 @@ Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the 
 
 ### pmag sounds extract
 
-Cut a moment from a reference's own sound, as a guide that is not cleared for posting. It is cut from the reference's mix and is never separated. Lists the closest cleared sounds.
+Cut a moment from a reference's own sound. It is reference only: fine for private drafts and study, never for a posted video. It is cut from the reference's mix and is never separated. Lists the closest cleared sounds.
 
 - `<reference>` (str, required): A name from pmag reference list.
 - `--start` (float range, required): Seconds into the reference.

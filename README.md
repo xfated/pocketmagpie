@@ -263,12 +263,14 @@ with `pmag sounds add`, or make some with `pmag sounds make whoosh --name whoosh
 question; `pmag sounds make --help` lists the kinds). Free packs such as Kenney's Interface
 Sounds (CC0) work with `pmag sounds add`; keep any pack on your own Mac, never in the repo.
 `pmag sounds find <words>` looks for sounds you may use on Openverse (CC0, public domain and
-CC BY, whose credit goes in your caption; `pmag render` prints it). **Freesound key:** to
-search Freesound too, get a free key at freesound.org/apiv2/apply and add
-`"freesound_key": "<your key>"` to `~/.pocketmagpie/config.json`. It is never shown. Freesound
-gives a preview-quality file. Claude asks you to run `pmag approve` before it downloads a
-sound with `pmag sounds get`. A sound cut from a reference with `pmag sounds extract` is a
-guide only: it is not cleared, so render warns if it is in your cut. Claude, or you, can place them in the edit with `pmag build`. See
+CC BY, whose credit goes in your caption; `pmag render` prints it). To search Freesound too,
+see `pmag sounds find --help` for the free key. Claude asks you to run `pmag approve` before
+it downloads a sound with `pmag sounds get`; the request names the sound and its licence.
+
+A sound cut from a reference with `pmag sounds extract` is reference only: fine for private
+drafts and study, never for a posted video. Render warns if one is in your cut. Sounds you
+download keep their licence and credit, and sounds you make are your own. You or Claude can
+place any of them in the edit with `pmag build`. See
 what an edit can use with `pmag effects`, and the cuts, dips, mixes and wipes between shots
 with `pmag transitions`. A shot can also zoom, push, pan or turn inside its own picture:
 `pmag moves` lists how. A second clip can play over the first: a picture in a picture,

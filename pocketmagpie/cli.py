@@ -11,7 +11,7 @@ from contextvars import ContextVar
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
-from typing import Annotated, Any, NoReturn, cast
+from typing import Annotated, Any, NoReturn
 
 import typer
 from pydantic import ValidationError
@@ -32,7 +32,7 @@ from pocketmagpie import (
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots
 from pocketmagpie.analyse import analyse as find_shots
-from pocketmagpie.assemble import Revision, load_revision
+from pocketmagpie.assemble import Revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
 from pocketmagpie.comments import (
@@ -43,7 +43,7 @@ from pocketmagpie.comments import (
     reopen_comment,
 )
 from pocketmagpie.layers import text as text_layer
-from pocketmagpie.machines import answer, use_approval
+from pocketmagpie.machines import Approval, answer, current_revision, use_approval
 from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
 from pocketmagpie.pictures import list_pictures
@@ -618,13 +618,13 @@ def status(as_json: Json = False) -> None:
     for request in result.approvals:
         if request.state == "approved":
             say(
-                f"Approved, not used yet: {request.command} (revision "
+                f"Approved, not used yet: {_asked(request)} (revision "
                 f"{request.revision}). To take it back: pmag approve {request.id} "
                 "--decline"
             )
             continue
         say(
-            f"Waiting for you: {request.actor} wants to {request.command} "
+            f"Waiting for you: {request.actor} wants to {_asked(request)} "
             f"(revision {request.revision}). Run: pmag approve {request.id}"
         )
     say(f"Next: {result.next}" if result.next else "Everything is up to date.")
@@ -1472,7 +1472,12 @@ def approve(
     if as_json:
         _print_json(found.model_dump(mode="json"))
         return
-    say(f"{found.state}: {found.command} (revision {found.revision})")
+    say(f"{found.state}: {_asked(found)} (revision {found.revision})")
+
+
+def _asked(request: Approval) -> str:
+    final = request.command == "render --final"
+    return request.command if final else f"{request.command} {request.inputs}"
 
 
 @app.command("chat")
@@ -2012,8 +2017,9 @@ def _print_sounds(as_json: bool) -> None:
         return
     for row in rows:
         role = row["role"] or "-"
+        only = "  reference only" if not row["cleared"] else ""
         say(
-            f"{row['name']:<20} {row['length']:>6.2f} s  peak {row['peak']:.2f} s  {role:<10} {row['file']}"
+            f"{row['name']:<20} {row['length']:>6.2f} s  peak {row['peak']:.2f} s  {role:<10} {row['file']}{only}"
         )
     if not rows:
         say(
@@ -2071,8 +2077,8 @@ def find_sounds(
     ] = 10,
     as_json: Json = False,
 ) -> None:
-    """Look for sounds that may be used, on Openverse and, with a key, Freesound. Only the words are sent."""
-    found = online.find(" ".join(words), cast(online.Licence, licence), count)
+    """Look for sounds that may be used, on Openverse and, with a key, Freesound. Only the words are sent. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown."""
+    found = online.find(" ".join(words), licence, count)
     if as_json:
         _print_json(found)
         return
@@ -2096,14 +2102,16 @@ def get_sound(
 ) -> None:
     """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). Freesound gives a preview quality file."""
     online.check_id(identifier)
-    library.check_new_name(name)
+    library.check_free_name(name)
     if actor() == "claude":
         folder = announced_folder()
+        row = online.details(identifier)
         use_approval(
             folder,
             command="sounds get",
-            revision=_current_revision(folder),
+            revision=current_revision(folder),
             inputs=identifier,
+            detail=f" ({identifier}: {row['title']}, licence {row['licence']})",
         )
     made = online.get_sound(identifier, name, role)
     if as_json:
@@ -2112,13 +2120,6 @@ def get_sound(
     say(f"Got {made['name']} ({made['licence']}). To use it: pmag build")
     if made["credit"]:
         say(f"Credit in the caption: {made['credit']}")
-
-
-def _current_revision(folder: Folder) -> int:
-    try:
-        return load_revision(folder).revision
-    except UserError:
-        return 0
 
 
 @sounds.command("extract")
@@ -2132,13 +2133,15 @@ def extract_sound(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Cut a moment from a reference's own sound, as a guide that is not cleared for posting. It is cut from the reference's mix and is never separated. Lists the closest cleared sounds."""
+    """Cut a moment from a reference's own sound. It is reference only: fine for private drafts and study, never for a posted video. It is cut from the reference's mix and is never separated. Lists the closest cleared sounds."""
     found = extract.extract_sound(announced_folder(), reference, start, end, name, role)
     if as_json:
         _print_json(found)
         return
     row = found["sound"]
-    say(f"Cut {row['name']} ({row['length']} s). It is not cleared for posting.")
+    say(
+        f"Cut {row['name']} ({row['length']} s). It is reference only: not for posting."
+    )
     for each in found["closest"]:
         say(f"Closest cleared: {each['name']} (distance {each['distance']})")
     if "make" in found:

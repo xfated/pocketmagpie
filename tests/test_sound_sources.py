@@ -1,3 +1,5 @@
+import http.client
+import io
 import urllib.request
 from pathlib import Path
 
@@ -6,8 +8,8 @@ from helpers import ffmpeg, pmag
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
-from pocketmagpie.sound import extract, online
-from pocketmagpie.sound.library import MOST_SOUND_BYTES, sounds
+from pocketmagpie.sound import extract, library, online
+from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import UserError, config, config_path, open_folder
 
 FIXTURES = Path(__file__).parent / "synthetic"
@@ -91,7 +93,7 @@ def asked(monkeypatch):
     return urls
 
 
-def test_find_merges_both_places_and_keeps_only_licences_that_may_be_used(
+def test_find_merges_both_places_sends_only_the_words_and_keeps_licences_that_may_be_used(
     folder, asked
 ):
     with_key()
@@ -113,17 +115,12 @@ def test_find_merges_both_places_and_keeps_only_licences_that_may_be_used(
     assert by[f"openverse:{FIRST}"]["length"] == 1.5
     assert found["notes"] == []
     assert "q=camera+click" in asked[0] and "query=camera+click" in asked[1]
+    assert "freesound.org/apiv2/search/" in asked[1]
+    assert all(str(folder.root) not in url and "Trip" not in url for url in asked)
+    assert KEY not in CliRunner().invoke(app, ["sounds", "find", "whoosh"]).output
     no_credit = pmag("sounds", "find", "x", "--licence", "cc0")["sounds"]
     assert {row["licence"] for row in no_credit} == {"cc0", "pdm"}
     assert len(no_credit) == 3
-
-
-def test_find_sends_only_the_words_and_never_shows_the_key(folder, asked):
-    with_key()
-    shown = CliRunner().invoke(app, ["sounds", "find", "whoosh"])
-    assert KEY not in shown.output
-    assert all(str(folder.root) not in url and "Trip" not in url for url in asked)
-    assert "freesound.org/apiv2/search/" in asked[1]
 
 
 def test_find_says_when_freesound_is_skipped_for_want_of_a_key(folder, asked):
@@ -133,15 +130,20 @@ def test_find_says_when_freesound_is_skipped_for_want_of_a_key(folder, asked):
     assert "freesound_key" in found["notes"][0]
 
 
+@pytest.mark.parametrize(
+    "failure",
+    [
+        OSError(f"boom {KEY}"),
+        http.client.IncompleteRead(b"x"),
+        http.client.BadStatusLine(""),
+    ],
+)
 def test_a_place_that_fails_becomes_a_note_and_the_other_still_answers(
-    folder, asked, monkeypatch
+    folder, asked, monkeypatch, failure
 ):
     with_key()
-    SEARCHES["openverse"], saved = OSError(f"boom {KEY}"), SEARCHES["openverse"]
-    try:
-        found = pmag("sounds", "find", "whoosh")
-    finally:
-        SEARCHES["openverse"] = saved
+    monkeypatch.setitem(SEARCHES, "openverse", failure)
+    found = pmag("sounds", "find", "whoosh")
     assert {row["source"] for row in found["sounds"]} == {"freesound"}
     [note] = found["notes"]
     assert "Openverse" in note and KEY not in note and "https" not in note
@@ -233,28 +235,19 @@ def test_claude_needs_a_yes_for_each_get_and_it_works_once(folder, served, monke
     assert again.exit_code == 4
 
 
-class Answer:
-    def __init__(self, chunks):
-        self.chunks = list(chunks)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *error):
-        return False
-
-    def read(self, size=-1):
-        return self.chunks.pop(0) if self.chunks else b""
-
-
-def test_a_download_refuses_http_and_a_file_over_the_limit(tmp_path, monkeypatch):
+def test_a_download_refuses_http_without_opening_anything(tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", opened.append)
     with pytest.raises(UserError, match="https"):
         online.download("http://example.org/a.mp3", tmp_path / "a")
+    assert opened == [] and not (tmp_path / "a").exists()
+
+
+def test_a_download_over_the_limit_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(online, "MOST_SOUND_BYTES", 10)
-    monkeypatch.setattr(online, "_open", lambda url: Answer([b"x" * 6, b"x" * 6]))
+    monkeypatch.setattr(online, "_open", lambda url: io.BytesIO(b"x" * 12))
     with pytest.raises(UserError, match="over"):
         online.download("https://example.org/a.mp3", tmp_path / "a")
-    assert MOST_SOUND_BYTES > 10
 
 
 def test_a_redirect_to_http_is_refused():
@@ -333,13 +326,15 @@ def test_extract_refuses_what_it_can_not_cut(folder, tmp_path, monkeypatch):
 
 
 def test_freesound_licences_given_as_addresses_are_read_and_an_unreadable_answer_is_a_note(
-    folder, asked
+    folder, asked, monkeypatch
 ):
     with_key()
     address = "https://creativecommons.org/licenses/by/4.0/"
     zero = "http://creativecommons.org/publicdomain/zero/1.0/"
     nc = "https://creativecommons.org/licenses/by-nc/4.0/"
-    SEARCHES["freesound"], saved = (
+    monkeypatch.setitem(
+        SEARCHES,
+        "freesound",
         {
             "results": [
                 freesound_item(1, address),
@@ -347,17 +342,84 @@ def test_freesound_licences_given_as_addresses_are_read_and_an_unreadable_answer
                 freesound_item(3, nc),
             ]
         },
-        SEARCHES["freesound"],
     )
-    SEARCHES["openverse"], other = {"nothing": 1}, SEARCHES["openverse"]
-    try:
-        found = pmag("sounds", "find", "whoosh")
-    finally:
-        SEARCHES["freesound"], SEARCHES["openverse"] = saved, other
+    monkeypatch.setitem(SEARCHES, "openverse", {"nothing": 1})
+    found = pmag("sounds", "find", "whoosh")
     by = {row["id"]: row for row in found["sounds"]}
     assert set(by) == {"freesound:1", "freesound:2"}
     assert by["freesound:1"]["credit"].endswith(
         "bob, CC BY 4.0, https://freesound.org/s/1/"
     )
     assert by["freesound:2"]["licence"] == "cc0"
-    assert "Openverse" in found["notes"][0] and "could not be read" in found["notes"][0]
+    assert "Openverse" in found["notes"][0] and "gave no answer" in found["notes"][0]
+
+
+def test_a_credit_leaves_out_what_the_source_did_not_give(folder, asked, monkeypatch):
+    bare = openverse_item(THIRD, "by", license_version=None, foreign_landing_url=None)
+    monkeypatch.setitem(SEARCHES, "openverse", {"results": [bare]})
+    [row] = pmag("sounds", "find", "x")["sounds"]
+    assert row["credit"] == "Title 3 by Ann, CC BY"
+
+
+def test_openverse_is_asked_for_no_more_than_twenty_and_freesound_for_all(
+    folder, asked
+):
+    with_key()
+    pmag("sounds", "find", "x", "--count", "30")
+    assert "page_size=20" in asked[0] and "page_size=30" in asked[1]
+
+
+def test_a_download_that_breaks_off_is_a_one_line_error(folder, served, monkeypatch):
+    def broken(url, target):
+        raise http.client.IncompleteRead(b"x")
+
+    monkeypatch.setattr(online, "download", broken)
+    shown = CliRunner().invoke(
+        app, ["sounds", "get", f"openverse:{FIRST}", "--name", "a"]
+    )
+    assert shown.exit_code != 0 and "Openverse gave no answer" in shown.stderr
+    assert not sounds.names()
+
+
+def test_a_long_download_is_cut_to_the_longest_sound(folder, served, monkeypatch):
+    monkeypatch.setattr(library, "LONGEST_SECONDS", 0.2)
+    pmag("sounds", "get", f"openverse:{FIRST}", "--name", "long")
+    [row] = pmag("sounds", "list")["sounds"]
+    assert row["length"] == pytest.approx(0.2, abs=0.05)
+
+
+def test_the_record_is_saved_before_the_sound_and_removed_if_the_sound_fails(folder):
+    record = library.SoundRecord(cleared=False)
+    seen = []
+
+    def write(target):
+        seen.append(target.with_suffix(".json").exists())
+        raise OSError("disk full")
+
+    with pytest.raises(OSError):
+        library.store_sound("x", record, write)
+    assert seen == [True]
+    assert list(sounds.folder.glob("*")) == []
+
+
+def test_claude_is_told_what_a_get_is_for_and_the_name_is_checked_first(
+    folder, served, monkeypatch
+):
+    pmag("sounds", "get", f"openverse:{FIRST}", "--name", "taken")
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    used = CliRunner().invoke(
+        app, ["sounds", "get", f"openverse:{FIRST}", "--name", "taken"]
+    )
+    assert used.exit_code == 1 and "already used" in used.stderr
+    assert not (folder.state / "approvals.jsonl").exists()
+    asked_for = CliRunner().invoke(
+        app, ["sounds", "get", f"openverse:{FIRST}", "--name", "click"]
+    )
+    assert f"openverse:{FIRST}" in asked_for.stderr
+    assert "Title 1" in asked_for.stderr and "licence by" in asked_for.stderr
+    request = asked_for.stderr.split("pmag approve ")[1].split()[0]
+    waiting = CliRunner().invoke(app, ["status"])
+    assert f"wants to sounds get openverse:{FIRST}" in waiting.output
+    monkeypatch.delenv("PMAG_ACTOR")
+    approved = CliRunner().invoke(app, ["approve", request])
+    assert f"sounds get openverse:{FIRST}" in approved.output

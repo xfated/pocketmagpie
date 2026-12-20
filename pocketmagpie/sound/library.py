@@ -6,8 +6,10 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal
 
+from pydantic import model_validator
+
 from pocketmagpie.library import Library
-from pocketmagpie.sound import SOUND_NAME, Placed
+from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
 from pocketmagpie.sound.facts import measure
 from pocketmagpie.sound.make import (
     Settings,
@@ -21,6 +23,7 @@ from pocketmagpie.state import (
     UserError,
     add_own_file,
     locked,
+    replace_file,
     tilde,
 )
 from pocketmagpie.tools import ToolError, run_tool
@@ -67,23 +70,26 @@ OTHER_ROLE_DISTANCE = 1
 
 class SoundRecord(State):
     role: str | None = None
-    made: bool = False
-    source: SoundSource | None = None
+    source: SoundSource = "added"
     licence: str | None = None
     url: str | None = None
     credit: str | None = None
     clip: str | None = None
     start: Seconds | None = None
     end: Seconds | None = None
-    cleared: bool | None = None
+    cleared: bool = True
 
-    @property
-    def origin(self) -> SoundSource:
-        return self.source or ("made" if self.made else "added")
+    @model_validator(mode="before")
+    @classmethod
+    def _read_old_made_flag(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        old = {"source": "made"} if data.get("made") else {}
+        return old | {key: value for key, value in data.items() if key != "made"}
 
-    @property
-    def is_cleared(self) -> bool:
-        return True if self.cleared is None else self.cleared
+    def save(self, path: Path) -> None:
+        text = self.model_dump_json(indent=2, exclude_defaults=True)
+        replace_file(path, text.encode() + b"\n")
 
 
 def _record_file(path: Path) -> Path:
@@ -97,42 +103,67 @@ def read_record(path: Path) -> SoundRecord:
         return SoundRecord()
 
 
-def role_of(path: Path) -> str | None:
-    return read_record(path).role
+def check_role(role: str | None) -> None:
+    if role is not None and not re.fullmatch(ROLE_NAME, role):
+        raise UserError(f"The role {role!r} is not allowed. Fix: letters and _")
 
 
 def tag(name: str, role: str) -> None:
-    if not re.fullmatch(ROLE_NAME, role):
-        raise UserError(f"The role {role!r} is not allowed. Fix: letters and _")
+    check_role(role)
     path = sounds.check(name)
     read_record(path).model_copy(update={"role": role}).save(_record_file(path))
 
 
-def check_new_name(name: str) -> None:
+def check_free_name(name: str) -> None:
     if not re.fullmatch(SOUND_NAME, name):
         raise UserError(
             f"The name {name!r} is not allowed. Fix: --name with letters, digits or _"
         )
+    if sounds.path(name):
+        raise UserError(f"The name {name} is already used. Fix: choose another --name")
+
+
+def to_wav(
+    source: Path, target: Path, *, start: Seconds = 0, length: Seconds | None = None
+) -> None:
+    longest = min(length or LONGEST_SECONDS, LONGEST_SECONDS)
+    run_tool(
+        "ffmpeg",
+        "-i",
+        source,
+        *("-ss", f"{start:.3f}", "-t", f"{longest:.3f}"),
+        *("-map", "0:a:0", "-vn", "-sn", "-dn", "-c:a", "pcm_s16le"),
+        *("-fs", str(MOST_SOUND_BYTES)),
+        output=target,
+        folder=target.parent,
+    )
+
+
+def _write_with_record(
+    target: Path, record: SoundRecord, write: Callable[[Path], None]
+) -> None:
+    file = _record_file(target)
+    record.save(file)
+    try:
+        write(target)
+    except BaseException:
+        file.unlink(missing_ok=True)
+        raise
 
 
 def store_sound(name: str, record: SoundRecord, write: Callable[[Path], None]) -> Path:
-    check_new_name(name)
     target = sounds.folder / f"{name}.wav"
     sounds.folder.mkdir(parents=True, exist_ok=True)
     with locked(sounds.folder.parent / f"{sounds.folder_name}.lock"):
-        if sounds.path(name):
-            raise UserError(
-                f"The name {name} is already used. Fix: choose another --name"
-            )
-        write(target)
-        record.save(_record_file(target))
+        check_free_name(name)
+        _write_with_record(target, record, write)
     return target
 
 
 def make_sound(kind: str, name: str, settings: Settings) -> Path:
-    check_new_name(name)
+    check_free_name(name)
     samples = render(kind, settings)
-    record = SoundRecord(role=kind, source="made", licence="own", cleared=True)
+    record = SoundRecord(role=kind, source="made", licence="own")
     return store_sound(name, record, lambda target: write_wav(target, samples))
 
 
@@ -149,8 +180,7 @@ def add_sound(
     )
 
     def store(copied: Path, target: Path) -> None:
-        add_own_file(copied, target)
-        record.save(_record_file(target))
+        _write_with_record(target, record, lambda to: add_own_file(copied, to))
 
     return replace(sounds, store=store).add(source, name)
 
@@ -162,9 +192,9 @@ def sound_row(name: str, path: Path, length: Seconds) -> dict[str, Any]:
         | measure(path)._asdict()
         | {
             "role": record.role,
-            "source": record.origin,
+            "source": record.source,
             "licence": record.licence,
-            "cleared": record.is_cleared,
+            "cleared": record.cleared,
             "credit": record.credit,
             "url": record.url,
             "clip": record.clip,
@@ -182,7 +212,7 @@ def list_sounds() -> list[dict[str, Any]]:
     return rows
 
 
-def distance(a: dict[str, Any], b: dict[str, Any]) -> float:
+def sound_distance(a: dict[str, Any], b: dict[str, Any]) -> float:
     longest = max(a["length"], b["length"])
     apart = (
         abs(math.log(a["length"] / b["length"]))
@@ -199,8 +229,12 @@ def closest_cleared(row: dict[str, Any]) -> list[dict[str, Any]]:
         for other in list_sounds()
         if other["cleared"] and other["name"] != row["name"]
     ]
-    nearest = sorted(others, key=lambda other: distance(row, other))[:MOST_CLOSEST]
-    return [other | {"distance": round(distance(row, other), 3)} for other in nearest]
+    nearest = sorted(others, key=lambda other: sound_distance(row, other))[
+        :MOST_CLOSEST
+    ]
+    return [
+        other | {"distance": round(sound_distance(row, other), 3)} for other in nearest
+    ]
 
 
 def sound_notes(names: Iterable[str]) -> tuple[list[str], list[str]]:
@@ -210,11 +244,12 @@ def sound_notes(names: Iterable[str]) -> tuple[list[str], list[str]]:
         if path is None:
             continue
         record = read_record(path)
-        if not record.is_cleared:
+        if not record.cleared:
+            source = f" (cut from reference {record.clip})" if record.clip else ""
             warnings.append(
-                f"{name} is not cleared for posting (cut from reference "
-                f"{record.clip or 'unknown'}). Fix: swap it for a cleared sound, "
-                "such as one from pmag sounds extract's closest list"
+                f"{name} is reference only{source}: fine for drafts, not for "
+                "posting. Fix: swap it for a cleared sound, such as one from pmag "
+                "sounds extract's closest list"
             )
         if record.credit and record.credit not in credits:
             credits.append(record.credit)

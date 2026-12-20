@@ -1,23 +1,19 @@
-import re
-from pathlib import Path
 from typing import Any
 
 from pocketmagpie.reference import reference_path
+from pocketmagpie.sound import make
 from pocketmagpie.sound.library import (
-    ROLE_NAME,
     SoundRecord,
-    check_new_name,
+    check_free_name,
+    check_role,
     closest_cleared,
     read_sound,
     sound_row,
-    sounds,
     store_sound,
+    to_wav,
 )
-from pocketmagpie.sound.make import KINDS, SHORTEST_SECONDS
-from pocketmagpie.sound.make import LONGEST_SECONDS as MAKE_LONGEST_SECONDS
 from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import Folder, Seconds, UserError
-from pocketmagpie.tools import run_tool
 
 LONGEST_EXTRACT_SECONDS = 10
 
@@ -30,9 +26,8 @@ def extract_sound(
     name: str,
     role: str | None,
 ) -> dict[str, Any]:
-    if role is not None and not re.fullmatch(ROLE_NAME, role):
-        raise UserError(f"The role {role!r} is not allowed. Fix: letters and _")
-    check_new_name(name)
+    check_role(role)
+    check_free_name(name)
     path, video = reference_path(folder, reference)
     if best_track(probe_sound(path)) is None:
         raise UserError(f"{reference} has no sound. Fix: choose another reference")
@@ -55,25 +50,14 @@ def extract_sound(
         end=end,
         cleared=False,
     )
-
-    def cut(target: Path) -> None:
-        keep = ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-map", "0:a:0"]
-        run_tool(
-            "ffmpeg",
-            "-i",
-            path,
-            *keep,
-            "-vn",
-            "-c:a",
-            "pcm_s16le",
-            output=target,
-            folder=sounds.folder,
-        )
-
-    made = store_sound(name, record, cut)
+    made = store_sound(
+        name,
+        record,
+        lambda target: to_wav(path, target, start=start, length=end - start),
+    )
     row = sound_row(name, made, read_sound(made))
     answer = {"sound": row, "closest": closest_cleared(row)}
-    if role in KINDS:
-        longest = min(max(row["length"], SHORTEST_SECONDS), MAKE_LONGEST_SECONDS)
+    if role in make.KINDS:
+        longest = min(max(row["length"], make.SHORTEST_SECONDS), make.LONGEST_SECONDS)
         answer["make"] = {"kind": role, "length": round(longest, 2)}
     return answer

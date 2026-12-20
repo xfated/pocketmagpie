@@ -1,3 +1,4 @@
+import http.client
 import json
 import re
 import tempfile
@@ -5,17 +6,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from pocketmagpie.sound.library import (
     MOST_SOUND_BYTES,
     SoundRecord,
-    check_new_name,
     read_sound,
     store_sound,
+    to_wav,
 )
 from pocketmagpie.state import UserError, config, tilde
-from pocketmagpie.tools import run_tool
 
 OPENVERSE = "https://api.openverse.org/v1/audio/"
 FREESOUND = "https://freesound.org/apiv2/"
@@ -26,6 +26,8 @@ MOST_JSON_BYTES = 4 * 1024 * 1024
 CHUNK_BYTES = 1 << 16
 DEFAULT_COUNT = 10
 MOST_COUNT = 50
+# Openverse refuses a larger page_size without a key.
+OPENVERSE_MOST_COUNT = 20
 OPENVERSE_ID = re.compile(
     r"openverse:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
 )
@@ -39,8 +41,7 @@ FREESOUND_ADDRESS = re.compile(
 )
 FREESOUND_ZERO = "publicdomain/zero"
 FREESOUND_FILTERS = {"cc0": '"Creative Commons 0"', "by": '"Attribution"'}
-
-Licence = Literal["any", "cc0"]
+NETWORK_FAILURES = (OSError, ValueError, http.client.HTTPException)
 
 
 class _OnlyHttps(urllib.request.HTTPRedirectHandler):
@@ -79,54 +80,75 @@ def download(url: str, target: Path) -> None:
             out.write(chunk)
 
 
-def _why(error: Exception) -> str:
-    if isinstance(error, urllib.error.HTTPError):
-        return f"HTTP error {error.code}"
-    if isinstance(error, ValueError):
-        return "an answer that could not be read"
-    if isinstance(error, UserError):
-        return str(error)
-    return "no connection"
+def _no_answer(source: str, error: Exception) -> UserError:
+    code = (
+        f" (HTTP error {error.code})"
+        if isinstance(error, urllib.error.HTTPError)
+        else ""
+    )
+    return UserError(f"{source} gave no answer{code}")
 
 
 def _ask(source: str, url: str) -> Any:
     try:
         return fetch_json(url)
-    except (OSError, ValueError, UserError) as error:
-        raise UserError(f"{source} gave no answer ({_why(error)})") from None
+    except (*NETWORK_FAILURES, UserError) as error:
+        raise _no_answer(source, error) from None
 
 
-def _openverse_licence(found: dict[str, Any]) -> str | None:
-    licence = found.get("license")
-    return licence if licence in ALL_LICENCES else None
+def _credit(title: str, creator: Any, version: Any, page: str | None) -> str:
+    parts = [
+        f"{title} by {creator or 'unknown'}",
+        " ".join(filter(None, ("CC BY", version and str(version)))),
+        page,
+    ]
+    return ", ".join(part for part in parts if part)
+
+
+def _length(seconds: Any) -> float | None:
+    return round(seconds, 2) if isinstance(seconds, int | float) else None
+
+
+def _row(
+    source: str,
+    found: dict[str, Any],
+    *,
+    licence: str,
+    title: str,
+    creator: Any,
+    version: Any,
+    page: str | None,
+    seconds: Any,
+    preview: str,
+) -> dict[str, Any]:
+    return {
+        "id": f"{source}:{found['id']}",
+        "title": title,
+        "licence": licence,
+        "credit": _credit(title, creator, version, page) if licence == "by" else None,
+        "length": _length(seconds),
+        "preview": preview,
+        "page": page,
+        "source": source,
+    }
 
 
 def _openverse_row(found: dict[str, Any]) -> dict[str, Any] | None:
-    licence = _openverse_licence(found)
-    if licence is None or not found.get("id") or not found.get("url"):
+    licence = found.get("license")
+    if licence not in ALL_LICENCES or not found.get("id") or not found.get("url"):
         return None
-    title = found.get("title") or "untitled"
-    page = found.get("foreign_landing_url")
-    version = found.get("license_version")
-    credit = None
-    if licence == "by":
-        credit = (
-            f"{title} by {found.get('creator') or 'unknown'}, CC BY {version}, {page}"
-        )
     duration = found.get("duration")
-    return {
-        "id": f"openverse:{found['id']}",
-        "title": title,
-        "licence": licence,
-        "credit": credit,
-        "length": round(duration / 1000, 2)
-        if isinstance(duration, int | float)
-        else None,
-        "preview": found["url"],
-        "page": page,
-        "source": "openverse",
-        "file": found["url"],
-    }
+    return _row(
+        "openverse",
+        found,
+        licence=licence,
+        title=found.get("title") or "untitled",
+        creator=found.get("creator"),
+        version=found.get("license_version"),
+        page=found.get("foreign_landing_url"),
+        seconds=duration / 1000 if isinstance(duration, int | float) else None,
+        preview=found["url"],
+    )
 
 
 def _freesound_licence(found: dict[str, Any]) -> tuple[str, str | None] | None:
@@ -146,58 +168,50 @@ def _freesound_row(found: dict[str, Any]) -> dict[str, Any] | None:
     if kept is None or not found.get("id") or not preview:
         return None
     licence, version = kept
-    title = found.get("name") or "untitled"
-    page = found.get("url")
-    credit = None
-    if licence == "by":
-        number = f" {version}" if version else ""
-        credit = (
-            f"{title} by {found.get('username') or 'unknown'}, CC BY{number}, {page}"
-        )
-    duration = found.get("duration")
-    return {
-        "id": f"freesound:{found['id']}",
-        "title": title,
-        "licence": licence,
-        "credit": credit,
-        "length": round(duration, 2) if isinstance(duration, int | float) else None,
-        "preview": preview,
-        "page": page,
-        "source": "freesound",
-        "file": preview,
-    }
-
-
-def _public(row: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in row.items() if key != "file"}
-
-
-def _allowed(rows: list[dict[str, Any]], licence: Licence) -> list[dict[str, Any]]:
-    allowed = NO_CREDIT_LICENCES if licence == "cc0" else ALL_LICENCES
-    return [row for row in rows if row and row["licence"] in allowed]
-
-
-def _search_openverse(words: str, licence: Licence, count: int) -> list[dict[str, Any]]:
-    allowed = NO_CREDIT_LICENCES if licence == "cc0" else ALL_LICENCES
-    query = urllib.parse.urlencode(
-        {"q": words, "license": ",".join(allowed), "page_size": count}
+    return _row(
+        "freesound",
+        found,
+        licence=licence,
+        title=found.get("name") or "untitled",
+        creator=found.get("username"),
+        version=version,
+        page=found.get("url"),
+        seconds=found.get("duration"),
+        preview=preview,
     )
-    found = _ask("Openverse", f"{OPENVERSE}?{query}")
-    return [_openverse_row(each) or {} for each in _results(found)]
 
 
-def _results(found: Any) -> list[dict[str, Any]]:
+def _licences(licence: str) -> tuple[str, ...]:
+    return NO_CREDIT_LICENCES if licence == "cc0" else ALL_LICENCES
+
+
+def _results(found: Any, source: str) -> list[dict[str, Any]]:
     results = found.get("results") if isinstance(found, dict) else None
     if not isinstance(results, list):
-        raise UserError("Openverse gave no answer (an answer that could not be read)")
+        raise UserError(f"{source} gave no answer")
     return [each for each in results if isinstance(each, dict)]
 
 
+def _search_openverse(words: str, licence: str, count: int) -> list[dict[str, Any]]:
+    query = urllib.parse.urlencode(
+        {
+            "q": words,
+            "license": ",".join(_licences(licence)),
+            "page_size": min(count, OPENVERSE_MOST_COUNT),
+        }
+    )
+    found = _results(_ask("Openverse", f"{OPENVERSE}?{query}"), "Openverse")
+    return [row for each in found if (row := _openverse_row(each))]
+
+
 def _search_freesound(
-    key: str, words: str, licence: Licence, count: int
+    key: str, words: str, licence: str, count: int
 ) -> list[dict[str, Any]]:
-    names = ("cc0",) if licence == "cc0" else ("cc0", "by")
-    keep = " OR ".join(FREESOUND_FILTERS[name] for name in names)
+    keep = " OR ".join(
+        filter_
+        for name, filter_ in FREESOUND_FILTERS.items()
+        if name in _licences(licence)
+    )
     query = urllib.parse.urlencode(
         {
             "query": words,
@@ -207,14 +221,11 @@ def _search_freesound(
             "token": key,
         }
     )
-    found = _ask("Freesound", f"{FREESOUND}search/?{query}")
-    results = found.get("results") if isinstance(found, dict) else None
-    if not isinstance(results, list):
-        raise UserError("Freesound gave no answer (an answer that could not be read)")
-    return [_freesound_row(each) or {} for each in results if isinstance(each, dict)]
+    found = _results(_ask("Freesound", f"{FREESOUND}search/?{query}"), "Freesound")
+    return [row for each in found if (row := _freesound_row(each))]
 
 
-def find(words: str, licence: Licence, count: int) -> dict[str, Any]:
+def find(words: str, licence: str, count: int) -> dict[str, Any]:
     if licence not in ("any", "cc0"):
         raise UserError("--licence is any or cc0")
     if not words.strip():
@@ -240,7 +251,11 @@ def find(words: str, licence: Licence, count: int) -> dict[str, Any]:
             rows += _search_freesound(key, words, licence, count)
         except UserError as error:
             notes.append(f"{error}. Freesound was skipped.")
-    return {"sounds": [_public(row) for row in _allowed(rows, licence)], "notes": notes}
+    allowed = _licences(licence)
+    return {
+        "sounds": [row for row in rows if row["licence"] in allowed],
+        "notes": notes,
+    }
 
 
 def check_id(identifier: str) -> None:
@@ -251,8 +266,7 @@ def check_id(identifier: str) -> None:
         )
 
 
-def _details(identifier: str) -> dict[str, Any]:
-    check_id(identifier)
+def details(identifier: str) -> dict[str, Any]:
     if found := OPENVERSE_ID.fullmatch(identifier):
         row = _openverse_row(_ask("Openverse", f"{OPENVERSE}{found[1]}/") or {})
     else:
@@ -277,32 +291,21 @@ def _details(identifier: str) -> dict[str, Any]:
 
 
 def get_sound(identifier: str, name: str, role: str | None) -> dict[str, Any]:
-    check_id(identifier)
-    check_new_name(name)
-    row = _details(identifier)
+    row = details(identifier)
     with tempfile.TemporaryDirectory(prefix="pmag-download-") as scratch:
         received = Path(scratch, "download")
-        download(row["file"], received)
-
-        def keep(target: Path) -> None:
-            run_tool(
-                "ffmpeg",
-                "-i",
-                received,
-                *("-map", "0:a:0", "-vn", "-c:a", "pcm_s16le"),
-                output=target,
-                folder=target.parent,
-            )
-
+        try:
+            download(row["preview"], received)
+        except NETWORK_FAILURES as error:
+            raise _no_answer(row["source"].capitalize(), error) from None
         record = SoundRecord(
             role=role,
             source="downloaded",
             licence=row["licence"],
             url=row["page"],
             credit=row["credit"],
-            cleared=True,
         )
-        made = store_sound(name, record, keep)
+        made = store_sound(name, record, lambda target: to_wav(received, target))
     read_sound(made)
     quality = "preview" if row["source"] == "freesound" else "original"
     return {

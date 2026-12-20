@@ -7,6 +7,7 @@ from typing import Self
 
 from pydantic import AwareDatetime, Field
 
+from pocketmagpie.assemble import load_revision
 from pocketmagpie.state import (
     PATIENCE,
     Folder,
@@ -83,7 +84,16 @@ def approvals(folder: Folder) -> list[Approval]:
     ]
 
 
-def use_approval(folder: Folder, *, command: str, revision: int, inputs: str) -> None:
+def current_revision(folder: Folder) -> int:
+    try:
+        return load_revision(folder).revision
+    except UserError:
+        return 0
+
+
+def use_approval(
+    folder: Folder, *, command: str, revision: int, inputs: str, detail: str = ""
+) -> None:
     path = folder.state / "approvals.jsonl"
     with locked(folder.state / "stamps/approvals.lock"):
         for request in approvals(folder):
@@ -109,7 +119,7 @@ def use_approval(folder: Folder, *, command: str, revision: int, inputs: str) ->
             )
             request.write(path)
     raise NeedsApproval(
-        f"The user must approve this first. Fix: ask them to run: "
+        f"The user must approve this first{detail}. Fix: ask them to run: "
         f"pmag approve {request.id}"
     )
 

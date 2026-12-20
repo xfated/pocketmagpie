@@ -683,5 +683,6 @@ def test_a_draft_warns_of_an_uncleared_sound_and_gives_the_credit_of_a_by_sound(
     drafted = pmag("render", "--draft")
     assert drafted["credits"] == [credit]
     [warning] = [line for line in drafted["warnings"] if "cleared" in line]
-    assert warning.startswith("guide is not cleared for posting")
+    assert warning.startswith("guide is reference only")
+    assert "fine for drafts, not for posting" in warning
     assert "Fix: swap it for a cleared sound" in warning

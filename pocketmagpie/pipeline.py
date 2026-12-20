@@ -236,6 +236,7 @@ def status(folder: Folder) -> Status:
             if job.state == "done" and _changed(step):
                 job = job.move(JOB, "stale")
             jobs.append(job)
+    useful += [each for each in requests if each.command != "render --final"]
     if requests and (cut := current_cut(folder)):
         useful += [each for each in requests if each.inputs == cut[1]]
     project = {name: found[name] for name in NEEDS}
