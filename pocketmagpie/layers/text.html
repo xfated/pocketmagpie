@@ -60,8 +60,8 @@ if (S.shadow > 0) {
   const across = S.shadow_x * H * Math.cos(turn) + S.shadow_y * H * Math.sin(turn);
   const down = S.shadow_y * H * Math.cos(turn) - S.shadow_x * H * Math.sin(turn);
   const blur = S.shadow_blur * H;
-  const shadow = `${across}px ${down}px ${blur}px ${withAlpha(S.shadow_colour, S.shadow)}`;
-  if (gradient) { where.style.filter = `drop-shadow(${shadow})`; } else { text.style.textShadow = shadow; }
+  const colour = withAlpha(S.shadow_colour, S.shadow);
+  if (gradient) { where.style.filter = `drop-shadow(${across}px ${down}px ${blur / 2}px ${colour})`; } else { text.style.textShadow = `${across}px ${down}px ${blur}px ${colour}`; }
 }
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -70,6 +70,7 @@ const pieces = [];
 const letters = [];
 const inners = [];
 const holders = [];
+const rows = [];
 const hideSpaces = S.one_at_a_time && S.piece !== "line";
 
 function appendLetters(box, word) {
@@ -91,6 +92,7 @@ for (const line of S.words.split("\n")) {
   const content = row.appendChild(document.createElement("span"));
   content.className = "line";
   holders.push(row);
+  rows.push(row);
   if (S.piece === "line") { pieces.push(content); }
   const words = line.split(/\s+/).filter((word) => word !== "");
   if (words.length === 0) { content.textContent = "\u200b"; }
@@ -111,7 +113,7 @@ if (S.piece === "all") { pieces.push(text); }
 
 const holding = holders
   .map((box) => ({ box, held: pieces.filter((piece) => piece !== box && box.contains(piece)) }))
-  .filter(({ held }) => held.length > 0);
+  .filter(({ box, held }) => held.length > 0 || rows.includes(box));
 const filled = S.curve !== 0 ? inners : pieces;
 if (gradient) {
   text.style.color = "transparent";

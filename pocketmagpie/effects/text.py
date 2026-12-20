@@ -1,3 +1,4 @@
+import math
 import unicodedata
 from itertools import pairwise
 from pathlib import Path
@@ -28,19 +29,35 @@ Order = Literal["forward", "backward", "random", "middle", "edges"]
 Part = Annotated[float, Field(ge=-2, le=2)]
 Duration = Annotated[Seconds, Field(ge=0, le=60)]
 Degrees = Annotated[float, Field(ge=-360, le=360)]
-MOST_FONTS = 12
 Blur = Annotated[float, Field(ge=0, le=0.1)]
 Scale = Annotated[float, Field(ge=0, le=10)]
 POSITION = Keyed(-2, 2)
 KeyedPart = Annotated[float | list[Key], POSITION]
 SEAMS = {"Mn", "Me", "Cf"}
 SLACK = 1e-6
+MOST_FONTS = 12
+KEPT_FORMAT_MARKS = {"\u200c", "\u200d"}
+
+
+def _without_invisible_marks(words: str) -> str:
+    return "".join(
+        c
+        for c in words
+        if unicodedata.category(c) != "Cf"
+        or c in KEPT_FORMAT_MARKS
+        or "\U000e0000" <= c <= "\U000e007f"
+    )
 
 
 def _some_words(words: str) -> str:
-    if not words.strip():
+    kept = _without_invisible_marks(words)
+    if not kept.strip():
         raise ValueError("words are only spaces")
-    return words
+    return kept
+
+
+def _page_frame(time: Seconds, fps: float) -> int:
+    return math.floor(time * fps + 0.5)
 
 
 def _installed(name: str) -> str:
@@ -81,7 +98,7 @@ def pieces_of(words: str, piece: Piece) -> int:
     }[piece]
 
 
-def _arrival_seconds(on: Canvas, settings: dict[str, Any]) -> list[float]:
+def _refuse_bad_timing(on: Canvas, settings: dict[str, Any]) -> None:
     piece, times, gap = settings["piece"], settings["times"], settings["gap"]
     pieces = pieces_of(settings["words"], piece)
     if times is not None:
@@ -106,11 +123,11 @@ def _arrival_seconds(on: Canvas, settings: dict[str, Any]) -> list[float]:
             "one_at_a_time has nothing to swap in a single piece. "
             "Fix: set piece to line, word or letter"
         )
-    arrivals = _starts(settings)
+    arrivals = _starts(settings, pieces)
     in_time, out_time = settings["in_time"], settings["out_time"]
     if settings["one_at_a_time"]:
         for n, (earlier, later) in enumerate(pairwise(arrivals)):
-            whole_frames = round(later * on.fps) - round(earlier * on.fps)
+            whole_frames = _page_frame(later, on.fps) - _page_frame(earlier, on.fps)
             if whole_frames < 1 or later - earlier < in_time + out_time - SLACK:
                 raise UserError(
                     f"With one_at_a_time each piece must arrive and leave before the "
@@ -128,7 +145,6 @@ def _arrival_seconds(on: Canvas, settings: dict[str, Any]) -> list[float]:
             f"effect has {available:.2f} s. Fix: make the effect longer, or these "
             "times shorter"
         )
-    return arrivals
 
 
 DRAWN_AS_OLD_EASE: dict[str, str] = {
@@ -148,10 +164,9 @@ def _with_page_ease(settings: dict[str, Any]) -> dict[str, Any]:
     return {**settings, "ease": _page_ease(settings["ease"])}
 
 
-def _starts(settings: dict[str, Any]) -> list[float]:
+def _starts(settings: dict[str, Any], pieces: int) -> list[float]:
     if settings["times"] is not None:
         return list(settings["times"])
-    pieces = pieces_of(settings["words"], settings["piece"])
     return [n * settings["gap"] for n in range(pieces)]
 
 
@@ -373,7 +388,7 @@ def text(
     """Words over the video, whole or as lines, words or letters that arrive and leave one by one."""
     settings = {**locals()}
     del settings["on"]
-    _arrival_seconds(on, settings)
+    _refuse_bad_timing(on, settings)
     shown = shown_frames(on)
     if not shown:
         return "null"

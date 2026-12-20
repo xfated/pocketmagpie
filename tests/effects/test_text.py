@@ -611,3 +611,70 @@ def test_the_last_letter_leaves_last_when_the_page_counts_letters_differently(ch
     seek(page, LAST_FRAME - 0.1)
     assert page.eval_on_selector_all(".inner", shown)[-1] == 1
     page.close()
+
+
+def test_a_step_that_rounds_to_no_frame_on_the_page_is_refused(tmp_path, drawn):
+    on = effects.Canvas(WIDTH, HEIGHT, 25, 0, 4, tmp_path, 0, 100, "text")
+    with pytest.raises(UserError, match="one frame"):
+        make(
+            on,
+            words="a b c",
+            piece="word",
+            times=[0.1, 0.13, 1.0],
+            one_at_a_time=True,
+        )
+
+
+@pytest.mark.parametrize(
+    ("words", "piece", "selector"),
+    [("a\ufeffb", "word", ".word"), ("a\u200bb", "letter", ".inner")],
+)
+def test_python_and_the_page_count_pieces_alike_around_invisible_characters(
+    chrome, drawn, words, piece, selector
+):
+    checked = effects.check("text", {**WORDS, "words": words, "piece": piece})
+    page = opened(chrome, words=words, piece=piece)
+    assert page.eval_on_selector_all(selector, "(all) => all.length") == (
+        text_effect.pieces_of(checked["words"], piece)
+    )
+    page.close()
+
+
+def shadow_row(chrome, **settings):
+    page = opened(
+        chrome,
+        words="I",
+        font="DejaVu Sans",
+        size=0.3,
+        colour="#ff0000",
+        shadow=1,
+        shadow_colour="#00ff00",
+        shadow_y=0.1,
+        shadow_blur=0.03,
+        **settings,
+    )
+    seek(page, 0)
+    _, _, _, bottom = (int(n) for n in box_of(page))
+    row = decoded(page)[bottom + 4].astype(int)
+    page.close()
+    return row
+
+
+def test_a_gradient_shadow_blurs_as_wide_as_the_plain_shadow(chrome, drawn):
+    plain = shadow_row(chrome)
+    gradient = shadow_row(chrome, colour_to="#ff0000")
+    assert np.abs(plain - gradient).max() <= 12
+
+
+@pytest.mark.parametrize(
+    ("words", "piece"), [("a\n\nb", "word"), ("ab\n", "letter"), ("\na\nb", "word")]
+)
+def test_a_piece_shown_alone_is_centred_down_despite_rows_with_no_piece(
+    chrome, drawn, words, piece
+):
+    page = opened(chrome, words=words, piece=piece, gap=0.2, one_at_a_time=True)
+    for frame in [1, 8]:
+        seek(page, frame / FPS)
+        [(_, down)] = centres_of_displayed(page, ".word" if piece == "word" else ".inner")
+        assert down == pytest.approx(320, abs=2)
+    page.close()
