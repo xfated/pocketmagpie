@@ -384,6 +384,13 @@ def save(
     replace_file(path, out.getvalue())
 
 
+def save_no_subject(path: Path, message: str) -> None:
+    out = io.BytesIO()
+    np.savez_compressed(out, no_subject=message)
+    refuse_links(path)
+    replace_file(path, out.getvalue())
+
+
 def load_mattes(path: Path) -> tuple[NDArray[np.uint8], float, Seconds]:
     with np.load(path) as saved:
         height, width = (int(each) for each in saved["shape"])
@@ -424,6 +431,8 @@ def clip_cutouts(
     path = cache_path(folder, proxy, start, end, of, at, settings)
     if path.exists():
         with np.load(path) as saved:
+            if "no_subject" in saved:
+                raise NoSubject(str(saved["no_subject"]))
             return CutoutsReport.model_validate_json(str(saved["report"]))
     size = fit(video.width, video.height, SUBJECT_EDGE)
     pictures = pictures_of(proxy, size, first, total, rate)
@@ -432,17 +441,21 @@ def clip_cutouts(
     )
     filled, count = fill_gaps(found, settings.fill)
     shape = (size[1], size[0])
-    report = report_of(
-        found,
-        filled,
-        shape,
-        count,
-        rate,
-        clip=clip,
-        start=round(first / rate, 6),
-        end=end,
-        of=of,
-        path=str(path.relative_to(folder.root)),
-    )
+    try:
+        report = report_of(
+            found,
+            filled,
+            shape,
+            count,
+            rate,
+            clip=clip,
+            start=round(first / rate, 6),
+            end=end,
+            of=of,
+            path=str(path.relative_to(folder.root)),
+        )
+    except NoSubject as refusal:
+        save_no_subject(path, str(refusal))
+        raise
     save(path, filled, shape, report)
     return report

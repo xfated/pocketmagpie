@@ -261,6 +261,25 @@ def test_a_frame_with_no_cut_out_is_left_empty_when_nothing_may_be_filled(
     assert [bool(each.any()) for each in mattes[2:5]] == [True, False, True]
 
 
+def test_a_range_with_no_clear_subject_is_refused_again_without_asking_vision(
+    pmag_in_folder, monkeypatch
+):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    asked = []
+
+    def nothing(pictures, of, quality):
+        asked.append(of)
+        return ([] for _ in pictures)
+
+    monkeypatch.setattr("pocketmagpie.cutouts.mattes_in", nothing)
+    disc_clip(pmag_in_folder)
+    first = pmag("cutouts", "c001", "--of", "things", "--end", 0.3)
+    again = pmag("cutouts", "c001", "--of", "things", "--end", 0.3)
+    assert "No clear subject in c001 0-0.3 s. Fix:" in first.stderr
+    assert again.stderr == first.stderr
+    assert asked == [Of.things]
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="Apple Vision")
 @pytest.mark.skipif(
     "MUTANT_UNDER_TEST" in os.environ, reason="Apple Vision crashes in a forked process"
