@@ -21,6 +21,7 @@ from pocketmagpie.effects.base import (
 )
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop
+from pocketmagpie.insets import ROUNDING_NOISE
 from pocketmagpie.keys import frame_at
 from pocketmagpie.order import (
     ORDER_HELP,
@@ -38,7 +39,6 @@ from pocketmagpie.song import Time
 from pocketmagpie.state import Seconds, State
 
 MOST_CELLS = 48
-EDGE_SLACK = 1e-6
 VERSION = 1
 
 
@@ -59,7 +59,10 @@ class Area(State):
 
 
 def _within(centre: float, length: float) -> bool:
-    return centre - length / 2 >= -EDGE_SLACK and centre + length / 2 <= 1 + EDGE_SLACK
+    return (
+        centre - length / 2 >= -ROUNDING_NOISE
+        and centre + length / 2 <= 1 + ROUNDING_NOISE
+    )
 
 
 class Cell(State):
@@ -117,7 +120,8 @@ def area_pixels(collage: Collage, frame: tuple[int, int]) -> Pixels:
 
 
 def _edges(start: int, length: int, gap: int, count: int) -> list[tuple[int, int]]:
-    room = max(length - gap * (count - 1), count)
+    gap = min(gap, max((length - count) // max(count - 1, 1), 0))
+    room = length - gap * (count - 1)
     return [
         (
             start + round(number * room / count) + number * gap,
@@ -141,12 +145,11 @@ SHARE_EDGE = 100_000
 
 
 def gaps_leave_room(collage: Collage, shape: tuple[float, float]) -> bool:
-    frame = _share_frame(shape)
-    area = area_pixels(collage, frame)
-    gap = round(collage.gap * frame[0])
+    across, down = shape
+    area, gap = collage.area, collage.gap
     return (
-        area.width - gap * (collage.columns - 1) >= collage.columns
-        and area.height - gap * (collage.rows - 1) >= collage.rows
+        gap * (collage.columns - 1) < area.width
+        and gap * across / down * (collage.rows - 1) < area.height
     )
 
 

@@ -7,6 +7,7 @@ import pytest
 from helpers import build_two_shots, ffmpeg, pmag
 from typer.testing import CliRunner
 
+from pocketmagpie import collage
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
@@ -155,3 +156,14 @@ def test_without_a_background_the_shot_shows_around_the_cells(folder):
     frames = draft_frames()
     assert colour_at(frames, 5, 0.25, 0.25) == "red"
     assert colour_at(frames, 5, 0.75, 0.75) == "green"
+
+
+def test_cells_stay_inside_the_area_when_the_gaps_are_wider_than_the_frame_allows():
+    made = collage.Collage.model_validate(
+        {"from": 0, "to": 1, "columns": 24, "rows": 1, "gap": 0.0425, "cells": []}
+    )
+    end = collage.Cell(
+        shot=RED, file="f", **{"in": 0}, out=1, column=24, row=1, lands=0
+    )
+    box = collage.cell_pixels(made, end, (720, 1280))
+    assert box.left + box.width <= 720
