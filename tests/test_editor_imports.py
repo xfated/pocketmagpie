@@ -4,7 +4,8 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
-from pocketmagpie.song import add_song, song_path
+from pocketmagpie.song import song_path
+from pocketmagpie.songs import take
 from pocketmagpie.state import open_folder
 
 CUBE = "LUT_3D_SIZE 2\n" + "\n".join(
@@ -44,6 +45,7 @@ def pmag(*args):
     [
         (["pictures", "add"], "photo.png", "pmag pictures add"),
         (["sounds", "add"], "memo.wav", "pmag sounds add"),
+        (["songs", "add"], "memo.wav", "pmag songs add"),
         (["luts", "add", "--kind", "look"], "look.cube", "pmag luts add"),
     ],
 )
@@ -114,5 +116,6 @@ def test_claude_can_copy_a_song_from_inside_the_open_folder(
 ):
     (folder.root / "memo.wav").write_bytes((outside / "memo.wav").read_bytes())
     monkeypatch.setenv("PMAG_ACTOR", "claude")
-    add_song(folder, folder.root / "memo.wav")
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([0.5], [0.5]))
+    take(folder, folder.root / "memo.wav", None)
     assert song_path(folder).is_file()

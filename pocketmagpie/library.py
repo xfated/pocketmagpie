@@ -79,13 +79,13 @@ class Library[Facts]:
                 continue
         return rows
 
-    def _default_name(self, source: Path) -> str:
+    def default_name(self, source: Path) -> str:
         letters = (
             c if re.fullmatch(self.name_rule, c) else "_" for c in source.stem.lower()
         )
         return "".join(letters)[:MOST_NAME_LENGTH]
 
-    def _check_source(self, source: Path) -> str:
+    def check_source(self, source: Path) -> str:
         if not source.is_file():
             raise UserError(
                 f"{source.name} is not a file. Fix: give the path of a {self.kind}"
@@ -106,8 +106,8 @@ class Library[Facts]:
 
     def add(self, source: Path, name: str | None) -> Path:
         refuse_claude_import(self.folder_name)
-        name = name or self._default_name(source)
-        suffix = self._check_source(source)
+        name = name or self.default_name(source)
+        suffix = self.check_source(source)
         if not re.fullmatch(self.name_rule, name):
             raise UserError(
                 f"The name {name!r} is not allowed. Fix: --name with 1 to "

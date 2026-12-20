@@ -256,6 +256,7 @@ def opened(pmag, tmp_path):
     ("command", "said"),
     [
         (["sounds"], "No sounds yet. Fix: pmag sounds add <file>"),
+        (["songs"], "No songs yet. Fix: pmag song <file>"),
         (["pictures"], "No pictures yet. Fix: pmag pictures add <file>"),
         (["moments"], "No moments yet. Fix: pmag moments add"),
         (["pitch"], "No pitches yet. Fix: pmag pitch add"),
@@ -314,6 +315,8 @@ def test_a_command_that_could_not_be_used_is_logged_without_what_was_typed(
         (["app"], 1, "Claude can't start the app"),
         (["chat"], 1, "Claude can't start another editor session"),
         (["tool-requests", "--built", "1"], 1, "A builder marks a tool as built"),
+        (["songs", "set", "x", "--cleared"], 1, "Only the user says"),
+        (["songs", "add", "x.mp3"], 1, "Only the user adds songs"),
     ],
 )
 def test_every_command_only_a_person_may_run_refuses_actor_claude(

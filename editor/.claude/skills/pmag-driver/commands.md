@@ -66,9 +66,11 @@ List the best moments that were found.
 
 ### pmag song
 
-Copy a song into the project, and find its beats and bars. Claude can use only a file inside the open folder.
+Copy a song into the project and find its beats and bars. Every song is also kept in ~/.pocketmagpie/songs, once, to use again with --kept. Claude can take a new song only from a file inside the open folder, and can use any kept song.
 
 - `<file>` (path): An audio file, or a video with sound.
+- `--kept` (str): A song from pmag songs, to use again.
+- `--name` (str): Letters, digits and _: the name it is kept under. The file's name, if left out.
 - `--downbeat-offset` (int range): Beats to move the start of every bar by.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
@@ -424,6 +426,39 @@ Say what a sound is for, so that it can be found by its role.
 
 - `<name>` (str, required): A sound from pmag sounds.
 - `<role>` (str, required): For example whoosh, hit, tick, riser.
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs
+
+Every song you used, kept to use again with `pmag song --kept`.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs list
+
+List the kept songs with their length, tempo, licence and whether they may be posted.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs add
+
+Check a song, or the sound of a video, and keep it in ~/.pocketmagpie/songs without using it. A song kept before keeps its name. Only a person can do this.
+
+- `<file>` (path, required): An audio file, or a video with sound. It is only read.
+- `--name` (str): Letters, digits and _. The file's name, if left out.
+- `--licence` (str): Where it may be used: own, cc0, by, or the terms you have.
+- `--credit` (str): The line to put in the caption, if one is due.
+- `--cleared, --not-cleared` (bool): Whether it may be posted. Left out, nobody has said yet.
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs set
+
+Say where a kept song may be used, the credit it needs and whether it may be posted. Only a person can do this.
+
+- `<name>` (str, required): A song from pmag songs.
+- `--licence` (str): Where it may be used: own, cc0, by, or the terms you have.
+- `--credit` (str): The line to put in the caption, if one is due.
+- `--cleared, --not-cleared` (bool): Whether it may be posted. Left out, nobody has said yet.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag pictures

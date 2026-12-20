@@ -28,7 +28,8 @@ from pocketmagpie.project import (
 from pocketmagpie.proxies import clips, make_proxies, proxies_step
 from pocketmagpie.render import Rendered, render, render_step
 from pocketmagpie.scan import scan, scan_step
-from pocketmagpie.song import add_song, analyse_song, song_step
+from pocketmagpie.song import analyse_song, song_step
+from pocketmagpie.songs import known_beats, take
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import (
     Activity,
@@ -126,9 +127,9 @@ def make_reel(
 ) -> Rendered:
     scanned = scan(folder)
     if song:
-        add_song(folder, song)
+        take(folder, song, None)
     if song_step(folder).status(needs={}).status != "ready":
-        analyse_song(folder)
+        analyse_song(folder, known_beats(folder))
     make_proxies(folder)
     shots = analyse(folder)
     set_settings(folder, changes, "make-reel")
