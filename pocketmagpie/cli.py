@@ -2117,11 +2117,11 @@ def get_sound(
             detail=f" ({identifier}: {row['title']}, licence {row['licence']})",
         )
     made = online.get_sound(row, name, role)
-    if approval:
+    if approval is not None:
         try:
             mark_used(folder, approval)
         except NeedsApproval:
-            library.remove_sound(made["name"])
+            library.remove_sound(name)
             raise
     if as_json:
         _print_json(made)

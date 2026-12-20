@@ -136,7 +136,7 @@ def to_wav(
 
 
 def _write_with_record(
-    target: Path, record: SoundRecord, write: Callable[[Path], None]
+    target: Path, record: SoundRecord, write: Callable[[Path], object]
 ) -> None:
     file = _record_file(target)
     record.save(file)
@@ -147,7 +147,9 @@ def _write_with_record(
         raise
 
 
-def store_sound(name: str, record: SoundRecord, write: Callable[[Path], None]) -> Path:
+def store_sound(
+    name: str, record: SoundRecord, write: Callable[[Path], object]
+) -> Path:
     target = sounds.folder / f"{name}.wav"
     sounds.folder.mkdir(parents=True, exist_ok=True)
     with locked(sounds.folder.parent / f"{sounds.folder_name}.lock"):

@@ -281,6 +281,20 @@ def test_a_failed_download_keeps_the_yes(folder, served, monkeypatch):
     assert CliRunner().invoke(app, command).exit_code == 0
 
 
+def test_a_download_that_is_not_sound_leaves_nothing_in_the_library(
+    folder, served, monkeypatch
+):
+    def unreadable(path):
+        raise UserError("download can't be read as sound")
+
+    monkeypatch.setattr(online, "read_sound", unreadable)
+    failed = CliRunner().invoke(
+        app, ["sounds", "get", f"openverse:{FIRST}", "--name", "click"]
+    )
+    assert "can't be read as sound" in failed.stderr
+    assert not list(sounds.folder.glob("*"))
+
+
 def test_claude_is_told_what_a_get_is_for_and_the_name_is_checked_first(
     folder, served, monkeypatch
 ):

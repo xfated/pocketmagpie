@@ -1,6 +1,7 @@
 import http.client
 import json
 import re
+import shutil
 import tempfile
 import urllib.error
 import urllib.parse
@@ -297,6 +298,9 @@ def get_sound(row: dict[str, Any], name: str, role: str | None) -> dict[str, Any
             download(row["preview"], received)
         except NETWORK_FAILURES as error:
             raise _no_answer(row["source"].capitalize(), error) from None
+        decoded = Path(scratch, "decoded.wav")
+        to_wav(received, decoded)
+        read_sound(decoded)
         record = SoundRecord(
             role=role,
             source="downloaded",
@@ -304,8 +308,7 @@ def get_sound(row: dict[str, Any], name: str, role: str | None) -> dict[str, Any
             url=row["page"],
             credit=row["credit"],
         )
-        made = store_sound(name, record, lambda target: to_wav(received, target))
-    read_sound(made)
+        made = store_sound(name, record, lambda target: shutil.move(decoded, target))
     quality = "preview" if row["source"] == "freesound" else "original"
     return {
         "name": made.stem,
