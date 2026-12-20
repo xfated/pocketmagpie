@@ -488,6 +488,19 @@ def test_a_wipe_matte_opens_the_inset_from_one_side_and_invert_flips_it(folder):
     assert [seen(frames, 13, x, 0.5) for x in (0.25, 0.75)] == ["red", "green"]
 
 
+def test_a_soft_matte_blends_the_inset_into_the_shot_across_a_part_of_its_box(folder):
+    def blended_columns():
+        row = draft_frames()[15, int(0.5 * LONG_EDGE), 36:144].astype(int)
+        green_share = row[:, 1] / np.maximum(row[:, 1] + row[:, 2], 1)
+        return int(((green_share > 0.2) & (green_share < 0.8)).sum())
+
+    pmag("build", json.dumps(matted({"matte": "wipe"})))
+    hard = blended_columns()
+    pmag("build", json.dumps(matted({"matte": "wipe", "soft": 0.2})))
+    assert hard <= 4
+    assert 15 <= blended_columns() <= 40
+
+
 def test_a_shape_matte_makes_an_iris_that_leaves_the_corners_to_the_shot(folder):
     pmag("build", json.dumps(matted({"matte": "shape"})))
     frames = draft_frames()

@@ -1086,9 +1086,9 @@ def build(
     effects. At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
-    refused. An inset's `matte` is {matte, settings, invert}: it shows only where a matte
-    from `pmag transitions` is white, drawn in its box over its own time, so a `shape`
-    matte makes an iris.
+    refused. An inset's `matte` is {matte, settings, invert, soft}: it shows only where a
+    matte from `pmag transitions` is white, drawn in its box over its own time, so a
+    `shape` matte makes an iris, and `soft` blurs its edge, as a part of the box's height.
     With `window` true the clip is framed for the whole frame as a shot is, in the
     format's mode, and the inset shows only the part under its box, in the same place.
     It is framed and follows its subject as a shot is, but it does not copy the shot's
@@ -2035,16 +2035,23 @@ def show_references(
     """List the reference videos, or read one to learn its style.
 
     A reading has the shots, each with its start, end, length, look (light, contrast
-    and saturation from 0 to 1, and warmth, above 0 warmer) and then (the transition
-    into the next shot: cut, mix, dip or flash, with its start, end and how sure it is,
-    0 to 1); the pace (cuts and average shot length in each part of
-    reference.pace_seconds); the rhythm (tempo, and for each cut its seconds from the
-    nearest beat and whether that is within reference.on_beat); the text on screen
-    with when it shows (on a Mac); the speech as text; the loudness in each second;
-    and storyboard, a sheet with one still per shot (at most 48). missing says which
-    parts could not be read, and why. The limits are the reference settings (pmag
-    set-folder). Look at the storyboard before you trust a transition. Use what you
-    learn to shape the brief: never copy a reference's footage, music or text.
+    and saturation from 0 to 1, and warmth, above 0 warmer), then (the transition
+    into the next shot: cut, mix, dip, flash, tiles, wipe, zoom or whip, with its
+    start, end and how sure it is, 0 to 1; a zoom or whip has the start, end and
+    sureness of the cut or mix under it) and cut_out (a flat colour behind a cut-out
+    subject: its colour, the share of the picture it covers and when it shows); the
+    pace (cuts and average shot length in each part of reference.pace_seconds); the
+    rhythm (tempo, and for each cut its seconds from the nearest beat and whether that
+    is within reference.on_beat); the sounds that stand out from the music and line up
+    with a picture change, each with a role (tick, click, hit or whoosh), the shot it
+    leads into, the kind of change and from_beat (its seconds from the nearest beat,
+    null without beats; when the beats are known, only sounds off the beat are
+    listed); the text on screen with when it shows (on a Mac); the speech as text; the
+    loudness in each second; and storyboard, a sheet with one still per shot (at most
+    48). missing says which parts could not be read, and why. The limits are the
+    reference settings (pmag set-folder). Look at the storyboard before you trust a
+    transition. Use what you learn to shape the brief: never copy a reference's
+    footage, music or text.
     """
     folder = announced_folder()
     if name is not None:
@@ -2070,7 +2077,8 @@ def _print_reading(found: Reading, as_json: bool) -> None:
     for shot in found.shots:
         look = " ".join(f"{name} {value:g}" for name, value in shot.look)
         then = f"  then {shot.then.kind} ({shot.then.sure:g})" if shot.then else ""
-        say(f"{shot.shot}  {shot.start:g}-{shot.end:g} s  {look}{then}")
+        cut_out = f"  cut out on {shot.cut_out.colour}" if shot.cut_out else ""
+        say(f"{shot.shot}  {shot.start:g}-{shot.end:g} s  {look}{then}{cut_out}")
     for part in found.pace:
         average = "-" if part.average_shot is None else f"{part.average_shot:g} s"
         say(f"Pace {part.start:g}-{part.end:g} s: {part.cuts} cuts, shots {average}")
@@ -2078,6 +2086,11 @@ def _print_reading(found: Reading, as_json: bool) -> None:
         say(
             f"Rhythm: {found.rhythm.tempo:g} beats a minute, "
             f"{found.rhythm.on_beat:.0%} of cuts on a beat"
+        )
+    for sound in found.sounds or []:
+        say(
+            f"Sound {sound.at:g} s: {sound.role} into shot {sound.shot} "
+            f"({sound.change})"
         )
     for text in found.text or []:
         say(f"Text {text.start:g}-{text.end:g} s: {text.text}")
