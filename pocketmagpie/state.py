@@ -339,6 +339,7 @@ class ToolRequest(State):
     why: str
     actor: str = "unknown"
     built: AwareDatetime | None = None
+    skill: str | None = None
 
 
 class ToolRequests(State):
@@ -381,15 +382,20 @@ def refuse_claude_import(plural: str, required: str = "") -> None:
     )
 
 
-def request_tool(what: str, why: str) -> ToolRequest:
+def request_tool(what: str, why: str, skill: str | None = None) -> ToolRequest:
+    from pocketmagpie.chat import kit_skills
     from pocketmagpie.notes import checked_text
 
     what = checked_text(what, REQUEST_LENGTH, "What", minimum=1)
     why = checked_text(why, REQUEST_LENGTH, "Why", minimum=1)
+    if skill is not None and skill not in (known := kit_skills()):
+        raise UserError(f"That isn't a kit skill. Fix: one of {', '.join(known)}")
     with _changed_requests() as requests:
         number = max((each.id for each in requests), default=0) + 1
         now = datetime.now().astimezone()
-        made = ToolRequest(id=number, at=now, what=what, why=why, actor=actor())
+        made = ToolRequest(
+            id=number, at=now, what=what, why=why, actor=actor(), skill=skill
+        )
         requests.append(made)
     return made
 
