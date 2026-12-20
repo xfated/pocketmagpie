@@ -81,3 +81,10 @@ export const named = (name) => name.replaceAll("_", " ");
 
 export const why = (reason) =>
   reason.startsWith("KeyboardInterrupt") ? "stopped" : reason.replace(/^\w+(Error|Approval|Busy): /, "");
+
+export async function openRecent(path) {
+  if (await askAndWait("/api/folder/open", { path })) {
+    say("");
+    location.reload();
+  }
+}

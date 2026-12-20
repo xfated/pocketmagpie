@@ -1,7 +1,8 @@
-import { $, ask, askAndWait, say, shownFolder } from "./common.js";
+import { $, ask, say, shownFolder } from "./common.js";
 import * as activity from "./activity.js";
 import * as details from "./details.js";
 import * as exports from "./exports.js";
+import * as folders from "./folders.js";
 import * as home from "./home.js";
 import * as pitches from "./pitches.js";
 import * as review from "./review.js";
@@ -32,6 +33,7 @@ async function refresh() {
       const path = folder.folder ?? "";
       if (shownFolder() && shownFolder() !== path) return location.reload();
       $("folder").textContent = path;
+      folders.remember(folder, open);
     }
     if (folder && !folder.folder && current() !== "home") {
       location.hash = "#home";
@@ -60,11 +62,6 @@ function open() {
 window.addEventListener("hashchange", open);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && SCREENS[current()].live) refresh();
-});
-
-$("choose").addEventListener("click", async () => {
-  say("Choose a folder in the dialog.");
-  if (await askAndWait("/api/folder/choose", {})) open();
 });
 
 open();

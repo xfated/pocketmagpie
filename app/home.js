@@ -1,4 +1,5 @@
-import { $, ask, askAndWait, count, draw, el, say, shownFolder, time, why } from "./common.js";
+import { $, ask, askAndWait, count, draw, el, openRecent, say, shownFolder, time, why } from "./common.js";
+import { refresh as refreshProject } from "./project.js";
 import { confirmCut, copies, version, work } from "./reel.js";
 
 const STEPS = {
@@ -18,7 +19,7 @@ const STATES = {
 };
 
 export async function refresh({ folder, recent }) {
-  draw($("recent"), [folder, recent], () => recentFolders(folder, recent));
+  draw($("recent"), [folder, recent], () => (folder ? [] : recentFolders(recent)));
   $("welcome").hidden = Boolean(folder);
   $("overview").hidden = !folder;
   if (!folder) return true;
@@ -33,23 +34,16 @@ export async function refresh({ folder, recent }) {
   draw($("claude"), claude, () => (claude ? [claudeWorking(claude.last)] : []));
   draw($("next"), [next, busy, Boolean(claude)], () => (busy ? [] : [nextStep(next, claude)]));
   draw($("reels"), project, () => [el("section", { className: "card" }, ...projectCard(project))]);
-  return true;
+  return refreshProject();
 }
 
-function recentFolders(folder, recent) {
-  const others = recent.filter((path) => path !== folder);
-  if (!others.length) return [];
-  const open = async (path) => {
-    if (await askAndWait("/api/folder/open", { path })) {
-      say("");
-      location.reload();
-    }
-  };
-  const buttons = others.map((path) =>
+function recentFolders(recent) {
+  if (!recent.length) return [];
+  const buttons = recent.map((path) =>
     el(
       "li",
       {},
-      el("button", { className: "link", onclick: () => open(path) }, path.split("/").pop()),
+      el("button", { className: "link", onclick: () => openRecent(path) }, path.split("/").pop()),
       el("div", { className: "path", title: path }, path),
     ),
   );

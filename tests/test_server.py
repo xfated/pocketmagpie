@@ -1113,3 +1113,40 @@ def test_a_sheet_a_reference_and_the_song_are_served_by_a_listed_name(address, k
         assert ask(address, path)[0] == 404
     (kept.state / "project/audio/song.flac").unlink()
     assert ask(address, "/song")[0] == 404
+
+
+def test_the_project_page_shows_the_whole_project_in_chrome(
+    address, kept, chrome, tmp_path
+):
+    (tmp_path / "Other").mkdir()
+    open_folder(tmp_path / "Other")
+    open_folder(kept.root)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    expect(page.locator("#project .clip")).to_have_count(2)
+    for heading in (
+        "Brief",
+        "Song",
+        "Clips",
+        "References",
+        "Pitches",
+        "Videos",
+        "Sheets",
+    ):
+        expect(page.locator("#project h2", has_text=heading).first).to_be_visible()
+    expect(page.locator("#project audio")).to_have_js_property("paused", True)
+    expect(page.locator("#recent")).to_be_empty()
+    page.get_by_role("button", name="Choose folder…").click()
+    expect(page.locator("#folders")).to_contain_text("Other")
+    page.keyboard.press("Escape")
+    expect(page.locator("#folders")).to_be_hidden()
+    page.locator("#project .clip", has_text="c001").click()
+    dialog = page.locator("#inspect")
+    expect(dialog).to_contain_text("Sunrise at the pier")
+    expect(dialog).to_contain_text("Waves roll in")
+    expect(dialog).to_contain_text("wave")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    page.locator("#project .sheet", has_text="top").click()
+    expect(dialog.locator("img")).to_have_attribute("src", "/sheet/top.jpg")
+    assert errors == []
