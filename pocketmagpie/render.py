@@ -19,6 +19,7 @@ from pocketmagpie import (
     colour,
     compose,
     effects,
+    health,
     insets,
     mattes,
     moves,
@@ -40,6 +41,7 @@ from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import frame_at
+from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import job, use_approval
 from pocketmagpie.presets import (
     MAX_EDGE,
@@ -72,12 +74,13 @@ from pocketmagpie.state import (
     actor,
     file_hash,
     fingerprint,
+    folder_settings,
     locked,
     refuse_links,
 )
 from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
-from pocketmagpie.tools import ToolError, run_tool
+from pocketmagpie.tools import ToolError, required_tools, run_tool
 from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
@@ -187,6 +190,7 @@ def song_warnings(folder: Folder) -> list[str]:
 
 
 def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rendered:
+    health.wait_for_room("rendering", folder_settings(folder).health)
     load_revision(folder)
     step = render_step(folder, final=final)
     approved = None
@@ -199,6 +203,7 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
             )
 
     def work() -> tuple[Rendered, list[Path]]:
+        health.require_room(folder_settings(folder).health)
         cut = load_revision(folder)
         found = presets(folder)
         paths, warnings = [], []
@@ -268,6 +273,9 @@ def render_cut(
     final: bool,
     into: Path | None = None,
 ) -> tuple[Path, list[str]]:
+    required_tools("ffmpeg", "ffprobe")
+    if any(use.effect == "text" for use in cut.effects):
+        text_layer.tools()
     song = song_path(folder)
     start = cut.settings.song.start
     if start >= load_song(folder).duration:

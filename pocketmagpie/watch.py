@@ -5,6 +5,7 @@ import sys
 import tempfile
 from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from time import monotonic, sleep
@@ -12,13 +13,13 @@ from typing import Any, Literal, NamedTuple
 
 from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
 
-from pocketmagpie import eyes, tools
+from pocketmagpie import eyes, health, tools
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.eyes import Job, Watcher
 from pocketmagpie.notes import clip_file, place_rule
 from pocketmagpie.presets import fit, h264
 from pocketmagpie.project import project_folder
-from pocketmagpie.proxies import clips, proxy_path, ready_proxy
+from pocketmagpie.proxies import clips, kept_clips, proxy_path, ready_proxy
 from pocketmagpie.scan import File, clip_video
 from pocketmagpie.sheets import newest_draft
 from pocketmagpie.state import (
@@ -202,7 +203,7 @@ def _shot_parts(
 def top_parts(folder: Folder, top: int | None) -> list[Part]:
     settings = folder_settings(folder).watch
     count = settings.top if top is None else top
-    files = {file.id: file for file in clips(folder)}
+    files = {file.id: file for file in kept_clips(folder)}
     chosen = [shot for shot in load_shots(folder).shots if shot.file in files][:count]
     if not chosen:
         raise UserError("There are no shots to watch. Fix: pmag analyse")
@@ -444,7 +445,7 @@ def _kept(part: Part, path: Path) -> ClipResult:
 def watch_parts(
     folder: Folder, parts: list[Part], watcher: Watcher | None = None
 ) -> list[ClipResult]:
-    watcher = watcher or eyes.chosen_watcher()
+    watcher = watcher or eyes.chosen_watcher(folder_settings(folder).health)
     settings = folder_settings(folder).watch
     source = _source(watcher, settings)
     paths = [_cache_path(folder, part, source) for part in parts]
@@ -489,6 +490,7 @@ class Queue(State):
     done: int = 0
     current: str | None = None
     failed: dict[str, str] = Field(default_factory=dict)
+    waiting: str | None = OMIT_NONE
     error: str | None = OMIT_NONE
 
 
@@ -611,6 +613,43 @@ def _known_shots(folder: Folder) -> list[Shot]:
     return load_shots(folder).shots
 
 
+def _wait_for_room(folder: Folder, queue: Queue, clip: str) -> None:
+    def mark(waiting: str | None) -> None:
+        queue.waiting = waiting
+        queue.save(_queue_path(folder))
+
+    health.wait_for_room(
+        f"watching {clip}",
+        folder_settings(folder).health,
+        on_wait=lambda _: mark(clip),
+    )
+    if queue.waiting:
+        mark(None)
+
+
+def _watch_when_there_is_room(
+    folder: Folder, queue: Queue, clip: str, watch_clip: Callable[[], list[ClipResult]]
+) -> list[ClipResult]:
+    _wait_for_room(folder, queue, clip)
+    try:
+        return watch_clip()
+    except health.ShortOfMemory:
+        _wait_for_room(folder, queue, clip)
+        return watch_clip()
+
+
+def _watch_clip(
+    folder: Folder,
+    file: File,
+    shots: list[Shot],
+    settings: WatchSettings,
+    watcher: Watcher,
+) -> list[ClipResult]:
+    own = [shot for shot in shots if shot.file == file.id]
+    parts = _clip_all_parts(folder, file, own, settings, ready_proxy)
+    return watch_parts(folder, parts, watcher)
+
+
 def _watch_each(
     folder: Folder, watcher: Watcher, queue: Queue, files: list[File]
 ) -> list[ClipResult]:
@@ -622,14 +661,15 @@ def _watch_each(
         queue.current = file.clip
         queue.save(_queue_path(folder))
         try:
-            parts = _clip_all_parts(
+            found = _watch_when_there_is_room(
                 folder,
-                file,
-                [shot for shot in shots if shot.file == file.id],
-                settings,
-                ready_proxy,
+                queue,
+                file.clip,
+                partial(_watch_clip, folder, file, shots, settings, watcher),
             )
-            found = watch_parts(folder, parts, watcher)
+        except health.ShortOfMemory:
+            queue.waiting = file.clip
+            raise
         except Busy:
             raise
         except UserError as error:
@@ -644,11 +684,11 @@ def _watch_each(
 
 def watch_all(folder: Folder, watcher: Watcher | None = None) -> Everything:
     with locked(_lock_path(folder), QUEUE_LOCK_PATIENCE_SECONDS, ALREADY_RUNNING):
-        files = clips(folder)
+        files = kept_clips(folder)
         queue = Queue(started=_now(), total=len(files))
         queue.save(_queue_path(folder))
         try:
-            watcher = watcher or eyes.chosen_watcher()
+            watcher = watcher or eyes.chosen_watcher(folder_settings(folder).health)
             watcher.check_ready()
             results = _watch_each(folder, watcher, queue, files)
         except UserError as error:
@@ -670,8 +710,8 @@ def _wait_until_running(folder: Folder, process: tools.Detached) -> None:
 def start_queue(folder: Folder, watcher: Watcher | None = None) -> Started:
     if _queue_running(folder):
         return Started(started=False, total=(_saved_queue(folder) or NO_QUEUE).total)
-    (watcher or eyes.chosen_watcher()).check_ready()
-    total = len(clips(folder))
+    (watcher or eyes.chosen_watcher(folder_settings(folder).health)).check_ready()
+    total = len(kept_clips(folder))
     if not total:
         raise UserError("There are no clips to watch. Fix: pmag scan")
     process = tools.Detached(
@@ -700,7 +740,8 @@ def progress(folder: Folder, wait: float = 0) -> Progress:
 def status_line(folder: Folder) -> str | None:
     queue = _saved_queue(folder) or NO_QUEUE
     if _queue_running(folder):
-        return f"Watching clips: {queue.done} of {queue.total}{_current(queue.current)}"
+        line = f"Watching clips: {queue.done} of {queue.total}{_current(queue.current)}"
+        return line + (" is waiting for memory" if queue.waiting else "")
     if queue.error:
         return f"Watching clips stopped: {queue.error}"
     return None
@@ -716,6 +757,10 @@ def progress_line(found: Progress) -> str:
     elif found.error:
         line = f"The watching stopped after {found.done} of {found.total} clips: "
         line += found.error
+        if found.waiting:
+            line += (
+                f" {found.waiting} is waiting, not failed. To go on: {START_COMMAND}"
+            )
     else:
         line = (
             f"The watching stopped after {found.done} of {found.total} clips. "

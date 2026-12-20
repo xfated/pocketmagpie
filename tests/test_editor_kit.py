@@ -321,3 +321,15 @@ def test_a_skill_change_is_recorded_for_a_kit_skill_and_listed_with_it():
     found = json.loads(pmag("tool-requests", "--json").stdout)["requests"]
     assert [each["skill"] for each in found] == ["craft"]
     assert "skill craft" in pmag("tool-requests").stdout
+
+
+def test_the_kit_says_to_read_health_before_heavy_work_and_not_to_poll():
+    for name in (
+        "CLAUDE.md",
+        ".claude/skills/pmag-driver/SKILL.md",
+        ".claude/skills/study-clips/SKILL.md",
+    ):
+        assert "pmag health --json" in kit_text(name), name
+    assert "Don't poll in a loop" in kit_text("CLAUDE.md")
+    readers = " ".join(kit_text(".claude/skills/study-clips/SKILL.md").split())
+    assert "never more than one while the video model runs" in readers

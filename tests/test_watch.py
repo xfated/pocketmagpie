@@ -17,6 +17,7 @@ from typer.testing import CliRunner
 from pocketmagpie import eyes, state, watch
 from pocketmagpie.analyse import Scores, Shot, Shots
 from pocketmagpie.cli import app
+from pocketmagpie.health import SHORT_OF_MEMORY, Health, ShortOfMemory
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, make_proxies, proxy_path, ready_proxy
 from pocketmagpie.scan import library
@@ -355,7 +356,7 @@ def test_the_draft_check_finds_a_frozen_and_a_black_stretch_and_uses_no_model(
     )
     ffmpeg("-y", "-f", "lavfi", "-i", graph, "-pix_fmt", "yuv420p", draft.video)
     monkeypatch.setattr(watch, "newest_draft", lambda _: draft._replace(length=5))
-    monkeypatch.setattr(eyes, "chosen_watcher", lambda: pytest.fail("used a model"))
+    monkeypatch.setattr(eyes, "chosen_watcher", lambda *_: pytest.fail("used a model"))
     [part] = pmag("watch", "--draft")["parts"]
     assert part["draft"] is True
     held = [(each["kind"], each["at"], each["until"]) for each in part["defects"]]
@@ -415,7 +416,7 @@ def test_an_unknown_watcher_setting_names_the_choices(folder):
 
 
 def test_cli_prints_parts_as_json_and_as_one_line_each(folder, monkeypatch):
-    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Fake())
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
     Config(active_folder=folder.root, watcher="fake").save(config_path())
     shown = pmag("watch", "c001", "--start", 0.5, "--end", 2)
     [part] = shown["parts"]
@@ -433,7 +434,9 @@ def test_cli_prints_parts_as_json_and_as_one_line_each(folder, monkeypatch):
 
 
 def test_failed_parts_show_the_reason_in_both_forms(folder, monkeypatch):
-    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Fake(lambda job: "?"))
+    monkeypatch.setitem(
+        eyes.WATCHERS, "fake", lambda settings, limits: Fake(lambda job: "?")
+    )
     Config(active_folder=folder.root, watcher="fake").save(config_path())
     [part] = pmag("watch", "c001", "--end", 1)["parts"]
     assert part["failed"] == "The model's reply was not JSON."
@@ -556,7 +559,7 @@ def test_a_line_says_what_was_watched_in_the_part():
 def test_the_chosen_watcher_is_made_from_the_settings(monkeypatch, tmp_path):
     made = []
     monkeypatch.setitem(
-        eyes.WATCHERS, "fake", lambda settings: made.append(settings) or Fake()
+        eyes.WATCHERS, "fake", lambda settings, limits: made.append(settings) or Fake()
     )
     Config(watcher="fake").save(config_path())
     assert isinstance(eyes.chosen_watcher(), Fake)
@@ -650,7 +653,7 @@ class FakeDetached:
 def detached(folder, monkeypatch):
     FakeDetached.started = []
     monkeypatch.setattr(watch.tools, "Detached", FakeDetached)
-    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Fake())
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
     Config(active_folder=folder.root, watcher="fake").save(config_path())
     return FakeDetached.started
 
@@ -782,7 +785,9 @@ def test_a_busy_model_stops_the_queue_instead_of_failing_every_clip(folder):
 
 
 def test_the_foreground_queue_exits_non_zero_with_the_error(folder, monkeypatch):
-    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: NotReady(MISSING))
+    monkeypatch.setitem(
+        eyes.WATCHERS, "fake", lambda settings, limits: NotReady(MISSING)
+    )
     Config(active_folder=folder.root, watcher="fake").save(config_path())
     ended = CliRunner().invoke(app, ["watch", "--all"])
     assert ended.exit_code != 0
@@ -790,7 +795,9 @@ def test_the_foreground_queue_exits_non_zero_with_the_error(folder, monkeypatch)
 
 
 def test_background_checks_the_model_before_starting(folder, detached, monkeypatch):
-    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: NotReady(MISSING))
+    monkeypatch.setitem(
+        eyes.WATCHERS, "fake", lambda settings, limits: NotReady(MISSING)
+    )
     with pytest.raises(UserError, match="missing"):
         watch.start_queue(folder)
     assert detached == []
@@ -807,7 +814,7 @@ def test_the_queue_folder_is_chosen_by_the_user(folder, tmp_path):
 
 def test_all_prints_every_clip_and_the_failed_list_as_json(folder, monkeypatch):
     pmag("set-folder", "watch.margin=0")
-    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Fake())
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
     Config(active_folder=folder.root, watcher="fake").save(config_path())
     shown = pmag("watch", "--all")
     assert set(shown) == {"parts", "failed"}
@@ -940,7 +947,7 @@ def test_results_read_only_the_kept_parts_and_never_start_the_model(
     settings = folder_settings(folder).watch
     parts = watch._clip_all_parts(folder, first, shots, settings, ready_proxy)
     watch.watch_parts(folder, parts, Fake())
-    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Forbidden())
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Forbidden())
     shown = pmag("watch", "--results", "c001")
     assert shown["missing"] == 0
     assert len(shown["parts"]) == 2
@@ -954,7 +961,7 @@ def test_results_read_only_the_kept_parts_and_never_start_the_model(
 def test_a_clip_with_more_than_a_hundred_shots_is_watched_in_merged_parts(
     folder, monkeypatch
 ):
-    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Fake())
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
     first = clips(folder)[0]
     scores = Scores(steadiness=1, sharpness=1, exposure=1, motion=0)
     many = [
@@ -985,7 +992,7 @@ def test_a_clip_with_more_than_a_hundred_shots_is_watched_in_merged_parts(
 def test_a_clip_whose_shot_parts_are_too_many_is_watched_as_whole_pieces(
     folder, monkeypatch
 ):
-    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Fake())
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
     Config(active_folder=folder.root, watcher="fake").save(config_path())
     pmag("set-folder", "watch.margin=0")
     monkeypatch.setattr(watch, "MAX_PARTS", 1)
@@ -999,7 +1006,7 @@ def test_a_clip_whose_shot_parts_are_too_many_is_watched_as_whole_pieces(
 
 def test_results_count_the_parts_of_a_failed_clip_as_failed(folder, monkeypatch):
     pmag("set-folder", "watch.margin=0")
-    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Forbidden())
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Forbidden())
     Config(active_folder=folder.root, watcher="fake").save(config_path())
     watch.watch_all(folder, Fake(lambda job: "?"))
     first = pmag("watch", "--results")["clips"][0]
@@ -1030,7 +1037,7 @@ def test_the_results_summary_of_150_clips_lists_every_clip_under_the_json_cap(
     queue = watch.Queue(failed={name: reason for name in names[::2]})
     monkeypatch.setattr(watch, "_saved_queue", lambda folder: queue)
     Config(active_folder=folder.root, watcher="fake").save(config_path())
-    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Fake())
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
     out = CliRunner().invoke(app, ["watch", "--results", "--json"]).stdout
     shown = json.loads(out)
     assert len(out) <= 8000
@@ -1051,7 +1058,7 @@ def test_results_still_come_back_after_the_proxies_were_cleaned(folder, monkeypa
         Fake(),
     )
     proxy_path(folder, first).unlink()
-    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Forbidden())
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Forbidden())
     shown = pmag("watch", "--results", "c001")
     assert (len(shown["parts"]), shown["missing"]) == (2, 0)
 
@@ -1062,6 +1069,16 @@ def test_a_recently_opened_folder_is_not_the_queue_folder(folder, tmp_path):
     Config(active_folder=folder.root, recent_folders=[elsewhere]).save(config_path())
     refused = CliRunner().invoke(app, ["watch", "--all", "--folder", str(elsewhere)])
     assert "Only the user" in refused.output
+
+
+def test_progress_json_carries_the_memory_line(folder, monkeypatch):
+    Config(active_folder=folder.root).save(config_path())
+    monkeypatch.setattr(
+        watch.health,
+        "read",
+        lambda: Health.unknown().model_copy(update={"pressure": "warn"}),
+    )
+    assert pmag("watch", "--progress")["health"] == "Mac: memory warn"
 
 
 def test_progress_offers_no_fix_after_an_error(folder):
@@ -1099,3 +1116,71 @@ def test_options_that_do_not_go_together_are_refused(folder, args):
     Config(active_folder=folder.root).save(config_path())
     shown = [str(folder.root) if each == "ROOT" else each for each in args]
     assert CliRunner().invoke(app, ["watch", *shown]).exit_code != 0
+
+
+def test_all_and_the_queue_skip_a_left_out_clip_and_count_without_it(folder, detached):
+    pmag("set", "exclude_clips=c002")
+    found = watch.watch_all(folder, Fake())
+    assert {each.clip for each in found.parts} == {"c001"}
+    assert json.loads(queue_file(folder).read_text())["total"] == 1
+    assert watch.start_queue(folder).total == 1
+
+
+def test_the_top_shots_skip_a_left_out_clip_but_a_named_clip_is_still_watched(folder):
+    pmag("set", "exclude_clips=c002")
+    assert {each.clip for each in watch.top_parts(folder, 3)} == {"c001"}
+    assert {each.clip for each in watch.clip_parts(folder, "c002", 0, 1)} == {"c002"}
+
+
+def memory_gate(monkeypatch, *, give_up_at=None):
+    asked = []
+
+    def gate(kind, settings, on_wait):
+        asked.append(kind)
+        if len(asked) == give_up_at:
+            on_wait("Waiting for memory before it: memory warn")
+            raise ShortOfMemory(SHORT_OF_MEMORY)
+
+    monkeypatch.setattr(watch.health, "wait_for_room", gate)
+    return asked
+
+
+def test_the_queue_waits_for_room_before_each_clip(folder, monkeypatch):
+    asked = memory_gate(monkeypatch)
+    watch.watch_all(folder, Fake())
+    assert asked == ["watching c001", "watching c002"]
+
+
+def test_a_queue_that_gives_up_for_memory_marks_the_clip_waiting_not_failed(
+    folder, monkeypatch
+):
+    memory_gate(monkeypatch, give_up_at=2)
+    with pytest.raises(ShortOfMemory):
+        watch.watch_all(folder, Fake())
+    saved = json.loads(queue_file(folder).read_text())
+    assert (saved["done"], saved["failed"], saved["waiting"]) == (1, {}, "c002")
+    assert saved["error"] == SHORT_OF_MEMORY
+    line = watch.progress_line(watch.progress(folder))
+    assert line == (
+        "The watching stopped after 1 of 2 clips: This Mac is short of memory. Fix: "
+        "close apps or stop other work, then run it again. c002 is waiting, not "
+        f"failed. To go on: {watch.START_COMMAND}"
+    )
+
+
+def test_a_run_ended_at_critical_pauses_the_queue_and_then_goes_on(folder, monkeypatch):
+    asked = memory_gate(monkeypatch)
+    calls = []
+
+    class Ended(Fake):
+        def watch(self, jobs, scratch):
+            calls.append(1)
+            if len(calls) == 1:
+                raise ShortOfMemory(SHORT_OF_MEMORY)
+            return super().watch(jobs, scratch)
+
+    found = watch.watch_all(folder, Ended())
+    assert asked == ["watching c001", "watching c001", "watching c002"]
+    assert found.failed == {}
+    assert {each.clip for each in found.parts} == {"c001", "c002"}
+    assert "waiting" not in json.loads(queue_file(folder).read_text())

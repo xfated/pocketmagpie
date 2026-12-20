@@ -29,6 +29,7 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 4. Run the steps that the ask needs, in this order: `pmag scan`, `pmag proxies`,
    `pmag analyse`, `pmag song <file>`, `pmag assemble`, `pmag render --draft`. A step that is
    out of date says why with `pmag why <step>`.
+5. Before a heavy step, read `pmag health --json`; if `room` is false, wait and say why.
 
 ## Which skill
 
@@ -57,6 +58,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `pmag notes list --missing --json` and `pmag moments list --tag laughing --json`. A long clip's
   answer can be kept short too: `pmag sound-timeline c014 --start 30 --end 90 --json`. If
   `left_out` appears, narrow with more filters.
+- `pmag shots --clip c014 --json` lists the shots of one clip, even a clip that is left out.
+  The answer's `excluded` says whether that clip is left out.
 - `pmag watch <clip>` gives a small video model's notes as text: look at frames only to check them.
   For every clip, follow study-clips step 2.
 - A sheet is the `file` in the answer. Read it once, and keep what you saw in a note.
@@ -102,6 +105,7 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - `pmag song` keeps every song it takes. `pmag songs --json` lists them with `licence` and
   `cleared` (null: nobody has said yet); use one with `pmag song --kept <name>`. Only the
   user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
+  Removing a kept song is the user's to do, with `/songs remove <name>`.
 - `pmag hits --json` lists the song's hits in reel seconds with the beat name an edit can use.
 - After taking a song, read `kept.proposed`: parts that may not be the song (silence, an
   ending stitch, talking). Show the owner each one with its times and reason. Run

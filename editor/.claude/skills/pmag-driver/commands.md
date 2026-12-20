@@ -21,6 +21,12 @@ Show the state of each step, and the next command to run.
 
 - `--json` (bool): Print a short JSON result.
 
+### pmag health
+
+Show the memory pressure, the swap used and the heaviest programs PocketMagpie runs. Start nothing heavy when room is false. It never shows file names or arguments.
+
+- `--json` (bool): Print a short JSON result.
+
 ### pmag why
 
 Explain the status of a step: what changed, when and by whom.
@@ -62,6 +68,7 @@ Find the best moments of each clip.
 List the best moments that were found.
 
 - `--top` (int range, default 20): How many to show.
+- `--clip` (str): Only the shots of this clip, even if it is left out with exclude_clips. Without it, the shots of left-out clips are hidden.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag song
@@ -82,7 +89,7 @@ Copy a song into the project and find its beats and bars. It is also kept in ~/.
 
 Change settings. If there is a cut, a new revision follows them.
 
-- `<changes>` (list[str], repeatable): Such as vibe=calm length=20 pacing.high='1 beat' formats=square. Shows the settings, if left out.
+- `<changes>` (list[str], repeatable): Such as vibe=calm length=20 pacing.high='1 beat' formats=square exclude_clips=c014,c022. Shows the settings, if left out.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
@@ -528,6 +535,13 @@ Say where a kept song may be used, the credit it needs and whether it may be pos
 - `--licence` (str): Where it may be used: own, cc0, by, or the terms you have.
 - `--credit` (str): The line to put in the caption, if one is due.
 - `--cleared, --not-cleared` (bool): Whether it may be posted. Left out, nobody has said yet.
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs remove
+
+Delete a kept song from ~/.pocketmagpie/songs. Projects that used it keep their own copy. Cut copies of it stay. Only a person can do this.
+
+- `<name>` (str, required): A song from pmag songs.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag songs describe

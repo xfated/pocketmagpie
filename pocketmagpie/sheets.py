@@ -19,7 +19,7 @@ from pocketmagpie.effects import Use
 from pocketmagpie.insets import Inset
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
-from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
+from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
 from pocketmagpie.render import (
     PlannedSize,
     frame_options,
@@ -433,7 +433,7 @@ def contact_sheet(
             moments.append((Path(video), time + length / 2, f"{clip.shot} {time:.1f}s"))
             time += length
     else:
-        files = {file.id: file for file in clips(folder)}
+        files = {file.id: file for file in kept_clips(folder)}
         shots = load_shots(folder).shots
         for shot in [shot for shot in shots if shot.file in files][:top]:
             proxy = ready_proxy(folder, files[shot.file])

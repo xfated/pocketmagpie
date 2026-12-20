@@ -14,7 +14,7 @@ from helpers import make_trip
 from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, edit, server, tools
+from pocketmagpie import chat, edit, health, server, tools
 from pocketmagpie.analyse import Shots, analyse
 from pocketmagpie.assemble import (
     HISTORY,
@@ -28,6 +28,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, Tone
 from pocketmagpie.comments import comments, finish_comment
+from pocketmagpie.health import Health
 from pocketmagpie.machines import Approval
 from pocketmagpie.notes import set_note
 from pocketmagpie.pipeline import set_settings
@@ -1212,3 +1213,14 @@ def test_the_song_player_stays_when_its_facts_change_in_chrome(address, kept, ch
     expect(song_facts).to_contain_text("beats a minute")
     expect(song).to_have_attribute("data-same", "yes")
     assert errors == []
+
+
+def test_status_gives_the_memory_line_and_its_pressure(address, folder, monkeypatch):
+    short = Health.unknown().model_copy(
+        update={"pressure": "warn", "swap_used_gb": 9.1}
+    )
+    monkeypatch.setattr(health, "read", lambda: short)
+    assert status(address)["health"] == {
+        "pressure": "warn",
+        "line": "Mac: memory warn, swap 9.1 GB",
+    }
