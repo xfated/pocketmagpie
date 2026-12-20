@@ -8,7 +8,7 @@ from pocketmagpie.effects.base import (
     enabled_on,
     shown_frames,
 )
-from pocketmagpie.keys import Key, Keyed, first_value, scaled, sendcmd_script
+from pocketmagpie.keys import Key, Keyed, first_value, scaled, sendcmd_prefix
 
 AMOUNT = Keyed(0, 0.1)
 
@@ -30,10 +30,6 @@ def blur(
     name = f"gblur@{on.instance}"
     first = first_value(sigma)
     blurred = f"{name}=sigma={first:.6f}:sigmaV={first:.6f}:{enabled_on(shown, on.fps)}"
-    if not isinstance(sigma, list):
-        return blurred
     bounds = Keyed(AMOUNT.low * on.height, AMOUNT.high * on.height)
-    sent = sendcmd_script(
-        sigma, on.fps, shown, name, ["sigma", "sigmaV"], bounds=bounds
-    )
-    return f"sendcmd=c='{sent}',{blurred}"
+    sent = sendcmd_prefix(sigma, on.fps, shown, name, ["sigma", "sigmaV"], bounds)
+    return f"{sent}{blurred}"

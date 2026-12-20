@@ -24,7 +24,9 @@ RESAMPLED_EDGE_SHARE = 0.06
 # A picture turned by keys is resampled on another canvas than a plain turn, so its edges
 # differ by about a pixel, as much as the small square sticker turns between keys.
 # tests/test_overlay.py checks the keyed turn with a long bar instead.
-RESAMPLED_WHEN_KEYED = {("overlay", "rotation")}
+# A key on the glitch rate only moves the chance of a glitch, so tests/effects/test_glitch.py
+# checks it over many frames instead.
+SKIPPED_SETTINGS = {("overlay", "rotation"), ("glitch", "rate")}
 SMALL_SHARE, LARGE_SHARE = 0.25, 0.6
 
 
@@ -118,7 +120,7 @@ def check_key_changes_the_picture_at_its_time(
     on = effect_canvas(cache)
     first, last = effects.covered_frames(on)[0], effects.covered_frames(on)[-1]
     for name, (low, high) in keyed_numbers(tool).items():
-        if (tool.settings.__name__, name) in RESAMPLED_WHEN_KEYED:
+        if (tool.settings.__name__, name) in SKIPPED_SETTINGS:
             continue
         small = low + SMALL_SHARE * (high - low)
         large = low + LARGE_SHARE * (high - low)
@@ -168,8 +170,10 @@ def check_colour_keys_change_the_colour_at_their_time(
         assert np.abs(keyed[last] - with_red[last]).max() > ROUNDING, name
 
 
-def changed_box(frame: np.ndarray, background: np.ndarray) -> tuple[int, ...]:
+def changed_box(frame: np.ndarray, background: np.ndarray) -> tuple[int, ...] | None:
     rows, columns = np.where(np.abs(frame - background).max(axis=2) > ROUNDING)
+    if not len(rows):
+        return None
     return rows.min(), rows.max(), columns.min(), columns.max()
 
 

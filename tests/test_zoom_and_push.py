@@ -236,3 +236,18 @@ def test_a_zoom_out_keeps_its_point_still(library):
     corner = frames[here - 1]
     assert corner[:4, :4].max() < 250
     assert corner[-4:, -4:].min() > 250
+
+
+@pytest.mark.parametrize(
+    "names, others",
+    [(("x", "y"), {"blur": 0}), (("blur",), {})],
+    ids=["point", "spread"],
+)
+def test_zoom_blur_follows_its_keys(names, others):
+    keys = [{"at": 0, "value": 0}, {"at": 29 / 30, "value": 1}]
+    settings = {"strength": 1, "frames": 30, "source": "testsrc2", **others}
+    moving = look_frames("zoom_blur", 64, **settings, **dict.fromkeys(names, keys))
+    for frame, value in [(0, 0), (29, 1)]:
+        fixed = look_frames("zoom_blur", 64, **settings, **dict.fromkeys(names, value))
+        assert np.abs(moving[frame] - fixed[frame]).max() < 3
+    assert np.abs(moving[0] - moving[29]).max() > 30

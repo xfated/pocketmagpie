@@ -74,3 +74,11 @@ def test_each_stretch_of_a_shot_starts_with_different_grain():
 def test_grain_does_not_darken_the_picture(colour):
     frames = grain_frames(256, amount=0.9, colour=colour)
     assert abs(frames.mean() - 128) < 1
+
+
+def test_a_keyed_amount_that_reaches_one_gives_the_full_grain():
+    keys = [{"at": 0, "value": 0.3}, {"at": 3 / 30, "value": 1, "ease": "hold"}]
+    keyed = grain_frames(128, frames=6, amount=keys)
+    full = grain_frames(128, frames=6, amount=1)
+    assert (keyed[4:] == full[4:]).all()
+    assert (keyed[0] != full[0]).any()

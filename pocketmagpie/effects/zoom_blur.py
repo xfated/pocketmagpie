@@ -4,7 +4,6 @@ from pydantic import Field
 
 from pocketmagpie.effects.base import (
     Canvas,
-    Fraction,
     KeyedFraction,
     covered_frames,
     effect,
@@ -31,10 +30,10 @@ def zoom_blur(
         KeyedFraction, Field(description="0 is none, 1 is the full punch-in and blur.")
     ] = 0.5,
     x: Annotated[
-        Fraction, Field(description="The point zoomed from, from the left edge.")
+        KeyedFraction, Field(description="The point zoomed from, from the left edge.")
     ] = 0.5,
     y: Annotated[
-        Fraction, Field(description="The point zoomed from, from the top edge.")
+        KeyedFraction, Field(description="The point zoomed from, from the top edge.")
     ] = 0.5,
     depth: Annotated[
         float,
@@ -45,7 +44,8 @@ def zoom_blur(
         ),
     ] = 1.4,
     blur: Annotated[
-        Fraction, Field(description="How much the zoom smears outwards. 0 is sharp.")
+        KeyedFraction,
+        Field(description="How much the zoom smears outwards. 0 is sharp."),
     ] = 0.6,
 ) -> str:
     """Punch in and blur outwards from a point, for a few frames on a hit."""
@@ -58,7 +58,7 @@ def zoom_blur(
         zoom=f"(1+{punch})",
         width=on.width,
         height=on.height,
-        x=x,
-        y=y,
-        spread=blur,
+        x=f"({expression(x, on.fps, UNIT, variable='t')})",
+        y=f"({expression(y, on.fps, UNIT, variable='t')})",
+        spread=f"({expression(blur, on.fps, UNIT, variable='t')})",
     ).removeprefix(",")
