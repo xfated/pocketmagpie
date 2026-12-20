@@ -60,19 +60,15 @@ def one_line(error: BaseException) -> str:
     return _squeezed(f"{type(error).__name__}: {error}")
 
 
+USER_ERROR_NAMES = ("UserError", "ToolError", "Busy", "NeedsApproval", "Misuse")
 CLASS_NAMES_IN_OLD_RESULTS = (
     "Exit",
     "Abort",
     "KeyboardInterrupt",
     "SystemExit",
     "TimeoutExpired",
-    "UserError",
-    "ToolError",
-    "Busy",
-    "NeedsApproval",
-    "Misuse",
+    *USER_ERROR_NAMES,
 )
-USER_ERROR_NAMES = ("UserError", "ToolError", "Busy", "NeedsApproval", "Misuse")
 
 
 def _exit_words(code: int) -> str:

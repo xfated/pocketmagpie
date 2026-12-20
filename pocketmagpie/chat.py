@@ -270,7 +270,7 @@ def session_env() -> dict[str, str]:
 
 
 CLAUDE_STOPPED = (
-    "Claude stopped (code {code}). Its last lines are above. Press Enter to close."
+    "Claude failed with code {code}. Its last lines are above. Press Enter to close."
 )
 
 
