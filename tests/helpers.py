@@ -115,7 +115,7 @@ def song_and_lengths(folder):
 
 def build_two_shots(folder, monkeypatch, **more):
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
-    if not (folder.state / "project/shots.json").exists():
+    if not (folder.state / "project/audio/song.flac").exists():
         song_and_lengths(folder)
     plan = [
         {"clip": "c001", "in": 1, "until": 0.5},
