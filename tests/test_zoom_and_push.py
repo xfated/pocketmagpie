@@ -40,6 +40,17 @@ def test_a_push_down_leaves_the_fill_above(library):
     assert frame[:4].min() > 250
 
 
+@pytest.mark.parametrize("angle", [0, 45])
+def test_a_push_brings_the_next_shot_in_right_behind_with_no_gap(library, angle):
+    frames = transitioned("push", library, angle=angle, blur=0)
+    black = (frames.max(axis=3) < 16).mean(axis=(1, 2))
+    plain = [(shot_frames(n).max(axis=3) < 16).mean() for n in "ab"]
+    assert black.max() <= max(plain) * 2 + 0.01
+    middle = frames[cut_frame(WINDOW_FRAMES)]
+    assert np.abs(middle - shot_frames("a")[cut_frame(WINDOW_FRAMES)]).mean() > 10
+    assert np.abs(middle - shot_frames("b")[cut_frame(WINDOW_FRAMES)]).mean() > 10
+
+
 def test_a_shorter_travel_leaves_less_of_the_fill(library):
     last = cut_frame(WINDOW_FRAMES) - 1
     half = transitioned("push", library, blur=0, travel=0.5, fill="white")[last]
