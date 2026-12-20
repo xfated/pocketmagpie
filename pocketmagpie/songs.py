@@ -194,7 +194,6 @@ def keep(
     licence: str | None = None,
     credit: str | None = None,
     cleared: bool | None = None,
-    from_reference: str | None = None,
 ) -> Kept:
     songs.refuse_linked()
     source = source.expanduser().resolve()
@@ -214,7 +213,6 @@ def keep(
                 "licence": licence,
                 "credit": credit,
                 "cleared": cleared,
-                "from_reference": from_reference,
             },
         )
 
@@ -380,6 +378,8 @@ def cut(
         )
     if made.name in (name, parent_name):
         raise UserError("Nothing changed: the cut leaves the song as it was.")
+    if record.from_reference and not made.new:
+        _tag_reference(made.name, record.from_reference, only_if_missing=True)
     return made
 
 
@@ -392,28 +392,37 @@ def take_cut(
             "There is no song in the project to cut. Fix: pmag song <file> first"
         )
     made = cut(found.name, cuts, keep_part, new_name)
-    place_song(folder, made.path, made.name)
+    place_kept(folder, made.path, made.name)
     return made
 
 
 def take(folder: Folder, source: Path, name: str | None) -> Kept:
     refuse_claude_outside(folder, source)
     kept = keep(source, name)
-    place_song(folder, kept.path, kept.name)
+    place_kept(folder, kept.path, kept.name)
     return kept
 
 
 def take_reference(
     folder: Folder, source: Path, reference: str, name: str | None
 ) -> Kept:
-    kept = keep(source, name, from_reference=reference)
-    if not kept.new and read_kept(kept.path).from_reference is None:
-        edit_song(
-            kept.name,
-            lambda record: record.model_copy(update={"from_reference": reference}),
-        )
-    place_song(folder, kept.path, kept.name)
+    kept = keep(source, name)
+    _tag_reference(kept.name, reference, only_if_missing=False)
+    place_kept(folder, kept.path, kept.name)
     return kept
+
+
+def _tag_reference(name: str, reference: str, *, only_if_missing: bool) -> None:
+    def tag(record: KeptSong) -> KeptSong:
+        if only_if_missing and record.from_reference:
+            return record
+        return record.model_copy(update={"from_reference": reference})
+
+    edit_song(name, tag)
+
+
+def place_kept(folder: Folder, path: Path, name: str) -> None:
+    place_song(folder, path, name, read_kept(path).from_reference)
 
 
 def take_kept(folder: Folder, name: str) -> None:
@@ -424,8 +433,7 @@ def take_kept(folder: Folder, name: str) -> None:
             f"There is no song called {name}. Fix: choose from "
             f"{', '.join(songs.names()) or 'none yet'} (pmag songs), or pmag song <file>"
         )
-    read_kept(path)
-    place_song(folder, path, name)
+    place_kept(folder, path, name)
 
 
 def placed(folder: Folder) -> PlacedSong | None:

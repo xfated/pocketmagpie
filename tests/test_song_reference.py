@@ -58,12 +58,17 @@ def pmag(*args, code=0):
     return json.loads(result.stdout) if code == 0 else result.stderr
 
 
-def test_reference_song_is_kept_and_placed_with_its_reference(folder):
+def test_reference_song_answer_and_record_name_the_reference(folder):
     add_reference(folder)
     found = pmag("--reference", "canada", "--name", "hit")
     assert found["kept"]["name"] == "hit"
     assert found["kept"]["from_reference"] == "canada"
     assert songs.read_kept(songs.songs.path("hit")).from_reference == "canada"
+
+
+def test_songs_list_row_names_the_reference(folder):
+    add_reference(folder)
+    pmag("--reference", "canada", "--name", "hit")
     assert songs.list_songs()[0]["from_reference"] == "canada"
 
 
@@ -82,19 +87,21 @@ def test_an_unknown_reference_is_refused_with_a_fix(folder):
     assert "no reference called nothing. Fix:" in error
 
 
-@pytest.mark.parametrize("other", ["--kept", "file"])
-def test_a_reference_cannot_be_combined(folder, other):
+@pytest.mark.parametrize("others", [["--kept", "x"], ["a.mp4"]])
+def test_a_reference_cannot_be_combined(folder, others):
     add_reference(folder)
-    extra = ["--kept", "x"] if other == "--kept" else [folder.root / "a.mp4"]
-    result = CliRunner().invoke(
-        app, ["song", "--reference", "canada", *map(str, extra)]
-    )
+    result = CliRunner().invoke(app, ["song", "--reference", "canada", *others])
     assert result.exit_code != 0
-    assert "--reference goes without a file or --kept" in result.output + result.stderr
+    assert "give only one of a file, --kept or --reference" in (
+        result.output + result.stderr
+    )
+
+
+def test_a_render_without_a_reference_song_has_no_song_warning(folder):
+    assert song_warnings(folder) == []
 
 
 def test_a_render_warns_to_tag_the_reference_song(folder):
-    assert song_warnings(folder) == []
     add_reference(folder)
     pmag("--reference", "canada")
     [note] = song_warnings(folder)
@@ -104,9 +111,28 @@ def test_a_render_warns_to_tag_the_reference_song(folder):
     )
 
 
+def test_the_warning_stays_when_the_kept_song_is_deleted(folder):
+    add_reference(folder)
+    pmag("--reference", "canada", "--name", "hit")
+    songs.songs.path("hit").unlink()
+    assert len(song_warnings(folder)) == 1
+
+
 def test_a_cut_copy_keeps_its_reference(folder):
     add_reference(folder)
     pmag("--reference", "canada", "--name", "full")
     made = pmag("--cut", "0.5-1", "--name", "short")["kept"]
+    assert made["from_reference"] == "canada"
+
+
+def test_an_existing_cut_copy_learns_the_reference(folder):
+    add_reference(folder)
+    file = folder.root / "again.mp4"
+    file.write_bytes((references_folder(folder) / "canada.mp4").read_bytes())
+    pmag(file, "--name", "plain")
+    pmag("--cut", "0.5-1", "--name", "short")
+    pmag("--reference", "canada")
+    made = pmag("--cut", "0.5-1")["kept"]
     assert made["name"] == "short"
     assert made["from_reference"] == "canada"
+    assert songs.read_kept(songs.songs.path("short")).from_reference == "canada"

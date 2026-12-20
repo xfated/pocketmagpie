@@ -156,7 +156,10 @@ def test_mistakes_are_explained(folder, args, problem):
 @pytest.mark.parametrize(
     ("args", "problem"),
     [
-        (["song", CLICKS, "--kept", "clicks"], "give a file or --kept, not both"),
+        (
+            ["song", CLICKS, "--kept", "clicks"],
+            "give only one of a file, --kept or --reference",
+        ),
         (["song", "--name", "tune"], "--name goes with a file"),
         (["songs", "set", "clicks"], "say what, with --licence"),
     ],

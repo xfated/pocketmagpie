@@ -60,6 +60,7 @@ class Song(State):
 class SongSource(State):
     kept: str
     file_hash: str
+    from_reference: str | None = None
 
 
 class SongFacts(NamedTuple):
@@ -208,7 +209,9 @@ def _source_path(folder: Folder) -> Path:
     return project_folder(folder) / "audio/song.json"
 
 
-def place_song(folder: Folder, flac: Path, kept: str) -> None:
+def place_song(
+    folder: Folder, flac: Path, kept: str, from_reference: str | None = None
+) -> None:
     output = song_path(folder)
     with locked(song_step(folder).lock):
         refuse_links(output)
@@ -217,7 +220,9 @@ def place_song(folder: Folder, flac: Path, kept: str) -> None:
         placed = file_hash(output)
         if placed != before:
             note_change(output)
-        SongSource(kept=kept, file_hash=placed).save(_source_path(folder))
+        SongSource(kept=kept, file_hash=placed, from_reference=from_reference).save(
+            _source_path(folder)
+        )
 
 
 def load_source(folder: Folder) -> SongSource | None:

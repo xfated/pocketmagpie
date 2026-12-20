@@ -103,8 +103,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `talking`, say talking was not checked.
 - When the owner asks for a reference's own song, run `pmag song --reference <name>`. The
   song may carry a platform end card, so show `kept.proposed` and cut only on their yes, as
-  above. Remind them to tag the song when posting (TikTok: use song); Instagram can mute a
-  recognised song unless they pick it in the app. Every render warns about it.
+  above. Remind them to tag the song when posting (TikTok: use song). Instagram may mute a song it
+  recognises; picking it in the app avoids that. A render warns about it.
 - Check `pmag recommend "<words>" --json` before looking online. It ranks kept songs and
   sounds by their tags, role, description, lyrics and what was heard. Unless a pick's `posting` is
   `cleared`, it is for drafts: say so. After you use a new song or sound, run
