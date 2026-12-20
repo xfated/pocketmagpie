@@ -330,3 +330,34 @@ def test_extract_refuses_what_it_can_not_cut(folder, tmp_path, monkeypatch):
     monkeypatch.setattr(extract, "LONGEST_EXTRACT_SECONDS", 1)
     assert "longer than" in refused("my_reel", "--start", "0", "--end", "2")
     assert "no reference" in refused("nope", "--start", "0", "--end", "1")
+
+
+def test_freesound_licences_given_as_addresses_are_read_and_an_unreadable_answer_is_a_note(
+    folder, asked
+):
+    with_key()
+    address = "https://creativecommons.org/licenses/by/4.0/"
+    zero = "http://creativecommons.org/publicdomain/zero/1.0/"
+    nc = "https://creativecommons.org/licenses/by-nc/4.0/"
+    SEARCHES["freesound"], saved = (
+        {
+            "results": [
+                freesound_item(1, address),
+                freesound_item(2, zero),
+                freesound_item(3, nc),
+            ]
+        },
+        SEARCHES["freesound"],
+    )
+    SEARCHES["openverse"], other = {"nothing": 1}, SEARCHES["openverse"]
+    try:
+        found = pmag("sounds", "find", "whoosh")
+    finally:
+        SEARCHES["freesound"], SEARCHES["openverse"] = saved, other
+    by = {row["id"]: row for row in found["sounds"]}
+    assert set(by) == {"freesound:1", "freesound:2"}
+    assert by["freesound:1"]["credit"].endswith(
+        "bob, CC BY 4.0, https://freesound.org/s/1/"
+    )
+    assert by["freesound:2"]["licence"] == "cc0"
+    assert "Openverse" in found["notes"][0] and "could not be read" in found["notes"][0]
