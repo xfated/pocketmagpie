@@ -9,6 +9,7 @@ import sys
 import threading
 from datetime import UTC, datetime
 from importlib.metadata import version as package_version
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -915,7 +916,8 @@ def test_an_empty_answer_and_then_a_bad_path_ask_again(typed, tmp_path, capsys):
 def test_ctrl_c_and_ctrl_d_say_nothing_started(typed, capsys):
     for stop in (EOFError, KeyboardInterrupt):
         typed.append(stop)
-        assert chat.ask_for_folder() is None
+        with pytest.raises(chat.NothingStarted):
+            chat.ask_for_folder()
     assert capsys.readouterr().out.count("Nothing started.") == 2
 
 
@@ -944,3 +946,60 @@ def test_a_folder_that_is_not_one_stops_chat_before_claude(started, tmp_path):
     assert result.exit_code != 0
     assert "not a folder" in result.stderr
     assert started.claudes == []
+
+
+@pytest.fixture
+def locked(two_folders, monkeypatch):
+    real = chat.Folder
+
+    def folder(path):
+        if Path(path).name == "party":
+            raise PermissionError(13, "Permission denied")
+        return real(path)
+
+    monkeypatch.setattr(chat, "Folder", folder)
+    return two_folders[1]
+
+
+def test_an_unreadable_recent_folder_is_not_offered(typed, locked, capsys):
+    typed.append("1")
+    assert chat.ask_for_folder() == locked.parent / "hotairballoon"
+    assert "party" not in capsys.readouterr().out
+
+
+def test_an_unreadable_typed_folder_says_so_and_asks_again(
+    typed, locked, tmp_path, capsys
+):
+    typed.extend([str(locked), str(tmp_path)])
+    assert chat.ask_for_folder() == tmp_path
+    assert "You can't read" in capsys.readouterr().out
+
+
+def test_a_folder_whose_clips_cannot_be_counted_says_so(
+    typed, two_folders, monkeypatch, capsys
+):
+    def refused(folder):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(chat, "scanned_videos", refused)
+    typed.append("1")
+    chat.ask_for_folder()
+    assert "can't read" in capsys.readouterr().out
+
+
+def test_a_superscript_digit_is_not_a_number(typed, tmp_path, capsys):
+    typed.extend(["\u00b2", str(tmp_path)])
+    assert chat.ask_for_folder() == tmp_path
+    assert "is not a folder" in capsys.readouterr().out
+
+
+def test_a_path_dragged_in_with_escaped_spaces_is_found(typed, tmp_path):
+    (tmp_path / "My Clips").mkdir()
+    typed.append(str(tmp_path / "My Clips").replace(" ", "\\ "))
+    assert chat.ask_for_folder() == tmp_path / "My Clips"
+
+
+def test_a_quoted_path_is_found(typed, tmp_path):
+    (tmp_path / "My Clips").mkdir()
+    typed.append(f"'{tmp_path / 'My Clips'}'")
+    assert chat.ask_for_folder() == tmp_path / "My Clips"

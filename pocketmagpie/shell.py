@@ -466,13 +466,6 @@ class Panel(NamedTuple):
     recent: list[str]
 
 
-def _unreadable(root: Path) -> str:
-    return (
-        f"You can't read {tilde(root)}: permission denied. Fix: give yourself access "
-        "to it, or pmag open another folder."
-    )
-
-
 def panel_lines(port: int, commands: dict[str, str]) -> Panel:
     root = None
     try:
@@ -482,12 +475,12 @@ def panel_lines(port: int, commands: dict[str, str]) -> Panel:
         return Panel([in_shell(str(error), commands)], [])
     except Exception as error:  # noqa: BLE001
         if root and isinstance(error, PermissionError):
-            return Panel([in_shell(_unreadable(root), commands)], [])
+            return Panel([in_shell(chat.unreadable(root), commands)], [])
         return Panel([in_words(error)], [])
     try:
         return Panel(_status_lines(folder, port), _recent_lines(folder))
     except PermissionError:
-        return Panel([in_shell(_unreadable(folder.root), commands)], [])
+        return Panel([in_shell(chat.unreadable(folder.root), commands)], [])
     except Exception as error:  # noqa: BLE001
         return Panel([tilde(folder.root), in_words(error)], [])
 
@@ -926,16 +919,21 @@ class ShellApp(App[str | None]):
             return
         if not (event.is_printable or event.key == "enter"):
             return
-        if self.follow and self.hand_key_to_claude(event):
-            if not self.said_read_only:
-                self.said_read_only = True
-                self.write(TYPING_GOES_TO_CLAUDE, verbatim=True)
-        elif not self.said_read_only:
+        note = (
+            TYPING_GOES_TO_CLAUDE
+            if self.follow and self.hand_key_to_claude(event)
+            else READ_ONLY_NOTE
+        )
+        if not self.said_read_only:
             self.said_read_only = True
-            self.write(READ_ONLY_NOTE, verbatim=True)
+            self.write(note, verbatim=True)
 
     def hand_key_to_claude(self, event: Key) -> bool:
-        keys = ["Enter"] if event.key == "enter" else ["-l", str(event.character)]
+        keys = (
+            ["Enter"]
+            if event.key == "enter"
+            else ["-H", *(f"{byte:02x}" for byte in str(event.character).encode())]
+        )
         try:
             tools.run_tmux("select-pane", "-t", str(self.follow))
             tools.run_tmux("send-keys", "-t", str(self.follow), *keys)
@@ -994,7 +992,7 @@ def _refuse_a_chat_that_cannot_start() -> None:
     except PermissionError as error:
         if not root:
             raise
-        raise UserError(_unreadable(root)) from error
+        raise UserError(chat.unreadable(root)) from error
     if not shutil.which("claude"):
         raise UserError(chat.CLAUDE_MISSING)
 
@@ -1051,7 +1049,7 @@ class AiRun(NamedTuple):
 
 
 def _start_claude(
-    port: int, here: bool, wait: str | None, folder: Path | None = None
+    port: int, here: bool, wait: str | None, folder: Path | None
 ) -> AiRun:
     running = chat_to_join()
     if running:
@@ -1065,22 +1063,31 @@ def _start_claude(
     return AiRun(_run_claude_in_place(plan, port, here, wait), note=_left_in_tmux())
 
 
-def _folder_to_work_on(given: Path | None, pane: bool) -> tuple[bool, Path | None]:
-    if chat.running_chat():
-        return True, None
+def _folder_to_work_on(given: Path | None, pane: bool) -> Path | None:
+    running = chat.running_chat()
+    if running:
+        active = config().active_folder
+        if given and running.pane and active and given.expanduser().resolve() != active:
+            raise UserError(
+                f"A chat is already running on {tilde(active)}. "
+                f"Fix: quit it first, then run pmag chat {tilde(given)}."
+            )
+        return None
+    if not shutil.which("claude"):
+        raise UserError(chat.CLAUDE_MISSING)
     if given:
-        return True, chat.work_on(given).root
+        return chat.work_on(given)
     if not pane and chat.at_a_terminal():
-        chosen = chat.ask_for_folder()
-        return (False, None) if chosen is None else (True, chat.work_on(chosen).root)
-    return True, config().active_folder
+        return chat.work_on(chat.ask_for_folder())
+    return None
 
 
 def start_ai(
     port: int, here: bool = False, pane: bool = False, folder: Path | None = None
 ) -> int:
-    go, working = _folder_to_work_on(folder, pane)
-    if not go:
+    try:
+        working = _folder_to_work_on(folder, pane)
+    except chat.NothingStarted:
         return 0
     run = _start_claude(port, here or pane, PANE_WAIT if pane else None, working)
     if run.pane:
@@ -1094,7 +1101,7 @@ def open_shell(
 ) -> int:
     while ShellApp(port, mode, follow, note=note).run() == "ai":
         try:
-            run = _start_claude(port, False, BACK_TO_THE_SHELL)
+            run = _start_claude(port, False, BACK_TO_THE_SHELL, None)
         except UserError as error:
             mode, follow, note = "manual", None, str(error)
             continue

@@ -4,6 +4,7 @@ import hashlib
 import http.client
 import json
 import os
+import shlex
 import shutil
 import socket
 import sys
@@ -390,6 +391,17 @@ def share_sheet(folder: Folder, sheet: Path) -> Path:
     return copy
 
 
+class NothingStarted(Exception):
+    pass
+
+
+def unreadable(root: Path) -> str:
+    return (
+        f"You can't read {tilde(root)}: permission denied. Fix: give yourself access "
+        "to it, or pmag open another folder."
+    )
+
+
 def at_a_terminal() -> bool:
     return bool(sys.stdin and sys.stdout and sys.stdin.isatty() and sys.stdout.isatty())
 
@@ -397,13 +409,16 @@ def at_a_terminal() -> bool:
 def _recent_folders() -> list[Folder]:
     found = []
     for path in config().recent_folders:
-        with suppress(UserError):
+        with suppress(UserError, OSError):
             found.append(Folder(path))
     return found
 
 
 def _clips_text(folder: Folder) -> str:
-    clips = scanned_videos(folder)
+    try:
+        clips = scanned_videos(folder)
+    except OSError:
+        return "can't read"
     return "not scanned" if clips is None else f"{clips} clips"
 
 
@@ -444,16 +459,30 @@ def _question(recent: list[Folder]) -> str:
     return "\n".join(lines)
 
 
+def _typed_path(answer: str) -> Path:
+    path = Path(answer).expanduser()
+    if not path.exists():
+        with suppress(ValueError):
+            words = shlex.split(answer)
+            if len(words) == 1:
+                path = Path(words[0]).expanduser()
+    return path.resolve()
+
+
 def _chosen(answer: str, recent: list[Folder]) -> Folder:
-    if answer.isdigit():
+    if answer.isdecimal():
         number = int(answer)
         if not 1 <= number <= len(recent):
             raise UserError(f"There is no folder number {number}.")
         return recent[number - 1]
-    return Folder(Path(answer).expanduser().resolve())
+    path = _typed_path(answer)
+    try:
+        return Folder(path)
+    except PermissionError as error:
+        raise UserError(unreadable(path)) from error
 
 
-def ask_for_folder() -> Path | None:
+def ask_for_folder() -> Path:
     recent = _recent_folders()
     print(_question(recent), flush=True)
     _tab_completes_paths()
@@ -468,13 +497,13 @@ def ask_for_folder() -> Path | None:
                 print(error, flush=True)
     except (EOFError, KeyboardInterrupt):
         print("\nNothing started.", flush=True)
-        return None
+        raise NothingStarted from None
 
 
-def work_on(path: Path) -> Folder:
+def work_on(path: Path) -> Path:
     folder = open_folder(path)
     note = f"Working on {tilde(folder.root)}."
     if scanned_videos(folder) is None:
         note += " New project: Claude starts with a scan."
     say(note)
-    return folder
+    return folder.root

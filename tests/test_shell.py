@@ -901,12 +901,12 @@ def test_the_json_says_what_would_start_and_starts_nothing(
 
 def test_a_closed_stdin_is_not_a_terminal(monkeypatch):
     monkeypatch.setattr(sys, "stdin", None)
-    assert cli._at_a_terminal() is False
+    assert chat.at_a_terminal() is False
 
 
 def test_pmag_with_no_arguments_opens_the_shell_at_a_terminal(monkeypatch):
     opened = []
-    monkeypatch.setattr(cli, "_at_a_terminal", lambda: True)
+    monkeypatch.setattr(chat, "at_a_terminal", lambda: True)
     monkeypatch.setattr(shell, "open_shell", lambda port: opened.append(port) or 0)
     result = CliRunner().invoke(app, [])
     assert result.exit_code == 0
@@ -915,7 +915,7 @@ def test_pmag_with_no_arguments_opens_the_shell_at_a_terminal(monkeypatch):
 
 def test_claude_can_not_open_the_shell(monkeypatch):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
-    monkeypatch.setattr(cli, "_at_a_terminal", lambda: True)
+    monkeypatch.setattr(chat, "at_a_terminal", lambda: True)
     monkeypatch.setattr(shell, "open_shell", lambda port: pytest.fail("opened"))
     for args in ([], ["shell"], ["shell", "--json"], ["shell", "--ai"]):
         result = CliRunner().invoke(app, args)
@@ -929,7 +929,7 @@ def test_opening_the_shell_writes_nothing_to_the_activity_log(trip, monkeypatch,
         pass
     log = trip.state / "activity.jsonl"
     before = log.read_bytes()
-    monkeypatch.setattr(cli, "_at_a_terminal", lambda: True)
+    monkeypatch.setattr(chat, "at_a_terminal", lambda: True)
     monkeypatch.setattr(shell, "open_shell", lambda *a: 0)
     assert CliRunner().invoke(app, args).exit_code == 0
     assert log.read_bytes() == before
@@ -990,7 +990,7 @@ def test_pmag_with_no_arguments_prints_exactly_the_help_when_not_at_a_terminal()
 
 
 def test_two_dashes_alone_do_not_open_the_shell(monkeypatch):
-    monkeypatch.setattr(cli, "_at_a_terminal", lambda: True)
+    monkeypatch.setattr(chat, "at_a_terminal", lambda: True)
     monkeypatch.setattr(shell, "open_shell", lambda port: pytest.fail("opened"))
     result = CliRunner().invoke(app, ["--"])
     assert "Fix: pmag --help" in result.stderr
@@ -1320,7 +1320,7 @@ def typed_keys(asked):
 
 def test_keys_in_the_view_of_a_followed_pane_go_to_claude(trip, followed_pane):
     async def script(pilot, shown):
-        await pilot.press("h", "i", "enter")
+        await pilot.press("h", "semicolon", "i", "enter")
         await until(pilot, lambda: shell.TYPING_GOES_TO_CLAUDE in output_text(shown))
         assert output_text(shown).count(shell.TYPING_GOES_TO_CLAUDE) == 1
         assert shell.READ_ONLY_NOTE not in output_text(shown)
@@ -1328,9 +1328,11 @@ def test_keys_in_the_view_of_a_followed_pane_go_to_claude(trip, followed_pane):
     drive(script, PORT, "watch", "%7")
     assert typed_keys(followed_pane) == [
         ("select-pane", "-t", "%7"),
-        ("send-keys", "-t", "%7", "-l", "h"),
+        ("send-keys", "-t", "%7", "-H", "68"),
         ("select-pane", "-t", "%7"),
-        ("send-keys", "-t", "%7", "-l", "i"),
+        ("send-keys", "-t", "%7", "-H", "3b"),
+        ("select-pane", "-t", "%7"),
+        ("send-keys", "-t", "%7", "-H", "69"),
         ("select-pane", "-t", "%7"),
         ("send-keys", "-t", "%7", "Enter"),
     ]
@@ -1819,6 +1821,8 @@ def answers_with(monkeypatch, folder):
 
     def ask():
         asked.append(1)
+        if folder is None:
+            raise chat.NothingStarted
         return folder
 
     monkeypatch.setattr(chat, "ask_for_folder", ask)
@@ -1896,3 +1900,63 @@ def test_the_tmux_session_carries_the_chosen_folder(claude, other_folder, monkey
     shell.start_ai(PORT, folder=other_folder)
     [command] = attached
     assert command[-4:] == ["chat", str(other_folder), "--port", str(PORT)]
+
+
+def test_a_multi_byte_key_goes_to_claude_as_every_byte_in_hex(trip, followed_pane):
+    async def script(pilot, shown):
+        shown.post_message(Key("euro_sign", "€"))
+        await until(pilot, lambda: shell.TYPING_GOES_TO_CLAUDE in output_text(shown))
+
+    drive(script, PORT, "watch", "%7")
+    assert ("send-keys", "-t", "%7", "-H", "e2", "82", "ac") in typed_keys(
+        followed_pane
+    )
+
+
+def test_chat_without_claude_code_asks_and_opens_nothing(
+    trip, at_a_terminal, other_folder, monkeypatch
+):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: None)
+    asked = answers_with(monkeypatch, other_folder)
+    before = config().active_folder
+    with pytest.raises(UserError, match="isn't installed"):
+        shell.start_ai(PORT)
+    with pytest.raises(UserError, match="isn't installed"):
+        shell.start_ai(PORT, folder=other_folder)
+    assert asked == []
+    assert config().active_folder == before
+
+
+def test_chat_with_another_folder_than_the_running_chat_refuses(
+    claude, chat_lock, other_folder, monkeypatch
+):
+    chat_lock("%3")
+    open_folder(other_folder)
+    elsewhere = other_folder.parent / "Elsewhere"
+    elsewhere.mkdir()
+    with pytest.raises(UserError, match="already running on") as refused:
+        shell.start_ai(PORT, folder=elsewhere)
+    assert "quit it first" in str(refused.value)
+    assert config().active_folder == other_folder.resolve()
+
+
+def test_chat_with_the_folder_of_the_running_chat_joins_it(
+    claude, chat_lock, other_folder, monkeypatch
+):
+    chat_lock("%3")
+    open_folder(other_folder)
+    monkeypatch.setattr(shell.tools, "run_attached", lambda command, cwd, env: 0)
+    assert shell.start_ai(PORT, folder=other_folder) == 0
+
+
+def test_the_tmux_session_carries_no_folder_when_none_was_chosen(claude, monkeypatch):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
+    attached = []
+    monkeypatch.setattr(
+        shell.tools,
+        "run_attached",
+        lambda command, cwd, env: attached.append(command) or 0,
+    )
+    shell.start_ai(PORT)
+    [command] = attached
+    assert command[-3:] == ["chat", "--port", str(PORT)]
