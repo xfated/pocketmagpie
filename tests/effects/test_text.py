@@ -856,10 +856,7 @@ ARABIC_3_5 = "\u0663\u066b\u0665"
                 HEBREW_WORLD,
             ],
         ),
-        (
-            f"Hello {ARABIC_12} \u201c {ARABIC_3_5}",
-            ["Hello", ARABIC_3_5, "\u201c", ARABIC_12],
-        ),
+        (f"Hello {ARABIC_12} \u06dd", ["Hello", "\u06dd", ARABIC_12]),
         (f"Hello {ARABIC_12} 12", ["Hello", ARABIC_12, "12"]),
         (
             f"\u201c 12 {ARABIC_12} {ARABIC_3_5} \u00ab",
