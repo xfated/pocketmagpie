@@ -54,7 +54,7 @@ those moments, not for everything.
 
 ## Clip readers, when the user asks
 
-Such as "use haiku for a first pass". Otherwise read the video model's text yourself, as in
+Use clip-reader subagents only when the user asks, such as "use haiku for a first pass". Otherwise read the video model's text yourself, as in
 step 2.
 
 1. Split the clips without a note into batches of a few clips each.

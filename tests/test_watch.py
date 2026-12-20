@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
@@ -17,7 +18,7 @@ from pocketmagpie import eyes, state, watch
 from pocketmagpie.analyse import Scores, Shot, Shots
 from pocketmagpie.cli import app
 from pocketmagpie.project import project_folder
-from pocketmagpie.proxies import clips, make_proxies
+from pocketmagpie.proxies import clips, make_proxies, proxy_path
 from pocketmagpie.scan import library
 from pocketmagpie.sheets import newest_draft
 from pocketmagpie.state import (
@@ -972,7 +973,7 @@ def test_results_read_only_the_kept_parts_and_never_start_the_model(
     assert len(shown["parts"]) == 2
     assert all(not each["watched"] for each in shown["parts"])
     by_clip = {each["clip"]: each for each in pmag("watch", "--results")["clips"]}
-    assert (by_clip["c001"]["parts"], by_clip["c001"]["failed"]) == (2, 0)
+    assert (by_clip["c001"]["parts"], "failed" in by_clip["c001"]) == (2, False)
     assert len(by_clip["c001"]["notes"]) == 2
     assert (by_clip["c002"]["parts"], by_clip["c002"]["unwatched"]) == (1, 1)
 
@@ -982,11 +983,13 @@ def test_results_count_the_parts_of_a_failed_clip_as_failed(folder, monkeypatch)
     Config(active_folder=folder.root, watcher="fake").save(config_path())
     watch.watch_all(folder, Fake(lambda job: "?"))
     first = pmag("watch", "--results")["clips"][0]
-    assert (first["parts"], first["failed"], first["notes"]) == (2, 2, [])
+    assert (first["parts"], first["failed"], "notes" in first) == (2, 2, False)
     assert "not JSON" in first["reason"]
 
 
-def test_the_results_summary_of_many_parts_fits_the_json_cap(folder, monkeypatch):
+def test_the_results_summary_of_150_clips_lists_every_clip_under_the_json_cap(
+    folder, monkeypatch
+):
     long = ClipResult(
         clip="c001",
         start=0,
@@ -996,12 +999,68 @@ def test_the_results_summary_of_many_parts_fits_the_json_cap(folder, monkeypatch
             action_arc="word " * 100, camera="", mood="", best_in=None, best_out=None
         ),
     )
-    many = watch.Saved([long] * 100, 0)
-    monkeypatch.setattr(watch, "saved_results", lambda folder, clip: many)
-    Config(active_folder=folder.root).save(config_path())
-    shown = pmag("watch", "--results")
+    names = [f"c{number:03d}" for number in range(1, 151)]
+    stubs = [SimpleNamespace(clip=name, id=name) for name in names]
+    monkeypatch.setattr(watch, "clips", lambda folder: stubs)
+    monkeypatch.setattr(watch, "_known_shots", lambda folder: [])
+    monkeypatch.setattr(watch, "_saved", lambda *args: watch.Saved([long] * 3, 1))
+    reason = "the model said something long " * 10
+    queue = watch.Queue(failed={name: reason for name in names[::2]})
+    monkeypatch.setattr(watch, "_saved_queue", lambda folder: queue)
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Fake())
+    out = CliRunner().invoke(app, ["watch", "--results", "--json"]).stdout
+    shown = json.loads(out)
+    assert len(out) <= 8000
     assert "left_out" not in shown
-    assert len(shown["clips"]) == 2
+    assert [each["clip"] for each in shown["clips"]] == names
+    assert "pmag watch --results" in shown["hint"]
+
+
+def test_results_still_come_back_after_the_proxies_were_cleaned(folder, monkeypatch):
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    first = clips(folder)[0]
+    shots = [shot for shot in watch._known_shots(folder) if shot.file == first.id]
+    settings = folder_settings(folder).watch
+    watch.watch_parts(
+        folder, watch._clip_all_parts(folder, first, shots, settings), Fake()
+    )
+    proxy_path(folder, first).unlink()
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Forbidden())
+    shown = pmag("watch", "--results", "c001")
+    assert (len(shown["parts"]), shown["missing"]) == (2, 0)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--all", "--background"],
+        ["--all", "--progress"],
+        ["--all", "--results"],
+        ["--all", "c001"],
+        ["--results"],
+        ["--progress"],
+        ["c001"],
+    ],
+)
+def test_the_hidden_folder_goes_with_all_only(folder, args):
+    Config(active_folder=folder.root).save(config_path())
+    refused = CliRunner().invoke(app, ["watch", *args, "--folder", str(folder.root)])
+    assert refused.exit_code != 0
+
+
+def test_a_recently_opened_folder_is_not_the_queue_folder(folder, tmp_path):
+    elsewhere = tmp_path / "Elsewhere"
+    elsewhere.mkdir()
+    Config(active_folder=folder.root, recent_folders=[elsewhere]).save(config_path())
+    refused = CliRunner().invoke(app, ["watch", "--all", "--folder", str(elsewhere)])
+    assert "Only the user" in refused.output
+
+
+def test_progress_offers_no_fix_after_an_error(folder):
+    Config(active_folder=folder.root).save(config_path())
+    write_queue(folder, error="the model is missing")
+    assert "fix" not in pmag("watch", "--progress")
 
 
 @pytest.mark.parametrize(

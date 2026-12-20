@@ -3578,7 +3578,8 @@ def _check_queue_options(
 def _show_progress(folder: Folder, wait: float, as_json: bool) -> None:
     found = watching.progress(folder, wait)
     if as_json:
-        fix = {} if found.running or found.finished else {"fix": watching.START_COMMAND}
+        stopped = not (found.running or found.finished or found.error)
+        fix = {"fix": watching.START_COMMAND} if stopped else {}
         _print_json(found.model_dump(mode="json") | fix)
     else:
         say(watching.progress_line(found))
@@ -3623,15 +3624,19 @@ def _watch_everything(folder: Folder, as_json: bool) -> None:
 
 def _show_results(folder: Folder, clip: str | None, as_json: bool) -> None:
     if clip is None:
-        summaries = watching.saved_summary(folder)
+        summary = watching.saved_summary(folder)
         if as_json:
-            _print_json({"clips": [each.model_dump(mode="json") for each in summaries]})
+            _print_json(summary.model_dump(mode="json"))
             return
-        for one in summaries:
-            say(
-                f"{one.clip}  {one.parts} parts, {one.failed} failed: "
-                + " | ".join(one.notes)
-            )
+        for one in summary.clips:
+            line = f"{one.clip}  {one.parts} parts, {one.failed} failed"
+            if one.unwatched:
+                line += f", {one.unwatched} unwatched"
+            if one.reason:
+                line += f" ({one.reason})"
+            say(f"{line}: " + " | ".join(one.notes))
+        if summary.hint:
+            say(summary.hint)
         return
     saved = watching.saved_results(folder, clip)
     if as_json:
@@ -3647,12 +3652,13 @@ def _show_results(folder: Folder, clip: str | None, as_json: bool) -> None:
     say(f"{len(saved.parts)} parts, {saved.missing} without notes.")
 
 
-def _queue_folder(given: Path | None) -> Folder:
+def _queue_folder(given: Path | None, only_all: bool) -> Folder:
     if given is None:
         return announced_folder()
+    if not only_all:
+        raise typer.BadParameter("--folder goes with --all only")
     root = given.expanduser().resolve()
-    settings = config()
-    if root != settings.active_folder and root not in settings.recent_folders:
+    if root != config().active_folder:
         raise UserError("Only the user chooses the folder. Fix: pmag open <path>")
     return Folder(root)
 
@@ -3735,26 +3741,17 @@ def watch_(
     draft, code lists the stretches of half a second or more that are black or frozen,
     in seconds of the reel.
     """
-    folder = _queue_folder(folder_path)
+    picks = top is not None or draft or bool(start) or end is not None
+    others = clip is not None or picks
+    only_all = all_ and not (others or background or results or progress or wait)
+    folder = _queue_folder(folder_path, only_all)
     if clip is not None and (draft or top is not None):
         raise typer.BadParameter("give a clip, or --top, or --draft")
     if results:
-        if (
-            top is not None
-            or draft
-            or start
-            or end is not None
-            or all_
-            or background
-            or progress
-            or wait
-        ):
+        if picks or all_ or background or progress or wait:
             raise typer.BadParameter("--results goes with a clip and --json only")
         _show_results(folder, clip, as_json)
         return
-    others = (
-        clip is not None or top is not None or draft or bool(start) or end is not None
-    )
     _check_queue_options(others, all_, background, progress, wait)
     if progress:
         _show_progress(folder, wait, as_json)

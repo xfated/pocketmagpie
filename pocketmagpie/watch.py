@@ -3,6 +3,7 @@ import math
 import re
 import sys
 import tempfile
+from collections.abc import Callable
 from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
@@ -17,7 +18,7 @@ from pocketmagpie.eyes import Job, Watcher
 from pocketmagpie.notes import clip_file, place_rule
 from pocketmagpie.presets import fit, h264
 from pocketmagpie.project import project_folder
-from pocketmagpie.proxies import clips, ready_proxy
+from pocketmagpie.proxies import clips, proxy_path, ready_proxy
 from pocketmagpie.scan import File, clip_video
 from pocketmagpie.sheets import newest_draft
 from pocketmagpie.state import (
@@ -45,10 +46,10 @@ CLIP_MAX_TOKENS = 600
 MAX_WAIT_SECONDS = 100
 START_SECONDS = 10
 START_POLL_SECONDS = 0.05
-SUMMARY_BUDGET_CHARACTERS = 5000
-CLIP_ENTRY_CHARACTERS = 90
-MIN_NOTE_CHARACTERS = 12
-MAX_NOTE_CHARACTERS = 80
+# Keeps the results summary under LIMIT in cli.py, which cuts longer lists.
+SUMMARY_BUDGET_CHARACTERS = 7000
+FULL_REASON_CHARACTERS = 120
+QUEUE_LOCK_PATIENCE_SECONDS = 1
 START_COMMAND = "pmag watch --all --background"
 QUEUE_POLL_SECONDS = 2
 COPY_BITRATE_MBPS = 1
@@ -158,15 +159,19 @@ def _window(
     return pieces(max(0, start), min(end, file.video.duration), settings.max_seconds)
 
 
+ProxyOf = Callable[[Folder, File], Path]
+
+
 def _clip_parts(
     folder: Folder,
     file: File,
     windows: list[tuple[Seconds, Seconds]],
     settings: WatchSettings,
+    proxy_of: ProxyOf = ready_proxy,
 ) -> list[Part]:
     assert file.video and file.clip
     size = fit(file.video.width, file.video.height, settings.long_edge)
-    proxy = ready_proxy(folder, file)
+    proxy = proxy_of(folder, file)
     return [Part(file.id, proxy, file.clip, a, b, size) for a, b in windows]
 
 
@@ -180,12 +185,16 @@ def _checked_parts(parts: list[Part]) -> list[Part]:
 
 
 def _shot_parts(
-    folder: Folder, file: File, shot: Shot, settings: WatchSettings
+    folder: Folder,
+    file: File,
+    shot: Shot,
+    settings: WatchSettings,
+    proxy_of: ProxyOf = ready_proxy,
 ) -> list[Part]:
     windows = _window(
         file, shot.in_ - settings.margin, shot.out + settings.margin, settings
     )
-    return _clip_parts(folder, file, windows, settings)
+    return _clip_parts(folder, file, windows, settings, proxy_of)
 
 
 def top_parts(folder: Folder, top: int | None) -> list[Part]:
@@ -202,14 +211,18 @@ def top_parts(folder: Folder, top: int | None) -> list[Part]:
 
 
 def clip_parts(
-    folder: Folder, clip: str, start: Seconds, end: Seconds | None
+    folder: Folder,
+    clip: str,
+    start: Seconds,
+    end: Seconds | None,
+    proxy_of: ProxyOf = ready_proxy,
 ) -> list[Part]:
     file = clip_file(folder, clip)
     video = clip_video(file)
     settings = folder_settings(folder).watch
     first, last = clamp_range(start, end, video.duration, "nothing to watch", clip)
     windows = _window(file, first, last, settings)
-    return _checked_parts(_clip_parts(folder, file, windows, settings))
+    return _checked_parts(_clip_parts(folder, file, windows, settings, proxy_of))
 
 
 def check_draft(folder: Folder, start: Seconds, end: Seconds | None) -> DraftResult:
@@ -499,13 +512,22 @@ class Everything(NamedTuple):
     failed: dict[str, str]
 
 
+OMIT_ZERO: Any = Field(default=0, exclude_if=lambda value: value == 0)
+OMIT_EMPTY: Any = Field(default_factory=list, exclude_if=lambda value: not value)
+
+
 class ClipSummary(State):
     clip: str
     parts: int
-    failed: int
-    unwatched: int
-    notes: list[str]
+    failed: int = OMIT_ZERO
+    unwatched: int = OMIT_ZERO
+    notes: list[str] = OMIT_EMPTY
     reason: str | None = OMIT_NONE
+
+
+class Summary(State):
+    clips: list[ClipSummary]
+    hint: str | None = OMIT_NONE
 
 
 class Saved(NamedTuple):
@@ -544,13 +566,19 @@ def queue_running(folder: Folder) -> bool:
 
 
 def _clip_all_parts(
-    folder: Folder, file: File, shots: list[Shot], settings: WatchSettings
+    folder: Folder,
+    file: File,
+    shots: list[Shot],
+    settings: WatchSettings,
+    proxy_of: ProxyOf = ready_proxy,
 ) -> list[Part]:
     assert file.clip
     if not shots:
-        return clip_parts(folder, file.clip, 0, None)
+        return clip_parts(folder, file.clip, 0, None, proxy_of)
     parts = [
-        part for shot in shots for part in _shot_parts(folder, file, shot, settings)
+        part
+        for shot in shots
+        for part in _shot_parts(folder, file, shot, settings, proxy_of)
     ]
     return _checked_parts(parts)
 
@@ -589,7 +617,7 @@ def _watch_each(
 
 
 def watch_all(folder: Folder, watcher: Watcher | None = None) -> Everything:
-    with locked(_lock_path(folder), 0, ALREADY_RUNNING):
+    with locked(_lock_path(folder), QUEUE_LOCK_PATIENCE_SECONDS, ALREADY_RUNNING):
         files = clips(folder)
         queue = Queue(started=_now(), total=len(files))
         queue.save(_queue_path(folder))
@@ -672,21 +700,26 @@ def progress_line(found: Progress) -> str:
     return line
 
 
-def _kept_parts(
-    folder: Folder, parts: list[Part], watcher: Watcher
-) -> list[ClipResult]:
-    source = _source(watcher, folder_settings(folder).watch)
+def _kept_parts(folder: Folder, parts: list[Part], source: str) -> list[ClipResult]:
     paths = [_cache_path(folder, part, source) for part in parts]
     return [_kept(part, path) for part, path in zip(parts, paths) if path.exists()]
 
 
-def saved_results(folder: Folder, clip: str) -> Saved:
-    file = clip_file(folder, clip)
-    settings = folder_settings(folder).watch
-    shots = [shot for shot in _known_shots(folder) if shot.file == file.id]
-    parts = _clip_all_parts(folder, file, shots, settings)
-    kept = _kept_parts(folder, parts, eyes.chosen_watcher())
+def _saved(
+    folder: Folder, file: File, shots: list[Shot], settings: WatchSettings, source: str
+) -> Saved:
+    shots = [shot for shot in shots if shot.file == file.id]
+    parts = _clip_all_parts(folder, file, shots, settings, proxy_path)
+    kept = _kept_parts(folder, parts, source)
     return Saved(kept, len(parts) - len(kept))
+
+
+def saved_results(folder: Folder, clip: str) -> Saved:
+    settings = folder_settings(folder).watch
+    source = _source(eyes.chosen_watcher(), settings)
+    return _saved(
+        folder, clip_file(folder, clip), _known_shots(folder), settings, source
+    )
 
 
 def _part_note(result: ClipResult, characters: int) -> str:
@@ -694,38 +727,74 @@ def _part_note(result: ClipResult, characters: int) -> str:
     return f"{result.start:g}-{result.end:g} {arc}"[:characters]
 
 
-def saved_summary(folder: Folder) -> list[ClipSummary]:
+class Detail(NamedTuple):
+    note_characters: int
+    reason_characters: int
+
+
+DETAILS = [
+    Detail(80, FULL_REASON_CHARACTERS),
+    Detail(40, FULL_REASON_CHARACTERS),
+    Detail(20, FULL_REASON_CHARACTERS),
+    Detail(12, FULL_REASON_CHARACTERS),
+    Detail(0, 60),
+    Detail(0, 30),
+    Detail(0, 0),
+]
+SUMMARY_HINT = (
+    "Notes were shortened or left out to fit. For full notes: pmag watch --results "
+    "<clip>. For the reasons: pmag watch --progress"
+)
+
+
+def _cut(text: str | None, characters: int) -> str | None:
+    if text is None or characters == 0:
+        return None
+    return text if len(text) <= characters else f"{text[: characters - 1]}…"
+
+
+def saved_summary(folder: Folder) -> Summary:
     failed = (_saved_queue(folder) or NO_QUEUE).failed
-    names = [file.clip for file in clips(folder) if file.clip]
+    settings = folder_settings(folder).watch
+    shots = _known_shots(folder)
+    source = _source(eyes.chosen_watcher(), settings)
     found: dict[str, Saved | str] = {}
-    for clip in names:
+    for file in clips(folder):
+        assert file.clip
         try:
-            found[clip] = saved_results(folder, clip)
+            found[file.clip] = _saved(folder, file, shots, settings, source)
         except UserError as error:
-            found[clip] = str(error)
-    parts = sum(len(each.parts) for each in found.values() if isinstance(each, Saved))
-    room = (SUMMARY_BUDGET_CHARACTERS - CLIP_ENTRY_CHARACTERS * len(names)) // max(
-        1, parts
-    )
-    characters = max(MIN_NOTE_CHARACTERS, min(MAX_NOTE_CHARACTERS, room))
-    return [
-        _clip_summary(clip, each, clip in failed, failed.get(clip), characters)
-        for clip, each in found.items()
-    ]
+            found[file.clip] = str(error)
+    for detail in DETAILS:
+        summary = Summary(
+            clips=[
+                _clip_summary(clip, each, failed.get(clip), detail)
+                for clip, each in found.items()
+            ],
+            hint=None if detail == DETAILS[0] else SUMMARY_HINT,
+        )
+        if (
+            len(json.dumps(summary.model_dump(mode="json")))
+            <= SUMMARY_BUDGET_CHARACTERS
+        ):
+            break
+    return summary
 
 
 def _clip_summary(
-    clip: str, saved: Saved | str, failed: bool, reason: str | None, characters: int
+    clip: str, saved: Saved | str, reason: str | None, detail: Detail
 ) -> ClipSummary:
     if isinstance(saved, str):
         return ClipSummary(
-            clip=clip, parts=0, failed=0, unwatched=0, notes=[], reason=saved
+            clip=clip, parts=0, reason=_cut(saved, detail.reason_characters)
         )
+    missing = saved.missing
+    notes = [_part_note(each, detail.note_characters) for each in saved.parts]
     return ClipSummary(
         clip=clip,
-        parts=len(saved.parts) + saved.missing,
-        failed=saved.missing if failed else 0,
-        unwatched=0 if failed else saved.missing,
-        notes=[_part_note(each, characters) for each in saved.parts],
-        reason=reason,
+        parts=len(saved.parts) + missing,
+        failed=missing if reason is not None else 0,
+        unwatched=0 if reason is not None else missing,
+        notes=notes if detail.note_characters else [],
+        reason=_cut(reason, detail.reason_characters),
     )
