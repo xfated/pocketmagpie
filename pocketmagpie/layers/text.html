@@ -70,11 +70,12 @@ const pieces = [];
 const letters = [];
 const inners = [];
 const holders = [];
-const rows = [];
+const rows = new Set();
 const hideSpaces = S.one_at_a_time && S.piece !== "line";
 
 function appendLetters(box, word) {
   for (const { segment } of segmenter.segment(word)) {
+    if (/^\p{Cf}+$/u.test(segment)) { continue; }
     const outer = box.appendChild(document.createElement("span"));
     outer.className = "letter";
     const inner = outer.appendChild(document.createElement("span"));
@@ -92,7 +93,7 @@ for (const line of S.words.split("\n")) {
   const content = row.appendChild(document.createElement("span"));
   content.className = "line";
   holders.push(row);
-  rows.push(row);
+  rows.add(row);
   if (S.piece === "line") { pieces.push(content); }
   const words = line.split(/\s+/).filter((word) => word !== "");
   if (words.length === 0) { content.textContent = "\u200b"; }
@@ -113,7 +114,7 @@ if (S.piece === "all") { pieces.push(text); }
 
 const holding = holders
   .map((box) => ({ box, held: pieces.filter((piece) => piece !== box && box.contains(piece)) }))
-  .filter(({ box, held }) => held.length > 0 || rows.includes(box));
+  .filter(({ box, held }) => held.length > 0 || rows.has(box));
 const filled = S.curve !== 0 ? inners : pieces;
 if (gradient) {
   text.style.color = "transparent";

@@ -36,24 +36,13 @@ KeyedPart = Annotated[float | list[Key], POSITION]
 SEAMS = {"Mn", "Me", "Cf"}
 SLACK = 1e-6
 MOST_FONTS = 12
-KEPT_FORMAT_MARKS = {"\u200c", "\u200d"}
-
-
-def _without_invisible_marks(words: str) -> str:
-    return "".join(
-        c
-        for c in words
-        if unicodedata.category(c) != "Cf"
-        or c in KEPT_FORMAT_MARKS
-        or "\U000e0000" <= c <= "\U000e007f"
-    )
+PAGE_ONLY_SPACE = "\ufeff"
 
 
 def _some_words(words: str) -> str:
-    kept = _without_invisible_marks(words)
-    if not kept.strip():
+    if not words.strip():
         raise ValueError("words are only spaces")
-    return kept
+    return words
 
 
 def _page_frame(time: Seconds, fps: float) -> int:
@@ -88,12 +77,16 @@ Spacing = Annotated[
 ]
 
 
+def _split_as_the_page_does(words: str) -> list[str]:
+    return words.replace(PAGE_ONLY_SPACE, " ").split()
+
+
 def pieces_of(words: str, piece: Piece) -> int:
-    letters = "".join(words.split())
+    letters = "".join(_split_as_the_page_does(words))
     return {
         "all": 1,
         "line": words.count("\n") + 1,
-        "word": len(words.split()),
+        "word": len(_split_as_the_page_does(words)),
         "letter": sum(unicodedata.category(c) not in SEAMS for c in letters),
     }[piece]
 
