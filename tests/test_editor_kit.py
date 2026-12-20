@@ -1,9 +1,11 @@
 import json
 import re
+from itertools import pairwise
 
 import pytest
 
 from pocketmagpie import chat, effects, transitions
+from pocketmagpie.assemble import Clip
 from pocketmagpie.cli import ROOT, edits
 from pocketmagpie.collage import Gathered
 from pocketmagpie.edit import Added, Heard, Laid, Part, Plan
@@ -13,6 +15,7 @@ from pocketmagpie.pitches import PitchDraft
 from pocketmagpie.song import Beats
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.transitions.base import Then
+from pocketmagpie.windows import plan
 
 SKILLS = ROOT / "editor/.claude/skills"
 AGENTS = ROOT / "editor/.claude/agents"
@@ -83,7 +86,7 @@ def test_the_driver_names_every_other_skill():
 def test_the_example_edit_is_one_that_build_reads():
     text = (SKILLS / "build-edit/SKILL.md").read_text()
     example = json.loads(re.search(r"```json\n(.+?)```", text, re.DOTALL)[1])
-    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30)
+    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30, steps=2)
     Plan.model_validate(example)
     for clip in example["clips"]:
         then = Part.model_validate(clip, context=beats).then
@@ -119,18 +122,18 @@ def test_the_motion_graphics_recipes_are_effects_that_build_reads(library):
     text = (SKILLS / "build-edit/SKILL.md").read_text()
     section = text.split("## Motion graphics")[1].split("\n## ")[0]
     recipes = [json.loads(found) for found in re.findall(r"`(\[\{.+?\}\])`", section)]
-    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30)
+    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30, steps=2)
     assert len(recipes) >= 3
     for use in (use for recipe in recipes for use in recipe):
         added = Added.model_validate(use, context=beats)
-        effects.check(added.effect, added.settings, within=(use["from"], use["to"], 30))
+        effects.check(added.effect, added.settings, within=(added.from_, added.to, 30))
 
 
 def test_the_effects_recipes_are_ones_that_build_reads(library):
     text = (SKILLS / "effects/SKILL.md").read_text()
     section = text.split("## Recipes")[1].split("\n## ")[0]
     recipes = [json.loads(found) for found in re.findall(r"`(\{.+?\})`\n", section)]
-    beats = Beats([BEAT_SECONDS * number for number in range(80)], fps=30)
+    beats = Beats([BEAT_SECONDS * number for number in range(80)], fps=30, steps=2)
     assert len(recipes) >= 18
     for recipe in recipes:
         kinds = {"then", "effects", "sounds", "clips", "mix", "insets", "collages"}
@@ -143,7 +146,7 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
         for use in recipe.get("effects", []):
             added = Added.model_validate(use, context=beats)
             effects.check(
-                added.effect, added.settings, within=(use["from"], use["to"], 30)
+                added.effect, added.settings, within=(added.from_, added.to, 30)
             )
         for use in recipe.get("sounds", []):
             Heard.model_validate(use, context=beats)
@@ -157,12 +160,44 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
         Mix.model_validate(recipe.get("mix", {}))
 
 
+def test_the_recipes_with_shots_have_the_footage_their_transitions_need():
+    text = (SKILLS / "effects/SKILL.md").read_text()
+    section = text.split("## Recipes")[1].split("\n## ")[0]
+    beats = Beats([BEAT_SECONDS * number for number in range(80)], fps=30, steps=4)
+    shot_recipes = [
+        json.loads(found)["clips"]
+        for found in re.findall(r"`(\{.+?\})`\n", section)
+        if '"clips"' in found and '"then"' in found
+    ]
+    assert shot_recipes
+    for given in shot_recipes:
+        parts = [Part.model_validate(each, context=beats) for each in given]
+        clips = [
+            Clip(
+                slot=number,
+                shot=part.clip,
+                file=part.clip,
+                **{"in": part.in_},
+                out=part.in_
+                + part.until
+                - (parts[number - 2].until if number > 1 else 0),
+                why="",
+                then=part.then,
+            )
+            for number, part in enumerate(parts, 1)
+        ]
+        edges = [0, *(round(part.until * 30) for part in parts)]
+        counts = [b - a for a, b in pairwise(edges)]
+        lengths = {part.clip: 1000.0 for part in parts}
+        assert plan(clips, counts, 30, lengths)[1] == []
+
+
 def test_the_inset_examples_are_ones_that_build_reads():
     text = (SKILLS / "build-edit/SKILL.md").read_text()
     section = text.split("## Footage over footage")[1].split("\n## ")[0]
     found = [json.loads(each) for each in re.findall(r"`(\{\"clip\".+?\}\})`", section)]
     boxes = re.findall(r'`"box": (\{.+?\})`', section)
-    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30)
+    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30, steps=2)
     assert len(found) >= 3
     assert len(boxes) >= 3
     for each in found:

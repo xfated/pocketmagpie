@@ -232,7 +232,7 @@ Make one picture with a numbered thumbnail of each shot.
 
 ### pmag review-pack
 
-Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments. A cut's at is the time of the frame it lands on in the draft, and its off_by is the nearest beat or half beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
+Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments. A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full.
 
 - `--json` (bool): Print a short JSON result.
 
@@ -260,9 +260,17 @@ List the scenes of a clip, with one picture that holds a numbered still of each.
 
 ### pmag fits
 
-List what the clips allow, as facts and never as a style choice. Needs pmag analyse first. stills: stretches where the camera is still for at least fits.still_seconds, with the main subject (a person when people are in enough of it, else an object: kind, seen, height and centre as parts of the frame; null when it is in view for too little of it, and always null off a Mac) and the median light. same_framing: pairs of shots from different clips whose edges overlap more than chance (match 0 to 1), so the layout matches by day or night. places: groups of at least fits.place_shots shots with close colours, and how many clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs; a quiet stretch that touches the first or last second is a fade and is left out), or null without a song. missing names what is not listed and why. The limits are the fits.* settings (pmag set-folder), placeholders not measured yet: check on pmag frames before relying on them. --clip limits the stills to that clip, and the pairs and places to those with a shot of it.
+List what the clips allow, as facts and never as a style choice. Needs pmag analyse first. stills: stretches where the camera is still for at least fits.still_seconds, with the main subject (a person when people are in enough of it, else an object: kind, seen, height and centre as parts of the frame; null when it is in view for too little of it, and always null off a Mac) and the median light. same_framing: pairs of shots from different clips whose edges overlap more than chance (match 0 to 1), so the layout matches by day or night. places: groups of at least fits.place_shots shots with close colours, and how many clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs; a quiet stretch that touches the first or last second is a fade and is left out), or null without a song. The song's busy lists the stretches where hits come fast: start, end (reel seconds, as in pmag hits) and hits, and level_db against the song's median. missing names what is not listed and why. The limits are the fits.* and hits.* settings (pmag set-folder), placeholders not measured yet: check on pmag frames before relying on them. For the hits one by one, see pmag hits. --clip limits the stills to that clip, and the pairs and places to those with a shot of it.
 
 - `--clip` (str): Only what this clip, such as c014, allows.
+- `--json` (bool): Print a short JSON result.
+
+### pmag hits
+
+List the song's hits (drum hits and other sudden sounds) in reel seconds, the times an edit counts, so they can be copied into one. Each hit has at (reel seconds), band (low, mid or high), strength (in dB) and beat: the name an edit takes (for example 12.25b) when the hit lands on a step of a beat within one frame, else null. A step is a beat divided by song.steps_per_beat. The JSON also gives song_start, the song time the reel starts at. Only hits at least hits.least_db above the song's median strength are listed, and hits before the song's start are left out. The hits.* limits are placeholders, not measured on real songs: judge a draft by ear. JSON is cut when long: narrow it with --from and --to.
+
+- `--from` (float range): Reel seconds to start at.
+- `--to` (float range): Reel seconds to stop at.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag motion

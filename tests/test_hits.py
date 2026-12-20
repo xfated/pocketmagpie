@@ -1,0 +1,111 @@
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from pocketmagpie.cli import app
+from pocketmagpie.project import change_settings, project_folder
+from pocketmagpie.song import Bar, Beats, Song
+from pocketmagpie.sound import onsets
+from pocketmagpie.sound.onsets import Onset, song_hits
+from pocketmagpie.state import FolderSettings, HitsSettings, UserError, open_folder
+
+CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
+KICKS = [0.251 + 2 * number for number in range(6)]
+
+
+def pmag(*args):
+    return CliRunner().invoke(app, args)
+
+
+def song_with_beats(folder, first):
+    beats = [first + 0.5 * number for number in range(32)]
+    bars = [Bar(start=0, end=16, energy=0.1, band="low")]
+    Song(duration=16, beats=beats, downbeats=beats[::4], bars=bars).save(
+        project_folder(folder) / "beats.json"
+    )
+
+
+@pytest.fixture
+def folder(tmp_path):
+    (tmp_path / "Trip").mkdir()
+    folder = open_folder(tmp_path / "Trip")
+    FolderSettings(hits=HitsSettings(least_db=8)).save(folder.state / "folder.json")
+    (project_folder(folder) / "audio").mkdir(parents=True)
+    shutil.copy(CLICKS, project_folder(folder) / "audio/song.flac")
+    song_with_beats(folder, 0)
+    return folder
+
+
+@pytest.fixture
+def kicks(monkeypatch):
+    canned = [Onset(at=at, band="low", rise=0.01, strength=20) for at in KICKS]
+    monkeypatch.setattr(onsets, "song_hits", lambda folder: canned)
+
+
+def test_a_beat_split_in_four_names_a_sixteenth_and_nothing_between_steps():
+    beats = Beats([0, 0.5, 1.0, 1.5], 30, 4)
+    assert beats.name(1.125) == "2.25b"
+    assert beats.name(1.2) is None
+
+
+def test_steps_in_the_first_beat_are_placed_when_the_song_starts_inside_it():
+    song = Song.model_construct(beats=[0.5 * number for number in range(4)])
+    beats = Beats.of(song, 0.08, 30, 4)
+    assert [beats.name(0.045), beats.name(0.17)] == ["0.25b", "0.5b"]
+
+
+def test_hits_are_the_kicks_as_loud_as_the_median_and_are_kept_for_next_time(
+    folder, monkeypatch
+):
+    heard = song_hits(folder)
+    assert [each.at for each in heard] == pytest.approx(KICKS, abs=0.01)
+    assert {each.band for each in heard} == {"low"}
+
+    def refuse(path):
+        raise AssertionError("decoded again")
+
+    monkeypatch.setattr(onsets, "decode_song", refuse)
+    assert song_hits(folder) == heard
+
+
+def test_hits_need_a_song(tmp_path):
+    (tmp_path / "Bare").mkdir()
+    with pytest.raises(UserError, match="pmag song"):
+        song_hits(open_folder(tmp_path / "Bare"))
+
+
+def test_hits_are_listed_in_reel_seconds_with_their_step_names(folder, kicks):
+    song_with_beats(folder, 0.125)
+    change_settings(folder, {"song": {"start": 2.125}})
+    result = pmag("hits", "--json")
+    assert result.exit_code == 0, result.stderr
+    found = json.loads(result.stdout)
+    assert found["song_start"] == 2.125
+    first = found["hits"][0]
+    assert (first["at"], first["beat"], first["band"]) == (
+        pytest.approx(0.126, abs=0.01),
+        "0.25b",
+        "low",
+    )
+    assert len(found["hits"]) == 5
+
+
+def test_a_hit_off_every_step_has_no_beat_name_and_hits_can_be_limited(folder, kicks):
+    song_with_beats(folder, 0.06)
+    found = json.loads(pmag("hits", "--from", "1.9", "--to", "4.5", "--json").stdout)
+    assert [each["beat"] for each in found["hits"]] == [None, None]
+    assert [round(each["at"]) for each in found["hits"]] == [2, 4]
+
+
+def test_the_steps_per_beat_name_thirds_in_the_hits(folder, kicks):
+    song_with_beats(folder, 0.251 - 1 / 6)
+    change_settings(folder, {"song": {"steps_per_beat": 3}})
+    first = json.loads(pmag("hits", "--json").stdout)["hits"][0]
+    assert first["beat"] == "0.333333b"
+
+
+def test_the_plain_output_is_the_folder_and_a_line_for_each_hit(folder, kicks):
+    assert len(pmag("hits", "--to", "4.5").stdout.splitlines()) == 4

@@ -34,6 +34,13 @@ class SongSettings(State):
     start: float = Field(default=0.0, ge=0)
     fade_out: Seconds = Field(default=1.5, ge=0)
     downbeat_offset: int = Field(default=0, ge=-16, le=16)
+    steps_per_beat: int = Field(
+        default=4,
+        ge=1,
+        le=8,
+        description="How many equal steps a beat is split into for beat names and "
+        "the on-beat check: 4 is 16th notes in 4/4, 3 is triplets or swing.",
+    )
 
 
 Pace = Annotated[str, Field(pattern="^(1 beat|[23] beats|1 bar|[2-8] bars)$")]

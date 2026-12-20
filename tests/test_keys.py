@@ -63,7 +63,7 @@ def test_keys_outside_the_effects_time_are_refused_with_the_key_named(library):
 
 
 def test_a_key_on_the_same_frame_as_the_effects_edge_is_inside_it(library):
-    beats = Beats([0, 0.517, 1.034, 1.551, 2.068], FPS)
+    beats = Beats([0, 0.517, 1.034, 1.551, 2.068], FPS, 2)
     settings = put({"at": "1b", "value": 0.2}, {"at": "3b", "value": 0.8}, name="x")
     first, last = 16 / FPS, 47 / FPS
     saved = effects.check("overlay", settings, beats=beats, within=(first, last, FPS))
@@ -71,7 +71,7 @@ def test_a_key_on_the_same_frame_as_the_effects_edge_is_inside_it(library):
 
 
 def test_a_key_may_be_a_beat(library):
-    beats = Beats([0, 0.5, 1.0], FPS)
+    beats = Beats([0, 0.5, 1.0], FPS, 2)
     saved = effects.check("overlay", put({"at": "1b", "value": 0.5}), beats=beats)
     assert saved["opacity"] == [{"at": 0.5, "value": 0.5, "ease": "linear"}]
 
@@ -120,7 +120,7 @@ def planned(use, length=3):
     return found, problems
 
 
-BEATS = Beats([0, 0.517, 1.034, 1.551, 2.068], FPS)
+BEATS = Beats([0, 0.517, 1.034, 1.551, 2.068], FPS, 2)
 
 
 def test_keys_on_the_beats_that_bound_an_effect_are_inside_it(library):

@@ -219,7 +219,7 @@ def same_cut(old: ProjectSettings, new: ProjectSettings) -> bool:
             "formats": True,
             "framing": True,
             "colour_match": True,
-            "song": {"fade_out"},
+            "song": {"fade_out", "steps_per_beat"},
         },
     }
     return old.model_dump(**kept) == new.model_dump(**kept)

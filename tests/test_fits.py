@@ -30,11 +30,18 @@ from pocketmagpie.scan import scan
 from pocketmagpie.scenes import colour_histogram
 from pocketmagpie.sheets import first_frame
 from pocketmagpie.song import Bar, Song, Waveform
-from pocketmagpie.state import FitsSettings, FolderSettings, MotionSettings, open_folder
+from pocketmagpie.state import (
+    FitsSettings,
+    FolderSettings,
+    HitsSettings,
+    MotionSettings,
+    open_folder,
+)
 from tests.test_motion import step
 
 FIXTURES = Path(__file__).parent / "synthetic"
 SETTINGS = FitsSettings()
+BUSY = HitsSettings()
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
 
 
@@ -340,28 +347,63 @@ def quiet(peaks, *stretches):
     return peaks
 
 
+def facts(song, wave, settings=SETTINGS, hits=(), busy=BUSY, start=0):
+    return song_facts(song, wave, hits, settings, busy, 4, start)
+
+
 def gaps_of(*stretches, settings=SETTINGS):
     song, wave = made_song(quiet([0.5] * 500, *stretches))
-    return song_facts(song, wave, settings).gaps
+    return facts(song, wave, settings).gaps
 
 
 def test_the_song_gives_tempo_and_beat_and_downbeats():
     song, wave = made_song([0.5] * 500)
-    found = song_facts(song, wave, SETTINGS)
+    found = facts(song, wave)
     assert (found.tempo, found.beat) == (120, 0.5)
     assert found.downbeats == song.downbeats
     assert found.loud_bars == [(2, 4)]
 
 
+def busy_of(*times, busy=BUSY, peaks=None, start=0):
+    song, wave = made_song(peaks or [0.5] * 500)
+    return facts(song, wave, hits=times, busy=busy, start=start).busy
+
+
+def test_hits_a_step_or_two_apart_for_a_second_are_a_busy_stretch():
+    [found] = busy_of(2, 2.125, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4)
+    assert (found.start, found.end, found.hits, found.level_db) == (2, 4, 10, 0)
+
+
+def test_a_stretch_of_exactly_the_busy_seconds_and_busy_steps_is_busy():
+    times = [2, 2.25, 2.5, 2.75, 3]
+    assert len(busy_of(*times)) == 1
+    assert busy_of(*times, busy=HitsSettings(busy_seconds=1.01)) == []
+    assert busy_of(*times, busy=HitsSettings(busy_steps=1.99)) == []
+
+
+def test_a_busy_stretch_has_the_level_of_its_peaks_against_the_median():
+    peaks = [0.5] * 500
+    peaks[100:200] = [1.0] * 100
+    [found] = busy_of(2, 2.25, 2.5, 2.75, 3, peaks=peaks)
+    assert found.level_db == 6.0
+
+
+def test_a_busy_stretch_is_in_reel_seconds_and_its_level_is_read_from_the_song_time():
+    peaks = [0.5] * 500
+    peaks[100:200] = [1.0] * 100
+    [found] = busy_of(0, 0.25, 0.5, 0.75, 1, peaks=peaks, start=2)
+    assert (found.start, found.end, found.level_db) == (0, 1, 6.0)
+
+
 def test_two_beats_are_enough_for_a_tempo_and_a_beat_rounded_to_three_places():
     song, wave = made_song([0.5] * 500, beats=[0, 0.1237])
-    found = song_facts(song, wave, SETTINGS)
+    found = facts(song, wave)
     assert (found.tempo, found.beat) == (485.0, 0.124)
 
 
 def test_a_song_with_one_beat_has_no_tempo():
     song, wave = made_song([0.5] * 500, beats=[1.0])
-    found = song_facts(song, wave, SETTINGS)
+    found = facts(song, wave)
     assert (found.tempo, found.beat) == (None, None)
 
 
@@ -373,7 +415,7 @@ def test_gap_times_are_rounded_to_three_places():
     peaks = quiet([0.5] * 300, (100, 112))
     song, _ = made_song(peaks)
     wave = Waveform(peaks_per_second=30, peaks=peaks)
-    assert song_facts(song, wave, SETTINGS).gaps == [(3.333, 3.733)]
+    assert facts(song, wave).gaps == [(3.333, 3.733)]
 
 
 def test_every_quiet_stretch_between_the_fades_is_a_gap():
@@ -391,7 +433,7 @@ def test_a_stretch_is_quiet_by_the_decibels_below_the_median():
         peaks = [1.0] * 500
         peaks[200:225] = [level] * 25
         wave = Waveform(peaks_per_second=50, peaks=peaks)
-        assert len(song_facts(song, wave, SETTINGS).gaps) == expected
+        assert len(facts(song, wave).gaps) == expected
 
 
 def test_quiet_stretches_in_the_fades_are_not_gaps():
@@ -469,13 +511,14 @@ def test_the_text_output_names_what_is_missing(analysed):
     assert "Missing song: Run pmag song" in result.stdout
 
 
-def test_the_text_output_of_a_one_beat_song_has_no_tempo(analysed):
+def test_the_text_output_of_a_one_beat_song_has_no_tempo(analysed, monkeypatch):
     song, wave = made_song([0.5] * 500, beats=[1.0])
     song.save(project_folder(analysed) / "beats.json")
     wave.save(project_folder(analysed) / "waveform.json")
+    monkeypatch.setattr(fits, "reel_onsets", lambda folder, start: [])
     result = pmag("fits")
     assert result.exit_code == 0, result.stderr
-    assert "Song 0 gaps" in result.stdout
+    assert "Song 0 gaps, 0 busy stretches" in result.stdout
     assert "Missing song" not in result.stdout
     assert "Missing cut_outs" in result.stdout
 

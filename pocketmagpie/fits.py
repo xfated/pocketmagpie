@@ -13,7 +13,7 @@ from pocketmagpie.analyse import Features, Shot, clip_features, load_shots
 from pocketmagpie.framing import Kind, Subject
 from pocketmagpie.motion import segments_of
 from pocketmagpie.presets import fit
-from pocketmagpie.project import project_folder
+from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.proxies import clips, proxy_path, ready_proxy
 from pocketmagpie.reference import distance
 from pocketmagpie.scan import File
@@ -27,9 +27,11 @@ from pocketmagpie.song import (
     load_waveform,
     tempo_of,
 )
+from pocketmagpie.sound.onsets import reel_onsets
 from pocketmagpie.state import (
     FitsSettings,
     Folder,
+    HitsSettings,
     MotionSettings,
     Seconds,
     State,
@@ -75,12 +77,20 @@ class Place(State):
     clips: int
 
 
+class Busy(State):
+    start: Seconds
+    end: Seconds
+    hits: int
+    level_db: float
+
+
 class SongFacts(State):
     tempo: float | None
     beat: Seconds | None
     downbeats: list[Seconds]
     loud_bars: list[tuple[Seconds, Seconds]]
     gaps: list[tuple[Seconds, Seconds]]
+    busy: list[Busy]
 
 
 class Fits(State):
@@ -156,14 +166,27 @@ def places_of(looks: Sequence[Look], settings: FitsSettings) -> list[Place]:
     return sorted(places, key=lambda place: place.shots[0])
 
 
-def song_facts(song: Song, wave: Waveform, settings: FitsSettings) -> SongFacts:
-    enough = len(song.beats) >= 2
+def song_facts(
+    song: Song,
+    wave: Waveform,
+    hit_times: Sequence[Seconds],
+    settings: FitsSettings,
+    hit_settings: HitsSettings,
+    steps: int,
+    song_start: Seconds,
+) -> SongFacts:
+    tempo, beat, stretches = None, None, []
+    if len(song.beats) >= 2:
+        length = beat_of(song.beats)
+        tempo, beat = tempo_of(song.beats), round(length, 3)
+        stretches = _busy(wave, hit_times, length / steps, hit_settings, song_start)
     return SongFacts(
-        tempo=tempo_of(song.beats) if enough else None,
-        beat=round(beat_of(song.beats), 3) if enough else None,
+        tempo=tempo,
+        beat=beat,
         downbeats=song.downbeats,
         loud_bars=[(bar.start, bar.end) for bar in song.bars if bar.band == "high"],
         gaps=_gaps(wave, settings),
+        busy=stretches,
     )
 
 
@@ -314,6 +337,41 @@ def _gaps(wave: Waveform, settings: FitsSettings) -> list[tuple[Seconds, Seconds
     ]
 
 
+def _busy(
+    wave: Waveform,
+    hits: Sequence[Seconds],
+    step: Seconds,
+    settings: HitsSettings,
+    song_start: Seconds,
+) -> list[Busy]:
+    runs: list[list[Seconds]] = []
+    for at in sorted(hits):
+        if runs and at - runs[-1][-1] <= settings.busy_steps * step + 1e-9:
+            runs[-1].append(at)
+        else:
+            runs.append([at])
+    return [
+        Busy(
+            start=run[0],
+            end=run[-1],
+            hits=len(run),
+            level_db=_level_db(wave, song_start + run[0], song_start + run[-1]),
+        )
+        for run in runs
+        if len(run) >= 2 and run[-1] - run[0] >= settings.busy_seconds - 1e-9
+    ]
+
+
+def _level_db(wave: Waveform, start: Seconds, end: Seconds) -> float:
+    peaks = np.array(wave.peaks)
+    rate = wave.peaks_per_second
+    inside = peaks[floor(start * rate) : ceil(end * rate) + 1]
+    typical = float(np.median(peaks))
+    if not len(inside) or typical <= 0:
+        return 0.0
+    return round(20 * float(np.log10(max(inside.mean(), 1e-9) / typical)), 1)
+
+
 def _look(folder: Folder, shot: Shot, file: File, settings: FitsSettings) -> Look:
     key = short_fingerprint(
         [proxy_path(folder, file).stem, shot.in_, shot.out, settings.look_edge, "look1"]
@@ -340,4 +398,13 @@ def _frame(folder: Folder, file: File, time: Seconds, edge: int) -> Picture:
 def _song(folder: Folder, settings: FitsSettings) -> SongFacts | None:
     if not (project_folder(folder) / "beats.json").exists():
         return None
-    return song_facts(load_song(folder), load_waveform(folder), settings)
+    song = project_settings(folder).song
+    return song_facts(
+        load_song(folder),
+        load_waveform(folder),
+        [each.at for each in reel_onsets(folder, song.start)],
+        settings,
+        folder_settings(folder).hits,
+        song.steps_per_beat,
+        song.start,
+    )

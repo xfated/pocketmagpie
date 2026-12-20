@@ -919,6 +919,26 @@ class ReferenceSettings(State):
     )
 
 
+class HitsSettings(State):
+    least_db: float = Field(
+        default=0,
+        description="How far above the song's median hit strength, in dB, a hit must "
+        "be to count. A placeholder, not measured on real songs.",
+    )
+    busy_steps: float = Field(
+        default=2,
+        gt=0,
+        description="The largest gap between two hits, in steps of a beat, inside a "
+        "busy stretch. A placeholder, not measured on real songs.",
+    )
+    busy_seconds: Seconds = Field(
+        default=1,
+        gt=0,
+        description="The shortest busy stretch of hits. A placeholder, not measured "
+        "on real songs.",
+    )
+
+
 class FolderSettings(State):
     colour_profiles: dict[
         str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
@@ -927,6 +947,7 @@ class FolderSettings(State):
     scenes: SceneSettings = SceneSettings()
     motion: MotionSettings = MotionSettings()
     fits: FitsSettings = FitsSettings()
+    hits: HitsSettings = HitsSettings()
     watch: WatchSettings = WatchSettings()
     reference: ReferenceSettings = ReferenceSettings()
 

@@ -47,7 +47,12 @@ from pocketmagpie.keys import Key, Keyed, frame_at
 from pocketmagpie.moments import moment_sources
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import Format, Presets, check_formats, presets
-from pocketmagpie.project import change_settings, project_folder, project_settings
+from pocketmagpie.project import (
+    SongSettings,
+    change_settings,
+    project_folder,
+    project_settings,
+)
 from pocketmagpie.proxies import clips as videos
 from pocketmagpie.scan import File, library
 from pocketmagpie.song import (
@@ -282,7 +287,7 @@ def show(folder: Folder) -> dict[str, Any]:
     names = {file.id: file.clip for file in library(folder).files}
     start = cut.settings.song.start
     fps = presets(folder).defaults.fps
-    beats = Beats.of(load_song(folder), start, fps)
+    beats = Beats.of(load_song(folder), start, fps, cut.settings.song.steps_per_beat)
     parts, total = [], 0.0
     for clip in cut.clips:
         if clip.file not in names:
@@ -439,7 +444,7 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
             analyse_song(folder, partial(known_beats, folder))
         song, fps = load_song(folder), presets(folder).defaults.fps
         settings = project_settings(folder)
-        plan, beats = _plan(text, settings.song.start, song, fps)
+        plan, beats = _plan(text, settings.song, song, fps)
         start = settings.song.start if plan.song_start is None else plan.song_start
         old = last_revision(folder)
         problems: list[str] = []
@@ -526,13 +531,18 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
         return built.model_copy(update=update)
 
 
-def _plan(text: str, start: float, song: Song, fps: float) -> tuple[Plan, Beats]:
+def _plan(
+    text: str, settings: SongSettings, song: Song, fps: float
+) -> tuple[Plan, Beats]:
+    start = settings.start
     try:
         given = json.loads(text)
         first = given.get("song_start")
         if isinstance(first, (int, float)):
             start = first
-        return Plan.model_validate(given), Beats.of(song, start, fps)
+        return Plan.model_validate(given), Beats.of(
+            song, start, fps, settings.steps_per_beat
+        )
     except ValidationError as error:
         raise UserError(
             "; ".join(_wrong(error, [])) + ". Fix: change those fields of the edit"

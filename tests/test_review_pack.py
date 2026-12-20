@@ -63,7 +63,7 @@ def test_a_review_pack_has_the_draft_its_sheets_and_the_edit(
     assert pack["open_comments"] == []
     [cut] = pack["cuts"]
     assert cut["at"] == 0.5
-    assert set(cut) == {"at", "beat", "off_by"}
+    assert set(cut) == {"at", "beat", "off_by", "off_hit"}
 
 
 @pytest.mark.parametrize(
@@ -223,7 +223,7 @@ def test_the_pack_has_the_insets_and_the_mix(folder, monkeypatch):
 
 def test_a_cut_is_judged_on_the_frame_it_lands_on_and_off_by_is_beat_minus_cut():
     cut = reel([0.516, 0.5, 0.5], [CUT, CUT, CUT])
-    [first, second] = cuts_on_beats(cut, Beats([0, 0.5, 1.2], FPS), FPS)
+    [first, second] = cuts_on_beats(cut, Beats([0, 0.5, 1.2], FPS, 2), FPS, [])
     assert (first.at, first.beat, first.off_by) == (0.5, "1b", 0)
     assert (second.at, second.beat, second.off_by) == (1.0, None, -0.133)
 
@@ -231,15 +231,15 @@ def test_a_cut_is_judged_on_the_frame_it_lands_on_and_off_by_is_beat_minus_cut()
 @pytest.mark.parametrize(
     ("length", "beats", "render_fps", "expected"),
     [
-        (0.52, Beats([0, 0.5, 1.0], 24), 30, (0.533, "1b", 0)),
-        (0.54, Beats([0, 0.52, 1.0], 30), 24, (0.542, "1b", 0)),
+        (0.52, Beats([0, 0.5, 1.0], 24, 2), 30, (0.533, "1b", 0)),
+        (0.54, Beats([0, 0.52, 1.0], 30, 2), 24, (0.542, "1b", 0)),
     ],
 )
 def test_a_cut_lands_on_the_render_fps_and_is_named_on_the_beat_grid_as_build_prints_it(
     length, beats, render_fps, expected
 ):
     cut = reel([length, 0.5], [CUT, CUT])
-    [only] = cuts_on_beats(cut, beats, render_fps)
+    [only] = cuts_on_beats(cut, beats, render_fps, [])
     assert (only.at, only.beat, only.off_by) == expected
 
 
@@ -254,9 +254,9 @@ def test_the_pack_names_beats_at_the_project_fps_and_cuts_at_the_draft_fps(
     asked = []
     measured = sheets.cuts_on_beats
 
-    def recorded(cut, beats, fps):
+    def recorded(cut, beats, fps, hits):
         asked.append((beats.fps, fps))
-        return measured(cut, beats, fps)
+        return measured(cut, beats, fps, hits)
 
     monkeypatch.setattr(sheets, "cuts_on_beats", recorded)
     pmag("review-pack")
@@ -265,11 +265,18 @@ def test_the_pack_names_beats_at_the_project_fps_and_cuts_at_the_draft_fps(
 
 def test_off_by_is_zero_when_the_beat_and_the_cut_share_a_frame():
     cut = reel([0.5, 0.5], [CUT, CUT])
-    [only] = cuts_on_beats(cut, Beats([0.49, 1.5], FPS), FPS)
+    [only] = cuts_on_beats(cut, Beats([0.49, 1.5], FPS, 2), FPS, [])
     assert (only.at, only.beat, only.off_by) == (0.5, "0b", 0)
 
 
-def test_a_cut_on_a_half_beat_is_named_and_not_off_by_half_a_beat():
-    cut = reel([0.75, 0.5], [CUT, CUT])
-    [only] = cuts_on_beats(cut, Beats([0, 0.5, 1.0], FPS), FPS)
-    assert (only.beat, only.off_by) == ("1.5b", 0)
+def test_a_cut_on_a_sixteenth_is_named_and_not_off_by_a_step():
+    cut = reel([1.125, 0.5], [CUT, CUT])
+    [only] = cuts_on_beats(cut, Beats([0, 0.5, 1.0, 1.5], FPS, 4), FPS, [])
+    assert (only.beat, only.off_by, only.off_hit) == ("2.25b", 0, None)
+
+
+def test_off_hit_is_the_nearest_song_hit_minus_the_cut():
+    cut = reel([0.5, 0.5, 0.5], [CUT, CUT, CUT])
+    beats = Beats([0, 0.5, 1.0, 1.5], FPS, 2)
+    [first, second] = cuts_on_beats(cut, beats, FPS, [0.1, 0.6, 1.05])
+    assert (first.off_hit, second.off_hit) == (0.1, 0.05)

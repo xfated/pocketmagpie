@@ -231,14 +231,14 @@ def test_waveform_keeps_the_loudest_sample_of_each_piece():
 
 
 def test_beats_are_read_and_named_between_and_at_the_ends():
-    beats = song.Beats([0, 1, 3], 30)
+    beats = song.Beats([0, 1, 3], 30, 2)
     assert [beats.time(x) for x in (0, 1.25, 1.5, 2)] == [0, 1.5, 2, 3]
     names = [beats.name(t) for t in (0.5, 1.5, 2, 3)]
     assert names == ["0.5b", None, "1.5b", "2b"]
     with pytest.raises(ValueError, match="beats 0b to 2b"):
         beats.time(3)
     with pytest.raises(ValueError, match="the reel has no beats"):
-        song.Beats([], 30).time(0)
+        song.Beats([], 30, 2).time(0)
     ticks = song.Song.model_construct(beats=[0.2, 0.7, 1.5])
     assert song.Beats.counted(ticks, 0.8) == [0.7, 1.5]
     with pytest.raises(ValidationError):

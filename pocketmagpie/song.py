@@ -1,6 +1,10 @@
 import math
 import os
+from bisect import bisect_left
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from fractions import Fraction
+from functools import cached_property
 from itertools import pairwise
 from pathlib import Path
 from statistics import median
@@ -76,17 +80,19 @@ class Waveform(State):
     peaks: list[float]
 
 
-class Beats(NamedTuple):
+@dataclass(frozen=True)
+class Beats:
     times: list[Seconds]
     fps: float
+    steps: int
 
     @classmethod
     def counted(cls, song: Song, start: float) -> list[float]:
         return [b for b in song.beats if b >= start - 0.1 - 1e-9]
 
     @classmethod
-    def of(cls, song: Song, start: float, fps: float) -> "Beats":
-        return cls([max(0, b - start) for b in cls.counted(song, start)], fps)
+    def of(cls, song: Song, start: float, fps: float, steps: int) -> "Beats":
+        return cls([b - start for b in cls.counted(song, start)], fps, steps)
 
     def time(self, number: float) -> float:
         if not 0 <= number <= len(self.times) - 1:
@@ -98,18 +104,32 @@ class Beats(NamedTuple):
             )
         whole = int(number)
         after = self.times[min(whole + 1, len(self.times) - 1)]
-        return self.times[whole] + (number - whole) * (after - self.times[whole])
+        at = self.times[whole] + (number - whole) * (after - self.times[whole])
+        return max(0, at)
 
-    def half_beat_times(self) -> list[tuple[float, Seconds]]:
+    @cached_property
+    def step_frames(self) -> list[int]:
         return [
-            (half / 2, self.time(half / 2)) for half in range(2 * len(self.times) - 1)
+            round(self.time(step / self.steps) * self.fps)
+            for step in range(self.steps * (len(self.times) - 1) + 1)
         ]
 
+    def steps_at(self, times: Sequence[float]) -> list[Fraction | None]:
+        found: list[Fraction | None] = []
+        for time in times:
+            frame = round(time * self.fps)
+            index = bisect_left(self.step_frames, frame)
+            on_step = index < len(self.step_frames) and self.step_frames[index] == frame
+            found.append(Fraction(index, self.steps) if on_step else None)
+        return found
+
     def name(self, time: float) -> str | None:
-        for number, beat in self.half_beat_times():
-            if round(beat * self.fps) == round(time * self.fps):
-                return f"{number:g}b"
-        return None
+        [step] = self.steps_at([time])
+        return None if step is None else beat_name(step)
+
+
+def beat_name(step: Fraction) -> str:
+    return f"{float(step):g}b"
 
 
 def _read_time(value: Any, info: ValidationInfo) -> Any:
@@ -245,6 +265,9 @@ def decode_song(path: Path) -> Samples:
         path,
         "-ar",
         str(RATE),
+        # The samples are read as left and right pairs, and a mono file would stay mono.
+        "-ac",
+        "2",
         "-f",
         "f32le",
     )

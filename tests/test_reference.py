@@ -17,13 +17,11 @@ from pocketmagpie.reference import (
     HeardSound,
     Look,
     OnScreenText,
-    Onset,
     PacePart,
     Reading,
     ReferenceShot,
     Rhythm,
     Transition,
-    find_onsets,
     find_transitions,
     heard_sounds,
     measure,
@@ -33,6 +31,8 @@ from pocketmagpie.reference import (
     text_spans,
 )
 from pocketmagpie.song import RATE
+from pocketmagpie.sound import onsets
+from pocketmagpie.sound.onsets import Onset, find_onsets
 from pocketmagpie.state import ReferenceSettings, UserError, open_folder
 from pocketmagpie.tools import find_tool
 
@@ -592,17 +592,17 @@ def test_a_band_keeps_only_its_pitches_and_a_sound_keeps_its_length():
     tones = [
         np.sin(2 * np.pi * hz * times).astype(np.float32) for hz in (200, 1000, 5000)
     ]
-    assert reference._in_band(sum(tones), "mid") == pytest.approx(tones[1], abs=1e-3)
-    padded = reference._zero_filled(np.float32([1, 2, 3]), -2, 5)
+    assert onsets._in_band(sum(tones), "mid") == pytest.approx(tones[1], abs=1e-3)
+    padded = onsets._zero_filled(np.float32([1, 2, 3]), -2, 5)
     assert padded.tolist() == [0, 0, 1, 2, 3, 0, 0]
-    assert len(reference._envelope(np.ones(1000, np.float32))) == 1000
+    assert len(onsets._envelope(np.ones(1000, np.float32))) == 1000
 
 
 def test_onsets_do_not_depend_on_how_the_sound_is_processed_in_chunks(
     song, monkeypatch
 ):
     whole = find_onsets(song)
-    monkeypatch.setattr(reference, "ONSET_CHUNK_FRAMES", 100)
+    monkeypatch.setattr(onsets, "ONSET_CHUNK_FRAMES", 100)
     assert find_onsets(song) == whole
 
 

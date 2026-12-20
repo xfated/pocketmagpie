@@ -107,6 +107,7 @@ from pocketmagpie.song_cuts import TALKING_CHECK
 from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
+from pocketmagpie.sound.onsets import reel_hits
 from pocketmagpie.sound.timeline import sound_timeline
 from pocketmagpie.state import (
     CLEANABLE,
@@ -1982,7 +1983,7 @@ def contact_sheet(
 def review_pack_(as_json: Json = False) -> None:
     """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments.
 
-    A cut's at is the time of the frame it lands on in the draft, and its off_by is the nearest beat or half beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
+    A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full.
     """
     pack = make_review_pack(announced_folder())
     if as_json:
@@ -2090,10 +2091,12 @@ def fits_(
     places: groups of at least fits.place_shots shots with close colours, and how many
     clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs;
     a quiet stretch that touches the first or last second is a fade and is left out),
-    or null without a song. missing names what is not listed and why. The limits are the
-    fits.* settings (pmag set-folder), placeholders not measured yet: check on pmag
-    frames before relying on them. --clip limits the stills to that clip, and the pairs
-    and places to those with a shot of it.
+    or null without a song. The song's busy lists the stretches where hits come fast:
+    start, end (reel seconds, as in pmag hits) and hits, and level_db against the
+    song's median. missing names what is not listed and why. The limits are the
+    fits.* and hits.* settings (pmag set-folder), placeholders not measured yet: check
+    on pmag frames before relying on them. For the hits one by one, see pmag hits. --clip limits the stills
+    to that clip, and the pairs and places to those with a shot of it.
     """
     made = clip_fits(announced_folder(), clip)
     if as_json:
@@ -2107,9 +2110,34 @@ def fits_(
         say(f"Place of {len(place.shots)} shots from {place.clips} clips")
     if made.song:
         tempo = f"{made.song.tempo:g} bpm, " if made.song.tempo else ""
-        say(f"Song {tempo}{len(made.song.gaps)} gaps")
+        say(
+            f"Song {tempo}{len(made.song.gaps)} gaps, "
+            f"{len(made.song.busy)} busy stretches"
+        )
     for name, text in made.missing.items():
         say(f"Missing {name}: {text}")
+
+
+@app.command("hits")
+def hits_(
+    start: Annotated[
+        float, typer.Option("--from", min=0, help="Reel seconds to start at.")
+    ] = 0,
+    end: Annotated[
+        float | None, typer.Option("--to", min=0, help="Reel seconds to stop at.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """List the song's hits (drum hits and other sudden sounds) in reel seconds, the times an edit counts, so they can be copied into one.
+
+    Each hit has at (reel seconds), band (low, mid or high), strength (in dB) and beat: the name an edit takes (for example 12.25b) when the hit lands on a step of a beat within one frame, else null. A step is a beat divided by song.steps_per_beat. The JSON also gives song_start, the song time the reel starts at. Only hits at least hits.least_db above the song's median strength are listed, and hits before the song's start are left out. The hits.* limits are placeholders, not measured on real songs: judge a draft by ear. JSON is cut when long: narrow it with --from and --to.
+    """
+    made = reel_hits(announced_folder(), start, end)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    for each in made.hits:
+        say(f"{each.at:g} s  {each.beat or '-'}  {each.band}  {each.strength:g} dB")
 
 
 @app.command("motion")
