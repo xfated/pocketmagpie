@@ -73,7 +73,8 @@ def push(
     """A whip: the shot before is pushed out and the next shot is pushed in, with motion blur. Place it with align."""
     if fill == "shots":
         across, down = off_the_frame(angle)
-        return _panned(on, ease, _whole_pixels(on, across, down), blur)
+        behind = round(on.width * across), round(on.height * down)
+        return _panned(on, ease, behind, blur)
     across, down = math.cos(math.radians(angle)), math.sin(math.radians(angle))
     reach = (on.width * across * travel, on.height * down * travel)
     leaving = _moving("a", on, ease, reach, blur, fill, arriving=False)
@@ -138,10 +139,6 @@ def _strip(on: Window, behind: tuple[float, float]) -> str:
         )
     last = len(spots) - 1
     return f"{chain};[strip{last}][a]overlay=x={on.width}:y={on.height}:format=gbrp"
-
-
-def _whole_pixels(on: Window, across: float, down: float) -> tuple[int, int]:
-    return round(on.width * across), round(on.height * down)
 
 
 def _next_spots(on: Window, behind: tuple[float, float]) -> list[tuple[float, float]]:
