@@ -921,6 +921,16 @@ def test_a_home_folder_of_an_unknown_user_asks_again(typed, tmp_path, capsys):
     )
 
 
+def test_a_loop_of_links_asks_again(typed, tmp_path, capsys):
+    (tmp_path / "a").symlink_to(tmp_path / "b")
+    (tmp_path / "b").symlink_to(tmp_path / "a")
+    typed.extend([str(tmp_path / "a"), str(tmp_path)])
+    assert chat.ask_for_folder() == tmp_path
+    out = capsys.readouterr().out
+    assert f"Can't open {tmp_path / 'a'}" in out
+    assert "home folder" not in out
+
+
 def test_ctrl_c_and_ctrl_d_say_nothing_started(typed, capsys):
     for stop in (EOFError, KeyboardInterrupt):
         typed.append(stop)

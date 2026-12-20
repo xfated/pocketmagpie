@@ -463,8 +463,15 @@ def _question(recent: list[Folder]) -> str:
     return "\n".join(lines)
 
 
+def _expanded(text: str) -> Path:
+    try:
+        return Path(text).expanduser()
+    except RuntimeError:
+        raise UserError(f"There is no such home folder: {text}") from None
+
+
 def _typed_path(answer: str) -> Path:
-    path = Path(answer).expanduser()
+    path = _expanded(answer)
     if path.exists():
         return path.resolve()
     try:
@@ -472,7 +479,7 @@ def _typed_path(answer: str) -> Path:
     except ValueError:
         words = []
     if len(words) == 1:
-        path = Path(words[0]).expanduser()
+        path = _expanded(words[0])
     return path.resolve()
 
 
@@ -488,8 +495,8 @@ def _chosen(answer: str, recent: list[Folder]) -> Folder:
         return Folder(path)
     except PermissionError as error:
         raise UserError(unreadable(path)) from error
-    except RuntimeError:
-        raise UserError(f"There is no such home folder: {answer}") from None
+    except RuntimeError as error:
+        raise UserError(f"Can't open {answer}: {error}") from None
 
 
 def ask_for_folder() -> Path:
