@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from typing import Any
 
 from pocketmagpie.toolkit import Registry
@@ -18,4 +19,8 @@ def grey_frames(on: Window, lum: str) -> str:
 
 
 def progress(on: Window) -> str:
-    return f"N/{on.frames - 1}"
+    return f"N/{on.frames - 1}" if on.frames > 1 else "1"
+
+
+def used_versions(names: Iterable[str]) -> dict[str, str]:
+    return {f"mattes/{name}": str(find(name).version) for name in names}

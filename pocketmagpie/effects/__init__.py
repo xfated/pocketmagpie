@@ -9,6 +9,7 @@ from pocketmagpie.effects.base import (
     filters,
     find,
     frames_between,
+    matte_versions,
     touches,
     used_hashes,
 )
@@ -25,6 +26,7 @@ __all__ = [
     "filters",
     "find",
     "frames_between",
+    "matte_versions",
     "touches",
     "used_hashes",
 ]

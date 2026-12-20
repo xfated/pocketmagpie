@@ -44,12 +44,23 @@ class Use(State):
 
 
 EFFECTS = Registry("effect")
-BLEND_FILTER_MODES = {"add": "addition", "screen": "screen", "multiply": "multiply"}
-BLEND_BACKDROPS = {"add": "black", "screen": "black", "multiply": "white"}
+
+
+class BlendMode(NamedTuple):
+    filter: str
+    backdrop: str
+
+
+BLEND_MODES = {
+    "add": BlendMode("addition", "black"),
+    "screen": BlendMode("screen", "black"),
+    "multiply": BlendMode("multiply", "white"),
+}
 DEFAULTS = {"mask": None, "blend": "normal"}
 type Blend = Literal["normal", "add", "screen", "multiply"]
 
 
+# mattes and transitions import this module, so they are imported inside the functions
 class Mask(State):
     matte: str
     settings: dict[str, Any] = Field(default_factory=dict, validate_default=True)
@@ -80,10 +91,10 @@ def effect[F: Callable[..., str]](
 ) -> Callable[[F], F]:
     def add(make: F) -> F:
         EFFECTS.register(examples=examples, version=version, **extra)(make)
-        drawn = EFFECTS[make.__name__]
+        registered = EFFECTS[make.__name__]
         settings = create_model(
             make.__name__,
-            __base__=drawn.settings,
+            __base__=registered.settings,
             mask=(
                 Mask | None,
                 Field(
@@ -98,13 +109,15 @@ def effect[F: Callable[..., str]](
                 Field(
                     "normal",
                     description="How what the effect draws joins the shot: normal, add, "
-                    "screen or multiply. add, screen and multiply are for effects that draw "
-                    "something (flat, shape, text, overlay, grid).",
+                    "screen or multiply. add, screen and multiply show only on effects that "
+                    "draw something new (flat, shape, text, overlay, grid): on effects "
+                    "that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they "
+                    "change little or nothing.",
                 ),
             ),
         )
 
-        def made(
+        def with_mask_and_blend(
             on: Canvas,
             *given: Any,
             mask: Mask | None = None,
@@ -113,7 +126,7 @@ def effect[F: Callable[..., str]](
         ) -> str:
             return _joined(on, make(on, *given, **named), mask, blend)
 
-        EFFECTS[make.__name__] = drawn._replace(settings=settings, make=made)
+        EFFECTS[make.__name__] = registered._replace(settings=settings, make=with_mask_and_blend)
         return make
 
     return add
@@ -138,7 +151,7 @@ def check(
     """The settings with the defaults filled in. Raises `ValidationError`."""
     valid = find(name).settings.model_validate(settings, context=beats)
     found = valid.model_dump(mode="json")
-    found = {k: v for k, v in found.items() if DEFAULTS.get(k, ...) != v}
+    found = {k: v for k, v in found.items() if not _is_default(k, v)}
     if within:
         check_within(found, *within)
     if picture := picture_of(name, found):
@@ -146,10 +159,21 @@ def check(
     return found
 
 
+def _is_default(setting: str, value: Any) -> bool:
+    return setting in DEFAULTS and DEFAULTS[setting] == value
+
+
+def matte_versions(uses: list[Use]) -> dict[str, str]:
+    from pocketmagpie import mattes
+
+    names = {use.settings["mask"]["matte"] for use in uses if use.settings.get("mask")}
+    return mattes.used_versions(names)
+
+
 def used_hashes(uses: list[Use]) -> dict[str, str]:
     named = (picture_of(use.effect, use.settings) for use in uses)
     versions = {f"effects/{use.effect}": str(find(use.effect).version) for use in uses}
-    return versions | pictures.hashes({name for name in named if name})
+    return versions | matte_versions(uses) | pictures.hashes({name for name in named if name})
 
 
 def _matte_frames(on: Canvas, mask: Mask) -> str:
@@ -162,41 +186,51 @@ def _matte_frames(on: Canvas, mask: Mask) -> str:
     return f"{drawn},format=gray{',negate' if mask.invert else ''}"
 
 
-def _edited(name: str, chain: str, blend: Blend, base: str) -> str:
+def _blended(name: str, chain: str, blend: Blend, base: str) -> str:
     if blend == "normal":
-        return f"[{name}_d]{chain},format=gbrp"
-    backdrop = f"drawbox=x=0:y=0:w=iw:h=ih:color={BLEND_BACKDROPS[blend]}:t=fill"
-    mode = BLEND_FILTER_MODES[blend]
+        return f"[{name}_draw]{chain},format=gbrp"
+    mode = BLEND_MODES[blend]
+    backdrop = f"drawbox=x=0:y=0:w=iw:h=ih:color={mode.backdrop}:t=fill"
     return (
-        f"[{name}_d]{backdrop},{chain},format=gbrp[{name}_b];"
-        f"[{base}][{name}_b]blend=all_mode={mode}:shortest=1"
+        f"[{name}_draw]{backdrop},{chain},format=gbrp[{name}_blend];"
+        f"[{base}][{name}_blend]blend=all_mode={mode.filter}:shortest=1"
     )
 
 
-def _joined(on: Canvas, chain: str, mask: Mask | None, blend: Blend) -> str:
-    if (mask is None and blend == "normal") or not touches(on):
-        return chain
+def _blend_only(on: Canvas, chain: str, blend: Blend) -> str:
     name = on.instance
-    if mask is None:
-        return f"split=2[{name}_k][{name}_d];{_edited(name, chain, blend, f'{name}_k')}"
+    blended = _blended(name, chain, blend, f"{name}_keep")
+    return f"split=2[{name}_keep][{name}_draw];{blended}"
+
+
+def _masked(on: Canvas, chain: str, mask: Mask, blend: Blend) -> str:
+    name = on.instance
     shown, covered = shown_frames(on), covered_frames(on)
     shot_start = shown.start - on.shot_first_frame
     matte_start = shown.start - covered.start
     count = len(shown)
     copies = 2 if blend == "normal" else 3
-    names = "".join(f"[{name}_{each}]" for each in ["k", "d", "x"][:copies])
+    names = "".join(f"[{name}_{each}]" for each in ["keep", "draw", "base"][:copies])
     reel_time = on_reel_time(on, shown)
-    drawn = (
-        f"{_edited(name, chain, blend, f'{name}_x')},"
-        f"trim=start_frame={shot_start}:end_frame={shot_start + count},{reel_time}[{name}_t]"
+    timed = (
+        f"{_blended(name, chain, blend, f'{name}_base')},"
+        f"trim=start_frame={shot_start}:end_frame={shot_start + count},{reel_time}[{name}_timed]"
     )
     matte = (
         f"{_matte_frames(on, mask)},"
-        f"trim=start_frame={matte_start}:end_frame={matte_start + count},{reel_time}[{name}_m]"
+        f"trim=start_frame={matte_start}:end_frame={matte_start + count},{reel_time}[{name}_matte]"
     )
-    layer = f"[{name}_t][{name}_m]alphamerge,{just_before_each_frame(on)}[{name}_l]"
-    over = f"[{name}_k][{name}_l]overlay=format=gbrp:eof_action=pass:repeatlast=0"
-    return f"split={copies}{names};{drawn};{matte};{layer};{over}"
+    layer = f"[{name}_timed][{name}_matte]alphamerge,{just_before_each_frame(on)}[{name}_layer]"
+    over = f"[{name}_keep][{name}_layer]overlay=format=gbrp:eof_action=pass:repeatlast=0"
+    return f"split={copies}{names};{timed};{matte};{layer};{over}"
+
+
+def _joined(on: Canvas, chain: str, mask: Mask | None, blend: Blend) -> str:
+    if (mask is None and blend == "normal") or not touches(on):
+        return chain
+    if mask is None:
+        return _blend_only(on, chain, blend)
+    return _masked(on, chain, mask, blend)
 
 
 def filters(use: Use, on: Canvas) -> str:

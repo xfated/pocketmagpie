@@ -113,5 +113,5 @@ def used_versions(clips: list[Clip]) -> dict[str, str]:
             continue
         found[f"transitions/{name}"] = str(transitions.find(name).version)
         if matte := clip.then.settings.get("matte"):
-            found[f"mattes/{matte['matte']}"] = str(mattes.find(matte["matte"]).version)
+            found |= mattes.used_versions([matte["matte"]])
     return found

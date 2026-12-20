@@ -3,7 +3,7 @@ import pytest
 from contracts import checks
 from contracts.checks import EDGE, run_effect
 
-from pocketmagpie import effects
+from pocketmagpie import effects, mattes
 
 HALF = EDGE // 2
 FLAT = {"colour": "white", "opacity": 1}
@@ -52,14 +52,6 @@ def test_an_inverted_mask_shows_the_effect_where_the_matte_is_black(canvas):
     assert shown[:, -HALF // 2 :].mean() > 0.9
 
 
-def test_the_picture_outside_the_effect_is_untouched_by_a_mask(canvas):
-    before = run_effect("null")
-    frames = drawn(canvas, mask={"matte": "shape", "settings": {"shape": "box"}})
-    covered = set(effects.covered_frames(canvas))
-    outside = [n for n in range(len(frames)) if n not in covered]
-    assert np.abs(frames[outside] - before[outside]).max() <= 3
-
-
 @pytest.mark.parametrize(
     ("blend", "colour", "expected"),
     [
@@ -77,9 +69,16 @@ def test_a_blend_joins_what_the_effect_draws_to_the_shot(
     assert np.abs(frames[middle] - expected(before[middle])).max() <= 4
 
 
-def test_a_blend_leaves_the_frames_outside_the_effect_alone(canvas):
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"mask": {"matte": "shape", "settings": {"shape": "box"}}},
+        {"colour": "#404040", "blend": "add"},
+    ],
+)
+def test_the_frames_outside_the_effect_are_untouched(canvas, settings):
     before = run_effect("null")
-    frames = drawn(canvas, colour="#404040", blend="add")
+    frames = drawn(canvas, **settings)
     covered = set(effects.covered_frames(canvas))
     outside = [n for n in range(len(frames)) if n not in covered]
     assert np.abs(frames[outside] - before[outside]).max() <= 3
@@ -107,3 +106,20 @@ def test_the_settings_that_are_left_out_are_not_saved():
 def test_a_mask_names_a_matte_that_exists():
     with pytest.raises(ValueError, match="no matte"):
         effects.check("flat", {"mask": {"matte": "nope"}})
+
+
+def test_a_masked_use_names_the_version_of_its_matte():
+    use = effects.Use(
+        effect="flat", **{"from": 0, "to": 1}, settings={"mask": {"matte": "wipe"}}
+    )
+    hashes = effects.used_hashes([use])
+    assert hashes["mattes/wipe"] == str(mattes.find("wipe").version)
+
+
+def test_a_one_frame_masked_effect_shows_on_its_frame(canvas):
+    one = canvas._replace(end=canvas.start + 1 / canvas.fps)
+    before = run_effect("null")
+    frames = drawn(one, mask={"matte": "wipe"})
+    (frame,) = effects.covered_frames(one)
+    assert (frames[frame] > 250).all()
+    assert np.abs(frames[frame + 1] - before[frame + 1]).max() <= 3
