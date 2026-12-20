@@ -3,9 +3,10 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import (
+    KEYED_COLOUR_HELP,
     Canvas,
-    Colour,
     Fraction,
+    KeyedColour,
     covered_frames,
     effect,
     enabled_on,
@@ -24,7 +25,7 @@ from pocketmagpie.keys import EASES_LISTED, Ease, Key
 def fade(
     on: Canvas,
     way: Annotated[Literal["in", "out"], Field(description="In or out.")],
-    colour: Annotated[Colour, Field(description="black, white or #rrggbb.")] = "black",
+    colour: Annotated[KeyedColour, Field(description=KEYED_COLOUR_HELP)] = "black",
     ease: Annotated[
         Ease,
         Field(description=f"How the fade moves over its time: {EASES_LISTED}"),
@@ -39,7 +40,7 @@ def fade(
     colour_only_on_last_frame = frame if way == "out" else 0
     length = max(on.end - on.start - colour_only_on_last_frame, frame)
     left_as_it_was = ease == "linear" and amount == 1
-    if left_as_it_was:
+    if left_as_it_was and isinstance(colour, str):
         return (
             f"fade=t={way}:st={on.start:.6f}:d={length:.6f}"
             f":color={colour.replace('#', '0x')}"

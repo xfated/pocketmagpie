@@ -220,3 +220,32 @@ def test_sendcmd_and_expression_give_the_same_value_for_every_ease():
         for frame in range(31):
             held = sent_values.get(frame, held)
             assert abs(held - drawn[frame] / 255) < 0.005
+
+
+HOLD_RED = [{"at": 0, "value": "white"}, {"at": 1, "value": "#ff0000", "ease": "hold"}]
+
+
+@pytest.mark.parametrize(
+    ("colour", "message"),
+    [
+        ([], "keys must not be empty"),
+        (
+            [{"at": 2, "value": "white"}, {"at": 1, "value": "black"}],
+            "key 2 (at 1): out of order",
+        ),
+        (
+            [{"at": 1, "value": "white"}, {"at": 1, "value": "black"}],
+            "key 2 (at 1): at the same time as key 1",
+        ),
+    ],
+)
+def test_wrong_colour_keys_are_refused_with_the_key_named(library, colour, message):
+    with pytest.raises((ValidationError, ValueError)) as caught:
+        effects.check("flat", {"colour": colour})
+    assert message in str(caught.value)
+
+
+def test_colour_keys_outside_the_effects_time_are_refused(library):
+    with pytest.raises(ValueError, match=r"colour: key 2 \(at 1\) is outside"):
+        effects.check("flat", {"colour": HOLD_RED}, within=(0, 0.5, FPS))
+    assert effects.check("flat", {"colour": HOLD_RED}, within=(0, 1, FPS))
