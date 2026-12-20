@@ -105,7 +105,7 @@ from pocketmagpie.state import (
 from pocketmagpie.state import active_folder as chosen_folder
 from pocketmagpie.taste import KINDS, add_taste, remove_tastes, taste_rows
 from pocketmagpie.toolkit import Registry
-from pocketmagpie.tools import open_in_chrome
+from pocketmagpie.tools import open_page
 
 ROOT = Path(__file__).parents[1]
 REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
@@ -1496,7 +1496,15 @@ def chat_(
     updated = chat.install_kit(dry_run=dry_run)
     kit = tilde(chat.installed_kit())
     if as_json:
-        _print_json({"kit": kit, "updated": updated, "command": chat.COMMAND})
+        running = chat.running_chat()
+        _print_json(
+            {
+                "kit": kit,
+                "updated": updated,
+                "command": chat.COMMAND,
+                "running": running and {"pid": running.pid, "pane": running.pane},
+            }
+        )
         return
     say(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
 
@@ -1536,10 +1544,18 @@ def app_(
 
     listener = server.listen(port)
     url = f"http://{server.address(listener)}"
-    say(json.dumps({"url": url}) if as_json else f"PocketMagpie is at {url}")
-    # Not printed: only the page that opens now may change anything.
+    if not as_json:
+        say(f"PocketMagpie is at {url}")
+    # Never printed: only the page that opens now may change anything.
     key = secrets.token_urlsafe(16)
-    open_in_chrome(f"{url}/#key={key}")
+    opened = open_page(f"{url}/#key={key}")
+    if as_json:
+        say(json.dumps({"url": url, "opened": opened}))
+    elif not opened:
+        say(
+            f"Couldn't open a browser. Open {url} yourself to watch. "
+            "To comment or approve, start the app again once Chrome can open."
+        )
     server.create(listener, key).run(sockets=[listener])
 
 

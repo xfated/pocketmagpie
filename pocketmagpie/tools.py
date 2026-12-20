@@ -214,8 +214,16 @@ def show_in_finder(path: Path) -> None:
     _run("open", ["open", "-R", path], timeout=30)
 
 
-def open_in_chrome(url: str) -> None:
-    _run("open", ["open", "-a", "Google Chrome", url], timeout=30)
+def open_page(url: str) -> bool:
+    chrome: list[str | Path] = ["open", "-a", "Google Chrome", url]
+    default: list[str | Path] = ["open", url]
+    for command in (chrome, default):
+        try:
+            _run("open", command, timeout=30)
+        except (ToolError, OSError):
+            continue
+        return True
+    return False
 
 
 class Detached:
