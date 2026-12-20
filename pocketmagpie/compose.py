@@ -21,14 +21,12 @@ OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
 RGB = "zscale=min=gbr:m=gbr:rin=full:r=full:d=none,format=gbrp"
 # In RGB, so the middle is rounded down to even, as in the chroma of `yuv420p`.
 EVEN_MIDDLE = "'trunc((ow-iw)/4)*2':'trunc((oh-ih)/4)*2'"
-# A clip can end a frame early, and then its last frame stays.
 EVEN_MIDDLE_OVER = "'trunc((W-w)/4)*2':'trunc((H-h)/4)*2'"
+# A clip can end a frame early, and then its last frame stays.
 HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
 # `reverse` holds every frame it is given in memory, so a reversed shot is given in
 # pieces of a few frames.
 BACKWARDS = "reverse,setpts=PTS-STARTPTS"
-
-
 BLUR_REDUCTION = 4
 
 
@@ -126,40 +124,67 @@ def stabilised(stabilising: Stabilising, offset: int, before: str) -> str:
     )
 
 
-def behind_for(crop: Crop | None, mode: Mode, framing: Framing) -> Framing:
+def behind_for(crop: Crop | None, mode: Mode, framing: Framing) -> str:
     if not fits_whole(crop, mode):
-        return Framing()
-    if crop and crop.behind:
-        return framing.model_copy(update={"behind": crop.behind})
-    return framing
+        return "black"
+    return (crop and crop.behind) or framing.behind
 
 
-# Before the colours are changed to 8-bit RGB, pictures are 32-bit float RGB, which
-# overlay can't take: it would change them to YUV behind the back of the colour work.
-def _blurred(size: tuple[int, int], blur: float, label: str) -> str:
+def _blurred_copy(size: tuple[int, int], blur: float) -> str:
     width, height = size
     small = [max(2, edge // (BLUR_REDUCTION * 2) * 2) for edge in size]
     sigma = max(0.1, blur * min(size) * small[0] / width)
     return (
-        f"format=gbrp,split[{label}fg][{label}bg];[{label}bg]"
         f"scale={small[0]}:{small[1]}:force_original_aspect_ratio=increase,"
-        f"crop={small[0]}:{small[1]},gblur=sigma={sigma:.3f},"
-        f"scale={width}:{height}[{label}bb];"
-        f"[{label}bb][{label}fg]overlay={EVEN_MIDDLE_OVER}:format=auto"
+        f"crop={small[0]}:{small[1]},gblur=sigma={sigma:.3f},scale={width}:{height}"
     )
 
 
+def _over(picture: str, backdrop: str, label: str, overlay_format: str) -> str:
+    return (
+        f"split[{label}fg][{label}bg];[{label}fg]{picture}[{label}picture];"
+        f"[{label}bg]{backdrop}[{label}bb];"
+        f"[{label}bb][{label}picture]overlay={EVEN_MIDDLE_OVER}:format={overlay_format}"
+    )
+
+
+def _pad(size: tuple[int, int], behind: str, at: str) -> str:
+    padded = f"pad={size[0]}:{size[1]}:{at}"
+    return padded if behind == "black" else f"{padded}:color=0x{behind[1:]}"
+
+
+# Before the colours are changed to 8-bit RGB, pictures are 32-bit float RGB, which
+# overlay can't take.
 def fitted(
-    size: tuple[int, int], behind: Framing, at: str = EVEN_MIDDLE, label: str = ""
+    size: tuple[int, int],
+    behind: str,
+    blur: float,
+    at: str = EVEN_MIDDLE,
+    label: str = "",
 ) -> str:
-    width, height = size
-    if behind.behind == "blur":
-        around = _blurred(size, behind.behind_blur, label)
+    if behind == "blur":
+        backdrop = _blurred_copy(size, blur)
+        around = f"{RGB},{_over('null', backdrop, label, 'gbrp')}"
     else:
-        around = f"pad={width}:{height}:{at}"
-        if behind.behind != "black":
-            around += f":color=0x{behind.behind[1:]}"
+        around = _pad(size, behind, at)
     return f"{around},{HOLD_LAST}"
+
+
+# The picture goes through `OUT` as it does with black behind, and only the backdrop
+# is made on the side, so that the picture is the same whatever is behind it.
+def converted_and_fitted(size: tuple[int, int], behind: str, blur: float) -> str:
+    width, height = size
+    if behind == "black":
+        return f"{OUT},pad={width}:{height}:-1:-1,{HOLD_LAST}"
+    if behind == "blur":
+        backdrop = f"{RGB},{_blurred_copy(size, blur)},{OUT}"
+    else:
+        red, green, blue = (int(behind[at : at + 2], 16) for at in (1, 3, 5))
+        backdrop = (
+            f"scale={width}:{height},format=gbrp,"
+            f"lutrgb=r={red}:g={green}:b={blue},{RGB},{OUT}"
+        )
+    return f"{_over(OUT, backdrop, '', 'yuv420')},{HOLD_LAST}"
 
 
 def pixels(file: File, part: Box) -> tuple[float, float]:
@@ -291,8 +316,11 @@ class Through(NamedTuple):
     at: str
     blank: bool
     cut: Cut | None = None
-    behind: Framing = Framing()
-    framed_behind: str = ""
+    behind: str = "black"
+
+    @property
+    def behind_the_whole_frame(self) -> bool:
+        return self.cut is not None and self.behind != "black"
 
     def cut_filter(self) -> str:
         if self.cut is None:
@@ -330,19 +358,14 @@ def _box_spans(inset: Inset, frame: tuple[int, int]) -> tuple[Span, Span]:
 
 
 def _framing(
-    inset: Inset,
-    file: File,
-    scene: Scene,
-    crop: Crop | None,
-    size: tuple[int, int],
-    label: str,
+    inset: Inset, file: File, scene: Scene, crop: Crop | None, size: tuple[int, int]
 ) -> Through:
     assert file.video
     if not inset.window:
         shown = view(file.video, size[0] / size[1], inset.subject, crop, "fill")
         behind = behind_for(crop, "fill", scene.framing)
         return Through(shown, size, EVEN_MIDDLE, False, behind=behind)
-    return _through_box(inset, file, scene, crop, label)
+    return _through_box(inset, file, scene, crop)
 
 
 def _visible_in_box(box: Span, shot: Span) -> Span:
@@ -351,18 +374,15 @@ def _visible_in_box(box: Span, shot: Span) -> Span:
     return Span(start + start % 2, stop - stop % 2)
 
 
-def _through_box(
-    inset: Inset, file: File, scene: Scene, crop: Crop | None, label: str
-) -> Through:
+def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> Through:
     assert file.video
     width, height = scene.frame
     shot = view(file.video, width / height, inset.subject, crop, scene.mode)
     behind = behind_for(crop, scene.mode, scene.framing)
-    behind_whole_frame = behind.behind != "black"
     shot_x, shot_y = (
-        (Span(0, width), Span(0, height))
-        if behind_whole_frame
-        else _shot_spans(file, shot, scene.frame)
+        _shot_spans(file, shot, scene.frame)
+        if behind == "black"
+        else (Span(0, width), Span(0, height))
     )
     box_x, box_y = _box_spans(inset, scene.frame)
     seen_x, seen_y = _visible_in_box(box_x, shot_x), _visible_in_box(box_y, shot_y)
@@ -374,13 +394,7 @@ def _through_box(
         box_y.start + seen_y.start - shot_y.start,
     )
     at = f"{seen_x.start}:{seen_y.start}"
-    cut = Cut(size, corner)
-    if behind_whole_frame:
-        around = fitted(scene.frame, behind, label=label)
-        return Through(
-            shot, scene.frame, at, False, cut, framed_behind=f"{around},{RGB},"
-        )
-    return Through(shot, scene.frame, at, False, cut)
+    return Through(shot, scene.frame, at, False, Cut(size, corner), behind)
 
 
 def _matted(on: Placed, scene: Scene, size: tuple[int, int]) -> str:
@@ -410,8 +424,7 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     frames, skipped = on.stop - on.first, on.first - layer.first
     size = box_pixels(inset, scene.frame, inset.box.largest_scale())
     crop = inset.crops.get(scene.format)
-    label = f"inset{number}_"
-    framing = _framing(inset, file, scene, crop, size, label)
+    framing = _framing(inset, file, scene, crop, size)
     head, _ = prepare(
         scene.folder,
         file,
@@ -428,9 +441,15 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
         stabilising=layer.stabilising,
     )
     offset = on.first / scene.fps
-    placing = fitted(size, framing.behind, framing.at, label)
+    blur = scene.framing.behind_blur
+    label = f"inset{number}_"
+    if framing.behind_the_whole_frame:
+        head += f"{fitted(scene.frame, framing.behind, blur, label=label)},{RGB},"
+        placing = fitted(size, "black", blur, framing.at)
+    else:
+        placing = fitted(size, framing.behind, blur, framing.at, label)
     blanked = "colorchannelmixer=rr=0:gg=0:bb=0," if framing.blank else ""
-    picture = f"[{number}:V:0]{head}{framing.framed_behind}{framing.cut_filter()}{blanked}{placing},{RGB}"
+    picture = f"[{number}:V:0]{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
     if inset.matte:
         picture += (
             f"[inset{number}_picture];{_matted(on, scene, size)}"

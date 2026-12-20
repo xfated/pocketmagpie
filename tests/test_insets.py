@@ -613,7 +613,7 @@ def through_box_of(file_size, frame, box_edges, mode="fit"):
         video=SimpleNamespace(width=file_size[0], height=file_size[1])
     )
     scene = SimpleNamespace(frame=frame, mode=mode, framing=Framing())
-    through = compose._through_box(inset, file, scene, None, "")
+    through = compose._through_box(inset, file, scene, None)
     return through, compose.box_pixels(inset, frame, 1)
 
 
