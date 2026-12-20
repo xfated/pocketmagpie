@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie.assemble import Clip, Head, Revision
 from pocketmagpie.cli import app
+from pocketmagpie.looks import Look, record_looks
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.scan import File, Video, library, scan
 from pocketmagpie.state import Folder
@@ -43,6 +44,17 @@ def make_trip(made, edge):
     folder = Folder(made)
     scan(folder)
     return made
+
+
+def look_at_every_clip(folder, spacing=0.1):
+    record_looks(
+        folder,
+        [
+            Look(file=file.id, first=0, last=file.video.duration, spacing=spacing)
+            for file in library(folder).files
+            if file.video
+        ],
+    )
 
 
 def a_video_file(

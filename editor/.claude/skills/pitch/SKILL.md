@@ -80,6 +80,9 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 | -- | -- | -- | -- | -- |
 | 1 | c012 3.0–5.5 s | Sam's face as the lights go down | The hook: someone waiting | fade |
 
+- Every shot must be checked on close stills. `pmag pitch add` refuses a shot whose span
+  isn't, and gives the `pmag frames` command that checks it. Check first with
+  `pmag moments check <ids>`; `pmag moments list` marks the unchecked ones.
 - Shortlist with `pmag moments list --tag <tag> --json` (and `--person`). Name the moment id
   in the storyboard's Clip column, such as `m7 c021 96–100 s`.
 - Leave out clips that don't serve the idea. One clip may give several shots, anywhere.

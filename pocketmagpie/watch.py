@@ -1,5 +1,6 @@
 import json
 import math
+import os
 import re
 import sys
 import tempfile
@@ -37,12 +38,13 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import run_tool
 
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3
 MAX_PARTS = 100
 MAX_AWKWARD = 5
+MAX_EVENTS = 8
 MAX_TEXT_CHARACTERS = 600
 SUMMARY_CHARACTERS = 240
-CLIP_MAX_TOKENS = 600
+CLIP_MAX_TOKENS = 900
 COPY_BITRATE_MBPS = 1
 COPY_TIMEOUT_BASE_SECONDS = 60
 COPY_TIMEOUT_SECONDS_PER_SECOND = 2
@@ -79,13 +81,17 @@ CLIP_PROMPT = (
 "action_arc": one or two sentences on what happens from the start to the end,
 "camera": how the camera moves (such as static, pan left, push in, handheld),
 "mood": two or three words,
-"reveal_at": the second where the main thing is revealed, or null if there is none,
-"best_in": the second where the best part starts,
-"best_out": the second where the best part ends,
-"awkward": a list of at most 5 objects {{"at": second, "why": short reason}} for moments that would be awkward to cut on or show, such as a jolt, a blur or a person walking out.
-All times are in seconds from the start of this video, between 0 and {length:.1f}. """
+"events": a list in time order of at most {max_events} objects {{"start": second, "end": second, "what": text, "sure": true or false}}, one for each thing that happens. Say in plain words who does what to whom or to what. Name only what can be seen. If you cannot see clearly what an object is or what a hand does, write "something" and set "sure" to false rather than guess,
+"awkward": a list of at most {max_awkward} objects {{"at": second, "why": short reason}} for moments that would be awkward to cut on or show, such as a jolt, a blur or a person walking out.
+All times are the seconds shown in the video, between 0 and {length:.1f}. """
     + NEVER_PLACES
 )
+
+
+def clip_prompt(length: Seconds) -> str:
+    return CLIP_PROMPT.format(
+        length=length, max_events=MAX_EVENTS, max_awkward=MAX_AWKWARD
+    )
 
 
 class Reading(State):
@@ -97,13 +103,18 @@ class Awkward(Reading):
     why: str
 
 
+class Event(Reading):
+    start: Seconds | None = None
+    end: Seconds | None = None
+    what: str | None = None
+    sure: bool = False
+
+
 class ClipNotes(Reading):
     action_arc: str
     camera: str
     mood: str
-    reveal_at: Seconds | None = None
-    best_in: Seconds | None
-    best_out: Seconds | None
+    events: list[Event] = Field(default_factory=list)
     awkward: list[Awkward] = Field(default_factory=list)
 
 
@@ -281,6 +292,7 @@ def _source(watcher: Watcher, settings: WatchSettings) -> str:
             eyes.model_fingerprint(),
             settings.fps,
             settings.long_edge,
+            settings.max_seconds,
             PROMPT_VERSION,
         ]
     )
@@ -337,9 +349,12 @@ def _inside(time: Seconds | None, part: Part) -> Seconds | None:
 
 
 def _clean_notes(notes: ClipNotes, part: Part, cleaner: Cleaner) -> ClipNotes:
-    best_in, best_out = _inside(notes.best_in, part), _inside(notes.best_out, part)
-    if best_in is None or best_out is None or best_in >= best_out:
-        best_in = best_out = None
+    events = []
+    for event in notes.events:
+        start, end = _inside(event.start, part), _inside(event.end, part)
+        what = cleaner.text(event.what) if event.what else None
+        if start is not None and end is not None and start < end and what:
+            events.append(Event(start=start, end=end, what=what, sure=event.sure))
     awkward = []
     for each in notes.awkward:
         at = _inside(each.at, part)
@@ -350,9 +365,7 @@ def _clean_notes(notes: ClipNotes, part: Part, cleaner: Cleaner) -> ClipNotes:
         action_arc=cleaner.text(notes.action_arc),
         camera=cleaner.text(notes.camera),
         mood=cleaner.text(notes.mood),
-        reveal_at=_inside(notes.reveal_at, part),
-        best_in=best_in,
-        best_out=best_out,
+        events=events[:MAX_EVENTS],
         awkward=awkward[:MAX_AWKWARD],
     )
 
@@ -415,7 +428,7 @@ def _watch_new(
             path: Job(
                 _small_copy(folder, part, settings, scratch, number),
                 settings.fps,
-                CLIP_PROMPT.format(length=part.length),
+                clip_prompt(part.length),
                 CLIP_MAX_TOKENS,
             )
             for number, (path, part) in enumerate(todo.items())
@@ -436,7 +449,12 @@ def _watch_new(
     }
 
 
+def _mark_used(path: Path) -> None:
+    os.utime(path)
+
+
 def _kept(part: Part, path: Path) -> ClipResult:
+    _mark_used(path)
     return ClipResult.load(path).model_copy(
         update={"clip": part.clip, "watched": False}
     )
@@ -468,10 +486,8 @@ def summary(result: ClipResult) -> str:
         return line + f"failed: {result.failed}"
     if result.notes:
         notes = result.notes
-        best = "no best part"
-        if notes.best_in is not None and notes.best_out is not None:
-            best = f"best {notes.best_in:.2f}-{notes.best_out:.2f} s"
-        line += f"{best}, {len(notes.awkward)} awkward: {notes.action_arc}"
+        line += f"{len(notes.events)} events, {len(notes.awkward)} awkward: "
+        line += notes.action_arc
     if result.dropped:
         line += f" ({result.dropped} texts dropped)"
     return line[:SUMMARY_CHARACTERS]

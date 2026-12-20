@@ -981,14 +981,25 @@ class WatchSettings(State):
     margin: Seconds = Field(
         default=1, ge=0, description="Added on each side of a window."
     )
+    # The only parts measured were 4.7 to 6 s (spec 8.13).
     max_seconds: Seconds = Field(
-        default=20, ge=1, description="The longest part watched at once."
+        default=6, ge=1, description="The longest part watched at once."
     )
     long_edge: int = Field(
         default=480, ge=16, le=1920, description="The long side of the small copy."
     )
     fps: float = Field(
         default=2, gt=0, le=30, description="Frames a second of the small copy."
+    )
+
+
+class CheckSettings(State):
+    # Actions in c015 of the first user report lasted 1 to 3 s.
+    gap: Seconds = Field(
+        default=0.5,
+        gt=0,
+        description="The most time between stills for a part of a clip to count as "
+        "checked.",
     )
 
 
@@ -1099,6 +1110,7 @@ class FolderSettings(State):
     fits: FitsSettings = FitsSettings()
     hits: HitsSettings = HitsSettings()
     watch: WatchSettings = WatchSettings()
+    checks: CheckSettings = CheckSettings()
     health: HealthSettings = HealthSettings()
     reference: ReferenceSettings = ReferenceSettings()
 

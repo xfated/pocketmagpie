@@ -763,7 +763,7 @@ def _song_facts(folder: Folder) -> dict[str, Any] | None:
     return facts
 
 
-WATCHED = re.compile(r"(.+?)-(\d+[.]\d{3})-(\d+[.]\d{3})-.+[.]json")
+WATCHED = re.compile(r"(.+?)-(\d+[.]\d{3})-(\d+[.]\d{3})-(.+)[.]json")
 
 
 def _modified(path: Path) -> float | None:
@@ -780,12 +780,16 @@ def _oldest_first(paths: Iterable[Path]) -> list[Path]:
 
 def _watched(folder: Folder) -> dict[str, list[dict[str, Any]]]:
     newest: dict[tuple[str, ...], Path] = {}
+    latest: dict[str, str] = {}
     place = folder.state / "cache/watch"
     for path in _oldest_first(place.glob("*.json")):
         if found := WATCHED.fullmatch(path.name):
             newest[found.groups()] = path
+            latest[found[1]] = found[4]
     results: dict[str, list[dict[str, Any]]] = {}
-    for (file, _, _), path in newest.items():
+    for (file, _, _, fingerprint), path in newest.items():
+        if fingerprint != latest[file]:
+            continue
         try:
             read = ClipResult.load(path)
         except (UserError, OSError, ValidationError):

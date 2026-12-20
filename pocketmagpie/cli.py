@@ -99,9 +99,11 @@ from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.scan import scanned_videos
 from pocketmagpie.sheets import (
     MAX_STILLS,
+    check_sheet,
     comment_view,
     draft_sheet,
     frame_sheet,
+    moments_to_check,
     scene_sheet,
 )
 from pocketmagpie.sheets import contact_sheet as make_sheet
@@ -3393,6 +3395,7 @@ def list_moments(
         tags = ", ".join(row["tags"])
         people = f"  ({', '.join(row['people'])})" if row["people"] else ""
         span = f"{row['start']:g}-{row['end']:g} s"
+        span += "" if row["checked"] else " (not checked)"
         say(f"{row['id']}  {row['clip']}  {span}  [{tags}]{people}  {row['text']}")
     if rows:
         return
@@ -3424,6 +3427,46 @@ def add_clip_moment(
         _print_json({"id": made.id, "clip": clip, "start": made.start, "end": made.end})
     else:
         say(f"Saved {made.id} ({clip}, {made.start:g}-{made.end:g} s).")
+
+
+@moments.command("check")
+def check_clip_moments(
+    ids: Annotated[
+        list[str] | None,
+        typer.Argument(help="Such as m7. Left out: every moment not checked yet."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Make one picture of close stills of moments, to check what happens when.
+
+    The stills are `checks.gap` seconds apart over each moment, captioned with the
+    moment's id and time. A moment counts as checked once its stills are made, here or
+    with pmag frames. A pitch can only use checked moments. Moments that do not fit on
+    one picture are left for the next call. A moment that needs more than one picture
+    gets the `pmag frames` commands that check it in pieces.
+    """
+    folder = announced_folder()
+    spans = moments_to_check(folder, ids or [])
+    made = check_sheet(folder, spans)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    if not spans:
+        say("Every moment is checked.")
+        return
+    if made.file:
+        say(made.file)
+    for each in made.moments:
+        times = ", ".join(f"{time:g}" for time in each.times)
+        say(f"{each.id}  {each.clip}  {each.start:g}-{each.end:g} s  stills at {times}")
+    if made.left:
+        say(f"Left for the next call: {', '.join(made.left)}")
+    for id, fix in made.too_long.items():
+        say(f"{id} is too long for one picture. Fix: {fix}")
+    if made.past_end:
+        say(f"No stills, the clip ends before them: {', '.join(made.past_end)}")
+    if not made.moments and made.too_long:
+        raise UserError("Nothing could be shown. Fix: run the commands above.")
 
 
 @moments.command("remove")

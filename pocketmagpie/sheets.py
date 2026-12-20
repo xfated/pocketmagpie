@@ -7,6 +7,7 @@ from typing import Any, NamedTuple
 import cv2
 import numpy as np
 from numpy.typing import NDArray
+from pydantic import Field
 
 from pocketmagpie import effects
 from pocketmagpie.analyse import clip_features, load_shots
@@ -17,6 +18,8 @@ from pocketmagpie.comments import Comment, comments, describe
 from pocketmagpie.edit import show
 from pocketmagpie.effects import Use
 from pocketmagpie.insets import Inset
+from pocketmagpie.looks import Look, look_at, record_looks
+from pocketmagpie.moments import moment_rows, require_moments
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
@@ -37,6 +40,7 @@ from pocketmagpie.state import (
     State,
     UserError,
     clip_fix,
+    folder_settings,
     replace_file,
 )
 from pocketmagpie.tools import ToolError, run_tool
@@ -47,6 +51,7 @@ CAPTION_PIXELS = 20
 GAP_PIXELS = 4
 MAX_STILLS = 48
 GRADE_COLUMNS = 6
+STILL_COUNT_ROUNDING = 1e-6
 
 Picture = NDArray[np.uint8]
 
@@ -56,6 +61,57 @@ class FrameSheet(State):
     length: float
     times: list[float]
     seconds: list[dict[str, float]]
+
+
+def stills_needed(start: Seconds, end: Seconds, gap: Seconds) -> int:
+    return math.ceil((end - start) / gap - STILL_COUNT_ROUNDING) + 1
+
+
+def check_command(clip: str, start: Seconds, end: Seconds, gap: Seconds) -> str:
+    pieces = 1
+    while True:
+        edges = [
+            round(start + (end - start) * n / pieces, 3) for n in range(pieces + 1)
+        ]
+        counts = [stills_needed(first, last, gap) for first, last in pairwise(edges)]
+        if max(counts) <= MAX_STILLS:
+            break
+        pieces += 1
+    return " and ".join(
+        f"pmag frames {clip} --start {first:g} --end {last:g} --count {count}"
+        for (first, last), count in zip(pairwise(edges), counts, strict=True)
+    )
+
+
+class Stills(NamedTuple):
+    frames: list[float]
+    times: list[Seconds]
+    reaches_end: bool
+
+
+def _stills(
+    clip: str,
+    fps: float,
+    length: Seconds,
+    start: float,
+    end: float | None,
+    count: int,
+) -> Stills:
+    end = length if end is None else min(end, length)
+    first = math.floor(start * fps + 1e-3)
+    frame_count = math.ceil(length * fps - 1e-3)
+    if start > end or first >= frame_count:
+        raise UserError(
+            f"There is no picture from {start:g} to {end:g} s. {clip} is {length:.2f} s "
+            "long. Fix: change --start or --end."
+        )
+    last = max(first, math.ceil(end * fps - 1e-3) - 1)
+    frames = np.linspace(first, last, min(count, last - first + 1)).round()
+    return Stills(
+        [float(frame) for frame in frames],
+        [round(float(frame) / fps, 3) for frame in frames],
+        frames[-1] == frame_count - 1,
+    )
 
 
 def frame_sheet(
@@ -72,16 +128,7 @@ def frame_sheet(
     features = clip_features(folder, file)
     fps = proxy_fps(folder, file)
     length = min(file.video.duration, features.length)
-    end = length if end is None else min(end, length)
-    first = math.floor(start * fps + 1e-3)
-    if start > end or first >= math.ceil(length * fps - 1e-3):
-        raise UserError(
-            f"There is no picture from {start:g} to {end:g} s. {clip} is {length:.2f} s "
-            "long. Fix: change --start or --end."
-        )
-    last = max(first, math.ceil(end * fps - 1e-3) - 1)
-    frames = np.linspace(first, last, min(count, last - first + 1)).round()
-    times = [round(float(frame) / fps, 3) for frame in frames]
+    frames, times, reaches_end = _stills(clip, fps, length, start, end, count)
     columns, box = _grid(len(times), file.video.width, file.video.height)
     moments = [
         (proxy, _moment(frame, fps), f"{time:.2f}s")
@@ -93,16 +140,111 @@ def frame_sheet(
         / f"{clip}-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}.jpg"
     )
     replace_file(path, _jpg(_sheet(moments, columns, box)))
+    record_looks(folder, [look_at(file.id, times, 1 / fps, reaches_end)])
     seconds = [
         {"second": n}
         | features.seconds[n].model_dump()
         | features.tones[n].model_dump(exclude_none=True)
-        for n in range(int(first / fps), int(last / fps) + 1)
+        for n in range(int(frames[0] / fps), int(frames[-1] / fps) + 1)
         if n < len(features.seconds) and n < len(features.tones)
     ]
     return FrameSheet(
         file=str(share_sheet(folder, path)), length=length, times=times, seconds=seconds
     )
+
+
+class CheckSpan(State):
+    id: str
+    clip: str
+    start: Seconds
+    end: Seconds
+
+
+class CheckedMoment(CheckSpan):
+    times: list[Seconds]
+
+
+def moments_to_check(folder: Folder, ids: list[str]) -> list[CheckSpan]:
+    require_moments(folder, ids)
+    rows = moment_rows(folder, [], [], [])
+    gone = [id for id in ids if id not in {row["id"] for row in rows}]
+    if gone:
+        raise UserError(
+            f"The clip of {', '.join(gone)} is gone. Fix: pmag moments remove {gone[0]}"
+        )
+    return [
+        CheckSpan(id=row["id"], clip=row["clip"], start=row["start"], end=row["end"])
+        for row in rows
+        if (row["id"] in ids if ids else not row["checked"])
+    ]
+
+
+class CheckSheet(State):
+    file: str | None = None
+    moments: list[CheckedMoment] = Field(default_factory=list)
+    left: list[str] = Field(default_factory=list)
+    too_long: dict[str, str] = Field(default_factory=dict)
+    past_end: list[str] = Field(default_factory=list)
+
+
+def _fitting(
+    spans: list[CheckSpan], gap: Seconds
+) -> tuple[list[CheckSpan], list[str], dict[str, str]]:
+    shown: list[CheckSpan] = []
+    too_long: dict[str, str] = {}
+    left: list[str] = []
+    room = MAX_STILLS
+    for span in spans:
+        needed = stills_needed(span.start, span.end, gap)
+        if needed > MAX_STILLS:
+            too_long[span.id] = check_command(span.clip, span.start, span.end, gap)
+        elif needed <= room:
+            shown.append(span)
+            room -= needed
+        else:
+            left.append(span.id)
+    return shown, left, too_long
+
+
+def check_sheet(folder: Folder, spans: list[CheckSpan]) -> CheckSheet:
+    gap = folder_settings(folder).checks.gap
+    shown, left, too_long = _fitting(spans, gap)
+    result = CheckSheet(left=left, too_long=too_long)
+    cells: list[tuple[Path, float, str]] = []
+    looks: list[Look] = []
+    for span in shown:
+        file = _clip_file(folder, span.clip)
+        assert file.video
+        proxy = ready_proxy(folder, file)
+        fps = proxy_fps(folder, file)
+        length = min(file.video.duration, clip_features(folder, file).length)
+        count = stills_needed(span.start, span.end, gap)
+        try:
+            frames, times, reaches_end = _stills(
+                span.clip, fps, length, span.start, span.end, count
+            )
+        except UserError:
+            result.past_end.append(span.id)
+            continue
+        cells += [
+            (proxy, _moment(frame, fps), f"{span.id} {time:.2f}s")
+            for frame, time in zip(frames, times, strict=True)
+        ]
+        looks.append(look_at(file.id, times, 1 / fps, reaches_end))
+        result.moments.append(CheckedMoment(**span.model_dump(), times=times))
+    if not cells:
+        return result
+    columns = max(3, math.ceil(math.sqrt(len(cells))))
+    side = SHEET_PIXELS // columns - CAPTION_PIXELS
+    path = (
+        project_folder(folder)
+        / "sheets"
+        / f"check-{result.moments[0].id}-{result.moments[-1].id}-{len(cells)}.jpg"
+    )
+    replace_file(path, _jpg(_sheet(cells, columns, (side, side))))
+    record_looks(folder, looks)
+    result.file = str(share_sheet(folder, path))
+    return result
 
 
 class NumberedScene(Scene):
