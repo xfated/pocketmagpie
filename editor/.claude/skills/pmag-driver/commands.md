@@ -21,6 +21,12 @@ Show the state of each step, and the next command to run.
 
 - `--json` (bool): Print a short JSON result.
 
+### pmag health
+
+Show how much memory and swap this Mac has free, and the heaviest programs it runs. Read it before starting anything heavy. pressure is normal, warn, critical or unknown. At warn start nothing heavy; heavy steps wait while the pressure is at health.wait_at or swap is over health.swap_limit_gb, and give up after health.give_up_seconds (pmag set-folder). Those settings are placeholders and are not measured yet. Never shows file names or arguments.
+
+- `--json` (bool): Print a short JSON result.
+
 ### pmag why
 
 Explain the status of a step: what changed, when and by whom.

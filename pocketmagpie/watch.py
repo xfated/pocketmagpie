@@ -5,6 +5,7 @@ import sys
 import tempfile
 from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from time import monotonic, sleep
@@ -635,6 +636,18 @@ def _watch_when_there_is_room(
         return watch_clip()
 
 
+def _watch_clip(
+    folder: Folder,
+    file: File,
+    shots: list[Shot],
+    settings: WatchSettings,
+    watcher: Watcher,
+) -> list[ClipResult]:
+    own = [shot for shot in shots if shot.file == file.id]
+    parts = _clip_all_parts(folder, file, own, settings, ready_proxy)
+    return watch_parts(folder, parts, watcher)
+
+
 def _watch_each(
     folder: Folder, watcher: Watcher, queue: Queue, files: list[File]
 ) -> list[ClipResult]:
@@ -650,17 +663,7 @@ def _watch_each(
                 folder,
                 queue,
                 file.clip,
-                lambda file=file: watch_parts(
-                    folder,
-                    _clip_all_parts(
-                        folder,
-                        file,
-                        [shot for shot in shots if shot.file == file.id],
-                        settings,
-                        ready_proxy,
-                    ),
-                    watcher,
-                ),
+                partial(_watch_clip, folder, file, shots, settings, watcher),
             )
         except health.ShortOfMemory:
             queue.waiting = file.clip

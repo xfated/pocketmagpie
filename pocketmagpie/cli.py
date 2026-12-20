@@ -694,9 +694,13 @@ def _print_steps(steps: dict[str, StepStatus], indent: str) -> None:
 
 @app.command("health")
 def health_(as_json: Json = False) -> None:
-    """Show how much memory and swap this Mac has free, and the heaviest pmag work.
+    """Show how much memory and swap this Mac has free, and the heaviest programs it runs.
 
-    Read it before starting anything heavy. Never shows file names or arguments.
+    Read it before starting anything heavy. pressure is normal, warn, critical or
+    unknown. At warn start nothing heavy; heavy steps wait while the pressure is at
+    health.wait_at or swap is over health.swap_limit_gb, and give up after
+    health.give_up_seconds (pmag set-folder). Those settings are placeholders and are
+    not measured yet. Never shows file names or arguments.
     """
     found = health.read()
     if as_json:
@@ -3697,7 +3701,8 @@ def _show_progress(folder: Folder, wait: float, as_json: bool) -> None:
     found = watching.progress(folder, wait)
     if as_json:
         fix = {"fix": watching.START_COMMAND} if found.stopped else {}
-        _print_json(found.model_dump(mode="json") | fix)
+        memory = health.line(health.looked(folder_settings(folder).health))
+        _print_json(found.model_dump(mode="json") | fix | {"health": memory})
     else:
         say(watching.progress_line(found))
 

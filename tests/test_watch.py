@@ -17,7 +17,7 @@ from typer.testing import CliRunner
 from pocketmagpie import eyes, state, watch
 from pocketmagpie.analyse import Scores, Shot, Shots
 from pocketmagpie.cli import app
-from pocketmagpie.health import SHORT_OF_MEMORY, ShortOfMemory
+from pocketmagpie.health import SHORT_OF_MEMORY, Health, ShortOfMemory
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, make_proxies, proxy_path, ready_proxy
 from pocketmagpie.scan import library
@@ -1069,6 +1069,16 @@ def test_a_recently_opened_folder_is_not_the_queue_folder(folder, tmp_path):
     Config(active_folder=folder.root, recent_folders=[elsewhere]).save(config_path())
     refused = CliRunner().invoke(app, ["watch", "--all", "--folder", str(elsewhere)])
     assert "Only the user" in refused.output
+
+
+def test_progress_json_carries_the_memory_line(folder, monkeypatch):
+    Config(active_folder=folder.root).save(config_path())
+    monkeypatch.setattr(
+        watch.health,
+        "read",
+        lambda: Health.unknown().model_copy(update={"pressure": "warn"}),
+    )
+    assert pmag("watch", "--progress")["health"] == "Mac: memory warn"
 
 
 def test_progress_offers_no_fix_after_an_error(folder):
