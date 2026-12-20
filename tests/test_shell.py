@@ -560,6 +560,7 @@ def test_the_app_probe_does_not_run_on_the_thread_of_the_view(monkeypatch):
 def test_an_app_that_is_running_is_not_started_twice(background):
     async def script(pilot, shown):
         await submit(pilot, shown, "/app")
+        await until(pilot, lambda: shown.background and not shown.launching)
         await submit(pilot, shown, "/app")
         await until(pilot, lambda: "already running" in output_text(shown))
 
