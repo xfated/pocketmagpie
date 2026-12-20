@@ -48,6 +48,7 @@ COMMAND = [
     "--",
     FIRST_MESSAGE,
 ]
+STRAY_NAMES = ("CLAUDE.md", "CLAUDE.local.md")
 CLAUDE_MISSING = (
     "Claude Code isn't installed. Fix: install it from https://claude.com/claude-code"
 )
@@ -353,9 +354,33 @@ def wait_for_enter(message: str, code: int) -> None:
         sys.stdin.readline()
 
 
+def stray_instructions(kit: Path, top: Path = Path("/")) -> list[Path]:
+    folders = [folder for folder in kit.parents if folder.is_relative_to(top)]
+    return [
+        file
+        for folder in folders
+        for name in STRAY_NAMES
+        if (file := folder / name).is_file()
+    ]
+
+
+def refuse_stray_instructions() -> None:
+    strays = stray_instructions(installed_kit())
+    if not strays:
+        return
+    listed = ", ".join(tilde(file) for file in strays)
+    first = tilde(strays[0])
+    raise UserError(
+        "A CLAUDE.md above the editor kit would add instructions to every editor "
+        f"session: {listed}. Fix: move it out of the way, for example mv {first} {first}.off, "
+        "then run pmag chat again."
+    )
+
+
 def require_claude() -> None:
     if not shutil.which("claude"):
         raise UserError(CLAUDE_MISSING)
+    refuse_stray_instructions()
 
 
 def start(port: int, wait: str | None) -> int:

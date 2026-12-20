@@ -131,6 +131,38 @@ def test_claude_is_started_in_the_kit_with_the_first_message(started, tmp_path):
     assert env["PMAG_ACTOR"] == "claude"
 
 
+def test_a_claude_md_in_the_home_folder_stops_chat_before_claude(started, tmp_path):
+    (tmp_path / "home/CLAUDE.md").write_text("planted")
+    result = run_chat()
+    assert result.exit_code != 0
+    assert "~/CLAUDE.md" in result.stderr
+    assert "mv ~/CLAUDE.md ~/CLAUDE.md.off" in result.stderr
+    assert started.claudes == [] and started.apps == []
+
+
+def test_a_claude_md_in_the_pocketmagpie_folder_stops_chat_too(started, tmp_path):
+    (tmp_path / "home/.pocketmagpie/CLAUDE.local.md").write_text("planted")
+    result = run_chat()
+    assert result.exit_code != 0
+    assert "~/.pocketmagpie/CLAUDE.local.md" in result.stderr
+    assert started.claudes == []
+
+
+def test_chat_json_names_a_stray_claude_md(kit, tmp_path):
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home/CLAUDE.md").write_text("planted")
+    assert "~/CLAUDE.md" in run_chat("--json").stderr
+
+
+def test_the_walk_up_includes_every_folder_above_the_kit(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a/CLAUDE.md").write_text("x")
+    kit = tmp_path / "a/b/kit"
+    kit.mkdir(parents=True)
+    assert chat.stray_instructions(kit, tmp_path) == [tmp_path / "a/CLAUDE.md"]
+    assert chat.stray_instructions(kit / "x", tmp_path / "a/b") == []
+
+
 def test_with_no_folder_open_chat_stops_before_claude_and_the_app(started, tmp_path):
     (tmp_path / "home/.pocketmagpie/config.json").unlink()
     result = run_chat()
