@@ -367,6 +367,4 @@ def test_a_group_without_a_command_shows_its_help_and_nothing_else(pmag, opened,
     assert result.exit_code == 2
     assert "Usage:" in result.stdout
     assert result.stderr == ""
-    assert not any(
-        each.result.startswith("Misuse") for each in activities(active_folder())
-    )
+    assert all(each.result == "ok" for each in activities(active_folder()))
