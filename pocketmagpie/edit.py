@@ -688,11 +688,13 @@ def _insets(
 def _collages(
     folder: Folder, plan: Plan, beats: Beats, length: float, problems: list[str]
 ) -> list[collage.Collage]:
+    files = {file.clip: file for file in videos(folder) if file.clip}
     footage = collage.Footage(
-        {file.clip: file for file in videos(folder) if file.clip},
+        files,
         load_shots(folder).lengths,
         beats.fps,
         length,
+        lambda clip: _not_a_clip(folder, clip, files),
     )
     found: list[collage.Collage] = []
     for number, given in enumerate(plan.collages or [], 1):
@@ -1297,10 +1299,11 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
         here = {file.id: file for file in videos(folder)}
         shots = [each for each in found.shots if each.file in here]
         new = next((each for each in shots if each.id == shot), None)
-        if not new and (problem := _left_out_shot(folder, found.shots, shot)):
-            raise UserError(problem)
         if not new:
-            raise UserError(f"There is no shot {shot!r}. Fix: pmag shots")
+            raise UserError(
+                _left_out_shot(folder, found.shots, shot)
+                or f"There is no shot {shot!r}. Fix: pmag shots"
+            )
         length = old.length
         file = here[new.file]
         photo = file.kind == "photo"

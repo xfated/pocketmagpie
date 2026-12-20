@@ -45,6 +45,11 @@ def kept_clips(folder: Folder) -> list[File]:
     return [file for file in clips(folder) if file.clip not in left_out]
 
 
+def left_out_files(folder: Folder) -> set[str]:
+    left_out = project_settings(folder).exclude_clips
+    return {file.id for file in clips(folder) if file.clip in left_out}
+
+
 def left_out_problem(folder: Folder, clip: str | None) -> str | None:
     if clip not in project_settings(folder).exclude_clips:
         return None

@@ -16,6 +16,7 @@ from pocketmagpie.assemble import (
     last_revision,
     load_revision,
     same_cut,
+    uses_left_out,
 )
 from pocketmagpie.machines import JOB, Approval, Job, approvals, last_job
 from pocketmagpie.notes import clip_notes
@@ -28,7 +29,7 @@ from pocketmagpie.project import (
     project_folder,
     project_settings,
 )
-from pocketmagpie.proxies import clips, make_proxies, proxies_step
+from pocketmagpie.proxies import clips, left_out_files, make_proxies, proxies_step
 from pocketmagpie.recipes import (
     CLIPS_KEY,
     SONG_KEY,
@@ -136,6 +137,21 @@ def replaced_places(
     ]
 
 
+class Removed(NamedTuple):
+    insets: list[int]
+    collages: list[int]
+
+
+def removed_overlays(
+    folder: Folder, before: Revision | None, after: Revision | None
+) -> Removed:
+    if not before or not after or after.revision == before.revision:
+        return Removed([], [])
+    return Removed(
+        *uses_left_out(before.insets, before.collages, left_out_files(folder))
+    )
+
+
 def _refuse_photo_shots(folder: Folder, wanted: list[Shot]) -> None:
     photos = {file.id for file in clips(folder) if file.kind == "photo"}
     for shot in wanted:
@@ -146,11 +162,12 @@ def _refuse_photo_shots(folder: Folder, wanted: list[Shot]) -> None:
             )
 
 
-def _check_shots(folder: Folder, old: ProjectSettings, new: ProjectSettings) -> None:
-    def named(settings: ProjectSettings) -> tuple[set[str], set[str]]:
-        heroes = (hero.partition("@")[0] for hero in settings.hero_shots)
-        return {*heroes, *settings.must_include}, {*settings.exclude}
+def named(settings: ProjectSettings) -> tuple[set[str], set[str]]:
+    heroes = (hero.partition("@")[0] for hero in settings.hero_shots)
+    return {*heroes, *settings.must_include}, {*settings.exclude}
 
+
+def _check_shots(folder: Folder, old: ProjectSettings, new: ProjectSettings) -> None:
     (wanted, excluded), before = named(new), named(old)
     added = (
         (wanted | excluded | {*new.ratings}) - before[0] - before[1] - {*old.ratings}
@@ -186,12 +203,15 @@ def _check_clips_left_out(
         raise UserError(
             f"{', '.join(unknown)} isn't a clip. Fix: {clip_fix(sorted(names))}"
         )
+    if not named(new)[0]:
+        return
+    if not (project_folder(folder) / "shots.json").exists():
+        return
+    owners = {file.id: file.clip for file in clips(folder)}
+    shots = {shot.id: owners.get(shot.file) for shot in load_shots(folder).shots}
 
     def wanted_from_left_out(settings: ProjectSettings) -> list[str]:
-        wanted = {hero.partition("@")[0] for hero in settings.hero_shots}
-        wanted |= {*settings.must_include}
-        owners = {file.id: file.clip for file in clips(folder)}
-        shots = {shot.id: owners.get(shot.file) for shot in load_shots(folder).shots}
+        wanted = named(settings)[0]
         return sorted(id for id in wanted if shots.get(id) in settings.exclude_clips)
 
     if (stuck := wanted_from_left_out(new)) and stuck != wanted_from_left_out(old):

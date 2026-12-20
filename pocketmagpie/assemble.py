@@ -33,7 +33,7 @@ from pocketmagpie.project import (
     project_folder,
     project_settings,
 )
-from pocketmagpie.proxies import kept_clips
+from pocketmagpie.proxies import kept_clips, left_out_files
 from pocketmagpie.scan import Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
 from pocketmagpie.songs import known_beats
@@ -379,6 +379,30 @@ def move_head(folder: Folder, new: Revision) -> None:
     )
 
 
+def uses_left_out(
+    insets: list[Inset], collages: list[Collage], left_out: set[str]
+) -> tuple[list[int], list[int]]:
+    return (
+        [n for n, inset in enumerate(insets, 1) if inset.file in left_out],
+        [
+            n
+            for n, each in enumerate(collages, 1)
+            if any(cell.file in left_out for cell in each.cells)
+        ],
+    )
+
+
+def _without_left_out(
+    before: Revision | None, left_out: set[str]
+) -> tuple[list[Inset], list[Collage]]:
+    insets, collages = (before.insets, before.collages) if before else ([], [])
+    gone_insets, gone_collages = uses_left_out(insets, collages, left_out)
+    return (
+        [x for n, x in enumerate(insets, 1) if n not in gone_insets],
+        [x for n, x in enumerate(collages, 1) if n not in gone_collages],
+    )
+
+
 def assemble(
     folder: Folder, command: str = "assemble", alternatives: int = 1
 ) -> Revision:
@@ -389,6 +413,7 @@ def assemble(
         settings = project_settings(folder)
         here = {file.id: file for file in kept_clips(folder) if file.kind == "video"}
         output = output_fps(folder, settings)
+        left_out = left_out_files(folder)
         slow = {
             id: slowest(file.video, output)
             for id, file in here.items()
@@ -430,8 +455,16 @@ def assemble(
                     else None
                 )
             chosen = fill(slots, shots, lengths, settings, song, letter, slow)
+            insets, collages = _without_left_out(before, left_out)
             new = add_revision(
-                folder, before, command, chosen, letter, letter == current
+                folder,
+                before,
+                command,
+                chosen,
+                letter,
+                letter == current,
+                insets=insets,
+                collages=collages,
             )
             made.append(revision_path(folder, new))
         return new, made

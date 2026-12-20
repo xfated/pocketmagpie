@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from itertools import product
 from pathlib import Path
 from typing import NamedTuple
@@ -276,6 +276,7 @@ class Footage(NamedTuple):
     lengths: dict[str, Seconds]
     fps: float
     reel_seconds: Seconds
+    refusal: Callable[[str], str]
 
 
 def gathered(given: Gathered, footage: Footage) -> tuple[Collage | None, list[str]]:
@@ -437,7 +438,7 @@ def _cell(
     landed = frame_at(lands, fps) / fps
     file = footage.files.get(each.clip)
     if not file or not file.video:
-        return f"{each.clip} isn't one of {', '.join(footage.files)}"
+        return footage.refusal(each.clip)
     if not start - 1e-6 <= landed < end:
         return (
             f"it lands at {landed:.2f} s, outside the collage, {start:.2f} to "

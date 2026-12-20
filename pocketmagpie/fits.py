@@ -51,9 +51,8 @@ from pocketmagpie.state import (
     MotionSettings,
     Seconds,
     State,
-    UserError,
-    clip_fix,
     folder_settings,
+    refuse_unknown_clip,
     replace_file,
     short_fingerprint,
 )
@@ -260,8 +259,8 @@ def clip_fits(folder: Folder, clip: str | None) -> Fits:
     shots = load_shots(folder).shots
     kept = {file.id for file in kept_clips(folder)}
     names = {str(file.clip) for file in clips(folder)}
-    if clip is not None and clip not in names:
-        raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(sorted(names))}")
+    if clip is not None:
+        refuse_unknown_clip(clip, names)
     files = {
         file.id: file for file in clips(folder) if file.id in kept or file.clip == clip
     }

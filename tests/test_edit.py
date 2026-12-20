@@ -1,4 +1,5 @@
 import json
+import shutil
 
 import pytest
 from pydantic import ValidationError
@@ -16,6 +17,7 @@ from pocketmagpie.assemble import (
     load_revision,
 )
 from pocketmagpie.cli import app
+from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade, Tone
 from pocketmagpie.edit import Part, _wrong
 from pocketmagpie.effects import Use
@@ -27,7 +29,7 @@ from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.song import Bar, Song, load_song, song_path, song_step
 from pocketmagpie.songs import known_beats
-from pocketmagpie.state import FolderSettings, State, open_folder
+from pocketmagpie.state import FolderSettings, State, UserError, open_folder
 from pocketmagpie.steady import Steady
 
 BEAT = 0.5
@@ -1319,22 +1321,94 @@ def test_leaving_a_clip_out_replaces_it_even_where_it_was_pinned_and_undo_brings
     assert project_settings(folder).exclude_clips == ["c004"]
     assert edit(folder, "undo") == swapped
     assert project_settings(folder).exclude_clips == []
+    pmag("set", "exclude_clips=c001,c002")
+    assert project_settings(folder).exclude_clips == ["c001", "c002"]
+    assert pmag("set", "exclude_clips=null").exit_code == 0
+    assert project_settings(folder).exclude_clips == []
 
 
 def test_leaving_out_a_clip_that_is_not_in_the_cut_replaces_nothing(folder):
     for number in range(1, 7):
         edit(folder, "swap", number, "a1")
     assert files_of(now(folder)) == {"a"}
+    before = now(folder)
     answer = json.loads(pmag("set", "exclude_clips=c004", "--json").stdout)
     assert answer["replaced"] == []
-    assert now(folder).revision == 8
+    assert now(folder).revision == before.revision + 1
 
 
-def test_the_clips_left_out_come_back_with_null(folder):
-    pmag("set", "exclude_clips=c001,c002")
-    assert project_settings(folder).exclude_clips == ["c001", "c002"]
-    assert pmag("set", "exclude_clips=null").exit_code == 0
-    assert project_settings(folder).exclude_clips == []
+def lay_over(folder, files):
+    old = now(folder)
+    insets = [
+        Inset(
+            shot=f"{file}1",
+            file=file,
+            **{"in": 2, "from": 0},
+            out=4,
+            to=1,
+            box=InsetBox(width=0.3, height=1),
+        )
+        for file in files
+    ]
+    cells = [
+        Cell(
+            shot=f"{file}1",
+            file=file,
+            **{"in": 2},
+            out=4,
+            column=column,
+            row=1,
+            lands=0,
+        )
+        for column, file in enumerate(files, 1)
+    ]
+    collages = [
+        Collage(**{"from": 0}, to=1, columns=2, rows=1, cells=cells),
+        Collage(**{"from": 1}, to=2, columns=2, rows=1, cells=cells[:1]),
+    ]
+    return add_revision(
+        folder, old, "test", old.clips, insets=insets, collages=collages
+    )
+
+
+def test_leaving_a_clip_out_removes_its_insets_and_the_collages_with_its_cells(folder):
+    laid = lay_over(folder, ["a", "c"])
+    assert len(laid.insets) == 2
+    result = pmag("set", "exclude_clips=c003", "--json")
+    assert result.exit_code == 0, result.stderr
+    answer = json.loads(result.stdout)
+    assert answer["removed_insets"] == [2]
+    assert answer["removed_collages"] == [1]
+    cut = now(folder)
+    assert [inset.file for inset in cut.insets] == ["a"]
+    assert [[cell.file for cell in each.cells] for each in cut.collages] == [["a"]]
+    text = pmag("set", "exclude_clips=null")
+    assert text.exit_code == 0
+    lay_over(folder, ["a", "c"])
+    said = pmag("set", "exclude_clips=c003").stdout
+    assert "Removed insets: 2." in said
+    assert "Removed collages: 1." in said
+
+
+def test_set_works_before_any_shots_are_found(folder):
+    (folder.state / "project/shots.json").unlink()
+    shutil.rmtree(folder.state / "project/edits")
+    assert pmag("set", "exclude_clips=c004").exit_code == 0
+    assert project_settings(folder).exclude_clips == ["c004"]
+    assert pmag("set", "length=10").exit_code == 0
+
+
+def test_the_top_contact_sheet_leaves_out_the_clips_left_out(folder, monkeypatch):
+    asked = []
+
+    def ready_proxy(folder, file):
+        asked.append(file.id)
+        raise UserError("stop")
+
+    monkeypatch.setattr("pocketmagpie.sheets.ready_proxy", ready_proxy)
+    pmag("set", "exclude_clips=c001")
+    pmag("contact-sheet", "--top", 4)
+    assert asked == ["b"]
 
 
 def test_a_clip_that_is_not_one_is_refused_when_leaving_out(folder):
@@ -1366,7 +1440,7 @@ def test_swap_refuses_a_shot_of_a_left_out_clip_and_says_how_to_bring_it_back(fo
     assert now(folder) == before
 
 
-def test_build_refuses_a_left_out_clip_in_a_shot_or_an_inset(folder):
+def test_build_refuses_a_left_out_clip_in_a_shot_an_inset_or_a_collage(folder):
     pmag("set", "exclude_clips=c004")
     before = now(folder)
     shot = {"clip": "c004", "in": 1, "until": 2}
@@ -1386,6 +1460,12 @@ def test_build_refuses_a_left_out_clip_in_a_shot_or_an_inset(folder):
     refused = pmag("build", json.dumps(plan))
     assert refused.exit_code == 1
     assert "Inset 1: c004 is left out" in refused.stderr
+    cell = {"clip": "c004", "in": 1}
+    grid = {"from": 0, "to": 1, "columns": 2, "rows": 1, "cells": [cell]}
+    tiled = pmag("build", json.dumps({"clips": [other], "collages": [grid]}))
+    assert tiled.exit_code == 1
+    assert "Collage 1: cell 1: c004 is left out" in tiled.stderr
+    assert "pmag set exclude_clips" in tiled.stderr
     assert now(folder) == before
 
 

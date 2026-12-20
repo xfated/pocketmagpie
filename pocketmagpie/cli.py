@@ -120,7 +120,6 @@ from pocketmagpie.state import (
     UserError,
     actor,
     ask_user_to,
-    clip_fix,
     config,
     mark_built,
     merge_settings,
@@ -128,6 +127,7 @@ from pocketmagpie.state import (
     printable,
     recorded,
     refuse_claude_import,
+    refuse_unknown_clip,
     replace_file_below,
     request_tool,
     storage,
@@ -803,36 +803,31 @@ def shots(
     """List the best moments that were found."""
     folder = announced_folder()
     found = _shown_shots(folder, load_shots(folder).shots, clip)[:top]
-    left_out = None if clip is None else clip in project_settings(folder).exclude_clips
-    _print_shots(found, as_json, left_out=left_out)
+    excluded = None
+    if clip is not None:
+        excluded = clip in project_settings(folder).exclude_clips
+    _print_shots(found, as_json, excluded=excluded)
 
 
 def _shown_shots(folder: Folder, shots: list[Shot], clip: str | None) -> list[Shot]:
     names = {file.id: str(file.clip) for file in clips(folder)}
-    if clip is not None and clip not in names.values():
-        raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(sorted(names.values()))}")
+    if clip is not None:
+        refuse_unknown_clip(clip, names.values())
+        return [shot for shot in shots if names.get(shot.file) == clip]
     left_out = project_settings(folder).exclude_clips
-    return [
-        shot
-        for shot in shots
-        if (
-            names.get(shot.file) == clip
-            if clip
-            else names.get(shot.file) not in left_out
-        )
-    ]
+    return [shot for shot in shots if names.get(shot.file) not in left_out]
 
 
 def _print_shots(
     shots: list[Shot],
     as_json: bool,
     warnings: list[str] | None = None,
-    left_out: bool | None = None,
+    excluded: bool | None = None,
 ) -> None:
     if as_json:
         shown: dict[str, Any] = {"shots": [shot.model_dump() for shot in shots]}
-        if left_out is not None:
-            shown["excluded"] = left_out
+        if excluded is not None:
+            shown["excluded"] = excluded
         _print_json(shown if warnings is None else shown | {"warnings": warnings})
         return
     for warning in warnings or []:
@@ -986,8 +981,8 @@ def set_(
         list[str] | None,
         typer.Argument(
             metavar="[key=value]...",
-            help="Such as vibe=calm length=20 pacing.high='1 beat' formats=square exclude_clips=c014,c022. "
-            "Shows the settings, if left out.",
+            help="Such as vibe=calm length=20 pacing.high='1 beat' formats=square "
+            "exclude_clips=c014,c022. Shows the settings, if left out.",
         ),
     ] = None,
     dry_run: DryRun = False,
@@ -1002,8 +997,10 @@ def set_(
             folder, wanted, f"set {shlex.join(changes)}", save=not dry_run
         )
         replaced = pipeline.replaced_places(folder, before, cut)
+        removed = pipeline.removed_overlays(folder, before, cut)
     else:
         found, cut, replaced = project_settings(folder), None, []
+        removed = pipeline.Removed([], [])
     names = list(vibes())
     if as_json:
         revision = cut and cut.revision
@@ -1012,6 +1009,8 @@ def set_(
                 "settings": found.model_dump(),
                 "revision": revision,
                 "replaced": replaced,
+                "removed_insets": removed.insets,
+                "removed_collages": removed.collages,
                 "vibes": names,
             }
         )
@@ -1023,6 +1022,10 @@ def set_(
         say(f"New revision: {cut.revision}.")
     if replaced:
         say(f"Replaced: {', '.join(map(str, replaced))}.")
+    if removed.insets:
+        say(f"Removed insets: {', '.join(map(str, removed.insets))}.")
+    if removed.collages:
+        say(f"Removed collages: {', '.join(map(str, removed.collages))}.")
 
 
 @app.command("set-folder")

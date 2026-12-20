@@ -246,7 +246,13 @@ Start from `calm`, `upbeat`, `cinematic` or `nostalgic`, then tune it:
 pmag set vibe=cinematic length=45
 pmag set pacing.high="1 beat"
 pmag save-vibe my_style        # keep these settings for every folder
-pmag set exclude_clips=c014,c022   # leave whole clips out of the cut; exclude_clips=null brings them back
+```
+
+To leave whole clips out of the cut, list them in `exclude_clips`. Their places are refilled,
+and any inset or collage that uses them is removed. `exclude_clips=null` brings the clips back.
+
+```bash
+pmag set exclude_clips=c014,c022
 ```
 
 **Formats and sizes.** Pick any of `landscape_4k`, `landscape_1080`, `reels_vertical`,

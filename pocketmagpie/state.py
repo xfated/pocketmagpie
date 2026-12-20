@@ -148,6 +148,12 @@ def clip_fix(clips: Iterable[object]) -> str:
     return f"pick one of {names}" if names else "pmag scan"
 
 
+def refuse_unknown_clip(clip: str, names: Iterable[object]) -> None:
+    names = sorted(map(str, names))
+    if clip not in names:
+        raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(names)}")
+
+
 def refuse_links(path: Path, below: Path | None = None) -> None:
     """Refuse a path that a link could lead out of `.pocketmagpie`, or out of `below`."""
     for parent in path.parents:
