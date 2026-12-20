@@ -360,9 +360,10 @@ def test_the_arrow_keys_bring_back_earlier_lines():
 def test_watching_has_no_input_and_shows_new_activity_lines(trip):
     async def script(pilot, shown):
         assert not shown.query_one(Input).display
-        with recorded("scan"):
+        with recorded("request-tool 'like pmag scan'"):
             pass
-        await until(pilot, lambda: "you: scan (ok)" in output_text(shown))
+        typed = "you: request-tool 'like pmag scan' (ok)"
+        await until(pilot, lambda: typed in output_text(shown))
         assert shell.WATCHING_NOTE in str(shown.query_one("#watching", Static).render())
 
     drive(script, PORT, "watch")

@@ -328,7 +328,7 @@ class ShellApp(App[str | None]):
         if self.mode != "watch":
             return
         for each in message.fresh:
-            self.write(_activity_line(each))
+            self.write(_activity_line(each), verbatim=True)
         if message.finished:
             self.follow, self.mode = None, "manual"
             self.show_mode()
