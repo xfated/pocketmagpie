@@ -67,6 +67,7 @@ NO_FOLDER = "No folder is open. Fix: /open <path>"
 NO_TMUX_NOTE = "To watch what Claude does, run pmag shell --watch in a second terminal."
 PANEL_ACTIVITY_LINES = 5
 PANEL_FRAME_COLUMNS = 4
+PANEL_FRAME_ROWS = 2
 MAX_SUGGESTIONS = 8
 RUN_ENV = {"PMAG_ACTOR": TERMINAL_ACTOR, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
 SESSION_PREFIX = "pocketmagpie"
@@ -381,7 +382,7 @@ class ShellApp(App[str | None]):
         panel = self.query_one("#panel", Static)
         shown = [] if self.mode == "watch" else list(recent)
         width = max(size.width - PANEL_FRAME_COLUMNS, 1)
-        room = max(size.height // 2 - 2, 1)
+        room = max(size.height // 2 - PANEL_FRAME_ROWS, 1)
         while shown and _rows([*lines, *shown], self.console, width) > room:
             shown.pop(0)
         panel.update(_text([*lines, *shown]))
@@ -455,9 +456,8 @@ class ShellApp(App[str | None]):
         env = dict(os.environ) | RUN_ENV
         self.printing_json = cli.prints_json(args)
         self.process = tools.start_streaming(_pmag_command(args), env)
-        self.query_one(
-            "#line", Input
-        ).placeholder = f"Running /{label or args[0]}… Ctrl+Q stops it and quits"
+        line = self.query_one("#line", Input)
+        line.placeholder = f"Running /{label or args[0]}… Ctrl+Q stops it and quits"
         self.stream(self.process)
 
     @work(thread=True, group="command")
