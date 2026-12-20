@@ -1,17 +1,16 @@
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 
 from pydantic import Field, StringConstraints
 
 from pocketmagpie.notes import checked_text
-from pocketmagpie.state import Seconds, State, UserError, replace_file
+from pocketmagpie.state import State, UserError, replace_file
 
 TAG_RULE = "^[a-z0-9][a-z0-9 _-]{0,29}$"
 MOST_TAGS = 12
 DESCRIPTION_LENGTH = 300
-MOST_HEARD = 8
-HEARD_SECONDS: Seconds = 120
 
 type Tag = Annotated[str, StringConstraints(pattern=TAG_RULE)]
 
@@ -52,7 +51,15 @@ def described[Record: Described](
         )
     changes: dict[str, object] = {"tags": joined}
     if description is not None:
-        changes["description"] = checked_text(
-            description, DESCRIPTION_LENGTH, "A description"
+        changes["description"] = (
+            checked_text(description, DESCRIPTION_LENGTH, "A description")
+            if description
+            else None
         )
     return record.model_copy(update=changes)
+
+
+def describing[Record: Described](
+    tags: list[str], description: str | None, *, clear_tags: bool
+) -> Callable[[Record], Record]:
+    return lambda record: described(record, tags, description, clear_tags=clear_tags)

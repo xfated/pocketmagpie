@@ -8,7 +8,7 @@ from typing import Any, NamedTuple
 
 from pydantic import AwareDatetime
 
-from pocketmagpie.describe import Described, described
+from pocketmagpie.describe import Described, describing
 from pocketmagpie.library import (
     MOST_NAME_LENGTH,
     Library,
@@ -25,7 +25,7 @@ from pocketmagpie.song import (
     song_facts,
     to_flac,
 )
-from pocketmagpie.sound.labels import heard_labels
+from pocketmagpie.sound.labels import listening
 from pocketmagpie.state import (
     AUDIO,
     VIDEO,
@@ -36,7 +36,6 @@ from pocketmagpie.state import (
     locked,
     refuse_claude,
     refuse_devices,
-    tilde,
 )
 from pocketmagpie.tools import run_tool
 
@@ -99,13 +98,6 @@ class PlacedSong(NamedTuple):
     record: KeptSong
 
 
-def refuse_linked_library() -> None:
-    # A linked songs folder would let a kept song, or its record, be read from or
-    # written to wherever the link leads.
-    if songs.folder.is_symlink():
-        raise UserError(f"{tilde(songs.folder)} is a link. Fix: remove the link")
-
-
 def hash_sound(flac: Path) -> str:
     printed = run_tool(
         "ffmpeg", "-i", flac, "-map", "0:a:0", "-f", "hash", "-hash", "sha256"
@@ -155,7 +147,7 @@ def keep(
     credit: str | None = None,
     cleared: bool | None = None,
 ) -> Kept:
-    refuse_linked_library()
+    songs.refuse_linked()
     source = source.expanduser().resolve()
     songs.check_source(source)
     if name is not None:
@@ -197,7 +189,7 @@ def take(folder: Folder, source: Path, name: str | None) -> Kept:
 
 
 def take_kept(folder: Folder, name: str) -> None:
-    refuse_linked_library()
+    songs.refuse_linked()
     path = songs.path(name)
     if path is None:
         raise UserError(
@@ -257,7 +249,7 @@ def set_song(
 
 
 def edit_song(name: str, change: Callable[[KeptSong], KeptSong]) -> KeptSong:
-    refuse_linked_library()
+    songs.refuse_linked()
     with locked(songs.lock):
         path = songs.check(name)
         changed = change(read_kept(path))
@@ -268,20 +260,12 @@ def edit_song(name: str, change: Callable[[KeptSong], KeptSong]) -> KeptSong:
 def describe_song(
     name: str, tags: list[str], description: str | None, *, clear_tags: bool
 ) -> KeptSong:
-    return edit_song(
-        name,
-        lambda record: described(record, tags, description, clear_tags=clear_tags),
-    )
+    return edit_song(name, describing(tags, description, clear_tags=clear_tags))
 
 
 def listen_to_song(name: str, *, again: bool) -> KeptSong:
-    refuse_linked_library()
-    path = songs.check(name)
-    record = read_kept(path)
-    if record.heard is not None and not again:
-        return record
-    labels = heard_labels(path)
-    return edit_song(name, lambda kept: kept.model_copy(update={"heard": labels}))
+    songs.refuse_linked()
+    return edit_song(name, listening(songs.check(name), again=again))
 
 
 def song_row(name: str, record: KeptSong) -> dict[str, Any]:

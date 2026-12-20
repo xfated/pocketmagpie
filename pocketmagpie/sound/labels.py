@@ -1,27 +1,26 @@
 import tempfile
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
-from pocketmagpie.describe import HEARD_SECONDS, MOST_HEARD
-from pocketmagpie.sound.timeline import SoundClassifier, _chosen_classifier
-from pocketmagpie.state import UserError, config
+from pocketmagpie.describe import Described
+from pocketmagpie.sound.timeline import _chosen_classifier
+from pocketmagpie.state import Seconds, UserError, config
 from pocketmagpie.tools import run_tool
 
+MOST_HEARD = 8
+HEARD_SECONDS: Seconds = 120
 
-def _ready(classifier: SoundClassifier) -> None:
+
+def heard_labels(source: Path) -> list[str]:
+    classifier = _chosen_classifier()
     try:
         classifier.check_ready()
-    except UserError as error:
-        if "Fix:" in str(error):
-            raise
+    except UserError:
         raise UserError(
-            f"{error} Fix: run listen on a Mac; recommend works without it"
+            "The sound classifier is not ready. Fix: run listen on a Mac after "
+            "just setup; recommend works without it"
         ) from None
-
-
-def heard_labels(source: Path, classifier: SoundClassifier | None = None) -> list[str]:
-    classifier = classifier or _chosen_classifier()
-    _ready(classifier)
     sure = config().sound_min_confidence
     with tempfile.TemporaryDirectory(prefix="pmag-heard-") as scratch:
         wav = Path(scratch) / "sound.wav"
@@ -40,3 +39,14 @@ def heard_labels(source: Path, classifier: SoundClassifier | None = None) -> lis
     )
     ranked = sorted(covered, key=lambda label: (-covered[label], label))
     return ranked[:MOST_HEARD]
+
+
+def listening[Record: Described](
+    source: Path, *, again: bool
+) -> Callable[[Record], Record]:
+    def listen(record: Record) -> Record:
+        if record.heard is not None and not again:
+            return record
+        return record.model_copy(update={"heard": heard_labels(source)})
+
+    return listen

@@ -101,11 +101,12 @@ def test_a_role_replaces_a_link_and_never_reads_or_writes_through_it(home, linke
     assert json.loads(sidecar.read_text()) == {"role": "impact"}
 
 
-def test_a_broken_role_file_is_replaced_by_the_new_role(home):
+def test_a_broken_role_file_is_not_replaced_by_a_new_role(home):
     make("hit", "h")
-    (home / ".pocketmagpie/sounds/h.json").write_text("[not a role")
-    pmag("sounds", "tag", "h", "impact")
-    assert pmag("sounds", "list")["sounds"][0]["role"] == "impact"
+    record = home / ".pocketmagpie/sounds/h.json"
+    record.write_text("[not a role")
+    failed = CliRunner().invoke(app, ["sounds", "tag", "h", "impact"])
+    assert (failed.exit_code, record.read_text()) == (1, "[not a role")
 
 
 def peak_time(path, at, align, lead):

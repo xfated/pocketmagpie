@@ -124,3 +124,27 @@ def test_recommend_ranks_by_field_and_filters(home):
     assert only("--cleared") == ["tune", "tock", "wave"]
     assert only("--count", 1) == ["ref"]
     assert pmag("recommend", "zzzz")["recommended"] == []
+
+
+def test_an_empty_description_clears_it(home):
+    pmag("sounds", "make", "whoosh", "--name", "w1")
+    pmag("sounds", "describe", "w1", "--description", "swish")
+    assert pmag("sounds", "describe", "w1", "--description", "")["description"] is None
+
+
+def test_an_unreadable_sound_record_is_left_alone_and_not_cleared(home):
+    pmag("sounds", "add", CLICKS, "--name", "ref", "--licence", "by", "--not-cleared")
+    record = Path.home() / ".pocketmagpie/sounds/ref.json"
+    original = record.read_text()
+    broken = original.replace("}", ', "tags": ["Beach"]}')
+    record.write_text(broken)
+    for command in [
+        ("sounds", "describe", "ref", "--tag", "sea"),
+        ("sounds", "tag", "ref", "air"),
+    ]:
+        failed = run(*command)
+        assert (failed.exit_code, "Fix:" in failed.stderr) == (1, True)
+    assert record.read_text() == broken
+    row = pmag("sounds", "list")["sounds"][0]
+    assert row["cleared"] is False
+    assert pmag("recommend", "ref", "--cleared")["recommended"] == []

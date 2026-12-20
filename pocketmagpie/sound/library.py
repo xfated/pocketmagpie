@@ -8,12 +8,12 @@ from typing import Any, Literal
 
 from pydantic import model_validator
 
-from pocketmagpie.describe import Described, described
+from pocketmagpie.describe import Described, describing
 from pocketmagpie.library import Library, plain_record, record_file, write_with_record
 from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.facts import measure
-from pocketmagpie.sound.labels import heard_labels
+from pocketmagpie.sound.labels import listening
 from pocketmagpie.sound.make import Settings, render, wav_bytes
 from pocketmagpie.state import (
     AUDIO,
@@ -90,13 +90,23 @@ class SoundRecord(Described):
 def read_record(path: Path) -> SoundRecord:
     # Only a plain record is read: tag can't copy a linked file into it, and a pipe
     # can't hang it.
+    try:
+        return editable_record(path)
+    except UserError:
+        return SoundRecord(cleared=False)
+
+
+def editable_record(path: Path) -> SoundRecord:
     record = plain_record(path)
     if record is None:
         return SoundRecord()
     try:
         return SoundRecord.load(record)
     except UserError:
-        return SoundRecord()
+        raise UserError(
+            f"{path.stem} has a record that can't be read. Fix: correct or remove "
+            f"{record.name} in ~/.pocketmagpie/sounds"
+        ) from None
 
 
 def check_role(role: str | None) -> None:
@@ -106,14 +116,14 @@ def check_role(role: str | None) -> None:
 
 def tag(name: str, role: str) -> None:
     check_role(role)
-    path = sounds.check(name)
-    read_record(path).model_copy(update={"role": role}).save(record_file(path))
+    edit_sound(name, lambda record: record.model_copy(update={"role": role}))
 
 
 def edit_sound(name: str, change: Callable[[SoundRecord], SoundRecord]) -> SoundRecord:
-    path = sounds.check(name)
+    sounds.refuse_linked()
     with locked(sounds.lock):
-        changed = change(read_record(path))
+        path = sounds.check(name)
+        changed = change(editable_record(path))
         changed.save(record_file(path))
     return changed
 
@@ -121,19 +131,12 @@ def edit_sound(name: str, change: Callable[[SoundRecord], SoundRecord]) -> Sound
 def describe_sound(
     name: str, tags: list[str], description: str | None, *, clear_tags: bool
 ) -> SoundRecord:
-    return edit_sound(
-        name,
-        lambda record: described(record, tags, description, clear_tags=clear_tags),
-    )
+    return edit_sound(name, describing(tags, description, clear_tags=clear_tags))
 
 
 def listen_to_sound(name: str, *, again: bool) -> SoundRecord:
-    path = sounds.check(name)
-    record = read_record(path)
-    if record.heard is not None and not again:
-        return record
-    labels = heard_labels(path)
-    return edit_sound(name, lambda kept: kept.model_copy(update={"heard": labels}))
+    sounds.refuse_linked()
+    return edit_sound(name, listening(sounds.check(name), again=again))
 
 
 def check_free_name(name: str) -> None:

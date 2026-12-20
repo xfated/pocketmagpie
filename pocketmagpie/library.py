@@ -13,6 +13,7 @@ from pocketmagpie.state import (
     locked,
     refuse_claude_import,
     refuse_devices,
+    tilde,
 )
 
 MISSING = "missing"
@@ -42,6 +43,12 @@ class Library[Facts]:
     @property
     def folder(self) -> Path:
         return Path.home() / ".pocketmagpie" / self.folder_name
+
+    def refuse_linked(self) -> None:
+        # A linked folder would let a kept file, or its record, be read from or
+        # written to wherever the link leads.
+        if self.folder.is_symlink():
+            raise UserError(f"{tilde(self.folder)} is a link. Fix: remove the link")
 
     @property
     def lock(self) -> Path:

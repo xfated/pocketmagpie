@@ -46,6 +46,7 @@ from pocketmagpie.comments import (
     finish_comment,
     reopen_comment,
 )
+from pocketmagpie.describe import Described
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import (
     NeedsApproval,
@@ -2486,7 +2487,7 @@ ClearTags = Annotated[bool, typer.Option(help="Start the tags over.")]
 Again = Annotated[bool, typer.Option(help="Listen again, even if it was heard.")]
 
 
-def _say_described(name: str, record: Any, as_json: bool) -> None:
+def _say_described(name: str, record: Described, as_json: bool) -> None:
     facts = {"name": name} | record.model_dump(include={"tags", "description", "heard"})
     if as_json:
         _print_json(facts)
@@ -2495,11 +2496,12 @@ def _say_described(name: str, record: Any, as_json: bool) -> None:
     say(f"{name}: tags {printable(tags)}; {printable(record.description or '-')}")
 
 
-def _say_heard(name: str, record: Any, as_json: bool) -> None:
+def _say_heard(name: str, record: Described, as_json: bool) -> None:
+    heard = record.heard or []
     if as_json:
         _print_json({"name": name, "heard": record.heard})
         return
-    say(f"{name} sounds like: {printable(', '.join(record.heard) or 'nothing sure')}")
+    say(f"{name} sounds like: {printable(', '.join(heard) or 'nothing sure')}")
 
 
 @songs_group.command("describe")
@@ -2560,11 +2562,13 @@ def recommend_command(
     cleared: Annotated[
         bool, typer.Option("--cleared", help="Only what may be posted.")
     ] = False,
-    count: Annotated[int, typer.Option(min=1, help="Most items to show.")] = 10,
+    count: Annotated[
+        int, typer.Option(min=1, help="Most items to show.")
+    ] = recommend.DEFAULT_COUNT,
     as_json: Json = False,
 ) -> None:
     """Find kept songs and sounds that match some words, by their tags, role, description, what was heard and name. Items that are reference only or not said are marked. `not_heard` and `not_described` name what to `listen` to and `describe`."""
-    found = recommend.recommend(
+    found = recommend.rank(
         " ".join(words),
         with_songs=songs_only or not sounds_only,
         with_sounds=sounds_only or not songs_only,
