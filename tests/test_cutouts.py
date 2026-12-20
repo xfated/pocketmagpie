@@ -185,18 +185,37 @@ def cut_out_the_disc(folder, monkeypatch):
     assert json.loads(pmag("cutouts", "c001", *where, "--json").stdout) == found
 
 
+def bright(pictures, of, quality):
+    return ([p[..., 0] > 200] for p in pictures)
+
+
 def test_a_clip_is_cut_out_on_every_frame_and_the_second_run_reads_the_saved_file(
     pmag_in_folder, monkeypatch
 ):
     monkeypatch.setattr(sys, "platform", "darwin")
 
-    def bright(pictures, of, quality):
-        return ([p[..., 0] > 200] for p in pictures)
-
     monkeypatch.setattr("pocketmagpie.cutouts.mattes_in", bright)
     cut_out_the_disc(pmag_in_folder, monkeypatch)
     assert "isn't a clip" in pmag("cutouts", "c099").stderr
-    assert "no cut-out" in pmag("cutouts", "c001", "--start", 9).stderr
+    assert (
+        "no cut-out from 9 to 2 s. c001 is"
+        in pmag("cutouts", "c001", "--start", 9).stderr
+    )
+    asked = []
+
+    def noting(pictures, of, quality):
+        asked.append((of, quality))
+        return bright(pictures, of, quality)
+
+    monkeypatch.setattr("pocketmagpie.cutouts.mattes_in", noting)
+    shorter = ["cutouts", "c001", "--of", "things", "--start", 0.5, "--end", 1.5]
+    assert json.loads(pmag(*shorter, "--json").stdout)["frames"] == 10
+    assert asked == [(Of.things, "balanced")]
+    refused = pmag(*shorter, "--at", "0.95,0.05")
+    assert "Nothing is at 0.95,0.05" in refused.stderr
+    assert (
+        json.loads(pmag(*shorter, "--at", "0.4,0.5", "--json").stdout)["frames"] == 10
+    )
 
 
 def test_a_frame_with_no_cut_out_is_left_empty_when_nothing_may_be_filled(
