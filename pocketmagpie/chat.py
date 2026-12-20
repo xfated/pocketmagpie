@@ -1,8 +1,10 @@
 import fcntl
+import glob
 import hashlib
 import http.client
 import json
 import os
+import shlex
 import shutil
 import socket
 import sys
@@ -17,12 +19,15 @@ from pydantic import AwareDatetime, ValidationError
 
 from pocketmagpie import tools
 from pocketmagpie.project import project_name
+from pocketmagpie.scan import scanned_videos
 from pocketmagpie.state import (
     SIGNAL_EXIT_CODES,
     Folder,
     State,
     UserError,
     actor,
+    config,
+    open_folder,
     refuse_claude,
     replace_file,
     tilde,
@@ -348,9 +353,13 @@ def wait_for_enter(message: str, code: int) -> None:
         sys.stdin.readline()
 
 
-def start(port: int, wait: str | None) -> int:
+def require_claude() -> None:
     if not shutil.which("claude"):
         raise UserError(CLAUDE_MISSING)
+
+
+def start(port: int, wait: str | None) -> int:
+    require_claude()
     with chat_lock():
         app = None
         try:
@@ -384,3 +393,134 @@ def share_sheet(folder: Folder, sheet: Path) -> Path:
     copy = installed_kit() / SHEETS / name
     replace_file(copy, sheet.read_bytes())
     return copy
+
+
+class NothingStarted(Exception):
+    pass
+
+
+def unreadable(root: Path) -> str:
+    return (
+        f"You can't read {tilde(root)}: permission denied. Fix: give yourself access "
+        "to it, or pmag open another folder."
+    )
+
+
+def at_a_terminal() -> bool:
+    return bool(sys.stdin and sys.stdout and sys.stdin.isatty() and sys.stdout.isatty())
+
+
+def _recent_folders() -> list[Folder]:
+    found = []
+    for path in config().recent_folders:
+        with suppress(UserError, OSError):
+            found.append(Folder(path))
+    return found
+
+
+def _clips_text(folder: Folder) -> str:
+    try:
+        clips = scanned_videos(folder)
+    except OSError:
+        return "can't read"
+    return "not scanned" if clips is None else f"{clips} clips"
+
+
+def _complete_path(text: str, state: int) -> str | None:
+    matches = sorted(
+        f"{match}/" if Path(match).is_dir() else match
+        for match in glob.glob(f"{glob.escape(os.path.expanduser(text))}*")
+    )
+    return matches[state] if state < len(matches) else None
+
+
+def _tab_completes_paths() -> None:
+    try:
+        import readline
+    except ImportError:
+        return
+    readline.set_completer(_complete_path)
+    readline.set_completer_delims(" \t\n")
+    # macOS Python uses libedit, which binds Tab with "bind ^I rl_complete", not "tab: complete".
+    readline.parse_and_bind(
+        "bind ^I rl_complete"
+        if "libedit" in (readline.__doc__ or "")
+        else "tab: complete"
+    )
+
+
+def _question(recent: list[Folder]) -> str:
+    lines = ["Which folder of videos?"]
+    lines += [
+        f"  {number}  {tilde(each.root)}   {_clips_text(each)}"
+        for number, each in enumerate(recent, 1)
+    ]
+    lines.append(
+        "Type a number, or a folder path (Tab completes):"
+        if recent
+        else "Type a folder path (Tab completes):"
+    )
+    return "\n".join(lines)
+
+
+def _expanded(text: str) -> Path:
+    try:
+        return Path(text).expanduser()
+    except RuntimeError:
+        raise UserError(f"There is no such home folder: {text}") from None
+
+
+def _typed_path(answer: str) -> Path:
+    path = _expanded(answer)
+    if path.exists():
+        return path.resolve()
+    try:
+        words = shlex.split(answer)
+    except ValueError:
+        words = []
+    if len(words) == 1:
+        path = _expanded(words[0])
+    return path.resolve()
+
+
+def _chosen(answer: str, recent: list[Folder]) -> Folder:
+    if answer.isdecimal():
+        number = int(answer)
+        if not 1 <= number <= len(recent):
+            raise UserError(f"There is no folder number {number}.")
+        return recent[number - 1]
+    path = Path(answer)
+    try:
+        path = _typed_path(answer)
+        return Folder(path)
+    except PermissionError as error:
+        raise UserError(unreadable(path)) from error
+    except RuntimeError as error:
+        raise UserError(f"Can't open {answer}: {error}") from None
+
+
+def ask_for_folder() -> Path:
+    recent = _recent_folders()
+    print(_question(recent), flush=True)
+    _tab_completes_paths()
+    try:
+        while True:
+            answer = input("> ").strip()
+            if not answer:
+                continue
+            try:
+                return _chosen(answer, recent).root
+            except UserError as error:
+                print(error, flush=True)
+    except (EOFError, KeyboardInterrupt):
+        print("\nNothing started.", flush=True)
+        raise NothingStarted from None
+
+
+def open_and_announce(path: Path) -> Path:
+    folder = open_folder(path)
+    note = f"Working on {tilde(folder.root)}."
+    if scanned_videos(folder) is None:
+        note += " New project: Claude starts with a scan."
+    say(note)
+    return folder.root
