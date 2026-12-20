@@ -46,6 +46,20 @@ def time_budget() -> int:
 def pytest_configure(config) -> None:
     if not config.getoption("session_timeout"):
         config.option.session_timeout = time_budget()
+    reuse_the_command_tree()
+
+
+def reuse_the_command_tree() -> None:
+    # typer.testing builds the click tree of every pmag command on each invoke,
+    # which was about half the time of the tests that call pmag.
+    import typer.testing
+
+    from pocketmagpie import cli
+
+    build = typer.testing._get_command
+    typer.testing._get_command = lambda app: (
+        cli.command_tree() if app is cli.app else build(app)
+    )
 
 
 def pytest_sessionstart() -> None:

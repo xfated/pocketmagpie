@@ -13,7 +13,6 @@ from datetime import timedelta
 from pathlib import Path
 from typing import ClassVar, Literal, NamedTuple
 
-import typer.main
 from rich.console import Console
 from rich.text import Text
 from textual import work
@@ -119,8 +118,7 @@ def _first_sentence(help_text: str) -> str:
 
 def _command_helps() -> dict[str, str]:
     found: dict[str, str] = {}
-    tree = typer.main.get_command(cli.app)
-    for name, command in tree.commands.items():  # type: ignore[attr-defined]
+    for name, command in cli.command_tree().commands.items():
         if not command.hidden:
             found[name] = _first_sentence(command.short_help or command.help or "")
     return found

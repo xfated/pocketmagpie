@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterable
 from contextlib import suppress
 from contextvars import ContextVar
 from enum import StrEnum
-from functools import partial
+from functools import cache, partial
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
@@ -255,9 +255,13 @@ def _logged(args: list[str], commands: list[str]) -> str:
     return joined.replace("'<text>'", "<text>")
 
 
+@cache
+def command_tree() -> TyperGroup:
+    return typer.main.get_command(app)  # type: ignore[return-value]
+
+
 def logged(args: list[str]) -> str:
-    root = typer.main.get_command(app)
-    return _logged(args, list(root.commands))  # type: ignore[attr-defined]
+    return _logged(args, list(command_tree().commands))
 
 
 def _usage(group: str) -> str:
@@ -1496,7 +1500,7 @@ def _command_lines(command: Any, path: str, ctx: Any) -> list[str]:
 
 def command_reference() -> str:
     """The editor kit's command reference, made from the commands themselves."""
-    root = typer.main.get_command(app)
+    root = command_tree()
     lines = [
         "# Command reference",
         "",
