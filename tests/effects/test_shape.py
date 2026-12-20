@@ -120,3 +120,24 @@ def test_opacity_mixes_the_colour_with_the_video(first_frame):
 
 def test_no_size_draws_nothing(first_frame):
     assert all(is_grey(p) for p in first_frame(width=0, height=0.5).reshape(-1, 3))
+
+
+@pytest.mark.parametrize(
+    ("clockwise", "lit", "dark"),
+    [
+        (True, (1, 1), ((0, 1), (1, 0))),
+        (False, (0, 1), ((1, 1), (0, 0))),
+    ],
+)
+def test_a_sweep_starts_at_its_sweep_from_and_runs_the_way_it_is_told(
+    first_frame, clockwise, lit, dark
+):
+    frame = first_frame(
+        width=1, height=1, sweep=0.25, sweep_from=90, clockwise=clockwise
+    )
+
+    def at(cell):
+        return frame[MIDDLE // 2 + cell[0] * MIDDLE, MIDDLE // 2 + cell[1] * MIDDLE]
+
+    assert is_red(at(lit))
+    assert all(is_grey(at(cell)) for cell in dark)

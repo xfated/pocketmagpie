@@ -110,11 +110,40 @@ const quick = (p) => Math.pow(p, power);
 const frameOf = (time) => Math.round(time * FPS);
 const part = (since, length) => length > 0 ? Math.min(Math.max(since / length, 0), 1) : Math.round(since * FPS) >= 0 ? 1 : 0;
 
+function seededRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function arrivalOrder(count, order, seed) {
+  const numbers = [...Array(count).keys()];
+  const middle = (count - 1) / 2;
+  if (order === "backward") { return numbers.reverse(); }
+  if (order === "middle") { return numbers.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle)); }
+  if (order === "edges") { return numbers.sort((a, b) => Math.abs(b - middle) - Math.abs(a - middle)); }
+  if (order === "random") {
+    const next = seededRandom(seed);
+    for (let n = count - 1; n > 0; n--) {
+      const other = Math.floor(next() * (n + 1));
+      [numbers[n], numbers[other]] = [numbers[other], numbers[n]];
+    }
+  }
+  return numbers;
+}
+
+const rankOf = Array(pieces.length);
+arrivalOrder(pieces.length, S.order, S.seed).forEach((n, rank) => { rankOf[n] = rank; });
+
 function drawAt(time) {
   const last = pieces.length - 1;
   pieces.forEach((piece, n) => {
-    const start = n * S.gap;
-    const leave = LAST - S.out_time - (last - n) * S.gap;
+    const start = rankOf[n] * S.gap;
+    const leave = LAST - S.out_time - (last - rankOf[n]) * S.gap;
     const started = frameOf(time) >= frameOf(start);
     const left = S.out_time > 0 && frameOf(time) >= frameOf(leave + S.out_time);
     const arrived = slow(part(time - start, S.in_time));

@@ -911,7 +911,9 @@ Thin lines of a grid over the shot, which can draw themselves on.
 - `colour`: {"default": "white", "description": "Line colour.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `opacity`: {"default": 1, "description": "0 is invisible, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
 - `inset`: {"default": 0, "description": "Distance of the outer lines from the frame's edges, as a part of its height.", "exclusiveMaximum": 0.5, "minimum": 0, "title": "Inset", "type": "number"}
-- `draw`: {"default": 1, "description": "How much of the lines is drawn: 0 none, 1 all. Vertical lines draw downwards and horizontal lines draw to the right.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Draw", "type": "number"}
+- `draw`: {"default": 1, "description": "How much of the lines is drawn: 0 none, 1 all.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Draw", "type": "number"}
+- `draw_from`: {"default": "start", "description": "Where lines start: start (top and left), end (bottom and right), or middle (both ways from the centre).", "enum": ["start", "end", "middle"], "title": "Draw From", "type": "string"}
+- `draw_order`: {"default": "together", "description": "Which lines go first: together, columns-first (columns, then rows) or rows-first (rows, then columns).", "enum": ["together", "columns-first", "rows-first"], "title": "Draw Order", "type": "string"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
@@ -919,6 +921,7 @@ Examples:
 
 - `{}`
 - `{"columns": 3, "rows": 5, "line": 0.01, "colour": "#ff3000", "opacity": 0.8, "inset": 0.05, "draw": [{"at": 0, "value": 0}, {"at": 0.3, "value": 1}]}`
+- `{"columns": 3, "rows": 3, "draw": [{"at": 0, "value": 0}, {"at": 0.6, "value": 1}], "draw_from": "middle", "draw_order": "columns-first"}`
 
 ### light_leak
 
@@ -988,7 +991,9 @@ A box or an ellipse over the video, filled or as a line, whose place, size, turn
 - `corner`: {"default": 0, "description": "Corner radius of a box, part of the height.", "maximum": 1, "minimum": 0, "title": "Corner", "type": "number"}
 - `fill`: {"default": true, "description": "Fill the shape, or draw only its line.", "title": "Fill", "type": "boolean"}
 - `line`: {"default": 0.02, "description": "Width of the line inside the edge when fill is false, part of the height.", "keyed": true, "maximum": 0.5, "minimum": 0, "title": "Line", "type": "number"}
-- `sweep`: {"default": 1, "description": "The part that is drawn, clockwise from the top: key it from 0 to 1 to draw a ring or a pie on.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Sweep", "type": "number"}
+- `sweep`: {"default": 1, "description": "The part that is drawn, from sweep_from: key it from 0 to 1 to draw a ring or a pie on.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Sweep", "type": "number"}
+- `sweep_from`: {"default": 0, "description": "Where the sweep starts, degrees clockwise from the top: 90 is the right.", "maximum": 360, "minimum": -360, "title": "Sweep From", "type": "number"}
+- `clockwise`: {"default": true, "description": "The way the sweep goes: false is anticlockwise.", "title": "Clockwise", "type": "boolean"}
 - `softness`: {"default": 0, "description": "Width of a soft edge, part of the height.", "maximum": 0.2, "minimum": 0, "title": "Softness", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
@@ -996,6 +1001,7 @@ A box or an ellipse over the video, filled or as a line, whose place, size, turn
 Examples:
 
 - `{"shape": "ellipse", "width": 0.6, "height": 0.6, "fill": false, "line": 0.05, "sweep": 0.75, "colour": "#ff3000"}`
+- `{"shape": "ellipse", "width": 0.3, "height": 0.3, "fill": false, "line": 0.03, "sweep": [{"at": 0, "value": 0}, {"at": 0.5, "value": 1}], "sweep_from": 180, "clockwise": false, "colour": "white"}`
 - `{"x": 0.05, "y": 0.85, "anchor": "left", "width": 0.8, "height": 0.08, "corner": 0.02, "colour": "white"}`
 - `{"shape": "ellipse", "width": 0.1, "height": 0.1, "softness": 0.05, "colour": "#ffd400"}`
 
@@ -1023,6 +1029,8 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `shadow_colour`: {"default": "black", "description": "Of the shadow.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Shadow Colour", "type": "string"}
 - `piece`: {"default": "all", "description": "What arrives and leaves as one. The check that the text fits its time counts letters in an approximate way, so it can be off by a mark.", "enum": ["all", "line", "word", "letter"], "title": "Piece", "type": "string"}
 - `gap`: {"default": 0, "description": "Seconds between pieces.", "maximum": 60, "minimum": 0, "title": "Gap", "type": "number"}
+- `order`: {"default": "forward", "description": "Which piece arrives first: forward in reading order, backward from the last, random (see seed), middle from the centre outwards, edges from both ends inwards. They leave in the same order.", "enum": ["forward", "backward", "random", "middle", "edges"], "title": "Order", "type": "string"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
 - `in_time`: {"default": 0, "description": "Seconds for a piece to arrive.", "maximum": 60, "minimum": 0, "title": "In Time", "type": "number"}
 - `out_time`: {"default": 0, "description": "Seconds for a piece to leave.", "maximum": 60, "minimum": 0, "title": "Out Time", "type": "number"}
 - `fade`: {"default": true, "description": "Fade while arriving and leaving.", "title": "Fade", "type": "boolean"}
@@ -1044,6 +1052,7 @@ Examples:
 
 - `{"words": "Hello", "font": "Helvetica", "size": 0.08, "colour": "white"}`
 - `{"words": "Slow down", "font": "Helvetica", "size": 0.08, "colour": "white", "piece": "word", "gap": 0.1, "in_time": 0.15, "from_y": 0.04}`
+- `{"words": "SHUFFLE", "font": "Helvetica", "size": 0.08, "colour": "white", "piece": "letter", "gap": 0.02, "in_time": 0.1, "order": "random", "seed": 3, "from_scale": 1.6}`
 - `{"words": "ARCH", "font": "Helvetica", "size": 0.1, "colour": "#ffd400", "piece": "letter", "gap": 0.03, "in_time": 0.1, "curve": 120, "outline": 0.04, "shadow": 0.6}`
 - `{"words": "The end", "font": "Helvetica", "size": 0.07, "colour": "white", "y": 0.3, "in_time": 0.1, "out_time": 0.1, "from_y": 0.03, "to_y": -0.03}`
 
