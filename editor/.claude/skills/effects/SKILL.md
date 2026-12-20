@@ -34,7 +34,7 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
 ## Recipes
 
 Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of `effects`,
-`sounds`, or `clips`. Put it where it belongs in the whole edit.
+`sounds`, `clips` or `insets`, or the song's `mix`. Put it where it belongs in the whole edit.
 
 - **Flash cut**, a white dip on a downbeat with a hit: `{"then": {"transition": "dip", "length": 0.2, "settings": {"colour": "white"}}, "sounds": [{"sound": "hit", "at": "8b", "volume": -6}]}`
 - **Zoom-through** into a point and out of it in the next shot, with a swell that peaks on the cut: `{"then": {"transition": "zoom", "length": 0.6, "settings": {"x": 0.5, "y": 0.45, "depth": 4, "blur": 0.8}}, "sounds": [{"sound": "whoomp", "at": "16b", "align": "peak", "volume": -6}]}`
@@ -48,8 +48,20 @@ Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of
 - **Words on the beats**, a name arriving word by word with a click each: `{"effects": [{"effect": "text", "from": 20.0, "to": 23.0, "settings": {"words": "Old town hotel", "font": "Helvetica", "size": 0.08, "colour": "#ff3000", "piece": "word", "gap": 0.03, "in_time": 0.1}}], "sounds": [{"sound": "click", "at": 20.0}, {"sound": "click", "at": 20.5}, {"sound": "click", "at": 21.0}]}`
 - **Burst**, six short shots in one second, then a hold. Cut the shots on 16th notes and let the last one run: `{"clips": [{"clip": "c001", "in": 0.0, "until": 0.15}, {"clip": "c002", "in": 0.0, "until": 0.3}, {"clip": "c003", "in": 0.0, "until": 0.45}, {"clip": "c004", "in": 0.0, "until": 0.6}, {"clip": "c005", "in": 0.0, "until": 0.75}, {"clip": "c006", "in": 0.0, "until": 4.0}], "sounds": [{"sound": "tick", "at": 0.0}, {"sound": "tick", "at": 0.15}, {"sound": "tick", "at": 0.3}, {"sound": "tick", "at": 0.45}, {"sound": "tick", "at": 0.6}]}`
 - **Drop-out before a hit**, the song falls away for half a second and then returns on the downbeat: `{"mix": {"song_volume": [{"at": 9.0, "value": 0}, {"at": 9.05, "value": -30}, {"at": 9.5, "value": -30}, {"at": 9.55, "value": 0}]}, "sounds": [{"sound": "hit", "at": 9.5, "volume": -4}]}`
+- **Row build**, three insets side by side, each landing on the next beat with a tick, and grid lines drawn on: `{"insets": [{"clip": "c001", "in": 0.0, "from": 4.0, "to": 12.0, "box": {"x": 0.1667, "y": 0.5, "width": 0.3333, "height": 1, "scale": [{"at": 4.0, "value": 1.15}, {"at": 4.3, "value": 1, "ease": "cubic-out"}], "opacity": [{"at": 4.0, "value": 0}, {"at": 4.3, "value": 1, "ease": "cubic-out"}]}}, {"clip": "c002", "in": 0.0, "from": 4.5, "to": 12.0, "box": {"x": 0.5, "y": 0.5, "width": 0.3333, "height": 1, "scale": [{"at": 4.5, "value": 1.15}, {"at": 4.8, "value": 1, "ease": "cubic-out"}], "opacity": [{"at": 4.5, "value": 0}, {"at": 4.8, "value": 1, "ease": "cubic-out"}]}}, {"clip": "c003", "in": 0.0, "from": 5.0, "to": 12.0, "box": {"x": 0.8333, "y": 0.5, "width": 0.3333, "height": 1, "scale": [{"at": 5.0, "value": 1.15}, {"at": 5.3, "value": 1, "ease": "cubic-out"}], "opacity": [{"at": 5.0, "value": 0}, {"at": 5.3, "value": 1, "ease": "cubic-out"}]}}], "effects": [{"effect": "grid", "from": 4.0, "to": 12.0, "settings": {"columns": 3, "rows": 1, "line": 0.004, "colour": "white", "opacity": 0.9, "draw": [{"at": 4.0, "value": 0}, {"at": 5.0, "value": 1, "ease": "cubic-out"}]}}], "sounds": [{"sound": "tick", "at": 4.0}, {"sound": "tick", "at": 4.5}, {"sound": "tick", "at": 5.0}]}`
+- **Same-framing swap**, such as day and night: two shots with the same framing swapped on the beats, each at the same moment of its own clip, with a hit on the last swap. Check the framing on stills first: `{"clips": [{"clip": "c010", "in": 0.0, "until": 0.5}, {"clip": "c011", "in": 0.5, "until": 1.0}, {"clip": "c010", "in": 1.0, "until": 1.5}, {"clip": "c011", "in": 1.5, "until": 2.0}, {"clip": "c010", "in": 2.0, "until": 6.0}], "sounds": [{"sound": "hit", "at": 2.0, "volume": -4}]}`
+- **Glitch hit**, a glitch and a colour split for about 0.2 s on a hit: `{"effects": [{"effect": "glitch", "from": 8.0, "to": 8.2, "settings": {"rate": 20, "strips": 6, "amount": 0.3, "seed": 1}}, {"effect": "rgb_split", "from": 8.0, "to": 8.2, "settings": {"amount": [{"at": 8.0, "value": 0.04}, {"at": 8.2, "value": 0, "ease": "cubic-out"}], "angle": 0}}], "sounds": [{"sound": "glitch", "at": 8.0, "volume": -4}]}`
+- **Landing**, a two-second fade out to black at the end, with the song keyed down: `{"effects": [{"effect": "fade", "from": 56.0, "to": 58.0, "settings": {"way": "out", "colour": "black"}}], "mix": {"song_volume": [{"at": 56.0, "value": 0}, {"at": 58.0, "value": -30, "ease": "cubic-in"}]}}`
 
 ## Not built yet
 
-Cut-outs, so no text behind a subject, silhouette flashes, clones or object wipes. Do not
-promise those to the user until `pmag effects` and `pmag transitions` list them.
+These wait for the engine. Do not promise them to the user until `pmag effects` and
+`pmag transitions` list them.
+
+- Cut-outs: text behind a subject, silhouettes, clones, object wipes, a cut-out on a colour
+  and glints.
+- A command that lists what each shot allows: a still camera, one clear subject, two shots
+  with the same framing. Until then, read `pmag motion` and stills.
+- Effect masks and blends.
+- Inset mattes and windows: an iris composite and a block collage.
+- A 3x3 grid build, which needs more than three insets at once.

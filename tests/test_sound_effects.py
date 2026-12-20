@@ -8,9 +8,10 @@ from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
 from pocketmagpie.sound import Placed, mix
-from pocketmagpie.sound.facts import RATE, decode, measure
+from pocketmagpie.sound.facts import MEASURED_SECONDS, RATE, decode, measure
 from pocketmagpie.sound.library import read_sound, sounds
-from pocketmagpie.sound.make import KINDS
+from pocketmagpie.sound.make import KINDS, wav_bytes
+from pocketmagpie.sound.make import RATE as MADE_RATE
 from pocketmagpie.tools import run_tool
 
 STEP = 0.01
@@ -74,6 +75,37 @@ def test_a_role_can_be_set_by_hand(home):
         "not allowed"
         in CliRunner().invoke(app, ["sounds", "tag", "h", "No Way"]).stderr
     )
+
+
+@pytest.fixture
+def linked(home, tmp_path):
+    victim = tmp_path / "victim.json"
+    victim.write_text('{"role": "mine"}')
+    (home / ".pocketmagpie/sounds").mkdir(parents=True)
+    return victim
+
+
+def test_a_made_sound_replaces_a_link_and_never_writes_through_it(home, linked):
+    (home / ".pocketmagpie/sounds/z.json").symlink_to(linked)
+    make("tick", "z")
+    assert linked.read_text() == '{"role": "mine"}'
+
+
+def test_a_role_replaces_a_link_and_never_reads_or_writes_through_it(home, linked):
+    make("hit", "h")
+    sidecar = home / ".pocketmagpie/sounds/h.json"
+    sidecar.unlink()
+    sidecar.symlink_to(linked)
+    pmag("sounds", "tag", "h", "impact")
+    assert linked.read_text() == '{"role": "mine"}'
+    assert json.loads(sidecar.read_text()) == {"role": "impact"}
+
+
+def test_a_broken_role_file_is_replaced_by_the_new_role(home):
+    make("hit", "h")
+    (home / ".pocketmagpie/sounds/h.json").write_text("[not a role")
+    pmag("sounds", "tag", "h", "impact")
+    assert pmag("sounds", "list")["sounds"][0]["role"] == "impact"
 
 
 def peak_time(path, at, align, lead):
@@ -149,3 +181,9 @@ def test_a_sound_added_as_not_cleared_lists_as_added_and_uncleared(home, tmp_pat
     [row] = pmag("sounds", "list")["sounds"]
     assert (row["source"], row["licence"], row["cleared"]) == ("added", "terms", False)
     assert (row["credit"], row["clip"]) == (None, None)
+
+
+def test_only_the_start_of_a_long_sound_is_measured(tmp_path):
+    long = tmp_path / "long.wav"
+    long.write_bytes(wav_bytes(np.full((MEASURED_SECONDS + 10) * MADE_RATE, 0.5)))
+    assert len(decode(long)) == MEASURED_SECONDS * RATE

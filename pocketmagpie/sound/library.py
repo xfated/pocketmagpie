@@ -11,7 +11,7 @@ from pydantic import model_validator
 from pocketmagpie.library import Library
 from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
 from pocketmagpie.sound.facts import measure
-from pocketmagpie.sound.make import Settings, render, write_wav
+from pocketmagpie.sound.make import Settings, render, wav_bytes
 from pocketmagpie.state import (
     AUDIO,
     Seconds,
@@ -93,8 +93,13 @@ def _record_file(path: Path) -> Path:
 
 
 def read_record(path: Path) -> SoundRecord:
+    record = _record_file(path)
+    # Only a plain record is read: tag can't copy a linked file into it, and a pipe
+    # can't hang it.
+    if record.is_symlink() or not record.is_file():
+        return SoundRecord()
     try:
-        return SoundRecord.load(_record_file(path))
+        return SoundRecord.load(record)
     except UserError:
         return SoundRecord()
 
@@ -169,7 +174,9 @@ def make_sound(kind: str, name: str, settings: Settings) -> Path:
     check_free_name(name)
     samples = render(kind, settings)
     record = SoundRecord(role=kind, source="made", licence="own")
-    return store_sound(name, record, lambda target: write_wav(target, samples))
+    return store_sound(
+        name, record, lambda target: replace_file(target, wav_bytes(samples))
+    )
 
 
 def add_sound(

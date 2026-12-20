@@ -7,8 +7,10 @@ from pocketmagpie import chat, effects, transitions
 from pocketmagpie.cli import ROOT, edits
 from pocketmagpie.edit import Added, Heard, Laid, Part, Plan
 from pocketmagpie.insets import InsetBox
+from pocketmagpie.keys import check_within
 from pocketmagpie.pitches import PitchDraft
 from pocketmagpie.song import Beats
+from pocketmagpie.sound.levels import Mix
 from pocketmagpie.transitions.base import Then
 
 SKILLS = ROOT / "editor/.claude/skills"
@@ -128,9 +130,9 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
     section = text.split("## Recipes")[1].split("\n## ")[0]
     recipes = [json.loads(found) for found in re.findall(r"`(\{.+?\})`\n", section)]
     beats = Beats([BEAT_SECONDS * number for number in range(80)], fps=30)
-    assert len(recipes) >= 10
+    assert len(recipes) >= 14
     for recipe in recipes:
-        assert set(recipe) <= {"then", "effects", "sounds", "clips", "mix"}
+        assert set(recipe) <= {"then", "effects", "sounds", "clips", "mix", "insets"}
         if "then" in recipe:
             Then.model_validate(recipe["then"])
             transitions.check(
@@ -145,6 +147,10 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
             Heard.model_validate(use, context=beats)
         for use in recipe.get("clips", []):
             Part.model_validate(use, context=beats)
+        for use in recipe.get("insets", []):
+            laid = Laid.model_validate(use, context=beats)
+            check_within(laid.box.keyed(), laid.from_, laid.to, beats.fps, "inset")
+        Mix.model_validate(recipe.get("mix", {}))
 
 
 def test_the_inset_examples_are_ones_that_build_reads():
@@ -198,6 +204,6 @@ def test_fix_comments_turns_comments_into_edits_the_cli_has():
     }
     named = set(re.findall(r"pmag edit (\w+)", skill + example))
     assert named - edit_commands == set()
-    assert "refused until the current revision differs" in skill
-    assert "say in one line what changed" in skill
+    assert "refused until a new revision has been made" in skill
+    assert "Say in one line what changed" in skill
     assert example.index("pmag edit trim") < example.index("pmag comments --done")

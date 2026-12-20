@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable
 from contextlib import suppress
 from contextvars import ContextVar
+from enum import StrEnum
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
@@ -64,7 +65,7 @@ from pocketmagpie.pitches import (
 )
 from pocketmagpie.pitches import pitches as kept_pitches
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
-from pocketmagpie.project import change_settings, project_settings
+from pocketmagpie.project import change_settings, clean, project_settings
 from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.reference import (
     Reading,
@@ -92,6 +93,7 @@ from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.timeline import sound_timeline
 from pocketmagpie.state import (
+    CLEANABLE,
     Brief,
     Config,
     Folder,
@@ -106,6 +108,7 @@ from pocketmagpie.state import (
     recorded,
     replace_file_below,
     request_tool,
+    storage,
     tilde,
     tool_requests,
 )
@@ -224,8 +227,7 @@ def logged(args: list[str]) -> str:
     return _logged(args, list(root.commands))  # type: ignore[attr-defined]
 
 
-def _usage(args: list[str]) -> str:
-    group = next((arg for arg in args if arg in _PRIVATE), "notes")
+def _usage(group: str) -> str:
     if group == "moments":
         return (
             "That isn't `moments [list]`, `moments add <clip> ... <text>` or "
@@ -287,15 +289,17 @@ def _not_a_command(word: str, error: typer.TyperException) -> Misuse:
 def _misuse(
     args: list[str], commands: list[str], error: typer.TyperException
 ) -> Misuse:
-    if _PRIVATE & set(args):
-        message = _usage(args)
-        return Misuse(message, message)
     word = _first_word(args)
+    if word in _PRIVATE:
+        message = _usage(word)
+        return Misuse(message, message)
     if word not in commands:
         return _not_a_command(word, error)
     context = getattr(error, "ctx", None)
     path = context.command_path.split(maxsplit=1)[1:] if context else []
     message = f"{error.format_message().rstrip('.')}. Fix: {' '.join(['pmag', *path, '--help'])}"
+    if _redacts(args, commands):
+        return Misuse("That isn't valid input for a pmag command.", message)
     return Misuse(message, message)
 
 
@@ -695,6 +699,42 @@ def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
     say(f"{result.ready} proxies ({result.made} new)")
     for warning in result.warnings:
         say(f"  {warning}")
+
+
+Place = StrEnum("Place", CLEANABLE)  # type: ignore[misc]
+
+
+def _size(count: float) -> str:
+    for unit in ("B", "kB", "MB", "GB"):
+        if count < 1000:
+            return f"{count:.0f} B" if unit == "B" else f"{count:.1f} {unit}"
+        count /= 1000
+    return f"{count:.1f} TB"
+
+
+@app.command("clean")
+def clean_up(
+    places: Annotated[
+        list[Place] | None,
+        typer.Argument(help="Which to empty. Default: all of them."),
+    ] = None,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Free space by deleting proxies, cache and renders. Originals and Exports stay."""
+    folder = announced_folder(announce=not as_json)
+    sizes = clean(folder, places or [], dry_run)
+    exports = storage(folder)["Exports"]
+    if as_json:
+        _print_json({"would_free" if dry_run else "freed": sizes, "exports": exports})
+        return
+    parts = ", ".join(f"{place} {_size(size)}" for place, size in sizes.items())
+    say(
+        f"{'It would free' if dry_run else 'Freed'} {_size(sum(sizes.values()))}: {parts}."
+    )
+    say(f"Exports holds {_size(exports)} and is never cleaned.")
+    if "proxies" in sizes and not dry_run:
+        say("Run pmag proxies before the next step.")
 
 
 @app.command()
@@ -1657,9 +1697,9 @@ def contact_sheet(
 
 @app.command("review-pack")
 def review_pack_(as_json: Json = False) -> None:
-    """Render the draft and give two sheets of stills, its edit, its cuts against the beats and the open comments.
+    """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments.
 
-    A cut's off_by is the nearest beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
+    A cut's at is the time of the frame it lands on in the draft, and its off_by is the nearest beat or half beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
     """
     pack = make_review_pack(announced_folder())
     if as_json:
@@ -2008,7 +2048,7 @@ def show_sounds(context: typer.Context, as_json: Json = False) -> None:
 
 @sounds.command("list")
 def list_sounds(as_json: Json = False) -> None:
-    """List your sound effects with their lengths."""
+    """List your sound effects with their lengths and facts. A long sound is measured on its start."""
     _print_sounds(as_json)
 
 
@@ -2477,7 +2517,7 @@ def list_tastes(
         _print_json({"taste": rows})
         return
     for row in rows:
-        say(f"{row['id']}  {row['kind']}  {row['text']}")
+        say(f"{row['id']}  {row['kind']}  by {row['by']}  {row['text']}")
     if rows:
         return
     if kind and taste_rows([]):

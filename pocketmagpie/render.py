@@ -683,7 +683,7 @@ class Shoot:
             over,
         )
 
-    def _under(self, first: int, frames: int) -> tuple[list[str], dict[str, int]]:
+    def _under(self, first: int, frames: int) -> tuple[list[str], dict[str, int | str]]:
         width, height = self.size
         canvases = [
             (
@@ -704,9 +704,11 @@ class Shoot:
         ]
         touching = [(use, c) for use, c in canvases if effects.touches(c)]
         under = [effects.filters(use, canvas) for use, canvas in touching]
-        return under, {
+        versions: dict[str, int | str] = {
             use.effect: effects.find(use.effect).version for use, _ in touching
         }
+        used = [use for use, _ in touching]
+        return under, versions | effects.matte_versions(used)
 
     def _encode(self) -> list[str]:
         # Without B-frames, so that joined segments keep even times.

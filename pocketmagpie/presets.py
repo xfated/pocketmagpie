@@ -43,6 +43,7 @@ def _unset(value: object) -> bool:
 
 Omitted = Field(default=None, exclude_if=_unset)
 
+FORMAT_NAME = "^[a-z0-9_]{1,40}$"
 MAX_EDGE = 8192
 MIN_EDGE = 16
 SIZE_FIX = (
@@ -137,7 +138,7 @@ class Presets(State):
     proxy: Proxy
     draft: Draft
     # The names are part of file names.
-    formats: dict[Annotated[str, Field(pattern="^[a-z0-9_]{1,40}$")], Format]
+    formats: dict[Annotated[str, Field(pattern=FORMAT_NAME)], Format]
     audio: Audio
     defaults: Defaults
 

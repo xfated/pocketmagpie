@@ -508,6 +508,15 @@ def test_a_spot_comment_is_saved_and_recorded_as_the_command_that_makes_it(
     )
 
 
+def test_a_spot_format_that_is_not_a_name_is_refused_unread(address, trip):
+    add_cut(trip, 1)
+    body = {"folder": str(trip.root), "text": "x", "start": 0.5, "end": None}
+    body |= {"alternative": "a", "revision": 1}
+    body["spot"] = {"x": 0.5, "y": 0.5, "format": "Q" * 5000}
+    status, answer = post(address, "comment", **body)
+    assert status == 400 and "Q" * 41 not in json.dumps(answer)
+
+
 def wait_for(check):
     end = time.monotonic() + 5
     while not check():
