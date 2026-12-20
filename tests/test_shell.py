@@ -226,7 +226,7 @@ class FakeBackground:
     started: ClassVar[list] = []
     alive = True
 
-    def __init__(self, command, output=None, quiet=False):
+    def __init__(self, command, output=None, errors=None, quiet=False):
         self.started.append((command, quiet))
 
     def running(self):
@@ -633,4 +633,21 @@ def test_a_chat_that_cannot_be_joined_sends_the_shell_back_up(
     monkeypatch.setattr(shell.ShellApp, "run", lambda self: next(answers), raising=True)
     assert shell.open_shell(PORT) == 0
     assert "already running in another terminal" in capsys.readouterr().out
+    assert claude["started"] == []
+
+
+def test_a_chat_whose_pane_cannot_be_reached_sends_the_shell_back_up(
+    trip, claude, chat_lock, monkeypatch, capsys
+):
+    chat_lock("%3")
+
+    def broken(*args):
+        raise UserError("tmux can't find the pane. Fix: quit the chat.")
+
+    monkeypatch.setattr(shell.tools, "run_tmux", broken)
+    monkeypatch.setenv("TMUX", "x")
+    answers = iter(["ai", None])
+    monkeypatch.setattr(shell.ShellApp, "run", lambda self: next(answers), raising=True)
+    assert shell.open_shell(PORT) == 0
+    assert "tmux can't find the pane" in capsys.readouterr().out
     assert claude["started"] == []

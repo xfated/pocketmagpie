@@ -14,7 +14,7 @@ from contextvars import ContextVar
 from fractions import Fraction
 from pathlib import Path
 from types import FrameType
-from typing import Any, Literal
+from typing import IO, Any, Literal
 
 from pocketmagpie.state import UserError
 
@@ -214,33 +214,39 @@ def show_in_finder(path: Path) -> None:
     _run("open", ["open", "-R", path], timeout=30)
 
 
+BROWSER_OPEN_SECONDS = 10
+
+
 def open_page(url: str) -> bool:
     for command in (["open", "-a", "Google Chrome", url], ["open", url]):
         try:
-            _run("open", command, timeout=30)
+            _run("open", command, timeout=BROWSER_OPEN_SECONDS)
         except (ToolError, OSError):
             continue
         return True
     return False
 
 
+def _replaced(path: Path) -> IO[bytes]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path.open("wb")
+
+
 class Detached:
     def __init__(
-        self, command: list[str], output: Path | None = None, quiet: bool = False
+        self,
+        command: list[str],
+        output: Path | None = None,
+        errors: Path | None = None,
+        quiet: bool = False,
     ) -> None:
-        if output is None:
-            nowhere = subprocess.DEVNULL if quiet else None
-            self._process = subprocess.Popen(
-                command, start_new_session=True, stdout=nowhere, stderr=nowhere
-            )
-            return
-        output.parent.mkdir(parents=True, exist_ok=True)
-        with output.open("wb") as file:
+        nowhere = subprocess.DEVNULL if quiet else None
+        with contextlib.ExitStack() as files:
             self._process = subprocess.Popen(
                 command,
                 start_new_session=True,
-                stdout=file,
-                stderr=subprocess.DEVNULL,
+                stdout=files.enter_context(_replaced(output)) if output else nowhere,
+                stderr=files.enter_context(_replaced(errors)) if errors else nowhere,
             )
 
     def running(self) -> bool:

@@ -6,7 +6,8 @@ import shutil
 import socket
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -20,6 +21,7 @@ from pocketmagpie.state import (
     actor,
     refuse_claude,
     replace_file,
+    tilde,
 )
 
 KIT = Path(__file__).parents[1] / "editor"
@@ -41,11 +43,9 @@ TRUST_NOTE = (
     "Claude Code asks once whether to trust this folder. Every pmag command is "
     "refused until you say yes."
 )
-APP_START_SECONDS = 10
+APP_START_SECONDS = 2 * tools.BROWSER_OPEN_SECONDS + 5
 APP_POLL_SECONDS = 0.1
 MAX_LOCK_BYTES = 1000
-LOCK_TRIES = 5
-LOCK_RETRY_SECONDS = 0.025
 ALREADY_RUNNING = (
     "Claude is already running in another terminal. "
     "Fix: go back to it, or quit it first."
@@ -130,8 +130,12 @@ def port_in_use(port: int) -> bool:
     return True
 
 
-def app_start_file() -> Path:
+def _app_start_file() -> Path:
     return Path.home() / ".pocketmagpie/app-start.json"
+
+
+def _app_log_file() -> Path:
+    return Path.home() / ".pocketmagpie/app.log"
 
 
 def start_app(
@@ -142,7 +146,8 @@ def start_app(
         return None
     return tools.Detached(
         [sys.executable, "-m", "pocketmagpie", "app", "--json", "--port", str(port)],
-        output=None if quiet else app_start_file(),
+        output=None if quiet else _app_start_file(),
+        errors=None if quiet else _app_log_file(),
         quiet=quiet,
     )
 
@@ -154,16 +159,21 @@ def no_browser_note(url: str) -> str:
     )
 
 
-def _app_line() -> dict[str, object] | None:
+class AppLine(State):
+    url: str
+    opened: bool = False
+
+
+def _app_line() -> AppLine | None:
     try:
-        line = app_start_file().read_text().splitlines()[0]
-        answer = json.loads(line)
+        return AppLine.model_validate_json(
+            _app_start_file().read_text().splitlines()[0]
+        )
     except (OSError, IndexError, ValueError):
         return None
-    return answer if isinstance(answer, dict) else None
 
 
-def wait_for_app(app: tools.Detached) -> dict[str, object] | None:
+def _wait_for_app(app: tools.Detached) -> AppLine | None:
     for _ in range(round(APP_START_SECONDS / APP_POLL_SECONDS)):
         answer = _app_line()
         if answer:
@@ -175,16 +185,17 @@ def wait_for_app(app: tools.Detached) -> dict[str, object] | None:
 
 
 def _say_where_the_app_is(app: tools.Detached) -> None:
-    answer = wait_for_app(app)
-    if not answer or not isinstance(answer.get("url"), str):
+    answer = _wait_for_app(app)
+    if not answer:
         print(
-            "The app didn't start. Fix: run pmag app in another terminal.", flush=True
+            f"The app didn't start. Fix: see {tilde(_app_log_file())}, "
+            "or run pmag app in another terminal.",
+            flush=True,
         )
         return
-    url = answer["url"]
-    print(f"PocketMagpie is at {url}", flush=True)
-    if not answer.get("opened"):
-        print(no_browser_note(str(url)), flush=True)
+    print(f"PocketMagpie is at {answer.url}", flush=True)
+    if not answer.opened:
+        print(no_browser_note(answer.url), flush=True)
 
 
 class RunningChat(State):
@@ -212,25 +223,10 @@ def running_chat() -> RunningChat | None:
 
 
 def _written_by_holder(fd: int) -> RunningChat:
-    content = os.pread(fd, MAX_LOCK_BYTES, 0)
-    if not content:
-        time.sleep(LOCK_RETRY_SECONDS)
-        content = os.pread(fd, MAX_LOCK_BYTES, 0)
     try:
-        return RunningChat.model_validate_json(content)
+        return RunningChat.model_validate_json(os.pread(fd, MAX_LOCK_BYTES, 0))
     except ValidationError:
         return RunningChat(pid=0, pane=None)
-
-
-def _take_the_lock(fd: int) -> None:
-    for attempt in range(LOCK_TRIES):
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return
-        except BlockingIOError:
-            if attempt == LOCK_TRIES - 1:
-                raise
-            time.sleep(LOCK_RETRY_SECONDS)
 
 
 def _pane() -> str | None:
@@ -238,22 +234,22 @@ def _pane() -> str | None:
     return env.get("TMUX_PANE") if env.get("TMUX") else None
 
 
-def _lock_for_this_chat() -> int:
+@contextmanager
+def chat_lock() -> Iterator[None]:
     path = _lock_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        _take_the_lock(fd)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise UserError(ALREADY_RUNNING) from None
         mine = RunningChat(pid=os.getpid(), pane=_pane())
         os.ftruncate(fd, 0)
         os.pwrite(fd, mine.model_dump_json().encode(), 0)
-    except BlockingIOError:
+        yield
+    finally:
         os.close(fd)
-        raise UserError(ALREADY_RUNNING) from None
-    except BaseException:
-        os.close(fd)
-        raise
-    return fd
 
 
 def start(port: int) -> int:
@@ -262,8 +258,7 @@ def start(port: int) -> int:
             "Claude Code isn't installed. Fix: install it from "
             "https://claude.com/claude-code"
         )
-    lock = _lock_for_this_chat()
-    try:
+    with chat_lock():
         app = None
         try:
             print(TRUST_NOTE, flush=True)
@@ -275,8 +270,6 @@ def start(port: int) -> int:
         finally:
             if app:
                 app.stop()
-    finally:
-        os.close(lock)
 
 
 def share_sheet(folder: Folder, sheet: Path) -> Path:
