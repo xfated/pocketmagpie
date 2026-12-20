@@ -2,7 +2,6 @@ import http.client
 import json
 import re
 import shutil
-import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -17,6 +16,7 @@ from pocketmagpie.sound.library import (
     to_wav,
 )
 from pocketmagpie.state import UserError, config, tilde
+from pocketmagpie.tools import scratch_folder
 
 OPENVERSE = "https://api.openverse.org/v1/audio/"
 FREESOUND = "https://freesound.org/apiv2/"
@@ -292,13 +292,13 @@ def details(identifier: str) -> dict[str, Any]:
 
 
 def get_sound(row: dict[str, Any], name: str, role: str | None) -> dict[str, Any]:
-    with tempfile.TemporaryDirectory(prefix="pmag-download-") as scratch:
-        received = Path(scratch, "download")
+    with scratch_folder("pmag-download-") as scratch:
+        received = scratch / "download"
         try:
             download(row["preview"], received)
         except NETWORK_FAILURES as error:
             raise _no_answer(row["source"].capitalize(), error) from None
-        decoded = Path(scratch, "decoded.wav")
+        decoded = scratch / "decoded.wav"
         to_wav(received, decoded)
         read_sound(decoded)
         record = SoundRecord(
