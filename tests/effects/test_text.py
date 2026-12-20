@@ -459,11 +459,30 @@ def test_one_at_a_time_has_nothing_to_swap_in_a_single_piece(tmp_path, drawn):
         make(canvas(tmp_path), one_at_a_time=True)
 
 
-def test_times_are_refused_for_letters_because_the_page_counts_them_differently(
+def test_times_with_letters_are_accepted_and_the_letters_arrive_on_their_times(
+    chrome, drawn
+):
+    page = opened(
+        chrome, words="a \U0001f44d\U0001f3fd", piece="letter", times=[0.1, 0.5]
+    )
+    shown = "(all) => all.map((a) => +getComputedStyle(a).opacity)"
+    seek(page, 0.3)
+    assert page.eval_on_selector_all(".inner", shown) == [1, 0]
+    seek(page, 0.8)
+    assert page.eval_on_selector_all(".inner", shown) == [1, 1]
+    page.close()
+
+
+def test_times_with_letters_must_match_the_letters_counted_like_the_page(
     tmp_path, drawn
 ):
-    with pytest.raises(UserError, match="piece word or line"):
-        make(canvas(tmp_path), words="ab", piece="letter", times=[0, 0.1])
+    with pytest.raises(UserError, match="2 pieces.*3 times"):
+        make(
+            canvas(tmp_path),
+            words="a \U0001f44d\U0001f3fd",
+            piece="letter",
+            times=[0, 0.1, 0.2],
+        )
 
 
 def font_of(page):
@@ -601,9 +620,7 @@ def test_a_gradient_with_a_shadow_draws_the_shadow_under_the_letters(chrome, dra
     page.close()
 
 
-def test_the_last_letter_leaves_last_when_the_page_counts_letters_differently(
-    chrome, drawn
-):
+def test_the_last_letter_leaves_last_with_a_skin_toned_emoji(chrome, drawn):
     page = opened(
         chrome, words="OK \U0001f44d\U0001f3fd", piece="letter", gap=0.1, out_time=0.1
     )
@@ -632,9 +649,6 @@ def test_a_step_that_rounds_to_no_frame_on_the_page_is_refused(tmp_path, drawn):
     [
         ("a\ufeffb", "word", ".word"),
         ("a\x85b", "word", ".word"),
-        ("a\u200bb", "letter", ".inner"),
-        ("\u06dd\u0661\u0662", "letter", ".inner"),
-        ("\u05e9\u05dc\u05d5\u05dd!\u200f", "letter", ".inner"),
     ],
 )
 def test_python_and_the_page_count_pieces_alike_around_invisible_characters(
@@ -646,6 +660,73 @@ def test_python_and_the_page_count_pieces_alike_around_invisible_characters(
         text_effect.pieces_of(checked["words"], piece)
     )
     page.close()
+
+
+# Counted in Chrome 158 (Unicode 15.1 grapheme breaks): what its Intl.Segmenter gives
+# for the page's letters of each text.
+CHROME_LETTER_COUNTS = [
+    ("\U0001f468\u200d\U0001f469\u200d\U0001f467 hi", 3),
+    ("\U0001f44d\U0001f3fd", 1),
+    ("\U0001f1f8\U0001f1ec\U0001f1ef\U0001f1f5", 2),
+    ("\u0915\u093f\u0924\u093e\u092c \u0928\u092e\u0938\u094d\u0924\u0947", 6),
+    ("\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35 \u0e19\u0e49\u0e33", 5),
+    ("\u1100\u1161\u11a8", 1),
+    ("\u0301a", 2),
+    ("\u06dd\u0661\u0662", 2),
+    ("x \u06dd", 2),
+    ("\u06dd", 1),
+    ("a\u200bb", 2),
+    ("\u05e9\u05dc\u05d5\u05dd!\u200f", 5),
+]
+
+
+@pytest.mark.parametrize(("words", "letters"), CHROME_LETTER_COUNTS)
+def test_python_counts_letters_as_the_page_does(chrome, drawn, words, letters):
+    page = opened(chrome, words=words, piece="letter")
+    on_the_page = page.eval_on_selector_all(".inner", "(all) => all.length")
+    page.close()
+    assert on_the_page == letters
+    assert text_effect.pieces_of(words, "letter") == letters
+
+
+def test_a_lone_arabic_sign_keeps_its_width_in_letter_mode(chrome, drawn):
+    widths = []
+    for piece in ["all", "letter"]:
+        page = opened(chrome, words="x \u06dd", piece=piece, font="DejaVu Sans")
+        widths.append(
+            page.eval_on_selector("#text", "(box) => box.getBoundingClientRect().width")
+        )
+        page.close()
+    assert widths[1] == pytest.approx(widths[0], abs=1)
+
+
+def lefts(page, selector):
+    return page.eval_on_selector_all(
+        selector, "(all) => all.map((a) => a.getBoundingClientRect().left)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("piece", "curve"), [("letter", 0), ("letter", 90), ("all", 90), ("word", 90)]
+)
+def test_hebrew_letters_run_from_right_to_left(chrome, drawn, piece, curve):
+    page = opened(chrome, words="\u05e9\u05dc\u05d5\u05dd", piece=piece, curve=curve)
+    first, *_, last = lefts(page, ".inner")
+    page.close()
+    assert first > last
+
+
+@pytest.mark.parametrize("piece", ["all", "word", "letter"])
+def test_a_hebrew_line_starts_with_its_first_word_on_the_right(chrome, drawn, piece):
+    page = opened(
+        chrome,
+        words="\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd",
+        piece=piece,
+        size=0.05,
+    )
+    first, second = lefts(page, ".word")
+    page.close()
+    assert first > second
 
 
 @pytest.mark.parametrize("words", ["\u200b", "\ufeff \u200f"])

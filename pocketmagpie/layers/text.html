@@ -75,7 +75,7 @@ const hideSpaces = S.one_at_a_time && S.piece !== "line";
 
 function appendLetters(box, word) {
   for (const { segment } of segmenter.segment(word)) {
-    if (/^\p{Cf}+$/u.test(segment)) { continue; }
+    if (/^\p{Default_Ignorable_Code_Point}+$/u.test(segment)) { continue; }
     const outer = box.appendChild(document.createElement("span"));
     outer.className = "letter";
     const inner = outer.appendChild(document.createElement("span"));
@@ -105,9 +105,11 @@ for (const line of S.words.split("\n")) {
     }
     const box = content.appendChild(document.createElement("span"));
     box.className = "word";
+    box.dir = "auto";
     holders.push(box);
     if (S.piece === "word") { pieces.push(box); }
     if (splitLetters) { appendLetters(box, word); } else { box.textContent = word; }
+    if (n === 0) { content.dir = getComputedStyle(box).direction; }
   });
 }
 if (S.piece === "all") { pieces.push(text); }
