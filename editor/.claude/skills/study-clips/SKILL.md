@@ -16,16 +16,17 @@ those moments, not for everything.
    that exist. Don't look at those clips again unless you are choosing a moment in one.
 2. The first look at clips without notes is the video model on this Mac, which watches every
    clip in the background, so you don't:
-   1. Read `pmag health --json` first. At `warn` or `critical`, don't start the queue: tell
-      the user in one line that memory is short and what waits. Otherwise run
-      `pmag watch --all --background --json` and tell the user it runs on their Mac, one
-      clip at a time. If it says `started: false`, a queue is already running.
+   1. Read `pmag health --json`. If `room` is false, don't start the queue: tell the user in
+      one line that memory is short. Otherwise run `pmag watch --all --background --json`
+      and tell the user it runs on their Mac, one clip at a time. If it says
+      `started: false`, a queue is already running.
    2. Ask the brief's questions first. Then wait with `pmag watch --progress --wait 100 --json`
       and repeat it until `finished` is set. Don't check `pmag health` in between: the queue
       waits for memory by itself. If it stopped with `waiting` set, that clip is waiting
-      for memory, not failed: tell the user, and run the queue again once memory is free. If `error` is set, or `running` is false and
-      `finished` is null, the queue stopped: tell the user the error, and once it is fixed,
-      run `pmag watch --all --background --json` again. It goes on where it stopped.
+      for memory, not failed: tell the user, and run the queue again once memory is free.
+      If `error` is set, or `running` is false and `finished` is null, the queue stopped:
+      tell the user the error, and once it is fixed, run
+      `pmag watch --all --background --json` again. It goes on where it stopped.
       `failed` in the `--progress` answer names each clip it couldn't read, with the reason.
    3. Read `pmag watch --results --json`. It gives, for each clip, how many parts it has, how
       many failed and one short line per part. It leaves out a failed or unwatched count of zero. When there
@@ -63,8 +64,8 @@ those moments, not for everything.
 Use clip-reader subagents only when the user asks, such as "use haiku for a first pass".
 Otherwise read the video model's text yourself, as in step 2.
 
-1. Read `pmag health --json`. Start readers only when `pressure` is `normal`, and never
-   more than one while the video model runs (the queue counts). At `warn` start none.
+1. Read `pmag health --json`. Start readers only when `room` is true, and never more than
+   one while the video model runs (the queue counts).
 2. Split the clips without a note into batches of a few clips each.
 3. Start one `clip-reader` per batch, one at a time: start the next batch when the last one
    reports. Each reader runs the video model on this Mac, and readers side by side made it

@@ -302,7 +302,7 @@ def test_the_video_model_runs_one_clip_at_a_time(tmp_path, monkeypatch):
     assert LocalWatcher(tmp_path / "m", program).watch(jobs, tmp_path) == ["seen"]
 
 
-def test_the_video_model_waits_for_room_inside_the_lock_and_is_watched_for_critical(
+def test_the_video_model_waits_for_room_before_the_lock_and_is_watched_for_critical(
     tmp_path, monkeypatch
 ):
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -310,7 +310,8 @@ def test_the_video_model_waits_for_room_inside_the_lock_and_is_watched_for_criti
     order = []
 
     def waits(kind, settings):
-        with eyes.watch_lock().open("w") as other, pytest.raises(BlockingIOError):
+        eyes.watch_lock().parent.mkdir(parents=True, exist_ok=True)
+        with eyes.watch_lock().open("w") as other:
             fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
         order.append(("wait", kind, settings.wait_at))
 
@@ -319,8 +320,8 @@ def test_the_video_model_waits_for_room_inside_the_lock_and_is_watched_for_criti
         Path(command[-1]).write_text(json.dumps({"texts": ["a"]}))
 
     monkeypatch.setattr(eyes.health, "wait_for_room", waits)
-    limits = HealthSettings(wait_at="critical")
+    limits = HealthSettings(wait_at="warn")
     LocalWatcher(tmp_path / "m", program, limits).watch(
         [Job(tmp_path / "a", 1, "p", 1)], tmp_path
     )
-    assert order == [("wait", "the video model", "critical"), ("run", True)]
+    assert order == [("wait", "the video model", "warn"), ("run", True)]

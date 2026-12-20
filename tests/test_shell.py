@@ -193,7 +193,7 @@ def test_the_panel_shows_the_memory_line_in_red_at_warn_and_critical(trip, monke
                 update={"pressure": pressure, "swap_used_gb": 1.2}
             ),
         )
-        health.recent.clear()
+        health._last = None
         return [
             line
             for line in shell.panel_lines(PORT, COMMANDS).lines

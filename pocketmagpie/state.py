@@ -982,9 +982,15 @@ class WatchSettings(State):
 
 class HealthSettings(State):
     wait_at: Literal["warn", "critical"] = Field(
-        default="warn",
+        default="critical",
         description="The memory pressure level the Mac reports at which heavy steps "
-        "wait. Not measured on a Mac yet.",
+        "wait. Critical is the level the system itself reports last; warn is not "
+        "measured on a Mac yet.",
+    )
+    stop_at_critical: bool = Field(
+        default=True,
+        description="End the video model's run when the Mac reports critical memory "
+        "pressure. Not measured on a Mac yet.",
     )
     swap_limit_gb: float | None = Field(
         default=None,

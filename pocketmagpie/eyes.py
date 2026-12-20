@@ -142,8 +142,9 @@ class LocalWatcher:
         ]
         request.write_text(json.dumps({"model": str(self.model), "jobs": asked}))
         command: list[str | Path] = [_uv(), "run", "--script", "--locked", "--offline"]
+        health.wait_for_room("the video model", self.health)
         with locked(watch_lock(), WATCH_WAIT_SECONDS, MODEL_BUSY):
-            health.wait_for_room("the video model", self.health)
+            health.require_room(self.health)
             self.run(
                 [*command, ENGINE, "watch", request, reply],
                 env=_environment(offline=True),

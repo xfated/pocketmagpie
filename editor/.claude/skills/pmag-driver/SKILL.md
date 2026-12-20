@@ -29,11 +29,7 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 4. Run the steps that the ask needs, in this order: `pmag scan`, `pmag proxies`,
    `pmag analyse`, `pmag song <file>`, `pmag assemble`, `pmag render --draft`. A step that is
    out of date says why with `pmag why <step>`.
-5. Before any step above, the watch queue or a subagent, read
-   `pmag health --json`: its `pressure` is `normal`, `warn`, `critical` or `unknown`. At
-   `warn` or `critical` start nothing heavy and tell the user in one line what waits and
-   why. Check at these points only, never in a loop: the queue's progress answer and
-   `pmag status --json` carry the same line.
+5. Before a heavy step, read `pmag health --json`; if `room` is false, wait and say why.
 
 ## Which skill
 

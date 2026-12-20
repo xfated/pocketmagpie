@@ -256,8 +256,8 @@ def _claude_working(folder: Folder) -> dict[str, Any] | None:
 
 
 def _health(folder: Folder) -> dict[str, str]:
-    found = health.looked(folder_settings(folder).health)
-    return {"pressure": found.pressure, "line": health.line(found)}
+    found = health.now(folder)
+    return {"pressure": found.pressure, "line": found.line}
 
 
 def _status(request: Request) -> Response:

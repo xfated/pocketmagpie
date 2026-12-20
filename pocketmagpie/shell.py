@@ -39,7 +39,6 @@ from pocketmagpie.state import (
     active_folder,
     activities,
     config,
-    folder_settings,
     in_words,
     printable,
     tilde,
@@ -441,8 +440,8 @@ def _watching_lines(folder: Folder) -> list[str]:
 
 
 def _health_lines(folder: Folder) -> list[Text]:
-    found = health.looked(folder_settings(folder).health)
-    return [Text(health.line(found), style="red" if health.is_short(found) else "")]
+    found = health.now(folder)
+    return [Text(found.line, style="red" if found.short else "")]
 
 
 def _app_line(port: int) -> str:

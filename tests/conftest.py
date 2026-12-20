@@ -91,10 +91,11 @@ def session_home(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
-def fresh_memory_reading():
+def memory_is_normal(monkeypatch):
     from pocketmagpie import health
 
-    health.recent.clear()
+    health._last = None
+    monkeypatch.setattr(health, "light", lambda: health.Light("normal", 0.0))
 
 
 @pytest.fixture(autouse=True)

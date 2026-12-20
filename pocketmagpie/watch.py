@@ -614,15 +614,17 @@ def _known_shots(folder: Folder) -> list[Shot]:
 
 
 def _wait_for_room(folder: Folder, queue: Queue, clip: str) -> None:
-    def note(line: str) -> None:
-        queue.waiting = clip
+    def mark(waiting: str | None) -> None:
+        queue.waiting = waiting
         queue.save(_queue_path(folder))
-        health.to_stderr(line)
 
     health.wait_for_room(
-        f"watching {clip}", folder_settings(folder).health, on_wait=note
+        f"watching {clip}",
+        folder_settings(folder).health,
+        on_wait=lambda _: mark(clip),
     )
-    queue.waiting = None
+    if queue.waiting:
+        mark(None)
 
 
 def _watch_when_there_is_room(
