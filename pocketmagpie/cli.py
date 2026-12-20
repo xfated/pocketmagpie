@@ -45,6 +45,7 @@ from pocketmagpie.comments import (
     describe,
     finish_comment,
     reopen_comment,
+    sort_comment,
 )
 from pocketmagpie.cutouts import Of, clip_cutouts, parse_point
 from pocketmagpie.describe import Described
@@ -185,11 +186,14 @@ _KNOWN = {
     "--done",
     "--reopen",
     "--note",
+    "--sort",
+    "--keep",
+    "--taste",
 }
 
 _PRIVATE = {"notes", "brief", "moments", "taste", "pitch", "comment", "comments"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
-_NUMBERED |= {"--x", "--y"}
+_NUMBERED |= {"--x", "--y", "--sort"}
 _TAKES_TEXT = {
     "--note",
     "--kind",
@@ -2038,10 +2042,18 @@ def review_pack_(as_json: Json = False) -> None:
 def request_tool_(
     what: Annotated[str, typer.Argument(help="What the tool must do.")],
     why: Annotated[str, typer.Option(help="The idea that needs it.")],
+    skill: Annotated[
+        str | None,
+        typer.Option(help="A change to this editor skill instead of a new tool."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
-    """Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates."""
-    made = request_tool(what, why)
+    """Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates.
+
+    With --skill it asks for a change to that editor skill instead, such as a lesson from
+    the user's comments that every session should follow. Only on the user's yes.
+    """
+    made = request_tool(what, why, skill)
     if as_json:
         _print_json(made.model_dump(mode="json"))
     else:
@@ -2065,7 +2077,11 @@ def tool_requests_(
         return
     for each in found:
         state = "built" if each.built else "open"
-        say(f"{each.id} ({state}, by {each.actor}): {each.what}\n  For: {each.why}")
+        skill = f", skill {each.skill}" if each.skill else ""
+        say(
+            f"{each.id} ({state}, by {each.actor}{skill}): {each.what}\n"
+            f"  For: {each.why}"
+        )
     if not found:
         say("No tools were asked for.")
 
@@ -3506,6 +3522,15 @@ def comment_(
         say(f"Comment {made.id} is saved.")
 
 
+def _sort_line(sorted_: dict[str, Any]) -> str:
+    taught = ", ".join(sorted_["tastes"])
+    if sorted_["keep"] and taught:
+        return f"Kept for this video; taught {taught}."
+    if sorted_["keep"]:
+        return "Kept for this video."
+    return f"Taught {taught}." if taught else "A one-off."
+
+
 @app.command("comments")
 def comments_(
     done: Annotated[
@@ -3515,6 +3540,16 @@ def comments_(
         str, typer.Option(help="With --done: what changed, in 1 to 1,000 characters.")
     ] = "",
     reopen: Annotated[int | None, typer.Option(help="Open this one again.")] = None,
+    sort: Annotated[
+        int | None, typer.Option(help="Sort this one: what it keeps and teaches.")
+    ] = None,
+    keep: Annotated[
+        bool, typer.Option("--keep", help="With --sort: a rule for later drafts.")
+    ] = False,
+    taste: Annotated[
+        list[str] | None,
+        typer.Option(help="With --sort: a taste note it taught, such as t3. Repeat."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """List the comments on the drafts, the open ones first.
@@ -3524,8 +3559,14 @@ def comments_(
 
     For Claude, --done is refused until a revision has been made since the comment;
     undo, redo and restore do not count.
+
+    Sort each comment once with --sort: --keep makes it a rule for every later draft
+    of this video, --taste names the taste note it taught (pmag taste add first), and
+    neither marks a one-off.
     """
     folder = announced_folder()
+    if (keep or taste) and sort is None:
+        raise UserError("--keep and --taste go with --sort. Fix: add --sort <number>")
     if done is not None and reopen is not None:
         raise UserError("Choose one. Fix: use --done or --reopen, not both")
     if note and done is None:
@@ -3536,6 +3577,8 @@ def comments_(
         finish_comment(folder, done, note)
     if reopen is not None:
         reopen_comment(folder, reopen)
+    if sort is not None:
+        sort_comment(folder, sort, keep=keep, tastes=taste or [])
     found = sorted(comments(folder), key=lambda each: each.done is not None)
     shown = [
         describe(folder, each) if each.done else comment_view(folder, each)
@@ -3566,6 +3609,8 @@ def comments_(
                 else ""
             )
             say(f"  Done{where}: {fixed['note']}")
+        if each.get("sorted"):
+            say(f"  {_sort_line(each['sorted'])}")
     if not shown:
         say("No comments.")
 

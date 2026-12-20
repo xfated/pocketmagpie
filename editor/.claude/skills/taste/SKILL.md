@@ -26,6 +26,10 @@ There is no fixed style. What the user likes is kept in two places:
   `pmag taste add --kind like "slow, warm cuts on faces"` (or `--kind dislike`).
 - When the user likes a motif, in a pitch, a draft or a comment, keep it with
   `pmag taste add --kind like "<motif and its sound, where it returns>"`.
+- Sort every comment on a draft as the fix-comments skill says. A comment about how the
+  user likes videos in general, such as "cuts too fast, I can't focus on a scene", "let the
+  couple's interactions play out" or "that caption font looks cringe", becomes a taste note
+  and is linked with `--taste`. A comment about one shot or one caption stays with the video.
 - Notice what the user changes in your drafts. Say once what you think it shows, and when
   they agree keep it with `--kind habit`.
 - Keep only what carries over between videos. One-off requests belong in the brief or a

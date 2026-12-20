@@ -21,6 +21,7 @@ from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import library
 from pocketmagpie.state import Folder, State, UserError, actor, locked, replace_file
+from pocketmagpie.taste import taste_rows
 from pocketmagpie.timing import clip_time
 
 COMMENT_LENGTH = 1000
@@ -31,6 +32,13 @@ class Done(State):
     note: str
     alternative: Letter | None = None
     revision: int | None = None
+
+
+class Sorted(State):
+    at: AwareDatetime
+    actor: str
+    keep: bool
+    tastes: list[str]
 
 
 class Comment(Head):
@@ -44,6 +52,7 @@ class Comment(Head):
     y: float | None = None
     format: str | None = None
     done: Done | None = None
+    sorted: Sorted | None = None
 
 
 class Comments(State):
@@ -203,6 +212,30 @@ def reopen_comment(folder: Folder, number: int) -> Comment:
     with _changed(folder) as found:
         comment = _find(found, number)
         comment.done = None
+        return comment
+
+
+def _checked_tastes(tastes: list[str]) -> list[str]:
+    known = {row["id"] for row in taste_rows([])}
+    for each in tastes:
+        if each not in known:
+            raise UserError(
+                f"There is no taste note {each}. Fix: keep it first with pmag taste add"
+            )
+    return list(dict.fromkeys(tastes))
+
+
+def sort_comment(
+    folder: Folder, number: int, *, keep: bool, tastes: list[str]
+) -> Comment:
+    with _changed(folder) as found:
+        comment = _find(found, number)
+        comment.sorted = Sorted(
+            at=datetime.now().astimezone(),
+            actor=actor(),
+            keep=keep,
+            tastes=_checked_tastes(tastes),
+        )
         return comment
 
 

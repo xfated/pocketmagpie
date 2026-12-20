@@ -513,3 +513,63 @@ def test_the_user_can_finish_when_the_history_shows_no_edit(folder, monkeypatch,
     lose_history(folder, how)
     assert finish().exit_code == 0
     assert comments(folder)[0].done is not None
+
+
+def sorted_of(folder, number=1):
+    return next(c for c in comments(folder) if c.id == number).sorted
+
+
+def test_a_comment_is_sorted_by_the_cli_as_kept_and_taught(folder):
+    add_comment(folder, "cuts too fast", 1)
+    pmag("taste", "add", "--kind", "dislike", "cuts too fast")
+    sorting = pmag("comments", "--sort", "1", "--keep", "--taste", "t1", "--json")
+    shown = json.loads(sorting.stdout)["comments"][0]["sorted"]
+    assert (shown["keep"], shown["tastes"]) == (True, ["t1"])
+    plain = pmag("comments", "--sort", "1", "--keep", "--taste", "t1", "--taste", "t1")
+    assert "  Kept for this video; taught t1." in plain.stdout
+    assert sorted_of(folder).tastes == ["t1"]
+
+
+def test_sorting_again_replaces_the_sort(folder):
+    add_comment(folder, "x", 1)
+    pmag("comments", "--sort", "1", "--keep")
+    assert "  A one-off." in pmag("comments", "--sort", "1").stdout
+    assert sorted_of(folder).keep is False
+
+
+def test_an_unknown_taste_is_refused_and_nothing_is_saved(folder):
+    add_comment(folder, "x", 1)
+    refused = pmag("comments", "--sort", "1", "--taste", "t9")
+    assert refused.exit_code != 0 and "no taste note t9" in refused.output
+    assert sorted_of(folder) is None
+
+
+def test_keep_and_taste_without_sort_are_refused(folder):
+    add_comment(folder, "x", 1)
+    for flag in (["--keep"], ["--taste", "t1"]):
+        refused = pmag("comments", *flag)
+        assert refused.exit_code != 0 and "--sort" in refused.output
+
+
+def test_a_comment_is_done_and_sorted_in_one_call(folder):
+    add_comment(folder, "x", 1)
+    done = pmag("comments", "--done", "1", "--note", "Held", "--sort", "1", "--keep")
+    assert done.exit_code == 0
+    [saved] = comments(folder)
+    assert saved.done and saved.sorted and saved.sorted.keep
+
+
+def test_sorting_a_comment_that_is_not_there_is_refused(folder):
+    assert "no comment 4" in pmag("comments", "--sort", "4").output
+
+
+@pytest.mark.parametrize(
+    ("flags", "line"),
+    [(["--keep"], "  Kept for this video."), (["--taste", "t1"], "  Taught t1.")],
+)
+def test_the_listing_says_what_a_sort_kept_or_taught(folder, flags, line):
+    add_comment(folder, "x", 1)
+    pmag("taste", "add", "--kind", "like", "slow")
+    plain = pmag("comments", "--sort", "1", *flags)
+    assert line in plain.stdout.splitlines()
+    assert comments(folder)[0].sorted.actor

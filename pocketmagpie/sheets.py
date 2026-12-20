@@ -301,6 +301,7 @@ class ReviewPack(State):
     mix: dict[str, Any]
     sounds: list[dict[str, Any]]
     open_comments: list[dict[str, Any]]
+    kept_comments: list[dict[str, Any]]
 
 
 def spread_frames(frames: list[int]) -> list[int]:
@@ -411,6 +412,11 @@ def review_pack(folder: Folder) -> ReviewPack:
         sounds=edit.get("sounds", []),
         open_comments=[
             comment_view(folder, each) for each in comments(folder) if each.done is None
+        ],
+        kept_comments=[
+            comment_view(folder, each)
+            for each in comments(folder)
+            if each.done and each.sorted and each.sorted.keep
         ],
     )
 

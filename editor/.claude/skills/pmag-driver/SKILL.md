@@ -133,4 +133,6 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 
 Say so, and suggest it. If the user wants it, run
 `pmag request-tool "<what it must do>" --why "<the idea that needs it>"`.
-`pmag tool-requests` lists the open ones.
+`pmag tool-requests` lists the open ones. A change to a skill of this kit, such as a lesson
+from the user's comments, is asked for the same way with `--skill <skill>`, only on the
+user's yes.

@@ -17,7 +17,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
      seconds, so negative means the step came earlier, and `off_hit`: the nearest song hit
      minus the cut (null when the song has no hits). In a fast burst a cut is fine when
      either is within a frame;
-   - the open comments;
+   - the open comments, and `kept_comments`: the done ones that the user's sort says must
+     hold in every draft;
    - two sheets to read: every shot once, and the moments that matter (the opening, each
      transition, each effect and inset, the ending).
 2. `pmag watch --draft --json` lists the stretches of the draft that are black or frozen for
@@ -30,6 +31,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 ## Check
 
+- Every kept comment in the pack still holds in this draft, and so do the taste notes
+  (`pmag taste --json`).
 - Everything the brief and the chosen pitch promised: the opening, the pacing, where cuts
   fall, the ending and the length.
 - The chosen pitch's motifs (`pmag pitch show <id> --json`): each is used where the pitch
