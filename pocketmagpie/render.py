@@ -51,7 +51,7 @@ from pocketmagpie.presets import (
     presets,
 )
 from pocketmagpie.project import Look, project_folder, project_name
-from pocketmagpie.proxies import clips, proxy_path, ready_proxy, reads_original
+from pocketmagpie.proxies import clips, proxy_path, reads_original, ready_proxy
 from pocketmagpie.scan import File, original
 from pocketmagpie.song import load_song, song_path
 from pocketmagpie.sound import mix

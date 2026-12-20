@@ -7,9 +7,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
-from typer.testing import CliRunner
-
 from helpers import ffmpeg, rotated_jpeg
+from typer.testing import CliRunner
 
 from pocketmagpie import scan as scanning
 from pocketmagpie.cli import app
