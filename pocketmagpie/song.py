@@ -82,10 +82,15 @@ class Beats(NamedTuple):
         after = self.times[min(whole + 1, len(self.times) - 1)]
         return self.times[whole] + (number - whole) * (after - self.times[whole])
 
+    def half_beat_times(self) -> list[tuple[float, Seconds]]:
+        return [
+            (half / 2, self.time(half / 2)) for half in range(2 * len(self.times) - 1)
+        ]
+
     def name(self, time: float) -> str | None:
-        for half in range(2 * len(self.times) - 1):
-            if round(self.time(half / 2) * self.fps) == round(time * self.fps):
-                return f"{half / 2:g}b"
+        for number, beat in self.half_beat_times():
+            if round(beat * self.fps) == round(time * self.fps):
+                return f"{number:g}b"
         return None
 
 

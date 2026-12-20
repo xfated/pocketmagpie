@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable
 from contextlib import suppress
 from contextvars import ContextVar
+from enum import StrEnum
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
@@ -43,7 +44,14 @@ from pocketmagpie.comments import (
     reopen_comment,
 )
 from pocketmagpie.layers import text as text_layer
-from pocketmagpie.machines import answer
+from pocketmagpie.machines import (
+    NeedsApproval,
+    answer,
+    asked_text,
+    check_approval,
+    current_revision,
+    mark_used,
+)
 from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
 from pocketmagpie.pictures import list_pictures
@@ -57,7 +65,7 @@ from pocketmagpie.pitches import (
 )
 from pocketmagpie.pitches import pitches as kept_pitches
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
-from pocketmagpie.project import change_settings, project_settings
+from pocketmagpie.project import change_settings, clean, project_settings
 from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.reference import (
     Reading,
@@ -81,10 +89,11 @@ from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.sheets import review_pack as make_review_pack
 from pocketmagpie.song import add_song, analyse_song
-from pocketmagpie.sound import library
+from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.timeline import sound_timeline
 from pocketmagpie.state import (
+    CLEANABLE,
     Brief,
     Config,
     Folder,
@@ -99,6 +108,7 @@ from pocketmagpie.state import (
     recorded,
     replace_file_below,
     request_tool,
+    storage,
     tilde,
     tool_requests,
 )
@@ -619,13 +629,13 @@ def status(as_json: Json = False) -> None:
     for request in result.approvals:
         if request.state == "approved":
             say(
-                f"Approved, not used yet: {request.command} (revision "
+                f"Approved, not used yet: {asked_text(request)} (revision "
                 f"{request.revision}). To take it back: pmag approve {request.id} "
                 "--decline"
             )
             continue
         say(
-            f"Waiting for you: {request.actor} wants to {request.command} "
+            f"Waiting for you: {request.actor} wants to {asked_text(request)} "
             f"(revision {request.revision}). Run: pmag approve {request.id}"
         )
     say(f"Next: {result.next}" if result.next else "Everything is up to date.")
@@ -689,6 +699,42 @@ def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
     say(f"{result.ready} proxies ({result.made} new)")
     for warning in result.warnings:
         say(f"  {warning}")
+
+
+Place = StrEnum("Place", CLEANABLE)  # type: ignore[misc]
+
+
+def _size(count: float) -> str:
+    for unit in ("B", "kB", "MB", "GB"):
+        if count < 1000:
+            return f"{count:.0f} B" if unit == "B" else f"{count:.1f} {unit}"
+        count /= 1000
+    return f"{count:.1f} TB"
+
+
+@app.command("clean")
+def clean_up(
+    places: Annotated[
+        list[Place] | None,
+        typer.Argument(help="Which to empty. Default: all of them."),
+    ] = None,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Free space by deleting proxies, cache and renders. Originals and Exports stay."""
+    folder = announced_folder(announce=not as_json)
+    sizes = clean(folder, places or [], dry_run)
+    exports = storage(folder)["Exports"]
+    if as_json:
+        _print_json({"would_free" if dry_run else "freed": sizes, "exports": exports})
+        return
+    parts = ", ".join(f"{place} {_size(size)}" for place, size in sizes.items())
+    say(
+        f"{'It would free' if dry_run else 'Freed'} {_size(sum(sizes.values()))}: {parts}."
+    )
+    say(f"Exports holds {_size(exports)} and is never cleaned.")
+    if "proxies" in sizes and not dry_run:
+        say("Run pmag proxies before the next step.")
 
 
 @app.command()
@@ -1473,7 +1519,7 @@ def approve(
     if as_json:
         _print_json(found.model_dump(mode="json"))
         return
-    say(f"{found.state}: {found.command} (revision {found.revision})")
+    say(f"{found.state}: {asked_text(found)} (revision {found.revision})")
 
 
 @app.command("chat")
@@ -1595,6 +1641,8 @@ def _print_videos(result: Rendered, as_json: bool) -> None:
         return
     for line in [*result.warnings, *result.files]:
         say(line)
+    if result.credits:
+        say(f"Credit in the caption: {'; '.join(result.credits)}")
 
 
 @app.command()
@@ -1662,9 +1710,9 @@ def contact_sheet(
 
 @app.command("review-pack")
 def review_pack_(as_json: Json = False) -> None:
-    """Render the draft and give two sheets of stills, its edit, its cuts against the beats and the open comments.
+    """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments.
 
-    A cut's off_by is the nearest beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
+    A cut's at is the time of the frame it lands on in the draft, and its off_by is the nearest beat or half beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
     """
     pack = make_review_pack(announced_folder())
     if as_json:
@@ -2013,7 +2061,7 @@ def show_sounds(context: typer.Context, as_json: Json = False) -> None:
 
 @sounds.command("list")
 def list_sounds(as_json: Json = False) -> None:
-    """List your sound effects with their lengths."""
+    """List your sound effects with their lengths and facts. A long sound is measured on its start."""
     _print_sounds(as_json)
 
 
@@ -2024,8 +2072,9 @@ def _print_sounds(as_json: bool) -> None:
         return
     for row in rows:
         role = row["role"] or "-"
+        only = "  reference only" if not row["cleared"] else ""
         say(
-            f"{row['name']:<20} {row['length']:>6.2f} s  peak {row['peak']:.2f} s  {role:<10} {row['file']}"
+            f"{row['name']:<20} {row['length']:>6.2f} s  peak {row['peak']:.2f} s  {role:<10} {row['file']}{only}"
         )
     if not rows:
         say(
@@ -2040,14 +2089,125 @@ def add_sound(
         str | None,
         typer.Option(help="Letters, digits and _. The file's name, if left out."),
     ] = None,
+    licence: Annotated[
+        str | None,
+        typer.Option(help="Where it may be used: own, cc0, by, or the terms you have."),
+    ] = None,
+    credit: Annotated[
+        str | None, typer.Option(help="The line to put in the caption, if one is due.")
+    ] = None,
+    cleared: Annotated[
+        bool,
+        typer.Option(
+            "--cleared/--not-cleared",
+            help="Whether it may be posted. Not cleared sounds are for trying only.",
+        ),
+    ] = True,
     as_json: Json = False,
 ) -> None:
     """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Only a person can do this."""
-    made = library.sounds.add(file.absolute(), name)
+    made = library.add_sound(
+        file.absolute(), name, licence=licence, credit=credit, cleared=cleared
+    )
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
         return
     say(f"Added {made.stem}. To use it: pmag build, with sounds: [{{...}}]")
+
+
+@sounds.command("find")
+def find_sounds(
+    words: Annotated[
+        list[str],
+        typer.Argument(help="What to look for, such as whoosh or camera click."),
+    ],
+    licence: Annotated[
+        str,
+        typer.Option(
+            help="any: cc0, public domain or by (needs a credit). cc0: no credit."
+        ),
+    ] = "any",
+    count: Annotated[
+        int, typer.Option(min=1, help="Most sounds from each place.")
+    ] = online.DEFAULT_COUNT,
+    as_json: Json = False,
+) -> None:
+    """Look for sounds that may be used, on Openverse and, with a key, Freesound. Only the words are sent. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown."""
+    found = online.find(" ".join(words), licence, count)
+    if as_json:
+        _print_json(found)
+        return
+    for each in found["sounds"]:
+        credit = " (credit needed)" if each["credit"] else ""
+        say(
+            f"{each['id']}  {each['title']}  {each['length']} s  {each['licence']}{credit}"
+        )
+    for note in found["notes"]:
+        say(note)
+
+
+@sounds.command("get")
+def get_sound(
+    identifier: Annotated[str, typer.Argument(help="An id from pmag sounds find.")],
+    name: Annotated[str, typer.Option(help="Letters, digits and _.")],
+    role: Annotated[
+        str | None, typer.Option(help="For example whoosh, hit, tick, riser.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). Freesound gives a preview quality file."""
+    library.check_free_name(name)
+    library.check_role(role)
+    row = online.details(identifier)
+    approval = None
+    if actor() == "claude":
+        folder = announced_folder()
+        approval = check_approval(
+            folder,
+            command="sounds get",
+            revision=current_revision(folder),
+            inputs=identifier,
+            detail=f" ({identifier}: {row['title']}, licence {row['licence']})",
+        )
+    made = online.get_sound(row, name, role)
+    if approval is not None:
+        try:
+            mark_used(folder, approval)
+        except NeedsApproval:
+            library.remove_sound(name)
+            raise
+    if as_json:
+        _print_json(made)
+        return
+    say(f"Got {made['name']} ({made['licence']}). To use it: pmag build")
+    if made["credit"]:
+        say(f"Credit in the caption: {made['credit']}")
+
+
+@sounds.command("extract")
+def extract_sound(
+    reference: Annotated[str, typer.Argument(help="A name from pmag reference list.")],
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the reference.")],
+    end: Annotated[float, typer.Option(min=0, help="Seconds into the reference.")],
+    name: Annotated[str, typer.Option(help="Letters, digits and _.")],
+    role: Annotated[
+        str | None, typer.Option(help="For example whoosh, hit, tick, riser.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Cut a moment from a reference's own sound. It is reference only: never for a posted video. It is cut from the reference's mix and is never separated. Lists the closest cleared sounds."""
+    found = extract.extract_sound(announced_folder(), reference, start, end, name, role)
+    if as_json:
+        _print_json(found)
+        return
+    row = found["sound"]
+    say(
+        f"Cut {row['name']} ({row['length']} s). It is reference only: not for posting."
+    )
+    for each in found["closest"]:
+        say(f"Closest cleared: {each['name']} (distance {each['distance']})")
+    if "make" in found:
+        say(f"Or make one: pmag sounds make {found['make']['kind']} --name <name>")
 
 
 @sounds.command("make")
@@ -2370,7 +2530,7 @@ def list_tastes(
         _print_json({"taste": rows})
         return
     for row in rows:
-        say(f"{row['id']}  {row['kind']}  {row['text']}")
+        say(f"{row['id']}  {row['kind']}  by {row['by']}  {row['text']}")
     if rows:
         return
     if kind and taste_rows([]):

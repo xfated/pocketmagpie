@@ -14,6 +14,8 @@ from pocketmagpie.chat import share_sheet
 from pocketmagpie.colour import Grade
 from pocketmagpie.comments import Comment, comments, describe
 from pocketmagpie.edit import show
+from pocketmagpie.effects import Use
+from pocketmagpie.insets import Inset
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
@@ -316,31 +318,35 @@ def moment_frames(cut: Revision, fps: float, footage: dict[str, Seconds]) -> lis
     kept, _ = plan(cut.clips, counts, fps, footage)
     for number, joined in kept.items():
         wanted.append(borders[number + 1] - joined.before + joined.frames // 2)
-    for use in cut.effects:
+    placed: list[Use | Inset] = [*cut.effects, *cut.insets]
+    for use in placed:
         shown = effects.frames_between(use.from_, min(use.to, total / fps), fps)
         if shown:
             wanted.append(shown.start + len(shown) // 2)
-    for inset in cut.insets:
-        shown = effects.frames_between(inset.from_, min(inset.to, total / fps), fps)
-        if shown:
-            wanted.append(shown.start + len(shown) // 2)
     return spread_frames(wanted)
+
+
+def _on_frame(time: float, fps: float) -> float:
+    return round(time * fps) / fps
 
 
 def cuts_on_beats(cut: Revision, beats: Beats, fps: float) -> list[CutOnBeat]:
     if not beats.times:
         return []
     ends = list(accumulate(clip.length for clip in cut.clips))[:-1]
-    landed = [round(end * fps) / fps for end in ends]
-    on_frames = [round(beat * fps) / fps for beat in beats.times]
-    return [
-        CutOnBeat(
-            at=round(end, 3),
-            beat=beats.name(end),
-            off_by=round(min(on_frames, key=lambda beat: abs(beat - end)) - end, 3),
+    grid = [_on_frame(beat, beats.fps) for _, beat in beats.half_beat_times()]
+    found = []
+    for end in ends:
+        on_grid = _on_frame(end, beats.fps)
+        nearest = min(grid, key=lambda beat: abs(beat - on_grid))
+        found.append(
+            CutOnBeat(
+                at=round(_on_frame(end, fps), 3),
+                beat=beats.name(end),
+                off_by=round(nearest - on_grid, 3),
+            )
         )
-        for end in landed
-    ]
+    return found
 
 
 def review_pack(folder: Folder) -> ReviewPack:
@@ -357,6 +363,7 @@ def review_pack(folder: Folder) -> ReviewPack:
         "review",
     )
     edit = show(folder)
+    beat_fps = presets(folder).defaults.fps
     return ReviewPack(
         revision=f"{cut.revision}{cut.alternative}",
         length=_reel_length(cut, fps),
@@ -371,7 +378,9 @@ def review_pack(folder: Folder) -> ReviewPack:
         song_start=edit.get("song_start"),
         shots=edit["clips"],
         cuts=cuts_on_beats(
-            cut, Beats.of(load_song(folder), cut.settings.song.start, fps), fps
+            cut,
+            Beats.of(load_song(folder), cut.settings.song.start, beat_fps),
+            fps,
         ),
         effects=edit.get("effects", []),
         insets=edit.get("insets", []),

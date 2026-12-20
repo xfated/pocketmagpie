@@ -21,6 +21,10 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   thump, boom, whoomp, tick, click, pop, shutter, sparkle, ting, glitch) and read
   `pmag sounds list --json` for each one's `peak`. Put `"align": "peak"` on a whoosh, a
   riser or a whoomp so that its peak lands on the cut.
+- Prefer cleared sounds (`cleared` in `pmag sounds list --json`). Render warns about a
+  sound that is reference only (not cleared). To match the sound of a reference, cut it with
+  `pmag sounds extract`, then use the cleared sound from its `closest` list, or make one
+  with the `make` kind and length it gives.
 - Big moments sit on downbeats, small ones on 8th and 16th notes (`pmag song`).
 - Keep a budget: a heavy transition (zoom, push, tiles) at most once every four bars, and
   one accent colour for flashes and lines.

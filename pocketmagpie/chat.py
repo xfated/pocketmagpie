@@ -39,6 +39,9 @@ COMMAND = [
     "--",
     FIRST_MESSAGE,
 ]
+CLAUDE_MISSING = (
+    "Claude Code isn't installed. Fix: install it from https://claude.com/claude-code"
+)
 TRUST_NOTE = (
     "Claude Code asks once whether to trust this folder. Every pmag command is "
     "refused until you say yes."
@@ -72,15 +75,29 @@ def _installed_before(target: Path) -> set[Path]:
     return {name for name in named if not name.is_absolute() and ".." not in name.parts}
 
 
+def _loaded_by_claude_code(name: Path) -> bool:
+    # Claude Code loads skills, agents, settings, MCP servers and instructions from these
+    # at any depth in the next session, and a Mac's disk ignores case in their names.
+    parts = [part.casefold() for part in name.parts]
+    file = parts[-1]
+    return (
+        ".claude" in parts
+        or file == ".mcp.json"
+        or (file.startswith("claude") and file.endswith(".md"))
+    )
+
+
 def _strays(target: Path, wanted: set[Path]) -> set[Path]:
-    # A session can write under .claude/ or CLAUDE.md, and Claude Code loads skills, agents,
-    # settings and instructions from there in the next session, so only kit files stay.
-    found = {
-        file.relative_to(target)
-        for file in [target / "CLAUDE.md", *(target / ".claude").rglob("*")]
-        if file.is_file()
-    }
-    return found - wanted
+    found = {file.relative_to(target) for file in target.rglob("*") if file.is_file()}
+    return {name for name in found if _loaded_by_claude_code(name)} - wanted
+
+
+def _changed(target: Path, wanted: dict[Path, bytes]) -> list[Path]:
+    return [
+        name
+        for name, content in wanted.items()
+        if not (target / name).is_file() or (target / name).read_bytes() != content
+    ]
 
 
 def _refuse_a_linked_kit(target: Path) -> None:
@@ -98,22 +115,17 @@ def install_kit(*, dry_run: bool = False) -> bool:
     wanted = _files(KIT)
     before = _installed_before(target)
     stale = (before - wanted.keys()) | _strays(target, set(wanted))
-    changed = [
-        name
-        for name, content in wanted.items()
-        if not (target / name).is_file() or (target / name).read_bytes() != content
-    ]
-    updated = bool(changed or stale)
     if dry_run:
-        return updated
-    for name in changed:
-        replace_file(target / name, wanted[name])
+        return bool(stale or _changed(target, wanted))
     for name in stale:
         (target / name).unlink(missing_ok=True)
+    changed = _changed(target, wanted)
+    for name in changed:
+        replace_file(target / name, wanted[name])
     names = sorted(str(name) for name in wanted)
     replace_file(target / INSTALLED, json.dumps(names).encode())
     (target / SHEETS).mkdir(exist_ok=True)
-    return updated
+    return bool(stale or changed)
 
 
 def refuse_claude_session(action: str, command: str) -> None:
@@ -252,12 +264,13 @@ def chat_lock() -> Iterator[None]:
         os.close(fd)
 
 
+def session_env() -> dict[str, str]:
+    return dict(os.environ) | {"PMAG_ACTOR": "claude"}
+
+
 def start(port: int) -> int:
     if not shutil.which("claude"):
-        raise UserError(
-            "Claude Code isn't installed. Fix: install it from "
-            "https://claude.com/claude-code"
-        )
+        raise UserError(CLAUDE_MISSING)
     with chat_lock():
         app = None
         try:
@@ -265,19 +278,22 @@ def start(port: int) -> int:
             app = start_app(port, lambda message: print(message, flush=True))
             if app:
                 _say_where_the_app_is(app)
-            env = dict(os.environ) | {"PMAG_ACTOR": "claude"}
-            return tools.run_attached(COMMAND, installed_kit(), env)
+            return tools.run_attached(COMMAND, installed_kit(), session_env())
         finally:
             if app:
                 app.stop()
+
+
+def sheet_prefix(folder: Folder) -> str:
+    place = hashlib.sha256(str(folder.root).encode()).hexdigest()[:8]
+    return f"{project_name(folder)}-{place}-"
 
 
 def share_sheet(folder: Folder, sheet: Path) -> Path:
     """The editor session reads only its kit folder, so it gets a copy of the sheet."""
     if actor() != "claude":
         return sheet
-    place = hashlib.sha256(str(folder.root).encode()).hexdigest()[:8]
-    name = f"{project_name(folder)}-{place}-{sheet.name}"
+    name = f"{sheet_prefix(folder)}{sheet.name}"
     copy = installed_kit() / SHEETS / name
     replace_file(copy, sheet.read_bytes())
     return copy

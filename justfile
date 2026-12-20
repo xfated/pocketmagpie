@@ -42,3 +42,7 @@ mutate base="origin/main" only=".":
 # Remake the README's screenshots and demo reel from free Pexels clips
 screenshots:
     uv run --no-sync python -m scripts.screenshots
+
+# Run the editor session on two fixed scenarios and print the tokens used. Costs money.
+measure-tokens cap *args:
+    uv run --no-sync python -m scripts.measure_tokens {{cap}} {{args}}

@@ -42,6 +42,14 @@ Make a small copy of each clip, which the other steps work with.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
+### pmag clean
+
+Free space by deleting proxies, cache and renders. Originals and Exports stay.
+
+- `<places>` (list[proxies|cache|renders], repeatable): Which to empty. Default: all of them.
+- `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag analyse
 
 Find the best moments of each clip.
@@ -217,7 +225,7 @@ Make one picture with a numbered thumbnail of each shot.
 
 ### pmag review-pack
 
-Render the draft and give two sheets of stills, its edit, its cuts against the beats and the open comments. A cut's off_by is the nearest beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
+Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments. A cut's at is the time of the frame it lands on in the draft, and its off_by is the nearest beat or half beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
 
 - `--json` (bool): Print a short JSON result.
 
@@ -347,7 +355,7 @@ Your own sound effects, to put in an edit with `pmag build`.
 
 ### pmag sounds list
 
-List your sound effects with their lengths.
+List your sound effects with their lengths and facts. A long sound is measured on its start.
 
 - `--json` (bool): Print a short JSON result.
 
@@ -357,6 +365,38 @@ Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Onl
 
 - `<file>` (path, required): An audio file. It is only read.
 - `--name` (str): Letters, digits and _. The file's name, if left out.
+- `--licence` (str): Where it may be used: own, cc0, by, or the terms you have.
+- `--credit` (str): The line to put in the caption, if one is due.
+- `--cleared, --not-cleared` (bool, default True): Whether it may be posted. Not cleared sounds are for trying only.
+- `--json` (bool): Print a short JSON result.
+
+### pmag sounds find
+
+Look for sounds that may be used, on Openverse and, with a key, Freesound. Only the words are sent. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown.
+
+- `<words>` (list[str], repeatable, required): What to look for, such as whoosh or camera click.
+- `--licence` (str, default any): any: cc0, public domain or by (needs a credit). cc0: no credit.
+- `--count` (int range, default 10): Most sounds from each place.
+- `--json` (bool): Print a short JSON result.
+
+### pmag sounds get
+
+Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). Freesound gives a preview quality file.
+
+- `<identifier>` (str, required): An id from pmag sounds find.
+- `--name` (str, required): Letters, digits and _.
+- `--role` (str): For example whoosh, hit, tick, riser.
+- `--json` (bool): Print a short JSON result.
+
+### pmag sounds extract
+
+Cut a moment from a reference's own sound. It is reference only: never for a posted video. It is cut from the reference's mix and is never separated. Lists the closest cleared sounds.
+
+- `<reference>` (str, required): A name from pmag reference list.
+- `--start` (float range, required): Seconds into the reference.
+- `--end` (float range, required): Seconds into the reference.
+- `--name` (str, required): Letters, digits and _.
+- `--role` (str): For example whoosh, hit, tick, riser.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag sounds make
@@ -1044,7 +1084,7 @@ A grid of tiles that each turn from black to white at their own time.
 - `columns`: {"default": 4, "description": "Tiles across.", "maximum": 24, "minimum": 1, "title": "Columns", "type": "integer"}
 - `rows`: {"default": 4, "description": "Tiles down.", "maximum": 24, "minimum": 1, "title": "Rows", "type": "integer"}
 - `order`: {"default": "random", "description": "Which tiles turn white first: random (see seed), rows from the top left, columns from the top left, spiral out from the centre, or from the point x, y.", "enum": ["random", "rows", "columns", "spiral", "from"], "title": "Order", "type": "string"}
-- `seed`: {"default": 0, "description": "Another seed, another random order.", "minimum": 0, "title": "Seed", "type": "integer"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
 - `stagger`: {"default": 0.8, "description": "How much of the window the tiles' starts are spread over. 0 is every tile at once; towards 1 each tile opens faster and they open more in turn.", "maximum": 1, "minimum": 0, "title": "Stagger", "type": "number"}
 - `x`: {"default": 0.5, "description": "With order from: its point, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "With order from: its point, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}

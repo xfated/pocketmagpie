@@ -1,6 +1,6 @@
+import io
 import wave
 from collections.abc import Callable
-from pathlib import Path
 from typing import Annotated, NamedTuple
 
 import numpy as np
@@ -222,9 +222,11 @@ def render(kind: str, settings: Settings) -> np.ndarray:
     return made / max(float(np.abs(made).max()), 1e-9) * LOUDEST_PEAK
 
 
-def write_wav(path: Path, samples: np.ndarray) -> None:
-    with wave.open(str(path), "wb") as out:
+def wav_bytes(samples: np.ndarray) -> bytes:
+    made = io.BytesIO()
+    with wave.open(made, "wb") as out:
         out.setnchannels(1)
         out.setsampwidth(2)
         out.setframerate(RATE)
         out.writeframes((samples * 32767).astype("<i2").tobytes())
+    return made.getvalue()

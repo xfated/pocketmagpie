@@ -26,6 +26,7 @@ from pocketmagpie.state import (
     UserError,
     config,
     fingerprint,
+    refuse_links,
     tilde,
 )
 from pocketmagpie.timing import Speed
@@ -203,7 +204,12 @@ def fetch_model(settings: Config) -> None:
             "whisper_model is set to your own file, so nothing is fetched. "
             "Fix: unset whisper_model to use the pinned model"
         )
-    path = model_path(settings)
+    # Not model_path, which resolves links: a fetch through a link would delete or replace
+    # the file it points to.
+    path = DEFAULT_MODEL.expanduser()
+    refuse_links(path)
+    if path.is_symlink():
+        raise UserError(f"{path} is a link. Fix: remove the link.")
     try:
         if path.is_file() and _sha256(path) == WHISPER_SHA256:
             return

@@ -226,20 +226,22 @@ def test_sheets_are_copied_into_the_kit_for_claude_only(tmp_path, monkeypatch):
 def test_files_the_kit_did_not_install_under_claude_are_removed(kit, tmp_path):
     run_chat("--json")
     installed = tmp_path / "home/.pocketmagpie/editor"
-    for stray in (
+    strays = (
         ".claude/skills/x/SKILL.md",
         ".claude/agents/y.md",
         ".claude/settings.local.json",
-    ):
+        "CLAUDE.local.md",
+        "sheets/CLAUDE.md",
+        "sheets/claude.md",
+        "sheets/.claude/skills/x/SKILL.md",
+        ".mcp.json",
+    )
+    for stray in strays:
         (installed / stray).parent.mkdir(parents=True, exist_ok=True)
         (installed / stray).write_text("planted")
     (installed / "notes.txt").write_text("mine")
     assert json.loads(run_chat("--json").stdout)["updated"] is True
-    assert sorted(
-        str(path.relative_to(installed))
-        for path in (installed / ".claude").rglob("*")
-        if path.is_file()
-    ) == [".claude/settings.json"]
+    assert [stray for stray in strays if (installed / stray).exists()] == []
     assert (installed / "notes.txt").read_text() == "mine"
     assert json.loads(run_chat("--json").stdout)["updated"] is False
 

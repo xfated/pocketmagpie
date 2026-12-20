@@ -66,7 +66,8 @@ def test_the_user_can_still_add_them(outside, tmp_path):
     )
     assert pmag("sounds", "add", outside / "memo.wav").exit_code == 0
     assert pmag("luts", "add", outside / "look.cube", "--kind", "look").exit_code == 0
-    assert len(library_files(tmp_path)) == 2
+    added = [path for path in library_files(tmp_path) if path.suffix != ".json"]
+    assert len(added) == 2
 
 
 def test_claude_can_take_a_song_only_from_inside_the_open_folder(

@@ -17,7 +17,7 @@ from pydantic import Field
 from pocketmagpie.captions import Segment, chosen_language, chosen_transcriber
 from pocketmagpie.colour import LUMA
 from pocketmagpie.framing import cg_image
-from pocketmagpie.notes import place_rule
+from pocketmagpie.notes import is_invisible, place_rule
 from pocketmagpie.presets import fit, h264, presets
 from pocketmagpie.scan import Video, read_video
 from pocketmagpie.scenes import colour_histogram
@@ -41,13 +41,14 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import run_tool
 
-READING_VERSION = 1
+READING_VERSION = 2
 NAME_RULE = r"[a-z0-9_]{1,40}"
 LONGEST_SECONDS = 10 * 60
 TIMEOUT_BASE_SECONDS = 60
 TIMEOUT_SECONDS_PER_SECOND = 10
 LOOK_SAMPLES = 5
 HIDDEN_PLACE = "[hidden: it looks like a location]"
+LONGEST_READ_TEXT = 300
 COMMAND_NAMES = {"add", "list"}
 # Chosen on a test reel of seven stock clips joined by known cuts, mixes, dips and
 # flashes, with pans and pushes inside the shots, and on those clips alone (spec 8.14).
@@ -691,7 +692,7 @@ class Parts:
                 said = transcriber.transcribe(
                     self.path, 0, length, language, Path(scratch)
                 )
-            return Speech(segments=[_without_places(line) for line in said])
+            return Speech(segments=[_cleaned_line(line) for line in said])
 
         kept = self._kept(f"speech-{source}", Speech, heard)
         return kept.segments if kept else None
@@ -729,17 +730,19 @@ def text_spans(seen: list[list[str]], every: Seconds) -> list[OnScreenText]:
             if text not in texts:
                 spans.append(open_.pop(text).model_copy(update={"end": at}))
         for text in texts:
-            shown = HIDDEN_PLACE if place_rule(text) else text
-            open_.setdefault(text, OnScreenText(start=at, end=at, text=shown))
+            open_.setdefault(
+                text, OnScreenText(start=at, end=at, text=_cleaned_text(text))
+            )
     return sorted(spans, key=lambda span: (span.start, span.text))
 
 
-def _without_places(line: Segment) -> Segment:
-    return (
-        line.model_copy(update={"text": HIDDEN_PLACE})
-        if place_rule(line.text)
-        else line
-    )
+def _cleaned_text(text: str) -> str:
+    visible = " ".join("".join(" " if is_invisible(c) else c for c in text).split())
+    return HIDDEN_PLACE if place_rule(visible) else visible[:LONGEST_READ_TEXT]
+
+
+def _cleaned_line(line: Segment) -> Segment:
+    return line.model_copy(update={"text": _cleaned_text(line.text)})
 
 
 def recognise_text(picture: Pictures) -> list[str]:

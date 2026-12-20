@@ -352,6 +352,19 @@ def status(address):
     return json.loads(ask(address, "/api/status")[2])
 
 
+def test_the_app_is_only_sent_requests_to_render_a_final_video(address, trip):
+    asked = datetime.now().astimezone()
+    Approval(
+        id="aaaaaa",
+        state="approved",
+        asked=asked,
+        command="sounds get",
+        revision=0,
+        inputs="openverse:x",
+    ).write(trip.state / "approvals.jsonl")
+    assert status(address)["approvals"] == []
+
+
 def test_a_request_shows_the_cut_that_it_is_for(address, trip):
     add_cut(trip, 1)
     request(trip)
@@ -493,6 +506,15 @@ def test_a_spot_comment_is_saved_and_recorded_as_the_command_that_makes_it(
         "comment --at 0.5 --revision 1 --alternative a "
         "--x 0.25 --y 0.75 --format <name> -- <text>"
     )
+
+
+def test_a_spot_format_that_is_not_a_name_is_refused_unread(address, trip):
+    add_cut(trip, 1)
+    body = {"folder": str(trip.root), "text": "x", "start": 0.5, "end": None}
+    body |= {"alternative": "a", "revision": 1}
+    body["spot"] = {"x": 0.5, "y": 0.5, "format": "Q" * 5000}
+    status, answer = post(address, "comment", **body)
+    assert status == 400 and "Q" * 41 not in json.dumps(answer)
 
 
 def wait_for(check):
