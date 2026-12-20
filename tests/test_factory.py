@@ -65,12 +65,12 @@ def test_a_transition_that_does_not_start_on_the_first_shot_fails_the_contract(
     scratch_tools, library
 ):
     @transitions.transition(examples=[{}])
-    def slide(on):
+    def ramp(on):
         position = f"T*{checks.FPS}/{LAST}"
         return f"[a][b]blend=all_expr='A*(1-{position})+B*{position}'"
 
     checks.check_transition_goes_from_one_shot_to_the_next(
-        transitions.find("slide"), {}, library
+        transitions.find("ramp"), {}, library
     )
 
     @transitions.transition(examples=[{}])

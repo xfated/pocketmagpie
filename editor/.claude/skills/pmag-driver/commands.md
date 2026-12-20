@@ -1054,6 +1054,20 @@ Examples:
 - `{"matte": {"matte": "wipe"}}`
 - `{"matte": {"matte": "shape", "settings": {"shape": "box"}}, "soft": 0.1}`
 
+### slide
+
+One shot slides over the other, which stays still. Place it with align.
+
+- `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the moving shot goes: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
+- `way`: {"default": "in", "description": "in: the next shot slides in over the shot before, which stays still. out: the shot before slides away and uncovers the next, which stays still.", "enum": ["in", "out"], "title": "Way", "type": "string"}
+- `blur`: {"default": 0, "description": "How far the motion smears, as a part of the move. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
+- `ease`: {"$ref": "#/$defs/NamedEase", "default": "cubic-out", "description": "How the move speeds up and slows down."}
+
+Examples:
+
+- `{}`
+- `{"angle": 90, "way": "out", "blur": 0.6, "ease": "cubic-in-out"}`
+
 ### zoom
 
 Zooms into a point with radial blur, and the next shot comes out of the same point. Place it with align.
@@ -1071,6 +1085,20 @@ Examples:
 ## Mattes
 
 Settings of each matte that an edit can use.
+
+### band
+
+A band that opens both ways from a line through a point: a bar that grows, a barn door.
+
+- `angle`: {"default": 90, "description": "Degrees, clockwise, of the way the band's two edges move apart: 0 is left and right, 90 is up and down.", "maximum": 180, "minimum": 0, "title": "Angle", "type": "number"}
+- `x`: {"default": 0.5, "description": "A point on its line, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "A point on its line, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"angle": 0, "x": 0.35}`
+- `{"angle": 45, "x": 0.2, "y": 0.7}`
 
 ### shape
 
