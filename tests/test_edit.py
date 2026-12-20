@@ -303,12 +303,14 @@ def test_null_takes_the_choice_of_a_crop_away(folder):
     cut = edit(
         folder, "crop", 1, "--format", "square", "--mode", "null", "--behind", "null"
     )
-    assert cut.clips[0].crops == {}
+    assert cut.clips[0].crops == {"square": Crop()}
 
 
 def test_a_colour_in_the_recorded_command_can_be_pasted_in_a_shell(folder):
-    cut = edit(folder, "crop", 1, "--format", "square", "--behind", "#112233")
-    assert cut.command == "edit crop 1 --format square --behind '#112233'"
+    cut = edit(
+        folder, "crop", 1, "--format", "square", "--mode", "fit", "--behind", "#112233"
+    )
+    assert cut.command == ("edit crop 1 --format square --mode fit --behind '#112233'")
 
 
 def test_fitting_a_placed_clip_drops_its_placement(folder):
@@ -317,9 +319,21 @@ def test_fitting_a_placed_clip_drops_its_placement(folder):
     assert cut.clips[0].crops == {"square": Crop(mode="fit")}
 
 
-def test_a_fitted_clip_cannot_be_placed_in_the_same_call(folder):
-    said = pmag("edit crop", 1, "--format", "square", "--mode", "fit", "--zoom", "2")
-    assert "Fix: leave out x, y and zoom" in said.stderr
+def test_a_clip_that_fills_cannot_say_what_shows_behind_it(folder):
+    said = pmag("edit crop", 1, "--format", "square", "--behind", "blur")
+    assert "fills square" in said.stderr
+    assert "Fix: add --mode fit" in said.stderr
+
+
+def test_a_clip_in_a_format_that_fits_can_say_what_shows_behind_it(folder):
+    pmag("set", "framing.default_mode=fit")
+    cut = edit(folder, "crop", 1, "--format", "square", "--behind", "blur")
+    assert cut.clips[0].crops == {"square": Crop(behind="blur")}
+
+
+def test_a_crop_with_nothing_chosen_stays_as_a_pinned_fill(folder):
+    cut = edit(folder, "crop", 1, "--format", "square", "--zoom", "1")
+    assert cut.clips[0].crops == {"square": Crop(zoom=1)}
 
 
 def test_a_wrong_colour_behind_a_clip_is_refused_with_one_fix(folder):
@@ -1123,9 +1137,14 @@ def test_a_reel_without_a_choice_of_behind_keeps_its_fingerprint(folder):
     assert "behind" not in assemble_step(folder).inputs()["settings.framing"]
 
 
-def test_a_choice_of_behind_changes_the_fingerprint(folder):
-    cut = edit(folder, "crop", 1, "--format", "square", "--behind", "blur")
+def test_a_crop_with_a_behind_changes_the_fingerprint(folder):
+    cut = edit(
+        folder, "crop", 1, "--format", "square", "--mode", "fit", "--behind", "blur"
+    )
     assert cut.fingerprinted()["clips"][0]["crops"]["square"]["behind"] == "blur"
+
+
+def test_a_project_behind_changes_the_fingerprint_and_the_inputs(folder):
     pmag("set", "framing.behind=blur")
     assert "behind" in now(folder).fingerprinted()["settings"]["framing"]
     assert "behind" in assemble_step(folder).inputs()["settings.framing"]

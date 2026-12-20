@@ -51,6 +51,9 @@ class TrackPoint(State):
     box: Box
 
 
+OPTIONAL_CHOICES = ("mode", "behind")
+
+
 class Crop(State):
     x: float | None = Field(default=None, ge=0, le=1)
     y: float | None = Field(default=None, ge=0, le=1)
@@ -86,15 +89,19 @@ class Crop(State):
         self, handler: SerializerFunctionWrapHandler
     ) -> dict[str, Any]:
         shown: dict[str, Any] = handler(self)
-        for name in ("mode", "behind"):
-            if shown.get(name, 0) is None:
-                del shown[name]
-        return shown
+        return {
+            name: value
+            for name, value in shown.items()
+            if name not in OPTIONAL_CHOICES or value is not None
+        }
 
 
 def fits_whole(crop: Crop | None, mode: Mode) -> bool:
-    shown = crop.mode if crop and crop.mode else mode
-    return shown == "fit" and not (crop and crop.is_placed)
+    if crop is None:
+        return mode == "fit"
+    if crop.mode:
+        return crop.mode == "fit"
+    return mode == "fit" and crop.behind is not None and not crop.is_placed
 
 
 def find_subjects(picture: NDArray[np.uint8]) -> list[Subject]:

@@ -1359,6 +1359,18 @@ def _said(value: float | str) -> str:
     return f"{value:g}" if isinstance(value, float) else shlex.quote(value)
 
 
+def _refuse_behind_on_a_clip_that_fills(
+    folder: Folder, format: str, made: Crop, number: int
+) -> None:
+    style = presets(folder).formats[format]
+    mode = made.mode or style.mode or project_settings(folder).framing.default_mode
+    if mode == "fill":
+        raise UserError(
+            f"Clip {number} fills {format}, so nothing shows behind it. "
+            "Fix: add --mode fit"
+        )
+
+
 def crop(
     folder: Folder,
     number: int,
@@ -1371,19 +1383,28 @@ def crop(
 ) -> Revision:
     check_formats(presets(folder), [format])
     given = {"x": x, "y": y, "zoom": zoom, "mode": mode, "behind": behind}
-    new = {name: value for name, value in given.items() if value is not None}
-    unchosen = {name: None for name, value in new.items() if value == NO_CHOICE}
+    new = {
+        name: None if value == NO_CHOICE else value
+        for name, value in given.items()
+        if value is not None
+    }
 
     def change(clips: list[Clip]) -> list[Clip]:
         old = _clip(clips, number)
         crops = {**old.crops}
         crop = crops.pop(format, Crop())
-        if new and (made := _cropped(crop, {**new, **unchosen})) != Crop():
-            crops[format] = made
+        if new:
+            crops[format] = made = _cropped(crop, new)
+            if new.get("behind"):
+                _refuse_behind_on_a_clip_that_fills(folder, format, made, number)
         clips[number - 1] = old.model_copy(update={"crops": crops, "pinned": True})
         return clips
 
-    options = "".join(f" --{name} {_said(value)}" for name, value in new.items())
+    options = "".join(
+        f" --{name} {_said(value)}"
+        for name, value in given.items()
+        if value is not None
+    )
     command = f"edit crop {number} --format {format}{options}"
     return _edit(folder, command, change)
 

@@ -77,7 +77,7 @@ def test_a_format_that_fits_shows_the_whole_picture_unless_the_crop_fills(
 
 def test_a_whole_picture_fits_unless_you_crop_it():
     assert view(TALL, 1, None, None, "fit") == (0, 0, 1, 1)
-    assert view(TALL, 9 / 32, None, Crop(x=0.5), "fit") == (0.25, 0, 0.5, 1)
+    assert view(TALL, 9 / 32, None, Crop(), "fit") == (0.25, 0, 0.5, 1)
 
 
 def test_a_fitted_clip_cannot_be_placed():
@@ -95,8 +95,11 @@ def test_a_colour_behind_a_clip_is_kept_as_written():
     assert Crop(behind="#1a1A1a").behind == "#1a1A1a"
 
 
-def test_a_crop_leaves_out_what_is_not_chosen():
+def test_a_crop_leaves_out_a_mode_and_a_behind_that_are_not_chosen():
     assert Crop(x=0.5).model_dump() == {"x": 0.5, "y": None, "zoom": 1}
+
+
+def test_a_crop_keeps_a_mode_and_a_behind_that_are_chosen():
     assert Crop(mode="fit", behind="blur").model_dump()["behind"] == "blur"
 
 

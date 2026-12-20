@@ -1555,7 +1555,7 @@ def edit_crop(
         x,
         y,
         zoom,
-        mode and mode.value,
+        mode,
         behind,
         did=f"Changed the {format} crop of clip {clip}.",
     )
