@@ -818,6 +818,11 @@ def test_only_the_user_adds_a_reference(folder, reel, monkeypatch):
     assert (
         "Only the user adds a reference" in pmag("reference", "add", str(reel)).output
     )
+    refused = pmag("reference", "add", str(reel)).output
+    assert "type /reference add <file> in the pmag pane beside the chat" in refused
+    assert "or run pmag reference add <file> in their own terminal" in " ".join(
+        refused.split()
+    )
     assert not (folder.state / "references").exists()
 
 

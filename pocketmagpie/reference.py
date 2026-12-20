@@ -270,7 +270,8 @@ def reference_path(folder: Folder, name: str) -> tuple[Path, Video]:
         found = ", ".join(each["name"] for each in list_references(folder))
         raise UserError(
             f"There is no reference called {name}. Fix: choose from "
-            f"{found or 'none yet'}, or ask the user to run pmag reference add <file>"
+            f"{found or 'none yet'}, or ask the user to type /reference add <file> in "
+            "the pmag pane beside the chat"
         )
     return path, video
 
@@ -295,7 +296,8 @@ def add_reference(folder: Folder, source: Path, name: str | None) -> str:
     # private file through the storyboard, which sends it to the model.
     refuse_claude(
         "Only the user adds a reference video, from a file on their Mac. Fix: ask "
-        "them to run pmag reference add <file> in their own terminal."
+        "them to type /reference add <file> in the pmag pane beside the chat, or run "
+        "pmag reference add <file> in their own terminal."
     )
     source = source.expanduser().resolve()
     if not source.is_file():

@@ -183,7 +183,8 @@ def refuse_claude_outside(folder: Folder, source: Path) -> None:
         if not inside or not source.resolve().is_relative_to(folder.root):
             refuse_claude(
                 "Claude takes a song only from a file inside the open folder. "
-                "Fix: ask the user to run pmag song <file> in their own terminal."
+                "Fix: ask the user to type /song <file> in the pmag pane beside the "
+                "chat, or run pmag song <file> in their own terminal."
             )
 
 

@@ -17,7 +17,8 @@ Every command is in [commands.md](commands.md). Read only the part you need.
    neither do commands that don't depend on a folder, such as `taste`, `sounds`, `effects` or
    `docs`, or `build` without an edit, which prints JSON): check the folder each time.
    If `pmag active` says no folder is open, ask the user to choose one in the app, or to run
-   `pmag open <path>` in their own terminal. You can't.
+   `/open <path>` in the `pmag` pane beside this chat (or `pmag open <path>` in their own
+   terminal). You can't.
 3. `pmag status --json` gives each step, `next`, approvals that wait and
    `clips_without_notes`. `pmag brief --json` gives the saved brief. An empty one means:
    start the brief skill's questions right away. `pmag pitch --json` shows the kept pitches
@@ -76,7 +77,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   approved, run `pmag render --final` again: approving doesn't render.
 - Adding LUTs, sounds, pictures and reference videos reads files you can't see. Ask the
   user to run `pmag luts add <file> --kind <look or conversion>`, `pmag sounds add <file>`,
-  `pmag pictures add <file>` or `pmag reference add <file>`. The engine refuses these
+  `pmag pictures add <file>` or `pmag reference add <file>`, as `/luts add ...` and so on in
+  the `pmag` pane beside this chat (or in their own terminal). The engine refuses these
   from you, and `pmag song <file>` too unless the file is inside the open folder. You can
   list them with `pmag luts list`, `pmag sounds list`, `pmag pictures list` and
   `pmag reference`. You can make sounds yourself: `pmag sounds make <kind> --name <name>`

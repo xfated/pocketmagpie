@@ -139,6 +139,21 @@ def test_the_watching_note_fits_beside_claude_in_a_120_column_window(trip):
     drive(script, PORT, "watch", size=(beside_claude, 24))
 
 
+def test_the_note_beside_claude_fits_in_a_120_column_window(trip):
+    claude_share = int(shell.CLAUDE_PANE_SHARE.rstrip("%")) / 100
+    beside_claude = 120 - round(120 * claude_share) - 1
+
+    async def script(pilot, shown):
+        await pilot.pause(0.2)
+        note = shown.query_one("#watching")
+        assert shown.screen.region.contains_region(note.region)
+        assert note.region.height >= 2
+        assert str(note.render()) == shell.BESIDE_NOTE
+        assert shown.query_one("#line").region.height > 0
+
+    drive(script, PORT, "beside", "%7", size=(beside_claude, 24))
+
+
 def test_the_panel_shows_the_folder_next_step_brief_and_app(trip):
     text = "\n".join(map(str, shell.panel_lines(PORT, COMMANDS).lines))
     assert "Trip" in text
@@ -687,7 +702,7 @@ def test_the_view_goes_back_to_manual_when_claudes_pane_is_gone(trip, monkeypatc
         assert shown.query_one(Input).display
         assert "Claude has finished" in output_text(shown)
 
-    drive(script, PORT, "watch", "%7")
+    drive(script, PORT, "beside", "%7")
 
 
 def test_a_view_that_follows_no_pane_stays_read_only(trip, monkeypatch):
@@ -848,7 +863,7 @@ def test_inside_tmux_claude_is_split_off_to_the_left_and_the_view_follows(
     assert "-b" in split
     assert "-d" not in split
     assert split[-3:] == ("--pane", "--port", str(PORT))
-    assert view == (PORT, "watch", "%9")
+    assert view == (PORT, "beside", "%9")
     assert claude["kit"] == 1
 
 
@@ -1207,7 +1222,7 @@ def test_a_ready_step_is_styled_green():
     assert steps_styles({"scan": "ready"}) == {"ready": "green"}
 
 
-@pytest.mark.parametrize("mode", ["watch", "manual"])
+@pytest.mark.parametrize("mode", ["watch", "beside", "manual"])
 def test_a_long_panel_at_a_small_screen_leaves_the_output_and_note_on_screen(
     trip, monkeypatch, mode
 ):
@@ -1222,7 +1237,12 @@ def test_a_long_panel_at_a_small_screen_leaves_the_output_and_note_on_screen(
         await until(pilot, lambda: "A long line 0" in panel_text(shown))
         await pilot.pause(0.2)
         screen = shown.screen.region
-        for name in ("#watching" if mode == "watch" else "#line", "#output"):
+        shown_names = {
+            "watch": ["#watching"],
+            "beside": ["#line", "#watching"],
+            "manual": ["#line"],
+        }
+        for name in [*shown_names[mode], "#output"]:
             assert shown.query_one(name).region.height > 0
             assert screen.contains_region(shown.query_one(name).region)
 
@@ -1309,40 +1329,69 @@ def typed_keys(asked):
     return [args for args in asked if args[0] != "list-panes"]
 
 
-def test_keys_in_the_view_of_a_followed_pane_go_to_claude(trip, followed_pane):
+def test_a_followed_pane_takes_a_slash_command_as_you_terminal(trip, monkeypatch):
+    fake_pmag(monkeypatch)
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+
     async def script(pilot, shown):
-        await pilot.press("h", "semicolon", "i", "enter")
-        await until(pilot, lambda: shell.TYPING_GOES_TO_CLAUDE in output_text(shown))
-        assert output_text(shown).count(shell.TYPING_GOES_TO_CLAUDE) == 1
+        assert shown.query_one(Input).display
+        await submit(pilot, shown, "/status")
+        await until(pilot, lambda: "['status'] you-terminal ''" in output_text(shown))
+
+    drive(script, PORT, "beside", "%7")
+
+
+def test_a_followed_pane_keeps_streaming_claudes_activity_and_keeps_it_out_of_the_panel(
+    trip,
+):
+    async def script(pilot, shown):
+        with recorded("request-tool 'like pmag scan'"):
+            pass
+        typed = "you: request-tool 'like pmag scan' (done)"
+        await until(pilot, lambda: typed in output_text(shown))
+        assert "you: request-tool" not in panel_text(shown)
+
+    drive(script, PORT, "beside", "%7")
+
+
+@pytest.mark.parametrize(
+    ("typed", "says"),
+    [
+        ("/ai", shell.CLAUDE_IS_ON_THE_LEFT),
+        ("/chat", shell.CLAUDE_IS_ON_THE_LEFT),
+        ("/quit", shell.CLAUDE_IS_STILL_WORKING),
+    ],
+)
+def test_a_followed_pane_refuses_ai_chat_and_quit(trip, monkeypatch, typed, says):
+    monkeypatch.setattr(shell, "chat_to_join", lambda: pytest.fail("looked for a chat"))
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, typed)
+        await until(pilot, lambda: says in " ".join(output_text(shown).split()))
+        assert shown.is_running
+
+    app = drive(script, PORT, "beside", "%7")
+    assert app.return_value is None
+
+
+def test_typing_in_a_followed_pane_goes_to_its_own_line_not_to_claude(
+    trip, followed_pane
+):
+    async def script(pilot, shown):
+        await pilot.press("h", "i")
+        assert shown.query_one(Input).value == "hi"
         assert shell.READ_ONLY_NOTE not in output_text(shown)
 
-    drive(script, PORT, "watch", "%7")
-    assert typed_keys(followed_pane) == [
-        ("select-pane", "-t", "%7"),
-        ("send-keys", "-t", "%7", "-H", "68"),
-        ("select-pane", "-t", "%7"),
-        ("send-keys", "-t", "%7", "-H", "3b"),
-        ("select-pane", "-t", "%7"),
-        ("send-keys", "-t", "%7", "-H", "69"),
-        ("select-pane", "-t", "%7"),
-        ("send-keys", "-t", "%7", "Enter"),
-    ]
+    drive(script, PORT, "beside", "%7")
+    assert typed_keys(followed_pane) == []
 
 
-def test_a_followed_pane_that_is_gone_keeps_the_old_note(trip, monkeypatch):
-    def run_tmux(*args):
-        if args[0] == "list-panes":
-            return "%7 0"
-        raise UserError("tmux failed: can't find pane")
-
-    monkeypatch.setattr(shell.tools, "run_tmux", run_tmux)
-
+def test_ctrl_q_still_closes_a_followed_pane(trip):
     async def script(pilot, shown):
-        await pilot.press("a")
-        await until(pilot, lambda: shell.READ_ONLY_NOTE in output_text(shown))
-        assert shell.TYPING_GOES_TO_CLAUDE not in output_text(shown)
+        await pilot.press("ctrl+q")
 
-    drive(script, PORT, "watch", "%7")
+    shown = drive(script, PORT, "beside", "%7")
+    assert not shown.is_running
 
 
 def test_the_view_with_no_pane_to_follow_sends_keys_nowhere(trip, followed_pane):
@@ -1908,17 +1957,6 @@ def test_ai_from_the_shell_outside_tmux_carries_the_open_folder(
     shell.open_shell(PORT)
     [command] = attached
     assert command[-4:] == ["chat", str(other_folder.resolve()), "--port", str(PORT)]
-
-
-def test_a_multi_byte_key_goes_to_claude_as_every_byte_in_hex(trip, followed_pane):
-    async def script(pilot, shown):
-        shown.post_message(Key("euro_sign", "€"))
-        await until(pilot, lambda: shell.TYPING_GOES_TO_CLAUDE in output_text(shown))
-
-    drive(script, PORT, "watch", "%7")
-    assert ("send-keys", "-t", "%7", "-H", "e2", "82", "ac") in typed_keys(
-        followed_pane
-    )
 
 
 def test_chat_without_claude_code_asks_and_opens_nothing(

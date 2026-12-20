@@ -311,7 +311,7 @@ def test_a_command_that_could_not_be_used_is_logged_without_what_was_typed(
     ("args", "code", "refusal"),
     [
         (["approve", "r1"], 4, "Claude can't answer requests"),
-        (["open", "."], 1, "Only the user chooses the folder"),
+        (["open", "."], 1, "type /open <path> in the pmag pane beside the chat"),
         (["app"], 1, "Claude can't start the app"),
         (["chat"], 1, "Claude can't start another editor session"),
         (["tool-requests", "--built", "1"], 1, "A builder marks a tool as built"),

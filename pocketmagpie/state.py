@@ -504,7 +504,8 @@ def open_folder(path: Path) -> Folder:
     # An editor session that chose folders could read, and write beside, any folder on this Mac.
     refuse_claude(
         "Only the user chooses the folder. Fix: ask them to choose it in the app, "
-        "or to run pmag open <path> in their own terminal."
+        "to type /open <path> in the pmag pane beside the chat, or to run "
+        "pmag open <path> in their own terminal."
     )
     folder = Folder(path.expanduser().resolve())
     with locked(config_lock()):

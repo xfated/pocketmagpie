@@ -211,3 +211,18 @@ def test_fix_comments_turns_comments_into_edits_the_cli_has():
     assert "refused until a new revision has been made" in skill
     assert "Say in one line what changed" in skill
     assert example.index("pmag edit trim") < example.index("pmag comments --done")
+
+
+@pytest.mark.parametrize(
+    ("path", "command"),
+    [
+        ("CLAUDE.md", "/approve <id>"),
+        ("CLAUDE.md", "/clean"),
+        (".claude/skills/brief/SKILL.md", "/reference add <file>"),
+        (".claude/skills/pmag-driver/SKILL.md", "/open <path>"),
+    ],
+)
+def test_the_kit_sends_user_only_commands_to_the_pmag_pane(path, command):
+    text = " ".join((ROOT / "editor" / path).read_text().split())
+    assert command in text
+    assert "`pmag` pane beside this chat" in text

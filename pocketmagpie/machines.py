@@ -123,8 +123,9 @@ def _approved(
             )
             request.write(path)
     raise NeedsApproval(
-        f"The user must approve this first{detail}. Fix: ask them to run: "
-        f"pmag approve {request.id}"
+        f"The user must approve this first{detail}. Fix: ask them to type "
+        f"/approve {request.id} in the pmag pane beside the chat, or run "
+        f"pmag approve {request.id} in their own terminal."
     )
 
 
@@ -160,7 +161,11 @@ def mark_used(folder: Folder, request: Approval) -> None:
 
 def answer(folder: Folder, id: str, *, approve: bool) -> Approval:
     if actor() == "claude":
-        raise NeedsApproval("Claude can't answer requests. Fix: ask the user to do it.")
+        raise NeedsApproval(
+            "Claude can't answer requests. Fix: ask the user to type "
+            f"/approve {id} in the pmag pane beside the chat, or run "
+            f"pmag approve {id} in their own terminal."
+        )
     with locked(folder.state / "stamps/approvals.lock"):
         for request in approvals(folder):
             if request.id == id:

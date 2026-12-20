@@ -172,7 +172,8 @@ def clean(folder: Folder, places: Sequence[str], dry_run: bool) -> dict[str, int
         sizes = storage(folder)
         return {place: sizes[place] for place in chosen}
     refuse_claude(
-        "Only the user cleans up. Fix: ask them to run pmag clean in their own terminal."
+        "Only the user cleans up. Fix: ask them to type /clean in the pmag pane "
+        "beside the chat, or run pmag clean in their own terminal."
     )
     stamps = project_folder(folder) / "stamps"
     with locked(stamps / "edit.lock"), locked(stamps / "video.lock"):
