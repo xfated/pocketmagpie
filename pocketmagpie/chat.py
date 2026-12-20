@@ -3,11 +3,12 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import socket
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -15,6 +16,7 @@ from pydantic import ValidationError
 from pocketmagpie import tools
 from pocketmagpie.project import project_name
 from pocketmagpie.state import (
+    SIGNAL_EXIT_CODES,
     Folder,
     State,
     UserError,
@@ -273,6 +275,20 @@ CLAUDE_STOPPED = (
 )
 
 
+def _wait_for_enter(code: int) -> None:
+    if not sys.stdin.isatty():
+        return
+    print(CLAUDE_STOPPED.format(code=code), flush=True)
+    handlers = {signal.SIGHUP: tools.exit_on, signal.SIGTERM: tools.exit_on}
+    before = {number: signal.signal(number, h) for number, h in handlers.items()}
+    try:
+        with suppress(KeyboardInterrupt, EOFError):
+            sys.stdin.readline()
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+
+
 def start(port: int) -> int:
     if not shutil.which("claude"):
         raise UserError(CLAUDE_MISSING)
@@ -287,9 +303,8 @@ def start(port: int) -> int:
         finally:
             if app:
                 app.stop()
-    if code and os.environ.get("TMUX") and sys.stdin.isatty():
-        print(CLAUDE_STOPPED.format(code=code), flush=True)
-        sys.stdin.readline()
+    if code and code not in SIGNAL_EXIT_CODES and os.environ.get("TMUX"):
+        _wait_for_enter(code)
     return code
 
 

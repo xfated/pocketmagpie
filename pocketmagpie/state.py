@@ -3,6 +3,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -21,6 +22,7 @@ from click.exceptions import Exit as ClickExit
 from pydantic import (
     AwareDatetime,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
@@ -49,9 +51,13 @@ def _few(names: list[str]) -> str:
 SIGNAL_EXIT_CODES = range(129, 160)
 
 
-def one_line(error: BaseException) -> str:
-    text = " ".join(f"{type(error).__name__}: {error}".split())
+def _squeezed(text: str) -> str:
+    text = " ".join(text.split())
     return text if len(text) <= 300 else f"{text[:300]}…"
+
+
+def one_line(error: BaseException) -> str:
+    return _squeezed(f"{type(error).__name__}: {error}")
 
 
 def _exit_result(code: object) -> str:
@@ -62,17 +68,62 @@ def _exit_result(code: object) -> str:
     return f"failed with code {code}"
 
 
-def _result(error: BaseException) -> str:
-    if isinstance(error, KeyboardInterrupt):
+def _ended(kind: str, message: str, code: int | None, is_user_error: bool) -> str:
+    if kind == "KeyboardInterrupt":
         return "stopped"
+    if code is not None:
+        return _exit_result(code)
+    return _squeezed(message if is_user_error else f"failed: {message}")
+
+
+def _exit_code(error: BaseException) -> int | None:
     if isinstance(error, ClickExit | TyperExit):
-        return _exit_result(error.exit_code)
-    if isinstance(error, SystemExit) and not isinstance(error.code, str):
-        return _exit_result(error.code)
-    text = " ".join(
-        (str(error) if isinstance(error, UserError) else f"failed: {error}").split()
+        return error.exit_code
+    if isinstance(error, SystemExit):
+        return (
+            0
+            if error.code is None
+            else error.code
+            if isinstance(error.code, int)
+            else None
+        )
+    return None
+
+
+def _result(error: BaseException) -> str:
+    return _ended(
+        type(error).__name__,
+        str(error),
+        _exit_code(error),
+        isinstance(error, UserError),
     )
-    return text if len(text) <= 300 else f"{text[:300]}…"
+
+
+def _user_error_names() -> set[str]:
+    names, pending = set(), [UserError]
+    while pending:
+        kind = pending.pop()
+        names.add(kind.__name__)
+        pending.extend(kind.__subclasses__())
+    return names
+
+
+_OLD_RESULT = re.compile(r"^(?P<kind>[A-Z]\w*): ?(?P<message>.*)$", re.S)
+_OLD_KIND_ENDINGS = ("Error", "Exit", "Interrupt")
+
+
+def _result_in_words(result: object) -> object:
+    found = _OLD_RESULT.match(result) if isinstance(result, str) else None
+    if not found:
+        return result
+    kind, message = found["kind"], found["message"]
+    is_user_error = kind in _user_error_names()
+    if not (is_user_error or kind.endswith(_OLD_KIND_ENDINGS)):
+        return result
+    code = None
+    if kind in ("Exit", "SystemExit"):
+        code = int(message) if message.strip().isdigit() else 0 if not message else None
+    return _ended(kind, message, code, is_user_error)
 
 
 Seconds = float
@@ -484,7 +535,7 @@ class Activity(State):
     actor: str
     command: str
     changed: dict[str, AwareDatetime]
-    result: str
+    result: Annotated[str, BeforeValidator(_result_in_words)]
 
 
 def activities(folder: Folder) -> list[Activity]:

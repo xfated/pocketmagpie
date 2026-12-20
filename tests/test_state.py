@@ -304,10 +304,8 @@ def test_every_command_is_logged(pmag, folder, active, monkeypatch):
     assert (setting.actor, setting.result) == ("claude", "ok")
     assert setting.command == "set length=20"
     assert next(iter(setting.changed)) == "project/project.json"
-    assert (failed.changed, failed.result[:27]) == (
-        {},
-        "The setting length is wrong"[:27],
-    )
+    assert failed.changed == {}
+    assert failed.result.startswith("The setting length is wrong")
 
 
 @pytest.mark.parametrize("link", [os.symlink, os.link])
@@ -520,3 +518,29 @@ def test_a_command_result_says_in_words_how_it_ended(folder, active, error, resu
     with suppress(BaseException), recorded("scan"):
         raise error
     assert activities(folder)[-1].result == result
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("Exit: ", "ok"),
+        ("Exit: 0", "ok"),
+        ("Exit: 1", "failed with code 1"),
+        ("KeyboardInterrupt: ", "stopped"),
+        ("SystemExit: 143", "stopped"),
+        ("SystemExit: 2", "failed with code 2"),
+        ("UserError: No folder is open.", "No folder is open."),
+        ("Busy: Another command runs", "Another command runs"),
+        ("ValueError: x", "failed: x"),
+        ("failed: x", "failed: x"),
+        ("ok", "ok"),
+    ],
+)
+def test_old_activity_results_read_in_words(old, new):
+    line = {
+        "at": "2026-01-01T00:00:00+00:00",
+        "seconds": 1,
+        "actor": "you",
+        "command": "x",
+    }
+    assert state.Activity(**line, changed={}, result=old).result == new

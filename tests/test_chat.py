@@ -684,11 +684,38 @@ def test_a_page_that_no_browser_opens_is_reported_as_false(monkeypatch):
     assert tools.open_page("http://x") is False
 
 
+class Terminal:
+    def __init__(self, tty, interrupt=None):
+        self.tty = tty
+        self.interrupt = interrupt
+        self.reads = 0
+
+    def isatty(self):
+        return self.tty
+
+    def readline(self):
+        self.reads += 1
+        if self.interrupt:
+            raise self.interrupt
+        return "\n"
+
+
+def run_start(monkeypatch, code, tmux, terminal):
+    monkeypatch.setattr(chat.tools, "run_attached", lambda *a: code)
+    monkeypatch.setattr(chat.sys, "stdin", terminal)
+    if tmux:
+        monkeypatch.setenv("TMUX", tmux)
+    else:
+        monkeypatch.delenv("TMUX", raising=False)
+    return chat.start(4793)
+
+
 @pytest.mark.parametrize(
     ("code", "tmux", "tty", "waits"),
     [
         (1, "1", True, True),
         (0, "1", True, False),
+        (143, "1", True, False),
         (1, None, True, False),
         (1, "1", False, False),
     ],
@@ -696,24 +723,33 @@ def test_a_page_that_no_browser_opens_is_reported_as_false(monkeypatch):
 def test_the_pane_waits_for_enter_only_when_claude_failed_under_tmux(
     started, monkeypatch, capsys, code, tmux, tty, waits
 ):
-    class Input:
-        reads = 0
+    terminal = Terminal(tty)
+    assert run_start(monkeypatch, code, tmux, terminal) == code
+    assert terminal.reads == waits
+    assert ("Press Enter to close" in capsys.readouterr().out) == waits
 
-        def isatty(self):
-            return tty
 
+@pytest.mark.parametrize("interrupt", [KeyboardInterrupt, EOFError])
+def test_ctrl_c_or_end_of_input_closes_the_wait_like_enter(
+    started, monkeypatch, interrupt
+):
+    terminal = Terminal(True, interrupt)
+    assert run_start(monkeypatch, 2, "1", terminal) == 2
+    assert terminal.reads == 1
+
+
+def test_closing_the_pane_during_the_wait_exits_and_restores_the_handlers(
+    started, monkeypatch
+):
+    seen = {}
+
+    class Closed(Terminal):
         def readline(self):
-            Input.reads += 1
-            return "\n"
+            seen["handler"] = signal.getsignal(signal.SIGHUP)
+            raise SystemExit(129)
 
-    monkeypatch.setattr(chat.tools, "run_attached", lambda *a: code)
-    monkeypatch.setattr(chat.sys, "stdin", Input())
-    if tmux:
-        monkeypatch.setenv("TMUX", tmux)
-    else:
-        monkeypatch.delenv("TMUX", raising=False)
-    assert chat.start(4793) == code
-    assert (Input.reads == 1, "Press Enter to close" in capsys.readouterr().out) == (
-        waits,
-        waits,
-    )
+    before = signal.getsignal(signal.SIGHUP)
+    with pytest.raises(SystemExit):
+        run_start(monkeypatch, 2, "1", Closed(True))
+    assert seen["handler"] is chat.tools.exit_on
+    assert signal.getsignal(signal.SIGHUP) is before

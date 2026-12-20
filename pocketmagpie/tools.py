@@ -257,7 +257,7 @@ class Detached:
         self._process.wait()
 
 
-def _exit_on(number: int, frame: FrameType | None) -> None:
+def exit_on(number: int, frame: FrameType | None) -> None:
     raise SystemExit(128 + number)
 
 
@@ -265,8 +265,8 @@ def run_attached(command: list[str], cwd: Path, env: dict[str, str]) -> int:
     process = subprocess.Popen(command, cwd=cwd, env=env)
     handlers: dict[signal.Signals, Any] = {
         signal.SIGINT: signal.SIG_IGN,
-        signal.SIGHUP: _exit_on,
-        signal.SIGTERM: _exit_on,
+        signal.SIGHUP: exit_on,
+        signal.SIGTERM: exit_on,
     }
     before = {
         number: signal.signal(number, handler) for number, handler in handlers.items()
