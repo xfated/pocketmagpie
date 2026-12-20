@@ -86,7 +86,7 @@ def required_tools(*names: str) -> dict[str, str]:
     missing = [name for name, path in found.items() if path is None]
     if missing:
         verb = "is" if len(missing) == 1 else "are"
-        raise ToolError(f"{' and '.join(missing)} {verb} missing. Fix: run just setup")
+        raise ToolError(f"{' and '.join(missing)} {verb} missing. Fix: just setup")
     return {name: path for name, path in found.items() if path}
 
 
@@ -216,10 +216,7 @@ def frame_rate(fps: float) -> Fraction:
 
 
 def _ffmpeg() -> str:
-    tool = find_tool("ffmpeg")
-    if tool is None:
-        raise ToolError("ffmpeg is missing. Fix: just setup")
-    return tool
+    return required_tools("ffmpeg")["ffmpeg"]
 
 
 def _failed(name: str, errors: bytes) -> ToolError:

@@ -1361,5 +1361,21 @@ def test_a_render_without_ffprobe_stops_before_any_work(monkeypatch):
         "pocketmagpie.tools.find_tool",
         lambda name: None if name == "ffprobe" else "/bin/ffmpeg",
     )
-    with pytest.raises(UserError, match=r"ffprobe is missing\. Fix: run just setup"):
+    with pytest.raises(UserError, match=r"ffprobe is missing\. Fix: just setup"):
         render.render_cut(None, SimpleNamespace(effects=[]), "x", final=False)
+
+
+def test_a_render_with_text_checks_the_text_tools_before_any_work(monkeypatch):
+    monkeypatch.setattr("pocketmagpie.tools.find_tool", lambda name: f"/bin/{name}")
+
+    def no_node():
+        raise UserError("node is missing")
+
+    monkeypatch.setattr(render.text_layer, "tools", no_node)
+    with pytest.raises(UserError, match="node is missing"):
+        render.render_cut(
+            None,
+            SimpleNamespace(effects=[SimpleNamespace(effect="text")]),
+            "x",
+            final=False,
+        )

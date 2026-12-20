@@ -143,7 +143,8 @@ def layer(
     return output
 
 
-# HyperFrames looks for ffmpeg only on the PATH, where Homebrew's keg-only ffmpeg-full is not.
+# HyperFrames looks for ffmpeg on the PATH and a few common folders, never in
+# Homebrew's keg-only ffmpeg-full, which is where just setup installs it.
 def _render(work: Path, fps: Fraction, engine: Path) -> None:
     media = required_tools("ffmpeg", "ffprobe")
     node, launcher, browser = tools()
