@@ -618,3 +618,11 @@ def run_tmux(*args: str) -> str:
         reason = done.stderr.strip() or "no reason"
         raise UserError(f"tmux failed: {reason}")
     return done.stdout.strip()
+
+
+@contextlib.contextmanager
+def scratch_folder(prefix: str) -> Iterator[Path]:
+    # macOS puts temporary folders under /var, a link to /private/var, and run_tool
+    # refuses an output whose path goes through a link.
+    with tempfile.TemporaryDirectory(prefix=prefix) as made:
+        yield Path(made).resolve()

@@ -1,4 +1,3 @@
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +17,7 @@ from pocketmagpie.sound.library import (
 )
 from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import Folder, Seconds, UserError
+from pocketmagpie.tools import scratch_folder
 
 LONGEST_EXTRACT_SECONDS = 10
 
@@ -63,8 +63,8 @@ def extract_sound(
         if not cleanup:
             to_wav(path, target, start=start, length=length)
             return
-        with tempfile.TemporaryDirectory() as scratch:
-            raw = Path(scratch) / "raw.wav"
+        with scratch_folder("pmag-extract-") as scratch:
+            raw = scratch / "raw.wav"
             to_wav(path, raw, start=start, length=length)
             before.update(length=round(read_sound(raw), 3), **measure(raw)._asdict())
             apply_cleanup(raw, target, cleanup)

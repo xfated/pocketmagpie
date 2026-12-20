@@ -1,4 +1,3 @@
-import tempfile
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -8,7 +7,7 @@ from pydantic import BaseModel
 from pocketmagpie.describe import Described
 from pocketmagpie.sound.timeline import chosen_classifier
 from pocketmagpie.state import Seconds, UserError, config
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import run_tool, scratch_folder
 
 MOST_HEARD = 8
 HEARD_SECONDS: Seconds = 120
@@ -24,13 +23,13 @@ def heard_labels(source: Path) -> list[str]:
             "just setup; recommend works without it"
         ) from None
     sure = config().sound_min_confidence
-    with tempfile.TemporaryDirectory(prefix="pmag-heard-") as scratch:
-        wav = Path(scratch) / "sound.wav"
+    with scratch_folder("pmag-heard-") as scratch:
+        wav = scratch / "sound.wav"
         run_tool(
             *("ffmpeg", "-i", source, "-t", str(HEARD_SECONDS), "-map", "0:a:0"),
             *("-ac", "1", "-c:a", "pcm_s16le"),
             output=wav,
-            folder=Path(scratch),
+            folder=scratch,
         )
         windows = classifier.classify(wav)
     covered = Counter(
