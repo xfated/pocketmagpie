@@ -1,4 +1,5 @@
 import re
+from functools import cache
 
 import numpy as np
 import pytest
@@ -16,8 +17,13 @@ def frames_of(first: int = 0, frames: int = FRAMES, **settings) -> np.ndarray:
     )
 
 
+@cache
+def untouched(first: int, frames: int) -> np.ndarray:
+    return frames_of(first, frames, rate=0.1, amount=0)
+
+
 def glitched(first: int = 0, frames: int = FRAMES, **settings) -> list[bool]:
-    plain = frames_of(first, frames, rate=0.1, amount=0)
+    plain = untouched(first, frames)
     changed = frames_of(first, frames, **settings) != plain
     return list(changed.any(axis=(1, 2, 3)))
 
