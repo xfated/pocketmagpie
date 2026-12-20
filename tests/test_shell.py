@@ -91,11 +91,13 @@ async def submit(pilot, shown, line):
 
 
 def test_the_panel_says_no_folder_is_open_and_the_fix():
-    assert shell.panel_lines(PORT) == (["No folder is open. Fix: /open <path>"], [])
+    assert shell.panel_lines(PORT) == shell.Panel(
+        ["No folder is open. Fix: /open <path>"], []
+    )
 
 
 def test_the_panel_shows_the_folder_next_step_brief_and_app(trip):
-    text = "\n".join(map(str, shell.panel_lines(PORT)[0]))
+    text = "\n".join(map(str, shell.panel_lines(PORT).lines))
     assert "Trip" in text
     assert "scan: missing" in text
     assert "Next: /scan" in text
@@ -120,7 +122,7 @@ def test_the_panel_says_a_failed_status_in_words(trip, monkeypatch):
         raise OSError("disk gone")
 
     monkeypatch.setattr(shell, "_status_lines", broken)
-    assert shell.panel_lines(PORT)[0][-1] == "failed: disk gone"
+    assert shell.panel_lines(PORT).lines[-1] == "failed: disk gone"
 
 
 @pytest.mark.parametrize("where", ["folder name", "command"])
@@ -598,7 +600,7 @@ def test_opening_the_shell_writes_nothing_to_the_activity_log(trip, monkeypatch,
 
 def test_a_brief_with_only_people_or_a_song_counts_as_set(trip):
     set_brief(trip, {"song": "Music/a.mp3"})
-    assert "Brief: set. See it with /brief" in shell.panel_lines(PORT)[0]
+    assert "Brief: set. See it with /brief" in shell.panel_lines(PORT).lines
 
 
 def test_a_folder_opened_by_someone_else_does_not_print_its_old_history(trip, tmp_path):
@@ -773,7 +775,7 @@ def test_a_long_panel_at_a_small_screen_leaves_the_output_and_note_on_screen(
     drive(script, PORT, mode, size=(80, 24))
 
 
-def test_manual_mode_drops_the_oldest_activity_to_keep_the_app_line_in_view(
+def test_manual_mode_keeps_only_the_newest_activity_that_fits_with_the_app_line(
     trip, monkeypatch
 ):
     monkeypatch.setattr(
@@ -787,7 +789,8 @@ def test_manual_mode_drops_the_oldest_activity_to_keep_the_app_line_in_view(
         await until(pilot, lambda: "step7" in panel_text(shown))
         text = panel_text(shown)
         assert "App: not running" in text
-        assert "step0" not in text
+        assert "step6" in text
+        assert "step5" not in text
 
     drive(script, PORT, size=(80, 12))
 

@@ -65,6 +65,7 @@ STATUS_STYLES = {
 NO_FOLDER = "No folder is open. Fix: /open <path>"
 NO_TMUX_NOTE = "To watch what Claude does, run pmag shell --watch in a second terminal."
 PANEL_ACTIVITY_LINES = 5
+PANEL_FRAME_COLUMNS = 4
 MAX_SUGGESTIONS = 8
 RUN_ENV = {"PMAG_ACTOR": TERMINAL_ACTOR, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
 SESSION_PREFIX = "pocketmagpie"
@@ -214,10 +215,10 @@ def _status_lines(folder: Folder, port: int) -> list[Text | str]:
         f"Next: {found.next.replace('pmag ', '/', 1)}"
         if found.next
         else "Everything is up to date.",
-        _brief_line(brief(folder)),
-        f"Revision: {cut.revision}{cut.alternative}" if cut else "Revision: no cut yet",
         *_waiting_lines(found),
         _app_line(port),
+        _brief_line(brief(folder)),
+        f"Revision: {cut.revision}{cut.alternative}" if cut else "Revision: no cut yet",
     ]
 
 
@@ -225,17 +226,22 @@ def _recent_lines(folder: Folder) -> list[str]:
     return [_activity_line(each) for each in activities(folder)[-PANEL_ACTIVITY_LINES:]]
 
 
-def panel_lines(port: int) -> tuple[list[Text | str], list[str]]:
+class Panel(NamedTuple):
+    lines: list[Text | str]
+    recent: list[str]
+
+
+def panel_lines(port: int) -> Panel:
     try:
         folder = active_folder()
     except UserError:
-        return [NO_FOLDER], []
+        return Panel([NO_FOLDER], [])
     except Exception as error:  # noqa: BLE001
-        return [in_words(error)], []
+        return Panel([in_words(error)], [])
     try:
-        return _status_lines(folder, port), _recent_lines(folder)
+        return Panel(_status_lines(folder, port), _recent_lines(folder))
     except Exception as error:  # noqa: BLE001
-        return [tilde(folder.root), in_words(error)], []
+        return Panel([tilde(folder.root), in_words(error)], [])
 
 
 def _pane_finished(pane: str) -> bool:
@@ -308,9 +314,8 @@ class ShellApp(App[str | None]):
         self.process: tools.Streaming | None = None
         self.background: tools.Detached | None = None
         self.printing_json = False
-        self.running = ""
         self.said_read_only = False
-        self.parts: tuple[list[Text | str], list[str]] = ([], [])
+        self.parts = Panel([], [])
 
     def compose(self) -> ComposeResult:
         yield Static(id="panel")
@@ -358,7 +363,7 @@ class ShellApp(App[str | None]):
 
     def on_refreshed(self, message: Refreshed) -> None:
         self.seen = message.seen
-        self.parts = (message.lines, message.recent)
+        self.parts = Panel(message.lines, message.recent)
         if self.mode == "watch":
             for each in message.fresh:
                 self.write(_activity_line(each), verbatim=True)
@@ -375,7 +380,7 @@ class ShellApp(App[str | None]):
         lines, recent = self.parts
         panel = self.query_one("#panel", Static)
         shown = [] if self.mode == "watch" else list(recent)
-        width = panel.content_size.width or max(self.size.width - 4, 1)
+        width = max(self.size.width - PANEL_FRAME_COLUMNS, 1)
         room = max(self.size.height // 2 - 2, 1)
         while shown and _rows([*lines, *shown], self.console, width) > room:
             shown.pop(0)
@@ -386,17 +391,8 @@ class ShellApp(App[str | None]):
         self.query_one("#output", RichLog).write(Text(printable(shown)))
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        self.query_one("#hints", Static).update(
-            _text(suggestions(event.value, self.commands))
-        )
-
-    def show_running(self) -> None:
-        placeholder = (
-            f"Running /{self.running}… Ctrl+Q stops it and quits"
-            if self.running
-            else IDLE_PLACEHOLDER
-        )
-        self.query_one("#line", Input).placeholder = placeholder
+        shown = suggestions(event.value, self.commands)
+        self.query_one("#hints", Static).update(_text(shown))
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         line = event.value.strip()
@@ -459,8 +455,9 @@ class ShellApp(App[str | None]):
         env = dict(os.environ) | RUN_ENV
         self.printing_json = cli.prints_json(args)
         self.process = tools.start_streaming(_pmag_command(args), env)
-        self.running = label or args[0]
-        self.show_running()
+        self.query_one(
+            "#line", Input
+        ).placeholder = f"Running /{label or args[0]}… Ctrl+Q stops it and quits"
         self.stream(self.process)
 
     @work(thread=True, group="command")
@@ -475,8 +472,7 @@ class ShellApp(App[str | None]):
             self.write(message.line, verbatim=self.printing_json)
             return
         self.process = None
-        self.running = ""
-        self.show_running()
+        self.query_one("#line", Input).placeholder = IDLE_PLACEHOLDER
         if message.code:
             self.write(f"It stopped with code {message.code}.")
 
