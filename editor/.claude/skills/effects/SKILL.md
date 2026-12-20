@@ -67,6 +67,10 @@ Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of
 - **Same-framing swap**, such as day and night: two shots with the same framing swapped on the beats, each at the same moment of its own clip, with a hit on the last swap. Check the framing on stills first: `{"clips": [{"clip": "c010", "in": 0.0, "until": 0.5}, {"clip": "c011", "in": 0.5, "until": 1.0}, {"clip": "c010", "in": 1.0, "until": 1.5}, {"clip": "c011", "in": 1.5, "until": 2.0}, {"clip": "c010", "in": 2.0, "until": 6.0}], "sounds": [{"sound": "hit", "at": 2.0, "volume": -4}]}`
 - **Glitch hit**, a glitch and a colour split for about 0.2 s on a hit: `{"effects": [{"effect": "glitch", "from": 8.0, "to": 8.2, "settings": {"rate": 20, "strips": 6, "amount": 0.3, "seed": 1}}, {"effect": "rgb_split", "from": 8.0, "to": 8.2, "settings": {"amount": [{"at": 8.0, "value": 0.04}, {"at": 8.2, "value": 0, "ease": "cubic-out"}], "angle": 0}}], "sounds": [{"sound": "glitch", "at": 8.0, "volume": -4}]}`
 - **Landing**, a two-second fade out to black at the end, with the song keyed down: `{"effects": [{"effect": "fade", "from": 56.0, "to": 58.0, "settings": {"way": "out", "colour": "black"}}], "mix": {"song_volume": [{"at": 56.0, "value": 0}, {"at": 58.0, "value": -30, "ease": "cubic-in"}]}}`
+- **Light sweep**, a soft bar of light crossing the shot with a sparkle (`blend: add` makes it light, not paint): `{"effects": [{"effect": "shape", "from": 6.0, "to": 6.6, "settings": {"shape": "box", "colour": "white", "width": 0.4, "height": 2, "rotation": 20, "softness": 0.15, "opacity": 0.6, "x": [{"at": 6.0, "value": -0.3}, {"at": 6.6, "value": 1.3, "ease": "cubic-out"}], "blend": "add"}}], "sounds": [{"sound": "sparkle", "at": 6.0, "volume": -8}]}`
+- **Tile flash**, white landing tile by tile over the shot with a pop (a `flat` masked by a `tiles` matte, which opens over the effect's time): `{"effects": [{"effect": "flat", "from": 12.0, "to": 12.4, "settings": {"colour": "white", "mask": {"matte": "tiles", "settings": {"columns": 8, "rows": 5, "order": "random", "seed": 2, "stagger": 0.8}}}}], "sounds": [{"sound": "pop", "at": 12.0}]}`
+- **Title wipe**, words wiped on from the left in 0.4 s, then held with the same settings and a whoosh: `{"effects": [{"effect": "text", "from": 20.0, "to": 20.4, "settings": {"words": "Old town hotel", "font": "Helvetica", "size": 0.08, "colour": "white", "mask": {"matte": "wipe", "settings": {"angle": 0}}}}, {"effect": "text", "from": 20.4, "to": 23.0, "settings": {"words": "Old town hotel", "font": "Helvetica", "size": 0.08, "colour": "white"}}], "sounds": [{"sound": "whoosh", "at": 20.2, "align": "peak", "volume": -10}]}`
+- **Warm wash**, a colour that climbs from the bottom of the shot and only lights it (`screen` under a `wipe` mask that moves up): `{"effects": [{"effect": "flat", "from": 14.0, "to": 16.0, "settings": {"colour": "#ff8a3c", "opacity": 0.5, "blend": "screen", "mask": {"matte": "wipe", "settings": {"angle": 270}}}}]}`
 
 ## Not built yet
 
@@ -77,6 +81,5 @@ These wait for the engine. Do not promise them to the user until `pmag effects` 
   and glints.
 - A command that lists what each shot allows: a still camera, one clear subject, two shots
   with the same framing. Until then, read `pmag motion` and stills.
-- Effect masks and blends.
 - Inset mattes and windows: an iris composite and a block collage.
 - A 3x3 grid build, which needs more than three insets at once.
