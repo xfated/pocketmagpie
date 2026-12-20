@@ -1502,7 +1502,7 @@ def chat_(
                 "kit": kit,
                 "updated": updated,
                 "command": chat.COMMAND,
-                "running": running and running.summary(),
+                "running": running and running.model_dump(),
             }
         )
         return
@@ -1552,10 +1552,7 @@ def app_(
     if as_json:
         say(json.dumps({"url": url, "opened": opened}))
     elif not opened:
-        say(
-            f"Couldn't open a browser. Open {url} yourself to watch. "
-            "To comment or approve, start the app again once Chrome can open."
-        )
+        say(chat.no_browser_note(url))
     server.create(listener, key).run(sockets=[listener])
 
 

@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 from pocketmagpie import chat, tools
 from pocketmagpie import cli as cli_module
 from pocketmagpie.cli import app
-from pocketmagpie.state import Folder, UserError, open_folder
+from pocketmagpie.state import Folder, open_folder
 
 
 @pytest.fixture
@@ -78,8 +78,16 @@ def started(kit, tmp_path, monkeypatch):
     seen = Started()
 
     class FakeApp:
-        def __init__(self, command, quiet=False):
+        def __init__(self, command, output=None, quiet=False):
             seen.apps.append(command)
+            seen.output = output
+            port = command[command.index("--port") + 1]
+            output.write_text(
+                json.dumps({"url": f"http://127.0.0.1:{port}", "opened": True}) + "\n"
+            )
+
+        def running(self):
+            return True
 
         def stop(self):
             seen.events.append("stop")
@@ -121,7 +129,7 @@ def test_claude_is_started_in_the_kit_with_the_first_message(started, tmp_path):
 def test_the_app_starts_on_the_port_given(started):
     run_chat("--port", "5000")
     assert started.apps == [
-        [sys.executable, "-m", "pocketmagpie", "app", "--port", "5000"]
+        [sys.executable, "-m", "pocketmagpie", "app", "--json", "--port", "5000"]
     ]
     assert set(started.checked) == {5000}
 
@@ -381,6 +389,19 @@ def test_a_quiet_app_sends_its_output_nowhere(monkeypatch):
     assert popen["stderr"] is tools.subprocess.DEVNULL
 
 
+def test_the_app_start_line_goes_to_a_file_and_errors_nowhere(monkeypatch, tmp_path):
+    popen = {}
+
+    class FakeProcess:
+        def __init__(self, command, **options):
+            popen.update(options)
+
+    monkeypatch.setattr(tools.subprocess, "Popen", FakeProcess)
+    tools.Detached(["pmag"], output=tmp_path / "sub/start.json")
+    assert popen["stdout"].name == str(tmp_path / "sub/start.json")
+    assert popen["stderr"] is tools.subprocess.DEVNULL
+
+
 def lock_file(tmp_path):
     return tmp_path / "home/.pocketmagpie/chat.json"
 
@@ -416,6 +437,19 @@ def test_no_folder_open_starts_nothing_and_says_the_fix(started, tmp_path):
     assert started.claudes == [] and started.apps == []
 
 
+class SilentApp:
+    alive = True
+
+    def __init__(self, command, output=None, quiet=False):
+        self.stopped = False
+
+    def running(self):
+        return self.alive
+
+    def stop(self):
+        self.stopped = True
+
+
 def test_the_app_line_is_printed_before_claude_starts(started, monkeypatch):
     monkeypatch.setattr(chat.tools, "run_attached", lambda *args: print("CLAUDE") or 0)
     out = run_chat("--port", "5000").stdout
@@ -426,7 +460,7 @@ def test_the_app_line_is_printed_before_claude_starts(started, monkeypatch):
 def test_an_app_that_never_answers_is_reported_and_claude_still_starts(
     started, monkeypatch
 ):
-    monkeypatch.setattr(chat, "port_in_use", lambda port: False)
+    monkeypatch.setattr(chat.tools, "Detached", SilentApp)
     waited = []
     monkeypatch.setattr(chat.time, "sleep", waited.append)
     result = run_chat()
@@ -437,10 +471,103 @@ def test_an_app_that_never_answers_is_reported_and_claude_still_starts(
     assert len(started.claudes) == 1
 
 
+def test_an_app_that_exits_at_once_is_reported_without_waiting(started, monkeypatch):
+    class DeadApp(SilentApp):
+        alive = False
+
+    monkeypatch.setattr(chat.tools, "Detached", DeadApp)
+    waited = []
+    monkeypatch.setattr(chat.time, "sleep", waited.append)
+    result = run_chat()
+    assert "The app didn't start. Fix:" in result.stdout
+    assert sum(waited) < 1
+    assert len(started.claudes) == 1
+
+
+def test_a_browser_that_did_not_open_is_said_before_claude_starts(started, monkeypatch):
+    class NoBrowserApp(SilentApp):
+        def __init__(self, command, output=None, quiet=False):
+            output.write_text('{"url": "http://127.0.0.1:5000", "opened": false}\n')
+
+    monkeypatch.setattr(chat.tools, "Detached", NoBrowserApp)
+    monkeypatch.setattr(chat.tools, "run_attached", lambda *args: print("CLAUDE") or 0)
+    out = run_chat("--port", "5000").stdout
+    assert chat.no_browser_note("http://127.0.0.1:5000") in out
+    assert out.index("PocketMagpie is at") < out.index("Couldn't open")
+    assert out.index("Couldn't open") < out.index("CLAUDE")
+
+
+def test_the_app_stop_failing_still_releases_the_lock(started, tmp_path, monkeypatch):
+    class BrokenStop(SilentApp):
+        def __init__(self, command, output=None, quiet=False):
+            output.write_text('{"url": "http://x", "opened": true}\n')
+
+        def stop(self):
+            raise OSError("no")
+
+    monkeypatch.setattr(chat.tools, "Detached", BrokenStop)
+    run_chat()
+    assert can_lock(tmp_path)
+
+
+def test_a_reader_probing_briefly_does_not_make_a_starting_chat_refuse(
+    started, monkeypatch
+):
+    real = chat.fcntl.flock
+    refusals = []
+
+    def flaky(fd, how):
+        if len(refusals) < 2:
+            refusals.append(how)
+            raise BlockingIOError
+        return real(fd, how)
+
+    monkeypatch.setattr(chat.fcntl, "flock", flaky)
+    assert run_chat().exit_code == 3
+
+
+def test_a_lock_error_that_is_not_contention_is_not_called_a_running_chat(
+    started, monkeypatch
+):
+    def broken(fd, how):
+        raise OSError("no locks here")
+
+    monkeypatch.setattr(chat.fcntl, "flock", broken)
+    result = run_chat()
+    assert "already running" not in result.stderr
+    assert started.claudes == []
+
+
+def test_a_holder_that_has_not_written_yet_is_read_again(tmp_path, monkeypatch):
+    fd = hold_lock(tmp_path, content=" ")
+    os.ftruncate(fd, 0)
+
+    def write_now(seconds):
+        os.pwrite(fd, json.dumps({"pid": 7, "pane": "%2"}).encode(), 0)
+
+    monkeypatch.setattr(chat.time, "sleep", write_now)
+    try:
+        assert chat.running_chat().pane == "%2"
+    finally:
+        os.close(fd)
+
+
+def test_a_chat_outside_tmux_has_no_pane(started, monkeypatch):
+    monkeypatch.delenv("TMUX", raising=False)
+    monkeypatch.setenv("TMUX_PANE", "%3")
+    seen = []
+    monkeypatch.setattr(
+        chat.tools, "run_attached", lambda *a: seen.append(chat.running_chat()) or 0
+    )
+    run_chat()
+    assert seen[0].pane is None
+
+
 def test_the_chat_is_locked_and_named_while_claude_runs_and_free_after(
     started, tmp_path, monkeypatch
 ):
     seen = {}
+    monkeypatch.setenv("TMUX", "/tmp/tmux")
     monkeypatch.setenv("TMUX_PANE", "%3")
 
     def fake_run(command, cwd, env):
@@ -476,15 +603,6 @@ def test_a_chat_that_ended_without_cleanup_is_not_running_and_its_file_stays(
     assert len(started.claudes) == 1
 
 
-def test_a_locked_file_is_a_running_chat(tmp_path):
-    fd = hold_lock(tmp_path)
-    try:
-        found = chat.running_chat()
-        assert (found.pid, found.pane) == (os.getpid(), "%3")
-    finally:
-        os.close(fd)
-
-
 def test_a_locked_file_that_cannot_be_read_is_a_running_chat_with_no_pane(tmp_path):
     fd = hold_lock(tmp_path, content="not json")
     try:
@@ -501,16 +619,6 @@ def test_a_running_chat_starts_nothing(started, tmp_path):
         os.close(fd)
     assert result.exit_code != 0
     assert "already running in another terminal. Fix:" in result.stderr
-    assert started.claudes == [] and started.apps == []
-
-
-def test_start_while_the_lock_is_held_starts_nothing(started, tmp_path):
-    fd = hold_lock(tmp_path)
-    try:
-        with pytest.raises(UserError, match="already running"):
-            chat.start(5000)
-    finally:
-        os.close(fd)
     assert started.claudes == [] and started.apps == []
 
 

@@ -225,11 +225,23 @@ def open_page(url: str) -> bool:
 
 
 class Detached:
-    def __init__(self, command: list[str], quiet: bool = False) -> None:
-        output = subprocess.DEVNULL if quiet else None
-        self._process = subprocess.Popen(
-            command, start_new_session=True, stdout=output, stderr=output
-        )
+    def __init__(
+        self, command: list[str], output: Path | None = None, quiet: bool = False
+    ) -> None:
+        if output is None:
+            nowhere = subprocess.DEVNULL if quiet else None
+            self._process = subprocess.Popen(
+                command, start_new_session=True, stdout=nowhere, stderr=nowhere
+            )
+            return
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("wb") as file:
+            self._process = subprocess.Popen(
+                command,
+                start_new_session=True,
+                stdout=file,
+                stderr=subprocess.DEVNULL,
+            )
 
     def running(self) -> bool:
         return self._process.poll() is None

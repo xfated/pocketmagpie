@@ -226,7 +226,7 @@ class FakeBackground:
     started: ClassVar[list] = []
     alive = True
 
-    def __init__(self, command, quiet=False):
+    def __init__(self, command, output=None, quiet=False):
         self.started.append((command, quiet))
 
     def running(self):
@@ -622,4 +622,15 @@ def test_a_chat_that_is_running_in_a_pane_is_switched_to_from_inside_tmux(
     monkeypatch.setattr(shell.tools, "run_tmux", lambda *args: asked.append(args) or "")
     assert shell.start_ai(PORT) == 0
     assert asked == [("switch-client", "-t", "%3"), ("select-pane", "-t", "%3")]
+    assert claude["started"] == []
+
+
+def test_a_chat_that_cannot_be_joined_sends_the_shell_back_up(
+    trip, claude, chat_lock, monkeypatch, capsys
+):
+    chat_lock(None)
+    answers = iter(["ai", None])
+    monkeypatch.setattr(shell.ShellApp, "run", lambda self: next(answers), raising=True)
+    assert shell.open_shell(PORT) == 0
+    assert "already running in another terminal" in capsys.readouterr().out
     assert claude["started"] == []

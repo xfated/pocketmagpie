@@ -341,7 +341,7 @@ class ShellApp(App[str | None]):
         if name in ("ai", "quit") and self.process:
             self.write(f"Wait for the running command to finish before /{name}.")
         elif name == "ai":
-            self.start_ai()
+            self.leave_for_ai()
         elif name == "quit":
             self.exit(None)
         elif name == "clear":
@@ -356,7 +356,7 @@ class ShellApp(App[str | None]):
             for line in _help_lines(self.commands):
                 self.write(line)
 
-    def start_ai(self) -> None:
+    def leave_for_ai(self) -> None:
         try:
             chat_to_join()
         except UserError as error:
@@ -445,7 +445,7 @@ def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
         "mode": "ai" if ai else "watch" if watch else "manual",
         "tmux": ["tmux", *plan.tmux] if plan and plan.tmux else None,
         "claude": chat.COMMAND if plan and plan.where == "here" else None,
-        "running": running and running.summary(),
+        "running": running and running.model_dump(),
     }
 
 
@@ -493,7 +493,12 @@ def start_ai(port: int, here: bool = False) -> int:
 
 def open_shell(port: int, mode: Mode = "manual", follow: str | None = None) -> int:
     while ShellApp(port, mode, follow).run() == "ai":
-        running = chat_to_join()
+        try:
+            running = chat_to_join()
+        except UserError as error:
+            print(error, flush=True)
+            mode, follow = "manual", None
+            continue
         if running:
             _join(running)
             mode, follow = "manual", None
