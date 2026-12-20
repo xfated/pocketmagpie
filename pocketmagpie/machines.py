@@ -7,6 +7,7 @@ from typing import Self
 
 from pydantic import AwareDatetime, Field
 
+from pocketmagpie.assemble import load_revision
 from pocketmagpie.state import (
     PATIENCE,
     Folder,
@@ -83,15 +84,28 @@ def approvals(folder: Folder) -> list[Approval]:
     ]
 
 
-def use_approval(folder: Folder, *, command: str, revision: int, inputs: str) -> None:
+def current_revision(folder: Folder) -> int:
+    try:
+        return load_revision(folder).revision
+    except UserError:
+        return 0
+
+
+def asked_text(request: Approval) -> str:
+    final = request.command == "render --final"
+    return request.command if final else f"{request.command} {request.inputs}"
+
+
+def _approved(
+    folder: Folder, *, command: str, revision: int, inputs: str, detail: str
+) -> Approval:
     path = folder.state / "approvals.jsonl"
     with locked(folder.state / "stamps/approvals.lock"):
         for request in approvals(folder):
             if (request.command, request.inputs) != (command, inputs):
                 continue
             if request.state == "approved":
-                request.move(APPROVAL, "used").write(path)
-                return
+                return request
             if request.state == "declined":
                 raise NeedsApproval(
                     f"The user declined request {request.id}. Fix: ask what to change."
@@ -109,8 +123,38 @@ def use_approval(folder: Folder, *, command: str, revision: int, inputs: str) ->
             )
             request.write(path)
     raise NeedsApproval(
-        f"The user must approve this first. Fix: ask them to run: "
+        f"The user must approve this first{detail}. Fix: ask them to run: "
         f"pmag approve {request.id}"
+    )
+
+
+def check_approval(
+    folder: Folder, *, command: str, revision: int, inputs: str, detail: str = ""
+) -> Approval:
+    return _approved(
+        folder, command=command, revision=revision, inputs=inputs, detail=detail
+    )
+
+
+def use_approval(
+    folder: Folder, *, command: str, revision: int, inputs: str, detail: str = ""
+) -> None:
+    mark_used(
+        folder,
+        _approved(
+            folder, command=command, revision=revision, inputs=inputs, detail=detail
+        ),
+    )
+
+
+def mark_used(folder: Folder, request: Approval) -> None:
+    with locked(folder.state / "stamps/approvals.lock"):
+        for current in approvals(folder):
+            if current.id == request.id and current.state == "approved":
+                current.move(APPROVAL, "used").write(folder.state / "approvals.jsonl")
+                return
+    raise NeedsApproval(
+        f"The user took back request {request.id}. Fix: ask what to change."
     )
 
 

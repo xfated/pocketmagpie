@@ -237,6 +237,7 @@ class Config(State):
     sound_min_confidence: float = Field(default=0.5, ge=0, le=1)
     watcher: str = DEFAULT_WATCHER
     watch_model: Path | None = None
+    freesound_key: str | None = None
 
     def save(self, path: Path) -> None:
         # Defaults stay out of the file, so that an older build still loads it.

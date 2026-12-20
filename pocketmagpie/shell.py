@@ -21,6 +21,7 @@ from textual.worker import get_current_worker
 
 from pocketmagpie import chat, cli, pipeline, tools
 from pocketmagpie.assemble import last_revision
+from pocketmagpie.machines import asked_text
 from pocketmagpie.notes import brief
 from pocketmagpie.state import (
     TERMINAL_ACTOR,
@@ -157,7 +158,7 @@ def _brief_line(found: Brief) -> str:
 
 def _waiting_lines(found: pipeline.Status) -> list[str]:
     return [
-        f"Waiting for you: {each.actor} wants to {each.command}. Run: /approve {each.id}"
+        f"Waiting for you: {each.actor} wants to {asked_text(each)}. Run: /approve {each.id}"
         for each in found.approvals
         if each.state == "pending"
     ]

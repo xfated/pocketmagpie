@@ -12,6 +12,8 @@ from itertools import accumulate, pairwise
 from pathlib import Path
 from typing import NamedTuple
 
+from pydantic import Field
+
 from pocketmagpie import colour, compose, effects, moves, steady, timing, transitions
 from pocketmagpie.assemble import (
     TOLERANCE,
@@ -41,7 +43,7 @@ from pocketmagpie.proxies import clips, proxy_path, ready_proxy
 from pocketmagpie.scan import File, original
 from pocketmagpie.song import load_song, song_path
 from pocketmagpie.sound import mix
-from pocketmagpie.sound.library import used_hashes
+from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
     Folder,
     State,
@@ -70,6 +72,7 @@ REVERSED_PIECE_FRAMES = 64
 class Rendered(State):
     files: list[str]
     warnings: list[str]
+    credits: list[str] = Field(default_factory=list)
 
 
 def render_step(folder: Folder, *, final: bool) -> Step:
@@ -166,7 +169,15 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
             path, warning = _render(folder, cut, name, check, final=final)
             paths.append(path)
             warnings += warning
-        return Rendered(files=[str(path) for path in paths], warnings=warnings), paths
+        sound_warnings, credits = sound_notes(use.sound for use in cut.sounds)
+        return (
+            Rendered(
+                files=[str(path) for path in paths],
+                warnings=warnings + sound_warnings,
+                credits=credits,
+            ),
+            paths,
+        )
 
     asks = actor() == "claude"
     if not final or not (asks or confirmed is not None):
