@@ -648,9 +648,11 @@ def active(as_json: Json = False) -> None:
 @app.command()
 def status(as_json: Json = False) -> None:
     """Show the state of each step, and the next command to run."""
-    result = pipeline.status(announced_folder())
+    folder = announced_folder()
+    result = pipeline.status(folder)
+    watched = watching.status_line(folder)
     if as_json:
-        _print_json(result.model_dump(mode="json"))
+        _print_json(result.model_dump(mode="json") | {"watching": watched})
         return
     _print_steps(result.steps, "  ")
     _print_steps(result.project, "  ")
@@ -672,6 +674,8 @@ def status(as_json: Json = False) -> None:
             f"Waiting for you: {request.actor} wants to {asked_text(request)} "
             f"(revision {request.revision}). Run: pmag approve {request.id}"
         )
+    if watched:
+        say(watched)
     say(f"Next: {result.next}" if result.next else "Everything is up to date.")
 
 
@@ -3500,6 +3504,80 @@ def fetch(
         say("Skipped the video model: it isn't pinned yet.")
 
 
+def _check_queue_options(
+    clip: str | None,
+    top: int | None,
+    draft: bool,
+    start: float,
+    end: float | None,
+    all_: bool,
+    background: bool,
+    progress: bool,
+    wait: float,
+) -> None:
+    others = clip is not None or top is not None or draft or start or end is not None
+    if all_ and (others or progress):
+        raise typer.BadParameter("--all goes with --background and --json only")
+    if progress and others:
+        raise typer.BadParameter("--progress goes with --wait and --json only")
+    if background and not all_:
+        raise typer.BadParameter("--background needs --all")
+    if wait and not progress:
+        raise typer.BadParameter("--wait needs --progress")
+
+
+def _show_progress(folder: Folder, wait: float, as_json: bool) -> None:
+    found = watching.progress(folder, wait)
+    if as_json:
+        _print_json(
+            found.model_dump(mode="json")
+            if found
+            else watching.NO_QUEUE.model_dump(mode="json")
+            | {"fix": watching.START_COMMAND}
+        )
+    elif found:
+        say(watching.progress_line(found))
+    else:
+        say(f"No clips are being watched. Fix: {watching.START_COMMAND}")
+
+
+def _start_queue(folder: Folder, as_json: bool) -> None:
+    started = watching.start_queue(folder)
+    if as_json:
+        _print_json(started.model_dump(mode="json"))
+    elif started.started:
+        say(
+            f"Watching {started.total} clips in the background, one at a time. "
+            "pmag watch --progress shows how far."
+        )
+    else:
+        say(
+            f"Clips are already being watched in the background ({started.total} "
+            "clips, one at a time). pmag watch --progress shows how far."
+        )
+
+
+def _watch_everything(folder: Folder, as_json: bool) -> None:
+    with exiting_on_hangup():
+        found = watching.watch_all(folder)
+    if as_json:
+        _print_json(
+            {
+                "parts": [each.model_dump(mode="json") for each in found.parts],
+                "failed": found.failed,
+            }
+        )
+        return
+    for each in found.parts:
+        say(watching.summary(each))
+    say(
+        f"{len(found.parts)} parts "
+        f"({sum(each.watched for each in found.parts)} watched now)."
+    )
+    if found.failed:
+        say(f"{len(found.failed)} clips failed: {', '.join(found.failed)}.")
+
+
 @app.command("watch")
 def watch_(
     clip: Annotated[
@@ -3525,6 +3603,36 @@ def watch_(
     end: Annotated[
         float | None, typer.Option(min=0, help="Stop here, not at the end.")
     ] = None,
+    all_: Annotated[
+        bool,
+        typer.Option(
+            "--all",
+            help="Watch every clip, one at a time, using the parts of its shots. "
+            "Parts that were watched are not watched again.",
+        ),
+    ] = False,
+    background: Annotated[
+        bool,
+        typer.Option(
+            "--background",
+            help="With --all: start it in the background and return at once.",
+        ),
+    ] = False,
+    progress: Annotated[
+        bool,
+        typer.Option(
+            "--progress",
+            help="Show how far the clips being watched in the background are.",
+        ),
+    ] = False,
+    wait: Annotated[
+        float,
+        typer.Option(
+            min=0,
+            help="With --progress: wait up to this many seconds for the queue to "
+            f"finish. At most {watching.MAX_WAIT_SECONDS}.",
+        ),
+    ] = 0,
     as_json: Json = False,
 ) -> None:
     """Let a small video model on this Mac watch short, small copies of the best parts of
@@ -3539,6 +3647,16 @@ def watch_(
     folder = announced_folder()
     if clip is not None and (draft or top is not None):
         raise typer.BadParameter("give a clip, or --top, or --draft")
+    _check_queue_options(clip, top, draft, start, end, all_, background, progress, wait)
+    if progress:
+        _show_progress(folder, wait, as_json)
+        return
+    if background:
+        _start_queue(folder, as_json)
+        return
+    if all_:
+        _watch_everything(folder, as_json)
+        return
     if clip is None and not draft and (start or end is not None):
         raise typer.BadParameter("--start and --end need a clip or --draft")
     if draft:

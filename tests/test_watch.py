@@ -1,5 +1,10 @@
 import json
+import os
 import shutil
+import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -10,7 +15,7 @@ from pocketmagpie import eyes, watch
 from pocketmagpie.analyse import Scores, Shot, Shots
 from pocketmagpie.cli import app
 from pocketmagpie.project import project_folder
-from pocketmagpie.proxies import make_proxies
+from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.scan import library
 from pocketmagpie.sheets import newest_draft
 from pocketmagpie.state import Config, UserError, config_path, open_folder
@@ -563,3 +568,285 @@ def test_json_in_a_code_block_or_after_words_is_read_up_to_its_closing_brace():
         assert watch.read_reply(text, part()).notes.camera == "static"
     with pytest.raises(ValueError):
         watch.read_reply(notes_reply() + " and {more}", part())
+
+
+def clip_names(folder):
+    return [file.clip for file in clips(folder)]
+
+
+def queue_file(folder):
+    return folder.state / "watch-queue.json"
+
+
+def dead_pid():
+    finished = subprocess.Popen(["true"])
+    finished.wait()
+    return finished.pid
+
+
+def write_queue(folder, pid, finished=None, **more):
+    saved = {
+        "pid": pid,
+        "started": "2026-12-20T10:00:00+00:00",
+        "finished": finished,
+        "total": 40,
+        "done": 12,
+        "current": "c013",
+        "failed": [],
+    }
+    queue_file(folder).write_text(json.dumps(saved | more))
+
+
+class FakeDetached:
+    started = []
+
+    def __init__(self, command, output=None, errors=None):
+        self.command, self.output, self.errors = command, output, errors
+        self.pid = os.getpid()
+        self.started.append(self)
+
+
+@pytest.fixture
+def detached(monkeypatch):
+    FakeDetached.started = []
+    monkeypatch.setattr(watch.tools, "Detached", FakeDetached)
+    return FakeDetached.started
+
+
+def test_all_watches_every_clip_once_with_the_parts_of_its_shots(folder):
+    pmag("set-folder", "watch.margin=0")
+    fake = Fake()
+    found = watch.watch_all(folder, fake)
+    assert clip_names(folder) == ["c001", "c002"]
+    assert len(fake.batches) == 2
+    assert spans(found.parts) == [
+        ("c001", 0.4, 1.2),
+        ("c001", 2, 3),
+        ("c002", 1, 2.2),
+    ]
+    assert found.failed == []
+
+
+def test_a_clip_without_shots_is_watched_whole(folder):
+    (project_folder(folder) / "shots.json").unlink()
+    found = watch.watch_all(folder, Fake())
+    assert [(each.clip, each.start) for each in found.parts] == [
+        ("c001", 0),
+        ("c002", 0),
+    ]
+
+
+def test_all_skips_cached_parts_and_returns_at_once(folder):
+    watch.watch_all(folder, Fake())
+    fake = Fake()
+    again = watch.watch_all(folder, fake)
+    assert fake.batches == []
+    assert [each.watched for each in again.parts] == [False] * 3
+
+
+def test_all_records_a_clip_that_fails_and_goes_on(folder):
+    calls = []
+
+    class Breaks(Fake):
+        def watch(self, jobs, scratch):
+            calls.append(1)
+            if len(calls) == 1:
+                raise UserError("The video model stopped.")
+            return super().watch(jobs, scratch)
+
+    found = watch.watch_all(folder, Breaks())
+    assert found.failed == ["c001"]
+    assert {each.clip for each in found.parts} == {"c002"}
+
+
+def test_a_part_the_model_could_not_read_counts_as_a_failed_clip(folder):
+    found = watch.watch_all(folder, Fake(lambda job: "?"))
+    assert found.failed == ["c001", "c002"]
+    assert all(each.failed for each in found.parts)
+
+
+def test_all_writes_progress_as_it_goes(folder):
+    seen = []
+
+    class Looks(Fake):
+        def watch(self, jobs, scratch):
+            seen.append(json.loads(queue_file(folder).read_text()))
+            return super().watch(jobs, scratch)
+
+    watch.watch_all(folder, Looks())
+    assert [(each["current"], each["done"]) for each in seen] == [
+        ("c001", 0),
+        ("c002", 1),
+    ]
+    assert {each["pid"] for each in seen} == {os.getpid()}
+    last = json.loads(queue_file(folder).read_text())
+    assert (last["total"], last["done"], last["current"]) == (2, 2, None)
+    assert last["finished"] and last["failed"] == []
+
+
+def test_all_refuses_while_another_queue_runs(folder):
+    parent = subprocess.Popen(["sleep", "30"])
+    try:
+        write_queue(folder, parent.pid)
+        with pytest.raises(UserError, match="already being watched"):
+            watch.watch_all(folder, Fake())
+    finally:
+        parent.kill()
+        parent.wait()
+
+
+def test_all_prints_every_clip_and_the_failed_list_as_json(folder, monkeypatch):
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings: Fake())
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    shown = pmag("watch", "--all")
+    assert set(shown) == {"parts", "failed"}
+    assert [each["clip"] for each in shown["parts"]] == ["c001", "c001", "c002"]
+    assert shown["failed"] == []
+    plain = CliRunner().invoke(app, ["watch", "--all"])
+    assert plain.stdout.splitlines()[-1] == "3 parts (0 watched now)."
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["c001", "--all"],
+        ["--top", "2", "--all"],
+        ["--draft", "--all"],
+        ["--all", "--start", "1"],
+        ["--background"],
+        ["--wait", "5"],
+        ["--progress", "--all"],
+        ["--progress", "c001"],
+    ],
+)
+def test_the_queue_options_are_refused_with_what_they_do_not_go_with(folder, args):
+    Config(active_folder=folder.root).save(config_path())
+    assert CliRunner().invoke(app, ["watch", *args]).exit_code != 0
+
+
+def test_background_starts_one_detached_queue_and_returns_at_once(folder, detached):
+    Config(active_folder=folder.root).save(config_path())
+    started = pmag("watch", "--all", "--background")
+    assert started == {"started": True, "total": 2, "running_pid": os.getpid()}
+    [only] = detached
+    assert only.command == [sys.executable, "-m", "pocketmagpie", "watch", "--all"]
+    assert only.output == folder.state / "watch-queue.log"
+    saved = json.loads(queue_file(folder).read_text())
+    assert (saved["pid"], saved["total"], saved["done"]) == (os.getpid(), 2, 0)
+    plain = CliRunner().invoke(app, ["watch", "--all", "--background"])
+    assert "already" in plain.stdout
+
+
+def test_background_says_how_many_clips_and_where_to_look(folder, detached):
+    Config(active_folder=folder.root).save(config_path())
+    plain = CliRunner().invoke(app, ["watch", "--all", "--background"])
+    assert plain.stdout.splitlines()[-1] == (
+        "Watching 2 clips in the background, one at a time. "
+        "pmag watch --progress shows how far."
+    )
+
+
+def test_a_second_background_queue_is_refused_while_one_runs(folder, detached):
+    watch.start_queue(folder)
+    second = watch.start_queue(folder)
+    assert (second.started, second.running_pid) == (False, os.getpid())
+    assert len(detached) == 1
+
+
+def test_a_queue_starts_again_after_the_first_finished_or_died(folder, detached):
+    write_queue(folder, os.getpid(), finished="2026-12-20T11:00:00+00:00")
+    assert watch.start_queue(folder).started
+    write_queue(folder, dead_pid())
+    assert watch.start_queue(folder).started
+    assert len(detached) == 2
+
+
+def test_progress_says_no_queue_and_the_fix(folder):
+    Config(active_folder=folder.root).save(config_path())
+    plain = CliRunner().invoke(app, ["watch", "--progress"])
+    assert plain.stdout.splitlines()[-1] == (
+        "No clips are being watched. Fix: pmag watch --all --background"
+    )
+    assert pmag("watch", "--progress")["running"] is False
+
+
+def test_progress_shows_how_far_the_queue_is(folder):
+    Config(active_folder=folder.root).save(config_path())
+    write_queue(folder, os.getpid(), failed=["c004"])
+    assert pmag("watch", "--progress") == {
+        "total": 40,
+        "done": 12,
+        "current": "c013",
+        "failed": ["c004"],
+        "finished": None,
+        "running": True,
+    }
+    plain = CliRunner().invoke(app, ["watch", "--progress"])
+    assert plain.stdout.splitlines()[-1] == (
+        "Watched 12 of 40 clips (c013 now). 1 failed: c004."
+    )
+
+
+def test_progress_waits_until_the_queue_finishes(folder, monkeypatch):
+    monkeypatch.setattr(watch, "QUEUE_POLL_SECONDS", 0.01)
+    write_queue(folder, os.getpid())
+
+    def finish():
+        time.sleep(0.1)
+        write_queue(
+            folder,
+            os.getpid(),
+            finished="2026-12-20T11:00:00+00:00",
+            done=40,
+            current=None,
+        )
+
+    thread = threading.Thread(target=finish)
+    thread.start()
+    began = time.monotonic()
+    found = watch.progress(folder, wait=30)
+    thread.join()
+    assert time.monotonic() - began < 5
+    assert (found.done, found.running) == (40, False)
+
+
+def test_progress_returns_at_the_deadline(folder, monkeypatch):
+    monkeypatch.setattr(watch, "QUEUE_POLL_SECONDS", 0.01)
+    write_queue(folder, os.getpid())
+    began = time.monotonic()
+    found = watch.progress(folder, wait=0.2)
+    assert 0.2 <= time.monotonic() - began < 5
+    assert found.running
+
+
+def test_progress_does_not_wait_for_a_queue_that_died(folder):
+    write_queue(folder, dead_pid())
+    began = time.monotonic()
+    found = watch.progress(folder, wait=30)
+    assert time.monotonic() - began < 5
+    assert (found.running, found.finished) == (False, None)
+
+
+def test_the_wait_is_capped_so_it_stays_inside_the_ten_minute_limit():
+    assert watch.MAX_WAIT_SECONDS == 540
+    assert watch.capped_wait(9999) == 540
+    assert watch.capped_wait(30) == 30
+
+
+def test_the_status_line_shows_only_while_the_queue_runs(folder):
+    assert watch.status_line(folder) is None
+    write_queue(folder, os.getpid())
+    assert watch.status_line(folder) == "Watching clips: 12 of 40 (c013 now)"
+    write_queue(folder, os.getpid(), finished="2026-12-20T11:00:00+00:00")
+    assert watch.status_line(folder) is None
+    write_queue(folder, dead_pid())
+    assert watch.status_line(folder) is None
+
+
+def test_status_json_and_text_carry_the_line(folder):
+    Config(active_folder=folder.root).save(config_path())
+    assert pmag("status")["watching"] is None
+    write_queue(folder, os.getpid())
+    assert pmag("status")["watching"] == "Watching clips: 12 of 40 (c013 now)"
+    plain = CliRunner().invoke(app, ["status"])
+    assert "Watching clips: 12 of 40 (c013 now)" in plain.stdout

@@ -61,6 +61,41 @@ def test_each_subagent_keeps_the_kit_limits(agent):
     assert agent.stem in (SKILLS / "study-clips/SKILL.md").read_text()
 
 
+def kit_text(path):
+    return " ".join((ROOT / "editor" / path).read_text().split())
+
+
+@pytest.mark.parametrize(
+    "path",
+    [".claude/skills/study-clips/SKILL.md", ".claude/skills/pmag-driver/SKILL.md"],
+)
+def test_the_first_look_runs_the_video_model_in_the_background_and_reads_its_text(path):
+    text = kit_text(path)
+    assert "pmag watch --all --background --json" in text
+    assert "pmag watch --progress --wait 540 --json" in text
+    assert "pmag watch --all --json" in text
+
+
+def test_study_clips_sends_clip_readers_only_when_the_user_asks():
+    text = kit_text(".claude/skills/study-clips/SKILL.md")
+    assert "## Many clips: batches" not in text
+    assert "## Clip readers, when the user asks" in text
+    assert "only when the user asks" in text
+
+
+def test_the_driver_says_qwen_watches_and_asks_about_a_cheaper_pass_only_for_a_big_folder():
+    text = kit_text(".claude/skills/pmag-driver/SKILL.md")
+    assert "which model studies the clips" not in text
+    assert "Qwen on this Mac watches" in text
+    assert "over 40 clips" in text
+
+
+def test_the_kit_rules_say_clip_readers_run_only_on_request():
+    text = kit_text("CLAUDE.md")
+    assert "Qwen" in text
+    assert "only when the user asks" in text
+
+
 def test_the_session_can_start_only_the_kit_subagents():
     tools = chat.COMMAND[chat.COMMAND.index("--tools") + 1].split(",")
     permissions = json.loads(SETTINGS.read_text())["permissions"]

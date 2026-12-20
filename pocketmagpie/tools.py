@@ -339,6 +339,10 @@ class Detached:
                 stderr=files.enter_context(_replaced(errors)) if errors else None,
             )
 
+    @property
+    def pid(self) -> int:
+        return self._process.pid
+
     def running(self) -> bool:
         return self._process.poll() is None
 

@@ -1,18 +1,23 @@
 import json
 import math
+import os
 import re
+import sys
 import tempfile
 from itertools import pairwise
+from time import monotonic, sleep
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
-from pydantic import ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
 
-from pocketmagpie import eyes
-from pocketmagpie.analyse import load_shots
+from pocketmagpie import eyes, tools
+from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.eyes import Job, Watcher
 from pocketmagpie.notes import clip_file, place_rule
 from pocketmagpie.presets import fit, h264
+from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, ready_proxy
 from pocketmagpie.scan import File, clip_video
 from pocketmagpie.sheets import newest_draft
@@ -34,6 +39,9 @@ MAX_AWKWARD = 5
 MAX_TEXT_CHARACTERS = 600
 SUMMARY_CHARACTERS = 240
 CLIP_MAX_TOKENS = 600
+MAX_WAIT_SECONDS = 540
+START_COMMAND = "pmag watch --all --background"
+QUEUE_POLL_SECONDS = 2
 COPY_BITRATE_MBPS = 1
 COPY_TIMEOUT_BASE_SECONDS = 60
 COPY_TIMEOUT_SECONDS_PER_SECOND = 2
@@ -162,6 +170,15 @@ def _checked_parts(parts: list[Part]) -> list[Part]:
     return parts
 
 
+def _shot_parts(
+    folder: Folder, file: File, shot: Shot, settings: WatchSettings
+) -> list[Part]:
+    windows = _window(
+        file, shot.in_ - settings.margin, shot.out + settings.margin, settings
+    )
+    return _clip_parts(folder, file, windows, settings)
+
+
 def top_parts(folder: Folder, top: int | None) -> list[Part]:
     settings = folder_settings(folder).watch
     count = settings.top if top is None else top
@@ -171,11 +188,7 @@ def top_parts(folder: Folder, top: int | None) -> list[Part]:
         raise UserError("There are no shots to watch. Fix: pmag analyse")
     parts: list[Part] = []
     for shot in chosen:
-        file = files[shot.file]
-        windows = _window(
-            file, shot.in_ - settings.margin, shot.out + settings.margin, settings
-        )
-        parts += _clip_parts(folder, file, windows, settings)
+        parts += _shot_parts(folder, files[shot.file], shot, settings)
     return _checked_parts(parts)
 
 
@@ -443,3 +456,193 @@ def draft_summary(result: DraftResult) -> str:
     held = [f"{each.kind} {each.at:.2f}-{each.until:.2f} s" for each in result.defects]
     found = ", ".join(held) or "no black or frozen pictures"
     return f"draft  {result.start:.2f}-{result.end:.2f} s  {found}"
+
+
+class Queue(State):
+    pid: int
+    started: AwareDatetime
+    finished: AwareDatetime | None = None
+    total: int
+    done: int = 0
+    current: str | None = None
+    failed: list[str] = Field(default_factory=list)
+
+
+class Progress(State):
+    total: int
+    done: int
+    current: str | None
+    failed: list[str]
+    finished: AwareDatetime | None
+    running: bool
+
+
+NO_QUEUE = Progress(
+    total=0, done=0, current=None, failed=[], finished=None, running=False
+)
+
+
+class Started(State):
+    started: bool
+    total: int
+    running_pid: int
+
+
+class Everything(NamedTuple):
+    parts: list[ClipResult]
+    failed: list[str]
+
+
+def _queue_path(folder: Folder) -> Path:
+    return folder.state / "watch-queue.json"
+
+
+def _now() -> datetime:
+    return datetime.now().astimezone()
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _saved_queue(folder: Folder) -> Queue | None:
+    path = _queue_path(folder)
+    if not path.is_file():
+        return None
+    try:
+        return Queue.load(path)
+    except UserError:
+        return None
+
+
+def running_queue(folder: Folder) -> Queue | None:
+    queue = _saved_queue(folder)
+    if queue and queue.finished is None and _alive(queue.pid):
+        return queue
+    return None
+
+
+def _clip_all_parts(
+    folder: Folder, file: File, shots: list[Shot], settings: WatchSettings
+) -> list[Part]:
+    assert file.clip
+    if not shots:
+        return clip_parts(folder, file.clip, 0, None)
+    parts = [
+        part for shot in shots for part in _shot_parts(folder, file, shot, settings)
+    ]
+    return _checked_parts(parts)
+
+
+def _known_shots(folder: Folder) -> list[Shot]:
+    if not (project_folder(folder) / "shots.json").exists():
+        return []
+    return load_shots(folder).shots
+
+
+def watch_all(folder: Folder, watcher: Watcher | None = None) -> Everything:
+    before = _saved_queue(folder)
+    open_queue = before if before and before.finished is None else None
+    if open_queue and open_queue.pid != os.getpid() and _alive(open_queue.pid):
+        raise UserError(
+            "Clips are already being watched in the background. "
+            "Fix: pmag watch --progress --wait 540"
+        )
+    watcher = watcher or eyes.chosen_watcher()
+    settings = folder_settings(folder).watch
+    files = clips(folder)
+    shots = _known_shots(folder)
+    mine = open_queue is not None and open_queue.pid == os.getpid()
+    queue = Queue(
+        pid=os.getpid(),
+        started=open_queue.started if open_queue and mine else _now(),
+        total=len(files),
+    )
+    queue.save(_queue_path(folder))
+    results: list[ClipResult] = []
+    for file in files:
+        assert file.clip
+        queue.current = file.clip
+        queue.save(_queue_path(folder))
+        try:
+            parts = _clip_all_parts(
+                folder, file, [shot for shot in shots if shot.file == file.id], settings
+            )
+            found = watch_parts(folder, parts, watcher)
+        except UserError:
+            queue.failed.append(file.clip)
+        else:
+            results += found
+            if any(each.failed for each in found):
+                queue.failed.append(file.clip)
+        queue.done += 1
+    queue.current = None
+    queue.finished = _now()
+    queue.save(_queue_path(folder))
+    return Everything(results, queue.failed)
+
+
+def start_queue(folder: Folder) -> Started:
+    if queue := running_queue(folder):
+        return Started(started=False, total=queue.total, running_pid=queue.pid)
+    total = len(clips(folder))
+    if not total:
+        raise UserError("There are no clips to watch. Fix: pmag scan")
+    process = tools.Detached(
+        [sys.executable, "-m", "pocketmagpie", "watch", "--all"],
+        output=folder.state / "watch-queue.log",
+        errors=folder.state / "watch-queue-errors.log",
+    )
+    Queue(pid=process.pid, started=_now(), total=total).save(_queue_path(folder))
+    return Started(started=True, total=total, running_pid=process.pid)
+
+
+def capped_wait(seconds: float) -> float:
+    return min(seconds, MAX_WAIT_SECONDS)
+
+
+def progress(folder: Folder, wait: float = 0) -> Progress | None:
+    deadline = monotonic() + capped_wait(wait)
+    while queue := _saved_queue(folder):
+        running = queue.finished is None and _alive(queue.pid)
+        left = deadline - monotonic()
+        if not running or left <= 0:
+            return Progress(
+                total=queue.total,
+                done=queue.done,
+                current=queue.current,
+                failed=queue.failed,
+                finished=queue.finished,
+                running=running,
+            )
+        sleep(min(QUEUE_POLL_SECONDS, left))
+    return None
+
+
+def status_line(folder: Folder) -> str | None:
+    if not (queue := running_queue(folder)):
+        return None
+    now = f" ({queue.current} now)" if queue.current else ""
+    return f"Watching clips: {queue.done} of {queue.total}{now}"
+
+
+def progress_line(found: Progress) -> str:
+    if found.running:
+        now = f" ({found.current} now)" if found.current else ""
+        line = f"Watched {found.done} of {found.total} clips{now}."
+    elif found.finished:
+        line = f"Watched all {found.total} clips."
+    else:
+        line = (
+            f"The watching stopped after {found.done} of {found.total} clips. "
+            "Fix: pmag watch --all --background"
+        )
+    if found.failed:
+        line += f" {len(found.failed)} failed: {', '.join(found.failed)}."
+    return line

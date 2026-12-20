@@ -175,6 +175,17 @@ def test_the_app_starts_on_the_port_given(started):
     assert set(started.checked) == {5000}
 
 
+def test_a_detached_program_says_its_process_number(monkeypatch):
+    class FakeProcess:
+        pid = 4321
+
+        def __init__(self, command, **options):
+            pass
+
+    monkeypatch.setattr(tools.subprocess, "Popen", FakeProcess)
+    assert tools.Detached(["pmag"]).pid == 4321
+
+
 def test_the_app_runs_in_its_own_session(monkeypatch):
     popen = {}
 

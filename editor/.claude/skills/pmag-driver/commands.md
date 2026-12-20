@@ -347,6 +347,10 @@ Let a small video model on this Mac watch short, small copies of the best parts 
 - `--draft` (bool): Find black and frozen pictures in the newest draft. No model is used.
 - `--start` (float range): Seconds into the clip.
 - `--end` (float range): Stop here, not at the end.
+- `--all` (bool): Watch every clip, one at a time, using the parts of its shots. Parts that were watched are not watched again.
+- `--background` (bool): With --all: start it in the background and return at once.
+- `--progress` (bool): Show how far the clips being watched in the background are.
+- `--wait` (float range): With --progress: wait up to this many seconds for the queue to finish. At most 540.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag models

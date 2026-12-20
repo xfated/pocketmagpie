@@ -26,6 +26,7 @@ from textual.widgets import Input, RichLog, Static
 from textual.worker import get_current_worker
 
 from pocketmagpie import chat, cli, pipeline, tools
+from pocketmagpie import watch as watching
 from pocketmagpie.assemble import last_revision
 from pocketmagpie.machines import asked_text
 from pocketmagpie.notes import brief
@@ -434,6 +435,10 @@ def _waiting_lines(found: pipeline.Status) -> list[str]:
     ]
 
 
+def _watching_lines(folder: Folder) -> list[str]:
+    return [line] if (line := watching.status_line(folder)) else []
+
+
 def _app_line(port: int) -> str:
     if chat.port_in_use(port):
         return f"App: running at http://127.0.0.1:{port}"
@@ -460,6 +465,7 @@ def _status_lines(folder: Folder, port: int) -> list[Text | str]:
         if found.next
         else "Everything is up to date.",
         *_waiting_lines(found),
+        *_watching_lines(folder),
         _app_line(port),
         _brief_line(brief(folder)),
         f"Revision: {cut.revision}{cut.alternative}" if cut else "Revision: no cut yet",
