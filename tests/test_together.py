@@ -25,8 +25,6 @@ from pocketmagpie.state import Activity, locked, open_folder, recorded
 FORK = multiprocessing.get_context("fork")
 EACH = 12
 BUSY = "Another command is still working on this"
-VIDEO_FACTS = {"rotation": 0, "fps": 30, "nominal_fps": 30, "start": 0, "bit_depth": 8}
-NO_COLOUR = dict.fromkeys(("primaries", "transfer", "matrix"))
 
 
 @pytest.fixture
@@ -35,7 +33,19 @@ def folder(tmp_path, monkeypatch):
     monkeypatch.setattr(pitch_module, "storyboard_sheet", lambda f, shots, path: path)
     (tmp_path / "Trip").mkdir()
     folder = open_folder(tmp_path / "Trip")
-    video = Video(width=1920, height=1080, duration=7.5, **VIDEO_FACTS, **NO_COLOUR)
+    video = Video(
+        width=1920,
+        height=1080,
+        duration=7.5,
+        rotation=0,
+        fps=30,
+        nominal_fps=30,
+        start=0,
+        bit_depth=8,
+        primaries=None,
+        transfer=None,
+        matrix=None,
+    )
     files = [
         File(id=f"f{n}", path=f"{n}.mp4", copies=[], kind="video", video=video)
         for n in (1, 2)
@@ -89,16 +99,12 @@ def claude_does(work, *, count=1, command="claude"):
         process.start()
     try:
         assert ready.wait(10)
-
-        def release():
-            go.set()
-            for process in processes:
-                process.join(30)
-                assert process.exitcode == 0
-
-        yield release
+        yield go.set
     finally:
         go.set()
+        for process in processes:
+            process.join(30)
+            assert process.exitcode == 0
 
 
 def hold(path, seconds):
@@ -117,7 +123,20 @@ def hold(path, seconds):
         release.set()
         process.join(10)
 
-    return process, let_go
+    return let_go
+
+
+def slow_approvals(seconds, reading=None):
+    real = machines.approvals
+
+    def slow(folder):
+        found = real(folder)
+        if reading:
+            reading.set()
+        time.sleep(seconds)
+        return found
+
+    machines.approvals = slow
 
 
 def activity_lines(folder):
@@ -219,15 +238,8 @@ def test_an_approval_answered_in_the_app_and_a_final_asked_for_by_claude_are_bot
     seeded = [each.id for each in Approval.load_lines(folder.state / "approvals.jsonl")]
     together = FORK.Barrier(3)
 
-    real_approvals = machines.approvals
-
-    def slow_approvals(folder):
-        found = real_approvals(folder)
-        time.sleep(0.05)
-        return found
-
     def ask_at_the_same_time(n):
-        machines.approvals = slow_approvals
+        slow_approvals(0.05)
         together.wait(10)
         ask_for_final(folder, f"claude {n // 3}")
 
@@ -257,20 +269,13 @@ def test_a_decline_in_the_app_cannot_follow_claude_using_an_approval(folder, add
     where = {"folder": str(folder.root)}
     assert post(address, "approvals", **where, id=request.id, approve=True)[0] == 200
     reading = FORK.Event()
-    real_approvals = machines.approvals
-
-    def slow_approvals(folder):
-        found = real_approvals(folder)
-        reading.set()
-        time.sleep(0.5)
-        return found
 
     def use():
         os.environ["PMAG_ACTOR"] = "claude"
         approved = check_approval(
             folder, command="render --final", revision=1, inputs="one"
         )
-        machines.approvals = slow_approvals
+        slow_approvals(0.5, reading)
         with recorded("render --final"):
             mark_used(folder, approved)
 
@@ -309,7 +314,7 @@ def test_the_app_says_busy_and_changes_nothing_while_claude_holds_the_lock(
     add_pitch(folder, pitch_text("one"))
     add_comment(folder, "one", 0.1)
     before = saved_files(folder)
-    _, let_go = hold(folder.state / lock, 5)
+    let_go = hold(folder.state / lock, 5)
     status, body = post(address, route, folder=str(folder.root), **details)
     let_go()
     assert (status, BUSY in body["error"]) == (400, True)
@@ -321,7 +326,7 @@ def test_claude_exits_with_busy_and_changes_nothing_while_the_app_holds_the_lock
 ):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     monkeypatch.setattr(state, "PATIENCE", 0.3)
-    _, let_go = hold(project_folder(folder) / "stamps/comments.lock", 5)
+    let_go = hold(project_folder(folder) / "stamps/comments.lock", 5)
     result = CliRunner().invoke(app, ["comment", "--at", "0.5", "--", "late"])
     let_go()
     assert (result.exit_code, BUSY in result.stderr) == (3, True)
@@ -333,7 +338,7 @@ def test_claude_exits_with_busy_and_changes_nothing_while_the_app_holds_the_lock
 
 def test_comments_are_not_held_up_by_an_edit_in_progress(folder, address, monkeypatch):
     monkeypatch.setattr(state, "PATIENCE", 0.3)
-    _, let_go = hold(project_folder(folder) / "stamps/edit.lock", 5)
+    let_go = hold(project_folder(folder) / "stamps/edit.lock", 5)
     where = {"folder": str(folder.root), **COMMENT}
     answer = post(address, "comment", **where)
     let_go()
@@ -343,7 +348,8 @@ def test_comments_are_not_held_up_by_an_edit_in_progress(folder, address, monkey
 
 def test_a_lock_is_free_after_the_process_holding_it_is_killed(folder):
     edit = project_folder(folder) / "stamps/edit.lock"
-    process, _ = hold(edit, 60)
+    hold(edit, 60)
+    (process,) = FORK.active_children()
     os.kill(process.pid, signal.SIGKILL)
     process.join(10)
     with locked(edit):
