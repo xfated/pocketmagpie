@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag
+from helpers import cut, ffmpeg, make_trip, pmag, prepare_two_shots
 from test_sound import RATE, beep_file, beep_time
 from typer.testing import CliRunner
 
@@ -36,15 +36,13 @@ def trip(tmp_path_factory):
         patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
         patch.setattr("pocketmagpie.presets.HARDWARE", False)
         make_proxies(open_folder(made))
+        prepare_two_shots(made, lambda folder: cut(folder, {"look": {"preset": None}}))
     return made
 
 
 @pytest.fixture
-def folder(tmp_path, trip, monkeypatch):
-    folder = open_folder(shutil.copytree(trip, tmp_path / "Trip"))
-    cut(folder, {"look": {"preset": None}})
-    build_two_shots(folder, monkeypatch)
-    return folder
+def folder(tmp_path, trip):
+    return open_folder(shutil.copytree(trip, tmp_path / "Trip"))
 
 
 def run(*arguments):

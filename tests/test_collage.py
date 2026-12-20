@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from helpers import a_video_file, build_two_shots, ffmpeg, pmag
+from helpers import a_video_file, ffmpeg, pmag, prepare_two_shots
 from typer.testing import CliRunner
 
 from pocketmagpie import collage
@@ -36,14 +36,13 @@ def trip(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("pocketmagpie.presets.HARDWARE", False)
         make_proxies(folder)
+        prepare_two_shots(made)
     return made
 
 
 @pytest.fixture
-def folder(tmp_path, trip, monkeypatch):
-    folder = open_folder(shutil.copytree(trip, tmp_path / "Trip"))
-    build_two_shots(folder, monkeypatch)
-    return folder
+def folder(tmp_path, trip):
+    return open_folder(shutil.copytree(trip, tmp_path / "Trip"))
 
 
 def edit(*collages):

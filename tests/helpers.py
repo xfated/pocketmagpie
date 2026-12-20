@@ -4,13 +4,14 @@ import stat
 import subprocess
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie.assemble import Clip, Head, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.scan import File, Video, library, scan
-from pocketmagpie.state import Folder
+from pocketmagpie.state import Folder, open_folder
 from pocketmagpie.tools import find_tool, run_tool
 
 CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
@@ -116,6 +117,14 @@ def build_two_shots(folder, monkeypatch, **more):
         {"clip": "c002", "in": 0.5, "until": 1.1},
     ]
     return pmag("build", json.dumps({"clips": plan} | more))
+
+
+def prepare_two_shots(made, before=None):
+    folder = open_folder(made)
+    with pytest.MonkeyPatch.context() as patch:
+        if before:
+            before(folder)
+        build_two_shots(folder, patch)
 
 
 PRORES_4444 = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"]
