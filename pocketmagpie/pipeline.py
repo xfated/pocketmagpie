@@ -1,6 +1,7 @@
 import re
 from contextlib import suppress
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -129,7 +130,7 @@ def make_reel(
     if song:
         take(folder, song, None)
     if song_step(folder).status(needs={}).status != "ready":
-        analyse_song(folder, known_beats(folder))
+        analyse_song(folder, partial(known_beats, folder))
     make_proxies(folder)
     shots = analyse(folder)
     set_settings(folder, changes, "make-reel")

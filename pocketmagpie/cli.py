@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable
 from contextlib import suppress
 from contextvars import ContextVar
 from enum import StrEnum
+from functools import partial
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
@@ -829,7 +830,7 @@ def song(
     if downbeat_offset is not None:
         changes = {"song": {"downbeat_offset": downbeat_offset}}
         change_settings(folder, changes)
-    found = analyse_song(folder, song_library.known_beats(folder))
+    found = analyse_song(folder, partial(song_library.known_beats, folder))
     bands = " ".join(bar.band for bar in found.bars)
     kept_as = song_library.placed_facts(folder)
     if as_json:

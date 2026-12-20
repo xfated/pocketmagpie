@@ -22,6 +22,7 @@ from pocketmagpie.keys import frame_at
 from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.song import Bar, Song, load_song, song_path, song_step
+from pocketmagpie.songs import known_beats
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.steady import Steady
 
@@ -697,7 +698,7 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
     (folder.state / "project/audio").mkdir()
     song_path(folder).touch()
     built(folder, short, "--dry-run")
-    assert asked == [(folder, None)]
+    assert [(a, b.func, b.args) for a, b in asked] == [(folder, known_beats, (folder,))]
     (folder.state / "project/edits/head.json").unlink()
     assert built(folder, short, "--dry-run")["alternative"] == "a"
 

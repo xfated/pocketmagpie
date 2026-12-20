@@ -1,6 +1,7 @@
 import json
 import re
 from collections.abc import Callable
+from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
 from statistics import median
@@ -385,7 +386,7 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
     step = assemble_step(folder)
     with locked(step.lock):
         if song_step(folder).status(needs={}).status != "ready":
-            analyse_song(folder, known_beats(folder))
+            analyse_song(folder, partial(known_beats, folder))
         song, fps = load_song(folder), presets(folder).defaults.fps
         settings = project_settings(folder)
         plan, beats = _plan(text, settings.song.start, song, fps)

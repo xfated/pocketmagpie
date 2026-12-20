@@ -157,13 +157,17 @@ def keep(
     songs.check_source(source)
     if name is not None:
         songs.check_name(name)
-        refuse_taken(name)
     songs.folder.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=songs.folder, prefix="work-") as work:
         scratch = Path(work).resolve()
         flac = scratch / "song.flac"
         to_flac(source, flac)
         sound = hash_sound(flac)
+        if found := find_kept(sound):
+            return found
+        if name is not None:
+            refuse_taken(name)
+        facts = song_facts(flac)
         with locked(songs.lock):
             if found := find_kept(sound):
                 return found
@@ -175,7 +179,7 @@ def keep(
                 licence=licence,
                 credit=credit,
                 cleared=cleared,
-                **song_facts(flac)._asdict(),
+                **facts._asdict(),
             )
             target = songs.folder / f"{name}.flac"
             write_with_record(target, record, lambda to: os.replace(flac, to))

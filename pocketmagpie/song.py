@@ -1,5 +1,6 @@
 import math
 import os
+from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
@@ -238,14 +239,16 @@ def song_facts(flac: Path) -> SongFacts:
     return SongFacts(beats, downbeats, found.duration, tempo, bands)
 
 
-def analyse_song(folder: Folder, known: BeatTimes | None = None) -> Song:
+def analyse_song(
+    folder: Folder, known: Callable[[], BeatTimes | None] | None = None
+) -> Song:
     path = song_path(folder)
     if not path.exists():
         raise UserError("No song yet. Fix: pmag song <file>")
 
     def work() -> tuple[Song, list[Path]]:
         samples = decode_song(path)
-        beats, downbeats = find_beats(samples) if known is None else known
+        beats, downbeats = (known and known()) or find_beats(samples)
         offset = project_settings(folder).song.downbeat_offset
         song = measure(samples, beats, shift(beats, downbeats, offset))
         made = [project_folder(folder) / n for n in ("beats.json", "waveform.json")]

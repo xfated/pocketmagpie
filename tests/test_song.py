@@ -10,7 +10,7 @@ import torch
 from pydantic import TypeAdapter, ValidationError
 from typer.testing import CliRunner
 
-from pocketmagpie import pipeline, song
+from pocketmagpie import pipeline, song, songs, state
 from pocketmagpie.cli import app
 from pocketmagpie.project import ProjectSettings, SongSettings
 from pocketmagpie.scan import scan
@@ -390,3 +390,49 @@ def test_a_kept_song_replaced_by_a_link_is_refused(folder, counted, tmp_path):
     kept.symlink_to(copy)
     result = CliRunner().invoke(app, ["song", "--kept", "clicks"])
     assert (result.exit_code, "is a link" in result.stderr) == (1, True)
+
+
+def held_locks():
+    return state._held.__dict__.get("paths", set())
+
+
+def test_the_slow_analysis_of_a_new_song_runs_before_the_library_lock(
+    folder, counted, monkeypatch
+):
+    seen = []
+    facts = songs.song_facts
+    monkeypatch.setattr(
+        songs,
+        "song_facts",
+        lambda flac: seen.append(songs.songs.lock in held_locks()) or facts(flac),
+    )
+    pmag(CLICKS)
+    assert seen == [False]
+
+
+def test_the_beats_of_the_placed_song_are_read_inside_the_song_step(folder, counted):
+    pmag(CLICKS)
+    seen = []
+
+    def known():
+        seen.append(song.song_step(folder).lock in held_locks())
+
+    song.analyse_song(folder, known)
+    assert seen == [True]
+
+
+def test_adding_the_same_song_again_under_the_same_name_says_it_is_kept(
+    folder, counted
+):
+    add = ["songs", "add", str(CLICKS), "--name", "tune"]
+    CliRunner().invoke(app, add)
+    again = CliRunner().invoke(app, add)
+    assert (again.exit_code, "Already kept as tune" in again.stdout) == (0, True)
+
+
+def test_placing_the_same_song_again_under_the_same_name_places_the_kept_one(
+    folder, counted
+):
+    assert pmag(CLICKS, "--name", "tune")["kept"]["name"] == "tune"
+    assert pmag(CLICKS, "--name", "tune")["kept"]["name"] == "tune"
+    assert list(kept_songs()) == ["tune"]
