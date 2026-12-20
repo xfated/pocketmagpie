@@ -9,7 +9,7 @@ from typing import Annotated
 import cv2
 import numpy as np
 import pytest
-from helpers import CLICKS, build_two_shots, cut, ffmpeg, make_trip, pmag
+from helpers import CLICKS, a_video_file, build_two_shots, cut, ffmpeg, make_trip, pmag
 from pydantic import Field
 from typer.testing import CliRunner
 
@@ -1385,24 +1385,22 @@ def a_collage_cell(**more):
 
 
 def a_shoot_for_cells(monkeypatch, tmp_path, final, proxy_share=0.1):
-    video = Video(
-        width=1920,
-        height=1080,
-        rotation=0,
-        fps=30,
-        nominal_fps=30,
-        start=0,
-        duration=100,
-        bit_depth=8,
-        primaries=None,
-        transfer=None,
-        matrix=None,
-    )
-    file = File(id="f1", path="x", copies=[], kind="video", clip="c1", video=video)
+    file = a_video_file()
     seen = {}
 
-    def prepare(*args, **more):
-        seen["prepare"] = (args, more)
+    def prepare(
+        folder, file, part, size, fps, look, final, playback, span, gamma, **more
+    ):
+        seen["prepare"] = SimpleNamespace(
+            size=size,
+            fps=fps,
+            look=look,
+            final=final,
+            playback=playback,
+            span=span,
+            gamma=gamma,
+            more=more,
+        )
         return "PREPARED", []
 
     def make(folder, fed, options, versions, from_original, timeout):
@@ -1443,18 +1441,25 @@ def a_shoot_for_cells(monkeypatch, tmp_path, final, proxy_share=0.1):
     return shoot, seen
 
 
+@pytest.mark.parametrize(
+    ("columns", "rows", "column", "row", "size"),
+    [(3, 2, 3, 2, (100, 100)), (4, 3, 1, 1, (76, 68))],
+    ids=["even", "odd"],
+)
 def test_a_collage_cell_is_made_at_its_even_size_for_the_frames_it_shows(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, columns, rows, column, row, size
 ):
     shoot, seen = a_shoot_for_cells(monkeypatch, tmp_path, final=False)
-    shown, cell = a_collage_cell(speed=2)
+    shown, cell = a_collage_cell(speed=2, column=column, row=row)
+    shown = shown.model_copy(update={"columns": columns, "rows": rows})
     assert shoot.cell(shown, cell) == Path("made.mp4")
-    args, more = seen["prepare"]
-    assert args[3:6] == ((100, 100), 30.0, Look())
-    assert args[6] is False
-    assert args[7] == Playback(2, freeze=False)
-    assert args[8:10] == ((0, 45), None)
-    assert more == {"grading": ""}
+    prepared = seen["prepare"]
+    assert prepared.size == size
+    assert prepared.fps == 30.0 and prepared.look == Look()
+    assert prepared.final is False
+    assert prepared.playback == Playback(2, freeze=False)
+    assert prepared.span == (0, 45) and prepared.gamma is None
+    assert prepared.more == {"grading": ""}
     fed, options, versions, from_original, timeout = seen["make"]
     assert fed[0].in_ == 3 and fed[0].offset == 0 and fed[0].speed == 2
     assert options[:2] == ["-map", "0:V:0"] and "-an" in options
@@ -1467,14 +1472,6 @@ def test_a_collage_cell_is_made_at_its_even_size_for_the_frames_it_shows(
     assert timeout == 60 + 60 * 45 / 30
 
 
-def test_a_collage_cell_in_an_odd_box_is_made_one_pixel_larger(monkeypatch, tmp_path):
-    shoot, seen = a_shoot_for_cells(monkeypatch, tmp_path, final=False)
-    shown, cell = a_collage_cell()
-    shown = shown.model_copy(update={"columns": 4, "rows": 3})
-    shoot.cell(shown, cell.model_copy(update={"column": 1, "row": 1}))
-    assert seen["prepare"][0][3] == (76, 68)
-
-
 @pytest.mark.parametrize(("proxy_share", "from_original"), [(0.1, False), (0.05, True)])
 def test_a_final_collage_cell_reads_the_original_only_when_the_proxy_is_too_small(
     monkeypatch, tmp_path, proxy_share, from_original
@@ -1483,5 +1480,5 @@ def test_a_final_collage_cell_reads_the_original_only_when_the_proxy_is_too_smal
     shown, cell = a_collage_cell(freeze=True, out=3)
     shoot.cell(shown, cell)
     assert seen["make"][3] is from_original
-    assert seen["prepare"][0][6] is from_original
-    assert seen["prepare"][0][7] == Playback(1, freeze=True)
+    assert seen["prepare"].final is from_original
+    assert seen["prepare"].playback == Playback(1, freeze=True)

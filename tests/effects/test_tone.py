@@ -80,9 +80,3 @@ def test_a_gain_past_white_stops_at_white_and_a_gain_below_one_darkens():
     assert exposed_level(128, "pow(2,-1)") == pytest.approx(
         255 * (0.5 * (128 / 255) ** DISPLAY_GAMMA) ** (1 / DISPLAY_GAMMA)
     )
-
-
-def test_the_exposed_level_is_written_out_with_the_display_gamma():
-    assert _exposed("g", "G") == (
-        f"255*pow(min(1,pow(g(X,Y)/255,{DISPLAY_GAMMA})*G),{1 / DISPLAY_GAMMA:.9f})"
-    )

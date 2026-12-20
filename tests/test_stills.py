@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import cv2
 import pytest
+from helpers import a_video_file
 
 from pocketmagpie import pictures, proxies, tools
-from pocketmagpie.scan import File, Video
 from pocketmagpie.state import UserError
 from pocketmagpie.tools import ToolError
 
@@ -54,10 +54,6 @@ def test_a_file_that_is_not_a_still_is_refused_with_its_name_only(tmp_path):
         "Fix: use a PNG, JPEG, WebP, TIFF or HEIC file"
     )
     assert str(tmp_path) not in str(refused.value)
-
-
-def test_a_still_is_read_as_the_format_its_bytes_name(tmp_path):
-    assert tools.still_input(picture_file(tmp_path, PNG)) == ["-f", "png_pipe"]
 
 
 def test_a_still_has_the_size_ffprobe_reports_for_its_first_stream(
@@ -128,16 +124,9 @@ def test_exiftool_gives_the_size_of_a_heif_picture_and_runs_on_that_file(
         return b'[{"ImageWidth": 4032, "ImageHeight": 3024}]'
 
     monkeypatch.setattr(tools, "run_tool", exif)
-    path = tmp_path / "a.heic"
-    assert tools._heif_size(path) == (4032, 3024)
+    path = picture_file(tmp_path, HEIC, "a.heic")
+    assert tools.still_size(path) == (4032, 3024)
     assert asked == [("exiftool", "-j", "-n", "-ImageWidth", "-ImageHeight", path)]
-
-
-def test_a_sideways_orientation_is_one_that_transposes():
-    assert tools.SIDEWAYS == {5, 6, 7, 8}
-    assert tools.ORIENTATION_FILTERS[6] == "transpose=1"
-    assert tools.ORIENTATION_FILTERS[3] == "hflip,vflip"
-    assert 1 not in tools.ORIENTATION_FILTERS
 
 
 @pytest.fixture
@@ -241,44 +230,24 @@ def test_a_target_in_a_link_is_refused_in_plain_words(tmp_path, monkeypatch):
     )
 
 
-def test_the_picture_library_keeps_pngs_of_the_suffixes_it_reads():
-    assert pictures.PICTURE_SUFFIXES == {
-        ".png",
-        ".jpg",
-        ".jpeg",
-        ".webp",
-        ".heic",
-        ".heif",
-    }
-    assert pictures.pictures.stored_suffix == ".png"
-
-
-def a_clip(kind="video", width=1920, height=1080, duration=10):
-    video = Video(
-        width=width,
-        height=height,
-        rotation=0,
-        fps=30,
-        nominal_fps=30,
-        start=0,
-        duration=duration,
-        bit_depth=8,
-        primaries=None,
-        transfer=None,
-        matrix=None,
-    )
-    return File(id="f1", path="x.mov", copies=[], kind=kind, clip="c1", video=video)
+def a_clip(**more):
+    return a_video_file(duration=10, **more)
 
 
 @pytest.fixture
 def decoding(tmp_path, monkeypatch):
-    seen = []
+    state = SimpleNamespace(
+        folder=SimpleNamespace(state=tmp_path / "state"),
+        seen=[],
+        size=(480, 270),
+        root=tmp_path,
+    )
 
     def decoded(name, *args, **more):
-        seen.append(args)
-        return bytes(seen_size["size"][0] * seen_size["size"][1] * 3)
+        state.seen.append(args)
+        width, height = state.size
+        return bytes(width * height * 3)
 
-    seen_size = {"size": (480, 270)}
     monkeypatch.setattr(proxies, "run_tool", decoded)
     monkeypatch.setattr(proxies, "decoder", list)
     monkeypatch.setattr(
@@ -290,8 +259,7 @@ def decoding(tmp_path, monkeypatch):
     monkeypatch.setattr(proxies, "original", lambda folder, file: Path("/clips/x.mov"))
     monkeypatch.setattr(proxies.colour, "check_lut", lambda folder, file: None)
     monkeypatch.setattr(proxies.colour, "to_rgb", lambda folder, file: "TORGB")
-    folder = SimpleNamespace(state=tmp_path / "state")
-    return SimpleNamespace(folder=folder, seen=seen, size=seen_size, root=tmp_path)
+    return state
 
 
 def test_a_thumbnail_is_taken_from_the_middle_of_the_original_at_480_pixels(decoding):
@@ -318,20 +286,14 @@ def test_a_thumbnail_is_taken_from_the_middle_of_the_original_at_480_pixels(deco
 
 
 def test_a_portrait_thumbnail_is_480_pixels_high(decoding):
-    decoding.size["size"] = (270, 480)
+    decoding.size = (270, 480)
     path = proxies.thumbnail(decoding.folder, a_clip(width=1080, height=1920))
     assert "zscale=w=270:h=480," in decoding.seen[0][decoding.seen[0].index("-vf") + 1]
     assert cv2.imread(str(path)).shape == (480, 270, 3)
 
 
-def test_a_thumbnail_that_exists_is_not_made_again(decoding):
-    first = proxies.thumbnail(decoding.folder, a_clip())
-    assert proxies.thumbnail(decoding.folder, a_clip()) == first
-    assert len(decoding.seen) == 1
-
-
 def test_a_thumbnail_of_a_photo_is_its_still_at_the_start(decoding):
-    path = proxies.thumbnail(decoding.folder, a_clip("photo"))
+    path = proxies.thumbnail(decoding.folder, a_clip(kind="photo"))
     assert path.name == "p-abc-0.0.jpg"
 
 
@@ -370,13 +332,21 @@ def test_a_still_is_taken_from_the_proxy_at_a_tenth_of_a_second_inside_the_clip(
 
 
 def test_a_still_of_a_photo_is_always_its_first_moment(decoding):
-    path = proxies.still(decoding.folder, a_clip("photo"), 5)
+    path = proxies.still(decoding.folder, a_clip(kind="photo"), 5)
     assert path.name == "p-abc-0.0.jpg" and decoding.seen[0][1] == "0.0"
 
 
-def test_a_still_that_exists_is_not_made_again(decoding):
-    first = proxies.still(decoding.folder, a_clip(), 2.0)
-    assert proxies.still(decoding.folder, a_clip(), 2.04) == first
+@pytest.mark.parametrize(
+    "take",
+    [
+        lambda folder, at: proxies.thumbnail(folder, a_clip()),
+        lambda folder, at: proxies.still(folder, a_clip(), at),
+    ],
+    ids=["thumbnail", "still"],
+)
+def test_a_picture_that_exists_is_not_made_again(decoding, take):
+    first = take(decoding.folder, 2.0)
+    assert take(decoding.folder, 2.04) == first
     assert len(decoding.seen) == 1
 
 

@@ -333,15 +333,6 @@ def test_a_download_refuses_http_without_opening_anything(tmp_path, monkeypatch)
     assert opened == [] and not (tmp_path / "a").exists()
 
 
-def test_a_redirect_to_http_is_refused():
-    handler = online._OnlyHttps()
-    request = urllib.request.Request("https://example.org/a")
-    with pytest.raises(UserError, match="https"):
-        handler.redirect_request(
-            request, None, 302, "Found", {}, "http://example.org/b"
-        )
-
-
 class Hosts(urllib.request.HTTPSHandler):
     def __init__(self, pages):
         super().__init__()
@@ -414,7 +405,8 @@ def test_a_redirect_to_https_gives_a_request_for_the_new_address():
 
 
 @pytest.mark.parametrize(
-    "address", ["ftp://example.org/b", "//example.org/b", "https:/b"]
+    "address",
+    ["http://example.org/b", "ftp://example.org/b", "//example.org/b", "https:/b"],
 )
 def test_a_redirect_to_anything_but_https_is_refused(address):
     handler = online._OnlyHttps()

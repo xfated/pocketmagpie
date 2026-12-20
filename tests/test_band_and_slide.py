@@ -97,7 +97,7 @@ def test_a_shallow_angle_leaves_by_its_side_and_the_other_axis_goes_less_far():
 def test_a_sharp_slide_has_one_sample_and_a_blurred_one_has_seven_spread_evenly():
     assert _shifts(0) == [0]
     assert _shifts(0.6) == pytest.approx([-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3])
-    assert len(_shifts(1)) == SLIDE_SAMPLES == 7
+    assert len(_shifts(1)) == SLIDE_SAMPLES
     assert _shifts(1)[0] == -0.5 and _shifts(1)[-1] == 0.5
 
 
@@ -127,7 +127,7 @@ def test_a_smeared_sample_leads_or_lags_in_the_middle_but_not_at_the_ends():
 
 def test_a_window_of_one_frame_does_not_divide_by_zero():
     travelled = _travelled(WINDOW._replace(frames=1), "linear", 0, "out")
-    assert "/1+" in travelled
+    assert [ffmpeg_value(travelled, frame) for frame in (0, 1)] == [0, 1]
 
 
 def test_a_slide_overlays_each_sample_by_the_size_of_the_frame_along_its_angle():

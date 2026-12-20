@@ -4,13 +4,13 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from helpers import build_two_shots, ffmpeg, pmag
+from helpers import a_video_file, build_two_shots, ffmpeg, pmag
 from typer.testing import CliRunner
 
 from pocketmagpie import collage
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
-from pocketmagpie.scan import File, Video, scan
+from pocketmagpie.scan import scan
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -250,37 +250,29 @@ def whole(**more):
     )
 
 
-def placed(column, row, across=1, down=1):
+def placed(column, row, **more):
     return collage.Cell(
-        shot=RED,
-        file="f",
-        **{"in": 0},
-        out=1,
-        column=column,
-        row=row,
-        across=across,
-        down=down,
-        lands=0,
+        shot=RED, file="f", out=1, lands=0, column=column, row=row, **{"in": 0}, **more
     )
 
 
 @pytest.mark.parametrize(
-    ("each", "box"),
+    ("gap", "each", "box"),
     [
-        (placed(1, 1), (0, 0, 96, 97)),
-        (placed(3, 2), (204, 103, 96, 97)),
-        (placed(1, 1, across=2), (0, 0, 198, 97)),
-        (placed(2, 1, down=2), (102, 0, 96, 200)),
-        (placed(1, 1, across=3, down=2), (0, 0, 300, 200)),
+        (0.02, placed(1, 1), (0, 0, 96, 97)),
+        (0.02, placed(3, 2), (204, 103, 96, 97)),
+        (0.02, placed(1, 1, across=2), (0, 0, 198, 97)),
+        (0.02, placed(2, 1, down=2), (102, 0, 96, 200)),
+        (0.02, placed(1, 1, across=3, down=2), (0, 0, 300, 200)),
+        (0, placed(1, 1), (0, 0, 100, 100)),
+        (0, placed(2, 1), (100, 0, 100, 100)),
+        (0, placed(3, 1), (200, 0, 100, 100)),
     ],
 )
-def test_a_cell_covers_its_columns_and_rows_with_a_gap_between_neighbours(each, box):
-    assert collage.cell_pixels(whole(gap=0.02), each, FRAME) == box
-
-
-def test_a_cell_without_a_gap_splits_the_area_evenly():
-    boxes = [collage.cell_pixels(whole(gap=0), placed(n, 1), FRAME) for n in (1, 2, 3)]
-    assert boxes == [(0, 0, 100, 100), (100, 0, 100, 100), (200, 0, 100, 100)]
+def test_a_cell_covers_its_columns_and_rows_with_a_gap_between_neighbours(
+    gap, each, box
+):
+    assert collage.cell_pixels(whole(gap=gap), each, FRAME) == box
 
 
 def test_cells_fill_only_the_area():
@@ -291,8 +283,19 @@ def test_cells_fill_only_the_area():
 
 
 def test_gaps_are_narrowed_until_every_cell_keeps_a_pixel():
-    assert collage._edges(0, 10, 100, 3) == [(0, 1), (4, 6), (9, 10)]
-    assert collage._edges(5, 7, 0, 1) == [(5, 12)]
+    shown = whole(gap=0.5, columns=3, rows=1)
+    boxes = [collage.cell_pixels(shown, placed(n, 1), (10, 10)) for n in (1, 2, 3)]
+    assert [(box.left, box.left + box.width) for box in boxes] == [
+        (0, 1),
+        (4, 6),
+        (9, 10),
+    ]
+
+
+def test_a_cell_alone_in_an_area_starts_where_the_area_does():
+    area = {"x": 0.65, "y": 0.5, "width": 0.7, "height": 1}
+    shown = whole(gap=0, columns=1, rows=1, area=area)
+    assert collage.cell_pixels(shown, placed(1, 1), (10, 10)) == (3, 0, 7, 10)
 
 
 def test_a_box_is_told_as_shares_of_the_frame():
@@ -308,8 +311,18 @@ def test_a_cell_share_is_measured_on_the_shape_of_the_format():
         "width": 0.5,
         "height": 0.5,
     }
-    assert collage._share_frame((9, 16)) == (56250, 100000)
-    assert collage._share_frame((16, 9)) == (100000, 56250)
+
+
+@pytest.mark.parametrize(
+    ("shape", "width_share"),
+    [((9, 16), round(8036 / 56250, 6)), ((16, 9), round(14286 / 100000, 6))],
+)
+def test_a_cell_share_is_rounded_on_a_frame_whose_long_edge_is_a_hundred_thousand(
+    shape, width_share
+):
+    shown = whole(gap=0, columns=7, rows=1)
+    share = collage.cell_share(shown, placed(1, 1), shape)
+    assert share["width"] == width_share
 
 
 @pytest.mark.parametrize(("size", "even"), [((5, 7), (6, 8)), ((6, 8), (6, 8))])
@@ -341,27 +354,7 @@ def test_gaps_leave_room_only_while_the_cells_stay_inside_the_area(
 
 
 def a_file(number):
-    video = Video(
-        width=1920,
-        height=1080,
-        rotation=0,
-        fps=30,
-        nominal_fps=30,
-        start=0,
-        duration=100,
-        bit_depth=8,
-        primaries=None,
-        transfer=None,
-        matrix=None,
-    )
-    return File(
-        id=f"f{number}",
-        path="x",
-        copies=[],
-        kind="video",
-        clip=f"c{number}",
-        video=video,
-    )
+    return a_video_file(id=f"f{number}", clip=f"c{number}")
 
 
 def footage(reel_seconds=10):
