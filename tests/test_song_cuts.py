@@ -244,6 +244,8 @@ def test_a_cut_that_cannot_be_made_is_refused(folder, stitched, beats, options, 
     pmag(stitched, "--name", "x")
     assert said in pmag(*options, ok=False)
     assert not (Path.home() / ".pocketmagpie/songs/x_cut.flac").exists()
+    made = pmag("--cut", "3.001-3.004", "--cut", "5-6")["kept"]
+    assert [(c["start"], c["end"]) for c in made["cuts"]] == [(5, 6)]
 
 
 def test_a_cut_needs_a_song_in_the_project(folder):

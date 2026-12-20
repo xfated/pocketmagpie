@@ -244,7 +244,7 @@ def cuts_to_make(
             for a, b in ((0, kept.start), (kept.end, length))
             if a < b
         ]
-    return merged([c for c in asked if c.end > c.start])
+    return [c for c in merged(asked) if c.end > c.start]
 
 
 def kept_parts(cuts: list[Cut], length: Seconds) -> list[Span]:
