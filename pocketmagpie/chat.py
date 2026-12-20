@@ -1,5 +1,6 @@
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import shutil
@@ -10,6 +11,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from pydantic import AwareDatetime, ValidationError
 
@@ -50,6 +52,8 @@ TRUST_NOTE = (
 )
 APP_START_SECONDS = 2 * tools.BROWSER_OPEN_SECONDS + 5
 APP_POLL_SECONDS = 0.1
+APP_TITLE = b"<title>PocketMagpie</title>"
+MAX_PAGE_BYTES = 4096
 MAX_LOCK_BYTES = 1000
 ALREADY_RUNNING = (
     "Claude is already running in another terminal. "
@@ -110,15 +114,37 @@ def _refuse_a_linked_kit(target: Path) -> None:
         raise UserError(f"{target / SHEETS} is not a folder. Fix: remove it.")
 
 
-def install_kit(*, dry_run: bool = False) -> bool:
+class Installed(NamedTuple):
+    updated: bool
+    yours_removed: list[Path]
+
+
+def _not_writable() -> UserError:
+    home = tilde(installed_kit().parent)
+    return UserError(
+        f"Can't write to {home}: permission denied. Fix: make it yours with "
+        f"sudo chown -R $USER {home}, then run pmag chat again."
+    )
+
+
+def install_kit(*, dry_run: bool = False) -> Installed:
+    try:
+        return _install_kit(dry_run)
+    except PermissionError:
+        raise _not_writable() from None
+
+
+def _install_kit(dry_run: bool) -> Installed:
     target = installed_kit()
     if target.exists():
         _refuse_a_linked_kit(target)
     wanted = _files(KIT)
     before = _installed_before(target)
-    stale = (before - wanted.keys()) | _strays(target, set(wanted))
+    strays = _strays(target, set(wanted))
+    stale = (before - wanted.keys()) | strays
+    yours = sorted(strays - before) if before else []
     if dry_run:
-        return bool(stale or _changed(target, wanted))
+        return Installed(bool(stale or _changed(target, wanted)), yours)
     for name in stale:
         (target / name).unlink(missing_ok=True)
     changed = _changed(target, wanted)
@@ -127,7 +153,14 @@ def install_kit(*, dry_run: bool = False) -> bool:
     names = sorted(str(name) for name in wanted)
     replace_file(target / INSTALLED, json.dumps(names).encode())
     (target / SHEETS).mkdir(exist_ok=True)
-    return bool(stale or changed)
+    return Installed(bool(stale or changed), yours)
+
+
+def removed_note(names: list[Path]) -> str | None:
+    if not names:
+        return None
+    listed = ", ".join(map(str, names))
+    return f"Removed {listed} from the editor kit. Fix: keep your own files elsewhere."
 
 
 def refuse_claude_session(action: str, command: str) -> None:
@@ -144,25 +177,49 @@ def port_in_use(port: int) -> bool:
     return True
 
 
+def is_pocketmagpie(port: int) -> bool:
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
+    try:
+        connection.request("GET", "/")
+        return APP_TITLE in connection.getresponse().read(MAX_PAGE_BYTES)
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        connection.close()
+
+
+def _port_taken(port: int, again: str) -> str:
+    if is_pocketmagpie(port):
+        return f"The app may already be running at http://127.0.0.1:{port}."
+    return (
+        f"Something is already using port {port}, so the app didn't start. Fix: if it "
+        f"isn't PocketMagpie, quit and run {again} --port <number>."
+    )
+
+
 def _app_start_file() -> Path:
     return Path.home() / ".pocketmagpie/app-start.json"
 
 
-def _app_log_file() -> Path:
+def app_log_file() -> Path:
     return Path.home() / ".pocketmagpie/app.log"
 
 
+def say(note: str | None) -> None:
+    if note:
+        print(note, flush=True)
+
+
 def start_app(
-    port: int, say: Callable[[str], None], quiet: bool = False
+    port: int, report: Callable[[str], None], again: str
 ) -> tools.Detached | None:
     if port_in_use(port):
-        say(f"The app may already be running at http://127.0.0.1:{port}.")
+        report(_port_taken(port, again))
         return None
     return tools.Detached(
         [sys.executable, "-m", "pocketmagpie", "app", "--json", "--port", str(port)],
-        output=None if quiet else _app_start_file(),
-        errors=None if quiet else _app_log_file(),
-        quiet=quiet,
+        output=_app_start_file(),
+        errors=app_log_file(),
     )
 
 
@@ -187,7 +244,7 @@ def _app_line() -> AppLine | None:
         return None
 
 
-def _wait_for_app(app: tools.Detached) -> AppLine | None:
+def wait_for_app(app: tools.Detached) -> AppLine | None:
     for _ in range(round(APP_START_SECONDS / APP_POLL_SECONDS)):
         answer = _app_line()
         if answer:
@@ -199,17 +256,16 @@ def _wait_for_app(app: tools.Detached) -> AppLine | None:
 
 
 def _say_where_the_app_is(app: tools.Detached) -> None:
-    answer = _wait_for_app(app)
+    answer = wait_for_app(app)
     if not answer:
-        print(
-            f"The app didn't start. Fix: see {tilde(_app_log_file())}, "
-            "or run pmag app in another terminal.",
-            flush=True,
+        say(
+            f"The app didn't start. Fix: see {tilde(app_log_file())}, "
+            "or run pmag app in another terminal."
         )
         return
-    print(f"PocketMagpie is at {answer.url}", flush=True)
+    say(f"PocketMagpie is at {answer.url}")
     if not answer.opened:
-        print(no_browser_note(answer.url), flush=True)
+        say(no_browser_note(answer.url))
 
 
 class RunningChat(State):
@@ -273,35 +329,45 @@ def session_env() -> dict[str, str]:
     return dict(os.environ) | {"PMAG_ACTOR": "claude"}
 
 
-CLAUDE_STOPPED = (
-    "Claude failed with code {code}. Its last lines are above. Press Enter to close."
-)
+def is_failure_exit(code: int) -> bool:
+    return bool(code) and code not in SIGNAL_EXIT_CODES
 
 
-def _wait_for_enter(code: int) -> None:
+def claude_failed_note(code: int, then: str) -> str:
+    return (
+        f"Claude failed with code {code}. Its last lines are above. Fix: if it says "
+        f"you're not signed in, run claude once to sign in, then {then}."
+    )
+
+
+def wait_for_enter(message: str, code: int) -> None:
     if not sys.stdin.isatty():
         return
-    print(CLAUDE_STOPPED.format(code=code), flush=True)
+    print(message, flush=True)
     with tools.exiting_on_hangup(code), suppress(KeyboardInterrupt, EOFError):
         sys.stdin.readline()
 
 
-def start(port: int) -> int:
+def start(port: int, wait: str | None) -> int:
     if not shutil.which("claude"):
         raise UserError(CLAUDE_MISSING)
     with chat_lock():
         app = None
         try:
-            print(TRUST_NOTE, flush=True)
-            app = start_app(port, lambda message: print(message, flush=True))
+            say(TRUST_NOTE)
+            app = start_app(port, say, "pmag chat")
             if app:
                 _say_where_the_app_is(app)
             code = tools.run_attached(COMMAND, installed_kit(), session_env())
         finally:
             if app:
                 app.stop()
-    if code and code not in SIGNAL_EXIT_CODES and os.environ.get("TMUX"):
-        _wait_for_enter(code)
+    if is_failure_exit(code):
+        note = claude_failed_note(code, "/ai" if wait else "pmag chat")
+        if wait:
+            wait_for_enter(f"{note} {wait}", code)
+        else:
+            say(note)
     return code
 
 

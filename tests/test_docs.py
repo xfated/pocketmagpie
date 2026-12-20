@@ -26,6 +26,10 @@ def test_the_committed_reference_is_what_the_cli_generates_now():
     assert REFERENCE.read_text() == cli.command_reference(), FIX
 
 
+def test_the_reference_leaves_out_hidden_options():
+    assert "--pane" not in cli.command_reference()
+
+
 def test_the_reference_names_every_effect_and_no_engine():
     text = cli.command_reference()
     for name, found in effects.EFFECTS.items():
