@@ -158,7 +158,7 @@ def _cd_refusal(words: list[str]) -> str:
         (at for at, word in enumerate(words) if PUNCTUATION.fullmatch(word)), None
     )
     if cut is not None and SEPARATOR.fullmatch(words[cut]):
-        fix = _typed_again(words[:cut])
+        fix = _typed_again(["cd", _folder_without_options(words[:cut])])
         then = _typed_again(words[cut + 1 :])
         return f"!cd works only on its own line. Fix: !{fix}" + (
             f", then !{then}." if then else "."
@@ -168,13 +168,18 @@ def _cd_refusal(words: list[str]) -> str:
     return ""
 
 
+def _is_option(word: str) -> bool:
+    return word.startswith("-") and word != "-"
+
+
+def _folder_without_options(words: list[str]) -> str:
+    return next((word for word in words[1:] if not _is_option(word)), "<folder>")
+
+
 def _option_refusal(words: list[str]) -> str:
-    if not any(word.startswith("-") and word != "-" for word in words[1:]):
+    if not any(_is_option(word) for word in words[1:]):
         return ""
-    folder = next(
-        (word for word in words[1:] if not word.startswith("-") or word == "-"),
-        "<folder>",
-    )
+    folder = _folder_without_options(words)
     return f"!cd takes only a folder. Fix: !cd {_typed_again([folder])}"
 
 
@@ -765,12 +770,12 @@ class ShellApp(App[str | None]):
     def launch_app(self) -> None:
         try:
             app = chat.start_app(self.port, self.note_from_thread, "pmag shell")
+            self.background = app
         except OSError as error:
             self.note_from_thread(in_words(error))
             return
         finally:
             self.launching = False
-        self.background = app
         if app and self.exiting:
             app.stop()
         elif app:

@@ -235,6 +235,10 @@ def test_cd_to_the_previous_folder_is_not_an_option():
             "!cd sub && ls -l",
             "!cd works only on its own line. Fix: !cd sub, then !ls -l.",
         ),
+        (
+            "!cd -P foo; ls",
+            "!cd works only on its own line. Fix: !cd foo, then !ls.",
+        ),
         ("!cd sub;ls", "!cd works only on its own line. Fix: !cd sub, then !ls."),
         ("!cd ~/x | cat", "!cd works only on its own line. Fix: !cd ~/x, then !cat."),
         ("!cd ~/x ; ls", "!cd works only on its own line. Fix: !cd ~/x, then !ls."),
@@ -559,7 +563,11 @@ def test_leaving_while_the_app_probe_runs_stops_the_app_it_starts(monkeypatch):
         await submit(pilot, shown, "/quit")
 
     drive(script, PORT)
-    time.sleep(1)
+    deadline = time.monotonic() + 5
+    while len(stops) < len(Stoppable.started) or not Stoppable.started:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert Stoppable.started
     assert len(stops) == len(Stoppable.started)
 
 
@@ -796,7 +804,7 @@ def test_ai_in_the_shell_with_a_chat_in_another_terminal_says_so_and_stays(
 
 @pytest.fixture
 def claude(monkeypatch, trip, claude_installed):
-    seen = {"kit": 0, "started": [], "retries": []}
+    seen = {"kit": 0, "started": [], "waits": []}
 
     def install_kit():
         seen["kit"] += 1
@@ -806,7 +814,7 @@ def claude(monkeypatch, trip, claude_installed):
 
     def start(port, wait):
         seen["started"].append(port)
-        seen["retries"].append(wait)
+        seen["waits"].append(wait)
         return 4
 
     monkeypatch.setattr(chat, "start", start)
@@ -1060,17 +1068,17 @@ def test_the_chat_started_from_the_shell_retries_with_ai_and_waits_to_go_back(
 ):
     monkeypatch.setattr(shell, "ShellApp", FakeShell(["ai", None]))
     shell.open_shell(PORT)
-    assert claude["retries"] == [shell.BACK_TO_THE_SHELL]
+    assert claude["waits"] == [shell.BACK_TO_THE_SHELL]
 
 
 def test_the_chat_started_by_pmag_chat_retries_with_pmag_chat_and_does_not_wait(claude):
     shell.start_ai(PORT)
-    assert claude["retries"] == [None]
+    assert claude["waits"] == [None]
 
 
 def test_the_chat_in_the_split_pane_retries_with_ai_and_waits_to_close(claude):
     shell.start_ai(PORT, here=True, pane=True)
-    assert claude["retries"] == ["Press Enter to close."]
+    assert claude["waits"] == ["Press Enter to close."]
 
 
 @pytest.fixture
@@ -1097,7 +1105,7 @@ def test_a_split_that_tmux_refuses_runs_claude_in_this_terminal(
     assert shell.start_ai(PORT) == 4
     assert claude["started"] == [PORT]
     assert SPLIT_REFUSED in capsys.readouterr().out
-    assert claude["retries"] == [None]
+    assert claude["waits"] == [None]
 
 
 def test_a_split_that_tmux_refuses_from_the_shell_runs_claude_in_this_terminal(
@@ -1700,3 +1708,29 @@ def test_terminal_commands_stay_out_of_the_activity_log(trip, monkeypatch):
     before = len(activities(trip))
     drive(script, PORT)
     assert len(activities(trip)) == before
+
+
+def test_a_second_app_command_right_after_the_probe_finishes_starts_nothing_more(
+    monkeypatch, background
+):
+    class Slow(shell.ShellApp):
+        @property
+        def launching(self):
+            return self.__dict__.get("_launching", False)
+
+        @launching.setter
+        def launching(self, value):
+            self.__dict__["_launching"] = value
+            if not value and threading.current_thread() is not threading.main_thread():
+                time.sleep(0.5)
+
+    monkeypatch.setattr(shell, "ShellApp", Slow)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await pilot.pause(0.2)
+        await submit(pilot, shown, "/app")
+        await pilot.pause(1.5)
+
+    drive(script, PORT)
+    assert len(FakeBackground.started) == 1
