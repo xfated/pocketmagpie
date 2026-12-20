@@ -1919,13 +1919,14 @@ def show_references(
     A reading has the shots, each with its start, end, length, look (light, contrast
     and saturation from 0 to 1, and warmth, above 0 warmer), then (the transition
     into the next shot: cut, mix, dip, flash, tiles, wipe, zoom or whip, with its
-    start, end and how sure it is, 0 to 1) and cut_out (a flat colour behind a
-    cut-out subject: its colour, the share of the picture it covers and when it
-    shows); the pace (cuts and average shot length in each part of
+    start, end and how sure it is, 0 to 1; for a zoom or whip it is the sureness of
+    the cut or mix under it) and cut_out (a flat colour behind a cut-out subject:
+    its colour, the share of the picture it covers and when it shows); the pace (cuts and average shot length in each part of
     reference.pace_seconds); the rhythm (tempo, and for each cut its seconds from the
-    nearest beat and whether that is within reference.on_beat); the sounds off the
-    beat that line up with a picture change, each with a role (tick, click, hit or
-    whoosh), the shot it leads into and the kind of change; the text on screen
+    nearest beat and whether that is within reference.on_beat); the sounds that line
+    up with a picture change, each with a role (tick, click, hit or whoosh), the shot
+    it leads into, the kind of change and from_beat (its seconds from the nearest beat;
+    when the beats are known, only sounds off the beat are listed); the text on screen
     with when it shows (on a Mac); the speech as text; the loudness in each second;
     and storyboard, a sheet with one still per shot (at most 48). missing says which
     parts could not be read, and why. The limits are the reference settings (pmag

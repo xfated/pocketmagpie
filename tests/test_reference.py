@@ -1,5 +1,6 @@
 import json
 import subprocess
+from itertools import pairwise
 from pathlib import Path
 
 import cv2
@@ -9,9 +10,12 @@ from typer.testing import CliRunner
 
 from pocketmagpie import reference
 from pocketmagpie.captions import Segment
-from pocketmagpie.cli import app
+from pocketmagpie.cli import _print_reading, app
 from pocketmagpie.reference import (
+    CutOut,
+    HeardSound,
     Look,
+    Reading,
     ReferenceShot,
     Transition,
     find_onsets,
@@ -86,17 +90,20 @@ def test_a_cut_between_still_pictures_is_found():
         assert found(stills) == [("cut", 0.667, 0.667)]
 
 
-def tile_steps(switch_frames: list[int], total: int = 12) -> list[np.ndarray]:
+TILE_HEIGHT, TILE_WIDTH = 18, 32
+
+
+def tile_steps(switch_frames: list[int]) -> list[np.ndarray]:
     before, after = texture(1, WARM), texture(2, COOL)
     steps = []
-    for frame in range(total):
+    for frame in range(12):
         picture = before.copy()
         for tile, switched_at in enumerate(switch_frames):
-            top, left = tile // 3 * 18, tile % 3 * 32
+            top, left = tile // 3 * TILE_HEIGHT, tile % 3 * TILE_WIDTH
             if switched_at <= frame:
-                picture[top : top + 18, left : left + 32] = after[
-                    top : top + 18, left : left + 32
-                ]
+                tile_rows = slice(top, top + TILE_HEIGHT)
+                tile_columns = slice(left, left + TILE_WIDTH)
+                picture[tile_rows, tile_columns] = after[tile_rows, tile_columns]
         steps.append(picture)
     return steps
 
@@ -105,7 +112,7 @@ def test_tiles_that_switch_in_a_random_order_are_one_tile_change():
     order = np.random.default_rng(3).permutation(9).tolist()
     pictures = [
         *[texture(1, WARM)] * 20,
-        *tile_steps(order, 12),
+        *tile_steps(order),
         *[texture(2, COOL)] * 20,
     ]
     [(kind, start, end)] = found(pictures)
@@ -127,33 +134,71 @@ def test_a_wipe_across_the_picture_is_one_wipe():
     assert 20 / FPS <= start < end <= 30 / FPS
 
 
-def zoom_blur(picture: np.ndarray, strength: float) -> np.ndarray:
+def zoom_blur(picture: np.ndarray) -> np.ndarray:
     height, width = picture.shape[:2]
     scaled = []
-    for step in np.linspace(1.0, 1 + strength, 5):
+    for step in np.linspace(1.0, 1.4, 5):
         big = cv2.resize(picture, None, fx=step, fy=step)
         top, left = (big.shape[0] - height) // 2, (big.shape[1] - width) // 2
         scaled.append(big[top : top + height, left : left + width].astype(float))
     return np.mean(scaled, axis=0).astype(np.uint8)
 
 
-def side_blur(picture: np.ndarray, strength: float) -> np.ndarray:
-    return cv2.blur(picture, (15, 1))
+def side_blur(picture: np.ndarray) -> np.ndarray:
+    return cv2.blur(picture, (61, 1))
 
 
 @pytest.mark.parametrize(("blur", "kind"), [(zoom_blur, "zoom"), (side_blur, "whip")])
 def test_a_cut_hidden_in_heavy_blur_is_a_zoom_or_a_whip(blur, kind):
     before, after = shot(1, WARM, 40, every=1000), shot(2, COOL, 40, every=1000)
-    blurred = [
-        blur(before[-1], 0.4),
-        blur(before[-1], 0.4),
-        blur(after[0], 0.4),
-        blur(after[0], 0.4),
-    ]
+    blurred = [blur(before[-1]), blur(before[-1]), blur(after[0]), blur(after[0])]
     [(found_kind, start, end)] = found([*before, *blurred, *after])
     assert found_kind == kind
     assert start == pytest.approx(40 / FPS, abs=0.001)
     assert end == pytest.approx(44 / FPS, abs=0.001)
+
+
+def test_a_cut_into_a_slow_push_in_stays_a_cut():
+    before, after = texture(1, WARM), texture(2, COOL)
+    pushed = []
+    for step in range(40):
+        big = cv2.resize(after, None, fx=1 + 0.005 * step, fy=1 + 0.005 * step)
+        top, left = (big.shape[0] - 54) // 2, (big.shape[1] - 96) // 2
+        pushed.append(big[top : top + 54, left : left + 96])
+    assert found([*[before] * 40, *pushed]) == [("cut", 1.333, 1.333)]
+
+
+def test_an_object_sliding_across_a_still_shot_and_out_is_no_transition():
+    background, thing = texture(1, WARM), texture(7, GREEN)
+    sliding = []
+    for step in range(40):
+        picture = background.copy()
+        left, right = max(0, step * 5 - 60), min(96, step * 5)
+        picture[:, left:right] = thing[:, left:right]
+        sliding.append(picture)
+    assert found([*[background] * 20, *sliding, *[background] * 20]) == []
+
+
+def test_a_cut_to_a_plain_colour_card_stays_a_cut():
+    card = np.full((54, 96, 3), (200, 30, 30), np.uint8)
+    pictures = [*shot(1, WARM, 40), *[card] * 30, *shot(2, COOL, 40)]
+    assert found(pictures) == [("cut", 1.333, 1.333), ("cut", 2.333, 2.333)]
+
+
+def test_two_blurred_cuts_close_together_leave_no_negative_shot():
+    first, middle, last = texture(1, WARM), texture(3, GREEN), texture(2, COOL)
+    pictures = [
+        *[first] * 40,
+        *[side_blur(first)] * 6,
+        *[side_blur(middle)] * 8,
+        *[side_blur(last)] * 6,
+        *[last] * 40,
+    ]
+    transitions = find_transitions(
+        measure(np.stack(pictures)), FPS, ReferenceSettings()
+    )
+    shots = shots_between(transitions, len(pictures) / FPS, np.stack(pictures), FPS)
+    assert all(each.length >= 0 for each in shots)
 
 
 def cut_out_of(pictures: list[np.ndarray]):
@@ -169,14 +214,14 @@ def test_a_flat_colour_behind_an_irregular_subject_is_a_cut_out():
     found_cut_out = cut_out_of([picture] * 5)
     assert found_cut_out is not None
     assert found_cut_out.colour == "#c81e1e"
-    assert 0.3 <= found_cut_out.flat <= 0.9
+    assert found_cut_out.share == pytest.approx(0.75, abs=0.05)
     assert (found_cut_out.start, found_cut_out.end) == (
         0,
         pytest.approx(5 / FPS, abs=0.001),
     )
 
 
-def test_boxes_on_black_and_plain_texture_are_no_cut_out():
+def test_boxes_on_black_are_no_cut_out():
     grid = np.zeros((54, 96, 3), np.uint8)
     for row in range(3):
         for column in range(3):
@@ -185,11 +230,15 @@ def test_boxes_on_black_and_plain_texture_are_no_cut_out():
                 top : top + 12, left : left + 24
             ]
     assert cut_out_of([grid] * 5) is None
+
+
+def test_a_plain_texture_is_no_cut_out():
     assert cut_out_of(shot(1, WARM, 5)) is None
 
 
 def quiet() -> np.ndarray:
-    return np.zeros(8 * RATE, np.float32)
+    hiss = np.random.default_rng(9).normal(size=8 * RATE) * 1e-3
+    return hiss.astype(np.float32)
 
 
 def place(samples: np.ndarray, at: float, sound: np.ndarray) -> None:
@@ -248,10 +297,33 @@ def test_sounds_off_the_beat_that_line_up_with_a_change_get_a_role(song):
         ("whoosh", 5, "cut"),
     ]
     assert heard[0].from_beat == pytest.approx(-0.23, abs=0.05)
-    assert [
-        h.shot
-        for h in heard_sounds(find_onsets(song), shots, None, ReferenceSettings())
-    ][:1] == [2]
+
+
+def test_without_beats_every_sound_that_lines_up_with_a_change_is_kept(song):
+    shots = [
+        a_shot(1, 0, 1.0, "cut"),
+        a_shot(2, 1.0, 3.3, "cut"),
+        a_shot(3, 3.3, 8, None),
+    ]
+    heard = heard_sounds(find_onsets(song), shots, None, ReferenceSettings())
+    assert [(h.role, h.shot, h.from_beat) for h in heard] == [
+        ("hit", 2, None),
+        ("tick", 3, None),
+    ]
+
+
+def test_a_steady_kick_under_quiet_noise_gives_no_sound_off_the_beat():
+    samples = quiet()
+    for beat in np.arange(0.5, 8, 0.5):
+        place(samples, beat, thump(0.15, 55) * 0.8)
+    cuts = [1.23, 2.37, 3.61, 4.82, 6.13, 7.29]
+    edges = [0, *cuts, 8]
+    shots = [
+        a_shot(number, start, end, "cut" if number <= len(cuts) else None)
+        for number, (start, end) in enumerate(pairwise(edges), 1)
+    ]
+    beats = [round(n * 0.5, 3) for n in range(1, 16)]
+    assert heard_sounds(find_onsets(samples), shots, beats, ReferenceSettings()) == []
 
 
 def a_shot(number: int, start: float, end: float, then: str | None) -> ReferenceShot:
@@ -353,8 +425,14 @@ def test_a_reference_is_kept_without_its_location_and_read(folder, reel, monkeyp
     heard = Fake()
     beats = []
     monkeypatch.setattr(reference, "chosen_transcriber", lambda: heard)
+    decoded = []
     monkeypatch.setattr(
-        reference, "find_beats", lambda samples: beats.append(1) or ([1, 2, 3], [1])
+        reference,
+        "find_beats",
+        lambda samples: decoded.append(samples) or beats.append(1) or ([1, 2, 3], [1]),
+    )
+    monkeypatch.setattr(
+        reference, "find_onsets", lambda samples: decoded.append(samples) or []
     )
     assert pmag("reference", "add", str(reel)).output.endswith(
         "Added my_reel. To read it: pmag reference my_reel\n"
@@ -377,6 +455,8 @@ def test_a_reference_is_kept_without_its_location_and_read(folder, reel, monkeyp
     assert len(read["loudness"]) == 6
     assert read["stills"] == 2 and Path(read["storyboard"]).is_file()
     assert heard.calls == 1 and beats == [1]
+    assert len(decoded) == 2 and decoded[0] is decoded[1]
+    assert read["sounds"] == []
     assert "text" in read["missing"] or read["text"] is not None
 
 
@@ -399,3 +479,32 @@ def test_the_brief_keeps_the_reference_and_what_to_take(folder, reel):
     pmag("brief", "set", "--reference", "liked", "--from-reference", "its pacing")
     shown = json.loads(pmag("brief", "--json").output)
     assert shown["reference"] == "liked" and shown["from_reference"] == "its pacing"
+
+
+def test_the_printed_reading_names_the_cut_out_and_each_sound(capsys):
+    shot_with_cut_out = a_shot(1, 0, 2, None).model_copy(
+        update={"cut_out": CutOut(start=0, end=2, colour="#c81e1e", share=0.6)}
+    )
+    reading = Reading(
+        name="reel",
+        length=2,
+        width=96,
+        height=54,
+        fps=FPS,
+        stills=1,
+        storyboard="board.jpg",
+        missing={},
+        shots=[shot_with_cut_out],
+        pace=[],
+        rhythm=None,
+        sounds=[
+            HeardSound(at=1.5, role="whoosh", change="zoom", shot=2, from_beat=None)
+        ],
+        text=None,
+        speech=None,
+        loudness=[],
+    )
+    _print_reading(reading, as_json=False)
+    shown = capsys.readouterr().out
+    assert "cut out on #c81e1e" in shown
+    assert "Sound 1.5 s: whoosh into shot 2 (zoom)" in shown

@@ -22,8 +22,9 @@ Read it once with `pmag reference <name> --json`, and look at its `storyboard` s
 gives the shots with their lengths, look and the transition into the next, the pace in each
 part, how the cuts sit on the beat (`rhythm`), the text on screen, the speech and the
 loudness. A transition can also be `tiles`, `wipe`, `zoom` or `whip`, a shot can have a
-`cut_out` (a flat colour behind a cut-out subject), and `sounds` lists the sounds off the beat
-that sell a picture change (tick, click, hit, whoosh). `missing` says what could not be read.
+`cut_out` (a flat colour behind a cut-out subject), and `sounds` lists the sounds that line up
+with a picture change (tick, click, hit, whoosh), off the beat when the beats are
+known. `missing` says what could not be read.
 A transition with a low `sure` is a guess: check it on the storyboard.
 
 Tell the user in two or three plain lines what you found, then shape the next questions from
