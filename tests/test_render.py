@@ -1262,9 +1262,17 @@ def test_the_picture_of_an_hdr_clip_is_the_same_whatever_is_behind_it(folder):
 
     def centre(behind):
         options = render._filters(
-            folder, hdr, (0, 0, 1, 1), frame, 30, Look(preset=None), True,
-            Playback(1), (0, 0), behind=behind,
-        )  # fmt: skip
+            folder,
+            hdr,
+            (0, 0, 1, 1),
+            frame,
+            30,
+            Look(preset=None),
+            True,
+            Playback(1),
+            (0, 0),
+            behind=behind,
+        )
         picture = ["-i", folder.root / hdr.path, *options, "-frames:v", "1"]
         raw = run_tool("ffmpeg", *picture, "-pix_fmt", "gray", "-f", "rawvideo")
         return np.frombuffer(raw, np.uint8).reshape(frame[::-1]).astype(int)[middle]
