@@ -26,6 +26,9 @@ COMMAND = [
     "--",
     FIRST_MESSAGE,
 ]
+CLAUDE_MISSING = (
+    "Claude Code isn't installed. Fix: install it from https://claude.com/claude-code"
+)
 TRUST_NOTE = (
     "Claude Code asks once whether to trust this folder. Every pmag command is "
     "refused until you say yes."
@@ -130,28 +133,32 @@ def start_app(
     )
 
 
+def session_env() -> dict[str, str]:
+    return dict(os.environ) | {"PMAG_ACTOR": "claude"}
+
+
 def start(port: int) -> int:
     if not shutil.which("claude"):
-        raise UserError(
-            "Claude Code isn't installed. Fix: install it from "
-            "https://claude.com/claude-code"
-        )
+        raise UserError(CLAUDE_MISSING)
     print(TRUST_NOTE, flush=True)
     app = start_app(port, lambda message: print(message, flush=True))
     try:
-        env = dict(os.environ) | {"PMAG_ACTOR": "claude"}
-        return tools.run_attached(COMMAND, installed_kit(), env)
+        return tools.run_attached(COMMAND, installed_kit(), session_env())
     finally:
         if app:
             app.stop()
+
+
+def sheet_prefix(folder: Folder) -> str:
+    place = hashlib.sha256(str(folder.root).encode()).hexdigest()[:8]
+    return f"{project_name(folder)}-{place}-"
 
 
 def share_sheet(folder: Folder, sheet: Path) -> Path:
     """The editor session reads only its kit folder, so it gets a copy of the sheet."""
     if actor() != "claude":
         return sheet
-    place = hashlib.sha256(str(folder.root).encode()).hexdigest()[:8]
-    name = f"{project_name(folder)}-{place}-{sheet.name}"
+    name = f"{sheet_prefix(folder)}{sheet.name}"
     copy = installed_kit() / SHEETS / name
     replace_file(copy, sheet.read_bytes())
     return copy
