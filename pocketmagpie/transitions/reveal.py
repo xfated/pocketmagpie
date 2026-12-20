@@ -3,7 +3,7 @@ from typing import Annotated, Any
 from pydantic import Field, ValidationInfo, field_validator
 
 from pocketmagpie import mattes
-from pocketmagpie.effects.base import Fraction
+from pocketmagpie.effects.base import Fraction, soft_edge
 from pocketmagpie.state import State, UserError
 from pocketmagpie.transitions.base import Window, transition
 
@@ -51,5 +51,4 @@ def reveal(
     """Shows the next shot where a matte is white, over spare footage of both. Place it with align."""
     found = mattes.find(matte.matte)
     drawn = found.make(on, **dict(found.settings.model_validate(matte.settings)))
-    blur = f",gblur=sigma={soft * on.height / 2:.6f}" if soft else ""
-    return f"{drawn}{blur},format=gbrp[m];[a][b][m]maskedmerge"
+    return f"{drawn}{soft_edge(soft, on.height)},format=gbrp[m];[a][b][m]maskedmerge"
