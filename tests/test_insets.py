@@ -592,3 +592,20 @@ def test_a_window_picture_never_reaches_past_its_box(box_edges):
     at_x, at_y = (int(each) for each in through.at.split(":"))
     assert at_x + through.size[0] <= box[0]
     assert at_y + through.size[1] <= box[1]
+
+
+@pytest.mark.parametrize(
+    "box_edges",
+    [(0.456, 0.2428, 0.6896, 0.1374), (0.3722, 0.333, 0.4403, 0.3822)],
+)
+def test_a_window_inside_a_filled_frame_fills_its_whole_box(box_edges):
+    from pocketmagpie import compose
+
+    file_size, frame = (1080, 1920), (1920, 1080)
+    through, box = through_box_of(file_size, frame, box_edges, mode="fill")
+    video = SimpleNamespace(width=file_size[0], height=file_size[1])
+    assert through.size == box
+    assert through.at == "0:0"
+    assert compose.inner_size(SimpleNamespace(video=video), through.part, box) == list(
+        box
+    )

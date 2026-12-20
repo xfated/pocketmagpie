@@ -164,13 +164,10 @@ def prepare(
     prepared, convert = converted(folder, file, final, stabilising)
     if stabilising:
         timed += stabilised(stabilising, first, prepared)
-    width, height = size
     left, top, across, down = part
     assert file.video
     wide, high = pixels(file, part)
-    scale = min(width / wide, height / high)
-    # A crop has the shape of the video. A whole picture may need bars.
-    inner = [max(1, round(edge * scale / 2)) * 2 for edge in (wide, high)]
+    inner = inner_size(file, part, size)
     corner = f"iw*{left:.6f}:ih*{top:.6f}"
     if playback.follow:
         x, y = follow_corner(playback.follow, first, fps)
@@ -197,8 +194,11 @@ def prepare(
     return filters, inner
 
 
-def _nearest_even(edge: float) -> int:
-    return round(edge / 2) * 2
+def inner_size(file: File, part: Box, size: tuple[int, int]) -> list[int]:
+    wide, high = pixels(file, part)
+    scale = min(size[0] / wide, size[1] / high)
+    # A crop has the shape of the video. A whole picture may need bars.
+    return [max(1, round(edge * scale / 2)) * 2 for edge in (wide, high)]
 
 
 def _even_up(edge: float) -> int:
@@ -244,24 +244,29 @@ class Through(NamedTuple):
     blank: bool
 
 
-class Coverage(NamedTuple):
-    share: tuple[float, float]
-    offset: tuple[float, float]
+class Span(NamedTuple):
+    start: int
+    stop: int
 
 
-def _shot_coverage(file: File, shot: Box, frame: tuple[int, int]) -> Coverage:
-    width, height = frame
-    wide, high = pixels(file, shot)
-    fit_scale = min(width / wide, height / high)
-    share = tuple(
-        1.0 if 1 - found < ROUNDING_NOISE else found
-        for found in (
-            min(1, wide * fit_scale / width),
-            min(1, high * fit_scale / height),
-        )
-    )
-    offset = ((1 - share[0]) / 2, (1 - share[1]) / 2)
-    return Coverage((share[0], share[1]), offset)
+def _shot_spans(file: File, shot: Box, frame: tuple[int, int]) -> tuple[Span, Span]:
+    inner = inner_size(file, shot, frame)
+    starts = [
+        math.trunc((edge - size) / 4) * 2
+        for edge, size in zip(frame, inner, strict=True)
+    ]
+    return Span(starts[0], starts[0] + inner[0]), Span(starts[1], starts[1] + inner[1])
+
+
+def _box_spans(inset: Inset, frame: tuple[int, int]) -> tuple[Span, Span]:
+    size = box_pixels(inset, frame, inset.box.largest_scale())
+    left, top, right, bottom = inset.box.still_edges()
+    centre = (left + right) / 2, (top + bottom) / 2
+    starts = [
+        math.trunc(edge * middle - pixels / 2)
+        for edge, middle, pixels in zip(frame, centre, size, strict=True)
+    ]
+    return Span(starts[0], starts[0] + size[0]), Span(starts[1], starts[1] + size[1])
 
 
 def _framing(
@@ -274,38 +279,30 @@ def _framing(
     return _through_box(inset, file, scene, crop)
 
 
+def _visible_in_box(box: Span, shot: Span) -> Span:
+    start = max(box.start, shot.start) - box.start
+    stop = min(box.stop, shot.stop) - box.start
+    return Span(start + start % 2, stop - stop % 2)
+
+
 def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> Through:
     assert file.video
     width, height = scene.frame
     shot = view(file.video, width / height, inset.subject, crop, scene.mode)
-    shot_share, shot_offset = _shot_coverage(file, shot, scene.frame)
-    box_start_x, box_start_y, box_end_x, box_end_y = inset.box.still_edges()
-    visible_start = max(box_start_x, shot_offset[0]), max(box_start_y, shot_offset[1])
-    visible_end = (
-        min(box_end_x, shot_offset[0] + shot_share[0]),
-        min(box_end_y, shot_offset[1] + shot_share[1]),
-    )
-    visible = visible_end[0] - visible_start[0], visible_end[1] - visible_start[1]
-    if min(visible) <= ROUNDING_NOISE:
+    shot_x, shot_y = _shot_spans(file, shot, scene.frame)
+    box_x, box_y = _box_spans(inset, scene.frame)
+    seen_x, seen_y = _visible_in_box(box_x, shot_x), _visible_in_box(box_y, shot_y)
+    size = seen_x.stop - seen_x.start, seen_y.stop - seen_y.start
+    if min(size) < 2:
         return Through(shot, (2, 2), "0:0", True)
-    box_size = box_pixels(inset, scene.frame, inset.box.largest_scale())
-    near = (
-        _nearest_even(width * (visible_start[0] - box_start_x)),
-        _nearest_even(height * (visible_start[1] - box_start_y)),
-    )
-    far = (
-        min(box_size[0], _nearest_even(width * (visible_end[0] - box_start_x))),
-        min(box_size[1], _nearest_even(height * (visible_end[1] - box_start_y))),
-    )
-    size = max(2, far[0] - near[0]), max(2, far[1] - near[1])
-    near = min(near[0], box_size[0] - size[0]), min(near[1], box_size[1] - size[1])
+    shot_size = shot_x.stop - shot_x.start, shot_y.stop - shot_y.start
     part = (
-        shot[0] + shot[2] * (visible_start[0] - shot_offset[0]) / shot_share[0],
-        shot[1] + shot[3] * (visible_start[1] - shot_offset[1]) / shot_share[1],
-        shot[2] * visible[0] / shot_share[0],
-        shot[3] * visible[1] / shot_share[1],
+        shot[0] + shot[2] * (box_x.start + seen_x.start - shot_x.start) / shot_size[0],
+        shot[1] + shot[3] * (box_y.start + seen_y.start - shot_y.start) / shot_size[1],
+        shot[2] * size[0] / shot_size[0],
+        shot[3] * size[1] / shot_size[1],
     )
-    return Through(part, size, f"{near[0]}:{near[1]}", False)
+    return Through(part, size, f"{seen_x.start}:{seen_y.start}", False)
 
 
 def _matted(on: Placed, scene: Scene, size: tuple[int, int]) -> str:
@@ -315,7 +312,10 @@ def _matted(on: Placed, scene: Scene, size: tuple[int, int]) -> str:
     own_frames = frame_at(inset.to, scene.fps) - frame_at(inset.from_, scene.fps)
     drawn = matte_frames(
         inset.matte,
-        (*size, scene.fps, own_frames, scene.folder.state / "cache/effects"),
+        size,
+        scene.fps,
+        own_frames,
+        scene.folder.state / "cache/effects",
     )
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
