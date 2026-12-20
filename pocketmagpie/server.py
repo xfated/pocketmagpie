@@ -24,7 +24,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from pocketmagpie import colour, pipeline, proxies, tools
+from pocketmagpie import chat, colour, pipeline, proxies, tools
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     HISTORY,
@@ -219,6 +219,22 @@ def _open_folder(asked: Open) -> dict[str, Any]:
     return _folders()
 
 
+def _claude_working(folder: Folder) -> dict[str, Any] | None:
+    running = chat.running_chat()
+    if not running:
+        return None
+    since = running.started
+    last = since and next(
+        (
+            each
+            for each in reversed(activities(folder))
+            if each.actor == "claude" and each.at >= since
+        ),
+        None,
+    )
+    return {"last": last and last.model_dump(mode="json", include={"command", "at"})}
+
+
 def _status(request: Request) -> Response:
     folder = active_folder()
     found = pipeline.status(folder)
@@ -237,6 +253,7 @@ def _status(request: Request) -> Response:
         {
             **found.model_dump(mode="json", include={"folder", "steps", "next"}),
             "project": project_status,
+            "claude": _claude_working(folder),
             "approvals": [
                 {**asked.model_dump(mode="json"), "cut": project_status["cut"]}
                 for asked in found.approvals

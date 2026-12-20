@@ -468,7 +468,7 @@ def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
         "mode": "ai" if ai else "watch" if watch else "manual",
         "tmux": ["tmux", *plan.tmux] if plan and plan.tmux else None,
         "claude": chat.COMMAND if plan and plan.where == "here" else None,
-        "running": running and running.model_dump(),
+        "running": running and running.model_dump(mode="json"),
     }
 
 
