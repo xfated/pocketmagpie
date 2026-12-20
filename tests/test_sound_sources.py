@@ -491,6 +491,7 @@ def test_extract_refuses_settings_that_do_not_fit(folder, tmp_path):
         *words, "--low-cut", "1500", "--high-cut", "1200"
     )
     assert "clean" in refused_extract(*words, "--clean", "50")
+    assert "half" in refused_extract(*words, "--fade-in", "0.6")
 
 
 def test_extract_refuses_what_it_can_not_cut(folder, tmp_path, monkeypatch):

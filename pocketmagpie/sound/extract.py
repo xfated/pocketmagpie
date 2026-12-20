@@ -66,8 +66,7 @@ def extract_sound(
         with tempfile.TemporaryDirectory() as scratch:
             raw = Path(scratch) / "raw.wav"
             to_wav(path, raw, start=start, length=length)
-            before.update({"length": round(read_sound(raw), 3)})
-            before.update(measure(raw)._asdict())
+            before.update(length=round(read_sound(raw), 3), **measure(raw)._asdict())
             apply_cleanup(raw, target, cleanup)
 
     made = store_sound(name, record, write)
