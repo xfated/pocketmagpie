@@ -158,7 +158,8 @@ def _cd_refusal(words: list[str]) -> str:
         (at for at, word in enumerate(words) if PUNCTUATION.fullmatch(word)), None
     )
     if cut is not None and SEPARATOR.fullmatch(words[cut]):
-        fix = _typed_again(["cd", _folder_without_options(words[:cut])])
+        folder = [word for word in words[1:cut] if not _is_option(word)][:1]
+        fix = _typed_again(["cd", *folder])
         then = _typed_again(words[cut + 1 :])
         return f"!cd works only on its own line. Fix: !{fix}" + (
             f", then !{then}." if then else "."

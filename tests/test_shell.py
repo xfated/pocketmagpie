@@ -240,6 +240,7 @@ def test_cd_to_the_previous_folder_is_not_an_option():
             "!cd works only on its own line. Fix: !cd foo, then !ls.",
         ),
         ("!cd sub;ls", "!cd works only on its own line. Fix: !cd sub, then !ls."),
+        ("!cd; ls", "!cd works only on its own line. Fix: !cd, then !ls."),
         ("!cd ~/x | cat", "!cd works only on its own line. Fix: !cd ~/x, then !cat."),
         ("!cd ~/x ; ls", "!cd works only on its own line. Fix: !cd ~/x, then !ls."),
         (
@@ -567,7 +568,6 @@ def test_leaving_while_the_app_probe_runs_stops_the_app_it_starts(monkeypatch):
     while len(stops) < len(Stoppable.started) or not Stoppable.started:
         assert time.monotonic() < deadline
         time.sleep(0.05)
-    assert Stoppable.started
     assert len(stops) == len(Stoppable.started)
 
 
