@@ -1,16 +1,19 @@
 import sys
 from statistics import median
-from typing import Any, Literal, get_args
+from typing import Annotated, Any, Literal, Self, get_args
 
 import numpy as np
 from numpy.typing import NDArray
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from pocketmagpie.scan import Video
 from pocketmagpie.state import Seconds, State
 
 type Box = tuple[float, float, float, float]
 Mode = Literal["fill", "fit"]
+Behind = (
+    Literal["black", "blur"] | Annotated[str, Field(pattern="^#[0-9a-fA-F]{6}$")]
+)
 
 # On nine real clips, people who were smaller than this were passers-by, and objects
 # that were less sure were patches of sky or water.
@@ -36,6 +39,39 @@ class Crop(State):
     x: float | None = Field(default=None, ge=0, le=1)
     y: float | None = Field(default=None, ge=0, le=1)
     zoom: float = Field(default=1, ge=1, le=10)
+    mode: Mode | None = Field(
+        default=None,
+        description="fit or fill for this clip in this format. Left out: the format's.",
+    )
+    behind: Behind | None = Field(
+        default=None,
+        description=(
+            "What shows around a fitted clip: black, blur (a blurred, filled copy of "
+            "the clip) or a colour such as #1a1a1a. Left out: the project's "
+            "framing.behind."
+        ),
+    )
+
+    @property
+    def placed(self) -> bool:
+        return self.x is not None or self.y is not None or self.zoom != 1
+
+    @model_validator(mode="after")
+    def _fitted_clips_are_not_placed(self) -> Self:
+        if self.mode == "fit" and self.placed:
+            raise ValueError(
+                "a fitted clip shows the whole picture. Fix: leave out x, y and zoom, "
+                "or use mode fill"
+            )
+        return self
+
+
+def shown_mode(crop: Crop | None, mode: Mode) -> Mode:
+    return crop.mode if crop and crop.mode else mode
+
+
+def fits_whole(crop: Crop | None, mode: Mode) -> bool:
+    return shown_mode(crop, mode) == "fit" and not (crop and crop.placed)
 
 
 def find_subjects(picture: NDArray[np.uint8]) -> list[Subject]:
@@ -137,7 +173,7 @@ def subject_track(
 def view(
     video: Video, shape: float, subject: Box | None, crop: Crop | None, mode: Mode
 ) -> Box:
-    if mode == "fit" and not crop:
+    if fits_whole(crop, mode):
         return 0, 0, 1, 1
     crop = crop or Crop()
     ratio = shape / (video.width / video.height)

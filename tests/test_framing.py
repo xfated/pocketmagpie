@@ -62,7 +62,30 @@ def test_a_crop_is_around_the_subject_or_where_you_want_it(subject, crop, expect
 
 def test_a_whole_picture_fits_unless_you_crop_it():
     assert view(TALL, 1, None, None, "fit") == (0, 0, 1, 1)
-    assert view(TALL, 9 / 32, None, Crop(), "fit") == (0.25, 0, 0.5, 1)
+    assert view(TALL, 9 / 32, None, Crop(x=0.5), "fit") == (0.25, 0, 0.5, 1)
+
+
+def test_a_clip_can_fit_in_a_format_that_fills():
+    assert view(TALL, 1, None, Crop(mode="fit"), "fill") == (0, 0, 1, 1)
+
+
+def test_a_clip_can_fill_in_a_format_that_fits():
+    assert view(TALL, 9 / 32, None, Crop(mode="fill"), "fit") == (0.25, 0, 0.5, 1)
+
+
+def test_a_crop_that_only_says_what_is_behind_still_fits():
+    assert view(TALL, 1, None, Crop(behind="blur"), "fit") == (0, 0, 1, 1)
+
+
+def test_a_fitted_clip_cannot_be_placed():
+    with pytest.raises(ValueError, match="Fix: leave out x, y and zoom"):
+        Crop(mode="fit", zoom=2)
+
+
+def test_only_a_colour_or_black_or_blur_can_be_behind():
+    with pytest.raises(ValueError):
+        Crop(behind="#12345")
+    assert Crop(behind="#1a1A1a").behind == "#1a1A1a"
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Apple Vision")
@@ -165,6 +188,8 @@ def test_a_hand_set_axis_keeps_still_and_a_whole_picture_has_no_path():
     track = walking(0.2, 0.4, 0.6, 0.8)
     assert len(set(lefts(follow(track, crop=Crop(x=0.5))))) == 1
     assert follow(track, mode="fit") == ()
+    assert follow(track, mode="fill", crop=Crop(mode="fit", behind="blur")) == ()
+    assert follow(track, mode="fit", crop=Crop(behind="blur")) == ()
     assert follow(track[:1]) == ()
     assert follow([]) == ()
 
