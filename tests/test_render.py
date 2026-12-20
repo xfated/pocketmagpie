@@ -1486,6 +1486,8 @@ def test_only_a_final_collage_cell_reads_the_original_when_the_proxy_is_too_smal
     assert seen["make"][3] is from_original
     assert seen["prepare"].final is from_original
     assert seen["prepare"].playback == Playback(1, freeze=True)
+
+
 def test_a_render_waits_for_room_and_stops_when_memory_stays_short(folder, monkeypatch):
     def short(kind, settings):
         raise ShortOfMemory(SHORT_OF_MEMORY)
