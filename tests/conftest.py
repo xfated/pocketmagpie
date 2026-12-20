@@ -30,22 +30,36 @@ def watch() -> None:
 
 
 def time_budget() -> int:
-    from typer.main import get_command
-
-    from pocketmagpie.cli import app
+    from pocketmagpie.cli import command_tree
     from pocketmagpie.effects import EFFECTS
     from pocketmagpie.mattes import MATTES
     from pocketmagpie.moves import MOVES
     from pocketmagpie.transitions import TRANSITIONS
 
     registries = (EFFECTS, TRANSITIONS, MATTES, MOVES)
-    return 30 + 3 * (len(get_command(app).commands) + sum(map(len, registries)))
+    return 30 + 3 * (len(command_tree().commands) + sum(map(len, registries)))
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config) -> None:
     if not config.getoption("session_timeout"):
         config.option.session_timeout = time_budget()
+    reuse_the_command_tree()
+
+
+def reuse_the_command_tree() -> None:
+    # typer.testing builds the click tree of every pmag command on each invoke, through
+    # its private _get_command. Measured on tests/test_edit.py: 18 s with it, 4 s without.
+    import typer.testing
+
+    from pocketmagpie import cli
+
+    build_tree = typer.testing._get_command
+
+    def cached_tree(app):
+        return cli.command_tree() if app is cli.app else build_tree(app)
+
+    typer.testing._get_command = cached_tree
 
 
 def pytest_sessionstart() -> None:
