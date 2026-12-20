@@ -48,27 +48,31 @@ def new_folder(tmp_path, name):
 
 
 @pytest.fixture(scope="module")
-def made(tmp_path_factory):
-    root = make_trip(tmp_path_factory.mktemp("Trip"), 192)
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        patch.setattr(
-            "pocketmagpie.song.find_beats", lambda samples: ([0.5, 1, 1.5], [0.5])
-        )
-        folder = open_folder(root)
-        FolderSettings(presets=SMALL).save(folder.state / "folder.json")
-        cut(folder, {"look": {"preset": None}, "length": 2.1})
-        pmag("proxies")
-        pmag("song", CLICKS)
-        make_tick()
-        laid = load_revision(folder)
-        laid.effects = [effect(0, 0.3), effect(1.5, 2.1)]
-        laid.sounds = [Placed(sound="tick", at=0.5)]
-        laid.mix = Mix(song_volume=-3)
-        laid.clips[0].then = Then(transition="mix", length=0.2)
-        laid.save(revision_path(folder, laid))
-        [video] = pmag("render")["files"]
-    return root, video
+def made(shared_template):
+    def build(root):
+        make_trip(root, 192)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            patch.setattr(
+                "pocketmagpie.song.find_beats", lambda samples: ([0.5, 1, 1.5], [0.5])
+            )
+            folder = open_folder(root)
+            FolderSettings(presets=SMALL).save(folder.state / "folder.json")
+            cut(folder, {"look": {"preset": None}, "length": 2.1})
+            pmag("proxies")
+            pmag("song", CLICKS)
+            make_tick()
+            laid = load_revision(folder)
+            laid.effects = [effect(0, 0.3), effect(1.5, 2.1)]
+            laid.sounds = [Placed(sound="tick", at=0.5)]
+            laid.mix = Mix(song_volume=-3)
+            laid.clips[0].then = Then(transition="mix", length=0.2)
+            laid.save(revision_path(folder, laid))
+            pmag("render")
+
+    root = shared_template("recipe_apply", build)
+    [video] = (root / ".pocketmagpie/renders").glob("*.mp4")
+    return root, str(video)
 
 
 @pytest.fixture

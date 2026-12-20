@@ -83,12 +83,14 @@ class Fake:
 
 
 @pytest.fixture(scope="module")
-def trip(tmp_path_factory):
-    made = make_trip(tmp_path_factory.mktemp("Trip"), EDGE)
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        make_proxies(open_folder(made))
-    return made
+def trip(shared_template):
+    def build(made):
+        make_trip(made, EDGE)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            make_proxies(open_folder(made))
+
+    return shared_template("watch", build)
 
 
 @pytest.fixture

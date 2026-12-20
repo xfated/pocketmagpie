@@ -48,23 +48,24 @@ def steps(path):
 
 
 @pytest.fixture(scope="module")
-def trip(tmp_path_factory):
-    made = tmp_path_factory.mktemp("Trip")
-    for name, colour in COLOURS.items():
-        solid(made / f"{name}.mp4", colour)
-    ramp(made / "d_ramp.mp4")
-    gradient(made / "e_gradient.mp4")
-    steps(made / "f_steps.mp4")
-    folder = open_folder(made)
-    scan(folder)
-    FolderSettings(presets={"draft": {"long_edge": LONG_EDGE}}).save(
-        folder.state / "folder.json"
-    )
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        make_proxies(folder)
-        prepare_two_shots(made)
-    return made
+def trip(shared_template):
+    def build(made):
+        for name, colour in COLOURS.items():
+            solid(made / f"{name}.mp4", colour)
+        ramp(made / "d_ramp.mp4")
+        gradient(made / "e_gradient.mp4")
+        steps(made / "f_steps.mp4")
+        folder = open_folder(made)
+        scan(folder)
+        FolderSettings(presets={"draft": {"long_edge": LONG_EDGE}}).save(
+            folder.state / "folder.json"
+        )
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            make_proxies(folder)
+            prepare_two_shots(made)
+
+    return shared_template("insets", build)
 
 
 @pytest.fixture

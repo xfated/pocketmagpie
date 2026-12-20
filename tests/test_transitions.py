@@ -25,16 +25,18 @@ EDGE = 192
 
 
 @pytest.fixture(scope="module")
-def trip(tmp_path_factory):
-    made = make_trip(tmp_path_factory.mktemp("Trip"), EDGE)
-    FolderSettings(presets={"draft": {"long_edge": 320}}).save(
-        open_folder(made).state / "folder.json"
-    )
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        make_proxies(open_folder(made))
-        prepare_two_shots(made)
-    return made
+def trip(shared_template):
+    def build(made):
+        make_trip(made, EDGE)
+        FolderSettings(presets={"draft": {"long_edge": 320}}).save(
+            open_folder(made).state / "folder.json"
+        )
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            make_proxies(open_folder(made))
+            prepare_two_shots(made)
+
+    return shared_template("transitions", build)
 
 
 @pytest.fixture

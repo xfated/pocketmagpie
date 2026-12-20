@@ -48,17 +48,20 @@ DRAFT_LONG_EDGE = 640
 
 
 @pytest.fixture(scope="module")
-def trip(tmp_path_factory):
+def trip(shared_template):
     """With proxies, which several tests need and one test must do without."""
-    made = make_trip(tmp_path_factory.mktemp("Trip"), 640)
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        folder = open_folder(made)
-        FolderSettings(presets={"draft": {"long_edge": DRAFT_LONG_EDGE}}).save(
-            folder.state / "folder.json"
-        )
-        make_proxies(folder)
-    return made
+
+    def build(made):
+        make_trip(made, 640)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            folder = open_folder(made)
+            FolderSettings(presets={"draft": {"long_edge": DRAFT_LONG_EDGE}}).save(
+                folder.state / "folder.json"
+            )
+            make_proxies(folder)
+
+    return shared_template("render", build)
 
 
 # Small pictures, because their size changes nothing about which frames are shown. Widths
@@ -68,10 +71,12 @@ SMALL = {"draft": {"long_edge": 512}, "formats": {"reels_vertical": REEL}}
 
 
 @pytest.fixture(scope="module")
-def small_trip(tmp_path_factory):
-    made = make_trip(tmp_path_factory.mktemp("Small"), 192)
-    FolderSettings(presets=SMALL).save(open_folder(made).state / "folder.json")
-    return made
+def small_trip(shared_template):
+    def build(made):
+        make_trip(made, 192)
+        FolderSettings(presets=SMALL).save(open_folder(made).state / "folder.json")
+
+    return shared_template("render_small", build)
 
 
 @pytest.fixture

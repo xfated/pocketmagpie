@@ -27,17 +27,21 @@ FIRST_LEVEL = 20
 
 
 @pytest.fixture(scope="module")
-def trip(tmp_path_factory):
-    made = make_trip(tmp_path_factory.mktemp("Trip"), 192)
-    FolderSettings(presets={"draft": {"long_edge": 320}}).save(
-        open_folder(made).state / "folder.json"
-    )
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        make_proxies(open_folder(made))
-        prepare_two_shots(made, lambda folder: cut(folder, {"look": {"preset": None}}))
-    return made
+def trip(shared_template, tmp_path_factory):
+    def build(made):
+        make_trip(made, 192)
+        FolderSettings(presets={"draft": {"long_edge": 320}}).save(
+            open_folder(made).state / "folder.json"
+        )
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            make_proxies(open_folder(made))
+            prepare_two_shots(
+                made, lambda folder: cut(folder, {"look": {"preset": None}})
+            )
+
+    return shared_template("freeze_reverse", build)
 
 
 @pytest.fixture

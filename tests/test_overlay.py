@@ -33,14 +33,16 @@ FROM, TO = 7 / 30, 0.8
 
 
 @pytest.fixture(scope="module")
-def trip(tmp_path_factory):
-    made = make_trip(tmp_path_factory.mktemp("Trip"), 640)
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        folder = open_folder(made)
-        make_proxies(folder)
-        prepare_two_shots(made)
-    return made
+def trip(shared_template):
+    def build(made):
+        make_trip(made, 640)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            folder = open_folder(made)
+            make_proxies(folder)
+            prepare_two_shots(made)
+
+    return shared_template("overlay", build)
 
 
 @pytest.fixture
