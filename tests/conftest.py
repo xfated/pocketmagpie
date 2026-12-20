@@ -1,6 +1,7 @@
 import ctypes
 import fcntl
 import os
+import shutil
 import sys
 import threading
 from pathlib import Path
@@ -102,6 +103,7 @@ def shared_template(tmp_path_factory, worker_id):
         with (shared / f"template-{name}.lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if not done.exists():
+                shutil.rmtree(folder, ignore_errors=True)
                 folder.mkdir()
                 build(folder)
                 done.touch()

@@ -150,13 +150,6 @@ def keyed_numbers(tool: Tool) -> dict[str, tuple[float, float]]:
     }
 
 
-def keyed_run(
-    tool: Tool, example: dict[str, Any], on: effects.Canvas, name: str, value: Any
-) -> np.ndarray:
-    settings = settings_of(tool, example | {name: value})
-    return run_effect(tool.make(on, **settings), frames_through(on))
-
-
 def keyed_runs(
     tool: Tool,
     example: dict[str, Any],
@@ -275,19 +268,6 @@ def check_keyed_constant_equals_the_plain_value(
     covered = list(effects.covered_frames(on))
     ranges = keyed_numbers(tool)
     middles = {name: sum(span) / 2 for name, span in ranges.items()}
-    together = [
-        (name, constant_keys(covered, middle)) for name, middle in middles.items()
-    ]
-    both = {name: value for name, value in together}
-    keyed, plain = run_effects(
-        [
-            tool.make(on, **settings_of(tool, example | both)),
-            tool.make(on, **settings_of(tool, example | middles)),
-        ],
-        frames_through(on),
-    )
-    if keyed_constant_matches_plain(keyed, plain, covered):
-        return
     changes = []
     for name, middle in middles.items():
         changes += [(name, constant_keys(covered, middle)), (name, middle)]
