@@ -95,6 +95,13 @@ def own_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
 
+@pytest.fixture(autouse=True)
+def stray_search_inside_tmp(tmp_path, monkeypatch):
+    from pocketmagpie import chat
+
+    monkeypatch.setattr(chat, "STRAY_SEARCH_STOP", tmp_path)
+
+
 @pytest.fixture
 def pmag():
     from pocketmagpie.cli import app

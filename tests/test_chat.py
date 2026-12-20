@@ -131,6 +131,81 @@ def test_claude_is_started_in_the_kit_with_the_first_message(started, tmp_path):
     assert env["PMAG_ACTOR"] == "claude"
 
 
+@pytest.mark.parametrize(
+    ("folder", "name"),
+    [
+        ("home", "CLAUDE.md"),
+        ("home", "CLAUDE.local.md"),
+        ("home/.pocketmagpie", "CLAUDE.md"),
+        ("home/.pocketmagpie", "CLAUDE.local.md"),
+    ],
+)
+def test_a_claude_md_above_the_kit_stops_chat_before_claude(
+    started, tmp_path, folder, name
+):
+    shown = "~/" + str((tmp_path / folder / name).relative_to(tmp_path / "home"))
+    (tmp_path / folder / name).write_text("planted")
+    result = run_chat()
+    assert result.exit_code != 0
+    assert "A CLAUDE.md above the editor kit would add instructions" in result.stderr
+    assert f"mv {shown} {shown}.off" in result.stderr
+    assert started.claudes == [] and started.apps == []
+
+
+def test_several_stray_files_are_all_named_and_each_one_is_renamed(started, tmp_path):
+    (tmp_path / "home/CLAUDE.md").write_text("planted")
+    (tmp_path / "home/.pocketmagpie/CLAUDE.local.md").write_text("planted")
+    result = run_chat()
+    assert result.exit_code != 0
+    assert "CLAUDE.md files above the editor kit" in result.stderr
+    assert "~/.pocketmagpie/CLAUDE.local.md, ~/CLAUDE.md" in result.stderr
+    assert "rename each one" in result.stderr
+    assert started.claudes == []
+
+
+def test_chat_json_names_a_stray_claude_md_and_installs_nothing(kit, tmp_path):
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home/CLAUDE.md").write_text("planted")
+    assert "~/CLAUDE.md" in run_chat("--json").stderr
+    assert not (tmp_path / "home/.pocketmagpie/editor").exists()
+
+
+def test_a_claude_md_beside_the_real_target_of_a_linked_home_is_found(
+    started, tmp_path, monkeypatch
+):
+    real = tmp_path / "real/home"
+    real.mkdir(parents=True)
+    (real / ".pocketmagpie").mkdir()
+    (real / ".pocketmagpie/config.json").write_text(
+        (tmp_path / "home/.pocketmagpie/config.json").read_text()
+    )
+    (tmp_path / "real/CLAUDE.md").write_text("planted")
+    (real / "CLAUDE.md").write_text("planted")
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    monkeypatch.setenv("HOME", str(link))
+    result = run_chat()
+    assert result.exit_code != 0
+    assert f"session: ~/CLAUDE.md, {tmp_path / 'real/CLAUDE.md'}." in result.stderr
+    assert started.claudes == []
+
+
+def test_the_walk_up_includes_every_folder_above_the_kit_up_to_the_boundary(
+    tmp_path, monkeypatch
+):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a/CLAUDE.md").write_text("x")
+    (tmp_path / "CLAUDE.local.md").write_text("x")
+    kit = tmp_path / "a/b/kit"
+    kit.mkdir(parents=True)
+    assert chat.stray_instructions(kit) == [
+        tmp_path / "a/CLAUDE.md",
+        tmp_path / "CLAUDE.local.md",
+    ]
+    monkeypatch.setattr(chat, "STRAY_SEARCH_STOP", tmp_path / "a/b")
+    assert chat.stray_instructions(kit) == []
+
+
 def test_with_no_folder_open_chat_stops_before_claude_and_the_app(started, tmp_path):
     (tmp_path / "home/.pocketmagpie/config.json").unlink()
     result = run_chat()
