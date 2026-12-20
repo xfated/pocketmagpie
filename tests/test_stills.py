@@ -79,14 +79,14 @@ def test_a_still_has_the_size_ffprobe_reports_for_its_first_stream(
 
 
 def test_a_heic_still_is_sized_by_the_one_function_that_reads_it(tmp_path, monkeypatch):
-    monkeypatch.setattr(tools, "heif_size", lambda path: (4032, 3024))
+    monkeypatch.setattr(tools, "_heif_size", lambda path: (4032, 3024))
     monkeypatch.setattr(tools, "run_tool", lambda *_, **__: pytest.fail("ran"))
     assert tools.still_size(picture_file(tmp_path, HEIC, "a.heic")) == (4032, 3024)
 
 
 @pytest.mark.parametrize("size", [(0, 10), (10, 0), (-1, 10), (10, -5)])
 def test_a_still_without_a_positive_size_is_refused(tmp_path, monkeypatch, size):
-    monkeypatch.setattr(tools, "heif_size", lambda path: size)
+    monkeypatch.setattr(tools, "_heif_size", lambda path: size)
     with pytest.raises(ToolError, match="a.heic can't be read as one still"):
         tools.still_size(picture_file(tmp_path, HEIC, "a.heic"))
 
@@ -129,7 +129,7 @@ def test_exiftool_gives_the_size_of_a_heif_picture_and_runs_on_that_file(
 
     monkeypatch.setattr(tools, "run_tool", exif)
     path = tmp_path / "a.heic"
-    assert tools.heif_size(path) == (4032, 3024)
+    assert tools._heif_size(path) == (4032, 3024)
     assert asked == [("exiftool", "-j", "-n", "-ImageWidth", "-ImageHeight", path)]
 
 

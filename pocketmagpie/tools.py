@@ -120,7 +120,7 @@ def still_size(path: Path) -> tuple[int, int]:
 def _stated_size(path: Path) -> tuple[int, int]:
     try:
         if still_format(path) == "mov":
-            return heif_size(path)
+            return _heif_size(path)
         show = ["-select_streams", "v:0", "-show_entries", "stream=width,height"]
         text = run_tool(
             "ffprobe", *still_input(path), *show, "-of", "json", path, allow_stills=True
@@ -131,10 +131,8 @@ def _stated_size(path: Path) -> tuple[int, int]:
         raise _not_a_still(path) from None
 
 
-def heif_size(path: Path) -> tuple[int, int]:
+def _heif_size(path: Path) -> tuple[int, int]:
     # From ffmpeg 7.1, a HEIF stream is one tile of the picture's grid, not the picture.
-    # The one place that reads a HEIC picture, so that tests stub it: decoding through
-    # macOS frameworks crashes in the processes that mutmut forks.
     facts = json.loads(
         run_tool("exiftool", "-j", "-n", "-ImageWidth", "-ImageHeight", path)
     )
