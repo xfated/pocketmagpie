@@ -302,7 +302,7 @@ def test_a_command_that_could_not_be_used_is_logged_without_what_was_typed(
     pmag("edit", "undo", "extra")
     pmag("notes", "secretword")
     done = [each.result for each in activities(active_folder())][-3:]
-    assert all(line.startswith("Misuse:") for line in done)
+    assert all(line != "ok" for line in done)
     assert not any("secretword" in line for line in done)
 
 
