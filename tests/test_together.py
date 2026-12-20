@@ -25,6 +25,7 @@ from pocketmagpie.state import Activity, locked, open_folder, recorded
 FORK = multiprocessing.get_context("fork")
 EACH = 12
 BUSY = "Another command is still working on this"
+COMMENT = {"alternative": "a", "revision": 1, "text": "x", "start": 0.5, "end": None}
 
 
 @pytest.fixture
@@ -158,12 +159,10 @@ def test_comments_added_in_the_app_and_marked_done_by_claude_are_all_kept(
         count=3,
         command="comments --done",
     )
-    where = {"folder": str(folder.root), "alternative": "a", "revision": 2}
+    where = {"folder": str(folder.root)}
 
     def comment(number):
-        return post(
-            address, "comment", **where, text=f"app {number}", start=0.5, end=None
-        )
+        return post(address, "comment", **where, **{**COMMENT, "text": f"app {number}"})
 
     with claude as release, ThreadPoolExecutor(3) as pool:
         answers = pool.map(comment, range(EACH))
@@ -295,7 +294,6 @@ def saved_files(folder):
     }
 
 
-COMMENT = {"alternative": "a", "revision": 1, "text": "x", "start": 0.5, "end": None}
 BUSY_ROUTES = [
     ("comment", COMMENT, "project/stamps/comments.lock"),
     ("reopen", {"id": 1}, "project/stamps/comments.lock"),
