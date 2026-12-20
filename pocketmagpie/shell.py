@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import ClassVar, Literal, NamedTuple
 
 import typer.main
+from rich.console import Console
 from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
@@ -50,10 +51,8 @@ BUILT_INS = {
 ALIASES = {"chat": "ai"}
 SHELL_NOTE = "You are in the shell. Run pmag shell --watch in another terminal."
 USE_A_COMMAND = "Use a /command, or /ai to talk to Claude."
-WATCHING_NOTE = "Claude is working. Read only. Ctrl+Q closes this view."
-READ_ONLY_NOTE = (
-    "Read only while Claude works. Ctrl+Q closes this view; Claude keeps running."
-)
+WATCHING_NOTE = "Claude is working. This panel is read only. Ctrl+Q closes it."
+READ_ONLY_NOTE = "Keys do nothing here while Claude works."
 IDLE_PLACEHOLDER = "/command, /help, or /ai"
 CLAUDE_PANE_SHARE = "65%"
 STATUS_STYLES = {
@@ -226,12 +225,7 @@ def _recent_lines(folder: Folder) -> list[str]:
     return [_activity_line(each) for each in activities(folder)[-PANEL_ACTIVITY_LINES:]]
 
 
-def panel_lines(port: int) -> list[Text | str]:
-    head, recent = panel_parts(port)
-    return [*head, *recent]
-
-
-def panel_parts(port: int) -> tuple[list[Text | str], list[str]]:
+def panel_lines(port: int) -> tuple[list[Text | str], list[str]]:
     try:
         folder = active_folder()
     except UserError:
@@ -252,18 +246,16 @@ def _pane_finished(pane: str) -> bool:
     return (pane, "0") not in (tuple(line.split()) for line in listed.splitlines())
 
 
+def _as_text(line: Text | str) -> Text:
+    return line if isinstance(line, Text) else Text(printable(line))
+
+
 def _text(lines: Iterable[Text | str]) -> Text:
-    joined = Text("\n")
-    return joined.join(
-        line if isinstance(line, Text) else Text(printable(line)) for line in lines
-    )
+    return Text("\n").join(_as_text(line) for line in lines)
 
 
-def _rows(lines: Iterable[Text | str], width: int) -> int:
-    return sum(
-        max(1, -(-len(line.plain if isinstance(line, Text) else line) // width))
-        for line in lines
-    )
+def _rows(lines: Iterable[Text | str], console: Console, width: int) -> int:
+    return sum(max(1, len(_as_text(line).wrap(console, width))) for line in lines)
 
 
 class Refreshed(Message):
@@ -318,6 +310,7 @@ class ShellApp(App[str | None]):
         self.printing_json = False
         self.running = ""
         self.said_read_only = False
+        self.parts: tuple[list[Text | str], list[str]] = ([], [])
 
     def compose(self) -> ComposeResult:
         yield Static(id="panel")
@@ -357,32 +350,34 @@ class ShellApp(App[str | None]):
 
     @work(thread=True, exclusive=True, group="refresh")
     def refresh_view(self) -> None:
-        lines, recent = panel_parts(self.port)
+        lines, recent = panel_lines(self.port)
         seen, fresh = _new_activity(self.seen)
         finished = bool(self.follow) and _pane_finished(str(self.follow))
         if not get_current_worker().is_cancelled:
             self.post_from_thread(Refreshed(lines, recent, seen, fresh, finished))
 
     def on_refreshed(self, message: Refreshed) -> None:
-        self.show_panel(message.lines, message.recent)
         self.seen = message.seen
-        if self.mode != "watch":
-            return
-        if message.fresh:
-            self.said_read_only = False
-        for each in message.fresh:
-            self.write(_activity_line(each), verbatim=True)
-        if message.finished:
-            self.follow, self.mode = None, "manual"
-            self.show_mode()
-            self.write("Claude has finished. You can type commands again.")
+        self.parts = (message.lines, message.recent)
+        if self.mode == "watch":
+            for each in message.fresh:
+                self.write(_activity_line(each), verbatim=True)
+            if message.finished:
+                self.follow, self.mode = None, "manual"
+                self.show_mode()
+                self.write("Claude has finished. You can type commands again.")
+        self.show_panel()
 
-    def show_panel(self, lines: list[Text | str], recent: list[str]) -> None:
+    def on_resize(self) -> None:
+        self.show_panel()
+
+    def show_panel(self) -> None:
+        lines, recent = self.parts
         panel = self.query_one("#panel", Static)
         shown = [] if self.mode == "watch" else list(recent)
-        width = max(self.size.width - 4, 1)
+        width = panel.content_size.width or max(self.size.width - 4, 1)
         room = max(self.size.height // 2 - 2, 1)
-        while shown and _rows([*lines, *shown], width) > room:
+        while shown and _rows([*lines, *shown], self.console, width) > room:
             shown.pop(0)
         panel.update(_text([*lines, *shown]))
 
@@ -391,12 +386,9 @@ class ShellApp(App[str | None]):
         self.query_one("#output", RichLog).write(Text(printable(shown)))
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        self.show_hints(suggestions(event.value, self.commands))
-
-    def show_hints(self, shown: list[str]) -> None:
-        if not shown and self.running:
-            shown = [f"Running /{self.running}…"]
-        self.query_one("#hints", Static).update(_text(shown))
+        self.query_one("#hints", Static).update(
+            _text(suggestions(event.value, self.commands))
+        )
 
     def show_running(self) -> None:
         placeholder = (
@@ -405,7 +397,6 @@ class ShellApp(App[str | None]):
             else IDLE_PLACEHOLDER
         )
         self.query_one("#line", Input).placeholder = placeholder
-        self.show_hints([])
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         line = event.value.strip()
@@ -436,7 +427,7 @@ class ShellApp(App[str | None]):
         elif name == "app":
             self.start_app()
         elif rest and rest[0] in self.commands:
-            self.run_command([rest[0], "--help"])
+            self.run_command([rest[0], "--help"], f"help {rest[0]}")
         elif rest:
             self.write(f"/{rest[0]} is not a command. Fix: /help")
         else:
@@ -461,14 +452,14 @@ class ShellApp(App[str | None]):
         if self.background:
             self.write(f"Starting the app at http://127.0.0.1:{self.port}.")
 
-    def run_command(self, args: list[str]) -> None:
+    def run_command(self, args: list[str], label: str | None = None) -> None:
         if self.process:
             self.write("Wait: the last command is still running.")
             return
         env = dict(os.environ) | RUN_ENV
         self.printing_json = cli.prints_json(args)
         self.process = tools.start_streaming(_pmag_command(args), env)
-        self.running = args[0]
+        self.running = label or args[0]
         self.show_running()
         self.stream(self.process)
 

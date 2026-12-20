@@ -67,11 +67,7 @@ async def until(pilot, condition):
     raise AssertionError("it did not happen")
 
 
-def drive(script, *args):
-    return drive_at((100, 40), script, *args)
-
-
-def drive_at(size, script, *args):
+def drive(script, *args, size=(100, 40)):
     shown = shell.ShellApp(*args)
 
     async def run():
@@ -95,11 +91,11 @@ async def submit(pilot, shown, line):
 
 
 def test_the_panel_says_no_folder_is_open_and_the_fix():
-    assert shell.panel_lines(PORT) == ["No folder is open. Fix: /open <path>"]
+    assert shell.panel_lines(PORT) == (["No folder is open. Fix: /open <path>"], [])
 
 
 def test_the_panel_shows_the_folder_next_step_brief_and_app(trip):
-    text = "\n".join(map(str, shell.panel_lines(PORT)))
+    text = "\n".join(map(str, shell.panel_lines(PORT)[0]))
     assert "Trip" in text
     assert "scan: missing" in text
     assert "Next: /scan" in text
@@ -114,9 +110,9 @@ def test_the_panel_names_who_ran_each_command(trip, monkeypatch):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     with recorded("status"):
         pass
-    lines = shell.panel_lines(PORT)
-    assert any(" you: scan (done)" in line for line in lines)
-    assert any(" Claude: status (done)" in line for line in lines)
+    _, recent = shell.panel_lines(PORT)
+    assert any(" you: scan (done)" in line for line in recent)
+    assert any(" Claude: status (done)" in line for line in recent)
 
 
 def test_the_panel_says_a_failed_status_in_words(trip, monkeypatch):
@@ -124,7 +120,7 @@ def test_the_panel_says_a_failed_status_in_words(trip, monkeypatch):
         raise OSError("disk gone")
 
     monkeypatch.setattr(shell, "_status_lines", broken)
-    assert shell.panel_lines(PORT)[-1] == "failed: disk gone"
+    assert shell.panel_lines(PORT)[0][-1] == "failed: disk gone"
 
 
 @pytest.mark.parametrize("where", ["folder name", "command"])
@@ -602,7 +598,7 @@ def test_opening_the_shell_writes_nothing_to_the_activity_log(trip, monkeypatch,
 
 def test_a_brief_with_only_people_or_a_song_counts_as_set(trip):
     set_brief(trip, {"song": "Music/a.mp3"})
-    assert "Brief: set. See it with /brief" in shell.panel_lines(PORT)
+    assert "Brief: set. See it with /brief" in shell.panel_lines(PORT)[0]
 
 
 def test_a_folder_opened_by_someone_else_does_not_print_its_old_history(trip, tmp_path):
@@ -738,34 +734,62 @@ def test_inside_tmux_claude_gets_the_wider_share_of_the_split(monkeypatch):
     assert split[split.index("-l") + 1] == "65%"
 
 
-def test_a_failed_step_is_styled_failed_and_a_ready_one_ready(trip):
+def steps_styles(statuses):
     found = pipeline.Status.model_construct(
-        steps={
-            "scan": StepStatus(status="ready"),
-            "song": StepStatus(status="failed", reason="x"),
-        },
+        steps={name: StepStatus(status=status) for name, status in statuses.items()},
         project={},
     )
     line = shell._steps_line(found)
-    styles = {line.plain[span.start : span.end]: span.style for span in line.spans}
-    assert styles["failed"] == "red"
-    assert styles["ready"] == "green"
+    return {line.plain[span.start : span.end]: span.style for span in line.spans}
 
 
+def test_a_failed_step_is_styled_red():
+    assert steps_styles({"song": "failed"}) == {"failed": "red"}
+
+
+def test_a_ready_step_is_styled_green():
+    assert steps_styles({"scan": "ready"}) == {"ready": "green"}
+
+
+@pytest.mark.parametrize("mode", ["watch", "manual"])
 def test_a_long_panel_at_a_small_screen_leaves_the_output_and_note_on_screen(
-    trip, monkeypatch
+    trip, monkeypatch, mode
 ):
     long_lines = [f"A long line {number} " + "word " * 30 for number in range(30)]
     monkeypatch.setattr(shell, "_status_lines", lambda folder, port: long_lines)
+    monkeypatch.setattr(shell, "_app_line", lambda port: "App: not running")
+    for _ in range(8):
+        with recorded("status"):
+            pass
 
     async def script(pilot, shown):
         await until(pilot, lambda: "A long line 0" in panel_text(shown))
+        await pilot.pause(0.2)
         screen = shown.screen.region
-        for name in ("#watching", "#output"):
+        for name in ("#watching" if mode == "watch" else "#line", "#output"):
             assert shown.query_one(name).region.height > 0
             assert screen.contains_region(shown.query_one(name).region)
 
-    drive_at((80, 24), script, PORT, "watch")
+    drive(script, PORT, mode, size=(80, 24))
+
+
+def test_manual_mode_drops_the_oldest_activity_to_keep_the_app_line_in_view(
+    trip, monkeypatch
+):
+    monkeypatch.setattr(
+        shell, "_status_lines", lambda folder, port: ["Trip", "App: not running"]
+    )
+    for number in range(8):
+        with recorded(f"step{number}"):
+            pass
+
+    async def script(pilot, shown):
+        await until(pilot, lambda: "step7" in panel_text(shown))
+        text = panel_text(shown)
+        assert "App: not running" in text
+        assert "step0" not in text
+
+    drive(script, PORT, size=(80, 12))
 
 
 def test_watching_leaves_activity_out_of_the_panel_and_manual_keeps_it(trip):
@@ -800,11 +824,20 @@ def test_the_input_says_a_command_is_running_until_it_ends(monkeypatch):
         await submit(pilot, shown, "/scan")
         line = shown.query_one(Input)
         assert line.placeholder == "Running /scan… Ctrl+Q stops it and quits"
-        await pilot.pause(0.1)
-        assert "Running /scan…" in str(shown.query_one("#hints", Static).render())
         tools.stop_process(shown.process)
         await until(pilot, lambda: shown.process is None)
         assert "Running" not in line.placeholder
-        assert "Running" not in str(shown.query_one("#hints", Static).render())
+
+    drive(script, PORT)
+
+
+def test_help_for_a_command_says_it_runs_help_for_it(monkeypatch):
+    fake_pmag(monkeypatch, SLEEP)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/help scan")
+        assert shown.query_one(Input).placeholder.startswith("Running /help scan…")
+        tools.stop_process(shown.process)
+        await until(pilot, lambda: shown.process is None)
 
     drive(script, PORT)
