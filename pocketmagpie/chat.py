@@ -49,6 +49,7 @@ COMMAND = [
     FIRST_MESSAGE,
 ]
 STRAY_NAMES = ("CLAUDE.md", "CLAUDE.local.md")
+STRAY_SEARCH_STOP = Path("/")
 CLAUDE_MISSING = (
     "Claude Code isn't installed. Fix: install it from https://claude.com/claude-code"
 )
@@ -354,8 +355,15 @@ def wait_for_enter(message: str, code: int) -> None:
         sys.stdin.readline()
 
 
-def stray_instructions(kit: Path, top: Path = Path("/")) -> list[Path]:
-    folders = [folder for folder in kit.parents if folder.is_relative_to(top)]
+def stray_instructions(kit: Path) -> list[Path]:
+    stops = (STRAY_SEARCH_STOP, STRAY_SEARCH_STOP.resolve())
+    chains = (kit.parents, kit.resolve().parents)
+    folders = dict.fromkeys(
+        folder
+        for chain in chains
+        for folder in chain
+        if any(folder.is_relative_to(stop) for stop in stops)
+    )
     return [
         file
         for folder in folders
@@ -368,12 +376,21 @@ def refuse_stray_instructions() -> None:
     strays = stray_instructions(installed_kit())
     if not strays:
         return
-    listed = ", ".join(tilde(file) for file in strays)
-    first = tilde(strays[0])
+    names = [tilde(file) for file in strays]
+    first = names[0]
+    if len(names) == 1:
+        subject, fix = (
+            "A CLAUDE.md",
+            f"move it out of the way, for example mv {first} {first}.off",
+        )
+    else:
+        subject, fix = (
+            "CLAUDE.md files",
+            f"rename each one, for example mv {first} {first}.off",
+        )
     raise UserError(
-        "A CLAUDE.md above the editor kit would add instructions to every editor "
-        f"session: {listed}. Fix: move it out of the way, for example mv {first} {first}.off, "
-        "then run pmag chat again."
+        f"{subject} above the editor kit would add instructions to every editor "
+        f"session: {', '.join(names)}. Fix: {fix}, then run pmag chat again."
     )
 
 
