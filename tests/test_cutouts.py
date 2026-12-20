@@ -23,7 +23,7 @@ from pocketmagpie.scan import scan
 from pocketmagpie.state import CutoutsSettings, UserError, open_folder
 from tests.helpers import ffmpeg
 
-SHAPE = (20, 37)
+SHAPE = (23, 37)
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
 
 
@@ -83,7 +83,7 @@ def test_the_subject_is_the_one_at_the_point_else_the_largest_and_background_is_
     edge = blob(36, 1)
     assert pick([wide, edge], (1, 0.5)) is edge
     with pytest.raises(
-        UserError, match=r"Nothing is at 0.5,0.1.*1: \(0.054, 0.2, 0.324"
+        UserError, match=r"Nothing is at 0.5,0.1.*1: \(0.054, 0.174, 0.324"
     ):
         pick([wide, narrow], (0.5, 0.1))
 
@@ -95,18 +95,18 @@ def test_a_point_is_two_parts_of_the_frame(text):
     assert parse_point("0,1") == (0, 1)
     assert parse_point("1,0") == (1, 0)
     assert parse_point("0.25,0.5") == (0.25, 0.5)
-    with pytest.raises(UserError, match="not a point in the frame"):
+    with pytest.raises(UserError, match=f"--at {text} is not a point in the frame"):
         parse_point(text)
 
 
 def test_the_report_counts_empty_frames_and_how_much_the_matte_moves():
-    kept = [np.packbits(blob(n)) for n in (2, 5, 7)] + [None]
+    kept = [np.packbits(blob(n)) for n in (2, 5, 7)] + [None] * 4
     made = {"clip": "c001", "start": 0.0, "end": 3.0, "of": Of.things, "path": "p"}
     report = report_of(kept, SHAPE, 1, 10.0, made)
-    assert report.empty_share == 0.25
+    assert report.empty_share == 0.571
     assert (report.jump.median, report.jump.p10) == (0.527, 0.469)
-    assert report.cover == 0.13
-    assert report.box == (0.054, 0.2, 0.351, 0.6)
+    assert report.cover == 0.113
+    assert report.box == (0.054, 0.174, 0.351, 0.522)
     assert report_of(kept[:1], SHAPE, 0, 10.0, made).jump is None
     with pytest.raises(UserError, match=r"No clear subject in c001 0-3 s.*Fix:"):
         report_of([None], SHAPE, 0, 10.0, made)
@@ -170,28 +170,50 @@ def disc_clip(folder):
 
 def cut_out_the_disc(folder, monkeypatch):
     disc_clip(folder)
-    result = pmag("cutouts", "c001", "--of", "things", "--json")
+    monkeypatch.setattr("pocketmagpie.cutouts.CHUNK_SECONDS", 1)
+    pmag("set-folder", "cutouts.fill=0")
+    where = ["--of", "things", "--start", 0.5, "--end", 1.7]
+    result = pmag("cutouts", "c001", *where, "--json")
     assert result.exit_code == 0, result.stderr
     found = json.loads(result.stdout)
-    assert found["frames"] == 20
-    assert found["empty_share"] == 0
+    assert (found["frames"], found["start"], found["end"]) == (12, 0.5, 1.7)
     mattes, fps, start = load_mattes(folder / found["path"])
-    assert (fps, start, mattes.shape[0]) == (found["fps"], 0, 20)
+    assert (fps, start, mattes.shape[0], mattes.dtype) == (10, 0.5, 12, np.uint8)
     middles = [np.flatnonzero(each.any(0)).mean() / each.shape[1] for each in mattes]
-    assert middles == pytest.approx([(150 + 20 * n) / 640 for n in range(20)], abs=0.05)
+    assert middles == pytest.approx([(250 + 20 * n) / 640 for n in range(12)], abs=0.05)
     monkeypatch.setattr("pocketmagpie.cutouts.mattes_in", lambda *_: pytest.fail("ran"))
-    assert (
-        json.loads(pmag("cutouts", "c001", "--of", "things", "--json").stdout) == found
-    )
+    assert json.loads(pmag("cutouts", "c001", *where, "--json").stdout) == found
 
 
 def test_a_clip_is_cut_out_on_every_frame_and_the_second_run_reads_the_saved_file(
     pmag_in_folder, monkeypatch
 ):
     monkeypatch.setattr(sys, "platform", "darwin")
-    bright = lambda pictures, of, quality: ([p[..., 0] > 200] for p in pictures)
+
+    def bright(pictures, of, quality):
+        return ([p[..., 0] > 200] for p in pictures)
+
     monkeypatch.setattr("pocketmagpie.cutouts.mattes_in", bright)
     cut_out_the_disc(pmag_in_folder, monkeypatch)
+    assert "isn't a clip" in pmag("cutouts", "c099").stderr
+    assert "no cut-out" in pmag("cutouts", "c001", "--start", 9).stderr
+
+
+def test_a_frame_with_no_cut_out_is_left_empty_when_nothing_may_be_filled(
+    pmag_in_folder, monkeypatch
+):
+    monkeypatch.setattr(sys, "platform", "darwin")
+
+    def bright(pictures, of, quality):
+        return ([] if n == 3 else [p[..., 0] > 200] for n, p in enumerate(pictures))
+
+    monkeypatch.setattr("pocketmagpie.cutouts.mattes_in", bright)
+    disc_clip(pmag_in_folder)
+    pmag("set-folder", "cutouts.fill=0")
+    found = json.loads(pmag("cutouts", "c001", "--of", "things", "--json").stdout)
+    assert (found["empty_share"], found["filled"]) == (0.05, 0)
+    mattes, _, _ = load_mattes(pmag_in_folder / found["path"])
+    assert [bool(each.any()) for each in mattes[2:5]] == [True, False, True]
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Apple Vision")
