@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import model_validator
 
-from pocketmagpie.library import Library, record_file, write_with_record
+from pocketmagpie.library import Library, plain_record, record_file, write_with_record
 from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.facts import measure
@@ -91,10 +91,10 @@ class SoundRecord(State):
 
 
 def read_record(path: Path) -> SoundRecord:
-    record = record_file(path)
     # Only a plain record is read: tag can't copy a linked file into it, and a pipe
     # can't hang it.
-    if record.is_symlink() or not record.is_file():
+    record = plain_record(path)
+    if record is None:
         return SoundRecord()
     try:
         return SoundRecord.load(record)

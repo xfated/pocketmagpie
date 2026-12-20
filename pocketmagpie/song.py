@@ -156,7 +156,7 @@ def song_step(folder: Folder) -> Step:
     return Step("song", project_folder(folder) / "stamps", inputs)
 
 
-def refuse_outside(folder: Folder, source: Path) -> None:
+def refuse_claude_outside(folder: Folder, source: Path) -> None:
     source = source.expanduser()
     if actor() == "claude":
         # Checked before anything touches the disk, and the message names no path, so Claude
@@ -169,7 +169,7 @@ def refuse_outside(folder: Folder, source: Path) -> None:
             )
 
 
-def to_flac(source: Path, output: Path, folder: Path) -> None:
+def to_flac(source: Path, output: Path) -> None:
     probed = probe_sound(source)
     track = best_track(probed)
     if not track:
@@ -181,7 +181,7 @@ def to_flac(source: Path, output: Path, folder: Path) -> None:
         *("ffmpeg", "-t", str(LONGEST_SECONDS), "-i", source),
         *("-map", f"0:a:{track.number}", *stereo, "-ar", "48000", "-c:a", "flac"),
         output=output,
-        folder=folder,
+        folder=output.parent,
         timeout=60 + min(length, LONGEST_SECONDS),
     )
 

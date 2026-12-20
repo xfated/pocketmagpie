@@ -108,6 +108,7 @@ from pocketmagpie.state import (
     open_folder,
     printable,
     recorded,
+    refuse_claude_import,
     replace_file_below,
     request_tool,
     storage,
@@ -812,7 +813,7 @@ def song(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project and find its beats and bars. Every song is also kept in ~/.pocketmagpie/songs, once, to use again with --kept. Claude can take a new song only from a file inside the open folder, and can use any kept song."""
+    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder."""
     if file and kept:
         raise typer.BadParameter("give a file or --kept, not both")
     if name and not file:
@@ -828,10 +829,9 @@ def song(
     if downbeat_offset is not None:
         changes = {"song": {"downbeat_offset": downbeat_offset}}
         change_settings(folder, changes)
-    placed = song_library.placed(folder)
-    found = analyse_song(folder, placed.beats if placed else None)
+    found = analyse_song(folder, song_library.known_beats(folder))
     bands = " ".join(bar.band for bar in found.bars)
-    kept_as = placed.facts() if placed else None
+    kept_as = song_library.placed_facts(folder)
     if as_json:
         counts = {"beats": len(found.beats), "bars": len(found.bars)}
         shown = {"duration": found.duration, **counts, "bands": bands}
@@ -2202,7 +2202,8 @@ def add_a_song(
     as_json: Json = False,
 ) -> None:
     """Check a song, or the sound of a video, and keep it in ~/.pocketmagpie/songs without using it. A song kept before keeps its name. Only a person can do this."""
-    kept = song_library.add_song_to_library(
+    refuse_claude_import("songs")
+    kept = song_library.keep(
         file, name, licence=licence, credit=credit, cleared=cleared
     )
     if as_json:

@@ -143,6 +143,11 @@ def record_file(path: Path) -> Path:
     return path.with_suffix(".json")
 
 
+def plain_record(path: Path) -> Path | None:
+    record = record_file(path)
+    return None if record.is_symlink() or not record.is_file() else record
+
+
 def write_with_record(
     target: Path, record: State, write: Callable[[Path], object]
 ) -> None:

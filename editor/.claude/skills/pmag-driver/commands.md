@@ -66,7 +66,7 @@ List the best moments that were found.
 
 ### pmag song
 
-Copy a song into the project and find its beats and bars. Every song is also kept in ~/.pocketmagpie/songs, once, to use again with --kept. Claude can take a new song only from a file inside the open folder, and can use any kept song.
+Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder.
 
 - `<file>` (path): An audio file, or a video with sound.
 - `--kept` (str): A song from pmag songs, to use again.
