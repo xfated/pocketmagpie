@@ -181,6 +181,7 @@ Start the app and Claude Code in the editor kit, to edit with Claude. Only a per
 
 Open the shell: the state of the folder and a line for commands. Only a person can do this.
 
+- `<folder>` (path): The folder of videos to work on. Without it, pmag shell asks.
 - `--ai` (bool): Start with Claude beside the view.
 - `--watch` (bool): Only watch what happens. Change nothing.
 - `--port` (int range, default 4747)
