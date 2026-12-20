@@ -16,6 +16,7 @@ from pocketmagpie.state import (
     config,
     file_sha256,
     fingerprint,
+    locked,
     tilde,
 )
 from pocketmagpie.tools import run_program
@@ -28,6 +29,13 @@ ENGINE_VERSION = "2"
 SETUP_SECONDS = 1800
 LOAD_SECONDS = 300
 SECONDS_PER_JOB = 180
+# Each run loads the whole model into memory, and runs side by side made a Mac too slow to
+# use (Kai, 20 Dec 2026, with 8 clip-readers), so runs wait their turn.
+WATCH_WAIT_SECONDS = 600
+MODEL_BUSY = (
+    "The video model is busy with another clip. Fix: run the same pmag watch again in a "
+    "minute."
+)
 OFFLINE = {
     "HF_HUB_OFFLINE": "1",
     "TRANSFORMERS_OFFLINE": "1",
@@ -89,6 +97,10 @@ def _environment(*, offline: bool) -> dict[str, str]:
     return env
 
 
+def watch_lock() -> Path:
+    return Path.home() / ".pocketmagpie/watch.lock"
+
+
 class LocalWatcher:
     name = DEFAULT_WATCHER
 
@@ -122,14 +134,15 @@ class LocalWatcher:
         ]
         request.write_text(json.dumps({"model": str(self.model), "jobs": asked}))
         command: list[str | Path] = [_uv(), "run", "--script", "--locked", "--offline"]
-        self.run(
-            [*command, ENGINE, "watch", request, reply],
-            env=_environment(offline=True),
-            cwd=scratch,
-            timeout=LOAD_SECONDS + SECONDS_PER_JOB * len(jobs),
-            what="video model",
-            failure="could not watch",
-        )
+        with locked(watch_lock(), WATCH_WAIT_SECONDS, MODEL_BUSY):
+            self.run(
+                [*command, ENGINE, "watch", request, reply],
+                env=_environment(offline=True),
+                cwd=scratch,
+                timeout=LOAD_SECONDS + SECONDS_PER_JOB * len(jobs),
+                what="video model",
+                failure="could not watch",
+            )
         texts = json.loads(reply.read_text())["texts"]
         if len(texts) != len(jobs) or not all(isinstance(each, str) for each in texts):
             raise UserError(

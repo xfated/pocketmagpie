@@ -581,19 +581,19 @@ PATIENCE = 5.0
 _held = threading.local()
 
 
+BUSY = "Another command is still working on this. Fix: try again when it is done."
+
+
 @contextmanager
-def locked(path: Path) -> Iterator[None]:
+def locked(path: Path, patience: float = PATIENCE, busy: str = BUSY) -> Iterator[None]:
     held = _held.__dict__.setdefault("paths", set())
     if path in held:
         yield
         return
-    end = time.monotonic() + PATIENCE
+    end = time.monotonic() + patience
     while not (lock := _flock(path)):
         if time.monotonic() > end:
-            raise Busy(
-                "Another command is still working on this. Fix: try again when it is "
-                "done."
-            )
+            raise Busy(busy)
         time.sleep(0.05)
     held.add(path)
     try:
