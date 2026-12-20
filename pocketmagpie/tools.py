@@ -96,7 +96,7 @@ def still_size(path: Path) -> tuple[int, int]:
 def _not_a_still(path: Path) -> ToolError:
     return ToolError(
         f"{path.name} can't be read as one still picture. "
-        "Fix: use a JPEG, PNG, WebP, TIFF or HEIC file"
+        "Fix: use a PNG, JPEG, WebP, TIFF or HEIC file"
     )
 
 
