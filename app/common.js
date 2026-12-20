@@ -77,7 +77,16 @@ export const time = (at) =>
 const WHO = { "you-ui": "You, here", "you-terminal": "You, in a terminal", claude: "Claude" };
 export const who = (actor) => el("span", { className: `who ${actor}` }, WHO[actor] ?? actor);
 
+export const seconds = (length) => `${length.toFixed(1)} s`;
+
 export const named = (name) => name.replaceAll("_", " ");
 
 export const why = (reason) =>
   reason.startsWith("KeyboardInterrupt") ? "stopped" : reason.replace(/^\w+(Error|Approval|Busy): /, "");
+
+export async function openRecent(path) {
+  if (await askAndWait("/api/folder/open", { path })) {
+    say("");
+    location.reload();
+  }
+}

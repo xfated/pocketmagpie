@@ -235,13 +235,13 @@ def references_folder(folder: Folder) -> Path:
     return folder.state / "references"
 
 
-def _valid_name(name: str) -> bool:
+def is_reference_name(name: str) -> bool:
     return bool(re.fullmatch(NAME_RULE, name)) and name not in COMMAND_NAMES
 
 
 def reference_path(folder: Folder, name: str) -> tuple[Path, Video]:
     path = references_folder(folder) / f"{name}.mp4"
-    video = read_video(path) if _valid_name(name) and path.is_file() else None
+    video = read_video(path) if is_reference_name(name) and path.is_file() else None
     if video is None:
         found = ", ".join(each["name"] for each in list_references(folder))
         raise UserError(
@@ -278,7 +278,7 @@ def add_reference(folder: Folder, source: Path, name: str | None) -> str:
         raise UserError(f"{source.name} is not a file. Fix: give the path of a video")
     refuse_devices(source)
     name = name or re.sub(r"[^a-z0-9_]", "_", source.stem.lower())[:40]
-    if not _valid_name(name):
+    if not is_reference_name(name):
         raise UserError(
             f"The name {name!r} is not allowed. Fix: --name with 1 to 40 letters, "
             "digits or _, other than add and list"

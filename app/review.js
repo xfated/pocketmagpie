@@ -1,4 +1,4 @@
-import { $, ask, draw, el, shownFolder, time } from "./common.js";
+import { $, ask, draw, el, seconds, shownFolder, time } from "./common.js";
 import { exportFinal, work } from "./reel.js";
 
 const video = $("draft");
@@ -117,8 +117,6 @@ function wave({ peaks, peaks_per_second: rate, beats, downbeats }) {
     svg("path", { class: "downbeats", d: lines(downbeats, 0) }),
   );
 }
-
-const seconds = (at) => `${at.toFixed(1)} s`;
 
 const moment = () => part ?? [spot?.at ?? Math.min(video.currentTime, now.length), null];
 

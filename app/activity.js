@@ -1,4 +1,4 @@
-import { $, ask, day, draw, el, time, who, why } from "./common.js";
+import { $, ask, day, draw, el, seconds, time, who, why } from "./common.js";
 
 let shown = [];
 
@@ -38,7 +38,7 @@ function table(rows) {
   );
 }
 
-function row({ at, seconds, actor, command, changed, result }) {
+function row({ at, seconds: length, actor, command, changed, result }) {
   const names = Object.keys(changed);
   const more = names.length > 3 ? ` and ${names.length - 3} more` : "";
   const ok = result === "ok";
@@ -55,9 +55,8 @@ function row({ at, seconds, actor, command, changed, result }) {
         el("div", { className: "quiet" }, `Changed ${names.slice(0, 3).join(", ")}${more}`),
       !ok && el("div", { className: "failed" }, why(result)),
     ),
-    el("td", { className: "quiet" }, `${ok ? "Done" : "Not done"}, ${took(seconds)}`),
+    el("td", { className: "quiet" }, `${ok ? "Done" : "Not done"}, ${took(length)}`),
   );
 }
 
-const took = (seconds) =>
-  seconds < 60 ? `${seconds.toFixed(1)} s` : `${Math.round(seconds / 60)} min`;
+const took = (length) => (length < 60 ? seconds(length) : `${Math.round(length / 60)} min`);

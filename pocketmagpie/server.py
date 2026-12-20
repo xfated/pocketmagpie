@@ -2,12 +2,13 @@
 
 import logging
 import os
+import re
 import secrets
 import shlex
 import socket
 import threading
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from types import FrameType
 from typing import Annotated, Any
@@ -39,17 +40,31 @@ from pocketmagpie.assemble import (
 from pocketmagpie.cli import logged
 from pocketmagpie.comments import add_comment, comments, reopen_comment
 from pocketmagpie.machines import answer as answer_request
+from pocketmagpie.notes import brief
 from pocketmagpie.pitches import choose_pitch, pitches, send_back, still_time
 from pocketmagpie.presets import FORMAT_NAME, presets
 from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
+from pocketmagpie.reference import (
+    is_reference_name,
+    list_references,
+    references_folder,
+)
 from pocketmagpie.render import Made, render, rendered
 from pocketmagpie.scan import File, library
 from pocketmagpie.sheets import grade_sheet
-from pocketmagpie.song import load_song, load_waveform, song_path
+from pocketmagpie.song import (
+    load_song,
+    load_source,
+    load_waveform,
+    song_path,
+    tempo_of,
+)
 from pocketmagpie.state import (
     Busy,
     Folder,
+    Moments,
+    Notes,
     State,
     UserError,
     active_folder,
@@ -62,6 +77,7 @@ from pocketmagpie.state import (
     storage,
 )
 from pocketmagpie.tools import choose_folder, show_in_finder
+from pocketmagpie.watch import ClipResult
 
 PAGES = Path(__file__).parents[1] / "app"
 
@@ -162,6 +178,10 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/pitch/back", SendBack, _send_back),
             Route("/api/details", _details),
             Route("/api/activity", _activity),
+            Route("/api/project", _project),
+            Route("/song", _song),
+            Route("/reference/{name}", _reference),
+            Route("/sheet/{name}", _sheet),
             Route("/thumbnail/{id}", _thumbnail),
             Route("/still/{id}", _still),
             Route("/grade-sheet", _grade_sheet),
@@ -512,25 +532,19 @@ def _reveal(asked: VideoName) -> dict[str, Any]:
 def _details(request: Request) -> Response:
     folder = active_folder()
 
-    def part(read: Callable[[], Any]) -> Any:
-        try:
-            return read()
-        except (UserError, OSError) as error:
-            return {"error": str(error)}
-
     return JSONResponse(
         {
-            "footage": part(lambda: _footage(folder)),
-            "settings": part(lambda: _folder_settings(folder)),
-            "project": part(
+            "footage": _part(lambda: _footage(folder)),
+            "settings": _part(lambda: _folder_settings(folder)),
+            "project": _part(
                 lambda: {
                     "name": folder.root.name,
                     "clips": len(proxies.clips(folder)),
-                    "saved": part(lambda: _saved(folder)),
-                    "warnings": part(lambda: _warnings(folder)),
+                    "saved": _part(lambda: _saved(folder)),
+                    "warnings": _part(lambda: _warnings(folder)),
                 }
             ),
-            "storage": part(lambda: storage(folder)),
+            "storage": _part(lambda: storage(folder)),
         }
     )
 
@@ -675,6 +689,206 @@ def _grade_sheet(request: Request) -> Response:
     return _send(folder, grade_sheet(folder, cut))
 
 
+def _part(read: Callable[[], Any]) -> Any:
+    try:
+        return read()
+    except Exception as error:  # noqa: BLE001
+        return {"error": str(error) or type(error).__name__}
+
+
+def _project(request: Request) -> Response:
+    folder = active_folder()
+    listed = _part(lambda: list(_sheet_files(folder)))
+    sheets = listed if isinstance(listed, list) else None
+    names = sheets or []
+    cut = _part(lambda: pipeline.current_cut(folder))
+    inputs = cut[1] if isinstance(cut, tuple) else None
+    return JSONResponse(
+        {
+            "brief": _part(lambda: _brief(folder)),
+            "song": _part(lambda: _song_facts(folder)),
+            "clips": _part(lambda: _clip_facts(folder, names)),
+            "references": _part(lambda: _reference_facts(folder, names)),
+            "pitches": _part(lambda: _pitch_facts(folder)),
+            "videos": _part(lambda: _video_facts(folder, inputs)),
+            "sheets": listed
+            if sheets is None
+            else [{"name": name, "group": _sheet_group(name)} for name in sheets],
+        }
+    )
+
+
+def _video_facts(folder: Folder, inputs: str | None) -> list[dict[str, Any]]:
+    newest_first = sorted(
+        rendered(folder, inputs).values(), key=lambda video: video.at, reverse=True
+    )
+    return [video.model_dump(mode="json") for video in newest_first]
+
+
+def _if_listed(name: str, listed: list[str]) -> str | None:
+    return name if name in listed else None
+
+
+def _brief(folder: Folder) -> dict[str, Any] | None:
+    found = brief(folder)
+    return found.model_dump(mode="json") if found.at else None
+
+
+def _song_facts(folder: Folder) -> dict[str, Any] | None:
+    if not song_path(folder).is_file():
+        return None
+    source = load_source(folder)
+    stat = song_path(folder).stat()
+    facts: dict[str, Any] = {
+        "version": f"{stat.st_mtime_ns:x}-{stat.st_size:x}",
+        "kept": source and source.kept,
+        "from_reference": source and source.from_reference,
+        "tempo": None,
+        "length": None,
+        "bars": None,
+    }
+    if (project_folder(folder) / "beats.json").exists():
+        song = load_song(folder)
+        facts |= {
+            "tempo": tempo_of(song.beats) if len(song.beats) > 1 else None,
+            "length": song.duration,
+            "bars": len(song.bars),
+        }
+    return facts
+
+
+WATCHED = re.compile(r"(.+?)-(\d+[.]\d{3})-(\d+[.]\d{3})-.+[.]json")
+
+
+def _modified(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
+
+
+def _oldest_first(paths: Iterable[Path]) -> list[Path]:
+    dated = [(at, path) for path in paths if (at := _modified(path)) is not None]
+    return [path for _, path in sorted(dated, key=lambda each: each[0])]
+
+
+def _watched(folder: Folder) -> dict[str, list[dict[str, Any]]]:
+    newest: dict[tuple[str, ...], Path] = {}
+    place = folder.state / "cache/watch"
+    for path in _oldest_first(place.glob("*.json")):
+        if found := WATCHED.fullmatch(path.name):
+            newest[found.groups()] = path
+    results: dict[str, list[dict[str, Any]]] = {}
+    for (file, _, _), path in newest.items():
+        try:
+            read = ClipResult.load(path)
+        except (UserError, OSError, ValidationError):
+            continue
+        if read.notes:
+            part = read.model_dump(mode="json", include={"start", "end", "notes"})
+            results.setdefault(file, []).append(part)
+    for parts in results.values():
+        parts.sort(key=lambda part: part["start"])
+    return results
+
+
+def _loaded[Saved: State](path: Path, model: type[Saved]) -> Saved:
+    return model.load(path) if path.exists() else model()
+
+
+def _clip_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
+    notes = _loaded(folder.state / "notes.json", Notes).notes
+    moments = _loaded(folder.state / "moments.json", Moments).moments
+    watched = _watched(folder)
+    return [
+        {
+            "id": file.id,
+            "clip": file.clip,
+            "kind": file.kind,
+            "length": file.video and round(file.video.duration, 2),
+            "proxy": proxy_path(folder, file).is_file(),
+            "note": notes[file.id].model_dump(
+                mode="json", include={"text", "actor", "at"}
+            )
+            if file.id in notes
+            else None,
+            "watched": watched.get(file.id, []),
+            "moments": [
+                moment.model_dump(
+                    mode="json", include={"start", "end", "tags", "people", "text"}
+                )
+                for moment in moments
+                if moment.file == file.id
+            ],
+            "scenes": _if_listed(f"{file.clip}-scenes.jpg", sheets),
+        }
+        for file in proxies.clips(folder)
+    ]
+
+
+def _reference_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
+    return [
+        {**each, "sheet": _if_listed(f"reference-{each['name']}.jpg", sheets)}
+        for each in list_references(folder)
+    ]
+
+
+def _pitch_facts(folder: Folder) -> list[dict[str, Any]]:
+    return [
+        each.model_dump(
+            mode="json", include={"id", "title", "state", "length", "formats"}
+        )
+        for each in pitches(folder)
+    ]
+
+
+SHEET_GROUPS = (
+    ("scenes", re.compile(r".+-scenes[.]jpg")),
+    ("comment", re.compile(r"comment-.+")),
+    ("reference", re.compile(r"reference-.+")),
+    ("grade", re.compile(r"grade-.+")),
+    ("storyboard", re.compile(r"pitch-.+")),
+    ("contact", re.compile(r"(top|draft)[.]jpg")),
+)
+
+
+def _sheet_group(name: str) -> str:
+    return next(
+        (group for group, rule in SHEET_GROUPS if rule.fullmatch(name)), "frames"
+    )
+
+
+def _sheet_files(folder: Folder) -> dict[str, Path]:
+    place = project_folder(folder)
+    found = [*place.glob("pitches/pitch-*.jpg"), *place.glob("sheets/*.jpg")]
+    listed: dict[str, Path] = {}
+    for path in reversed(_oldest_first(found)):
+        listed.setdefault(path.name, path)
+    return listed
+
+
+def _song(request: Request) -> Response:
+    folder = active_folder()
+    return _send(folder, song_path(folder), "audio/flac")
+
+
+def _reference(request: Request) -> Response:
+    folder = active_folder()
+    name = request.path_params["name"]
+    path = references_folder(folder) / f"{name}.mp4"
+    if not is_reference_name(name) or not path.is_file():
+        raise HTTPException(404)
+    return _send(folder, path)
+
+
+def _sheet(request: Request) -> Response:
+    folder = active_folder()
+    path = _sheet_files(folder).get(request.path_params["name"])
+    if not path:
+        raise HTTPException(404)
+    return _send(folder, path)
+
+
 def _clip(folder: Folder, request: Request) -> File:
     for file in library(folder).files:
         if file.id == request.path_params["id"] and file.video:
@@ -682,9 +896,9 @@ def _clip(folder: Folder, request: Request) -> File:
     raise HTTPException(404)
 
 
-def _send(folder: Folder, path: Path) -> Response:
+def _send(folder: Folder, path: Path, media_type: str | None = None) -> Response:
     # A link, or an odd id in a folder from someone else, could lead elsewhere.
     inside = folder.root.resolve() / path.relative_to(folder.root)
     if path.is_file() and path.resolve() == inside:
-        return FileResponse(path)
+        return FileResponse(path, media_type=media_type)
     raise HTTPException(404)
