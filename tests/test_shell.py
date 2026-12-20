@@ -951,6 +951,11 @@ def test_a_tilde_alone_completes_to_home():
     assert shell.complete_path("~", Path("/")).text == "~/"
 
 
+def test_a_name_here_that_starts_with_a_tilde_is_not_read_as_a_home(tmp_path):
+    (tmp_path / "~notes").touch()
+    assert shell.complete_path("~no", tmp_path).text == "./~notes "
+
+
 def test_a_tilde_for_an_unknown_user_leaves_the_word_unchanged():
     word = "~nosuchuser9/"
     assert shell.complete_path(word, Path("/")) == shell.PathCompletion(word, [])

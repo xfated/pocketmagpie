@@ -192,12 +192,16 @@ def _listed(entry: Path) -> str:
     return entry.name + "/" if _is_folder(entry) else entry.name
 
 
+def _here_for(prefix: str) -> str:
+    return "./" if prefix.startswith("~") else ""
+
+
 def complete_path(word: str, here: Path) -> PathCompletion:
     typed = ESCAPED.sub(r"\1", word)
     if typed == "~":
         return PathCompletion("~/", [])
     folder_text, slash, prefix = typed.rpartition("/")
-    folder_text += slash
+    folder_text = folder_text + slash or _here_for(prefix)
     try:
         folder = here / Path(folder_text or ".").expanduser()
     except RuntimeError:
