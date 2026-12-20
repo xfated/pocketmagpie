@@ -15,7 +15,7 @@ from pydantic import (
     field_validator,
 )
 
-from pocketmagpie import effects, insets, moves, timing, transitions
+from pocketmagpie import collage, effects, insets, moves, timing, transitions
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     LETTERS,
@@ -245,8 +245,19 @@ class Plan(State):
     clips: list[Any] | None = Field(default=None, min_length=1)
     effects: list[Any] | None = None
     insets: list[Any] | None = None
+    collages: list[Any] | None = None
     sounds: list[Any] | None = None
     mix: dict[str, Any] | None = None
+
+
+class CellFacts(State):
+    collage: int
+    cell: int
+    clip: str
+    column: int
+    row: int
+    lands: Seconds
+    boxes: dict[str, dict[str, float]]
 
 
 class Built(State):
@@ -256,6 +267,8 @@ class Built(State):
     length: float
     effects: int
     insets: int = 0
+    collages: int = 0
+    cells: list[CellFacts] = Field(default_factory=list)
     sounds: int
     cuts: list[Seconds]
     bars: list[int]
@@ -321,15 +334,49 @@ def show(folder: Folder) -> dict[str, Any]:
         Heard.from_placed(use).model_dump(exclude_defaults=True, context=beats)
         for use in cut.sounds
     ]
+    gathered = [_printed_collage(each, names, beats) for each in cut.collages]
     plan = Plan(
         song_start=start,
         clips=given,
         effects=added or None,
         insets=laid or None,
+        collages=gathered or None,
         sounds=heard or None,
         mix=cut.mix.model_dump(exclude_defaults=True, context=beats) or None,
     )
     return plan.model_dump(exclude_none=True)
+
+
+def _printed_collage(
+    shown: collage.Collage, names: dict[str, str | None], beats: Beats
+) -> dict[str, Any]:
+    given = collage.Gathered.model_validate(
+        {
+            "from": shown.from_,
+            "to": shown.to,
+            "columns": shown.columns,
+            "rows": shown.rows,
+            "area": shown.area,
+            "gap": shown.gap,
+            "background": shown.background,
+            "cells": [
+                {
+                    "clip": names[cell.file] or cell.shot,
+                    "in": cell.in_,
+                    "column": cell.column,
+                    "row": cell.row,
+                    "across": cell.across,
+                    "down": cell.down,
+                    "lands": cell.lands,
+                    "speed": cell.speed,
+                    "freeze": cell.freeze,
+                    "crops": cell.crops,
+                }
+                for cell in shown.cells
+            ],
+        }
+    )
+    return given.model_dump(exclude_defaults=True, context=beats)
 
 
 def _printed_inset(
@@ -407,6 +454,11 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
         laid = (
             None if plan.insets is None else _insets(folder, plan, beats, end, problems)
         )
+        gathered = (
+            None
+            if plan.collages is None
+            else _collages(folder, plan, beats, end, problems)
+        )
         placed = None if plan.sounds is None else _sounds(plan, beats, problems)
         mixed = None if plan.mix is None else _mix(plan, beats, problems)
         if plan.clips is not None and not problems:
@@ -426,6 +478,7 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
             for number, beat in enumerate(counted)
             if beat in song.downbeats and beat - start < length
         ]
+        kept = gathered if gathered is not None else old.collages if old else []
         built = Built(
             alternative=old.alternative if old else "a",
             revision=None,
@@ -437,6 +490,8 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
             cuts=cuts,
             bars=bars,
             warnings=_edges(folder, clips, cuts),
+            collages=len(kept),
+            cells=_cell_facts(folder, kept),
         )
         if dry_run:
             return built
@@ -455,6 +510,7 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
                 sounds=placed,
                 mix=mixed,
                 insets=laid,
+                collages=gathered,
             )
             head = step.stamps.parent / "edits/head.json"
             return new, [head, revision_path(folder, new)]
@@ -557,6 +613,66 @@ def _insets(
     if not problems and (crowded := insets.crowded(found, beats.fps)):
         problems.append(crowded)
     return found
+
+
+def _collages(
+    folder: Folder, plan: Plan, beats: Beats, length: float, problems: list[str]
+) -> list[collage.Collage]:
+    footage = collage.Footage(
+        {file.clip: file for file in videos(folder) if file.clip},
+        load_shots(folder).lengths,
+        beats.fps,
+        length,
+    )
+    found: list[collage.Collage] = []
+    for number, given in enumerate(plan.collages or [], 1):
+        label = f"Collage {number}"
+        try:
+            each = collage.Gathered.model_validate(given, context=beats)
+        except ValidationError as error:
+            problems += _wrong(error, [label])
+            continue
+        made, wrong = collage.gathered(each, footage)
+        problems += [f"{label}: {text}" for text in wrong]
+        if made:
+            problems += _crowded_by_gaps(folder, made, label)
+            found.append(made)
+    return found
+
+
+def _crowded_by_gaps(folder: Folder, made: collage.Collage, label: str) -> list[str]:
+    return [
+        f"{label}: in {name} the gaps leave no room for the cells. Fix: a smaller "
+        "gap, fewer columns or rows, or a bigger area"
+        for name, shape in _format_shapes(folder).items()
+        if not collage.gaps_leave_room(made, shape)
+    ]
+
+
+def _format_shapes(folder: Folder) -> dict[str, tuple[float, float]]:
+    styles = presets(folder).formats
+    names = project_settings(folder).formats or presets(folder).defaults.formats
+    return {name: styles[name].shape() for name in names if name in styles}
+
+
+def _cell_facts(folder: Folder, found: list[collage.Collage]) -> list[CellFacts]:
+    shapes = _format_shapes(folder)
+    return [
+        CellFacts(
+            collage=number,
+            cell=place,
+            clip=cell.shot,
+            column=cell.column,
+            row=cell.row,
+            lands=cell.lands,
+            boxes={
+                name: collage.cell_share(each, cell, shape)
+                for name, shape in shapes.items()
+            },
+        )
+        for number, each in enumerate(found, 1)
+        for place, cell in enumerate(each.cells, 1)
+    ]
 
 
 class _Where(NamedTuple):
