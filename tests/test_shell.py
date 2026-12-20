@@ -2033,10 +2033,11 @@ def test_the_shell_asks_nothing_while_a_chat_runs(
     assert len(opened_shells) == 1
 
 
+@pytest.mark.parametrize("pane", ["%3", None])
 def test_the_shell_with_another_folder_is_refused_while_a_chat_runs(
-    at_a_terminal, chat_lock, other_folder, opened_shells
+    at_a_terminal, chat_lock, other_folder, opened_shells, pane
 ):
-    chat_lock("%3")
+    chat_lock(pane)
     open_folder(other_folder)
     elsewhere = other_folder.parent / "Elsewhere"
     elsewhere.mkdir()
@@ -2050,8 +2051,9 @@ def test_the_shell_with_another_folder_is_refused_while_a_chat_runs(
 def test_the_json_with_a_folder_puts_it_in_the_tmux_session(other_folder, monkeypatch):
     monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
     monkeypatch.delenv("TMUX", raising=False)
-    result = CliRunner().invoke(app, ["shell", "--ai", str(other_folder), "--json"])
-    assert str(other_folder) in json.loads(result.stdout)["tmux"]
+    monkeypatch.chdir(other_folder.parent)
+    result = CliRunner().invoke(app, ["shell", "--ai", other_folder.name, "--json"])
+    assert str(other_folder.resolve()) in json.loads(result.stdout)["tmux"]
 
 
 def test_watching_with_a_folder_is_refused_before_the_json(other_folder):

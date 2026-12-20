@@ -977,7 +977,9 @@ def _plan_ai(port: int, here: bool, folder: Path | None = None) -> AiPlan:
 def describe(
     port: int, ai: bool, watch: bool, folder: Path | None = None
 ) -> dict[str, object]:
-    plan = _plan_ai(port, False, folder) if ai else None
+    plan = (
+        _plan_ai(port, False, folder and folder.expanduser().resolve()) if ai else None
+    )
     running = chat.running_chat() if ai else None
     return {
         "mode": "ai" if ai else "watch" if watch else "manual",
@@ -1069,7 +1071,7 @@ def _chat_is_running_on(given: Path | None) -> bool:
     if not running:
         return False
     active = config().active_folder
-    if given and running.pane and active and given.expanduser().resolve() != active:
+    if given and (not active or given.expanduser().resolve() != active):
         raise UserError(
             f"A chat is already running on {tilde(active)}. "
             f"Fix: quit it first, then run pmag chat {tilde(given)}."
