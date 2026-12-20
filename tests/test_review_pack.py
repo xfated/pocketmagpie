@@ -253,13 +253,12 @@ def test_the_pack_names_beats_at_the_project_fps_and_cuts_at_the_draft_fps(
     )
     asked = []
     measured = sheets.cuts_on_beats
-    monkeypatch.setattr(
-        sheets,
-        "cuts_on_beats",
-        lambda cut, beats, fps: (
-            asked.append((beats.fps, fps)) or measured(cut, beats, fps)
-        ),
-    )
+
+    def recorded(cut, beats, fps):
+        asked.append((beats.fps, fps))
+        return measured(cut, beats, fps)
+
+    monkeypatch.setattr(sheets, "cuts_on_beats", recorded)
     pmag("review-pack")
     assert asked == [(presets(folder).defaults.fps, 24)]
 

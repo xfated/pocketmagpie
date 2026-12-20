@@ -14,7 +14,7 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
    - the edit: shots, effects (text too), insets, mix and sounds with their times;
    - `cuts`: `at`, each cut's time on the draft frame it lands on, the beat or half beat it falls on,
      and `off_by`: the nearest beat or half beat minus the cut, in seconds, so negative
-     means it came earlier;
+     means the beat came earlier;
    - the open comments;
    - two sheets to read: every shot once, and the moments that matter (the opening, each
      transition, each effect and inset, the ending).
