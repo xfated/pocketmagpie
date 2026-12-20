@@ -54,8 +54,12 @@ class ColourKey(State):
     ease: Ease | Literal["hold"] = "linear"
 
 
+PLAIN_COLOUR, COLOUR_KEYS = "plain-colour", "colour-keys"
+UNION_TAGS = frozenset({PLAIN_COLOUR, COLOUR_KEYS})
+
+
 def _keyed_or_plain(value: Any) -> str:
-    return "keys" if isinstance(value, list) else "colour"
+    return COLOUR_KEYS if isinstance(value, list) else PLAIN_COLOUR
 
 
 def _checked_keys(keys: list[ColourKey]) -> list[ColourKey]:
@@ -75,8 +79,10 @@ class _KeyedColourSchema:
 
 
 KeyedColour = Annotated[
-    Annotated[Colour, Tag("colour")]
-    | Annotated[Annotated[list[ColourKey], AfterValidator(_checked_keys)], Tag("keys")],
+    Annotated[Colour, Tag(PLAIN_COLOUR)]
+    | Annotated[
+        Annotated[list[ColourKey], AfterValidator(_checked_keys)], Tag(COLOUR_KEYS)
+    ],
     Discriminator(_keyed_or_plain),
     _KeyedColourSchema(),
 ]
