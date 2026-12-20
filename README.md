@@ -181,7 +181,9 @@ you clicked, and says what it changed.
 ### Home: what's done, and what needs you
 
 Each step of the project, from playable copies to the final video, with its state. When
-Claude asks for something that needs your say, it shows up here first.
+Claude asks for something that needs your say, it shows up here first. While a chat with
+Claude runs, Home says so, with the last command Claude ran and when, and the next step
+points to the chat.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.png" />
