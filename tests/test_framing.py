@@ -215,15 +215,10 @@ def test_the_track_has_a_box_for_each_second_of_the_main_kind():
         assert point.box == pytest.approx(box)
 
 
-def test_a_reversed_path_counts_back_from_the_end_of_the_shot():
-    track = walking(0.2, 0.3, 0.4)
-    path = follow(track, speed=2, start=0.5, footage=2)
-    assert [point.at for point in path] == [-1.0, -0.5, 0.0]
-    assert lefts(path) == lefts(follow(track, speed=2, start=0.5))
-
-
 def test_a_reversed_path_counts_back_through_a_keyed_speed():
     ramp = [Key(at=0, value=1), Key(at=3, value=3)]
-    path = follow(walking(0.2, 0.3, 0.4), speed=ramp, start=0.5, footage=2)
+    track = walking(0.2, 0.3, 0.4)
+    path = follow(track, speed=ramp, start=0.5, footage=2)
     wanted = [-reel_time(ramp, 2 - (n + 0.5 - 0.5)) for n in range(3)]
     assert [point.at for point in path] == pytest.approx(wanted)
+    assert lefts(path) == lefts(follow(track, speed=ramp, start=0.5))

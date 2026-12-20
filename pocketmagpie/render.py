@@ -409,9 +409,9 @@ def _followed(
     mode: Mode,
     cut: Revision,
 ) -> FollowPath:
-    assert file.video
     if shown.freeze:
         return ()
+    assert file.video
     framing = cut.settings.framing
     return follow_path(
         file.video,
