@@ -812,6 +812,8 @@ HEBREW_HELLO = "\u05e9\u05dc\u05d5\u05dd"
 HEBREW_WORLD = "\u05e2\u05d5\u05dc\u05dd"
 ARABIC_HELLO = "\u0645\u0631\u062d\u0628\u0627"
 ARABIC_WORLD = "\u0628\u0627\u0644\u0639\u0627\u0644\u0645"
+ARABIC_12 = "\u0661\u0662"
+ARABIC_3_5 = "\u0663\u066b\u0665"
 
 
 @pytest.mark.parametrize("piece", ["all", "word", "letter"])
@@ -843,6 +845,30 @@ ARABIC_WORLD = "\u0628\u0627\u0644\u0639\u0627\u0644\u0645"
             ["Hello", "2024", "-", HEBREW_HELLO, "World"],
         ),
         (f"Hello {HEBREW_HELLO} -", ["Hello", HEBREW_HELLO, "-"]),
+        (
+            f"{HEBREW_WORLD} big \u201c {ARABIC_12} \u00ab{HEBREW_HELLO}\u00bb 12",
+            [
+                "12",
+                f"\u00ab{HEBREW_HELLO}\u00bb",
+                ARABIC_12,
+                "\u201c",
+                "big",
+                HEBREW_WORLD,
+            ],
+        ),
+        (
+            f"Hello {ARABIC_12} \u201c {ARABIC_3_5}",
+            ["Hello", ARABIC_3_5, "\u201c", ARABIC_12],
+        ),
+        (f"Hello {ARABIC_12} 12", ["Hello", ARABIC_12, "12"]),
+        (
+            f"\u201c 12 {ARABIC_12} {ARABIC_3_5} \u00ab",
+            ["\u201c", "12", ARABIC_3_5, ARABIC_12, "\u00ab"],
+        ),
+        (
+            f"{ARABIC_HELLO} Hello \u00ab {ARABIC_3_5}",
+            [ARABIC_3_5, "\u00ab", "Hello", ARABIC_HELLO],
+        ),
     ],
 )
 def test_a_line_with_both_directions_reads_in_the_order_of_its_first_strong_letter(

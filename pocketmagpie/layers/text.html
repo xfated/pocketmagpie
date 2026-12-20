@@ -100,6 +100,21 @@ function directionOf(words) {
   return afterLatin === afterHebrew ? afterLatin : null;
 }
 
+/* Arabic-Indic digits are right to left under the bidi rules; other numbers follow the
+   letters before them, or the line when none come before. */
+function wordDirections(words, lineDirection) {
+  let letters = lineDirection;
+  return words.map((word) => {
+    const strong = directionOf(word);
+    if (strong) {
+      letters = strong;
+      return strong;
+    }
+    if (/[\u0660-\u0669\u066b\u066c]/u.test(word)) { return "rtl"; }
+    return /\p{N}/u.test(word) ? letters : null;
+  });
+}
+
 for (const line of S.words.split("\n")) {
   const row = text.appendChild(document.createElement("div"));
   const content = row.appendChild(document.createElement("span"));
@@ -113,17 +128,13 @@ for (const line of S.words.split("\n")) {
   content.dir = lineDirection;
   let run = null;
   let runDirection = null;
-  const strong = words.map(directionOf);
-  const isNumber = (word) => /\p{N}/u.test(word);
-  const nextDirection = (n) => {
-    const next = words.findIndex((word, m) => m > n && (strong[m] || isNumber(word)));
-    return next === -1 ? lineDirection : strong[next] || runDirection;
-  };
-  const betweenRuns = (word, n) => !strong[n] && !isNumber(word) && runDirection !== null
+  const directions = wordDirections(words, lineDirection);
+  const nextDirection = (n) => directions.find((direction, m) => m > n && direction) || lineDirection;
+  const betweenRuns = (n) => !directions[n] && runDirection !== null
     && nextDirection(n) !== runDirection;
   words.forEach((word, n) => {
-    const between = betweenRuns(word, n);
-    const wordDirection = strong[n] || (between ? lineDirection : runDirection || lineDirection);
+    const between = betweenRuns(n);
+    const wordDirection = directions[n] || (between ? lineDirection : runDirection || lineDirection);
     const newRun = between || wordDirection !== runDirection;
     if (n > 0) {
       const space = (newRun ? content : run).appendChild(document.createElement("span"));
