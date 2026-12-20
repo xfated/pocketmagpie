@@ -237,14 +237,19 @@ def test_a_command_streams_into_the_output_with_you_as_actor_and_no_input(
     drive(script, PORT)
 
 
-def test_a_command_s_next_step_reads_as_a_slash_command(trip, monkeypatch):
-    fake_pmag(
-        monkeypatch, [sys.executable, "-c", "print('No clips yet. Fix: pmag scan')"]
-    )
+@pytest.mark.parametrize(
+    ("typed", "shown"),
+    [("/notes", "Fix: /scan"), ("/notes --json", "Fix: pmag scan"),
+     ("/notes 'like pmag scan'", "> /notes 'like pmag scan'")],
+)  # fmt: skip
+def test_the_shell_names_slash_commands_but_keeps_json_and_what_was_typed(
+    trip, monkeypatch, typed, shown
+):
+    fake_pmag(monkeypatch, [sys.executable, "-c", "print('Fix: pmag scan')"])
 
-    async def script(pilot, shown):
-        await submit(pilot, shown, "/notes")
-        await until(pilot, lambda: "Fix: /scan" in output_text(shown))
+    async def script(pilot, app):
+        await submit(pilot, app, typed)
+        await until(pilot, lambda: shown in output_text(app))
 
     drive(script, PORT)
 
