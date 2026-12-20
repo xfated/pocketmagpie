@@ -1558,7 +1558,7 @@ def chat_(
                 "kit": kit,
                 "updated": updated,
                 "command": chat.COMMAND,
-                "running": running and running.model_dump(),
+                "running": running and running.model_dump(mode="json"),
             }
         )
         return
