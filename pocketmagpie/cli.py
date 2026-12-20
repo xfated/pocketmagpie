@@ -2707,7 +2707,7 @@ def remove_a_song(
     if removed.left:
         say(
             f"Left, not a plain file: {', '.join(removed.left)}. "
-            "Fix: remove it yourself."
+            "Fix: delete it from ~/.pocketmagpie/songs yourself."
         )
     say("Projects that used it keep their copy but lose its proposed cuts and lyrics.")
 

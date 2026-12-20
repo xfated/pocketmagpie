@@ -538,19 +538,12 @@ class Removed(NamedTuple):
     left: list[str]
 
 
-def _sound_hash_if_readable(path: Path) -> str | None:
-    try:
-        return read_kept(path).sound_hash
-    except UserError:
-        return None
-
-
 def remove_song(name: str) -> Removed:
+    songs.check_name(name)
     refuse_claude(
         "Only the user removes a song, because every project shares the library. "
         f"Fix: {ask_user_to(f'songs remove {name}')}."
     )
-    songs.check_name(name)
     songs.refuse_linked()
     with locked(songs.lock):
         path = songs.path(name)
@@ -564,10 +557,11 @@ def remove_song(name: str) -> Removed:
                 f"{path.name} is not a file. Fix: move it out of "
                 "~/.pocketmagpie/songs yourself"
             )
-        sound_hash = _sound_hash_if_readable(path)
+        rows = songs.entries()
+        sound_hash = next((kept.sound_hash for n, _, kept in rows if n == name), None)
         cut_copies = [
             other
-            for other, _, record in songs.entries()
+            for other, _, record in rows
             if other != name
             and (
                 record.cut_from == name
