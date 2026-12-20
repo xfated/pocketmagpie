@@ -4,6 +4,7 @@ from typing import Annotated
 from pydantic import Field
 
 from pocketmagpie.effects.base import Colour, Fraction
+from pocketmagpie.keys import EASES_LISTED
 from pocketmagpie.layers.radial import smeared
 from pocketmagpie.transitions.base import CutEase, Window, transition, travelled
 from pocketmagpie.transitions.cut import first_then_next
@@ -47,10 +48,9 @@ def push(
         CutEase,
         Field(
             description="How the move runs over the whole length, the shot before "
-            "leaving and the next arriving as one move: linear, cubic-in, cubic-out, "
-            "cubic-in-out or a curve [x1, y1, x2, y2], as on keys. linear keeps one "
-            "speed through the cut. Left out, it speeds up into the cut and slows "
-            "down after it."
+            f"leaving and the next arriving as one move: {EASES_LISTED} linear keeps "
+            "one speed through the cut. Left out, it speeds up into the cut and "
+            "slows down after it."
         ),
     ] = None,
 ) -> str:

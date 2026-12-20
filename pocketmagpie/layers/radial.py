@@ -52,7 +52,7 @@ def _scaled(
     factor = _factor(zoom, number, spread)
     return (
         f"scale=w='iw*{factor}':h='ih*{factor}':eval=frame,"
-        f"crop=w={width}:h={height}:x='{width * x:.6f}*({factor}-1)':y='{height * y:.6f}*({factor}-1)'"
+        f"crop=w={width}:h={height}:x='{width * x:.6f}*({factor}-1)':y='{height * y:.6f}*({factor}-1)',setsar=1"
     )
 
 

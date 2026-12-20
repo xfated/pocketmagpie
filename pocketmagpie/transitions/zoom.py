@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import Colour, Fraction
+from pocketmagpie.keys import EASES_LISTED
 from pocketmagpie.layers.radial import radial_zoom
 from pocketmagpie.transitions.base import CutEase, Window, transition, travelled
 from pocketmagpie.transitions.cut import first_then_next
@@ -41,8 +42,7 @@ def zoom(
         Literal["in", "out"],
         Field(
             description="in zooms into the point and the next shot comes out of it. "
-            "out is the mirror: the shot before pulls back, getting smaller around "
-            "the point, and the next shot starts small there and grows to fill the "
+            "out pulls back from it, and the next shot grows from small to fill the "
             "frame."
         ),
     ] = "in",
@@ -50,9 +50,8 @@ def zoom(
         CutEase,
         Field(
             description="How the zoom runs over the whole length, into the cut and "
-            "out of it as one move: linear, cubic-in, cubic-out, cubic-in-out or a "
-            "curve [x1, y1, x2, y2], as on keys. linear keeps one speed through the "
-            "cut. Left out, it speeds up into the cut and slows down after it."
+            f"out of it as one move: {EASES_LISTED} linear keeps one speed through "
+            "the cut. Left out, it speeds up into the cut and slows down after it."
         ),
     ] = None,
     fill: Annotated[
@@ -62,7 +61,7 @@ def zoom(
         ),
     ] = "black",
 ) -> str:
-    """Zooms into a point with radial blur, and the next shot comes out of the same point, or the mirror with way out. Place it with align."""
+    """Zooms into a point with radial blur, and the next shot comes out of the same point, or out of it with way out. Place it with align."""
     # scale's n does not start at 0 in ffmpeg 8, so the frame is counted from the time.
     frame = f"(t*{on.fps:.6f})"
 

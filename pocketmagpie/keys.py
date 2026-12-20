@@ -33,6 +33,9 @@ Curve = Annotated[
     AfterValidator(_curve_stays_in_time),
 ]
 Ease = Literal["linear", "cubic-in", "cubic-out", "cubic-in-out"] | Curve
+EASES_LISTED = (
+    "linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."
+)
 
 
 class Key(State):

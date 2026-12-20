@@ -9,6 +9,7 @@ from pocketmagpie.state import Seconds, State
 from pocketmagpie.toolkit import Registry
 
 CUT = "cut"
+MOVES_LITTLE = 0.01
 type Align = Literal["centre", "before", "after"]
 
 
@@ -50,11 +51,6 @@ def cut_frame(frames: int) -> int:
     return frames // 2
 
 
-def _share(ease: Ease, progress: str) -> str:
-    shaped = eased(ease, progress)
-    return f"min(1,max(0,{shaped}))" if isinstance(ease, list) else shaped
-
-
 def _middle(ease: Ease) -> float:
     return eased_value(ease, 0.5)
 
@@ -72,19 +68,31 @@ def _part_way_at_the_cut(ease: Ease | None) -> Ease | None:
 CutEase = Annotated[Ease | None, AfterValidator(_part_way_at_the_cut)]
 
 
-def travelled(ease: CutEase, frame: str, on: Window, *, arriving: bool) -> str:
-    here = cut_frame(on.frames)
-    if ease is None:
-        frames = on.frames - here if arriving else here
-        along = f"min({frame}/{max(frames - 1, 1)},1)"
-        return f"pow({'(1-' + along + ')' if arriving else along},2)"
-    first = here if arriving else 0
-    shaped = _share(ease, f"min(({frame}+{first})/{on.frames - 1},1)")
+def _reached(ease: Ease, progress: float) -> float:
+    return min(1, max(0, eased_value(ease, progress)))
+
+
+def _eased_travel(ease: Ease, frame: str, on: Window, *, arriving: bool) -> str | None:
+    here, last = cut_frame(on.frames), on.frames - 1
+    shaped = eased(ease, f"min(({frame}+{here * arriving})/{last},1)")
     if arriving:
-        moved = f"(1-{shaped})*{1 / (1 - _middle(ease)):.6f}"
+        shaped, beside_cut = f"(1-{shaped})", 1 - _reached(ease, here / last)
     else:
-        moved = f"{shaped}*{1 / _middle(ease):.6f}"
-    return f"min(1,{moved})" if isinstance(ease, list) else moved
+        beside_cut = _reached(ease, (here - 1) / last)
+    if beside_cut < MOVES_LITTLE:
+        return None
+    return f"min(1,max(0,{shaped}*{1 / beside_cut:.6f}))"
+
+
+def travelled(ease: CutEase, frame: str, on: Window, *, arriving: bool) -> str:
+    if ease is not None and (
+        moved := _eased_travel(ease, frame, on, arriving=arriving)
+    ):
+        return moved
+    here = cut_frame(on.frames)
+    frames = on.frames - here if arriving else here
+    along = f"min({frame}/{max(frames - 1, 1)},1)"
+    return f"pow({'(1-' + along + ')' if arriving else along},2)"
 
 
 def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:

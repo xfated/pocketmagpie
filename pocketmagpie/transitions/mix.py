@@ -2,7 +2,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from pocketmagpie.keys import UNIT, Ease, Key, expression
+from pocketmagpie.keys import EASES_LISTED, UNIT, Ease, Key, expression
 from pocketmagpie.transitions.base import Window, transition
 
 
@@ -11,10 +11,7 @@ def mix(
     on: Window,
     ease: Annotated[
         Ease,
-        Field(
-            description="How the blend moves over its length: linear, cubic-in, "
-            "cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."
-        ),
+        Field(description=f"How the blend moves over its length: {EASES_LISTED}"),
     ] = "linear",
 ) -> str:
     """Blends one shot into the next, over spare footage of both. Place it with align."""

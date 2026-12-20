@@ -8,7 +8,6 @@ from pocketmagpie import transitions
 from pocketmagpie.transitions.base import cut_frame
 
 PUSHING = 3
-OVERSHOOT = [0.5, 2, 0.5, -2.2]
 
 
 def sharpness(frame):
@@ -72,18 +71,28 @@ def filled_columns(frame):
     return int((frame[:, :, 0] > 250).all(axis=0).sum())
 
 
-def test_a_linear_push_moves_at_one_speed_through_the_cut(library):
-    frames = transitioned("push", library, blur=0, fill="white", ease="linear")
+@pytest.mark.parametrize("ease", ["linear", "cubic-in-out", [0.5, 0, 0.5, 1]])
+@pytest.mark.parametrize("frames", [4, 5, 8])
+def test_an_eased_push_has_moved_fully_on_both_sides_of_the_cut(library, ease, frames):
+    shown = transitioned(
+        "push", library, frames=frames, blur=0, fill="white", ease=ease
+    )
+    here = cut_frame(frames)
+    assert filled_columns(shown[here - 1]) == EDGE
+    assert filled_columns(shown[here]) == EDGE
+
+
+def test_a_linear_push_moves_at_one_speed_and_a_slow_start_lags_behind(library):
+    even = transitioned("push", library, blur=0, fill="white", ease="linear")
+    slow_start = transitioned("push", library, blur=0, fill="white", ease="cubic-in")
     here = cut_frame(WINDOW_FRAMES)
-    away = [filled_columns(frame) for frame in frames[:here]]
-    back = [2 * EDGE - filled_columns(frame) for frame in frames[here:]]
-    steps = np.diff(away + back)
+    away = [filled_columns(frame) for frame in even[:here]]
+    back = [2 * EDGE - filled_columns(frame) for frame in even[here:]]
     assert away[0] == 0 and back[-1] == 2 * EDGE
-    assert steps.max() - steps.min() <= 2
-    leaving = frames[here - 2][:, :, 0] > 250
-    arriving = frames[here + 1][:, :, 0] > 250
-    assert leaving[:, :4].all() and not leaving[:, -4:].all()
-    assert arriving[:, -4:].all() and not arriving[:, :4].all()
+    for side in (away, back):
+        assert np.diff(side).max() - np.diff(side).min() <= 2
+    assert filled_columns(slow_start[here // 2]) < filled_columns(even[here // 2]) - 5
+    assert filled_columns(slow_start[-3]) > filled_columns(even[-3]) + 5
 
 
 def test_a_push_left_out_speeds_up_into_the_cut_and_slows_after_it(library):
@@ -99,14 +108,6 @@ def test_a_push_left_out_speeds_up_into_the_cut_and_slows_after_it(library):
     )
 
 
-def test_an_ease_shapes_the_move_over_the_whole_window(library):
-    here = cut_frame(WINDOW_FRAMES)
-    slow_start = transitioned("push", library, blur=0, fill="white", ease="cubic-in")
-    even = transitioned("push", library, blur=0, fill="white", ease="linear")
-    assert filled_columns(slow_start[here // 2]) < filled_columns(even[here // 2]) - 5
-    assert filled_columns(slow_start[-3]) > filled_columns(even[-3]) + 5
-
-
 @pytest.mark.parametrize("name", ["push", "zoom"])
 @pytest.mark.parametrize("curve", [[0.5, -1, 0.5, -1], [0.5, 2, 0.5, 2]])
 def test_a_curve_that_is_not_part_way_at_the_cut_is_refused(name, curve):
@@ -116,7 +117,13 @@ def test_a_curve_that_is_not_part_way_at_the_cut_is_refused(name, curve):
 
 def test_a_curve_that_overshoots_never_goes_past_the_depth(library):
     frames = transitioned(
-        "zoom", library, way="out", depth=2, blur=0, fill="white", ease=OVERSHOOT
+        "zoom",
+        library,
+        way="out",
+        depth=2,
+        blur=0,
+        fill="white",
+        ease=[0.5, 2, 0.5, -2.2],
     )
     shown = [EDGE - filled_columns(frame) for frame in frames]
     assert min(shown) >= EDGE / 2 - 2

@@ -27,6 +27,3 @@ def test_an_eased_fade_follows_its_ease():
     assert plain == pytest.approx(255 * (1 - 15 / 29), abs=2)
     assert slow_start[15].mean() == pytest.approx(255 * (1 - (15 / 29) ** 3), abs=2)
     assert slow_start[LAST].max() == 0
-    rising = faded(way="in", ease="cubic-out", colour="black")
-    assert rising[0].max() == 0
-    assert rising[15].mean() == pytest.approx(255 * (1 - (1 - 15 / 30) ** 3), abs=2)

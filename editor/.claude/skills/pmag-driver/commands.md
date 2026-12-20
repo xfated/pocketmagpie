@@ -1128,7 +1128,7 @@ Examples:
 The shot before fades out to a colour and the next fades in from it, with no overlap, so it has no align.
 
 - `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `hold`: {"default": 0, "description": "Seconds the picture stays all colour between the fade out and the fade in, as part of the length. A hold too long for the length is cut short to leave a frame of fade on each side. At the end of the reel the colour holds to the last frame.", "maximum": 10, "minimum": 0, "title": "Hold", "type": "number"}
+- `hold`: {"default": 0, "description": "Seconds the picture stays all colour between the fade out and the fade in, as part of the length; one too long is cut short.", "maximum": 10, "minimum": 0, "title": "Hold", "type": "number"}
 
 Examples:
 
@@ -1191,13 +1191,13 @@ Examples:
 
 ### zoom
 
-Zooms into a point with radial blur, and the next shot comes out of the same point, or the mirror with way out. Place it with align.
+Zooms into a point with radial blur, and the next shot comes out of the same point, or out of it with way out. Place it with align.
 
 - `x`: {"default": 0.5, "description": "The point zoomed into or away from, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "The point zoomed into or away from, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
 - `depth`: {"default": 3, "description": "How many times larger the shots get at the cut, or smaller with way out.", "maximum": 8, "minimum": 1.1, "title": "Depth", "type": "number"}
 - `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
-- `way`: {"default": "in", "description": "in zooms into the point and the next shot comes out of it. out is the mirror: the shot before pulls back, getting smaller around the point, and the next shot starts small there and grows to fill the frame.", "enum": ["in", "out"], "title": "Way", "type": "string"}
+- `way`: {"default": "in", "description": "in zooms into the point and the next shot comes out of it. out pulls back from it, and the next shot grows from small to fill the frame.", "enum": ["in", "out"], "title": "Way", "type": "string"}
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"type": "null"}], "default": null, "description": "How the zoom runs over the whole length, into the cut and out of it as one move: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. linear keeps one speed through the cut. Left out, it speeds up into the cut and slows down after it.", "title": "Ease"}
 - `fill`: {"default": "black", "description": "What shows around a shot smaller than the frame, with way out.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Fill", "type": "string"}
 

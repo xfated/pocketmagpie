@@ -11,7 +11,7 @@ from pocketmagpie.effects.base import (
     enabled_on,
     find,
 )
-from pocketmagpie.keys import Ease, Key
+from pocketmagpie.keys import EASES_LISTED, Ease, Key
 
 
 @effect(
@@ -27,10 +27,7 @@ def fade(
     colour: Annotated[Colour, Field(description="black, white or #rrggbb.")] = "black",
     ease: Annotated[
         Ease,
-        Field(
-            description="How the fade moves over its time: linear, cubic-in, "
-            "cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."
-        ),
+        Field(description=f"How the fade moves over its time: {EASES_LISTED}"),
     ] = "linear",
     amount: Annotated[
         Fraction,
@@ -41,15 +38,16 @@ def fade(
     frame = 1 / on.fps
     colour_only_on_last_frame = frame if way == "out" else 0
     length = max(on.end - on.start - colour_only_on_last_frame, frame)
-    if ease == "linear" and amount == 1:
+    left_as_it_was = ease == "linear" and amount == 1
+    if left_as_it_was:
         return (
             f"fade=t={way}:st={on.start:.6f}:d={length:.6f}"
             f":color={colour.replace('#', '0x')}"
             f":{enabled_on(covered_frames(on), on.fps)}"
         )
-    covering = (0, amount) if way == "out" else (amount, 0)
+    start, end = (0, amount) if way == "out" else (amount, 0)
     keys = [
-        Key(at=on.start, value=covering[0]),
-        Key(at=on.start + length, value=covering[1], ease=ease),
+        Key(at=on.start, value=start),
+        Key(at=on.start + length, value=end, ease=ease),
     ]
     return str(find("flat").make(on, colour=colour, opacity=keys))
