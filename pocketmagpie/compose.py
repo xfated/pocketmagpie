@@ -1,14 +1,15 @@
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
 from pocketmagpie import colour, moves, steady, timing
 from pocketmagpie.effects.base import FINE_TIME_BASE, enabled_on, matte_frames
-from pocketmagpie.framing import Box, Crop, Mode, view
+from pocketmagpie.framing import Behind, Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
 from pocketmagpie.keys import UNIT, Key, expression, frame_at
-from pocketmagpie.project import Look
+from pocketmagpie.project import Framing, Look
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds
 from pocketmagpie.steady import Stabilising
@@ -25,6 +26,16 @@ HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
 # `reverse` holds every frame it is given in memory, so a reversed shot is given in
 # pieces of a few frames.
 BACKWARDS = "reverse,setpts=PTS-STARTPTS"
+
+
+class Backdrop(NamedTuple):
+    behind: Behind
+    blur: float
+
+
+BLACK = Backdrop("black", 0)
+CENTRED = "-1:-1"
+BLUR_REDUCTION = 4
 
 
 class Layer(NamedTuple):
@@ -53,6 +64,7 @@ class Scene:
     grading: str
     mode: Mode
     over: Sequence[Placed] = ()
+    backdrop: Backdrop = BLACK
 
 
 def placed(layers: Sequence[Layer], first: int, frames: int) -> list[Placed]:
@@ -120,8 +132,49 @@ def stabilised(stabilising: Stabilising, offset: int, before: str) -> str:
     )
 
 
-def fitted(size: tuple[int, int], at: str = EVEN_MIDDLE) -> str:
-    return f"pad={size[0]}:{size[1]}:{at},{HOLD_LAST}"
+def backdrop_of(framing: Framing) -> Backdrop:
+    return Backdrop(framing.behind, framing.behind_blur)
+
+
+def backdrop_for(crop: Crop | None, mode: Mode, project: Backdrop) -> Backdrop:
+    if not fits_whole(crop, mode):
+        return BLACK
+    return project._replace(behind=crop.behind) if crop and crop.behind else project
+
+
+def _overlay_at(at: str) -> str:
+    if at == CENTRED:
+        return "(W-w)/2:(H-h)/2"
+    names = {"ow": "W", "oh": "H", "iw": "w", "ih": "h"}
+    return re.sub(r"\b(ow|oh|iw|ih)\b", lambda found: names[found[1]], at)
+
+
+def _blurred(size: tuple[int, int], blur: float, at: str, label: str) -> str:
+    width, height = size
+    small = [max(2, edge // (BLUR_REDUCTION * 2) * 2) for edge in size]
+    sigma = max(0.1, blur * min(size) * small[0] / width)
+    return (
+        f"split[{label}fg][{label}bg];[{label}bg]"
+        f"scale={small[0]}:{small[1]}:force_original_aspect_ratio=increase,"
+        f"crop={small[0]}:{small[1]},gblur=sigma={sigma:.3f},"
+        f"scale={width}:{height}[{label}bb];"
+        f"[{label}bb][{label}fg]overlay={_overlay_at(at)}:format=auto"
+    )
+
+
+def fitted(
+    size: tuple[int, int],
+    at: str = EVEN_MIDDLE,
+    backdrop: Backdrop = BLACK,
+    label: str = "",
+) -> str:
+    width, height = size
+    if backdrop.behind == "blur":
+        return f"{_blurred(size, backdrop.blur, at, label)},{HOLD_LAST}"
+    padding = f"pad={width}:{height}:{at}"
+    if backdrop.behind != "black":
+        padding += f":color=0x{backdrop.behind[1:]}"
+    return f"{padding},{HOLD_LAST}"
 
 
 def pixels(file: File, part: Box) -> tuple[float, float]:
@@ -367,7 +420,8 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
         stabilising=layer.stabilising,
     )
     offset = on.first / scene.fps
-    placing = fitted(size, framing.at)
+    behind = backdrop_for(crop, scene.mode, scene.backdrop) if inset.window else BLACK
+    placing = fitted(size, framing.at, behind, f"inset{number}_")
     blanked = "colorchannelmixer=rr=0:gg=0:bb=0," if framing.blank else ""
     picture = f"[{number}:V:0]{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
     if inset.matte:

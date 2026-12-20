@@ -11,9 +11,7 @@ from pocketmagpie.state import Seconds, State
 
 type Box = tuple[float, float, float, float]
 Mode = Literal["fill", "fit"]
-Behind = (
-    Literal["black", "blur"] | Annotated[str, Field(pattern="^#[0-9a-fA-F]{6}$")]
-)
+Behind = Literal["black", "blur"] | Annotated[str, Field(pattern="^#[0-9a-fA-F]{6}$")]
 
 # On nine real clips, people who were smaller than this were passers-by, and objects
 # that were less sure were patches of sky or water.

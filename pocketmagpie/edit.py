@@ -1303,6 +1303,31 @@ def speed(folder: Folder, number: int, value: float) -> Revision:
     return _edit(folder, f"edit speed {number} {value:g}", change)
 
 
+NO_CHOICE = "null"
+AXES = ("x", "y", "zoom")
+CHOICES = ("mode", "behind")
+
+
+CROP_FIXES = {
+    "mode": "choose fit or fill",
+    "behind": "choose black, blur or a colour such as #1a1a1a",
+}
+
+
+def _cropped(old: Crop, new: dict[str, Any]) -> Crop:
+    try:
+        return Crop.model_validate({**old.model_dump(), **new})
+    except ValidationError as error:
+        problems = []
+        for each in error.errors():
+            said = each["msg"].removeprefix("Value error, ")
+            fix = CROP_FIXES.get(str(each["loc"][-1])) if each["loc"] else None
+            problems.append(
+                said if "Fix:" in said or not fix else f"{said}. Fix: {fix}"
+            )
+        raise UserError(f"This crop is not possible: {'; '.join(problems)}") from error
+
+
 def crop(
     folder: Folder,
     number: int,
@@ -1310,21 +1335,30 @@ def crop(
     x: float | None,
     y: float | None,
     zoom: float | None,
+    mode: str | None = None,
+    behind: str | None = None,
 ) -> Revision:
     check_formats(presets(folder), [format])
-    given = {"x": x, "y": y, "zoom": zoom}
-    new = {name: value for name, value in given.items() if value is not None}
+    given = {"x": x, "y": y, "zoom": zoom, "mode": mode, "behind": behind}
+    new = {
+        name: None if value == NO_CHOICE else value
+        for name, value in given.items()
+        if value is not None
+    }
 
     def change(clips: list[Clip]) -> list[Clip]:
         old = _clip(clips, number)
         crops = {**old.crops}
         crop = crops.pop(format, Crop())
-        if new:
-            crops[format] = crop.model_copy(update=new)
+        if new and (made := _cropped(crop, new)) != Crop():
+            crops[format] = made
         clips[number - 1] = old.model_copy(update={"crops": crops, "pinned": True})
         return clips
 
-    options = "".join(f" --{name} {value:g}" for name, value in new.items())
+    options = "".join(
+        f" --{name} {value:g}" for name, value in new.items() if name in AXES
+    )
+    options += "".join(f" --{name} {given[name]}" for name in CHOICES if name in new)
     command = f"edit crop {number} --format {format}{options}"
     return _edit(folder, command, change)
 

@@ -1501,10 +1501,26 @@ def edit_crop(
         float | None, typer.Option(min=0, max=1, help="The middle, from the top.")
     ] = None,
     zoom: Annotated[float | None, typer.Option(min=1, max=10)] = None,
+    mode: Annotated[
+        str | None,
+        typer.Option(
+            help="fit shows the whole picture, fill the format. null: the format's."
+        ),
+    ] = None,
+    behind: Annotated[
+        str | None,
+        typer.Option(
+            help=(
+                "What shows around a fitted clip: black, blur or a colour such as "
+                "#1a1a1a. null: the project's framing.behind."
+            )
+        ),
+    ] = None,
     as_json: Json = False,
 ) -> None:
-    """Choose which part of a clip one format shows, and pin the clip. Without --x,
-    --y and --zoom, the app chooses again."""
+    """Choose which part of a clip one format shows, whether it fits or fills there
+    and what shows behind it when it fits, and pin the clip. What you leave out stays.
+    Without any option, the app chooses again."""
     _edited(
         as_json,
         edit.crop,
@@ -1513,6 +1529,8 @@ def edit_crop(
         x,
         y,
         zoom,
+        mode,
+        behind,
         did=f"Changed the {format} crop of clip {clip}.",
     )
 

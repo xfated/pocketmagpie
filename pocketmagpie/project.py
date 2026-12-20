@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BeforeValidator, Field, ValidationError
 
 from pocketmagpie.colour import Grade
-from pocketmagpie.framing import Mode
+from pocketmagpie.framing import Behind, Mode
 from pocketmagpie.state import (
     CLEANABLE,
     NAME_PATTERN,
@@ -47,6 +47,22 @@ class Look(State):
 
 class Framing(State):
     default_mode: Mode = "fill"
+    behind: Behind = Field(
+        default="black",
+        description=(
+            "What shows around a fitted shot unless its crop says otherwise: black, "
+            "blur (a blurred, filled copy of the shot) or a colour such as #1a1a1a."
+        ),
+    )
+    behind_blur: float = Field(
+        default=0.05,
+        gt=0,
+        le=0.5,
+        description=(
+            "How strongly the blur behind a fitted shot is blurred, as a share of the "
+            "short edge of the frame. Judge it on the draft."
+        ),
+    )
     follow: bool = Field(
         default=False,
         description=(

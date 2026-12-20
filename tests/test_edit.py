@@ -284,6 +284,28 @@ def test_a_crop_is_yours_or_around_the_subject(folder):
     assert edit(folder, "swap", 1, "d1").clips[0].crops == {}
 
 
+def test_a_crop_can_fit_a_clip_and_say_what_shows_behind_it(folder):
+    cut = edit(
+        folder, "crop", 1, "--format", "square", "--mode", "fit", "--behind", "blur"
+    )
+    assert cut.clips[0].crops == {"square": Crop(mode="fit", behind="blur")}
+    assert cut.command == "edit crop 1 --format square --mode fit --behind blur"
+    cut = edit(folder, "crop", 1, "--format", "square", "--behind", "#112233")
+    assert cut.clips[0].crops == {"square": Crop(mode="fit", behind="#112233")}
+    cut = edit(
+        folder, "crop", 1, "--format", "square", "--mode", "null", "--behind", "null"
+    )
+    assert cut.clips[0].crops == {}
+
+
+def test_a_fitted_clip_or_a_wrong_colour_is_refused_with_a_fix(folder):
+    edit(folder, "crop", 1, "--format", "square", "--zoom", "2")
+    placed = pmag("edit crop", 1, "--format", "square", "--mode", "fit")
+    assert "Fix: leave out x, y and zoom" in placed.stderr
+    colour = pmag("edit crop", 1, "--format", "square", "--behind", "red")
+    assert "Fix: choose black, blur or a colour" in colour.stderr
+
+
 def test_a_grade_is_for_one_clip_or_the_whole_reel(folder):
     cut = edit(folder, "grade", "--clip", 2, "--exposure", 0.3)
     assert cut.command == "edit grade --clip 2 --exposure 0.3"

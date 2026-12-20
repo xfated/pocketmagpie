@@ -562,6 +562,9 @@ def frame_options(
         (0, 0),
         clip.gamma,
         grading=_clip_grading(folder, clip, cut),
+        backdrop=compose.backdrop_for(
+            crop, planned.mode, compose.backdrop_of(cut.settings.framing)
+        ),
     )
 
 
@@ -650,8 +653,8 @@ def _filters(
     grading: str = "",
     scene: compose.Scene | None = None,
     stabilising: Stabilising | None = None,
+    backdrop: compose.Backdrop = compose.BLACK,
 ) -> list[str]:
-    width, height = size
     filters, _ = compose.prepare(
         folder,
         file,
@@ -670,13 +673,14 @@ def _filters(
     if scene and scene.over:
         stages, label = compose.stack("base", scene, 1, before)
         tail = _timed(before, under) if under else "null"
-        base = f"[0:V:0]{filters}{compose.fitted(size)},{RGB}[base]"
+        base = f"[0:V:0]{filters}{compose.fitted(size, backdrop=backdrop, label='base_')},{RGB}[base]"
         graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
         return ["-map", "[v]", "-an", *_filter_option(folder, graph, whole=True)]
     if under:
-        filters += f"{compose.fitted(size)},{RGB},{_timed(before, under)},{OUT}"
+        filters += f"{compose.fitted(size, backdrop=backdrop)},{RGB},{_timed(before, under)},{OUT}"
     else:
-        filters += f"{OUT},pad={width}:{height}:-1:-1,{HOLD_LAST}"
+        fill = compose.fitted(size, compose.CENTRED, backdrop)
+        filters += f"{OUT},{fill}"
     return ["-map", "0:V:0", "-an", *_filter_option(folder, filters)]
 
 
@@ -750,6 +754,7 @@ class Shoot:
             grading,
             self.mode,
             over,
+            compose.backdrop_of(self.cut.settings.framing),
         )
 
     def _under(self, first: int, frames: int) -> tuple[list[str], dict[str, int | str]]:
@@ -869,6 +874,13 @@ class Shoot:
         crop = clip.crops.get(self.name)
         return view(file.video, width / height, clip.subject, crop, self.mode)
 
+    def _backdrop(self, clip: Clip) -> compose.Backdrop:
+        return compose.backdrop_for(
+            clip.crops.get(self.name),
+            self.mode,
+            compose.backdrop_of(self.cut.settings.framing),
+        )
+
     def _playback(self, clip: Clip, file: File) -> Playback:
         width, height = self.size
         path = _followed(
@@ -901,6 +913,7 @@ class Shoot:
                 grading=_clip_grading(self.folder, clip, self.cut),
                 scene=self._scene(over),
                 stabilising=stabilising,
+                backdrop=self._backdrop(clip),
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
@@ -983,7 +996,9 @@ class Shoot:
                 grading=_clip_grading(self.folder, each, self.cut),
                 stabilising=stabilising,
             )
-            fill = compose.fitted(self.size)
+            fill = compose.fitted(
+                self.size, backdrop=self._backdrop(each), label=f"shot{input_number}_"
+            )
             chains.append(
                 f"[{input_number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]"
             )

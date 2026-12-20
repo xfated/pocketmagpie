@@ -1188,3 +1188,53 @@ def test_a_window_follows_its_subject_as_the_shot_does(moving_square):
             )
             < wide * 0.02
         )
+
+
+FRAME, PICTURE = (200, 120), (60, 100)
+BEHIND = compose.Backdrop("blur", 0.05)
+SOURCE = (
+    f"color=c=0x6090c0:s={PICTURE[0]}x{PICTURE[1]}:r=30:d=1,"
+    "drawbox=x=20:y=30:w=20:h=40:color=red:t=fill,format=yuv420p"
+)
+
+
+def raw_frame(graph, *, inputs=1):
+    sources = [part for _ in range(inputs) for part in ("-f", "lavfi", "-i", SOURCE)]
+    options = ["-filter_complex" if inputs > 1 else "-vf", graph]
+    command = [find_tool("ffmpeg"), "-v", "error", *sources, *options]
+    command += ["-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-"]
+    return subprocess.run(command, capture_output=True, check=True).stdout
+
+
+def padded_frame(graph):
+    return np.frombuffer(raw_frame(graph), np.uint8).reshape(FRAME[::-1])
+
+
+def fitted_middle(frame):
+    left, top = (FRAME[0] - PICTURE[0]) // 2, (FRAME[1] - PICTURE[1]) // 2
+    return frame[top : top + PICTURE[1], left : left + PICTURE[0]]
+
+
+def test_black_is_padded_as_before_and_a_colour_is_named():
+    black = f"pad=200:120:{compose.EVEN_MIDDLE},{compose.HOLD_LAST}"
+    assert compose.fitted(FRAME) == black
+    coloured = compose.fitted(FRAME, backdrop=compose.Backdrop("#1a2B3c", 0))
+    assert ":color=0x1a2B3c," in coloured
+
+
+def test_a_blurred_copy_fills_the_sides_in_a_simple_chain():
+    black = padded_frame(compose.fitted(FRAME))
+    blurred = padded_frame(compose.fitted(FRAME, backdrop=BEHIND))
+    assert (fitted_middle(blurred) == fitted_middle(black)).all()
+    assert blurred[:, :20].min() > 16 and blurred[:, -20:].min() > 16
+    assert black[:, :20].max() == 0
+
+
+def test_blurred_copies_in_one_graph_need_labels_of_their_own():
+    each = [compose.fitted(FRAME, backdrop=BEHIND, label=f"{name}_") for name in "ab"]
+    graph = f"[0:v]{each[0]}[x];[1:v]{each[1]}[y];[x][y]hstack"
+    both = np.frombuffer(raw_frame(graph, inputs=2), np.uint8)
+    both = both.reshape(FRAME[1], 2 * FRAME[0])
+    first, second = both[:, : FRAME[0]], both[:, FRAME[0] :]
+    assert first[:, :20].min() > 16 and second[:, :20].min() > 16
+    assert (fitted_middle(first) == fitted_middle(second)).all()
