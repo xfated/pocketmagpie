@@ -99,17 +99,20 @@ def test_a_cell_can_name_its_place_and_span_columns(folder):
 
 
 @pytest.mark.parametrize(
-    ("cells", "says"),
+    ("collage", "says"),
     [
-        ([cell(RED, column=1, row=1), cell(BLUE, column=1, row=1)], "both cover"),
-        ([cell(RED, column=2, row=1, across=2)], "outside"),
-        ([cell(RED)] * 5, "no free place"),
-        ([cell(RED, lands=1.5)], "outside the collage"),
-        ([cell("c009")], "isn't one of"),
+        (grid([cell(RED, column=1, row=1), cell(BLUE, column=1, row=1)]), "both cover"),
+        (grid([cell(RED, column=2, row=1, across=2)]), "outside"),
+        (grid([cell(RED)] * 5), "no free place"),
+        (grid([cell(RED, lands=1.5)]), "outside the collage"),
+        (grid([cell("c009")]), "isn't one of"),
+        (grid([cell(RED, column=2)]), "both column and row"),
+        (grid([cell(RED)], area={"x": 0.1, "width": 1}), "outside the frame"),
+        (grid([cell(RED)], columns=24, rows=1, gap=0.2), "no room for the cells"),
     ],
 )
-def test_a_collage_that_cant_be_made_is_refused_with_why(folder, cells, says):
-    assert says in refused(edit(grid(cells)))
+def test_a_collage_that_cant_be_made_is_refused_with_why(folder, collage, says):
+    assert says in refused(edit(collage))
 
 
 def test_the_printed_edit_builds_the_same_revision(folder):

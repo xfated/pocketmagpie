@@ -3,7 +3,7 @@ from itertools import product
 from pathlib import Path
 from typing import NamedTuple
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from pocketmagpie import colour
 from pocketmagpie.colour import Gamma
@@ -38,6 +38,7 @@ from pocketmagpie.song import Time
 from pocketmagpie.state import Seconds, State
 
 MOST_CELLS = 48
+EDGE_SLACK = 1e-6
 VERSION = 1
 
 
@@ -46,6 +47,19 @@ class Area(State):
     y: Fraction = Field(default=0.5, description="Centre, from the top edge.")
     width: float = Field(default=1, gt=0, le=1, description="Of the frame's width.")
     height: float = Field(default=1, gt=0, le=1, description="Of the frame's height.")
+
+    @model_validator(mode="after")
+    def _inside_the_frame(self) -> "Area":
+        if not _within(self.x, self.width) or not _within(self.y, self.height):
+            raise ValueError(
+                "the area reaches outside the frame. Fix: move x or y towards the "
+                "centre, or make width or height smaller"
+            )
+        return self
+
+
+def _within(centre: float, length: float) -> bool:
+    return centre - length / 2 >= -EDGE_SLACK and centre + length / 2 <= 1 + EDGE_SLACK
 
 
 class Cell(State):
@@ -126,12 +140,26 @@ def cell_pixels(collage: Collage, cell: Cell, frame: tuple[int, int]) -> Pixels:
 SHARE_EDGE = 100_000
 
 
+def gaps_leave_room(collage: Collage, shape: tuple[float, float]) -> bool:
+    frame = _share_frame(shape)
+    area = area_pixels(collage, frame)
+    gap = round(collage.gap * frame[0])
+    return (
+        area.width - gap * (collage.columns - 1) >= collage.columns
+        and area.height - gap * (collage.rows - 1) >= collage.rows
+    )
+
+
+def _share_frame(shape: tuple[float, float]) -> tuple[int, int]:
+    across, down = shape
+    scale = SHARE_EDGE / max(across, down)
+    return round(across * scale), round(down * scale)
+
+
 def cell_share(
     collage: Collage, cell: Cell, shape: tuple[float, float]
 ) -> dict[str, float]:
-    across, down = shape
-    scale = SHARE_EDGE / max(across, down)
-    frame = (round(across * scale), round(down * scale))
+    frame = _share_frame(shape)
     return cell_pixels(collage, cell, frame).share_of(frame)
 
 
@@ -144,19 +172,6 @@ def from_proxy(
 ) -> bool:
     wide, high = part_pixels
     return wide * proxy_share >= cell.width and high * proxy_share >= cell.height
-
-
-def canvas_of(
-    collage: Collage,
-    lands: Seconds,
-    frame: tuple[int, int],
-    fps: float,
-    cache: Path,
-    first: int,
-    frames: int,
-    instance: str,
-) -> Canvas:
-    return Canvas(*frame, fps, lands, collage.to, cache, first, frames, instance)
 
 
 def background_chain(on: Canvas, background: str) -> str:
@@ -198,6 +213,14 @@ class Celled(State):
     speed: float = Field(default=1, gt=0, le=4)
     freeze: bool = Field(default=False, strict=True)
     crops: dict[str, Crop] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _both_or_neither_place(self) -> "Celled":
+        if (self.column is None) != (self.row is None):
+            raise ValueError(
+                "give both column and row, or neither for the next free place"
+            )
+        return self
 
 
 class Gathered(State):
@@ -315,7 +338,7 @@ def _placed(given: Gathered, problems: list[str]) -> list[Position]:
             continue
         _claim(given, each, free, number, taken)
         places[number - 1] = free
-    return [place or Position(0, 0) for place in places]
+    return [place for place in places if place is not None]
 
 
 def _covered(each: Celled, place: Position) -> list[Position]:

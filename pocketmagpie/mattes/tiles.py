@@ -21,7 +21,7 @@ from pocketmagpie.order import (
 )
 from pocketmagpie.transitions.base import Window
 
-DEEPEST = 65535
+PGM_DEEPEST = 65535
 
 
 def _settled(settings: dict[str, Any]) -> None:
@@ -67,12 +67,16 @@ def tiles(
     """A grid of tiles that each turn from black to white at their own time."""
     turns = Turns(order, seed, x, y, reverse, sequence, together)
     spread = min(stagger, 0.999)
-    if reverse or order == "list" or together > 1:
+    if _beyond_expression(turns):
         return _from_table(on, turns, columns, rows, spread)
     column = f"floor(X/{on.width / columns:.9f})"
     row = f"floor(Y/{on.height / rows:.9f})"
     start = start_expression(turns, column, row, columns, rows)
     return grey_frames(on, f"255*{_opened(on, start, spread)}")
+
+
+def _beyond_expression(turns: Turns) -> bool:
+    return turns.reverse or turns.order == "list" or turns.together > 1
 
 
 def _opened(on: Window, start: str, spread: float) -> str:
@@ -88,22 +92,22 @@ def _from_table(
         spot: number / last for number, group in enumerate(groups) for spot in group
     }
     levels = [
-        round(starts[Position(column, row)] * DEEPEST)
+        round(starts[Position(column, row)] * PGM_DEEPEST)
         for row in range(rows)
         for column in range(columns)
     ]
     table = _table_file(on.cache, columns, rows, levels)
-    start = f"lum(X,Y)/{DEEPEST}"
+    start = f"lum(X,Y)/{PGM_DEEPEST}"
     return (
         f"{colour.movie_filter(table)}:loop=0,setpts=N/({on.fps:.6f}*TB),"
         f"scale={on.width}:{on.height}:flags=neighbor,format=gray16le,"
-        f"trim=end_frame={on.frames},geq=lum='{DEEPEST}*{_opened(on, start, spread)}',"
+        f"trim=end_frame={on.frames},geq=lum='{PGM_DEEPEST}*{_opened(on, start, spread)}',"
         "format=gray"
     )
 
 
 def _table_file(cache: Path, columns: int, rows: int, levels: list[int]) -> Path:
-    header = f"P5\n{columns} {rows}\n{DEEPEST}\n".encode()
+    header = f"P5\n{columns} {rows}\n{PGM_DEEPEST}\n".encode()
     body = b"".join(level.to_bytes(2, "big") for level in levels)
     made = header + body
     path = cache / "mattes" / f"tiles-{hashlib.sha256(made).hexdigest()[:16]}.pgm"

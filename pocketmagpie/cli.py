@@ -1008,7 +1008,8 @@ def build(
 ) -> None:
     """Make exactly the edit that is given. Without one, print the current edit.
 
-    Its keys are song_start, clips, effects, insets, sounds and mix. A clip's `sound` is the
+    Its keys are song_start, clips, effects, insets, collages, sounds and mix. A clip's
+    `sound` is the
     level in dB of its own sound, which drafts read from the original file. `low_cut`
     (40 to 300) cuts that sound below that many Hz, for wind, and `clean` (1 to 40) is
     the dB of noise taken out of it. `mix` is
@@ -1059,11 +1060,11 @@ def build(
     A collage is many clips at once in a grid, over the shots and insets and under the
     effects, silent: {from, to, columns, rows, area, gap, background, order, reverse, seed,
     x, y, sequence, together, spacing, cells}. Each cell is {clip, in, column, row, across,
-    down, lands, speed, freeze, crops}, filled around its clip's subject. A cell left
-    without column and row takes the next free place; one without `lands` lands by the
+    down, lands, speed, freeze, crops}, filled around its clip's subject, at most 48 cells.
+    A cell gives both column and row, or neither to take the next free place; one without `lands` lands by the
     order (as the `tiles` matte's), `together` at a time, `spacing` seconds apart from
     `from`. Without `collages` the ones there are stay, and `[]` removes them. The answer
-    gives `cells`: each cell's column, row, `lands`, and its box in each format, which a
+    gives `cells`: each cell's column, row, `lands`, and `boxes`, its box in each format, which a
     `flat` or `tone` with the same x, y, width and height covers.
     """
     folder = announced_folder(announce=edit_ is not None)

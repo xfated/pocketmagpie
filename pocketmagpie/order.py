@@ -5,6 +5,8 @@ from typing import Annotated, Literal, NamedTuple
 
 from pydantic import Field
 
+from pocketmagpie.effects.base import MOST_CELLS_ON_A_SIDE
+
 RANDOM_SALT = 12.9898
 RANDOM_SCALE = 43758.5453
 SEED_STEP = 7.31
@@ -18,7 +20,12 @@ Seed = Annotated[
     int, Field(ge=0, le=MOST_SEED, description="Another seed, another random order.")
 ]
 Together = Annotated[
-    int, Field(ge=1, le=576, description="How many land at the same time, in order.")
+    int,
+    Field(
+        ge=1,
+        le=MOST_CELLS_ON_A_SIDE**2,
+        description="How many land at the same time, in order.",
+    ),
 ]
 Spot = Annotated[
     list[int],

@@ -9,6 +9,8 @@ matte = MATTES.register
 find = MATTES.find
 
 
+# Settings added after tiles shipped stay out of saved edits at their defaults, so
+# edits saved before them keep the same stored settings (tests/contracts/test_tiles.py).
 UNSAVED_DEFAULTS: dict[str, Any] = {"reverse": False, "sequence": [], "together": 1}
 
 

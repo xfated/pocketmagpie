@@ -476,6 +476,7 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
             for number, beat in enumerate(counted)
             if beat in song.downbeats and beat - start < length
         ]
+        kept = gathered if gathered is not None else old.collages if old else []
         built = Built(
             alternative=old.alternative if old else "a",
             revision=None,
@@ -487,10 +488,8 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
             cuts=cuts,
             bars=bars,
             warnings=_edges(folder, clips, cuts),
-        )
-        kept = gathered if gathered is not None else old.collages if old else []
-        built = built.model_copy(
-            update={"collages": len(kept), "cells": _cell_facts(folder, kept)}
+            collages=len(kept),
+            cells=_cell_facts(folder, kept),
         )
         if dry_run:
             return built
@@ -634,14 +633,28 @@ def _collages(
         made, wrong = collage.gathered(each, footage)
         problems += [f"{label}: {text}" for text in wrong]
         if made:
+            problems += _crowded_by_gaps(folder, made, label)
             found.append(made)
     return found
 
 
-def _cell_facts(folder: Folder, found: list[collage.Collage]) -> list[CellFacts]:
+def _crowded_by_gaps(folder: Folder, made: collage.Collage, label: str) -> list[str]:
+    return [
+        f"{label}: in {name} the gaps leave no room for the cells. Fix: a smaller "
+        "gap, fewer columns or rows, or a bigger area"
+        for name, shape in _format_shapes(folder).items()
+        if not collage.gaps_leave_room(made, shape)
+    ]
+
+
+def _format_shapes(folder: Folder) -> dict[str, tuple[float, float]]:
     styles = presets(folder).formats
     names = project_settings(folder).formats or presets(folder).defaults.formats
-    shapes = {name: styles[name].shape() for name in names if name in styles}
+    return {name: styles[name].shape() for name in names if name in styles}
+
+
+def _cell_facts(folder: Folder, found: list[collage.Collage]) -> list[CellFacts]:
+    shapes = _format_shapes(folder)
     return [
         CellFacts(
             collage=number,
