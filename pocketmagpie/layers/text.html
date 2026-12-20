@@ -32,12 +32,15 @@ function withAlpha(colour, alpha) {
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
 
-where.style.left = S.x * W + "px";
-where.style.top = S.y * H + "px";
+const perFrame = (value, frame) => Array.isArray(value) ? value[Math.min(Math.max(frame, 0), value.length - 1)] : value;
+function placeAt(frame) {
+  where.style.left = perFrame(S.x, frame) * W + "px";
+  where.style.top = perFrame(S.y, frame) * H + "px";
+  text.style.color = perFrame(S.colour, frame);
+}
 where.style.maxWidth = S.wrap * W + "px";
 where.style.transform = `translate(-50%, -50%) rotate(${S.angle}deg)`;
 text.style.fontSize = fontSize + "px";
-text.style.color = S.colour;
 text.style.textAlign = { left: "left", middle: "center", right: "right" }[S.align];
 text.style.letterSpacing = S.spacing * fontSize + "px";
 if (S.outline > 0) {
@@ -104,9 +107,16 @@ function placeLettersOnTheArc() {
   }
 }
 
-const power = { none: 1, power1: 2, power2: 3, power3: 4, power4: 5 }[S.ease];
-const slow = (p) => 1 - Math.pow(1 - p, power);
-const quick = (p) => Math.pow(p, power);
+const powers = { none: 1, power1: 2, power2: 3, power3: 4, power4: 5, linear: 1, "cubic-out": 3 };
+const curveRise = (progress) => S.ease_rises.reduce(
+  (sum, rise, n) => sum + rise * Math.min(1, Math.max(0, S.ease_rises.length * progress - n)), 0);
+const easings = {
+  "cubic-in": (p) => Math.pow(p, 3),
+  "cubic-in-out": (p) => p < 0.5 ? 4 * Math.pow(p, 3) : 1 - Math.pow(2 - 2 * p, 3) / 2,
+};
+const power = powers[S.ease];
+const slow = power ? (p) => 1 - Math.pow(1 - p, power) : Array.isArray(S.ease) ? curveRise : easings[S.ease];
+const quick = power ? (p) => Math.pow(p, power) : (p) => 1 - slow(1 - p);
 const frameOf = (time) => Math.round(time * FPS);
 const part = (since, length) => length > 0 ? Math.min(Math.max(since / length, 0), 1) : Math.round(since * FPS) >= 0 ? 1 : 0;
 
@@ -140,6 +150,7 @@ const rankOf = Array(pieces.length);
 arrivalOrder(pieces.length, S.order, S.seed).forEach((n, rank) => { rankOf[n] = rank; });
 
 function drawAt(time) {
+  placeAt(frameOf(time));
   const last = pieces.length - 1;
   pieces.forEach((piece, n) => {
     const start = rankOf[n] * S.gap;

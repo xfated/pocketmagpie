@@ -1,4 +1,5 @@
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -6,6 +7,7 @@ from helpers import LAYER_LEVEL_STEP, LAYER_START_LEVEL
 from playwright.sync_api import sync_playwright
 
 from pocketmagpie import effects
+from pocketmagpie.effects import text as text_effect
 from pocketmagpie.layers import text as drawing
 from pocketmagpie.state import UserError
 from pocketmagpie.tools import find_tool
@@ -226,3 +228,73 @@ def test_a_random_order_is_the_same_for_a_seed(chrome, drawn):
         page.close()
     assert orders[0] == orders[1] == [2, 3, 5, 1, 0, 4]
     assert orders[2] != orders[0]
+
+
+def keyed_page(chrome, drawn, frames=60, **settings):
+    checked = dict(
+        effects.EFFECTS["text"].settings.model_validate(
+            {**WORDS, "size": 0.2, **settings}
+        )
+    )
+    on = effects.Canvas(360, 640, 30, 0, frames / 30, Path(), 0, frames, "text")
+    page = chrome.new_page(viewport={"width": 360, "height": 640})
+    page.set_content(
+        drawing.page(text_effect.layer_settings(checked, on), 360, 640, 30, frames)
+    )
+    return page
+
+
+def centre_x(page):
+    return page.eval_on_selector(
+        "#text",
+        "(box) => { const r = box.getBoundingClientRect(); return r.left + r.width / 2; }",
+    )
+
+
+def colour_of_text(page):
+    return page.eval_on_selector("#text", "(box) => getComputedStyle(box).color")
+
+
+def test_a_hold_colour_key_turns_the_letters_red_on_its_frame(chrome, drawn):
+    keys = [
+        {"at": 0, "value": "white"},
+        {"at": 10 / 30, "value": "#ff0000", "ease": "hold"},
+    ]
+    page = keyed_page(chrome, drawn, colour=keys)
+    seek(page, 9 / 30)
+    assert colour_of_text(page) == "rgb(255, 255, 255)"
+    seek(page, 10 / 30)
+    assert colour_of_text(page) == "rgb(255, 0, 0)"
+    page.close()
+
+
+def test_a_keyed_x_moves_the_text_from_the_left_to_the_right(chrome, drawn):
+    keys = [{"at": 0, "value": 0.2}, {"at": 1, "value": 0.8}]
+    page = keyed_page(chrome, drawn, x=keys)
+    seek(page, 0)
+    assert centre_x(page) == pytest.approx(0.2 * 360, abs=1)
+    seek(page, 1)
+    assert centre_x(page) == pytest.approx(0.8 * 360, abs=1)
+    page.close()
+
+
+def arriving(page):
+    found = []
+    for frame in range(12):
+        seek(page, frame / 30)
+        found.append(opacities(page))
+    return found
+
+
+def test_cubic_out_and_power2_arrive_the_same_and_linear_differs(chrome, drawn):
+    arrivals = {}
+    for ease in ("cubic-out", "power2", "linear", "power1"):
+        page = keyed_page(
+            chrome, drawn, piece="word", in_time=0.3, out_time=0.2, ease=ease
+        )
+        arrivals[ease] = arriving(page)
+        page.close()
+    assert arrivals["cubic-out"] == arrivals["power2"]
+    assert arrivals["linear"] != arrivals["power2"]
+    assert arrivals["power1"] != arrivals["power2"]
+    assert effects.check("text", {**WORDS, "ease": "power4"})["ease"] == "power4"

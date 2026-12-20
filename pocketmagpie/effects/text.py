@@ -1,29 +1,35 @@
 import unicodedata
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, Field
 
 from pocketmagpie.effects.base import (
+    KEYED_COLOUR_HELP,
     Canvas,
     Colour,
+    KeyedColour,
+    colour_on_frames,
     covered_frames,
     effect,
     layer_over_shot,
     shown_frames,
 )
+from pocketmagpie.keys import EASES_LISTED, Ease, Key, Keyed, bezier_rises, on_frames
 from pocketmagpie.layers import text as drawing
 from pocketmagpie.order import Seed
 from pocketmagpie.state import Seconds, UserError
 
 Alignment = Literal["left", "middle", "right"]
 Piece = Literal["all", "line", "word", "letter"]
-Ease = Literal["none", "power1", "power2", "power3", "power4"]
+OldEase = Literal["none", "power1", "power2", "power3", "power4"]
 Order = Literal["forward", "backward", "random", "middle", "edges"]
 Part = Annotated[float, Field(ge=-2, le=2)]
 Duration = Annotated[Seconds, Field(ge=0, le=60)]
 Degrees = Annotated[float, Field(ge=-360, le=360)]
 Blur = Annotated[float, Field(ge=0, le=0.1)]
 Scale = Annotated[float, Field(ge=0, le=10)]
+POSITION = Keyed(-2, 2)
+KeyedPart = Annotated[float | list[Key], POSITION]
 SEAMS = {"Mn", "Me", "Cf"}
 
 
@@ -62,6 +68,20 @@ def _refuse_if_too_long(
             f"between {pieces} pieces need {needed:.2f} s, and the effect has "
             f"{available:.2f} s. Fix: make the effect longer, or these times shorter"
         )
+
+
+def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
+    covered = covered_frames(on)
+    made = dict(settings)
+    for name in ("x", "y"):
+        if isinstance(settings[name], list):
+            at = on_frames(settings[name], on.fps, POSITION)
+            made[name] = [at(frame) for frame in covered]
+    if isinstance(settings["colour"], list):
+        made["colour"] = colour_on_frames(settings["colour"], on.fps, covered)
+    if isinstance(settings["ease"], list):
+        made["ease_rises"] = bezier_rises(settings["ease"])
+    return made
 
 
 @effect(
@@ -129,12 +149,12 @@ def text(
     size: Annotated[
         float, Field(gt=0, le=1, description="Part of the video's height.")
     ],
-    colour: Annotated[Colour, Field(description="black, white or #rrggbb.")],
+    colour: Annotated[KeyedColour, Field(description=KEYED_COLOUR_HELP)],
     x: Annotated[
-        Part, Field(description="Middle of the text, part of the width.")
+        KeyedPart, Field(description="Middle of the text, part of the width.")
     ] = 0.5,
     y: Annotated[
-        Part, Field(description="Middle of the text, part of the height.")
+        KeyedPart, Field(description="Middle of the text, part of the height.")
     ] = 0.5,
     wrap: Annotated[
         float, Field(gt=0, le=1, description="Widest line, part of the width.")
@@ -220,8 +240,14 @@ def text(
         Blur, Field(description="Leave to this blur, part of the height.")
     ] = 0,
     ease: Annotated[
-        Ease, Field(description="How the movement slows down, from none to most.")
-    ] = "power2",
+        Ease | OldEase,
+        Field(
+            description="How a piece arrives, as the ease of a key: "
+            f"{EASES_LISTED} It leaves with the mirror of it, so cubic-out arrives "
+            "fast then slow and leaves slow then fast. The old none, power1 to "
+            "power4 still work."
+        ),
+    ] = "cubic-out",
 ) -> str:
     """Words over the video, whole or as lines, words or letters that arrive and leave one by one."""
     settings = {**locals()}
@@ -232,6 +258,10 @@ def text(
         return "null"
     covered = covered_frames(on)
     made = drawing.layer(
-        settings, (on.width, on.height), on.fps, len(covered), on.cache
+        layer_settings(settings, on),
+        (on.width, on.height),
+        on.fps,
+        len(covered),
+        on.cache,
     )
     return layer_over_shot(on, made, "text")

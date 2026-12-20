@@ -26,6 +26,7 @@ from pocketmagpie.keys import (
     check_within,
     expression,
     frame_at,
+    on_frames,
 )
 from pocketmagpie.pictures import pictures
 from pocketmagpie.song import Beats, Time
@@ -103,6 +104,28 @@ def channel_expressions(colour: str | list[ColourKey], fps: float) -> list[str]:
             variable="T",
         )
         for channel in range(3)
+    ]
+
+
+def colour_on_frames(
+    colour: str | list[ColourKey], fps: float, frames: range
+) -> list[str]:
+    if not isinstance(colour, list):
+        return [colour] * len(frames)
+    channels = [
+        on_frames(
+            [
+                Key(at=key.at, value=colour_channels(key.value)[channel], ease=key.ease)
+                for key in colour
+            ],
+            fps,
+            LEVEL,
+        )
+        for channel in range(3)
+    ]
+    return [
+        "#" + "".join(f"{round(min(255, max(0, at(frame)))):02x}" for at in channels)
+        for frame in frames
     ]
 
 

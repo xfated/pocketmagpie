@@ -145,7 +145,7 @@ def _bezier_y(curve: list[float], x: float) -> float:
     return point((low + high) / 2, y1, y2)
 
 
-def _bezier_pieces(curve: list[float]) -> list[float]:
+def bezier_rises(curve: list[float]) -> list[float]:
     heights = [_bezier_y(curve, n / BEZIER_PIECES) for n in range(BEZIER_PIECES + 1)]
     return [after - before for before, after in pairwise(heights)]
 
@@ -153,7 +153,7 @@ def _bezier_pieces(curve: list[float]) -> list[float]:
 def _bezier_ease(curve: list[float], progress: str) -> str:
     steps = (
         f"{rise:.6f}*min(1,max(0,{BEZIER_PIECES}*ld(0)-{n}))"
-        for n, rise in enumerate(_bezier_pieces(curve))
+        for n, rise in enumerate(bezier_rises(curve))
     )
     return f"(st(0,{progress});{'+'.join(steps)})"
 
@@ -161,7 +161,7 @@ def _bezier_ease(curve: list[float], progress: str) -> str:
 def _bezier_value(curve: list[float], progress: float) -> float:
     return sum(
         rise * min(1, max(0, BEZIER_PIECES * progress - n))
-        for n, rise in enumerate(_bezier_pieces(curve))
+        for n, rise in enumerate(bezier_rises(curve))
     )
 
 

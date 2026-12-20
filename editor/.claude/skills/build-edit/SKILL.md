@@ -148,10 +148,11 @@ Starting points for the settings of a `text` effect. Add `words`, `font`, `size`
 which have no default. Every value can be changed, and none is used unless you choose it.
 The times must fit inside the effect's length, or the render says how long it needs to be.
 
-- Words rising one by one: `{"piece": "word", "gap": 0.15, "in_time": 0.4, "from_y": 0.04, "ease": "power3"}`
+- Words rising one by one: `{"piece": "word", "gap": 0.15, "in_time": 0.4, "from_y": 0.04, "ease": "cubic-out"}`
 - A title that fades in, holds, then slides up and out: `{"in_time": 0.6, "out_time": 0.6, "from_y": 0.03, "to_y": -0.03}`
 - A line typed letter by letter: `{"piece": "letter", "gap": 0.05, "fade": false}`
 - An arched title with an outline: `{"curve": 90, "outline": 0.03, "spacing": 0.1}`
+- Words that land white and turn red a frame later (travel reel, 21.6 s): `{"colour": [{"at": 21.6, "value": "white"}, {"at": 21.65, "value": "#ff0000", "ease": "hold"}], "in_time": 0.1}`. Key times are reel times and must be inside the effect, so the effect runs over 21.6 s. `x`, `y` and `colour` take keys, and `ease` takes the key ease names.
 - A caption near the bottom: `{"y": 0.85, "size": 0.04, "shadow": 0.6, "in_time": 0.2, "out_time": 0.2}`
 
 ## Motion graphics
