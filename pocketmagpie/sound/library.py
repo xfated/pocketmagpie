@@ -10,7 +10,13 @@ from typing import Any, Literal
 from pydantic import model_validator
 
 from pocketmagpie.describe import Described, described
-from pocketmagpie.library import Library, plain_record, record_file, write_with_record
+from pocketmagpie.library import (
+    Library,
+    odd_record,
+    plain_record,
+    record_file,
+    write_with_record,
+)
 from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.facts import measure
@@ -89,10 +95,8 @@ class SoundRecord(Described):
 
 
 def read_record(path: Path) -> SoundRecord:
-    # A record that can't be read, or is a link or not a file, never counts as
-    # cleared: what it says can't be trusted for a posted video.
-    record = record_file(path)
-    if record.is_symlink() or (record.exists() and not record.is_file()):
+    # A linked record could be pointed at one that claims cleared, so it never counts.
+    if odd_record(path):
         return SoundRecord(cleared=False)
     try:
         return editable_record(path)

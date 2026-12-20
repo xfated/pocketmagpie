@@ -63,6 +63,9 @@ def listened[Record: Described](
     return edit(keep_heard)
 
 
-def _identity(path: Path) -> tuple[int, int, int]:
-    found = path.stat()
+def _identity(path: Path) -> tuple[int, int, int] | None:
+    try:
+        found = path.stat()
+    except FileNotFoundError:
+        return None
     return found.st_ino, found.st_size, found.st_mtime_ns

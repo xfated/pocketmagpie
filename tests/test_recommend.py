@@ -164,6 +164,10 @@ def test_a_tag_of_short_words_is_found_when_named_whole(home):
     found = pmag("recommend", "some", "LO-FI", "dj")["recommended"]
     assert found[0]["matched"] == {"tags": ["lo-fi", "dj"]}
     assert pmag("recommend", "fi", "lo")["recommended"] == []
+    pmag("sounds", "describe", "w1", "--tag", "a", "--tag", "the")
+    assert pmag("recommend", "a", "dj", "for", "the")["recommended"][0]["matched"] == {
+        "tags": ["dj"]
+    }
 
 
 def test_a_linked_sound_record_is_not_cleared(home, tmp_path):
@@ -183,13 +187,20 @@ def test_listen_refuses_when_the_sound_changes_while_it_is_heard(
     wav = sounds.check("t1")
     heard = fake_classifier.classify
 
+    changes = [
+        lambda: os.utime(wav, ns=(1, 1)),
+        lambda: wav.rename(wav.with_suffix(".aif")),
+    ]
+
     def classify(path):
-        os.utime(wav, ns=(1, 1))
+        changes[0]()
         return heard(path)
 
     monkeypatch.setattr(fake_classifier, "classify", classify)
-    failed = run("sounds", "listen", "t1")
-    assert (failed.exit_code, "Fix: run listen again" in failed.stderr) == (1, True)
+    for _ in range(2):
+        failed = run("sounds", "listen", "t1")
+        assert (failed.exit_code, "Fix: run listen again" in failed.stderr) == (1, True)
+        changes.pop(0)
     assert pmag("sounds", "list")["sounds"][0].get("heard") is None
 
 

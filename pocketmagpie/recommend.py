@@ -4,7 +4,9 @@ from typing import Any, NamedTuple
 from pocketmagpie.songs import songs
 from pocketmagpie.sound import library
 
-STOP_WORDS = frozenset(["the", "and", "for", "with", "from", "that", "this"])
+STOP_WORDS = frozenset(
+    ["the", "and", "for", "with", "from", "that", "this", "an", "of", "to", "in", "on"]
+)
 MIN_WORD = 3
 MIN_PREFIX = 4
 WEIGHTS = {"tags": 3, "role": 3, "description": 2, "heard": 2, "name": 1}
@@ -44,12 +46,17 @@ def score(wanted: list[str], said: str, item: Item) -> tuple[int, dict[str, list
         hits += [
             value
             for value in whole.get(field, [])
-            if not words(value) and _names(said, value)
+            if not words(value) and _nameable(value) and _names(said, value)
         ]
         if hits:
             matched[field] = hits
             total += weight * len(hits)
     return total, matched
+
+
+def _nameable(value: str) -> bool:
+    parts = re.findall(r"[a-z0-9]+", value)
+    return any(len(part) >= 2 and part not in STOP_WORDS for part in parts)
 
 
 def _names(said: str, value: str) -> bool:

@@ -2577,7 +2577,7 @@ def recommend_command(
     ] = recommend.DEFAULT_COUNT,
     as_json: Json = False,
 ) -> None:
-    """Find kept songs and sounds that match some words, by their tags, role, description, what was heard and name. Each item says whether it may be posted: `posting` is cleared, reference only or unknown. A tag of short words, such as lo-fi, matches when the words name it whole. `not_heard` and `not_described` name what to `listen` to and `describe`."""
+    """Find kept songs and sounds that match some words, by their tags, role, description, what was heard and name. Each item says whether it may be posted: `posting` is cleared, reference only or unknown. A tag or role made only of short words, such as lo-fi, matches when the words name it whole. `not_heard` and `not_described` name what to `listen` to and `describe`."""
     found = recommend.rank(
         " ".join(words),
         with_songs=songs_only or not sounds_only,
