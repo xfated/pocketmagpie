@@ -748,6 +748,14 @@ Make the video again from its recipe, into .pocketmagpie/renders/rebuilt, and co
 - `--fresh` (bool): Empty what a render reuses first, and for a draft the proxies. Only the user.
 - `--json` (bool): Print a short JSON result.
 
+### pmag recipe apply
+
+Make a draft of this folder's footage from the recipe of a video, with its song, settings, effects, sounds, mix, transitions and moves laid on the cut that assemble makes here. What the recipe tied to the footage it was made on, such as shots picked by hand, is listed as instructions with the original values. Never makes a final. --dry-run lists the steps and instructions and writes nothing.
+
+- `<video>` (str, required): A video's name or path, or a recipe.
+- `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag edit
 
 Change the cut. Each is a revision.

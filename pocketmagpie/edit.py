@@ -35,6 +35,7 @@ from pocketmagpie.assemble import (
     move_head,
     note_edit,
     output_fps,
+    reel_starts,
     revision_numbers,
     revision_path,
     same_cut,
@@ -288,18 +289,18 @@ def show(folder: Folder) -> dict[str, Any]:
     start = cut.settings.song.start
     fps = presets(folder).defaults.fps
     beats = Beats.of(load_song(folder), start, fps, cut.settings.song.steps_per_beat)
-    parts, total = [], 0.0
-    for clip in cut.clips:
+    spans = reel_spans(cut, fps)
+    total = reel_length(cut)
+    parts = []
+    for clip, (began, until) in zip(cut.clips, spans, strict=True):
         if clip.file not in names:
             raise UserError(f"The file of clip {clip.slot} is gone. Fix: pmag assemble")
-        began = round(round(total * fps) / fps, 6)
-        total += clip.length
         parts.append(
             Part.model_validate(
                 {
                     "clip": names[clip.file],
                     "in": clip.in_,
-                    "until": round(total, 6),
+                    "until": until,
                     "speed": timing.shifted(clip.speed, began),
                     "freeze": clip.freeze,
                     "reverse": clip.reverse,
@@ -316,31 +317,20 @@ def show(folder: Folder) -> dict[str, Any]:
         )
     given = [
         part.model_dump(exclude_defaults=True, context=beats)
-        | {"then": _printed(clip.then)}
+        | {"then": printed_then(clip.then)}
         for part, clip in zip(parts, cut.clips, strict=True)
     ]
-    added = []
-    for use in cut.effects:
-        if round(use.from_ * fps) >= round(total * fps):  # Not shown, as when rendered.
-            continue
-        defaults = effects.find(use.effect).settings.model_validate(use.settings)
-        facts: dict[str, Any] = {"effect": use.effect}
-        if use.from_:
-            facts["from"] = use.from_
-        facts["to"] = min(use.to, round(total, 6))
-        facts["settings"] = defaults.model_dump(mode="json", exclude_defaults=True)
-        added.append(
-            Added.model_validate(facts).model_dump(exclude_defaults=True, context=beats)
-        )
+    added = [
+        printed_effect(use, min(use.to, round(total, 6)), beats)
+        for use in cut.effects
+        if _starts_before_the_end(use.from_, total, fps)
+    ]
     laid = [
         _printed_inset(inset, names, total, fps, beats)
         for inset in cut.insets
-        if round(inset.from_ * fps) < round(total * fps)
+        if _starts_before_the_end(inset.from_, total, fps)
     ]
-    heard = [
-        Heard.from_placed(use).model_dump(exclude_defaults=True, context=beats)
-        for use in cut.sounds
-    ]
+    heard = [printed_sound(use, beats) for use in cut.sounds]
     gathered = [_printed_collage(each, names, beats) for each in cut.collages]
     plan = Plan(
         song_start=start,
@@ -352,6 +342,70 @@ def show(folder: Folder) -> dict[str, Any]:
         mix=cut.mix.model_dump(exclude_defaults=True, context=beats) or None,
     )
     return plan.model_dump(exclude_none=True)
+
+
+def _starts_before_the_end(start: float, total: float, fps: float) -> bool:
+    return round(start * fps) < round(total * fps)
+
+
+def printed_effect(use: effects.Use, to: float, beats: Beats | None) -> dict[str, Any]:
+    defaults = effects.find(use.effect).settings.model_validate(use.settings)
+    facts: dict[str, Any] = {"effect": use.effect}
+    if use.from_:
+        facts["from"] = use.from_
+    facts["to"] = to
+    facts["settings"] = defaults.model_dump(mode="json", exclude_defaults=True)
+    return Added.model_validate(facts).model_dump(exclude_defaults=True, context=beats)
+
+
+def printed_sound(use: Placed, beats: Beats | None) -> dict[str, Any]:
+    return Heard.from_placed(use).model_dump(exclude_defaults=True, context=beats)
+
+
+class ReelParts(NamedTuple):
+    length: Seconds
+    effects: list[effects.Use]
+    sounds: list[Placed]
+    mix: Mix
+    thens: dict[int, transitions.Then]
+    moves: dict[tuple[int, int], list[dict[str, Any]]]
+
+
+def reel_length(cut: Revision) -> Seconds:
+    return sum((clip.length for clip in cut.clips), 0.0)
+
+
+def reel_spans(cut: Revision, fps: float) -> list[tuple[float, float]]:
+    return [
+        (round(round(start * fps) / fps, 6), round(start + clip.length, 6))
+        for clip, start in reel_starts(cut.clips)
+    ]
+
+
+def frames_of(spans: list[tuple[float, float]], fps: float) -> list[tuple[int, int]]:
+    return [(round(began * fps), round(until * fps)) for began, until in spans]
+
+
+def reel_time_parts(cut: Revision, fps: float) -> ReelParts:
+    spans = reel_spans(cut, fps)
+    frames = frames_of(spans, fps)
+    plain = transitions.Then()
+    return ReelParts(
+        length=reel_length(cut),
+        effects=cut.effects,
+        sounds=cut.sounds,
+        mix=cut.mix,
+        thens={
+            until: clip.then
+            for clip, (_, until) in zip(cut.clips[:-1], frames, strict=False)
+            if clip.then != plain
+        },
+        moves={
+            frame: [_shown(use, began, fps) for use in clip.moves]
+            for clip, frame, (began, _) in zip(cut.clips, frames, spans, strict=True)
+            if clip.moves
+        },
+    )
 
 
 def _printed_collage(
@@ -425,7 +479,7 @@ def _shown(use: moves.Use, began: float, fps: float) -> dict[str, Any]:
     return {"move": use.move, "settings": settings}
 
 
-def _printed(then: transitions.Then) -> dict[str, Any]:
+def printed_then(then: transitions.Then) -> dict[str, Any]:
     shown: dict[str, Any] = {"transition": then.transition}
     if then.length is not None:
         shown["length"] = then.length
@@ -437,7 +491,7 @@ def _printed(then: transitions.Then) -> dict[str, Any]:
     return shown
 
 
-def build(folder: Folder, text: str, dry_run: bool) -> Built:
+def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> Built:
     step = assemble_step(folder)
     with locked(step.lock):
         if song_step(folder).status(needs={}).status != "ready":
@@ -511,7 +565,7 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
             new = add_revision(
                 folder,
                 old,
-                "build",
+                command,
                 clips,
                 effects=added,
                 sounds=placed,
