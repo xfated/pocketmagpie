@@ -129,20 +129,19 @@ def test_tiles_that_switch_in_a_random_order_are_one_tile_change():
     assert end == pytest.approx((20 + max(order)) / FPS, abs=0.001)
 
 
-def wipe_steps(before, after, from_shot=None, into_shot=None):
+def wipe_steps(before_frames, after_frames):
     steps = []
-    for frame in range(10):
-        picture = (before if from_shot is None else from_shot[frame]).copy()
+    for frame, (before, after) in enumerate(zip(before_frames, after_frames)):
+        picture = before.copy()
         edge = 96 * (frame + 1) // 10
-        source = after if into_shot is None else into_shot[frame]
-        picture[:, :edge] = source[:, :edge]
+        picture[:, :edge] = after[:, :edge]
         steps.append(picture)
     return steps
 
 
 def test_a_wipe_across_the_picture_is_one_wipe():
     before, after = texture(1, WARM), texture(2, COOL)
-    steps = wipe_steps(before, after)
+    steps = wipe_steps([before] * 10, [after] * 10)
     [(kind, start, end)] = found([*[before] * 20, *steps, *[after] * 20])
     assert kind == "wipe"
     assert start == pytest.approx(20 / FPS, abs=0.001)
@@ -155,7 +154,7 @@ def test_a_wipe_between_slowly_panning_shots_is_found():
     pan = 6
     before = [wide_before[:, k // pan : k // pan + 96] for k in range(60)]
     after = [wide_after[:, k // pan : k // pan + 96] for k in range(60)]
-    steps = wipe_steps(None, None, before[30:40], after[:10])
+    steps = wipe_steps(before[30:40], after[:10])
     [(kind, start, end)] = found([*before[:30], *steps, *after[10:]])
     assert kind == "wipe"
     assert 30 / FPS <= start < end <= 40 / FPS
@@ -401,18 +400,22 @@ def test_without_beats_every_standing_out_sound_that_lines_up_with_a_change_is_k
 
 
 @pytest.mark.parametrize(
-    ("bed_gain", "bed_pitch", "click_gain", "tolerance"),
-    [(0.1, 220, 0.3, 0.01), (0.4, 55, 0.2, 0.015)],
-    ids=["music bed", "loud bass bed"],
+    ("bed_gain", "bed_pitch", "click_gain", "at", "tolerance"),
+    [
+        (0.1, 220, 0.3, 1.5, 0.01),
+        (0.4, 55, 0.2, 1.5, 0.015),
+        (0.6, 55, 0.05, 0.1, 0.01),
+    ],
+    ids=["music bed", "loud bass bed", "quiet click at the start"],
 )
 def test_a_click_over_a_bed_starts_where_it_is_heard(
-    bed_gain, bed_pitch, click_gain, tolerance
+    bed_gain, bed_pitch, click_gain, at, tolerance
 ):
     times = np.arange(4 * RATE) / RATE
     samples = (bed_gain * np.sin(2 * np.pi * bed_pitch * times)).astype(np.float32)
-    place(samples, 1.5, band_noise(0.03, 5000, 9000, 6) * click_gain)
-    [click] = [each for each in find_onsets(samples) if abs(each.at - 1.5) < 0.1]
-    assert click.at == pytest.approx(1.5, abs=tolerance)
+    place(samples, at, band_noise(0.03, 1000, 3000, 6) * click_gain)
+    [click] = [each for each in find_onsets(samples) if abs(each.at - at) < 0.05]
+    assert click.at == pytest.approx(at, abs=tolerance)
 
 
 def test_a_burst_has_the_same_strength_wherever_it_falls_between_hops():

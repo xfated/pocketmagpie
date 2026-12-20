@@ -3,7 +3,7 @@ import re
 import sys
 import tempfile
 from bisect import bisect_left
-from collections import Counter, deque
+from collections import Counter
 from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
@@ -909,20 +909,27 @@ def _added_power(levels: NDArray[np.float64], hop: int) -> float:
 
 
 def _sound_start(samples: NDArray[np.float32], hop: int, band: Band) -> int:
-    middle = hop * ONSET_HOP + ONSET_WINDOW // 2
     first = max(0, (hop - 1) * ONSET_HOP + ONSET_WINDOW // 2)
     bed_first = max(0, first - ONSET_BED_SAMPLES)
     end = min(len(samples), hop * ONSET_HOP + ONSET_WINDOW)
-    padded_first = max(0, bed_first - ONSET_BAND_MARGIN)
-    padded = _in_band(samples[padded_first : end + ONSET_BAND_MARGIN], band)
-    heard = _envelope(padded)[bed_first - padded_first : end - padded_first]
+    padded = _zero_filled(
+        samples, bed_first - ONSET_BAND_MARGIN, end + ONSET_BAND_MARGIN
+    )
+    heard = _envelope(_in_band(padded, band))[ONSET_BAND_MARGIN:-ONSET_BAND_MARGIN]
     before, near = heard[: first - bed_first], heard[first - bed_first :]
     if not len(near):
         return first
     bed = float(before.max()) if len(before) else 0.0
     if bed >= near.max():
-        return middle
+        return hop * ONSET_HOP + ONSET_WINDOW // 2
     return first + int(np.argmax(near >= bed + ONSET_START_SHARE * (near.max() - bed)))
+
+
+def _zero_filled(
+    samples: NDArray[np.float32], start: int, stop: int
+) -> NDArray[np.float32]:
+    inside = samples[max(0, start) : min(len(samples), stop)]
+    return np.pad(inside, (max(0, -start), max(0, stop - len(samples))))
 
 
 def _in_band(samples: NDArray[np.float32], band: Band) -> NDArray[np.float32]:
@@ -940,28 +947,15 @@ def _envelope(samples: NDArray[np.float32]) -> NDArray[np.float64]:
 
 def _flux_peaks(levels: NDArray[np.float64], gap: int) -> list[tuple[float, int]]:
     flux = np.maximum(np.diff(levels, prepend=levels[0]), 0)
-    hops = [int(hop) for hop in np.flatnonzero(flux > ONSET_JUMP_DB)]
-    added = [_added_power(levels, hop) for hop in hops]
-    before = _window_maxima(hops, added, gap)
-    after = _window_maxima([-hop for hop in reversed(hops)], added[::-1], gap)[::-1]
+    hops = np.flatnonzero(flux > ONSET_JUMP_DB)
+    added = [_added_power(levels, int(hop)) for hop in hops]
+    lows = np.searchsorted(hops, hops - gap, "left")
+    highs = np.searchsorted(hops, hops + gap, "right")
     return [
-        (power, hop)
-        for hop, power, back, ahead in zip(hops, added, before, after, strict=True)
-        if power >= back and power >= ahead
+        (power, int(hop))
+        for hop, power, low, high in zip(hops, added, lows, highs, strict=True)
+        if power >= max(added[low:high])
     ]
-
-
-def _window_maxima(hops: list[int], powers: list[float], gap: int) -> list[float]:
-    window: deque[int] = deque()
-    maxima = []
-    for index, hop in enumerate(hops):
-        while window and powers[window[-1]] <= powers[index]:
-            window.pop()
-        window.append(index)
-        while hop - hops[window[0]] > gap:
-            window.popleft()
-        maxima.append(powers[window[0]])
-    return maxima
 
 
 def _rise(levels: NDArray[np.float64], hop: int) -> int:
