@@ -473,6 +473,20 @@ def test_times_with_letters_are_accepted_and_the_letters_arrive_on_their_times(
     page.close()
 
 
+def test_one_at_a_time_shows_letters_that_share_the_last_time_together(chrome, drawn):
+    page = opened(
+        chrome,
+        words="\u0905\u094d\u0915",
+        piece="letter",
+        times=[0.1],
+        one_at_a_time=True,
+    )
+    seek(page, 0.5)
+    shown = "(all) => all.map((a) => +getComputedStyle(a).opacity)"
+    assert page.eval_on_selector_all(".inner", shown) == [1, 1]
+    page.close()
+
+
 def test_times_with_letters_must_match_the_letters_counted_like_the_page(
     tmp_path, drawn
 ):
@@ -815,6 +829,14 @@ ARABIC_WORLD = "\u0628\u0627\u0644\u0639\u0627\u0644\u0645"
         (
             f"2024 {ARABIC_HELLO} {ARABIC_WORLD}",
             [ARABIC_WORLD, ARABIC_HELLO, "2024"],
+        ),
+        (
+            f"Hello - {HEBREW_HELLO} - World",
+            ["Hello", "-", HEBREW_HELLO, "-", "World"],
+        ),
+        (
+            f"{HEBREW_HELLO} - Hello - {HEBREW_WORLD}",
+            [HEBREW_WORLD, "-", "Hello", "-", HEBREW_HELLO],
         ),
     ],
 )

@@ -113,9 +113,14 @@ for (const line of S.words.split("\n")) {
   content.dir = lineDirection;
   let run = null;
   let runDirection = null;
+  const strong = words.map(directionOf);
+  const nextStrong = (n) => strong.slice(n + 1).find(Boolean) || null;
+  const betweenRuns = (word, n) => !strong[n] && !/\p{N}/u.test(word) && runDirection !== null
+    && nextStrong(n) !== null && nextStrong(n) !== runDirection;
   words.forEach((word, n) => {
-    const wordDirection = directionOf(word) || runDirection || lineDirection;
-    const newRun = wordDirection !== runDirection;
+    const between = betweenRuns(word, n);
+    const wordDirection = strong[n] || (between ? lineDirection : runDirection || lineDirection);
+    const newRun = between || wordDirection !== runDirection;
     if (n > 0) {
       const space = (newRun ? content : run).appendChild(document.createElement("span"));
       space.textContent = " ";
@@ -124,7 +129,7 @@ for (const line of S.words.split("\n")) {
     if (newRun) {
       run = content.appendChild(document.createElement("span"));
       run.dir = wordDirection;
-      runDirection = wordDirection;
+      runDirection = between ? null : wordDirection;
     }
     const box = run.appendChild(document.createElement("span"));
     box.className = "word";
@@ -204,9 +209,10 @@ function arrivalOrder(count, order, seed) {
 
 const rankOf = Array(pieces.length);
 arrivalOrder(pieces.length, S.order, S.seed).forEach((n, rank) => { rankOf[n] = rank; });
-const arrivals = S.times ? pieces.map((_, rank) => S.times[Math.min(rank, S.times.length - 1)]) : pieces.map((_, rank) => rank * S.gap);
+const timeOf = (rank) => S.times ? S.times[Math.min(rank, S.times.length - 1)] : rank * S.gap;
+const arrivals = pieces.map((_, rank) => timeOf(rank));
 function leaveEndOfRank(rank) {
-  const next = arrivals[rank + 1];
+  const next = arrivals.slice(rank + 1).find((time) => time > arrivals[rank]);
   if (S.one_at_a_time && next !== undefined) { return next; }
   if (S.out_time === 0) { return null; }
   if (S.one_at_a_time || S.times) { return LAST; }
