@@ -66,12 +66,14 @@ List the best moments that were found.
 
 ### pmag song
 
-Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder.
+Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists `proposed` cuts: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes.
 
 - `<file>` (path): An audio file, or a video with sound.
 - `--kept` (str): A song from pmag songs, to use again.
 - `--name` (str): Letters, digits and _: the name it is kept under. The file's name, if left out.
 - `--downbeat-offset` (int range): Beats to move the start of every bar by.
+- `--cut` (list[str]): START-END in seconds, such as 95.2-102: a part to remove. Can be given again. Makes a cut copy of the song in the project, kept as a new song; the full song stays.
+- `--keep` (str): START-END in seconds: the only part to keep. Makes a cut copy, like --cut.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 

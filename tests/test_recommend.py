@@ -73,13 +73,14 @@ def test_describe_adds_tags_and_a_description_and_leaves_the_licence(home, tmp_p
 
 def test_listen_saves_what_was_heard_once_and_again_on_request(home, fake_classifier):
     keep_song("tune")
+    kept_with = fake_classifier.calls
     first = pmag("songs", "listen", "tune")
     assert first["heard"] == ["laughter", "music"]
-    assert fake_classifier.calls == 1
+    assert fake_classifier.calls == kept_with + 1
     pmag("songs", "listen", "tune")
-    assert fake_classifier.calls == 1
+    assert fake_classifier.calls == kept_with + 1
     pmag("songs", "listen", "tune", "--again")
-    assert fake_classifier.calls == 2
+    assert fake_classifier.calls == kept_with + 2
     pmag("sounds", "make", "tick", "--name", "t1")
     assert pmag("sounds", "listen", "t1")["heard"] == ["laughter", "music"]
     assert sounds.check("t1")

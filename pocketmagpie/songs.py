@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple
 
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, Field
 
 from pocketmagpie.describe import Described, described
 from pocketmagpie.library import (
@@ -20,12 +20,14 @@ from pocketmagpie.library import (
 )
 from pocketmagpie.song import (
     BeatTimes,
+    decode_song,
     load_source,
     place_song,
     refuse_claude_outside,
     song_facts,
     to_flac,
 )
+from pocketmagpie.song_cuts import Cut, heard_whole_song, merged, propose_cuts
 from pocketmagpie.sound.labels import listened
 from pocketmagpie.state import (
     AUDIO,
@@ -58,6 +60,10 @@ class KeptSong(Described):
     licence: str | None = None
     credit: str | None = None
     cleared: bool | None = None
+    proposed: list[Cut] = Field(default_factory=list)
+    checked: list[str] = Field(default_factory=list)
+    cut_from: str | None = None
+    cuts: list[Cut] = Field(default_factory=list)
 
 
 class Kept(NamedTuple):
@@ -155,31 +161,139 @@ def keep(
         songs.check_name(name)
     songs.folder.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=songs.folder, prefix="work-") as work:
-        scratch = Path(work).resolve()
-        flac = scratch / "song.flac"
+        flac = Path(work).resolve() / "song.flac"
         to_flac(source, flac)
-        sound = hash_sound(flac)
+        return keep_flac(
+            flac,
+            name,
+            default=source,
+            fields={
+                "source": source.name,
+                "licence": licence,
+                "credit": credit,
+                "cleared": cleared,
+            },
+        )
+
+
+def keep_flac(
+    flac: Path, name: str | None, *, default: Path, fields: dict[str, Any]
+) -> Kept:
+    sound = hash_sound(flac)
+    if found := find_kept(sound):
+        return found
+    if name is not None:
+        refuse_taken(name)
+    samples = decode_song(flac)
+    facts = song_facts(samples)
+    heard = heard_whole_song(flac)
+    proposals = propose_cuts(samples, facts.beats, heard)
+    with locked(songs.lock):
         if found := find_kept(sound):
             return found
-        if name is not None:
-            refuse_taken(name)
-        facts = song_facts(flac)
-        with locked(songs.lock):
-            if found := find_kept(sound):
-                return found
-            name = free_name(name, source)
-            record = KeptSong(
-                source=source.name,
-                added=datetime.now().astimezone(),
-                sound_hash=sound,
-                licence=licence,
-                credit=credit,
-                cleared=cleared,
-                **facts._asdict(),
-            )
-            target = songs.folder / f"{name}.flac"
-            write_with_record(target, record, lambda to: os.replace(flac, to))
+        name = free_name(name, default)
+        record = KeptSong(
+            added=datetime.now().astimezone(),
+            sound_hash=sound,
+            **facts._asdict(),
+            **proposals.model_dump(),
+            **fields,
+        )
+        target = songs.folder / f"{name}.flac"
+        write_with_record(target, record, lambda to: os.replace(flac, to))
     return Kept(name, target, new=True)
+
+
+MIN_CUT_SONG_SECONDS: Seconds = 1
+ASKED = "asked"
+
+
+def _span(start: float, end: float, length: Seconds) -> Cut:
+    if start >= end:
+        raise UserError(f"A cut must start before its end ({start:g}-{end:g}).")
+    if start < 0 or end > length + 0.01:
+        raise UserError(
+            f"The cut {start:g}-{end:g} s is outside the song, which is {length:.2f} s long."
+        )
+    return Cut(start=start, end=min(end, length), reason=ASKED)
+
+
+def cuts_to_make(
+    cuts: list[tuple[float, float]],
+    keep_part: tuple[float, float] | None,
+    length: Seconds,
+) -> list[Cut]:
+    asked = [_span(start, end, length) for start, end in cuts]
+    if keep_part:
+        kept = _span(*keep_part, length)
+        asked += [
+            Cut(start=a, end=b, reason=ASKED)
+            for a, b in ((0, kept.start), (kept.end, length))
+            if a < b
+        ]
+    return merged(asked)
+
+
+def cut_filter(cuts: list[Cut]) -> str:
+    inside = "+".join(f"between(t,{c.start},{c.end})" for c in cuts)
+    return f"aselect='not({inside})',asetpts=N/SR/TB"
+
+
+def cut(
+    name: str,
+    cuts: list[tuple[float, float]],
+    keep_part: tuple[float, float] | None,
+    new_name: str | None,
+) -> Kept:
+    songs.refuse_linked()
+    if new_name is not None:
+        songs.check_name(new_name)
+    parent = songs.check(name)
+    record = read_kept(parent)
+    removed = cuts_to_make(cuts, keep_part, record.length)
+    if not removed:
+        raise UserError(
+            "There is nothing to cut. Fix: give a part with --cut or --keep"
+        )
+    left = record.length - sum(c.end - c.start for c in removed)
+    if left <= 0:
+        raise UserError("The cuts leave nothing of the song. Fix: cut less")
+    if left < MIN_CUT_SONG_SECONDS:
+        raise UserError(
+            f"The cuts leave {left:.2f} s, shorter than a second. Fix: cut less"
+        )
+    if new_name is not None:
+        refuse_taken(new_name)
+    with TemporaryDirectory(dir=songs.folder, prefix="work-") as work:
+        flac = Path(work).resolve() / "song.flac"
+        run_tool(
+            *("ffmpeg", "-i", parent, "-map", "0:a:0"),
+            *("-af", cut_filter(removed), "-c:a", "flac"),
+            output=flac,
+            folder=flac.parent,
+            timeout=60 + record.length,
+        )
+        fields = record.model_dump(
+            include={"source", "licence", "credit", "cleared", "tags", "description"}
+        ) | {"cut_from": name, "cuts": removed}
+        return keep_flac(flac, new_name, default=Path(f"{name}_cut"), fields=fields)
+
+
+def take_cut(
+    folder: Folder,
+    cuts: list[tuple[float, float]],
+    keep_part: tuple[float, float] | None,
+    new_name: str | None,
+) -> Kept:
+    songs.refuse_linked()
+    found = placed(folder)
+    if not found:
+        raise UserError(
+            "There is no song in the project to cut. Fix: pmag song <file> first"
+        )
+    made = cut(found.name, cuts, keep_part, new_name)
+    place_song(folder, made.path, made.name)
+    return made
 
 
 def take(folder: Folder, source: Path, name: str | None) -> Kept:
@@ -222,7 +336,10 @@ def known_beats(folder: Folder) -> BeatTimes | None:
 
 def placed_facts(folder: Folder) -> dict[str, Any] | None:
     found = placed(folder)
-    return {"name": found.name} | said_facts(found.record) if found else None
+    if not found:
+        return None
+    shown = found.record.model_dump(include={"proposed", "checked", "cut_from", "cuts"})
+    return {"name": found.name} | said_facts(found.record) | shown
 
 
 def said_facts(record: KeptSong) -> dict[str, Any]:
@@ -287,6 +404,7 @@ def song_row(name: str, record: KeptSong) -> dict[str, Any]:
         "tags": record.tags,
         "description": record.description,
         "heard": record.heard,
+        "cut_from": record.cut_from,
     }
 
 

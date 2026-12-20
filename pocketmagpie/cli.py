@@ -813,22 +813,40 @@ def song(
         int | None,
         typer.Option(min=-16, max=16, help="Beats to move the start of every bar by."),
     ] = None,
+    cut: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="START-END in seconds, such as 95.2-102: a part to remove. Can be "
+            "given again. Makes a cut copy of the song in the project, kept as a new "
+            "song; the full song stays."
+        ),
+    ] = None,
+    keep: Annotated[
+        str | None,
+        typer.Option(
+            help="START-END in seconds: the only part to keep. Makes a cut copy, like --cut."
+        ),
+    ] = None,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder."""
+    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists `proposed` cuts: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes."""
     if file and kept:
         raise typer.BadParameter("give a file or --kept, not both")
-    if name and not file:
-        raise typer.BadParameter("--name goes with a file")
+    cuts = [_read_span(text) for text in cut or []]
+    keep_part = _read_span(keep) if keep else None
+    if name and not (file or cuts or keep_part):
+        raise typer.BadParameter("--name goes with a file or a cut")
     folder = announced_folder()
     if dry_run:
-        given = "song" if file or kept or downbeat_offset is not None else None
-        return _print_steps_to_run(["song"], as_json, given)
+        asked = file or kept or cuts or keep_part or downbeat_offset is not None
+        return _print_steps_to_run(["song"], as_json, "song" if asked else None)
     if file:
-        song_library.take(folder, file, name)
+        song_library.take(folder, file, name if not (cuts or keep_part) else None)
     if kept:
         song_library.take_kept(folder, kept)
+    if cuts or keep_part:
+        song_library.take_cut(folder, cuts, keep_part, name)
     if downbeat_offset is not None:
         changes = {"song": {"downbeat_offset": downbeat_offset}}
         change_settings(folder, changes)
@@ -848,6 +866,27 @@ def song(
             f"Kept as {kept_as['name']} (licence {licence}, {cleared}). "
             f"To use it again: pmag song --kept {kept_as['name']}"
         )
+        _say_proposals(kept_as)
+
+
+def _read_span(text: str) -> tuple[float, float]:
+    found = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*", text)
+    if not found:
+        raise typer.BadParameter(
+            f"{text!r} is not START-END in seconds, such as 12.5-20"
+        )
+    return float(found[1]), float(found[2])
+
+
+def _say_proposals(kept_as: dict[str, Any]) -> None:
+    for cut in kept_as["proposed"]:
+        start, end = cut["start"], cut["end"]
+        say(
+            f"Maybe cut {start:.2f}-{end:.2f} s: {cut['reason']}. "
+            f"To cut: pmag song --cut {start:g}-{end:g}"
+        )
+    if kept_as["checked"] and "talking" not in kept_as["checked"]:
+        say("Talking was not checked: it needs the Mac.")
 
 
 def _cleared_text(cleared: bool | None) -> str:
