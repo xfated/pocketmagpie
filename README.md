@@ -325,7 +325,9 @@ on that model. They have the same limits.
 
 ## The shell
 
-Type `pmag` on its own in a terminal to open the shell. It stays open. The top shows the
+Type `pmag` on its own in a terminal to open the shell. It first asks which folder to work
+on, listing recent ones; `pmag shell <folder>` skips the question, and `pmag shell --watch`
+never asks. It stays open. The top shows the
 folder you work on, the status of each step, the next command, your brief, the current
 revision, anything waiting for your approval, whether the app is running and the last few
 commands, with who ran each. It refreshes every second. If the folder has moved, is on a
@@ -375,7 +377,7 @@ while Claude runs, `pmag chat` takes you back to it.
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
 | `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`. |
 | `pmag app` | Open the app in Chrome |
-| `pmag` | Open the shell: the folder's state and a line for commands |
+| `pmag` | Ask for a folder, then open the shell: the folder's state and a line for commands |
 | `pmag chat` | Edit with Claude |
 | `pmag set key=value` | Change settings, such as `vibe=calm length=20` |
 | `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `speed`, `crop`, `pin`, `undo`, `redo` |

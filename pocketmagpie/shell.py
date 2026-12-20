@@ -1073,9 +1073,13 @@ def _folder_to_work_on(given: Path | None, pane: bool) -> Path | None:
             )
         return None
     chat.require_claude()
+    return _chosen_folder(given, ask=not pane)
+
+
+def _chosen_folder(given: Path | None, ask: bool) -> Path | None:
     if given:
         return chat.open_and_announce(given)
-    if not pane and chat.at_a_terminal():
+    if ask and chat.at_a_terminal():
         return chat.open_and_announce(chat.ask_for_folder())
     return None
 
@@ -1092,6 +1096,17 @@ def start_ai(
         return open_shell(port, "watch", run.pane, note=run.note)
     chat.say(run.note)
     return run.code
+
+
+def start_shell(port: int, mode: Mode = "manual", folder: Path | None = None) -> int:
+    if mode == "watch" and folder:
+        raise UserError("--watch changes nothing. Fix: leave out the folder.")
+    try:
+        if mode == "manual":
+            _chosen_folder(folder, ask=True)
+    except chat.NothingStarted:
+        return 0
+    return open_shell(port, mode)
 
 
 def open_shell(

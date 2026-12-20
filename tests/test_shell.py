@@ -904,10 +904,14 @@ def test_a_closed_stdin_is_not_a_terminal(monkeypatch):
     assert chat.at_a_terminal() is False
 
 
-def test_pmag_with_no_arguments_opens_the_shell_at_a_terminal(monkeypatch):
+def test_pmag_with_no_arguments_opens_the_shell_at_a_terminal(
+    at_a_terminal, other_folder, monkeypatch
+):
     opened = []
-    monkeypatch.setattr(chat, "at_a_terminal", lambda: True)
-    monkeypatch.setattr(shell, "open_shell", lambda port: opened.append(port) or 0)
+    answers_with(monkeypatch, other_folder)
+    monkeypatch.setattr(
+        shell, "open_shell", lambda port, mode: opened.append(port) or 0
+    )
     result = CliRunner().invoke(app, [])
     assert result.exit_code == 0
     assert opened == [4747]
@@ -1977,3 +1981,87 @@ def test_the_tmux_session_carries_no_folder_when_none_was_chosen(claude, monkeyp
     shell.start_ai(PORT)
     [command] = attached
     assert command[-3:] == ["chat", "--port", str(PORT)]
+
+
+@pytest.fixture
+def opened_shells(monkeypatch):
+    opened = []
+    monkeypatch.setattr(
+        shell,
+        "open_shell",
+        lambda port, mode="manual", *a, **k: (
+            opened.append((mode, config().active_folder)) or 0
+        ),
+    )
+    return opened
+
+
+@pytest.mark.parametrize("args", [[], ["shell"]])
+def test_the_shell_asks_for_a_folder_at_a_terminal_and_opens_the_answer(
+    at_a_terminal, other_folder, opened_shells, monkeypatch, args
+):
+    asked = answers_with(monkeypatch, other_folder)
+    assert CliRunner().invoke(app, args).exit_code == 0
+    assert asked == [1]
+    assert opened_shells == [("manual", other_folder)]
+
+
+def test_the_shell_with_a_folder_opens_it_and_asks_nothing(
+    at_a_terminal, other_folder, opened_shells, monkeypatch
+):
+    asked = answers_with(monkeypatch, None)
+    assert CliRunner().invoke(app, ["shell", str(other_folder)]).exit_code == 0
+    assert asked == []
+    assert opened_shells == [("manual", other_folder)]
+
+
+def test_ending_the_shells_question_starts_nothing(
+    at_a_terminal, opened_shells, monkeypatch
+):
+    answers_with(monkeypatch, None)
+    before = config().active_folder
+    for args in ([], ["shell"]):
+        assert CliRunner().invoke(app, args).exit_code == 0
+    assert opened_shells == []
+    assert config().active_folder == before
+
+
+def test_the_shell_asks_nothing_when_watching(
+    at_a_terminal, opened_shells, monkeypatch
+):
+    asked = answers_with(monkeypatch, None)
+    assert CliRunner().invoke(app, ["shell", "--watch"]).exit_code == 0
+    assert asked == []
+    assert [mode for mode, _ in opened_shells] == ["watch"]
+
+
+def test_watching_refuses_a_folder(at_a_terminal, other_folder, opened_shells):
+    result = CliRunner().invoke(app, ["shell", "--watch", str(other_folder)])
+    assert result.exit_code != 0
+    assert "Fix:" in result.stderr
+    assert opened_shells == []
+
+
+def test_the_shell_asks_nothing_without_a_terminal(opened_shells, monkeypatch):
+    asked = answers_with(monkeypatch, None)
+    monkeypatch.setattr(chat, "at_a_terminal", lambda: False)
+    assert CliRunner().invoke(app, ["shell"]).exit_code == 0
+    assert asked == []
+    assert len(opened_shells) == 1
+
+
+def test_shell_json_asks_nothing(at_a_terminal, monkeypatch):
+    asked = answers_with(monkeypatch, None)
+    assert CliRunner().invoke(app, ["shell", "--json"]).exit_code == 0
+    assert asked == []
+
+
+def test_shell_ai_goes_through_start_ai_with_the_folder(
+    at_a_terminal, other_folder, monkeypatch
+):
+    started = []
+    monkeypatch.setattr(
+        shell, "start_ai", lambda port, folder=None: started.append(folder) or 0
+    )
+    assert CliRunner().invoke(app, ["shell", "--ai", str(other_folder)]).exit_code == 0
+    assert started == [other_folder]
