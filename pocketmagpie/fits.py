@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 
 from pocketmagpie.analyse import Features, Shot, clip_features, load_shots
 from pocketmagpie.framing import Kind, Subject
-from pocketmagpie.motion import main_subject, segments_of
+from pocketmagpie.motion import segments_of
 from pocketmagpie.presets import fit
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_path, ready_proxy
@@ -145,14 +145,15 @@ def places_of(looks: Sequence[Look], settings: FitsSettings) -> list[Place]:
     groups = [
         [looks[index] for index in group] for group in _components(len(looks), close)
     ]
-    return [
+    places = [
         Place(
             shots=sorted(each.shot for each in group),
             clips=len({each.clip for each in group}),
         )
-        for group in sorted(groups, key=lambda g: min(e.shot for e in g))
+        for group in groups
         if len(group) >= settings.place_shots
     ]
+    return sorted(places, key=lambda place: place.shots[0])
 
 
 def song_facts(song: Song, wave: Waveform, settings: FitsSettings) -> SongFacts:
@@ -203,15 +204,16 @@ def clip_fits(folder: Folder, clip: str | None) -> Fits:
 def _subject_of(
     seconds: Sequence[Sequence[Subject]], settings: FitsSettings
 ) -> FitSubject | None:
+    people = sum(any(s.kind == "person" for s in second) for second in seconds)
     kind: Kind = (
         "person"
-        if any(s.kind == "person" for second in seconds for s in second)
+        if seconds and people / len(seconds) >= settings.subject_seen
         else "object"
     )
     mains = [
         main
         for second in seconds
-        if (main := main_subject([s for s in second if s.kind == kind]))
+        if (main := max((s for s in second if s.kind == kind), key=_area, default=None))
     ]
     seen = len(mains) / len(seconds) if seconds else 0
     if not mains or seen < settings.subject_seen:
@@ -226,6 +228,10 @@ def _subject_of(
             round(float(median(b[1] + b[3] / 2 for b in boxes)), 3),
         ),
     )
+
+
+def _area(subject: Subject) -> float:
+    return subject.box[2] * subject.box[3]
 
 
 def _still_light(features: Features, start: Seconds, end: Seconds) -> float | None:
@@ -263,8 +269,20 @@ def _overlap(layouts: NDArray[np.float32]) -> NDArray[np.float32]:
     both = layouts @ layouts.T
     sizes = layouts.sum(axis=1)
     either = sizes[:, None] + sizes[None, :] - both
+    overlap = np.divide(both, either, out=np.zeros_like(both), where=either > 0)
+    density = sizes / layouts.shape[1]
+    by_chance = density[:, None] * density[None, :]
+    expected = np.divide(
+        by_chance,
+        density[:, None] + density[None, :] - by_chance,
+        out=np.ones_like(both),
+        where=by_chance > 0,
+    )
     match: NDArray[np.float32] = np.divide(
-        both, either, out=np.zeros_like(both), where=either > 0
+        np.maximum(overlap - expected, 0),
+        1 - expected,
+        out=np.zeros_like(both),
+        where=expected < 1,
     )
     return match
 
@@ -282,11 +300,11 @@ def _layout(picture: Picture) -> NDArray[np.float32]:
 def _gaps(wave: Waveform, settings: FitsSettings) -> list[tuple[Seconds, Seconds]]:
     rate = wave.peaks_per_second
     peaks = np.array(wave.peaks)
-    if len(peaks) <= 2 * rate:
+    if not len(peaks):
         return []
     quiet = peaks < np.median(peaks) * 10 ** (-settings.gap_db / 20)
     edges = np.flatnonzero(np.diff(np.concatenate([[False], quiet, [False]])))
-    shortest = ceil(settings.gap_seconds * rate)
+    shortest = round(settings.gap_seconds * rate)
     return [
         (round(start / rate, 3), round(end / rate, 3))
         for start, end in zip(edges[::2], edges[1::2], strict=True)

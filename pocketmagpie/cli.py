@@ -43,7 +43,7 @@ from pocketmagpie.comments import (
     finish_comment,
     reopen_comment,
 )
-from pocketmagpie.fits import clip_fits
+from pocketmagpie.fits import Still, clip_fits
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import (
     NeedsApproval,
@@ -1810,6 +1810,16 @@ def scenes(
         )
 
 
+def _still_facts(still: Still) -> str:
+    subject = (
+        f"  {still.subject.kind} height {still.subject.height:g}"
+        if still.subject
+        else ""
+    )
+    light = f"  light {still.light:g}" if still.light is not None else ""
+    return subject + light
+
+
 @app.command("fits")
 def fits_(
     clip: Annotated[
@@ -1837,7 +1847,7 @@ def fits_(
         _print_json(made.model_dump())
         return
     for each in made.stills:
-        say(f"Still {each.clip}  {each.start:g}-{each.end:g} s  light {each.light}")
+        say(f"Still {each.clip}  {each.start:g}-{each.end:g} s{_still_facts(each)}")
     for pair in made.same_framing:
         say(f"Same framing {pair.a} {pair.b}  match {pair.match:g}")
     for place in made.places:

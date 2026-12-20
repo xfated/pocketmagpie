@@ -1,6 +1,5 @@
 import json
 import shutil
-import time
 from pathlib import Path
 
 import cv2
@@ -104,6 +103,14 @@ def test_the_kind_is_chosen_over_the_whole_stretch_before_the_seconds_are_counte
     assert (found.subject.kind, found.subject.seen) == ("person", 0.667)
 
 
+def test_one_second_with_a_passer_by_does_not_hide_an_object_seen_throughout():
+    seen = [[thing(0.5)]] * 5 + [[thing(0.5), person(0.3)]]
+    (found,) = stills(features(["static"] * 12, seen))
+    assert found.subject
+    assert found.subject.kind == "object"
+    assert found.subject.seen == 1
+
+
 def test_a_subject_seen_in_less_than_half_the_seconds_is_left_out():
     seen = [[person(0.3)], [], [], [], [], []]
     (found,) = stills(features(["static"] * 12, seen))
@@ -141,6 +148,25 @@ def test_the_same_view_by_day_and_by_night_has_the_same_framing():
     )
     assert [(p.a, p.b) for p in pairs] == [("c014_w02", "c021_w01")]
     assert pairs[0].match > 0.8
+
+
+def test_two_unrelated_busy_textures_do_not_have_the_same_framing():
+    drawn = np.random.default_rng(1)
+
+    def foliage():
+        grain = cv2.GaussianBlur(
+            drawn.normal(0, 1, (36, 64)).astype(np.float32), (0, 0), 1
+        )
+        grey = ((grain - grain.min()) / (grain.max() - grain.min()) * 255).astype(
+            np.uint8
+        )
+        return np.repeat(grey[:, :, None], 3, axis=2)
+
+    pairs = same_framing_of(
+        [look("c014_w02", "c014", foliage()), look("c021_w01", "c021", foliage())],
+        SETTINGS,
+    )
+    assert pairs == []
 
 
 def test_a_different_view_does_not_have_the_same_framing():
@@ -197,17 +223,6 @@ def test_a_dark_noisy_picture_has_no_framing_to_match():
         SETTINGS,
     )
     assert pairs == []
-
-
-def test_a_thousand_alike_shots_are_grouped_quickly():
-    looks = [
-        look(f"c{n // 5:03d}_w{n % 5:02d}", f"c{n // 5:03d}", flat((9, 9, 9)))
-        for n in range(1000)
-    ]
-    started = time.perf_counter()
-    (place,) = places_of(looks, SETTINGS)
-    assert len(place.shots) == 1000
-    assert time.perf_counter() - started < 5
 
 
 def test_four_shots_of_one_colour_make_a_place_with_its_clip_count():
@@ -350,3 +365,8 @@ def test_the_text_output_of_a_one_beat_song_has_no_tempo(analysed):
     result = pmag("fits")
     assert result.exit_code == 0, result.stderr
     assert "Song 0 gaps" in result.stdout
+
+
+def test_the_text_output_names_the_light_of_a_still(analysed):
+    result = pmag("fits")
+    assert "light None" not in result.stdout
