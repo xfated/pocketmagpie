@@ -421,7 +421,9 @@ def start_streaming(command: list[str], env: dict[str, str]) -> Streaming:
         env=env,
         text=True,
         errors="replace",
-        process_group=0,
+        # A new session has no terminal, so a command that reads /dev/tty fails at once
+        # instead of being stopped by SIGTTIN and hanging the shell.
+        start_new_session=True,
     )
 
 
@@ -434,23 +436,34 @@ def stream_lines(process: Streaming, on_line: Callable[[str], None]) -> int:
 
 
 STOP_SECONDS = 5
+GROUP_CHECK_SECONDS = 0.05
 
 
 def stop_process(process: Streaming) -> None:
-    if process.poll() is not None:
-        return
     # SIGINT first: _run only kills and cleans up after ffmpeg on KeyboardInterrupt. The whole
     # group gets each signal, because a shell started with SIGINT ignored passes that on, and
-    # ffmpeg would outlive a pmag that was only terminated.
-    for number in (signal.SIGINT, signal.SIGTERM):
-        _signal_group(process, number)
-        try:
-            process.wait(timeout=STOP_SECONDS)
+    # ffmpeg would outlive a pmag that was only terminated. The group is signalled even after
+    # its leader has exited, because `sleep 40 &` keeps the output open without it.
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
+        if not _group_running(process):
             return
-        except subprocess.TimeoutExpired:
-            pass
-    _signal_group(process, signal.SIGKILL)
-    process.wait()
+        _signal_group(process, number)
+        _wait_for_group(process, STOP_SECONDS)
+
+
+def _group_running(process: Streaming) -> bool:
+    process.poll()
+    try:
+        os.killpg(process.pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _wait_for_group(process: Streaming, seconds: float) -> None:
+    deadline = time.monotonic() + seconds
+    while _group_running(process) and time.monotonic() < deadline:
+        time.sleep(GROUP_CHECK_SECONDS)
 
 
 def _signal_group(process: Streaming, number: int) -> None:

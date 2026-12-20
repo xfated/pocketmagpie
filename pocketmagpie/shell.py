@@ -155,11 +155,15 @@ def _escaped(name: str) -> str:
     return SPECIAL_CHARACTERS.sub(lambda found: "\\" + found[0], name)
 
 
-def last_word_start(line: str) -> int:
-    for index in range(len(line) - 1, -1, -1):
-        if line[index] == " " and (index == 0 or line[index - 1] != "\\"):
+def _last_word_start(line: str) -> int:
+    for index in range(len(line) - 1, 0, -1):
+        if line[index] == " " and line[index - 1] != "\\":
             return index + 1
-    return 0
+    return 1 if line.startswith("!") else 0
+
+
+def _completes_paths(line: str) -> bool:
+    return line.startswith("!") or (line.startswith("/") and " " in line)
 
 
 def _entries(folder: Path, prefix: str) -> list[Path]:
@@ -192,6 +196,20 @@ def complete_path(word: str, here: Path) -> PathCompletion:
     shared = os.path.commonprefix([each.name for each in found])
     choices = [_listed(each) for each in found[:MAX_SUGGESTIONS]]
     return PathCompletion(_escaped(folder_text + shared), choices)
+
+
+def _cd_failure(target: Path, error: OSError) -> str:
+    shown = tilde(target)
+    if isinstance(error, FileNotFoundError):
+        return (
+            f"There is no folder {shown}. "
+            "Fix: !ls to see what is here, or Tab to complete a name."
+        )
+    if isinstance(error, NotADirectoryError):
+        return f"{shown} is a file, not a folder. Fix: !cd to the folder it is in."
+    if isinstance(error, PermissionError):
+        return f"You can't open {shown}: permission denied. Fix: !cd to another folder."
+    return f"Couldn't change to {shown}: {error.strerror}. Fix: !cd to another folder."
 
 
 def suggestions(typed: str, commands: dict[str, str]) -> list[str]:
@@ -374,7 +392,7 @@ class ShellApp(App[str | None]):
         self.seen: Seen | None = None
         self.process: tools.Streaming | None = None
         self.background: tools.Detached | None = None
-        self.printing_json = False
+        self.verbatim_output = False
         self.offered: tuple[str, list[str]] = ("", [])
         self.said_read_only = False
         self.parts = Panel([], [])
@@ -460,12 +478,9 @@ class ShellApp(App[str | None]):
         self.query_one("#hints", Static).update(_text(shown))
         terminal = value.startswith("!")
         event.input.set_class(terminal, TERMINAL_CLASS)
-        if not self.process:
-            event.input.placeholder = (
-                f"! terminal command in {tilde(Path.cwd())}"
-                if terminal
-                else IDLE_PLACEHOLDER
-            )
+        event.input.border_title = (
+            f"terminal in {tilde(Path.cwd())}" if terminal else ""
+        )
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         line = event.value.strip()
@@ -540,7 +555,7 @@ class ShellApp(App[str | None]):
         if words[:1] == ["cd"] and len(words) <= 2:
             self.change_folder(words[1:])
             return
-        env = dict(os.environ) | {"NO_COLOR": "1"}
+        env = dict(os.environ) | {"NO_COLOR": "1", "PYTHONUNBUFFERED": "1"}
         command = [os.environ.get("SHELL") or "/bin/sh", "-c", text]
         self.start(command, env, f"!{text}", True)
 
@@ -548,8 +563,8 @@ class ShellApp(App[str | None]):
         target = Path(words[0] if words else "~").expanduser()
         try:
             os.chdir(target)
-        except OSError:
-            self.write(f"No such folder: {target}", verbatim=True)
+        except OSError as error:
+            self.write(_cd_failure(target, error), verbatim=True)
             return
         self.write(f"Now in {tilde(Path.cwd())}.", verbatim=True)
 
@@ -559,7 +574,7 @@ class ShellApp(App[str | None]):
         if self.process:
             self.write("Wait: the last command is still running.")
             return
-        self.printing_json = verbatim
+        self.verbatim_output = verbatim
         self.process = tools.start_streaming(command, env)
         line = self.query_one("#line", Input)
         line.placeholder = f"Running {label}… Ctrl+Q stops it and quits"
@@ -574,7 +589,7 @@ class ShellApp(App[str | None]):
 
     def on_command_output(self, message: CommandOutput) -> None:
         if message.code is None:
-            self.write(message.line, verbatim=self.printing_json)
+            self.write(message.line, verbatim=self.verbatim_output)
             return
         self.process = None
         self.query_one("#line", Input).placeholder = IDLE_PLACEHOLDER
@@ -596,14 +611,12 @@ class ShellApp(App[str | None]):
         shown = suggestions(line.value, self.commands)
         if shown:
             line.value = shown[0].split("  ")[0] + " "
-        elif line.value.startswith("!") or (
-            line.value.startswith("/") and " " in line.value
-        ):
+        elif _completes_paths(line.value):
             self.complete_word(line)
         line.cursor_position = len(line.value)
 
     def complete_word(self, line: Input) -> None:
-        start = last_word_start(line.value)
+        start = _last_word_start(line.value)
         word = line.value[start:]
         found = complete_path(word, Path.cwd())
         line.value = line.value[:start] + found.text

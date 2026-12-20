@@ -874,8 +874,26 @@ def test_help_for_a_command_says_it_runs_help_for_it(monkeypatch):
 
 
 def test_a_bang_line_is_a_terminal_route():
-    assert shell.route("!ls -l", {}).terminal == "ls -l"
-    assert shell.route("!ls -l", {}).words == []
+    assert shell.route("!ls -l", {}) == shell.Route(terminal="ls -l")
+
+
+def test_stopping_also_stops_a_background_child_after_the_shell_has_exited():
+    process = tools.start_streaming(
+        ["sh", "-c", "sleep 40 & echo $!"], dict(os.environ)
+    )
+    with process:
+        assert process.stdout
+        child = process.stdout.readline().strip()
+        process.wait()
+        tools.stop_process(process)
+    assert eventually(lambda: _state(child) in ("", "Z"))
+
+
+def test_a_command_runs_in_its_own_session_so_it_cannot_read_the_terminal():
+    process = tools.start_streaming(["sleep", "5"], dict(os.environ))
+    with process:
+        assert os.getsid(process.pid) == process.pid
+        tools.stop_process(process)
 
 
 def press_tab(shown, line):
@@ -886,8 +904,11 @@ def press_tab(shown, line):
 
 def test_one_folder_match_is_completed_with_a_slash(tmp_path):
     (tmp_path / "Movies").mkdir()
-    (tmp_path / "notes.txt").touch()
     assert shell.complete_path("Mo", tmp_path) == shell.PathCompletion("Movies/", [])
+
+
+def test_one_file_match_is_completed_with_a_space(tmp_path):
+    (tmp_path / "notes.txt").touch()
     assert shell.complete_path("no", tmp_path) == shell.PathCompletion("notes.txt ", [])
 
 
@@ -937,6 +958,30 @@ def test_tab_completes_the_last_word_as_a_path_and_still_the_command(tmp_path):
     drive(script, PORT)
 
 
+def test_tab_on_the_first_word_of_a_bang_line_completes_after_the_bang(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "Movies").mkdir()
+
+    async def script(pilot, shown):
+        press_tab(shown, "!Mo")
+        assert shown.query_one(Input).value == "!Movies/"
+        await pilot.pause()
+
+    drive(script, PORT)
+
+
+def test_a_terminal_command_streams_python_output_unbuffered(monkeypatch):
+    monkeypatch.delenv("PYTHONUNBUFFERED", raising=False)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!echo unbuffered=$PYTHONUNBUFFERED")
+        await until(pilot, lambda: "unbuffered=1" in output_text(shown))
+
+    drive(script, PORT)
+
+
 def test_a_terminal_command_writes_its_output_and_a_failure_says_its_code():
     async def script(pilot, shown):
         await submit(pilot, shown, "!echo hi")
@@ -956,8 +1001,21 @@ def test_cd_changes_the_folder_and_a_missing_folder_does_not(tmp_path, monkeypat
         await until(pilot, lambda: "Now in" in output_text(shown))
         assert Path.cwd() == tmp_path / "inside"
         await submit(pilot, shown, "!cd /nope")
-        await until(pilot, lambda: "No such folder: /nope" in output_text(shown))
+        await until(pilot, lambda: "There is no folder /nope." in output_text(shown))
+        assert "Fix: !ls" in output_text(shown)
         assert Path.cwd() == tmp_path / "inside"
+
+    drive(script, PORT)
+
+
+def test_cd_alone_goes_home(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path.home().mkdir(parents=True, exist_ok=True)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!cd")
+        await until(pilot, lambda: "Now in ~." in output_text(shown))
+        assert Path.cwd() == Path.home()
 
     drive(script, PORT)
 
@@ -966,11 +1024,11 @@ def test_typing_a_bang_changes_the_input_and_deleting_it_changes_it_back(tmp_pat
     async def script(pilot, shown):
         line = shown.query_one(Input)
         line.value = "!"
-        await until(pilot, lambda: line.has_class("-terminal"))
-        assert line.placeholder.startswith("! terminal command in")
+        await until(pilot, lambda: line.has_class(shell.TERMINAL_CLASS))
+        assert str(line.border_title).startswith("terminal in")
         line.value = ""
-        await until(pilot, lambda: not line.has_class("-terminal"))
-        assert line.placeholder == shell.IDLE_PLACEHOLDER
+        await until(pilot, lambda: not line.has_class(shell.TERMINAL_CLASS))
+        assert not line.border_title
 
     drive(script, PORT)
 
