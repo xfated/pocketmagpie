@@ -1,6 +1,7 @@
 import hashlib
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 from helpers import CLICKS, cut, ffmpeg, make_trip, pmag
@@ -89,6 +90,33 @@ def target(tmp_path, source):
     return other
 
 
+@pytest.fixture(scope="module")
+def applied_trip(shared_template, made, tmp_path_factory):
+    def build(root):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            patch.setattr(
+                "pocketmagpie.song.find_beats", lambda samples: ([0.5, 1, 1.5], [0.5])
+            )
+            recipe = recipes_folder(open_folder(made[0])) / f"{Path(made[1]).stem}.json"
+            make_trip(root, 160)
+            FolderSettings(presets=SMALL).save(open_folder(root).state / "folder.json")
+            make_tick()
+            keep(CLICKS, None)
+            pmag("recipe", "apply", recipe)
+
+    return shared_template("recipe_apply_applied", build)
+
+
+@pytest.fixture
+def applied(applied_trip, source, tmp_path):
+    other = open_folder(shutil.copytree(applied_trip, tmp_path / "Target"))
+    make_tick()
+    keep(CLICKS, None)
+    return other
+
+
 def recipe_path(source):
     folder, video = source
     return recipes_folder(folder) / f"{video.stem}.json"
@@ -157,16 +185,18 @@ def add_clip(folder):
 
 
 @pytest.mark.parametrize("options", [[], ["--dry-run"]])
-def test_applying_a_recipe_twice_makes_no_new_revision(source, target, options):
-    apply(source)
+def test_applying_a_recipe_twice_makes_no_new_revision(source, applied, options):
+    target = applied
     revision = load_revision(target).revision
     again = apply(source, *options)
     assert load_revision(target).revision == revision
     assert set(again["steps"].values()) <= {"ready"}
 
 
-def test_applying_again_after_new_clips_assembles_the_new_footage_again(source, target):
-    apply(source)
+def test_applying_again_after_new_clips_assembles_the_new_footage_again(
+    source, applied
+):
+    target = applied
     add_clip(target)
     assert apply(source, "--dry-run")["steps"]["assemble"] == "would run"
     result = apply(source)
@@ -175,8 +205,7 @@ def test_applying_again_after_new_clips_assembles_the_new_footage_again(source, 
     assert "c.mp4" in {file.path for file in library(target).files}
 
 
-def test_applying_to_a_folder_with_other_settings_reassembles(source, target):
-    apply(source)
+def test_applying_to_a_folder_with_other_settings_reassembles(source, applied):
     pmag("set", "length=1.5")
     assert apply(source, "--dry-run")["steps"]["assemble"] == "would run"
     assert apply(source)["steps"]["assemble"] == "ran"
