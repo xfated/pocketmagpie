@@ -640,6 +640,13 @@ Keep a moment of a clip: its time, tags and what happens. Tags are your own word
 - `--people` (str): Comma-separated names from the brief.
 - `--json` (bool): Print a short JSON result.
 
+### pmag moments check
+
+Make one picture of close stills of moments, to check what happens when. The stills are `checks.gap` seconds apart over each moment, captioned with the moment's id and time. A moment counts as checked once its stills are made, here or with pmag frames. A pitch can only use checked moments. Moments that do not fit on one picture are left for the next call.
+
+- `<ids>` (list[str], repeatable): Such as m7. Left out: every moment not checked yet.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag moments remove
 
 Delete moments by id. Their ids are not used again.

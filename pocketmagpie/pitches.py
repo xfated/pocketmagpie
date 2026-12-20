@@ -9,11 +9,12 @@ from pydantic import AwareDatetime, Field, ValidationError
 
 from pocketmagpie import effects, transitions
 from pocketmagpie.chat import share_sheet
+from pocketmagpie.looks import checked
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips
-from pocketmagpie.sheets import MAX_STILLS, storyboard_sheet
+from pocketmagpie.sheets import MAX_STILLS, check_command, storyboard_sheet
 from pocketmagpie.state import (
     Folder,
     Seconds,
@@ -21,6 +22,7 @@ from pocketmagpie.state import (
     UserError,
     actor,
     clip_fix,
+    folder_settings,
     locked,
 )
 
@@ -207,6 +209,14 @@ def _shot_problems(folder: Folder, draft: PitchDraft) -> Iterator[str]:
             )
         elif shot.still is not None and not shot.start <= shot.still <= shot.end:
             yield f"shot {number}: the still must be within the shot. Fix: change still"
+        elif not checked(folder, file.id, shot.start, shot.end):
+            fix = check_command(
+                shot.clip, shot.start, shot.end, folder_settings(folder).checks.gap
+            )
+            yield (
+                f"shot {number}: {shot.clip} {shot.start:g}-{shot.end:g} s wasn't "
+                f"checked on close stills. Fix: {fix}"
+            )
 
 
 def _named(tool: str) -> str:

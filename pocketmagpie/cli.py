@@ -59,7 +59,12 @@ from pocketmagpie.machines import (
     current_revision,
     mark_used,
 )
-from pocketmagpie.moments import add_moment, moment_rows, remove_moments
+from pocketmagpie.moments import (
+    add_moment,
+    moment_rows,
+    moments_to_check,
+    remove_moments,
+)
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
 from pocketmagpie.pictures import list_pictures
 from pocketmagpie.pictures import pictures as pictures_library
@@ -96,6 +101,7 @@ from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.scan import scanned_videos
 from pocketmagpie.sheets import (
     MAX_STILLS,
+    check_sheet,
     comment_view,
     draft_sheet,
     frame_sheet,
@@ -3254,6 +3260,7 @@ def list_moments(
         tags = ", ".join(row["tags"])
         people = f"  ({', '.join(row['people'])})" if row["people"] else ""
         span = f"{row['start']:g}-{row['end']:g} s"
+        span += "" if row["checked"] else " (not checked)"
         say(f"{row['id']}  {row['clip']}  {span}  [{tags}]{people}  {row['text']}")
     if rows:
         return
@@ -3285,6 +3292,42 @@ def add_clip_moment(
         _print_json({"id": made.id, "clip": clip, "start": made.start, "end": made.end})
     else:
         say(f"Saved {made.id} ({clip}, {made.start:g}-{made.end:g} s).")
+
+
+@moments.command("check")
+def check_clip_moments(
+    ids: Annotated[
+        list[str] | None,
+        typer.Argument(help="Such as m7. Left out: every moment not checked yet."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Make one picture of close stills of moments, to check what happens when.
+
+    The stills are `checks.gap` seconds apart over each moment, captioned with the
+    moment's id and time. A moment counts as checked once its stills are made, here or
+    with pmag frames. A pitch can only use checked moments. Moments that do not fit on
+    one picture are left for the next call.
+    """
+    folder = announced_folder()
+    spans = moments_to_check(folder, ids or [])
+    made = check_sheet(folder, spans) if spans else None
+    if as_json:
+        _print_json(
+            {"file": None, "moments": [], "left": []}
+            if made is None
+            else made.model_dump()
+        )
+        return
+    if made is None:
+        say("Every moment is checked.")
+        return
+    say(made.file)
+    for each in made.moments:
+        times = ", ".join(f"{time:g}" for time in each.times)
+        say(f"{each.id}  {each.clip}  {each.start:g}-{each.end:g} s  stills at {times}")
+    if made.left:
+        say(f"Left for the next call: {', '.join(made.left)}")
 
 
 @moments.command("remove")

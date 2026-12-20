@@ -17,6 +17,7 @@ from pocketmagpie.comments import Comment, comments, describe
 from pocketmagpie.edit import show
 from pocketmagpie.effects import Use
 from pocketmagpie.insets import Inset
+from pocketmagpie.looks import CheckSpan, Look, look_at, record_looks, stills_needed
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
@@ -37,6 +38,7 @@ from pocketmagpie.state import (
     State,
     UserError,
     clip_fix,
+    folder_settings,
     replace_file,
 )
 from pocketmagpie.tools import ToolError, run_tool
@@ -58,6 +60,46 @@ class FrameSheet(State):
     seconds: list[dict[str, float]]
 
 
+def check_command(clip: str, start: Seconds, end: Seconds, gap: Seconds) -> str:
+    pieces = 1
+    while stills_needed(start, start + (end - start) / pieces, gap) > MAX_STILLS:
+        pieces += 1
+    edges = [round(start + (end - start) * n / pieces, 3) for n in range(pieces + 1)]
+    return " and ".join(
+        f"pmag frames {clip} --start {first:g} --end {last:g} "
+        f"--count {stills_needed(first, last, gap)}"
+        for first, last in pairwise(edges)
+    )
+
+
+class Stills(NamedTuple):
+    frames: list[float]
+    times: list[Seconds]
+
+
+def _stills(
+    clip: str,
+    fps: float,
+    length: Seconds,
+    start: float,
+    end: float | None,
+    count: int,
+) -> Stills:
+    end = length if end is None else min(end, length)
+    first = math.floor(start * fps + 1e-3)
+    if start > end or first >= math.ceil(length * fps - 1e-3):
+        raise UserError(
+            f"There is no picture from {start:g} to {end:g} s. {clip} is {length:.2f} s "
+            "long. Fix: change --start or --end."
+        )
+    last = max(first, math.ceil(end * fps - 1e-3) - 1)
+    frames = np.linspace(first, last, min(count, last - first + 1)).round()
+    return Stills(
+        [float(frame) for frame in frames],
+        [round(float(frame) / fps, 3) for frame in frames],
+    )
+
+
 def frame_sheet(
     folder: Folder,
     clip: str,
@@ -72,16 +114,7 @@ def frame_sheet(
     features = clip_features(folder, file)
     fps = proxy_fps(folder, file)
     length = min(file.video.duration, features.length)
-    end = length if end is None else min(end, length)
-    first = math.floor(start * fps + 1e-3)
-    if start > end or first >= math.ceil(length * fps - 1e-3):
-        raise UserError(
-            f"There is no picture from {start:g} to {end:g} s. {clip} is {length:.2f} s "
-            "long. Fix: change --start or --end."
-        )
-    last = max(first, math.ceil(end * fps - 1e-3) - 1)
-    frames = np.linspace(first, last, min(count, last - first + 1)).round()
-    times = [round(float(frame) / fps, 3) for frame in frames]
+    frames, times = _stills(clip, fps, length, start, end, count)
     columns, box = _grid(len(times), file.video.width, file.video.height)
     moments = [
         (proxy, _moment(frame, fps), f"{time:.2f}s")
@@ -93,16 +126,80 @@ def frame_sheet(
         / f"{clip}-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}.jpg"
     )
     replace_file(path, _jpg(_sheet(moments, columns, box)))
+    record_looks(folder, [look_at(file.id, times)])
     seconds = [
         {"second": n}
         | features.seconds[n].model_dump()
         | features.tones[n].model_dump(exclude_none=True)
-        for n in range(int(first / fps), int(last / fps) + 1)
+        for n in range(int(frames[0] / fps), int(frames[-1] / fps) + 1)
         if n < len(features.seconds) and n < len(features.tones)
     ]
     return FrameSheet(
         file=str(share_sheet(folder, path)), length=length, times=times, seconds=seconds
     )
+
+
+class CheckedMoment(State):
+    id: str
+    clip: str
+    start: Seconds
+    end: Seconds
+    times: list[Seconds]
+
+
+class CheckSheet(State):
+    file: str
+    moments: list[CheckedMoment]
+    left: list[str]
+
+
+def _fitting(spans: list[CheckSpan], gap: Seconds) -> tuple[list[CheckSpan], list[str]]:
+    shown: list[CheckSpan] = []
+    room = MAX_STILLS
+    for span in spans:
+        needed = stills_needed(span.start, span.end, gap)
+        if needed > MAX_STILLS:
+            raise UserError(
+                f"{span.id} is too long for one sheet. "
+                f"Fix: {check_command(span.clip, span.start, span.end, gap)}"
+            )
+        if needed <= room:
+            shown.append(span)
+            room -= needed
+    return shown, [span.id for span in spans if span not in shown]
+
+
+def check_sheet(folder: Folder, spans: list[CheckSpan]) -> CheckSheet:
+    gap = folder_settings(folder).checks.gap
+    shown, left = _fitting(spans, gap)
+    cells: list[tuple[Path, float, str]] = []
+    made: list[CheckedMoment] = []
+    looks: list[Look] = []
+    for span in shown:
+        file = _clip_file(folder, span.clip)
+        assert file.video
+        proxy = ready_proxy(folder, file)
+        fps = proxy_fps(folder, file)
+        length = min(file.video.duration, clip_features(folder, file).length)
+        count = stills_needed(span.start, span.end, gap)
+        frames, times = _stills(span.clip, fps, length, span.start, span.end, count)
+        cells += [
+            (proxy, _moment(frame, fps), f"{span.id} {time:.2f}s")
+            for frame, time in zip(frames, times, strict=True)
+        ]
+        looks.append(look_at(file.id, times))
+        made.append(CheckedMoment(**span._asdict(), times=times))
+    first = _clip_file(folder, shown[0].clip)
+    assert first.video
+    columns, box = _grid(len(cells), first.video.width, first.video.height)
+    path = (
+        project_folder(folder)
+        / "sheets"
+        / f"check-{shown[0].id}-{shown[-1].id}-{len(cells)}.jpg"
+    )
+    replace_file(path, _jpg(_sheet(cells, columns, box)))
+    record_looks(folder, looks)
+    return CheckSheet(file=str(share_sheet(folder, path)), moments=made, left=left)
 
 
 class NumberedScene(Scene):

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import cv2
 import pytest
-from helpers import make_trip
+from helpers import look_at_every_clip, make_trip
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
@@ -25,8 +25,14 @@ def trip(tmp_path_factory):
 
 
 @pytest.fixture
-def folder(tmp_path, trip):
+def unlooked_folder(tmp_path, trip):
     return open_folder(shutil.copytree(trip, tmp_path / "Trip"))
+
+
+@pytest.fixture
+def folder(unlooked_folder):
+    look_at_every_clip(unlooked_folder)
+    return unlooked_folder
 
 
 @pytest.fixture
@@ -41,6 +47,7 @@ def listed_folder(tmp_path):
         for id, clip in (("a", "c001"), ("b", "c002"))
     ]
     Library(files=files).save(folder.state / "library.json")
+    look_at_every_clip(folder)
     return folder
 
 
@@ -253,3 +260,64 @@ def test_a_pitch_is_refused_when_a_shot_is_outside_its_clip_or_names_a_place(
     assert nothing.exit_code == 1
     assert "pmag proxies" in nothing.stderr
     assert not (listed_folder.state / "project/pitches/pitches.json").exists()
+
+
+def checked_spans(folder):
+    return json.loads((folder.state / "looks.json").read_text())["looks"]
+
+
+def test_frames_record_a_look_and_a_draft_sheet_does_not(unlooked_folder):
+    folder = unlooked_folder
+    result = run("frames", "c001", "--start", 1, "--end", 2, "--count", 3, "--json")
+    assert result.exit_code == 0, result.stderr
+    [look] = checked_spans(folder)
+    assert (look["first"], look["last"]) == (1, 1.967)
+    assert look["spacing"] == pytest.approx(0.5, abs=0.02)
+    run("frames", "--draft")
+    assert len(checked_spans(folder)) == 1
+
+
+def test_moments_check_makes_one_sheet_and_records_looks(unlooked_folder):
+    folder = unlooked_folder
+    run("moments", "add", "c001", "--start", 1, "--end", 2, "--tags", "a", "one")
+    run("moments", "add", "c002", "--start", 0.5, "--end", 1.5, "--tags", "a", "two")
+    result = run("moments", "check", "--json")
+    assert result.exit_code == 0, result.stderr
+    made = json.loads(result.stdout)
+    assert [m["id"] for m in made["moments"]] == ["m1", "m2"]
+    assert made["left"] == []
+    assert made["moments"][0]["times"][0] == 1
+    assert cv2.imread(made["file"]) is not None
+    assert len(checked_spans(folder)) == 2
+    rows = json.loads(run("moments", "list", "--json").stdout)["moments"]
+    assert [row["checked"] for row in rows] == [True, True]
+    assert "Every moment is checked." in run("moments", "check").stdout
+
+
+def test_moments_that_do_not_fit_on_one_sheet_are_left_for_the_next_call(
+    unlooked_folder,
+):
+    for clip in ("c001", "c001", "c002"):
+        run("moments", "add", clip, "--start", 0, "--end", 0.9, "--tags", "a", "x")
+    run("set-folder", "checks.gap=0.05")
+    made = json.loads(run("moments", "check", "--json").stdout)
+    assert [m["id"] for m in made["moments"]] == ["m1", "m2"]
+    assert made["left"] == ["m3"]
+    again = json.loads(run("moments", "check", "--json").stdout)
+    assert [m["id"] for m in again["moments"]] == ["m3"]
+
+
+def test_a_pitch_with_a_shot_that_was_not_checked_is_refused_with_the_command(
+    unlooked_folder,
+):
+    result = add(pitch())
+    assert result.exit_code == 1
+    assert (
+        "shot 1: c001 0.5-1.5 s wasn't checked on close stills. Fix: "
+        "pmag frames c001 --start 0.5 --end 1.5 --count 3" in result.stderr
+    )
+    assert "shot 3: c001 2-3 s" in result.stderr
+    run("frames", "c001", "--start", 0.5, "--end", 1.5, "--count", 3)
+    run("frames", "c002", "--start", 0, "--end", 1, "--count", 3)
+    run("frames", "c001", "--start", 2, "--end", 3, "--count", 3)
+    assert add(pitch()).exit_code == 0
