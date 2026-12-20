@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 
 import cv2
@@ -77,9 +78,12 @@ def test_the_subject_is_the_one_at_the_point_else_the_largest_and_background_is_
         pick([wide, narrow], (0.5, 0.1))
 
 
-@pytest.mark.parametrize("text", ["0.5", "1.5,0.5", "a,b", "0.1,0.2,0.3", "0.5,-0.1"])
+@pytest.mark.parametrize(
+    "text", ["0.5", "1.5,0.5", "a,b", "0.1,0.2,0.3", "0.5,-0.1", "0.5,1.5"]
+)
 def test_a_point_is_two_parts_of_the_frame(text):
     assert parse_point("0,1") == (0, 1)
+    assert parse_point("1,0") == (1, 0)
     assert parse_point("0.25,0.5") == (0.25, 0.5)
     with pytest.raises(UserError, match="not a point in the frame"):
         parse_point(text)
@@ -141,29 +145,26 @@ def pmag_in_folder(tmp_path):
     return tmp_path / "Trip"
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="Apple Vision")
-def test_a_disc_is_cut_out_on_every_frame_and_the_second_run_reads_the_saved_file(
-    pmag_in_folder, monkeypatch
-):
+def disc_clip(folder):
     centre = "hypot(X-(150+20*N)\\,Y-180)"
-    paint = (
-        ",".join(
-            f"{c}='if(lt({centre}\\,70)\\,{inside}\\,60)'"
-            for c, inside in zip("rgb", (255, 40, 20), strict=True)
-        )
-        .replace(",g=", ":g=")
-        .replace(",b=", ":b=")
+    paint = ":".join(
+        f"{c}='if(lt({centre}\\,70)\\,{inside}\\,60)'"
+        for c, inside in zip("rgb", (255, 40, 20), strict=True)
     )
     source = f"color=c=0x3c3c3c:s=640x360:r=10:d=2,format=gbrp,geq={paint}"
-    ffmpeg("-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", pmag_in_folder / "d.mp4")
-    scan(open_folder(pmag_in_folder))
+    ffmpeg("-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", folder / "d.mp4")
+    scan(open_folder(folder))
     pmag("proxies")
+
+
+def cut_out_the_disc(folder, monkeypatch):
+    disc_clip(folder)
     result = pmag("cutouts", "c001", "--of", "things", "--json")
     assert result.exit_code == 0, result.stderr
     found = json.loads(result.stdout)
     assert found["frames"] == 20
     assert found["empty_share"] == 0
-    mattes, fps, start = load_mattes(pmag_in_folder / found["path"])
+    mattes, fps, start = load_mattes(folder / found["path"])
     assert (fps, start, mattes.shape[0]) == (found["fps"], 0, 20)
     middles = [np.flatnonzero(each.any(0)).mean() / each.shape[1] for each in mattes]
     assert middles == pytest.approx([(150 + 20 * n) / 640 for n in range(20)], abs=0.05)
@@ -171,3 +172,20 @@ def test_a_disc_is_cut_out_on_every_frame_and_the_second_run_reads_the_saved_fil
     assert (
         json.loads(pmag("cutouts", "c001", "--of", "things", "--json").stdout) == found
     )
+
+
+def test_a_clip_is_cut_out_on_every_frame_and_the_second_run_reads_the_saved_file(
+    pmag_in_folder, monkeypatch
+):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    bright = lambda pictures, of, quality: ([p[..., 0] > 200] for p in pictures)
+    monkeypatch.setattr("pocketmagpie.cutouts.mattes_in", bright)
+    cut_out_the_disc(pmag_in_folder, monkeypatch)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Apple Vision")
+@pytest.mark.skipif(
+    "MUTANT_UNDER_TEST" in os.environ, reason="Apple Vision crashes in a forked process"
+)
+def test_apple_vision_cuts_out_a_disc(pmag_in_folder, monkeypatch):
+    cut_out_the_disc(pmag_in_folder, monkeypatch)

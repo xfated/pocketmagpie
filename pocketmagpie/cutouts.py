@@ -65,17 +65,20 @@ class CutoutsReport(State):
 
 
 def parse_point(text: str) -> Point:
-    parts = text.split(",")
     try:
-        x, y = (float(part) for part in parts)
+        x, y = (float(part) for part in text.split(","))
     except ValueError:
-        x = y = -1
-    if len(parts) != 2 or not (0 <= x <= 1 and 0 <= y <= 1):
-        raise UserError(
-            f"--at {text} is not a point in the frame. Fix: give two parts of the "
-            "frame from 0 to 1, left to right and top to bottom, such as 0.5,0.4"
-        )
+        raise _not_a_point(text) from None
+    if not (0 <= x <= 1 and 0 <= y <= 1):
+        raise _not_a_point(text)
     return x, y
+
+
+def _not_a_point(text: str) -> UserError:
+    return UserError(
+        f"--at {text} is not a point in the frame. Fix: give two parts of the "
+        "frame from 0 to 1, left to right and top to bottom, such as 0.5,0.4"
+    )
 
 
 def overlap(a: Matte, b: Matte) -> float:
