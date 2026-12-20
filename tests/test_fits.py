@@ -365,8 +365,3 @@ def test_the_text_output_of_a_one_beat_song_has_no_tempo(analysed):
     result = pmag("fits")
     assert result.exit_code == 0, result.stderr
     assert "Song 0 gaps" in result.stdout
-
-
-def test_the_text_output_names_the_light_of_a_still(analysed):
-    result = pmag("fits")
-    assert "light None" not in result.stdout

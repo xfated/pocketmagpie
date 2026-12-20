@@ -801,10 +801,11 @@ class FitsSettings(State):
     )
     subject_seen: float = Field(
         default=0.5,
-        ge=0,
+        gt=0,
         le=1,
         description="The share of a still shot's seconds a subject must be in, "
-        "or the shot has none.",
+        "or the shot has none. A person is chosen over an object when people are in "
+        "at least this share.",
     )
     look_edge: int = Field(
         default=64,
