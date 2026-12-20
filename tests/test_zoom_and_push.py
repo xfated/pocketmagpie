@@ -1,11 +1,15 @@
+import subprocess
+from pathlib import Path
+
 import numpy as np
 import pytest
-from contracts.checks import EDGE, WINDOW_FRAMES, shot_frames, transitioned
+from contracts.checks import EDGE, FPS, WINDOW_FRAMES, shot_frames, transitioned
 from looks import look_frames
 from pydantic import ValidationError
 
 from pocketmagpie import transitions
-from pocketmagpie.transitions.base import cut_frame
+from pocketmagpie.tools import find_tool
+from pocketmagpie.transitions.base import TRANSITIONS, Window, cut_frame
 
 PUSHING = 3
 
@@ -40,15 +44,44 @@ def test_a_push_down_leaves_the_fill_above(library):
     assert frame[:4].min() > 250
 
 
-@pytest.mark.parametrize("angle", [0, 45])
-def test_a_push_brings_the_next_shot_in_right_behind_with_no_gap(library, angle):
-    frames = transitioned("push", library, angle=angle, blur=0)
-    black = (frames.max(axis=3) < 16).mean(axis=(1, 2))
-    plain = [(shot_frames(n).max(axis=3) < 16).mean() for n in "ab"]
-    assert black.max() <= max(plain) * 2 + 0.01
-    middle = frames[cut_frame(WINDOW_FRAMES)]
-    assert np.abs(middle - shot_frames("a")[cut_frame(WINDOW_FRAMES)]).mean() > 10
-    assert np.abs(middle - shot_frames("b")[cut_frame(WINDOW_FRAMES)]).mean() > 10
+def pushed(width, height, frames, **settings):
+    on = Window(width, height, FPS, frames, Path())
+    tool = TRANSITIONS["push"]
+    graph = tool.make(on, **dict(tool.settings.model_validate(settings)))
+    solid = f"s={width}x{height}:r={FPS}:d={frames / FPS:.6f}"
+    held = "format=gbrp,tpad=stop=-1:stop_mode=clone"
+    command = [find_tool("ffmpeg"), "-v", "error"]
+    command += ["-f", "lavfi", "-i", f"color=red:{solid}"]
+    command += ["-f", "lavfi", "-i", f"color=blue:{solid}", "-filter_complex"]
+    command += [f"[0:v]{held}[a];[1:v]{held}[b];{graph}", "-frames:v", str(frames)]
+    command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    raw = subprocess.run(command, check=True, capture_output=True).stdout
+    picture = np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3).astype(int)
+    return picture[..., 2] > 128, picture.max(axis=3) < 64
+
+
+@pytest.mark.parametrize("frames", [11, 12])
+@pytest.mark.parametrize("ease", [None, "linear", [0.4, 0, 0.2, 1]])
+def test_a_push_moves_the_next_shot_in_right_behind_on_every_frame(frames, ease):
+    next_shot, gap = pushed(64, 36, frames, blur=0, ease=ease)
+    shares = next_shot.mean(axis=(1, 2))
+    assert shares[0] == 0 and shares[-1] == 1
+    assert (np.diff(shares) >= 0).all() and (np.diff(shares)[1:-1] > 0).all()
+    assert not gap.any()
+
+
+@pytest.mark.parametrize("angle", [0, 30, 90, 135])
+def test_a_push_at_any_angle_starts_on_the_shot_before_and_leaves_no_gap(angle):
+    next_shot, gap = pushed(64, 36, 12, angle=angle, blur=0)
+    assert next_shot[0].mean() == 0 and next_shot[-1].mean() == 1
+    assert not gap.any()
+
+
+def test_the_next_shot_comes_in_from_where_the_picture_moves_away():
+    from_left, _ = pushed(64, 36, 12, angle=0, blur=0)
+    from_top, _ = pushed(64, 36, 12, angle=90, blur=0)
+    assert from_left[6][:, 0].all() and not from_left[6][:, -1].any()
+    assert from_top[6][0].all() and not from_top[6][-1].any()
 
 
 def test_a_shorter_travel_leaves_less_of_the_fill(library):

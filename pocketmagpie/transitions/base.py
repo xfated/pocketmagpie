@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
@@ -45,6 +46,12 @@ def transition[F: Callable[..., str]](
 
 def needs_overlap(name: str) -> bool:
     return bool(find(name).extra["needs_overlap"])
+
+
+def off_the_frame(angle: float) -> tuple[float, float]:
+    across, down = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    longest = max(abs(across), abs(down))
+    return across / longest, down / longest
 
 
 def cut_frame(frames: int) -> int:

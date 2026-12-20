@@ -4,16 +4,16 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import Colour, Fraction
-from pocketmagpie.keys import EASES_LISTED
+from pocketmagpie.keys import EASES_LISTED, eased
 from pocketmagpie.layers.radial import smeared
 from pocketmagpie.transitions.base import (
     CutEase,
     Window,
-    cut_frame,
+    off_the_frame,
     transition,
     travelled,
 )
-from pocketmagpie.transitions.cut import JOIN, first_then_next
+from pocketmagpie.transitions.cut import first_then_next
 
 PUSH_SAMPLES = 7
 
@@ -47,13 +47,13 @@ def push(
         Fraction,
         Field(
             description="With a colour fill: how far each shot moves at the cut, as a "
-            "part of the frame. 1 moves it right out. Not used with fill shots."
+            'part of the frame. 1 moves it right out. Not used when fill is "shots".'
         ),
     ] = 1,
     fill: Annotated[
         Colour | Literal["shots"],
         Field(
-            description="What shows where a shot has moved away. shots: the next "
+            description='What shows where a shot has moved away. "shots": the next '
             "shot follows right behind the shot before, as in a whip pan, and the "
             "two cross the frame together. A colour: each shot moves alone, with "
             "the colour behind it."
@@ -70,9 +70,10 @@ def push(
     ] = None,
 ) -> str:
     """A whip: the shot before is pushed out and the next shot is pushed in, with motion blur. Place it with align."""
-    across, down = math.cos(math.radians(angle)), math.sin(math.radians(angle))
     if fill == "shots":
-        return _panned(on, ease, _out_of_frame(on, across, down), blur)
+        across, down = off_the_frame(angle)
+        return _panned(on, ease, (on.width * across, on.height * down), blur)
+    across, down = math.cos(math.radians(angle)), math.sin(math.radians(angle))
     reach = (on.width * across * travel, on.height * down * travel)
     leaving = _moving("a", on, ease, reach, blur, fill, arriving=False)
     arriving = _moving("b", on, ease, reach, blur, fill, arriving=True)
@@ -113,50 +114,31 @@ def _cropped(
     return f"crop=w={on.width}:h={on.height}:x='{x}':y='{y}'"
 
 
-def _out_of_frame(on: Window, across: float, down: float) -> tuple[float, float]:
-    longest = max(abs(across), abs(down))
-    return on.width * across / longest, on.height * down / longest
-
-
 def _panned(on: Window, ease: CutEase, behind: tuple[float, float], blur: float) -> str:
-    here = cut_frame(on.frames)
-    leaving = f"({travelled(ease, 'n', on, arriving=False)}/2)"
-    arriving = f"(1-{travelled(ease, 'n', on, arriving=True)}/2)"
-    halves = [
-        _strip(name, trim, on, behind)
-        + smeared(
-            name,
-            [_pan_crop(on, behind, moved, blur, n) for n in range(PUSH_SAMPLES)],
-        )
-        + f"[{name}]"
-        for name, trim, moved in (
-            ("x", f"trim=end_frame={here}", leaving),
-            ("y", f"trim=start_frame={here}", arriving),
-        )
-    ]
-    return f"[a]split[ax][ay];[b]split[bx][by];{';'.join(halves)};[x][y]{JOIN}"
+    moved = eased(ease or "cubic-in-out", f"min(n/{max(on.frames - 1, 1)},1)")
+    samples = [_pan_crop(on, behind, moved, blur, n) for n in range(PUSH_SAMPLES)]
+    return _strip(on, behind) + smeared("pan", samples)
 
 
-def _strip(name: str, trim: str, on: Window, behind: tuple[float, float]) -> str:
+def _strip(on: Window, behind: tuple[float, float]) -> str:
     spots = _next_spots(on, behind)
-    copies = "".join(f"[{name}next{number}]" for number in range(len(spots)))
-    chain = (
-        f"[a{name}]{trim},setpts=PTS-STARTPTS,pad=w=3*iw:h=3*ih:x=iw:y=ih:color=black"
-        f"[{name}0];[b{name}]{trim},setpts=PTS-STARTPTS,split={len(spots)}{copies}"
-    )
-    for number, (x, y) in enumerate(spots):
+    copies = "".join(f"[next{number}]" for number in range(len(spots)))
+    chain = f"[b]split={len(spots)}{copies};[next0]pad=w=3*iw:h=3*ih"
+    chain += f":x={spots[0][0]:.6f}:y={spots[0][1]:.6f}:color=black[strip0]"
+    for number, (left, top) in enumerate(spots[1:], 1):
         chain += (
-            f";[{name}{number}][{name}next{number}]overlay=x={x:.6f}:y={y:.6f}"
-            f":format=gbrp[{name}{number + 1}]"
+            f";[strip{number - 1}][next{number}]overlay=x={left:.6f}:y={top:.6f}"
+            f":format=gbrp[strip{number}]"
         )
-    return f"{chain};[{name}{len(spots)}]null"
+    last = len(spots) - 1
+    return f"{chain};[strip{last}][a]overlay=x={on.width}:y={on.height}:format=gbrp"
 
 
 def _next_spots(on: Window, behind: tuple[float, float]) -> list[tuple[float, float]]:
     x, y = on.width - behind[0], on.height - behind[1]
     if abs(behind[0]) < 1 or abs(behind[1]) < 1:
         return [(x, y)]
-    return [(x, y), (x, on.height), (on.width, y)]
+    return [(x, on.height), (on.width, y), (x, y)]
 
 
 def _pan_crop(
