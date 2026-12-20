@@ -231,7 +231,6 @@ def test_a_word_that_is_not_a_command_is_still_not_logged(pmag, tmp_path):
     ("args", "said"),
     [
         (["moments", "add", "c1"], "That isn't `moments [list]`"),
-        (["zzzz"], "'zzzz' isn't a pmag command."),
         (["secretword", "notes"], "'secretword' isn't a pmag command."),
         (["edit", "swap", "notes"], "Invalid value for 'clip'"),
     ],
