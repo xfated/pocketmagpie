@@ -280,15 +280,17 @@ def _not_a_command(word: str, error: typer.TyperException) -> Misuse:
 def _misuse(
     args: list[str], commands: list[str], error: typer.TyperException
 ) -> Misuse:
-    if _PRIVATE & set(args):
+    word = _first_word(args)
+    if word in _PRIVATE:
         message = _usage(args)
         return Misuse(message, message)
-    word = _first_word(args)
     if word not in commands:
         return _not_a_command(word, error)
     context = getattr(error, "ctx", None)
     path = context.command_path.split(maxsplit=1)[1:] if context else []
     message = f"{error.format_message().rstrip('.')}. Fix: {' '.join(['pmag', *path, '--help'])}"
+    if _PRIVATE & set(args):
+        return Misuse("That isn't a valid pmag command.", message)
     return Misuse(message, message)
 
 
