@@ -206,7 +206,17 @@ def test_a_photo_in_any_format_is_turned_by_its_orientation(folder, suffix):
         *("-pix_fmt", "rgb24", "-f", "rawvideo"),
     )  # fmt: skip
     picture = np.frombuffer(raw, np.uint8).reshape(40, 20, 3).astype(int)
-    assert picture[:6, :, 2].min() - picture[:6, :, 0].max() > 100
+    source = folder.root / f"strip{suffix}"
+    facts = subprocess.run(
+        ["ffprobe", "-v", "error", "-noautorotate", "-show_frames", "-show_streams", str(source)],
+        capture_output=True, text=True,
+    ).stdout
+    plain = subprocess.run(
+        ["ffmpeg", "-v", "error", "-noautorotate", "-i", str(source), "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+        capture_output=True,
+    ).stdout
+    debug = f"{facts}\nRAW {len(plain)} B rows: {[list(np.frombuffer(plain, np.uint8)[i*120:(i+1)*120:3]) for i in range(0, len(plain)//120, 3)]}\nOUT B: {picture[:, :, 2].tolist()}"
+    assert picture[:6, :, 2].min() - picture[:6, :, 0].max() > 100, debug
     assert abs(picture[14:, :, 2] - picture[14:, :, 0]).max() < 30
     shown = run_tool(
         "ffprobe", *("-show_entries", "stream_side_data:frame_side_data"),
