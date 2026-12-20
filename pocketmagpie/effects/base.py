@@ -49,15 +49,32 @@ EFFECTS = Registry("effect")
 class BlendMode(NamedTuple):
     filter: str
     backdrop: str
+    pixels: str = "gbrp"
 
 
 BLEND_MODES = {
     "add": BlendMode("addition", "black"),
     "screen": BlendMode("screen", "black"),
     "multiply": BlendMode("multiply", "white"),
+    # In 8 bits no grey leaves overlay and softlight unchanged; in floats #808080 does.
+    "overlay": BlendMode("overlay", "#808080", "gbrpf32"),
+    "soft-light": BlendMode("softlight", "#808080", "gbrpf32"),
+    "lighten": BlendMode("lighten", "black"),
+    "darken": BlendMode("darken", "white"),
+    "difference": BlendMode("difference", "black"),
 }
 DEFAULTS = {"mask": None, "blend": "normal"}
-type Blend = Literal["normal", "add", "screen", "multiply"]
+type Blend = Literal[
+    "normal",
+    "add",
+    "screen",
+    "multiply",
+    "overlay",
+    "soft-light",
+    "lighten",
+    "darken",
+    "difference",
+]
 
 
 # mattes and transitions import this module, so the functions below import them when called
@@ -65,6 +82,12 @@ class Mask(State):
     matte: str
     settings: dict[str, Any] = Field(default_factory=dict, validate_default=True)
     invert: bool = False
+    soft: Fraction = Field(
+        default=0,
+        exclude_if=lambda soft: soft == 0,
+        description="How soft the matte's edge is, as a part of the height of what the "
+        "matte covers. 0 is sharp.",
+    )
 
     @field_validator("matte")
     @classmethod
@@ -99,19 +122,23 @@ def effect[F: Callable[..., str]](
                 Mask | None,
                 Field(
                     None,
-                    description="{matte, settings, invert}: the effect shows only where a "
-                    "matte from `pmag transitions` is white, as the matte opens over the "
-                    "effect's time. invert shows it where the matte is black.",
+                    description="{matte, settings, invert, soft}: the effect shows only "
+                    "where a matte from `pmag transitions` is white, as the matte opens "
+                    "over the effect's time. invert shows it where the matte is black, "
+                    "and soft blurs the matte's edge (a part of the frame's height).",
                 ),
             ),
             blend=(
                 Blend,
                 Field(
                     "normal",
-                    description="How what the effect draws joins the shot: normal, add, "
-                    "screen or multiply. add, screen and multiply show only on effects that "
-                    "draw something new (flat, shape, text, overlay, grid): on effects "
-                    "that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) "
+                    description="How what the effect draws joins the shot: normal; add "
+                    "or screen to light it; multiply to darken it; overlay or soft-light "
+                    "for contrast and a tint; lighten or darken to keep the lighter or "
+                    "darker of the two; difference to invert it where the drawing is "
+                    "bright. Every mode but normal shows only on effects that draw "
+                    "something new (flat, shape, text, overlay, grid): on effects that "
+                    "change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) "
                     "use normal: the others change little, or tint the shot grey.",
                 ),
             ),
@@ -178,6 +205,15 @@ def used_hashes(uses: list[Use]) -> dict[str, str]:
     )
 
 
+# ffmpeg 6.1 refuses a gblur sigma above 1024.
+LARGEST_SIGMA = 1024
+
+
+def soft_edge(soft: float, height: int) -> str:
+    sigma = min(soft * height / 2, LARGEST_SIGMA)
+    return f",gblur=sigma={sigma:.6f}" if soft else ""
+
+
 def matte_frames(
     mask: Mask, size: tuple[int, int], fps: float, frames: int, cache: Path
 ) -> str:
@@ -189,7 +225,8 @@ def matte_frames(
         Window(*size, fps, frames, cache),
         **dict(found.settings.model_validate(mask.settings)),
     )
-    return f"{drawn},format=gray{',negate' if mask.invert else ''}"
+    soft = soft_edge(mask.soft, size[1])
+    return f"{drawn}{soft},format=gray{',negate' if mask.invert else ''}"
 
 
 def _blended(name: str, chain: str, blend: Blend, base: str) -> str:
@@ -197,9 +234,16 @@ def _blended(name: str, chain: str, blend: Blend, base: str) -> str:
         return f"[{name}_draw]{chain},format=gbrp"
     mode = BLEND_MODES[blend]
     backdrop = f"drawbox=x=0:y=0:w=iw:h=ih:color={mode.backdrop}:t=fill"
+    joined = f"blend=all_mode={mode.filter}:shortest=1"
+    if mode.pixels == "gbrp":
+        return (
+            f"[{name}_draw]{backdrop},{chain},format=gbrp[{name}_blend];"
+            f"[{base}][{name}_blend]{joined}"
+        )
     return (
-        f"[{name}_draw]{backdrop},{chain},format=gbrp[{name}_blend];"
-        f"[{base}][{name}_blend]blend=all_mode={mode.filter}:shortest=1"
+        f"[{name}_draw]{backdrop},{chain},format={mode.pixels}[{name}_blend];"
+        f"[{base}]format={mode.pixels}[{name}_under];"
+        f"[{name}_under][{name}_blend]{joined},format=gbrp"
     )
 
 
