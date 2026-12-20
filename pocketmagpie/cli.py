@@ -479,7 +479,7 @@ def _open_the_shell(ctx: typer.Context) -> None:
     # Imported here because Textual would slow down every other command.
     from pocketmagpie import shell
 
-    raise typer.Exit(shell.open_shell(DEFAULT_PORT))
+    raise typer.Exit(shell.start_shell(DEFAULT_PORT))
 
 
 @app.callback()
@@ -1747,6 +1747,12 @@ def chat_(
 
 @app.command("shell")
 def shell_(
+    folder: Annotated[
+        Path | None,
+        typer.Argument(
+            help="The folder of videos to work on. Without it, pmag shell asks."
+        ),
+    ] = None,
     ai: Annotated[
         bool, typer.Option("--ai", help="Start with Claude beside the view.")
     ] = False,
@@ -1761,12 +1767,14 @@ def shell_(
     # Imported here because Textual would slow down every other command.
     from pocketmagpie import shell
 
+    if watch and folder:
+        raise UserError("--watch changes nothing. Fix: leave out the folder.")
     if as_json:
-        _print_json(shell.describe(port, ai, watch))
+        _print_json(shell.describe(port, ai, watch, folder))
         return
     if ai:
-        raise typer.Exit(shell.start_ai(port))
-    raise typer.Exit(shell.open_shell(port, "watch" if watch else "manual"))
+        raise typer.Exit(shell.start_ai(port, folder=folder))
+    raise typer.Exit(shell.start_shell(port, "watch" if watch else "manual", folder))
 
 
 @app.command("app")

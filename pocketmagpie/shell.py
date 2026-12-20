@@ -974,8 +974,12 @@ def _plan_ai(port: int, here: bool, folder: Path | None = None) -> AiPlan:
     return AiPlan("session", session)
 
 
-def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
-    plan = _plan_ai(port, False) if ai else None
+def describe(
+    port: int, ai: bool, watch: bool, folder: Path | None = None
+) -> dict[str, object]:
+    plan = (
+        _plan_ai(port, False, folder and folder.expanduser().resolve()) if ai else None
+    )
     running = chat.running_chat() if ai else None
     return {
         "mode": "ai" if ai else "watch" if watch else "manual",
@@ -1062,20 +1066,31 @@ def _start_claude(
     return AiRun(_run_claude_in_place(plan, port, here, wait), note=_left_in_tmux())
 
 
-def _folder_to_work_on(given: Path | None, pane: bool) -> Path | None:
+def _chat_is_running_on(given: Path | None) -> bool:
     running = chat.running_chat()
-    if running:
-        active = config().active_folder
-        if given and running.pane and active and given.expanduser().resolve() != active:
-            raise UserError(
-                f"A chat is already running on {tilde(active)}. "
-                f"Fix: quit it first, then run pmag chat {tilde(given)}."
-            )
+    if not running:
+        return False
+    active = config().active_folder
+    if given and given.expanduser().resolve() != active:
+        where = tilde(active) if active else "another folder"
+        raise UserError(
+            f"A chat is already running on {where}. "
+            f"Fix: quit it first, then run pmag chat {tilde(given)}."
+        )
+    return True
+
+
+def _folder_to_work_on(given: Path | None, pane: bool) -> Path | None:
+    if _chat_is_running_on(given):
         return None
     chat.require_claude()
+    return _chosen_folder(given, ask=not pane)
+
+
+def _chosen_folder(given: Path | None, ask: bool) -> Path | None:
     if given:
         return chat.open_and_announce(given)
-    if not pane and chat.at_a_terminal():
+    if ask and chat.at_a_terminal():
         return chat.open_and_announce(chat.ask_for_folder())
     return None
 
@@ -1092,6 +1107,15 @@ def start_ai(
         return open_shell(port, "watch", run.pane, note=run.note)
     chat.say(run.note)
     return run.code
+
+
+def start_shell(port: int, mode: Mode = "manual", folder: Path | None = None) -> int:
+    try:
+        if mode == "manual" and not _chat_is_running_on(folder):
+            _chosen_folder(folder, ask=True)
+    except chat.NothingStarted:
+        return 0
+    return open_shell(port, mode)
 
 
 def open_shell(

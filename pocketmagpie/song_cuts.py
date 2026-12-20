@@ -1,4 +1,3 @@
-import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -6,7 +5,7 @@ import numpy as np
 from pocketmagpie.song import RATE, Samples
 from pocketmagpie.sound.timeline import Window, chosen_classifier
 from pocketmagpie.state import Seconds, State, UserError, config
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import run_tool, scratch_folder
 
 # These were set on synthetic audio in the cloud and are not verified on real CapCut exports.
 # A normal ending with a final chord after a pause may be proposed as a stitch.
@@ -228,13 +227,13 @@ def heard_whole_song(flac: Path) -> list[Window] | None:
     try:
         classifier = chosen_classifier()
         classifier.check_ready()
-        with tempfile.TemporaryDirectory(prefix="pmag-heard-") as scratch:
-            wav = Path(scratch) / "sound.wav"
+        with scratch_folder("pmag-heard-") as scratch:
+            wav = scratch / "sound.wav"
             run_tool(
                 *("ffmpeg", "-i", flac, "-map", "0:a:0", "-ac", "1"),
                 *("-c:a", "pcm_s16le"),
                 output=wav,
-                folder=Path(scratch),
+                folder=scratch,
                 timeout=600,
             )
             return classifier.classify(wav)
