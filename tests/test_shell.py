@@ -15,10 +15,10 @@ from textual.events import Key
 from textual.widgets import Input, RichLog, Static
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, cli, shell, tools
+from pocketmagpie import chat, cli, pipeline, shell, tools
 from pocketmagpie.cli import app
 from pocketmagpie.notes import set_brief
-from pocketmagpie.state import Activity, UserError, open_folder, recorded
+from pocketmagpie.state import Activity, StepStatus, UserError, open_folder, recorded
 
 PORT = 4747
 ECHO = [
@@ -68,10 +68,14 @@ async def until(pilot, condition):
 
 
 def drive(script, *args):
+    return drive_at((100, 40), script, *args)
+
+
+def drive_at(size, script, *args):
     shown = shell.ShellApp(*args)
 
     async def run():
-        async with shown.run_test(size=(100, 40)) as pilot:
+        async with shown.run_test(size=size) as pilot:
             await script(pilot, shown)
 
     # Playwright's sync API in test_server.py keeps its event loop marked as running in this
@@ -95,7 +99,7 @@ def test_the_panel_says_no_folder_is_open_and_the_fix():
 
 
 def test_the_panel_shows_the_folder_next_step_brief_and_app(trip):
-    text = "\n".join(shell.panel_lines(PORT))
+    text = "\n".join(map(str, shell.panel_lines(PORT)))
     assert "Trip" in text
     assert "scan: missing" in text
     assert "Next: /scan" in text
@@ -724,3 +728,83 @@ def test_an_activity_line_shows_when_it_ended_and_says_done(trip):
     assert shell._activity_line(line.model_copy(update={"result": "stopped"})).endswith(
         "(stopped)"
     )
+
+
+def test_inside_tmux_claude_gets_the_wider_share_of_the_split(monkeypatch):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
+    monkeypatch.setenv("TMUX", "x")
+    monkeypatch.setenv("TMUX_PANE", "%2")
+    split = shell._plan_ai(PORT, False).tmux
+    assert split[split.index("-l") + 1] == "65%"
+
+
+def test_a_failed_step_is_styled_failed_and_a_ready_one_ready(trip):
+    found = pipeline.Status.model_construct(
+        steps={
+            "scan": StepStatus(status="ready"),
+            "song": StepStatus(status="failed", reason="x"),
+        },
+        project={},
+    )
+    line = shell._steps_line(found)
+    styles = {line.plain[span.start : span.end]: span.style for span in line.spans}
+    assert styles["failed"] == "red"
+    assert styles["ready"] == "green"
+
+
+def test_a_long_panel_at_a_small_screen_leaves_the_output_and_note_on_screen(
+    trip, monkeypatch
+):
+    long_lines = [f"A long line {number} " + "word " * 30 for number in range(30)]
+    monkeypatch.setattr(shell, "_status_lines", lambda folder, port: long_lines)
+
+    async def script(pilot, shown):
+        await until(pilot, lambda: "A long line 0" in panel_text(shown))
+        screen = shown.screen.region
+        for name in ("#watching", "#output"):
+            assert shown.query_one(name).region.height > 0
+            assert screen.contains_region(shown.query_one(name).region)
+
+    drive_at((80, 24), script, PORT, "watch")
+
+
+def test_watching_leaves_activity_out_of_the_panel_and_manual_keeps_it(trip):
+    with recorded("scan"):
+        pass
+
+    async def script(pilot, shown):
+        await until(pilot, lambda: "Trip" in panel_text(shown))
+        await pilot.pause(0.2)
+        panels.append(panel_text(shown))
+
+    panels = []
+    drive(script, PORT, "watch")
+    drive(script, PORT)
+    assert "you: scan" not in panels[0]
+    assert "you: scan" in panels[1]
+
+
+def test_a_key_in_watch_mode_says_it_is_read_only_once(trip):
+    async def script(pilot, shown):
+        await pilot.press("a", "enter", "b")
+        await until(pilot, lambda: shell.READ_ONLY_NOTE in output_text(shown))
+        assert output_text(shown).count(shell.READ_ONLY_NOTE) == 1
+
+    drive(script, PORT, "watch")
+
+
+def test_the_input_says_a_command_is_running_until_it_ends(monkeypatch):
+    fake_pmag(monkeypatch, SLEEP)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/scan")
+        line = shown.query_one(Input)
+        assert line.placeholder == "Running /scan… Ctrl+Q stops it and quits"
+        await pilot.pause(0.1)
+        assert "Running /scan…" in str(shown.query_one("#hints", Static).render())
+        tools.stop_process(shown.process)
+        await until(pilot, lambda: shown.process is None)
+        assert "Running" not in line.placeholder
+        assert "Running" not in str(shown.query_one("#hints", Static).render())
+
+    drive(script, PORT)

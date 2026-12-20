@@ -326,9 +326,10 @@ next steps and fixes name commands as you type them there, such as `/scan`. `/ap
 finishes. Ctrl+Q stops the command and quits.
 
 Type `/ai` (or run `pmag chat`) to talk to Claude. With tmux, the window splits: Claude
-on the left and the shell on the right, read only while Claude works. It shows each
+on the left (about two thirds of the width) and the shell on the right, read only while
+Claude works. It shows each
 command Claude runs and the result. When Claude exits, the shell takes your commands
-again. If Claude stops with an error, for example when it is not signed in, the Claude
+again. A key pressed in the read only view says so. If Claude stops with an error, for example when it is not signed in, the Claude
 pane stays open with a note until you press Enter. Without tmux, Claude runs in the
 terminal as before, and `pmag shell --watch` in a second terminal gives the same read-only
 view.
