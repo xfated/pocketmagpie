@@ -389,36 +389,51 @@ def test_claude_finishes_a_comment_only_after_an_edit(folder, as_claude):
     assert "Done in revision 2a: Shorter" in pmag("comments").output
 
 
-def test_claude_cannot_finish_by_undoing_to_the_watched_revision(folder, as_claude):
+def undone_to_the_watched_revision(folder):
     add_comment(folder, "shorter", 1)
     make_edit(folder)
     edit.undo(folder)
-    assert_refused(folder, finish())
 
 
-def test_claude_cannot_finish_an_older_revision_comment_with_a_no_op(folder, as_claude):
+def picked_after_an_older_revision_comment(folder):
     make_edit(folder)
     add_comment(folder, "old", 1, revision=1)
     edit.pick(folder, "a")
-    assert_refused(folder, finish())
+
+
+def picked_then_undone_and_redone(folder):
+    picked_after_an_older_revision_comment(folder)
     edit.undo(folder)
     edit.redo(folder)
-    assert_refused(folder, finish())
 
 
-def test_claude_cannot_finish_after_undo_and_redo_of_an_earlier_edit(folder, as_claude):
+def undone_and_redone(folder):
     make_edit(folder)
     add_comment(folder, "shorter", 1)
     edit.undo(folder)
     edit.redo(folder)
-    assert_refused(folder, finish())
 
 
-def test_claude_cannot_finish_by_restoring_an_older_revision(folder, as_claude):
+def restored_to_an_older_revision(folder):
     make_edit(folder)
     add_revision(folder, load_revision(folder), "edit", [clip(1, 0, 0.5)])
     add_comment(folder, "shorter", 0.25)
     edit.restore(folder, 2)
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        undone_to_the_watched_revision,
+        picked_after_an_older_revision_comment,
+        picked_then_undone_and_redone,
+        undone_and_redone,
+        restored_to_an_older_revision,
+    ],
+    ids=["undo", "older-revision-noop", "pick-undo-redo", "undo-redo", "restore"],
+)
+def test_claude_cannot_finish_when_no_new_revision_was_made(folder, as_claude, setup):
+    setup(folder)
     assert_refused(folder, finish())
 
 
