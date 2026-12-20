@@ -180,12 +180,13 @@ def test_a_claude_md_beside_the_real_target_of_a_linked_home_is_found(
         (tmp_path / "home/.pocketmagpie/config.json").read_text()
     )
     (tmp_path / "real/CLAUDE.md").write_text("planted")
+    (real / "CLAUDE.md").write_text("planted")
     link = tmp_path / "link"
     link.symlink_to(real)
     monkeypatch.setenv("HOME", str(link))
     result = run_chat()
     assert result.exit_code != 0
-    assert str(tmp_path / "real/CLAUDE.md") in result.stderr
+    assert f"session: ~/CLAUDE.md, {tmp_path / 'real/CLAUDE.md'}." in result.stderr
     assert started.claudes == []
 
 

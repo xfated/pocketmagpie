@@ -364,12 +364,12 @@ def stray_instructions(kit: Path) -> list[Path]:
         for folder in chain
         if any(folder.is_relative_to(stop) for stop in stops)
     )
-    return [
-        file
-        for folder in folders
-        for name in STRAY_NAMES
-        if (file := folder / name).is_file()
-    ]
+    found: dict[Path, Path] = {}
+    for folder in folders:
+        for name in STRAY_NAMES:
+            if (file := folder / name).is_file():
+                found.setdefault(file.resolve(), file)
+    return list(found.values())
 
 
 def refuse_stray_instructions() -> None:
