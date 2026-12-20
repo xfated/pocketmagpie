@@ -838,6 +838,11 @@ ARABIC_WORLD = "\u0628\u0627\u0644\u0639\u0627\u0644\u0645"
             f"{HEBREW_HELLO} - Hello - {HEBREW_WORLD}",
             [HEBREW_WORLD, "-", "Hello", "-", HEBREW_HELLO],
         ),
+        (
+            f"Hello {HEBREW_HELLO} - 2024 World",
+            ["Hello", "2024", "-", HEBREW_HELLO, "World"],
+        ),
+        (f"Hello {HEBREW_HELLO} -", ["Hello", HEBREW_HELLO, "-"]),
     ],
 )
 def test_a_line_with_both_directions_reads_in_the_order_of_its_first_strong_letter(

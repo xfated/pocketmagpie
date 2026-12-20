@@ -114,9 +114,13 @@ for (const line of S.words.split("\n")) {
   let run = null;
   let runDirection = null;
   const strong = words.map(directionOf);
-  const nextStrong = (n) => strong.slice(n + 1).find(Boolean) || null;
-  const betweenRuns = (word, n) => !strong[n] && !/\p{N}/u.test(word) && runDirection !== null
-    && nextStrong(n) !== null && nextStrong(n) !== runDirection;
+  const isNumber = (word) => /\p{N}/u.test(word);
+  const nextDirection = (n) => {
+    const next = words.findIndex((word, m) => m > n && (strong[m] || isNumber(word)));
+    return next === -1 ? lineDirection : strong[next] || runDirection;
+  };
+  const betweenRuns = (word, n) => !strong[n] && !isNumber(word) && runDirection !== null
+    && nextDirection(n) !== runDirection;
   words.forEach((word, n) => {
     const between = betweenRuns(word, n);
     const wordDirection = strong[n] || (between ? lineDirection : runDirection || lineDirection);
