@@ -184,8 +184,12 @@ def _entries(folder: Path, prefix: str) -> list[Path]:
     )
 
 
+def _is_folder(entry: Path) -> bool:
+    return os.path.isdir(entry)
+
+
 def _listed(entry: Path) -> str:
-    return entry.name + "/" if entry.is_dir() else entry.name
+    return entry.name + "/" if _is_folder(entry) else entry.name
 
 
 def complete_path(word: str, here: Path) -> PathCompletion:
@@ -202,7 +206,7 @@ def complete_path(word: str, here: Path) -> PathCompletion:
     if not found:
         return PathCompletion(word, [])
     if len(found) == 1:
-        ending = "/" if found[0].is_dir() else " "
+        ending = "/" if _is_folder(found[0]) else " "
         return PathCompletion(_escaped(folder_text + found[0].name) + ending, [])
     shared = os.path.commonprefix([each.name for each in found])
     choices = [_listed(each) for each in found[:MAX_SUGGESTIONS]]

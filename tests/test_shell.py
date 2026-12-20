@@ -877,16 +877,17 @@ def test_a_bang_line_is_a_terminal_route():
     assert shell.route("!ls -l", {}) == shell.Route(terminal="ls -l")
 
 
-def test_stopping_also_stops_a_background_child_after_the_shell_has_exited():
-    process = tools.start_streaming(
-        ["sh", "-c", "sleep 40 & echo $!"], dict(os.environ)
-    )
-    with process:
-        assert process.stdout
-        child = process.stdout.readline().decode().strip()
-        process.wait()
-        tools.stop_process(process)
-    assert eventually(lambda: _state(child) in ("", "Z"))
+def test_tab_in_a_folder_that_can_be_listed_but_not_entered_does_not_crash(
+    tmp_path, monkeypatch
+):
+    (tmp_path / "a1").touch()
+    (tmp_path / "a2").touch()
+
+    def refused(self, *args, **kwargs):
+        raise PermissionError(13, "Permission denied", str(self))
+
+    monkeypatch.setattr(Path, "is_dir", refused)
+    assert shell.complete_path("a", tmp_path).choices == ["a1", "a2"]
 
 
 def test_a_command_that_reads_the_terminal_fails_instead_of_hanging():

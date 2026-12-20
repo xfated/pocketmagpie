@@ -489,7 +489,7 @@ def stop_process(
     # SIGINT first: _run only kills and cleans up after ffmpeg on KeyboardInterrupt. The whole
     # group gets each signal, because a shell started with SIGINT ignored passes that on, and
     # ffmpeg would outlive a pmag that was only terminated. The group is signalled even after
-    # its leader has exited, because `sleep 40 &` keeps the output open without it.
+    # its leader has exited, so that a job left running with `&` does not outlive its command.
     for number in signals:
         if not _group_running(process):
             return
