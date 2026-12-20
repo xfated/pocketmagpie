@@ -203,7 +203,7 @@ def test_next_steps_in_the_shell_read_as_slash_commands():
     assert shell.in_shell("Fix: pmag song <file>", commands) == "Fix: /song <file>"
     assert shell.in_shell("then: uv run pmag scan", commands) == "then: /scan"
     assert shell.in_shell("Run pmag chat, then pmag scan", commands) == (
-        "Run /chat, then /scan"
+        "Run /ai, then /scan"
     )
     unchanged = (
         "pmag shell --watch, pmag --help, pmag nothing, xpmag or ~/bin/pmag scan"
@@ -459,7 +459,14 @@ def test_a_pane_is_finished_when_it_is_gone_or_dead(monkeypatch, listed, finishe
     assert shell._pane_finished("%7") is finished
 
 
-def test_ai_in_the_shell_leaves_the_view_to_start_claude(trip):
+@pytest.fixture
+def claude_installed(monkeypatch):
+    monkeypatch.setattr(
+        shell.shutil, "which", lambda name: "/bin/claude" if name == "claude" else None
+    )
+
+
+def test_ai_in_the_shell_leaves_the_view_to_start_claude(trip, claude_installed):
     async def script(pilot, shown):
         await submit(pilot, shown, "/ai")
 
@@ -483,6 +490,32 @@ def chat_lock():
         os.close(fd)
 
 
+def test_ai_in_the_shell_with_no_folder_open_says_to_open_one_and_stays(
+    claude_installed,
+):
+    fix = "Fix: /open <path>, or choose one in the app with /app, then run /ai again."
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/ai")
+        await until(pilot, lambda: fix in " ".join(output_text(shown).split()))
+        assert shown.is_running
+
+    assert drive(script, PORT).return_value is None
+
+
+def test_ai_in_the_shell_without_claude_code_says_how_to_get_it_and_stays(
+    trip, monkeypatch
+):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: None)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/ai")
+        await until(pilot, lambda: chat.CLAUDE_MISSING in output_text(shown))
+        assert shown.is_running
+
+    assert drive(script, PORT).return_value is None
+
+
 def test_ai_in_the_shell_with_a_chat_in_another_terminal_says_so_and_stays(
     trip, chat_lock
 ):
@@ -499,9 +532,16 @@ def test_ai_in_the_shell_with_a_chat_in_another_terminal_says_so_and_stays(
 @pytest.fixture
 def claude(monkeypatch, trip):
     seen = {"kit": 0, "started": []}
-    monkeypatch.setattr(chat, "install_kit", lambda: seen.update(kit=seen["kit"] + 1))
+
+    def install_kit():
+        seen["kit"] += 1
+        return chat.Installed(True, [])
+
+    monkeypatch.setattr(chat, "install_kit", install_kit)
     monkeypatch.setattr(chat, "start", lambda port: seen["started"].append(port) or 4)
-    monkeypatch.setattr(shell.shutil, "which", lambda name: None)
+    monkeypatch.setattr(
+        shell.shutil, "which", lambda name: "/bin/claude" if name == "claude" else None
+    )
     monkeypatch.delenv("TMUX", raising=False)
     monkeypatch.delenv("TMUX_PANE", raising=False)
     return seen
@@ -517,7 +557,9 @@ def test_inside_tmux_claude_is_split_off_to_the_left_and_the_view_follows(
     monkeypatch.setattr(
         shell.tools, "run_tmux", lambda *args: opened.append(args) or "%9"
     )
-    monkeypatch.setattr(shell, "open_shell", lambda *args: opened.append(args) or 0)
+    monkeypatch.setattr(
+        shell, "open_shell", lambda *args, **options: opened.append(args) or 0
+    )
     assert shell.start_ai(PORT) == 0
     [split, view] = opened
     assert split[0] == "split-window"
@@ -543,7 +585,11 @@ def test_without_tmux_claude_starts_here_after_saying_how_to_watch(claude, capsy
 
 
 def test_the_pane_that_runs_claude_does_not_split(claude, monkeypatch, capsys):
-    monkeypatch.setattr(shell.shutil, "which", lambda name: pytest.fail("looked"))
+    monkeypatch.setattr(
+        shell.shutil,
+        "which",
+        lambda name: "/bin/claude" if name == "claude" else pytest.fail("looked"),
+    )
     assert shell.start_ai(PORT, here=True) == 4
     assert "pmag shell --watch" not in capsys.readouterr().out
 
@@ -694,31 +740,165 @@ def test_a_chat_that_is_running_in_a_pane_is_switched_to_from_inside_tmux(
     assert claude["started"] == []
 
 
-def test_a_chat_that_cannot_be_joined_sends_the_shell_back_up(
-    trip, claude, chat_lock, monkeypatch, capsys
+def test_a_running_chat_is_joined_with_no_folder_open(chat_lock, monkeypatch):
+    chat_lock("%3")
+    monkeypatch.delenv("TMUX", raising=False)
+    attached = []
+    monkeypatch.setattr(
+        shell.tools, "run_attached", lambda command, cwd, env: attached.append(command)
+    )
+    shell.start_ai(PORT)
+    assert attached == [["tmux", "attach-session", "-t", "%3"]]
+
+
+def test_detaching_from_the_chat_says_how_to_go_back(
+    claude, chat_lock, monkeypatch, capsys
+):
+    chat_lock("%3")
+    monkeypatch.setattr(shell.tools, "run_attached", lambda command, cwd, env: 0)
+    shell.start_ai(PORT)
+    assert (
+        "Claude is still running in tmux. Fix: run pmag chat to go back to it."
+        in capsys.readouterr().out
+    )
+
+
+class FakeShell:
+    def __init__(self, answers):
+        self.made = []
+        self.answers = iter(answers)
+
+    def __call__(self, *args, **options):
+        self.made.append(options.get("note"))
+        return self
+
+    def run(self):
+        return next(self.answers)
+
+
+def test_detaching_from_the_chat_started_in_the_shell_says_so_in_the_shell(
+    claude, chat_lock, monkeypatch
+):
+    chat_lock("%3")
+    monkeypatch.setattr(shell.tools, "run_attached", lambda command, cwd, env: 0)
+    shown = FakeShell(["ai", None])
+    monkeypatch.setattr(shell, "ShellApp", shown)
+    shell.open_shell(PORT)
+    assert shown.made == [None, shell.STILL_IN_TMUX]
+
+
+def test_claude_failing_outside_tmux_waits_for_enter_before_the_shell_returns(
+    claude, monkeypatch
+):
+    read = []
+    monkeypatch.setattr(chat, "start", lambda port: 1)
+    monkeypatch.setattr(shell, "ShellApp", FakeShell(["ai", None]))
+    monkeypatch.setattr(
+        chat, "wait_for_enter", lambda message, code: read.append((message, code))
+    )
+    shell.open_shell(PORT)
+    message = (
+        "Claude failed with code 1. Its last lines are above. Fix: if it says you're "
+        "not signed in, run claude once to sign in, then /ai. Press Enter to go back "
+        "to the shell."
+    )
+    assert read == [(message, 1)]
+
+
+def test_claude_failing_from_pmag_chat_outside_tmux_says_how_to_sign_in(claude, capsys):
+    assert shell.start_ai(PORT) == 4
+    assert (
+        "Claude failed with code 4. Its last lines are above. Fix: if it says you're "
+        "not signed in, run claude once to sign in, then pmag chat again."
+        in capsys.readouterr().out
+    )
+
+
+@pytest.fixture
+def split_refused(claude, monkeypatch):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/" + name)
+    monkeypatch.setenv("TMUX", "x")
+    monkeypatch.setenv("TMUX_PANE", "%2")
+
+    def refused(*args):
+        raise UserError("tmux failed: invalid -l value")
+
+    monkeypatch.setattr(shell.tools, "run_tmux", refused)
+
+
+SPLIT_REFUSED = (
+    "tmux couldn't split this window (invalid -l value). Fix: update tmux to 3.1 or "
+    "newer; Claude runs in this terminal for now."
+)
+
+
+def test_a_split_that_tmux_refuses_runs_claude_in_this_terminal(
+    split_refused, claude, capsys
+):
+    assert shell.start_ai(PORT) == 4
+    assert claude["started"] == [PORT]
+    assert SPLIT_REFUSED in capsys.readouterr().out
+
+
+def test_a_split_that_tmux_refuses_from_the_shell_runs_claude_in_this_terminal(
+    split_refused, claude, monkeypatch, capsys
+):
+    monkeypatch.setattr(shell, "ShellApp", FakeShell(["ai", None]))
+    shell.open_shell(PORT)
+    assert claude["started"] == [PORT]
+    assert SPLIT_REFUSED in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("inside_tmux", [True, False])
+def test_chat_from_a_deleted_folder_starts_from_home(
+    claude, in_a_deleted_folder, monkeypatch, inside_tmux
+):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/" + name)
+    if inside_tmux:
+        monkeypatch.setenv("TMUX", "x")
+        monkeypatch.setenv("TMUX_PANE", "%2")
+    places = []
+    monkeypatch.setattr(
+        shell.tools,
+        "run_tmux",
+        lambda *args: places.append(args[args.index("-c") + 1]) or "%9",
+    )
+    monkeypatch.setattr(
+        shell.tools,
+        "run_attached",
+        lambda command, cwd, env: places.append(str(cwd)) or 0,
+    )
+    monkeypatch.setattr(shell, "open_shell", lambda *args, **options: 0)
+    shell.start_ai(PORT)
+    assert places == [str(Path.home())]
+
+
+def test_a_chat_that_cannot_be_joined_sends_the_shell_back_up_saying_why(
+    trip, claude, chat_lock, monkeypatch
 ):
     chat_lock(None)
-    answers = iter(["ai", None])
-    monkeypatch.setattr(shell.ShellApp, "run", lambda self: next(answers), raising=True)
+    shown = FakeShell(["ai", None])
+    monkeypatch.setattr(shell, "ShellApp", shown)
     assert shell.open_shell(PORT) == 0
-    assert "already running in another terminal" in capsys.readouterr().out
+    assert shown.made == [None, chat.ALREADY_RUNNING]
     assert claude["started"] == []
 
 
-def test_a_chat_whose_pane_cannot_be_reached_sends_the_shell_back_up(
-    trip, claude, chat_lock, monkeypatch, capsys
+def test_a_chat_whose_pane_cannot_be_reached_sends_the_shell_back_up_saying_why(
+    trip, claude, chat_lock, monkeypatch
 ):
     chat_lock("%3")
+    refusal = "tmux can't find the pane. Fix: quit the chat."
 
     def broken(*args):
-        raise UserError("tmux can't find the pane. Fix: quit the chat.")
+        raise UserError(refusal)
 
     monkeypatch.setattr(shell.tools, "run_tmux", broken)
     monkeypatch.setenv("TMUX", "x")
-    answers = iter(["ai", None])
-    monkeypatch.setattr(shell.ShellApp, "run", lambda self: next(answers), raising=True)
+    shown = FakeShell(["ai", None])
+    monkeypatch.setattr(shell, "ShellApp", shown)
     assert shell.open_shell(PORT) == 0
-    assert "tmux can't find the pane" in capsys.readouterr().out
+    assert shown.made == [None, refusal]
     assert claude["started"] == []
 
 

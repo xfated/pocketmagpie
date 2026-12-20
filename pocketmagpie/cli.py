@@ -1556,7 +1556,7 @@ def chat_(
         from pocketmagpie import shell
 
         raise typer.Exit(shell.start_ai(port, here))
-    updated = chat.install_kit(dry_run=dry_run)
+    updated = chat.install_kit(dry_run=dry_run).updated
     kit = tilde(chat.installed_kit())
     if as_json:
         running = chat.running_chat()

@@ -305,7 +305,10 @@ Start it with `pmag chat`. It installs Claude's editing kit in `~/.pocketmagpie/
 greets you and starts. The app stops when you leave the chat. Claude Code asks once whether
 to trust that folder, and every `pmag` command is refused until you say yes.
 Only one chat runs at a time. If the running chat is in tmux, `pmag chat` switches to it. If
-it runs outside tmux, `pmag chat` tells you to go back to that terminal.
+it runs outside tmux, `pmag chat` tells you to go back to that terminal. A chat needs an open
+folder and Claude Code: without either, `pmag chat` stops before anything starts and says
+what to do. The kit folder keeps only its own Claude files: a file of yours there that Claude
+Code would load, such as `CLAUDE.local.md`, is removed, and `pmag chat` names it.
 `pmag app` opens Chrome, or your default browser when Chrome can't open. If no browser opens,
 it keeps running and prints the link to open yourself. That page can watch but not comment
 or approve; start the app again once a browser can open for that.
@@ -342,7 +345,10 @@ Claude works. It shows each command Claude runs and the result. When Claude exit
 shell takes your commands again. The first key pressed in the read-only view says so. If
 Claude stops with an error, for example when it is not signed in, the Claude pane stays
 open with a note until you press Enter. Without tmux, Claude runs in the terminal as
-before, and `pmag shell --watch` in a second terminal gives the same read-only view.
+before, and `pmag shell --watch` in a second terminal gives the same read-only view; if
+Claude stops with an error there, the note waits for Enter before the shell comes back. If
+tmux can't split the window (tmux before 3.1), Claude runs in the same terminal. If you
+detach from tmux while Claude runs, `pmag chat` takes you back to it.
 
 ## Command cheat sheet
 

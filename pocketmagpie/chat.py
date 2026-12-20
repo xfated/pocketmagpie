@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from pydantic import AwareDatetime, ValidationError
 
@@ -43,6 +44,10 @@ COMMAND = [
 ]
 CLAUDE_MISSING = (
     "Claude Code isn't installed. Fix: install it from https://claude.com/claude-code"
+)
+NO_FOLDER = (
+    "No folder is open. Fix: pmag open <path>, or choose one in the app with pmag app, "
+    "then run pmag chat again."
 )
 TRUST_NOTE = (
     "Claude Code asks once whether to trust this folder. Every pmag command is "
@@ -110,15 +115,37 @@ def _refuse_a_linked_kit(target: Path) -> None:
         raise UserError(f"{target / SHEETS} is not a folder. Fix: remove it.")
 
 
-def install_kit(*, dry_run: bool = False) -> bool:
+class Installed(NamedTuple):
+    updated: bool
+    yours_removed: list[Path]
+
+
+def _not_writable() -> UserError:
+    home = tilde(installed_kit().parent)
+    return UserError(
+        f"Can't write to {home}: permission denied. Fix: make it yours with "
+        f"sudo chown -R $USER {home}, then run pmag chat again."
+    )
+
+
+def install_kit(*, dry_run: bool = False) -> Installed:
+    try:
+        return _install_kit(dry_run)
+    except PermissionError:
+        raise _not_writable() from None
+
+
+def _install_kit(dry_run: bool) -> Installed:
     target = installed_kit()
     if target.exists():
         _refuse_a_linked_kit(target)
     wanted = _files(KIT)
     before = _installed_before(target)
-    stale = (before - wanted.keys()) | _strays(target, set(wanted))
+    strays = _strays(target, set(wanted))
+    stale = (before - wanted.keys()) | strays
+    yours = sorted(strays - before)
     if dry_run:
-        return bool(stale or _changed(target, wanted))
+        return Installed(bool(stale or _changed(target, wanted)), yours)
     for name in stale:
         (target / name).unlink(missing_ok=True)
     changed = _changed(target, wanted)
@@ -127,7 +154,14 @@ def install_kit(*, dry_run: bool = False) -> bool:
     names = sorted(str(name) for name in wanted)
     replace_file(target / INSTALLED, json.dumps(names).encode())
     (target / SHEETS).mkdir(exist_ok=True)
-    return bool(stale or changed)
+    return Installed(bool(stale or changed), yours)
+
+
+def removed_note(names: list[Path]) -> str | None:
+    if not names:
+        return None
+    listed = ", ".join(map(str, names))
+    return f"Removed {listed} from the editor kit. Fix: keep your own files elsewhere."
 
 
 def refuse_claude_session(action: str, command: str) -> None:
@@ -273,15 +307,21 @@ def session_env() -> dict[str, str]:
     return dict(os.environ) | {"PMAG_ACTOR": "claude"}
 
 
-CLAUDE_STOPPED = (
-    "Claude failed with code {code}. Its last lines are above. Press Enter to close."
-)
+def failed(code: int) -> bool:
+    return bool(code) and code not in SIGNAL_EXIT_CODES
 
 
-def _wait_for_enter(code: int) -> None:
+def claude_failed(code: int, then: str) -> str:
+    return (
+        f"Claude failed with code {code}. Its last lines are above. Fix: if it says "
+        f"you're not signed in, run claude once to sign in, then {then}."
+    )
+
+
+def wait_for_enter(message: str, code: int) -> None:
     if not sys.stdin.isatty():
         return
-    print(CLAUDE_STOPPED.format(code=code), flush=True)
+    print(message, flush=True)
     with tools.exiting_on_hangup(code), suppress(KeyboardInterrupt, EOFError):
         sys.stdin.readline()
 
@@ -300,8 +340,8 @@ def start(port: int) -> int:
         finally:
             if app:
                 app.stop()
-    if code and code not in SIGNAL_EXIT_CODES and os.environ.get("TMUX"):
-        _wait_for_enter(code)
+    if failed(code) and os.environ.get("TMUX"):
+        wait_for_enter(f"{claude_failed(code, '/ai')} Press Enter to close.", code)
     return code
 
 

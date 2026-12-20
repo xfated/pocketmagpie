@@ -37,6 +37,7 @@ from pocketmagpie.state import (
     UserError,
     active_folder,
     activities,
+    config,
     in_words,
     printable,
     tilde,
@@ -76,6 +77,12 @@ STATUS_STYLES = {
 }
 NO_FOLDER = "No folder is open. Fix: /open <path>"
 NO_TMUX_NOTE = "To watch what Claude does, run pmag shell --watch in a second terminal."
+SPLIT_REFUSED = (
+    "tmux couldn't split this window ({reason}). Fix: update tmux to 3.1 or newer; "
+    "Claude runs in this terminal for now."
+)
+BACK_TO_THE_SHELL = "Press Enter to go back to the shell."
+STILL_IN_TMUX = "Claude is still running in tmux. Fix: run pmag chat to go back to it."
 PANEL_ACTIVITY_LINES = 5
 PANEL_FRAME_COLUMNS = 4
 PANEL_FRAME_ROWS = 2
@@ -137,8 +144,8 @@ def route(line: str, commands: dict[str, str]) -> Route:
 
 def in_shell(text: str, commands: dict[str, str]) -> str:
     def typed_here(found: re.Match[str]) -> str:
-        slashed = f"/{found[1]}"
-        return slashed if route(slashed, commands).words else found[0]
+        words = route(f"/{found[1]}", commands).words
+        return f"/{words[0]}" if words else found[0]
 
     return PMAG_COMMAND.sub(typed_here, text)
 
@@ -444,12 +451,17 @@ class ShellApp(App[str | None]):
     ]
 
     def __init__(
-        self, port: int, mode: Mode = "manual", follow: str | None = None
+        self,
+        port: int,
+        mode: Mode = "manual",
+        follow: str | None = None,
+        note: str | None = None,
     ) -> None:
         super().__init__()
         self.port = port
         self.mode = mode
         self.follow = follow
+        self.note = note
         self.commands = _command_helps()
         self.history: list[str] = []
         self.place = 0
@@ -482,6 +494,8 @@ class ShellApp(App[str | None]):
         for number in (signal.SIGHUP, signal.SIGTERM):
             loop.add_signal_handler(number, self.exit, None)
         self.show_mode()
+        if self.note:
+            self.write(self.note)
         self.set_interval(1, self.refresh_view)
         self.refresh_view()
 
@@ -736,6 +750,10 @@ class AiPlan(NamedTuple):
     tmux: list[str]
 
 
+def _working_folder() -> Path:
+    return _current_folder() or Path.home()
+
+
 def _plan_ai(port: int, here: bool) -> AiPlan:
     pane = os.environ.get("TMUX_PANE")
     if here or not shutil.which("tmux") or (os.environ.get("TMUX") and not pane):
@@ -744,7 +762,7 @@ def _plan_ai(port: int, here: bool) -> AiPlan:
         split = [
             "split-window", "-h", "-b", "-d", "-l", CLAUDE_PANE_SHARE,
             "-P", "-F", "#{pane_id}",
-            "-t", str(pane), "-c", str(Path.cwd()),
+            "-t", str(pane), "-c", str(_working_folder()),
             *_pmag_command(["chat", "--here", "--port", str(port)]),
         ]  # fmt: skip
         return AiPlan("split", split)
@@ -764,10 +782,20 @@ def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
     }
 
 
+def _refuse_a_chat_that_cannot_start() -> None:
+    if not config().active_folder:
+        raise UserError(chat.NO_FOLDER)
+    active_folder()
+    if not shutil.which("claude"):
+        raise UserError(chat.CLAUDE_MISSING)
+
+
 def chat_to_join() -> chat.RunningChat | None:
     running = chat.running_chat()
     if running and not running.pane:
         raise UserError(chat.ALREADY_RUNNING)
+    if not running:
+        _refuse_a_chat_that_cannot_start()
     return running
 
 
@@ -778,53 +806,86 @@ def _join(running: chat.RunningChat) -> int:
         tools.run_tmux("select-pane", "-t", pane)
         return 0
     return tools.run_attached(
-        ["tmux", "attach-session", "-t", pane], Path.cwd(), dict(os.environ)
+        ["tmux", "attach-session", "-t", pane], _working_folder(), dict(os.environ)
     )
 
 
-def _joined_or_refused() -> bool:
+def _say(note: str | None) -> None:
+    if note:
+        print(note, flush=True)
+
+
+def _left_in_tmux() -> str | None:
+    if os.environ.get("TMUX") or not chat.running_chat():
+        return None
+    return STILL_IN_TMUX
+
+
+def _split(plan: AiPlan) -> str | None:
     try:
-        running = chat_to_join()
-        if running:
-            _join(running)
+        return tools.run_tmux(*plan.tmux)
     except UserError as error:
-        print(error, flush=True)
-        return True
-    return running is not None
-
-
-def _prepare_ai(port: int, here: bool) -> AiPlan:
-    chat.install_kit()
-    return _plan_ai(port, here)
+        reason = str(error).removeprefix("tmux failed: ")
+        _say(SPLIT_REFUSED.format(reason=reason))
+        return None
 
 
 def _run_claude_in_place(plan: AiPlan, port: int, here: bool) -> int:
     if plan.where == "session":
-        return tools.run_attached(["tmux", *plan.tmux], Path.cwd(), dict(os.environ))
-    if not here:
+        return tools.run_attached(
+            ["tmux", *plan.tmux], _working_folder(), dict(os.environ)
+        )
+    if not here and plan.where == "here":
         print(NO_TMUX_NOTE, flush=True)
     return chat.start(port)
 
 
-def start_ai(port: int, here: bool = False) -> int:
+class AiRun(NamedTuple):
+    code: int = 0
+    pane: str | None = None
+    note: str | None = None
+    failed_here: bool = False
+
+
+def _start_claude(port: int, here: bool) -> AiRun:
     running = chat_to_join()
     if running:
-        return _join(running)
-    plan = _prepare_ai(port, here)
-    if plan.where == "split":
-        return open_shell(port, "watch", tools.run_tmux(*plan.tmux))
-    return _run_claude_in_place(plan, port, here)
+        return AiRun(_join(running), note=_left_in_tmux())
+    installed = chat.install_kit()
+    plan = _plan_ai(port, here)
+    kit_note = chat.removed_note(installed.yours_removed)
+    if plan.where == "split" and (pane := _split(plan)):
+        return AiRun(pane=pane, note=kit_note)
+    _say(kit_note)
+    code = _run_claude_in_place(plan, port, here)
+    failed_here = (
+        plan.where != "session" and chat.failed(code) and not os.environ.get("TMUX")
+    )
+    return AiRun(code, note=_left_in_tmux(), failed_here=failed_here)
 
 
-def open_shell(port: int, mode: Mode = "manual", follow: str | None = None) -> int:
-    while ShellApp(port, mode, follow).run() == "ai":
-        if _joined_or_refused():
-            mode, follow = "manual", None
+def start_ai(port: int, here: bool = False) -> int:
+    run = _start_claude(port, here)
+    if run.pane:
+        return open_shell(port, "watch", run.pane, note=run.note)
+    if run.failed_here:
+        _say(chat.claude_failed(run.code, "pmag chat again"))
+    _say(run.note)
+    return run.code
+
+
+def open_shell(
+    port: int, mode: Mode = "manual", follow: str | None = None, note: str | None = None
+) -> int:
+    while ShellApp(port, mode, follow, note=note).run() == "ai":
+        try:
+            run = _start_claude(port, False)
+        except UserError as error:
+            mode, follow, note = "manual", None, str(error)
             continue
-        plan = _prepare_ai(port, False)
-        if plan.where == "split":
-            mode, follow = "watch", tools.run_tmux(*plan.tmux)
-        else:
-            _run_claude_in_place(plan, port, False)
-            mode, follow = "manual", None
+        if run.failed_here:
+            failed = chat.claude_failed(run.code, "/ai")
+            chat.wait_for_enter(f"{failed} {BACK_TO_THE_SHELL}", run.code)
+        mode = "watch" if run.pane else "manual"
+        follow, note = run.pane, run.note
     return 0

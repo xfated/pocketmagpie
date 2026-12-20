@@ -128,6 +128,45 @@ def test_claude_is_started_in_the_kit_with_the_first_message(started, tmp_path):
     assert env["PMAG_ACTOR"] == "claude"
 
 
+def test_with_no_folder_open_chat_stops_before_claude_and_the_app(started, tmp_path):
+    (tmp_path / "home/.pocketmagpie/config.json").unlink()
+    result = run_chat()
+    assert result.exit_code != 0
+    assert (
+        "No folder is open. Fix: pmag open <path>, or choose one in the app with "
+        "pmag app, then run pmag chat again." in result.stderr
+    )
+    assert started.claudes == [] and started.apps == []
+
+
+def test_a_kit_folder_that_cannot_be_written_says_how_to_make_it_yours(
+    kit, monkeypatch
+):
+    def refused(path, content):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(chat, "replace_file", refused)
+    result = run_chat("--json")
+    assert (
+        "Can't write to ~/.pocketmagpie: permission denied. Fix: make it yours with "
+        "sudo chown -R $USER ~/.pocketmagpie, then run pmag chat again."
+        in result.stderr
+    )
+
+
+def test_files_of_your_own_that_the_kit_removes_are_named(started, tmp_path):
+    run_chat()
+    installed = tmp_path / "home/.pocketmagpie/editor"
+    (installed / "CLAUDE.local.md").write_text("mine")
+    (installed / "notes.txt").write_text("mine")
+    result = run_chat()
+    assert (
+        "Removed CLAUDE.local.md from the editor kit. Fix: keep your own files "
+        "elsewhere." in result.stdout
+    )
+    assert "notes.txt" not in result.stdout
+
+
 def test_the_app_starts_on_the_port_given(started):
     run_chat("--port", "5000")
     assert started.apps == [
@@ -737,7 +776,11 @@ def test_the_pane_waits_for_enter_only_when_claude_failed_under_tmux(
     terminal = Terminal(tty)
     assert run_start(monkeypatch, code, tmux, terminal) == code
     assert terminal.reads == waits
-    assert ("Press Enter to close" in capsys.readouterr().out) == waits
+    fix = (
+        "Fix: if it says you're not signed in, run claude once to sign in, then /ai. "
+        "Press Enter to close."
+    )
+    assert (fix in capsys.readouterr().out) == waits
 
 
 @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, EOFError])
