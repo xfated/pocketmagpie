@@ -1,5 +1,6 @@
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from fractions import Fraction
 from itertools import combinations
 from math import ceil, floor
 from statistics import median
@@ -12,24 +13,29 @@ from numpy.typing import NDArray
 from pocketmagpie.analyse import Features, Shot, clip_features, load_shots
 from pocketmagpie.framing import Kind, Subject
 from pocketmagpie.motion import segments_of
-from pocketmagpie.presets import fit
-from pocketmagpie.project import project_folder
+from pocketmagpie.presets import fit, presets
+from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.proxies import clips, proxy_path, ready_proxy
 from pocketmagpie.reference import distance
 from pocketmagpie.scan import File
 from pocketmagpie.scenes import Picture, colour_histogram
 from pocketmagpie.sheets import first_frame
 from pocketmagpie.song import (
+    Band,
+    Beats,
     Song,
     Waveform,
+    beat_name,
     beat_of,
     load_song,
     load_waveform,
     tempo_of,
 )
+from pocketmagpie.sound.onsets import Hit, song_hits
 from pocketmagpie.state import (
     FitsSettings,
     Folder,
+    HitsSettings,
     MotionSettings,
     Seconds,
     State,
@@ -75,12 +81,35 @@ class Place(State):
     clips: int
 
 
+class Busy(State):
+    start: Seconds
+    end: Seconds
+    hits: int
+    level_db: float
+
+
 class SongFacts(State):
     tempo: float | None
     beat: Seconds | None
+    beats: list[Seconds]
     downbeats: list[Seconds]
     loud_bars: list[tuple[Seconds, Seconds]]
     gaps: list[tuple[Seconds, Seconds]]
+    busy: list[Busy]
+
+
+class ReelHit(State):
+    at: Seconds
+    beat: str | None
+    step: str | None
+    band: Band
+    strength: float
+
+
+class ReelHits(State):
+    song_start: Seconds
+    steps_per_beat: int
+    hits: list[ReelHit]
 
 
 class Fits(State):
@@ -156,15 +185,70 @@ def places_of(looks: Sequence[Look], settings: FitsSettings) -> list[Place]:
     return sorted(places, key=lambda place: place.shots[0])
 
 
-def song_facts(song: Song, wave: Waveform, settings: FitsSettings) -> SongFacts:
+def song_facts(
+    song: Song,
+    wave: Waveform,
+    hits: Sequence[Hit],
+    settings: FitsSettings,
+    busy: HitsSettings,
+    steps: int,
+) -> SongFacts:
     enough = len(song.beats) >= 2
     return SongFacts(
         tempo=tempo_of(song.beats) if enough else None,
         beat=round(beat_of(song.beats), 3) if enough else None,
+        beats=song.beats,
         downbeats=song.downbeats,
         loud_bars=[(bar.start, bar.end) for bar in song.bars if bar.band == "high"],
         gaps=_gaps(wave, settings),
+        busy=_busy(wave, [hit.at for hit in hits], beat_of(song.beats) / steps, busy)
+        if enough
+        else [],
     )
+
+
+def reel_hits(folder: Folder, start: Seconds, end: Seconds | None) -> ReelHits:
+    settings = project_settings(folder).song
+    beats = Beats.of(
+        load_song(folder),
+        settings.start,
+        presets(folder).defaults.fps,
+        settings.steps_per_beat,
+    )
+    heard = [
+        (hit, hit.at - settings.start)
+        for hit in song_hits(folder)
+        if hit.at >= settings.start
+    ]
+    inside = [
+        (hit, at) for hit, at in heard if at >= start and (end is None or at <= end)
+    ]
+    steps = (
+        beats.steps_at([at for _, at in inside])
+        if beats.times
+        else [None] * len(inside)
+    )
+    return ReelHits(
+        song_start=settings.start,
+        steps_per_beat=settings.steps_per_beat,
+        hits=[
+            ReelHit(
+                at=round(at, 3),
+                beat=None if step is None else beat_name(step),
+                step=_step_name(step),
+                band=hit.band,
+                strength=hit.strength,
+            )
+            for (hit, at), step in zip(inside, steps, strict=True)
+        ],
+    )
+
+
+def _step_name(step: Fraction | None) -> str | None:
+    if step is None:
+        return None
+    fraction = step - int(step)
+    return "beat" if fraction == 0 else f"1/{fraction.denominator}"
 
 
 def clip_fits(folder: Folder, clip: str | None) -> Fits:
@@ -314,6 +398,37 @@ def _gaps(wave: Waveform, settings: FitsSettings) -> list[tuple[Seconds, Seconds
     ]
 
 
+def _busy(
+    wave: Waveform, hits: Sequence[Seconds], step: Seconds, settings: HitsSettings
+) -> list[Busy]:
+    runs: list[list[Seconds]] = []
+    for at in sorted(hits):
+        if runs and at - runs[-1][-1] <= settings.busy_steps * step + 1e-9:
+            runs[-1].append(at)
+        else:
+            runs.append([at])
+    return [
+        Busy(
+            start=run[0],
+            end=run[-1],
+            hits=len(run),
+            level_db=_level_db(wave, run[0], run[-1]),
+        )
+        for run in runs
+        if len(run) >= 2 and run[-1] - run[0] >= settings.busy_seconds - 1e-9
+    ]
+
+
+def _level_db(wave: Waveform, start: Seconds, end: Seconds) -> float:
+    peaks = np.array(wave.peaks)
+    rate = wave.peaks_per_second
+    inside = peaks[floor(start * rate) : ceil(end * rate) + 1]
+    typical = np.median(peaks)
+    if not len(inside) or typical <= 0 or inside.mean() <= 0:
+        return 0.0
+    return round(20 * float(np.log10(inside.mean() / typical)), 1)
+
+
 def _look(folder: Folder, shot: Shot, file: File, settings: FitsSettings) -> Look:
     key = short_fingerprint(
         [proxy_path(folder, file).stem, shot.in_, shot.out, settings.look_edge, "look1"]
@@ -340,4 +455,12 @@ def _frame(folder: Folder, file: File, time: Seconds, edge: int) -> Picture:
 def _song(folder: Folder, settings: FitsSettings) -> SongFacts | None:
     if not (project_folder(folder) / "beats.json").exists():
         return None
-    return song_facts(load_song(folder), load_waveform(folder), settings)
+    steps = project_settings(folder).song.steps_per_beat
+    return song_facts(
+        load_song(folder),
+        load_waveform(folder),
+        song_hits(folder),
+        settings,
+        folder_settings(folder).hits,
+        steps,
+    )

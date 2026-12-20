@@ -1,6 +1,8 @@
 import math
 import os
+from bisect import bisect_left
 from collections.abc import Callable, Sequence
+from fractions import Fraction
 from itertools import pairwise
 from pathlib import Path
 from statistics import median
@@ -78,14 +80,15 @@ class Waveform(State):
 class Beats(NamedTuple):
     times: list[Seconds]
     fps: float
+    steps: int = 2
 
     @classmethod
     def counted(cls, song: Song, start: float) -> list[float]:
         return [b for b in song.beats if b >= start - 0.1 - 1e-9]
 
     @classmethod
-    def of(cls, song: Song, start: float, fps: float) -> "Beats":
-        return cls([max(0, b - start) for b in cls.counted(song, start)], fps)
+    def of(cls, song: Song, start: float, fps: float, steps: int) -> "Beats":
+        return cls([max(0, b - start) for b in cls.counted(song, start)], fps, steps)
 
     def time(self, number: float) -> float:
         if not 0 <= number <= len(self.times) - 1:
@@ -99,16 +102,28 @@ class Beats(NamedTuple):
         after = self.times[min(whole + 1, len(self.times) - 1)]
         return self.times[whole] + (number - whole) * (after - self.times[whole])
 
-    def half_beat_times(self) -> list[tuple[float, Seconds]]:
+    def step_times(self) -> list[tuple[float, Seconds]]:
         return [
-            (half / 2, self.time(half / 2)) for half in range(2 * len(self.times) - 1)
+            (step / self.steps, self.time(step / self.steps))
+            for step in range(self.steps * (len(self.times) - 1) + 1)
         ]
 
+    def steps_at(self, times: Sequence[float]) -> list[Fraction | None]:
+        grid = [round(beat * self.fps) for _, beat in self.step_times()]
+        found: list[Fraction | None] = []
+        for time in times:
+            index = bisect_left(grid, round(time * self.fps))
+            on_step = index < len(grid) and grid[index] == round(time * self.fps)
+            found.append(Fraction(index, self.steps) if on_step else None)
+        return found
+
     def name(self, time: float) -> str | None:
-        for number, beat in self.half_beat_times():
-            if round(beat * self.fps) == round(time * self.fps):
-                return f"{number:g}b"
-        return None
+        [step] = self.steps_at([time])
+        return None if step is None else beat_name(step)
+
+
+def beat_name(step: Fraction) -> str:
+    return f"{float(step):g}b"
 
 
 def _read_time(value: Any, info: ValidationInfo) -> Any:
@@ -240,6 +255,8 @@ def decode_song(path: Path) -> Samples:
         path,
         "-ar",
         str(RATE),
+        "-ac",
+        "2",
         "-f",
         "f32le",
     )

@@ -720,7 +720,7 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
     assert edit_now["clips"][1] == {
         "clip": "c002",
         "in": 0.5,
-        "until": 3.733334,
+        "until": "7.25b",
         "speed": 0.6,
         "then": {"transition": "cut"},
     }

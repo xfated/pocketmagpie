@@ -1,0 +1,189 @@
+import math
+from statistics import median
+
+import numpy as np
+from numpy.typing import NDArray
+
+from pocketmagpie.song import RATE, Band, decode_song, song_path
+from pocketmagpie.state import (
+    Folder,
+    Seconds,
+    State,
+    UserError,
+    file_hash,
+    folder_settings,
+    short_fingerprint,
+)
+
+ONSET_HOP = 512
+ONSET_CHUNK_FRAMES = 2048
+ONSET_WINDOW = 2048
+ONSET_GAP = 0.1
+ONSET_JUMP_DB = 6
+ONSET_FLOOR_DB = -60
+ONSET_QUIET_DB = -75
+ONSET_SMOOTH = 3
+ONSET_START_SHARE = 0.2
+ONSET_BED_SAMPLES = round(0.05 * RATE)
+ONSET_ENVELOPE_SAMPLES = round(0.003 * RATE)
+ONSET_BAND_MARGIN = 4096
+ONSET_PEAK_HOPS = 4
+
+BANDS: dict[Band, tuple[float, float]] = {
+    "low": (0, 250),
+    "mid": (250, 4000),
+    "high": (4000, math.inf),
+}
+
+
+class Onset(State):
+    at: Seconds
+    band: Band
+    rise: Seconds
+    strength: float
+
+
+def band_decibels(samples: NDArray[np.float32]) -> NDArray[np.float64]:
+    padded = np.pad(samples, (0, max(0, ONSET_WINDOW - len(samples))))
+    windows = np.lib.stride_tricks.sliding_window_view(padded, ONSET_WINDOW)[
+        ::ONSET_HOP
+    ]
+    pitch = np.fft.rfftfreq(ONSET_WINDOW, 1 / RATE)
+    in_band = [(pitch >= low) & (pitch < high) for low, high in BANDS.values()]
+    chunks = [
+        _band_power(windows[first : first + ONSET_CHUNK_FRAMES], in_band)
+        for first in range(0, len(windows), ONSET_CHUNK_FRAMES)
+    ]
+    return 10 * np.log10(np.concatenate(chunks, axis=1) + 1e-12)
+
+
+def _band_power(
+    windows: NDArray[np.float32], in_band: list[NDArray[np.bool_]]
+) -> NDArray[np.float64]:
+    power = np.abs(np.fft.rfft(windows * np.hanning(ONSET_WINDOW), axis=1)) ** 2
+    return np.stack([power[:, band].sum(axis=1) for band in in_band])
+
+
+def find_onsets(samples: NDArray[np.float32]) -> list[Onset]:
+    decibels = band_decibels(samples)
+    floor = np.maximum(
+        decibels.max(axis=1, keepdims=True) + ONSET_FLOOR_DB,
+        decibels.max() + ONSET_QUIET_DB,
+    )
+    levels = np.maximum(decibels, floor)
+    gap = round(ONSET_GAP * RATE / ONSET_HOP)
+    candidates = [
+        (added, hop, band)
+        for band, band_levels in enumerate(levels)
+        for added, hop in _flux_peaks(band_levels, gap)
+    ]
+    kept: list[tuple[float, int, int]] = []
+    for added, hop, band in sorted(candidates, reverse=True):
+        if all(abs(hop - other_hop) > gap for _, other_hop, _ in kept):
+            kept.append((added, hop, band))
+    names = list(BANDS)
+    return [
+        Onset(
+            at=round(_sound_start(samples, hop, names[band]) / RATE, 3),
+            band=names[band],
+            rise=round(_rise(levels[band], hop) * ONSET_HOP / RATE, 3),
+            strength=round(10 * math.log10(max(added, 1e-12)), 1),
+        )
+        for added, hop, band in sorted(kept, key=lambda each: each[1])
+    ]
+
+
+def _added_power(levels: NDArray[np.float64], hop: int) -> float:
+    peak = levels[hop : hop + ONSET_PEAK_HOPS].max()
+    return float(10 ** (peak / 10) - 10 ** (levels[max(0, hop - 1)] / 10))
+
+
+def _sound_start(samples: NDArray[np.float32], hop: int, band: Band) -> int:
+    first = max(0, (hop - 1) * ONSET_HOP + ONSET_WINDOW // 2)
+    bed_first = max(0, first - ONSET_BED_SAMPLES)
+    end = min(len(samples), hop * ONSET_HOP + ONSET_WINDOW)
+    padded = _zero_filled(
+        samples, bed_first - ONSET_BAND_MARGIN, end + ONSET_BAND_MARGIN
+    )
+    heard = _envelope(_in_band(padded, band))[ONSET_BAND_MARGIN:-ONSET_BAND_MARGIN]
+    before, near = heard[: first - bed_first], heard[first - bed_first :]
+    if not len(near):
+        return first
+    bed = float(before.max()) if len(before) else 0.0
+    if bed >= near.max():
+        return hop * ONSET_HOP + ONSET_WINDOW // 2
+    return first + int(np.argmax(near >= bed + ONSET_START_SHARE * (near.max() - bed)))
+
+
+def _zero_filled(
+    samples: NDArray[np.float32], start: int, stop: int
+) -> NDArray[np.float32]:
+    inside = samples[max(0, start) : min(len(samples), stop)]
+    return np.pad(inside, (max(0, -start), max(0, stop - len(samples))))
+
+
+def _in_band(samples: NDArray[np.float32], band: Band) -> NDArray[np.float32]:
+    low, high = BANDS[band]
+    spectrum = np.fft.rfft(samples)
+    pitch = np.fft.rfftfreq(len(samples), 1 / RATE)
+    spectrum[(pitch < low) | (pitch >= high)] = 0
+    return np.fft.irfft(spectrum, len(samples)).astype(np.float32)
+
+
+def _envelope(samples: NDArray[np.float32]) -> NDArray[np.float64]:
+    window = np.ones(ONSET_ENVELOPE_SAMPLES)
+    return np.convolve(np.abs(samples), window, mode="same")
+
+
+def _flux_peaks(levels: NDArray[np.float64], gap: int) -> list[tuple[float, int]]:
+    flux = np.maximum(np.diff(levels, prepend=levels[0]), 0)
+    hops = np.flatnonzero(flux > ONSET_JUMP_DB)
+    added = [_added_power(levels, int(hop)) for hop in hops]
+    lows = np.searchsorted(hops, hops - gap)
+    highs = np.searchsorted(hops, hops + gap, "right")
+    return [
+        (power, int(hop))
+        for hop, power, low, high in zip(hops, added, lows, highs, strict=True)
+        if power >= max(added[low:high])
+    ]
+
+
+def _rise(levels: NDArray[np.float64], hop: int) -> int:
+    smooth = np.convolve(levels, np.ones(ONSET_SMOOTH), mode="same")
+    steps = 0
+    while (
+        hop + steps + 1 < len(smooth) and smooth[hop + steps + 1] > smooth[hop + steps]
+    ):
+        steps += 1
+    return steps
+
+
+class Hit(State):
+    at: Seconds
+    band: Band
+    strength: float
+
+
+class Hits(State):
+    hits: list[Hit]
+
+
+def song_hits(folder: Folder) -> list[Hit]:
+    path = song_path(folder)
+    if not path.exists():
+        raise UserError("No song yet. Fix: pmag song <file>")
+    least_db = folder_settings(folder).hits.least_db
+    key = short_fingerprint([file_hash(path), least_db, "hits1"])
+    kept = folder.state / "cache/hits" / f"{key}.json"
+    if kept.exists():
+        return Hits.load(kept).hits
+    onsets = find_onsets(decode_song(path))
+    least = median(each.strength for each in onsets) + least_db if onsets else 0
+    hits = [
+        Hit(at=each.at, band=each.band, strength=each.strength)
+        for each in onsets
+        if each.strength >= least
+    ]
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    Hits(hits=hits).save(kept)
+    return hits

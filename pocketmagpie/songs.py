@@ -440,7 +440,7 @@ def _placed_lyrics(folder: Folder, record: KeptSong) -> list[dict[str, Any]] | N
     if not record.lyrics:
         return None
     start = project_settings(folder).song.start
-    beats = Beats.of(load_song(folder), start, 1).times
+    beats = Beats.of(load_song(folder), start, 1, 1).times
     return [_placed_line(line, start, beats) for line in record.lyrics.lines]
 
 

@@ -1,4 +1,5 @@
 import math
+from collections.abc import Sequence
 from itertools import accumulate, pairwise
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -28,7 +29,8 @@ from pocketmagpie.render import (
 )
 from pocketmagpie.scan import File, moving_video
 from pocketmagpie.scenes import Scene, clip_scenes
-from pocketmagpie.song import Beats, load_song
+from pocketmagpie.song import Beats, load_song, song_path
+from pocketmagpie.sound.onsets import song_hits
 from pocketmagpie.state import (
     Folder,
     Seconds,
@@ -281,6 +283,7 @@ class CutOnBeat(State):
     at: Seconds
     beat: str | None
     off_by: Seconds
+    off_hit: Seconds | None
 
 
 class ReviewPack(State):
@@ -329,11 +332,13 @@ def _on_frame(time: float, fps: float) -> float:
     return round(time * fps) / fps
 
 
-def cuts_on_beats(cut: Revision, beats: Beats, fps: float) -> list[CutOnBeat]:
+def cuts_on_beats(
+    cut: Revision, beats: Beats, fps: float, hits: Sequence[Seconds]
+) -> list[CutOnBeat]:
     if not beats.times:
         return []
     ends = list(accumulate(clip.length for clip in cut.clips))[:-1]
-    grid = [_on_frame(beat, beats.fps) for _, beat in beats.half_beat_times()]
+    grid = [_on_frame(beat, beats.fps) for _, beat in beats.step_times()]
     found = []
     for end in ends:
         on_grid = _on_frame(end, beats.fps)
@@ -343,9 +348,20 @@ def cuts_on_beats(cut: Revision, beats: Beats, fps: float) -> list[CutOnBeat]:
                 at=round(_on_frame(end, fps), 3),
                 beat=beats.name(end),
                 off_by=round(nearest - on_grid, 3),
+                off_hit=round(
+                    min(hits, key=lambda hit: abs(hit - on_grid)) - on_grid, 3
+                )
+                if hits
+                else None,
             )
         )
     return found
+
+
+def _hits_in_reel(folder: Folder, song_start: Seconds) -> list[Seconds]:
+    if not song_path(folder).exists():
+        return []
+    return [hit.at - song_start for hit in song_hits(folder) if hit.at >= song_start]
 
 
 def review_pack(folder: Folder) -> ReviewPack:
@@ -378,8 +394,14 @@ def review_pack(folder: Folder) -> ReviewPack:
         shots=edit["clips"],
         cuts=cuts_on_beats(
             cut,
-            Beats.of(load_song(folder), cut.settings.song.start, beat_fps),
+            Beats.of(
+                load_song(folder),
+                cut.settings.song.start,
+                beat_fps,
+                cut.settings.song.steps_per_beat,
+            ),
             fps,
+            _hits_in_reel(folder, cut.settings.song.start),
         ),
         effects=edit.get("effects", []),
         insets=edit.get("insets", []),
