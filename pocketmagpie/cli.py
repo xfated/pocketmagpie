@@ -217,8 +217,7 @@ def logged(args: list[str]) -> str:
     return _logged(args, list(root.commands))  # type: ignore[attr-defined]
 
 
-def _usage(args: list[str]) -> str:
-    group = next((arg for arg in args if arg in _PRIVATE), "notes")
+def _usage(group: str) -> str:
     if group == "moments":
         return (
             "That isn't `moments [list]`, `moments add <clip> ... <text>` or "
@@ -280,15 +279,17 @@ def _not_a_command(word: str, error: typer.TyperException) -> Misuse:
 def _misuse(
     args: list[str], commands: list[str], error: typer.TyperException
 ) -> Misuse:
-    if _PRIVATE & set(args):
-        message = _usage(args)
-        return Misuse(message, message)
     word = _first_word(args)
+    if word in _PRIVATE:
+        message = _usage(word)
+        return Misuse(message, message)
     if word not in commands:
         return _not_a_command(word, error)
     context = getattr(error, "ctx", None)
     path = context.command_path.split(maxsplit=1)[1:] if context else []
     message = f"{error.format_message().rstrip('.')}. Fix: {' '.join(['pmag', *path, '--help'])}"
+    if _redacts(args, commands):
+        return Misuse("That isn't valid input for a pmag command.", message)
     return Misuse(message, message)
 
 
