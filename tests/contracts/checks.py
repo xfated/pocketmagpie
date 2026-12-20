@@ -30,10 +30,19 @@ RESAMPLED_EDGE_SHARE = 0.06
 # checks it over many frames instead.
 SKIPPED_SETTINGS = {("overlay", "rotation"), ("glitch", "rate")}
 SMALL_SHARE, LARGE_SHARE = 0.25, 0.6
+# The suite runs one test per core, so ffmpeg threads only slow each other down.
+SINGLE_THREAD = [
+    "-threads",
+    "1",
+    "-filter_threads",
+    "1",
+    "-filter_complex_threads",
+    "1",
+]
 
 
 def decode(args: list[str]) -> np.ndarray:
-    command = [find_tool("ffmpeg"), "-v", "error", *args]
+    command = [find_tool("ffmpeg"), "-v", "error", *SINGLE_THREAD, *args]
     command += ["-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
     raw = subprocess.run(command, check=True, capture_output=True).stdout
     return np.frombuffer(raw, np.uint8).reshape(-1, EDGE, EDGE, 3).astype(int)
@@ -105,7 +114,7 @@ def run_effect(filter_text: str, frames: int = CLIP_FRAMES) -> np.ndarray:
 def run_effects(filter_texts: list[str], frames: int) -> list[np.ndarray]:
     """One ffmpeg for all of them, because starting it costs more than a clip of effect."""
     with tempfile.TemporaryDirectory() as work:
-        command = [find_tool("ffmpeg"), "-v", "error", *source("a")]
+        command = [find_tool("ffmpeg"), "-v", "error", *SINGLE_THREAD, *source("a")]
         paths = []
         for number, filter_text in enumerate(filter_texts):
             chain = effect_chain(filter_text)
