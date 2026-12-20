@@ -795,6 +795,25 @@ def test_manual_mode_keeps_only_the_newest_activity_that_fits_with_the_app_line(
     drive(script, PORT, size=(80, 12))
 
 
+def test_a_smaller_window_trims_the_panel_at_once(trip, monkeypatch):
+    monkeypatch.setattr(
+        shell, "_status_lines", lambda folder, port: ["Trip", "App: not running"]
+    )
+    for number in range(8):
+        with recorded(f"step{number}"):
+            pass
+
+    async def script(pilot, shown):
+        await until(pilot, lambda: "step3" in panel_text(shown))
+        await pilot.resize_terminal(80, 12)
+        await pilot.pause()
+        text = panel_text(shown)
+        assert "step6" in text
+        assert "step5" not in text
+
+    drive(script, PORT, size=(80, 24))
+
+
 def test_watching_leaves_activity_out_of_the_panel_and_manual_keeps_it(trip):
     with recorded("scan"):
         pass

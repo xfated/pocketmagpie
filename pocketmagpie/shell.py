@@ -17,7 +17,8 @@ from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.events import Key
+from textual.events import Key, Resize
+from textual.geometry import Size
 from textual.message import Message
 from textual.widgets import Input, RichLog, Static
 from textual.worker import get_current_worker
@@ -267,15 +268,13 @@ def _rows(lines: Iterable[Text | str], console: Console, width: int) -> int:
 class Refreshed(Message):
     def __init__(
         self,
-        lines: list[Text | str],
-        recent: list[str],
+        panel: Panel,
         seen: Seen | None,
         fresh: list[Activity],
         finished: bool,
     ) -> None:
         super().__init__()
-        self.lines, self.recent = lines, recent
-        self.seen, self.fresh, self.finished = seen, fresh, finished
+        self.panel, self.seen, self.fresh, self.finished = panel, seen, fresh, finished
 
 
 class CommandOutput(Message):
@@ -355,15 +354,15 @@ class ShellApp(App[str | None]):
 
     @work(thread=True, exclusive=True, group="refresh")
     def refresh_view(self) -> None:
-        lines, recent = panel_lines(self.port)
+        panel = panel_lines(self.port)
         seen, fresh = _new_activity(self.seen)
         finished = bool(self.follow) and _pane_finished(str(self.follow))
         if not get_current_worker().is_cancelled:
-            self.post_from_thread(Refreshed(lines, recent, seen, fresh, finished))
+            self.post_from_thread(Refreshed(panel, seen, fresh, finished))
 
     def on_refreshed(self, message: Refreshed) -> None:
         self.seen = message.seen
-        self.parts = Panel(message.lines, message.recent)
+        self.parts = message.panel
         if self.mode == "watch":
             for each in message.fresh:
                 self.write(_activity_line(each), verbatim=True)
@@ -373,15 +372,16 @@ class ShellApp(App[str | None]):
                 self.write("Claude has finished. You can type commands again.")
         self.show_panel()
 
-    def on_resize(self) -> None:
-        self.show_panel()
+    def on_resize(self, event: Resize) -> None:
+        self.show_panel(event.size)
 
-    def show_panel(self) -> None:
+    def show_panel(self, size: Size | None = None) -> None:
+        size = size or self.size
         lines, recent = self.parts
         panel = self.query_one("#panel", Static)
         shown = [] if self.mode == "watch" else list(recent)
-        width = max(self.size.width - PANEL_FRAME_COLUMNS, 1)
-        room = max(self.size.height // 2 - 2, 1)
+        width = max(size.width - PANEL_FRAME_COLUMNS, 1)
+        room = max(size.height // 2 - 2, 1)
         while shown and _rows([*lines, *shown], self.console, width) > room:
             shown.pop(0)
         panel.update(_text([*lines, *shown]))
