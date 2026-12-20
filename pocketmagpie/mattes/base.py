@@ -1,22 +1,88 @@
-from collections.abc import Iterable
-from typing import Any
+from collections.abc import Callable, Iterable
+from typing import Annotated, Any, Literal, Self
 
+from pydantic import Field, create_model, model_validator
+
+from pocketmagpie.effects.base import Fraction
+from pocketmagpie.keys import EASES_LISTED, Ease, eased
+from pocketmagpie.state import State
 from pocketmagpie.toolkit import Registry
-from pocketmagpie.transitions.base import Window
+from pocketmagpie.transitions.base import Pace, Window
 
 MATTES = Registry("matte")
-matte = MATTES.register
 find = MATTES.find
 
 
 SCATTER_COUNT = 16
+PACE = Pace()
 UNSAVED_DEFAULTS: dict[str, Any] = {
     "reverse": False,
     "sequence": [],
     "together": 1,
     "layout": "grid",
     "count": SCATTER_COUNT,
+    "ease": PACE.ease,
+    "way": PACE.way,
+    "from": PACE.from_,
+    "to": PACE.to,
 }
+
+
+class Pacing(State):
+    ease: Annotated[
+        Ease,
+        Field(
+            description=f"How the matte's opening eases over its window: {EASES_LISTED}"
+        ),
+    ] = PACE.ease
+    way: Annotated[
+        Literal["open", "close"],
+        Field(
+            description="open: black to white. close: runs the opening backwards, white to black."
+        ),
+    ] = PACE.way
+    from_: Annotated[
+        Fraction,
+        Field(
+            alias="from",
+            description="How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.",
+        ),
+    ] = PACE.from_
+    to: Annotated[
+        Fraction,
+        Field(
+            description="How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open."
+        ),
+    ] = PACE.to
+
+    @model_validator(mode="after")
+    def _starts_before_it_stops(self) -> Self:
+        if self.from_ >= self.to:
+            raise ValueError(
+                f"from {self.from_:g} must be less than to {self.to:g}. "
+                "Fix: set from below to, and use way close to run backwards"
+            )
+        return self
+
+
+def matte[F: Callable[..., str]](
+    *, examples: list[dict[str, Any]], version: int = 1, **extra: Any
+) -> Callable[[F], F]:
+    def add(make: F) -> F:
+        MATTES.register(examples=examples, version=version, **extra)(make)
+        registered = MATTES[make.__name__]
+        settings = create_model(make.__name__, __base__=(registered.settings, Pacing))
+
+        def paced(on: Window, *given: Any, **named: Any) -> str:
+            pace = Pace(
+                **{key: named.pop(key) for key in Pacing.model_fields if key in named}
+            )
+            return make(on._replace(pace=pace), *given, **named)
+
+        MATTES[make.__name__] = registered._replace(settings=settings, make=paced)
+        return make
+
+    return add
 
 
 def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:
@@ -37,7 +103,15 @@ def grey_frames(on: Window, lum: str) -> str:
 
 
 def progress(on: Window) -> str:
-    return f"N/{on.frames - 1}" if on.frames > 1 else "1"
+    opened = f"N/{on.frames - 1}" if on.frames > 1 else "1"
+    if on.pace == PACE:
+        return opened
+    ease, way, start, stop = on.pace
+    along = opened if way == "open" else f"(1-{opened})"
+    shaped = eased(ease, along)
+    if isinstance(ease, list):
+        shaped = f"min(1,max(0,{shaped}))"
+    return f"({start:.6f}+({stop - start:.6f})*{shaped})"
 
 
 def used_versions(names: Iterable[str]) -> dict[str, str]:

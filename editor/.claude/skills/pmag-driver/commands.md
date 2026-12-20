@@ -1067,9 +1067,9 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `words` (required): {"description": "Use \\n for a new line.", "maxLength": 500, "minLength": 1, "title": "Words", "type": "string"}
 - `font` (required): {"description": "Installed on this Mac: pmag fonts.", "title": "Font", "type": "string"}
 - `size` (required): {"description": "Part of the video's height.", "exclusiveMinimum": 0, "maximum": 1, "title": "Size", "type": "number"}
-- `colour` (required): {"description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `x`: {"default": 0.5, "description": "Middle of the text, part of the width.", "maximum": 2, "minimum": -2, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Middle of the text, part of the height.", "maximum": 2, "minimum": -2, "title": "Y", "type": "number"}
+- `colour` (required): {"description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `x`: {"default": 0.5, "description": "Middle of the text, part of the width.", "keyed": true, "maximum": 2, "minimum": -2, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Middle of the text, part of the height.", "keyed": true, "maximum": 2, "minimum": -2, "title": "Y", "type": "number"}
 - `wrap`: {"default": 0.9, "description": "Widest line, part of the width.", "exclusiveMinimum": 0, "maximum": 1, "title": "Wrap", "type": "number"}
 - `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "title": "Align", "type": "string"}
 - `angle`: {"default": 0, "description": "Degrees, clockwise.", "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
@@ -1099,7 +1099,7 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `to_turn`: {"default": 0, "description": "Leave turning to here, degrees clockwise.", "maximum": 360, "minimum": -360, "title": "To Turn", "type": "number"}
 - `from_blur`: {"default": 0, "description": "Arrive from this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "From Blur", "type": "number"}
 - `to_blur`: {"default": 0, "description": "Leave to this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "To Blur", "type": "number"}
-- `ease`: {"default": "power2", "description": "How the movement slows down, from none to most.", "enum": ["none", "power1", "power2", "power3", "power4"], "title": "Ease", "type": "string"}
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"enum": ["none", "power1", "power2", "power3", "power4"], "type": "string"}], "default": "cubic-out", "description": "How a piece arrives: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. It leaves with the mirror. The old none and power1 to power4 still work.", "title": "Ease"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
@@ -1274,6 +1274,10 @@ Settings of each matte that an edit can use.
 
 A band that opens both ways from a line through a point: a bar that grows, a barn door.
 
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
+- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
+- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
+- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
 - `angle`: {"default": 90, "description": "Degrees, clockwise, of the way the band's two edges move apart: 0 is left and right, 90 is up and down.", "maximum": 180, "minimum": 0, "title": "Angle", "type": "number"}
 - `x`: {"default": 0.5, "description": "A point on its line, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "A point on its line, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
@@ -1288,6 +1292,10 @@ Examples:
 
 A circle or a box that grows from a point.
 
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
+- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
+- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
+- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
 - `shape`: {"default": "circle", "description": "What grows from the point.", "enum": ["circle", "box"], "title": "Shape", "type": "string"}
 - `x`: {"default": 0.5, "description": "Its point, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "Its point, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
@@ -1301,6 +1309,10 @@ Examples:
 
 Tiles that each turn from black to white at their own time: a grid, or blocks of random sizes scattered over the frame.
 
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
+- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
+- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
+- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
 - `columns`: {"default": 4, "description": "With layout grid: tiles across.", "maximum": 24, "minimum": 1, "title": "Columns", "type": "integer"}
 - `rows`: {"default": 4, "description": "With layout grid: tiles down.", "maximum": 24, "minimum": 1, "title": "Rows", "type": "integer"}
 - `order`: {"$ref": "#/$defs/OrderName", "default": "random", "description": "Which go first: random (see seed), rows from the top left, columns from the top left, spiral out from the centre, from the point x, y, or list (sequence first, then the rest in rows)."}
@@ -1326,6 +1338,10 @@ Examples:
 
 A straight edge at any angle.
 
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
+- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
+- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
+- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
 - `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the edge moves: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
 
 Examples:

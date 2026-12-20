@@ -27,10 +27,12 @@ def test_an_effect_keeps_its_time_and_its_cache(name, number, library):
     checks.check_effect_keeps_its_time(tool, tool.examples[number], library)
 
 
+DRAWN_IN_CHROME = {"text"}
 KEYED = [name for name in NAMES if checks.keyed_numbers(effects.EFFECTS[name])]
+KEYED_IN_PYTHON = [name for name in KEYED if name not in DRAWN_IN_CHROME]
 
 
-@pytest.mark.parametrize("name", KEYED)
+@pytest.mark.parametrize("name", KEYED_IN_PYTHON)
 def test_a_key_changes_the_picture_on_the_frame_at_its_time(name, library):
     tool = effects.EFFECTS[name]
     checks.check_key_changes_the_picture_at_its_time(tool, tool.examples[0], library)
@@ -48,9 +50,10 @@ def test_a_keyed_constant_is_the_plain_value_in_every_example(name, number, libr
 
 
 KEYED_COLOUR = [name for name in NAMES if checks.keyed_colours(effects.EFFECTS[name])]
+KEYED_COLOUR_IN_PYTHON = [name for name in KEYED_COLOUR if name not in DRAWN_IN_CHROME]
 
 
-@pytest.mark.parametrize("name", KEYED_COLOUR)
+@pytest.mark.parametrize("name", KEYED_COLOUR_IN_PYTHON)
 def test_colour_keys_change_the_colour_on_the_frame_at_their_time(name, library):
     tool = effects.EFFECTS[name]
     checks.check_colour_keys_change_the_colour_at_their_time(
