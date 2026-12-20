@@ -448,12 +448,10 @@ def _placed_line(
     line: LyricLine, song_start: Seconds, beats: list[Seconds]
 ) -> dict[str, Any]:
     at = line.start - song_start
+    if at < 0:
+        return line.model_dump() | {"at": None, "beat": None}
     beat = bisect_right(beats, at) - 1
-    reel = at >= 0 and beat >= 0
-    return line.model_dump() | {
-        "at": at if at >= 0 else None,
-        "beat": beat if reel else None,
-    }
+    return line.model_dump() | {"at": at, "beat": beat if beat >= 0 else None}
 
 
 def said_facts(record: KeptSong) -> dict[str, Any]:

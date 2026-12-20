@@ -48,7 +48,7 @@ from pocketmagpie.comments import (
 )
 from pocketmagpie.describe import Described
 from pocketmagpie.layers import text as text_layer
-from pocketmagpie.lyrics import LYRICS_ON, MOST_LYRIC_LINES_SHOWN, lyrics_of_song
+from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
 from pocketmagpie.machines import (
     NeedsApproval,
     answer,
@@ -885,11 +885,16 @@ def _read_span(text: str) -> song_library.Span:
     return float(found[1]), float(found[2])
 
 
+MOST_LYRIC_LINES_SHOWN = 20
+
+
 def _say_lyrics(kept_as: dict[str, Any]) -> None:
     lines = kept_as["lyrics"] or []
     for line in lines[:MOST_LYRIC_LINES_SHOWN]:
         where = (
             "before the song start"
+            if line["at"] is None
+            else "before the first beat"
             if line["beat"] is None
             else f"{line['beat']}b in an edit"
         )
@@ -2617,7 +2622,7 @@ def lyrics_of_a_song(
     ] = False,
     as_json: Json = False,
 ) -> None:
-    """Save the timed lyrics of a kept song, heard by the speech model (it needs a Mac, like captions). They run on the whole mix, because there is no vocal separator yet, and can be wrong: quote them as heard, never as fact. It is done once; `pmag recommend` then matches the words."""
+    """Save the timed lyrics of a kept song, heard by the speech model (it needs a Mac, like captions). They run on the whole mix, because there is no vocal separator yet, and can be wrong: quote them as heard, never as fact. It is done once per language; `pmag recommend` then matches the words."""
     found = lyrics_of_song(name, language, again=again)
     if as_json:
         _print_json({"name": name, "lyrics": found.model_dump(), "on": LYRICS_ON})

@@ -9,10 +9,16 @@ from typer.testing import CliRunner
 
 from pocketmagpie import song, state
 from pocketmagpie.captions import TRANSCRIBERS, Segment
-from pocketmagpie.cli import app
+from pocketmagpie.cli import _say_lyrics, app
 from pocketmagpie.scan import scan
 from pocketmagpie.song_cuts import Cut
-from pocketmagpie.songs import LyricLine, Lyrics, lyrics_after_cuts, songs
+from pocketmagpie.songs import (
+    LyricLine,
+    Lyrics,
+    _placed_line,
+    lyrics_after_cuts,
+    songs,
+)
 from pocketmagpie.state import UserError, config, config_path, open_folder
 
 MODEL = Path("/private/place/models/ggml-test.bin")
@@ -251,3 +257,9 @@ def test_nothing_is_saved_if_the_song_changed_while_transcribing(tmp_path, fake)
     assert (changed.exit_code, "changed while" in changed.stderr) == (1, True)
     kept = json.loads((Path.home() / ".pocketmagpie/songs/tune.json").read_text())
     assert kept.get("lyrics") is None
+
+
+def test_a_line_after_the_start_but_before_the_first_beat_is_named_so(capsys):
+    placed = _placed_line(LyricLine(start=10.2, end=11, text="hi"), 10.0, [0.5, 1.0])
+    _say_lyrics({"lyrics": [placed]})
+    assert "before the first beat" in capsys.readouterr().out
