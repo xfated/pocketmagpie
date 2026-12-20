@@ -41,9 +41,13 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
 
 To match the sound of a reference:
 
-1. Read `pmag reference <name>`: its loudness and its storyboard show where the sound
-   changes with the picture. Pick the moments that sell a picture change.
-2. Cut each one with `pmag sounds extract`, with a little padding on both sides.
+1. Read `pmag reference <name> --json`. Its `sounds` lists the sounds that stand out from
+   the music and line up with a picture change, each with its time `at`, a `role` (tick, click,
+   hit or whoosh) and the shot it leads into. Pick the ones that sell a change you want; the
+   loudness and the storyboard help when `sounds` is empty or missing.
+2. Cut each one with `pmag sounds extract`: `--start` and `--end` a little either side of
+   `at`, a `--name`, and `--role` set to its `role`, so the answer names the kind to make
+   in step 5.
 3. Clean it: `--low-cut` and `--high-cut` around the band of the sound, `--gate` and
    `--trim` for the quiet around it, `--fade-in` and `--fade-out` so that it does not click,
    `--normalise` to a known peak. Cleaning can't remove a song under the sound.
