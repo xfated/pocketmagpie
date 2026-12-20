@@ -48,16 +48,18 @@ def pytest_configure(config) -> None:
 
 
 def reuse_the_command_tree() -> None:
-    # typer.testing builds the click tree of every pmag command on each invoke,
-    # which was about half the time of the tests that call pmag.
+    # typer.testing builds the click tree of every pmag command on each invoke, through
+    # its private _get_command. Measured on tests/test_edit.py: 18 s with it, 4 s without.
     import typer.testing
 
     from pocketmagpie import cli
 
-    build = typer.testing._get_command
-    typer.testing._get_command = lambda app: (
-        cli.command_tree() if app is cli.app else build(app)
-    )
+    build_tree = typer.testing._get_command
+
+    def cached_tree(app):
+        return cli.command_tree() if app is cli.app else build_tree(app)
+
+    typer.testing._get_command = cached_tree
 
 
 def pytest_sessionstart() -> None:

@@ -30,7 +30,8 @@ RESAMPLED_EDGE_SHARE = 0.06
 # checks it over many frames instead.
 SKIPPED_SETTINGS = {("overlay", "rotation"), ("glitch", "rate")}
 SMALL_SHARE, LARGE_SHARE = 0.25, 0.6
-# The suite runs one test per core, so ffmpeg threads only slow each other down.
+# One test runs per core. Measured with -n 4 on 4 cores: the effect contracts took
+# 64 test-seconds with ffmpeg's own threads and 49 with one thread each.
 SINGLE_THREAD = [
     "-threads",
     "1",
