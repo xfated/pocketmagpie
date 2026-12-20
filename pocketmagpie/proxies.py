@@ -99,8 +99,10 @@ def progress(folder: Folder) -> Progress:
 
 
 def make_proxies(folder: Folder) -> ProxiesResult:
+    health.wait_for_room("making proxies", folder_settings(folder).health)
+
     def work() -> tuple[ProxiesResult, list[Path]]:
-        health.wait_for_room("making proxies", folder_settings(folder).health)
+        health.require_room(folder_settings(folder).health)
         files = clips(folder)
         failed, made = [], 0
         for file in files:

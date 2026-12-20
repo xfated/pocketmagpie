@@ -2,6 +2,7 @@ import json
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
@@ -192,7 +193,7 @@ def test_the_gate_gives_up_with_the_fix_after_the_time_it_was_given(clock, monke
         health.wait_for_room("render", SETTINGS)
     assert str(caught.value) == (
         "This Mac is short of memory. Fix: close apps or stop other work, then run "
-        "it again"
+        "it again."
     )
     assert isinstance(caught.value, UserError)
     assert clock.now == 60
@@ -295,7 +296,9 @@ def test_pmag_health_json_gives_the_reading(monkeypatch):
     ended = CliRunner().invoke(app, ["health", "--json"])
     assert ended.exit_code == 0
     assert json.loads(ended.output) == json.loads(
-        reading("warn", 2.0).model_copy(update={"room": True}).model_dump_json()
+        reading("warn", 2.0)
+        .model_copy(update={"room": True, "advice": health.WARN_BUT_ROOM})
+        .model_dump_json()
     )
 
 
@@ -314,10 +317,10 @@ def test_room_is_false_when_the_pressure_reaches_wait_at_and_true_below_it(
 
 
 def test_pmag_health_says_the_line_and_the_advice(monkeypatch):
-    found = reading("warn", 2.0).model_copy(update={"advice": "Wait."})
+    found = reading("critical", 2.0).model_copy(update={"advice": "Wait."})
     monkeypatch.setattr(health, "read", lambda: found)
     ended = CliRunner().invoke(app, ["health"])
-    assert "Mac: memory warn, swap 2.0 GB" in ended.output
+    assert "Mac: memory critical, swap 2.0 GB" in ended.output
     assert "Wait." in ended.output
 
 
@@ -327,3 +330,29 @@ def test_pmag_status_carries_the_memory_line(tmp_path, monkeypatch):
     monkeypatch.setattr(health, "read", lambda: reading("critical", 3.0))
     ended = CliRunner().invoke(app, ["status", "--json"])
     assert json.loads(ended.output)["health"] == "Mac: memory critical, swap 3.0 GB"
+
+
+def test_warn_advice_agrees_with_room(monkeypatch):
+    monkeypatch.setattr(
+        health,
+        "read",
+        lambda: health.Health.unknown().model_copy(
+            update={"pressure": "warn", "advice": health.ADVICE["warn"]}
+        ),
+    )
+    health._last = None
+    assert "work can go on" in health.now().advice
+    assert health.now().room is True
+    settings = HealthSettings(wait_at="warn")
+    monkeypatch.setattr(
+        health, "folder_settings", lambda folder: SimpleNamespace(health=settings)
+    )
+    health._last = None
+    found = health.now(object())
+    assert found.room is False and "Start nothing heavy" in found.advice
+
+
+def test_pmag_health_leaves_out_an_unread_load(monkeypatch):
+    monkeypatch.setattr(health, "read", health.Health.unknown)
+    ended = CliRunner().invoke(app, ["health"])
+    assert "Load" not in ended.output

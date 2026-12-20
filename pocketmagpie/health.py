@@ -13,9 +13,7 @@ from pocketmagpie.tools import printed_by, stop
 
 Pressure = Literal["normal", "warn", "critical", "unknown"]
 
-SHORT_OF_MEMORY = (
-    "This Mac is short of memory. Fix: close apps or stop other work, then run it again"
-)
+SHORT_OF_MEMORY = "This Mac is short of memory. Fix: close apps or stop other work, then run it again."
 LOOK_TIMEOUT_SECONDS = 5
 HEAVY_LISTED = 5
 # Activity Monitor counts a GB as 2**30 bytes, and so does vm.swapusage.
@@ -30,10 +28,11 @@ LINUX_WARN_PERCENT = 10.0
 LINUX_CRITICAL_PERCENT = 40.0
 ADVICE: dict[Pressure, str] = {
     "normal": "Memory is fine.",
-    "warn": "Memory is short.",
+    "warn": "Memory is short. Start nothing heavy.",
     "critical": "Memory is very short. Close apps or stop other work.",
     "unknown": "Memory could not be read. Start one heavy step at a time.",
 }
+WARN_BUT_ROOM = "Memory is getting short, but work can go on."
 OURS = re.compile(
     r"-m pocketmagpie\b|(?:^|/)pmag(?: |$)|watch_mlx\.py|(?:^|/)ffmpeg(?: |$)"
 )
@@ -252,11 +251,9 @@ def now(folder: Folder | None = None) -> Health:
     if _last is None or moment - _last[0] >= settings.check_seconds:
         _last = (moment, read())
     found = _last[1]
-    return found.model_copy(
-        update={
-            "room": _reason(Light(found.pressure, found.swap_used_gb), settings) is None
-        }
-    )
+    room = _reason(Light(found.pressure, found.swap_used_gb), settings) is None
+    advice = WARN_BUT_ROOM if room and found.pressure == "warn" else found.advice
+    return found.model_copy(update={"room": room, "advice": advice})
 
 
 def _reason(found: Light, settings: HealthSettings) -> str | None:
@@ -291,7 +288,10 @@ def wait_for_room(
             said = shown
         if monotonic() - started >= settings.give_up_seconds:
             raise ShortOfMemory(SHORT_OF_MEMORY)
-        sleep(settings.check_seconds)
+        if stopped:
+            stopped.wait(settings.check_seconds)
+        else:
+            sleep(settings.check_seconds)
 
 
 def require_room(settings: HealthSettings) -> None:

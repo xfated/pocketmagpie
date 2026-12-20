@@ -189,6 +189,7 @@ def song_warnings(folder: Folder) -> list[str]:
 
 
 def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rendered:
+    health.wait_for_room("rendering", folder_settings(folder).health)
     load_revision(folder)
     step = render_step(folder, final=final)
     approved = None
@@ -201,7 +202,7 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
             )
 
     def work() -> tuple[Rendered, list[Path]]:
-        health.wait_for_room("rendering", folder_settings(folder).health)
+        health.require_room(folder_settings(folder).health)
         cut = load_revision(folder)
         found = presets(folder)
         paths, warnings = [], []

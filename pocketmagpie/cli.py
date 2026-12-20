@@ -704,7 +704,9 @@ def health_(as_json: Json = False) -> None:
     say(found.line)
     say(found.advice)
     say(f"Free memory: {_gigabytes(found.free_gb)}")
-    say(f"Load: {found.load_average} on {found.cores} cores")
+    if found.load_average is not None:
+        cores = f" on {found.cores} cores" if found.cores is not None else ""
+        say(f"Load: {found.load_average}{cores}")
     for each in found.heavy:
         say(f"  {each.name}: {each.rss_gb:.1f} GB, {each.cpu:.0f}% of a core")
 

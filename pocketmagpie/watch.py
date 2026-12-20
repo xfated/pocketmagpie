@@ -758,7 +758,9 @@ def progress_line(found: Progress) -> str:
         line = f"The watching stopped after {found.done} of {found.total} clips: "
         line += found.error
         if found.waiting:
-            line += f" {found.waiting} is waiting, not failed. Fix: {START_COMMAND}"
+            line += (
+                f" {found.waiting} is waiting, not failed. To go on: {START_COMMAND}"
+            )
     else:
         line = (
             f"The watching stopped after {found.done} of {found.total} clips. "

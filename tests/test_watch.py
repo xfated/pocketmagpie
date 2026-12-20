@@ -1147,7 +1147,11 @@ def test_a_queue_that_gives_up_for_memory_marks_the_clip_waiting_not_failed(
     assert (saved["done"], saved["failed"], saved["waiting"]) == (1, {}, "c002")
     assert saved["error"] == SHORT_OF_MEMORY
     line = watch.progress_line(watch.progress(folder))
-    assert "c002 is waiting, not failed" in line
+    assert line == (
+        "The watching stopped after 1 of 2 clips: This Mac is short of memory. Fix: "
+        "close apps or stop other work, then run it again. c002 is waiting, not "
+        f"failed. To go on: {watch.START_COMMAND}"
+    )
 
 
 def test_a_run_ended_at_critical_pauses_the_queue_and_then_goes_on(folder, monkeypatch):
