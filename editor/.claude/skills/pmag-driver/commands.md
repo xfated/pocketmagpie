@@ -760,13 +760,15 @@ Play a clip slower or faster, and pin it. It keeps its length in the reel.
 
 ### pmag edit crop
 
-Choose which part of a clip one format shows, and pin the clip. Without --x, --y and --zoom, the app chooses again.
+Choose which part of a clip one format shows, whether it fits or fills there and what shows behind it when it fits, and pin the clip. What you leave out stays. Without any option, the app chooses again.
 
 - `<clip>` (int, required): The number of the clip in the reel.
 - `--format` (str, required): Such as square.
 - `--x` (float range): The middle, from the left.
 - `--y` (float range): The middle, from the top.
 - `--zoom` (float range)
+- `--mode` (str): fit shows the whole picture, fill the format. null: the format's.
+- `--behind` (str): What shows around a fitted clip: black, blur or a colour such as #1a1a1a. null: the project's framing.behind.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit grade

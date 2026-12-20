@@ -679,7 +679,7 @@ def _filters(
     if under:
         filters += f"{compose.fitted(size, backdrop=backdrop)},{RGB},{_timed(before, under)},{OUT}"
     else:
-        fill = compose.fitted(size, compose.CENTRED, backdrop)
+        fill = compose.fitted(size, compose.CENTRED, backdrop, pixels="yuv420p")
         filters += f"{OUT},{fill}"
     return ["-map", "0:V:0", "-an", *_filter_option(folder, filters)]
 

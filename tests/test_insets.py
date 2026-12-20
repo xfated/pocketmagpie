@@ -655,3 +655,23 @@ def test_a_window_wholly_over_a_bar_shows_black(folder):
         12, int(0.06 * height) : int(0.14 * height), width // 3 : -width // 3
     ]
     assert over_the_bar.max() <= 3
+
+
+def test_a_window_can_fit_the_shot_inside_its_box_while_the_reel_fills(folder):
+    top = box(0.5, 0.3, 0.5, 0.2)
+    pmag("build", json.dumps(window_shot(GRADIENT, top)))
+    filled = draft_frames()
+    plan = window_shot(GRADIENT, top)
+    plan["insets"][0]["crops"] = {"reels_vertical": {"mode": "fit"}}
+    pmag("build", json.dumps(plan))
+    fitted = draft_frames()
+    inside = (12, slice(68, 88), slice(50, 130))
+    assert filled[inside].min() > 20
+    assert fitted[inside].max() < 5
+
+
+def test_a_window_can_blur_the_shot_behind_the_fitted_picture(folder):
+    plan = window_shot(GRADIENT, box(0.5, 0.3, 0.5, 0.2))
+    plan["insets"][0]["crops"] = {"reels_vertical": {"mode": "fit", "behind": "blur"}}
+    pmag("build", json.dumps(plan))
+    assert draft_frames()[12, 68:88, 50:130].min() > 20

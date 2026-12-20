@@ -36,6 +36,9 @@ class Backdrop(NamedTuple):
 BLACK = Backdrop("black", 0)
 CENTRED = "-1:-1"
 BLUR_REDUCTION = 4
+# Before the colours are changed to 8-bit RGB, pictures are 32-bit float RGB, which
+# overlay can't take: it would change them to YUV behind the back of the colour work.
+OVERLAY_RGB = "gbrp"
 
 
 class Layer(NamedTuple):
@@ -149,12 +152,14 @@ def _overlay_at(at: str) -> str:
     return re.sub(r"\b(ow|oh|iw|ih)\b", lambda found: names[found[1]], at)
 
 
-def _blurred(size: tuple[int, int], blur: float, at: str, label: str) -> str:
+def _blurred(
+    size: tuple[int, int], blur: float, at: str, label: str, pixels: str
+) -> str:
     width, height = size
     small = [max(2, edge // (BLUR_REDUCTION * 2) * 2) for edge in size]
     sigma = max(0.1, blur * min(size) * small[0] / width)
     return (
-        f"split[{label}fg][{label}bg];[{label}bg]"
+        f"format={pixels},split[{label}fg][{label}bg];[{label}bg]"
         f"scale={small[0]}:{small[1]}:force_original_aspect_ratio=increase,"
         f"crop={small[0]}:{small[1]},gblur=sigma={sigma:.3f},"
         f"scale={width}:{height}[{label}bb];"
@@ -167,10 +172,11 @@ def fitted(
     at: str = EVEN_MIDDLE,
     backdrop: Backdrop = BLACK,
     label: str = "",
+    pixels: str = OVERLAY_RGB,
 ) -> str:
     width, height = size
     if backdrop.behind == "blur":
-        return f"{_blurred(size, backdrop.blur, at, label)},{HOLD_LAST}"
+        return f"{_blurred(size, backdrop.blur, at, label, pixels)},{HOLD_LAST}"
     padding = f"pad={width}:{height}:{at}"
     if backdrop.behind != "black":
         padding += f":color=0x{backdrop.behind[1:]}"

@@ -1238,3 +1238,47 @@ def test_blurred_copies_in_one_graph_need_labels_of_their_own():
     first, second = both[:, : FRAME[0]], both[:, FRAME[0] :]
     assert first[:, :20].min() > 16 and second[:, :20].min() > 16
     assert (fitted_middle(first) == fitted_middle(second)).all()
+
+
+def first_frames(path, count, size):
+    raw = run_tool(
+        "ffmpeg", "-i", Path(path), "-frames:v", str(count), "-pix_fmt", "gray",
+        "-f", "rawvideo",
+    )  # fmt: skip
+    return np.frombuffer(raw, np.uint8).reshape(-1, size[1], size[0])
+
+
+def exact_reel(folder, mode):
+    cut(folder, {"look": {"preset": None}})
+    pmag("set", "formats=exact", f"framing.default_mode={mode}")
+    return folder
+
+
+def test_a_shot_that_fits_can_have_a_blurred_copy_behind_it(formats_folder):
+    exact_reel(formats_folder, "fit")
+    pmag("edit", "crop", 1, "--format", "exact", "--behind", "blur")
+    [path] = pmag("render")["files"]
+    assert picture_size(path) == "512x308"
+    frame = first_frames(path, 10, (512, 308))[5]
+    assert frame[:, :40].min() > 5 and frame[:, -40:].min() > 5
+    assert frame[100:200, 220:290].mean() == pytest.approx(
+        frame[:, :40].mean(), rel=0.2
+    )
+
+
+def test_a_clip_can_fit_in_a_reel_that_fills(formats_folder):
+    exact_reel(formats_folder, "fill")
+    pmag("edit", "crop", 1, "--format", "exact", "--mode", "fit")
+    [path] = pmag("render")["files"]
+    frames = first_frames(path, 1000, (512, 308))
+    fitted, filled = frames[5], frames[-3]
+    assert fitted[:, :40].max() < 5 and fitted[:, -40:].max() < 5
+    assert filled[:, :40].min() > 5 and filled[:, -40:].min() > 5
+
+
+def test_the_project_can_put_a_blurred_copy_behind_every_fitted_shot(formats_folder):
+    exact_reel(formats_folder, "fit")
+    pmag("set", "framing.behind=blur")
+    [path] = pmag("render")["files"]
+    frame = first_frames(path, 10, (512, 308))[5]
+    assert frame[:, :40].min() > 5 and frame[:, -40:].min() > 5
