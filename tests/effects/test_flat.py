@@ -42,3 +42,20 @@ def test_two_sizes_cover_the_same_part():
         for edge in (EDGE, 2 * EDGE)
     ]
     assert shares[0] == pytest.approx(shares[1], abs=0.03)
+
+
+def test_a_hold_colour_key_snaps_on_its_frame():
+    keys = [
+        {"at": 0, "value": "white"},
+        {"at": 10 / 30, "value": "#ff0000", "ease": "hold"},
+    ]
+    frames = look_frames("flat", EDGE, frames=12, colour=keys)
+    assert (frames[9] == 255).all()
+    assert (frames[10] == RED).all()
+
+
+def test_a_linear_colour_key_blends_each_channel():
+    keys = [{"at": 0, "value": "#ff0000"}, {"at": 20 / 30, "value": "#0000ff"}]
+    frames = look_frames("flat", EDGE, frames=21, colour=keys)
+    assert frames[10, 0, 0] == pytest.approx([127.5, 0, 127.5], abs=1)
+    assert (frames[20, 0, 0] == [0, 0, 255]).all()

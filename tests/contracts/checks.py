@@ -101,7 +101,7 @@ def keyed_numbers(tool: Tool) -> dict[str, tuple[float, float]]:
     return {
         name: (facts["minimum"], facts["maximum"])
         for name, facts in tool.settings.model_json_schema()["properties"].items()
-        if facts.get("keyed")
+        if facts.get("keyed") and "minimum" in facts
     }
 
 
@@ -135,6 +135,40 @@ def check_key_changes_the_picture_at_its_time(
         ]:
             assert np.abs(keyed[frame] - same[frame]).max() <= ROUNDING, name
             assert np.abs(keyed[frame] - other[frame]).max() > ROUNDING, name
+
+
+def still(colour: str, first: int, last: int) -> list[dict[str, Any]]:
+    return [{"at": first / FPS, "value": colour}, {"at": last / FPS, "value": colour}]
+
+
+def keyed_colours(tool: Tool) -> list[str]:
+    return [
+        name
+        for name, facts in tool.settings.model_json_schema()["properties"].items()
+        if facts.get("keyed") and "minimum" not in facts
+    ]
+
+
+def check_colour_keys_change_the_colour_at_their_time(
+    tool: Tool, example: dict[str, Any], cache: Path
+) -> None:
+    on = effect_canvas(cache)
+    first, last = effects.covered_frames(on)[0], effects.covered_frames(on)[-1]
+    for name in keyed_colours(tool):
+        keys = [
+            {"at": first / FPS, "value": "#ff0000"},
+            {"at": last / FPS, "value": "#0000ff"},
+        ]
+        keyed = keyed_run(tool, example, on, name, keys)
+        with_red = keyed_run(tool, example, on, name, still("#ff0000", first, last))
+        with_blue = keyed_run(tool, example, on, name, still("#0000ff", first, last))
+        ends = [(first, with_red, with_blue), (last, with_blue, with_red)]
+        for frame, same, _ in ends:
+            assert np.abs(keyed[frame] - same[frame]).max() <= ROUNDING, name
+        assert any(
+            np.abs(keyed[frame] - other[frame]).max() > ROUNDING
+            for frame, _, other in ends
+        ), name
 
 
 def changed_box(frame: np.ndarray, background: np.ndarray) -> tuple[int, ...]:

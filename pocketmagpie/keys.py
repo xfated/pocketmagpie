@@ -1,8 +1,8 @@
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import (
     AfterValidator,
@@ -48,15 +48,14 @@ def frame_at(seconds: Seconds, fps: float) -> int:
     return math.ceil(seconds * fps - 0.5 - FLOAT_NOISE)
 
 
-def _check_keys(keys: list[Key], low: float, high: float) -> None:
+class Timed(Protocol):
+    @property
+    def at(self) -> float: ...
+
+
+def check_key_order(keys: Sequence[Timed]) -> None:
     if not keys:
         raise ValueError("keys must not be empty")
-    for number, key in enumerate(keys, 1):
-        if not low <= key.value <= high:
-            raise ValueError(
-                f"key {number} (at {key.at:g}): value {key.value:g} is outside "
-                f"{low:g} to {high:g}"
-            )
     for number, (before, key) in enumerate(pairwise(keys), 2):
         if key.at == before.at:
             raise ValueError(
@@ -67,6 +66,16 @@ def _check_keys(keys: list[Key], low: float, high: float) -> None:
                 f"key {number} (at {key.at:g}): out of order, after key {number - 1} "
                 f"at {before.at:g}"
             )
+
+
+def _check_keys(keys: list[Key], low: float, high: float) -> None:
+    for number, key in enumerate(keys, 1):
+        if not low <= key.value <= high:
+            raise ValueError(
+                f"key {number} (at {key.at:g}): value {key.value:g} is outside "
+                f"{low:g} to {high:g}"
+            )
+    check_key_order(keys)
 
 
 @dataclass(frozen=True)

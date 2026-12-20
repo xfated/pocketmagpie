@@ -3,9 +3,11 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import (
+    KEYED_COLOUR_HELP,
     Canvas,
-    Colour,
+    KeyedColour,
     KeyedFraction,
+    channel_expressions,
     colour_channels,
     covered_frames,
     effect,
@@ -99,7 +101,7 @@ def shape(
         Literal["box", "ellipse"],
         Field(description="A box, or an ellipse that fits the same box."),
     ] = "box",
-    colour: Annotated[Colour, Field(description="black, white or #rrggbb.")] = "white",
+    colour: Annotated[KeyedColour, Field(description=KEYED_COLOUR_HELP)] = "white",
     opacity: Annotated[KeyedFraction, Field(description="0 is clear, 1 is solid.")] = 1,
     x: Annotated[
         Moving,
@@ -198,6 +200,12 @@ def shape(
     made = drawing.layer(
         form, _poses(on, moving), (on.width, on.height), on.fps, on.cache
     )
+    if isinstance(colour, list):
+        red, green, blue = channel_expressions(colour, on.fps)
+        from_red = f"geq=r='{red}':g='{green}':b='{blue}':a='alpha(X,Y)'"
+        return layer_over_shot(
+            on, made, "shape", ",colorchannelmixer=aa=0:ar=1", f",{from_red}"
+        )
     red, green, blue = colour_channels(colour)
     recolour = f",colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
     return layer_over_shot(on, made, "shape", recolour)
