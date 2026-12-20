@@ -35,7 +35,7 @@ from pocketmagpie.assemble import (
     load_revision,
     slowest,
 )
-from pocketmagpie.compose import HOLD_LAST, OUT, RGB, box_pixels
+from pocketmagpie.compose import OUT, RGB, box_pixels
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
@@ -51,7 +51,7 @@ from pocketmagpie.presets import (
     h264,
     presets,
 )
-from pocketmagpie.project import Look, project_folder, project_name
+from pocketmagpie.project import BEHIND_BLUR, Look, project_folder, project_name
 from pocketmagpie.proxies import (
     clips,
     keeps_every_frame,
@@ -598,6 +598,8 @@ def frame_options(
         (0, 0),
         clip.gamma,
         grading=_clip_grading(folder, clip, cut),
+        behind=compose.behind_for(crop, planned.mode, cut.settings.framing),
+        blur=cut.settings.framing.behind_blur,
     )
 
 
@@ -686,8 +688,9 @@ def _filters(
     grading: str = "",
     scene: compose.Scene | None = None,
     stabilising: Stabilising | None = None,
+    behind: str = "black",
+    blur: float = BEHIND_BLUR,
 ) -> list[str]:
-    width, height = size
     filters, _ = compose.prepare(
         folder,
         file,
@@ -706,13 +709,15 @@ def _filters(
     if scene and scene.over:
         stages, label = compose.stack("base", scene, 1, before)
         tail = _timed(before, under) if under else "null"
-        base = f"[0:V:0]{filters}{compose.fitted(size)},{RGB}[base]"
+        around = compose.fitted(size, behind, blur, label="base_")
+        base = f"[0:V:0]{filters}{around},{RGB}[base]"
         graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
         return ["-map", "[v]", "-an", *_filter_option(folder, graph, whole=True)]
     if under:
-        filters += f"{compose.fitted(size)},{RGB},{_timed(before, under)},{OUT}"
+        around = compose.fitted(size, behind, blur)
+        filters += f"{around},{RGB},{_timed(before, under)},{OUT}"
     else:
-        filters += f"{OUT},pad={width}:{height}:-1:-1,{HOLD_LAST}"
+        filters += compose.converted_and_fitted(size, behind, blur)
     return ["-map", "0:V:0", "-an", *_filter_option(folder, filters)]
 
 
@@ -785,6 +790,7 @@ class Shoot:
             self.final,
             grading,
             self.mode,
+            self.cut.settings.framing,
             over,
         )
 
@@ -864,6 +870,9 @@ class Shoot:
         grading = colour.grade_filter(
             self.folder.state / "cache/grades", colour.Grade(), self.cut.settings.grade
         )
+        framing = self.cut.settings.framing
+        behind = compose.behind_for(crop, "fill", framing)
+        blur = framing.behind_blur
         filters, _ = compose.prepare(
             self.folder,
             file,
@@ -879,7 +888,7 @@ class Shoot:
         )
         options = [
             *("-map", "0:V:0", "-an"),
-            *("-vf", f"{filters}{OUT},pad={size[0]}:{size[1]}:-1:-1,{HOLD_LAST}"),
+            *("-vf", filters + compose.converted_and_fitted(size, behind, blur)),
             *self._encode(),
             *("-frames:v", str(frames)),
         ]
@@ -911,6 +920,14 @@ class Shoot:
         width, height = self.size
         crop = clip.crops.get(self.name)
         return view(file.video, width / height, clip.subject, crop, self.mode)
+
+    @property
+    def _blur(self) -> float:
+        return self.cut.settings.framing.behind_blur
+
+    def _behind(self, clip: Clip) -> str:
+        crop = clip.crops.get(self.name)
+        return compose.behind_for(crop, self.mode, self.cut.settings.framing)
 
     def _playback(self, clip: Clip, file: File) -> Playback:
         width, height = self.size
@@ -944,6 +961,8 @@ class Shoot:
                 grading=_clip_grading(self.folder, clip, self.cut),
                 scene=self._scene(over),
                 stabilising=stabilising,
+                behind=self._behind(clip),
+                blur=self._blur,
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
@@ -1026,7 +1045,12 @@ class Shoot:
                 grading=_clip_grading(self.folder, each, self.cut),
                 stabilising=stabilising,
             )
-            fill = compose.fitted(self.size)
+            fill = compose.fitted(
+                self.size,
+                self._behind(each),
+                self._blur,
+                label=f"shot{input_number}_",
+            )
             chains.append(
                 f"[{input_number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]"
             )

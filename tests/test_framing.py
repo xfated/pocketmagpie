@@ -46,6 +46,7 @@ def test_the_subject_is_the_people_or_else_the_object():
     ("subject", "crop", "expected"),
     [
         (None, None, (0, 0.25, 1, 0.5)),
+        (None, Crop(mode="fit"), (0, 0, 1, 1)),
         ((0.2, 0.3, 0.2, 0.2), None, (0, 0.15, 1, 0.5)),
         ((0.2, 0.2, 0.2, 0.7), None, (0, 0.15, 1, 0.5)),
         ((0.2, 0.9, 0.2, 0.1), None, (0, 0.5, 1, 0.5)),
@@ -60,9 +61,46 @@ def test_a_crop_is_around_the_subject_or_where_you_want_it(subject, crop, expect
     assert view(TALL, shape, subject, crop, "fill") == pytest.approx(expected)
 
 
+@pytest.mark.parametrize(
+    ("crop", "expected"),
+    [
+        (Crop(mode="fill"), (0, 0.25, 1, 0.5)),
+        (Crop(behind="blur"), (0, 0, 1, 1)),
+        (Crop(mode="fit", behind="blur"), (0, 0, 1, 1)),
+    ],
+)
+def test_a_format_that_fits_shows_the_whole_picture_unless_the_crop_fills(
+    crop, expected
+):
+    assert view(TALL, 1080 / 960, None, crop, "fit") == pytest.approx(expected)
+
+
 def test_a_whole_picture_fits_unless_you_crop_it():
     assert view(TALL, 1, None, None, "fit") == (0, 0, 1, 1)
     assert view(TALL, 9 / 32, None, Crop(), "fit") == (0.25, 0, 0.5, 1)
+
+
+def test_a_fitted_clip_cannot_be_placed():
+    with pytest.raises(ValueError, match="Fix: leave out x, y and zoom"):
+        Crop(mode="fit", zoom=2)
+
+
+@pytest.mark.parametrize("wrong", ["#12345", "red", "Blur", "#12345g"])
+def test_only_a_colour_or_black_or_blur_can_be_behind(wrong):
+    with pytest.raises(ValueError, match="Fix: use black, blur or a colour"):
+        Crop(behind=wrong)
+
+
+def test_a_colour_behind_a_clip_is_kept_as_written():
+    assert Crop(behind="#1a1A1a").behind == "#1a1A1a"
+
+
+def test_a_crop_leaves_out_a_mode_and_a_behind_that_are_not_chosen():
+    assert Crop(x=0.5).model_dump() == {"x": 0.5, "y": None, "zoom": 1}
+
+
+def test_a_crop_keeps_a_mode_and_a_behind_that_are_chosen():
+    assert Crop(mode="fit", behind="blur").model_dump()["behind"] == "blur"
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Apple Vision")
@@ -165,6 +203,8 @@ def test_a_hand_set_axis_keeps_still_and_a_whole_picture_has_no_path():
     track = walking(0.2, 0.4, 0.6, 0.8)
     assert len(set(lefts(follow(track, crop=Crop(x=0.5))))) == 1
     assert follow(track, mode="fit") == ()
+    assert follow(track, mode="fill", crop=Crop(mode="fit", behind="blur")) == ()
+    assert follow(track, mode="fit", crop=Crop(behind="blur")) == ()
     assert follow(track[:1]) == ()
     assert follow([]) == ()
 

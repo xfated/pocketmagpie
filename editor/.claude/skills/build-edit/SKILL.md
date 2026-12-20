@@ -197,4 +197,9 @@ times to fit the reel, or build something else from the same effects.
    reversed shots and insets (inside the inset's box), but not to frozen shots. The
    defaults come from a few clips, so look at a contact sheet of the draft
    (`pmag contact-sheet --draft`) to see that the subject stays in view, then change them.
+   `--mode fit|fill` shows the whole picture or fills the format. `--behind
+   black|blur|#1a1a1a` is what shows around a fitted shot (add `--mode fit` to a shot
+   that fills); `framing.behind` and `framing.behind_blur` set it for all. Insets and
+   collage cells take the same through `crops`. A fitted shot takes no `x`, `y` or
+   `zoom`.
 2. `pmag render --draft --json`, then judge-draft.
