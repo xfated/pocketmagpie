@@ -6,10 +6,11 @@ import test_transitions
 from helpers import pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import cli
+from pocketmagpie import cli, sheets
 from pocketmagpie.assemble import Clip, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.insets import Inset
+from pocketmagpie.presets import presets
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.sheets import (
     MAX_STILLS,
@@ -60,6 +61,9 @@ def test_a_review_pack_has_the_draft_its_sheets_and_the_edit(
         "effects": pack["effects"],
     } == {key: printed.get(key) for key in ("song_start", "clips", "effects")}
     assert pack["open_comments"] == []
+    [cut] = pack["cuts"]
+    assert cut["at"] == 0.5
+    assert set(cut) == {"at", "beat", "off_by"}
 
 
 @pytest.mark.parametrize(
@@ -192,13 +196,6 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
     assert len(shown["shots"]) + shown["left_out"]["shots"] == 40
 
 
-def test_the_pack_says_how_far_each_cut_is_from_a_beat(folder, monkeypatch):
-    two_shots(folder, monkeypatch, CUT)
-    [cut] = pmag("review-pack")["cuts"]
-    assert cut["at"] == 0.5
-    assert set(cut) == {"at", "beat", "off_by"}
-
-
 def test_the_pack_has_the_insets_and_the_mix(folder, monkeypatch):
     first = {"clip": "c001", "in": 1, "until": 0.5}
     second = {"clip": "c002", "in": 0.5, "until": 1.1}
@@ -228,10 +225,51 @@ def test_a_cut_is_judged_on_the_frame_it_lands_on_and_off_by_is_beat_minus_cut()
     cut = reel([0.516, 0.5, 0.5], [CUT, CUT, CUT])
     [first, second] = cuts_on_beats(cut, Beats([0, 0.5, 1.2], FPS), FPS)
     assert (first.at, first.beat, first.off_by) == (0.5, "1b", 0)
-    assert (second.at, second.beat, second.off_by) == (1.0, None, 0.2)
+    assert (second.at, second.beat, second.off_by) == (1.0, None, -0.133)
+
+
+@pytest.mark.parametrize(
+    ("length", "beats", "render_fps", "expected"),
+    [
+        (0.52, Beats([0, 0.5, 1.0], 24), 30, (0.533, "1b", 0)),
+        (0.54, Beats([0, 0.52, 1.0], 30), 24, (0.542, "1b", 0)),
+    ],
+)
+def test_a_cut_lands_on_the_render_fps_and_is_named_on_the_beat_grid_as_build_prints_it(
+    length, beats, render_fps, expected
+):
+    cut = reel([length, 0.5], [CUT, CUT])
+    [only] = cuts_on_beats(cut, beats, render_fps)
+    assert (only.at, only.beat, only.off_by) == expected
+
+
+def test_the_pack_names_beats_at_the_project_fps_and_cuts_at_the_draft_fps(
+    folder, monkeypatch
+):
+    two_shots(folder, monkeypatch, CUT)
+    drafted = sheets._draft_format
+    monkeypatch.setattr(
+        sheets, "_draft_format", lambda folder: (drafted(folder)[0], 24)
+    )
+    asked = []
+    measured = sheets.cuts_on_beats
+
+    def recorded(cut, beats, fps):
+        asked.append((beats.fps, fps))
+        return measured(cut, beats, fps)
+
+    monkeypatch.setattr(sheets, "cuts_on_beats", recorded)
+    pmag("review-pack")
+    assert asked == [(presets(folder).defaults.fps, 24)]
 
 
 def test_off_by_is_zero_when_the_beat_and_the_cut_share_a_frame():
     cut = reel([0.5, 0.5], [CUT, CUT])
     [only] = cuts_on_beats(cut, Beats([0.49, 1.5], FPS), FPS)
     assert (only.at, only.beat, only.off_by) == (0.5, "0b", 0)
+
+
+def test_a_cut_on_a_half_beat_is_named_and_not_off_by_half_a_beat():
+    cut = reel([0.75, 0.5], [CUT, CUT])
+    [only] = cuts_on_beats(cut, Beats([0, 0.5, 1.0], FPS), FPS)
+    assert (only.beat, only.off_by) == ("1.5b", 0)

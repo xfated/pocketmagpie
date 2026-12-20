@@ -10,6 +10,7 @@ from pocketmagpie.transitions.base import Window
 RANDOM_SALT = 12.9898
 RANDOM_SCALE = 43758.5453
 SEED_STEP = 7.31
+MOST_SEED = 2**31 - 1
 
 
 @matte(
@@ -30,7 +31,8 @@ def tiles(
         ),
     ] = "random",
     seed: Annotated[
-        int, Field(ge=0, description="Another seed, another random order.")
+        int,
+        Field(ge=0, le=MOST_SEED, description="Another seed, another random order."),
     ] = 0,
     stagger: Annotated[
         Fraction,

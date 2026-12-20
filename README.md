@@ -336,6 +336,7 @@ a second terminal gives the same read-only view.
 | `pmag fonts [<find>]` | List the installed fonts that text can use |
 | `pmag contact-sheet` | One picture of the best moments, numbered |
 | `pmag why <step>` | Explain why a step is out of date |
+| `pmag clean [proxies] [cache] [renders]` | Free space by emptying those folders in `.pocketmagpie` (all three by default). Your clips and `Exports` are never touched. `--dry-run` shows the sizes |
 
 Every command has `--help`, and many have `--dry-run` to show what they would do. Add
 `--json` for output a script can read.

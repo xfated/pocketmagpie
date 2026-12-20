@@ -1,4 +1,6 @@
 import numpy as np
+import pytest
+from pydantic import ValidationError
 
 from contracts.checks import EDGE, WINDOW_FRAMES, decode, window_of
 from pocketmagpie import mattes
@@ -58,3 +60,8 @@ def test_columns_and_rows_can_differ(library):
     frames = opened(library, columns=3, rows=1, order="columns", stagger=0.9)
     mid = frames[WINDOW_FRAMES // 2]
     assert mid[1, 1] >= mid[1, EDGE // 2] >= mid[1, EDGE - 2]
+
+
+def test_a_seed_too_big_to_draw_is_refused():
+    with pytest.raises(ValidationError):
+        mattes.MATTES["tiles"].settings.model_validate({"seed": 10**400})

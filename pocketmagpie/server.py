@@ -10,10 +10,10 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from types import FrameType
-from typing import Any
+from typing import Annotated, Any
 
 import uvicorn
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
@@ -40,7 +40,7 @@ from pocketmagpie.cli import logged
 from pocketmagpie.comments import add_comment, comments, reopen_comment
 from pocketmagpie.machines import answer as answer_request
 from pocketmagpie.pitches import choose_pitch, pitches, send_back, still_time
-from pocketmagpie.presets import presets
+from pocketmagpie.presets import FORMAT_NAME, presets
 from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
 from pocketmagpie.render import Made, render, rendered
@@ -566,7 +566,7 @@ def _warnings(folder: Folder) -> list[str]:
 class NewSpot(State):
     x: float
     y: float
-    format: str
+    format: Annotated[str, Field(pattern=FORMAT_NAME)]
 
 
 class NewComment(InFolder):
