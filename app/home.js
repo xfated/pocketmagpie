@@ -18,6 +18,10 @@ const STATES = {
   blocked: "Waiting",
 };
 
+const PROJECT_EVERY = 5;
+let ticks = 0;
+let seen = "";
+
 export async function refresh({ folder, recent }) {
   draw($("recent"), [folder, recent], () => (folder ? [] : recentFolders(recent)));
   $("welcome").hidden = Boolean(folder);
@@ -34,7 +38,10 @@ export async function refresh({ folder, recent }) {
   draw($("claude"), claude, () => (claude ? [claudeWorking(claude.last)] : []));
   draw($("next"), [next, busy, Boolean(claude)], () => (busy ? [] : [nextStep(next, claude)]));
   draw($("reels"), project, () => [el("section", { className: "card" }, ...projectCard(project))]);
-  return refreshProject();
+  const stamp = JSON.stringify(project);
+  const due = ticks++ % PROJECT_EVERY === 0 || stamp !== seen;
+  seen = stamp;
+  return due ? refreshProject() : true;
 }
 
 function recentFolders(recent) {

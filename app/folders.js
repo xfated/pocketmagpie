@@ -6,40 +6,20 @@ let after = () => {};
 export function remember({ folder, recent }, reopen) {
   after = reopen;
   others = recent.filter((path) => path !== folder);
+  if (others.length) $("choose").setAttribute("popovertarget", "folders");
+  else $("choose").removeAttribute("popovertarget");
   draw($("folders"), others, () => [
-    ...others.map((path) =>
-      el("button", { role: "menuitem", title: path, onclick: () => openRecent(path) }, path.split("/").pop()),
-    ),
-    el("button", { role: "menuitem", className: "another", onclick: another }, "Another folder…"),
+    ...others.map((path) => el("button", { title: path, onclick: () => openRecent(path) }, path.split("/").pop())),
+    el("button", { className: "another", onclick: another }, "Another folder…"),
   ]);
-  if (!others.length) close();
 }
 
 async function another() {
-  close();
+  $("folders").hidePopover();
   say("Choose a folder in the dialog.");
   if (await askAndWait("/api/folder/choose", {})) after();
 }
 
-function close() {
-  $("folders").hidden = true;
-  $("choose").setAttribute("aria-expanded", "false");
-}
-
-function toggle() {
-  const open = $("folders").hidden;
-  $("folders").hidden = !open;
-  $("choose").setAttribute("aria-expanded", String(open));
-  if (open) $("folders").querySelector("button")?.focus();
-}
-
-$("choose").addEventListener("click", () => (others.length ? toggle() : another()));
-document.addEventListener("keydown", ({ key }) => {
-  if (key === "Escape" && !$("folders").hidden) {
-    close();
-    $("choose").focus();
-  }
-});
-document.addEventListener("click", ({ target }) => {
-  if (!target.closest(".menu-wrap")) close();
+$("choose").addEventListener("click", () => {
+  if (!others.length) another();
 });

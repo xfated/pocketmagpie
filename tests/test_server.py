@@ -1032,6 +1032,17 @@ def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
     assert errors == []
 
 
+SHEETS = {
+    "top.jpg": "contact",
+    "c001-scenes.jpg": "scenes",
+    "comment-1.jpg": "comment",
+    "reference-ref.jpg": "reference",
+    "grade-a-1.jpg": "grade",
+    "pitch-1.jpg": "storyboard",
+    "c001-0.00-1.00-9.jpg": "frames",
+}
+
+
 def project(address):
     return json.loads(ask(address, "/api/project")[2])
 
@@ -1062,8 +1073,10 @@ def kept(trip):
     Moments(moments=[moment]).save(trip.state / "moments.json")
     place = trip.state / "project"
     (place / "sheets").mkdir(parents=True)
-    for name in ("top.jpg", "c001-scenes.jpg", "reference-ref.jpg"):
-        (place / "sheets" / name).write_bytes(b"\xff\xd8jpg")
+    (place / "pitches").mkdir()
+    for name in SHEETS:
+        where = "pitches" if name.startswith("pitch-") else "sheets"
+        (place / where / name).write_bytes(b"\xff\xd8jpg")
     (place / "audio").mkdir()
     (place / "audio/song.flac").write_bytes(b"flac")
     (trip.state / "references").mkdir()
@@ -1087,9 +1100,7 @@ def test_the_project_lists_what_the_engine_made(address, kept):
     assert (second["note"], second["watched"], second["scenes"]) == (None, [], None)
     [reference] = found["references"]
     assert (reference["name"], reference["sheet"]) == ("ref", "reference-ref.jpg")
-    groups = {each["name"]: each["group"] for each in found["sheets"]}
-    expected = {"top.jpg": "contact", "c001-scenes.jpg": "scenes"}
-    assert groups == expected | {"reference-ref.jpg": "reference"}
+    assert {each["name"]: each["group"] for each in found["sheets"]} == SHEETS
     assert found["videos"] == []
 
 
@@ -1098,7 +1109,23 @@ def test_a_broken_file_hides_only_its_own_part_of_the_project(address, kept):
     found = project(address)
     assert "notes.json" in found["clips"]["error"]
     assert found["brief"]["mood"] == "calm"
-    assert len(found["sheets"]) == 3
+    assert len(found["sheets"]) == len(SHEETS)
+
+
+def test_a_value_that_cannot_be_worked_out_hides_only_its_own_part(address, kept):
+    bar = Bar(start=0, end=2, energy=0, band="low")
+    Song(duration=2, beats=[1, 1], downbeats=[1], bars=[bar]).save(
+        kept.state / "project/beats.json"
+    )
+    found = project(address)
+    assert "error" in found["song"]
+    assert found["brief"]["mood"] == "calm"
+
+
+def test_a_link_to_nothing_is_not_a_sheet(address, kept):
+    (kept.state / "project/sheets/gone.jpg").symlink_to(kept.root / "nowhere.jpg")
+    assert {each["name"] for each in project(address)["sheets"]} == set(SHEETS)
+    assert ask(address, "/sheet/top.jpg")[0] == 200
 
 
 def test_a_sheet_a_reference_and_the_song_are_served_by_a_listed_name(address, kept):
@@ -1115,38 +1142,81 @@ def test_a_sheet_a_reference_and_the_song_are_served_by_a_listed_name(address, k
     assert ask(address, "/song")[0] == 404
 
 
-def test_the_project_page_shows_the_whole_project_in_chrome(
-    address, kept, chrome, tmp_path
-):
+def open_project(address, kept, chrome):
+    page, errors = chrome
+    open_folder(kept.root)
+    page.goto(f"http://{address}/#key=key")
+    expect(page.locator("#project .tile")).not_to_have_count(0)
+    return page, errors
+
+
+def test_the_project_page_has_a_section_for_each_part_in_chrome(address, kept, chrome):
+    page, errors = open_project(address, kept, chrome)
+    expect(page.locator("#project h2")).to_have_text(
+        ["Brief", "Song", "Clips", "References", "Pitches", "Videos", "Sheets"]
+    )
+    expect(page.locator("#section-clips .tile")).to_have_count(2)
+    assert errors == []
+
+
+def test_the_sheets_filter_by_group_in_chrome(address, kept, chrome):
+    page, errors = open_project(address, kept, chrome)
+    tiles = page.locator("#section-sheets .tile")
+    expect(tiles).to_have_count(len(SHEETS))
+    page.locator("#section-sheets .chip", has_text="Storyboards").click()
+    expect(tiles).to_have_text(["pitch-1"])
+    page.locator("#section-sheets .chip", has_text="Contact").click()
+    expect(tiles).to_have_text(["top"])
+    assert errors == []
+
+
+def test_a_sheet_opens_large_in_chrome(address, kept, chrome):
+    page, errors = open_project(address, kept, chrome)
+    page.locator("#section-sheets .tile", has_text="top").click()
+    expect(page.locator("#inspect img")).to_have_attribute("src", "/sheet/top.jpg")
+    page.keyboard.press("Escape")
+    expect(page.locator("#inspect")).to_be_hidden()
+    assert errors == []
+
+
+def test_a_clip_opens_with_what_claude_saved_in_chrome(address, kept, chrome):
+    page, errors = open_project(address, kept, chrome)
+    page.locator("#section-clips .tile", has_text="c001").click()
+    dialog = page.locator("#inspect")
+    expect(dialog.locator("h3")).to_have_text(
+        ["Note", "What the video model saw", "Moments", "Scenes"]
+    )
+    expect(dialog).to_contain_text("Sunrise at the pier")
+    expect(dialog).to_contain_text("Waves roll in")
+    expect(dialog).to_contain_text("wave")
+    dialog.get_by_role("button", name="Open the scenes large").click()
+    expect(dialog.locator("img")).to_have_attribute("src", "/sheet/c001-scenes.jpg")
+    assert errors == []
+
+
+def test_the_recent_folders_open_from_a_menu_in_chrome(address, kept, chrome, tmp_path):
     (tmp_path / "Other").mkdir()
     open_folder(tmp_path / "Other")
-    open_folder(kept.root)
-    page, errors = chrome
-    page.goto(f"http://{address}/#key=key")
-    expect(page.locator("#project .clip")).to_have_count(2)
-    for heading in (
-        "Brief",
-        "Song",
-        "Clips",
-        "References",
-        "Pitches",
-        "Videos",
-        "Sheets",
-    ):
-        expect(page.locator("#project h2", has_text=heading).first).to_be_visible()
-    expect(page.locator("#project audio")).to_have_js_property("paused", True)
+    page, errors = open_project(address, kept, chrome)
     expect(page.locator("#recent")).to_be_empty()
     page.get_by_role("button", name="Choose folder…").click()
     expect(page.locator("#folders")).to_contain_text("Other")
     page.keyboard.press("Escape")
     expect(page.locator("#folders")).to_be_hidden()
-    page.locator("#project .clip", has_text="c001").click()
-    dialog = page.locator("#inspect")
-    expect(dialog).to_contain_text("Sunrise at the pier")
-    expect(dialog).to_contain_text("Waves roll in")
-    expect(dialog).to_contain_text("wave")
-    page.keyboard.press("Escape")
-    expect(dialog).to_be_hidden()
-    page.locator("#project .sheet", has_text="top").click()
-    expect(dialog.locator("img")).to_have_attribute("src", "/sheet/top.jpg")
+    assert errors == []
+
+
+def test_the_song_player_stays_when_its_facts_change_in_chrome(address, kept, chrome):
+    page, errors = open_project(address, kept, chrome)
+    song = page.locator("#project audio")
+    expect(song).to_have_js_property("paused", True)
+    page.evaluate("document.querySelector('#project audio').dataset.same = 'yes'")
+    song_facts = page.locator("#song-facts")
+    expect(song_facts).to_contain_text("Not analysed yet")
+    bar = Bar(start=0, end=2, energy=0, band="low")
+    Song(duration=2, beats=[0, 0.5, 1], downbeats=[0], bars=[bar]).save(
+        kept.state / "project/beats.json"
+    )
+    expect(song_facts).to_contain_text("beats a minute")
+    expect(song).to_have_attribute("data-same", "yes")
     assert errors == []

@@ -1,4 +1,4 @@
-import { $, ask, count, day, draw, el, named, time, who } from "./common.js";
+import { $, ask, day, draw, el, named, seconds, time, who } from "./common.js";
 import { play } from "./reel.js";
 
 const SECTIONS = [
@@ -42,8 +42,10 @@ const EMPTY = {
   sheets: "No sheets yet. Claude makes them when it looks at the footage.",
 };
 
-let filter = "all";
+let clipFilter = "all";
+let sheetFilter = "all";
 let shown = null;
+const players = new Map();
 
 export async function refresh() {
   const found = await ask("/api/project");
@@ -51,166 +53,164 @@ export async function refresh() {
   shown = found;
   const place = $("project");
   if (!place.firstChild) place.append(contents(), ...SECTIONS.map(([name]) => frame(name)));
-  draw($("contents"), SECTIONS.map(([name]) => total(name, found[name])), () => chips(found));
+  render();
+  return true;
+}
+
+function render() {
+  draw($("contents"), SECTIONS.map(([name]) => total(shown[name])), () => chips(shown));
   for (const [name, title] of SECTIONS) {
-    draw($(`section-${name}`), [found[name], name === "clips" ? filter : null], () =>
-      section(name, title, found[name]),
+    draw($(`section-${name}`), [shape(name, shown[name]), filterOf(name)], () =>
+      section(name, title, shown[name]),
     );
   }
-  return true;
+  drawFacts(shown);
+}
+
+const filterOf = (name) => ({ clips: clipFilter, sheets: sheetFilter })[name];
+
+// A redraw that removed the player would stop the song, so players keep to what is listed.
+const shape = (name, part) => {
+  if (part?.error) return part.error;
+  if (name === "song") return Boolean(part);
+  if (name === "references") return part.map(({ name }) => name);
+  return part;
+};
+
+function drawFacts({ song, references }) {
+  if (song && !song.error) draw($("song-facts"), song, () => [songFacts(song)]);
+  if (!Array.isArray(references)) return;
+  for (const reference of references) {
+    draw($(`reference-${reference.name}`), reference, () => [referenceFacts(reference)]);
+  }
 }
 
 const contents = () => el("nav", { id: "contents", className: "chips", ariaLabel: "Project contents" });
 const frame = (name) => el("section", { id: `section-${name}`, className: "card inventory" });
 
-const total = (name, part) => {
-  if (!part || part.error) return null;
-  if (name === "pitches") return part.items.length;
-  return Array.isArray(part) ? part.length : part ? 1 : 0;
-};
-
-const COUNTED = ["clips", "references", "pitches", "videos", "sheets"];
+const total = (part) => (Array.isArray(part) ? part.length : null);
 
 function chips(found) {
   return SECTIONS.map(([name, title]) => {
-    const number = total(name, found[name]);
+    const number = total(found[name]);
     const go = () => $(`section-${name}`).scrollIntoView({ behavior: "smooth", block: "start" });
-    const small = COUNTED.includes(name) && number !== null ? ` ${number}` : "";
-    return el("button", { className: "chip", onclick: go }, title, el("span", { className: "quiet" }, small));
+    return chip(number === null ? title : `${title} ${number}`, false, go);
   });
 }
 
+const chip = (text, active, onclick) =>
+  el("button", { className: active ? "chip active" : "chip", ariaPressed: String(active), onclick }, text);
+
 function section(name, title, part) {
-  const number = total(name, part);
-  const head = el(
-    "div",
-    { className: "heading" },
-    el("h2", {}, title),
-    el("span", { className: "quiet" }, labelOf(name, number)),
-  );
+  const head = el("div", { className: "heading" }, el("h2", {}, title));
   if (part?.error) return [head, el("p", { className: "failed" }, part.error)];
-  if (!number) return [head, el("p", { className: "quiet" }, EMPTY[name])];
+  const empty = Array.isArray(part) ? part.length === 0 : !part;
+  if (empty) return [head, el("p", { className: "quiet" }, EMPTY[name])];
   return [head, ...BODIES[name](part)];
 }
 
-const labelOf = (name, number) => {
-  if (number === null) return "";
-  if (name === "brief" || name === "song") return number ? "" : "none";
-  const nouns = { clips: "clip", references: "reference", pitches: "pitch", videos: "video", sheets: "sheet" };
-  return name === "pitches" ? `${number} ${number === 1 ? "pitch" : "pitches"}` : count(number, nouns[name]);
-};
-
-const seconds = (number) => `${number.toFixed(1)} s`;
-const clock = (number) => `${Math.floor(number / 60)}:${String(Math.round(number % 60)).padStart(2, "0")}`;
+const clock = (length) => `${Math.floor(length / 60)}:${String(Math.round(length % 60)).padStart(2, "0")}`;
 const when = (at) => `${day(at.slice(0, 10))}, ${time(at)}`;
 
-function briefBody(brief) {
-  const rows = Object.entries(BRIEF_FIELDS).flatMap(([field, title]) => {
-    const value = Array.isArray(brief[field]) ? brief[field].join(", ") : brief[field];
-    return value ? [el("dt", {}, title), el("dd", {}, value)] : [];
-  });
-  return [el("dl", {}, ...rows)];
+function facts(pairs) {
+  const known = pairs.filter(([, value]) => value);
+  if (!known.length) return null;
+  return el("dl", {}, ...known.flatMap(([name, value]) => [el("dt", {}, name), el("dd", {}, value)]));
 }
 
-function songBody(song) {
-  const facts = [
-    song.kept && ["File", song.kept],
-    song.from_reference && ["Taken from", song.from_reference],
-    song.tempo && ["Tempo", `${song.tempo} beats a minute`],
-    song.length && ["Length", clock(song.length)],
-    song.bars && ["Bars", `${song.bars}`],
-  ].filter(Boolean);
-  const rows = facts.flatMap(([name, value]) => [el("dt", {}, name), el("dd", {}, value)]);
-  return [
-    el("audio", { controls: true, preload: "none", src: "/song" }),
-    rows.length ? el("dl", {}, ...rows) : el("p", { className: "quiet" }, "Not analysed yet."),
-  ];
+const filters = (choices, current, pick) =>
+  el("div", { className: "tools" }, ...Object.entries(choices).map(([name, text]) => chip(text, name === current, () => pick(name))));
+
+const briefBody = (brief) => [
+  facts(Object.entries(BRIEF_FIELDS).map(([field, title]) => [title, [brief[field]].flat().join(", ")])),
+];
+
+function player(tag, src, props = {}) {
+  if (!players.has(src)) players.set(src, el(tag, { controls: true, preload: "none", src, ...props }));
+  return players.get(src);
 }
+
+const songBody = () => [player("audio", "/song"), el("div", { id: "song-facts" })];
+
+const songFacts = (song) =>
+  facts([
+    ["File", song.kept],
+    ["Taken from", song.from_reference],
+    ["Tempo", song.tempo && `${song.tempo} beats a minute`],
+    ["Length", song.length && clock(song.length)],
+    ["Bars", song.bars && `${song.bars}`],
+  ]) ?? el("p", { className: "quiet" }, "Not analysed yet.");
 
 const hasNotes = (clip) => Boolean(clip.note) || clip.watched.length > 0;
 
 function clipsBody(clips) {
   const choices = { all: "All", noted: "With notes", bare: "Without notes" };
-  const tabs = Object.entries(choices).map(([name, text]) =>
-    el(
-      "button",
-      {
-        className: name === filter ? "chip active" : "chip",
-        ariaPressed: String(name === filter),
-        onclick: () => {
-          filter = name;
-          draw($("section-clips"), [shown.clips, filter], () => section("clips", "Clips", shown.clips));
-        },
-      },
-      text,
-    ),
-  );
-  const kept = clips.filter((clip) => filter === "all" || hasNotes(clip) === (filter === "noted"));
+  const kept = clips.filter((clip) => clipFilter === "all" || hasNotes(clip) === (clipFilter === "noted"));
   return [
-    el("div", { className: "tools" }, ...tabs),
+    filters(choices, clipFilter, (name) => {
+      clipFilter = name;
+      render();
+    }),
     kept.length
-      ? el("ul", { className: "clips" }, ...kept.map((clip) => el("li", {}, clipButton(clip))))
+      ? el("ul", { className: "tiles" }, ...kept.map((clip) => el("li", {}, clipTile(clip))))
       : el("p", { className: "quiet" }, "No clips here."),
   ];
 }
 
-function clipButton(clip) {
-  const marks = [
-    clip.proxy && mark("Copy ready"),
-    clip.note && mark("Note"),
-    clip.watched.length > 0 && mark(`Watched ${clip.watched.length}`),
-    clip.moments.length > 0 && mark(`Moments ${clip.moments.length}`),
+function clipTile(clip) {
+  const tags = [
+    clip.proxy && "Copy ready",
+    clip.note && "Note",
+    clip.watched.length > 0 && `Watched ${clip.watched.length}`,
+    clip.moments.length > 0 && `Moments ${clip.moments.length}`,
   ];
   return el(
     "button",
-    { className: "clip", onclick: () => openClip(clip), ariaLabel: `Open ${clip.clip}` },
-    thumbnail(clip.id),
+    { className: "tile", onclick: () => openClip(clip), ariaLabel: `Open ${clip.clip}` },
+    thumbnail(`/thumbnail/${clip.id}`),
     el("b", {}, clip.clip ?? clip.id),
     el("span", { className: "quiet" }, clip.length ? seconds(clip.length) : ""),
-    el("span", { className: "marks" }, ...marks),
+    el("span", { className: "tags" }, ...tags.filter(Boolean).map((text) => el("span", { className: "tag" }, text))),
   );
 }
 
-const mark = (text) => el("span", { className: "mark" }, text);
-
-function thumbnail(id) {
-  const made = el("img", { src: `/thumbnail/${id}`, loading: "lazy", alt: "" });
+function thumbnail(src) {
+  const made = el("img", { className: "thumb", src, loading: "lazy", alt: "" });
   made.onerror = () => made.classList.add("missing");
   return made;
 }
 
-function referencesBody(references) {
-  return [
-    el(
-      "ul",
-      { className: "references" },
-      ...references.map((reference) =>
-        el(
-          "li",
-          {},
-          el("video", { controls: true, preload: "none", src: `/reference/${encodeURIComponent(reference.name)}` }),
-          el(
-            "div",
-            {},
-            el("b", {}, reference.name),
-            el("p", { className: "quiet" }, `${seconds(reference.length)} · ${reference.width} × ${reference.height}`),
-            reference.sheet && sheetButton({ name: reference.sheet }, "Look at its sheet"),
-          ),
-        ),
+const referencesBody = (references) => [
+  el(
+    "ul",
+    { className: "references" },
+    ...references.map(({ name }) =>
+      el(
+        "li",
+        {},
+        player("video", `/reference/${encodeURIComponent(name)}`),
+        el("div", { id: `reference-${name}` }),
       ),
     ),
-  ];
-}
+  ),
+];
 
-const STATE_NAMES = { open: "Open", chosen: "Chosen", sent_back: "Sent back" };
+const referenceFacts = (reference) =>
+  el(
+    "div",
+    {},
+    el("b", {}, reference.name),
+    el("p", { className: "quiet" }, `${seconds(reference.length)} · ${reference.width} × ${reference.height}`),
+    reference.sheet && el("button", { className: "link", onclick: () => openSheet(reference.sheet) }, "Look at its sheet"),
+  );
 
-function pitchesBody({ items }) {
-  const rows = items.map((pitch) =>
+function pitchesBody(pitches) {
+  const rows = pitches.map((pitch) =>
     el(
       "li",
       {},
       el("b", {}, `Pitch ${pitch.id}: ${pitch.title}`),
-      el("span", { className: pitch.state === "chosen" ? "who final" : "who" }, STATE_NAMES[pitch.state]),
+      el("span", { className: pitch.state === "chosen" ? "who final" : "who" }, named(pitch.state)),
       el("span", { className: "quiet" }, `${pitch.length} s · ${pitch.formats.map(named).join(", ")}`),
     ),
   );
@@ -242,28 +242,31 @@ function videosBody(videos) {
 const link = (hash, text) => el("a", { href: hash }, text);
 
 function sheetsBody(sheets) {
-  return Object.entries(SHEET_GROUPS).flatMap(([group, title]) => {
-    const found = sheets.filter((sheet) => sheet.group === group);
-    if (!found.length) return [];
-    return [
-      el("h3", {}, title, el("span", { className: "quiet" }, ` ${found.length}`)),
-      el("ul", { className: "sheets" }, ...found.map((sheet) => el("li", {}, sheetButton(sheet)))),
-    ];
-  });
+  const present = Object.fromEntries(
+    Object.entries(SHEET_GROUPS).filter(([group]) => sheets.some((sheet) => sheet.group === group)),
+  );
+  const kept = sheets.filter((sheet) => sheetFilter === "all" || sheet.group === sheetFilter);
+  return [
+    filters({ all: "All", ...present }, sheetFilter, (name) => {
+      sheetFilter = name;
+      render();
+    }),
+    el("ul", { className: "tiles" }, ...kept.map((sheet) => el("li", {}, sheetTile(sheet.name)))),
+  ];
 }
 
 const sheetUrl = (name) => `/sheet/${encodeURIComponent(name)}`;
 
-function sheetButton(sheet, text) {
-  const open = () => inspect(el("h2", {}, sheet.name), [el("img", { className: "large", src: sheetUrl(sheet.name), alt: sheet.name })]);
-  if (text) return el("button", { className: "link", onclick: open }, text);
-  return el(
+const sheetTile = (name) =>
+  el(
     "button",
-    { className: "sheet", onclick: open, ariaLabel: `Open ${sheet.name}` },
-    el("img", { src: sheetUrl(sheet.name), loading: "lazy", alt: "" }),
-    el("span", { className: "quiet" }, sheet.name.replace(/[.]jpg$/, "")),
+    { className: "tile", onclick: () => openSheet(name), ariaLabel: `Open ${name}` },
+    thumbnail(sheetUrl(name)),
+    el("span", { className: "quiet" }, name.replace(/[.]jpg$/, "")),
   );
-}
+
+const openSheet = (name) =>
+  inspect(el("h2", {}, name), [el("img", { className: "large", src: sheetUrl(name), alt: name })]);
 
 const BODIES = {
   brief: briefBody,
@@ -278,62 +281,58 @@ const BODIES = {
 function inspect(title, children) {
   const dialog = $("inspect");
   dialog.replaceChildren(
-    el(
-      "div",
-      { className: "heading" },
-      title,
-      el("form", { method: "dialog" }, el("button", {}, "Close")),
-    ),
+    el("div", { className: "heading" }, title, el("form", { method: "dialog" }, el("button", {}, "Close"))),
     ...children,
   );
   dialog.showModal();
 }
 
-export function closeInspect() {
-  const dialog = $("inspect");
-  for (const video of dialog.querySelectorAll("video")) video.pause();
-  dialog.replaceChildren();
+function closeInspect() {
+  for (const video of $("inspect").querySelectorAll("video")) video.pause();
+  $("inspect").replaceChildren();
 }
+
+const quiet = (text) => el("p", { className: "quiet" }, text);
 
 function openClip(clip) {
   const picture = clip.proxy
-    ? el("video", { controls: true, preload: "metadata", playsinline: true, src: `/video/${clip.id}` })
-    : thumbnail(clip.id);
+    ? el("video", { controls: true, preload: "metadata", playsInline: true, src: `/video/${clip.id}` })
+    : thumbnail(`/thumbnail/${clip.id}`);
   picture.className = "clip-picture";
   inspect(el("h2", {}, clip.clip ?? clip.id), [
     picture,
-    el("h3", {}, "Claude's note"),
+    el("h3", {}, "Note"),
     clip.note
-      ? el("div", {}, el("p", {}, clip.note.text), el("p", { className: "quiet" }, who(clip.note.actor), ` ${when(clip.note.at)}`))
-      : el("p", { className: "quiet" }, "No note yet. Claude saves one with pmag notes."),
+      ? el("div", {}, el("p", {}, clip.note.text), el("p", { className: "byline quiet" }, who(clip.note.actor), when(clip.note.at)))
+      : quiet("No note yet. Claude saves one with pmag notes."),
     el("h3", {}, "What the video model saw"),
-    ...(clip.watched.length
-      ? clip.watched.map(watchedPart)
-      : [el("p", { className: "quiet" }, "Nothing yet. Claude asks for it with pmag watch.")]),
+    ...(clip.watched.length ? clip.watched.map(watchedPart) : [quiet("Nothing yet. Claude asks for it with pmag watch.")]),
     el("h3", {}, "Moments"),
-    ...(clip.moments.length
-      ? [el("ul", { className: "rows" }, ...clip.moments.map(moment))]
-      : [el("p", { className: "quiet" }, "No moments saved.")]),
+    clip.moments.length ? el("ul", { className: "rows" }, ...clip.moments.map(moment)) : quiet("No moments saved."),
     clip.scenes && el("h3", {}, "Scenes"),
-    clip.scenes && el("img", { className: "large", src: sheetUrl(clip.scenes), loading: "lazy", alt: "Scenes of the clip" }),
+    clip.scenes &&
+      el(
+        "button",
+        { className: "scenes", onclick: () => openSheet(clip.scenes), ariaLabel: "Open the scenes large" },
+        el("img", { src: sheetUrl(clip.scenes), loading: "lazy", alt: "Scenes of the clip" }),
+      ),
   ]);
 }
 
 function watchedPart({ start, end, notes }) {
   const best = notes.best_in !== null && notes.best_out !== null ? `${seconds(notes.best_in)} to ${seconds(notes.best_out)}` : null;
-  const facts = [
-    ["Action", notes.action_arc],
-    ["Camera", notes.camera],
-    ["Mood", notes.mood],
-    ["Best part", best],
-    ["Reveal", notes.reveal_at === null ? null : seconds(notes.reveal_at)],
-    ["Awkward", notes.awkward.map(({ at, why }) => `${seconds(at)} ${why}`).join("; ")],
-  ].filter(([, value]) => value);
   return el(
     "div",
     { className: "part" },
     el("p", { className: "quiet" }, `${seconds(start)} to ${seconds(end)}`),
-    el("dl", {}, ...facts.flatMap(([name, value]) => [el("dt", {}, name), el("dd", {}, value)])),
+    facts([
+      ["Action", notes.action_arc],
+      ["Camera", notes.camera],
+      ["Mood", notes.mood],
+      ["Best part", best],
+      ["Reveal", notes.reveal_at === null ? null : seconds(notes.reveal_at)],
+      ["Awkward", notes.awkward.map(({ at, why }) => `${seconds(at)} ${why}`).join("; ")],
+    ]),
   );
 }
 

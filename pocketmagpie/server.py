@@ -8,8 +8,7 @@ import shlex
 import socket
 import threading
 from collections import Counter
-from collections.abc import Callable
-from datetime import datetime
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from types import FrameType
 from typing import Annotated, Any
@@ -529,25 +528,19 @@ def _reveal(asked: VideoName) -> dict[str, Any]:
 def _details(request: Request) -> Response:
     folder = active_folder()
 
-    def part(read: Callable[[], Any]) -> Any:
-        try:
-            return read()
-        except (UserError, OSError) as error:
-            return {"error": str(error)}
-
     return JSONResponse(
         {
-            "footage": part(lambda: _footage(folder)),
-            "settings": part(lambda: _folder_settings(folder)),
-            "project": part(
+            "footage": _part(lambda: _footage(folder)),
+            "settings": _part(lambda: _folder_settings(folder)),
+            "project": _part(
                 lambda: {
                     "name": folder.root.name,
                     "clips": len(proxies.clips(folder)),
-                    "saved": part(lambda: _saved(folder)),
-                    "warnings": part(lambda: _warnings(folder)),
+                    "saved": _part(lambda: _saved(folder)),
+                    "warnings": _part(lambda: _warnings(folder)),
                 }
             ),
-            "storage": part(lambda: storage(folder)),
+            "storage": _part(lambda: storage(folder)),
         }
     )
 
@@ -695,35 +688,38 @@ def _grade_sheet(request: Request) -> Response:
 def _part(read: Callable[[], Any]) -> Any:
     try:
         return read()
-    except (UserError, OSError, ValidationError) as error:
-        return {"error": str(error)}
+    except Exception as error:  # noqa: BLE001
+        return {"error": str(error) or type(error).__name__}
 
 
 def _project(request: Request) -> Response:
     folder = active_folder()
-    sheets = _part(lambda: _sheet_files(folder))
-    listed = sheets if _is_listed(sheets) else {}
+    listed = _part(lambda: list(_sheet_files(folder)))
+    names = listed if isinstance(listed, list) else []
     cut = _part(lambda: pipeline.current_cut(folder))
     inputs = cut[1] if isinstance(cut, tuple) else None
     return JSONResponse(
         {
             "brief": _part(lambda: _brief(folder)),
             "song": _part(lambda: _song_facts(folder)),
-            "clips": _part(lambda: _clip_facts(folder, set(listed))),
-            "references": _part(lambda: _reference_facts(folder, set(listed))),
+            "clips": _part(lambda: _clip_facts(folder, names)),
+            "references": _part(lambda: _reference_facts(folder, names)),
             "pitches": _part(lambda: _pitch_facts(folder)),
-            "videos": _part(lambda: _video_facts(folder, inputs)),
-            "sheets": (
-                [_sheet_facts(name, path) for name, path in sheets.items()]
-                if _is_listed(sheets)
-                else sheets
+            "videos": _part(
+                lambda: [
+                    video.model_dump(mode="json")
+                    for video in rendered(folder, inputs).values()
+                ]
             ),
+            "sheets": [{"name": name, "group": _sheet_group(name)} for name in names]
+            if isinstance(listed, list)
+            else listed,
         }
     )
 
 
-def _is_listed(sheets: Any) -> bool:
-    return not (isinstance(sheets, dict) and set(sheets) == {"error"})
+def _if_listed(name: str, listed: list[str]) -> str | None:
+    return name if name in listed else None
 
 
 def _brief(folder: Folder) -> dict[str, Any] | None:
@@ -755,10 +751,22 @@ def _song_facts(folder: Folder) -> dict[str, Any] | None:
 WATCHED = re.compile(r"(.+?)-(\d+[.]\d{3})-(\d+[.]\d{3})-.+[.]json")
 
 
+def _modified(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
+
+
+def _oldest_first(paths: Iterable[Path]) -> list[Path]:
+    dated = [(at, path) for path in paths if (at := _modified(path)) is not None]
+    return [path for _, path in sorted(dated, key=lambda each: each[0])]
+
+
 def _watched(folder: Folder) -> dict[str, list[dict[str, Any]]]:
     newest: dict[tuple[str, ...], Path] = {}
     place = folder.state / "cache/watch"
-    for path in sorted(place.glob("*.json"), key=lambda path: path.stat().st_mtime):
+    for path in _oldest_first(place.glob("*.json")):
         if found := WATCHED.fullmatch(path.name):
             newest[found.groups()] = path
     results: dict[str, list[dict[str, Any]]] = {}
@@ -775,7 +783,7 @@ def _watched(folder: Folder) -> dict[str, list[dict[str, Any]]]:
     return results
 
 
-def _clip_facts(folder: Folder, sheets: set[str]) -> list[dict[str, Any]]:
+def _clip_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
     path = folder.state / "notes.json"
     notes = Notes.load(path).notes if path.exists() else {}
     path = folder.state / "moments.json"
@@ -787,7 +795,6 @@ def _clip_facts(folder: Folder, sheets: set[str]) -> list[dict[str, Any]]:
             "clip": file.clip,
             "kind": file.kind,
             "length": file.video and round(file.video.duration, 2),
-            "taken": file.taken and file.taken.isoformat(),
             "proxy": proxy_path(folder, file).is_file(),
             "note": notes[file.id].model_dump(
                 mode="json", include={"text", "actor", "at"}
@@ -802,55 +809,25 @@ def _clip_facts(folder: Folder, sheets: set[str]) -> list[dict[str, Any]]:
                 for moment in moments
                 if moment.file == file.id
             ],
-            "scenes": f"{file.clip}-scenes.jpg"
-            if f"{file.clip}-scenes.jpg" in sheets
-            else None,
+            "scenes": _if_listed(f"{file.clip}-scenes.jpg", sheets),
         }
         for file in proxies.clips(folder)
     ]
 
 
-def _reference_facts(folder: Folder, sheets: set[str]) -> list[dict[str, Any]]:
+def _reference_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
     return [
-        {
-            **each,
-            "sheet": f"reference-{each['name']}.jpg"
-            if f"reference-{each['name']}.jpg" in sheets
-            else None,
-        }
-        for each in _listed_references(folder)
+        {**each, "sheet": _if_listed(f"reference-{each['name']}.jpg", sheets)}
+        for each in list_references(folder)
     ]
 
 
-_probed: dict[tuple[tuple[str, int, int], ...], list[dict[str, Any]]] = {}
-
-
-def _listed_references(folder: Folder) -> list[dict[str, Any]]:
-    places = sorted(references_folder(folder).glob("*.mp4"))
-    key = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in places)
-    if key not in _probed:
-        _probed.clear()
-        _probed[key] = list_references(folder)
-    return _probed[key]
-
-
-def _pitch_facts(folder: Folder) -> dict[str, Any]:
-    kept = pitches(folder)
-    chosen = next((each.id for each in kept if each.state == "chosen"), None)
-    return {
-        "chosen": chosen,
-        "items": [
-            each.model_dump(
-                mode="json", include={"id", "title", "state", "length", "formats"}
-            )
-            for each in kept
-        ],
-    }
-
-
-def _video_facts(folder: Folder, inputs: str | None) -> list[dict[str, Any]]:
+def _pitch_facts(folder: Folder) -> list[dict[str, Any]]:
     return [
-        video.model_dump(mode="json") for video in rendered(folder, inputs).values()
+        each.model_dump(
+            mode="json", include={"id", "title", "state", "length", "formats"}
+        )
+        for each in pitches(folder)
     ]
 
 
@@ -873,16 +850,10 @@ def _sheet_group(name: str) -> str:
 def _sheet_files(folder: Folder) -> dict[str, Path]:
     place = project_folder(folder)
     found = [*place.glob("pitches/pitch-*.jpg"), *place.glob("sheets/*.jpg")]
-    newest = sorted(found, key=lambda path: path.stat().st_mtime, reverse=True)
     listed: dict[str, Path] = {}
-    for path in newest:
+    for path in reversed(_oldest_first(found)):
         listed.setdefault(path.name, path)
     return listed
-
-
-def _sheet_facts(name: str, path: Path) -> dict[str, Any]:
-    at = datetime.fromtimestamp(path.stat().st_mtime).astimezone()
-    return {"name": name, "group": _sheet_group(name), "at": at.isoformat()}
 
 
 def _song(request: Request) -> Response:
@@ -893,7 +864,7 @@ def _song(request: Request) -> Response:
 def _reference(request: Request) -> Response:
     folder = active_folder()
     name = request.path_params["name"]
-    if name not in {each["name"] for each in _listed_references(folder)}:
+    if name not in {each["name"] for each in list_references(folder)}:
         raise HTTPException(404)
     return _send(folder, references_folder(folder) / f"{name}.mp4")
 
