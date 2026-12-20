@@ -43,7 +43,7 @@ from pocketmagpie.state import (
     tilde,
 )
 
-Mode = Literal["manual", "watch"]
+Mode = Literal["manual", "watch", "beside"]
 
 BUILT_INS = {
     "ai": "Talk to Claude, with this view beside it.",
@@ -66,8 +66,17 @@ GO_HOME = "Fix: !cd ~"
 NO_PREVIOUS_FOLDER = "There is no previous folder yet. Fix: !cd <folder>"
 WATCHING_NOTE = "Claude is working. Ctrl+Q closes this."
 READ_ONLY_NOTE = "Keys do nothing here while Claude works."
-TYPING_GOES_TO_CLAUDE = "Typing goes to Claude on the left."
+BESIDE_NOTE = (
+    "Claude is on the left. Type /reference add <file>, /song <file> or !ls here. "
+    "Ctrl+B ←/→ switches."
+)
+BESIDE_NOTE_WITH_CLICK = BESIDE_NOTE + " Clicking works too."
+CLAUDE_IS_ON_THE_LEFT = "Claude is already on the left. Fix: type to it there."
+CLAUDE_IS_STILL_WORKING = (
+    "Claude is still working. Fix: quit Claude first; this pane goes back to the shell."
+)
 IDLE_PLACEHOLDER = "/command, /help, or /ai"
+BESIDE_PLACEHOLDER = "/command or !command"
 CLAUDE_PANE_SHARE = "65%"
 STATUS_STYLES = {
     "ready": "green",
@@ -562,9 +571,10 @@ class CommandLine(Input):
 class ShellApp(App[str | None]):
     CSS = """
     #panel { height: auto; max-height: 50%; border: round $primary; padding: 0 1; }
+    ShellApp.-beside #panel { max-height: 35%; }
     #output { height: 1fr; }
     #hints { height: auto; color: $text-muted; }
-    #watching { height: 1; color: $warning; }
+    #watching { height: auto; color: $warning; }
     #line.-terminal { border: tall $warning; }
     """
     BINDINGS: ClassVar = [
@@ -579,8 +589,10 @@ class ShellApp(App[str | None]):
         mode: Mode = "manual",
         follow: str | None = None,
         note: str | None = None,
+        mouse: bool = False,
     ) -> None:
         super().__init__()
+        self.mouse = mouse
         self.port = port
         self.mode = mode
         self.follow = follow
@@ -613,7 +625,10 @@ class ShellApp(App[str | None]):
         )
         yield Static(id="hints")
         yield CommandLine(id="line", placeholder=IDLE_PLACEHOLDER)
-        yield Static(WATCHING_NOTE, id="watching")
+        yield Static(
+            self.beside_note if self.mode == "beside" else WATCHING_NOTE,
+            id="watching",
+        )
 
     def on_mount(self) -> None:
         self.seen, _ = _new_activity(None)
@@ -643,11 +658,32 @@ class ShellApp(App[str | None]):
     def note_from_thread(self, text: str) -> None:
         self.post_from_thread(Note(text))
 
+    @property
+    def reading(self) -> bool:
+        return self.mode == "watch"
+
+    @property
+    def claude_working(self) -> bool:
+        return self.mode != "manual"
+
+    @property
+    def panel_share(self) -> int:
+        return 3 if self.mode == "beside" else 2
+
+    @property
+    def beside_note(self) -> str:
+        return BESIDE_NOTE_WITH_CLICK if self.mouse else BESIDE_NOTE
+
+    @property
+    def idle_placeholder(self) -> str:
+        return BESIDE_PLACEHOLDER if self.mode == "beside" else IDLE_PLACEHOLDER
+
     def show_mode(self) -> None:
-        reading = self.mode == "watch"
-        self.query_one("#line").display = not reading
-        self.query_one("#watching").display = reading
-        if not reading:
+        self.set_class(self.mode == "beside", "-beside")
+        self.query_one("#line", Input).placeholder = self.idle_placeholder
+        self.query_one("#line").display = not self.reading
+        self.query_one("#watching").display = self.claude_working
+        if not self.reading:
             self.query_one("#line").focus()
 
     @work(thread=True, exclusive=True, group="refresh")
@@ -661,9 +697,10 @@ class ShellApp(App[str | None]):
     def on_refreshed(self, message: Refreshed) -> None:
         self.seen = message.seen
         self.parts = message.panel
-        if self.mode == "watch":
+        if self.claude_working:
             for each in message.fresh:
-                self.write(_activity_line(each), verbatim=True)
+                if self.reading or each.actor == "claude":
+                    self.write(_activity_line(each), verbatim=True)
             if message.finished:
                 self.follow, self.mode = None, "manual"
                 self.show_mode()
@@ -677,9 +714,9 @@ class ShellApp(App[str | None]):
         size = size or self.size
         lines, recent = self.parts
         panel = self.query_one("#panel", Static)
-        shown = [] if self.mode == "watch" else list(recent)
+        shown = [] if self.claude_working else list(recent)
         width = max(size.width - PANEL_FRAME_COLUMNS, 1)
-        room = max(size.height // 2 - PANEL_FRAME_ROWS, 1)
+        room = max(size.height // self.panel_share - PANEL_FRAME_ROWS, 1)
         while shown and _rows([*lines, *shown], self.console, width) > room:
             shown.pop(0)
         panel.update(_text([*lines, *shown]))
@@ -717,7 +754,12 @@ class ShellApp(App[str | None]):
 
     def builtin(self, words: list[str]) -> None:
         name, rest = words[0], words[1:]
-        if name in ("ai", "quit") and self.process:
+        if self.mode == "beside" and name in ("ai", "quit"):
+            self.write(
+                CLAUDE_IS_STILL_WORKING if name == "quit" else CLAUDE_IS_ON_THE_LEFT,
+                verbatim=True,
+            )
+        elif name in ("ai", "quit") and self.process:
             self.write(
                 "A command is still running. Fix: wait, or press Ctrl+C to stop it, "
                 f"then /{name}."
@@ -842,7 +884,7 @@ class ShellApp(App[str | None]):
         self.stream(self.process)
 
     def action_stop_command(self) -> None:
-        if self.mode == "watch":
+        if self.reading:
             self.exit(None)
         elif not self.process:
             self.query_one(CommandLine).action_copy()
@@ -872,14 +914,14 @@ class ShellApp(App[str | None]):
         if message.code is None:
             return
         self.process = None
-        self.query_one("#line", Input).placeholder = IDLE_PLACEHOLDER
+        self.query_one("#line", Input).placeholder = self.idle_placeholder
         if self.stopping:
             self.write(f"Stopped {self.label}.", verbatim=True)
         elif message.code:
             self.write(f"It stopped with code {message.code}.")
 
     def action_history(self, step: int) -> None:
-        if self.mode != "manual" or not self.history:
+        if self.reading or not self.history:
             return
         line = self.query_one("#line", Input)
         self.place = min(max(self.place + step, 0), len(self.history))
@@ -888,7 +930,7 @@ class ShellApp(App[str | None]):
 
     def action_complete(self) -> None:
         line = self.query_one("#line", Input)
-        if self.mode != "manual":
+        if self.reading:
             return
         shown = suggestions(line.value, self.commands)
         if shown:
@@ -915,31 +957,13 @@ class ShellApp(App[str | None]):
         self.query_one("#hints", Static).update(_text(found.choices))
 
     def on_key(self, event: Key) -> None:
-        if self.mode != "watch":
+        if not self.reading:
             return
         if not (event.is_printable or event.key == "enter"):
             return
-        note = (
-            TYPING_GOES_TO_CLAUDE
-            if self.follow and self.hand_key_to_claude(event)
-            else READ_ONLY_NOTE
-        )
         if not self.said_read_only:
             self.said_read_only = True
-            self.write(note, verbatim=True)
-
-    def hand_key_to_claude(self, event: Key) -> bool:
-        keys = (
-            ["Enter"]
-            if event.key == "enter"
-            else ["-H", *(f"{byte:02x}" for byte in str(event.character).encode())]
-        )
-        try:
-            tools.run_tmux("select-pane", "-t", str(self.follow))
-            tools.run_tmux("send-keys", "-t", str(self.follow), *keys)
-        except UserError:
-            return False
-        return True
+            self.write(READ_ONLY_NOTE, verbatim=True)
 
 
 class AiPlan(NamedTuple):
@@ -970,7 +994,10 @@ def _plan_ai(port: int, here: bool, folder: Path | None = None) -> AiPlan:
     name = f"{SESSION_PREFIX}-{os.getpid()}"
     chosen = [str(folder)] if folder else []
     inner = _pmag_command(["chat", *chosen, "--port", str(port)])
-    session = ["new-session", "-s", name, *inner]
+    session = [
+        "new-session", "-s", name, *inner,
+        ";", "set-option", "-t", name, "mouse", "on",
+    ]  # fmt: skip
     return AiPlan("session", session)
 
 
@@ -1104,7 +1131,7 @@ def start_ai(
         return 0
     run = _start_claude(port, here or pane, PANE_WAIT if pane else None, working)
     if run.pane:
-        return open_shell(port, "watch", run.pane, note=run.note)
+        return open_shell(port, "beside", run.pane, note=run.note)
     chat.say(run.note)
     return run.code
 
@@ -1118,15 +1145,28 @@ def start_shell(port: int, mode: Mode = "manual", folder: Path | None = None) ->
     return open_shell(port, mode)
 
 
+def _in_own_session() -> bool:
+    try:
+        name = tools.run_tmux("display-message", "-p", "#{session_name}")
+    except UserError:
+        return False
+    return name.startswith(f"{SESSION_PREFIX}-")
+
+
 def open_shell(
     port: int, mode: Mode = "manual", follow: str | None = None, note: str | None = None
 ) -> int:
-    while ShellApp(port, mode, follow, note=note).run() == "ai":
+    while (
+        ShellApp(
+            port, mode, follow, note=note, mouse=mode == "beside" and _in_own_session()
+        ).run()
+        == "ai"
+    ):
         try:
             run = _start_claude(port, False, BACK_TO_THE_SHELL, config().active_folder)
         except UserError as error:
             mode, follow, note = "manual", None, str(error)
             continue
-        mode = "watch" if run.pane else "manual"
+        mode = "beside" if run.pane else "manual"
         follow, note = run.pane, run.note
     return 0

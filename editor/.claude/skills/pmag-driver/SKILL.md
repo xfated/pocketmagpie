@@ -12,12 +12,13 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 1. Before the brief, ask which model studies the clips: this session's model, or a cheaper
    one such as `haiku` or `sonnet` for the first pass, with this model checking only the
    shortlist. The answer is for this session only. Don't save it.
-2. The app opens beside this chat. `pmag active` shows the folder and the settings in use, and most
+2. The app opens beside the chat. `pmag active` shows the folder and the settings in use, and most
    plain commands that work on the folder start with a `Folder:` line (`--json` has none, and
    neither do commands that don't depend on a folder, such as `taste`, `sounds`, `effects` or
    `docs`, or `build` without an edit, which prints JSON): check the folder each time.
    If `pmag active` says no folder is open, ask the user to choose one in the app, or to run
-   `pmag open <path>` in their own terminal. You can't.
+   `/open <path>` in the `pmag` pane beside the chat (or `pmag open <path>` in their own
+   terminal). You can't.
 3. `pmag status --json` gives each step, `next`, approvals that wait and
    `clips_without_notes`. `pmag brief --json` gives the saved brief. An empty one means:
    start the brief skill's questions right away. `pmag pitch --json` shows the kept pitches
@@ -78,7 +79,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   approved, run `pmag render --final` again: approving doesn't render.
 - Adding LUTs, sounds, pictures and reference videos reads files you can't see. Ask the
   user to run `pmag luts add <file> --kind <look or conversion>`, `pmag sounds add <file>`,
-  `pmag pictures add <file>` or `pmag reference add <file>`. The engine refuses these
+  `pmag pictures add <file>` or `pmag reference add <file>`, by typing the same command with a leading `/` in
+  the `pmag` pane beside the chat (or in their own terminal). The engine refuses these
   from you, and `pmag song <file>` too unless the file is inside the open folder. You can
   list them with `pmag luts list`, `pmag sounds list`, `pmag pictures list` and
   `pmag reference`. You can make sounds yourself: `pmag sounds make <kind> --name <name>`
@@ -88,7 +90,7 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   come from its first 30 seconds.
 - `pmag sounds find <words> --json` looks for sounds that may be used (only the words are
   sent). `pmag sounds get <id> --name <name>` downloads one, and needs the user's yes like
-  `render --final`: it gives a request id, the user runs `pmag approve <id>`, then run it
+  `render --final`: it gives a request id, the user types `/approve <id>` in the `pmag` pane or runs `pmag approve <id>`, then run it
   again. A sound with a `credit` needs that line in the caption.
 - `pmag sounds extract <reference> --start <s> --end <s> --name <name>` cuts a moment from
   a reference's own sound. It is reference only: never for a posted video. Use its `closest`

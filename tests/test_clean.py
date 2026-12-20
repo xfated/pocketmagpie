@@ -112,6 +112,7 @@ def test_claude_can_see_the_sizes_but_not_clean(pmag, trip, monkeypatch):
     result = pmag("clean")
     assert result.exit_code == 1
     assert "Only the user cleans up" in result.stderr
+    assert "type /clean in the pmag pane beside the chat" in result.stderr
     assert (trip / ".pocketmagpie/proxies/a.bin").exists()
 
 

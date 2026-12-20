@@ -118,6 +118,7 @@ from pocketmagpie.state import (
     StepStatus,
     UserError,
     actor,
+    ask_user_to,
     config,
     mark_built,
     merge_settings,
@@ -2388,7 +2389,7 @@ def show_references(
             f"{row['name']:<20} {row['length']:>8.2f} s  {row['width']}x{row['height']}"
         )
     if not rows:
-        say("No references yet. Fix: ask the user to run pmag reference add <file>")
+        say(f"No references yet. Fix: {ask_user_to('reference add <file>')}.")
 
 
 def _print_reading(found: Reading, as_json: bool) -> None:

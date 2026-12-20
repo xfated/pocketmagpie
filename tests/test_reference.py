@@ -815,8 +815,11 @@ def test_sounds_that_cannot_be_read_are_reported_as_missing(folder, reel, monkey
 
 def test_only_the_user_adds_a_reference(folder, reel, monkeypatch):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
-    assert (
-        "Only the user adds a reference" in pmag("reference", "add", str(reel)).output
+    refused = pmag("reference", "add", str(reel)).output
+    assert "Only the user adds a reference" in refused
+    assert "type /reference add <file> in the pmag pane beside the chat" in refused
+    assert "or run pmag reference add <file> in their own terminal" in " ".join(
+        refused.split()
     )
     assert not (folder.state / "references").exists()
 

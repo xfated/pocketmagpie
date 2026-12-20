@@ -30,6 +30,7 @@ from pocketmagpie.state import (
     UserError,
     actor,
     add_own_file,
+    ask_user_to,
     file_hash,
     locked,
     note_change,
@@ -204,7 +205,7 @@ def refuse_claude_outside(folder: Folder, source: Path) -> None:
         if not inside or not source.resolve().is_relative_to(folder.root):
             refuse_claude(
                 "Claude takes a song only from a file inside the open folder. "
-                "Fix: ask the user to run pmag song <file> in their own terminal."
+                f"Fix: {ask_user_to('song <file>')}."
             )
 
 

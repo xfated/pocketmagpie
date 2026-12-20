@@ -21,6 +21,7 @@ from pocketmagpie.state import (
     Seconds,
     State,
     UserError,
+    ask_user_to,
     empty_place,
     locked,
     merge_settings,
@@ -178,9 +179,7 @@ def clean(folder: Folder, places: Sequence[str], dry_run: bool) -> dict[str, int
     if dry_run:
         sizes = storage(folder)
         return {place: sizes[place] for place in chosen}
-    refuse_claude(
-        "Only the user cleans up. Fix: ask them to run pmag clean in their own terminal."
-    )
+    refuse_claude(f"Only the user cleans up. Fix: {ask_user_to('clean')}.")
     stamps = project_folder(folder) / "stamps"
     with locked(stamps / "edit.lock"), locked(stamps / "video.lock"):
         return {place: empty_place(folder, place) for place in chosen}

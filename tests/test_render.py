@@ -176,7 +176,7 @@ def test_a_final_is_not_exported_if_a_preset_changes(folder, monkeypatch):
         env = {"PMAG_ACTOR": "claude"}
         return CliRunner().invoke(app, ["render", "--final"], env=env).stderr
 
-    pmag_approve = ["approve", final().split()[-1]]
+    pmag_approve = ["approve", final().split("pmag approve ")[1].split()[0]]
     assert CliRunner().invoke(app, pmag_approve).exit_code == 0
 
     def change(*args):

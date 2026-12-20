@@ -15,6 +15,7 @@ from pocketmagpie.state import (
     Step,
     UserError,
     actor,
+    ask_user_to,
     is_locked,
     locked,
     one_line,
@@ -123,8 +124,8 @@ def _approved(
             )
             request.write(path)
     raise NeedsApproval(
-        f"The user must approve this first{detail}. Fix: ask them to run: "
-        f"pmag approve {request.id}"
+        f"The user must approve this first{detail}. "
+        f"Fix: {ask_user_to(f'approve {request.id}')}."
     )
 
 
@@ -160,7 +161,9 @@ def mark_used(folder: Folder, request: Approval) -> None:
 
 def answer(folder: Folder, id: str, *, approve: bool) -> Approval:
     if actor() == "claude":
-        raise NeedsApproval("Claude can't answer requests. Fix: ask the user to do it.")
+        raise NeedsApproval(
+            f"Claude can't answer requests. Fix: {ask_user_to(f'approve {id}')}."
+        )
     with locked(folder.state / "stamps/approvals.lock"):
         for request in approvals(folder):
             if request.id == id:
