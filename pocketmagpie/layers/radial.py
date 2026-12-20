@@ -1,3 +1,5 @@
+from typing import Literal
+
 SAMPLES = 5
 
 
@@ -23,22 +25,50 @@ def radial_zoom(
     x: float,
     y: float,
     spread: float,
+    way: Literal["in", "out"] = "in",
+    fill: str = "black",
 ) -> str:
-    return smeared(
-        label,
-        [
+    if way == "out":
+        samples = [
+            _shrunk(zoom, number, spread, width, height, x, y, fill)
+            for number in range(SAMPLES)
+        ]
+    else:
+        samples = [
             _scaled(zoom, number, spread, width, height, x, y)
             for number in range(SAMPLES)
-        ],
-    )
+        ]
+    return smeared(label, samples)
+
+
+def _factor(zoom: str, number: int, spread: float) -> str:
+    around = number / (SAMPLES - 1) - 0.5
+    return f"(1+({zoom}-1)*{1 + spread * around:.6f})"
 
 
 def _scaled(
     zoom: str, number: int, spread: float, width: int, height: int, x: float, y: float
 ) -> str:
-    around = number / (SAMPLES - 1) - 0.5
-    factor = f"(1+({zoom}-1)*{1 + spread * around:.6f})"
+    factor = _factor(zoom, number, spread)
     return (
         f"scale=w='iw*{factor}':h='ih*{factor}':eval=frame,"
-        f"crop=w={width}:h={height}:x='{width * x:.6f}*({factor}-1)':y='{height * y:.6f}*({factor}-1)'"
+        f"crop=w={width}:h={height}:x='{width * x:.6f}*({factor}-1)':y='{height * y:.6f}*({factor}-1)',setsar=1"
+    )
+
+
+def _shrunk(
+    zoom: str,
+    number: int,
+    spread: float,
+    width: int,
+    height: int,
+    x: float,
+    y: float,
+    fill: str,
+) -> str:
+    factor = f"1/{_factor(zoom, number, spread)}"
+    return (
+        f"scale=w='iw*{factor}':h='ih*{factor}':eval=frame,"
+        f"pad=w={width}:h={height}:x='(ow-iw)*{x:.6f}':y='(oh-ih)*{y:.6f}'"
+        f":color={fill.replace('#', '0x')}:eval=frame,setsar=1"
     )

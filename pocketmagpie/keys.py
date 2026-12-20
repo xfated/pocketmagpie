@@ -5,10 +5,10 @@ from itertools import pairwise
 from typing import Annotated, Any, Literal
 
 from pydantic import (
+    AfterValidator,
     Field,
     GetCoreSchemaHandler,
     GetJsonSchemaHandler,
-    field_validator,
 )
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, core_schema
@@ -20,21 +20,28 @@ FLOAT_NOISE = 1e-9
 BEZIER_PIECES = 16
 BISECTIONS = 40
 
-Curve = Annotated[list[float], Field(min_length=4, max_length=4)]
-Ease = Literal["linear", "hold", "cubic-in", "cubic-out", "cubic-in-out"] | Curve
+
+def _curve_stays_in_time(curve: list[float]) -> list[float]:
+    if not all(0 <= curve[n] <= 1 for n in (0, 2)):
+        raise ValueError("a curve's x1 and x2 must be from 0 to 1")
+    return curve
+
+
+Curve = Annotated[
+    list[float],
+    Field(min_length=4, max_length=4),
+    AfterValidator(_curve_stays_in_time),
+]
+Ease = Literal["linear", "cubic-in", "cubic-out", "cubic-in-out"] | Curve
+EASES_LISTED = (
+    "linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."
+)
 
 
 class Key(State):
     at: Time
     value: float
-    ease: Ease = "linear"
-
-    @field_validator("ease")
-    @classmethod
-    def _curve_stays_in_time(cls, ease: Ease) -> Ease:
-        if isinstance(ease, list) and not all(0 <= ease[n] <= 1 for n in (0, 2)):
-            raise ValueError("a curve's x1 and x2 must be from 0 to 1")
-        return ease
+    ease: Ease | Literal["hold"] = "linear"
 
 
 def frame_at(seconds: Seconds, fps: float) -> int:
@@ -161,13 +168,13 @@ NAMED_EASES: dict[str, tuple[Callable[[float], float], str]] = {
 }
 
 
-def _eased(ease: Ease, progress: str) -> str:
+def eased(ease: Ease, progress: str) -> str:
     if isinstance(ease, list):
         return _bezier_ease(ease, progress)
     return NAMED_EASES[ease][1].format(p=progress)
 
 
-def _eased_value(ease: Ease, progress: float) -> float:
+def eased_value(ease: Ease, progress: float) -> float:
     if isinstance(ease, list):
         return _bezier_value(ease, progress)
     return NAMED_EASES[ease][0](progress)
@@ -178,7 +185,9 @@ def _overshoots(ease: Ease) -> bool:
 
 
 def _move(before: Key, after: Key, progress: float, low: float, high: float) -> float:
-    moved = before.value + (after.value - before.value) * _eased_value(
+    if after.ease == "hold":
+        return before.value
+    moved = before.value + (after.value - before.value) * eased_value(
         after.ease, progress
     )
     if _overshoots(after.ease):
@@ -193,8 +202,8 @@ def _segment(
         return f"{before.value:.6f}"
     start, end = times
     progress = f"min(1,max(0,({variable}-{start:.6f})/{end - start:.6f}))"
-    eased = _eased(after.ease, progress)
-    moved = f"{before.value:.6f}+({after.value - before.value:.6f})*{eased}"
+    shaped = eased(after.ease, progress)
+    moved = f"{before.value:.6f}+({after.value - before.value:.6f})*{shaped}"
     if _overshoots(after.ease):
         return f"min({bounds.high:.6f},max({bounds.low:.6f},{moved}))"
     return moved
@@ -234,8 +243,6 @@ def _value_on_frame(
         if end <= start or now >= end - half_frame:
             continue
         before, after = keys[number - 1], keys[number]
-        if after.ease == "hold":
-            return before.value
         progress = min(1, max(0, (now - start) / (end - start)))
         return _move(before, after, progress, bounds.low, bounds.high)
     return keys[-1].value
@@ -266,8 +273,6 @@ def value_at(keys: list[Key], at: Seconds) -> float:
     for before, after in pairwise(keys):
         if at >= after.at:
             continue
-        if after.ease == "hold":
-            return before.value
         progress = (at - before.at) / (after.at - before.at)
         low, high = sorted((before.value, after.value))
         return _move(before, after, progress, low, high)

@@ -1,0 +1,524 @@
+import os
+import re
+from bisect import bisect_right
+from collections.abc import Callable
+from datetime import datetime
+from functools import partial
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any, NamedTuple
+
+from pydantic import AwareDatetime, Field
+
+from pocketmagpie.describe import Described, described
+from pocketmagpie.library import (
+    MOST_NAME_LENGTH,
+    Library,
+    name_rule,
+    plain_record,
+    record_file,
+    write_with_record,
+)
+from pocketmagpie.project import project_settings
+from pocketmagpie.song import (
+    Beats,
+    BeatTimes,
+    decode_song,
+    load_song,
+    load_source,
+    place_song,
+    refuse_claude_outside,
+    song_facts,
+    to_flac,
+)
+from pocketmagpie.song_cuts import (
+    ROUNDED_HALF_STEP,
+    Cut,
+    Proposals,
+    heard_whole_song,
+    merged,
+    propose_cuts,
+)
+from pocketmagpie.sound.labels import listened
+from pocketmagpie.state import (
+    AUDIO,
+    VIDEO,
+    Folder,
+    Seconds,
+    State,
+    UserError,
+    file_hash,
+    locked,
+    refuse_claude,
+    refuse_devices,
+)
+from pocketmagpie.tools import run_tool
+
+SONG_NAME = name_rule("a-z0-9_")
+SONG_SOURCES = AUDIO | VIDEO
+MOST_SOURCE_BYTES = 16 * 2**30
+FALLBACK_NAME = "song"
+MIN_CUT_SONG_SECONDS: Seconds = 1
+ASKED = "asked"
+INHERITED = {"source", "licence", "credit", "cleared", "tags", "description"}
+
+Span = tuple[Seconds, Seconds]
+
+
+class LyricLine(State):
+    start: Seconds
+    end: Seconds
+    text: str
+
+
+class Lyrics(State):
+    transcriber: str
+    model: str
+    language: str
+    lines: list[LyricLine]
+
+
+class KeptSong(Described):
+    source: str
+    added: AwareDatetime
+    sound_hash: str
+    length: Seconds
+    tempo: float | None = None
+    beats: list[Seconds]
+    downbeats: list[Seconds]
+    bands: str
+    licence: str | None = None
+    credit: str | None = None
+    cleared: bool | None = None
+    proposed: list[Cut] = Field(default_factory=list)
+    checked: list[str] = Field(default_factory=list)
+    cut_from: str | None = None
+    cut_from_hash: str | None = None
+    cuts: list[Cut] = Field(default_factory=list)
+    lyrics: Lyrics | None = None
+
+
+class Kept(NamedTuple):
+    name: str
+    path: Path
+    new: bool
+
+
+def read_kept(path: Path) -> KeptSong:
+    if path.is_symlink():
+        raise UserError(f"{path.name} is a link. Fix: remove the link")
+    refuse_devices(path)
+    # Only a plain record is read, so a link can't show another file's text.
+    if record := plain_record(path):
+        try:
+            return KeptSong.load(record)
+        except UserError:
+            pass
+    raise UserError(
+        f"{path.stem} has no record that can be read. Fix: move {path.name} out of "
+        "~/.pocketmagpie/songs and take the song again"
+    )
+
+
+songs = Library(
+    kind="song",
+    folder_name="songs",
+    suffixes=SONG_SOURCES,
+    most_bytes=MOST_SOURCE_BYTES,
+    name_rule=SONG_NAME,
+    name_help="letters, digits or _",
+    read_facts=read_kept,
+    stored_suffix=".flac",
+)
+
+
+class PlacedSong(NamedTuple):
+    name: str
+    record: KeptSong
+
+
+def hash_sound(flac: Path) -> str:
+    printed = run_tool(
+        "ffmpeg", "-i", flac, "-map", "0:a:0", "-f", "hash", "-hash", "sha256"
+    )
+    found = re.search(rb"SHA256=([0-9a-f]{64})", printed)
+    if not found:
+        raise UserError(f"{flac.name} can't be read as sound")
+    return f"sha256:{found[1].decode()}"
+
+
+def _taken(name: str) -> bool:
+    return songs.path(name) is not None or (songs.folder / f"{name}.json").exists()
+
+
+def refuse_taken(name: str) -> None:
+    if _taken(name):
+        raise UserError(f"The name {name} is already used. Fix: choose another --name")
+
+
+def free_name(wanted: str | None, source: Path) -> str:
+    if wanted is not None:
+        refuse_taken(wanted)
+        return wanted
+    base = songs.default_name(source)
+    if not re.search("[a-z0-9]", base):
+        base = FALLBACK_NAME
+    name, number = base, 1
+    while _taken(name):
+        number += 1
+        ending = f"_{number}"
+        name = base[: MOST_NAME_LENGTH - len(ending)] + ending
+    return name
+
+
+def find_kept(sound_hash: str) -> Kept | None:
+    for name, path, record in songs.entries():
+        if record.sound_hash == sound_hash:
+            return Kept(name, path, new=False)
+    return None
+
+
+def keep(
+    source: Path,
+    name: str | None,
+    *,
+    licence: str | None = None,
+    credit: str | None = None,
+    cleared: bool | None = None,
+) -> Kept:
+    songs.refuse_linked()
+    source = source.expanduser().resolve()
+    songs.check_source(source)
+    if name is not None:
+        songs.check_name(name)
+    songs.folder.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=songs.folder, prefix="work-") as work:
+        flac = Path(work).resolve() / "song.flac"
+        to_flac(source, flac)
+        return keep_flac(
+            flac,
+            name,
+            default=source,
+            fields={
+                "source": source.name,
+                "licence": licence,
+                "credit": credit,
+                "cleared": cleared,
+            },
+        )
+
+
+def keep_flac(
+    flac: Path,
+    name: str | None,
+    *,
+    default: Path,
+    fields: dict[str, Any],
+    propose: bool = True,
+) -> Kept:
+    sound = hash_sound(flac)
+    if found := find_kept(sound):
+        return found
+    if name is not None:
+        refuse_taken(name)
+    samples = decode_song(flac)
+    facts = song_facts(samples)
+    proposals = Proposals(proposed=[], checked=[])
+    if propose:
+        proposals = propose_cuts(samples, facts.beats, heard_whole_song(flac))
+    with locked(songs.lock):
+        if found := find_kept(sound):
+            return found
+        name = free_name(name, default)
+        record = KeptSong(
+            added=datetime.now().astimezone(),
+            sound_hash=sound,
+            **facts._asdict(),
+            **proposals.model_dump(),
+            **fields,
+        )
+        target = songs.folder / f"{name}.flac"
+        write_with_record(target, record, lambda to: os.replace(flac, to))
+    return Kept(name, target, new=True)
+
+
+def _span(start: Seconds, end: Seconds, length: Seconds) -> Cut:
+    if start >= end:
+        raise UserError(f"A cut must start before its end ({start:g}-{end:g}).")
+    if start < 0 or end > length + 0.01:
+        raise UserError(
+            f"The cut {start:g}-{end:g} s is outside the song, which is {length:.2f} s long."
+        )
+    return Cut(start=start, end=min(end, length), reason=ASKED)
+
+
+def cuts_to_make(
+    cuts: list[Span], keep_part: Span | None, length: Seconds
+) -> list[Cut]:
+    asked = [_span(start, end, length) for start, end in cuts]
+    if keep_part:
+        kept = _span(*keep_part, length)
+        asked += [
+            Cut(start=a, end=b, reason=ASKED)
+            for a, b in ((0, kept.start), (kept.end, length))
+            if a < b
+        ]
+    return [c for c in merged(asked) if c.end > c.start]
+
+
+def lyrics_after_cuts(lyrics: Lyrics, cuts: list[Cut]) -> Lyrics:
+    def moved(line: LyricLine) -> LyricLine | None:
+        if any(c.start < line.end and line.start < c.end for c in cuts):
+            return None
+        earlier = sum(c.end - c.start for c in cuts if c.end <= line.start)
+        return line.model_copy(
+            update={"start": line.start - earlier, "end": line.end - earlier}
+        )
+
+    kept = [line for line in map(moved, lyrics.lines) if line]
+    return lyrics.model_copy(update={"lines": kept})
+
+
+def kept_parts(cuts: list[Cut], length: Seconds) -> list[Span]:
+    edges = [
+        0,
+        *(_at_end(t, length) for c in cuts for t in (c.start, c.end)),
+        length,
+    ]
+    return [
+        (start, end)
+        for start, end in zip(edges[::2], edges[1::2], strict=True)
+        if start < end
+    ]
+
+
+def _at_end(time: Seconds, length: Seconds) -> Seconds:
+    return length if time >= length - ROUNDED_HALF_STEP else time
+
+
+def cut_filter(cuts: list[Cut], length: Seconds) -> str:
+    parts = kept_parts(cuts, length)
+    names = "".join(f"[p{n}]" for n in range(len(parts)))
+    splits = f"[0:a:0]asplit={len(parts)}" + "".join(
+        f"[s{n}]" for n in range(len(parts))
+    )
+    trims = [
+        f"[s{n}]atrim=start={start}{'' if end >= length else f':end={end}'},"
+        f"asetpts=PTS-STARTPTS[p{n}]"
+        for n, (start, end) in enumerate(parts)
+    ]
+    joined = f"{names}concat=n={len(parts)}:v=0:a=1[out]"
+    return ";".join([splits, *trims, joined])
+
+
+def _full_song_of(name: str, record: KeptSong) -> tuple[str, Path, KeptSong]:
+    found = record.cut_from_hash and find_kept(record.cut_from_hash)
+    if not found:
+        raise UserError(
+            f"The full song that {name} was cut from ({record.cut_from}) is gone. "
+            "Fix: pmag song <file> again, then cut"
+        )
+    return found.name, found.path, read_kept(found.path)
+
+
+def cut(
+    name: str, cuts: list[Span], keep_part: Span | None, new_name: str | None
+) -> Kept:
+    songs.refuse_linked()
+    if new_name is not None:
+        songs.check_name(new_name)
+    path = songs.check(name)
+    record = read_kept(path)
+    parent_name, parent, parent_record = name, path, record
+    if record.cut_from:
+        parent_name, parent, parent_record = _full_song_of(name, record)
+    length = parent_record.length
+    removed = cuts_to_make(cuts, keep_part, length)
+    if not removed:
+        raise UserError(
+            "There is nothing to cut. Fix: give a part with --cut or --keep"
+        )
+    removed = merged([*record.cuts, *removed])
+    left = length - sum(c.end - c.start for c in removed)
+    if left < MIN_CUT_SONG_SECONDS:
+        raise UserError(
+            f"The cuts leave {left:.2f} s, shorter than a second. Fix: cut less"
+        )
+    with TemporaryDirectory(dir=songs.folder, prefix="work-") as work:
+        flac = Path(work).resolve() / "song.flac"
+        run_tool(
+            *("ffmpeg", "-i", parent, "-filter_complex", cut_filter(removed, length)),
+            *("-map", "[out]", "-c:a", "flac"),
+            output=flac,
+            folder=flac.parent,
+            timeout=60 + length,
+        )
+        made = keep_flac(
+            flac,
+            new_name,
+            default=Path(f"{parent_name}_cut"),
+            fields=record.model_dump(include=INHERITED)
+            | {
+                "cut_from": parent_name,
+                "cut_from_hash": parent_record.sound_hash,
+                "cuts": removed,
+                "lyrics": parent_record.lyrics
+                and lyrics_after_cuts(parent_record.lyrics, removed),
+            },
+            propose=False,
+        )
+    if made.name in (name, parent_name):
+        raise UserError("Nothing changed: the cut leaves the song as it was.")
+    return made
+
+
+def take_cut(
+    folder: Folder, cuts: list[Span], keep_part: Span | None, new_name: str | None
+) -> Kept:
+    found = placed(folder)
+    if not found:
+        raise UserError(
+            "There is no song in the project to cut. Fix: pmag song <file> first"
+        )
+    made = cut(found.name, cuts, keep_part, new_name)
+    place_song(folder, made.path, made.name)
+    return made
+
+
+def take(folder: Folder, source: Path, name: str | None) -> Kept:
+    refuse_claude_outside(folder, source)
+    kept = keep(source, name)
+    place_song(folder, kept.path, kept.name)
+    return kept
+
+
+def take_kept(folder: Folder, name: str) -> None:
+    songs.refuse_linked()
+    path = songs.path(name)
+    if path is None:
+        raise UserError(
+            f"There is no song called {name}. Fix: choose from "
+            f"{', '.join(songs.names()) or 'none yet'} (pmag songs), or pmag song <file>"
+        )
+    read_kept(path)
+    place_song(folder, path, name)
+
+
+def placed(folder: Folder) -> PlacedSong | None:
+    source = load_source(folder)
+    path = source and songs.path(source.kept)
+    if not source or not path:
+        return None
+    try:
+        record = read_kept(path)
+    except UserError:
+        return None
+    if file_hash(path) != source.file_hash:
+        return None
+    return PlacedSong(source.kept, record)
+
+
+def known_beats(folder: Folder) -> BeatTimes | None:
+    found = placed(folder)
+    return (found.record.beats, found.record.downbeats) if found else None
+
+
+def placed_facts(folder: Folder) -> dict[str, Any] | None:
+    found = placed(folder)
+    if not found:
+        return None
+    shown = found.record.model_dump(include={"proposed", "checked", "cut_from", "cuts"})
+    return (
+        {"name": found.name}
+        | said_facts(found.record)
+        | shown
+        | {"lyrics": _placed_lyrics(folder, found.record)}
+    )
+
+
+def _placed_lyrics(folder: Folder, record: KeptSong) -> list[dict[str, Any]] | None:
+    if not record.lyrics:
+        return None
+    start = project_settings(folder).song.start
+    beats = Beats.of(load_song(folder), start, 1).times
+    return [_placed_line(line, start, beats) for line in record.lyrics.lines]
+
+
+def _placed_line(
+    line: LyricLine, song_start: Seconds, beats: list[Seconds]
+) -> dict[str, Any]:
+    at = line.start - song_start
+    if at < 0:
+        return line.model_dump() | {"at": None, "beat": None}
+    beat = bisect_right(beats, at) - 1
+    return line.model_dump() | {"at": at, "beat": beat if beat >= 0 else None}
+
+
+def said_facts(record: KeptSong) -> dict[str, Any]:
+    return record.model_dump(include={"licence", "credit", "cleared"})
+
+
+def set_song(
+    name: str,
+    *,
+    licence: str | None,
+    credit: str | None,
+    cleared: bool | None,
+) -> KeptSong:
+    refuse_claude(
+        "Only the user says where a song may be used and whether it may be posted. "
+        f"Fix: ask them to run pmag songs set {name} --cleared in their own terminal."
+    )
+    said = {"licence": licence, "credit": credit, "cleared": cleared}
+    return edit_song(
+        name,
+        lambda record: record.model_copy(
+            update={key: value for key, value in said.items() if value is not None}
+        ),
+    )
+
+
+def edit_song(name: str, change: Callable[[KeptSong], KeptSong]) -> KeptSong:
+    songs.refuse_linked()
+    with locked(songs.lock):
+        path = songs.check(name)
+        changed = change(read_kept(path))
+        changed.save(record_file(path))
+    return changed
+
+
+def describe_song(
+    name: str, tags: list[str], description: str | None, *, clear_tags: bool
+) -> KeptSong:
+    return edit_song(
+        name,
+        partial(described, tags=tags, description=description, clear_tags=clear_tags),
+    )
+
+
+def listen_to_song(name: str, *, again: bool) -> KeptSong:
+    songs.refuse_linked()
+    path = songs.check(name)
+    return listened(path, read_kept(path), partial(edit_song, name), again=again)
+
+
+def song_row(name: str, record: KeptSong) -> dict[str, Any]:
+    return {
+        "name": name,
+        "source": record.source,
+        "length": record.length,
+        "tempo": record.tempo,
+        "bars": len(record.bands.split()),
+        "bands": record.bands,
+        "licence": record.licence,
+        "credit": record.credit,
+        "cleared": record.cleared,
+        "tags": record.tags,
+        "description": record.description,
+        "heard": record.heard,
+        "cut_from": record.cut_from,
+    }
+
+
+def list_songs() -> list[dict[str, Any]]:
+    return [song_row(name, record) for name, _, record in songs.entries()]

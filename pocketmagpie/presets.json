@@ -1,5 +1,6 @@
 {
   "proxy": { "long_edge": 1280, "max_fps": 60, "bitrate_mbps": 6 },
+  "photo": { "long_edge": 4096, "crf": 14 },
   "draft": { "long_edge": 1280, "bitrate_mbps": 6 },
   "formats": {
     "landscape_4k": { "aspect": "16:9", "long_edge": 3840, "fps": 30, "bitrate_mbps": 45, "max_upscale": 1.5 },

@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 from pocketmagpie import recipes
 from pocketmagpie.assemble import Edit, Head, load_revision, revision_path
 from pocketmagpie.cli import app
+from pocketmagpie.collage import Collage
 from pocketmagpie.insets import Inset, InsetBox
 from pocketmagpie.recipes import Known, Recipe, recipes_folder
 from pocketmagpie.song import song_path
@@ -214,6 +215,24 @@ def test_an_inset_that_is_new_changed_or_taken_out_is_named(folder):
     changed.save(revision_path(folder, changed))
     [_, newer] = edit_steps(folder, changed)
     assert newer.rule == "inset 2 is taken out"
+
+
+def test_a_collage_cell_that_changed_is_named(folder):
+    cell = {
+        "shot": "s9",
+        "file": "x",
+        "in": 0,
+        "out": 1,
+        "column": 0,
+        "row": 0,
+        "lands": 0,
+    }
+    grid = {"from": 0, "to": 1, "columns": 1, "rows": 1, "cells": [cell]}
+    changed = edited(folder, "edit collage")
+    changed.collages = [Collage.model_validate(grid)]
+    changed.save(revision_path(folder, changed))
+    [_, newer] = edit_steps(folder, changed)
+    assert newer.rule == "collage cell 1: s9 from 0 to 1 s"
 
 
 def test_the_steps_say_what_ran_when_and_how(folder, video):

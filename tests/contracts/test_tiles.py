@@ -1,9 +1,13 @@
+import hashlib
+from pathlib import Path
+
 import numpy as np
 import pytest
 from pydantic import ValidationError
 
 from contracts.checks import EDGE, WINDOW_FRAMES, decode, window_of
 from pocketmagpie import mattes
+from pocketmagpie.order import Position, Turns, landing_groups
 
 
 def opened(cache, **settings):
@@ -65,3 +69,144 @@ def test_columns_and_rows_can_differ(library):
 def test_a_seed_too_big_to_draw_is_refused():
     with pytest.raises(ValidationError):
         mattes.MATTES["tiles"].settings.model_validate({"seed": 10**400})
+
+
+OLD_SETTINGS = [
+    ({}, "09baf3fd26fa1b1b"),
+    (
+        {"columns": 6, "rows": 4, "order": "from", "x": 0.2, "y": 0.8},
+        "1773ff84be920875",
+    ),
+    ({"columns": 3, "rows": 3, "order": "spiral", "stagger": 0.5}, "f67b828c28f57b78"),
+    ({"columns": 5, "rows": 2, "order": "rows", "stagger": 0.9}, "75985d53a6427d79"),
+    ({"columns": 2, "rows": 5, "order": "columns", "seed": 4}, "59ef9b933138593e"),
+    ({"columns": 7, "rows": 3, "seed": 11, "stagger": 0.3}, "b2c7cc064fa9b2a3"),
+]
+STORED_FIELDS = {"columns", "rows", "order", "seed", "stagger", "x", "y"}
+
+
+@pytest.mark.parametrize(("settings", "digest"), OLD_SETTINGS)
+def test_settings_from_before_the_new_orders_draw_and_save_as_they_did(
+    settings, digest
+):
+    tool = mattes.MATTES["tiles"]
+    on = window_of(Path("/cache"))
+    graph = tool.make(on, **dict(tool.settings.model_validate(settings)))
+    assert hashlib.sha256(graph.encode()).hexdigest()[:16] == digest
+    assert set(mattes.check("tiles", settings)) == STORED_FIELDS
+
+
+def tile_levels(frames, columns, rows):
+    middles = [
+        ((row + 0.5) * EDGE / rows, (column + 0.5) * EDGE / columns)
+        for row in range(rows)
+        for column in range(columns)
+    ]
+    return {
+        Position(int(x * columns / EDGE), int(y * rows / EDGE)): frames[
+            :, int(y), int(x)
+        ]
+        for y, x in middles
+    }
+
+
+def first_white(levels):
+    return {spot: int(np.argmax(level > 127)) for spot, level in levels.items()}
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [{"order": "random", "seed": 7}, {"order": "spiral"}, {"order": "from", "x": 0.1}],
+)
+def test_the_tiles_open_in_the_order_that_a_collage_lands_in(library, settings):
+    frames = opened(library, columns=4, rows=3, stagger=0.95, **settings)
+    opening = first_white(tile_levels(frames, 4, 3))
+    turns = Turns(
+        settings["order"], **{k: v for k, v in settings.items() if k != "order"}
+    )
+    order = [spot for group in landing_groups(turns, 4, 3) for spot in group]
+    assert [opening[spot] for spot in order] == sorted(opening.values())
+
+
+def test_reversed_rows_open_the_last_tile_first(library):
+    frames = opened(library, columns=2, rows=2, order="rows", stagger=0.9, reverse=True)
+    mid = frames[WINDOW_FRAMES // 2]
+    assert mid[EDGE - 2, EDGE - 2] > mid[1, 1]
+
+
+def test_tiles_together_open_at_the_same_time(library):
+    frames = opened(library, columns=4, rows=1, order="rows", stagger=0.9, together=2)
+    levels = tile_levels(frames, 4, 1)
+    assert np.array_equal(levels[Position(0, 0)], levels[Position(1, 0)])
+    assert not np.array_equal(levels[Position(1, 0)], levels[Position(2, 0)])
+
+
+def test_a_list_opens_its_tiles_first(library):
+    frames = opened(
+        library, columns=3, rows=1, order="list", sequence=[[3, 1]], stagger=0.9
+    )
+    opening = first_white(tile_levels(frames, 3, 1))
+    assert opening[Position(2, 0)] < opening[Position(0, 0)] < opening[Position(1, 0)]
+
+
+def test_a_list_position_outside_the_tiles_is_refused():
+    with pytest.raises(ValueError, match="outside"):
+        mattes.check("tiles", {"columns": 2, "order": "list", "sequence": [[3, 1]]})
+
+
+def first_white_frames(frames):
+    opened_at = np.argmax(frames > 127, axis=0)
+    opened_at[(frames <= 127).all(axis=0)] = len(frames)
+    return opened_at
+
+
+def block_areas(frames):
+    _, areas = np.unique(first_white_frames(frames), return_counts=True)
+    return areas
+
+
+def test_scattered_blocks_cover_the_frame_by_the_end(library):
+    frames = opened(library, layout="scatter", count=7, stagger=0.95)
+    assert frames[0].max() <= 3 and frames[-1].min() >= 252
+
+
+def test_scattered_blocks_differ_in_size(library):
+    areas = block_areas(opened(library, layout="scatter", count=6, stagger=0.95))
+    assert 1 < len(areas) <= 6
+    assert areas.min() < areas.max()
+
+
+def test_another_seed_scatters_other_blocks(library):
+    one, other = (
+        first_white_frames(opened(library, layout="scatter", seed=seed, stagger=0.95))
+        for seed in (0, 1)
+    )
+    assert not np.array_equal(one, other)
+
+
+def test_scattered_blocks_from_a_point_open_the_block_there_first(library):
+    frames = opened(
+        library, layout="scatter", count=8, order="from", x=0.05, y=0.05, stagger=0.95
+    )
+    opened_at = first_white_frames(frames)
+    assert opened_at[1, 1] == opened_at.min()
+    assert opened_at[EDGE - 2, EDGE - 2] > opened_at[1, 1]
+
+
+def test_scattered_blocks_in_rows_open_top_before_bottom(library):
+    frames = opened(library, layout="scatter", count=8, order="rows", stagger=0.95)
+    opened_at = first_white_frames(frames)
+    assert opened_at[1, 1] <= opened_at[EDGE - 2, EDGE - 2]
+
+
+def test_a_list_order_with_scattered_blocks_is_refused():
+    with pytest.raises(ValueError, match="scatter"):
+        mattes.check(
+            "tiles", {"layout": "scatter", "order": "list", "sequence": [[1, 1]]}
+        )
+
+
+def test_scatter_settings_are_saved_and_grid_defaults_are_not():
+    assert "layout" not in mattes.check("tiles", {"layout": "grid"})
+    saved = mattes.check("tiles", {"layout": "scatter", "count": 9})
+    assert saved["layout"] == "scatter" and saved["count"] == 9

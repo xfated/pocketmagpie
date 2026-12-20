@@ -1,0 +1,469 @@
+from collections.abc import Sequence
+from itertools import product
+from pathlib import Path
+from typing import NamedTuple
+
+from pydantic import Field, model_validator
+
+from pocketmagpie import colour
+from pocketmagpie.colour import Gamma
+from pocketmagpie.compose import RGB
+from pocketmagpie.effects.base import (
+    Canvas,
+    CellCount,
+    Colour,
+    Fraction,
+    covered_frames,
+    enabled_on,
+    just_before_each_frame,
+    on_reel_time,
+    shown_frames,
+)
+from pocketmagpie.framing import Box as Subject
+from pocketmagpie.framing import Crop
+from pocketmagpie.insets import ROUNDING_NOISE
+from pocketmagpie.keys import frame_at
+from pocketmagpie.order import (
+    ORDER_HELP,
+    OrderName,
+    Position,
+    Seed,
+    Spot,
+    Together,
+    Turns,
+    landing_groups,
+    listed,
+)
+from pocketmagpie.scan import File
+from pocketmagpie.song import Time
+from pocketmagpie.state import Seconds, State
+
+MOST_CELLS = 48
+VERSION = 2
+
+
+class Area(State):
+    x: Fraction = Field(default=0.5, description="Centre, from the left edge.")
+    y: Fraction = Field(default=0.5, description="Centre, from the top edge.")
+    width: float = Field(default=1, gt=0, le=1, description="Of the frame's width.")
+    height: float = Field(default=1, gt=0, le=1, description="Of the frame's height.")
+
+    @model_validator(mode="after")
+    def _inside_the_frame(self) -> "Area":
+        if not _within(self.x, self.width) or not _within(self.y, self.height):
+            raise ValueError(
+                "the area reaches outside the frame. Fix: move x or y towards the "
+                "centre, or make width or height smaller"
+            )
+        return self
+
+
+def _within(centre: float, length: float) -> bool:
+    return (
+        centre - length / 2 >= -ROUNDING_NOISE
+        and centre + length / 2 <= 1 + ROUNDING_NOISE
+    )
+
+
+class Cell(State):
+    shot: str
+    file: str
+    in_: float = Field(alias="in")
+    out: float
+    column: int
+    row: int
+    across: int = 1
+    down: int = 1
+    lands: Seconds
+    speed: float = 1
+    freeze: bool = False
+    crops: dict[str, Crop] = Field(default_factory=dict)
+    subject: Subject | None = None
+    gamma: Gamma | None = None
+
+
+class Collage(State):
+    from_: Seconds = Field(alias="from")
+    to: Seconds
+    columns: int
+    rows: int
+    area: Area = Field(default_factory=Area)
+    gap: float = 0.01
+    background: Colour | None = "black"
+    cells: list[Cell]
+
+
+class Pixels(NamedTuple):
+    left: int
+    top: int
+    width: int
+    height: int
+
+    def share_of(self, frame: tuple[int, int]) -> dict[str, float]:
+        width, height = frame
+        return {
+            "x": round((self.left + self.width / 2) / width, 6),
+            "y": round((self.top + self.height / 2) / height, 6),
+            "width": round(self.width / width, 6),
+            "height": round(self.height / height, 6),
+        }
+
+
+def area_pixels(collage: Collage, frame: tuple[int, int]) -> Pixels:
+    width, height = frame
+    area = collage.area
+    left = round((area.x - area.width / 2) * width)
+    top = round((area.y - area.height / 2) * height)
+    right = round((area.x + area.width / 2) * width)
+    bottom = round((area.y + area.height / 2) * height)
+    return Pixels(left, top, right - left, bottom - top)
+
+
+def _edges(start: int, length: int, gap: int, count: int) -> list[tuple[int, int]]:
+    gap = min(gap, max((length - count) // max(count - 1, 1), 0))
+    room = length - gap * (count - 1)
+    return [
+        (
+            start + round(number * room / count) + number * gap,
+            start + round((number + 1) * room / count) + number * gap,
+        )
+        for number in range(count)
+    ]
+
+
+def cell_pixels(collage: Collage, cell: Cell, frame: tuple[int, int]) -> Pixels:
+    area = area_pixels(collage, frame)
+    gap = round(collage.gap * frame[0])
+    across = _edges(area.left, area.width, gap, collage.columns)
+    down = _edges(area.top, area.height, gap, collage.rows)
+    left, right = across[cell.column - 1][0], across[cell.column + cell.across - 2][1]
+    top, bottom = down[cell.row - 1][0], down[cell.row + cell.down - 2][1]
+    return Pixels(left, top, max(right - left, 1), max(bottom - top, 1))
+
+
+SHARE_EDGE = 100_000
+
+
+def gaps_leave_room(collage: Collage, shape: tuple[float, float]) -> bool:
+    across, down = shape
+    area, gap = collage.area, collage.gap
+    return (
+        gap * (collage.columns - 1) < area.width
+        and gap * across / down * (collage.rows - 1) < area.height
+    )
+
+
+def _share_frame(shape: tuple[float, float]) -> tuple[int, int]:
+    across, down = shape
+    scale = SHARE_EDGE / max(across, down)
+    return round(across * scale), round(down * scale)
+
+
+def cell_share(
+    collage: Collage, cell: Cell, shape: tuple[float, float]
+) -> dict[str, float]:
+    frame = _share_frame(shape)
+    return cell_pixels(collage, cell, frame).share_of(frame)
+
+
+def even_size(box: Pixels) -> tuple[int, int]:
+    return box.width + box.width % 2, box.height + box.height % 2
+
+
+class Proxy(NamedTuple):
+    width_share: float
+    height_share: float
+    every_frame: bool
+    hdr: bool
+
+
+def from_proxy(part_pixels: tuple[float, float], proxy: Proxy, cell: Pixels) -> bool:
+    wide, high = part_pixels
+    return (
+        not proxy.hdr
+        and proxy.every_frame
+        and wide * proxy.width_share >= cell.width
+        and high * proxy.height_share >= cell.height
+    )
+
+
+def background_chain(on: Canvas, background: str) -> str:
+    fill = background.replace("#", "0x")
+    return (
+        f"drawbox=x=0:y=0:w=iw:h=ih:color={fill}:t=fill:"
+        f"{enabled_on(covered_frames(on), on.fps)}"
+    )
+
+
+def cell_chain(on: Canvas, made: Path, box: Pixels, label: str) -> str:
+    shown, covered = shown_frames(on), covered_frames(on)
+    start, stop = shown.start - covered.start, shown.stop - covered.start
+    source = (
+        f"{colour.movie_filter(made)},{colour.FROM_709},{RGB},crop={box.width}:{box.height}:0:0,"
+        f"trim=start_frame={start}:end_frame={stop},"
+        f"{on_reel_time(on, shown)},{just_before_each_frame(on)}"
+    )
+    mix = f"overlay=x={box.left}:y={box.top}:format=gbrp:eof_action=pass:repeatlast=0"
+    return f"null[{label}_shot];{source}[{label}];[{label}_shot][{label}]{mix}"
+
+
+class Celled(State):
+    clip: str
+    in_: float = Field(alias="in", ge=0, strict=True)
+    column: CellCount | None = Field(
+        default=None, description="From 1 at the left. Left out: the next free place."
+    )
+    row: CellCount | None = Field(
+        default=None, description="From 1 at the top. Left out: the next free place."
+    )
+    across: CellCount = Field(default=1, description="Columns the cell covers.")
+    down: CellCount = Field(default=1, description="Rows the cell covers.")
+    lands: Time | None = Field(
+        default=None,
+        description="When the cell appears, a reel time or beat. Left out: the order "
+        "gives its time.",
+    )
+    speed: float = Field(default=1, gt=0, le=4)
+    freeze: bool = Field(default=False, strict=True)
+    crops: dict[str, Crop] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _both_or_neither_place(self) -> "Celled":
+        if (self.column is None) != (self.row is None):
+            raise ValueError(
+                "give both column and row, or neither for the next free place"
+            )
+        return self
+
+
+class Gathered(State):
+    from_: Time = Field(alias="from", description="The collage shows from here.")
+    to: Time = Field(description="The collage shows until here, then cuts away.")
+    columns: CellCount
+    rows: CellCount
+    area: Area = Field(
+        default_factory=Area, description="The part of the frame the grid fills."
+    )
+    gap: float = Field(
+        default=0.01,
+        ge=0,
+        le=0.2,
+        description="Between cells, as a part of the frame's width. Rows are the same "
+        "pixels apart.",
+    )
+    background: Colour | None = Field(
+        default="black",
+        description="Fills the frame for the collage's time. null: the shots show "
+        "around and between the cells.",
+    )
+    order: OrderName = Field(default="rows", description=ORDER_HELP)
+    reverse: bool = Field(default=False, description="Turn the order around.")
+    seed: Seed = 0
+    x: Fraction = Field(default=0.5, description="With order from: its point.")
+    y: Fraction = Field(default=0.5, description="With order from: its point.")
+    sequence: list[Spot] = Field(
+        default_factory=list, description="With order list: the cells that land first."
+    )
+    together: Together = 1
+    spacing: Seconds = Field(
+        default=0.5, gt=0, description="Seconds between one landing and the next."
+    )
+    cells: list[Celled] = Field(min_length=1, max_length=MOST_CELLS)
+
+
+class Footage(NamedTuple):
+    files: dict[str, File]
+    lengths: dict[str, Seconds]
+    fps: float
+    reel_seconds: Seconds
+
+
+def gathered(given: Gathered, footage: Footage) -> tuple[Collage | None, list[str]]:
+    problems: list[str] = []
+    fps = footage.fps
+    first, last = frame_at(given.from_, fps), frame_at(given.to, fps)
+    if not first < last:
+        return None, ["to must be after from"]
+    if last > frame_at(footage.reel_seconds, fps):
+        return None, [f"the reel ends at {footage.reel_seconds:.2f} s"]
+    try:
+        listed(given.sequence, given.columns, given.rows)
+    except ValueError as error:
+        return None, [str(error)]
+    places = _placed(given, problems)
+    if problems:
+        return None, problems
+    start, end = first / fps, last / fps
+    landings = _landings(given, places, start)
+    cells = []
+    for number, (each, place, lands) in enumerate(
+        zip(given.cells, places, landings, strict=True), 1
+    ):
+        made = _cell(each, place, lands, (start, end), footage)
+        if isinstance(made, str):
+            problems.append(f"cell {number}: {made}")
+        else:
+            cells.append(made)
+    if problems:
+        return None, problems
+    collage = Collage.model_validate(
+        {
+            "from": start,
+            "to": end,
+            "columns": given.columns,
+            "rows": given.rows,
+            "area": given.area,
+            "gap": given.gap,
+            "background": given.background,
+            "cells": cells,
+        }
+    )
+    return collage, []
+
+
+def _placed(given: Gathered, problems: list[str]) -> list[Position]:
+    taken: dict[Position, int] = {}
+    places: list[Position | None] = []
+    for number, each in enumerate(given.cells, 1):
+        if each.column is None or each.row is None:
+            places.append(None)
+            continue
+        given_place = Position(each.column - 1, each.row - 1)
+        problems += _claim(given, each, given_place, number, taken)
+        places.append(given_place)
+    for number, (each, found) in enumerate(zip(given.cells, places, strict=True), 1):
+        if found is not None:
+            continue
+        free = next(
+            (
+                Position(column, row)
+                for row, column in product(range(given.rows), range(given.columns))
+                if _fits(given, each, Position(column, row), taken)
+            ),
+            None,
+        )
+        if free is None:
+            problems.append(
+                f"cell {number}: no free place is left in the "
+                f"{given.columns} × {given.rows} grid. Fix: add columns or rows, or "
+                "give fewer cells"
+            )
+            continue
+        _claim(given, each, free, number, taken)
+        places[number - 1] = free
+    return [place for place in places if place is not None]
+
+
+def _covered(each: Celled, place: Position) -> list[Position]:
+    return [
+        Position(place.column + column, place.row + row)
+        for row in range(each.down)
+        for column in range(each.across)
+    ]
+
+
+def _fits(
+    given: Gathered, each: Celled, place: Position, taken: dict[Position, int]
+) -> bool:
+    return all(
+        spot.column < given.columns and spot.row < given.rows and spot not in taken
+        for spot in _covered(each, place)
+    )
+
+
+def _claim(
+    given: Gathered,
+    each: Celled,
+    place: Position,
+    number: int,
+    taken: dict[Position, int],
+) -> list[str]:
+    for spot in _covered(each, place):
+        if spot.column >= given.columns or spot.row >= given.rows:
+            outside = (
+                f"cell {number} reaches outside the {given.columns} × {given.rows} "
+                "grid. Fix: move it, or make across or down smaller"
+            )
+            return [outside]
+        if spot in taken:
+            both = (
+                f"cells {taken[spot]} and {number} both cover column "
+                f"{spot.column + 1}, row {spot.row + 1}. Fix: move one of them"
+            )
+            return [both]
+    for spot in _covered(each, place):
+        taken[spot] = number
+    return []
+
+
+def _landings(
+    given: Gathered, places: Sequence[Position], start: Seconds
+) -> list[Seconds]:
+    ordered = [
+        place
+        for each, place in zip(given.cells, places, strict=True)
+        if each.lands is None
+    ]
+    turns = Turns(
+        given.order,
+        given.seed,
+        given.x,
+        given.y,
+        given.reverse,
+        given.sequence,
+        given.together,
+    )
+    groups = landing_groups(turns, given.columns, given.rows, ordered)
+    when = {
+        place: start + number * given.spacing
+        for number, group in enumerate(groups)
+        for place in group
+    }
+    return [
+        each.lands if each.lands is not None else when[place]
+        for each, place in zip(given.cells, places, strict=True)
+    ]
+
+
+def _cell(
+    each: Celled,
+    place: Position,
+    lands: Seconds,
+    span: tuple[Seconds, Seconds],
+    footage: Footage,
+) -> Cell | str:
+    fps = footage.fps
+    start, end = span
+    landed = frame_at(lands, fps) / fps
+    file = footage.files.get(each.clip)
+    if not file or not file.video:
+        return f"{each.clip} isn't one of {', '.join(footage.files)}"
+    if not start - 1e-6 <= landed < end:
+        return (
+            f"it lands at {landed:.2f} s, outside the collage, {start:.2f} to "
+            f"{end:.2f} s. Fix: an earlier lands, a smaller spacing, or a later to"
+        )
+    if each.freeze and each.speed != 1:
+        return "speed is not allowed with freeze. Fix: leave out speed"
+    out = each.in_ if each.freeze else round(each.in_ + (end - landed) * each.speed, 6)
+    length = footage.lengths[file.id]
+    if (each.freeze and each.in_ > length) or out > length + 1e-4:
+        return (
+            f"{each.clip} ends at {length:.2f} s, so it can't fill {out - length:.2f} s"
+        )
+    return Cell.model_validate(
+        {
+            "shot": each.clip,
+            "file": file.id,
+            "in": each.in_,
+            "out": out,
+            "column": place.column + 1,
+            "row": place.row + 1,
+            "across": each.across,
+            "down": each.down,
+            "lands": round(landed, 6),
+            "speed": each.speed,
+            "freeze": each.freeze,
+            "crops": each.crops,
+        }
+    )

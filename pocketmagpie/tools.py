@@ -3,6 +3,7 @@
 import codecs
 import contextlib
 import ipaddress
+import json
 import os
 import re
 import select
@@ -32,7 +33,10 @@ INPUT_LIMITS = [
 
 # The demuxers of one picture, for `allow_stills`. Not image2 or apng, which read
 # sequences and animations.
-STILL_FORMATS = "png_pipe,jpeg_pipe,webp_pipe"
+STILL_FORMATS = "png_pipe,jpeg_pipe,webp_pipe,tiff_pipe"
+
+# Brands of one HEIF picture. `msf1`, `hevc` and `heis` are sequences.
+HEIF_BRANDS = {b"heic", b"heix", b"mif1"}
 
 stop: ContextVar[threading.Event | None] = ContextVar("stop", default=None)
 
@@ -40,6 +44,37 @@ stop: ContextVar[threading.Event | None] = ContextVar("stop", default=None)
 # PATH may be the standard build, which has no zscale.
 FFMPEG_FULL_BIN = "/opt/homebrew/opt/ffmpeg-full/bin"
 NTSC_DENOMINATOR = 1001
+
+
+# ffmpeg 6.1 turns only JPEGs by their EXIF orientation, so every photo is turned here.
+ORIENTATION_FILTERS = {
+    2: "hflip",
+    3: "hflip,vflip",
+    4: "vflip",
+    5: "transpose=0",
+    6: "transpose=1",
+    7: "transpose=3",
+    8: "transpose=2",
+}
+SIDEWAYS = {
+    number for number, turn in ORIENTATION_FILTERS.items() if "transpose" in turn
+}
+
+
+def still_format(path: Path) -> str | None:
+    with path.open("rb") as file:
+        start = file.read(12)
+    if start.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png_pipe"
+    if start.startswith(b"\xff\xd8\xff"):
+        return "jpeg_pipe"
+    if start[:4] == b"RIFF" and start[8:12] == b"WEBP":
+        return "webp_pipe"
+    if start[:4] in (b"II*\0", b"MM\0*"):
+        return "tiff_pipe"
+    if start[4:8] == b"ftyp" and start[8:12] in HEIF_BRANDS:
+        return "mov"
+    return None
 
 
 def find_tool(name: str) -> str | None:
@@ -66,6 +101,49 @@ class ToolError(UserError): ...
 def _limits(allow_stills: bool) -> list[str]:
     *options, formats = INPUT_LIMITS
     return [*options, f"{formats},{STILL_FORMATS}" if allow_stills else formats]
+
+
+def still_input(path: Path) -> list[str]:
+    format_name = still_format(path)
+    if format_name is None:
+        raise _not_a_still(path)
+    return ["-f", format_name]
+
+
+def still_size(path: Path) -> tuple[int, int]:
+    width, height = _stated_size(path)
+    if width <= 0 or height <= 0:
+        raise _not_a_still(path)
+    return width, height
+
+
+def _stated_size(path: Path) -> tuple[int, int]:
+    try:
+        if still_format(path) == "mov":
+            return _heif_size(path)
+        show = ["-select_streams", "v:0", "-show_entries", "stream=width,height"]
+        text = run_tool(
+            "ffprobe", *still_input(path), *show, "-of", "json", path, allow_stills=True
+        )
+        [stream] = json.loads(text)["streams"]
+        return int(stream["width"]), int(stream["height"])
+    except (ToolError, KeyError, ValueError):
+        raise _not_a_still(path) from None
+
+
+def _heif_size(path: Path) -> tuple[int, int]:
+    # From ffmpeg 7.1, a HEIF stream is one tile of the picture's grid, not the picture.
+    facts = json.loads(
+        run_tool("exiftool", "-j", "-n", "-ImageWidth", "-ImageHeight", path)
+    )
+    return int(facts[0]["ImageWidth"]), int(facts[0]["ImageHeight"])
+
+
+def _not_a_still(path: Path) -> ToolError:
+    return ToolError(
+        f"{path.name} can't be read as one still picture. "
+        "Fix: use a PNG, JPEG, WebP, TIFF or HEIC file"
+    )
 
 
 def run_tool(
@@ -251,19 +329,14 @@ def _replaced(path: Path) -> IO[bytes]:
 
 class Detached:
     def __init__(
-        self,
-        command: list[str],
-        output: Path | None = None,
-        errors: Path | None = None,
-        quiet: bool = False,
+        self, command: list[str], output: Path | None = None, errors: Path | None = None
     ) -> None:
-        nowhere = subprocess.DEVNULL if quiet else None
         with contextlib.ExitStack() as files:
             self._process = subprocess.Popen(
                 command,
                 start_new_session=True,
-                stdout=files.enter_context(_replaced(output)) if output else nowhere,
-                stderr=files.enter_context(_replaced(errors)) if errors else nowhere,
+                stdout=files.enter_context(_replaced(output)) if output else None,
+                stderr=files.enter_context(_replaced(errors)) if errors else None,
             )
 
     def running(self) -> bool:

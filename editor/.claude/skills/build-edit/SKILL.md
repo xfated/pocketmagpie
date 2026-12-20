@@ -124,6 +124,17 @@ as text are over the insets. No layout is built in: these are all just boxes.
 - At most three insets can be on screen at the same time, a clip that is too short is refused
   with how much is missing. An inset can be `freeze`d or `reverse`d like a shot, with its
   sound backwards too.
+- For more clips at once, use `collages`: a grid of `columns` × `rows` cells, each a clip
+  filled around its subject, landing one by one or in groups (`order`, `together`,
+  `spacing`, or a cell's own `lands`). A collage is silent and holds at most 48 cells.
+  `pmag build --json` answers with `cells[].boxes`, each cell's box per format, so a `flat`
+  flash or a `tone` can cover one cell or, with the area's box, the whole grid.
+  Send only `collages` to keep the rest, and `"collages": []` to remove them.
+
+- A photo is a clip like a video, always frozen from its one picture, so `in` is ignored.
+  Leave out `speed`, `reverse`, `sound`, `clean`, `low_cut`, `steady` and `in: follow`. A
+  photo shot or inset can be any length. Automatic assembly leaves photos out: place them
+  with `pmag build`.
 
 ## Speech and captions
 
@@ -155,12 +166,16 @@ reel times, as in the recipes below. Combine them with the `frame` move on the s
 them for a fast camera move.
 
 Every effect also takes `mask` and `blend`. `mask` is `{"matte": "tiles", "settings": {...},
-"invert": false}`: the effect shows only where a matte from `pmag transitions` is white, and
-the matte opens over the effect's time, so a `wipe` mask wipes the effect on. `blend` is
-`normal`, or `add`, `screen` or `multiply` to join what an effect that draws (such as flat, shape,
-text, overlay, grid, light_leak) adds to the shot, such as a bright glint with `add`. On effects that change
-the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: a blend changes little, or tints the shot grey. Masks
-cost render time, so try them on a draft first.
+"invert": false, "soft": 0}`: the effect shows only where a matte from `pmag transitions` is
+white, and the matte opens over the effect's time, so a `wipe` mask wipes the effect on.
+`soft` blurs the matte's edge, as a part of the frame's height; an inset's `matte` takes it
+too, as a part of its box's height. `blend` is `normal`, or one of these to join what an effect that
+draws (such as flat, shape, text, overlay, grid, light_leak) adds to the shot: `add` or
+`screen` to light it, such as a bright glint; `multiply` to darken it; `overlay` or
+`soft-light` for contrast or a gentle tint; `lighten` or `darken` to keep the lighter or darker
+of the two; `difference` to invert it where the drawing is bright, for a hit. On effects that
+change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: a blend changes
+little, or tints the shot grey. Masks cost render time, so try them on a draft first.
 
 These recipes are starting points, not styles: change the words, colours, places, sizes and
 times to fit the reel, or build something else from the same effects.

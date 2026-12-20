@@ -65,6 +65,17 @@ def _poses(on: Canvas, moving: dict[str, Moving]) -> list[Pose]:
             "colour": "#ff3000",
         },
         {
+            "shape": "ellipse",
+            "width": 0.3,
+            "height": 0.3,
+            "fill": False,
+            "line": 0.03,
+            "sweep": [{"at": 0, "value": 0}, {"at": 0.5, "value": 1}],
+            "sweep_from": 180,
+            "clockwise": False,
+            "colour": "white",
+        },
+        {
             "x": 0.05,
             "y": 0.85,
             "anchor": "left",
@@ -140,10 +151,22 @@ def shape(
     sweep: Annotated[
         KeyedFraction,
         Field(
-            description="The part that is drawn, clockwise from the top: key it "
+            description="The part that is drawn, from sweep_from: key it "
             "from 0 to 1 to draw a ring or a pie on."
         ),
     ] = 1,
+    sweep_from: Annotated[
+        float,
+        Field(
+            ge=-360,
+            le=360,
+            description="Where the sweep starts, degrees clockwise from the top: "
+            "90 is the right.",
+        ),
+    ] = 0,
+    clockwise: Annotated[
+        bool, Field(description="The way the sweep goes: false is anticlockwise.")
+    ] = True,
     softness: Annotated[
         float,
         Field(ge=0, le=0.2, description="Width of a soft edge, part of the height."),
@@ -153,7 +176,15 @@ def shape(
     shown = shown_frames(on)
     if not shown:
         return "null"
-    form = Form(shape, anchor, corner * on.height, fill, max(1.0, softness * on.height))
+    form = Form(
+        shape,
+        anchor,
+        corner * on.height,
+        fill,
+        max(1.0, softness * on.height),
+        sweep_from,
+        clockwise,
+    )
     moving = {
         "x": x,
         "y": y,

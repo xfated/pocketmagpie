@@ -1,10 +1,12 @@
 import fcntl
+import http.server
 import json
 import os
 import signal
 import socket
 import subprocess
 import sys
+import threading
 from datetime import UTC, datetime
 from importlib.metadata import version as package_version
 
@@ -79,7 +81,7 @@ def started(kit, tmp_path, monkeypatch):
     seen = Started()
 
     class FakeApp:
-        def __init__(self, command, output=None, errors=None, quiet=False):
+        def __init__(self, command, output=None, errors=None):
             seen.apps.append(command)
             seen.output = output
             seen.errors = errors
@@ -128,6 +130,42 @@ def test_claude_is_started_in_the_kit_with_the_first_message(started, tmp_path):
     assert env["PMAG_ACTOR"] == "claude"
 
 
+def test_with_no_folder_open_chat_stops_before_claude_and_the_app(started, tmp_path):
+    (tmp_path / "home/.pocketmagpie/config.json").unlink()
+    result = run_chat()
+    assert result.exit_code != 0
+    assert "No folder is open. Fix: pmag open <path>" in result.stderr
+    assert started.claudes == [] and started.apps == []
+
+
+def test_a_kit_folder_that_cannot_be_written_says_how_to_make_it_yours(
+    kit, monkeypatch
+):
+    def refused(path, content):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(chat, "replace_file", refused)
+    result = run_chat("--json")
+    assert (
+        "Can't write to ~/.pocketmagpie: permission denied. Fix: make it yours with "
+        "sudo chown -R $USER ~/.pocketmagpie, then run pmag chat again."
+        in result.stderr
+    )
+
+
+def test_files_of_your_own_that_the_kit_removes_are_named(started, tmp_path):
+    run_chat()
+    installed = tmp_path / "home/.pocketmagpie/editor"
+    (installed / "CLAUDE.local.md").write_text("mine")
+    (installed / "notes.txt").write_text("mine")
+    result = run_chat()
+    assert (
+        "Removed CLAUDE.local.md from the editor kit. Fix: keep your own files "
+        "elsewhere." in result.stdout
+    )
+    assert "notes.txt" not in result.stdout
+
+
 def test_the_app_starts_on_the_port_given(started):
     run_chat("--port", "5000")
     assert started.apps == [
@@ -162,6 +200,17 @@ def test_the_app_is_stopped_after_claude_exits(started):
     assert started.events == ["claude", "stop"]
 
 
+def test_an_editor_kit_with_no_record_does_not_name_the_files_left_in_it(
+    started, tmp_path
+):
+    installed = tmp_path / "home/.pocketmagpie/editor"
+    installed.mkdir(parents=True)
+    (installed / "CLAUDE.local.md").write_text("mine")
+    result = run_chat()
+    assert "CLAUDE.local.md" not in result.stdout
+    assert "Removed" not in result.stdout
+
+
 def test_the_app_is_stopped_when_claude_cannot_start(started, monkeypatch):
     def broken(command, cwd, env):
         raise OSError("no")
@@ -171,12 +220,56 @@ def test_the_app_is_stopped_when_claude_cannot_start(started, monkeypatch):
     assert started.events == ["stop"]
 
 
-def test_a_taken_port_starts_no_app_and_says_so(started, monkeypatch):
+def test_a_port_taken_by_the_app_starts_no_app_and_says_so(started, monkeypatch):
     monkeypatch.setattr(chat, "port_in_use", lambda port: True)
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: True)
     result = run_chat("--port", "5000")
     assert started.apps == []
     assert "http://127.0.0.1:5000" in result.stdout
     assert "already be running" in result.stdout
+
+
+def test_a_port_taken_by_another_program_says_how_to_choose_another(
+    started, monkeypatch
+):
+    monkeypatch.setattr(chat, "port_in_use", lambda port: True)
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: False)
+    result = run_chat("--port", "5000")
+    assert started.apps == []
+    assert (
+        "Something is already using port 5000, so the app didn't start. "
+        "Fix: if it isn't PocketMagpie, quit and run pmag chat --port <number>."
+        in result.stdout
+    )
+
+
+@pytest.mark.parametrize(
+    ("page", "ours"), [(b"<title>PocketMagpie</title>", True), (b"<title>Other", False)]
+)
+def test_the_app_is_told_apart_from_another_program_by_its_page(page, ours):
+    class Page(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(page)
+
+        def log_message(self, *args):
+            pass
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Page) as server:
+        threading.Thread(target=server.handle_request, daemon=True).start()
+        assert chat.is_pocketmagpie(server.server_address[1]) is ours
+
+
+def test_something_that_does_not_answer_like_a_web_server_is_not_the_app():
+    def answer_like_ssh(server):
+        connection, _ = server.accept()
+        with connection:
+            connection.sendall(b"SSH-2.0-OpenSSH_9.6\r\n")
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        threading.Thread(target=answer_like_ssh, args=[server], daemon=True).start()
+        assert chat.is_pocketmagpie(server.getsockname()[1]) is False
 
 
 def test_the_json_gives_the_full_command_and_starts_nothing(started):
@@ -380,19 +473,6 @@ def test_python_dash_m_pocketmagpie_runs_the_cli():
     assert result.stdout.strip() == package_version("pocketmagpie")
 
 
-def test_a_quiet_app_sends_its_output_nowhere(monkeypatch):
-    popen = {}
-
-    class FakeProcess:
-        def __init__(self, command, **options):
-            popen.update(options)
-
-    monkeypatch.setattr(tools.subprocess, "Popen", FakeProcess)
-    tools.Detached(["pmag"], quiet=True)
-    assert popen["stdout"] is tools.subprocess.DEVNULL
-    assert popen["stderr"] is tools.subprocess.DEVNULL
-
-
 def test_the_app_start_line_and_errors_go_to_files(monkeypatch, tmp_path):
     popen = {}
 
@@ -447,7 +527,7 @@ def can_lock(tmp_path):
 class SilentApp:
     alive = True
 
-    def __init__(self, command, output=None, errors=None, quiet=False):
+    def __init__(self, command, output=None, errors=None):
         self.stopped = False
 
     def running(self):
@@ -486,7 +566,7 @@ def test_an_app_that_does_not_answer_is_reported_and_claude_still_starts(
 
 def test_a_browser_that_did_not_open_is_said_before_claude_starts(started, monkeypatch):
     class NoBrowserApp(SilentApp):
-        def __init__(self, command, output=None, errors=None, quiet=False):
+        def __init__(self, command, output=None, errors=None):
             output.write_text('{"url": "http://127.0.0.1:5000", "opened": false}\n')
 
     monkeypatch.setattr(chat.tools, "Detached", NoBrowserApp)
@@ -499,7 +579,7 @@ def test_a_browser_that_did_not_open_is_said_before_claude_starts(started, monke
 
 def test_the_app_stop_failing_still_releases_the_lock(started, tmp_path, monkeypatch):
     class BrokenStop(SilentApp):
-        def __init__(self, command, output=None, errors=None, quiet=False):
+        def __init__(self, command, output=None, errors=None):
             output.write_text('{"url": "http://x", "opened": true}\n')
 
         def stop(self):
@@ -711,33 +791,36 @@ class Terminal:
         return "\n"
 
 
-def run_start(monkeypatch, code, tmux, terminal):
+def run_start(monkeypatch, code, terminal, wait="Press Enter to close."):
     monkeypatch.setattr(chat.tools, "run_attached", lambda *a: code)
     monkeypatch.setattr(chat.sys, "stdin", terminal)
-    if tmux:
-        monkeypatch.setenv("TMUX", tmux)
-    else:
-        monkeypatch.delenv("TMUX", raising=False)
-    return chat.start(4793)
+    return chat.start(4793, wait)
 
 
 @pytest.mark.parametrize(
-    ("code", "tmux", "tty", "waits"),
-    [
-        (1, "1", True, True),
-        (0, "1", True, False),
-        (143, "1", True, False),
-        (1, None, True, False),
-        (1, "1", False, False),
-    ],
+    ("code", "tty", "waits"),
+    [(1, True, True), (0, True, False), (143, True, False), (1, False, False)],
 )
-def test_the_pane_waits_for_enter_only_when_claude_failed_under_tmux(
-    started, monkeypatch, capsys, code, tmux, tty, waits
+def test_the_chat_waits_for_enter_only_when_asked_and_claude_failed(
+    started, monkeypatch, capsys, code, tty, waits
 ):
     terminal = Terminal(tty)
-    assert run_start(monkeypatch, code, tmux, terminal) == code
+    assert run_start(monkeypatch, code, terminal) == code
     assert terminal.reads == waits
-    assert ("Press Enter to close" in capsys.readouterr().out) == waits
+    fix = (
+        "Fix: if it says you're not signed in, run claude once to sign in, then /ai. "
+        "Press Enter to close."
+    )
+    assert (fix in capsys.readouterr().out) == waits
+
+
+def test_the_chat_asked_not_to_wait_says_how_to_retry_and_reads_nothing(
+    started, monkeypatch, capsys
+):
+    terminal = Terminal(True)
+    assert run_start(monkeypatch, 1, terminal, wait=None) == 1
+    assert terminal.reads == 0
+    assert "run claude once to sign in, then pmag chat." in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, EOFError])
@@ -745,7 +828,7 @@ def test_ctrl_c_or_end_of_input_closes_the_wait_like_enter(
     started, monkeypatch, interrupt
 ):
     terminal = Terminal(True, interrupt)
-    assert run_start(monkeypatch, 2, "1", terminal) == 2
+    assert run_start(monkeypatch, 2, terminal) == 2
     assert terminal.reads == 1
 
 
@@ -758,6 +841,6 @@ def test_closing_the_pane_during_the_wait_exits_with_the_code_of_claude(
 
     before = signal.getsignal(signal.SIGHUP)
     with pytest.raises(SystemExit) as stopped:
-        run_start(monkeypatch, 2, "1", Closed(True))
+        run_start(monkeypatch, 2, Closed(True))
     assert stopped.value.code == 2
     assert signal.getsignal(signal.SIGHUP) is before

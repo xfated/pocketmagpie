@@ -11,7 +11,9 @@ description: Two or three ideas for the video that really differ, honest about t
 - The clip notes (study-clips).
 - The song: `pmag song --json` gives its `duration`, `bars` and the energy `bands` of each bar.
 - What the tools can do: `pmag effects --json`, `pmag transitions --json`,
-  `pmag luts list --json`, `pmag sounds list --json`, `pmag pictures list --json`.
+  `pmag luts list --json`, `pmag sounds list --json`, `pmag pictures list --json`,
+  `pmag songs --json`.
+- For a sound or a song that fits a mood, use `pmag recommend` (pmag-driver); it also matches song lyrics.
 
 ## Each pitch
 
@@ -22,8 +24,9 @@ description: Two or three ideas for the video that really differ, honest about t
 - The look, transitions and effects, by their names in the tools.
 - Motifs: two to five techniques that come back, each with its sound and where it returns,
   and one accent colour (`motifs` and `accent`). Read the `effects` skill and propose them
-  yourself, from what the clips and the song allow, in every pitch of a creative reel and
-  wherever they fit in the others. A reference the user liked feeds them too.
+  yourself, from what the clips and the song allow (from `pmag fits`), in every pitch of
+  a creative reel and wherever they fit in the others. A reference the user liked feeds
+  them too.
   Motifs the user liked before (in taste) are the first ones you propose.
 - Length and formats.
 - Anything it needs that no tool does yet.

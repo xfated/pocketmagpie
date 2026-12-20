@@ -11,7 +11,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.scan import library, scan
 from pocketmagpie.state import Folder
-from pocketmagpie.tools import find_tool
+from pocketmagpie.tools import find_tool, run_tool
 
 CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
 
@@ -63,6 +63,20 @@ def cut(folder, settings):
         clips=clips,
     ).save(edits / "a/r0001.json")
     head.save(edits / "head.json")
+
+
+def rotated_jpeg(path):
+    ffmpeg("-f", "lavfi", "-i", "color=red:s=32x16", "-frames:v", "1", path)
+    data = path.read_bytes()
+    exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0"
+    segment = b"\xff\xe1" + (len(exif) + 2).to_bytes(2, "big") + exif
+    path.write_bytes(data[:2] + segment + data[2:])
+
+
+def blue_strip_photo(path):
+    strip = "color=gray:s=40x20,drawbox=x=0:y=0:w=10:h=20:color=blue:t=fill"
+    ffmpeg("-f", "lavfi", "-i", strip, "-frames:v", "1", path)
+    run_tool("exiftool", "-overwrite_original", "-Orientation#=6", path)
 
 
 def pmag(*args):

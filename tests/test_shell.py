@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -28,6 +29,7 @@ from pocketmagpie.state import (
 )
 
 PORT = 4747
+COMMANDS = {"open": "", "scan": ""}
 ECHO = [
     sys.executable,
     "-c",
@@ -98,13 +100,46 @@ async def submit(pilot, shown, line):
 
 
 def test_the_panel_says_no_folder_is_open_and_the_fix():
-    assert shell.panel_lines(PORT) == shell.Panel(
+    assert shell.panel_lines(PORT, COMMANDS) == shell.Panel(
         ["No folder is open. Fix: /open <path>"], []
     )
 
 
+def test_the_panel_says_when_the_open_folder_is_gone(trip):
+    trip.root.rmdir()
+    says = (
+        f"{trip.root} is not a folder. Fix: connect the drive it is on, or choose "
+        "another folder with: /open <path>"
+    )
+    assert shell.panel_lines(PORT, COMMANDS) == shell.Panel([says], [])
+
+
+@pytest.mark.parametrize("where", ["_status_lines", "active_folder"])
+def test_the_panel_says_when_the_open_folder_cannot_be_read(trip, monkeypatch, where):
+    def refused(*args):
+        raise PermissionError(13, "Permission denied", str(trip.root))
+
+    monkeypatch.setattr(shell, where, refused)
+    says = (
+        f"You can't read {trip.root}: permission denied. Fix: give yourself access "
+        "to it, or /open another folder."
+    )
+    assert shell.panel_lines(PORT, COMMANDS).lines == [says]
+
+
+def test_the_watching_note_fits_beside_claude_in_a_120_column_window(trip):
+    claude_share = int(shell.CLAUDE_PANE_SHARE.rstrip("%")) / 100
+    beside_claude = 120 - round(120 * claude_share) - 1
+
+    async def script(pilot, shown):
+        note = shown.query_one("#watching")
+        assert note.region.width >= len(shell.WATCHING_NOTE)
+
+    drive(script, PORT, "watch", size=(beside_claude, 24))
+
+
 def test_the_panel_shows_the_folder_next_step_brief_and_app(trip):
-    text = "\n".join(map(str, shell.panel_lines(PORT).lines))
+    text = "\n".join(map(str, shell.panel_lines(PORT, COMMANDS).lines))
     assert "Trip" in text
     assert "scan: missing" in text
     assert "Next: /scan" in text
@@ -119,7 +154,7 @@ def test_the_panel_names_who_ran_each_command(trip, monkeypatch):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     with recorded("status"):
         pass
-    _, recent = shell.panel_lines(PORT)
+    _, recent = shell.panel_lines(PORT, COMMANDS)
     assert any(" you: scan (done)" in line for line in recent)
     assert any(" Claude: status (done)" in line for line in recent)
 
@@ -129,7 +164,7 @@ def test_the_panel_says_a_failed_status_in_words(trip, monkeypatch):
         raise OSError("disk gone")
 
     monkeypatch.setattr(shell, "_status_lines", broken)
-    assert shell.panel_lines(PORT).lines[-1] == "failed: disk gone"
+    assert shell.panel_lines(PORT, COMMANDS).lines[-1] == "failed: disk gone"
 
 
 @pytest.mark.parametrize("where", ["folder name", "command"])
@@ -170,6 +205,69 @@ def test_a_line_is_routed(line, words, says):
     assert says in found.message
 
 
+def test_typed_command_names_what_to_type_in_the_shell():
+    assert shell.typed_command("chat", {"chat": ""}) == "ai"
+    assert shell.typed_command("scan", {"scan": ""}) == "scan"
+    assert shell.typed_command("nothing", {}) is None
+
+
+@pytest.mark.parametrize(
+    ("line", "folder"),
+    [
+        ("!cd -P foo", "foo"),
+        ("!cd -L foo", "foo"),
+        ("!cd -- foo", "foo"),
+        ("!cd -P", "<folder>"),
+    ],
+)
+def test_cd_with_an_option_is_refused_because_it_would_do_nothing(line, folder):
+    says = f"!cd takes only a folder. Fix: !cd {folder}"
+    assert shell.route(line, {}) == shell.Route(message=says)
+
+
+def test_cd_to_the_previous_folder_is_not_an_option():
+    assert shell.route("!cd -", {}) == shell.Route(terminal="cd -")
+
+
+@pytest.mark.parametrize(
+    ("line", "says"),
+    [
+        ("!pmag scan --json", "Inside the shell, type /scan instead of !pmag scan."),
+        ("!uv run pmag chat", "Inside the shell, type /ai instead of !pmag chat."),
+        ("!pmag", "You're already in the pmag shell."),
+        ("!pmag shell --watch", "You're already in the pmag shell."),
+        (
+            "!cd sub && ls -l",
+            "!cd works only on its own line. Fix: !cd sub, then !ls -l.",
+        ),
+        (
+            "!cd -P foo; ls",
+            "!cd works only on its own line. Fix: !cd foo, then !ls.",
+        ),
+        ("!cd sub;ls", "!cd works only on its own line. Fix: !cd sub, then !ls."),
+        ("!cd; ls", "!cd works only on its own line. Fix: !cd, then !ls."),
+        ("!cd ~/x | cat", "!cd works only on its own line. Fix: !cd ~/x, then !cat."),
+        ("!cd ~/x ; ls", "!cd works only on its own line. Fix: !cd ~/x, then !ls."),
+        (
+            "!cd my folder",
+            (
+                'Folder names with spaces need quotes. Fix: !cd "my folder", '
+                "or Tab to complete it."
+            ),
+        ),
+    ],
+)
+def test_a_terminal_line_that_cannot_work_in_the_shell_is_refused(line, says):
+    assert shell.route(line, {"scan": "", "chat": ""}) == shell.Route(message=says)
+
+
+@pytest.mark.parametrize(
+    "line", ["!pmag --version", "!ls pmag scan", '!cd "my folder"', "!echo a && echo b"]
+)
+def test_other_terminal_lines_run(line):
+    assert shell.route(line, {"scan": ""}).terminal == line[1:]
+
+
 def test_chat_is_another_name_for_ai_and_is_listed_once():
     commands = {"chat": "", "app": "", "shell": "", "scan": ""}
     assert shell.route("/chat", commands).words == ["ai"]
@@ -203,10 +301,11 @@ def test_next_steps_in_the_shell_read_as_slash_commands():
     assert shell.in_shell("Fix: pmag song <file>", commands) == "Fix: /song <file>"
     assert shell.in_shell("then: uv run pmag scan", commands) == "then: /scan"
     assert shell.in_shell("Run pmag chat, then pmag scan", commands) == (
-        "Run /chat, then /scan"
+        "Run /ai, then /scan"
     )
     unchanged = (
-        "pmag shell --watch, pmag --help, pmag nothing, xpmag or ~/bin/pmag scan"
+        "pmag shell --watch, pmag --help, pmag nothing, xpmag, ~/bin/pmag scan "
+        "or !pmag scan"
     )
     assert shell.in_shell(unchanged, commands) == unchanged
 
@@ -276,17 +375,62 @@ def test_the_shell_names_slash_commands_but_keeps_json_and_what_was_typed(
 @pytest.mark.parametrize("leaving", ["/quit", "/ai"])
 def test_leaving_waits_while_a_command_runs_and_ctrl_q_stops_it(monkeypatch, leaving):
     fake_pmag(monkeypatch, SLEEP)
+    says = f"A command is still running. Fix: wait, or press Ctrl+C to stop it, then {leaving}."
 
     async def script(pilot, shown):
         await submit(pilot, shown, "/scan")
         await submit(pilot, shown, leaving)
-        await until(pilot, lambda: "Wait for the running command" in output_text(shown))
+        await until(pilot, lambda: says in " ".join(output_text(shown).split()))
         running.append(shown.process)
         await pilot.press("ctrl+q")
 
     running = []
     drive(script, PORT)
     assert running[0].poll() is not None
+
+
+def test_ctrl_c_stops_the_running_command_and_says_so(monkeypatch):
+    fake_pmag(monkeypatch, SLEEP)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/scan")
+        running.append(shown.process)
+        await pilot.press("ctrl+c")
+        await until(pilot, lambda: shown.process is None)
+        assert "Stopped /scan." in output_text(shown)
+        assert "It stopped with code" not in output_text(shown)
+        assert shown.is_running
+
+    running = []
+    drive(script, PORT)
+    assert running[0].poll() is not None
+
+
+def test_ctrl_c_with_the_output_focused_stops_the_running_terminal_command():
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!sleep 60")
+        await until(pilot, lambda: shown.process is not None)
+        running.append(shown.process)
+        shown.query_one("#output").focus()
+        await pilot.pause()
+        assert shown.focused is shown.query_one("#output")
+        await pilot.press("ctrl+c")
+        await until(pilot, lambda: shown.process is None)
+        assert "Stopped" in output_text(shown)
+
+    running = []
+    drive(script, PORT)
+    assert running[0].poll() is not None
+
+
+def test_ctrl_c_with_nothing_running_leaves_the_shell_as_it_was():
+    async def script(pilot, shown):
+        await pilot.press("ctrl+c")
+        await pilot.pause(0.1)
+        assert output_text(shown) == ""
+        assert shown.is_running
+
+    drive(script, PORT)
 
 
 def test_a_signal_stops_the_app_and_what_it_started():
@@ -308,9 +452,13 @@ def test_a_signal_stops_the_app_and_what_it_started():
 class FakeBackground:
     started: ClassVar[list] = []
     alive = True
+    opened = True
 
-    def __init__(self, command, output=None, errors=None, quiet=False):
-        self.started.append((command, quiet))
+    def __init__(self, command, output=None, errors=None):
+        self.started.append((command, output, errors))
+        line = {"url": "http://127.0.0.1:4747", "opened": self.opened}
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(line) + "\n")
 
     def running(self):
         return self.alive
@@ -323,20 +471,74 @@ class FakeBackground:
 def background(monkeypatch):
     FakeBackground.started = []
     FakeBackground.alive = True
+    FakeBackground.opened = True
     monkeypatch.setattr(chat, "port_in_use", lambda port: False)
     monkeypatch.setattr(tools, "Detached", FakeBackground)
     return FakeBackground
 
 
-def test_the_app_started_from_the_shell_does_not_write_over_the_view(background):
+def test_the_app_started_from_the_shell_writes_to_files_not_over_the_view(
+    background,
+):
     async def script(pilot, shown):
         await submit(pilot, shown, "/app")
         await until(pilot, lambda: "Starting the app" in output_text(shown))
 
     drive(script, PORT)
-    [(command, quiet)] = background.started
+    [(command, output, errors)] = background.started
     assert command[-2:] == ["--port", str(PORT)]
-    assert quiet
+    assert output == Path.home() / ".pocketmagpie/app-start.json"
+    assert errors == Path.home() / ".pocketmagpie/app.log"
+
+
+def test_an_app_that_stops_at_once_says_where_to_look(background):
+    FakeBackground.alive = False
+    says = "The app stopped at once. Fix: see ~/.pocketmagpie/app.log."
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: says in " ".join(output_text(shown).split()))
+
+    drive(script, PORT)
+
+
+def test_an_app_that_could_not_open_a_browser_says_where_to_watch(background):
+    FakeBackground.opened = False
+    says = chat.no_browser_note("http://127.0.0.1:4747")
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: says in " ".join(output_text(shown).split()))
+
+    drive(script, PORT)
+
+
+def test_a_port_taken_by_another_program_says_so_in_the_shell(monkeypatch):
+    monkeypatch.setattr(chat, "port_in_use", lambda port: True)
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: False)
+    says = f"Something is already using port {PORT}, so the app didn't start."
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: says in " ".join(output_text(shown).split()))
+
+    drive(script, PORT)
+
+
+def test_the_app_probe_does_not_run_on_the_thread_of_the_view(monkeypatch):
+    probed = []
+    monkeypatch.setattr(
+        chat, "port_in_use", lambda port: probed.append(threading.get_ident()) or False
+    )
+    monkeypatch.setattr(tools, "Detached", FakeBackground)
+    FakeBackground.started = []
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: probed)
+
+    drive(script, PORT)
+    assert probed[0] != threading.get_ident()
 
 
 def test_an_app_that_is_running_is_not_started_twice(background):
@@ -347,6 +549,63 @@ def test_an_app_that_is_running_is_not_started_twice(background):
 
     drive(script, PORT)
     assert len(background.started) == 1
+
+
+def test_leaving_while_the_app_probe_runs_stops_the_app_it_starts(monkeypatch):
+    stops = []
+
+    class Stoppable(FakeBackground):
+        def stop(self):
+            stops.append(self)
+
+    Stoppable.started = []
+    monkeypatch.setattr(chat, "port_in_use", lambda port: time.sleep(0.5) or False)
+    monkeypatch.setattr(tools, "Detached", Stoppable)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await submit(pilot, shown, "/quit")
+
+    drive(script, PORT)
+    deadline = time.monotonic() + 5
+    while len(stops) < len(Stoppable.started) or not Stoppable.started:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert len(stops) == len(Stoppable.started)
+
+
+def test_a_second_app_command_while_it_starts_says_it_is_starting(monkeypatch):
+    monkeypatch.setattr(chat, "port_in_use", lambda port: time.sleep(0.5) or False)
+    monkeypatch.setattr(tools, "Detached", FakeBackground)
+    FakeBackground.started = []
+    says = f"The app is starting at http://127.0.0.1:{PORT}."
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: says in output_text(shown))
+
+    drive(script, PORT)
+
+
+def test_an_app_that_cannot_be_launched_says_why_and_can_be_tried_again(monkeypatch):
+    monkeypatch.setattr(chat, "port_in_use", lambda port: False)
+    attempts = []
+
+    def refuse(*args, **options):
+        attempts.append(1)
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(tools, "Detached", refuse)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: "Permission denied" in output_text(shown))
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: len(attempts) == 2)
+        assert shown.is_running
+
+    drive(script, PORT)
 
 
 def test_an_app_that_failed_to_start_can_be_started_again(background):
@@ -459,7 +718,14 @@ def test_a_pane_is_finished_when_it_is_gone_or_dead(monkeypatch, listed, finishe
     assert shell._pane_finished("%7") is finished
 
 
-def test_ai_in_the_shell_leaves_the_view_to_start_claude(trip):
+@pytest.fixture
+def claude_installed(monkeypatch):
+    monkeypatch.setattr(
+        shell.shutil, "which", lambda name: "/bin/claude" if name == "claude" else None
+    )
+
+
+def test_ai_in_the_shell_leaves_the_view_to_start_claude(trip, claude_installed):
     async def script(pilot, shown):
         await submit(pilot, shown, "/ai")
 
@@ -483,6 +749,51 @@ def chat_lock():
         os.close(fd)
 
 
+def test_ai_in_the_shell_with_no_folder_open_says_to_open_one_and_stays(
+    claude_installed,
+):
+    fix = "No folder is open. Fix: /open <path>"
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/ai")
+        await until(pilot, lambda: fix in " ".join(output_text(shown).split()))
+        assert shown.is_running
+
+    assert drive(script, PORT).return_value is None
+
+
+def test_ai_in_the_shell_with_an_unreadable_folder_says_so_and_stays(
+    claude_installed, monkeypatch
+):
+    def denied():
+        raise PermissionError(1, "Operation not permitted", "/x")
+
+    monkeypatch.setattr(
+        shell, "config", lambda: type("C", (), {"active_folder": Path("/x")})()
+    )
+    monkeypatch.setattr(shell, "active_folder", denied)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/ai")
+        await until(pilot, lambda: "You can't read" in output_text(shown))
+        assert shown.is_running
+
+    assert drive(script, PORT).return_value is None
+
+
+def test_ai_in_the_shell_without_claude_code_says_how_to_get_it_and_stays(
+    trip, monkeypatch
+):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: None)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/ai")
+        await until(pilot, lambda: chat.CLAUDE_MISSING in output_text(shown))
+        assert shown.is_running
+
+    assert drive(script, PORT).return_value is None
+
+
 def test_ai_in_the_shell_with_a_chat_in_another_terminal_says_so_and_stays(
     trip, chat_lock
 ):
@@ -497,11 +808,21 @@ def test_ai_in_the_shell_with_a_chat_in_another_terminal_says_so_and_stays(
 
 
 @pytest.fixture
-def claude(monkeypatch, trip):
-    seen = {"kit": 0, "started": []}
-    monkeypatch.setattr(chat, "install_kit", lambda: seen.update(kit=seen["kit"] + 1))
-    monkeypatch.setattr(chat, "start", lambda port: seen["started"].append(port) or 4)
-    monkeypatch.setattr(shell.shutil, "which", lambda name: None)
+def claude(monkeypatch, trip, claude_installed):
+    seen = {"kit": 0, "started": [], "waits": []}
+
+    def install_kit():
+        seen["kit"] += 1
+        return chat.Installed(True, [])
+
+    monkeypatch.setattr(chat, "install_kit", install_kit)
+
+    def start(port, wait):
+        seen["started"].append(port)
+        seen["waits"].append(wait)
+        return 4
+
+    monkeypatch.setattr(chat, "start", start)
     monkeypatch.delenv("TMUX", raising=False)
     monkeypatch.delenv("TMUX_PANE", raising=False)
     return seen
@@ -517,12 +838,14 @@ def test_inside_tmux_claude_is_split_off_to_the_left_and_the_view_follows(
     monkeypatch.setattr(
         shell.tools, "run_tmux", lambda *args: opened.append(args) or "%9"
     )
-    monkeypatch.setattr(shell, "open_shell", lambda *args: opened.append(args) or 0)
+    monkeypatch.setattr(
+        shell, "open_shell", lambda *args, **options: opened.append(args) or 0
+    )
     assert shell.start_ai(PORT) == 0
     [split, view] = opened
     assert split[0] == "split-window"
     assert "-b" in split
-    assert split[-3:] == ("--here", "--port", str(PORT))
+    assert split[-3:] == ("--pane", "--port", str(PORT))
     assert view == (PORT, "watch", "%9")
     assert claude["kit"] == 1
 
@@ -543,7 +866,11 @@ def test_without_tmux_claude_starts_here_after_saying_how_to_watch(claude, capsy
 
 
 def test_the_pane_that_runs_claude_does_not_split(claude, monkeypatch, capsys):
-    monkeypatch.setattr(shell.shutil, "which", lambda name: pytest.fail("looked"))
+    monkeypatch.setattr(
+        shell.shutil,
+        "which",
+        lambda name: "/bin/claude" if name == "claude" else pytest.fail("looked"),
+    )
     assert shell.start_ai(PORT, here=True) == 4
     assert "pmag shell --watch" not in capsys.readouterr().out
 
@@ -608,7 +935,7 @@ def test_opening_the_shell_writes_nothing_to_the_activity_log(trip, monkeypatch,
 
 def test_a_brief_with_only_people_or_a_song_counts_as_set(trip):
     set_brief(trip, {"song": "Music/a.mp3"})
-    assert "Brief: set. See it with /brief" in shell.panel_lines(PORT).lines
+    assert "Brief: set. See it with /brief" in shell.panel_lines(PORT, COMMANDS).lines
 
 
 def test_a_folder_opened_by_someone_else_does_not_print_its_old_history(trip, tmp_path):
@@ -694,31 +1021,157 @@ def test_a_chat_that_is_running_in_a_pane_is_switched_to_from_inside_tmux(
     assert claude["started"] == []
 
 
-def test_a_chat_that_cannot_be_joined_sends_the_shell_back_up(
-    trip, claude, chat_lock, monkeypatch, capsys
+def test_a_running_chat_is_joined_with_no_folder_open(chat_lock, monkeypatch):
+    chat_lock("%3")
+    monkeypatch.delenv("TMUX", raising=False)
+    attached = []
+    monkeypatch.setattr(
+        shell.tools, "run_attached", lambda command, cwd, env: attached.append(command)
+    )
+    shell.start_ai(PORT)
+    assert attached == [["tmux", "attach-session", "-t", "%3"]]
+
+
+def test_detaching_from_the_chat_says_how_to_go_back(
+    claude, chat_lock, monkeypatch, capsys
+):
+    chat_lock("%3")
+    monkeypatch.setattr(shell.tools, "run_attached", lambda command, cwd, env: 0)
+    shell.start_ai(PORT)
+    assert (
+        "Claude is still running in tmux. Fix: run pmag chat to go back to it."
+        in capsys.readouterr().out
+    )
+
+
+class FakeShell:
+    def __init__(self, answers):
+        self.made = []
+        self.answers = iter(answers)
+
+    def __call__(self, *args, **options):
+        self.made.append(options.get("note"))
+        return self
+
+    def run(self):
+        return next(self.answers)
+
+
+def test_detaching_from_the_chat_started_in_the_shell_says_so_in_the_shell(
+    claude, chat_lock, monkeypatch
+):
+    chat_lock("%3")
+    monkeypatch.setattr(shell.tools, "run_attached", lambda command, cwd, env: 0)
+    shown = FakeShell(["ai", None])
+    monkeypatch.setattr(shell, "ShellApp", shown)
+    shell.open_shell(PORT)
+    assert shown.made == [None, shell.STILL_IN_TMUX]
+
+
+def test_the_chat_started_from_the_shell_retries_with_ai_and_waits_to_go_back(
+    claude, monkeypatch
+):
+    monkeypatch.setattr(shell, "ShellApp", FakeShell(["ai", None]))
+    shell.open_shell(PORT)
+    assert claude["waits"] == [shell.BACK_TO_THE_SHELL]
+
+
+def test_the_chat_started_by_pmag_chat_retries_with_pmag_chat_and_does_not_wait(claude):
+    shell.start_ai(PORT)
+    assert claude["waits"] == [None]
+
+
+def test_the_chat_in_the_split_pane_retries_with_ai_and_waits_to_close(claude):
+    shell.start_ai(PORT, here=True, pane=True)
+    assert claude["waits"] == ["Press Enter to close."]
+
+
+@pytest.fixture
+def split_refused(claude, monkeypatch):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/" + name)
+    monkeypatch.setenv("TMUX", "x")
+    monkeypatch.setenv("TMUX_PANE", "%2")
+
+    def refused(*args):
+        raise UserError("tmux failed: invalid -l value")
+
+    monkeypatch.setattr(shell.tools, "run_tmux", refused)
+
+
+SPLIT_REFUSED = (
+    "tmux couldn't split this window (invalid -l value). Fix: make the window wider, "
+    "or update tmux to 3.1 or newer; Claude runs in this terminal for now."
+)
+
+
+def test_a_split_that_tmux_refuses_runs_claude_in_this_terminal(
+    split_refused, claude, capsys
+):
+    assert shell.start_ai(PORT) == 4
+    assert claude["started"] == [PORT]
+    assert SPLIT_REFUSED in capsys.readouterr().out
+    assert claude["waits"] == [None]
+
+
+def test_a_split_that_tmux_refuses_from_the_shell_runs_claude_in_this_terminal(
+    split_refused, claude, monkeypatch, capsys
+):
+    monkeypatch.setattr(shell, "ShellApp", FakeShell(["ai", None]))
+    shell.open_shell(PORT)
+    assert claude["started"] == [PORT]
+    assert SPLIT_REFUSED in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("inside_tmux", [True, False])
+def test_chat_from_a_deleted_folder_starts_from_home(
+    claude, in_a_deleted_folder, monkeypatch, inside_tmux
+):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/" + name)
+    if inside_tmux:
+        monkeypatch.setenv("TMUX", "x")
+        monkeypatch.setenv("TMUX_PANE", "%2")
+    places = []
+    monkeypatch.setattr(
+        shell.tools,
+        "run_tmux",
+        lambda *args: places.append(args[args.index("-c") + 1]) or "%9",
+    )
+    monkeypatch.setattr(
+        shell.tools,
+        "run_attached",
+        lambda command, cwd, env: places.append(str(cwd)) or 0,
+    )
+    monkeypatch.setattr(shell, "open_shell", lambda *args, **options: 0)
+    shell.start_ai(PORT)
+    assert places == [str(Path.home())]
+
+
+def test_a_chat_that_cannot_be_joined_sends_the_shell_back_up_saying_why(
+    trip, claude, chat_lock, monkeypatch
 ):
     chat_lock(None)
-    answers = iter(["ai", None])
-    monkeypatch.setattr(shell.ShellApp, "run", lambda self: next(answers), raising=True)
+    shown = FakeShell(["ai", None])
+    monkeypatch.setattr(shell, "ShellApp", shown)
     assert shell.open_shell(PORT) == 0
-    assert "already running in another terminal" in capsys.readouterr().out
+    assert shown.made == [None, chat.ALREADY_RUNNING]
     assert claude["started"] == []
 
 
-def test_a_chat_whose_pane_cannot_be_reached_sends_the_shell_back_up(
-    trip, claude, chat_lock, monkeypatch, capsys
+def test_a_chat_whose_pane_cannot_be_reached_sends_the_shell_back_up_saying_why(
+    trip, claude, chat_lock, monkeypatch
 ):
     chat_lock("%3")
+    refusal = "tmux can't find the pane. Fix: quit the chat."
 
     def broken(*args):
-        raise UserError("tmux can't find the pane. Fix: quit the chat.")
+        raise UserError(refusal)
 
     monkeypatch.setattr(shell.tools, "run_tmux", broken)
     monkeypatch.setenv("TMUX", "x")
-    answers = iter(["ai", None])
-    monkeypatch.setattr(shell.ShellApp, "run", lambda self: next(answers), raising=True)
+    shown = FakeShell(["ai", None])
+    monkeypatch.setattr(shell, "ShellApp", shown)
     assert shell.open_shell(PORT) == 0
-    assert "tmux can't find the pane" in capsys.readouterr().out
+    assert shown.made == [None, refusal]
     assert claude["started"] == []
 
 
@@ -853,7 +1306,7 @@ def test_the_input_says_a_command_is_running_until_it_ends(monkeypatch):
     async def script(pilot, shown):
         await submit(pilot, shown, "/scan")
         line = shown.query_one(Input)
-        assert line.placeholder == "Running /scan… Ctrl+Q stops it and quits"
+        assert line.placeholder == "Running /scan… Ctrl+C stops it"
         tools.stop_process(shown.process)
         await until(pilot, lambda: shown.process is None)
         assert "Running" not in line.placeholder
@@ -981,6 +1434,30 @@ def test_a_name_with_a_space_comes_back_escaped(tmp_path):
 def test_an_escaped_space_in_the_typed_word_is_read_as_a_space(tmp_path):
     (tmp_path / "My Trip").mkdir()
     assert shell.complete_path("My\\ T", tmp_path).text == "My\\ Trip/"
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_a_folder_after_an_opening_quote_completes_inside_it(tmp_path, quote):
+    (tmp_path / "My Trip").mkdir()
+    found = shell.complete_path(f"{quote}My", tmp_path)
+    assert found.text == f"{quote}My Trip/"
+
+
+def test_a_file_after_an_opening_quote_closes_the_quote(tmp_path):
+    (tmp_path / "my notes.txt").touch()
+    assert shell.complete_path('"my', tmp_path).text == '"my notes.txt" '
+
+
+def test_tab_inside_a_quote_completes_the_whole_quoted_name(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "my notes.txt").touch()
+
+    async def script(pilot, shown):
+        press_tab(shown, '!ls "my no')
+        assert shown.query_one(Input).value == '!ls "my notes.txt" '
+        await pilot.pause()
+
+    drive(script, PORT)
 
 
 def test_nothing_found_leaves_the_word_unchanged(tmp_path):
@@ -1236,3 +1713,29 @@ def test_terminal_commands_stay_out_of_the_activity_log(trip, monkeypatch):
     before = len(activities(trip))
     drive(script, PORT)
     assert len(activities(trip)) == before
+
+
+def test_a_second_app_command_right_after_the_probe_finishes_starts_nothing_more(
+    monkeypatch, background
+):
+    class Slow(shell.ShellApp):
+        @property
+        def launching(self):
+            return self.__dict__.get("_launching", False)
+
+        @launching.setter
+        def launching(self, value):
+            self.__dict__["_launching"] = value
+            if not value and threading.current_thread() is not threading.main_thread():
+                time.sleep(0.5)
+
+    monkeypatch.setattr(shell, "ShellApp", Slow)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await pilot.pause(0.2)
+        await submit(pilot, shown, "/app")
+        await pilot.pause(1.5)
+
+    drive(script, PORT)
+    assert len(FakeBackground.started) == 1

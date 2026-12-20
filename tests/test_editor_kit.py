@@ -5,6 +5,7 @@ import pytest
 
 from pocketmagpie import chat, effects, transitions
 from pocketmagpie.cli import ROOT, edits
+from pocketmagpie.collage import Gathered
 from pocketmagpie.edit import Added, Heard, Laid, Part, Plan
 from pocketmagpie.insets import InsetBox
 from pocketmagpie.keys import check_within
@@ -132,7 +133,8 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
     beats = Beats([BEAT_SECONDS * number for number in range(80)], fps=30)
     assert len(recipes) >= 18
     for recipe in recipes:
-        assert set(recipe) <= {"then", "effects", "sounds", "clips", "mix", "insets"}
+        kinds = {"then", "effects", "sounds", "clips", "mix", "insets", "collages"}
+        assert set(recipe) <= kinds
         if "then" in recipe:
             Then.model_validate(recipe["then"])
             transitions.check(
@@ -150,6 +152,8 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
         for use in recipe.get("insets", []):
             laid = Laid.model_validate(use, context=beats)
             check_within(laid.box.keyed(), laid.from_, laid.to, beats.fps, "inset")
+        for use in recipe.get("collages", []):
+            Gathered.model_validate(use, context=beats)
         Mix.model_validate(recipe.get("mix", {}))
 
 

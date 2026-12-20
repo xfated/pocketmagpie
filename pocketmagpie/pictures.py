@@ -1,13 +1,12 @@
-import json
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from pocketmagpie.library import Library, name_rule
 from pocketmagpie.state import UserError, refuse_links, tilde
-from pocketmagpie.tools import STILL_FORMATS, ToolError, run_tool
+from pocketmagpie.tools import run_tool, still_input, still_size
 
 PICTURE_NAME = name_rule("a-z0-9_-")
-PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif"}
 STORED_SUFFIX = ".png"
 MOST_PICTURE_BYTES = 50 * 1024 * 1024
 MOST_PICTURE_EDGE = 8192
@@ -18,36 +17,19 @@ class Size(NamedTuple):
     height: int
 
 
-class Probed(NamedTuple):
-    format_name: str
-    size: Size
-
-
-def _checked(path: Path) -> Probed:
+def read_picture(path: Path) -> Size:
     if _is_animated_png(path):
         raise UserError(
             f"{path.name} is an animated PNG, not one still picture. "
-            "Fix: use a PNG, JPEG or WebP file with one picture"
+            "Fix: use a PNG, JPEG, WebP or HEIC file with one picture"
         )
-    try:
-        probed = _probe(path)
-    except (ToolError, KeyError, ValueError, IndexError):
-        probed = None
-    if probed is None or probed.format_name not in STILL_FORMATS.split(","):
-        raise UserError(
-            f"{path.name} can't be read as one still picture. "
-            "Fix: use a PNG, JPEG or WebP file"
-        )
-    if max(probed.size) > MOST_PICTURE_EDGE:
+    size = Size(*still_size(path))
+    if max(size) > MOST_PICTURE_EDGE:
         raise UserError(
             f"{path.name} is too large (over {MOST_PICTURE_EDGE} pixels wide or "
             "high) for a picture"
         )
-    return probed
-
-
-def read_picture(path: Path) -> Size:
-    return _checked(path).size
+    return size
 
 
 def _is_animated_png(path: Path) -> bool:
@@ -68,32 +50,14 @@ def _is_animated_png(path: Path) -> bool:
     return False
 
 
-def _probe(path: Path) -> Probed:
-    text = run_tool(
-        "ffprobe",
-        "-select_streams",
-        "v",
-        "-show_entries",
-        "stream=width,height:format=format_name",
-        "-of",
-        "json",
-        path,
-        allow_stills=True,
-    )
-    found = json.loads(text)
-    [stream] = found["streams"]
-    size = Size(int(stream["width"]), int(stream["height"]))
-    return Probed(found["format"]["format_name"], size)
-
-
 def store_as_png(source: Path, target: Path) -> None:
     refuse_links(target)
     target.parent.mkdir(parents=True, exist_ok=True)
-    checked = _checked(source).format_name
+    read_picture(source)
     try:
         run_tool(
             "ffmpeg",
-            *("-f", checked),
+            *still_input(source),
             "-i",
             source,
             "-frames:v",

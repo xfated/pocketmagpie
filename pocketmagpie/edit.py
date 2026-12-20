@@ -1,12 +1,14 @@
 import json
 import re
 from collections.abc import Callable
+from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
 from statistics import median
 from typing import Annotated, Any, Literal, NamedTuple, Self
 
 from pydantic import (
+    BaseModel,
     BeforeValidator,
     Field,
     ValidationError,
@@ -14,7 +16,7 @@ from pydantic import (
     field_validator,
 )
 
-from pocketmagpie import effects, insets, moves, timing, transitions
+from pocketmagpie import collage, effects, insets, moves, timing, transitions
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     LETTERS,
@@ -55,6 +57,7 @@ from pocketmagpie.song import (
     load_song,
     song_step,
 )
+from pocketmagpie.songs import known_beats
 from pocketmagpie.sound import (
     LOUDEST_DECIBELS,
     QUIETEST_DECIBELS,
@@ -186,10 +189,11 @@ class Laid(State):
     )
     matte: Mask | None = Field(
         default=None,
-        description="{matte, settings, invert}: the inset shows only where a matte from "
-        "`pmag transitions` is white, drawn in the inset's box over the inset's own "
+        description="{matte, settings, invert, soft}: the inset shows only where a matte "
+        "from `pmag transitions` is white, drawn in the inset's box over the inset's own "
         "time, so a wipe matte wipes it on and a shape matte makes an iris. invert "
-        "shows it where the matte is black. Left out: the whole box is shown.",
+        "shows it where the matte is black, and soft blurs the matte's edge (a part of "
+        "the box's height). Left out: the whole box is shown.",
     )
     window: bool = Field(
         default=False,
@@ -242,8 +246,19 @@ class Plan(State):
     clips: list[Any] | None = Field(default=None, min_length=1)
     effects: list[Any] | None = None
     insets: list[Any] | None = None
+    collages: list[Any] | None = None
     sounds: list[Any] | None = None
     mix: dict[str, Any] | None = None
+
+
+class CellFacts(State):
+    collage: int
+    cell: int
+    clip: str
+    column: int
+    row: int
+    lands: Seconds
+    boxes: dict[str, dict[str, float]]
 
 
 class Built(State):
@@ -253,6 +268,8 @@ class Built(State):
     length: float
     effects: int
     insets: int = 0
+    collages: int = 0
+    cells: list[CellFacts] = Field(default_factory=list)
     sounds: int
     cuts: list[Seconds]
     bars: list[int]
@@ -318,15 +335,49 @@ def show(folder: Folder) -> dict[str, Any]:
         Heard.from_placed(use).model_dump(exclude_defaults=True, context=beats)
         for use in cut.sounds
     ]
+    gathered = [_printed_collage(each, names, beats) for each in cut.collages]
     plan = Plan(
         song_start=start,
         clips=given,
         effects=added or None,
         insets=laid or None,
+        collages=gathered or None,
         sounds=heard or None,
         mix=cut.mix.model_dump(exclude_defaults=True, context=beats) or None,
     )
     return plan.model_dump(exclude_none=True)
+
+
+def _printed_collage(
+    shown: collage.Collage, names: dict[str, str | None], beats: Beats
+) -> dict[str, Any]:
+    given = collage.Gathered.model_validate(
+        {
+            "from": shown.from_,
+            "to": shown.to,
+            "columns": shown.columns,
+            "rows": shown.rows,
+            "area": shown.area,
+            "gap": shown.gap,
+            "background": shown.background,
+            "cells": [
+                {
+                    "clip": names[cell.file] or cell.shot,
+                    "in": cell.in_,
+                    "column": cell.column,
+                    "row": cell.row,
+                    "across": cell.across,
+                    "down": cell.down,
+                    "lands": cell.lands,
+                    "speed": cell.speed,
+                    "freeze": cell.freeze,
+                    "crops": cell.crops,
+                }
+                for cell in shown.cells
+            ],
+        }
+    )
+    return given.model_dump(exclude_defaults=True, context=beats)
 
 
 def _printed_inset(
@@ -384,7 +435,7 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
     step = assemble_step(folder)
     with locked(step.lock):
         if song_step(folder).status(needs={}).status != "ready":
-            analyse_song(folder)
+            analyse_song(folder, partial(known_beats, folder))
         song, fps = load_song(folder), presets(folder).defaults.fps
         settings = project_settings(folder)
         plan, beats = _plan(text, settings.song.start, song, fps)
@@ -403,6 +454,11 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
         added = None if plan.effects is None else _effects(plan, end, beats, problems)
         laid = (
             None if plan.insets is None else _insets(folder, plan, beats, end, problems)
+        )
+        gathered = (
+            None
+            if plan.collages is None
+            else _collages(folder, plan, beats, end, problems)
         )
         placed = None if plan.sounds is None else _sounds(plan, beats, problems)
         mixed = None if plan.mix is None else _mix(plan, beats, problems)
@@ -423,6 +479,7 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
             for number, beat in enumerate(counted)
             if beat in song.downbeats and beat - start < length
         ]
+        kept = gathered if gathered is not None else old.collages if old else []
         built = Built(
             alternative=old.alternative if old else "a",
             revision=None,
@@ -434,6 +491,8 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
             cuts=cuts,
             bars=bars,
             warnings=_edges(folder, clips, cuts),
+            collages=len(kept),
+            cells=_cell_facts(folder, kept),
         )
         if dry_run:
             return built
@@ -452,6 +511,7 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
                 sounds=placed,
                 mix=mixed,
                 insets=laid,
+                collages=gathered,
             )
             head = step.stamps.parent / "edits/head.json"
             return new, [head, revision_path(folder, new)]
@@ -556,6 +616,66 @@ def _insets(
     return found
 
 
+def _collages(
+    folder: Folder, plan: Plan, beats: Beats, length: float, problems: list[str]
+) -> list[collage.Collage]:
+    footage = collage.Footage(
+        {file.clip: file for file in videos(folder) if file.clip},
+        load_shots(folder).lengths,
+        beats.fps,
+        length,
+    )
+    found: list[collage.Collage] = []
+    for number, given in enumerate(plan.collages or [], 1):
+        label = f"Collage {number}"
+        try:
+            each = collage.Gathered.model_validate(given, context=beats)
+        except ValidationError as error:
+            problems += _wrong(error, [label])
+            continue
+        made, wrong = collage.gathered(each, footage)
+        problems += [f"{label}: {text}" for text in wrong]
+        if made:
+            problems += _crowded_by_gaps(folder, made, label)
+            found.append(made)
+    return found
+
+
+def _crowded_by_gaps(folder: Folder, made: collage.Collage, label: str) -> list[str]:
+    return [
+        f"{label}: in {name} the gaps leave no room for the cells. Fix: a smaller "
+        "gap, fewer columns or rows, or a bigger area"
+        for name, shape in _format_shapes(folder).items()
+        if not collage.gaps_leave_room(made, shape)
+    ]
+
+
+def _format_shapes(folder: Folder) -> dict[str, tuple[float, float]]:
+    styles = presets(folder).formats
+    names = project_settings(folder).formats or presets(folder).defaults.formats
+    return {name: styles[name].shape() for name in names if name in styles}
+
+
+def _cell_facts(folder: Folder, found: list[collage.Collage]) -> list[CellFacts]:
+    shapes = _format_shapes(folder)
+    return [
+        CellFacts(
+            collage=number,
+            cell=place,
+            clip=cell.shot,
+            column=cell.column,
+            row=cell.row,
+            lands=cell.lands,
+            boxes={
+                name: collage.cell_share(each, cell, shape)
+                for name, shape in shapes.items()
+            },
+        )
+        for number, each in enumerate(found, 1)
+        for place, cell in enumerate(each.cells, 1)
+    ]
+
+
 class _Where(NamedTuple):
     files: dict[str, File]
     lengths: dict[str, Seconds]
@@ -578,6 +698,33 @@ def _steady_problem(given: Part | Laid, label: str) -> str | None:
             "Fix: leave out steady"
         )
     return None
+
+
+PHOTO_UNSET = ("sound", "clean", "low_cut", "steady")
+
+
+def _photo_problem(given: Part | Laid, label: str, file: File) -> str | None:
+    if file.kind != "photo":
+        return None
+    used = {
+        "speed": given.speed != 1,
+        "reverse": given.reverse,
+        **{name: getattr(given, name) is not None for name in PHOTO_UNSET},
+        "in follow": given.in_ == "follow",
+    }
+    name = next((name for name, on in used.items() if on), None)
+    if name is None:
+        return None
+    return (
+        f"{label}: {name} is not allowed, because {given.clip} is a photo, "
+        f"which is a still picture without sound. Fix: leave out {name}"
+    )
+
+
+def _held[Shown: BaseModel](shown: Shown, file: File) -> Shown:
+    if file.kind != "photo":
+        return shown
+    return shown.model_copy(update={"freeze": True, "in_": 0.0})
 
 
 def _refused(each: Laid, label: str) -> str | None:
@@ -636,9 +783,10 @@ def _inset(
         return refuse(f"{each.clip} isn't one of {', '.join(where.files)}")
     if unknown:
         return refuse(f"there is no format {unknown[0]!r}")
-    if problem := _refused(each, label):
+    if problem := _photo_problem(each, label, file) or _refused(each, label):
         problems.append(problem)
         return None
+    each = _held(each, file)
     if each.window and (problem := _window_problem(each)):
         return refuse(problem)
     if not 0 <= first < last:
@@ -874,7 +1022,9 @@ def _clips(
             pass
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
-        elif problem := _part_problem(part, label, last, cut, before):
+        elif problem := _photo_problem(part, label, file) or _part_problem(
+            (part := _held(part, file)), label, last, cut, before
+        ):
             problems.append(problem)
         else:
             start = part.in_ if isinstance(part.in_, float) else follow
@@ -1063,19 +1213,21 @@ def _forward(clip: Clip, number: int) -> None:
 def swap(folder: Folder, number: int, shot: str) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
         old, found = _clip(clips, number), load_shots(folder)
-        here = {file.id for file in videos(folder)}
+        here = {file.id: file for file in videos(folder)}
         shots = [each for each in found.shots if each.file in here]
         new = next((each for each in shots if each.id == shot), None)
         if not new:
             raise UserError(f"There is no shot {shot!r}. Fix: pmag shots")
         length = old.length
-        room = found.lengths[new.file] - length
-        if room < 0:
+        file = here[new.file]
+        photo = file.kind == "photo"
+        room = found.lengths[file.id] - length
+        if room < 0 and not photo:
             raise UserError(
                 f"{shot} is from a clip that is shorter than {length:.2f} s. Fix: trim "
                 f"clip {number} first, or choose another shot"
             )
-        start = round(centre(new, length, room), 6)
+        start = 0.0 if photo else round(centre(new, length, room), 6)
         facts = {
             "shot": new.id,
             "file": new.file,
@@ -1089,7 +1241,10 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "steady": None,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
-        clips[number - 1] = old.model_copy(update=facts)
+        if photo:
+            facts |= dict.fromkeys((*PHOTO_UNSET, "subject"))
+            facts["track"] = []
+        clips[number - 1] = _held(old.model_copy(update=facts), file)
         return clips
 
     return _edit(folder, f"edit swap {number} {shot}", change)

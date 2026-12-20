@@ -37,6 +37,7 @@ from pocketmagpie.state import (
     UserError,
     active_folder,
     activities,
+    config,
     in_words,
     printable,
     tilde,
@@ -63,7 +64,7 @@ NO_TERMINAL_COMMAND = "Type a terminal command after the !, such as !ls."
 TERMINAL_CLASS = "-terminal"
 GO_HOME = "Fix: !cd ~"
 NO_PREVIOUS_FOLDER = "There is no previous folder yet. Fix: !cd <folder>"
-WATCHING_NOTE = "Claude is working. This panel is read only. Ctrl+Q closes it."
+WATCHING_NOTE = "Claude is working. Ctrl+Q closes this."
 READ_ONLY_NOTE = "Keys do nothing here while Claude works."
 IDLE_PLACEHOLDER = "/command, /help, or /ai"
 CLAUDE_PANE_SHARE = "65%"
@@ -74,8 +75,15 @@ STATUS_STYLES = {
     "failed": "red",
     "blocked": "red",
 }
-NO_FOLDER = "No folder is open. Fix: /open <path>"
 NO_TMUX_NOTE = "To watch what Claude does, run pmag shell --watch in a second terminal."
+SPLIT_REFUSED = (
+    "tmux couldn't split this window ({reason}). Fix: make the window wider, or update "
+    "tmux to 3.1 or newer; Claude runs in this terminal for now."
+)
+BACK_TO_THE_SHELL = "Press Enter to go back to the shell."
+PANE_WAIT = "Press Enter to close."
+APP_STOPPED = "The app stopped at once. Fix: see {log}."
+STILL_IN_TMUX = "Claude is still running in tmux. Fix: run pmag chat to go back to it."
 PANEL_ACTIVITY_LINES = 5
 PANEL_FRAME_COLUMNS = 4
 PANEL_FRAME_ROWS = 2
@@ -85,8 +93,13 @@ RUN_ENV = {"PMAG_ACTOR": TERMINAL_ACTOR, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1
 SESSION_PREFIX = "pocketmagpie"
 SPECIAL_CHARACTERS = re.compile(r"[^\w@%+=:,./~-]")
 ESCAPED = re.compile(r"\\(.)")
-PMAG_COMMAND = re.compile(r"(?<![\w/.-])(?:uv run )?pmag ([a-z][a-z-]*)")
+PMAG_COMMAND = re.compile(r"(?<![\w/.!-])(?:uv run )?pmag ([a-z][a-z-]*)")
+SEPARATOR = re.compile(r"[;&|]+")
+PUNCTUATION = re.compile(r"[();<>|&]+")
+NEEDS_QUOTES = re.compile(r"^$|[\s'\"]")
+ALREADY_IN_SHELL = "You're already in the pmag shell."
 SENTENCE_END = re.compile(r"(?<=[.!?])\s")
+QUOTES = "'\""
 
 
 def _first_sentence(help_text: str) -> str:
@@ -113,10 +126,89 @@ class Route:
     terminal: str = ""
 
 
+def _shell_words(text: str) -> list[str]:
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    return list(lexer)
+
+
+def _pmag_refusal(words: list[str], commands: dict[str, str]) -> str:
+    if words[:2] == ["uv", "run"]:
+        words = words[2:]
+    if words[:1] != ["pmag"]:
+        return ""
+    if words[1:2] in ([], ["shell"]):
+        return ALREADY_IN_SHELL
+    typed = typed_command(words[1], commands)
+    if not typed:
+        return ""
+    return f"Inside the shell, type /{typed} instead of !pmag {words[1]}."
+
+
+def _typed_again(words: list[str]) -> str:
+    return " ".join(
+        shlex.quote(word) if NEEDS_QUOTES.search(word) else word for word in words
+    )
+
+
+def _cd_refusal(words: list[str]) -> str:
+    if words[:1] != ["cd"]:
+        return ""
+    cut = next(
+        (at for at, word in enumerate(words) if PUNCTUATION.fullmatch(word)), None
+    )
+    if cut is not None and SEPARATOR.fullmatch(words[cut]):
+        folder = [word for word in words[1:cut] if not _is_option(word)][:1]
+        fix = _typed_again(["cd", *folder])
+        then = _typed_again(words[cut + 1 :])
+        return f"!cd works only on its own line. Fix: !{fix}" + (
+            f", then !{then}." if then else "."
+        )
+    if cut is None:
+        return _option_refusal(words) or _spaces_in_folder_refusal(words)
+    return ""
+
+
+def _is_option(word: str) -> bool:
+    return word.startswith("-") and word != "-"
+
+
+def _folder_without_options(words: list[str]) -> str:
+    return next((word for word in words[1:] if not _is_option(word)), "<folder>")
+
+
+def _option_refusal(words: list[str]) -> str:
+    if not any(_is_option(word) for word in words[1:]):
+        return ""
+    folder = _folder_without_options(words)
+    return f"!cd takes only a folder. Fix: !cd {_typed_again([folder])}"
+
+
+def _spaces_in_folder_refusal(words: list[str]) -> str:
+    if len(words) <= 2 or words[1].startswith("-"):
+        return ""
+    folder = " ".join(words[1:])
+    return (
+        f'Folder names with spaces need quotes. Fix: !cd "{folder}", '
+        "or Tab to complete it."
+    )
+
+
+def _terminal_refusal(text: str, commands: dict[str, str]) -> str:
+    try:
+        words = _shell_words(text)
+    except ValueError:
+        return ""
+    return _pmag_refusal(words, commands) or _cd_refusal(words)
+
+
 def route(line: str, commands: dict[str, str]) -> Route:
     if line.startswith("!"):
         text = line[1:].strip()
-        return Route(terminal=text) if text else Route(message=NO_TERMINAL_COMMAND)
+        if not text:
+            return Route(message=NO_TERMINAL_COMMAND)
+        refusal = _terminal_refusal(text, commands)
+        return Route(message=refusal) if refusal else Route(terminal=text)
     if not line.startswith("/"):
         return Route(message=USE_A_COMMAND)
     try:
@@ -135,10 +227,15 @@ def route(line: str, commands: dict[str, str]) -> Route:
     return Route(words)
 
 
+def typed_command(name: str, commands: dict[str, str]) -> str | None:
+    words = route(f"/{name}", commands).words
+    return words[0] if words else None
+
+
 def in_shell(text: str, commands: dict[str, str]) -> str:
     def typed_here(found: re.Match[str]) -> str:
-        slashed = f"/{found[1]}"
-        return slashed if route(slashed, commands).words else found[0]
+        typed = typed_command(found[1], commands)
+        return f"/{typed}" if typed else found[0]
 
     return PMAG_COMMAND.sub(typed_here, text)
 
@@ -162,10 +259,20 @@ def _escaped(name: str) -> str:
 
 
 def _last_word_start(line: str) -> int:
-    for index in range(len(line) - 1, 0, -1):
-        if line[index] == " " and line[index - 1] != "\\":
-            return index + 1
-    return 1 if line.startswith("!") else 0
+    start = 1 if line.startswith("!") else 0
+    quote, escaped = "", False
+    for index, character in enumerate(line):
+        if escaped:
+            escaped = False
+        elif quote:
+            quote = "" if character == quote else quote
+        elif character == "\\":
+            escaped = True
+        elif character in QUOTES:
+            quote = character
+        elif character == " ":
+            start = index + 1
+    return start
 
 
 def _completes_paths(line: str) -> bool:
@@ -196,10 +303,17 @@ def _here_for(prefix: str) -> str:
     return "./" if prefix.startswith("~") else ""
 
 
+def _open_quote(word: str) -> str:
+    quote = word[:1]
+    return quote if quote and quote in QUOTES and word.count(quote) == 1 else ""
+
+
 def complete_path(word: str, here: Path) -> PathCompletion:
-    typed = ESCAPED.sub(r"\1", word)
+    quote = _open_quote(word)
+    typed = word[1:] if quote else ESCAPED.sub(r"\1", word)
+    written = (lambda name: quote + name) if quote else _escaped
     if typed == "~":
-        return PathCompletion("~/", [])
+        return PathCompletion(written("~/"), [])
     folder_text, slash, prefix = typed.rpartition("/")
     folder_text = folder_text + slash or _here_for(prefix)
     try:
@@ -210,13 +324,13 @@ def complete_path(word: str, here: Path) -> PathCompletion:
     if not found:
         return PathCompletion(word, [])
     if len(found) == 1:
-        ending = "/" if _is_folder(found[0]) else " "
-        return PathCompletion(_escaped(folder_text + found[0].name) + ending, [])
+        ending = "/" if _is_folder(found[0]) else f"{quote} "
+        return PathCompletion(written(folder_text + found[0].name) + ending, [])
     shared = os.path.commonprefix([each.name for each in found])
     choices = [_listed(each) for each in found[:MAX_SUGGESTIONS]]
     extra = len(found) - MAX_SUGGESTIONS
     more = [f"…and {extra} more"] if extra > 0 else []
-    return PathCompletion(_escaped(folder_text + shared), choices + more)
+    return PathCompletion(written(folder_text + shared), choices + more)
 
 
 def _current_folder() -> Path | None:
@@ -351,15 +465,28 @@ class Panel(NamedTuple):
     recent: list[str]
 
 
-def panel_lines(port: int) -> Panel:
+def _unreadable(root: Path) -> str:
+    return (
+        f"You can't read {tilde(root)}: permission denied. Fix: give yourself access "
+        "to it, or pmag open another folder."
+    )
+
+
+def panel_lines(port: int, commands: dict[str, str]) -> Panel:
+    root = None
     try:
+        root = config().active_folder
         folder = active_folder()
-    except UserError:
-        return Panel([NO_FOLDER], [])
+    except UserError as error:
+        return Panel([in_shell(str(error), commands)], [])
     except Exception as error:  # noqa: BLE001
+        if root and isinstance(error, PermissionError):
+            return Panel([in_shell(_unreadable(root), commands)], [])
         return Panel([in_words(error)], [])
     try:
         return Panel(_status_lines(folder, port), _recent_lines(folder))
+    except PermissionError:
+        return Panel([in_shell(_unreadable(folder.root), commands)], [])
     except Exception as error:  # noqa: BLE001
         return Panel([tilde(folder.root), in_words(error)], [])
 
@@ -396,6 +523,12 @@ class Refreshed(Message):
         self.panel, self.seen, self.fresh, self.finished = panel, seen, fresh, finished
 
 
+class Note(Message):
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.text = text
+
+
 class CommandOutput(Message):
     def __init__(self, code: int | None = None) -> None:
         super().__init__()
@@ -427,7 +560,9 @@ class WaitingOutput:
 
 
 class CommandLine(Input):
-    BINDINGS: ClassVar = [Binding("tab", "app.complete", show=False)]
+    BINDINGS: ClassVar = [
+        Binding("tab", "app.complete", show=False),
+    ]
 
 
 class ShellApp(App[str | None]):
@@ -441,21 +576,31 @@ class ShellApp(App[str | None]):
     BINDINGS: ClassVar = [
         Binding("up", "history(-1)", show=False),
         Binding("down", "history(1)", show=False),
+        Binding("ctrl+c", "stop_command", show=False, priority=True),
     ]
 
     def __init__(
-        self, port: int, mode: Mode = "manual", follow: str | None = None
+        self,
+        port: int,
+        mode: Mode = "manual",
+        follow: str | None = None,
+        note: str | None = None,
     ) -> None:
         super().__init__()
         self.port = port
         self.mode = mode
         self.follow = follow
+        self.note = note
         self.commands = _command_helps()
         self.history: list[str] = []
         self.place = 0
         self.seen: Seen | None = None
         self.process: tools.Streaming | None = None
+        self.label = ""
+        self.stopping = False
         self.background: tools.Detached | None = None
+        self.launching = False
+        self.exiting = False
         self.verbatim_output = False
         self.offered: tuple[str, list[str]] = ("", [])
         self.previous_folder: Path | None = None
@@ -482,10 +627,13 @@ class ShellApp(App[str | None]):
         for number in (signal.SIGHUP, signal.SIGTERM):
             loop.add_signal_handler(number, self.exit, None)
         self.show_mode()
+        if self.note:
+            self.write(self.note)
         self.set_interval(1, self.refresh_view)
         self.refresh_view()
 
     def on_unmount(self) -> None:
+        self.exiting = True
         if self.background:
             self.background.stop()
         if self.process:
@@ -498,6 +646,9 @@ class ShellApp(App[str | None]):
             # A thread can still be reading after the loop has closed.
             pass
 
+    def note_from_thread(self, text: str) -> None:
+        self.post_from_thread(Note(text))
+
     def show_mode(self) -> None:
         reading = self.mode == "watch"
         self.query_one("#line").display = not reading
@@ -507,7 +658,7 @@ class ShellApp(App[str | None]):
 
     @work(thread=True, exclusive=True, group="refresh")
     def refresh_view(self) -> None:
-        panel = panel_lines(self.port)
+        panel = panel_lines(self.port, self.commands)
         seen, fresh = _new_activity(self.seen)
         finished = bool(self.follow) and _pane_finished(str(self.follow))
         if not get_current_worker().is_cancelled:
@@ -573,7 +724,10 @@ class ShellApp(App[str | None]):
     def builtin(self, words: list[str]) -> None:
         name, rest = words[0], words[1:]
         if name in ("ai", "quit") and self.process:
-            self.write(f"Wait for the running command to finish before /{name}.")
+            self.write(
+                "A command is still running. Fix: wait, or press Ctrl+C to stop it, "
+                f"then /{name}."
+            )
         elif name == "ai":
             self.leave_for_ai()
         elif name == "quit":
@@ -607,9 +761,38 @@ class ShellApp(App[str | None]):
         if self.background:
             self.write(f"The app is already running at http://127.0.0.1:{self.port}.")
             return
-        self.background = chat.start_app(self.port, self.write, quiet=True)
-        if self.background:
-            self.write(f"Starting the app at http://127.0.0.1:{self.port}.")
+        if self.launching:
+            self.write(f"The app is starting at http://127.0.0.1:{self.port}.")
+            return
+        self.launching = True
+        self.launch_app()
+
+    @work(thread=True, group="app")
+    def launch_app(self) -> None:
+        try:
+            app = chat.start_app(self.port, self.note_from_thread, "pmag shell")
+            self.background = app
+        except OSError as error:
+            self.note_from_thread(in_words(error))
+            return
+        finally:
+            self.launching = False
+        if app and self.exiting:
+            app.stop()
+        elif app:
+            self.note_from_thread(f"Starting the app at http://127.0.0.1:{self.port}.")
+            self.watch_app_start(app)
+
+    def watch_app_start(self, app: tools.Detached) -> None:
+        answer = chat.wait_for_app(app)
+        if not app.running():
+            log = tilde(chat.app_log_file())
+            self.note_from_thread(APP_STOPPED.format(log=log))
+        elif answer and not answer.opened:
+            self.note_from_thread(chat.no_browser_note(answer.url))
+
+    def on_note(self, message: Note) -> None:
+        self.write(message.text)
 
     def run_command(self, args: list[str], label: str | None = None) -> None:
         label = f"/{label or args[0]}"
@@ -659,9 +842,23 @@ class ShellApp(App[str | None]):
             )
             return
         self.verbatim_output = verbatim
+        self.label, self.stopping = label, False
         line = self.query_one("#line", Input)
-        line.placeholder = f"Running {label}… Ctrl+Q stops it and quits"
+        line.placeholder = f"Running {label}… Ctrl+C stops it"
         self.stream(self.process)
+
+    def action_stop_command(self) -> None:
+        if self.mode == "watch":
+            self.exit(None)
+        elif not self.process:
+            self.query_one(CommandLine).action_copy()
+        elif not self.stopping:
+            self.stopping = True
+            self.stop_running(self.process)
+
+    @work(thread=True, group="stop")
+    def stop_running(self, process: tools.Streaming) -> None:
+        tools.stop_process(process)
 
     @work(thread=True, group="command")
     def stream(self, process: tools.Streaming) -> None:
@@ -682,7 +879,9 @@ class ShellApp(App[str | None]):
             return
         self.process = None
         self.query_one("#line", Input).placeholder = IDLE_PLACEHOLDER
-        if message.code:
+        if self.stopping:
+            self.write(f"Stopped {self.label}.", verbatim=True)
+        elif message.code:
             self.write(f"It stopped with code {message.code}.")
 
     def action_history(self, step: int) -> None:
@@ -724,9 +923,7 @@ class ShellApp(App[str | None]):
     def on_key(self, event: Key) -> None:
         if self.mode != "watch":
             return
-        if event.key == "ctrl+c":
-            self.exit(None)
-        elif (event.is_printable or event.key == "enter") and not self.said_read_only:
+        if (event.is_printable or event.key == "enter") and not self.said_read_only:
             self.said_read_only = True
             self.write(READ_ONLY_NOTE, verbatim=True)
 
@@ -736,16 +933,24 @@ class AiPlan(NamedTuple):
     tmux: list[str]
 
 
+def _working_folder() -> Path:
+    return _current_folder() or Path.home()
+
+
+def _inside_tmux() -> bool:
+    return bool(os.environ.get("TMUX"))
+
+
 def _plan_ai(port: int, here: bool) -> AiPlan:
     pane = os.environ.get("TMUX_PANE")
-    if here or not shutil.which("tmux") or (os.environ.get("TMUX") and not pane):
+    if here or not shutil.which("tmux") or (_inside_tmux() and not pane):
         return AiPlan("here", [])
-    if os.environ.get("TMUX"):
+    if _inside_tmux():
         split = [
             "split-window", "-h", "-b", "-d", "-l", CLAUDE_PANE_SHARE,
             "-P", "-F", "#{pane_id}",
-            "-t", str(pane), "-c", str(Path.cwd()),
-            *_pmag_command(["chat", "--here", "--port", str(port)]),
+            "-t", str(pane), "-c", str(_working_folder()),
+            *_pmag_command(["chat", "--pane", "--port", str(port)]),
         ]  # fmt: skip
         return AiPlan("split", split)
     name = f"{SESSION_PREFIX}-{os.getpid()}"
@@ -764,67 +969,99 @@ def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
     }
 
 
+def _refuse_a_chat_that_cannot_start() -> None:
+    root = config().active_folder
+    try:
+        active_folder()
+    except PermissionError as error:
+        if not root:
+            raise
+        raise UserError(_unreadable(root)) from error
+    if not shutil.which("claude"):
+        raise UserError(chat.CLAUDE_MISSING)
+
+
 def chat_to_join() -> chat.RunningChat | None:
     running = chat.running_chat()
     if running and not running.pane:
         raise UserError(chat.ALREADY_RUNNING)
+    if not running:
+        _refuse_a_chat_that_cannot_start()
     return running
 
 
 def _join(running: chat.RunningChat) -> int:
     pane = str(running.pane)
-    if os.environ.get("TMUX"):
+    if _inside_tmux():
         tools.run_tmux("switch-client", "-t", pane)
         tools.run_tmux("select-pane", "-t", pane)
         return 0
     return tools.run_attached(
-        ["tmux", "attach-session", "-t", pane], Path.cwd(), dict(os.environ)
+        ["tmux", "attach-session", "-t", pane], _working_folder(), dict(os.environ)
     )
 
 
-def _joined_or_refused() -> bool:
+def _left_in_tmux() -> str | None:
+    if _inside_tmux() or not chat.running_chat():
+        return None
+    return STILL_IN_TMUX
+
+
+def _split(plan: AiPlan) -> str | None:
     try:
-        running = chat_to_join()
-        if running:
-            _join(running)
+        return tools.run_tmux(*plan.tmux)
     except UserError as error:
-        print(error, flush=True)
-        return True
-    return running is not None
+        reason = str(error).removeprefix("tmux failed: ")
+        chat.say(SPLIT_REFUSED.format(reason=reason))
+        return None
 
 
-def _prepare_ai(port: int, here: bool) -> AiPlan:
-    chat.install_kit()
-    return _plan_ai(port, here)
-
-
-def _run_claude_in_place(plan: AiPlan, port: int, here: bool) -> int:
+def _run_claude_in_place(plan: AiPlan, port: int, here: bool, wait: str | None) -> int:
     if plan.where == "session":
-        return tools.run_attached(["tmux", *plan.tmux], Path.cwd(), dict(os.environ))
-    if not here:
-        print(NO_TMUX_NOTE, flush=True)
-    return chat.start(port)
+        return tools.run_attached(
+            ["tmux", *plan.tmux], _working_folder(), dict(os.environ)
+        )
+    if not here and plan.where == "here":
+        chat.say(NO_TMUX_NOTE)
+    return chat.start(port, wait)
 
 
-def start_ai(port: int, here: bool = False) -> int:
+class AiRun(NamedTuple):
+    code: int = 0
+    pane: str | None = None
+    note: str | None = None
+
+
+def _start_claude(port: int, here: bool, wait: str | None) -> AiRun:
     running = chat_to_join()
     if running:
-        return _join(running)
-    plan = _prepare_ai(port, here)
-    if plan.where == "split":
-        return open_shell(port, "watch", tools.run_tmux(*plan.tmux))
-    return _run_claude_in_place(plan, port, here)
+        return AiRun(_join(running), note=_left_in_tmux())
+    installed = chat.install_kit()
+    plan = _plan_ai(port, here)
+    kit_note = chat.removed_note(installed.yours_removed)
+    if plan.where == "split" and (pane := _split(plan)):
+        return AiRun(pane=pane, note=kit_note)
+    chat.say(kit_note)
+    return AiRun(_run_claude_in_place(plan, port, here, wait), note=_left_in_tmux())
 
 
-def open_shell(port: int, mode: Mode = "manual", follow: str | None = None) -> int:
-    while ShellApp(port, mode, follow).run() == "ai":
-        if _joined_or_refused():
-            mode, follow = "manual", None
+def start_ai(port: int, here: bool = False, pane: bool = False) -> int:
+    run = _start_claude(port, here or pane, PANE_WAIT if pane else None)
+    if run.pane:
+        return open_shell(port, "watch", run.pane, note=run.note)
+    chat.say(run.note)
+    return run.code
+
+
+def open_shell(
+    port: int, mode: Mode = "manual", follow: str | None = None, note: str | None = None
+) -> int:
+    while ShellApp(port, mode, follow, note=note).run() == "ai":
+        try:
+            run = _start_claude(port, False, BACK_TO_THE_SHELL)
+        except UserError as error:
+            mode, follow, note = "manual", None, str(error)
             continue
-        plan = _prepare_ai(port, False)
-        if plan.where == "split":
-            mode, follow = "watch", tools.run_tmux(*plan.tmux)
-        else:
-            _run_claude_in_place(plan, port, False)
-            mode, follow = "manual", None
+        mode = "watch" if run.pane else "manual"
+        follow, note = run.pane, run.note
     return 0

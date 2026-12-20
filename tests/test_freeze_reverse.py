@@ -4,16 +4,19 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from helpers import build_two_shots, cut, make_trip, pmag
+from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag
 from test_sound import RATE, beep_file, beep_time
 from typer.testing import CliRunner
 
 from pocketmagpie import captions, render, sheets, timing, windows
-from pocketmagpie.assemble import Clip, load_revision
+from pocketmagpie.analyse import analyse, load_shots
+from pocketmagpie.assemble import Clip, load_revision, output_fps
 from pocketmagpie.captions import Segment
 from pocketmagpie.cli import app
 from pocketmagpie.keys import Key
+from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import make_proxies
+from pocketmagpie.scan import library, scan
 from pocketmagpie.sound import mix
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
@@ -230,7 +233,7 @@ def test_the_grade_sheet_shows_the_frozen_frame(folder, monkeypatch, second):
     pmag("build", json.dumps({"clips": [shot(second, 1, freeze=True)]}))
     times = []
     monkeypatch.setattr(
-        sheets, "_first_frame", lambda video, time, options, size: times.append(time)
+        sheets, "first_frame", lambda video, time, options, size: times.append(time)
     )
     cut = load_revision(folder)
     [planned, *_] = sheets.planned_sizes(folder, final=False)
@@ -254,3 +257,99 @@ def test_captions_leave_out_frozen_and_reversed_shots():
     playing = [made_clip(), made_clip(reverse=True), made_clip(freeze=True)]
     found = captions.to_reel(playing, heard)
     assert [each.clip for each in found] == [1]
+
+
+@pytest.fixture
+def photo(folder):
+    ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "color=gray:s=160x90",
+        "-frames:v",
+        "1",
+        folder.root / "p.jpg",
+    )
+    scan(folder)
+    make_proxies(folder)
+    analyse(folder)
+    [file] = [each for each in library(folder).files if each.kind == "photo"]
+    return file
+
+
+def test_a_photo_shot_is_held_for_its_whole_length_with_a_move(folder, photo):
+    zoom = {
+        "move": "frame",
+        "settings": {"zoom": [{"at": 1, "value": 1}, {"at": 3, "value": 1.4}]},
+    }
+    found = levels(shot(0, 1), shot(0, 4, clip=photo.clip, moves=[zoom]))
+    assert len(found) == 120
+    assert found[30:].min() > 60
+
+
+def test_a_photo_shot_and_inset_are_held_at_24_fps_whatever_in_says(folder, photo):
+    film = {"aspect": "16:9", "long_edge": 320, "fps": 24, "bitrate_mbps": 1}
+    film["max_upscale"] = 1.5
+    FolderSettings(
+        presets={"formats": {"film": film}, "defaults": {"formats": ["film"]}}
+    ).save(folder.state / "folder.json")
+    box = {"x": 0.5, "y": 0.5, "width": 0.5, "height": 0.5}
+    inset = {"clip": photo.clip, "in": 0.5, "from": 0.2, "to": 0.8, "box": box}
+    plan = {"clips": [shot(0, 1), shot(0.5, 2, clip=photo.clip)], "insets": [inset]}
+    pmag("build", json.dumps(plan))
+    assert output_fps(folder, project_settings(folder)) == 24
+    cut = load_revision(folder)
+    [held] = [clip for clip in cut.clips if clip.file == photo.id]
+    [held_inset] = cut.insets
+    assert (held.in_, held.freeze, held_inset.in_, held_inset.freeze) == (
+        0,
+        True,
+        0,
+        True,
+    )
+
+
+@pytest.mark.parametrize("more", [{"speed": 2}, {"sound": -6}])
+def test_a_photo_shot_refuses_what_needs_moving_pictures_or_sound(folder, photo, more):
+    result = run("build", json.dumps({"clips": [shot(0, 1, clip=photo.clip, **more)]}))
+    assert result.exit_code == 1, result.stdout
+    assert "is a photo" in result.stderr
+
+
+def test_swapping_a_photo_in_drops_the_sound_of_the_shot_it_replaces(folder, photo):
+    pmag(
+        "build",
+        json.dumps({"clips": [shot(0, 1), shot(0, 1.5, clip="c002", sound=-6)]}),
+    )
+    [chosen] = [each.id for each in load_shots(folder).shots if each.file == photo.id]
+    pmag("edit", "swap", 2, chosen)
+    swapped = load_revision(folder).clips[1]
+    assert (swapped.freeze, swapped.sound, swapped.clean, swapped.low_cut) == (
+        True,
+        None,
+        None,
+        None,
+    )
+    pmag("render", "--draft")
+
+
+def test_captions_leave_photos_out_of_what_they_transcribe(folder, photo):
+    pmag("build", json.dumps({"clips": [shot(0, 1), shot(0, 2, clip=photo.clip)]}))
+    found = captions._cut_files(folder, load_revision(folder).clips)
+    assert photo.id not in found
+
+
+@pytest.mark.parametrize(
+    ("setting", "earlier"),
+    [("must_include", None), ("hero_shots", None), ("must_include", "ratings.{}=5")],
+)
+def test_a_photo_shot_cannot_be_asked_for_from_automatic_assembly(
+    folder, photo, setting, earlier
+):
+    [chosen] = [each.id for each in load_shots(folder).shots if each.file == photo.id]
+    if earlier:
+        assert run("set", earlier.format(chosen)).exit_code == 0
+    result = run("set", f"{setting}={chosen}")
+    assert result.exit_code == 1, result.stdout
+    assert f"{chosen} is from a photo" in result.stderr
+    assert "pmag build" in result.stderr

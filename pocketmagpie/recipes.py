@@ -22,6 +22,7 @@ from pocketmagpie.assemble import (
     assemble_step,
     revision_path,
 )
+from pocketmagpie.collage import Cell
 from pocketmagpie.insets import Inset
 from pocketmagpie.presets import h264, presets
 from pocketmagpie.project import project_folder
@@ -262,6 +263,14 @@ def _inset_rule(number: int, inset: Inset) -> str:
     return f"inset {number}: {inset.shot} from {inset.in_:g} to {inset.out:g} s"
 
 
+def _cell_rule(number: int, cell: Cell) -> str:
+    return f"collage cell {number}: {cell.shot} from {cell.in_:g} to {cell.out:g} s"
+
+
+def _cells(cut: Revision | None) -> list[Cell]:
+    return [cell for each in cut.collages for cell in each.cells] if cut else []
+
+
 def _part_changes(
     noun: str,
     shown: Sequence[Any],
@@ -287,9 +296,13 @@ def _changes(cut: Revision, parent: Revision | None) -> list[str]:
         return []
     clips_before = parent.clips if parent else []
     insets_before = parent.insets if parent else []
-    return _part_changes(
-        "clip", cut.clips, clips_before, CLIP_FIELDS, _clip_rule
-    ) + _part_changes("inset", cut.insets, insets_before, INSET_FIELDS, _inset_rule)
+    return (
+        _part_changes("clip", cut.clips, clips_before, CLIP_FIELDS, _clip_rule)
+        + _part_changes("inset", cut.insets, insets_before, INSET_FIELDS, _inset_rule)
+        + _part_changes(
+            "collage cell", _cells(cut), _cells(parent), INSET_FIELDS, _cell_rule
+        )
+    )
 
 
 def _revisions(folder: Folder, cut: Revision) -> list[Revision]:
@@ -336,7 +349,7 @@ def _edit_steps(folder: Folder, cut: Revision, first: int) -> list[RecipeStep]:
 
 def _used_files(folder: Folder, cut: Revision) -> list[File]:
     files = {file.id: file for file in clips(folder)}
-    shown: list[Clip | Inset] = [*cut.clips, *cut.insets]
+    shown: list[Clip | Inset | Cell] = [*cut.clips, *cut.insets, *_cells(cut)]
     names = dict.fromkeys(each.file for each in shown)
     return [files[name] for name in names if name in files]
 

@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable
 from contextlib import suppress
 from contextvars import ContextVar
 from enum import StrEnum
+from functools import partial
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
@@ -28,8 +29,10 @@ from pocketmagpie import (
     mattes,
     moves,
     pipeline,
+    recommend,
     transitions,
 )
+from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots
 from pocketmagpie.analyse import analyse as find_shots
@@ -43,7 +46,10 @@ from pocketmagpie.comments import (
     finish_comment,
     reopen_comment,
 )
+from pocketmagpie.describe import Described
+from pocketmagpie.fits import Still, clip_fits
 from pocketmagpie.layers import text as text_layer
+from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
 from pocketmagpie.machines import (
     NeedsApproval,
     answer,
@@ -97,7 +103,8 @@ from pocketmagpie.sheets import (
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.sheets import review_pack as make_review_pack
-from pocketmagpie.song import add_song, analyse_song
+from pocketmagpie.song import analyse_song
+from pocketmagpie.song_cuts import TALKING_CHECK
 from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
@@ -116,6 +123,7 @@ from pocketmagpie.state import (
     open_folder,
     printable,
     recorded,
+    refuse_claude_import,
     replace_file_below,
     request_tool,
     storage,
@@ -411,6 +419,11 @@ sounds = typer.Typer(
     help="Your own sound effects, to put in an edit with `pmag build`.",
 )
 app.add_typer(sounds, name="sounds")
+songs_group = typer.Typer(
+    invoke_without_command=True,
+    help="Songs kept in ~/.pocketmagpie/songs, to use again with `pmag song --kept`.",
+)
+app.add_typer(songs_group, name="songs")
 pictures = typer.Typer(
     invoke_without_command=True,
     help="Your own pictures, such as a logo, to put over the video with `pmag build`.",
@@ -802,30 +815,123 @@ def song(
     file: Annotated[
         Path | None, typer.Argument(help="An audio file, or a video with sound.")
     ] = None,
+    kept: Annotated[
+        str | None, typer.Option(help="A song from pmag songs, to use again.")
+    ] = None,
+    name: Annotated[
+        str | None,
+        typer.Option(
+            help="Letters, digits and _: the name it is kept under. The file's name, "
+            "if left out. With --cut or --keep it names the cut copy."
+        ),
+    ] = None,
     downbeat_offset: Annotated[
         int | None,
         typer.Option(min=-16, max=16, help="Beats to move the start of every bar by."),
     ] = None,
+    cut: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="START-END in seconds of the full song, such as 95.2-102: a part to "
+            "remove. Can be given again. Makes a cut copy of the song in the project, "
+            "kept as a new song; the full song stays. Each --cut adds to the cuts "
+            "made before; to start again from the whole song, use --kept <parent>."
+        ),
+    ] = None,
+    keep: Annotated[
+        str | None,
+        typer.Option(
+            help="START-END in seconds of the full song: the only part to keep. Makes a "
+            "cut copy, like --cut. On a cut copy, earlier cuts inside the kept part stay "
+            "removed."
+        ),
+    ] = None,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project, and find its beats and bars. Claude can use only a file inside the open folder."""
+    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes."""
+    if file and kept:
+        raise typer.BadParameter("give a file or --kept, not both")
+    cuts = [_read_span(text) for text in cut or []]
+    keep_part = _read_span(keep) if keep else None
+    cutting = bool(cuts or keep_part)
+    if name and not (file or cutting):
+        raise typer.BadParameter("--name goes with a file or a cut")
     folder = announced_folder()
     if dry_run:
-        given = "song" if file or downbeat_offset is not None else None
-        return _print_steps_to_run(["song"], as_json, given)
+        asked = file or kept or cutting or downbeat_offset is not None
+        return _print_steps_to_run(["song"], as_json, "song" if asked else None)
     if file:
-        add_song(folder, file)
+        song_library.take(folder, file, None if cutting else name)
+    if kept:
+        song_library.take_kept(folder, kept)
+    if cutting:
+        song_library.take_cut(folder, cuts, keep_part, name)
     if downbeat_offset is not None:
         changes = {"song": {"downbeat_offset": downbeat_offset}}
         change_settings(folder, changes)
-    found = analyse_song(folder)
+    found = analyse_song(folder, partial(song_library.known_beats, folder))
     bands = " ".join(bar.band for bar in found.bars)
+    kept_as = song_library.placed_facts(folder)
     if as_json:
         counts = {"beats": len(found.beats), "bars": len(found.bars)}
-        _print_json({"duration": found.duration, **counts, "bands": bands})
+        shown = {"duration": found.duration, **counts, "bands": bands}
+        _print_json(shown | {"kept": kept_as})
         return
     say(f"{found.duration:.1f} s, {len(found.beats)} beats, bars: {bands}")
+    if kept_as:
+        licence = printable(kept_as["licence"] or "?")
+        cleared = _cleared_text(kept_as["cleared"])
+        say(
+            f"Kept as {kept_as['name']} (licence {licence}, {cleared}). "
+            f"To use it again: pmag song --kept {kept_as['name']}"
+        )
+        _say_proposals(kept_as)
+        _say_lyrics(kept_as)
+
+
+def _read_span(text: str) -> song_library.Span:
+    found = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*", text)
+    if not found:
+        raise typer.BadParameter(
+            f"{text!r} is not START-END in seconds, such as 12.5-20"
+        )
+    return float(found[1]), float(found[2])
+
+
+MOST_LYRIC_LINES_SHOWN = 20
+
+
+def _say_lyrics(kept_as: dict[str, Any]) -> None:
+    lines = kept_as["lyrics"] or []
+    for line in lines[:MOST_LYRIC_LINES_SHOWN]:
+        where = (
+            "before the song start"
+            if line["at"] is None
+            else "before the first beat"
+            if line["beat"] is None
+            else f"{line['beat']}b in an edit"
+        )
+        say(f"{line['start']:.2f} s ({where}): {printable(line['text'])}")
+    if len(lines) > MOST_LYRIC_LINES_SHOWN:
+        say(f"... and {len(lines) - MOST_LYRIC_LINES_SHOWN} more lines (--json)")
+
+
+def _say_proposals(kept_as: dict[str, Any]) -> None:
+    for cut in kept_as["proposed"]:
+        start, end = cut["start"], cut["end"]
+        say(
+            f"Maybe cut {start:.2f}-{end:.2f} s: {cut['reason']}. "
+            f"To cut: pmag song --cut {start:g}-{end:g}"
+        )
+    if kept_as["checked"] and TALKING_CHECK not in kept_as["checked"]:
+        say("Talking was not checked: the sound classifier did not run.")
+
+
+def _cleared_text(cleared: bool | None) -> str:
+    if cleared is None:
+        return "cleared: unknown"
+    return "cleared" if cleared else "not cleared"
 
 
 @app.command("set")
@@ -1021,10 +1127,10 @@ def build(
 ) -> None:
     """Make exactly the edit that is given. Without one, print the current edit.
 
-    Its keys are song_start, clips, effects, insets, sounds and mix. A clip's `sound` is the
-    level in dB of its own sound, which drafts read from the original file. `low_cut`
-    (40 to 300) cuts that sound below that many Hz, for wind, and `clean` (1 to 40) is
-    the dB of noise taken out of it. `mix` is
+    Its keys are song_start, clips, effects, insets, collages, sounds and mix. A clip's
+    `sound` is the level in dB of its own sound, which drafts read from the original
+    file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and
+    `clean` (1 to 40) is the dB of noise taken out of it. `mix` is
     {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or
     keys in reel time, and duck is {threshold, ratio, attack, release} that lowers the
     song while shots with sound are loud. Left out, `mix` is kept as it was, and `{}`
@@ -1060,15 +1166,25 @@ def build(
     effects. At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
-    refused. An inset's `matte` is {matte, settings, invert}: it shows only where a matte
-    from `pmag transitions` is white, drawn in its box over its own time, so a `shape`
-    matte makes an iris.
+    refused. An inset's `matte` is {matte, settings, invert, soft}: it shows only where a
+    matte from `pmag transitions` is white, drawn in its box over its own time, so a
+    `shape` matte makes an iris, and `soft` blurs its edge, as a part of the box's height.
     With `window` true the clip is framed for the whole frame as a shot is, in the
     format's mode, and the inset shows only the part under its box, in the same place.
     It is framed and follows its subject as a shot is, but it does not copy the shot's
     `moves`. The box can't have keyed x, y or scale and must lie inside the frame.
     Without `insets` the ones there are stay, `[]` removes them, and the printed edit
     shows each inset's `out` in its clip.
+    A collage is many clips at once in a grid, over the shots and insets and under the
+    effects, silent: {from, to, columns, rows, area, gap, background, order, reverse,
+    seed, x, y, sequence, together, spacing, cells}. Each cell is {clip, in, column,
+    row, across, down, lands, speed, freeze, crops}, filled around its clip's subject,
+    at most 48 cells. A cell gives both column and row, or neither to take the next free
+    place; one without `lands` lands by the order (as the `tiles` matte's), `together`
+    at a time, `spacing` seconds apart from `from`. Without `collages` the ones there
+    are stay, and `[]` removes them. The answer gives `cells`: each cell's column, row,
+    `lands`, and `boxes`, its box in each format, which a `flat` or `tone` with the same
+    x, y, width and height covers.
     """
     folder = announced_folder(announce=edit_ is not None)
     if edit_ is None:
@@ -1251,7 +1367,11 @@ def _command_lines(command: Any, path: str, ctx: Any) -> list[str]:
     lines = [f"### {path}", ""]
     if command.help:
         lines += [" ".join(command.help.split()), ""]
-    params = [each for each in command.params if each.name not in ("help", "version")]
+    params = [
+        each
+        for each in command.params
+        if each.name not in ("help", "version") and not each.hidden
+    ]
     lines += [_param_line(each, ctx) for each in params]
     lines += [""] * bool(params)
     for name, sub in getattr(command, "commands", {}).items():
@@ -1559,6 +1679,7 @@ def chat_(
         bool,
         typer.Option("--here", help="Run Claude in this terminal, with no split."),
     ] = False,
+    pane: Annotated[bool, typer.Option("--pane", hidden=True)] = False,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
@@ -1568,8 +1689,8 @@ def chat_(
         # Imported here because Textual would slow down every other command.
         from pocketmagpie import shell
 
-        raise typer.Exit(shell.start_ai(port, here))
-    updated = chat.install_kit(dry_run=dry_run)
+        raise typer.Exit(shell.start_ai(port, here, pane))
+    updated = chat.install_kit(dry_run=dry_run).updated
     kit = tilde(chat.installed_kit())
     if as_json:
         running = chat.running_chat()
@@ -1894,6 +2015,56 @@ def scenes(
         )
 
 
+def _still_facts(still: Still) -> str:
+    subject = (
+        f"  {still.subject.kind} height {still.subject.height:g}"
+        if still.subject
+        else ""
+    )
+    light = f"  light {still.light:g}" if still.light is not None else ""
+    return subject + light
+
+
+@app.command("fits")
+def fits_(
+    clip: Annotated[
+        str | None, typer.Option(help="Only what this clip, such as c014, allows.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """List what the clips allow, as facts and never as a style choice.
+
+    Needs pmag analyse first. stills: stretches where the camera is still for at least
+    fits.still_seconds, with the main subject (a person when people are in enough of
+    it, else an object: kind, seen, height and centre as parts of the frame; null when
+    it is in view for too little of it, and always null off a Mac) and the median
+    light. same_framing: pairs of shots from different clips whose edges overlap more
+    than chance (match 0 to 1), so the layout matches by day or night.
+    places: groups of at least fits.place_shots shots with close colours, and how many
+    clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs;
+    a quiet stretch that touches the first or last second is a fade and is left out),
+    or null without a song. missing names what is not listed and why. The limits are the
+    fits.* settings (pmag set-folder), placeholders not measured yet: check on pmag
+    frames before relying on them. --clip limits the stills to that clip, and the pairs
+    and places to those with a shot of it.
+    """
+    made = clip_fits(announced_folder(), clip)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    for each in made.stills:
+        say(f"Still {each.clip}  {each.start:g}-{each.end:g} s{_still_facts(each)}")
+    for pair in made.same_framing:
+        say(f"Same framing {pair.a} {pair.b}  match {pair.match:g}")
+    for place in made.places:
+        say(f"Place of {len(place.shots)} shots from {place.clips} clips")
+    if made.song:
+        tempo = f"{made.song.tempo:g} bpm, " if made.song.tempo else ""
+        say(f"Song {tempo}{len(made.song.gaps)} gaps")
+    for name, text in made.missing.items():
+        say(f"Missing {name}: {text}")
+
+
 @app.command("motion")
 def motion_(
     clip: Annotated[str, typer.Argument(help="Such as c014.")],
@@ -2081,16 +2252,23 @@ def show_references(
     """List the reference videos, or read one to learn its style.
 
     A reading has the shots, each with its start, end, length, look (light, contrast
-    and saturation from 0 to 1, and warmth, above 0 warmer) and then (the transition
-    into the next shot: cut, mix, dip or flash, with its start, end and how sure it is,
-    0 to 1); the pace (cuts and average shot length in each part of
-    reference.pace_seconds); the rhythm (tempo, and for each cut its seconds from the
-    nearest beat and whether that is within reference.on_beat); the text on screen
-    with when it shows (on a Mac); the speech as text; the loudness in each second;
-    and storyboard, a sheet with one still per shot (at most 48). missing says which
-    parts could not be read, and why. The limits are the reference settings (pmag
-    set-folder). Look at the storyboard before you trust a transition. Use what you
-    learn to shape the brief: never copy a reference's footage, music or text.
+    and saturation from 0 to 1, and warmth, above 0 warmer), then (the transition
+    into the next shot: cut, mix, dip, flash, tiles, wipe, zoom or whip, with its
+    start, end and how sure it is, 0 to 1; a zoom or whip has the start, end and
+    sureness of the cut or mix under it) and cut_out (a flat colour behind a cut-out
+    subject: its colour, the share of the picture it covers and when it shows); the
+    pace (cuts and average shot length in each part of reference.pace_seconds); the
+    rhythm (tempo, and for each cut its seconds from the nearest beat and whether that
+    is within reference.on_beat); the sounds that stand out from the music and line up
+    with a picture change, each with a role (tick, click, hit or whoosh), the shot it
+    leads into, the kind of change and from_beat (its seconds from the nearest beat,
+    null without beats; when the beats are known, only sounds off the beat are
+    listed); the text on screen with when it shows (on a Mac); the speech as text; the
+    loudness in each second; and storyboard, a sheet with one still per shot (at most
+    48). missing says which parts could not be read, and why. The limits are the
+    reference settings (pmag set-folder). Look at the storyboard before you trust a
+    transition. Use what you learn to shape the brief: never copy a reference's
+    footage, music or text.
     """
     folder = announced_folder()
     if name is not None:
@@ -2116,7 +2294,8 @@ def _print_reading(found: Reading, as_json: bool) -> None:
     for shot in found.shots:
         look = " ".join(f"{name} {value:g}" for name, value in shot.look)
         then = f"  then {shot.then.kind} ({shot.then.sure:g})" if shot.then else ""
-        say(f"{shot.shot}  {shot.start:g}-{shot.end:g} s  {look}{then}")
+        cut_out = f"  cut out on {shot.cut_out.colour}" if shot.cut_out else ""
+        say(f"{shot.shot}  {shot.start:g}-{shot.end:g} s  {look}{then}{cut_out}")
     for part in found.pace:
         average = "-" if part.average_shot is None else f"{part.average_shot:g} s"
         say(f"Pace {part.start:g}-{part.end:g} s: {part.cuts} cuts, shots {average}")
@@ -2124,6 +2303,11 @@ def _print_reading(found: Reading, as_json: bool) -> None:
         say(
             f"Rhythm: {found.rhythm.tempo:g} beats a minute, "
             f"{found.rhythm.on_beat:.0%} of cuts on a beat"
+        )
+    for sound in found.sounds or []:
+        say(
+            f"Sound {sound.at:g} s: {sound.role} into shot {sound.shot} "
+            f"({sound.change})"
         )
     for text in found.text or []:
         say(f"Text {text.start:g}-{text.end:g} s: {text.text}")
@@ -2182,6 +2366,110 @@ def _print_sounds(as_json: bool) -> None:
         say(
             "No sounds yet. Fix: pmag sounds add <file>, or make one with pmag sounds make whoosh --name whoosh1"
         )
+
+
+@songs_group.callback()
+def show_songs(context: typer.Context, as_json: Json = False) -> None:
+    """List the kept songs. Use one again with `pmag song --kept <name>`."""
+    if context.invoked_subcommand:
+        if as_json:
+            raise typer.BadParameter(f"put --json after {context.invoked_subcommand}")
+        return
+    _print_songs(as_json)
+
+
+@songs_group.command("list")
+def list_songs(as_json: Json = False) -> None:
+    """List the kept songs with their length, tempo, licence and whether they may be posted."""
+    _print_songs(as_json)
+
+
+def _print_songs(as_json: bool) -> None:
+    rows = song_library.list_songs()
+    if as_json:
+        _print_json({"songs": rows})
+        return
+    for row in rows:
+        minutes, seconds = divmod(round(row["length"]), 60)
+        tempo = f"{row['tempo']:g} bpm" if row["tempo"] else "-"
+        licence = printable(row["licence"] or "-")
+        say(
+            f"{row['name']:<20} {minutes}:{seconds:02}  {tempo:<9} {licence:<10} "
+            f"{_cleared_text(row['cleared'])}  from {printable(row['source'])}"
+        )
+    if not rows:
+        say("No songs yet. Fix: pmag song <file>, or pmag songs add <file>")
+
+
+SongLicence = Annotated[
+    str | None,
+    typer.Option(help="Where it may be used: own, cc0, by, or the terms you have."),
+]
+SongCredit = Annotated[
+    str | None, typer.Option(help="The line to put in the caption, if one is due.")
+]
+SongCleared = Annotated[
+    bool | None,
+    typer.Option(
+        "--cleared/--not-cleared",
+        help="Whether it may be posted. Left out, nobody has said yet.",
+    ),
+]
+
+
+@songs_group.command("add")
+def add_a_song(
+    file: Annotated[
+        Path,
+        typer.Argument(help="An audio file, or a video with sound. It is only read."),
+    ],
+    name: Annotated[
+        str | None,
+        typer.Option(help="Letters, digits and _. The file's name, if left out."),
+    ] = None,
+    licence: SongLicence = None,
+    credit: SongCredit = None,
+    cleared: SongCleared = None,
+    as_json: Json = False,
+) -> None:
+    """Check a song, or the sound of a video, and keep it in ~/.pocketmagpie/songs without using it. A song kept before keeps its name. Only a person can do this."""
+    refuse_claude_import("songs")
+    kept = song_library.keep(
+        file, name, licence=licence, credit=credit, cleared=cleared
+    )
+    if as_json:
+        _print_json({"name": kept.name, "file": tilde(kept.path), "new": kept.new})
+        return
+    if kept.new:
+        say(f"Kept {kept.name}. To use it: pmag song --kept {kept.name}")
+        return
+    say(
+        f"Already kept as {kept.name}; its licence and credit stay. "
+        f"To change them: pmag songs set {kept.name}"
+    )
+
+
+@songs_group.command("set")
+def set_a_song(
+    name: Annotated[str, typer.Argument(help="A song from pmag songs.")],
+    licence: SongLicence = None,
+    credit: SongCredit = None,
+    cleared: SongCleared = None,
+    as_json: Json = False,
+) -> None:
+    """Say where a kept song may be used, the credit it needs and whether it may be posted. Only a person can do this."""
+    if licence is None and credit is None and cleared is None:
+        raise typer.BadParameter("say what, with --licence, --credit or --cleared")
+    record = song_library.set_song(
+        name, licence=licence, credit=credit, cleared=cleared
+    )
+    if as_json:
+        _print_json({"name": name} | song_library.said_facts(record))
+        return
+    say(
+        f"{name}: licence {printable(record.licence or '-')}, "
+        f"{_cleared_text(record.cleared)}."
+    )
 
 
 @sounds.command("add")
@@ -2401,6 +2689,145 @@ def tag_sound(
         _print_json({"name": name, "role": role})
         return
     say(f"{name} is now a {role}.")
+
+
+Tags = Annotated[
+    list[str] | None,
+    typer.Option("--tag", help="A short word or phrase. Added to the tags there."),
+]
+Description = Annotated[
+    str | None, typer.Option(help="One line, at most 300 characters.")
+]
+ClearTags = Annotated[bool, typer.Option(help="Start the tags over.")]
+Again = Annotated[bool, typer.Option(help="Listen again, even if it was heard.")]
+
+
+def _say_described(name: str, record: Described, as_json: bool) -> None:
+    facts = {"name": name} | record.model_dump(include={"tags", "description", "heard"})
+    if as_json:
+        _print_json(facts)
+        return
+    tags = ", ".join(record.tags) or "-"
+    say(f"{name}: tags {printable(tags)}; {printable(record.description or '-')}")
+
+
+def _say_heard(name: str, record: Described, as_json: bool) -> None:
+    heard = record.heard or []
+    if as_json:
+        _print_json({"name": name, "heard": record.heard})
+        return
+    say(f"{name} sounds like: {printable(', '.join(heard) or 'nothing sure')}")
+
+
+@songs_group.command("describe")
+def describe_a_song(
+    name: Annotated[str, typer.Argument(help="A song from pmag songs.")],
+    tag: Tags = None,
+    description: Description = None,
+    clear_tags: ClearTags = False,
+    as_json: Json = False,
+) -> None:
+    """Add tags and a one line description to a kept song, so that `pmag recommend` finds it. They never change its licence or credit."""
+    record = song_library.describe_song(
+        name, tag or [], description, clear_tags=clear_tags
+    )
+    _say_described(name, record, as_json)
+
+
+@songs_group.command("listen")
+def listen_to_a_song(
+    name: Annotated[str, typer.Argument(help="A song from pmag songs.")],
+    again: Again = False,
+    as_json: Json = False,
+) -> None:
+    """Save what the sound classifier hears in the first two minutes of a song. It needs a Mac. It is done once."""
+    _say_heard(name, song_library.listen_to_song(name, again=again), as_json)
+
+
+@songs_group.command("lyrics")
+def lyrics_of_a_song(
+    name: Annotated[str, typer.Argument(help="A song from pmag songs.")],
+    language: Annotated[
+        str | None,
+        typer.Option(
+            help="A language code such as en, or auto. The captions setting, if left out."
+        ),
+    ] = None,
+    again: Annotated[
+        bool, typer.Option(help="Transcribe again, even if the lyrics are saved.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Save the timed lyrics of a kept song, heard by the speech model (it needs a Mac, like captions). They run on the whole mix, because there is no vocal separator yet, and can be wrong: quote them as heard, never as fact. It is done once per language; `pmag recommend` then matches the words."""
+    found = lyrics_of_song(name, language, again=again)
+    if as_json:
+        _print_json({"name": name, "lyrics": found.model_dump(), "on": LYRICS_ON})
+        return
+    for line in found.lines:
+        say(f"{line.start:.2f} s: {printable(line.text)}")
+    if not found.lines:
+        say(f"{name}: no words were heard")
+    say(f"Lyrics of {name} ran on {LYRICS_ON}.")
+
+
+@sounds.command("describe")
+def describe_a_sound(
+    name: Annotated[str, typer.Argument(help="A sound from pmag sounds.")],
+    tag: Tags = None,
+    description: Description = None,
+    clear_tags: ClearTags = False,
+    as_json: Json = False,
+) -> None:
+    """Add tags and a one line description to a sound, so that `pmag recommend` finds it. They never change its licence or credit."""
+    record = library.describe_sound(name, tag or [], description, clear_tags=clear_tags)
+    _say_described(name, record, as_json)
+
+
+@sounds.command("listen")
+def listen_to_a_sound(
+    name: Annotated[str, typer.Argument(help="A sound from pmag sounds.")],
+    again: Again = False,
+    as_json: Json = False,
+) -> None:
+    """Save what the sound classifier hears in a sound. It needs a Mac. It is done once."""
+    _say_heard(name, library.listen_to_sound(name, again=again), as_json)
+
+
+@app.command("recommend")
+def recommend_command(
+    words: Annotated[
+        list[str], typer.Argument(help="Mood or subject words, such as: calm beach.")
+    ],
+    songs_only: Annotated[bool, typer.Option("--songs", help="Only songs.")] = False,
+    sounds_only: Annotated[bool, typer.Option("--sounds", help="Only sounds.")] = False,
+    cleared: Annotated[
+        bool, typer.Option("--cleared", help="Only what may be posted.")
+    ] = False,
+    count: Annotated[
+        int, typer.Option(min=1, help="Most items to show.")
+    ] = recommend.DEFAULT_COUNT,
+    as_json: Json = False,
+) -> None:
+    """Find kept songs and sounds that match some words, by their tags, role, description, what was heard, lyrics and name. Each item says whether it may be posted: `posting` is cleared, reference only or unknown. A tag or role made only of short words, such as lo-fi, matches when the words name it whole. A song whose lyrics match also gives `lines`: up to three matched lines with their times. `not_heard`, `no_lyrics` and `not_described` name what to `listen` to, run `songs lyrics` on and `describe`."""
+    found = recommend.rank(
+        " ".join(words),
+        with_songs=songs_only or not sounds_only,
+        with_sounds=sounds_only or not songs_only,
+        cleared_only=cleared,
+        count=count,
+    )
+    if as_json:
+        _print_json(found)
+        return
+    for row in found["recommended"]:
+        say(
+            f"{row['kind']:<6} {row['name']:<20} score {row['score']:>2}  "
+            f"{row['posting']}  {printable(', '.join(row['tags']) or '-')}"
+        )
+    if not found["recommended"]:
+        say(
+            "Nothing matches. Fix: other words, or pmag songs describe <name> --tag <word>"
+        )
 
 
 @pictures.callback()

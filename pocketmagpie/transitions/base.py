@@ -1,13 +1,15 @@
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 
-from pydantic import Field
+from pydantic import AfterValidator, Field
 
+from pocketmagpie.keys import Ease, eased, eased_value
 from pocketmagpie.state import Seconds, State
 from pocketmagpie.toolkit import Registry
 
 CUT = "cut"
+MOVES_LITTLE = 0.01
 type Align = Literal["centre", "before", "after"]
 
 
@@ -47,6 +49,50 @@ def needs_overlap(name: str) -> bool:
 
 def cut_frame(frames: int) -> int:
     return frames // 2
+
+
+def _middle(ease: Ease) -> float:
+    return eased_value(ease, 0.5)
+
+
+def _part_way_at_the_cut(ease: Ease | None) -> Ease | None:
+    if ease is not None and not 0 < _middle(ease) < 1:
+        raise ValueError(
+            "a curve must be part way through its move at the middle of the window, "
+            "where the cut is. Fix: a curve that rises before its middle and ends "
+            "after it"
+        )
+    return ease
+
+
+CutEase = Annotated[Ease | None, AfterValidator(_part_way_at_the_cut)]
+
+
+def _reached(ease: Ease, progress: float) -> float:
+    return min(1, max(0, eased_value(ease, progress)))
+
+
+def _eased_travel(ease: Ease, frame: str, on: Window, *, arriving: bool) -> str | None:
+    here, last = cut_frame(on.frames), on.frames - 1
+    shaped = eased(ease, f"min(({frame}+{here * arriving})/{last},1)")
+    if arriving:
+        shaped, beside_cut = f"(1-{shaped})", 1 - _reached(ease, here / last)
+    else:
+        beside_cut = _reached(ease, (here - 1) / last)
+    if beside_cut < MOVES_LITTLE:
+        return None
+    return f"min(1,max(0,{shaped}*{1 / beside_cut:.6f}))"
+
+
+def travelled(ease: CutEase, frame: str, on: Window, *, arriving: bool) -> str:
+    if ease is not None and (
+        moved := _eased_travel(ease, frame, on, arriving=arriving)
+    ):
+        return moved
+    here = cut_frame(on.frames)
+    frames = on.frames - here if arriving else here
+    along = f"min({frame}/{max(frames - 1, 1)},1)"
+    return f"pow({'(1-' + along + ')' if arriving else along},2)"
 
 
 def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:

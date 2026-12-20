@@ -32,6 +32,8 @@ from typer import Exit as TyperExit
 
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".mts", ".m2ts", ".webm", ".insv"}
 PHOTO = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".dng", ".tif", ".tiff", ".webp"}
+# A DNG goes through the TIFF reader, which may decode a preview or the raw data.
+RAW_PHOTO = {".dng"}
 AUDIO = {".mp3", ".m4a", ".wav", ".aac", ".flac", ".aif", ".aiff", ".ogg", ".opus"}
 
 
@@ -800,6 +802,61 @@ class MotionSettings(State):
     )
 
 
+class FitsSettings(State):
+    still_seconds: Seconds = Field(
+        default=3,
+        gt=0,
+        description="How long the camera must stay still for a still shot.",
+    )
+    subject_seen: float = Field(
+        default=0.5,
+        gt=0,
+        le=1,
+        description="The share of a still shot's seconds a subject must be in, "
+        "or the shot has none. A person is chosen over an object when people are in "
+        "at least this share.",
+    )
+    look_edge: int = Field(
+        default=64,
+        ge=16,
+        le=256,
+        description="The long side, in pixels, of the small picture of each shot "
+        "that framing and places are compared on.",
+    )
+    same_framing: float = Field(
+        default=0.5,
+        gt=0,
+        le=1,
+        description="How much more the edges of two shots from different clips "
+        "must overlap than two unrelated pictures with as many edges would (0 to 1) "
+        "to count as the same framing.",
+    )
+    most_pairs: int = Field(
+        default=20, ge=1, description="The most same-framing pairs to list."
+    )
+    same_place: float = Field(
+        default=0.3,
+        gt=0,
+        description="How far apart the colours of two shots may be (0 to 1) to "
+        "count as one place.",
+    )
+    place_shots: int = Field(
+        default=4, ge=2, description="How many shots a place needs to be listed."
+    )
+    gap_seconds: Seconds = Field(
+        default=0.2,
+        gt=0,
+        description="The shortest drop-out in the song. A quiet stretch that "
+        "touches the first or last second is a fade and is left out.",
+    )
+    gap_db: float = Field(
+        default=20,
+        gt=0,
+        description="How far below the song's median peak, in dB, the sound must "
+        "be for a drop-out.",
+    )
+
+
 class WatchSettings(State):
     top: int = Field(
         default=20, ge=1, le=100, description="How many of the best windows to watch."
@@ -869,6 +926,7 @@ class FolderSettings(State):
     presets: dict[str, Any] = {}
     scenes: SceneSettings = SceneSettings()
     motion: MotionSettings = MotionSettings()
+    fits: FitsSettings = FitsSettings()
     watch: WatchSettings = WatchSettings()
     reference: ReferenceSettings = ReferenceSettings()
 

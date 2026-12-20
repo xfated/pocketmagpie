@@ -26,7 +26,7 @@ from pocketmagpie.render import (
     render,
     rendered,
 )
-from pocketmagpie.scan import File
+from pocketmagpie.scan import File, moving_video
 from pocketmagpie.scenes import Scene, clip_scenes
 from pocketmagpie.song import Beats, load_song
 from pocketmagpie.state import (
@@ -117,13 +117,12 @@ class SceneSheet(State):
 
 def scene_sheet(folder: Folder, clip: str) -> SceneSheet:
     file = _clip_file(folder, clip)
-    if not file.video:
-        raise UserError(f"{clip} is a photo. Fix: pick a video clip")
+    video = moving_video(file)
     proxy = ready_proxy(folder, file)
     fps = proxy_fps(folder, file)
     found = clip_scenes(folder, file)
     shown = found[:MAX_STILLS]
-    columns, box = _grid(len(shown), file.video.width, file.video.height)
+    columns, box = _grid(len(shown), video.width, video.height)
     moments = [
         (
             proxy,
@@ -521,7 +520,7 @@ def _frame(
     size: tuple[int, int],
 ) -> Picture:
     options = frame_options(folder, cut, planned, clip, file, size)
-    return _first_frame(
+    return first_frame(
         ready_proxy(folder, file), sum(footage_span(clip)) / 2, options, size
     )
 
@@ -572,14 +571,18 @@ def _thumbnail(video: Path, time: float, size: tuple[int, int]) -> Picture:
     width, height = size
     fit = f"scale={width}:{height}:force_original_aspect_ratio=decrease"
     fit += f",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
-    return _first_frame(video, time, ["-vf", fit], size)
+    return first_frame(video, time, ["-vf", fit], size)
 
 
-def _first_frame(
-    video: Path, time: float, options: list[str], size: tuple[int, int]
+def first_frame(
+    video: Path,
+    time: float,
+    options: list[str],
+    size: tuple[int, int],
+    pix_fmt: str = "bgr24",
 ) -> Picture:
     width, height = size
-    show = [*options, "-frames:v", "1", "-pix_fmt", "bgr24", "-f", "rawvideo"]
+    show = [*options, "-frames:v", "1", "-pix_fmt", pix_fmt, "-f", "rawvideo"]
     raw = run_tool("ffmpeg", "-ss", f"{time:.6f}", "-i", video, *show)
     if not raw:  # The time is after the last frame of a very short clip.
         raw = run_tool("ffmpeg", "-i", video, *show)

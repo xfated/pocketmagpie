@@ -12,11 +12,13 @@ from pocketmagpie.effects.base import (
     shown_frames,
 )
 from pocketmagpie.layers import text as drawing
+from pocketmagpie.order import Seed
 from pocketmagpie.state import Seconds, UserError
 
 Alignment = Literal["left", "middle", "right"]
 Piece = Literal["all", "line", "word", "letter"]
 Ease = Literal["none", "power1", "power2", "power3", "power4"]
+Order = Literal["forward", "backward", "random", "middle", "edges"]
 Part = Annotated[float, Field(ge=-2, le=2)]
 Duration = Annotated[Seconds, Field(ge=0, le=60)]
 Degrees = Annotated[float, Field(ge=-360, le=360)]
@@ -74,6 +76,18 @@ def _refuse_if_too_long(
             "gap": 0.1,
             "in_time": 0.15,
             "from_y": 0.04,
+        },
+        {
+            "words": "SHUFFLE",
+            "font": "Helvetica",
+            "size": 0.08,
+            "colour": "white",
+            "piece": "letter",
+            "gap": 0.02,
+            "in_time": 0.1,
+            "order": "random",
+            "seed": 3,
+            "from_scale": 1.6,
         },
         {
             "words": "ARCH",
@@ -163,6 +177,15 @@ def text(
         ),
     ] = "all",
     gap: Annotated[Duration, Field(description="Seconds between pieces.")] = 0,
+    order: Annotated[
+        Order,
+        Field(
+            description="Which piece arrives first: forward in reading order, "
+            "backward from the last, random (see seed), middle from the centre "
+            "outwards, edges from both ends inwards. They leave in the same order."
+        ),
+    ] = "forward",
+    seed: Seed = 0,
     in_time: Annotated[
         Duration, Field(description="Seconds for a piece to arrive.")
     ] = 0,

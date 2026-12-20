@@ -1,7 +1,9 @@
 import math
 import os
+from collections.abc import Callable, Sequence
 from itertools import pairwise
 from pathlib import Path
+from statistics import median
 from typing import Annotated, Any, Literal, NamedTuple
 
 import numpy as np
@@ -23,6 +25,7 @@ from pocketmagpie.state import (
     Step,
     UserError,
     actor,
+    add_own_file,
     file_hash,
     locked,
     note_change,
@@ -33,6 +36,7 @@ from pocketmagpie.tools import run_tool
 
 Band = Literal["low", "mid", "high"]
 Samples = NDArray[np.float32]
+BeatTimes = tuple[list[Seconds], list[Seconds]]
 
 RATE = 22050  # Samples per second that beat_this expects.
 PEAKS_PER_SECOND = 50
@@ -51,6 +55,19 @@ class Song(State):
     beats: list[float]
     downbeats: list[float]
     bars: list[Bar] = Field(min_length=1)
+
+
+class SongSource(State):
+    kept: str
+    file_hash: str
+
+
+class SongFacts(NamedTuple):
+    beats: list[Seconds]
+    downbeats: list[Seconds]
+    length: Seconds
+    tempo: float | None
+    bands: str
 
 
 class Waveform(State):
@@ -122,11 +139,27 @@ def song_path(folder: Folder) -> Path:
     return project_folder(folder) / "audio/song.flac"
 
 
-def load_song(folder: Folder) -> Song:
-    path = project_folder(folder) / "beats.json"
+def _song_file(folder: Folder, name: str) -> Path:
+    path = project_folder(folder) / name
     if not path.exists():
         raise UserError("There is no song. Fix: pmag song <file>")
-    return Song.load(path)
+    return path
+
+
+def load_song(folder: Folder) -> Song:
+    return Song.load(_song_file(folder, "beats.json"))
+
+
+def load_waveform(folder: Folder) -> Waveform:
+    return Waveform.load(_song_file(folder, "waveform.json"))
+
+
+def beat_of(beats: Sequence[Seconds]) -> Seconds:
+    return float(median(b - a for a, b in pairwise(beats)))
+
+
+def tempo_of(beats: Sequence[Seconds]) -> float:
+    return round(60 / beat_of(beats), 1)
 
 
 def song_step(folder: Folder) -> Step:
@@ -141,7 +174,7 @@ def song_step(folder: Folder) -> Step:
     return Step("song", project_folder(folder) / "stamps", inputs)
 
 
-def add_song(folder: Folder, source: Path) -> None:
+def refuse_claude_outside(folder: Folder, source: Path) -> None:
     source = source.expanduser()
     if actor() == "claude":
         # Checked before anything touches the disk, and the message names no path, so Claude
@@ -152,53 +185,86 @@ def add_song(folder: Folder, source: Path) -> None:
                 "Claude takes a song only from a file inside the open folder. "
                 "Fix: ask the user to run pmag song <file> in their own terminal."
             )
-    source = source.resolve()
-    if not source.is_file():
-        raise UserError(
-            f"{source} is not a file. Fix: give an audio file, or a video with sound"
-        )
+
+
+def to_flac(source: Path, output: Path) -> None:
     probed = probe_sound(source)
     track = best_track(probed)
     if not track:
-        raise UserError(f"{source} has no sound that can be used.")
+        raise UserError(f"{source.name} has no sound that can be used.")
     length = float(probed["format"].get("duration", 0))
     # ffmpeg's own change from mono to stereo makes it quieter.
     stereo = ["-af", "pan=stereo|c0=c0|c1=c0"] if track.channels == 1 else ["-ac", "2"]
+    run_tool(
+        *("ffmpeg", "-t", str(LONGEST_SECONDS), "-i", source),
+        *("-map", f"0:a:{track.number}", *stereo, "-ar", "48000", "-c:a", "flac"),
+        output=output,
+        folder=output.parent,
+        timeout=60 + min(length, LONGEST_SECONDS),
+    )
+
+
+def _source_path(folder: Folder) -> Path:
+    return project_folder(folder) / "audio/song.json"
+
+
+def place_song(folder: Folder, flac: Path, kept: str) -> None:
     output = song_path(folder)
     with locked(song_step(folder).lock):
         refuse_links(output)
-        output.parent.mkdir(parents=True, exist_ok=True)
         before = file_hash(output) if output.exists() else None
-        run_tool(
-            *("ffmpeg", "-i", source, "-map", f"0:a:{track.number}"),
-            *(*stereo, "-ar", "48000", "-c:a", "flac"),
-            output=output,
-            folder=folder.state,
-            timeout=60 + length,
-        )
-        if file_hash(output) != before:
+        add_own_file(flac, output)
+        placed = file_hash(output)
+        if placed != before:
             note_change(output)
+        SongSource(kept=kept, file_hash=placed).save(_source_path(folder))
 
 
-def analyse_song(folder: Folder) -> Song:
+def load_source(folder: Folder) -> SongSource | None:
+    path, song = _source_path(folder), song_path(folder)
+    if path.is_symlink() or not path.is_file() or not song.is_file():
+        return None
+    try:
+        found = SongSource.load(path)
+    except UserError:
+        return None
+    return found if found.file_hash == file_hash(song) else None
+
+
+def decode_song(path: Path) -> Samples:
+    raw = run_tool(
+        "ffmpeg",
+        "-t",
+        str(LONGEST_SECONDS),
+        "-i",
+        path,
+        "-ar",
+        str(RATE),
+        "-f",
+        "f32le",
+    )
+    return np.frombuffer(raw, np.float32).reshape(-1, 2).mean(axis=1)
+
+
+def song_facts(samples: Samples) -> SongFacts:
+    beats, downbeats = find_beats(samples)
+    found = measure(samples, beats, shift(beats, downbeats, 0))
+    gaps = np.diff(beats)
+    tempo = round(60 / float(np.median(gaps)), 1) if len(gaps) else None
+    bands = " ".join(bar.band for bar in found.bars)
+    return SongFacts(beats, downbeats, found.duration, tempo, bands)
+
+
+def analyse_song(
+    folder: Folder, known: Callable[[], BeatTimes | None] | None = None
+) -> Song:
     path = song_path(folder)
     if not path.exists():
         raise UserError("No song yet. Fix: pmag song <file>")
 
     def work() -> tuple[Song, list[Path]]:
-        raw = run_tool(
-            "ffmpeg",
-            "-t",
-            str(LONGEST_SECONDS),
-            "-i",
-            path,
-            "-ar",
-            str(RATE),
-            "-f",
-            "f32le",
-        )
-        samples = np.frombuffer(raw, np.float32).reshape(-1, 2).mean(axis=1)
-        beats, downbeats = find_beats(samples)
+        samples = decode_song(path)
+        beats, downbeats = (known and known()) or find_beats(samples)
         offset = project_settings(folder).song.downbeat_offset
         song = measure(samples, beats, shift(beats, downbeats, offset))
         made = [project_folder(folder) / n for n in ("beats.json", "waveform.json")]
@@ -209,7 +275,7 @@ def analyse_song(folder: Folder) -> Song:
     return song_step(folder).run(work)
 
 
-def find_beats(samples: Samples) -> tuple[list[float], list[float]]:
+def find_beats(samples: Samples) -> BeatTimes:
     # Imported here because loading torch would slow down every other command.
     from beat_this.inference import Audio2Beats
 

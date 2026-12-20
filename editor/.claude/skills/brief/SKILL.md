@@ -21,8 +21,11 @@ the user to run `pmag reference add <file>` in their own terminal: only they can
 Read it once with `pmag reference <name> --json`, and look at its `storyboard` sheet. It
 gives the shots with their lengths, look and the transition into the next, the pace in each
 part, how the cuts sit on the beat (`rhythm`), the text on screen, the speech and the
-loudness. `missing` says what could not be read. A transition with a low `sure` is a guess:
-check it on the storyboard.
+loudness. A transition can also be `tiles`, `wipe`, `zoom` or `whip`, a shot can have a
+`cut_out` (a flat colour behind a cut-out subject), and `sounds` lists the sounds that line up
+with a picture change (tick, click, hit, whoosh), off the beat when the beats are
+known. `missing` says what could not be read.
+A transition with a low `sure` is a guess: check it on the storyboard.
 
 Tell the user in two or three plain lines what you found, then shape the next questions from
 it. For example: "Your reference cuts on every beat for 10 s, then slows to long shots.
@@ -41,7 +44,11 @@ Ask in small groups, in plain words, and skip what the user or the settings alre
 - **A great moment.** What counts: laughing, dancing, a toast, a reaction, a view, a
   surprise. Ask for one or two examples the user remembers.
 - **Feel.** The mood, and the mode: cinematic, a creative reel, or simple and clean (craft).
-- **Length, formats and song.** For a new song, `pmag song <file> --json`.
+- **Length, formats and song.** For a new song, `pmag song <file> --json`. For a song used
+  before, `pmag songs --json`, then `pmag song --kept <name> --json`. If the song's
+  `cleared` is not true, tell the user before a final render and ask them to run
+  `pmag songs set`. Show the owner what `kept.proposed` suggests cutting (pmag-driver); cut times are always the full song's.
+  To find a song by mood, use `pmag recommend` (pmag-driver); it also matches lyrics, such as a song that mentions the sea.
 - **Avoid.** Anything to leave out: a person, a moment, an effect.
 
 Keep asking while an answer would change the pitch. Stop when it wouldn't.
