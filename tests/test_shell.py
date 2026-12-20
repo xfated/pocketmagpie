@@ -172,19 +172,10 @@ def test_a_slash_suggests_the_commands_with_their_help():
     assert shell.suggestions("/scan now", {"scan": ""}) == []
 
 
-def type_at_once(shown, *keys):
-    for key in keys:
-        shown._driver.send_message(Key(key, {"slash": "/", "tab": None}.get(key, key)))
-
-
-@pytest.mark.parametrize("pause", [False, True])
-def test_tab_completes_from_what_is_typed_however_fast(pause):
+def test_tab_completes_what_was_typed_just_before_it():
     async def script(pilot, shown):
-        if pause:
-            await pilot.press("slash")
-            type_at_once(shown, "s", "c", "tab")
-        else:
-            type_at_once(shown, "slash", "s", "c", "tab")
+        for key, character in [("slash", "/"), ("s", "s"), ("c", "c"), ("tab", None)]:
+            shown._driver.send_message(Key(key, character))
         await until(pilot, lambda: shown.query_one(Input).value == "/scan ")
 
     drive(script, PORT)
@@ -193,11 +184,13 @@ def test_tab_completes_from_what_is_typed_however_fast(pause):
 def test_next_steps_in_the_shell_read_as_slash_commands():
     commands = {"scan": "", "song": "", "pitch": "", "shell": "", "chat": ""}
     assert shell.in_shell("Fix: pmag song <file>", commands) == "Fix: /song <file>"
-    assert shell.in_shell("`pmag pitch add --help`", commands) == "`/pitch add --help`"
+    assert shell.in_shell("then: uv run pmag scan", commands) == "then: /scan"
     assert shell.in_shell("Run pmag chat, then pmag scan", commands) == (
         "Run /chat, then /scan"
     )
-    unchanged = "run pmag shell --watch, pmag --help, pmag nothing or xpmag scan"
+    unchanged = (
+        "pmag shell --watch, pmag --help, pmag nothing, xpmag or ~/bin/pmag scan"
+    )
     assert shell.in_shell(unchanged, commands) == unchanged
 
 

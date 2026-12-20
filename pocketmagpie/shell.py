@@ -56,13 +56,12 @@ PANEL_ACTIVITY_LINES = 5
 MAX_SUGGESTIONS = 8
 RUN_ENV = {"PMAG_ACTOR": TERMINAL_ACTOR, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
 SESSION_PREFIX = "pocketmagpie"
-PMAG_COMMAND = re.compile(r"(?<![\w-])pmag ([a-z][a-z-]*)")
+PMAG_COMMAND = re.compile(r"(?<![\w/.-])(?:uv run )?pmag ([a-z][a-z-]*)")
 SENTENCE_END = re.compile(r"(?<=[.!?])\s")
 
 
 def _first_sentence(help_text: str) -> str:
-    paragraph = " ".join(help_text.strip().split("\n\n")[0].split())
-    return SENTENCE_END.split(paragraph, maxsplit=1)[0]
+    return SENTENCE_END.split(" ".join(help_text.split()), maxsplit=1)[0]
 
 
 def _command_helps() -> dict[str, str]:
@@ -105,9 +104,8 @@ def route(line: str, commands: dict[str, str]) -> Route:
 
 def in_shell(text: str, commands: dict[str, str]) -> str:
     def typed_here(found: re.Match[str]) -> str:
-        name = found[1]
-        runs_here = name in commands or name in BUILT_INS
-        return f"/{name}" if runs_here and name != "shell" else found[0]
+        slashed = f"/{found[1]}"
+        return slashed if route(slashed, commands).words else found[0]
 
     return PMAG_COMMAND.sub(typed_here, text)
 
@@ -276,6 +274,7 @@ class ShellApp(App[str | None]):
         self.seen: Seen | None = None
         self.process: tools.Streaming | None = None
         self.background: tools.Detached | None = None
+        self.printing_json = False
 
     def compose(self) -> ComposeResult:
         yield Static(id="panel")
@@ -334,8 +333,9 @@ class ShellApp(App[str | None]):
             self.show_mode()
             self.write("Claude has finished. You can type commands again.")
 
-    def write(self, line: str) -> None:
-        self.query_one("#output", RichLog).write(Text(printable(line)))
+    def write(self, line: str, as_printed: bool = False) -> None:
+        shown = line if as_printed else in_shell(line, self.commands)
+        self.query_one("#output", RichLog).write(Text(printable(shown)))
 
     def on_input_changed(self, event: Input.Changed) -> None:
         shown = suggestions(event.value, self.commands)
@@ -400,6 +400,7 @@ class ShellApp(App[str | None]):
             self.write("Wait: the last command is still running.")
             return
         env = dict(os.environ) | RUN_ENV
+        self.printing_json = "--json" in args
         self.process = tools.start_streaming(_pmag_command(args), env)
         self.stream(self.process)
 
@@ -412,7 +413,7 @@ class ShellApp(App[str | None]):
 
     def on_command_output(self, message: CommandOutput) -> None:
         if message.code is None:
-            self.write(in_shell(message.line, self.commands))
+            self.write(message.line, as_printed=self.printing_json)
             return
         self.process = None
         if message.code:
