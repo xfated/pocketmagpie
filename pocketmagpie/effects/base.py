@@ -111,8 +111,8 @@ def effect[F: Callable[..., str]](
                     description="How what the effect draws joins the shot: normal, add, "
                     "screen or multiply. add, screen and multiply show only on effects that "
                     "draw something new (flat, shape, text, overlay, grid): on effects "
-                    "that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they "
-                    "change little or nothing.",
+                    "that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) "
+                    "use normal: the others change little, or tint the shot grey.",
                 ),
             ),
         )

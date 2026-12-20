@@ -18,7 +18,14 @@ from typer.testing import CliRunner
 from pocketmagpie import chat, cli, pipeline, shell, tools
 from pocketmagpie.cli import app
 from pocketmagpie.notes import set_brief
-from pocketmagpie.state import Activity, StepStatus, UserError, open_folder, recorded
+from pocketmagpie.state import (
+    Activity,
+    StepStatus,
+    UserError,
+    activities,
+    open_folder,
+    recorded,
+)
 
 PORT = 4747
 ECHO = [
@@ -145,7 +152,8 @@ def test_the_panel_shows_control_codes_as_text(tmp_path, where):
 @pytest.mark.parametrize(
     ("line", "words", "says"),
     [
-        ("hello", [], "Use a /command, or /ai"),
+        ("hello", [], "Use a /command, !command"),
+        ("!", [], "Type a terminal command"),
         ("/", [], "Type a command"),
         ("/scan", ["scan"], ""),
         ("/set --fps 30", ["set", "--fps", "30"], ""),
@@ -624,7 +632,7 @@ def test_stopping_a_command_also_stops_what_it_started():
     process = tools.start_streaming(HOLDS_A_GRANDCHILD, dict(os.environ))
     with process:
         assert process.stdout
-        grandchild = process.stdout.readline().strip()
+        grandchild = process.stdout.readline().decode().strip()
         tools.stop_process(process)
     assert eventually(lambda: _state(grandchild) in ("", "Z"))
 
@@ -863,3 +871,368 @@ def test_help_for_a_command_says_it_runs_help_for_it(monkeypatch):
         await until(pilot, lambda: shown.process is None)
 
     drive(script, PORT)
+
+
+def test_a_bang_line_is_a_terminal_route():
+    assert shell.route("!ls -l", {}) == shell.Route(terminal="ls -l")
+
+
+def test_tab_in_a_folder_that_can_be_listed_but_not_entered_does_not_crash(
+    tmp_path, monkeypatch
+):
+    (tmp_path / "a1").touch()
+    (tmp_path / "a2").touch()
+
+    def refused(self, *args, **kwargs):
+        raise PermissionError(13, "Permission denied", str(self))
+
+    monkeypatch.setattr(Path, "is_dir", refused)
+    assert shell.complete_path("a", tmp_path).choices == ["a1", "a2"]
+
+
+def test_a_command_that_reads_the_terminal_fails_instead_of_hanging():
+    process = tools.start_streaming(["sh", "-c", "cat /dev/tty"], dict(os.environ))
+    assert tools.stream_lines(process, lambda lines: None) != 0
+
+
+def test_output_lines_split_on_any_newline_and_keep_an_unfinished_last_line():
+    process = tools.start_streaming(
+        ["printf", "one\\r\\ntwo\\rthree\\nfour"], dict(os.environ)
+    )
+    lines: list[str] = []
+    tools.stream_lines(process, lines.extend)
+    assert lines == ["one", "two", "three", "four"]
+
+
+def test_a_job_in_its_own_session_does_not_keep_the_output_open():
+    leaves_its_group = (
+        f"{sys.executable} -c 'import os, time; os.setsid(); time.sleep(10)'"
+    )
+    process = tools.start_streaming(
+        ["sh", "-c", f"{leaves_its_group} & echo started"], dict(os.environ)
+    )
+    started = time.monotonic()
+    lines: list[str] = []
+    tools.stream_lines(process, lines.extend)
+    assert lines == ["started"]
+    assert time.monotonic() - started < 5
+
+
+def press_tab(shown, line):
+    shown.query_one(Input).value = line
+    shown.query_one(Input).cursor_position = len(line)
+    shown.action_complete()
+
+
+def test_one_folder_match_is_completed_with_a_slash(tmp_path):
+    (tmp_path / "Movies").mkdir()
+    assert shell.complete_path("Mo", tmp_path) == shell.PathCompletion("Movies/", [])
+
+
+def test_one_file_match_is_completed_with_a_space(tmp_path):
+    (tmp_path / "notes.txt").touch()
+    assert shell.complete_path("no", tmp_path) == shell.PathCompletion("notes.txt ", [])
+
+
+def test_several_matches_give_the_shared_start_and_the_choices(tmp_path):
+    (tmp_path / "Movies").mkdir()
+    (tmp_path / "Music").touch()
+    found = shell.complete_path("M", tmp_path)
+    assert found == shell.PathCompletion("M", ["Movies/", "Music"])
+
+
+def test_more_matches_than_fit_say_how_many_more(tmp_path):
+    for number in range(shell.MAX_SUGGESTIONS + 3):
+        (tmp_path / f"clip{number:02}").touch()
+    assert shell.complete_path("cl", tmp_path).choices[-1] == "…and 3 more"
+
+
+def test_a_tilde_alone_completes_to_home():
+    assert shell.complete_path("~", Path("/")).text == "~/"
+
+
+def test_a_name_here_that_starts_with_a_tilde_is_not_read_as_a_home(tmp_path):
+    (tmp_path / "~notes").touch()
+    assert shell.complete_path("~no", tmp_path).text == "./~notes "
+
+
+def test_a_tilde_for_an_unknown_user_leaves_the_word_unchanged():
+    word = "~nosuchuser9/"
+    assert shell.complete_path(word, Path("/")) == shell.PathCompletion(word, [])
+
+
+def test_a_tilde_is_kept_in_what_is_written_back(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "Movies").mkdir()
+    assert shell.complete_path("~/Mo", Path("/")).text == "~/Movies/"
+
+
+def test_hidden_names_complete_only_after_a_dot(tmp_path):
+    (tmp_path / ".config").mkdir()
+    assert shell.complete_path("", tmp_path) == shell.PathCompletion("", [])
+    assert shell.complete_path(".c", tmp_path).text == ".config/"
+
+
+def test_a_name_with_a_space_comes_back_escaped(tmp_path):
+    (tmp_path / "My Trip").mkdir()
+    assert shell.complete_path("My", tmp_path).text == "My\\ Trip/"
+
+
+def test_an_escaped_space_in_the_typed_word_is_read_as_a_space(tmp_path):
+    (tmp_path / "My Trip").mkdir()
+    assert shell.complete_path("My\\ T", tmp_path).text == "My\\ Trip/"
+
+
+def test_nothing_found_leaves_the_word_unchanged(tmp_path):
+    assert shell.complete_path("zzz", tmp_path) == shell.PathCompletion("zzz", [])
+
+
+def test_a_missing_folder_leaves_the_word_unchanged(tmp_path):
+    assert shell.complete_path("nope/a", tmp_path) == shell.PathCompletion("nope/a", [])
+
+
+def test_tab_completes_the_last_word_as_a_path(tmp_path):
+    (tmp_path / "Movies").mkdir()
+
+    async def script(pilot, shown):
+        press_tab(shown, f"/open {tmp_path}/Mo")
+        assert shown.query_one(Input).value == f"/open {tmp_path}/Movies/"
+        await pilot.pause()
+
+    drive(script, PORT)
+
+
+def test_tab_completes_the_word_before_the_cursor_and_keeps_the_rest(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "Movies").mkdir()
+
+    async def script(pilot, shown):
+        line = shown.query_one(Input)
+        line.value = "!ls Mo -l"
+        line.cursor_position = len("!ls Mo")
+        shown.action_complete()
+        assert line.value == "!ls Movies/ -l"
+        assert line.cursor_position == len("!ls Movies/")
+        await pilot.pause()
+
+    drive(script, PORT)
+
+
+@pytest.fixture
+def in_a_deleted_folder(tmp_path, monkeypatch):
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+
+
+def test_tab_in_a_deleted_folder_says_how_to_leave(in_a_deleted_folder):
+    async def script(pilot, shown):
+        press_tab(shown, "!ls x")
+        await until(pilot, lambda: "This folder was deleted" in output_text(shown))
+
+    drive(script, PORT)
+
+
+def test_ai_in_a_deleted_folder_says_how_to_leave(in_a_deleted_folder):
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/ai")
+        await until(pilot, lambda: "This folder was deleted" in output_text(shown))
+
+    drive(script, PORT)
+
+
+def test_terminal_mode_in_a_deleted_folder_says_how_to_leave(in_a_deleted_folder):
+    async def script(pilot, shown):
+        line = shown.query_one(Input)
+        line.value = "!"
+        await until(pilot, lambda: shell.GO_HOME in str(line.border_title))
+
+    drive(script, PORT)
+
+
+def test_tab_on_the_first_word_of_a_bang_line_completes_after_the_bang(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "Movies").mkdir()
+
+    async def script(pilot, shown):
+        press_tab(shown, "!Mo")
+        assert shown.query_one(Input).value == "!Movies/"
+        await pilot.pause()
+
+    drive(script, PORT)
+
+
+def test_a_terminal_command_streams_python_output_unbuffered(monkeypatch):
+    monkeypatch.delenv("PYTHONUNBUFFERED", raising=False)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!echo unbuffered=$PYTHONUNBUFFERED")
+        await until(pilot, lambda: "unbuffered=1" in output_text(shown))
+
+    drive(script, PORT)
+
+
+def test_a_flood_of_output_ends_with_its_latest_lines_shown(monkeypatch):
+    monkeypatch.setattr(shell, "MAX_OUTPUT_LINES", 50)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!seq 1 300000")
+        await until(pilot, lambda: shown.process is None)
+        assert output_text(shown).endswith("300000")
+
+    drive(script, PORT)
+
+
+def test_output_waiting_to_be_shown_keeps_the_latest_lines_and_counts_the_rest():
+    waiting = shell.WaitingOutput(keep=2)
+    waiting.add(["a", "b"])
+    waiting.add(["c"])
+    assert waiting.take() == (1, ["b", "c"])
+
+
+def test_a_job_left_in_the_background_does_not_keep_the_command_running():
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!sleep 40 & echo started")
+        await until(pilot, lambda: "started" in output_text(shown))
+        await until(pilot, lambda: shown.process is None)
+
+    drive(script, PORT)
+
+
+def test_a_missing_shell_program_falls_back_to_sh(monkeypatch):
+    monkeypatch.setenv("SHELL", "/nonexistent/zsh")
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!echo fell back")
+        await until(pilot, lambda: "fell back" in output_text(shown))
+
+    drive(script, PORT)
+
+
+def test_the_output_area_keeps_only_the_latest_lines(monkeypatch):
+    monkeypatch.setattr(shell, "MAX_OUTPUT_LINES", 50)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!seq 1 200")
+        await until(pilot, lambda: not shown.process and "200" in output_text(shown))
+        assert len(shown.query_one("#output", RichLog).lines) <= 50
+
+    drive(script, PORT)
+
+
+def test_cd_changes_the_folder(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "inside").mkdir()
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!cd inside")
+        await until(pilot, lambda: "Now in" in output_text(shown))
+        assert Path.cwd() == tmp_path / "inside"
+
+    drive(script, PORT)
+
+
+def test_cd_to_a_missing_folder_stays_and_says_what_to_do(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!cd /nope")
+        await until(pilot, lambda: "There is no folder /nope." in output_text(shown))
+        assert "Fix: !ls" in output_text(shown)
+        assert Path.cwd() == tmp_path
+
+    drive(script, PORT)
+
+
+def test_cd_to_an_unknown_users_home_says_what_to_do():
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!cd ~nosuchuser9")
+        await until(
+            pilot, lambda: "There is no user ~nosuchuser9" in output_text(shown)
+        )
+
+    drive(script, PORT)
+
+
+def test_cd_expands_variables(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "inside").mkdir()
+    monkeypatch.setenv("PLACE", str(tmp_path / "inside"))
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!cd $PLACE")
+        await until(pilot, lambda: "Now in" in output_text(shown))
+        assert Path.cwd() == tmp_path / "inside"
+
+    drive(script, PORT)
+
+
+def test_cd_dash_goes_back_to_the_previous_folder(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "inside").mkdir()
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!cd inside")
+        await submit(pilot, shown, "!cd -")
+        await until(pilot, lambda: Path.cwd() == tmp_path)
+
+    drive(script, PORT)
+
+
+def test_cd_dash_with_no_previous_folder_says_what_to_do():
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!cd -")
+        await until(pilot, lambda: shell.NO_PREVIOUS_FOLDER in output_text(shown))
+
+    drive(script, PORT)
+
+
+def test_a_redirected_background_job_is_stopped_when_its_command_ends():
+    process = tools.start_streaming(
+        ["sh", "-c", "sleep 30 >/dev/null 2>&1 & echo $!"], dict(os.environ)
+    )
+    lines: list[str] = []
+    tools.stream_lines(process, lines.extend)
+    assert eventually(lambda: _state(lines[0]) in ("", "Z"))
+
+
+def test_cd_alone_goes_home(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path.home().mkdir(parents=True, exist_ok=True)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!cd")
+        await until(pilot, lambda: "Now in ~." in output_text(shown))
+        assert Path.cwd() == Path.home()
+
+    drive(script, PORT)
+
+
+def test_typing_a_bang_changes_the_input_and_deleting_it_changes_it_back(tmp_path):
+    async def script(pilot, shown):
+        line = shown.query_one(Input)
+        line.value = "!"
+        await until(pilot, lambda: line.has_class(shell.TERMINAL_CLASS))
+        assert str(line.border_title).startswith("terminal in")
+        line.value = ""
+        await until(pilot, lambda: not line.has_class(shell.TERMINAL_CLASS))
+        assert not line.border_title
+
+    drive(script, PORT)
+
+
+def test_terminal_commands_stay_out_of_the_activity_log(trip, monkeypatch):
+    monkeypatch.chdir(trip.root)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!echo hi")
+        await until(pilot, lambda: not shown.process and "hi" in output_text(shown))
+
+    before = len(activities(trip))
+    drive(script, PORT)
+    assert len(activities(trip)) == before

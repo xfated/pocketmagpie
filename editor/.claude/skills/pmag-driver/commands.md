@@ -781,7 +781,7 @@ Soften the frame.
 
 - `amount`: {"default": 0.02, "description": "Softness, as a part of the frame's height.", "keyed": true, "maximum": 0.1, "minimum": 0, "title": "Amount", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -795,7 +795,7 @@ Fade in from a colour, or out to it.
 - `way` (required): {"description": "In or out.", "enum": ["in", "out"], "title": "Way", "type": "string"}
 - `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -813,7 +813,7 @@ Fill the frame, or a box of it, with one flat colour: a colour scene or a bar.
 - `width`: {"default": 1, "description": "Width, as a part of the frame's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
 - `height`: {"default": 1, "description": "Height, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Height", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -829,7 +829,7 @@ Swap strips of the frame and split its colour, on some frames.
 - `amount`: {"default": 0.2, "description": "The part of the frame that the strips cover.", "maximum": 0.5, "minimum": 0, "title": "Amount", "type": "number"}
 - `seed`: {"default": 0, "description": "The same seed, the same glitches.", "minimum": 0, "title": "Seed", "type": "integer"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -845,7 +845,7 @@ Film grain that changes every frame, the same size in a draft and a final.
 - `colour`: {"default": false, "description": "Coloured grain, not grey.", "title": "Colour", "type": "boolean"}
 - `seed`: {"default": 0, "description": "The same seed, the same grain.", "minimum": 0, "title": "Seed", "type": "integer"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -864,7 +864,7 @@ Thin lines of a grid over the shot, which can draw themselves on.
 - `inset`: {"default": 0, "description": "Distance of the outer lines from the frame's edges, as a part of its height.", "exclusiveMaximum": 0.5, "minimum": 0, "title": "Inset", "type": "number"}
 - `draw`: {"default": 1, "description": "How much of the lines is drawn: 0 none, 1 all. Vertical lines draw downwards and horizontal lines draw to the right.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Draw", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -881,7 +881,7 @@ Add a soft glow of colour over the frame.
 - `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
 - `size`: {"default": 0.5, "description": "Reach of the glow, as a part of the frame's height.", "keyed": true, "maximum": 3, "minimum": 0.05, "title": "Size", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -901,7 +901,7 @@ Put a picture from `pmag pictures` over the video, in its own shape and colours.
 - `fade_out`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade Out", "type": "number"}
 - `rotation`: {"default": 0, "description": "Degrees, clockwise.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -916,7 +916,7 @@ Move the red and the blue apart.
 - `amount`: {"default": 0.01, "description": "Distance of red from blue, as a part of the frame's width.", "keyed": true, "maximum": 0.05, "minimum": 0, "title": "Amount", "type": "number"}
 - `angle`: {"default": 0, "description": "Degrees, clockwise from pointing right; red goes this way.", "title": "Angle", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -942,7 +942,7 @@ A box or an ellipse over the video, filled or as a line, whose place, size, turn
 - `sweep`: {"default": 1, "description": "The part that is drawn, clockwise from the top: key it from 0 to 1 to draw a ring or a pie on.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Sweep", "type": "number"}
 - `softness`: {"default": 0, "description": "Width of a soft edge, part of the height.", "maximum": 0.2, "minimum": 0, "title": "Softness", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -989,7 +989,7 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `to_blur`: {"default": 0, "description": "Leave to this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "To Blur", "type": "number"}
 - `ease`: {"default": "power2", "description": "How the movement slows down, from none to most.", "enum": ["none", "power1", "power2", "power3", "power4"], "title": "Ease", "type": "string"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -997,6 +997,27 @@ Examples:
 - `{"words": "Slow down", "font": "Helvetica", "size": 0.08, "colour": "white", "piece": "word", "gap": 0.1, "in_time": 0.15, "from_y": 0.04}`
 - `{"words": "ARCH", "font": "Helvetica", "size": 0.1, "colour": "#ffd400", "piece": "letter", "gap": 0.03, "in_time": 0.1, "curve": 120, "outline": 0.04, "shadow": 0.6}`
 - `{"words": "The end", "font": "Helvetica", "size": 0.07, "colour": "white", "y": 0.3, "in_time": 0.1, "out_time": 0.1, "from_y": 0.03, "to_y": -0.03}`
+
+### tone
+
+Change the colour, brightness and contrast of the frame, or a box of it: black and white, a snap to colour, a bloom to white.
+
+- `saturation`: {"default": 0, "description": "-1 is black and white, 0 as shot, 1 twice as colourful, as in `pmag edit grade`.", "keyed": true, "maximum": 1, "minimum": -1, "title": "Saturation", "type": "number"}
+- `exposure`: {"default": 0, "description": "Stops of light: 1 doubles it, -1 halves it. Unlike `pmag edit grade`, bright parts blow out to white.", "keyed": true, "maximum": 3, "minimum": -3, "title": "Exposure", "type": "number"}
+- `contrast`: {"default": 0, "description": "-1 is flat middle grey, 0 as shot, 1 twice the contrast.", "keyed": true, "maximum": 1, "minimum": -1, "title": "Contrast", "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre of the part changed, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre of the part changed, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `width`: {"default": 1, "description": "Width of the part changed, as a part of the frame's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
+- `height`: {"default": 1, "description": "Height of the part changed, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Height", "type": "number"}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+
+Examples:
+
+- `{"saturation": -1, "contrast": 0.2}`
+- `{"saturation": [{"at": 0.34, "value": -1}, {"at": 0.5, "value": -0.2, "ease": "hold"}], "contrast": 0.2}`
+- `{"exposure": [{"at": 0.34, "value": 0}, {"at": 0.6, "value": 3, "ease": "cubic-in"}], "saturation": -0.5, "contrast": 0.2}`
+- `{"contrast": 0.3, "saturation": -0.5, "x": 0.25, "y": 0.5, "width": 0.5, "height": 1}`
 
 ### vignette
 
@@ -1006,7 +1027,7 @@ Darken the frame towards its edges.
 - `x`: {"default": 0.5, "description": "Centre, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "Centre, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -1023,7 +1044,7 @@ Punch in and blur outwards from a point, for a few frames on a hit.
 - `depth`: {"default": 1.4, "description": "How many times larger the frame is at strength 1.", "maximum": 5, "minimum": 1.05, "title": "Depth", "type": "number"}
 - `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they change little or nothing."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal, add, screen or multiply. add, screen and multiply show only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -1089,6 +1110,20 @@ Examples:
 - `{"matte": {"matte": "wipe"}}`
 - `{"matte": {"matte": "shape", "settings": {"shape": "box"}}, "soft": 0.1}`
 
+### slide
+
+One shot slides over the other, which stays still. Place it with align.
+
+- `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the moving shot goes: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
+- `way`: {"default": "in", "description": "in: the next shot slides in over the shot before, which stays still. out: the shot before slides away and uncovers the next, which stays still.", "enum": ["in", "out"], "title": "Way", "type": "string"}
+- `blur`: {"default": 0, "description": "How far the motion smears, as a part of the move. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
+- `ease`: {"$ref": "#/$defs/NamedEase", "default": "cubic-out", "description": "How the move speeds up and slows down."}
+
+Examples:
+
+- `{}`
+- `{"angle": 90, "way": "out", "blur": 0.6, "ease": "cubic-in-out"}`
+
 ### zoom
 
 Zooms into a point with radial blur, and the next shot comes out of the same point. Place it with align.
@@ -1106,6 +1141,20 @@ Examples:
 ## Mattes
 
 Settings of each matte that an edit can use.
+
+### band
+
+A band that opens both ways from a line through a point: a bar that grows, a barn door.
+
+- `angle`: {"default": 90, "description": "Degrees, clockwise, of the way the band's two edges move apart: 0 is left and right, 90 is up and down.", "maximum": 180, "minimum": 0, "title": "Angle", "type": "number"}
+- `x`: {"default": 0.5, "description": "A point on its line, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "A point on its line, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"angle": 0, "x": 0.35}`
+- `{"angle": 45, "x": 0.2, "y": 0.7}`
 
 ### shape
 
