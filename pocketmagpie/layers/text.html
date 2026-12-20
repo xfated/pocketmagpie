@@ -107,16 +107,12 @@ function placeLettersOnTheArc() {
   }
 }
 
-const powers = { none: 1, power1: 2, power2: 3, power3: 4, power4: 5, linear: 1, "cubic-out": 3 };
-const curveRise = (progress) => S.ease_rises.reduce(
-  (sum, rise, n) => sum + rise * Math.min(1, Math.max(0, S.ease_rises.length * progress - n)), 0);
-const easings = {
-  "cubic-in": (p) => Math.pow(p, 3),
-  "cubic-in-out": (p) => p < 0.5 ? 4 * Math.pow(p, 3) : 1 - Math.pow(2 - 2 * p, 3) / 2,
-};
+const powers = { none: 1, power1: 2, power2: 3, power3: 4, power4: 5 };
+const tableRise = (progress) => S.ease.reduce(
+  (sum, rise, n) => sum + rise * Math.min(1, Math.max(0, S.ease.length * progress - n)), 0);
 const power = powers[S.ease];
-const slow = power ? (p) => 1 - Math.pow(1 - p, power) : Array.isArray(S.ease) ? curveRise : easings[S.ease];
-const quick = power ? (p) => Math.pow(p, power) : (p) => 1 - slow(1 - p);
+const slow = power ? (p) => 1 - Math.pow(1 - p, power) : tableRise;
+const quick = (p) => 1 - slow(1 - p);
 const frameOf = (time) => Math.round(time * FPS);
 const part = (since, length) => length > 0 ? Math.min(Math.max(since / length, 0), 1) : Math.round(since * FPS) >= 0 ? 1 : 0;
 

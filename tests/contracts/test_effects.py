@@ -30,8 +30,6 @@ def test_an_effect_keeps_its_time_and_its_cache(name, number, library):
 KEYED = [name for name in NAMES if checks.keyed_numbers(effects.EFFECTS[name])]
 
 
-# The stand-in layer draws a gradient, not letters, so it shows no keyed x, y or colour.
-# tests/effects/test_text.py checks them in Chrome.
 DRAWN_IN_CHROME = {"text"}
 
 

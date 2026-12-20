@@ -90,42 +90,28 @@ KeyedColour = Annotated[
 KEYED_COLOUR_HELP = "black, white or #rrggbb, or keys of them."
 
 
+def _channel_keys(colour: list[ColourKey], channel: int) -> list[Key]:
+    return [
+        Key(at=key.at, value=colour_channels(key.value)[channel], ease=key.ease)
+        for key in colour
+    ]
+
+
 def channel_expressions(colour: str | list[ColourKey], fps: float) -> list[str]:
     if not isinstance(colour, list):
         return [str(level) for level in colour_channels(colour)]
     return [
-        expression(
-            [
-                Key(at=key.at, value=colour_channels(key.value)[channel], ease=key.ease)
-                for key in colour
-            ],
-            fps,
-            LEVEL,
-            variable="T",
-        )
+        expression(_channel_keys(colour, channel), fps, LEVEL, variable="T")
         for channel in range(3)
     ]
 
 
-def colour_on_frames(
-    colour: str | list[ColourKey], fps: float, frames: range
-) -> list[str]:
-    if not isinstance(colour, list):
-        return [colour] * len(frames)
+def colour_on_frames(colour: list[ColourKey], fps: float, frames: range) -> list[str]:
     channels = [
-        on_frames(
-            [
-                Key(at=key.at, value=colour_channels(key.value)[channel], ease=key.ease)
-                for key in colour
-            ],
-            fps,
-            LEVEL,
-        )
-        for channel in range(3)
+        on_frames(_channel_keys(colour, channel), fps, LEVEL) for channel in range(3)
     ]
     return [
-        "#" + "".join(f"{round(min(255, max(0, at(frame)))):02x}" for at in channels)
-        for frame in frames
+        "#" + "".join(f"{round(at(frame)):02x}" for at in channels) for frame in frames
     ]
 
 

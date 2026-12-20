@@ -1,5 +1,5 @@
 import unicodedata
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import AfterValidator, Field
 
@@ -14,7 +14,7 @@ from pocketmagpie.effects.base import (
     layer_over_shot,
     shown_frames,
 )
-from pocketmagpie.keys import EASES_LISTED, Ease, Key, Keyed, bezier_rises, on_frames
+from pocketmagpie.keys import EASES_LISTED, Ease, Key, Keyed, ease_rises, on_frames
 from pocketmagpie.layers import text as drawing
 from pocketmagpie.order import Seed
 from pocketmagpie.state import Seconds, UserError
@@ -70,6 +70,19 @@ def _refuse_if_too_long(
         )
 
 
+DRAWN_AS_OLD_EASE: dict[str, str] = {
+    **{old: old for old in get_args(OldEase)},
+    "linear": "none",
+    "cubic-out": "power2",
+}
+
+
+def _page_ease(ease: Ease | OldEase) -> str | list[float]:
+    if isinstance(ease, str) and ease in DRAWN_AS_OLD_EASE:
+        return DRAWN_AS_OLD_EASE[ease]
+    return ease_rises(cast(Ease, ease))
+
+
 def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
     covered = covered_frames(on)
     made = dict(settings)
@@ -79,8 +92,7 @@ def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
             made[name] = [at(frame) for frame in covered]
     if isinstance(settings["colour"], list):
         made["colour"] = colour_on_frames(settings["colour"], on.fps, covered)
-    if isinstance(settings["ease"], list):
-        made["ease_rises"] = bezier_rises(settings["ease"])
+    made["ease"] = _page_ease(settings["ease"])
     return made
 
 
@@ -242,10 +254,8 @@ def text(
     ease: Annotated[
         Ease | OldEase,
         Field(
-            description="How a piece arrives, as the ease of a key: "
-            f"{EASES_LISTED} It leaves with the mirror of it, so cubic-out arrives "
-            "fast then slow and leaves slow then fast. The old none, power1 to "
-            "power4 still work."
+            description=f"How a piece arrives: {EASES_LISTED} It leaves with the "
+            "mirror. The old none and power1 to power4 still work."
         ),
     ] = "cubic-out",
 ) -> str:

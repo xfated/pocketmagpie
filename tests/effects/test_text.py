@@ -113,10 +113,7 @@ def chrome():
 
 
 def opened(chrome, drawn, **settings):
-    settings = effects.check("text", {**WORDS, "size": 0.2, **settings})
-    page = chrome.new_page(viewport={"width": 360, "height": 640})
-    page.set_content(drawing.page(settings, 360, 640, 30, 60))
-    return page
+    return keyed_page(chrome, **settings)
 
 
 def seek(page, time):
@@ -230,24 +227,29 @@ def test_a_random_order_is_the_same_for_a_seed(chrome, drawn):
     assert orders[2] != orders[0]
 
 
-def keyed_page(chrome, drawn, frames=60, **settings):
+START = 7 / FPS
+
+
+def keyed_page(chrome, frames=60, **settings):
     checked = dict(
         effects.EFFECTS["text"].settings.model_validate(
             {**WORDS, "size": 0.2, **settings}
         )
     )
-    on = effects.Canvas(360, 640, 30, 0, frames / 30, Path(), 0, frames, "text")
+    on = effects.Canvas(
+        360, 640, FPS, START, START + frames / FPS, Path(), 0, 7 + frames, "text"
+    )
     page = chrome.new_page(viewport={"width": 360, "height": 640})
     page.set_content(
-        drawing.page(text_effect.layer_settings(checked, on), 360, 640, 30, frames)
+        drawing.page(text_effect.layer_settings(checked, on), 360, 640, FPS, frames)
     )
     return page
 
 
-def centre_x(page):
+def box_of(page):
     return page.eval_on_selector(
         "#text",
-        "(box) => { const r = box.getBoundingClientRect(); return r.left + r.width / 2; }",
+        "(box) => { const r = box.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }",
     )
 
 
@@ -257,44 +259,60 @@ def colour_of_text(page):
 
 def test_a_hold_colour_key_turns_the_letters_red_on_its_frame(chrome, drawn):
     keys = [
-        {"at": 0, "value": "white"},
-        {"at": 10 / 30, "value": "#ff0000", "ease": "hold"},
+        {"at": START, "value": "white"},
+        {"at": START + 10 / FPS, "value": "#ff0000", "ease": "hold"},
     ]
-    page = keyed_page(chrome, drawn, colour=keys)
-    seek(page, 9 / 30)
+    page = keyed_page(chrome, colour=keys)
+    seek(page, 9 / FPS)
     assert colour_of_text(page) == "rgb(255, 255, 255)"
-    seek(page, 10 / 30)
+    seek(page, 10 / FPS)
     assert colour_of_text(page) == "rgb(255, 0, 0)"
     page.close()
 
 
-def test_a_keyed_x_moves_the_text_from_the_left_to_the_right(chrome, drawn):
-    keys = [{"at": 0, "value": 0.2}, {"at": 1, "value": 0.8}]
-    page = keyed_page(chrome, drawn, x=keys)
+def test_keyed_x_and_y_move_the_text_between_the_keys_at_reel_times(chrome, drawn):
+    last = START + 1
+    page = keyed_page(
+        chrome,
+        x=[{"at": START, "value": 0.2}, {"at": last, "value": 0.8}],
+        y=[{"at": START, "value": 0.2}, {"at": last, "value": 0.8}],
+    )
     seek(page, 0)
-    assert centre_x(page) == pytest.approx(0.2 * 360, abs=1)
+    left, top, right, bottom = box_of(page)
+    assert (left + right) / 2 == pytest.approx(0.2 * 360, abs=1)
+    assert (top + bottom) / 2 == pytest.approx(0.2 * 640, abs=1)
     seek(page, 1)
-    assert centre_x(page) == pytest.approx(0.8 * 360, abs=1)
+    left, top, right, bottom = box_of(page)
+    assert (left + right) / 2 == pytest.approx(0.8 * 360, abs=1)
+    assert (top + bottom) / 2 == pytest.approx(0.8 * 640, abs=1)
     page.close()
 
 
-def arriving(page):
+def arriving(chrome, ease):
+    page = keyed_page(chrome, piece="word", in_time=0.3, out_time=0.2, ease=ease)
     found = []
     for frame in range(12):
-        seek(page, frame / 30)
+        seek(page, frame / FPS)
         found.append(opacities(page))
+    page.close()
     return found
 
 
-def test_cubic_out_and_power2_arrive_the_same_and_linear_differs(chrome, drawn):
-    arrivals = {}
-    for ease in ("cubic-out", "power2", "linear", "power1"):
-        page = keyed_page(
-            chrome, drawn, piece="word", in_time=0.3, out_time=0.2, ease=ease
-        )
-        arrivals[ease] = arriving(page)
-        page.close()
-    assert arrivals["cubic-out"] == arrivals["power2"]
-    assert arrivals["linear"] != arrivals["power2"]
-    assert arrivals["power1"] != arrivals["power2"]
-    assert effects.check("text", {**WORDS, "ease": "power4"})["ease"] == "power4"
+def test_cubic_out_arrives_the_same_as_the_old_power2(chrome, drawn):
+    assert arriving(chrome, "cubic-out") == arriving(chrome, "power2")
+
+
+def test_linear_arrives_differently_from_the_old_power2(chrome, drawn):
+    assert arriving(chrome, "linear") != arriving(chrome, "power2")
+
+
+def test_an_old_power1_ease_still_validates_and_arrives_differently(chrome, drawn):
+    assert effects.check("text", {**WORDS, "ease": "power1"})["ease"] == "power1"
+    assert arriving(chrome, "power1") != arriving(chrome, "power2")
+
+
+def test_a_curve_ease_passes_the_time_check_and_arrives_differently(chrome, drawn):
+    curve = [0.1, 0.8, 0.2, 1.0]
+    kept = effects.check("text", {**WORDS, "ease": curve}, within=(1.0, 3.0, 30))
+    assert kept["ease"] == curve
+    assert arriving(chrome, curve) != arriving(chrome, "cubic-out")
