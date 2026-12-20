@@ -3,10 +3,11 @@ import re
 from itertools import pairwise
 
 import pytest
+from typer.testing import CliRunner
 
 from pocketmagpie import chat, effects, transitions
 from pocketmagpie.assemble import Clip
-from pocketmagpie.cli import ROOT, edits
+from pocketmagpie.cli import ROOT, app, edits
 from pocketmagpie.collage import Gathered
 from pocketmagpie.edit import Added, Heard, Laid, Part, Plan
 from pocketmagpie.insets import InsetBox
@@ -299,6 +300,27 @@ def test_the_kit_sends_user_only_commands_to_the_pmag_pane(path, command):
     text = " ".join((ROOT / "editor" / path).read_text().split())
     assert command in text
     assert "`pmag` pane beside the chat" in text
+
+
+def test_a_skill_change_is_recorded_for_a_kit_skill_and_listed_with_it():
+    def pmag(*args):
+        return CliRunner().invoke(app, args)
+
+    asked = pmag(
+        "request-tool",
+        "Hold a shot until its action ends",
+        "--why",
+        "Comment 3: we don't see the couple's interactions play out",
+        "--skill",
+        "craft",
+        "--json",
+    )
+    assert json.loads(asked.stdout)["skill"] == "craft"
+    refused = pmag("request-tool", "x", "--why", "y", "--skill", "nope")
+    assert refused.exit_code == 1 and "craft" in refused.stderr
+    found = json.loads(pmag("tool-requests", "--json").stdout)["requests"]
+    assert [each["skill"] for each in found] == ["craft"]
+    assert "skill craft" in pmag("tool-requests").stdout
 
 
 def test_the_kit_says_to_read_health_before_heavy_work_and_not_to_poll():

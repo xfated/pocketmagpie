@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 import pytest
+from helpers import look_at_every_clip
 from typer.testing import CliRunner
 
 from pocketmagpie import machines, project, server, state
@@ -54,6 +55,7 @@ def folder(tmp_path, monkeypatch):
     for number, file in enumerate(files, 1):
         file.clip = f"c00{number}"
     Library(files=files).save(folder.state / "library.json")
+    look_at_every_clip(folder)
     shot = Clip(slot=1, shot="s1", file="f1", **{"in": 0}, out=2, why="")
     add_revision(folder, None, "build", [shot])
     return folder

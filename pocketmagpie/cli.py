@@ -42,10 +42,12 @@ from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
 from pocketmagpie.comments import (
     add_comment,
+    checked_tastes,
     comments,
     describe,
     finish_comment,
     reopen_comment,
+    sort_comment,
 )
 from pocketmagpie.cutouts import Of, clip_cutouts, parse_point
 from pocketmagpie.describe import Described
@@ -97,9 +99,11 @@ from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.scan import scanned_videos
 from pocketmagpie.sheets import (
     MAX_STILLS,
+    check_sheet,
     comment_view,
     draft_sheet,
     frame_sheet,
+    moments_to_check,
     scene_sheet,
 )
 from pocketmagpie.sheets import contact_sheet as make_sheet
@@ -153,6 +157,8 @@ _KNOWN = {
     "choose",
     "back",
     "--why",
+    "request-tool",
+    "--skill",
     "set",
     "add",
     "remove",
@@ -187,11 +193,15 @@ _KNOWN = {
     "--done",
     "--reopen",
     "--note",
+    "--sort",
+    "--keep",
+    "--taste",
 }
 
 _PRIVATE = {"notes", "brief", "moments", "taste", "pitch", "comment", "comments"}
+_PRIVATE |= {"request-tool"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
-_NUMBERED |= {"--x", "--y"}
+_NUMBERED |= {"--x", "--y", "--sort"}
 _TAKES_TEXT = {
     "--note",
     "--kind",
@@ -251,6 +261,11 @@ def logged(args: list[str]) -> str:
 
 
 def _usage(group: str) -> str:
+    if group == "request-tool":
+        return (
+            "That isn't `request-tool <what> --why <why> [--skill <skill>]`. "
+            "Fix: quote the text, and put -- before text that starts with -"
+        )
     if group == "moments":
         return (
             "That isn't `moments [list]`, `moments add <clip> ... <text>` or "
@@ -2121,10 +2136,18 @@ def review_pack_(as_json: Json = False) -> None:
 def request_tool_(
     what: Annotated[str, typer.Argument(help="What the tool must do.")],
     why: Annotated[str, typer.Option(help="The idea that needs it.")],
+    skill: Annotated[
+        str | None,
+        typer.Option(help="A change to this editor skill instead of a new tool."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
-    """Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates."""
-    made = request_tool(what, why)
+    """Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates.
+
+    With --skill it asks for a change to that editor skill instead, such as a lesson from
+    the user's comments that every session should follow. Only on the user's yes.
+    """
+    made = request_tool(what, why, skill)
     if as_json:
         _print_json(made.model_dump(mode="json"))
     else:
@@ -2148,7 +2171,11 @@ def tool_requests_(
         return
     for each in found:
         state = "built" if each.built else "open"
-        say(f"{each.id} ({state}, by {each.actor}): {each.what}\n  For: {each.why}")
+        skill = f", skill {each.skill}" if each.skill else ""
+        say(
+            f"{each.id} ({state}, by {each.actor}{skill}): {each.what}\n"
+            f"  For: {each.why}"
+        )
     if not found:
         say("No tools were asked for.")
 
@@ -3368,6 +3395,7 @@ def list_moments(
         tags = ", ".join(row["tags"])
         people = f"  ({', '.join(row['people'])})" if row["people"] else ""
         span = f"{row['start']:g}-{row['end']:g} s"
+        span += "" if row["checked"] else " (not checked)"
         say(f"{row['id']}  {row['clip']}  {span}  [{tags}]{people}  {row['text']}")
     if rows:
         return
@@ -3399,6 +3427,46 @@ def add_clip_moment(
         _print_json({"id": made.id, "clip": clip, "start": made.start, "end": made.end})
     else:
         say(f"Saved {made.id} ({clip}, {made.start:g}-{made.end:g} s).")
+
+
+@moments.command("check")
+def check_clip_moments(
+    ids: Annotated[
+        list[str] | None,
+        typer.Argument(help="Such as m7. Left out: every moment not checked yet."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Make one picture of close stills of moments, to check what happens when.
+
+    The stills are `checks.gap` seconds apart over each moment, captioned with the
+    moment's id and time. A moment counts as checked once its stills are made, here or
+    with pmag frames. A pitch can only use checked moments. Moments that do not fit on
+    one picture are left for the next call. A moment that needs more than one picture
+    gets the `pmag frames` commands that check it in pieces.
+    """
+    folder = announced_folder()
+    spans = moments_to_check(folder, ids or [])
+    made = check_sheet(folder, spans)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    if not spans:
+        say("Every moment is checked.")
+        return
+    if made.file:
+        say(made.file)
+    for each in made.moments:
+        times = ", ".join(f"{time:g}" for time in each.times)
+        say(f"{each.id}  {each.clip}  {each.start:g}-{each.end:g} s  stills at {times}")
+    if made.left:
+        say(f"Left for the next call: {', '.join(made.left)}")
+    for id, fix in made.too_long.items():
+        say(f"{id} is too long for one picture. Fix: {fix}")
+    if made.past_end:
+        say(f"No stills, the clip ends before them: {', '.join(made.past_end)}")
+    if not made.moments and made.too_long:
+        raise UserError("Nothing could be shown. Fix: run the commands above.")
 
 
 @moments.command("remove")
@@ -3620,6 +3688,15 @@ def comment_(
         say(f"Comment {made.id} is saved.")
 
 
+def _sort_line(sort: dict[str, Any]) -> str:
+    taught = ", ".join(sort["tastes"])
+    if sort["keep"] and taught:
+        return f"Kept for this video; taught {taught}."
+    if sort["keep"]:
+        return "Kept for this video."
+    return f"Taught {taught}." if taught else "A one-off."
+
+
 @app.command("comments")
 def comments_(
     done: Annotated[
@@ -3629,6 +3706,16 @@ def comments_(
         str, typer.Option(help="With --done: what changed, in 1 to 1,000 characters.")
     ] = "",
     reopen: Annotated[int | None, typer.Option(help="Open this one again.")] = None,
+    sort: Annotated[
+        int | None, typer.Option(help="Sort this one: what it keeps and teaches.")
+    ] = None,
+    keep: Annotated[
+        bool, typer.Option("--keep", help="With --sort: a rule for later drafts.")
+    ] = False,
+    taste: Annotated[
+        list[str] | None,
+        typer.Option(help="With --sort: a taste note it taught, such as t3. Repeat."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """List the comments on the drafts, the open ones first.
@@ -3638,18 +3725,27 @@ def comments_(
 
     For Claude, --done is refused until a revision has been made since the comment;
     undo, redo and restore do not count.
+
+    Sort each comment once with --sort: --keep makes it a rule for every later draft
+    of this video, --taste names the taste note it taught (pmag taste add first), and
+    neither marks a one-off.
     """
     folder = announced_folder()
+    if (keep or taste) and sort is None:
+        raise UserError("--keep and --taste go with --sort. Fix: add --sort <number>")
     if done is not None and reopen is not None:
         raise UserError("Choose one. Fix: use --done or --reopen, not both")
     if note and done is None:
         raise UserError("A note goes with --done. Fix: add --done <number>")
+    if done is not None and not note:
+        raise UserError('Say what changed. Fix: add --note "..."')
+    checked_tastes(taste or [])
     if done is not None:
-        if not note:
-            raise UserError('Say what changed. Fix: add --note "..."')
         finish_comment(folder, done, note)
     if reopen is not None:
         reopen_comment(folder, reopen)
+    if sort is not None:
+        sort_comment(folder, sort, keep=keep, tastes=taste or [])
     found = sorted(comments(folder), key=lambda each: each.done is not None)
     shown = [
         describe(folder, each) if each.done else comment_view(folder, each)
@@ -3680,6 +3776,8 @@ def comments_(
                 else ""
             )
             say(f"  Done{where}: {fixed['note']}")
+        if each.get("sort"):
+            say(f"  {_sort_line(each['sort'])}")
     if not shown:
         say("No comments.")
 

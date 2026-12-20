@@ -723,9 +723,13 @@ class ShellApp(App[str | None]):
         self.show_panel(event.size)
 
     def show_panel(self, size: Size | None = None) -> None:
+        # Textual still delivers a refresh or a resize after the shell's widgets are gone.
+        found = self.query("#panel").results(Static)
+        panel = next(found, None)
+        if panel is None:
+            return
         size = size or self.size
         lines, recent = self.parts
-        panel = self.query_one("#panel", Static)
         shown = [] if self.claude_working else list(recent)
         width = max(size.width - PANEL_FRAME_COLUMNS, 1)
         room = max(size.height // self.panel_share - PANEL_FRAME_ROWS, 1)

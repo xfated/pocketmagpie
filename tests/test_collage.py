@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from helpers import a_video_file, build_two_shots, ffmpeg, pmag
+from helpers import a_video_file, ffmpeg, pmag, prepare_two_shots
 from typer.testing import CliRunner
 
 from pocketmagpie import collage
@@ -21,29 +21,29 @@ LONG_EDGE = 320
 
 
 @pytest.fixture(scope="module")
-def trip(tmp_path_factory):
-    made = tmp_path_factory.mktemp("Trip")
-    for name, colour in COLOURS.items():
-        ffmpeg(
-            *("-f", "lavfi", "-i", f"color=c={colour}:s=320x240:r={FPS}:d=3"),
-            *("-pix_fmt", "yuv420p", made / f"{name}.mp4"),
+def trip(shared_template):
+    def build(made):
+        for name, colour in COLOURS.items():
+            ffmpeg(
+                *("-f", "lavfi", "-i", f"color=c={colour}:s=320x240:r={FPS}:d=3"),
+                *("-pix_fmt", "yuv420p", made / f"{name}.mp4"),
+            )
+        folder = open_folder(made)
+        scan(folder)
+        FolderSettings(presets={"draft": {"long_edge": LONG_EDGE}}).save(
+            folder.state / "folder.json"
         )
-    folder = open_folder(made)
-    scan(folder)
-    FolderSettings(presets={"draft": {"long_edge": LONG_EDGE}}).save(
-        folder.state / "folder.json"
-    )
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        make_proxies(folder)
-    return made
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            make_proxies(folder)
+            prepare_two_shots(made)
+
+    return shared_template("collage", build)
 
 
 @pytest.fixture
-def folder(tmp_path, trip, monkeypatch):
-    folder = open_folder(shutil.copytree(trip, tmp_path / "Trip"))
-    build_two_shots(folder, monkeypatch)
-    return folder
+def folder(tmp_path, trip):
+    return open_folder(shutil.copytree(trip, tmp_path / "Trip"))
 
 
 def edit(*collages):

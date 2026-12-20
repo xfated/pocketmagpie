@@ -6,7 +6,15 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag, rotated_jpeg
+from helpers import (
+    build_two_shots,
+    cut,
+    ffmpeg,
+    make_trip,
+    pmag,
+    prepare_two_shots,
+    rotated_jpeg,
+)
 from typer.testing import CliRunner
 
 from pocketmagpie import effects, render
@@ -18,19 +26,23 @@ from pocketmagpie.render import render_step
 from pocketmagpie.state import UserError, open_folder
 from pocketmagpie.tools import find_tool, run_tool
 
-WIDTH, HEIGHT = 720, 1280
+DRAFT_LONG_EDGE = 640
+WIDTH, HEIGHT = 360, 640
 CENTRE = (HEIGHT // 2, WIDTH // 2)
 FROM, TO = 7 / 30, 0.8
 
 
 @pytest.fixture(scope="module")
-def trip(tmp_path_factory):
-    made = make_trip(tmp_path_factory.mktemp("Trip"), 640)
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        folder = open_folder(made)
-        make_proxies(folder)
-    return made
+def trip(shared_template):
+    def build(made):
+        make_trip(made, 640)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            folder = open_folder(made)
+            make_proxies(folder)
+            prepare_two_shots(made)
+
+    return shared_template("overlay", build)
 
 
 @pytest.fixture
@@ -42,6 +54,7 @@ def home(tmp_path, monkeypatch):
 @pytest.fixture
 def folder(tmp_path, home, trip):
     folder = open_folder(shutil.copytree(trip, tmp_path / "Trip"))
+    pmag("set-folder", f"presets.draft.long_edge={DRAFT_LONG_EDGE}")
     cut(folder, {"look": {"preset": None}})
     return folder
 
@@ -173,7 +186,7 @@ def test_a_picture_is_over_the_video_only_at_the_effects_time(
     build(folder, monkeypatch, overlay(x=0.25, y=0.75, width=0.5))
     shown = frames()
     inside = (int(HEIGHT * 0.75), int(WIDTH * 0.25))
-    outside = (int(HEIGHT * 0.75), int(WIDTH * 0.25) + 220)
+    outside = (int(HEIGHT * 0.75), int(WIDTH * 0.25) + WIDTH * 11 // 36)
     for n in (8, 15, 23):
         assert shown[n][inside][0] > 200 and shown[n][inside][1:].max() < 60
         assert shown[n][outside][1] > 30
@@ -182,8 +195,8 @@ def test_a_picture_is_over_the_video_only_at_the_effects_time(
     square = shown[15][:, :, 0] > 200
     rows, columns = np.where(square)
     assert (rows.max() - rows.min() + 1, columns.max() - columns.min() + 1) == (
-        pytest.approx(360, abs=4),
-        pytest.approx(360, abs=4),
+        pytest.approx(WIDTH / 2, abs=3),
+        pytest.approx(WIDTH / 2, abs=3),
     )
 
 
@@ -213,8 +226,8 @@ def test_a_picture_keeps_its_own_shape(folder, monkeypatch, tmp_path):
     build(folder, monkeypatch, overlay(width=0.5))
     rows, columns = np.where(frames()[15][:, :, 0] > 200)
     assert (rows.max() - rows.min() + 1, columns.max() - columns.min() + 1) == (
-        pytest.approx(90, abs=4),
-        pytest.approx(360, abs=4),
+        pytest.approx(WIDTH / 8, abs=3),
+        pytest.approx(WIDTH / 2, abs=3),
     )
 
 
@@ -288,8 +301,10 @@ def test_a_picture_can_be_turned(folder, monkeypatch, tmp_path):
     add(tmp_path / "red.png", "--name", "logo")
     build(folder, monkeypatch, overlay(width=0.25, rotation=45))
     rows, columns = np.where(frames()[15][:, :, 0] > 200)
-    assert columns.max() - columns.min() + 1 == pytest.approx(255, abs=8)
-    assert rows.max() - rows.min() + 1 == pytest.approx(255, abs=8)
+    assert columns.max() - columns.min() + 1 == pytest.approx(
+        WIDTH * 0.25 * 2**0.5, abs=5
+    )
+    assert rows.max() - rows.min() + 1 == pytest.approx(WIDTH * 0.25 * 2**0.5, abs=5)
 
 
 def turned_keys(*values):
@@ -325,8 +340,8 @@ def test_a_picture_keeps_its_centre_while_a_keyed_rotation_turns_it(
     shown = frames()
     for n in (9, 15, 21):
         top, bottom, left, right = bright_box(shown[n])
-        assert (top + bottom) / 2 == pytest.approx(HEIGHT * 0.75, abs=6)
-        assert (left + right) / 2 == pytest.approx(WIDTH * 0.25, abs=6)
+        assert (top + bottom) / 2 == pytest.approx(HEIGHT * 0.75, abs=4)
+        assert (left + right) / 2 == pytest.approx(WIDTH * 0.25, abs=4)
 
 
 @pytest.mark.parametrize("rotation", [45, turned_keys((FROM, 45), (TO, 45))])

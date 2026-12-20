@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag
+from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag, prepare_two_shots
 from typer.testing import CliRunner
 
 from pocketmagpie import edit, render
@@ -25,13 +25,16 @@ RATE = 8000
 
 
 @pytest.fixture(scope="module")
-def trip(tmp_path_factory):
-    made = make_trip(tmp_path_factory.mktemp("Trip"), 640)
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        folder = open_folder(made)
-        make_proxies(folder)
-    return made
+def trip(shared_template):
+    def build(made):
+        make_trip(made, 640)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            folder = open_folder(made)
+            make_proxies(folder)
+            prepare_two_shots(made)
+
+    return shared_template("sound", build)
 
 
 @pytest.fixture

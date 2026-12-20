@@ -339,6 +339,7 @@ class ToolRequest(State):
     why: str
     actor: str = "unknown"
     built: AwareDatetime | None = None
+    skill: str | None = None
 
 
 class ToolRequests(State):
@@ -381,15 +382,20 @@ def refuse_claude_import(plural: str, required: str = "") -> None:
     )
 
 
-def request_tool(what: str, why: str) -> ToolRequest:
+def request_tool(what: str, why: str, skill: str | None = None) -> ToolRequest:
+    from pocketmagpie.chat import kit_skills
     from pocketmagpie.notes import checked_text
 
     what = checked_text(what, REQUEST_LENGTH, "What", minimum=1)
     why = checked_text(why, REQUEST_LENGTH, "Why", minimum=1)
+    if skill is not None and skill not in (known := kit_skills()):
+        raise UserError(f"That isn't a kit skill. Fix: one of {', '.join(known)}")
     with _changed_requests() as requests:
         number = max((each.id for each in requests), default=0) + 1
         now = datetime.now().astimezone()
-        made = ToolRequest(id=number, at=now, what=what, why=why, actor=actor())
+        made = ToolRequest(
+            id=number, at=now, what=what, why=why, actor=actor(), skill=skill
+        )
         requests.append(made)
     return made
 
@@ -975,14 +981,25 @@ class WatchSettings(State):
     margin: Seconds = Field(
         default=1, ge=0, description="Added on each side of a window."
     )
+    # The only parts measured were 4.7 to 6 s (spec 8.13).
     max_seconds: Seconds = Field(
-        default=20, ge=1, description="The longest part watched at once."
+        default=6, ge=1, description="The longest part watched at once."
     )
     long_edge: int = Field(
         default=480, ge=16, le=1920, description="The long side of the small copy."
     )
     fps: float = Field(
         default=2, gt=0, le=30, description="Frames a second of the small copy."
+    )
+
+
+class CheckSettings(State):
+    # Actions in c015 of the first user report lasted 1 to 3 s.
+    gap: Seconds = Field(
+        default=0.5,
+        gt=0,
+        description="The most time between stills for a part of a clip to count as "
+        "checked.",
     )
 
 
@@ -1093,6 +1110,7 @@ class FolderSettings(State):
     fits: FitsSettings = FitsSettings()
     hits: HitsSettings = HitsSettings()
     watch: WatchSettings = WatchSettings()
+    checks: CheckSettings = CheckSettings()
     health: HealthSettings = HealthSettings()
     reference: ReferenceSettings = ReferenceSettings()
 

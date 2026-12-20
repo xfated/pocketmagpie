@@ -2,6 +2,7 @@ import re
 from datetime import datetime
 from typing import Any
 
+from pocketmagpie.looks import checked
 from pocketmagpie.notes import brief, checked_text, clip_file
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import moving_video
@@ -119,19 +120,28 @@ def moment_rows(
             "tags": moment.tags,
             "people": moment.people,
             "text": moment.text,
+            "checked": checked(folder, moment.file, moment.start, moment.end),
         }
         for moment in found
     ]
 
 
+def _known(saved: Moments, ids: list[str]) -> None:
+    known = {moment.id for moment in saved.moments}
+    for id in ids:
+        if id not in known:
+            what = f"moment {id}" if re.fullmatch(r"m\d+", id) else "such moment"
+            raise UserError(f"There is no {what}. Fix: pmag moments list")
+
+
+def require_moments(folder: Folder, ids: list[str]) -> None:
+    _known(_moments(folder), ids)
+
+
 def remove_moments(folder: Folder, ids: list[str]) -> list[str]:
     with locked(folder.state / "stamps/moments.lock"):
         saved = _moments(folder)
-        known = {moment.id for moment in saved.moments}
-        for id in ids:
-            if id not in known:
-                what = f"moment {id}" if re.fullmatch(r"m\d+", id) else "such moment"
-                raise UserError(f"There is no {what}. Fix: pmag moments list")
+        _known(saved, ids)
         saved.moments = [m for m in saved.moments if m.id not in ids]
         saved.save(folder.state / "moments.json")
     return list(dict.fromkeys(ids))

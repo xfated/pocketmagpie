@@ -245,10 +245,11 @@ Render the draft and give two sheets of stills (every shot, and the moments that
 
 ### pmag request-tool
 
-Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates.
+Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates. With --skill it asks for a change to that editor skill instead, such as a lesson from the user's comments that every session should follow. Only on the user's yes.
 
 - `<what>` (str, required): What the tool must do.
 - `--why` (str, required): The idea that needs it.
+- `--skill` (str): A change to this editor skill instead of a new tool.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag tool-requests
@@ -349,11 +350,14 @@ Leave a comment at a moment, or on a part, of a draft. With --x and --y it is ab
 
 ### pmag comments
 
-List the comments on the drafts, the open ones first. Each has the clips that it is about, with the second of each clip on screen at its start. They are for the revision that was watched. For Claude, --done is refused until a revision has been made since the comment; undo, redo and restore do not count.
+List the comments on the drafts, the open ones first. Each has the clips that it is about, with the second of each clip on screen at its start. They are for the revision that was watched. For Claude, --done is refused until a revision has been made since the comment; undo, redo and restore do not count. Sort each comment once with --sort: --keep makes it a rule for every later draft of this video, --taste names the taste note it taught (pmag taste add first), and neither marks a one-off.
 
 - `--done` (int): Mark this one as done in the current revision.
 - `--note` (str): With --done: what changed, in 1 to 1,000 characters.
 - `--reopen` (int): Open this one again.
+- `--sort` (int): Sort this one: what it keeps and teaches.
+- `--keep` (bool): With --sort: a rule for later drafts.
+- `--taste` (list[str]): With --sort: a taste note it taught, such as t3. Repeat.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag watch
@@ -652,6 +656,13 @@ Keep a moment of a clip: its time, tags and what happens. Tags are your own word
 - `--end` (float, required): Seconds into the clip.
 - `--tags` (str, required): Comma-separated, such as laughing,toast.
 - `--people` (str): Comma-separated names from the brief.
+- `--json` (bool): Print a short JSON result.
+
+### pmag moments check
+
+Make one picture of close stills of moments, to check what happens when. The stills are `checks.gap` seconds apart over each moment, captioned with the moment's id and time. A moment counts as checked once its stills are made, here or with pmag frames. A pitch can only use checked moments. Moments that do not fit on one picture are left for the next call. A moment that needs more than one picture gets the `pmag frames` commands that check it in pieces.
+
+- `<ids>` (list[str], repeatable): Such as m7. Left out: every moment not checked yet.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag moments remove

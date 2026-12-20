@@ -5,6 +5,7 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
+from pocketmagpie.looks import Look, record_looks
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.state import activities, open_folder
 
@@ -84,6 +85,7 @@ def test_moments_are_saved_listed_by_tag_clip_and_person_and_removed(folder):
         "tags": ["laughing", "cake"],
         "people": ["Mia"],
         "text": "Secretword blows out",
+        "checked": False,
     }
     assert [r["id"] for r in listed("--tag", "LAUGHING")] == ["m3", "m1"]
     assert [r["id"] for r in listed("--tag", "toast", "--tag", "cake")] == ["m2", "m1"]
@@ -100,7 +102,8 @@ def test_moments_are_saved_listed_by_tag_clip_and_person_and_removed(folder):
     ]
     plain = pmag("moments", "--clip", "c002").stdout.splitlines()
     assert (
-        plain[2] == "m1  c002  3-5.5 s  [laughing, cake]  (Mia)  Secretword blows out"
+        plain[2]
+        == "m1  c002  3-5.5 s (not checked)  [laughing, cake]  (Mia)  Secretword blows out"
     )
     assert (
         pmag(
@@ -227,3 +230,13 @@ def test_a_filter_without_a_match_is_not_an_empty_list(folder):
         assert "No moment matches those filters. Fix: pmag moments" in result.stdout
         assert "yet" not in result.stdout
         assert listed(flag, value) == []
+
+
+def test_a_moment_is_listed_as_checked_once_close_stills_cover_it(folder):
+    add("c001", 1, 2, "toast", "Glasses clink")
+    record_looks(folder, [Look(file="a", first=0.5, last=2.5, spacing=0.5)])
+    assert listed()[0]["checked"] is True
+    text = pmag("moments", "list").stdout
+    assert "(not checked)" not in text
+    add("c002", 1, 2, "toast", "Again")
+    assert "c002  1-2 s (not checked)" in pmag("moments", "list").stdout
