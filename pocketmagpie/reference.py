@@ -3,7 +3,7 @@ import re
 import sys
 import tempfile
 from bisect import bisect_left
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
@@ -104,7 +104,7 @@ ONSET_SMOOTH = 3
 ONSET_START_SHARE = 0.2
 ONSET_BED_SAMPLES = round(0.05 * RATE)
 ONSET_ENVELOPE_SAMPLES = round(0.003 * RATE)
-BAND_EDGES = [(0, 250), (250, 4000), (4000, math.inf)]
+ONSET_BAND_MARGIN = 4096
 SOUND_LEAD_SECONDS = 0.3
 SOUND_NEAR_SECONDS = 0.1
 SOUND_STANDOUT_DB = 6
@@ -116,6 +116,11 @@ WHOOSH_RISE = 0.12
 Kind = Literal["cut", "mix", "dip", "flash", "tiles", "wipe", "zoom", "whip"]
 Band = Literal["low", "mid", "high"]
 Role = Literal["whoosh", "hit", "click", "tick"]
+BANDS: dict[Band, tuple[float, float]] = {
+    "low": (0, 250),
+    "mid": (250, 4000),
+    "high": (4000, math.inf),
+}
 ROLE_OF_BAND: dict[Band, Role] = {"low": "hit", "mid": "click", "high": "tick"}
 Picture = NDArray[np.uint8]
 Pictures = NDArray[np.uint8]
@@ -676,14 +681,16 @@ def switch_follows_position(
     switch_frame = closer_to_last.argmax(axis=0)[changing]
     rows, columns = np.nonzero(changing)
     cells = (rows // TILE_CELL) * changing.shape[1] + columns // TILE_CELL
-    middles = [
-        (
-            columns[cells == cell].mean(),
-            rows[cells == cell].mean(),
-            median(switch_frame[cells == cell]),
+    middles = []
+    for cell in np.unique(cells):
+        members = cells == cell
+        middles.append(
+            (
+                columns[members].mean(),
+                rows[members].mean(),
+                median(switch_frame[members]),
+            )
         )
-        for cell in np.unique(cells)
-    ]
     x, y, switched_at = np.array(middles).T
     return plane_fit(x, y, switched_at) >= WIPE_FIT
 
@@ -852,7 +859,7 @@ def band_decibels(samples: NDArray[np.float32]) -> NDArray[np.float64]:
         ::ONSET_HOP
     ]
     pitch = np.fft.rfftfreq(ONSET_WINDOW, 1 / RATE)
-    in_band = [(pitch >= low) & (pitch < high) for low, high in BAND_EDGES]
+    in_band = [(pitch >= low) & (pitch < high) for low, high in BANDS.values()]
     chunks = [
         _band_power(windows[first : first + ONSET_CHUNK_FRAMES], in_band)
         for first in range(0, len(windows), ONSET_CHUNK_FRAMES)
@@ -875,20 +882,20 @@ def find_onsets(samples: NDArray[np.float32]) -> list[Onset]:
     )
     levels = np.maximum(decibels, floor)
     gap = round(ONSET_GAP * RATE / ONSET_HOP)
-    bands = list(ROLE_OF_BAND)
     candidates = [
-        (_added_power(band_levels, hop), hop, band)
+        (added, hop, band)
         for band, band_levels in enumerate(levels)
-        for hop in _flux_peaks(band_levels, gap)
+        for added, hop in _flux_peaks(band_levels, gap)
     ]
     kept: list[tuple[float, int, int]] = []
     for added, hop, band in sorted(candidates, reverse=True):
         if all(abs(hop - other_hop) > gap for _, other_hop, _ in kept):
             kept.append((added, hop, band))
+    names = list(BANDS)
     return [
         Onset(
-            at=round(_sound_start(samples, hop, band) / RATE, 3),
-            band=bands[band],
+            at=round(_sound_start(samples, hop, names[band]) / RATE, 3),
+            band=names[band],
             rise=round(_rise(levels[band], hop) * ONSET_HOP / RATE, 3),
             strength=round(10 * math.log10(max(added, 1e-12)), 1),
         )
@@ -901,21 +908,25 @@ def _added_power(levels: NDArray[np.float64], hop: int) -> float:
     return float(10 ** (peak / 10) - 10 ** (levels[max(0, hop - 1)] / 10))
 
 
-def _sound_start(samples: NDArray[np.float32], hop: int, band: int) -> int:
+def _sound_start(samples: NDArray[np.float32], hop: int, band: Band) -> int:
+    middle = hop * ONSET_HOP + ONSET_WINDOW // 2
     first = max(0, (hop - 1) * ONSET_HOP + ONSET_WINDOW // 2)
     bed_first = max(0, first - ONSET_BED_SAMPLES)
-    heard = _envelope(
-        _in_band(samples[bed_first : hop * ONSET_HOP + ONSET_WINDOW], band)
-    )
+    end = min(len(samples), hop * ONSET_HOP + ONSET_WINDOW)
+    padded_first = max(0, bed_first - ONSET_BAND_MARGIN)
+    padded = _in_band(samples[padded_first : end + ONSET_BAND_MARGIN], band)
+    heard = _envelope(padded)[bed_first - padded_first : end - padded_first]
     before, near = heard[: first - bed_first], heard[first - bed_first :]
     if not len(near):
         return first
     bed = float(before.max()) if len(before) else 0.0
+    if bed >= near.max():
+        return middle
     return first + int(np.argmax(near >= bed + ONSET_START_SHARE * (near.max() - bed)))
 
 
-def _in_band(samples: NDArray[np.float32], band: int) -> NDArray[np.float32]:
-    low, high = BAND_EDGES[band]
+def _in_band(samples: NDArray[np.float32], band: Band) -> NDArray[np.float32]:
+    low, high = BANDS[band]
     spectrum = np.fft.rfft(samples)
     pitch = np.fft.rfftfreq(len(samples), 1 / RATE)
     spectrum[(pitch < low) | (pitch >= high)] = 0
@@ -927,17 +938,30 @@ def _envelope(samples: NDArray[np.float32]) -> NDArray[np.float64]:
     return np.convolve(np.abs(samples), smooth, mode="same")
 
 
-def _flux_peaks(levels: NDArray[np.float64], gap: int) -> list[int]:
+def _flux_peaks(levels: NDArray[np.float64], gap: int) -> list[tuple[float, int]]:
     flux = np.maximum(np.diff(levels, prepend=levels[0]), 0)
-    jumps = np.flatnonzero(flux > ONSET_JUMP_DB)
-    added = {int(hop): _added_power(levels, int(hop)) for hop in jumps}
+    hops = [int(hop) for hop in np.flatnonzero(flux > ONSET_JUMP_DB)]
+    added = [_added_power(levels, hop) for hop in hops]
+    before = _window_maxima(hops, added, gap)
+    after = _window_maxima([-hop for hop in reversed(hops)], added[::-1], gap)[::-1]
     return [
-        hop
-        for hop, power in added.items()
-        if all(
-            power >= other for near, other in added.items() if abs(near - hop) <= gap
-        )
+        (power, hop)
+        for hop, power, back, ahead in zip(hops, added, before, after, strict=True)
+        if power >= back and power >= ahead
     ]
+
+
+def _window_maxima(hops: list[int], powers: list[float], gap: int) -> list[float]:
+    window: deque[int] = deque()
+    maxima = []
+    for index, hop in enumerate(hops):
+        while window and powers[window[-1]] <= powers[index]:
+            window.pop()
+        window.append(index)
+        while hop - hops[window[0]] > gap:
+            window.popleft()
+        maxima.append(powers[window[0]])
+    return maxima
 
 
 def _rise(levels: NDArray[np.float64], hop: int) -> int:

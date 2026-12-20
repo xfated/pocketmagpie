@@ -1930,9 +1930,10 @@ def show_references(
     null without beats; when the beats are known, only sounds off the beat are
     listed); the text on screen with when it shows (on a Mac); the speech as text; the
     loudness in each second; and storyboard, a sheet with one still per shot (at most
-    48). missing says which parts could not be read, and why. The limits are the reference settings (pmag set-folder). Look at the
-    storyboard before you trust a transition. Use what you learn to shape the brief:
-    never copy a reference's footage, music or text.
+    48). missing says which parts could not be read, and why. The limits are the
+    reference settings (pmag set-folder). Look at the storyboard before you trust a
+    transition. Use what you learn to shape the brief: never copy a reference's
+    footage, music or text.
     """
     folder = announced_folder()
     if name is not None:

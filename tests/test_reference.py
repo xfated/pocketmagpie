@@ -129,14 +129,20 @@ def test_tiles_that_switch_in_a_random_order_are_one_tile_change():
     assert end == pytest.approx((20 + max(order)) / FPS, abs=0.001)
 
 
-def test_a_wipe_across_the_picture_is_one_wipe():
-    before, after = texture(1, WARM), texture(2, COOL)
+def wipe_steps(before, after, from_shot=None, into_shot=None):
     steps = []
     for frame in range(10):
-        picture = before.copy()
+        picture = (before if from_shot is None else from_shot[frame]).copy()
         edge = 96 * (frame + 1) // 10
-        picture[:, :edge] = after[:, :edge]
+        source = after if into_shot is None else into_shot[frame]
+        picture[:, :edge] = source[:, :edge]
         steps.append(picture)
+    return steps
+
+
+def test_a_wipe_across_the_picture_is_one_wipe():
+    before, after = texture(1, WARM), texture(2, COOL)
+    steps = wipe_steps(before, after)
     [(kind, start, end)] = found([*[before] * 20, *steps, *[after] * 20])
     assert kind == "wipe"
     assert start == pytest.approx(20 / FPS, abs=0.001)
@@ -149,12 +155,7 @@ def test_a_wipe_between_slowly_panning_shots_is_found():
     pan = 6
     before = [wide_before[:, k // pan : k // pan + 96] for k in range(60)]
     after = [wide_after[:, k // pan : k // pan + 96] for k in range(60)]
-    steps = []
-    for frame in range(10):
-        picture = before[30 + frame].copy()
-        edge = 96 * (frame + 1) // 10
-        picture[:, :edge] = after[frame][:, :edge]
-        steps.append(picture)
+    steps = wipe_steps(None, None, before[30:40], after[:10])
     [(kind, start, end)] = found([*before[:30], *steps, *after[10:]])
     assert kind == "wipe"
     assert 30 / FPS <= start < end <= 40 / FPS
@@ -300,7 +301,7 @@ def test_a_cut_with_black_bars_into_a_blur_is_still_a_zoom():
 def test_a_rise_in_radial_sharpness_is_no_zoom():
     sharp = texture(1, WARM)[:, :, 0].astype(np.float64) / 255
     blurred = cv2.GaussianBlur(sharp, (0, 0), 3)
-    assert reference.blur_kind(sharp[None], blurred[None]) != "zoom"
+    assert reference.blur_kind(sharp[None], blurred[None]) is None
 
 
 def test_boxes_on_black_are_no_cut_out():
@@ -399,12 +400,19 @@ def test_without_beats_every_standing_out_sound_that_lines_up_with_a_change_is_k
     ]
 
 
-def test_a_click_over_a_music_bed_starts_where_it_is_heard():
+@pytest.mark.parametrize(
+    ("bed_gain", "bed_pitch", "click_gain", "tolerance"),
+    [(0.1, 220, 0.3, 0.01), (0.4, 55, 0.2, 0.015)],
+    ids=["music bed", "loud bass bed"],
+)
+def test_a_click_over_a_bed_starts_where_it_is_heard(
+    bed_gain, bed_pitch, click_gain, tolerance
+):
     times = np.arange(4 * RATE) / RATE
-    samples = (0.1 * np.sin(2 * np.pi * 220 * times)).astype(np.float32)
-    place(samples, 1.5, band_noise(0.03, 5000, 9000, 6) * 0.3)
+    samples = (bed_gain * np.sin(2 * np.pi * bed_pitch * times)).astype(np.float32)
+    place(samples, 1.5, band_noise(0.03, 5000, 9000, 6) * click_gain)
     [click] = [each for each in find_onsets(samples) if abs(each.at - 1.5) < 0.1]
-    assert click.at == pytest.approx(1.5, abs=0.01)
+    assert click.at == pytest.approx(1.5, abs=tolerance)
 
 
 def test_a_burst_has_the_same_strength_wherever_it_falls_between_hops():
@@ -416,14 +424,6 @@ def test_a_burst_has_the_same_strength_wherever_it_falls_between_hops():
         [each] = [x for x in find_onsets(samples) if abs(x.at - 2) < 0.05]
         strengths.append(each.strength)
     assert max(strengths) - min(strengths) < 2
-
-
-def test_a_click_over_a_loud_bass_bed_starts_where_it_is_heard():
-    times = np.arange(4 * RATE) / RATE
-    samples = (0.4 * np.sin(2 * np.pi * 55 * times)).astype(np.float32)
-    place(samples, 1.5, band_noise(0.03, 5000, 9000, 6) * 0.2)
-    [click] = [each for each in find_onsets(samples) if abs(each.at - 1.5) < 0.1]
-    assert click.at == pytest.approx(1.5, abs=0.015)
 
 
 def test_hats_in_the_loud_part_of_a_building_song_give_no_sound_at_cuts():
