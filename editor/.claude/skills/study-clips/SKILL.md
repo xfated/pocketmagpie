@@ -20,13 +20,15 @@ those moments, not for everything.
       clip at a time. If it says `started: false`, a queue is already running.
    2. Ask the brief's questions first. Then wait with `pmag watch --progress --wait 100 --json`
       and repeat it until `finished` is set. If `error` is set, or `running` is false and
-      `finished` is null, the queue stopped: tell the user the error, and run step 1 again
-      once it is fixed. It goes on where it stopped.
-   3. Read `pmag watch --results --json`: for each clip, its parts, how many failed and a
-      short line per part. Then `pmag watch --results <clip> --json` for the clips you need
-      in full: `action_arc`, `camera`, `mood`, `reveal_at`, `best_in`, `best_out` and
-      `awkward`, in seconds of the clip. It never starts the model. `failed` in the progress
-      lists the clips it couldn't read, with the reason.
+      `finished` is null, the queue stopped: tell the user the error, and once it is fixed,
+      run `pmag watch --all --background --json` again. It goes on where it stopped.
+      `failed` in the `--progress` answer names each clip it couldn't read, with the reason.
+   3. Read `pmag watch --results --json`. It gives, for each clip, how many parts it has, how
+      many failed and one short line per part. It leaves out a count that is zero. When there
+      are many clips it shortens the lines and adds a `hint`. Then
+      `pmag watch --results <clip> --json` for the clips you need in full: `action_arc`,
+      `camera`, `mood`, `reveal_at`, `best_in`, `best_out` and `awkward`, in seconds of the
+      clip. `--results` never starts the model.
    4. Write each clip's note and the moments that fit the brief from that text, with
       `pmag notes set` and `pmag moments add`.
    5. Look at frames only for the moments you shortlist, and where the model failed or is
@@ -54,8 +56,8 @@ those moments, not for everything.
 
 ## Clip readers, when the user asks
 
-Use clip-reader subagents only when the user asks, such as "use haiku for a first pass". Otherwise read the video model's text yourself, as in
-step 2.
+Use clip-reader subagents only when the user asks, such as "use haiku for a first pass".
+Otherwise read the video model's text yourself, as in step 2.
 
 1. Split the clips without a note into batches of a few clips each.
 2. Start one `clip-reader` per batch, one at a time: start the next batch when the last one

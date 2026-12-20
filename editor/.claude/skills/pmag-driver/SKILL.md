@@ -11,10 +11,10 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 
 1. Qwen on this Mac watches the clips, and you (this model) read its notes. Don't ask which
    model studies them. Ask about a cheaper first pass, such as `haiku` or `sonnet` in
-   clip-reader subagents, only for a folder of over 40 clips, or when the user brings it up.
-   The answer is for this session only. Don't save it. If `pmag watch` can't run (the model
-   is missing, or this isn't an Apple-silicon Mac), ask about the cheaper first pass for any
-   folder with clips without notes.
+   clip-reader subagents, only when there are many clips, or when the user brings it up.
+   The answer is for this session only. Don't save it.
+   If `pmag watch` can't run (the model is missing, or this isn't an Apple-silicon Mac), ask
+   about the cheaper first pass for any folder with clips without notes.
 2. The app opens beside the chat. `pmag active` shows the folder and the settings in use, and most
    plain commands that work on the folder start with a `Folder:` line (`--json` has none, and
    neither do commands that don't depend on a folder, such as `taste`, `sounds`, `effects` or
