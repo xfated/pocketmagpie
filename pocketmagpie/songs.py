@@ -60,7 +60,15 @@ MOST_SOURCE_BYTES = 16 * 2**30
 FALLBACK_NAME = "song"
 MIN_CUT_SONG_SECONDS: Seconds = 1
 ASKED = "asked"
-INHERITED = {"source", "licence", "credit", "cleared", "tags", "description"}
+INHERITED = {
+    "source",
+    "licence",
+    "credit",
+    "cleared",
+    "tags",
+    "description",
+    "from_reference",
+}
 
 Span = tuple[Seconds, Seconds]
 
@@ -90,6 +98,7 @@ class KeptSong(Described):
     licence: str | None = None
     credit: str | None = None
     cleared: bool | None = None
+    from_reference: str | None = None
     proposed: list[Cut] = Field(default_factory=list)
     checked: list[str] = Field(default_factory=list)
     cut_from: str | None = None
@@ -185,6 +194,7 @@ def keep(
     licence: str | None = None,
     credit: str | None = None,
     cleared: bool | None = None,
+    from_reference: str | None = None,
 ) -> Kept:
     songs.refuse_linked()
     source = source.expanduser().resolve()
@@ -204,6 +214,7 @@ def keep(
                 "licence": licence,
                 "credit": credit,
                 "cleared": cleared,
+                "from_reference": from_reference,
             },
         )
 
@@ -392,6 +403,19 @@ def take(folder: Folder, source: Path, name: str | None) -> Kept:
     return kept
 
 
+def take_reference(
+    folder: Folder, source: Path, reference: str, name: str | None
+) -> Kept:
+    kept = keep(source, name, from_reference=reference)
+    if not kept.new and read_kept(kept.path).from_reference is None:
+        edit_song(
+            kept.name,
+            lambda record: record.model_copy(update={"from_reference": reference}),
+        )
+    place_song(folder, kept.path, kept.name)
+    return kept
+
+
 def take_kept(folder: Folder, name: str) -> None:
     songs.refuse_linked()
     path = songs.path(name)
@@ -427,7 +451,9 @@ def placed_facts(folder: Folder) -> dict[str, Any] | None:
     found = placed(folder)
     if not found:
         return None
-    shown = found.record.model_dump(include={"proposed", "checked", "cut_from", "cuts"})
+    shown = found.record.model_dump(
+        include={"proposed", "checked", "cut_from", "cuts", "from_reference"}
+    )
     return (
         {"name": found.name}
         | said_facts(found.record)
@@ -517,6 +543,7 @@ def song_row(name: str, record: KeptSong) -> dict[str, Any]:
         "description": record.description,
         "heard": record.heard,
         "cut_from": record.cut_from,
+        "from_reference": record.from_reference,
     }
 
 

@@ -88,4 +88,4 @@ own.
 ## From a reference
 
 Say which parts of an idea follow the reference, such as its pacing or its look, and which
-don't. Match it with the tools and their settings. Never copy its footage, music or text.
+don't. Match it with the tools and their settings. Never copy its footage or text. Use its song only when the owner asks for it.

@@ -299,6 +299,7 @@ def test_the_next_song_does_not_replace_a_kept_one_and_kept_comes_back(
         "licence": None,
         "credit": None,
         "cleared": None,
+        "from_reference": None,
         "proposed": [],
         "checked": ["silence", "ending stitch"],
         "cut_from": None,

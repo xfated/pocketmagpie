@@ -101,6 +101,10 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   each --cut adds to the earlier ones; to start again from the whole song, use
   `pmag song --kept <parent>`. A cut copy proposes nothing. If `kept.checked` is not empty and lacks
   `talking`, say talking was not checked.
+- When the owner asks for a reference's own song, run `pmag song --reference <name>`. The
+  song may carry a platform end card, so show `kept.proposed` and cut only on their yes, as
+  above. Remind them to tag the song when posting (TikTok: use song); Instagram can mute a
+  recognised song unless they pick it in the app. Every render warns about it.
 - Check `pmag recommend "<words>" --json` before looking online. It ranks kept songs and
   sounds by their tags, role, description, lyrics and what was heard. Unless a pick's `posting` is
   `cleared`, it is for drafts: say so. After you use a new song or sound, run

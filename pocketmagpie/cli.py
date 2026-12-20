@@ -813,6 +813,13 @@ def song(
     kept: Annotated[
         str | None, typer.Option(help="A song from pmag songs, to use again.")
     ] = None,
+    reference: Annotated[
+        str | None,
+        typer.Option(
+            help="A reference from pmag reference, to take its song from. Only when "
+            "the owner asks for the reference's song."
+        ),
+    ] = None,
     name: Annotated[
         str | None,
         typer.Option(
@@ -844,20 +851,27 @@ def song(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes."""
+    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it; the owner tags that song when posting."""
     if file and kept:
         raise typer.BadParameter("give a file or --kept, not both")
+    if reference and (file or kept):
+        raise typer.BadParameter("--reference goes without a file or --kept")
     cuts = [_read_span(text) for text in cut or []]
     keep_part = _read_span(keep) if keep else None
     cutting = bool(cuts or keep_part)
-    if name and not (file or cutting):
-        raise typer.BadParameter("--name goes with a file or a cut")
+    if name and not (file or reference or cutting):
+        raise typer.BadParameter("--name goes with a file, --reference or a cut")
     folder = announced_folder()
     if dry_run:
-        asked = file or kept or cutting or downbeat_offset is not None
+        asked = file or kept or reference or cutting or downbeat_offset is not None
         return _print_steps_to_run(["song"], as_json, "song" if asked else None)
     if file:
         song_library.take(folder, file, None if cutting else name)
+    if reference:
+        source, _ = reference_path(folder, reference)
+        song_library.take_reference(
+            folder, source, reference, None if cutting else name
+        )
     if kept:
         song_library.take_kept(folder, kept)
     if cutting:
@@ -2295,7 +2309,8 @@ def show_references(
     48). missing says which parts could not be read, and why. The limits are the
     reference settings (pmag set-folder). Look at the storyboard before you trust a
     transition. Use what you learn to shape the brief: never copy a reference's
-    footage, music or text.
+    footage or text. Use its song only when the owner asks for it (pmag song
+    --reference).
     """
     folder = announced_folder()
     if name is not None:
