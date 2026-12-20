@@ -12,13 +12,12 @@ from pocketmagpie.effects.base import (
     layer_over_shot,
     shown_frames,
 )
-from pocketmagpie.keys import UNIT, Key, Keyed, on_frames
+from pocketmagpie.keys import TURN, UNIT, Key, Keyed, on_frames
 from pocketmagpie.layers import shape as drawing
 from pocketmagpie.layers.shape import Anchor, Form, Pose
 
 POSITION = Keyed(-0.5, 1.5)
 SIZE = Keyed(0, 2)
-TURN = Keyed(-360, 360)
 LINE = Keyed(0, 0.5)
 Moving = float | list[Key]
 

@@ -95,6 +95,7 @@ class Keyed:
 
 UNIT = Keyed(0, 1)
 WIDTH = Keyed(0.01, 1)
+TURN = Keyed(-360, 360)
 
 
 def check_within(
