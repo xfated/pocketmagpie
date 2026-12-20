@@ -1,15 +1,30 @@
+import fcntl
 import hashlib
 import json
 import os
 import shutil
 import socket
 import sys
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
+from datetime import datetime
 from pathlib import Path
+
+from pydantic import AwareDatetime, ValidationError
 
 from pocketmagpie import tools
 from pocketmagpie.project import project_name
-from pocketmagpie.state import Folder, UserError, actor, refuse_claude, replace_file
+from pocketmagpie.state import (
+    SIGNAL_EXIT_CODES,
+    Folder,
+    State,
+    UserError,
+    actor,
+    refuse_claude,
+    replace_file,
+    tilde,
+)
 
 KIT = Path(__file__).parents[1] / "editor"
 SHEETS = "sheets"
@@ -26,9 +41,19 @@ COMMAND = [
     "--",
     FIRST_MESSAGE,
 ]
+CLAUDE_MISSING = (
+    "Claude Code isn't installed. Fix: install it from https://claude.com/claude-code"
+)
 TRUST_NOTE = (
     "Claude Code asks once whether to trust this folder. Every pmag command is "
     "refused until you say yes."
+)
+APP_START_SECONDS = 2 * tools.BROWSER_OPEN_SECONDS + 5
+APP_POLL_SECONDS = 0.1
+MAX_LOCK_BYTES = 1000
+ALREADY_RUNNING = (
+    "Claude is already running in another terminal. "
+    "Fix: go back to it, or quit it first."
 )
 
 
@@ -52,15 +77,29 @@ def _installed_before(target: Path) -> set[Path]:
     return {name for name in named if not name.is_absolute() and ".." not in name.parts}
 
 
+def _loaded_by_claude_code(name: Path) -> bool:
+    # Claude Code loads skills, agents, settings, MCP servers and instructions from these
+    # at any depth in the next session, and a Mac's disk ignores case in their names.
+    parts = [part.casefold() for part in name.parts]
+    file = parts[-1]
+    return (
+        ".claude" in parts
+        or file == ".mcp.json"
+        or (file.startswith("claude") and file.endswith(".md"))
+    )
+
+
 def _strays(target: Path, wanted: set[Path]) -> set[Path]:
-    # A session can write under .claude/ or CLAUDE.md, and Claude Code loads skills, agents,
-    # settings and instructions from there in the next session, so only kit files stay.
-    found = {
-        file.relative_to(target)
-        for file in [target / "CLAUDE.md", *(target / ".claude").rglob("*")]
-        if file.is_file()
-    }
-    return found - wanted
+    found = {file.relative_to(target) for file in target.rglob("*") if file.is_file()}
+    return {name for name in found if _loaded_by_claude_code(name)} - wanted
+
+
+def _changed(target: Path, wanted: dict[Path, bytes]) -> list[Path]:
+    return [
+        name
+        for name, content in wanted.items()
+        if not (target / name).is_file() or (target / name).read_bytes() != content
+    ]
 
 
 def _refuse_a_linked_kit(target: Path) -> None:
@@ -78,22 +117,17 @@ def install_kit(*, dry_run: bool = False) -> bool:
     wanted = _files(KIT)
     before = _installed_before(target)
     stale = (before - wanted.keys()) | _strays(target, set(wanted))
-    changed = [
-        name
-        for name, content in wanted.items()
-        if not (target / name).is_file() or (target / name).read_bytes() != content
-    ]
-    updated = bool(changed or stale)
     if dry_run:
-        return updated
-    for name in changed:
-        replace_file(target / name, wanted[name])
+        return bool(stale or _changed(target, wanted))
     for name in stale:
         (target / name).unlink(missing_ok=True)
+    changed = _changed(target, wanted)
+    for name in changed:
+        replace_file(target / name, wanted[name])
     names = sorted(str(name) for name in wanted)
     replace_file(target / INSTALLED, json.dumps(names).encode())
     (target / SHEETS).mkdir(exist_ok=True)
-    return updated
+    return bool(stale or changed)
 
 
 def refuse_claude_session(action: str, command: str) -> None:
@@ -110,6 +144,14 @@ def port_in_use(port: int) -> bool:
     return True
 
 
+def _app_start_file() -> Path:
+    return Path.home() / ".pocketmagpie/app-start.json"
+
+
+def _app_log_file() -> Path:
+    return Path.home() / ".pocketmagpie/app.log"
+
+
 def start_app(
     port: int, say: Callable[[str], None], quiet: bool = False
 ) -> tools.Detached | None:
@@ -117,32 +159,162 @@ def start_app(
         say(f"The app may already be running at http://127.0.0.1:{port}.")
         return None
     return tools.Detached(
-        [sys.executable, "-m", "pocketmagpie", "app", "--port", str(port)], quiet
+        [sys.executable, "-m", "pocketmagpie", "app", "--json", "--port", str(port)],
+        output=None if quiet else _app_start_file(),
+        errors=None if quiet else _app_log_file(),
+        quiet=quiet,
     )
+
+
+def no_browser_note(url: str) -> str:
+    return (
+        f"Couldn't open a browser. Open {url} yourself to watch. "
+        "To comment or approve, start the app again once Chrome can open."
+    )
+
+
+class AppLine(State):
+    url: str
+    opened: bool = False
+
+
+def _app_line() -> AppLine | None:
+    try:
+        return AppLine.model_validate_json(
+            _app_start_file().read_text().splitlines()[0]
+        )
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def _wait_for_app(app: tools.Detached) -> AppLine | None:
+    for _ in range(round(APP_START_SECONDS / APP_POLL_SECONDS)):
+        answer = _app_line()
+        if answer:
+            return answer
+        if not app.running():
+            return _app_line()
+        time.sleep(APP_POLL_SECONDS)
+    return None
+
+
+def _say_where_the_app_is(app: tools.Detached) -> None:
+    answer = _wait_for_app(app)
+    if not answer:
+        print(
+            f"The app didn't start. Fix: see {tilde(_app_log_file())}, "
+            "or run pmag app in another terminal.",
+            flush=True,
+        )
+        return
+    print(f"PocketMagpie is at {answer.url}", flush=True)
+    if not answer.opened:
+        print(no_browser_note(answer.url), flush=True)
+
+
+class RunningChat(State):
+    pid: int
+    pane: str | None
+    started: AwareDatetime | None = None
+
+
+def _lock_path() -> Path:
+    return Path.home() / ".pocketmagpie/chat.json"
+
+
+def running_chat() -> RunningChat | None:
+    try:
+        fd = os.open(_lock_path(), os.O_RDONLY)
+    except OSError:
+        return None
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return _written_by_holder(fd)
+        return None
+    finally:
+        os.close(fd)
+
+
+def _written_by_holder(fd: int) -> RunningChat:
+    try:
+        return RunningChat.model_validate_json(os.pread(fd, MAX_LOCK_BYTES, 0))
+    except ValidationError:
+        return RunningChat(pid=0, pane=None)
+
+
+def _pane() -> str | None:
+    env = os.environ
+    return env.get("TMUX_PANE") if env.get("TMUX") else None
+
+
+@contextmanager
+def chat_lock() -> Iterator[None]:
+    path = _lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise UserError(ALREADY_RUNNING) from None
+        mine = RunningChat(
+            pid=os.getpid(), pane=_pane(), started=datetime.now().astimezone()
+        )
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, mine.model_dump_json().encode(), 0)
+        yield
+    finally:
+        os.close(fd)
+
+
+def session_env() -> dict[str, str]:
+    return dict(os.environ) | {"PMAG_ACTOR": "claude"}
+
+
+CLAUDE_STOPPED = (
+    "Claude failed with code {code}. Its last lines are above. Press Enter to close."
+)
+
+
+def _wait_for_enter(code: int) -> None:
+    if not sys.stdin.isatty():
+        return
+    print(CLAUDE_STOPPED.format(code=code), flush=True)
+    with tools.exiting_on_hangup(code), suppress(KeyboardInterrupt, EOFError):
+        sys.stdin.readline()
 
 
 def start(port: int) -> int:
     if not shutil.which("claude"):
-        raise UserError(
-            "Claude Code isn't installed. Fix: install it from "
-            "https://claude.com/claude-code"
-        )
-    print(TRUST_NOTE, flush=True)
-    app = start_app(port, lambda message: print(message, flush=True))
-    try:
-        env = dict(os.environ) | {"PMAG_ACTOR": "claude"}
-        return tools.run_attached(COMMAND, installed_kit(), env)
-    finally:
-        if app:
-            app.stop()
+        raise UserError(CLAUDE_MISSING)
+    with chat_lock():
+        app = None
+        try:
+            print(TRUST_NOTE, flush=True)
+            app = start_app(port, lambda message: print(message, flush=True))
+            if app:
+                _say_where_the_app_is(app)
+            code = tools.run_attached(COMMAND, installed_kit(), session_env())
+        finally:
+            if app:
+                app.stop()
+    if code and code not in SIGNAL_EXIT_CODES and os.environ.get("TMUX"):
+        _wait_for_enter(code)
+    return code
+
+
+def sheet_prefix(folder: Folder) -> str:
+    place = hashlib.sha256(str(folder.root).encode()).hexdigest()[:8]
+    return f"{project_name(folder)}-{place}-"
 
 
 def share_sheet(folder: Folder, sheet: Path) -> Path:
     """The editor session reads only its kit folder, so it gets a copy of the sheet."""
     if actor() != "claude":
         return sheet
-    place = hashlib.sha256(str(folder.root).encode()).hexdigest()[:8]
-    name = f"{project_name(folder)}-{place}-{sheet.name}"
+    name = f"{sheet_prefix(folder)}{sheet.name}"
     copy = installed_kit() / SHEETS / name
     replace_file(copy, sheet.read_bytes())
     return copy

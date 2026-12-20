@@ -12,7 +12,19 @@ from itertools import accumulate, pairwise
 from pathlib import Path
 from typing import NamedTuple
 
-from pocketmagpie import colour, compose, effects, moves, steady, timing, transitions
+from pydantic import Field
+
+from pocketmagpie import (
+    colour,
+    compose,
+    effects,
+    insets,
+    mattes,
+    moves,
+    steady,
+    timing,
+    transitions,
+)
 from pocketmagpie.assemble import (
     TOLERANCE,
     Clip,
@@ -21,9 +33,9 @@ from pocketmagpie.assemble import (
     load_revision,
     slowest,
 )
-from pocketmagpie.compose import HOLD_LAST, OUT, RGB
+from pocketmagpie.compose import HOLD_LAST, OUT, RGB, box_pixels
 from pocketmagpie.follow import follow_path
-from pocketmagpie.framing import Box, Mode, view
+from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.machines import job, use_approval
 from pocketmagpie.presets import (
@@ -41,7 +53,7 @@ from pocketmagpie.proxies import clips, proxy_path, ready_proxy
 from pocketmagpie.scan import File, original
 from pocketmagpie.song import load_song, song_path
 from pocketmagpie.sound import mix
-from pocketmagpie.sound.library import used_hashes
+from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
     Folder,
     State,
@@ -54,7 +66,7 @@ from pocketmagpie.state import (
     refuse_links,
 )
 from pocketmagpie.steady import Reading, Stabilising
-from pocketmagpie.timing import Playback, Speed
+from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.tools import ToolError, run_tool
 from pocketmagpie.windows import (
     Joined,
@@ -70,6 +82,7 @@ REVERSED_PIECE_FRAMES = 64
 class Rendered(State):
     files: list[str]
     warnings: list[str]
+    credits: list[str] = Field(default_factory=list)
 
 
 def render_step(folder: Folder, *, final: bool) -> Step:
@@ -83,6 +96,7 @@ def render_step(folder: Folder, *, final: bool) -> Step:
             "audio/song.flac": file_hash(song) if song.exists() else "missing",
             **used_hashes(cut.sounds),
             **effects.used_hashes(cut.effects),
+            **mattes.used_versions(insets.matte_names(cut.insets)),
             **used_versions(cut.clips),
             **moves.used_versions([use for each in used for use in each.moves]),
             "presets": fingerprint(found.model_dump(exclude={"proxy"})),
@@ -166,7 +180,15 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
             path, warning = _render(folder, cut, name, check, final=final)
             paths.append(path)
             warnings += warning
-        return Rendered(files=[str(path) for path in paths], warnings=warnings), paths
+        sound_warnings, credits = sound_notes(use.sound for use in cut.sounds)
+        return (
+            Rendered(
+                files=[str(path) for path in paths],
+                warnings=warnings + sound_warnings,
+                credits=credits,
+            ),
+            paths,
+        )
 
     asks = actor() == "claude"
     if not final or not (asks or confirmed is not None):
@@ -232,7 +254,12 @@ def _render(
                 f"Effect {number}, {use.effect} is cut short at {total_frames / style.fps:.2f} s."
             )
     layers = [
-        _with_stabilising(folder, final, layer, style.fps)
+        _with_stabilising(
+            folder,
+            final,
+            _with_follow(layer, cut, (width, height), name, mode),
+            style.fps,
+        )
         for layer in compose.layers_of(
             cut.insets, files, style.fps, total_frames, warnings
         )
@@ -386,6 +413,50 @@ def _stabilising(
         search,
     )
     return Stabilising(shown.steady, reading, trace, speed, fps, search)
+
+
+def _followed(
+    shown: Clip | Inset,
+    file: File,
+    shape: float,
+    crop: Crop | None,
+    mode: Mode,
+    cut: Revision,
+) -> FollowPath:
+    if shown.freeze:
+        return ()
+    assert file.video
+    framing = cut.settings.framing
+    return follow_path(
+        file.video,
+        shape,
+        shown.track,
+        crop,
+        mode,
+        smoothing=framing.follow_smoothing,
+        limit=framing.follow_speed,
+        speed=shown.speed,
+        start=shown.in_,
+        footage=shown.out - shown.in_ if shown.reverse else None,
+    )
+
+
+def _with_follow(
+    layer: compose.Layer,
+    cut: Revision,
+    frame: tuple[int, int],
+    name: str,
+    shot_mode: Mode,
+) -> compose.Layer:
+    inset = layer.inset
+    width, height = (
+        frame if inset.window else box_pixels(inset, frame, inset.box.largest_scale())
+    )
+    mode = shot_mode if inset.window else "fill"
+    path = _followed(
+        inset, layer.file, width / height, inset.crops.get(name), mode, cut
+    )
+    return layer._replace(follow=path)
 
 
 def _with_stabilising(
@@ -543,6 +614,10 @@ def _size(style: Format, long_edge: float, *, floor: bool = False) -> tuple[int,
     return max(1, rounding(across * scale)) * 2, max(1, rounding(down * scale)) * 2
 
 
+def _inset_matte_versions(over: Sequence[compose.Placed]) -> dict[str, str]:
+    return mattes.used_versions(insets.matte_names(on.layer.inset for on in over))
+
+
 def _clip_grading(folder: Folder, clip: Clip, cut: Revision) -> str:
     return colour.grade_filter(
         folder.state / "cache/grades", clip.grade, cut.settings.grade
@@ -669,10 +744,11 @@ class Shoot:
             self.cut.settings.look,
             self.final,
             grading,
+            self.mode,
             over,
         )
 
-    def _under(self, first: int, frames: int) -> tuple[list[str], dict[str, int]]:
+    def _under(self, first: int, frames: int) -> tuple[list[str], dict[str, int | str]]:
         width, height = self.size
         canvases = [
             (
@@ -693,9 +769,11 @@ class Shoot:
         ]
         touching = [(use, c) for use, c in canvases if effects.touches(c)]
         under = [effects.filters(use, canvas) for use, canvas in touching]
-        return under, {
+        versions: dict[str, int | str] = {
             use.effect: effects.find(use.effect).version for use, _ in touching
         }
+        used = [use for use, _ in touching]
+        return under, versions | effects.matte_versions(used)
 
     def _encode(self) -> list[str]:
         # Without B-frames, so that joined segments keep even times.
@@ -709,21 +787,9 @@ class Shoot:
         return view(file.video, width / height, clip.subject, crop, self.mode)
 
     def _playback(self, clip: Clip, file: File) -> Playback:
-        assert file.video
-        if clip.freeze or clip.reverse:
-            return clip.playback
         width, height = self.size
-        framing = self.cut.settings.framing
-        path = follow_path(
-            file.video,
-            width / height,
-            clip.track,
-            clip.crops.get(self.name),
-            self.mode,
-            smoothing=framing.follow_smoothing,
-            limit=framing.follow_speed,
-            speed=clip.speed,
-            start=clip.in_,
+        path = _followed(
+            clip, file, width / height, clip.crops.get(self.name), self.mode, self.cut
         )
         return clip.playback._replace(follow=path)
 
@@ -733,6 +799,7 @@ class Shoot:
         stabilising = self._stabilising_of(number)
         under, versions = self._under(first, frames)
         over = compose.placed(self.layers, first, frames)
+        versions |= _inset_matte_versions(over)
         options = [
             *_filters(
                 self.folder,
@@ -841,6 +908,7 @@ class Shoot:
         on = transitions.Window(width, height, fps, frames, self.cache)
         graph = transitions.graph(clip.then, on)
         over = compose.placed(self.layers, first, frames)
+        versions |= _inset_matte_versions(over)
         scene = self._scene(over)
         stages, label = compose.stack("window", scene, 2, first)
         sources += [compose.fed(each, fps) for each in over]

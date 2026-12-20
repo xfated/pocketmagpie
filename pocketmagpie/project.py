@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -8,14 +9,18 @@ from pydantic import BeforeValidator, Field, ValidationError
 from pocketmagpie.colour import Grade
 from pocketmagpie.framing import Mode
 from pocketmagpie.state import (
+    CLEANABLE,
     NAME_PATTERN,
     Folder,
     Seconds,
     State,
     UserError,
+    empty_place,
     locked,
     merge_settings,
     note_change,
+    refuse_claude,
+    storage,
 )
 
 
@@ -45,8 +50,8 @@ class Framing(State):
     follow: bool = Field(
         default=False,
         description=(
-            "Whether the crop of a clip moves with the subject, second by second. "
-            "How it looks has not been judged by eye: judge the draft."
+            "Whether the crop of a shot or an inset moves with the subject, second "
+            "by second. How it looks has not been judged by eye: judge the draft."
         ),
     )
     follow_smoothing: Seconds = Field(
@@ -121,6 +126,19 @@ PROJECT = "project"
 
 def project_folder(folder: Folder) -> Path:
     return folder.state / PROJECT
+
+
+def clean(folder: Folder, places: Sequence[str], dry_run: bool) -> dict[str, int]:
+    chosen = [place for place in CLEANABLE if not places or place in places]
+    if dry_run:
+        sizes = storage(folder)
+        return {place: sizes[place] for place in chosen}
+    refuse_claude(
+        "Only the user cleans up. Fix: ask them to run pmag clean in their own terminal."
+    )
+    stamps = project_folder(folder) / "stamps"
+    with locked(stamps / "edit.lock"), locked(stamps / "video.lock"):
+        return {place: empty_place(folder, place) for place in chosen}
 
 
 def project_name(folder: Folder) -> str:

@@ -3,12 +3,11 @@ from typing import Annotated
 from pydantic import Field
 
 from pocketmagpie import keys
-from pocketmagpie.keys import Key, Keyed
+from pocketmagpie.keys import TURN, Key, Keyed
 from pocketmagpie.moves.base import Canvas, Pose, View, frame_time, move
 
 ZOOM = Keyed(0.25, 8)
 CENTRE = Keyed(0, 1)
-TURN = Keyed(-360, 360)
 
 
 @move(

@@ -9,12 +9,12 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextvars import ContextVar
 from fractions import Fraction
 from pathlib import Path
 from types import FrameType
-from typing import Any, Literal
+from typing import IO, Any, Literal
 
 from pocketmagpie.state import UserError
 
@@ -166,7 +166,7 @@ def encode_gray_frames(
 
 
 def _run(
-    name: str, command: list[str | Path], timeout: float, stdin: bytes = b""
+    name: str, command: Sequence[str | Path], timeout: float, stdin: bytes = b""
 ) -> bytes:
     pipe, stopped = subprocess.PIPE, stop.get()
     with subprocess.Popen(
@@ -214,16 +214,40 @@ def show_in_finder(path: Path) -> None:
     _run("open", ["open", "-R", path], timeout=30)
 
 
-def open_in_chrome(url: str) -> None:
-    _run("open", ["open", "-a", "Google Chrome", url], timeout=30)
+BROWSER_OPEN_SECONDS = 10
+
+
+def open_page(url: str) -> bool:
+    for command in (["open", "-a", "Google Chrome", url], ["open", url]):
+        try:
+            _run("open", command, timeout=BROWSER_OPEN_SECONDS)
+        except (ToolError, OSError):
+            continue
+        return True
+    return False
+
+
+def _replaced(path: Path) -> IO[bytes]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path.open("wb")
 
 
 class Detached:
-    def __init__(self, command: list[str], quiet: bool = False) -> None:
-        output = subprocess.DEVNULL if quiet else None
-        self._process = subprocess.Popen(
-            command, start_new_session=True, stdout=output, stderr=output
-        )
+    def __init__(
+        self,
+        command: list[str],
+        output: Path | None = None,
+        errors: Path | None = None,
+        quiet: bool = False,
+    ) -> None:
+        nowhere = subprocess.DEVNULL if quiet else None
+        with contextlib.ExitStack() as files:
+            self._process = subprocess.Popen(
+                command,
+                start_new_session=True,
+                stdout=files.enter_context(_replaced(output)) if output else nowhere,
+                stderr=files.enter_context(_replaced(errors)) if errors else nowhere,
+            )
 
     def running(self) -> bool:
         return self._process.poll() is None
@@ -233,25 +257,33 @@ class Detached:
         self._process.wait()
 
 
-def _exit_on(number: int, frame: FrameType | None) -> None:
-    raise SystemExit(128 + number)
+@contextlib.contextmanager
+def exiting_on_hangup(
+    code: int | None = None, *, ignoring_interrupt: bool = False
+) -> Iterator[None]:
+    def exit_now(number: int, frame: FrameType | None) -> None:
+        raise SystemExit(128 + number if code is None else code)
 
-
-def run_attached(command: list[str], cwd: Path, env: dict[str, str]) -> int:
-    process = subprocess.Popen(command, cwd=cwd, env=env)
     handlers: dict[signal.Signals, Any] = {
-        signal.SIGINT: signal.SIG_IGN,
-        signal.SIGHUP: _exit_on,
-        signal.SIGTERM: _exit_on,
+        signal.SIGHUP: exit_now,
+        signal.SIGTERM: exit_now,
     }
+    if ignoring_interrupt:
+        handlers[signal.SIGINT] = signal.SIG_IGN
     before = {
         number: signal.signal(number, handler) for number, handler in handlers.items()
     }
     try:
-        code = process.wait()
+        yield
     finally:
         for number, handler in before.items():
             signal.signal(number, handler)
+
+
+def run_attached(command: list[str], cwd: Path, env: dict[str, str]) -> int:
+    process = subprocess.Popen(command, cwd=cwd, env=env)
+    with exiting_on_hangup(ignoring_interrupt=True):
+        code = process.wait()
     return 128 - code if code < 0 else code
 
 

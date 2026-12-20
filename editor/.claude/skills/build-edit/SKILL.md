@@ -107,6 +107,18 @@ as text are over the insets. No layout is built in: these are all just boxes.
   `{"clip": "c030", "in": 4.0, "from": "8b", "to": "10b", "box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}}` and
   `{"clip": "c030", "in": "follow", "freeze": true, "from": "10b", "to": "12b", "box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}}`.
   The other inset keeps playing while this one holds.
+- **Iris:** a `matte` makes the inset show only where a matte from `pmag transitions` is
+  white, drawn in the inset's box over the inset's own time, so a `shape` circle opens the
+  inset from a point and a `wipe` wipes it on. `invert` shows it where the matte is black:
+  `{"clip": "c021", "in": 2.0, "from": "8b", "to": "10b", "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "matte": {"matte": "shape", "settings": {"shape": "circle", "x": 0.5, "y": 0.4}}}`.
+  The `subject` matte is not built: it waits for the cut-out tool, which is not built yet, so do not promise it.
+- **Block collage, clones, rectangles of the same shot:** with `"window": true` the clip is
+  framed for the whole frame, as a shot is, and the inset shows only the part under its
+  box, in the same place. With the shot's own clip and `in`, boxes pop in as cut-outs of the
+  shot: `{"clip": "c021", "in": 2.0, "from": "8b", "to": "10b", "window": true, "box": {"x": 0.7, "y": 0.35, "width": 0.4, "height": 0.3}}`.
+  Add a `tiles` matte to open a box tile by tile. A window can't have keyed `x`, `y` or
+  `scale` and must lie inside the frame; `opacity` can still be keyed. A window is framed
+  and follows its subject as a shot is, in fill and fit, but does not copy the shot's `moves`.
 - Fade an inset in or out with `opacity` keys. Send only `insets` to keep the shots as they are,
   and `"insets": []` to remove them. `pmag build` prints each inset's `out` in its clip.
 - At most three insets can be on screen at the same time, a clip that is too short is refused
@@ -142,6 +154,14 @@ in every format, and `anchor` is the point that stays put while it grows. Key nu
 reel times, as in the recipes below. Combine them with the `frame` move on the shot under
 them for a fast camera move.
 
+Every effect also takes `mask` and `blend`. `mask` is `{"matte": "tiles", "settings": {...},
+"invert": false}`: the effect shows only where a matte from `pmag transitions` is white, and
+the matte opens over the effect's time, so a `wipe` mask wipes the effect on. `blend` is
+`normal`, or `add`, `screen` or `multiply` to join what an effect that draws (such as flat, shape,
+text, overlay, grid, light_leak) adds to the shot, such as a bright glint with `add`. On effects that change
+the shot (blur, glitch, rgb_split, zoom_blur, grain) a blend changes little or nothing. Masks
+cost render time, so try them on a draft first.
+
 These recipes are starting points, not styles: change the words, colours, places, sizes and
 times to fit the reel, or build something else from the same effects.
 
@@ -158,7 +178,8 @@ times to fit the reel, or build something else from the same effects.
    most `framing.follow_speed` of the picture per second of the reel (whatever the speed of
    the shot), with the subject's position averaged over `framing.follow_smoothing` seconds
    of the reel. A crop axis set by hand with `pmag edit crop --x/--y` stays put while the
-   other axis follows, and fit mode has nothing to follow. The defaults come from a few clips, so look at a contact
-   sheet of the draft (`pmag contact-sheet --draft`) to see that the subject stays in
-   view, then change them.
+   other axis follows, and fit mode has nothing to follow. Following applies to shots,
+   reversed shots and insets (inside the inset's box), but not to frozen shots. The
+   defaults come from a few clips, so look at a contact sheet of the draft
+   (`pmag contact-sheet --draft`) to see that the subject stays in view, then change them.
 2. `pmag render --draft --json`, then judge-draft.

@@ -1,9 +1,12 @@
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from datetime import datetime
 
+import click
 import pytest
+import typer
 
 from pocketmagpie import cli, pipeline, state
 from pocketmagpie.assemble import assemble_step
@@ -297,12 +300,13 @@ def test_every_command_is_logged(pmag, folder, active, monkeypatch):
         assert pmag("status").exit_code == 1
     opened, setting, failed, _, odd, broken = activities(folder)
     assert odd.command == r"set '\udcff'"
-    assert broken.result.startswith("NotADirectoryError")
+    assert broken.result.startswith("failed: [Errno 20] Not a directory")
     assert (opened.actor, opened.command) == ("you-terminal", f"open {folder.root}")
     assert (setting.actor, setting.result) == ("claude", "ok")
     assert setting.command == "set length=20"
     assert next(iter(setting.changed)) == "project/project.json"
-    assert (failed.changed, failed.result[:27]) == ({}, "UserError: The setting leng")
+    assert failed.changed == {}
+    assert failed.result.startswith("The setting length is wrong")
 
 
 @pytest.mark.parametrize("link", [os.symlink, os.link])
@@ -498,3 +502,55 @@ def test_a_huge_state_file_is_refused_unread(tmp_path, monkeypatch):
     with pytest.raises(UserError, match="too big") as error:
         Config.load(path)
     assert str(path) in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("error", "result"),
+    [
+        (typer.Exit(0), "ok"),
+        (SystemExit(143), "stopped"),
+        (KeyboardInterrupt(), "stopped"),
+        (SystemExit(2), "failed with code 2"),
+        (UserError("No folder is open."), "No folder is open."),
+        (ValueError("x"), "failed: x"),
+        (ValueError(), "failed"),
+        (click.Abort(), "stopped"),
+    ],
+)
+def test_a_command_result_says_in_words_how_it_ended(folder, active, error, result):
+    with suppress(BaseException), recorded("scan"):
+        raise error
+    assert activities(folder)[-1].result == result
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("Exit:", "ok"),
+        ("Exit: ", "ok"),
+        ("Exit: -1", "failed with code -1"),
+        ("KeyboardInterrupt:", "stopped"),
+        ("Abort: ", "stopped"),
+        ("TimeoutExpired: Command timed out", "failed: Command timed out"),
+        ("OSError: boom", "failed: boom"),
+        ("ConnectionException: down", "failed: down"),
+        ("Exit: 0", "ok"),
+        ("Exit: 1", "failed with code 1"),
+        ("KeyboardInterrupt: ", "stopped"),
+        ("SystemExit: 143", "stopped"),
+        ("SystemExit: 2", "failed with code 2"),
+        ("UserError: No folder is open.", "No folder is open."),
+        ("Busy: Another command runs", "Another command runs"),
+        ("ValueError: x", "failed: x"),
+        ("failed: x", "failed: x"),
+        ("ok", "ok"),
+    ],
+)
+def test_old_activity_results_read_in_words(old, new):
+    line = {
+        "at": "2026-01-01T00:00:00+00:00",
+        "seconds": 1,
+        "actor": "you",
+        "command": "x",
+    }
+    assert state.Activity(**line, changed={}, result=old).result == new

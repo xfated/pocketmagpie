@@ -1,13 +1,14 @@
+from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 
-from pydantic import Field
+from pydantic import Field, ValidationInfo, create_model, field_validator
 
 from pocketmagpie import colour as colours
 from pocketmagpie.keys import UNIT, Key, check_within, frame_at
 from pocketmagpie.pictures import pictures
 from pocketmagpie.song import Beats
-from pocketmagpie.state import Seconds, State
+from pocketmagpie.state import Seconds, State, UserError
 from pocketmagpie.toolkit import Registry
 
 FINE_TIME_BASE = "settb=AVTB"
@@ -43,7 +44,94 @@ class Use(State):
 
 
 EFFECTS = Registry("effect")
-effect = EFFECTS.register
+
+
+class BlendMode(NamedTuple):
+    filter: str
+    backdrop: str
+
+
+BLEND_MODES = {
+    "add": BlendMode("addition", "black"),
+    "screen": BlendMode("screen", "black"),
+    "multiply": BlendMode("multiply", "white"),
+}
+DEFAULTS = {"mask": None, "blend": "normal"}
+type Blend = Literal["normal", "add", "screen", "multiply"]
+
+
+# mattes and transitions import this module, so the functions below import them when called
+class Mask(State):
+    matte: str
+    settings: dict[str, Any] = Field(default_factory=dict, validate_default=True)
+    invert: bool = False
+
+    @field_validator("matte")
+    @classmethod
+    def _known(cls, name: str) -> str:
+        from pocketmagpie import mattes
+
+        try:
+            mattes.find(name)
+        except UserError as error:
+            raise ValueError(str(error)) from None
+        return name
+
+    @field_validator("settings")
+    @classmethod
+    def _checked(cls, settings: dict[str, Any], info: ValidationInfo) -> dict[str, Any]:
+        from pocketmagpie import mattes
+
+        name = info.data.get("matte")
+        return mattes.check(name, settings) if name else settings
+
+
+def effect[F: Callable[..., str]](
+    *, examples: list[dict[str, Any]], version: int = 1, **extra: Any
+) -> Callable[[F], F]:
+    def add(make: F) -> F:
+        EFFECTS.register(examples=examples, version=version, **extra)(make)
+        registered = EFFECTS[make.__name__]
+        settings = create_model(
+            make.__name__,
+            __base__=registered.settings,
+            mask=(
+                Mask | None,
+                Field(
+                    None,
+                    description="{matte, settings, invert}: the effect shows only where a "
+                    "matte from `pmag transitions` is white, as the matte opens over the "
+                    "effect's time. invert shows it where the matte is black.",
+                ),
+            ),
+            blend=(
+                Blend,
+                Field(
+                    "normal",
+                    description="How what the effect draws joins the shot: normal, add, "
+                    "screen or multiply. add, screen and multiply show only on effects that "
+                    "draw something new (flat, shape, text, overlay, grid): on effects "
+                    "that change the shot (blur, glitch, rgb_split, zoom_blur, grain) they "
+                    "change little or nothing.",
+                ),
+            ),
+        )
+
+        def with_mask_and_blend(
+            on: Canvas,
+            *given: Any,
+            mask: Mask | None = None,
+            blend: Blend = "normal",
+            **named: Any,
+        ) -> str:
+            return _joined(on, make(on, *given, **named), mask, blend)
+
+        EFFECTS[make.__name__] = registered._replace(
+            settings=settings, make=with_mask_and_blend
+        )
+        return make
+
+    return add
 
 
 find = EFFECTS.find
@@ -65,6 +153,7 @@ def check(
     """The settings with the defaults filled in. Raises `ValidationError`."""
     valid = find(name).settings.model_validate(settings, context=beats)
     found = valid.model_dump(mode="json")
+    found = {k: v for k, v in found.items() if k not in DEFAULTS or DEFAULTS[k] != v}
     if within:
         check_within(found, *within)
     if picture := picture_of(name, found):
@@ -72,10 +161,84 @@ def check(
     return found
 
 
+def matte_versions(uses: list[Use]) -> dict[str, str]:
+    from pocketmagpie import mattes
+
+    names = {use.settings["mask"]["matte"] for use in uses if use.settings.get("mask")}
+    return mattes.used_versions(names)
+
+
 def used_hashes(uses: list[Use]) -> dict[str, str]:
     named = (picture_of(use.effect, use.settings) for use in uses)
     versions = {f"effects/{use.effect}": str(find(use.effect).version) for use in uses}
-    return versions | pictures.hashes({name for name in named if name})
+    return (
+        versions
+        | matte_versions(uses)
+        | pictures.hashes({name for name in named if name})
+    )
+
+
+def matte_frames(
+    mask: Mask, size: tuple[int, int], fps: float, frames: int, cache: Path
+) -> str:
+    from pocketmagpie import mattes
+    from pocketmagpie.transitions.base import Window
+
+    found = mattes.find(mask.matte)
+    drawn = found.make(
+        Window(*size, fps, frames, cache),
+        **dict(found.settings.model_validate(mask.settings)),
+    )
+    return f"{drawn},format=gray{',negate' if mask.invert else ''}"
+
+
+def _blended(name: str, chain: str, blend: Blend, base: str) -> str:
+    if blend == "normal":
+        return f"[{name}_draw]{chain},format=gbrp"
+    mode = BLEND_MODES[blend]
+    backdrop = f"drawbox=x=0:y=0:w=iw:h=ih:color={mode.backdrop}:t=fill"
+    return (
+        f"[{name}_draw]{backdrop},{chain},format=gbrp[{name}_blend];"
+        f"[{base}][{name}_blend]blend=all_mode={mode.filter}:shortest=1"
+    )
+
+
+def _blend_only(on: Canvas, chain: str, blend: Blend) -> str:
+    name = on.instance
+    blended = _blended(name, chain, blend, f"{name}_keep")
+    return f"split=2[{name}_keep][{name}_draw];{blended}"
+
+
+def _masked(on: Canvas, chain: str, mask: Mask, blend: Blend) -> str:
+    name = on.instance
+    shown, covered = shown_frames(on), covered_frames(on)
+    shot_start = shown.start - on.shot_first_frame
+    matte_start = shown.start - covered.start
+    count = len(shown)
+    copies = 2 if blend == "normal" else 3
+    names = "".join(f"[{name}_{each}]" for each in ["keep", "draw", "base"][:copies])
+    reel_time = on_reel_time(on, shown)
+    timed = (
+        f"{_blended(name, chain, blend, f'{name}_base')},"
+        f"trim=start_frame={shot_start}:end_frame={shot_start + count},{reel_time}[{name}_timed]"
+    )
+    matte = (
+        f"{matte_frames(mask, (on.width, on.height), on.fps, len(covered), on.cache)},"
+        f"trim=start_frame={matte_start}:end_frame={matte_start + count},{reel_time}[{name}_matte]"
+    )
+    layer = f"[{name}_timed][{name}_matte]alphamerge,{just_before_each_frame(on)}[{name}_layer]"
+    over = (
+        f"[{name}_keep][{name}_layer]overlay=format=gbrp:eof_action=pass:repeatlast=0"
+    )
+    return f"split={copies}{names};{timed};{matte};{layer};{over}"
+
+
+def _joined(on: Canvas, chain: str, mask: Mask | None, blend: Blend) -> str:
+    if (mask is None and blend == "normal") or not touches(on):
+        return chain
+    if mask is None:
+        return _blend_only(on, chain, blend)
+    return _masked(on, chain, mask, blend)
 
 
 def filters(use: Use, on: Canvas) -> str:

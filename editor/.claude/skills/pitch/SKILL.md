@@ -24,6 +24,7 @@ description: Two or three ideas for the video that really differ, honest about t
   and one accent colour (`motifs` and `accent`). Read the `effects` skill and propose them
   yourself, from what the clips and the song allow, in every pitch of a creative reel and
   wherever they fit in the others. A reference the user liked feeds them too.
+  Motifs the user liked before (in taste) are the first ones you propose.
 - Length and formats.
 - Anything it needs that no tool does yet.
 - A storyboard: one line per shot, in order.

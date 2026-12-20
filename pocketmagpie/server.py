@@ -10,10 +10,10 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from types import FrameType
-from typing import Any
+from typing import Annotated, Any
 
 import uvicorn
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
@@ -24,7 +24,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from pocketmagpie import colour, pipeline, proxies, tools
+from pocketmagpie import chat, colour, pipeline, proxies, tools
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     HISTORY,
@@ -40,7 +40,7 @@ from pocketmagpie.cli import logged
 from pocketmagpie.comments import add_comment, comments, reopen_comment
 from pocketmagpie.machines import answer as answer_request
 from pocketmagpie.pitches import choose_pitch, pitches, send_back, still_time
-from pocketmagpie.presets import presets
+from pocketmagpie.presets import FORMAT_NAME, presets
 from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
 from pocketmagpie.render import Made, render, rendered
@@ -219,6 +219,22 @@ def _open_folder(asked: Open) -> dict[str, Any]:
     return _folders()
 
 
+def _claude_working(folder: Folder) -> dict[str, Any] | None:
+    running = chat.running_chat()
+    if not running:
+        return None
+    since = running.started
+    last = since and next(
+        (
+            each
+            for each in reversed(activities(folder))
+            if each.actor == "claude" and each.at >= since
+        ),
+        None,
+    )
+    return {"last": last and last.model_dump(mode="json", include={"command", "at"})}
+
+
 def _status(request: Request) -> Response:
     folder = active_folder()
     found = pipeline.status(folder)
@@ -237,15 +253,11 @@ def _status(request: Request) -> Response:
         {
             **found.model_dump(mode="json", include={"folder", "steps", "next"}),
             "project": project_status,
+            "claude": _claude_working(folder),
             "approvals": [
                 {**asked.model_dump(mode="json"), "cut": project_status["cut"]}
                 for asked in found.approvals
-                # A card to decide shows the cut, so it must be the one Claude asks for.
-                if asked.state == "approved"
-                or (
-                    project_status["cut"]
-                    and project_status["cut"]["inputs"] == asked.inputs
-                )
+                if asked.command == "render --final"
             ],
         }
     )
@@ -566,7 +578,7 @@ def _warnings(folder: Folder) -> list[str]:
 class NewSpot(State):
     x: float
     y: float
-    format: str
+    format: Annotated[str, Field(pattern=FORMAT_NAME)]
 
 
 class NewComment(InFolder):

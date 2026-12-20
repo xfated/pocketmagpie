@@ -659,3 +659,30 @@ def test_a_cut_short_reversed_inset_plays_the_sound_of_its_picture(
     )
     assert shortened.each[-1].inputs == whole.each[-1].inputs
     assert shortened.each[-1].chain == whole.each[-1].chain
+
+
+def test_a_draft_warns_of_an_uncleared_sound_and_gives_the_credit_of_a_by_sound(
+    folder, home, monkeypatch, tmp_path
+):
+    build_two_shots(folder, monkeypatch)
+    quiet_song(folder)
+    credit = "Blip by Ann, CC BY 4.0, https://example.org/blip"
+    pmag(
+        "sounds",
+        "add",
+        tone(tmp_path / "blip.wav"),
+        "--licence",
+        "by",
+        "--credit",
+        credit,
+    )
+    pmag("sounds", "add", tone(tmp_path / "guide.wav"), "--not-cleared")
+    pmag("sounds", "add", tone(tmp_path / "plain.wav"))
+    uses = [{"sound": name, "at": 0.2} for name in ["blip", "guide", "plain", "blip"]]
+    pmag("build", json.dumps({"sounds": uses}))
+    drafted = pmag("render", "--draft")
+    assert drafted["credits"] == [credit]
+    [warning] = [line for line in drafted["warnings"] if "cleared" in line]
+    assert warning.startswith("guide is reference only")
+    assert "fine for drafts, not for posting" in warning
+    assert "Fix: swap it for a cleared sound" in warning

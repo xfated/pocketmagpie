@@ -1,26 +1,31 @@
 import asyncio
 import os
+import re
 import shlex
 import shutil
 import signal
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from typing import ClassVar, Literal, NamedTuple
 
 import typer.main
+from rich.console import Console
 from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.events import Key
+from textual.events import Key, Resize
+from textual.geometry import Size
 from textual.message import Message
 from textual.widgets import Input, RichLog, Static
 from textual.worker import get_current_worker
 
 from pocketmagpie import chat, cli, pipeline, tools
 from pocketmagpie.assemble import last_revision
+from pocketmagpie.machines import asked_text
 from pocketmagpie.notes import brief
 from pocketmagpie.state import (
     TERMINAL_ACTOR,
@@ -30,7 +35,7 @@ from pocketmagpie.state import (
     UserError,
     active_folder,
     activities,
-    one_line,
+    in_words,
     printable,
     tilde,
 )
@@ -48,12 +53,30 @@ ALIASES = {"chat": "ai"}
 SHELL_NOTE = "You are in the shell. Run pmag shell --watch in another terminal."
 USE_A_COMMAND = "Use a /command, or /ai to talk to Claude."
 WATCHING_NOTE = "Claude is working. This panel is read only. Ctrl+Q closes it."
+READ_ONLY_NOTE = "Keys do nothing here while Claude works."
+IDLE_PLACEHOLDER = "/command, /help, or /ai"
+CLAUDE_PANE_SHARE = "65%"
+STATUS_STYLES = {
+    "ready": "green",
+    "stale": "yellow",
+    "missing": "yellow",
+    "failed": "red",
+    "blocked": "red",
+}
 NO_FOLDER = "No folder is open. Fix: /open <path>"
 NO_TMUX_NOTE = "To watch what Claude does, run pmag shell --watch in a second terminal."
 PANEL_ACTIVITY_LINES = 5
+PANEL_FRAME_COLUMNS = 4
+PANEL_FRAME_ROWS = 2
 MAX_SUGGESTIONS = 8
 RUN_ENV = {"PMAG_ACTOR": TERMINAL_ACTOR, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
 SESSION_PREFIX = "pocketmagpie"
+PMAG_COMMAND = re.compile(r"(?<![\w/.-])(?:uv run )?pmag ([a-z][a-z-]*)")
+SENTENCE_END = re.compile(r"(?<=[.!?])\s")
+
+
+def _first_sentence(help_text: str) -> str:
+    return SENTENCE_END.split(" ".join(help_text.split()), maxsplit=1)[0]
 
 
 def _command_helps() -> dict[str, str]:
@@ -61,8 +84,7 @@ def _command_helps() -> dict[str, str]:
     tree = typer.main.get_command(cli.app)
     for name, command in tree.commands.items():  # type: ignore[attr-defined]
         if not command.hidden:
-            text = (command.short_help or command.help or "").strip()
-            found[name] = text.splitlines()[0] if text else ""
+            found[name] = _first_sentence(command.short_help or command.help or "")
     return found
 
 
@@ -95,10 +117,18 @@ def route(line: str, commands: dict[str, str]) -> Route:
     return Route(words)
 
 
+def in_shell(text: str, commands: dict[str, str]) -> str:
+    def typed_here(found: re.Match[str]) -> str:
+        slashed = f"/{found[1]}"
+        return slashed if route(slashed, commands).words else found[0]
+
+    return PMAG_COMMAND.sub(typed_here, text)
+
+
 def _help_lines(commands: dict[str, str]) -> list[str]:
     listed = commands | BUILT_INS
     return [
-        f"/{name}  {text}"
+        f"/{name}  {in_shell(text, commands)}"
         for name, text in sorted(listed.items())
         if name not in (*ALIASES, "shell")
     ]
@@ -114,10 +144,9 @@ def suggestions(typed: str, commands: dict[str, str]) -> list[str]:
 
 def _activity_line(activity: Activity) -> str:
     who = "Claude" if activity.actor == "claude" else "you"
-    return (
-        f"{activity.at.astimezone():%H:%M:%S} {who}: "
-        f"{activity.command} ({activity.result})"
-    )
+    ended = activity.at.astimezone() + timedelta(seconds=activity.seconds)
+    result = "done" if activity.result == "ok" else activity.result
+    return f"{ended:%H:%M:%S} {who}: {activity.command} ({result})"
 
 
 class Seen(NamedTuple):
@@ -139,7 +168,7 @@ def _new_activity(seen: Seen | None) -> tuple[Seen | None, list[Activity]]:
 
 def _brief_line(found: Brief) -> str:
     if found == Brief():
-        return "Brief: none yet. Fix: ask Claude, or pmag brief set --help"
+        return "Brief: none yet. Fix: ask Claude, or /brief set --help"
     parts = [
         f"{name}: {value}"
         for name, value in (
@@ -157,7 +186,7 @@ def _brief_line(found: Brief) -> str:
 
 def _waiting_lines(found: pipeline.Status) -> list[str]:
     return [
-        f"Waiting for you: {each.actor} wants to {each.command}. Run: /approve {each.id}"
+        f"Waiting for you: {each.actor} wants to {asked_text(each)}. Run: /approve {each.id}"
         for each in found.approvals
         if each.state == "pending"
     ]
@@ -169,35 +198,52 @@ def _app_line(port: int) -> str:
     return "App: not running. Fix: /app"
 
 
-def _status_lines(folder: Folder, port: int) -> list[str]:
+def _steps_line(found: pipeline.Status) -> Text:
+    line = Text()
+    for name, step in (found.steps | found.project).items():
+        if line:
+            line.append("  ")
+        line.append(f"{name}: ")
+        line.append(step.status, style=STATUS_STYLES.get(step.status, ""))
+    return line
+
+
+def _status_lines(folder: Folder, port: int) -> list[Text | str]:
     found = pipeline.status(folder)
     cut = last_revision(folder)
     return [
         tilde(folder.root),
-        "  ".join(
-            f"{name}: {step.status}"
-            for name, step in (found.steps | found.project).items()
-        ),
-        f"Next: {found.next}" if found.next else "Everything is up to date.",
-        _brief_line(brief(folder)),
-        f"Revision: {cut.revision}{cut.alternative}" if cut else "Revision: no cut yet",
+        _steps_line(found),
+        f"Next: {found.next.replace('pmag ', '/', 1)}"
+        if found.next
+        else "Everything is up to date.",
         *_waiting_lines(found),
         _app_line(port),
-        *map(_activity_line, activities(folder)[-PANEL_ACTIVITY_LINES:]),
+        _brief_line(brief(folder)),
+        f"Revision: {cut.revision}{cut.alternative}" if cut else "Revision: no cut yet",
     ]
 
 
-def panel_lines(port: int) -> list[str]:
+def _recent_lines(folder: Folder) -> list[str]:
+    return [_activity_line(each) for each in activities(folder)[-PANEL_ACTIVITY_LINES:]]
+
+
+class Panel(NamedTuple):
+    lines: list[Text | str]
+    recent: list[str]
+
+
+def panel_lines(port: int) -> Panel:
     try:
         folder = active_folder()
     except UserError:
-        return [NO_FOLDER]
+        return Panel([NO_FOLDER], [])
     except Exception as error:  # noqa: BLE001
-        return [one_line(error)]
+        return Panel([in_words(error)], [])
     try:
-        return _status_lines(folder, port)
+        return Panel(_status_lines(folder, port), _recent_lines(folder))
     except Exception as error:  # noqa: BLE001
-        return [tilde(folder.root), one_line(error)]
+        return Panel([tilde(folder.root), in_words(error)], [])
 
 
 def _pane_finished(pane: str) -> bool:
@@ -208,20 +254,28 @@ def _pane_finished(pane: str) -> bool:
     return (pane, "0") not in (tuple(line.split()) for line in listed.splitlines())
 
 
-def _text(lines: Iterable[str]) -> Text:
-    return Text("\n".join(printable(line) for line in lines))
+def _as_text(line: Text | str) -> Text:
+    return line if isinstance(line, Text) else Text(printable(line))
+
+
+def _text(lines: Iterable[Text | str]) -> Text:
+    return Text("\n").join(_as_text(line) for line in lines)
+
+
+def _rows(lines: Iterable[Text | str], console: Console, width: int) -> int:
+    return sum(max(1, len(_as_text(line).wrap(console, width))) for line in lines)
 
 
 class Refreshed(Message):
     def __init__(
         self,
-        lines: list[str],
+        panel: Panel,
         seen: Seen | None,
         fresh: list[Activity],
         finished: bool,
     ) -> None:
         super().__init__()
-        self.lines, self.seen, self.fresh, self.finished = lines, seen, fresh, finished
+        self.panel, self.seen, self.fresh, self.finished = panel, seen, fresh, finished
 
 
 class CommandOutput(Message):
@@ -230,9 +284,13 @@ class CommandOutput(Message):
         self.line, self.code = line, code
 
 
+class CommandLine(Input):
+    BINDINGS: ClassVar = [Binding("tab", "app.complete", show=False)]
+
+
 class ShellApp(App[str | None]):
     CSS = """
-    #panel { height: auto; border: round $primary; padding: 0 1; }
+    #panel { height: auto; max-height: 50%; border: round $primary; padding: 0 1; }
     #output { height: 1fr; }
     #hints { height: auto; color: $text-muted; }
     #watching { height: 1; color: $warning; }
@@ -240,7 +298,6 @@ class ShellApp(App[str | None]):
     BINDINGS: ClassVar = [
         Binding("up", "history(-1)", show=False),
         Binding("down", "history(1)", show=False),
-        Binding("tab", "complete", show=False, priority=True),
     ]
 
     def __init__(
@@ -256,12 +313,15 @@ class ShellApp(App[str | None]):
         self.seen: Seen | None = None
         self.process: tools.Streaming | None = None
         self.background: tools.Detached | None = None
+        self.printing_json = False
+        self.said_read_only = False
+        self.parts = Panel([], [])
 
     def compose(self) -> ComposeResult:
         yield Static(id="panel")
         yield RichLog(id="output", wrap=True, markup=False, highlight=False)
         yield Static(id="hints")
-        yield Input(id="line", placeholder="/command, /help, or /ai")
+        yield CommandLine(id="line", placeholder=IDLE_PLACEHOLDER)
         yield Static(WATCHING_NOTE, id="watching")
 
     def on_mount(self) -> None:
@@ -295,26 +355,41 @@ class ShellApp(App[str | None]):
 
     @work(thread=True, exclusive=True, group="refresh")
     def refresh_view(self) -> None:
-        lines = panel_lines(self.port)
+        panel = panel_lines(self.port)
         seen, fresh = _new_activity(self.seen)
         finished = bool(self.follow) and _pane_finished(str(self.follow))
         if not get_current_worker().is_cancelled:
-            self.post_from_thread(Refreshed(lines, seen, fresh, finished))
+            self.post_from_thread(Refreshed(panel, seen, fresh, finished))
 
     def on_refreshed(self, message: Refreshed) -> None:
-        self.query_one("#panel", Static).update(_text(message.lines))
         self.seen = message.seen
-        if self.mode != "watch":
-            return
-        for each in message.fresh:
-            self.write(_activity_line(each))
-        if message.finished:
-            self.follow, self.mode = None, "manual"
-            self.show_mode()
-            self.write("Claude has finished. You can type commands again.")
+        self.parts = message.panel
+        if self.mode == "watch":
+            for each in message.fresh:
+                self.write(_activity_line(each), verbatim=True)
+            if message.finished:
+                self.follow, self.mode = None, "manual"
+                self.show_mode()
+                self.write("Claude has finished. You can type commands again.")
+        self.show_panel()
 
-    def write(self, line: str) -> None:
-        self.query_one("#output", RichLog).write(Text(printable(line)))
+    def on_resize(self, event: Resize) -> None:
+        self.show_panel(event.size)
+
+    def show_panel(self, size: Size | None = None) -> None:
+        size = size or self.size
+        lines, recent = self.parts
+        panel = self.query_one("#panel", Static)
+        shown = [] if self.mode == "watch" else list(recent)
+        width = max(size.width - PANEL_FRAME_COLUMNS, 1)
+        room = max(size.height // 2 - PANEL_FRAME_ROWS, 1)
+        while shown and _rows([*lines, *shown], self.console, width) > room:
+            shown.pop(0)
+        panel.update(_text([*lines, *shown]))
+
+    def write(self, line: str, verbatim: bool = False) -> None:
+        shown = line if verbatim else in_shell(line, self.commands)
+        self.query_one("#output", RichLog).write(Text(printable(shown)))
 
     def on_input_changed(self, event: Input.Changed) -> None:
         shown = suggestions(event.value, self.commands)
@@ -327,7 +402,7 @@ class ShellApp(App[str | None]):
             return
         self.history.append(line)
         self.place = len(self.history)
-        self.write(f"> {line}")
+        self.write(f"> {line}", verbatim=True)
         found = route(line, self.commands)
         if found.message:
             self.write(found.message)
@@ -341,7 +416,7 @@ class ShellApp(App[str | None]):
         if name in ("ai", "quit") and self.process:
             self.write(f"Wait for the running command to finish before /{name}.")
         elif name == "ai":
-            self.exit("ai")
+            self.leave_for_ai()
         elif name == "quit":
             self.exit(None)
         elif name == "clear":
@@ -349,12 +424,20 @@ class ShellApp(App[str | None]):
         elif name == "app":
             self.start_app()
         elif rest and rest[0] in self.commands:
-            self.run_command([rest[0], "--help"])
+            self.run_command([rest[0], "--help"], f"help {rest[0]}")
         elif rest:
             self.write(f"/{rest[0]} is not a command. Fix: /help")
         else:
             for line in _help_lines(self.commands):
                 self.write(line)
+
+    def leave_for_ai(self) -> None:
+        try:
+            chat_to_join()
+        except UserError as error:
+            self.write(str(error))
+            return
+        self.exit("ai")
 
     def start_app(self) -> None:
         if self.background and not self.background.running():
@@ -366,12 +449,15 @@ class ShellApp(App[str | None]):
         if self.background:
             self.write(f"Starting the app at http://127.0.0.1:{self.port}.")
 
-    def run_command(self, args: list[str]) -> None:
+    def run_command(self, args: list[str], label: str | None = None) -> None:
         if self.process:
             self.write("Wait: the last command is still running.")
             return
         env = dict(os.environ) | RUN_ENV
+        self.printing_json = cli.prints_json(args)
         self.process = tools.start_streaming(_pmag_command(args), env)
+        line = self.query_one("#line", Input)
+        line.placeholder = f"Running /{label or args[0]}… Ctrl+Q stops it and quits"
         self.stream(self.process)
 
     @work(thread=True, group="command")
@@ -383,9 +469,10 @@ class ShellApp(App[str | None]):
 
     def on_command_output(self, message: CommandOutput) -> None:
         if message.code is None:
-            self.write(message.line)
+            self.write(message.line, verbatim=self.printing_json)
             return
         self.process = None
+        self.query_one("#line", Input).placeholder = IDLE_PLACEHOLDER
         if message.code:
             self.write(f"It stopped with code {message.code}.")
 
@@ -405,8 +492,13 @@ class ShellApp(App[str | None]):
             line.cursor_position = len(line.value)
 
     def on_key(self, event: Key) -> None:
-        if self.mode == "watch" and event.key == "ctrl+c":
+        if self.mode != "watch":
+            return
+        if event.key == "ctrl+c":
             self.exit(None)
+        elif (event.is_printable or event.key == "enter") and not self.said_read_only:
+            self.said_read_only = True
+            self.write(READ_ONLY_NOTE, verbatim=True)
 
 
 class AiPlan(NamedTuple):
@@ -420,7 +512,8 @@ def _plan_ai(port: int, here: bool) -> AiPlan:
         return AiPlan("here", [])
     if os.environ.get("TMUX"):
         split = [
-            "split-window", "-h", "-b", "-d", "-P", "-F", "#{pane_id}",
+            "split-window", "-h", "-b", "-d", "-l", CLAUDE_PANE_SHARE,
+            "-P", "-F", "#{pane_id}",
             "-t", str(pane), "-c", str(Path.cwd()),
             *_pmag_command(["chat", "--here", "--port", str(port)]),
         ]  # fmt: skip
@@ -432,11 +525,42 @@ def _plan_ai(port: int, here: bool) -> AiPlan:
 
 def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
     plan = _plan_ai(port, False) if ai else None
+    running = chat.running_chat() if ai else None
     return {
         "mode": "ai" if ai else "watch" if watch else "manual",
         "tmux": ["tmux", *plan.tmux] if plan and plan.tmux else None,
         "claude": chat.COMMAND if plan and plan.where == "here" else None,
+        "running": running and running.model_dump(mode="json"),
     }
+
+
+def chat_to_join() -> chat.RunningChat | None:
+    running = chat.running_chat()
+    if running and not running.pane:
+        raise UserError(chat.ALREADY_RUNNING)
+    return running
+
+
+def _join(running: chat.RunningChat) -> int:
+    pane = str(running.pane)
+    if os.environ.get("TMUX"):
+        tools.run_tmux("switch-client", "-t", pane)
+        tools.run_tmux("select-pane", "-t", pane)
+        return 0
+    return tools.run_attached(
+        ["tmux", "attach-session", "-t", pane], Path.cwd(), dict(os.environ)
+    )
+
+
+def _joined_or_refused() -> bool:
+    try:
+        running = chat_to_join()
+        if running:
+            _join(running)
+    except UserError as error:
+        print(error, flush=True)
+        return True
+    return running is not None
 
 
 def _prepare_ai(port: int, here: bool) -> AiPlan:
@@ -453,6 +577,9 @@ def _run_claude_in_place(plan: AiPlan, port: int, here: bool) -> int:
 
 
 def start_ai(port: int, here: bool = False) -> int:
+    running = chat_to_join()
+    if running:
+        return _join(running)
     plan = _prepare_ai(port, here)
     if plan.where == "split":
         return open_shell(port, "watch", tools.run_tmux(*plan.tmux))
@@ -461,6 +588,9 @@ def start_ai(port: int, here: bool = False) -> int:
 
 def open_shell(port: int, mode: Mode = "manual", follow: str | None = None) -> int:
     while ShellApp(port, mode, follow).run() == "ai":
+        if _joined_or_refused():
+            mode, follow = "manual", None
+            continue
         plan = _prepare_ai(port, False)
         if plan.where == "split":
             mode, follow = "watch", tools.run_tmux(*plan.tmux)

@@ -71,6 +71,13 @@ def _changed(folder: Folder) -> Iterator[list[Comment]]:
         Comments(comments=found).save(_path(folder))
 
 
+def _find(found: list[Comment], number: int) -> Comment:
+    for comment in found:
+        if comment.id == number:
+            return comment
+    raise UserError(f"There is no comment {number}. Fix: pmag comments")
+
+
 def _watched(folder: Folder, revision: int | None, alternative: str | None) -> Revision:
     if revision is None:
         return load_revision(folder)
@@ -181,9 +188,8 @@ def finish_comment(folder: Folder, number: int, note: str) -> Comment:
     with _changed(folder) as found:
         comment = _find(found, number)
         head = load_revision(folder)
-        made = _made_at(folder, head)
         if actor() == "claude":
-            _require_new_edit(number, made, comment.at)
+            _require_new_edit(number, _made_at(folder, head), comment.at)
         comment.done = Done(
             at=datetime.now().astimezone(),
             note=checked,
@@ -198,13 +204,6 @@ def reopen_comment(folder: Folder, number: int) -> Comment:
         comment = _find(found, number)
         comment.done = None
         return comment
-
-
-def _find(found: list[Comment], number: int) -> Comment:
-    for comment in found:
-        if comment.id == number:
-            return comment
-    raise UserError(f"There is no comment {number}. Fix: pmag comments")
 
 
 CLIP_EDGE_SECONDS = 1e-3

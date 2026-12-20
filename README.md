@@ -181,7 +181,9 @@ you clicked, and says what it changed.
 ### Home: what's done, and what needs you
 
 Each step of the project, from playable copies to the final video, with its state. When
-Claude asks for something that needs your say, it shows up here first.
+Claude asks for something that needs your say, it shows up here first. While a chat with
+Claude runs, Home says so, with the last command Claude ran and when, and the next step
+points to the chat.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.png" />
@@ -250,9 +252,9 @@ vertical video shows, use `pmag edit crop`. If the subject walks across a wide s
 the crop may move, as a part of the picture per second of the reel, whatever the speed of the
 shot. An axis you set by hand with `pmag edit crop --x` or `--y` stays where you put it, and
 the other axis still follows. In fit mode a shot shows the whole picture and has nothing to
-follow, unless you set a crop on it. Following applies to shots, not to insets, frozen shots or
-reversed shots. The two defaults were measured on a few real clips, but how the movement looks
-has not been judged by eye, so watch the draft.
+follow, unless you set a crop on it. Following applies to shots, reversed shots and insets
+(inside the inset's box), but not to frozen shots. The two defaults were measured on a few
+real clips, but how the movement looks has not been judged by eye, so watch the draft.
 
 **Colour.** Use a built-in look (`pmag luts list`) or add your own LUT with
 `pmag luts add`. Shot in log? Tell PocketMagpie once per camera with
@@ -261,9 +263,16 @@ has not been judged by eye, so watch the draft.
 **Your own touches.** Add a logo or watermark with `pmag pictures add`, and sound effects
 with `pmag sounds add`, or make some with `pmag sounds make whoosh --name whoosh1` (no licence
 question; `pmag sounds make --help` lists the kinds). Free packs such as Kenney's Interface
-Sounds (CC0) work with `pmag sounds add`; keep any pack on your own Mac, never in the repo. Claude, or you, can place them in the edit with `pmag build`. See
-what an edit can use with `pmag effects`, and the cuts, dips, mixes and wipes between shots
-with `pmag transitions`. A shot can also zoom, push, pan or turn inside its own picture:
+Sounds (CC0) work with `pmag sounds add`; keep any pack on your own Mac, never in the repo.
+`pmag sounds find <words>` looks for sounds you may use on Openverse and, with a free key in
+`~/.pocketmagpie/config.json` as `freesound_key`, Freesound. Credit for a CC BY sound goes in
+your caption; `pmag render` prints it. Claude asks you to run `pmag approve` before it
+downloads one with `pmag sounds get`; the request names the sound and its licence.
+
+A sound cut with `pmag sounds extract` is reference only: never for a posted video, and render
+warns if one is in your cut. Sounds you make are your own. Place any of them in the edit with
+`pmag build`. See what an edit can use with `pmag effects`, and the cuts, dips, mixes and
+wipes between shots with `pmag transitions`. A shot can also zoom, push, pan or turn inside its own picture:
 `pmag moves` lists how. A second clip can play over the first: a picture in a picture,
 two clips side by side, or one above the other (`insets` in `pmag build`), and one can
 freeze while the other plays. Add words to the picture with the `text` effect: any installed font
@@ -291,10 +300,15 @@ In its editing session, Claude works under firm rules:
 - Notes, comments and the brief never say where your clips were filmed.
 - It always says no when any tool offers to send usage data.
 
-Start it with `pmag chat`. It installs Claude's editing kit in `~/.pocketmagpie/editor/`,
-opens the app (`--port <number>` to change it) and starts Claude Code there. Claude greets
-you and starts. The app stops when you leave the chat. Claude Code asks once whether to trust
-that folder, and every `pmag` command is refused until you say yes.
+Start it with `pmag chat`. It installs Claude's editing kit in `~/.pocketmagpie/editor/`, starts the app
+(`--port <number>` to change it), prints the link to it and starts Claude Code there. Claude
+greets you and starts. The app stops when you leave the chat. Claude Code asks once whether
+to trust that folder, and every `pmag` command is refused until you say yes.
+Only one chat runs at a time. If the running chat is in tmux, `pmag chat` switches to it. If
+it runs outside tmux, `pmag chat` tells you to go back to that terminal.
+`pmag app` opens Chrome, or your default browser when Chrome can't open. If no browser opens,
+it keeps running and prints the link to open yourself. That page can watch but not comment
+or approve; start the app again once a browser can open for that.
 At the start Claude asks which model should study your clips, and it may hand them to helpers
 on that model. They have the same limits.
 
@@ -306,17 +320,20 @@ revision, anything waiting for your approval, whether the app is running and the
 commands, with who ran each. It refreshes every second.
 
 Type a command with a `/` in front to run it: `/scan` runs `pmag scan`, and `/status --json`
-runs `pmag status --json`. Type `/` to see the commands, `/help` to list them and
-`/help <command>` for one of them. `/app` starts the app, and it stops when you quit.
+runs `pmag status --json`. Type `/` to see the commands, Tab to complete the one you are
+typing, `/help` to list them and `/help <command>` for one of them. Inside the shell,
+next steps and fixes name commands as you type them there, such as `/scan`. `/app` starts the app, and it stops when you quit.
 `pmag app` does not run inside the shell; use `/app`. `/clear` clears the output and
 `/quit` leaves. While a command is running, `/quit` and `/ai` are refused until it
 finishes. Ctrl+Q stops the command and quits.
 
 Type `/ai` (or run `pmag chat`) to talk to Claude. With tmux, the window splits: Claude
-on the left and the shell on the right, read only while Claude works. It shows each
-command Claude runs and the result. When Claude exits, the shell takes your commands
-again. Without tmux, Claude runs in the terminal as before, and `pmag shell --watch` in
-a second terminal gives the same read-only view.
+on the left (about two thirds of the width) and the shell on the right, read only while
+Claude works. It shows each command Claude runs and the result. When Claude exits, the
+shell takes your commands again. The first key pressed in the read-only view says so. If
+Claude stops with an error, for example when it is not signed in, the Claude pane stays
+open with a note until you press Enter. Without tmux, Claude runs in the terminal as
+before, and `pmag shell --watch` in a second terminal gives the same read-only view.
 
 ## Command cheat sheet
 
@@ -336,6 +353,7 @@ a second terminal gives the same read-only view.
 | `pmag fonts [<find>]` | List the installed fonts that text can use |
 | `pmag contact-sheet` | One picture of the best moments, numbered |
 | `pmag why <step>` | Explain why a step is out of date |
+| `pmag clean [proxies] [cache] [renders]` | Free space by emptying those folders in `.pocketmagpie` (all three by default). Your clips and `Exports` are never touched. `--dry-run` shows the sizes |
 
 Every command has `--help`, and many have `--dry-run` to show what they would do. Add
 `--json` for output a script can read.

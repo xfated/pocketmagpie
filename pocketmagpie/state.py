@@ -1,8 +1,11 @@
+import errno
 import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
+import stat
 import sys
 import tempfile
 import threading
@@ -15,14 +18,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, Annotated, Any, Literal, Self
 
+from click.exceptions import Exit as ClickExit
 from pydantic import (
     AwareDatetime,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
     ValidationError,
 )
+from typer import Exit as TyperExit
 
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".mts", ".m2ts", ".webm", ".insv"}
 PHOTO = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".dng", ".tif", ".tiff", ".webp"}
@@ -42,9 +48,74 @@ def _few(names: list[str]) -> str:
     return ", ".join(names[:5]) + more
 
 
-def one_line(error: BaseException) -> str:
-    text = " ".join(f"{type(error).__name__}: {error}".split())
+SIGNAL_EXIT_CODES = range(129, 160)
+
+
+def _squeezed(text: str) -> str:
+    text = " ".join(text.split())
     return text if len(text) <= 300 else f"{text[:300]}…"
+
+
+def one_line(error: BaseException) -> str:
+    return _squeezed(f"{type(error).__name__}: {error}")
+
+
+USER_ERROR_NAMES = ("UserError", "ToolError", "Busy", "NeedsApproval", "Misuse")
+CLASS_NAMES_IN_OLD_RESULTS = (
+    "Exit",
+    "Abort",
+    "KeyboardInterrupt",
+    "SystemExit",
+    "TimeoutExpired",
+    *USER_ERROR_NAMES,
+)
+
+
+def _exit_words(code: int) -> str:
+    if code == 0:
+        return "ok"
+    if code in SIGNAL_EXIT_CODES:
+        return "stopped"
+    return f"failed with code {code}"
+
+
+def _failed(message: str) -> str:
+    return _squeezed(f"failed: {message}" if message.strip() else "failed")
+
+
+def _described(name: str, message: str) -> str:
+    if name in ("Exit", "SystemExit"):
+        if not message.strip():
+            return "ok"
+        if re.fullmatch(r"-?\d+", message.strip()):
+            return _exit_words(int(message))
+    elif name in ("KeyboardInterrupt", "Abort"):
+        return "stopped"
+    elif name in USER_ERROR_NAMES:
+        return _squeezed(message)
+    return _failed(message)
+
+
+def in_words(error: BaseException) -> str:
+    if isinstance(error, ClickExit | TyperExit):
+        return _exit_words(error.exit_code)
+    if isinstance(error, SystemExit):
+        return _described("SystemExit", "" if error.code is None else str(error.code))
+    name = "UserError" if isinstance(error, UserError) else type(error).__name__
+    return _described(name, str(error))
+
+
+_OLD_RESULT = re.compile(r"(?P<name>[A-Z]\w*): ?(?P<message>.*)", re.DOTALL)
+
+
+def _result_in_words(result: object) -> object:
+    found = _OLD_RESULT.fullmatch(result) if isinstance(result, str) else None
+    if not found:
+        return result
+    name = found["name"]
+    if name in CLASS_NAMES_IN_OLD_RESULTS or name.endswith(("Error", "Exception")):
+        return _described(name, found["message"])
+    return result
 
 
 Seconds = float
@@ -118,7 +189,9 @@ def _write_atomically(
     refuse_links(path, below)
     refuse_devices(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent, prefix=".partial-", delete=False
+    ) as file:
         try:
             write(file)
             if mode is not None:
@@ -233,6 +306,7 @@ class Config(State):
     sound_min_confidence: float = Field(default=0.5, ge=0, le=1)
     watcher: str = DEFAULT_WATCHER
     watch_model: Path | None = None
+    freesound_key: str | None = None
 
     def save(self, path: Path) -> None:
         # Defaults stay out of the file, so that an older build still loads it.
@@ -419,6 +493,9 @@ def config() -> Config:
     return Config.load(config_path()) if config_path().exists() else Config()
 
 
+RECENT_FOLDERS_LIMIT = 10
+
+
 def open_folder(path: Path) -> Folder:
     # An editor session that chose folders could read, and write beside, any folder on this Mac.
     refuse_claude(
@@ -430,7 +507,7 @@ def open_folder(path: Path) -> Folder:
         new = config()
         new.active_folder = folder.root
         others = [recent for recent in new.recent_folders if recent != folder.root]
-        new.recent_folders = [folder.root, *others][:10]
+        new.recent_folders = [folder.root, *others][:RECENT_FOLDERS_LIMIT]
         new.save(config_path())
     if log := _log.get():
         log.root = folder.root
@@ -450,7 +527,7 @@ class Activity(State):
     actor: str
     command: str
     changed: dict[str, AwareDatetime]
-    result: str
+    result: Annotated[str, BeforeValidator(_result_in_words)]
 
 
 def activities(folder: Folder) -> list[Activity]:
@@ -466,7 +543,7 @@ def recorded(command: str) -> Iterator[None]:
     try:
         yield
     except BaseException as error:
-        result = one_line(error)
+        result = in_words(error)
         raise
     finally:
         _log.reset(token)
@@ -576,14 +653,91 @@ def file_hash(path: Path) -> str:
         return "b2:" + hashlib.file_digest(file, "blake2b").hexdigest()[:32]
 
 
+CLEANABLE = ("proxies", "cache", "renders")
+
+
 def storage(folder: Folder) -> dict[str, int]:
-    places = [folder.state / name for name in ("proxies", "cache", "renders")]
+    places = [folder.state / name for name in CLEANABLE]
     return {
-        place.name: sum(
-            path.lstat().st_size for path in place.rglob("*") if path.is_file()
-        )
-        for place in [*places, folder.root / "Exports"]
+        place.name: _bytes_in(place) for place in [*places, folder.root / "Exports"]
     }
+
+
+SCRATCH_PREFIXES = ("work-", ".partial-")
+# No pmag command runs for a day, so older scratch was left by a crash.
+SCRATCH_SECONDS = 24 * 3600
+_OPEN_FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def _bytes_in(path: Path) -> int:
+    return sum(
+        each.lstat().st_size
+        for each in path.rglob("*")
+        if each.is_file() and not each.is_symlink()
+    )
+
+
+def empty_place(folder: Folder, place: str) -> int:
+    if place not in CLEANABLE:
+        raise UserError(
+            f"{place} is not cleaned. Fix: choose from {', '.join(CLEANABLE)}"
+        )
+    path = folder.state / place
+    if path.is_symlink():
+        raise UserError(f"{path} is a link. Fix: remove the link.")
+    if not path.is_dir():
+        return 0
+    try:
+        fd = os.open(path, _OPEN_FOLDER)
+    except FileNotFoundError:
+        return 0
+    except OSError as error:
+        if error.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise UserError(f"{path} is a link. Fix: remove the link.") from error
+        raise
+    try:
+        return _empty_folder(fd)
+    finally:
+        os.close(fd)
+
+
+def _is_fresh_scratch(name: str, fd: int) -> bool:
+    if not name.startswith(SCRATCH_PREFIXES):
+        return False
+    try:
+        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return info.st_mtime > time.time() - SCRATCH_SECONDS
+
+
+def _empty_folder(fd: int) -> int:
+    freed = 0
+    for entry in list(os.scandir(fd)):
+        if _is_fresh_scratch(entry.name, fd):
+            continue
+        with suppress(FileNotFoundError):
+            freed += _remove_entry(entry.name, fd)
+    return freed
+
+
+def _remove_entry(name: str, fd: int) -> int:
+    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    if not stat.S_ISDIR(info.st_mode):
+        os.unlink(name, dir_fd=fd)
+        return info.st_size if stat.S_ISREG(info.st_mode) else 0
+    try:
+        child = os.open(name, _OPEN_FOLDER, dir_fd=fd)
+    except OSError as error:
+        if error.errno in (errno.ELOOP, errno.ENOTDIR):
+            return 0
+        raise
+    try:
+        return _empty_folder(child)
+    finally:
+        os.close(child)
+        with suppress(OSError):
+            os.rmdir(name, dir_fd=fd)
 
 
 NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
@@ -677,18 +831,19 @@ class ReferenceSettings(State):
         "white.",
     )
     longest_transition: Seconds = Field(
-        default=1.5, gt=0, description="The longest mix or dip."
+        default=1.5, gt=0, le=10, description="The longest mix or dip."
     )
     on_beat: Seconds = Field(
         default=0.07,
         ge=0,
+        le=1,
         description="How near a beat a cut must be to count as on it.",
     )
     pace_seconds: Seconds = Field(
-        default=5, gt=0, description="The length of each part of the pace over time."
+        default=5, ge=1, description="The length of each part of the pace over time."
     )
     text_every: Seconds = Field(
-        default=0.5, gt=0, description="How often a picture is read for text."
+        default=0.5, ge=0.1, description="How often a picture is read for text."
     )
     long_edge: int = Field(
         default=720,

@@ -5,9 +5,10 @@ import re
 import secrets
 import shlex
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import suppress
 from contextvars import ContextVar
+from enum import StrEnum
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
@@ -43,7 +44,14 @@ from pocketmagpie.comments import (
     reopen_comment,
 )
 from pocketmagpie.layers import text as text_layer
-from pocketmagpie.machines import answer
+from pocketmagpie.machines import (
+    NeedsApproval,
+    answer,
+    asked_text,
+    check_approval,
+    current_revision,
+    mark_used,
+)
 from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
 from pocketmagpie.pictures import list_pictures
@@ -57,7 +65,7 @@ from pocketmagpie.pitches import (
 )
 from pocketmagpie.pitches import pitches as kept_pitches
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
-from pocketmagpie.project import change_settings, project_settings
+from pocketmagpie.project import change_settings, clean, project_settings
 from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.reference import (
     Reading,
@@ -81,10 +89,12 @@ from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.sheets import review_pack as make_review_pack
 from pocketmagpie.song import add_song, analyse_song
-from pocketmagpie.sound import library
+from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
+from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.timeline import sound_timeline
 from pocketmagpie.state import (
+    CLEANABLE,
     Brief,
     Config,
     Folder,
@@ -99,13 +109,14 @@ from pocketmagpie.state import (
     recorded,
     replace_file_below,
     request_tool,
+    storage,
     tilde,
     tool_requests,
 )
 from pocketmagpie.state import active_folder as chosen_folder
 from pocketmagpie.taste import KINDS, add_taste, remove_tastes, taste_rows
 from pocketmagpie.toolkit import Registry
-from pocketmagpie.tools import open_in_chrome
+from pocketmagpie.tools import open_page
 
 ROOT = Path(__file__).parents[1]
 REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
@@ -217,8 +228,7 @@ def logged(args: list[str]) -> str:
     return _logged(args, list(root.commands))  # type: ignore[attr-defined]
 
 
-def _usage(args: list[str]) -> str:
-    group = next((arg for arg in args if arg in _PRIVATE), "notes")
+def _usage(group: str) -> str:
     if group == "moments":
         return (
             "That isn't `moments [list]`, `moments add <clip> ... <text>` or "
@@ -280,20 +290,31 @@ def _not_a_command(word: str, error: typer.TyperException) -> Misuse:
 def _misuse(
     args: list[str], commands: list[str], error: typer.TyperException
 ) -> Misuse:
-    if _PRIVATE & set(args):
-        message = _usage(args)
-        return Misuse(message, message)
     word = _first_word(args)
+    if word in _PRIVATE:
+        message = _usage(word)
+        return Misuse(message, message)
     if word not in commands:
         return _not_a_command(word, error)
     context = getattr(error, "ctx", None)
     path = context.command_path.split(maxsplit=1)[1:] if context else []
     message = f"{error.format_message().rstrip('.')}. Fix: {' '.join(['pmag', *path, '--help'])}"
+    if _redacts(args, commands):
+        return Misuse("That isn't valid input for a pmag command.", message)
     return Misuse(message, message)
 
 
 _announced: ContextVar[bool] = ContextVar("announced", default=False)
 _printing_json: ContextVar[bool] = ContextVar("printing_json", default=False)
+
+
+def _options(args: Iterable[str]) -> list[str]:
+    return list(takewhile(lambda arg: arg != "--", args))
+
+
+def prints_json(args: Iterable[str]) -> bool:
+    options = _options(args)
+    return "--json" in options and "--help" not in options
 
 
 def announced_folder(announce: bool = True) -> Folder:
@@ -331,10 +352,10 @@ class Commands(TyperGroup):
             _fail(_misuse(ctx.obj, self.list_commands(ctx), error).shown, 1)
 
     def invoke(self, ctx: Any) -> Any:
-        if "--help" in takewhile(lambda arg: arg != "--", ctx.obj):
+        if "--help" in _options(ctx.obj):
             return super().invoke(ctx)
         _announced.set(False)
-        _printing_json.set("--json" in takewhile(lambda arg: arg != "--", ctx.obj))
+        _printing_json.set(prints_json(ctx.obj))
         asked_for_help: typer.TyperException | None = None
         try:
             if _unrecorded(ctx.obj):
@@ -618,13 +639,13 @@ def status(as_json: Json = False) -> None:
     for request in result.approvals:
         if request.state == "approved":
             say(
-                f"Approved, not used yet: {request.command} (revision "
+                f"Approved, not used yet: {asked_text(request)} (revision "
                 f"{request.revision}). To take it back: pmag approve {request.id} "
                 "--decline"
             )
             continue
         say(
-            f"Waiting for you: {request.actor} wants to {request.command} "
+            f"Waiting for you: {request.actor} wants to {asked_text(request)} "
             f"(revision {request.revision}). Run: pmag approve {request.id}"
         )
     say(f"Next: {result.next}" if result.next else "Everything is up to date.")
@@ -688,6 +709,42 @@ def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
     say(f"{result.ready} proxies ({result.made} new)")
     for warning in result.warnings:
         say(f"  {warning}")
+
+
+Place = StrEnum("Place", CLEANABLE)  # type: ignore[misc]
+
+
+def _size(count: float) -> str:
+    for unit in ("B", "kB", "MB", "GB"):
+        if count < 1000:
+            return f"{count:.0f} B" if unit == "B" else f"{count:.1f} {unit}"
+        count /= 1000
+    return f"{count:.1f} TB"
+
+
+@app.command("clean")
+def clean_up(
+    places: Annotated[
+        list[Place] | None,
+        typer.Argument(help="Which to empty. Default: all of them."),
+    ] = None,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Free space by deleting proxies, cache and renders. Originals and Exports stay."""
+    folder = announced_folder(announce=not as_json)
+    sizes = clean(folder, places or [], dry_run)
+    exports = storage(folder)["Exports"]
+    if as_json:
+        _print_json({"would_free" if dry_run else "freed": sizes, "exports": exports})
+        return
+    parts = ", ".join(f"{place} {_size(size)}" for place, size in sizes.items())
+    say(
+        f"{'It would free' if dry_run else 'Freed'} {_size(sum(sizes.values()))}: {parts}."
+    )
+    say(f"Exports holds {_size(exports)} and is never cleaned.")
+    if "proxies" in sizes and not dry_run:
+        say("Run pmag proxies before the next step.")
 
 
 @app.command()
@@ -990,8 +1047,15 @@ def build(
     effects. At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
-    refused. Without `insets` the ones there are stay, `[]` removes them, and the printed
-    edit shows each inset's `out` in its clip.
+    refused. An inset's `matte` is {matte, settings, invert}: it shows only where a matte
+    from `pmag transitions` is white, drawn in its box over its own time, so a `shape`
+    matte makes an iris.
+    With `window` true the clip is framed for the whole frame as a shot is, in the
+    format's mode, and the inset shows only the part under its box, in the same place.
+    It is framed and follows its subject as a shot is, but it does not copy the shot's
+    `moves`. The box can't have keyed x, y or scale and must lie inside the frame.
+    Without `insets` the ones there are stay, `[]` removes them, and the printed edit
+    shows each inset's `out` in its clip.
     """
     folder = announced_folder(announce=edit_ is not None)
     if edit_ is None:
@@ -1472,7 +1536,7 @@ def approve(
     if as_json:
         _print_json(found.model_dump(mode="json"))
         return
-    say(f"{found.state}: {found.command} (revision {found.revision})")
+    say(f"{found.state}: {asked_text(found)} (revision {found.revision})")
 
 
 @app.command("chat")
@@ -1495,7 +1559,15 @@ def chat_(
     updated = chat.install_kit(dry_run=dry_run)
     kit = tilde(chat.installed_kit())
     if as_json:
-        _print_json({"kit": kit, "updated": updated, "command": chat.COMMAND})
+        running = chat.running_chat()
+        _print_json(
+            {
+                "kit": kit,
+                "updated": updated,
+                "command": chat.COMMAND,
+                "running": running and running.model_dump(mode="json"),
+            }
+        )
         return
     say(f"Would {'update' if updated else 'keep'} the editor kit in {kit}.")
 
@@ -1535,10 +1607,15 @@ def app_(
 
     listener = server.listen(port)
     url = f"http://{server.address(listener)}"
-    say(json.dumps({"url": url}) if as_json else f"PocketMagpie is at {url}")
-    # Not printed: only the page that opens now may change anything.
+    if not as_json:
+        say(f"PocketMagpie is at {url}")
+    # Never printed: only the page that opens now may change anything.
     key = secrets.token_urlsafe(16)
-    open_in_chrome(f"{url}/#key={key}")
+    opened = open_page(f"{url}/#key={key}")
+    if as_json:
+        say(json.dumps({"url": url, "opened": opened}))
+    elif not opened:
+        say(chat.no_browser_note(url))
     server.create(listener, key).run(sockets=[listener])
 
 
@@ -1581,6 +1658,8 @@ def _print_videos(result: Rendered, as_json: bool) -> None:
         return
     for line in [*result.warnings, *result.files]:
         say(line)
+    if result.credits:
+        say(f"Credit in the caption: {'; '.join(result.credits)}")
 
 
 @app.command()
@@ -1648,9 +1727,9 @@ def contact_sheet(
 
 @app.command("review-pack")
 def review_pack_(as_json: Json = False) -> None:
-    """Render the draft and give two sheets of stills, its edit, its cuts against the beats and the open comments.
+    """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments.
 
-    A cut's off_by is the nearest beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
+    A cut's at is the time of the frame it lands on in the draft, and its off_by is the nearest beat or half beat minus the cut, in seconds: negative means the beat came earlier. The JSON cuts a long edit; `pmag build` prints it in full.
     """
     pack = make_review_pack(announced_folder())
     if as_json:
@@ -2012,7 +2091,7 @@ def show_sounds(context: typer.Context, as_json: Json = False) -> None:
 
 @sounds.command("list")
 def list_sounds(as_json: Json = False) -> None:
-    """List your sound effects with their lengths."""
+    """List your sound effects with their lengths and facts. A long sound is measured on its start."""
     _print_sounds(as_json)
 
 
@@ -2023,8 +2102,9 @@ def _print_sounds(as_json: bool) -> None:
         return
     for row in rows:
         role = row["role"] or "-"
+        only = "  reference only" if not row["cleared"] else ""
         say(
-            f"{row['name']:<20} {row['length']:>6.2f} s  peak {row['peak']:.2f} s  {role:<10} {row['file']}"
+            f"{row['name']:<20} {row['length']:>6.2f} s  peak {row['peak']:.2f} s  {role:<10} {row['file']}{only}"
         )
     if not rows:
         say(
@@ -2039,14 +2119,175 @@ def add_sound(
         str | None,
         typer.Option(help="Letters, digits and _. The file's name, if left out."),
     ] = None,
+    licence: Annotated[
+        str | None,
+        typer.Option(help="Where it may be used: own, cc0, by, or the terms you have."),
+    ] = None,
+    credit: Annotated[
+        str | None, typer.Option(help="The line to put in the caption, if one is due.")
+    ] = None,
+    cleared: Annotated[
+        bool,
+        typer.Option(
+            "--cleared/--not-cleared",
+            help="Whether it may be posted. Not cleared sounds are for trying only.",
+        ),
+    ] = True,
     as_json: Json = False,
 ) -> None:
     """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Only a person can do this."""
-    made = library.sounds.add(file.absolute(), name)
+    made = library.add_sound(
+        file.absolute(), name, licence=licence, credit=credit, cleared=cleared
+    )
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
         return
     say(f"Added {made.stem}. To use it: pmag build, with sounds: [{{...}}]")
+
+
+@sounds.command("find")
+def find_sounds(
+    words: Annotated[
+        list[str],
+        typer.Argument(help="What to look for, such as whoosh or camera click."),
+    ],
+    licence: Annotated[
+        str,
+        typer.Option(
+            help="any: cc0, public domain or by (needs a credit). cc0: no credit."
+        ),
+    ] = "any",
+    count: Annotated[
+        int, typer.Option(min=1, help="Most sounds from each place.")
+    ] = online.DEFAULT_COUNT,
+    as_json: Json = False,
+) -> None:
+    """Look for sounds that may be used, on Openverse and, with a key, Freesound. Only the words are sent. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown."""
+    found = online.find(" ".join(words), licence, count)
+    if as_json:
+        _print_json(found)
+        return
+    for each in found["sounds"]:
+        credit = " (credit needed)" if each["credit"] else ""
+        say(
+            f"{each['id']}  {each['title']}  {each['length']} s  {each['licence']}{credit}"
+        )
+    for note in found["notes"]:
+        say(note)
+
+
+@sounds.command("get")
+def get_sound(
+    identifier: Annotated[str, typer.Argument(help="An id from pmag sounds find.")],
+    name: Annotated[str, typer.Option(help="Letters, digits and _.")],
+    role: Annotated[
+        str | None, typer.Option(help="For example whoosh, hit, tick, riser.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). Freesound gives a preview quality file."""
+    library.check_free_name(name)
+    library.check_role(role)
+    row = online.details(identifier)
+    approval = None
+    if actor() == "claude":
+        folder = announced_folder()
+        approval = check_approval(
+            folder,
+            command="sounds get",
+            revision=current_revision(folder),
+            inputs=identifier,
+            detail=f" ({identifier}: {row['title']}, licence {row['licence']})",
+        )
+    made = online.get_sound(row, name, role)
+    if approval is not None:
+        try:
+            mark_used(folder, approval)
+        except NeedsApproval:
+            library.remove_sound(name)
+            raise
+    if as_json:
+        _print_json(made)
+        return
+    say(f"Got {made['name']} ({made['licence']}). To use it: pmag build")
+    if made["credit"]:
+        say(f"Credit in the caption: {made['credit']}")
+
+
+@sounds.command("extract")
+def extract_sound(
+    reference: Annotated[str, typer.Argument(help="A name from pmag reference list.")],
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the reference.")],
+    end: Annotated[float, typer.Option(min=0, help="Seconds into the reference.")],
+    name: Annotated[str, typer.Option(help="Letters, digits and _.")],
+    role: Annotated[
+        str | None, typer.Option(help="For example whoosh, hit, tick, riser.")
+    ] = None,
+    low_cut: Annotated[
+        float | None, typer.Option(help="Hz, 20 to 2000: sound below it goes.")
+    ] = None,
+    high_cut: Annotated[
+        float | None, typer.Option(help="Hz, 1000 to 20000: sound above it goes.")
+    ] = None,
+    clean: Annotated[
+        float | None, typer.Option(help="Noise reduction in dB, 1 to 40.")
+    ] = None,
+    gate: Annotated[
+        float | None,
+        typer.Option(help="dB, -80 to -10: sound quieter than this is silenced."),
+    ] = None,
+    trim: Annotated[bool, typer.Option(help="Remove the quiet at both ends.")] = False,
+    fade_in: Annotated[
+        float | None, typer.Option(help="Seconds, up to half the sound.")
+    ] = None,
+    fade_out: Annotated[
+        float | None, typer.Option(help="Seconds, up to half the sound.")
+    ] = None,
+    normalise: Annotated[bool, typer.Option(help="Raise the peak to -1 dBFS.")] = False,
+    as_json: Json = False,
+) -> None:
+    """Cut a moment from a reference's own sound, and clean it if asked. It is reference only: never for a posted video, and cleaning does not change that. It is cut from the reference's mix and is never separated, so cleaning can't remove a song under the sound. The answer holds the facts of the raw cut as `before`. Lists the closest cleared sounds."""
+    try:
+        cleanup = Cleanup(
+            low_cut=low_cut,
+            high_cut=high_cut,
+            clean=clean,
+            gate=gate,
+            trim=trim,
+            fade_in=fade_in,
+            fade_out=fade_out,
+            normalise=normalise,
+        )
+    except ValidationError as error:
+        first = error.errors()[0]
+        place = f"{first['loc'][-1]}: " if first["loc"] else ""
+        raise typer.BadParameter(place + first["msg"]) from None
+    found = extract.extract_sound(
+        announced_folder(),
+        reference,
+        start,
+        end,
+        name,
+        role,
+        cleanup if cleanup.model_dump(exclude_defaults=True) else None,
+    )
+    if as_json:
+        _print_json(found)
+        return
+    row = found["sound"]
+    say(
+        f"Cut {row['name']} ({row['length']} s). It is reference only: not for posting."
+    )
+    if "before" in found:
+        raw = found["before"]
+        say(
+            f"Cleaned: {raw['length']} s at {raw['loudness']} dB before, "
+            f"{row['length']} s at {row['loudness']} dB after."
+        )
+    for each in found["closest"]:
+        say(f"Closest cleared: {each['name']} (distance {each['distance']})")
+    if "make" in found:
+        say(f"Or make one: pmag sounds make {found['make']['kind']} --name <name>")
 
 
 @sounds.command("make")
@@ -2369,7 +2610,7 @@ def list_tastes(
         _print_json({"taste": rows})
         return
     for row in rows:
-        say(f"{row['id']}  {row['kind']}  {row['text']}")
+        say(f"{row['id']}  {row['kind']}  by {row['by']}  {row['text']}")
     if rows:
         return
     if kind and taste_rows([]):

@@ -88,7 +88,7 @@ def test_claude_renders_a_final_once_for_each_approval(folder):
 
     refused = pmag("approve", request, claude=True)
     assert (refused.exit_code, ask()) == (4, (4, request))
-    assert activities(folder)[-3].result.startswith("NeedsApproval")
+    assert activities(folder)[-3].result.startswith("Claude can't answer requests")
 
     approved = json.loads(pmag("approve", request, "--json").stdout)
     assert (approved["state"], approved["actor"]) == ("approved", "you-terminal")
@@ -173,7 +173,7 @@ def test_requests_expire_and_failed_renders_use_the_approval_up(folder, monkeypa
 
 
 def test_claude_cannot_start_the_app(folder, monkeypatch):
-    monkeypatch.setattr("pocketmagpie.cli.open_in_chrome", lambda url: None)
+    monkeypatch.setattr("pocketmagpie.cli.open_page", lambda url: True)
     assert "Claude can't start the app" in pmag("app", claude=True).stderr
     assert "PMAG_ACTOR" not in os.environ
 

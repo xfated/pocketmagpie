@@ -27,10 +27,11 @@ export async function refresh({ folder, recent }) {
     $("overview").hidden = true;
     return false;
   }
-  const { approvals, project, next } = found;
+  const { approvals, project, next, claude } = found;
   const busy = project.clips.working;
   draw($("requests"), [approvals, project], () => approvals.map((request) => requestCard(request, project)));
-  draw($("next"), [next, busy], () => (busy ? [] : [nextStep(next)]));
+  draw($("claude"), claude, () => (claude ? [claudeWorking(claude.last)] : []));
+  draw($("next"), [next, busy, Boolean(claude)], () => (busy ? [] : [nextStep(next, claude)]));
   draw($("reels"), project, () => [el("section", { className: "card" }, ...projectCard(project))]);
   return true;
 }
@@ -55,10 +56,18 @@ function recentFolders(folder, recent) {
   return [el("h2", {}, "Recent folders"), el("ul", {}, ...buttons)];
 }
 
-function nextStep(next) {
+function claudeWorking(last) {
+  const done = last
+    ? ["Last: ", el("code", {}, `pmag ${last.command}`), ` at ${time(last.at)}.`]
+    : ["It hasn't run a command yet."];
+  return el("p", {}, el("b", {}, "Claude is working. "), ...done);
+}
+
+function nextStep(next, claude) {
   if (!next) return el("p", { className: "quiet" }, "Everything is up to date.");
   if (next === "pmag proxies") return null;
-  return el("p", {}, "Next, in a terminal: ", el("code", {}, next));
+  const where = claude ? "in the chat" : "in a terminal";
+  return el("p", {}, `Next, ${where}: `, el("code", {}, next));
 }
 
 function projectCard(project) {

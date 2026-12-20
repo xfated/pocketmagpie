@@ -3,6 +3,7 @@ import math
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Annotated
 
 import cv2
@@ -16,6 +17,8 @@ from pocketmagpie import colour, compose, effects, moves, pipeline, render, shee
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.colour import FROM_709, Grade, grade, to_rgb
+from pocketmagpie.framing import TrackPoint
+from pocketmagpie.insets import Inset, InsetBox
 from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
 from pocketmagpie.project import (
@@ -939,6 +942,92 @@ def test_a_following_crop_keeps_a_moving_subject_in_the_middle(moving_square):
     assert len(plain[1]) == 0 or abs(plain[1].mean() - wide / 2) > wide * 0.3
 
 
+def test_a_reversed_shot_follows_its_subject_in_every_piece(moving_square, monkeypatch):
+    monkeypatch.setattr(render, "REVERSED_PIECE_FRAMES", 20)
+    pmag(
+        "set",
+        "framing.follow=true",
+        "framing.follow_smoothing=0",
+        "framing.follow_speed=0.25",
+    )
+    plan = {"clips": [{"clip": "c001", "in": 0.5, "until": 2, "reverse": True}]}
+    pmag("build", json.dumps(plan))
+    wide, frames = shown_frames()
+    assert len(frames) > 2 * 20
+    centres = [bright_columns(frame).mean() for frame in frames]
+    assert all(abs(centre - wide / 2) < wide * 0.2 for centre in centres)
+    pmag("set", "framing.follow=false")
+    pmag("build", json.dumps(plan))
+    _, plain = shown_frames()
+    seen = [bright_columns(frame) for frame in plain]
+    assert any(
+        len(each) == 0 or abs(each.mean() - wide / 2) > wide * 0.2 for each in seen
+    )
+    seen = [each.mean() for each in seen if len(each)]
+    assert len(seen) > 1
+    assert seen[0] > seen[-1]
+
+
+def inset_columns(folder, **more):
+    pmag("set", "framing.follow=true", "framing.follow_smoothing=0")
+    pmag("set", "framing.follow_speed=0.25")
+    base = {"clip": "c001", "in": 0, "until": 2}
+    inset = {
+        "clip": "c001",
+        "in": 0.5,
+        "from": 0,
+        "to": 1.5,
+        "box": {"x": 0.2, "y": 0.5, "width": 0.3, "height": 1},
+        **more,
+    }
+    pmag("build", json.dumps({"clips": [base], "insets": [inset]}))
+    wide, frames = shown_frames()
+    box_left, box_right = round(wide * 0.05), round(wide * 0.35)
+    return wide, [
+        bright_columns(frames[number][:, box_left:box_right]) + box_left
+        for number in (0, 44)
+    ]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_an_inset_follows_its_subject_inside_its_box(moving_square, reverse):
+    wide, shown = inset_columns(moving_square, reverse=reverse)
+    middle = wide * 0.2
+    assert all(len(columns) for columns in shown)
+    assert all(abs(columns.mean() - middle) < wide * 0.05 for columns in shown)
+
+
+def test_an_inset_with_a_hand_set_crop_does_not_follow(moving_square):
+    crops = {"reels_vertical": {"x": 0.9}}
+    _, shown = inset_columns(moving_square, crops=crops)
+    assert all(len(columns) == 0 for columns in shown)
+
+
+def test_a_frozen_shot_and_a_frozen_inset_get_no_follow_path(monkeypatch):
+    monkeypatch.setattr(render, "follow_path", lambda *args, **more: "a path")
+    track = [TrackPoint(at=n + 0.5, box=(n * 0.2, 0.4, 0.1, 0.2)) for n in range(3)]
+    clip = Clip(slot=1, shot="s", file="f", **{"in": 0}, out=3, why="", track=track)
+    inset = Inset(
+        shot="s",
+        file="f",
+        **{"in": 0, "from": 0},
+        out=3,
+        to=3,
+        box=InsetBox(width=0.5, height=0.5),
+        track=track,
+    )
+    file = SimpleNamespace(video=object())
+    cut = SimpleNamespace(settings=ProjectSettings())
+
+    def followed(shown, freeze):
+        shown = shown.model_copy(update={"freeze": freeze})
+        return render._followed(shown, file, 9 / 16, None, "fill", cut)
+
+    for shown in (clip, inset):
+        assert followed(shown, False) == "a path"
+        assert followed(shown, True) == ()
+
+
 def test_a_following_crop_leaves_a_hand_set_crop_and_a_whole_picture_alone(
     moving_square,
 ):
@@ -1073,3 +1162,29 @@ def test_the_grade_sheet_pairs_each_clip_with_its_ungraded_self(folder, monkeypa
     assert seen.count(neutral) == count
     assert (cut.settings.grade, cut.clips[1].grade) in graded
     assert (cut.settings.grade, Grade()) in graded
+
+
+def test_a_window_follows_its_subject_as_the_shot_does(moving_square):
+    pmag("set", "framing.follow=true", "framing.follow_smoothing=0")
+    pmag("set", "framing.follow_speed=0.25")
+    shot = {"clip": "c001", "in": 0.5, "until": 2}
+    pmag("build", json.dumps({"clips": [shot]}))
+    _, plain = shown_frames()
+    window = {
+        "clip": "c001",
+        "in": 0.7,
+        "from": 0.2,
+        "to": 1.2,
+        "window": True,
+        "box": {"x": 0.5, "y": 0.5, "width": 0.9, "height": 0.3},
+    }
+    pmag("build", json.dumps({"clips": [shot], "insets": [window]}))
+    wide, framed = shown_frames()
+    for number in (15, 30):
+        assert (
+            abs(
+                bright_columns(framed[number]).mean()
+                - bright_columns(plain[number]).mean()
+            )
+            < wide * 0.02
+        )

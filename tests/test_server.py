@@ -14,7 +14,7 @@ from helpers import make_trip
 from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
-from pocketmagpie import edit, server, tools
+from pocketmagpie import chat, edit, server, tools
 from pocketmagpie.analyse import Shots, analyse
 from pocketmagpie.assemble import (
     HISTORY,
@@ -46,6 +46,7 @@ from pocketmagpie.state import (
     active_folder,
     activities,
     open_folder,
+    recorded,
 )
 from pocketmagpie.tools import ToolError
 
@@ -352,6 +353,41 @@ def status(address):
     return json.loads(ask(address, "/api/status")[2])
 
 
+def test_the_app_is_only_sent_requests_to_render_a_final_video(address, trip):
+    asked = datetime.now().astimezone()
+    Approval(
+        id="aaaaaa",
+        state="approved",
+        asked=asked,
+        command="sounds get",
+        revision=0,
+        inputs="openverse:x",
+    ).write(trip.state / "approvals.jsonl")
+    assert status(address)["approvals"] == []
+
+
+def test_status_says_claude_is_working_with_its_last_command_of_this_chat(
+    address, trip, monkeypatch
+):
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    with recorded("brief"):
+        pass
+    assert status(address)["claude"] is None
+    with chat.chat_lock():
+        assert status(address)["claude"] == {"last": None}
+        with recorded("notes"):
+            pass
+        monkeypatch.setenv("PMAG_ACTOR", "you-terminal")
+        with recorded("status"):
+            pass
+        last = status(address)["claude"]["last"]
+        unknown_start = chat.RunningChat(pid=0, pane=None)
+        monkeypatch.setattr(chat, "running_chat", lambda: unknown_start)
+        assert status(address)["claude"] == {"last": None}
+    assert last["command"] == "notes"
+    assert datetime.fromisoformat(last["at"]) == activities(trip)[-2].at
+
+
 def test_a_request_shows_the_cut_that_it_is_for(address, trip):
     add_cut(trip, 1)
     request(trip)
@@ -495,6 +531,15 @@ def test_a_spot_comment_is_saved_and_recorded_as_the_command_that_makes_it(
     )
 
 
+def test_a_spot_format_that_is_not_a_name_is_refused_unread(address, trip):
+    add_cut(trip, 1)
+    body = {"folder": str(trip.root), "text": "x", "start": 0.5, "end": None}
+    body |= {"alternative": "a", "revision": 1}
+    body["spot"] = {"x": 0.5, "y": 0.5, "format": "Q" * 5000}
+    status, answer = post(address, "comment", **body)
+    assert status == 400 and "Q" * 41 not in json.dumps(answer)
+
+
 def wait_for(check):
     end = time.monotonic() + 5
     while not check():
@@ -541,7 +586,7 @@ def test_proxies_are_made_and_can_be_stopped(address, trip, monkeypatch):
     shown = json.loads(ask(address, "/api/activity")[2])["commands"]
     last = shown[0]
     assert (last["command"], last["actor"]) == ("proxies", "you-ui")
-    assert [line["result"] for line in shown][::-1][-2:] == ["KeyboardInterrupt:", "ok"]
+    assert [line["result"] for line in shown][::-1][-2:] == ["stopped", "ok"]
 
 
 def test_claude_is_answered_in_chrome(address, trip, chrome, monkeypatch):
@@ -611,6 +656,26 @@ def test_claude_is_answered_in_chrome(address, trip, chrome, monkeypatch):
     expect(commands).to_contain_text(
         ["--final", "proxies", "--decline", "--decline", "pmag approve"]
     )
+    assert errors == []
+
+
+def test_home_says_claude_is_working_and_where_the_next_step_is_in_chrome(
+    address, folder, chrome, monkeypatch
+):
+    page, errors = chrome
+    page.goto(f"http://{address}")
+    expect(page.locator("#next")).to_contain_text("Next, in a terminal: pmag scan")
+    expect(page.locator("#claude")).to_be_empty()
+    with chat.chat_lock():
+        expect(page.locator("#claude")).to_contain_text("Claude is working.")
+        expect(page.locator("#claude")).to_contain_text("hasn't run a command yet")
+        monkeypatch.setenv("PMAG_ACTOR", "claude")
+        with recorded("notes"):
+            pass
+        expect(page.locator("#claude")).to_contain_text("Last: pmag notes at ")
+        expect(page.locator("#next")).to_contain_text("Next, in the chat: pmag scan")
+    expect(page.locator("#claude")).to_be_empty()
+    expect(page.locator("#next")).to_contain_text("Next, in a terminal: pmag scan")
     assert errors == []
 
 

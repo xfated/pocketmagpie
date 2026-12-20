@@ -292,6 +292,68 @@ def test_a_picture_can_be_turned(folder, monkeypatch, tmp_path):
     assert rows.max() - rows.min() + 1 == pytest.approx(255, abs=8)
 
 
+def turned_keys(*values):
+    return [{"at": at, "value": value} for at, value in values]
+
+
+def bright_box(frame):
+    rows, columns = np.where(frame[:, :, 0] > 200)
+    return rows.min(), rows.max(), columns.min(), columns.max()
+
+
+def test_a_keyed_rotation_turns_the_picture_over_the_effects_time(
+    folder, monkeypatch, tmp_path
+):
+    solid(tmp_path / "bar.png", size="10x40")
+    add(tmp_path / "bar.png", "--name", "logo")
+    keys = turned_keys((FROM, 0), (0.3, 0), (0.5, 90), (TO, 90))
+    build(folder, monkeypatch, overlay(width=0.25, rotation=keys))
+    shown = frames()
+    top, bottom, left, right = bright_box(shown[8])
+    assert bottom - top > 3 * (right - left)
+    top, bottom, left, right = bright_box(shown[22])
+    assert right - left > 3 * (bottom - top)
+
+
+def test_a_picture_keeps_its_centre_while_a_keyed_rotation_turns_it(
+    folder, monkeypatch, tmp_path
+):
+    solid(tmp_path / "bar.png", size="10x40")
+    add(tmp_path / "bar.png", "--name", "logo")
+    keys = turned_keys((FROM, 0), (TO, 180))
+    build(folder, monkeypatch, overlay(x=0.25, y=0.75, width=0.1, rotation=keys))
+    shown = frames()
+    for n in (9, 15, 21):
+        top, bottom, left, right = bright_box(shown[n])
+        assert (top + bottom) / 2 == pytest.approx(HEIGHT * 0.75, abs=6)
+        assert (left + right) / 2 == pytest.approx(WIDTH * 0.25, abs=6)
+
+
+@pytest.mark.parametrize("rotation", [45, turned_keys((FROM, 45), (TO, 45))])
+def test_a_rotation_turns_clockwise(folder, monkeypatch, tmp_path, rotation):
+    solid(tmp_path / "bar.png", size="10x40")
+    add(tmp_path / "bar.png", "--name", "logo")
+    build(folder, monkeypatch, overlay(width=0.25, rotation=rotation))
+    rows, columns = np.where(frames()[15][:, :, 0] > 200)
+    top_end = columns[rows < rows.min() + 4].mean()
+    bottom_end = columns[rows > rows.max() - 4].mean()
+    assert top_end > bottom_end
+
+
+def test_a_rotation_key_outside_the_effects_time_is_refused(
+    folder, monkeypatch, tmp_path
+):
+    solid(tmp_path / "bar.png", size="10x40")
+    add(tmp_path / "bar.png", "--name", "logo")
+    build_two_shots(folder, monkeypatch)
+    keys = turned_keys((FROM, 0), (TO + 1, 90))
+    result = CliRunner().invoke(
+        app, ["build", json.dumps({"effects": [overlay(rotation=keys)]}), "--json"]
+    )
+    assert result.exit_code != 0
+    assert "rotation" in result.stderr and "outside" in result.stderr
+
+
 SPANS = [
     (0.05, 0.33),
     (0.45, 0.95),

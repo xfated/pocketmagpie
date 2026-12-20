@@ -11,6 +11,7 @@ SOUND_NAME = name_rule("a-z0-9_")
 LOUDEST_DECIBELS = 24
 QUIETEST_DECIBELS = -100
 LONGEST_SECONDS = 3600
+MEASURED_SECONDS = 30
 
 
 Align = Literal["start", "peak"]
@@ -23,4 +24,8 @@ class Placed(State):
     fade_in: Seconds = Field(default=0, ge=0, le=LONGEST_SECONDS)
     fade_out: Seconds = Field(default=0, ge=0, le=LONGEST_SECONDS)
     length: Seconds | None = Field(default=None, gt=0, le=LONGEST_SECONDS)
-    align: Align = "start"
+    align: Align = Field(
+        default="start",
+        description="start: the sound begins at `at`. peak: its loudest moment in "
+        f"its first {MEASURED_SECONDS} s is at `at`.",
+    )

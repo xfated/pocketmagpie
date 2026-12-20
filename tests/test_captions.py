@@ -341,3 +341,16 @@ def test_a_broken_reply_is_explained(tmp_path, monkeypatch):
     monkeypatch.setattr(captions.urllib.request, "urlopen", broken)
     with pytest.raises(UserError, match="could not be downloaded"):
         captions.fetch_model(Config(whisper_model=None))
+
+
+def test_a_link_at_the_model_path_is_refused_and_its_target_kept(tmp_path, monkeypatch):
+    precious = tmp_path / "precious.txt"
+    precious.write_text("mine")
+    target = tmp_path / "models/whisper.bin"
+    target.parent.mkdir()
+    target.symlink_to(precious)
+    monkeypatch.setattr(captions, "DEFAULT_MODEL", target)
+    monkeypatch.setattr(captions, "WHISPER_URL", (tmp_path / "none").as_uri())
+    with pytest.raises(UserError, match="is a link"):
+        captions.fetch_model(Config(whisper_model=None))
+    assert precious.read_text() == "mine"

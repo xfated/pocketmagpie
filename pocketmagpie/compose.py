@@ -4,9 +4,9 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from pocketmagpie import colour, moves, steady, timing
-from pocketmagpie.effects.base import enabled_on
-from pocketmagpie.framing import Box, view
-from pocketmagpie.insets import OPACITY, POSITION, SCALE, Inset
+from pocketmagpie.effects.base import FINE_TIME_BASE, enabled_on, matte_frames
+from pocketmagpie.framing import Box, Crop, Mode, view
+from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
 from pocketmagpie.keys import UNIT, Key, expression, frame_at
 from pocketmagpie.project import Look
 from pocketmagpie.scan import File
@@ -25,8 +25,6 @@ HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
 # `reverse` holds every frame it is given in memory, so a reversed shot is given in
 # pieces of a few frames.
 BACKWARDS = "reverse,setpts=PTS-STARTPTS"
-JUST_BEFORE_FRAME = 0.01
-ROUNDING_NOISE = 1e-6
 
 
 class Layer(NamedTuple):
@@ -35,6 +33,7 @@ class Layer(NamedTuple):
     first: int
     stop: int
     stabilising: Stabilising | None = None
+    follow: FollowPath = ()
 
 
 class Placed(NamedTuple):
@@ -52,6 +51,7 @@ class Scene:
     look: Look
     final: bool
     grading: str
+    mode: Mode
     over: Sequence[Placed] = ()
 
 
@@ -120,13 +120,18 @@ def stabilised(stabilising: Stabilising, offset: int, before: str) -> str:
     )
 
 
-def fitted(size: tuple[int, int]) -> str:
-    return f"pad={size[0]}:{size[1]}:{EVEN_MIDDLE},{HOLD_LAST}"
+def fitted(size: tuple[int, int], at: str = EVEN_MIDDLE) -> str:
+    return f"pad={size[0]}:{size[1]}:{at},{HOLD_LAST}"
 
 
 def pixels(file: File, part: Box) -> tuple[float, float]:
     assert file.video
     return file.video.width * part[2], file.video.height * part[3]
+
+
+def follow_first(span: tuple[int, int], reverse: bool) -> int:
+    first, frames = span
+    return -(first + frames) if reverse else first
 
 
 def follow_corner(path: FollowPath, first: int, fps: float) -> tuple[str, str]:
@@ -164,16 +169,13 @@ def prepare(
     prepared, convert = converted(folder, file, final, stabilising)
     if stabilising:
         timed += stabilised(stabilising, first, prepared)
-    width, height = size
     left, top, across, down = part
     assert file.video
     wide, high = pixels(file, part)
-    scale = min(width / wide, height / high)
-    # A crop has the shape of the video. A whole picture may need bars.
-    inner = [max(1, round(edge * scale / 2)) * 2 for edge in (wide, high)]
+    inner = inner_size(file, part, size)
     corner = f"iw*{left:.6f}:ih*{top:.6f}"
     if playback.follow:
-        x, y = follow_corner(playback.follow, first, fps)
+        x, y = follow_corner(playback.follow, follow_first(span, playback.reverse), fps)
         corner = f"'{x}':'{y}'"
     filters = f"{timed}crop=iw*{across:.6f}:ih*{down:.6f}:{corner},"
     moved = (
@@ -197,15 +199,22 @@ def prepare(
     return filters, inner
 
 
-def _even(edge: float) -> int:
+def inner_size(file: File, part: Box, size: tuple[int, int]) -> list[int]:
+    wide, high = pixels(file, part)
+    scale = min(size[0] / wide, size[1] / high)
+    # A crop has the shape of the video. A whole picture may need bars.
+    return [max(1, round(edge * scale / 2)) * 2 for edge in (wide, high)]
+
+
+def _even_up(edge: float) -> int:
     return max(2, math.ceil(edge / 2 - ROUNDING_NOISE) * 2)
 
 
 def box_pixels(inset: Inset, frame: tuple[int, int], scale: float) -> tuple[int, int]:
     width, height = frame
     return (
-        _even(width * inset.box.width * scale),
-        _even(height * inset.box.height * scale),
+        _even_up(width * inset.box.width * scale),
+        _even_up(height * inset.box.height * scale),
     )
 
 
@@ -233,6 +242,107 @@ def _translucent(on: Placed, scene: Scene, offset: float) -> str:
     return ""
 
 
+class Cut(NamedTuple):
+    size: tuple[int, int]
+    corner: tuple[int, int]
+
+
+class Through(NamedTuple):
+    part: Box
+    size: tuple[int, int]
+    at: str
+    blank: bool
+    cut: Cut | None = None
+
+    def cut_filter(self) -> str:
+        if self.cut is None:
+            return ""
+        (wide, high), (left, top) = self.cut
+        return f"crop={wide}:{high}:{left}:{top},"
+
+
+class Span(NamedTuple):
+    start: int
+    stop: int
+
+
+def _shot_spans(file: File, shot: Box, frame: tuple[int, int]) -> tuple[Span, Span]:
+    inner = inner_size(file, shot, frame)
+    starts = [
+        math.trunc((edge - size) / 4) * 2
+        for edge, size in zip(frame, inner, strict=True)
+    ]
+    return Span(starts[0], starts[0] + inner[0]), Span(starts[1], starts[1] + inner[1])
+
+
+def _box_spans(inset: Inset, frame: tuple[int, int]) -> tuple[Span, Span]:
+    size = box_pixels(inset, frame, inset.box.largest_scale())
+    # overlay places the box from the same 6-decimal number, so they round alike.
+    centre = [
+        float(expression(timing.values(edge)[0], 0, POSITION))
+        for edge in (inset.box.x, inset.box.y)
+    ]
+    starts = [
+        math.trunc(edge * middle - pixels / 2)
+        for edge, middle, pixels in zip(frame, centre, size, strict=True)
+    ]
+    return Span(starts[0], starts[0] + size[0]), Span(starts[1], starts[1] + size[1])
+
+
+def _framing(
+    inset: Inset, file: File, scene: Scene, crop: Crop | None, size: tuple[int, int]
+) -> Through:
+    assert file.video
+    if not inset.window:
+        shown = view(file.video, size[0] / size[1], inset.subject, crop, "fill")
+        return Through(shown, size, EVEN_MIDDLE, False)
+    return _through_box(inset, file, scene, crop)
+
+
+def _visible_in_box(box: Span, shot: Span) -> Span:
+    start = max(box.start, shot.start) - box.start
+    stop = min(box.stop, shot.stop) - box.start
+    return Span(start + start % 2, stop - stop % 2)
+
+
+def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> Through:
+    assert file.video
+    width, height = scene.frame
+    shot = view(file.video, width / height, inset.subject, crop, scene.mode)
+    shot_x, shot_y = _shot_spans(file, shot, scene.frame)
+    box_x, box_y = _box_spans(inset, scene.frame)
+    seen_x, seen_y = _visible_in_box(box_x, shot_x), _visible_in_box(box_y, shot_y)
+    size = seen_x.stop - seen_x.start, seen_y.stop - seen_y.start
+    if min(size) < 2:
+        return Through(shot, (2, 2), "0:0", True)
+    corner = (
+        box_x.start + seen_x.start - shot_x.start,
+        box_y.start + seen_y.start - shot_y.start,
+    )
+    at = f"{seen_x.start}:{seen_y.start}"
+    return Through(shot, scene.frame, at, False, Cut(size, corner))
+
+
+def _matted(on: Placed, scene: Scene, size: tuple[int, int]) -> str:
+    inset = on.layer.inset
+    assert inset.matte
+    skipped = on.first - on.layer.first
+    own_frames = frame_at(inset.to, scene.fps) - frame_at(inset.from_, scene.fps)
+    drawn = matte_frames(
+        inset.matte,
+        size,
+        scene.fps,
+        own_frames,
+        scene.folder.state / "cache/effects",
+    )
+    return (
+        f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
+        f"setpts=N/({scene.fps}*TB)"
+    )
+
+
+# setpts truncates to the stream time base (1/fps), which moves every inset frame one
+# frame early, so the shift is made in the fine time base.
 def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     layer = on.layer
     inset, file = layer.inset, layer.file
@@ -240,16 +350,16 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     frames, skipped = on.stop - on.first, on.first - layer.first
     size = box_pixels(inset, scene.frame, inset.box.largest_scale())
     crop = inset.crops.get(scene.format)
-    part = view(file.video, size[0] / size[1], inset.subject, crop, "fill")
+    framing = _framing(inset, file, scene, crop, size)
     head, _ = prepare(
         scene.folder,
         file,
-        part,
-        size,
+        framing.part,
+        framing.size,
         scene.fps,
         scene.look,
         scene.final,
-        inset.playback,
+        inset.playback._replace(follow=layer.follow),
         (skipped, frames),
         inset.gamma,
         inset.moves,
@@ -257,10 +367,18 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
         stabilising=layer.stabilising,
     )
     offset = on.first / scene.fps
+    placing = fitted(size, framing.at)
+    blanked = "colorchannelmixer=rr=0:gg=0:bb=0," if framing.blank else ""
+    picture = f"[{number}:V:0]{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
+    if inset.matte:
+        picture += (
+            f"[inset{number}_picture];{_matted(on, scene, size)}"
+            f"[inset{number}_matte];[inset{number}_picture][inset{number}_matte]alphamerge"
+        )
     return (
-        f"[{number}:V:0]{head}{fitted(size)},{RGB}"
+        f"{picture}"
         f"{_resized(on, scene, offset)}{_translucent(on, scene, offset)}"
-        f",setpts=PTS+{on.first - shot_first - JUST_BEFORE_FRAME}"
+        f",{FINE_TIME_BASE},setpts=PTS+{(on.first - shot_first) / scene.fps}/TB"
     )
 
 
