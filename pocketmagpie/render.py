@@ -22,6 +22,7 @@ from pocketmagpie import (
     insets,
     mattes,
     moves,
+    recipes,
     steady,
     timing,
     transitions,
@@ -95,32 +96,36 @@ class Rendered(State):
     credits: list[str] = Field(default_factory=list)
 
 
+def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
+    files = {file.id: file for file in clips(folder)}
+    song = song_path(folder)
+    used: list[Clip | Inset] = [*cut.clips, *cut.insets]
+    cells = [cell for each in cut.collages for cell in each.cells]
+    found = presets(folder)
+    return {
+        "revision": fingerprint(cut.fingerprinted()),
+        recipes.SONG_KEY: file_hash(song) if song.exists() else recipes.MISSING,
+        **used_hashes(cut.sounds),
+        **effects.used_hashes(cut.effects),
+        **mattes.used_versions(insets.matte_names(cut.insets)),
+        **used_versions(cut.clips),
+        **moves.used_versions([use for each in used for use in each.moves]),
+        "presets": fingerprint(found.model_dump(exclude={"proxy"})),
+        recipes.CLIPS_KEY: fingerprint(
+            [
+                proxy_path(folder, files[clip.file]).name
+                if clip.file in files
+                else recipes.MISSING
+                for clip in [*used, *cells]
+            ]
+        ),
+        **({"collage": str(collage.VERSION)} if cells else {}),
+    }
+
+
 def render_step(folder: Folder, *, final: bool) -> Step:
     def inputs() -> dict[str, str]:
-        files = {file.id: file for file in clips(folder)}
-        cut, song = load_revision(folder), song_path(folder)
-        used: list[Clip | Inset] = [*cut.clips, *cut.insets]
-        cells = [cell for each in cut.collages for cell in each.cells]
-        found = presets(folder)
-        return {
-            "revision": fingerprint(cut.fingerprinted()),
-            "audio/song.flac": file_hash(song) if song.exists() else "missing",
-            **used_hashes(cut.sounds),
-            **effects.used_hashes(cut.effects),
-            **mattes.used_versions(insets.matte_names(cut.insets)),
-            **used_versions(cut.clips),
-            **moves.used_versions([use for each in used for use in each.moves]),
-            "presets": fingerprint(found.model_dump(exclude={"proxy"})),
-            "clips": fingerprint(
-                [
-                    proxy_path(folder, files[clip.file]).name
-                    if clip.file in files
-                    else "missing"
-                    for clip in [*used, *cells]
-                ]
-            ),
-            **({"collage": str(collage.VERSION)} if cells else {}),
-        }
+        return render_inputs(folder, load_revision(folder))
 
     name = "final" if final else "draft"
     return Step(name, project_folder(folder) / "stamps", inputs)
@@ -188,10 +193,12 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
         paths, warnings = [], []
         names = cut.settings.formats or found.defaults.formats
         check_formats(found, names)
+        inputs = render_inputs(folder, cut)
         for name in names:
-            path, warning = _render(folder, cut, name, check, final=final)
+            path, warning = render_cut(folder, cut, name, check, final=final)
             paths.append(path)
             warnings += warning
+            warnings += _keep_recipe(folder, cut, name, path, final, inputs)
         sound_warnings, credits = sound_notes(use.sound for use in cut.sounds)
         return (
             Rendered(
@@ -225,13 +232,30 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
             return step.run(work)
 
 
-def _render(
+def _keep_recipe(
     folder: Folder,
     cut: Revision,
     name: str,
-    check: Callable[[], None],
+    output: Path,
+    final: bool,
+    inputs: dict[str, str],
+) -> list[str]:
+    try:
+        if not recipes.describes(folder, output):
+            recipes.write(folder, cut, name, output, final, inputs)
+    except Exception as error:  # noqa: BLE001
+        return [f"The recipe of {output.name} couldn't be written: {error}"]
+    return []
+
+
+def render_cut(
+    folder: Folder,
+    cut: Revision,
+    name: str,
+    check: Callable[[], None] | None = None,
     *,
     final: bool,
+    into: Path | None = None,
 ) -> tuple[Path, list[str]]:
     song = song_path(folder)
     start = cut.settings.song.start
@@ -346,7 +370,7 @@ def _render(
         *(voice.hash for voice in other_voices),
     ]
     made = fingerprint([*sources, *map(str, options), start])
-    place = _place(folder, final)
+    place = into or _place(folder, final)
     kind = "" if final else "-draft"
     # The name says what is in it, so a video with this name is never replaced.
     short = made.removeprefix("b2:")[:8]
@@ -355,7 +379,8 @@ def _render(
         place
         / f"{project_name(folder)}-{name}-r{cut.revision}{letter}{kind}-{short}.mp4"
     )
-    check()
+    if check:
+        check()
     if not output.exists():
         refuse_links(output)
         place.mkdir(exist_ok=True)

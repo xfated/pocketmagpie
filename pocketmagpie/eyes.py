@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import platform
@@ -15,6 +14,7 @@ from pocketmagpie.state import (
     State,
     UserError,
     config,
+    file_sha256,
     fingerprint,
     tilde,
 )
@@ -203,11 +203,6 @@ def fetch_model(settings: Config, run: Callable[..., None] = run_program) -> Non
     check_files(folder, listed.files)
 
 
-def _sha256(path: Path) -> str:
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
-
-
 def check_files(folder: Path, files: dict[str, str]) -> None:
     present = {
         found.relative_to(folder).as_posix()
@@ -221,7 +216,7 @@ def check_files(folder: Path, files: dict[str, str]) -> None:
         )
     for name, expected in files.items():
         path = folder / name
-        if not path.is_file() or _sha256(path) != expected:
+        if not path.is_file() or file_sha256(path) != expected:
             raise UserError(
                 f"The video model file {name} is missing or is not the one that was "
                 f"pinned. Fix: delete {tilde(folder)} and run: {FETCH_COMMAND}"

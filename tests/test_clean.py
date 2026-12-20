@@ -193,3 +193,25 @@ def test_a_file_that_vanishes_during_a_clean_counts_as_gone(tmp_path, monkeypatc
     monkeypatch.setattr(os, "stat", stat_after_removing)
 
     assert empty_place(Folder(tmp_path), "cache") == 2
+
+
+def test_a_folder_inside_a_place_is_emptied_and_the_rest_of_the_place_is_kept(tmp_path):
+    cache = tmp_path / ".pocketmagpie/cache"
+    (cache / "segments").mkdir(parents=True)
+    (cache / "segments/a.bin").write_bytes(b"xx")
+    (cache / "features").mkdir()
+    (cache / "features/b.bin").write_bytes(b"y")
+    assert empty_place(Folder(tmp_path), "cache", "segments") == 2
+    assert not (cache / "segments/a.bin").exists()
+    assert (cache / "features/b.bin").exists()
+
+
+def test_a_folder_inside_a_place_that_is_a_link_is_refused(tmp_path):
+    cache = tmp_path / ".pocketmagpie/cache"
+    cache.mkdir(parents=True)
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere/keep.bin").write_bytes(b"x")
+    (cache / "segments").symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(UserError, match="is a link"):
+        empty_place(Folder(tmp_path), "cache", "segments")
+    assert (tmp_path / "elsewhere/keep.bin").exists()

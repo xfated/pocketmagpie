@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from pocketmagpie import assemble as assembler
@@ -15,7 +16,8 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, Tone
-from pocketmagpie.edit import Part
+from pocketmagpie.edit import Part, _wrong
+from pocketmagpie.effects.base import KeyedColour
 from pocketmagpie.framing import Crop, Subject, main_subject
 from pocketmagpie.insets import Inset, InsetBox
 from pocketmagpie.keys import frame_at
@@ -23,7 +25,7 @@ from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.song import Bar, Song, load_song, song_path, song_step
 from pocketmagpie.songs import known_beats
-from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.state import FolderSettings, State, open_folder
 from pocketmagpie.steady import Steady
 
 BEAT = 0.5
@@ -1249,3 +1251,19 @@ def test_a_following_inset_keeps_the_subject_of_each_second_of_its_footage(folde
     pmag("set", "framing.follow=false")
     assert laid().insets[0].track == []
     assert "track" not in laid().fingerprinted()["insets"][0]
+
+
+def test_an_error_names_each_part_of_its_place_but_not_the_colour_union():
+    class Inner(State):
+        inner: int
+
+    class Outer(State):
+        inner: Inner
+        colour: KeyedColour
+
+    try:
+        Outer.model_validate({"inner": {"inner": "x"}, "colour": "red"})
+    except ValidationError as error:
+        wrong = _wrong(error, ["effect 1"])
+    assert wrong[0].startswith("effect 1: inner: inner: ")
+    assert wrong[1].startswith("effect 1: colour: String should match")

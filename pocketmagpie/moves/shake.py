@@ -9,6 +9,7 @@ from pocketmagpie.keys import Key, Keyed
 from pocketmagpie.moves.base import Canvas, Pose, View, frame_time, move
 
 AMOUNT = Keyed(0, 0.2)
+SHAKE_TURN = Keyed(0, 10)
 WAVES_PER_AXIS = 3
 SPEED_SPREAD = (0.5, 1.5)
 
@@ -53,8 +54,9 @@ def shake(
         Field(ge=0.1, le=30, description="How many times a second the view moves."),
     ] = 6,
     turn: Annotated[
-        float,
-        Field(ge=0, le=10, description="The largest turn of the view, in degrees."),
+        float | list[Key],
+        SHAKE_TURN,
+        Field(description="The largest turn of the view, in degrees."),
     ] = 0,
     seed: Annotated[
         int, Field(ge=0, description="The same seed gives the same shake.")
@@ -67,6 +69,8 @@ def shake(
     time = frame_time(on)
     amount_expression = keys.expression(amount, on.fps, AMOUNT, time)
     amount_on_frame = keys.on_frames(amount, on.fps, AMOUNT)
+    turn_expression = keys.expression(turn, on.fps, SHAKE_TURN, time)
+    turn_on_frame = keys.on_frames(turn, on.fps, SHAKE_TURN)
 
     def pose(number: int) -> Pose:
         frame = number + on.first_frame
@@ -76,14 +80,14 @@ def shake(
             1,
             0.5 + size * across * wave_value(x, seconds),
             0.5 + size * wave_value(y, seconds),
-            turn * wave_value(angle, seconds),
+            turn_on_frame(frame) * wave_value(angle, seconds),
         )
 
     return View(
         zoom="1",
         x=f"(0.5+{amount_expression}*{across:.6f}*{wave_expression(x, time)})",
         y=f"(0.5+{amount_expression}*{wave_expression(y, time)})",
-        angle=f"({turn:.6f}*{wave_expression(angle, time)})",
+        angle=f"({turn_expression}*{wave_expression(angle, time)})",
         largest_zoom=1,
         pose_on_frame=pose,
     )

@@ -179,6 +179,18 @@ def clean(folder: Folder, places: Sequence[str], dry_run: bool) -> dict[str, int
         return {place: empty_place(folder, place) for place in chosen}
 
 
+RENDER_CACHES = ("segments", "effects", "grades", "filters", "steady")
+
+
+def empty_what_a_render_reuses(folder: Folder, *, proxies: bool) -> None:
+    stamps = project_folder(folder) / "stamps"
+    with locked(stamps / "edit.lock"), locked(stamps / "video.lock"):
+        for inside in RENDER_CACHES:
+            empty_place(folder, "cache", inside)
+        if proxies:
+            empty_place(folder, "proxies")
+
+
 def project_name(folder: Folder) -> str:
     ascii_name = (
         unicodedata.normalize("NFKD", folder.root.name).encode("ascii", "ignore")

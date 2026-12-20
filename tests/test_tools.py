@@ -1,6 +1,7 @@
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from pocketmagpie.tools import (
     ffmpeg_filters,
     find_tool,
     node_version,
+    printed_by,
     remote_addresses,
     run_program,
     run_tool,
@@ -341,3 +343,9 @@ def test_the_version_of_node_is_read(tmp_path, monkeypatch):
     monkeypatch.setattr(tools, "_run", run)
     assert node_version(node) == (1, 2)
     assert seen == [(("node", [node, "--version"]), {"timeout": 30})]
+
+
+def test_printed_by_gives_what_a_program_prints_and_nothing_when_it_fails():
+    assert printed_by(sys.executable, "-c", "print('hi')") == "hi\n"
+    assert printed_by(sys.executable, "-c", "print('hi'); raise SystemExit(1)") is None
+    assert printed_by("/nonexistent/program") is None

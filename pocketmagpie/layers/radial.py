@@ -22,9 +22,9 @@ def radial_zoom(
     zoom: str,
     width: int,
     height: int,
-    x: float,
-    y: float,
-    spread: float,
+    x: str,
+    y: str,
+    spread: str,
     way: Literal["in", "out"] = "in",
     fill: str = "black",
 ) -> str:
@@ -41,34 +41,34 @@ def radial_zoom(
     return smeared(label, samples)
 
 
-def _factor(zoom: str, number: int, spread: float) -> str:
+def _factor(zoom: str, number: int, spread: str) -> str:
     around = number / (SAMPLES - 1) - 0.5
-    return f"(1+({zoom}-1)*{1 + spread * around:.6f})"
+    return f"(1+({zoom}-1)*(1+{spread}*{around:.6f}))"
 
 
 def _scaled(
-    zoom: str, number: int, spread: float, width: int, height: int, x: float, y: float
+    zoom: str, number: int, spread: str, width: int, height: int, x: str, y: str
 ) -> str:
     factor = _factor(zoom, number, spread)
     return (
         f"scale=w='iw*{factor}':h='ih*{factor}':eval=frame,"
-        f"crop=w={width}:h={height}:x='{width * x:.6f}*({factor}-1)':y='{height * y:.6f}*({factor}-1)',setsar=1"
+        f"crop=w={width}:h={height}:x='{width}*{x}*({factor}-1)':y='{height}*{y}*({factor}-1)',setsar=1"
     )
 
 
 def _shrunk(
     zoom: str,
     number: int,
-    spread: float,
+    spread: str,
     width: int,
     height: int,
-    x: float,
-    y: float,
+    x: str,
+    y: str,
     fill: str,
 ) -> str:
     factor = f"1/{_factor(zoom, number, spread)}"
     return (
         f"scale=w='iw*{factor}':h='ih*{factor}':eval=frame,"
-        f"pad=w={width}:h={height}:x='(ow-iw)*{x:.6f}':y='(oh-ih)*{y:.6f}'"
+        f"pad=w={width}:h={height}:x='(ow-iw)*{x}':y='(oh-ih)*{y}'"
         f":color={fill.replace('#', '0x')}:eval=frame,setsar=1"
     )

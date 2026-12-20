@@ -704,6 +704,39 @@ Keep a small copy of a video you like, without its location, in this folder's .p
 - `--name` (str): Letters, digits and _. The file's name, if left out.
 - `--json` (bool): Print a short JSON result.
 
+### pmag recipe
+
+How each video was made, kept beside it as a recipe.
+
+### pmag recipe list
+
+List the videos that have a recipe, newest first.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag recipe show
+
+Show how a video was made: its steps, inputs and what a rebuild can't repeat.
+
+- `<video>` (str, required): A video's name or path, or a recipe.
+- `--json` (bool): Print a short JSON result.
+
+### pmag recipe diff
+
+Show what differs between the recipes of two videos.
+
+- `<a>` (str, required): A video's name or path, or a recipe.
+- `<b>` (str, required): The video to compare it with.
+- `--json` (bool): Print a short JSON result.
+
+### pmag recipe rebuild
+
+Make the video again from its recipe, into .pocketmagpie/renders/rebuilt, and compare.
+
+- `<video>` (str, required): A video's name or path, or a recipe.
+- `--fresh` (bool): Empty what a render reuses first, and for a draft the proxies. Only the user.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag edit
 
 Change the cut. Each is a revision.
@@ -840,7 +873,7 @@ Go back to any revision, with its settings.
 
 Settings of each effect that an edit can use.
 
-A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`.
+A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`. A colour setting marked `keyed` takes keys of colours: they blend per channel, or with `hold` snap on the key's frame.
 
 ### blur
 
@@ -860,7 +893,7 @@ Examples:
 Fade in from a colour, or out to it.
 
 - `way` (required): {"description": "In or out.", "enum": ["in", "out"], "title": "Way", "type": "string"}
-- `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `colour`: {"default": "black", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the fade moves over its time: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
 - `amount`: {"default": 1, "description": "How far it fades: 1 reaches the colour, 0.5 dims to half.", "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
@@ -876,7 +909,7 @@ Examples:
 
 Fill the frame, or a box of it, with one flat colour: a colour scene or a bar.
 
-- `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `colour`: {"default": "black", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `opacity`: {"default": 1, "description": "0 shows the video, 1 hides it.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
 - `x`: {"default": 0.5, "description": "Centre of the colour, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "Centre of the colour, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
@@ -894,10 +927,11 @@ Examples:
 
 Swap strips of the frame and split its colour, on some frames.
 
-- `rate`: {"default": 4, "description": "Glitches per second, on average.", "maximum": 30, "minimum": 0.1, "title": "Rate", "type": "number"}
+- `rate`: {"default": 4, "description": "Glitches per second, on average.", "keyed": true, "maximum": 30, "minimum": 0.1, "title": "Rate", "type": "number"}
 - `strips`: {"default": 4, "description": "Strips swapped in one glitch.", "maximum": 16, "minimum": 1, "title": "Strips", "type": "integer"}
-- `amount`: {"default": 0.2, "description": "The part of the frame that the strips cover.", "maximum": 0.5, "minimum": 0, "title": "Amount", "type": "number"}
+- `amount`: {"default": 0.2, "description": "The part of the frame that the strips cover.", "keyed": true, "maximum": 0.5, "minimum": 0, "title": "Amount", "type": "number"}
 - `seed`: {"default": 0, "description": "The same seed, the same glitches.", "minimum": 0, "title": "Seed", "type": "integer"}
+- `way`: {"default": "rows", "description": "Strips swapped down the frame (rows) or across it (columns).", "enum": ["rows", "columns"], "title": "Way", "type": "string"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
@@ -910,7 +944,7 @@ Examples:
 
 Film grain that changes every frame, the same size in a draft and a final.
 
-- `amount`: {"default": 0.4, "description": "0 is none, 1 is strongest.", "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
+- `amount`: {"default": 0.4, "description": "0 is none, 1 is strongest.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
 - `size`: {"default": 0.003, "description": "One grain, as a part of the frame's height.", "maximum": 0.01, "minimum": 0.0005, "title": "Size", "type": "number"}
 - `colour`: {"default": false, "description": "Coloured grain, not grey.", "title": "Colour", "type": "boolean"}
 - `seed`: {"default": 0, "description": "The same seed, the same grain.", "minimum": 0, "title": "Seed", "type": "integer"}
@@ -928,9 +962,9 @@ Thin lines of a grid over the shot, which can draw themselves on.
 
 - `columns`: {"default": 3, "description": "Cells across.", "maximum": 24, "minimum": 1, "title": "Columns", "type": "integer"}
 - `rows`: {"default": 3, "description": "Cells down.", "maximum": 24, "minimum": 1, "title": "Rows", "type": "integer"}
-- `line`: {"default": 0.004, "description": "Line width, as a part of the frame's height.", "exclusiveMinimum": 0, "maximum": 0.2, "title": "Line", "type": "number"}
-- `colour`: {"default": "white", "description": "Line colour.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
-- `opacity`: {"default": 1, "description": "0 is invisible, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
+- `line`: {"default": 0.004, "description": "Line width, as a part of the frame's height; never thinner than one pixel.", "keyed": true, "maximum": 0.2, "minimum": 0, "title": "Line", "type": "number"}
+- `colour`: {"default": "white", "description": "Line colour: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `opacity`: {"default": 1, "description": "0 is invisible, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
 - `inset`: {"default": 0, "description": "Distance of the outer lines from the frame's edges, as a part of its height.", "exclusiveMaximum": 0.5, "minimum": 0, "title": "Inset", "type": "number"}
 - `draw`: {"default": 1, "description": "How much of the lines is drawn: 0 none, 1 all.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Draw", "type": "number"}
 - `draw_from`: {"default": "start", "description": "Where lines start: start (top and left), end (bottom and right), or middle (both ways from the centre).", "enum": ["start", "end", "middle"], "title": "Draw From", "type": "string"}
@@ -948,7 +982,7 @@ Examples:
 
 Add a soft glow of colour over the frame.
 
-- `colour`: {"default": "#ff9040", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `colour`: {"default": "#ff9040", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `strength`: {"default": 0.8, "description": "0 is none, 1 is full.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
 - `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
@@ -987,7 +1021,7 @@ Examples:
 Move the red and the blue apart.
 
 - `amount`: {"default": 0.01, "description": "Distance of red from blue, as a part of the frame's width.", "keyed": true, "maximum": 0.05, "minimum": 0, "title": "Amount", "type": "number"}
-- `angle`: {"default": 0, "description": "Degrees, clockwise from pointing right; red goes this way.", "title": "Angle", "type": "number"}
+- `angle`: {"default": 0, "description": "Degrees, clockwise from pointing right; red goes this way.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
@@ -995,13 +1029,14 @@ Examples:
 
 - `{"amount": 0.02}`
 - `{"amount": 0.03, "angle": 90}`
+- `{"amount": 0.03, "angle": [{"at": 0, "value": 0}, {"at": 0.5, "value": 90}]}`
 
 ### shape
 
 A box or an ellipse over the video, filled or as a line, whose place, size, turn and drawn part can move: bars, dots, rings and wipes.
 
 - `shape`: {"default": "box", "description": "A box, or an ellipse that fits the same box.", "enum": ["box", "ellipse"], "title": "Shape", "type": "string"}
-- `colour`: {"default": "white", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `colour`: {"default": "white", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
 - `x`: {"default": 0.5, "description": "Where the anchor is, from the left edge, part of the width.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "Where the anchor is, from the top edge, part of the height.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Y", "type": "number"}
@@ -1100,11 +1135,14 @@ Examples:
 
 ### vignette
 
-Darken the frame towards its edges.
+Fade the frame towards its edges, to black or to a colour.
 
 - `amount`: {"default": 0.5, "description": "0 is none, 1 is darkest.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
-- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `size`: {"default": 0, "description": "Where the darkening starts, as a part of the way from the centre to the farthest corner.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Size", "type": "number"}
+- `softness`: {"default": 1, "description": "How far past the size it takes to reach full darkness, in the same unit.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Softness", "type": "number"}
+- `colour`: {"default": "black", "description": "What the edges fade to: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
@@ -1112,16 +1150,17 @@ Examples:
 
 - `{"amount": 0.6}`
 - `{"amount": 0.8, "x": 0.3, "y": 0.4}`
+- `{"amount": 1, "size": 0.4, "softness": 0.3, "colour": "white"}`
 
 ### zoom_blur
 
 Punch in and blur outwards from a point, for a few frames on a hit.
 
 - `strength`: {"default": 0.5, "description": "0 is none, 1 is the full punch-in and blur.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
-- `x`: {"default": 0.5, "description": "The point zoomed from, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
-- `y`: {"default": 0.5, "description": "The point zoomed from, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `x`: {"default": 0.5, "description": "The point zoomed from, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "The point zoomed from, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
 - `depth`: {"default": 1.4, "description": "How many times larger the frame is at strength 1.", "maximum": 5, "minimum": 1.05, "title": "Depth", "type": "number"}
-- `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
+- `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
@@ -1173,8 +1212,8 @@ A whip: the shot before is pushed out and the next shot is pushed in, with motio
 
 - `angle`: {"default": 0, "description": "Degrees, clockwise, of the way the picture moves: 0 is to the right, 90 is down.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
 - `blur`: {"default": 0.5, "description": "How far the motion smears, as a part of the move. 0 is sharp.", "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
-- `travel`: {"default": 1, "description": "How far each shot moves at the cut, as a part of the frame. 1 moves it right out.", "maximum": 1, "minimum": 0, "title": "Travel", "type": "number"}
-- `fill`: {"default": "black", "description": "What shows where a shot has moved away.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Fill", "type": "string"}
+- `travel`: {"default": 1, "description": "With a colour fill: how far each shot moves at the cut, as a part of the frame. 1 moves it right out. Not used when fill is \"shots\".", "maximum": 1, "minimum": 0, "title": "Travel", "type": "number"}
+- `fill`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"const": "shots", "type": "string"}], "default": "shots", "description": "What shows where a shot has moved away. \"shots\": the next shot follows right behind the shot before, as in a whip pan, and the two cross the frame together. A colour: each shot moves alone, with the colour behind it.", "title": "Fill"}
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"type": "null"}], "default": null, "description": "How the move runs over the whole length, the shot before leaving and the next arriving as one move: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. linear keeps one speed through the cut. Left out, it speeds up into the cut and slows down after it.", "title": "Ease"}
 
 Examples:
@@ -1182,6 +1221,7 @@ Examples:
 - `{}`
 - `{"angle": 90, "blur": 1, "travel": 0.5, "fill": "#202020"}`
 - `{"angle": 180, "ease": "linear"}`
+- `{"angle": 45, "blur": 0}`
 
 ### reveal
 
@@ -1298,7 +1338,7 @@ Examples:
 
 Settings of each move that an edit can use.
 
-A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`.
+A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`. A colour setting marked `keyed` takes keys of colours: they blend per channel, or with `hold` snap on the key's frame.
 
 ### frame
 
@@ -1321,7 +1361,7 @@ Moves the view along a smooth random path: a hand-held look, a hit, a rumble.
 
 - `amount`: {"default": 0, "description": "The largest move of the view, as a part of the frame's height.", "keyed": true, "maximum": 0.2, "minimum": 0, "title": "Amount", "type": "number"}
 - `speed`: {"default": 6, "description": "How many times a second the view moves.", "maximum": 30, "minimum": 0.1, "title": "Speed", "type": "number"}
-- `turn`: {"default": 0, "description": "The largest turn of the view, in degrees.", "maximum": 10, "minimum": 0, "title": "Turn", "type": "number"}
+- `turn`: {"default": 0, "description": "The largest turn of the view, in degrees.", "keyed": true, "maximum": 10, "minimum": 0, "title": "Turn", "type": "number"}
 - `seed`: {"default": 0, "description": "The same seed gives the same shake.", "minimum": 0, "title": "Seed", "type": "integer"}
 
 Examples:

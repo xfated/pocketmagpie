@@ -89,3 +89,17 @@ def test_no_two_strips_share_a_slot():
     for line in text.split(";"):
         rows = re.findall(r" y[12] (\d+)", line)
         assert len(rows) == len(set(rows))
+
+
+def test_columns_swap_strips_across_the_frame_and_rows_down_it():
+    plain = frames_of(rate=0.1, amount=0)[5]
+    out = frames_of(rate=30, strips=1, amount=0.25, seed=1, way="columns")[5]
+    green_columns = np.where((out[..., 1] != plain[..., 1]).any(axis=0))[0]
+    assert 0 < len(set(green_columns // (EDGE // 4))) <= 2
+
+
+def test_a_rate_keyed_from_none_to_every_frame_glitches_only_late():
+    keys = [{"at": 0.4, "value": 0.1}, {"at": 0.5, "value": 30}]
+    frames = glitched(rate=keys, seed=2)
+    assert not any(frames[:10])
+    assert sum(frames[20:]) > len(frames[20:]) / 2

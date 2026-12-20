@@ -3,19 +3,20 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import (
+    KEYED_COLOUR_HELP,
     Canvas,
     CellCount,
-    Colour,
-    Fraction,
+    KeyedColour,
     KeyedFraction,
-    colour_channels,
+    channel_expressions,
     covered_frames,
     effect,
     enabled_on,
 )
-from pocketmagpie.keys import UNIT, expression
+from pocketmagpie.keys import UNIT, Key, Keyed, expression
 
 MINIMUM_HALF_LINE = 0.5
+LINE = Keyed(0, 0.2)
 DrawFrom = Literal["start", "end", "middle"]
 DrawOrder = Literal["together", "columns-first", "rows-first"]
 
@@ -46,11 +47,18 @@ def grid(
     columns: Annotated[CellCount, Field(description="Cells across.")] = 3,
     rows: Annotated[CellCount, Field(description="Cells down.")] = 3,
     line: Annotated[
-        Annotated[float, Field(gt=0, le=0.2)],
-        Field(description="Line width, as a part of the frame's height."),
+        float | list[Key],
+        LINE,
+        Field(
+            description="Line width, as a part of the frame's height; never thinner than one pixel."
+        ),
     ] = 0.004,
-    colour: Annotated[Colour, Field(description="Line colour.")] = "white",
-    opacity: Annotated[Fraction, Field(description="0 is invisible, 1 is solid.")] = 1,
+    colour: Annotated[
+        KeyedColour, Field(description=f"Line colour: {KEYED_COLOUR_HELP}")
+    ] = "white",
+    opacity: Annotated[
+        KeyedFraction, Field(description="0 is invisible, 1 is solid.")
+    ] = 1,
     inset: Annotated[
         Annotated[float, Field(ge=0, lt=0.5)],
         Field(
@@ -77,22 +85,23 @@ def grid(
     """Thin lines of a grid over the shot, which can draw themselves on."""
     left = top = inset * on.height
     across, down = on.width - 2 * left, on.height - 2 * top
-    half = max(line * on.height / 2, MINIMUM_HALF_LINE)
+    half = _half_line(line, on)
     drawn = expression(draw, on.fps, UNIT, variable="T")
     down_share, across_share = _shares(f"({drawn})", draw_order)
     a, b = f"(X-{left:.6f})", f"(Y-{top:.6f})"
     vertical = (
-        f"between({a},-{half:.6f},{across + half:.6f})*{_span(b, down_share, down, half, draw_from)}"
-        f"*lt({_distance(a, across / columns)},{half:.6f})*gt({down_share},0)"
+        f"between({a},-{half},{_added(across, half)})*{_span(b, down_share, down, half, draw_from)}"
+        f"*lt({_distance(a, across / columns)},{half})*gt({down_share},0)"
     )
     horizontal = (
-        f"between({b},-{half:.6f},{down + half:.6f})*{_span(a, across_share, across, half, draw_from)}"
-        f"*lt({_distance(b, down / rows)},{half:.6f})*gt({across_share},0)"
+        f"between({b},-{half},{_added(down, half)})*{_span(a, across_share, across, half, draw_from)}"
+        f"*lt({_distance(b, down / rows)},{half})*gt({across_share},0)"
     )
-    covered = f"max({vertical},{horizontal})*gt({drawn},0)*{opacity:.6f}"
+    visible = expression(opacity, on.fps, UNIT, variable="T")
+    covered = f"max({vertical},{horizontal})*gt({drawn},0)*({visible})"
     mixed = ":".join(
         f"{plane}='{plane}(X,Y)*(1-{covered})+{value}*{covered}'"
-        for plane, value in zip("rgb", colour_channels(colour), strict=True)
+        for plane, value in zip("rgb", channel_expressions(colour, on.fps), strict=True)
     )
     return f"format=gbrp,geq={mixed}:{enabled_on(covered_frames(on), on.fps)}"
 
@@ -108,13 +117,20 @@ def _shares(drawn: str, draw_order: DrawOrder) -> tuple[str, str]:
     return (first, second) if draw_order == "columns-first" else (second, first)
 
 
-def _span(
-    along: str, share: str, length: float, half: float, draw_from: DrawFrom
-) -> str:
+def _half_line(line: float | list[Key], on: Canvas) -> str:
+    width = expression(line, on.fps, LINE, variable="T")
+    return f"(max(({width})*{on.height / 2:.6f},{MINIMUM_HALF_LINE}))"
+
+
+def _added(length: float, half: str) -> str:
+    return f"({length:.6f}+{half})"
+
+
+def _span(along: str, share: str, length: float, half: str, draw_from: DrawFrom) -> str:
     if draw_from == "end":
-        reach = f"{share}*{length + half:.6f}"
-        return f"between({along},{length:.6f}-{reach},{length + half:.6f})"
+        reach = f"{share}*{_added(length, half)}"
+        return f"between({along},{length:.6f}-{reach},{_added(length, half)})"
     if draw_from == "middle":
-        reach = f"{share}*{length / 2 + half:.6f}"
+        reach = f"{share}*{_added(length / 2, half)}"
         return f"between({along},{length / 2:.6f}-{reach},{length / 2:.6f}+{reach})"
-    return f"between({along},-{half:.6f},{share}*{length:.6f})"
+    return f"between({along},-{half},{share}*{length:.6f})"

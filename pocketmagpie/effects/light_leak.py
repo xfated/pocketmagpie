@@ -3,9 +3,12 @@ from typing import Annotated
 from pydantic import Field
 
 from pocketmagpie.effects.base import (
+    KEYED_COLOUR_HELP,
     Canvas,
-    Colour,
+    ColourKey,
+    KeyedColour,
     KeyedFraction,
+    channel_expressions,
     colour_channels,
     covered_frames,
     effect,
@@ -20,6 +23,12 @@ from pocketmagpie.keys import UNIT, Key, Keyed, expression
 SIZE = Keyed(0.05, 3)
 PLANE_ROWS = 48
 X_VARIABLE, Y_VARIABLE, SIZE_VARIABLE, STRENGTH_VARIABLE, GLOW_VARIABLE = range(4, 9)
+
+
+def channel_shares(colour: str | list[ColourKey], fps: float) -> list[str]:
+    if isinstance(colour, list):
+        return [f"({level})/255" for level in channel_expressions(colour, fps)]
+    return [f"{level / 255:.6f}" for level in colour_channels(colour)]
 
 
 def _glow(on: Canvas, plane_width: int, settings: dict[str, float | list[Key]]) -> str:
@@ -50,9 +59,7 @@ def _glow(on: Canvas, plane_width: int, settings: dict[str, float | list[Key]]) 
 )
 def light_leak(
     on: Canvas,
-    colour: Annotated[
-        Colour, Field(description="black, white or #rrggbb.")
-    ] = "#ff9040",
+    colour: Annotated[KeyedColour, Field(description=KEYED_COLOUR_HELP)] = "#ff9040",
     strength: Annotated[
         KeyedFraction, Field(description="0 is none, 1 is full.")
     ] = 0.8,
@@ -70,10 +77,9 @@ def light_leak(
         return "null"
     plane_width = max(1, round(PLANE_ROWS * on.width / on.height))
     glow = _glow(on, plane_width, {"x": x, "y": y, "size": size, "strength": strength})
-    red, green, blue = (level / 255 for level in colour_channels(colour))
     light = ":".join(
-        f"{plane}='{glow};ld({GLOW_VARIABLE})*{share:.6f}'"
-        for plane, share in (("r", red), ("g", green), ("b", blue))
+        f"{plane}='{glow};ld({GLOW_VARIABLE})*{share}'"
+        for plane, share in zip("rgb", channel_shares(colour, on.fps), strict=True)
     )
     plane = (
         f"color=c=black:s={plane_width}x{PLANE_ROWS}:r={on.fps},format=gbrp"

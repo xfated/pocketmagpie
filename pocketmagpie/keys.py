@@ -1,8 +1,8 @@
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import (
     AfterValidator,
@@ -48,15 +48,13 @@ def frame_at(seconds: Seconds, fps: float) -> int:
     return math.ceil(seconds * fps - 0.5 - FLOAT_NOISE)
 
 
-def _check_keys(keys: list[Key], low: float, high: float) -> None:
+class Timed(Protocol):
+    at: float
+
+
+def check_key_order(keys: Sequence[Timed]) -> None:
     if not keys:
         raise ValueError("keys must not be empty")
-    for number, key in enumerate(keys, 1):
-        if not low <= key.value <= high:
-            raise ValueError(
-                f"key {number} (at {key.at:g}): value {key.value:g} is outside "
-                f"{low:g} to {high:g}"
-            )
     for number, (before, key) in enumerate(pairwise(keys), 2):
         if key.at == before.at:
             raise ValueError(
@@ -67,6 +65,16 @@ def _check_keys(keys: list[Key], low: float, high: float) -> None:
                 f"key {number} (at {key.at:g}): out of order, after key {number - 1} "
                 f"at {before.at:g}"
             )
+
+
+def _check_keys(keys: list[Key], low: float, high: float) -> None:
+    for number, key in enumerate(keys, 1):
+        if not low <= key.value <= high:
+            raise ValueError(
+                f"key {number} (at {key.at:g}): value {key.value:g} is outside "
+                f"{low:g} to {high:g}"
+            )
+    check_key_order(keys)
 
 
 @dataclass(frozen=True)
@@ -280,23 +288,41 @@ def value_at(keys: list[Key], at: Seconds) -> float:
 
 
 def sendcmd_script(
-    keys: list[Key],
+    frames: range,
+    fps: float,
+    target: str,
+    values_on: Callable[[int], dict[str, float]],
+) -> str:
+    lines: list[str] = []
+    sent: dict[str, str] = {}
+    for frame in frames:
+        changed = {
+            option: f"{value:.6f}"
+            for option, value in values_on(frame).items()
+            if f"{value:.6f}" != sent.get(option)
+        }
+        if not changed:
+            continue
+        sent |= changed
+        sends = ", ".join(
+            f"{target} {option} {value}" for option, value in changed.items()
+        )
+        lines.append(f"{(frame - 0.5) / fps:.6f} {sends}")
+    return ";".join(lines)
+
+
+def sendcmd_prefix(
+    amount: float | list[Key],
     fps: float,
     frames: range,
     target: str,
     options: list[str],
-    *,
     bounds: Keyed,
 ) -> str:
-    times = [frame_at(key.at, fps) / fps for key in keys]
-    lines: list[str] = []
-    sent: str | None = None
-    for frame in frames:
-        value = f"{_value_on_frame(keys, times, fps, bounds, frame):.6f}"
-        if value == sent:
-            continue
-        sent = value
-        when = (frame - 0.5) / fps
-        sends = ", ".join(f"{target} {option} {value}" for option in options)
-        lines.append(f"{when:.6f} {sends}")
-    return ";".join(lines)
+    if not isinstance(amount, list):
+        return ""
+    amount_on = on_frames(amount, fps, bounds)
+    script = sendcmd_script(
+        frames, fps, target, lambda frame: dict.fromkeys(options, amount_on(frame))
+    )
+    return f"sendcmd=c='{script}',"

@@ -60,3 +60,7 @@ def test_an_overshooting_ease_keeps_each_option_within_its_own_range():
     for option, value in sent:
         way = 1 if option[0] == "r" else -1
         assert 0 <= way * value <= 25.0001 if option[1] == "h" else abs(value) < 1e-3
+
+
+def test_an_older_edit_with_a_plain_angle_outside_a_turn_still_loads():
+    assert look_frames("rgb_split", 64, frames=1, amount=0.02, angle=450).shape[0] == 1

@@ -5,7 +5,7 @@ from contracts.checks import decode, decode_gray, source
 from pydantic import ValidationError
 
 from pocketmagpie import edit, effects
-from pocketmagpie.keys import UNIT, Key, Keyed, expression, sendcmd_script
+from pocketmagpie.keys import UNIT, Key, Keyed, expression, on_frames, sendcmd_script
 from pocketmagpie.song import Beats
 
 FPS = 30
@@ -154,16 +154,16 @@ def blurred(filters: str, frames: int = 30) -> list:
     return decode([*source("a", frames), "-vf", chain]).tolist()
 
 
+def sent_for(keys, frames, target, options, bounds):
+    value_on = on_frames(keys, FPS, bounds)
+    return sendcmd_script(
+        frames, FPS, target, lambda frame: dict.fromkeys(options, value_on(frame))
+    )
+
+
 def keyed_blur(name, value):
     keys = [Key(at=10 / FPS, value=2), Key(at=20 / FPS, value=value, ease="hold")]
-    sent = sendcmd_script(
-        keys,
-        FPS,
-        range(30),
-        f"gblur@{name}",
-        ["sigma", "sigmaV"],
-        bounds=Keyed(0, 20),
-    )
+    sent = sent_for(keys, range(30), f"gblur@{name}", ["sigma", "sigmaV"], Keyed(0, 20))
     return f"sendcmd=c='{sent}',gblur@{name}=sigma=2:sigmaV=2"
 
 
@@ -178,13 +178,12 @@ def test_a_blur_keyed_by_sendcmd_equals_a_plain_blur_from_the_key_on():
 
 
 def test_sendcmd_lines_go_on_the_frame_of_each_key_and_only_where_the_value_changes():
-    sent = sendcmd_script(
+    sent = sent_for(
         [Key(at=0.5, value=0), Key(at=1, value=1)],
-        FPS,
         range(10, 40),
         "gblur@x",
         ["sigma"],
-        bounds=Keyed(0, 1),
+        Keyed(0, 1),
     )
     lines = sent.split(";")
     assert lines[0] == f"{(10 - 0.5) / FPS:.6f} gblur@x sigma 0.000000"
@@ -210,7 +209,7 @@ def test_sendcmd_and_expression_give_the_same_value_for_every_ease():
             Key(at=5 / FPS, value=rng.random()),
             Key(at=25 / FPS, value=rng.random(), ease=ease),
         ]
-        sent = sendcmd_script(keys, FPS, range(31), "x", ["v"], bounds=UNIT)
+        sent = sent_for(keys, range(31), "x", ["v"], UNIT)
         sent_values = {}
         for line in sent.split(";"):
             when, value = line.split(" ", 1)[0], line.rsplit(" ", 1)[1]
@@ -220,3 +219,32 @@ def test_sendcmd_and_expression_give_the_same_value_for_every_ease():
         for frame in range(31):
             held = sent_values.get(frame, held)
             assert abs(held - drawn[frame] / 255) < 0.005
+
+
+HOLD_RED = [{"at": 0, "value": "white"}, {"at": 1, "value": "#ff0000", "ease": "hold"}]
+
+
+@pytest.mark.parametrize(
+    ("colour", "message"),
+    [
+        ([], "keys must not be empty"),
+        (
+            [{"at": 2, "value": "white"}, {"at": 1, "value": "black"}],
+            "key 2 (at 1): out of order",
+        ),
+        (
+            [{"at": 1, "value": "white"}, {"at": 1, "value": "black"}],
+            "key 2 (at 1): at the same time as key 1",
+        ),
+    ],
+)
+def test_wrong_colour_keys_are_refused_with_the_key_named(library, colour, message):
+    with pytest.raises((ValidationError, ValueError)) as caught:
+        effects.check("flat", {"colour": colour})
+    assert message in str(caught.value)
+
+
+def test_colour_keys_outside_the_effects_time_are_refused(library):
+    with pytest.raises(ValueError, match=r"colour: key 2 \(at 1\) is outside"):
+        effects.check("flat", {"colour": HOLD_RED}, within=(0, 0.5, FPS))
+    assert effects.check("flat", {"colour": HOLD_RED}, within=(0, 1, FPS))
