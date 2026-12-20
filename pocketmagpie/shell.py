@@ -631,7 +631,6 @@ class ShellApp(App[str | None]):
         )
 
     def on_mount(self) -> None:
-        self.set_class(self.mode == "beside", "-beside")
         self.seen, _ = _new_activity(None)
         loop = asyncio.get_running_loop()
         for number in (signal.SIGHUP, signal.SIGTERM):
@@ -680,6 +679,7 @@ class ShellApp(App[str | None]):
         return BESIDE_PLACEHOLDER if self.mode == "beside" else IDLE_PLACEHOLDER
 
     def show_mode(self) -> None:
+        self.set_class(self.mode == "beside", "-beside")
         self.query_one("#line", Input).placeholder = self.idle_placeholder
         self.query_one("#line").display = not self.reading
         self.query_one("#watching").display = self.claude_working

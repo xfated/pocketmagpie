@@ -2205,3 +2205,24 @@ def test_shell_ai_goes_through_start_ai_with_the_folder(
     )
     assert CliRunner().invoke(app, ["shell", "--ai", str(other_folder)]).exit_code == 0
     assert started == [other_folder]
+
+
+def test_the_panel_fits_its_trim_again_once_claude_finishes(trip, monkeypatch):
+    monkeypatch.setattr(
+        shell, "_status_lines", lambda folder, port: ["Trip", "App: not running"]
+    )
+    monkeypatch.setattr(shell, "_pane_finished", lambda pane: True)
+    for number in range(12):
+        with recorded(f"step{number}"):
+            pass
+
+    async def script(pilot, shown):
+        await until(
+            pilot, lambda: shown.mode == "manual" and "step" in panel_text(shown)
+        )
+        await pilot.pause(0.3)
+        panel = shown.query_one("#panel")
+        assert not shown.has_class("-beside")
+        assert panel.region.height >= panel_text(shown).count("\n") + 1 + 2
+
+    drive(script, PORT, "beside", "%7", size=(80, 24))
