@@ -30,7 +30,6 @@ from pocketmagpie.scan import scan
 from pocketmagpie.scenes import colour_histogram
 from pocketmagpie.sheets import first_frame
 from pocketmagpie.song import Bar, Song, Waveform
-from pocketmagpie.sound.onsets import Onset
 from pocketmagpie.state import (
     FitsSettings,
     FolderSettings,
@@ -348,8 +347,8 @@ def quiet(peaks, *stretches):
     return peaks
 
 
-def facts(song, wave, settings=SETTINGS, hits=(), busy=BUSY, steps=4):
-    return song_facts(song, wave, hits, settings, busy, steps)
+def facts(song, wave, settings=SETTINGS, hits=(), busy=BUSY, start=0):
+    return song_facts(song, wave, hits, settings, busy, 4, start)
 
 
 def gaps_of(*stretches, settings=SETTINGS):
@@ -365,13 +364,9 @@ def test_the_song_gives_tempo_and_beat_and_downbeats():
     assert found.loud_bars == [(2, 4)]
 
 
-def hits_at(*times):
-    return [Onset(at=at, band="low", rise=0.01, strength=10) for at in times]
-
-
-def busy_of(*times, busy=BUSY, peaks=None):
+def busy_of(*times, busy=BUSY, peaks=None, start=0):
     song, wave = made_song(peaks or [0.5] * 500)
-    return facts(song, wave, hits=hits_at(*times), busy=busy).busy
+    return facts(song, wave, hits=times, busy=busy, start=start).busy
 
 
 def test_hits_a_step_or_two_apart_for_a_second_are_a_busy_stretch():
@@ -391,6 +386,13 @@ def test_a_busy_stretch_has_the_level_of_its_peaks_against_the_median():
     peaks[100:200] = [1.0] * 100
     [found] = busy_of(2, 2.25, 2.5, 2.75, 3, peaks=peaks)
     assert found.level_db == 6.0
+
+
+def test_a_busy_stretch_is_in_reel_seconds_and_its_level_is_read_from_the_song_time():
+    peaks = [0.5] * 500
+    peaks[100:200] = [1.0] * 100
+    [found] = busy_of(0, 0.25, 0.5, 0.75, 1, peaks=peaks, start=2)
+    assert (found.start, found.end, found.level_db) == (0, 1, 6.0)
 
 
 def test_two_beats_are_enough_for_a_tempo_and_a_beat_rounded_to_three_places():
@@ -513,7 +515,7 @@ def test_the_text_output_of_a_one_beat_song_has_no_tempo(analysed, monkeypatch):
     song, wave = made_song([0.5] * 500, beats=[1.0])
     song.save(project_folder(analysed) / "beats.json")
     wave.save(project_folder(analysed) / "waveform.json")
-    monkeypatch.setattr(fits, "song_hits", lambda folder: [])
+    monkeypatch.setattr(fits, "reel_onsets", lambda folder, start: [])
     result = pmag("fits")
     assert result.exit_code == 0, result.stderr
     assert "Song 0 gaps, 0 busy stretches" in result.stdout

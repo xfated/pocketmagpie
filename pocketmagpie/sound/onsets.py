@@ -4,7 +4,17 @@ from statistics import median
 import numpy as np
 from numpy.typing import NDArray
 
-from pocketmagpie.song import RATE, Band, decode_song, song_path
+from pocketmagpie.presets import presets
+from pocketmagpie.project import project_settings
+from pocketmagpie.song import (
+    RATE,
+    Band,
+    Beats,
+    beat_name,
+    decode_song,
+    load_song,
+    song_path,
+)
 from pocketmagpie.state import (
     Folder,
     Seconds,
@@ -185,3 +195,47 @@ def reel_onsets(folder: Folder, song_start: Seconds) -> list[Onset]:
         for each in song_hits(folder)
         if each.at >= song_start
     ]
+
+
+class ReelHit(State):
+    at: Seconds
+    beat: str | None
+    band: Band
+    strength: float
+
+
+class ReelHits(State):
+    song_start: Seconds
+    hits: list[ReelHit]
+
+
+def reel_hits(folder: Folder, start: Seconds, end: Seconds | None) -> ReelHits:
+    settings = project_settings(folder).song
+    beats = Beats.of(
+        load_song(folder),
+        settings.start,
+        presets(folder).defaults.fps,
+        settings.steps_per_beat,
+    )
+    inside = [
+        each
+        for each in reel_onsets(folder, settings.start)
+        if each.at >= start and (end is None or each.at <= end)
+    ]
+    steps = (
+        beats.steps_at([each.at for each in inside])
+        if beats.times
+        else [None] * len(inside)
+    )
+    return ReelHits(
+        song_start=settings.start,
+        hits=[
+            ReelHit(
+                at=round(each.at, 3),
+                beat=None if step is None else beat_name(step),
+                band=each.band,
+                strength=each.strength,
+            )
+            for each, step in zip(inside, steps, strict=True)
+        ],
+    )

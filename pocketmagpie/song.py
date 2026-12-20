@@ -2,7 +2,9 @@ import math
 import os
 from bisect import bisect_left
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from fractions import Fraction
+from functools import cached_property
 from itertools import pairwise
 from pathlib import Path
 from statistics import median
@@ -77,7 +79,8 @@ class Waveform(State):
     peaks: list[float]
 
 
-class Beats(NamedTuple):
+@dataclass(frozen=True)
+class Beats:
     times: list[Seconds]
     fps: float
     steps: int
@@ -103,18 +106,19 @@ class Beats(NamedTuple):
         at = self.times[whole] + (number - whole) * (after - self.times[whole])
         return max(0, at)
 
-    def step_times(self) -> list[tuple[float, Seconds]]:
+    @cached_property
+    def step_frames(self) -> list[int]:
         return [
-            (step / self.steps, self.time(step / self.steps))
+            round(self.time(step / self.steps) * self.fps)
             for step in range(self.steps * (len(self.times) - 1) + 1)
         ]
 
     def steps_at(self, times: Sequence[float]) -> list[Fraction | None]:
-        grid = [round(beat * self.fps) for _, beat in self.step_times()]
         found: list[Fraction | None] = []
         for time in times:
-            index = bisect_left(grid, round(time * self.fps))
-            on_step = index < len(grid) and grid[index] == round(time * self.fps)
+            frame = round(time * self.fps)
+            index = bisect_left(self.step_frames, frame)
+            on_step = index < len(self.step_frames) and self.step_frames[index] == frame
             found.append(Fraction(index, self.steps) if on_step else None)
         return found
 

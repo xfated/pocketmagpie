@@ -1,9 +1,11 @@
 import json
 import re
+from itertools import pairwise
 
 import pytest
 
 from pocketmagpie import chat, effects, transitions
+from pocketmagpie.assemble import Clip
 from pocketmagpie.cli import ROOT, edits
 from pocketmagpie.collage import Gathered
 from pocketmagpie.edit import Added, Heard, Laid, Part, Plan
@@ -13,6 +15,7 @@ from pocketmagpie.pitches import PitchDraft
 from pocketmagpie.song import Beats
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.transitions.base import Then
+from pocketmagpie.windows import plan
 
 SKILLS = ROOT / "editor/.claude/skills"
 AGENTS = ROOT / "editor/.claude/agents"
@@ -155,6 +158,38 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
         for use in recipe.get("collages", []):
             Gathered.model_validate(use, context=beats)
         Mix.model_validate(recipe.get("mix", {}))
+
+
+def test_the_recipes_with_shots_have_the_footage_their_transitions_need():
+    text = (SKILLS / "effects/SKILL.md").read_text()
+    section = text.split("## Recipes")[1].split("\n## ")[0]
+    beats = Beats([BEAT_SECONDS * number for number in range(80)], fps=30, steps=4)
+    shot_recipes = [
+        json.loads(found)["clips"]
+        for found in re.findall(r"`(\{.+?\})`\n", section)
+        if '"clips"' in found and '"then"' in found
+    ]
+    assert shot_recipes
+    for given in shot_recipes:
+        parts = [Part.model_validate(each, context=beats) for each in given]
+        clips = [
+            Clip(
+                slot=number,
+                shot=part.clip,
+                file=part.clip,
+                **{"in": part.in_},
+                out=part.in_
+                + part.until
+                - (parts[number - 2].until if number > 1 else 0),
+                why="",
+                then=part.then,
+            )
+            for number, part in enumerate(parts, 1)
+        ]
+        edges = [0, *(round(part.until * 30) for part in parts)]
+        counts = [b - a for a, b in pairwise(edges)]
+        lengths = {part.clip: 1000.0 for part in parts}
+        assert plan(clips, counts, 30, lengths)[1] == []
 
 
 def test_the_inset_examples_are_ones_that_build_reads():

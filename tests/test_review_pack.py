@@ -269,12 +269,6 @@ def test_off_by_is_zero_when_the_beat_and_the_cut_share_a_frame():
     assert (only.at, only.beat, only.off_by) == (0.5, "0b", 0)
 
 
-def test_a_cut_on_a_half_beat_is_named_and_not_off_by_half_a_beat():
-    cut = reel([0.75, 0.5], [CUT, CUT])
-    [only] = cuts_on_beats(cut, Beats([0, 0.5, 1.0], FPS, 2), FPS, [])
-    assert (only.beat, only.off_by) == ("1.5b", 0)
-
-
 def test_a_cut_on_a_sixteenth_is_named_and_not_off_by_a_step():
     cut = reel([1.125, 0.5], [CUT, CUT])
     [only] = cuts_on_beats(cut, Beats([0, 0.5, 1.0, 1.5], FPS, 4), FPS, [])

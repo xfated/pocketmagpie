@@ -46,7 +46,7 @@ from pocketmagpie.comments import (
     reopen_comment,
 )
 from pocketmagpie.describe import Described
-from pocketmagpie.fits import Still, clip_fits, reel_hits
+from pocketmagpie.fits import Still, clip_fits
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
 from pocketmagpie.machines import (
@@ -107,6 +107,7 @@ from pocketmagpie.song_cuts import TALKING_CHECK
 from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
+from pocketmagpie.sound.onsets import reel_hits
 from pocketmagpie.sound.timeline import sound_timeline
 from pocketmagpie.state import (
     CLEANABLE,
@@ -2079,7 +2080,7 @@ def fits_(
     clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs;
     a quiet stretch that touches the first or last second is a fade and is left out),
     or null without a song. The song's busy lists the stretches where hits come fast:
-    start, end and hits in song seconds, and level_db against the song's median. missing
+    start, end (reel seconds, as in pmag hits) and hits, and level_db against the song's median. missing
     names what is not listed and why. The limits are the fits.* and hits.* settings
     (pmag set-folder), placeholders not measured yet: check on pmag frames before
     relying on them. For the hits one by one, see pmag hits. --clip limits the stills
