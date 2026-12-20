@@ -56,7 +56,7 @@ def share(ease: Eased, progress: str) -> str:
 
 
 def _middle(ease: Eased) -> float:
-    return min(1.0, max(0.0, eased_value(ease, 0.5)))
+    return eased_value(ease, 0.5)
 
 
 def _part_way_at_the_cut(ease: Eased | None) -> Eased | None:

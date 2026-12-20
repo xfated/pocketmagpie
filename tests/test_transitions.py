@@ -327,6 +327,12 @@ def test_a_mix_follows_its_ease():
         return levels_through(Then(transition="mix", length=0.4, settings=settings))
 
     plain = mixed()
+    left_out = graph(
+        Then(transition="mix", length=0.4), Window(32, 32, FPS, 12, Path("."))
+    )
+    assert left_out == (
+        "[a][b]blend=all_expr='A*(1-T*30.000000/11)+B*T*30.000000/11+0.5':shortest=1"
+    )
     assert (mixed(ease="linear") == plain).all()
     slow_start = mixed(ease="cubic-in")
     assert slow_start[0] == 0 and slow_start[-1] == 255
@@ -346,3 +352,30 @@ def test_a_dip_holds_its_colour_and_keeps_a_frame_of_fade_on_each_side():
     longest = dipped(5)
     assert (longest == 0).sum() == 10
     assert longest[0] == 100 and longest[-1] == 200
+
+
+def test_a_mix_on_a_curve_that_overshoots_stops_at_the_next_shot():
+    then = Then(transition="mix", length=0.4, settings={"ease": [0.3, 1.6, 0.6, 1]})
+    levels = levels_through(then)
+    assert (np.diff(levels) >= 0).all()
+    assert levels[-4:].min() == 255
+
+
+def test_a_dip_at_the_end_saved_before_hold_fades_out_as_before():
+    from types import SimpleNamespace
+
+    from pocketmagpie.render import _dip_out
+
+    then = Then(transition="dip", length=0.2, settings={"colour": "white"})
+    [fade] = _dip_out(SimpleNamespace(then=then), 20, 31, FPS)
+    assert (fade.effect, fade.from_, fade.to) == ("fade", 0.833333, 1.033333)
+    assert fade.settings == {"way": "out", "colour": "white"}
+    held = then.model_copy(update={"settings": {"colour": "white", "hold": 0.1}})
+    faded, flat = _dip_out(SimpleNamespace(then=held), 20, 31, FPS)
+    assert (faded.from_, faded.to, flat.from_, flat.to) == (
+        0.833333,
+        0.933333,
+        0.933333,
+        1.033333,
+    )
+    assert flat.effect == "flat" and flat.settings == {"colour": "white"}

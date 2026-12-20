@@ -70,5 +70,5 @@ def _shrunk(
     return (
         f"scale=w='iw*{factor}':h='ih*{factor}':eval=frame,"
         f"pad=w={width}:h={height}:x='(ow-iw)*{x:.6f}':y='(oh-ih)*{y:.6f}'"
-        f":color={fill.replace('#', '0x')}:eval=frame"
+        f":color={fill.replace('#', '0x')}:eval=frame,setsar=1"
     )

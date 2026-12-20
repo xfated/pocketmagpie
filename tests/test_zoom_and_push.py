@@ -8,6 +8,7 @@ from pocketmagpie import transitions
 from pocketmagpie.transitions.base import cut_frame
 
 PUSHING = 3
+OVERSHOOT = [0.5, 2, 0.5, -2.2]
 
 
 def sharpness(frame):
@@ -79,6 +80,23 @@ def test_a_linear_push_moves_at_one_speed_through_the_cut(library):
     steps = np.diff(away + back)
     assert away[0] == 0 and back[-1] == 2 * EDGE
     assert steps.max() - steps.min() <= 2
+    leaving = frames[here - 2][:, :, 0] > 250
+    arriving = frames[here + 1][:, :, 0] > 250
+    assert leaving[:, :4].all() and not leaving[:, -4:].all()
+    assert arriving[:, -4:].all() and not arriving[:, :4].all()
+
+
+def test_a_push_left_out_speeds_up_into_the_cut_and_slows_after_it(library):
+    frames = transitioned("push", library, frames=13, blur=0, fill="white")
+    here = cut_frame(13)
+    leaving = [filled_columns(frame) for frame in frames[:here]]
+    arriving = [filled_columns(frame) for frame in frames[here:]]
+    assert leaving == pytest.approx(
+        [EDGE * (n / (here - 1)) ** 2 for n in range(here)], abs=1.5
+    )
+    assert arriving == pytest.approx(
+        [EDGE * (1 - n / (12 - here)) ** 2 for n in range(13 - here)], abs=1.5
+    )
 
 
 def test_an_ease_shapes_the_move_over_the_whole_window(library):
@@ -90,9 +108,18 @@ def test_an_ease_shapes_the_move_over_the_whole_window(library):
 
 
 @pytest.mark.parametrize("name", ["push", "zoom"])
-def test_a_curve_that_has_not_moved_by_the_cut_is_refused(name):
+@pytest.mark.parametrize("curve", [[0.5, -1, 0.5, -1], [0.5, 2, 0.5, 2]])
+def test_a_curve_that_is_not_part_way_at_the_cut_is_refused(name, curve):
     with pytest.raises(ValidationError, match="middle of the window"):
-        transitions.check(name, {"ease": [0.5, -1, 0.5, -1]})
+        transitions.check(name, {"ease": curve})
+
+
+def test_a_curve_that_overshoots_never_goes_past_the_depth(library):
+    frames = transitioned(
+        "zoom", library, way="out", depth=2, blur=0, fill="white", ease=OVERSHOOT
+    )
+    shown = [EDGE - filled_columns(frame) for frame in frames]
+    assert min(shown) >= EDGE / 2 - 2
 
 
 def test_a_zoom_out_shrinks_the_shot_before_and_grows_the_next_from_small(library):
@@ -103,6 +130,8 @@ def test_a_zoom_out_shrinks_the_shot_before_and_grows_the_next_from_small(librar
         assert EDGE / 4 - 2 <= shown <= EDGE / 4 + 2
     assert filled_columns(frames[1]) < filled_columns(frames[here - 1])
     assert filled_columns(frames[-2]) < filled_columns(frames[here])
+    into = transitioned("zoom", library, way="in", depth=4, blur=0, fill="white")
+    assert filled_columns(into[here - 1]) == filled_columns(into[here]) == 0
 
 
 def test_a_zoom_out_keeps_its_point_still(library):
