@@ -30,7 +30,7 @@ from pocketmagpie.render import (
 from pocketmagpie.scan import File, moving_video
 from pocketmagpie.scenes import Scene, clip_scenes
 from pocketmagpie.song import Beats, load_song, song_path
-from pocketmagpie.sound.onsets import song_hits
+from pocketmagpie.sound.onsets import reel_onsets
 from pocketmagpie.state import (
     Folder,
     Seconds,
@@ -332,6 +332,12 @@ def _on_frame(time: float, fps: float) -> float:
     return round(time * fps) / fps
 
 
+def _nearest_hit(hits: Sequence[Seconds], time: Seconds) -> Seconds | None:
+    if not hits:
+        return None
+    return round(min(hits, key=lambda hit: abs(hit - time)) - time, 3)
+
+
 def cuts_on_beats(
     cut: Revision, beats: Beats, fps: float, hits: Sequence[Seconds]
 ) -> list[CutOnBeat]:
@@ -348,11 +354,7 @@ def cuts_on_beats(
                 at=round(_on_frame(end, fps), 3),
                 beat=beats.name(end),
                 off_by=round(nearest - on_grid, 3),
-                off_hit=round(
-                    min(hits, key=lambda hit: abs(hit - on_grid)) - on_grid, 3
-                )
-                if hits
-                else None,
+                off_hit=_nearest_hit(hits, on_grid),
             )
         )
     return found
@@ -361,7 +363,7 @@ def cuts_on_beats(
 def _hits_in_reel(folder: Folder, song_start: Seconds) -> list[Seconds]:
     if not song_path(folder).exists():
         return []
-    return [hit.at - song_start for hit in song_hits(folder) if hit.at >= song_start]
+    return [each.at for each in reel_onsets(folder, song_start)]
 
 
 def review_pack(folder: Folder) -> ReviewPack:

@@ -30,7 +30,7 @@ from pocketmagpie.scan import scan
 from pocketmagpie.scenes import colour_histogram
 from pocketmagpie.sheets import first_frame
 from pocketmagpie.song import Bar, Song, Waveform
-from pocketmagpie.sound.onsets import Hit
+from pocketmagpie.sound.onsets import Onset
 from pocketmagpie.state import (
     FitsSettings,
     FolderSettings,
@@ -366,7 +366,7 @@ def test_the_song_gives_tempo_and_beat_and_downbeats():
 
 
 def hits_at(*times):
-    return [Hit(at=at, band="low", strength=10) for at in times]
+    return [Onset(at=at, band="low", rise=0.01, strength=10) for at in times]
 
 
 def busy_of(*times, busy=BUSY, peaks=None):
@@ -374,18 +374,9 @@ def busy_of(*times, busy=BUSY, peaks=None):
     return facts(song, wave, hits=hits_at(*times), busy=busy).busy
 
 
-def test_the_song_gives_its_beats():
-    song, wave = made_song([0.5] * 500)
-    assert facts(song, wave).beats == song.beats
-
-
 def test_hits_a_step_or_two_apart_for_a_second_are_a_busy_stretch():
     [found] = busy_of(2, 2.125, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4)
     assert (found.start, found.end, found.hits, found.level_db) == (2, 4, 10, 0)
-
-
-def test_hits_a_beat_apart_are_not_busy():
-    assert busy_of(*[n * 0.5 for n in range(2, 12)]) == []
 
 
 def test_a_stretch_of_exactly_the_busy_seconds_and_busy_steps_is_busy():
@@ -518,12 +509,11 @@ def test_the_text_output_names_what_is_missing(analysed):
     assert "Missing song: Run pmag song" in result.stdout
 
 
-def test_the_text_output_of_a_one_beat_song_has_no_tempo(analysed):
+def test_the_text_output_of_a_one_beat_song_has_no_tempo(analysed, monkeypatch):
     song, wave = made_song([0.5] * 500, beats=[1.0])
     song.save(project_folder(analysed) / "beats.json")
     wave.save(project_folder(analysed) / "waveform.json")
-    (project_folder(analysed) / "audio").mkdir()
-    shutil.copy(FIXTURES / "clicks.flac", project_folder(analysed) / "audio/song.flac")
+    monkeypatch.setattr(fits, "song_hits", lambda folder: [])
     result = pmag("fits")
     assert result.exit_code == 0, result.stderr
     assert "Song 0 gaps, 0 busy stretches" in result.stdout

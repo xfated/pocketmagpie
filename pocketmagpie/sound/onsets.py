@@ -158,17 +158,11 @@ def _rise(levels: NDArray[np.float64], hop: int) -> int:
     return steps
 
 
-class Hit(State):
-    at: Seconds
-    band: Band
-    strength: float
-
-
 class Hits(State):
-    hits: list[Hit]
+    hits: list[Onset]
 
 
-def song_hits(folder: Folder) -> list[Hit]:
+def song_hits(folder: Folder) -> list[Onset]:
     path = song_path(folder)
     if not path.exists():
         raise UserError("No song yet. Fix: pmag song <file>")
@@ -179,11 +173,15 @@ def song_hits(folder: Folder) -> list[Hit]:
         return Hits.load(kept).hits
     onsets = find_onsets(decode_song(path))
     least = median(each.strength for each in onsets) + least_db if onsets else 0
-    hits = [
-        Hit(at=each.at, band=each.band, strength=each.strength)
-        for each in onsets
-        if each.strength >= least
-    ]
+    hits = [each for each in onsets if each.strength >= least]
     kept.parent.mkdir(parents=True, exist_ok=True)
     Hits(hits=hits).save(kept)
     return hits
+
+
+def reel_onsets(folder: Folder, song_start: Seconds) -> list[Onset]:
+    return [
+        each.model_copy(update={"at": each.at - song_start})
+        for each in song_hits(folder)
+        if each.at >= song_start
+    ]

@@ -83,7 +83,7 @@ def test_the_driver_names_every_other_skill():
 def test_the_example_edit_is_one_that_build_reads():
     text = (SKILLS / "build-edit/SKILL.md").read_text()
     example = json.loads(re.search(r"```json\n(.+?)```", text, re.DOTALL)[1])
-    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30)
+    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30, steps=2)
     Plan.model_validate(example)
     for clip in example["clips"]:
         then = Part.model_validate(clip, context=beats).then
@@ -119,18 +119,18 @@ def test_the_motion_graphics_recipes_are_effects_that_build_reads(library):
     text = (SKILLS / "build-edit/SKILL.md").read_text()
     section = text.split("## Motion graphics")[1].split("\n## ")[0]
     recipes = [json.loads(found) for found in re.findall(r"`(\[\{.+?\}\])`", section)]
-    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30)
+    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30, steps=2)
     assert len(recipes) >= 3
     for use in (use for recipe in recipes for use in recipe):
         added = Added.model_validate(use, context=beats)
-        effects.check(added.effect, added.settings, within=(use["from"], use["to"], 30))
+        effects.check(added.effect, added.settings, within=(added.from_, added.to, 30))
 
 
 def test_the_effects_recipes_are_ones_that_build_reads(library):
     text = (SKILLS / "effects/SKILL.md").read_text()
     section = text.split("## Recipes")[1].split("\n## ")[0]
     recipes = [json.loads(found) for found in re.findall(r"`(\{.+?\})`\n", section)]
-    beats = Beats([BEAT_SECONDS * number for number in range(80)], fps=30)
+    beats = Beats([BEAT_SECONDS * number for number in range(80)], fps=30, steps=2)
     assert len(recipes) >= 18
     for recipe in recipes:
         kinds = {"then", "effects", "sounds", "clips", "mix", "insets", "collages"}
@@ -143,7 +143,7 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
         for use in recipe.get("effects", []):
             added = Added.model_validate(use, context=beats)
             effects.check(
-                added.effect, added.settings, within=(use["from"], use["to"], 30)
+                added.effect, added.settings, within=(added.from_, added.to, 30)
             )
         for use in recipe.get("sounds", []):
             Heard.model_validate(use, context=beats)
@@ -162,7 +162,7 @@ def test_the_inset_examples_are_ones_that_build_reads():
     section = text.split("## Footage over footage")[1].split("\n## ")[0]
     found = [json.loads(each) for each in re.findall(r"`(\{\"clip\".+?\}\})`", section)]
     boxes = re.findall(r'`"box": (\{.+?\})`', section)
-    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30)
+    beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30, steps=2)
     assert len(found) >= 3
     assert len(boxes) >= 3
     for each in found:

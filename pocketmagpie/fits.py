@@ -1,6 +1,5 @@
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from fractions import Fraction
 from itertools import combinations
 from math import ceil, floor
 from statistics import median
@@ -31,7 +30,7 @@ from pocketmagpie.song import (
     load_waveform,
     tempo_of,
 )
-from pocketmagpie.sound.onsets import Hit, song_hits
+from pocketmagpie.sound.onsets import Onset, reel_onsets, song_hits
 from pocketmagpie.state import (
     FitsSettings,
     Folder,
@@ -91,7 +90,6 @@ class Busy(State):
 class SongFacts(State):
     tempo: float | None
     beat: Seconds | None
-    beats: list[Seconds]
     downbeats: list[Seconds]
     loud_bars: list[tuple[Seconds, Seconds]]
     gaps: list[tuple[Seconds, Seconds]]
@@ -101,14 +99,12 @@ class SongFacts(State):
 class ReelHit(State):
     at: Seconds
     beat: str | None
-    step: str | None
     band: Band
     strength: float
 
 
 class ReelHits(State):
     song_start: Seconds
-    steps_per_beat: int
     hits: list[ReelHit]
 
 
@@ -188,22 +184,23 @@ def places_of(looks: Sequence[Look], settings: FitsSettings) -> list[Place]:
 def song_facts(
     song: Song,
     wave: Waveform,
-    hits: Sequence[Hit],
+    hits: Sequence[Onset],
     settings: FitsSettings,
     busy: HitsSettings,
     steps: int,
 ) -> SongFacts:
-    enough = len(song.beats) >= 2
+    tempo, beat, stretches = None, None, []
+    if len(song.beats) >= 2:
+        length = beat_of(song.beats)
+        tempo, beat = tempo_of(song.beats), round(length, 3)
+        stretches = _busy(wave, [hit.at for hit in hits], length / steps, busy)
     return SongFacts(
-        tempo=tempo_of(song.beats) if enough else None,
-        beat=round(beat_of(song.beats), 3) if enough else None,
-        beats=song.beats,
+        tempo=tempo,
+        beat=beat,
         downbeats=song.downbeats,
         loud_bars=[(bar.start, bar.end) for bar in song.bars if bar.band == "high"],
         gaps=_gaps(wave, settings),
-        busy=_busy(wave, [hit.at for hit in hits], beat_of(song.beats) / steps, busy)
-        if enough
-        else [],
+        busy=stretches,
     )
 
 
@@ -215,40 +212,28 @@ def reel_hits(folder: Folder, start: Seconds, end: Seconds | None) -> ReelHits:
         presets(folder).defaults.fps,
         settings.steps_per_beat,
     )
-    heard = [
-        (hit, hit.at - settings.start)
-        for hit in song_hits(folder)
-        if hit.at >= settings.start
-    ]
     inside = [
-        (hit, at) for hit, at in heard if at >= start and (end is None or at <= end)
+        each
+        for each in reel_onsets(folder, settings.start)
+        if each.at >= start and (end is None or each.at <= end)
     ]
     steps = (
-        beats.steps_at([at for _, at in inside])
+        beats.steps_at([each.at for each in inside])
         if beats.times
         else [None] * len(inside)
     )
     return ReelHits(
         song_start=settings.start,
-        steps_per_beat=settings.steps_per_beat,
         hits=[
             ReelHit(
-                at=round(at, 3),
+                at=round(each.at, 3),
                 beat=None if step is None else beat_name(step),
-                step=_step_name(step),
-                band=hit.band,
-                strength=hit.strength,
+                band=each.band,
+                strength=each.strength,
             )
-            for (hit, at), step in zip(inside, steps, strict=True)
+            for each, step in zip(inside, steps, strict=True)
         ],
     )
-
-
-def _step_name(step: Fraction | None) -> str | None:
-    if step is None:
-        return None
-    fraction = step - int(step)
-    return "beat" if fraction == 0 else f"1/{fraction.denominator}"
 
 
 def clip_fits(folder: Folder, clip: str | None) -> Fits:
@@ -423,10 +408,10 @@ def _level_db(wave: Waveform, start: Seconds, end: Seconds) -> float:
     peaks = np.array(wave.peaks)
     rate = wave.peaks_per_second
     inside = peaks[floor(start * rate) : ceil(end * rate) + 1]
-    typical = np.median(peaks)
-    if not len(inside) or typical <= 0 or inside.mean() <= 0:
+    typical = float(np.median(peaks))
+    if not len(inside) or typical <= 0:
         return 0.0
-    return round(20 * float(np.log10(inside.mean() / typical)), 1)
+    return round(20 * float(np.log10(max(inside.mean(), 1e-9) / typical)), 1)
 
 
 def _look(folder: Folder, shot: Shot, file: File, settings: FitsSettings) -> Look:

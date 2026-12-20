@@ -528,6 +528,13 @@ def test_pinned_clips_that_outlast_the_song_are_refused(folder):
     assert sum(lengths(now(folder))) == pytest.approx(10)
 
 
+def test_changing_the_steps_per_beat_keeps_the_hand_built_clips(folder):
+    swapped = edit(folder, "swap", 2, "d1")
+    assert pmag("set", "song.steps_per_beat=3").exit_code == 0
+    assert now(folder).clips == swapped.clips
+    assert edit(folder, "swap", 1, "d1").clips[1:] == swapped.clips[1:]
+
+
 def test_undo_and_redo_restore_the_settings_of_that_revision(folder):
     original = now(folder)
     paced = edit(folder, "pace", "high", "1 beat")

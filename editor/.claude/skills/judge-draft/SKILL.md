@@ -15,8 +15,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
    - `cuts`: `at`, each cut's time on the draft frame it lands on, the step of a beat it
      falls on (`beat`, such as `12.25b`), `off_by`: the nearest step minus the cut, in
      seconds, so negative means the step came earlier, and `off_hit`: the nearest song hit
-     minus the cut (null when the song has no hits). A cut in a fast burst is fine when
-     `off_by` or `off_hit` is within a frame;
+     minus the cut (null when the song has no hits). In a fast burst a cut is fine when
+     either is within a frame;
    - the open comments;
    - two sheets to read: every shot once, and the moments that matter (the opening, each
      transition, each effect and inset, the ending).

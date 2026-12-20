@@ -217,3 +217,25 @@ def test_a_cell_that_fits_shows_the_colour_behind_it(folder):
     frames = draft_frames()
     assert colour_at(frames, 15, 0.75, 0.25) == "green"
     assert colour_at(frames, 15, 0.75, 0.02) == "blue"
+
+
+def test_a_cell_swapped_by_a_second_collage_changes_with_nothing_else_moving(folder):
+    first = grid(
+        [cell(RED, lands=0), cell(BLUE, lands=0), cell(GREEN, lands=0)],
+        **{"from": 0, "to": 0.5, "gap": 0.1},
+    )
+    second = grid(
+        [
+            cell(GREEN, lands=0.5),
+            cell(BLUE, lands=0.5, **{"in": 0.5}),
+            cell(GREEN, lands=0.5, **{"in": 0.5}),
+        ],
+        **{"from": 0.5, "to": 1, "gap": 0.1},
+    )
+    pmag("build", edit(first, second))
+    frames = draft_frames()
+    seen = [
+        [colour_at(frames, number, x, 0.25) for x in (0.25, 0.75)]
+        for number in (14, 15, 16)
+    ]
+    assert seen == [["red", "blue"], ["green", "blue"], ["green", "blue"]]

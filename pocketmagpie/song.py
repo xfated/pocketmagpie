@@ -80,7 +80,7 @@ class Waveform(State):
 class Beats(NamedTuple):
     times: list[Seconds]
     fps: float
-    steps: int = 2
+    steps: int
 
     @classmethod
     def counted(cls, song: Song, start: float) -> list[float]:
@@ -88,7 +88,7 @@ class Beats(NamedTuple):
 
     @classmethod
     def of(cls, song: Song, start: float, fps: float, steps: int) -> "Beats":
-        return cls([max(0, b - start) for b in cls.counted(song, start)], fps, steps)
+        return cls([b - start for b in cls.counted(song, start)], fps, steps)
 
     def time(self, number: float) -> float:
         if not 0 <= number <= len(self.times) - 1:
@@ -100,7 +100,8 @@ class Beats(NamedTuple):
             )
         whole = int(number)
         after = self.times[min(whole + 1, len(self.times) - 1)]
-        return self.times[whole] + (number - whole) * (after - self.times[whole])
+        at = self.times[whole] + (number - whole) * (after - self.times[whole])
+        return max(0, at)
 
     def step_times(self) -> list[tuple[float, Seconds]]:
         return [
@@ -255,6 +256,7 @@ def decode_song(path: Path) -> Samples:
         path,
         "-ar",
         str(RATE),
+        # The samples are read as left and right pairs, and a mono file would stay mono.
         "-ac",
         "2",
         "-f",
