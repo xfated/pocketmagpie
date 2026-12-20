@@ -3,20 +3,28 @@ import math
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import model_validator
 
-from pocketmagpie.library import Library
+from pocketmagpie.describe import Described, described
+from pocketmagpie.library import (
+    Library,
+    odd_record,
+    plain_record,
+    record_file,
+    write_with_record,
+)
 from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.facts import measure
+from pocketmagpie.sound.labels import listened
 from pocketmagpie.sound.make import Settings, render, wav_bytes
 from pocketmagpie.state import (
     AUDIO,
     Seconds,
-    State,
     UserError,
     add_own_file,
     locked,
@@ -65,7 +73,7 @@ MOST_CLOSEST = 5
 OTHER_ROLE_DISTANCE = 1
 
 
-class SoundRecord(State):
+class SoundRecord(Described):
     role: str | None = None
     source: SoundSource = "added"
     licence: str | None = None
@@ -85,25 +93,30 @@ class SoundRecord(State):
         old = {"source": "made"} if data.get("made") else {}
         return old | {key: value for key, value in data.items() if key != "made"}
 
-    def save(self, path: Path) -> None:
-        text = self.model_dump_json(indent=2, exclude_defaults=True)
-        replace_file(path, text.encode() + b"\n")
-
-
-def _record_file(path: Path) -> Path:
-    return path.with_suffix(".json")
-
 
 def read_record(path: Path) -> SoundRecord:
-    record = _record_file(path)
-    # Only a plain record is read: tag can't copy a linked file into it, and a pipe
-    # can't hang it.
-    if record.is_symlink() or not record.is_file():
+    # A linked record could be pointed at one that claims cleared, so it never counts.
+    if odd_record(path):
+        return SoundRecord(cleared=False)
+    try:
+        return editable_record(path)
+    except UserError:
+        return SoundRecord(cleared=False)
+
+
+def editable_record(path: Path) -> SoundRecord:
+    # Only a plain record is read: tag, describe and listen can't copy a linked file
+    # into it, and a pipe can't hang it.
+    record = plain_record(path)
+    if record is None:
         return SoundRecord()
     try:
         return SoundRecord.load(record)
     except UserError:
-        return SoundRecord()
+        raise UserError(
+            f"{path.stem} has a record that can't be read. Fix: correct or remove "
+            f"{record.name} in ~/.pocketmagpie/sounds"
+        ) from None
 
 
 def check_role(role: str | None) -> None:
@@ -113,8 +126,31 @@ def check_role(role: str | None) -> None:
 
 def tag(name: str, role: str) -> None:
     check_role(role)
+    edit_sound(name, lambda record: record.model_copy(update={"role": role}))
+
+
+def edit_sound(name: str, change: Callable[[SoundRecord], SoundRecord]) -> SoundRecord:
+    sounds.refuse_linked()
+    with locked(sounds.lock):
+        path = sounds.check(name)
+        changed = change(editable_record(path))
+        changed.save(record_file(path))
+    return changed
+
+
+def describe_sound(
+    name: str, tags: list[str], description: str | None, *, clear_tags: bool
+) -> SoundRecord:
+    return edit_sound(
+        name,
+        partial(described, tags=tags, description=description, clear_tags=clear_tags),
+    )
+
+
+def listen_to_sound(name: str, *, again: bool) -> SoundRecord:
+    sounds.refuse_linked()
     path = sounds.check(name)
-    read_record(path).model_copy(update={"role": role}).save(_record_file(path))
+    return listened(path, editable_record(path), partial(edit_sound, name), again=again)
 
 
 def check_free_name(name: str) -> None:
@@ -142,34 +178,22 @@ def to_wav(
     )
 
 
-def _write_with_record(
-    target: Path, record: SoundRecord, write: Callable[[Path], object]
-) -> None:
-    file = _record_file(target)
-    record.save(file)
-    try:
-        write(target)
-    except BaseException:
-        file.unlink(missing_ok=True)
-        raise
-
-
 def store_sound(
     name: str, record: SoundRecord, write: Callable[[Path], object]
 ) -> Path:
     target = sounds.folder / f"{name}.wav"
     sounds.folder.mkdir(parents=True, exist_ok=True)
-    with locked(sounds.folder.parent / f"{sounds.folder_name}.lock"):
+    with locked(sounds.lock):
         check_free_name(name)
-        _write_with_record(target, record, write)
+        write_with_record(target, record, write)
     return target
 
 
 def remove_sound(name: str) -> None:
     target = sounds.folder / f"{name}.wav"
-    with locked(sounds.folder.parent / f"{sounds.folder_name}.lock"):
+    with locked(sounds.lock):
         target.unlink(missing_ok=True)
-        _record_file(target).unlink(missing_ok=True)
+        record_file(target).unlink(missing_ok=True)
 
 
 def make_sound(kind: str, name: str, settings: Settings) -> Path:
@@ -194,7 +218,7 @@ def add_sound(
     )
 
     def store(copied: Path, target: Path) -> None:
-        _write_with_record(target, record, lambda to: add_own_file(copied, to))
+        write_with_record(target, record, lambda to: add_own_file(copied, to))
 
     return replace(sounds, store=store).add(source, name)
 
@@ -212,6 +236,9 @@ def sound_row(name: str, path: Path, length: Seconds) -> dict[str, Any]:
             "credit": record.credit,
             "url": record.url,
             "clip": record.clip,
+            "tags": record.tags,
+            "description": record.description,
+            "heard": record.heard,
         }
     )
 

@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from datetime import datetime
+from functools import partial
 from itertools import accumulate, combinations, groupby, pairwise
 from math import ceil, floor
 from pathlib import Path
@@ -11,6 +12,7 @@ from pydantic import AwareDatetime, Field
 
 from pocketmagpie import timing
 from pocketmagpie.analyse import Shot, load_shots
+from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Gamma, Grade, match, middle
 from pocketmagpie.effects import Use
 from pocketmagpie.framing import (
@@ -34,6 +36,7 @@ from pocketmagpie.project import (
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
+from pocketmagpie.songs import known_beats
 from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
@@ -83,7 +86,7 @@ class Clip(State):
         return timing.reel_time(self.speed, self.out - self.in_)
 
 
-def footage_span(clip: Clip | Inset) -> tuple[float, float]:
+def footage_span(clip: Clip | Inset | Cell) -> tuple[float, float]:
     if clip.freeze:
         return clip.in_, clip.in_
     return clip.in_, clip.out
@@ -124,6 +127,7 @@ class Revision(Head):
     clips: list[Clip]
     effects: list[Use] = Field(default_factory=list)
     insets: list[Inset] = Field(default_factory=list)
+    collages: list[Collage] = Field(default_factory=list)
     sounds: list[Placed] = Field(default_factory=list)
     mix: Mix = Field(default_factory=Mix)
 
@@ -133,6 +137,8 @@ class Revision(Head):
             del found["sounds"]
         if not found["insets"]:
             del found["insets"]
+        if not found["collages"]:
+            del found["collages"]
         if self.mix == Mix():
             del found["mix"]
         if self.settings.grade.is_neutral:
@@ -265,11 +271,16 @@ def add_revision(
     sounds: list[Placed] | None = None,
     mix: Mix | None = None,
     insets: list[Inset] | None = None,
+    collages: list[Collage] | None = None,
 ) -> Revision:
     settings = project_settings(folder)
     if insets is None:
         insets = old.insets if old else []
     insets = [each.model_copy() for each in insets]
+    if collages is None:
+        collages = old.collages if old else []
+    collages = [each.model_copy(deep=True) for each in collages]
+    cells = [cell for collage in collages for cell in collage.cells]
     clips = [clip.model_copy(update={"slot": n}) for n, clip in enumerate(clips, 1)]
     if (project_folder(folder) / "shots.json").exists():
         shots = load_shots(folder)
@@ -282,7 +293,7 @@ def add_revision(
             inset.track = (
                 _follow_track(shots.subjects, inset) if settings.framing.follow else []
             )
-        analysed: list[Clip | Inset] = [*clips, *insets]
+        analysed: list[Clip | Inset | Cell] = [*clips, *insets, *cells]
         for clip in analysed:
             clip.subject = main_subject(_seconds(shots.subjects, clip))
             mine = middle(_seconds(shots.tones, clip))
@@ -296,11 +307,19 @@ def add_revision(
     if mix is None:
         mix = old.mix if old else Mix()
     same = (
-        (old.clips, old.settings, old.effects, old.sounds, old.mix, old.insets)
+        (
+            old.clips,
+            old.settings,
+            old.effects,
+            old.sounds,
+            old.mix,
+            old.insets,
+            old.collages,
+        )
         if old
         else None
     )
-    if old and same == (clips, settings, effects, sounds, mix, insets):
+    if old and same == (clips, settings, effects, sounds, mix, insets, collages):
         return old
     alternative = old.alternative if old else alternative
     new = Revision(
@@ -313,6 +332,7 @@ def add_revision(
         clips=clips,
         effects=effects,
         insets=insets,
+        collages=collages,
         sounds=sounds,
         mix=mix,
     )
@@ -323,7 +343,7 @@ def add_revision(
     return new
 
 
-def _seconds[T](found: dict[str, list[T]], clip: Clip | Inset) -> list[T]:
+def _seconds[T](found: dict[str, list[T]], clip: Clip | Inset | Cell) -> list[T]:
     seconds = found.get(clip.file, [])
     begin, end = footage_span(clip)
     first = min(int(begin + 1e-4), len(seconds) - 1)
@@ -384,7 +404,7 @@ def assemble(
         ]
         fps = presets(folder).defaults.fps
         if song_step(folder).status(needs={}).status != "ready":
-            analyse_song(folder)
+            analyse_song(folder, partial(known_beats, folder))
         song = load_song(folder)
         usable = [lengths[s.file] for s in _usable(found.shots, lengths, settings)]
         longest = max(usable or lengths.values(), default=0)

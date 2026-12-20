@@ -6,12 +6,14 @@ from functools import cache
 from pathlib import Path
 
 from pocketmagpie.state import (
+    State,
     UserError,
     add_own_file,
     file_hash,
     locked,
     refuse_claude_import,
     refuse_devices,
+    tilde,
 )
 
 MISSING = "missing"
@@ -41,6 +43,16 @@ class Library[Facts]:
     @property
     def folder(self) -> Path:
         return Path.home() / ".pocketmagpie" / self.folder_name
+
+    def refuse_linked(self) -> None:
+        # A linked folder would let a kept file, or its record, be read from or
+        # written to wherever the link leads.
+        if self.folder.is_symlink():
+            raise UserError(f"{tilde(self.folder)} is a link. Fix: remove the link")
+
+    @property
+    def lock(self) -> Path:
+        return self.folder.parent / f"{self.folder_name}.lock"
 
     @property
     def _listed_suffixes(self) -> Collection[str]:
@@ -79,13 +91,13 @@ class Library[Facts]:
                 continue
         return rows
 
-    def _default_name(self, source: Path) -> str:
+    def default_name(self, source: Path) -> str:
         letters = (
             c if re.fullmatch(self.name_rule, c) else "_" for c in source.stem.lower()
         )
         return "".join(letters)[:MOST_NAME_LENGTH]
 
-    def _check_source(self, source: Path) -> str:
+    def check_source(self, source: Path) -> str:
         if not source.is_file():
             raise UserError(
                 f"{source.name} is not a file. Fix: give the path of a {self.kind}"
@@ -104,18 +116,21 @@ class Library[Facts]:
             )
         return suffix
 
-    def add(self, source: Path, name: str | None) -> Path:
-        refuse_claude_import(self.folder_name)
-        name = name or self._default_name(source)
-        suffix = self._check_source(source)
+    def check_name(self, name: str) -> None:
         if not re.fullmatch(self.name_rule, name):
             raise UserError(
                 f"The name {name!r} is not allowed. Fix: --name with 1 to "
                 f"{MOST_NAME_LENGTH} {self.name_help}"
             )
+
+    def add(self, source: Path, name: str | None) -> Path:
+        refuse_claude_import(self.folder_name)
+        name = name or self.default_name(source)
+        suffix = self.check_source(source)
+        self.check_name(name)
         self.read_facts(source)
         target = self.folder / f"{name}{self.stored_suffix or suffix}"
-        with locked(self.folder.parent / f"{self.folder_name}.lock"):
+        with locked(self.lock):
             if self.path(name):
                 raise UserError(
                     f"The name {name} is already used. Fix: choose another --name"
@@ -129,6 +144,32 @@ class Library[Facts]:
             path = self.path(name)
             found[f"{self.folder_name}/{name}"] = hash_of(path) if path else MISSING
         return found
+
+
+def record_file(path: Path) -> Path:
+    return path.with_suffix(".json")
+
+
+def odd_record(path: Path) -> bool:
+    record = record_file(path)
+    return record.is_symlink() or (record.exists() and not record.is_file())
+
+
+def plain_record(path: Path) -> Path | None:
+    record = record_file(path)
+    return None if odd_record(path) or not record.is_file() else record
+
+
+def write_with_record(
+    target: Path, record: State, write: Callable[[Path], object]
+) -> None:
+    file = record_file(target)
+    record.save(file)
+    try:
+        write(target)
+    except BaseException:
+        file.unlink(missing_ok=True)
+        raise
 
 
 @cache

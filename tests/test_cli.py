@@ -256,6 +256,7 @@ def opened(pmag, tmp_path):
     ("command", "said"),
     [
         (["sounds"], "No sounds yet. Fix: pmag sounds add <file>"),
+        (["songs"], "No songs yet. Fix: pmag song <file>"),
         (["pictures"], "No pictures yet. Fix: pmag pictures add <file>"),
         (["moments"], "No moments yet. Fix: pmag moments add"),
         (["pitch"], "No pitches yet. Fix: pmag pitch add"),

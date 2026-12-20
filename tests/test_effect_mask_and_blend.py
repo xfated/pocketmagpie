@@ -4,6 +4,7 @@ from contracts import checks
 from contracts.checks import EDGE, run_effect
 
 from pocketmagpie import effects, mattes
+from pocketmagpie.effects.base import BLEND_MODES
 
 HALF = EDGE // 2
 FLAT = {"colour": "white", "opacity": 1}
@@ -58,6 +59,18 @@ def test_an_inverted_mask_shows_the_effect_where_the_matte_is_black(canvas):
         ("add", "#404040", lambda shot: np.minimum(shot + 64, 255)),
         ("screen", "#404040", lambda shot: 255 - (255 - shot) * (255 - 64) / 255),
         ("multiply", "#808080", lambda shot: shot * 128 / 255),
+        ("lighten", "#808080", lambda shot: np.maximum(shot, 128)),
+        ("darken", "#808080", lambda shot: np.minimum(shot, 128)),
+        ("difference", "#808080", lambda shot: np.abs(shot - 128)),
+        (
+            "overlay",
+            "#c0c0c0",
+            lambda shot: np.where(
+                shot < 128,
+                2 * shot * 192 / 255,
+                255 - 2 * (255 - shot) * (255 - 192) / 255,
+            ),
+        ),
     ],
 )
 def test_a_blend_joins_what_the_effect_draws_to_the_shot(
@@ -67,6 +80,36 @@ def test_a_blend_joins_what_the_effect_draws_to_the_shot(
     frames = drawn(canvas, colour=colour, blend=blend)
     _, middle, _ = first_middle_last_frames(canvas)
     assert np.abs(frames[middle] - expected(before[middle])).max() <= 4
+
+
+@pytest.mark.parametrize("blend", sorted(BLEND_MODES))
+def test_a_blend_leaves_the_shot_where_nothing_is_drawn_and_changes_it_where_something_is(
+    canvas, blend
+):
+    before = run_effect("null")
+    frames = drawn(canvas, colour="#e04020", width=0.5, height=0.5, blend=blend)
+    _, middle, _ = first_middle_last_frames(canvas)
+    change = np.abs(frames[middle] - before[middle])
+    inside = change[HALF // 2 + 2 : -HALF // 2 - 2, HALF // 2 + 2 : -HALF // 2 - 2]
+    outside = np.concatenate([change[: HALF // 2 - 2], change[-HALF // 2 + 2 :]])
+    assert outside.max() == 0
+    assert inside.max(axis=2).mean() > 20
+
+
+def wipe_edge_levels(canvas, **mask) -> np.ndarray:
+    frames = drawn(canvas, colour="black", mask={"matte": "wipe"} | mask)
+    _, middle, _ = first_middle_last_frames(canvas)
+    before = run_effect("null")[middle]
+    return frames[middle].mean(axis=(0, 2)) / before.mean(axis=(0, 2))
+
+
+def test_a_soft_mask_fades_its_edge_where_a_hard_one_steps(canvas):
+    hard = wipe_edge_levels(canvas)
+    soft = wipe_edge_levels(canvas, soft=0.3)
+    between = (soft > 0.1) & (soft < 0.9)
+    assert ((hard > 0.1) & (hard < 0.9)).sum() <= 1
+    assert between.sum() >= 8
+    assert soft[0] < 0.1 and soft[-1] > 0.9
 
 
 @pytest.mark.parametrize(
@@ -99,6 +142,8 @@ def test_the_settings_that_are_left_out_are_not_saved():
     saved = effects.check("flat", {"colour": "white"})
     assert "mask" not in saved
     assert "blend" not in saved
+    masked = effects.check("flat", {"mask": {"matte": "wipe", "soft": 0}})
+    assert "soft" not in masked["mask"]
     kept = effects.check("flat", {"colour": "white", "blend": "add"})
     assert kept["blend"] == "add"
 

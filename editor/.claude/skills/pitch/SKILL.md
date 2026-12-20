@@ -11,7 +11,9 @@ description: Two or three ideas for the video that really differ, honest about t
 - The clip notes (study-clips).
 - The song: `pmag song --json` gives its `duration`, `bars` and the energy `bands` of each bar.
 - What the tools can do: `pmag effects --json`, `pmag transitions --json`,
-  `pmag luts list --json`, `pmag sounds list --json`, `pmag pictures list --json`.
+  `pmag luts list --json`, `pmag sounds list --json`, `pmag pictures list --json`,
+  `pmag songs --json`.
+- For a sound or a song that fits a mood, use `pmag recommend` (pmag-driver).
 
 ## Each pitch
 
