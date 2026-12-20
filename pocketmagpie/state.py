@@ -585,12 +585,14 @@ BUSY = "Another command is still working on this. Fix: try again when it is done
 
 
 @contextmanager
-def locked(path: Path, patience: float = PATIENCE, busy: str = BUSY) -> Iterator[None]:
+def locked(
+    path: Path, patience: float | None = None, busy: str = BUSY
+) -> Iterator[None]:
     held = _held.__dict__.setdefault("paths", set())
     if path in held:
         yield
         return
-    end = time.monotonic() + patience
+    end = time.monotonic() + (PATIENCE if patience is None else patience)
     while not (lock := _flock(path)):
         if time.monotonic() > end:
             raise Busy(busy)
