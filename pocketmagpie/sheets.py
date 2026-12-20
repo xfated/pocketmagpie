@@ -332,8 +332,7 @@ def cuts_on_beats(cut: Revision, beats: Beats, fps: float) -> list[CutOnBeat]:
     ends = list(accumulate(clip.length for clip in cut.clips))[:-1]
     landed = [round(end * fps) / fps for end in ends]
     on_frames = [
-        round(beats.time(half / 2) * fps) / fps
-        for half in range(2 * len(beats.times) - 1)
+        round(beat * beats.fps) / beats.fps for _, beat in beats.half_beat_times()
     ]
     return [
         CutOnBeat(
@@ -376,7 +375,7 @@ def review_pack(folder: Folder) -> ReviewPack:
         cuts=cuts_on_beats(
             cut,
             Beats.of(load_song(folder), cut.settings.song.start, beat_fps),
-            beat_fps,
+            fps,
         ),
         effects=edit.get("effects", []),
         insets=edit.get("insets", []),

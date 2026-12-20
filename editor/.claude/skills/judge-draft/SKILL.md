@@ -12,7 +12,7 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 1. Run `pmag review-pack --json`. It gives:
    - the draft and its warnings (a transition that fell back to a cut is named there);
    - the edit: shots, effects (text too), insets, mix and sounds with their times;
-   - `cuts`: each cut's time on the frame it lands on, the beat or half beat it falls on,
+   - `cuts`: `at`, each cut's time on the draft frame it lands on, the beat or half beat it falls on,
      and `off_by`: the nearest beat or half beat minus the cut, in seconds, so negative
      means it came earlier;
    - the open comments;

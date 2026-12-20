@@ -401,6 +401,12 @@ def picked_after_an_older_revision_comment(folder):
     edit.pick(folder, "a")
 
 
+def picked_then_undone_and_redone(folder):
+    picked_after_an_older_revision_comment(folder)
+    edit.undo(folder)
+    edit.redo(folder)
+
+
 def undone_and_redone(folder):
     make_edit(folder)
     add_comment(folder, "shorter", 1)
@@ -420,9 +426,11 @@ def restored_to_an_older_revision(folder):
     [
         undone_to_the_watched_revision,
         picked_after_an_older_revision_comment,
+        picked_then_undone_and_redone,
         undone_and_redone,
         restored_to_an_older_revision,
     ],
+    ids=["undo", "older-revision-noop", "pick-undo-redo", "undo-redo", "restore"],
 )
 def test_claude_cannot_finish_when_no_new_revision_was_made(folder, as_claude, setup):
     setup(folder)
@@ -488,17 +496,20 @@ def lose_history(folder, how):
 
 
 @pytest.mark.parametrize("how", ["missing", "garbage"])
-@pytest.mark.parametrize(
-    ("who", "finished"), [("claude", False), ("you-terminal", True)]
-)
-def test_only_the_user_can_finish_when_the_history_shows_no_edit(
-    folder, as_claude, monkeypatch, how, who, finished
-):
-    monkeypatch.setenv("PMAG_ACTOR", who)
+def test_claude_cannot_finish_when_the_history_shows_no_edit(folder, as_claude, how):
     make_edit(folder)
     add_comment(folder, "shorter", 1)
     lose_history(folder, how)
     result = finish()
-    assert (result.exit_code == 0) is finished
-    assert (comments(folder)[0].done is not None) is finished
-    assert ("Fix: ask the user to mark it done" in result.output) is not finished
+    assert result.exit_code == 1
+    assert "Fix: ask the user to mark it done" in result.output
+    assert comments(folder)[0].done is None
+
+
+@pytest.mark.parametrize("how", ["missing", "garbage"])
+def test_the_user_can_finish_when_the_history_shows_no_edit(folder, monkeypatch, how):
+    monkeypatch.setenv("PMAG_ACTOR", "you-terminal")
+    add_comment(folder, "shorter", 1)
+    lose_history(folder, how)
+    assert finish().exit_code == 0
+    assert comments(folder)[0].done is not None
