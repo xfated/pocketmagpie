@@ -10,6 +10,7 @@ from pydantic import model_validator
 
 from pocketmagpie.library import Library
 from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
+from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.facts import measure
 from pocketmagpie.sound.make import Settings, render, wav_bytes
 from pocketmagpie.state import (
@@ -74,6 +75,7 @@ class SoundRecord(State):
     start: Seconds | None = None
     end: Seconds | None = None
     cleared: bool = True
+    cleanup: Cleanup | None = None
 
     @model_validator(mode="before")
     @classmethod

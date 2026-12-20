@@ -1,7 +1,11 @@
+import tempfile
+from pathlib import Path
 from typing import Any
 
 from pocketmagpie.reference import reference_path
 from pocketmagpie.sound import make
+from pocketmagpie.sound.cleanup import Cleanup, apply_cleanup
+from pocketmagpie.sound.facts import measure
 from pocketmagpie.sound.library import (
     SoundRecord,
     check_free_name,
@@ -25,6 +29,7 @@ def extract_sound(
     end: Seconds,
     name: str,
     role: str | None,
+    cleanup: Cleanup | None = None,
 ) -> dict[str, Any]:
     check_role(role)
     check_free_name(name)
@@ -49,14 +54,27 @@ def extract_sound(
         start=start,
         end=end,
         cleared=False,
+        cleanup=cleanup,
     )
-    made = store_sound(
-        name,
-        record,
-        lambda target: to_wav(path, target, start=start, length=end - start),
-    )
+    before: dict[str, Any] = {}
+    length = end - start
+
+    def write(target: Path) -> None:
+        if not cleanup:
+            to_wav(path, target, start=start, length=length)
+            return
+        with tempfile.TemporaryDirectory() as scratch:
+            raw = Path(scratch) / "raw.wav"
+            to_wav(path, raw, start=start, length=length)
+            before.update(length=round(read_sound(raw), 3), **measure(raw)._asdict())
+            apply_cleanup(raw, target, cleanup)
+
+    made = store_sound(name, record, write)
     row = sound_row(name, made, read_sound(made))
-    answer = {"sound": row, "closest": closest_cleared(row)}
+    answer: dict[str, Any] = {"sound": row, "closest": closest_cleared(row)}
+    if cleanup:
+        answer["cleanup"] = cleanup.model_dump(exclude_defaults=True)
+        answer["before"] = before
     if role in make.KINDS:
         longest = min(max(row["length"], make.SHORTEST_SECONDS), make.LONGEST_SECONDS)
         answer["make"] = {"kind": role, "length": round(longest, 2)}

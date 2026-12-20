@@ -11,6 +11,7 @@ from pocketmagpie.keys import expression
 from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, original
 from pocketmagpie.sound import Decibels, Placed
+from pocketmagpie.sound.cleanup import RESTART, clean_filters, low_cut_filters
 from pocketmagpie.sound.facts import measure
 from pocketmagpie.sound.levels import SONG_LEVEL, Duck, SongLevel
 from pocketmagpie.sound.library import read_sound, sounds
@@ -18,7 +19,6 @@ from pocketmagpie.state import Folder, Seconds, file_hash
 from pocketmagpie.timing import Speed
 from pocketmagpie.tools import run_tool
 
-RESTART = "asetpts=PTS-STARTPTS"
 PEAK_LIMIT_DECIBELS = -1.5
 TAIL_FADE_SECONDS = 0.05
 CLIP_SLACK_SECONDS = 0.5
@@ -26,7 +26,6 @@ LEVEL_STEP_SAMPLES = 512
 # sidechaincompress sometimes ends its output early when its two inputs come in frames of different sizes:
 # 3 of 960 renders on ffmpeg 7.0 under load. The same frame size on both made 0 of 1920 fail.
 DUCK_FRAME_SAMPLES = 1024
-CLEAN_DELAY_SECONDS = 0.025
 
 
 class Voice(NamedTuple):
@@ -308,19 +307,6 @@ def _shift(lag: Seconds) -> str:
     return f"atrim=start={-lag:.6f},{RESTART}"
 
 
-def _clean(clean: Decibels | None) -> list[str]:
-    if clean is None:
-        return []
-    return [f"afftdn=nr={clean:g}", f"atrim=start={CLEAN_DELAY_SECONDS}", RESTART]
-
-
-def _low_cut(below: float | None) -> list[str]:
-    if below is None:
-        return []
-    # One `highpass` falls by only 12 dB an octave.
-    return [f"highpass=f={below:g}"] * 2
-
-
 def _trim(span: Seconds) -> list[str]:
     return [f"atrim=duration={span:.6f}", RESTART]
 
@@ -383,8 +369,8 @@ def clip_voice(
     backwards = ["areverse"] if reverse else []
     chain = [
         *backwards,
-        *_low_cut(low_cut),
-        *_clean(clean),
+        *low_cut_filters(low_cut),
+        *clean_filters(clean),
         *play(speed, rate, end - first),
         f"volume={volume:g}dB",
         _delay(first),
