@@ -13,6 +13,7 @@ SEED_STEP = 7.31
 MOST_SEED = 2**31 - 1
 SPIRAL_TURN_SHARE = 0.999
 NEAREST_REACH = 1e-6
+POINT_STEPS = 1000
 
 type Spots = Sequence[Sequence[int]]
 type OrderName = Literal["random", "rows", "columns", "spiral", "from", "list"]
@@ -135,3 +136,22 @@ def landing_groups(
         if wanted is None or spot in wanted
     ]
     return [list(group) for group in batched(picked, turns.together)]
+
+
+def ranked_points(turns: Turns, points: Sequence[tuple[float, float]]) -> list[int]:
+    steps = _point_steps(turns, len(points))
+
+    def start(number: int) -> float:
+        x, y = points[number]
+        last = steps - 1
+        spot = Position(min(int(x * steps), last), min(int(y * steps), last))
+        return _start_of(turns, spot, steps, steps)
+
+    found = sorted(range(len(points)), key=start)
+    return found[::-1] if turns.reverse else found
+
+
+def _point_steps(turns: Turns, count: int) -> int:
+    if turns.order == "spiral":
+        return math.ceil(math.sqrt(count))
+    return POINT_STEPS

@@ -9,7 +9,14 @@ matte = MATTES.register
 find = MATTES.find
 
 
-UNSAVED_DEFAULTS: dict[str, Any] = {"reverse": False, "sequence": [], "together": 1}
+SCATTER_COUNT = 16
+UNSAVED_DEFAULTS: dict[str, Any] = {
+    "reverse": False,
+    "sequence": [],
+    "together": 1,
+    "layout": "grid",
+    "count": SCATTER_COUNT,
+}
 
 
 def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:
