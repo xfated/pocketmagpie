@@ -26,6 +26,9 @@ COMMAND = [
     "--",
     FIRST_MESSAGE,
 ]
+CLAUDE_MISSING = (
+    "Claude Code isn't installed. Fix: install it from https://claude.com/claude-code"
+)
 TRUST_NOTE = (
     "Claude Code asks once whether to trust this folder. Every pmag command is "
     "refused until you say yes."
@@ -132,10 +135,7 @@ def start_app(
 
 def start(port: int) -> int:
     if not shutil.which("claude"):
-        raise UserError(
-            "Claude Code isn't installed. Fix: install it from "
-            "https://claude.com/claude-code"
-        )
+        raise UserError(CLAUDE_MISSING)
     print(TRUST_NOTE, flush=True)
     app = start_app(port, lambda message: print(message, flush=True))
     try:
