@@ -1,3 +1,4 @@
+import errno
 import fcntl
 import hashlib
 import json
@@ -119,7 +120,9 @@ def _write_atomically(
     refuse_links(path, below)
     refuse_devices(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent, prefix=".partial-", delete=False
+    ) as file:
         try:
             write(file)
             if mode is not None:
@@ -587,14 +590,6 @@ def storage(folder: Folder) -> dict[str, int]:
     }
 
 
-def _bytes_in(path: Path) -> int:
-    return sum(
-        each.lstat().st_size
-        for each in path.rglob("*")
-        if each.is_file() and not each.is_symlink()
-    )
-
-
 SCRATCH_PREFIXES = ("work-", ".partial-")
 
 
@@ -602,10 +597,14 @@ def _is_scratch(name: str) -> bool:
     return name.startswith(SCRATCH_PREFIXES)
 
 
-def _is_folder(name: str, fd: int) -> bool:
-    with suppress(FileNotFoundError):
-        return stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode)
-    return False
+def _bytes_in(path: Path) -> int:
+    return sum(
+        each.lstat().st_size
+        for each in path.rglob("*")
+        if each.is_file()
+        and not each.is_symlink()
+        and not any(_is_scratch(part) for part in each.relative_to(path).parts)
+    )
 
 
 def empty_place(folder: Folder, place: str) -> int:
@@ -618,30 +617,50 @@ def empty_place(folder: Folder, place: str) -> int:
         raise UserError(f"{path} is a link. Fix: remove the link.")
     if not path.is_dir():
         return 0
+    try:
+        fd = os.open(path, _OPEN_FOLDER)
+    except FileNotFoundError:
+        return 0
+    except OSError as error:
+        if error.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise UserError(f"{path} is a link. Fix: remove the link.") from error
+        raise
+    try:
+        return _empty_folder(fd)
+    finally:
+        os.close(fd)
+
+
+_OPEN_FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def _empty_folder(fd: int) -> int:
     freed = 0
-    for _, folders, files, fd in os.fwalk(path, follow_symlinks=False):
-        for name in [*files, *folders]:
-            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
-            if stat.S_ISDIR(info.st_mode):
-                continue
-            if stat.S_ISREG(info.st_mode):
-                freed += info.st_size
-            os.unlink(name, dir_fd=fd)
-        folders[:] = [
-            name
-            for name in folders
-            if not _is_scratch(name) and _is_folder(name, fd)
-        ]
-    _remove_empty_folders(path)
+    for entry in list(os.scandir(fd)):
+        if _is_scratch(entry.name):
+            continue
+        with suppress(FileNotFoundError):
+            freed += _remove_entry(entry.name, fd)
     return freed
 
 
-def _remove_empty_folders(path: Path) -> None:
-    for _, folders, _, fd in os.fwalk(path, topdown=False, follow_symlinks=False):
-        for name in folders:
-            if not _is_scratch(name):
-                with suppress(OSError):
-                    os.rmdir(name, dir_fd=fd)
+def _remove_entry(name: str, fd: int) -> int:
+    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    if not stat.S_ISDIR(info.st_mode):
+        os.unlink(name, dir_fd=fd)
+        return info.st_size if stat.S_ISREG(info.st_mode) else 0
+    try:
+        child = os.open(name, _OPEN_FOLDER, dir_fd=fd)
+    except OSError as error:
+        if error.errno in (errno.ELOOP, errno.ENOTDIR):
+            return 0
+        raise
+    try:
+        return _empty_folder(child)
+    finally:
+        os.close(child)
+        with suppress(OSError):
+            os.rmdir(name, dir_fd=fd)
 
 
 NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"

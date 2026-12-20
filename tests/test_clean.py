@@ -168,3 +168,42 @@ def test_a_clean_leaves_the_scratch_folders_of_running_commands_alone(pmag, trip
     assert all((folder / "half.bin").read_bytes() == b"zzz" for folder in scratch)
     assert not (state_folder / "cache/a.bin").exists()
     assert not (state_folder / "cache/deep").exists()
+
+
+def test_a_clean_leaves_a_partial_file_of_a_writer_alone(pmag, trip):
+    captions = trip / ".pocketmagpie/cache/captions"
+    captions.mkdir(parents=True)
+    (captions / ".partial-x").write_bytes(b"half")
+    (captions / "done.json").write_bytes(b"done")
+
+    pmag("clean")
+
+    assert (captions / ".partial-x").read_bytes() == b"half"
+    assert not (captions / "done.json").exists()
+
+
+def test_a_file_that_vanishes_during_a_clean_counts_as_gone(tmp_path, monkeypatch):
+    cache = tmp_path / ".pocketmagpie/cache"
+    cache.mkdir(parents=True)
+    (cache / "a.bin").write_bytes(b"x")
+    (cache / "b.bin").write_bytes(b"yy")
+    real = os.stat
+
+    def stat_after_removing(name, **kwargs):
+        if name == "a.bin" and (cache / "a.bin").exists():
+            (cache / "a.bin").unlink()
+        return real(name, **kwargs)
+
+    monkeypatch.setattr(os, "stat", stat_after_removing)
+
+    assert empty_place(Folder(tmp_path), "cache") == 2
+
+
+def test_storage_leaves_out_scratch_like_a_clean(tmp_path):
+    cache = tmp_path / ".pocketmagpie/cache"
+    (cache / "work-a").mkdir(parents=True)
+    (cache / "work-a/x.bin").write_bytes(b"xxx")
+    (cache / ".partial-b").write_bytes(b"yy")
+    (cache / "c.bin").write_bytes(b"z")
+
+    assert storage(Folder(tmp_path))["cache"] == 1
