@@ -58,6 +58,7 @@ TERMINAL_HELP = [
 ]
 NO_TERMINAL_COMMAND = "Type a terminal command after the !, such as !ls."
 TERMINAL_CLASS = "-terminal"
+LEAVE_DELETED_FOLDER = "Fix: !cd ~"
 SPECIAL_CHARACTERS = re.compile(r"[^\w@%+=:,./~-]")
 ESCAPED = re.compile(r"\\(.)")
 WATCHING_NOTE = "Claude is working. This panel is read only. Ctrl+Q closes it."
@@ -77,6 +78,7 @@ PANEL_ACTIVITY_LINES = 5
 PANEL_FRAME_COLUMNS = 4
 PANEL_FRAME_ROWS = 2
 MAX_SUGGESTIONS = 8
+MAX_OUTPUT_LINES = 5000
 RUN_ENV = {"PMAG_ACTOR": TERMINAL_ACTOR, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
 SESSION_PREFIX = "pocketmagpie"
 PMAG_COMMAND = re.compile(r"(?<![\w/.-])(?:uv run )?pmag ([a-z][a-z-]*)")
@@ -182,11 +184,20 @@ def _listed(entry: Path) -> str:
     return entry.name + "/" if entry.is_dir() else entry.name
 
 
+def _more(count: int) -> list[str]:
+    return [f"…and {count} more"] if count > 0 else []
+
+
 def complete_path(word: str, here: Path) -> PathCompletion:
     typed = ESCAPED.sub(r"\1", word)
+    if typed == "~":
+        return PathCompletion("~/", [])
     folder_text, slash, prefix = typed.rpartition("/")
     folder_text += slash
-    folder = here / Path(folder_text or ".").expanduser()
+    try:
+        folder = here / Path(folder_text or ".").expanduser()
+    except RuntimeError:
+        return PathCompletion(word, [])
     found = _entries(folder, prefix)
     if not found:
         return PathCompletion(word, [])
@@ -195,7 +206,27 @@ def complete_path(word: str, here: Path) -> PathCompletion:
         return PathCompletion(_escaped(folder_text + found[0].name) + ending, [])
     shared = os.path.commonprefix([each.name for each in found])
     choices = [_listed(each) for each in found[:MAX_SUGGESTIONS]]
-    return PathCompletion(_escaped(folder_text + shared), choices)
+    more = _more(len(found) - MAX_SUGGESTIONS)
+    return PathCompletion(_escaped(folder_text + shared), choices + more)
+
+
+def _current_folder() -> Path | None:
+    try:
+        return Path.cwd()
+    except FileNotFoundError:
+        return None
+
+
+def _terminal_title() -> str:
+    here = _current_folder()
+    if here is None:
+        return f"terminal: this folder was deleted. {LEAVE_DELETED_FOLDER}"
+    return f"terminal in {tilde(here)}"
+
+
+def _terminal_shell() -> str:
+    chosen = os.environ.get("SHELL", "")
+    return chosen if os.access(chosen, os.X_OK) else "/bin/sh"
 
 
 def _cd_failure(target: Path, error: OSError) -> str:
@@ -399,7 +430,13 @@ class ShellApp(App[str | None]):
 
     def compose(self) -> ComposeResult:
         yield Static(id="panel")
-        yield RichLog(id="output", wrap=True, markup=False, highlight=False)
+        yield RichLog(
+            id="output",
+            wrap=True,
+            markup=False,
+            highlight=False,
+            max_lines=MAX_OUTPUT_LINES,
+        )
         yield Static(id="hints")
         yield CommandLine(id="line", placeholder=IDLE_PLACEHOLDER)
         yield Static(WATCHING_NOTE, id="watching")
@@ -478,9 +515,7 @@ class ShellApp(App[str | None]):
         self.query_one("#hints", Static).update(_text(shown))
         terminal = value.startswith("!")
         event.input.set_class(terminal, TERMINAL_CLASS)
-        event.input.border_title = (
-            f"terminal in {tilde(Path.cwd())}" if terminal else ""
-        )
+        event.input.border_title = _terminal_title() if terminal else ""
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         line = event.value.strip()
@@ -539,13 +574,7 @@ class ShellApp(App[str | None]):
             self.write(f"Starting the app at http://127.0.0.1:{self.port}.")
 
     def run_command(self, args: list[str], label: str | None = None) -> None:
-        env = dict(os.environ) | RUN_ENV
-        self.start(
-            _pmag_command(args),
-            env,
-            f"/{label or args[0]}",
-            cli.prints_json(args),
-        )
+        self.start(_pmag_command(args), f"/{label or args[0]}", cli.prints_json(args))
 
     def terminal(self, text: str) -> None:
         try:
@@ -555,27 +584,34 @@ class ShellApp(App[str | None]):
         if words[:1] == ["cd"] and len(words) <= 2:
             self.change_folder(words[1:])
             return
-        env = dict(os.environ) | {"NO_COLOR": "1", "PYTHONUNBUFFERED": "1"}
-        command = [os.environ.get("SHELL") or "/bin/sh", "-c", text]
-        self.start(command, env, f"!{text}", True)
+        self.start([_terminal_shell(), "-c", text], f"!{text}", True)
 
     def change_folder(self, words: list[str]) -> None:
-        target = Path(words[0] if words else "~").expanduser()
+        target = Path(words[0] if words else "~")
         try:
-            os.chdir(target)
+            os.chdir(target.expanduser())
+        except RuntimeError:
+            self.write(f"There is no user {target.parts[0]}. Fix: !cd ~", verbatim=True)
+            return
         except OSError as error:
             self.write(_cd_failure(target, error), verbatim=True)
             return
         self.write(f"Now in {tilde(Path.cwd())}.", verbatim=True)
 
-    def start(
-        self, command: list[str], env: dict[str, str], label: str, verbatim: bool
-    ) -> None:
+    def start(self, command: list[str], label: str, verbatim: bool) -> None:
         if self.process:
             self.write("Wait: the last command is still running.")
             return
+        try:
+            self.process = tools.start_streaming(command, dict(os.environ) | RUN_ENV)
+        except OSError as error:
+            self.write(
+                f"Couldn't start {label}: {error.strerror}. Fix: check that "
+                f"{command[0]} exists and can run.",
+                verbatim=True,
+            )
+            return
         self.verbatim_output = verbatim
-        self.process = tools.start_streaming(command, env)
         line = self.query_one("#line", Input)
         line.placeholder = f"Running {label}… Ctrl+Q stops it and quits"
         self.stream(self.process)
@@ -611,15 +647,26 @@ class ShellApp(App[str | None]):
         shown = suggestions(line.value, self.commands)
         if shown:
             line.value = shown[0].split("  ")[0] + " "
+            line.cursor_position = len(line.value)
         elif _completes_paths(line.value):
             self.complete_word(line)
-        line.cursor_position = len(line.value)
 
     def complete_word(self, line: Input) -> None:
-        start = _last_word_start(line.value)
-        word = line.value[start:]
-        found = complete_path(word, Path.cwd())
-        line.value = line.value[:start] + found.text
+        here = _current_folder()
+        if here is None:
+            self.write(
+                f"This folder was deleted. {LEAVE_DELETED_FOLDER}", verbatim=True
+            )
+            return
+        before, after = (
+            line.value[: line.cursor_position],
+            line.value[line.cursor_position :],
+        )
+        start = _last_word_start(before)
+        found = complete_path(before[start:], here)
+        completed = before[:start] + found.text
+        line.value = completed + after
+        line.cursor_position = len(completed)
         self.offered = (line.value, found.choices)
         self.query_one("#hints", Static).update(_text(found.choices))
 

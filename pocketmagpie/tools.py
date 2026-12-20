@@ -452,11 +452,14 @@ def stop_process(process: Streaming) -> None:
 
 
 def _group_running(process: Streaming) -> bool:
+    # An exited leader that is not yet reaped still counts as a member of its group.
     process.poll()
     try:
         os.killpg(process.pid, 0)
     except ProcessLookupError:
         return False
+    except PermissionError:
+        return True
     return True
 
 
@@ -467,7 +470,7 @@ def _wait_for_group(process: Streaming, seconds: float) -> None:
 
 
 def _signal_group(process: Streaming, number: int) -> None:
-    with contextlib.suppress(ProcessLookupError):
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, number)
 
 

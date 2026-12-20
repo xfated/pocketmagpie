@@ -332,7 +332,7 @@ when several names fit it fills the shared start and lists them under the line. 
 with `!` to run a terminal command without leaving the shell: `!ls`, `!pwd`. `!cd <folder>`
 changes the folder that terminal commands and pmag commands run in. The line gets a yellow
 border while it starts with `!`. Programs that take over the screen, such as `vim` and
-`less`, don't work here. Terminal commands are not written to the activity log, and Claude
+`less`, don't work here. Terminal commands other than `pmag` are not written to the activity log, and Claude
 can't use them.
 
 Type `/ai` (or run `pmag chat`) to talk to Claude. With tmux, the window splits: Claude

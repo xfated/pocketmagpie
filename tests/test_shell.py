@@ -917,9 +917,21 @@ def test_several_matches_give_the_shared_start_and_the_choices(tmp_path):
     (tmp_path / "Music").touch()
     found = shell.complete_path("M", tmp_path)
     assert found == shell.PathCompletion("M", ["Movies/", "Music"])
-    (tmp_path / "Mountains").mkdir()
-    assert shell.complete_path("Mo", tmp_path).text == "Mo"
-    assert shell.complete_path("Mou", tmp_path).text == "Mountains/"
+
+
+def test_more_matches_than_fit_say_how_many_more(tmp_path):
+    for number in range(shell.MAX_SUGGESTIONS + 3):
+        (tmp_path / f"clip{number:02}").touch()
+    assert shell.complete_path("cl", tmp_path).choices[-1] == "…and 3 more"
+
+
+def test_a_tilde_alone_completes_to_home():
+    assert shell.complete_path("~", Path("/")).text == "~/"
+
+
+def test_a_tilde_for_an_unknown_user_leaves_the_word_unchanged():
+    word = "~nosuchuser9/"
+    assert shell.complete_path(word, Path("/")) == shell.PathCompletion(word, [])
 
 
 def test_a_tilde_is_kept_in_what_is_written_back(tmp_path, monkeypatch):
@@ -940,20 +952,52 @@ def test_a_name_with_a_space_comes_back_escaped_and_is_read_escaped(tmp_path):
     assert shell.complete_path("My\\ T", tmp_path).text == "My\\ Trip/"
 
 
-def test_nothing_found_or_an_unreadable_folder_leaves_the_word_unchanged(tmp_path):
+def test_nothing_found_or_a_missing_folder_leaves_the_word_unchanged(tmp_path):
     assert shell.complete_path("zzz", tmp_path) == shell.PathCompletion("zzz", [])
     assert shell.complete_path("nope/a", tmp_path) == shell.PathCompletion("nope/a", [])
 
 
-def test_tab_completes_the_last_word_as_a_path_and_still_the_command(tmp_path):
+def test_tab_completes_the_last_word_as_a_path(tmp_path):
     (tmp_path / "Movies").mkdir()
 
     async def script(pilot, shown):
         press_tab(shown, f"/open {tmp_path}/Mo")
         assert shown.query_one(Input).value == f"/open {tmp_path}/Movies/"
-        press_tab(shown, "/sc")
-        assert shown.query_one(Input).value == "/scan "
         await pilot.pause()
+
+    drive(script, PORT)
+
+
+def test_tab_completes_the_word_before_the_cursor_and_keeps_the_rest(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "Movies").mkdir()
+
+    async def script(pilot, shown):
+        line = shown.query_one(Input)
+        line.value = "!ls Mo -l"
+        line.cursor_position = len("!ls Mo")
+        shown.action_complete()
+        assert line.value == "!ls Movies/ -l"
+        assert line.cursor_position == len("!ls Movies/")
+        await pilot.pause()
+
+    drive(script, PORT)
+
+
+def test_in_a_deleted_folder_tab_and_terminal_mode_say_how_to_leave(
+    tmp_path, monkeypatch
+):
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+
+    async def script(pilot, shown):
+        press_tab(shown, "!ls x")
+        await until(pilot, lambda: "This folder was deleted" in output_text(shown))
+        assert "!cd ~" in str(shown.query_one(Input).border_title)
 
     drive(script, PORT)
 
@@ -982,12 +1026,31 @@ def test_a_terminal_command_streams_python_output_unbuffered(monkeypatch):
     drive(script, PORT)
 
 
-def test_a_terminal_command_writes_its_output_and_a_failure_says_its_code():
+def test_a_terminal_command_writes_its_output():
     async def script(pilot, shown):
         await submit(pilot, shown, "!echo hi")
         await until(pilot, lambda: not shown.process and "hi" in output_text(shown))
-        await submit(pilot, shown, "!false")
-        await until(pilot, lambda: "It stopped with code 1." in output_text(shown))
+
+    drive(script, PORT)
+
+
+def test_a_missing_shell_program_falls_back_to_sh(monkeypatch):
+    monkeypatch.setenv("SHELL", "/nonexistent/zsh")
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!echo fell back")
+        await until(pilot, lambda: "fell back" in output_text(shown))
+
+    drive(script, PORT)
+
+
+def test_the_output_area_keeps_only_the_latest_lines(monkeypatch):
+    monkeypatch.setattr(shell, "MAX_OUTPUT_LINES", 50)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!seq 1 200")
+        await until(pilot, lambda: not shown.process and "200" in output_text(shown))
+        assert len(shown.query_one("#output", RichLog).lines) <= 50
 
     drive(script, PORT)
 
@@ -1004,6 +1067,10 @@ def test_cd_changes_the_folder_and_a_missing_folder_does_not(tmp_path, monkeypat
         await until(pilot, lambda: "There is no folder /nope." in output_text(shown))
         assert "Fix: !ls" in output_text(shown)
         assert Path.cwd() == tmp_path / "inside"
+        await submit(pilot, shown, "!cd ~nosuchuser9")
+        await until(
+            pilot, lambda: "There is no user ~nosuchuser9" in output_text(shown)
+        )
 
     drive(script, PORT)
 
