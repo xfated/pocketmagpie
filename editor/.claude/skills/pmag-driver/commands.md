@@ -288,7 +288,7 @@ Hear one clip: its loudness in each second, and when it has laughter, cheering, 
 
 ### pmag recommend
 
-Find kept songs and sounds that match some words, by their tags, role, description, what was heard and name. Each item says whether it may be posted: `posting` is cleared, reference only or unknown. A tag or role made only of short words, such as lo-fi, matches when the words name it whole. `not_heard` and `not_described` name what to `listen` to and `describe`.
+Find kept songs and sounds that match some words, by their tags, role, description, what was heard, lyrics and name. Each item says whether it may be posted: `posting` is cleared, reference only or unknown. A tag or role made only of short words, such as lo-fi, matches when the words name it whole. A song whose lyrics match also gives `lines`: up to three matched lines with their times. `not_heard`, `no_lyrics` and `not_described` name what to `listen` to, run `songs lyrics` on and `describe`.
 
 - `<words>` (list[str], repeatable, required): Mood or subject words, such as: calm beach.
 - `--songs` (bool): Only songs.
@@ -508,6 +508,15 @@ Save what the sound classifier hears in the first two minutes of a song. It need
 
 - `<name>` (str, required): A song from pmag songs.
 - `--again, --no-again` (bool): Listen again, even if it was heard.
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs lyrics
+
+Save the timed lyrics of a kept song, heard by the speech model (it needs a Mac, like captions). They run on the whole mix, because there is no vocal separator yet, and can be wrong: quote them as heard, never as fact. It is done once; `pmag recommend` then matches the words.
+
+- `<name>` (str, required): A song from pmag songs.
+- `--language` (str): A language code such as en, or auto. The captions setting, if left out.
+- `--again, --no-again` (bool): Transcribe again, even if the lyrics are saved.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag pictures

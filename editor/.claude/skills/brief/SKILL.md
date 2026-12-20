@@ -48,7 +48,7 @@ Ask in small groups, in plain words, and skip what the user or the settings alre
   before, `pmag songs --json`, then `pmag song --kept <name> --json`. If the song's
   `cleared` is not true, tell the user before a final render and ask them to run
   `pmag songs set`. Show the owner what `kept.proposed` suggests cutting (pmag-driver); cut times are always the full song's.
-  To find a song by mood, use `pmag recommend` (pmag-driver).
+  To find a song by mood, use `pmag recommend` (pmag-driver); it also matches lyrics, such as a song that mentions the sea.
 - **Avoid.** Anything to leave out: a person, a moment, an effect.
 
 Keep asking while an answer would change the pitch. Stop when it wouldn't.

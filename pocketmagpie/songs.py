@@ -1,5 +1,6 @@
 import os
 import re
+from bisect import bisect_right
 from collections.abc import Callable
 from datetime import datetime
 from functools import partial
@@ -21,6 +22,7 @@ from pocketmagpie.library import (
 from pocketmagpie.song import (
     BeatTimes,
     decode_song,
+    load_song,
     load_source,
     place_song,
     refuse_claude_outside,
@@ -41,6 +43,7 @@ from pocketmagpie.state import (
     VIDEO,
     Folder,
     Seconds,
+    State,
     UserError,
     file_hash,
     locked,
@@ -60,6 +63,20 @@ INHERITED = {"source", "licence", "credit", "cleared", "tags", "description"}
 Span = tuple[Seconds, Seconds]
 
 
+class LyricLine(State):
+    start: Seconds
+    end: Seconds
+    text: str
+
+
+class Lyrics(State):
+    transcriber: str
+    model: str
+    language: str
+    separated: bool = False
+    lines: list[LyricLine]
+
+
 class KeptSong(Described):
     source: str
     added: AwareDatetime
@@ -77,6 +94,7 @@ class KeptSong(Described):
     cut_from: str | None = None
     cut_from_hash: str | None = None
     cuts: list[Cut] = Field(default_factory=list)
+    lyrics: Lyrics | None = None
 
 
 class Kept(NamedTuple):
@@ -247,6 +265,19 @@ def cuts_to_make(
     return [c for c in merged(asked) if c.end > c.start]
 
 
+def lyrics_after_cuts(lyrics: Lyrics, cuts: list[Cut]) -> Lyrics:
+    def moved(line: LyricLine) -> LyricLine | None:
+        if any(c.start < line.end and line.start < c.end for c in cuts):
+            return None
+        earlier = sum(c.end - c.start for c in cuts if c.end <= line.start)
+        return line.model_copy(
+            update={"start": line.start - earlier, "end": line.end - earlier}
+        )
+
+    kept = [line for line in map(moved, lyrics.lines) if line]
+    return lyrics.model_copy(update={"lines": kept})
+
+
 def kept_parts(cuts: list[Cut], length: Seconds) -> list[Span]:
     edges = [
         0,
@@ -330,6 +361,8 @@ def cut(
                 "cut_from": parent_name,
                 "cut_from_hash": parent_record.sound_hash,
                 "cuts": removed,
+                "lyrics": parent_record.lyrics
+                and lyrics_after_cuts(parent_record.lyrics, removed),
             },
             propose=False,
         )
@@ -394,7 +427,27 @@ def placed_facts(folder: Folder) -> dict[str, Any] | None:
     if not found:
         return None
     shown = found.record.model_dump(include={"proposed", "checked", "cut_from", "cuts"})
-    return {"name": found.name} | said_facts(found.record) | shown
+    return (
+        {"name": found.name}
+        | said_facts(found.record)
+        | shown
+        | {"lyrics": _placed_lyrics(folder, found.record)}
+    )
+
+
+def _placed_lyrics(folder: Folder, record: KeptSong) -> list[dict[str, Any]] | None:
+    if not record.lyrics:
+        return None
+    beats = load_song(folder).beats
+    return [
+        line.model_dump() | {"beat": _beat_at(beats, line.start)}
+        for line in record.lyrics.lines
+    ]
+
+
+def _beat_at(beats: list[Seconds], time: Seconds) -> int | None:
+    before = bisect_right(beats, time) - 1
+    return before if before >= 0 else None
 
 
 def said_facts(record: KeptSong) -> dict[str, Any]:
