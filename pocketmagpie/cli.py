@@ -1510,6 +1510,12 @@ def edit_speed(
     _edited(as_json, edit.speed, clip, speed, did=f"Set clip {clip} to {speed:g}x.")
 
 
+class CropMode(StrEnum):
+    fit = "fit"
+    fill = "fill"
+    null = "null"
+
+
 @edits.command("crop")
 def edit_crop(
     clip: Number,
@@ -1522,7 +1528,7 @@ def edit_crop(
     ] = None,
     zoom: Annotated[float | None, typer.Option(min=1, max=10)] = None,
     mode: Annotated[
-        str | None,
+        CropMode | None,
         typer.Option(
             help="fit shows the whole picture, fill the format. null: the format's."
         ),
@@ -1538,8 +1544,8 @@ def edit_crop(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Choose which part of a clip one format shows, whether it fits or fills there
-    and what shows behind it when it fits, and pin the clip. What you leave out stays.
+    """Choose how a clip shows in one format: which part, whether it fits or fills, and
+    what shows behind it when it fits. The clip is pinned. What you leave out stays.
     Without any option, the app chooses again."""
     _edited(
         as_json,
@@ -1549,7 +1555,7 @@ def edit_crop(
         x,
         y,
         zoom,
-        mode,
+        mode and mode.value,
         behind,
         did=f"Changed the {format} crop of clip {clip}.",
     )

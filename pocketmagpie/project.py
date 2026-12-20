@@ -176,10 +176,11 @@ def parse_settings(values: dict[str, Any]) -> ProjectSettings:
     except ValidationError as error:
         first = error.errors()[0]
         name = ".".join(map(str, first["loc"]))
-        raise UserError(
-            f"The setting {name} is wrong: {first['msg']}. Fix: see pmag set, or the "
-            "vibes in config.json"
-        ) from None
+        said = first["msg"].removeprefix("Value error, ")
+        fix = (
+            "" if "Fix:" in said else ". Fix: see pmag set, or the vibes in config.json"
+        )
+        raise UserError(f"The setting {name} is wrong: {said}{fix}") from None
 
 
 def change_settings(

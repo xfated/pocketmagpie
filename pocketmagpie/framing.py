@@ -1,17 +1,35 @@
+import re
 import sys
 from statistics import median
 from typing import Annotated, Any, Literal, Self, get_args
 
 import numpy as np
 from numpy.typing import NDArray
-from pydantic import Field, model_validator
+from pydantic import (
+    AfterValidator,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from pocketmagpie.scan import Video
 from pocketmagpie.state import Seconds, State
 
 type Box = tuple[float, float, float, float]
 Mode = Literal["fill", "fit"]
-Behind = Literal["black", "blur"] | Annotated[str, Field(pattern="^#[0-9a-fA-F]{6}$")]
+
+
+def _a_place_to_look(value: str) -> str:
+    if not re.fullmatch("black|blur|#[0-9a-fA-F]{6}", value):
+        raise ValueError(
+            f"{value!r} is not what can show behind a clip. "
+            "Fix: use black, blur or a colour such as #1a1a1a"
+        )
+    return value
+
+
+Behind = Annotated[str, AfterValidator(_a_place_to_look)]
 
 # On nine real clips, people who were smaller than this were passers-by, and objects
 # that were less sure were patches of sky or water.
@@ -51,25 +69,32 @@ class Crop(State):
     )
 
     @property
-    def placed(self) -> bool:
+    def is_placed(self) -> bool:
         return self.x is not None or self.y is not None or self.zoom != 1
 
     @model_validator(mode="after")
     def _fitted_clips_are_not_placed(self) -> Self:
-        if self.mode == "fit" and self.placed:
+        if self.mode == "fit" and self.is_placed:
             raise ValueError(
                 "a fitted clip shows the whole picture. Fix: leave out x, y and zoom, "
                 "or use mode fill"
             )
         return self
 
-
-def shown_mode(crop: Crop | None, mode: Mode) -> Mode:
-    return crop.mode if crop and crop.mode else mode
+    @model_serializer(mode="wrap")
+    def _leave_out_what_is_not_chosen(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        shown: dict[str, Any] = handler(self)
+        for name in ("mode", "behind"):
+            if shown.get(name, 0) is None:
+                del shown[name]
+        return shown
 
 
 def fits_whole(crop: Crop | None, mode: Mode) -> bool:
-    return shown_mode(crop, mode) == "fit" and not (crop and crop.placed)
+    shown = crop.mode if crop and crop.mode else mode
+    return shown == "fit" and not (crop and crop.is_placed)
 
 
 def find_subjects(picture: NDArray[np.uint8]) -> list[Subject]:

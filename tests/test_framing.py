@@ -46,6 +46,7 @@ def test_the_subject_is_the_people_or_else_the_object():
     ("subject", "crop", "expected"),
     [
         (None, None, (0, 0.25, 1, 0.5)),
+        (None, Crop(mode="fit"), (0, 0, 1, 1)),
         ((0.2, 0.3, 0.2, 0.2), None, (0, 0.15, 1, 0.5)),
         ((0.2, 0.2, 0.2, 0.7), None, (0, 0.15, 1, 0.5)),
         ((0.2, 0.9, 0.2, 0.1), None, (0, 0.5, 1, 0.5)),
@@ -60,21 +61,23 @@ def test_a_crop_is_around_the_subject_or_where_you_want_it(subject, crop, expect
     assert view(TALL, shape, subject, crop, "fill") == pytest.approx(expected)
 
 
+@pytest.mark.parametrize(
+    ("crop", "expected"),
+    [
+        (Crop(mode="fill"), (0, 0.25, 1, 0.5)),
+        (Crop(behind="blur"), (0, 0, 1, 1)),
+        (Crop(mode="fit", behind="blur"), (0, 0, 1, 1)),
+    ],
+)
+def test_a_format_that_fits_shows_the_whole_picture_unless_the_crop_fills(
+    crop, expected
+):
+    assert view(TALL, 1080 / 960, None, crop, "fit") == pytest.approx(expected)
+
+
 def test_a_whole_picture_fits_unless_you_crop_it():
     assert view(TALL, 1, None, None, "fit") == (0, 0, 1, 1)
     assert view(TALL, 9 / 32, None, Crop(x=0.5), "fit") == (0.25, 0, 0.5, 1)
-
-
-def test_a_clip_can_fit_in_a_format_that_fills():
-    assert view(TALL, 1, None, Crop(mode="fit"), "fill") == (0, 0, 1, 1)
-
-
-def test_a_clip_can_fill_in_a_format_that_fits():
-    assert view(TALL, 9 / 32, None, Crop(mode="fill"), "fit") == (0.25, 0, 0.5, 1)
-
-
-def test_a_crop_that_only_says_what_is_behind_still_fits():
-    assert view(TALL, 1, None, Crop(behind="blur"), "fit") == (0, 0, 1, 1)
 
 
 def test_a_fitted_clip_cannot_be_placed():
@@ -82,10 +85,19 @@ def test_a_fitted_clip_cannot_be_placed():
         Crop(mode="fit", zoom=2)
 
 
-def test_only_a_colour_or_black_or_blur_can_be_behind():
-    with pytest.raises(ValueError):
-        Crop(behind="#12345")
+@pytest.mark.parametrize("wrong", ["#12345", "red", "Blur", "#12345g"])
+def test_only_a_colour_or_black_or_blur_can_be_behind(wrong):
+    with pytest.raises(ValueError, match="Fix: use black, blur or a colour"):
+        Crop(behind=wrong)
+
+
+def test_a_colour_behind_a_clip_is_kept_as_written():
     assert Crop(behind="#1a1A1a").behind == "#1a1A1a"
+
+
+def test_a_crop_leaves_out_what_is_not_chosen():
+    assert Crop(x=0.5).model_dump() == {"x": 0.5, "y": None, "zoom": 1}
+    assert Crop(mode="fit", behind="blur").model_dump()["behind"] == "blur"
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Apple Vision")

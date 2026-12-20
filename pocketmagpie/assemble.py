@@ -28,6 +28,7 @@ from pocketmagpie.insets import Inset
 from pocketmagpie.moves import Use as Moved
 from pocketmagpie.presets import presets
 from pocketmagpie.project import (
+    Framing,
     Pacing,
     ProjectSettings,
     project_folder,
@@ -143,6 +144,7 @@ class Revision(Head):
             del found["mix"]
         if self.settings.grade.is_neutral:
             del found["settings"]["grade"]
+        _without_default_behind(found["settings"]["framing"])
         for inset, shown in zip(self.insets, found.get("insets", []), strict=True):
             for name in ("sound", "clean", "low_cut"):
                 if getattr(inset, name) is None:
@@ -205,8 +207,15 @@ def last_revision(folder: Folder) -> Revision | None:
     return load_revision(folder) if known else None
 
 
+def _without_default_behind(framing: dict[str, Any]) -> None:
+    for name in ("behind", "behind_blur"):
+        if framing[name] == Framing.model_fields[name].default:
+            del framing[name]
+
+
 def _setting_inputs(settings: ProjectSettings) -> dict[str, str]:
     kept = settings.model_dump(exclude={"grade"})
+    _without_default_behind(kept["framing"])
     return {f"settings.{k}": str(v) for k, v in kept.items()}
 
 
