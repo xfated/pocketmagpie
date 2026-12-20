@@ -48,7 +48,7 @@ those moments, not for everything.
 4. For a clip with sound and without a note, `pmag sound-timeline <clip> --json` first. Its
    `events` say where laughter, cheering, applause, music and speech are, and `loudness`
    where it gets loud. Look at stills only around those times:
-   `pmag frames <clip> --start <s> --end <s> --count <n>`, then save the moment with
+   `pmag frames <clip> --start <s> --end <s>` with `--count` as in the hard rule, then save the moment with
    `pmag moments add`. On a computer that is not a Mac it gives an error: go on with frames.
 5. For a clip without a note, `pmag frames <clip> --json`, read the sheet, then
    `pmag notes set <clip> "<note>"`.

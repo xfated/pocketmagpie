@@ -59,11 +59,7 @@ from pocketmagpie.machines import (
     current_revision,
     mark_used,
 )
-from pocketmagpie.moments import (
-    add_moment,
-    moment_rows,
-    remove_moments,
-)
+from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
 from pocketmagpie.pictures import list_pictures
 from pocketmagpie.pictures import pictures as pictures_library
@@ -3313,10 +3309,6 @@ def check_clip_moments(
     folder = announced_folder()
     spans = moments_to_check(folder, ids or [])
     made = check_sheet(folder, spans)
-    if ids and len(ids) == 1 and made.too_long:
-        raise UserError(
-            f"{ids[0]} is too long for one picture. Fix: {made.too_long[ids[0]]}"
-        )
     if as_json:
         _print_json(made.model_dump())
         return
@@ -3332,6 +3324,10 @@ def check_clip_moments(
         say(f"Left for the next call: {', '.join(made.left)}")
     for id, fix in made.too_long.items():
         say(f"{id} is too long for one picture. Fix: {fix}")
+    if made.past_end:
+        say(f"No stills, the clip ends before them: {', '.join(made.past_end)}")
+    if not made.moments and made.too_long:
+        raise UserError("Nothing could be shown. Fix: run the commands above.")
 
 
 @moments.command("remove")

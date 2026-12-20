@@ -22,7 +22,7 @@ For each clip:
 4. For each moment that fits the brief, find its span in the model's `events`, then save
    it with the times and words of what the stills show:
    `pmag moments add <clip> --start <s> --end <s> --tags <tags> [--people <names>] "<what happens>"`.
-   Then run `pmag moments check <id>`, read the sheet, and fix or remove the moment if the
+   Then `pmag moments check <id>`, read the sheet, and fix or remove the moment if the
    stills disagree. Tags are your own words, from the look-for list. Name people only as
    the brief names them.
 

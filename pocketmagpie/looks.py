@@ -1,3 +1,4 @@
+import math
 from pathlib import Path
 
 from pydantic import Field
@@ -12,7 +13,8 @@ class Look(State):
     first: Seconds
     last: Seconds
     spacing: Seconds
-    frame: Seconds = 0
+    frame_seconds: Seconds = 0
+    reaches_end: bool = False
 
 
 class Looks(State):
@@ -28,10 +30,17 @@ def _saved_looks(folder: Folder) -> list[Look]:
     return Looks.load(path).looks if path.exists() else []
 
 
-def look_at(file_id: str, times: list[Seconds], frame: Seconds) -> Look:
+def look_at(
+    file_id: str, times: list[Seconds], frame_seconds: Seconds, reaches_end: bool
+) -> Look:
     spacing = (times[-1] - times[0]) / (len(times) - 1) if len(times) > 1 else 0
     return Look(
-        file=file_id, first=times[0], last=times[-1], spacing=spacing, frame=frame
+        file=file_id,
+        first=times[0],
+        last=times[-1],
+        spacing=spacing,
+        frame_seconds=frame_seconds,
+        reaches_end=reaches_end,
     )
 
 
@@ -41,10 +50,10 @@ def record_looks(folder: Folder, made: list[Look]) -> None:
 
 
 def _covered(look: Look, gap: Seconds) -> tuple[Seconds, Seconds] | None:
-    if look.spacing > max(gap, look.frame) + STILL_ROUNDING_SECONDS:
+    if look.spacing > gap + look.frame_seconds + STILL_ROUNDING_SECONDS:
         return None
-    reach = max(gap / 2, look.frame)
-    return look.first - reach, look.last + reach
+    reach = max(gap / 2, look.frame_seconds)
+    return look.first - reach, math.inf if look.reaches_end else look.last + reach
 
 
 def checked(folder: Folder, file_id: str, start: Seconds, end: Seconds) -> bool:

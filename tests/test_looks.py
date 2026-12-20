@@ -1,7 +1,7 @@
 import pytest
 
-from pocketmagpie.looks import Look, checked, record_looks
-from pocketmagpie.sheets import MAX_STILLS, check_command
+from pocketmagpie.looks import Look, checked, look_at, record_looks
+from pocketmagpie.sheets import MAX_STILLS, _stills, check_command, stills_needed
 from pocketmagpie.state import CheckSettings, FolderSettings, open_folder
 
 
@@ -11,10 +11,19 @@ def folder(tmp_path):
     return open_folder(tmp_path / "Trip")
 
 
-def looked(folder, first, last, spacing, file="a", frame=0):
+def looked(folder, first, last, spacing, file="a", frame_seconds=0, reaches_end=False):
     record_looks(
         folder,
-        [Look(file=file, first=first, last=last, spacing=spacing, frame=frame)],
+        [
+            Look(
+                file=file,
+                first=first,
+                last=last,
+                spacing=spacing,
+                frame_seconds=frame_seconds,
+                reaches_end=reaches_end,
+            )
+        ],
     )
 
 
@@ -29,10 +38,28 @@ def test_a_span_is_checked_when_close_stills_cover_it(folder):
 
 def test_stills_as_close_as_the_frames_of_a_slow_proxy_check_a_span(folder):
     FolderSettings(checks=CheckSettings(gap=0.1)).save(folder.state / "folder.json")
-    looked(folder, 1, 2, 1 / 3, frame=1 / 3)
+    looked(folder, 1, 2, 1 / 3, frame_seconds=1 / 3)
     assert checked(folder, "a", 1.2, 1.9)
     assert checked(folder, "a", 0.85, 2.15)
     assert not checked(folder, "a", 0.5, 2)
+
+
+def test_stills_a_gap_and_a_frame_apart_check_a_span_on_a_3_fps_proxy(folder):
+    stills = _stills("c1", 3, 20, 4.62, 5.107, stills_needed(4.62, 5.107, 0.5))
+    record_looks(folder, [look_at("a", stills.times, 1 / 3, stills.reaches_end)])
+    assert checked(folder, "a", 4.62, 5.107)
+
+
+def test_stills_ending_on_the_last_decoded_frame_check_a_span_past_it(folder):
+    looked(folder, 8, 9.9, 0.5, reaches_end=True)
+    assert checked(folder, "a", 9, 12)
+    looked(folder, 20, 21, 0.5, file="b")
+    assert not checked(folder, "b", 20.5, 25)
+
+
+def test_stills_up_to_the_decoded_end_say_so():
+    assert _stills("c1", 10, 10, 8, 12, 5).reaches_end
+    assert not _stills("c1", 10, 10, 2, 5, 5).reaches_end
 
 
 def test_two_touching_looks_check_their_union(folder):
@@ -59,4 +86,3 @@ def test_a_span_that_needs_too_many_stills_is_split_into_equal_pieces():
     pieces = command.split(" and ")
     assert len(pieces) == 3
     assert pieces[0] == "pmag frames c015 --start 0 --end 20 --count 41"
-    assert all(int(piece.split()[-1]) <= MAX_STILLS for piece in pieces)

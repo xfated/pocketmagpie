@@ -7,6 +7,7 @@ import pytest
 from helpers import look_at_every_clip, make_trip
 from typer.testing import CliRunner
 
+from pocketmagpie import sheets
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import File, Library, Video, library
@@ -262,7 +263,7 @@ def test_a_pitch_is_refused_when_a_shot_is_outside_its_clip_or_names_a_place(
     assert not (listed_folder.state / "project/pitches/pitches.json").exists()
 
 
-def checked_spans(folder):
+def saved_looks(folder):
     return json.loads((folder.state / "looks.json").read_text())["looks"]
 
 
@@ -270,11 +271,11 @@ def test_frames_record_a_look_and_a_draft_sheet_does_not(unlooked_folder):
     folder = unlooked_folder
     result = run("frames", "c001", "--start", 1, "--end", 2, "--count", 3, "--json")
     assert result.exit_code == 0, result.stderr
-    [look] = checked_spans(folder)
+    [look] = saved_looks(folder)
     assert (look["first"], look["last"]) == (1, 1.967)
     assert look["spacing"] == pytest.approx(0.5, abs=0.02)
     run("frames", "--draft")
-    assert len(checked_spans(folder)) == 1
+    assert len(saved_looks(folder)) == 1
 
 
 def test_moments_check_makes_one_sheet_and_records_looks(unlooked_folder):
@@ -288,7 +289,7 @@ def test_moments_check_makes_one_sheet_and_records_looks(unlooked_folder):
     assert made["left"] == []
     assert made["moments"][0]["times"][0] == 1
     assert cv2.imread(made["file"]) is not None
-    assert len(checked_spans(folder)) == 2
+    assert len(saved_looks(folder)) == 2
     assert "Every moment is checked." in run("moments", "check").stdout
 
 
@@ -329,9 +330,56 @@ def test_a_moment_too_long_for_a_sheet_does_not_block_the_others(unlooked_folder
     assert [m["id"] for m in made["moments"]] == ["m2"]
     assert list(made["too_long"]) == ["m1"]
     assert made["too_long"]["m1"].startswith("pmag frames c001 --start 0 --end 1.5")
-    alone = run("moments", "check", "m1")
-    assert alone.exit_code == 1
-    assert "m1 is too long for one picture. Fix: pmag frames c001" in alone.stderr
+    assert (
+        "m1 is too long for one picture. Fix: pmag frames c001"
+        in run("moments", "check").stdout
+    )
+
+
+def test_checking_only_a_moment_too_long_for_a_sheet_fails_with_the_command(
+    unlooked_folder,
+):
+    run("moments", "add", "c001", "--start", 0, "--end", 3, "--tags", "a", "long")
+    run("set-folder", "checks.gap=0.05")
+    result = run("moments", "check", "m1")
+    assert result.exit_code == 1
+    assert "m1 is too long for one picture. Fix: pmag frames c001" in result.stdout
+    assert "Nothing could be shown" in result.stderr
+
+
+def test_a_moment_after_the_decoded_end_is_reported_and_the_others_are_shown(
+    unlooked_folder, monkeypatch
+):
+    run("moments", "add", "c001", "--start", 2, "--end", 3, "--tags", "a", "late")
+    run("moments", "add", "c002", "--start", 0.5, "--end", 1.5, "--tags", "a", "ok")
+    real = sheets.clip_features
+
+    def short_first_clip(folder, file):
+        features = real(folder, file)
+        if file.clip == "c001":
+            return features.model_copy(update={"length": 1.0})
+        return features
+
+    monkeypatch.setattr(sheets, "clip_features", short_first_clip)
+    result = run("moments", "check", "--json")
+    assert result.exit_code == 0, result.stderr
+    made = json.loads(result.stdout)
+    assert [m["id"] for m in made["moments"]] == ["m2"]
+    assert made["past_end"] == ["m1"]
+
+
+def test_a_moment_that_runs_past_the_decoded_end_is_checked_by_stills_to_the_end(
+    unlooked_folder, monkeypatch
+):
+    run("moments", "add", "c001", "--start", 0.5, "--end", 3, "--tags", "a", "long")
+    real = sheets.clip_features
+
+    def short_first_clip(folder, file):
+        return real(folder, file).model_copy(update={"length": 1.5})
+
+    monkeypatch.setattr(sheets, "clip_features", short_first_clip)
+    assert run("moments", "check", "m1").exit_code == 0
+    assert run("moments", "list").stdout.count("(not checked)") == 0
 
 
 def test_naming_a_moment_whose_clip_is_gone_is_an_error(unlooked_folder):

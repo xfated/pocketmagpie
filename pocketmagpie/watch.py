@@ -80,8 +80,8 @@ CLIP_PROMPT = (
 "action_arc": one or two sentences on what happens from the start to the end,
 "camera": how the camera moves (such as static, pan left, push in, handheld),
 "mood": two or three words,
-"events": a list in time order of at most {MAX_EVENTS} objects {{"start": second, "end": second, "what": text, "sure": true or false}}, one for each thing that happens. Say in plain words who does what to whom or to what. Name only what can be seen. If you cannot see clearly what an object is or what a hand does, write "something" and set "sure" to false rather than guess,
-"awkward": a list of at most {MAX_AWKWARD} objects {{"at": second, "why": short reason}} for moments that would be awkward to cut on or show, such as a jolt, a blur or a person walking out.
+"events": a list in time order of at most {max_events} objects {{"start": second, "end": second, "what": text, "sure": true or false}}, one for each thing that happens. Say in plain words who does what to whom or to what. Name only what can be seen. If you cannot see clearly what an object is or what a hand does, write "something" and set "sure" to false rather than guess,
+"awkward": a list of at most {max_awkward} objects {{"at": second, "why": short reason}} for moments that would be awkward to cut on or show, such as a jolt, a blur or a person walking out.
 All times are the seconds shown in the video, between 0 and {length:.1f}. """
     + NEVER_PLACES
 )
@@ -89,7 +89,7 @@ All times are the seconds shown in the video, between 0 and {length:.1f}. """
 
 def clip_prompt(length: Seconds) -> str:
     return CLIP_PROMPT.format(
-        length=length, MAX_EVENTS=MAX_EVENTS, MAX_AWKWARD=MAX_AWKWARD
+        length=length, max_events=MAX_EVENTS, max_awkward=MAX_AWKWARD
     )
 
 
@@ -448,8 +448,12 @@ def _watch_new(
     }
 
 
-def _kept(part: Part, path: Path) -> ClipResult:
+def _mark_used(path: Path) -> None:
     os.utime(path)
+
+
+def _kept(part: Part, path: Path) -> ClipResult:
+    _mark_used(path)
     return ClipResult.load(path).model_copy(
         update={"clip": part.clip, "watched": False}
     )
@@ -481,7 +485,7 @@ def summary(result: ClipResult) -> str:
         return line + f"failed: {result.failed}"
     if result.notes:
         notes = result.notes
-        line += f"(events: {len(notes.events)}, awkward: {len(notes.awkward)}) "
+        line += f"{len(notes.events)} events, {len(notes.awkward)} awkward: "
         line += notes.action_arc
     if result.dropped:
         line += f" ({result.dropped} texts dropped)"

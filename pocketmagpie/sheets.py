@@ -86,6 +86,7 @@ def check_command(clip: str, start: Seconds, end: Seconds, gap: Seconds) -> str:
 class Stills(NamedTuple):
     frames: list[float]
     times: list[Seconds]
+    reaches_end: bool
 
 
 def _stills(
@@ -98,7 +99,8 @@ def _stills(
 ) -> Stills:
     end = length if end is None else min(end, length)
     first = math.floor(start * fps + 1e-3)
-    if start > end or first >= math.ceil(length * fps - 1e-3):
+    frame_count = math.ceil(length * fps - 1e-3)
+    if start > end or first >= frame_count:
         raise UserError(
             f"There is no picture from {start:g} to {end:g} s. {clip} is {length:.2f} s "
             "long. Fix: change --start or --end."
@@ -108,6 +110,7 @@ def _stills(
     return Stills(
         [float(frame) for frame in frames],
         [round(float(frame) / fps, 3) for frame in frames],
+        frames[-1] == frame_count - 1,
     )
 
 
@@ -125,7 +128,7 @@ def frame_sheet(
     features = clip_features(folder, file)
     fps = proxy_fps(folder, file)
     length = min(file.video.duration, features.length)
-    frames, times = _stills(clip, fps, length, start, end, count)
+    frames, times, reaches_end = _stills(clip, fps, length, start, end, count)
     columns, box = _grid(len(times), file.video.width, file.video.height)
     moments = [
         (proxy, _moment(frame, fps), f"{time:.2f}s")
@@ -137,7 +140,7 @@ def frame_sheet(
         / f"{clip}-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}.jpg"
     )
     replace_file(path, _jpg(_sheet(moments, columns, box)))
-    record_looks(folder, [look_at(file.id, times, 1 / fps)])
+    record_looks(folder, [look_at(file.id, times, 1 / fps, reaches_end)])
     seconds = [
         {"second": n}
         | features.seconds[n].model_dump()
@@ -181,11 +184,12 @@ class CheckSheet(State):
     moments: list[CheckedMoment] = Field(default_factory=list)
     left: list[str] = Field(default_factory=list)
     too_long: dict[str, str] = Field(default_factory=dict)
+    past_end: list[str] = Field(default_factory=list)
 
 
 def _fitting(
     spans: list[CheckSpan], gap: Seconds
-) -> tuple[list[CheckSpan], CheckSheet]:
+) -> tuple[list[CheckSpan], list[str], dict[str, str]]:
     shown: list[CheckSpan] = []
     too_long: dict[str, str] = {}
     left: list[str] = []
@@ -199,14 +203,13 @@ def _fitting(
             room -= needed
         else:
             left.append(span.id)
-    return shown, CheckSheet(left=left, too_long=too_long)
+    return shown, left, too_long
 
 
 def check_sheet(folder: Folder, spans: list[CheckSpan]) -> CheckSheet:
     gap = folder_settings(folder).checks.gap
-    shown, result = _fitting(spans, gap)
-    if not shown:
-        return result
+    shown, left, too_long = _fitting(spans, gap)
+    result = CheckSheet(left=left, too_long=too_long)
     cells: list[tuple[Path, float, str]] = []
     looks: list[Look] = []
     for span in shown:
@@ -216,19 +219,27 @@ def check_sheet(folder: Folder, spans: list[CheckSpan]) -> CheckSheet:
         fps = proxy_fps(folder, file)
         length = min(file.video.duration, clip_features(folder, file).length)
         count = stills_needed(span.start, span.end, gap)
-        frames, times = _stills(span.clip, fps, length, span.start, span.end, count)
+        try:
+            frames, times, reaches_end = _stills(
+                span.clip, fps, length, span.start, span.end, count
+            )
+        except UserError:
+            result.past_end.append(span.id)
+            continue
         cells += [
             (proxy, _moment(frame, fps), f"{span.id} {time:.2f}s")
             for frame, time in zip(frames, times, strict=True)
         ]
-        looks.append(look_at(file.id, times, 1 / fps))
+        looks.append(look_at(file.id, times, 1 / fps, reaches_end))
         result.moments.append(CheckedMoment(**span.model_dump(), times=times))
+    if not cells:
+        return result
     columns = max(3, math.ceil(math.sqrt(len(cells))))
     side = SHEET_PIXELS // columns - CAPTION_PIXELS
     path = (
         project_folder(folder)
         / "sheets"
-        / f"check-{shown[0].id}-{shown[-1].id}-{len(cells)}.jpg"
+        / f"check-{result.moments[0].id}-{result.moments[-1].id}-{len(cells)}.jpg"
     )
     replace_file(path, _jpg(_sheet(cells, columns, (side, side))))
     record_looks(folder, looks)

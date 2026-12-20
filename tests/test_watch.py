@@ -375,6 +375,8 @@ def test_another_model_or_prompt_watches_the_part_again(folder, monkeypatch):
 def test_the_prompt_asks_for_json_and_never_for_places():
     text = watch.clip_prompt(4)
     assert "JSON" in text
+    assert f"at most {watch.MAX_EVENTS} objects" in text
+    assert f"at most {watch.MAX_AWKWARD} objects" in text
     for word in (
         "Never name a place",
         "city",
@@ -471,7 +473,7 @@ def test_cli_prints_parts_as_json_and_as_one_line_each(folder, monkeypatch):
     assert (part["clip"], part["watched"]) == ("c001", True)
     plain = CliRunner().invoke(app, ["watch", "c001", "--start", "0.5", "--end", "2"])
     assert plain.stdout.splitlines()[1:] == [
-        "c001  0.50-2.00 s  (events: 1, awkward: 0) A person walks across.",
+        "c001  0.50-2.00 s  1 events, 0 awkward: A person walks across.",
         "1 parts (0 watched now).",
     ]
     top = pmag("watch", "--top", 2)
@@ -583,10 +585,10 @@ def test_a_line_says_what_was_watched_in_the_part():
         awkward=[watch.Awkward(at=1.2, why="x")],
     )
     result = watch.ClipResult(clip="c001", start=0, end=3, watched=True, notes=notes)
-    assert watch.summary(result) == "c001  0.00-3.00 s  (events: 1, awkward: 1) Walks."
+    assert watch.summary(result) == "c001  0.00-3.00 s  1 events, 1 awkward: Walks."
     dropped = result.model_copy(update={"dropped": 2})
     assert watch.summary(dropped) == (
-        "c001  0.00-3.00 s  (events: 1, awkward: 1) Walks. (2 texts dropped)"
+        "c001  0.00-3.00 s  1 events, 1 awkward: Walks. (2 texts dropped)"
     )
     long = result.model_copy(
         update={"notes": notes.model_copy(update={"action_arc": "w" * 500})}
@@ -1056,9 +1058,7 @@ def test_the_results_summary_of_150_clips_lists_every_clip_under_the_json_cap(
         start=0,
         end=20,
         watched=True,
-        notes=watch.ClipNotes(
-            action_arc="word " * 100, camera="", mood="", best_in=None, best_out=None
-        ),
+        notes=watch.ClipNotes(action_arc="word " * 100, camera="", mood=""),
     )
     names = [f"c{number:03d}" for number in range(1, 151)]
     stubs = [SimpleNamespace(clip=name, id=name) for name in names]
