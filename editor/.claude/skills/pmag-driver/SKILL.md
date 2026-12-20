@@ -65,6 +65,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - In `pmag edit` commands, a clip is its place in the reel, from 1. Names such as `c014` are
   clips of the folder.
 - `pmag set` shows the settings and vibes. `pmag sizes --json` shows the size of each video.
+- `pmag recipe list` and `pmag recipe show <video>` say how a video was made.
+  `pmag recipe rebuild <video>` makes it again beside the others and compares.
 
 ## What only the user does
 

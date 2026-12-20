@@ -21,6 +21,7 @@ from pocketmagpie import (
     insets,
     mattes,
     moves,
+    recipes,
     steady,
     timing,
     transitions,
@@ -85,30 +86,34 @@ class Rendered(State):
     credits: list[str] = Field(default_factory=list)
 
 
+def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
+    files = {file.id: file for file in clips(folder)}
+    song = song_path(folder)
+    used: list[Clip | Inset] = [*cut.clips, *cut.insets]
+    found = presets(folder)
+    return {
+        "revision": fingerprint(cut.fingerprinted()),
+        "audio/song.flac": file_hash(song) if song.exists() else "missing",
+        **used_hashes(cut.sounds),
+        **effects.used_hashes(cut.effects),
+        **mattes.used_versions(insets.matte_names(cut.insets)),
+        **used_versions(cut.clips),
+        **moves.used_versions([use for each in used for use in each.moves]),
+        "presets": fingerprint(found.model_dump(exclude={"proxy"})),
+        "clips": fingerprint(
+            [
+                proxy_path(folder, files[clip.file]).name
+                if clip.file in files
+                else "missing"
+                for clip in used
+            ]
+        ),
+    }
+
+
 def render_step(folder: Folder, *, final: bool) -> Step:
     def inputs() -> dict[str, str]:
-        files = {file.id: file for file in clips(folder)}
-        cut, song = load_revision(folder), song_path(folder)
-        used: list[Clip | Inset] = [*cut.clips, *cut.insets]
-        found = presets(folder)
-        return {
-            "revision": fingerprint(cut.fingerprinted()),
-            "audio/song.flac": file_hash(song) if song.exists() else "missing",
-            **used_hashes(cut.sounds),
-            **effects.used_hashes(cut.effects),
-            **mattes.used_versions(insets.matte_names(cut.insets)),
-            **used_versions(cut.clips),
-            **moves.used_versions([use for each in used for use in each.moves]),
-            "presets": fingerprint(found.model_dump(exclude={"proxy"})),
-            "clips": fingerprint(
-                [
-                    proxy_path(folder, files[clip.file]).name
-                    if clip.file in files
-                    else "missing"
-                    for clip in used
-                ]
-            ),
-        }
+        return render_inputs(folder, load_revision(folder))
 
     name = "final" if final else "draft"
     return Step(name, project_folder(folder) / "stamps", inputs)
@@ -220,6 +225,7 @@ def _render(
     check: Callable[[], None],
     *,
     final: bool,
+    into: Path | None = None,
 ) -> tuple[Path, list[str]]:
     song = song_path(folder)
     start = cut.settings.song.start
@@ -334,7 +340,7 @@ def _render(
         *(voice.hash for voice in other_voices),
     ]
     made = fingerprint([*sources, *map(str, options), start])
-    place = _place(folder, final)
+    place = into or _place(folder, final)
     kind = "" if final else "-draft"
     # The name says what is in it, so a video with this name is never replaced.
     short = made.removeprefix("b2:")[:8]
@@ -362,6 +368,11 @@ def _render(
                 f"The shots couldn't be joined. Fix: delete {segments[0].parent} and "
                 f"try again. {error}"
             ) from error
+    if (
+        into is None
+        and not (recipes.recipes_folder(folder) / f"{output.stem}.json").exists()
+    ):
+        recipes.write(folder, cut, name, output, final, render_inputs(folder, cut))
     return output, warnings
 
 

@@ -4,6 +4,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from pocketmagpie import colour
 from pocketmagpie.analyse import analyse, analyse_step, load_shots
 from pocketmagpie.assemble import (
@@ -26,7 +28,21 @@ from pocketmagpie.project import (
     project_settings,
 )
 from pocketmagpie.proxies import clips, make_proxies, proxies_step
-from pocketmagpie.render import Rendered, render, render_step
+from pocketmagpie.recipes import (
+    Known,
+    Recipe,
+    changed_inputs,
+    changed_surroundings,
+    find,
+    full_hash,
+)
+from pocketmagpie.render import (
+    Rendered,
+    _render,
+    render,
+    render_inputs,
+    render_step,
+)
 from pocketmagpie.scan import scan, scan_step
 from pocketmagpie.song import add_song, analyse_song, song_step
 from pocketmagpie.sound.levels import Mix
@@ -38,10 +54,12 @@ from pocketmagpie.state import (
     StepStatus,
     UserError,
     activities,
+    empty_place,
     fingerprint,
     locked,
     replace_file,
 )
+from pocketmagpie.tools import run_tool
 
 
 class Status(State):
@@ -317,3 +335,114 @@ def _cause(log: list[Activity], input: str, since: datetime) -> Cause:
                     input=input, at=at, actor=entry.actor, command=entry.command
                 )
     return found
+
+
+COMPARE_PIXELS = 64
+COMPARE_SAMPLE_RATE = 16000
+COMPARE_SECONDS = 600
+
+
+class Rebuilt(State):
+    video: str
+    rebuilt: str
+    identical: bool
+    frames: tuple[int, int] | None
+    picture_difference: float | None
+    sound_difference: float | None
+    warnings: list[str]
+
+
+def _stale_inputs(folder: Folder, recipe: Recipe, fresh: bool) -> list[str]:
+    cut = Revision.model_validate(recipe.revision)
+    names = changed_inputs(folder, recipe, proxies=not fresh)
+    now = render_inputs(folder, cut)
+    for key in sorted(now.keys() | recipe.render.keys()):
+        if recipe.render.get(key) != now.get(key):
+            names.append("the song" if key == "audio/song.flac" else key)
+    return list(dict.fromkeys(names))
+
+
+def _pictures(path: Path) -> np.ndarray:
+    scale = f"scale={COMPARE_PIXELS}:{COMPARE_PIXELS}"
+    raw = run_tool(
+        "ffmpeg",
+        *("-i", path, "-an", "-vf", scale, "-pix_fmt", "gray", "-f", "rawvideo"),
+        timeout=COMPARE_SECONDS,
+    )
+    return np.frombuffer(raw, np.uint8).reshape(-1, COMPARE_PIXELS * COMPARE_PIXELS)
+
+
+def _sound(path: Path) -> np.ndarray:
+    raw = run_tool(
+        "ffmpeg",
+        *("-i", path, "-vn", "-ac", "1", "-ar", str(COMPARE_SAMPLE_RATE)),
+        *("-f", "f32le"),
+        timeout=COMPARE_SECONDS,
+    )
+    return np.frombuffer(raw, np.float32)
+
+
+def _picture_difference(a: np.ndarray, b: np.ndarray) -> float:
+    both = min(len(a), len(b))
+    if not both:
+        return 0.0
+    gaps = np.abs(a[:both].astype(np.int16) - b[:both].astype(np.int16))
+    return float(gaps.mean(axis=1).max())
+
+
+def _sound_difference(a: np.ndarray, b: np.ndarray) -> float:
+    both = min(len(a), len(b))
+    return float(np.abs(a[:both] - b[:both]).max()) if both else 0.0
+
+
+def rebuild(folder: Folder, target: str, fresh: bool) -> Rebuilt:
+    recipe = find(folder, target)
+    if isinstance(recipe, Known):
+        raise UserError(
+            f"{recipe.name} has no recipe: it was made before recipes were kept. "
+            "Fix: render it again"
+        )
+    video = recipe.video
+    if stale := _stale_inputs(folder, recipe, fresh):
+        raise UserError(
+            f"{video.name} can't be rebuilt: {', '.join(stale)} changed since it was "
+            "made. Fix: put them back as they were, or render a new video"
+        )
+    warnings = [
+        f"{each.place} was {each.a} and is now {each.b}."
+        for each in changed_surroundings(recipe)
+    ]
+    cut = Revision.model_validate(recipe.revision)
+    if fresh:
+        empty_place(folder, "cache")
+        if not video.final:
+            empty_place(folder, "proxies")
+            make_proxies(folder)
+    place = folder.state / "renders/rebuilt"
+    place.mkdir(parents=True, exist_ok=True)
+    (place / video.name).unlink(missing_ok=True)
+    step = render_step(folder, final=video.final)
+    with locked(step.lock):
+        made, more = _render(
+            folder, cut, video.format, lambda: None, final=video.final, into=place
+        )
+    warnings += more
+    kept = folder.root / video.path
+    identical = full_hash(folder, made) == video.sha256
+    frames = pictures = sound = None
+    if not identical and kept.is_file():
+        before, after = _pictures(kept), _pictures(made)
+        frames = (len(before), len(after))
+        pictures = _picture_difference(before, after)
+        sound = _sound_difference(_sound(kept), _sound(made))
+    elif not identical:
+        warnings.append(f"{video.path} is gone, so only its hash was compared.")
+    return Rebuilt(
+        video=video.name,
+        rebuilt=str(made),
+        identical=identical,
+        frames=frames,
+        picture_difference=pictures,
+        sound_difference=sound,
+        warnings=warnings,
+    )

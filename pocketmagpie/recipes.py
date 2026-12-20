@@ -1,0 +1,617 @@
+import hashlib
+import json
+import platform
+import re
+from collections.abc import Iterable
+from datetime import datetime
+from functools import cache
+from importlib import metadata
+from pathlib import Path
+from typing import Any
+
+from pydantic import AwareDatetime, Field
+
+from pocketmagpie.analyse import analyse_step
+from pocketmagpie.assemble import (
+    HISTORY,
+    Clip,
+    Edit,
+    Head,
+    Revision,
+    assemble_step,
+    revision_path,
+)
+from pocketmagpie.insets import Inset
+from pocketmagpie.presets import h264, presets
+from pocketmagpie.project import project_folder
+from pocketmagpie.proxies import clips, proxies_step, proxy_options, proxy_path
+from pocketmagpie.scan import File, original, scan_step
+from pocketmagpie.song import song_path, song_step
+from pocketmagpie.state import (
+    Folder,
+    State,
+    Step,
+    UserError,
+    file_hash,
+    fingerprint,
+    refuse_claude,
+    refuse_devices,
+    replace_file,
+    short_fingerprint,
+)
+from pocketmagpie.tools import find_tool, printed_by
+
+MISSING = "missing"
+CLIP_FIELDS = {"file", "in_", "out", "speed", "freeze", "reverse", "crops", "shot"}
+INSET_FIELDS = {"file", "in_", "out"}
+VIDEO_NAME = re.compile(
+    r"(?P<project>.+)-(?P<format>[a-z0-9_]+)-r(?P<revision>[0-9]+)(?P<letter>[a-z]?)"
+    r"(?P<draft>-draft)?-[0-9a-f]{8}"
+)
+
+
+class Video(State):
+    name: str
+    path: str
+    format: str
+    final: bool
+    sha256: str
+    bytes: int
+    made_at: AwareDatetime
+
+
+class Input(State):
+    role: str
+    path: str
+    sha256: str
+    bytes: int
+
+
+class RecipeStep(State):
+    number: int
+    name: str
+    command: str
+    actor: str | None = None
+    at: AwareDatetime | None = None
+    carries_over: bool
+    rule: str | None = Field(
+        default=None,
+        description="What ties this step to the footage it was made on.",
+    )
+    details: dict[str, str] = Field(default_factory=dict)
+
+
+class Environment(State):
+    pmag: str
+    commit: str | None
+    python: str
+    os: str
+    machine: str
+    ffmpeg: str
+    ffmpeg_configuration: str
+    ffprobe: str
+    exiftool: str | None
+    encoder: str
+    lock: str | None
+
+
+class Recipe(State):
+    version: int = 1
+    video: Video
+    inputs: list[Input]
+    steps: list[RecipeStep]
+    revision: dict[str, Any]
+    presets: dict[str, Any]
+    render: dict[str, str]
+    environment: Environment
+    packages: dict[str, str]
+    not_exact: list[str]
+
+
+class Known(State):
+    name: str
+    format: str
+    revision: int
+    alternative: str
+    final: bool
+
+
+class Difference(State):
+    place: str
+    a: Any
+    b: Any
+
+
+def recipes_folder(folder: Folder) -> Path:
+    return folder.state / "recipes"
+
+
+def _sha256(path: Path) -> str:
+    refuse_devices(path)
+    with path.open("rb") as file:
+        return "sha256:" + hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def _hash_cache(folder: Folder) -> Path:
+    return folder.state / "cache/hashes.json"
+
+
+def _cached_hashes(folder: Folder) -> dict[str, Any]:
+    try:
+        found = json.loads(_hash_cache(folder).read_bytes())
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def full_hash(folder: Folder, path: Path) -> str:
+    facts = path.stat()
+    key, stamp = str(path), [facts.st_size, facts.st_mtime_ns]
+    known = _cached_hashes(folder)
+    kept = known.get(key)
+    if isinstance(kept, list) and kept[:2] == stamp and isinstance(kept[2], str):
+        return kept[2]
+    found = _sha256(path)
+    known[key] = [*stamp, found]
+    replace_file(_hash_cache(folder), json.dumps(known).encode())
+    return found
+
+
+def _tool_output(name: str, *args: str) -> str | None:
+    tool = find_tool(name)
+    return printed_by(tool, *args) if tool else None
+
+
+def _first_line(text: str | None) -> str:
+    lines = text.splitlines() if text else []
+    return lines[0].strip() if lines else MISSING
+
+
+def _configuration(text: str | None) -> str:
+    lines = (text or "").splitlines()
+    found = next((line for line in lines if line.startswith("configuration:")), None)
+    return short_fingerprint(found) if found else MISSING
+
+
+def _commit(repo: Path) -> str | None:
+    if not (repo / ".git").exists():
+        return None
+    return (
+        printed_by("git", "-C", str(repo), "rev-parse", "HEAD") or ""
+    ).strip() or None
+
+
+def _version() -> str:
+    try:
+        return metadata.version("pocketmagpie")
+    except metadata.PackageNotFoundError:
+        return MISSING
+
+
+@cache
+def environment() -> Environment:
+    repo = Path(__file__).parents[1]
+    ffmpeg = _tool_output("ffmpeg", "-version")
+    exiftool = _tool_output("exiftool", "-ver")
+    lock = repo / "uv.lock"
+    return Environment(
+        pmag=_version(),
+        commit=_commit(repo),
+        python=platform.python_version(),
+        os=platform.platform(),
+        machine=platform.machine(),
+        ffmpeg=_first_line(ffmpeg),
+        ffmpeg_configuration=_configuration(ffmpeg),
+        ffprobe=_first_line(_tool_output("ffprobe", "-version")),
+        exiftool=_first_line(exiftool) if exiftool else None,
+        encoder=h264(1, 1)[1],
+        lock=file_hash(lock) if lock.is_file() else None,
+    )
+
+
+@cache
+def packages() -> dict[str, str]:
+    found = {
+        each.metadata["Name"]: each.version
+        for each in metadata.distributions()
+        if each.metadata["Name"]
+    }
+    return dict(sorted(found.items()))
+
+
+def not_exact(cut: Revision, where: Environment) -> list[str]:
+    found = []
+    if where.encoder == "h264_videotoolbox":
+        found.append(
+            "h264_videotoolbox is not bit-exact: a rebuild matches the pictures "
+            "closely, not the bytes."
+        )
+    if any(use.effect == "text" for use in cut.effects):
+        found.append(
+            "Text is drawn with fonts installed on this computer; another computer "
+            "can draw it differently."
+        )
+    return found
+
+
+def _plain(value: object) -> object:
+    return json.loads(json.dumps(value, default=str))
+
+
+def _reason(shown: Clip | Inset) -> str:
+    return getattr(shown, "why", "") or "no reason given"
+
+
+def _clip_rule(number: int, clip: Clip) -> str:
+    return f"clip {number}: {clip.shot} from {clip.in_:g} to {clip.out:g} s, {_reason(clip)}"
+
+
+def _inset_rule(number: int, inset: Inset) -> str:
+    return f"inset {number}: {inset.shot} from {inset.in_:g} to {inset.out:g} s"
+
+
+def _part(shown: Clip | Inset, fields: set[str]) -> dict[str, Any]:
+    return shown.model_dump(include=fields)
+
+
+def _changes(cut: Revision, parent: Revision) -> list[str]:
+    found = []
+    for number, clip in enumerate(cut.clips, 1):
+        before = parent.clips[number - 1] if number <= len(parent.clips) else None
+        if not before or _part(before, CLIP_FIELDS) != _part(clip, CLIP_FIELDS):
+            found.append(_clip_rule(number, clip))
+    found += [
+        f"clip {number} is taken out"
+        for number in range(len(cut.clips) + 1, len(parent.clips) + 1)
+    ]
+    for number, inset in enumerate(cut.insets, 1):
+        earlier = parent.insets[number - 1] if number <= len(parent.insets) else None
+        if not earlier or _part(earlier, INSET_FIELDS) != _part(inset, INSET_FIELDS):
+            found.append(_inset_rule(number, inset))
+    found += [
+        f"inset {number} is taken out"
+        for number in range(len(cut.insets) + 1, len(parent.insets) + 1)
+    ]
+    return found
+
+
+def _revisions(folder: Folder, cut: Revision) -> list[Revision]:
+    found = [cut]
+    while found[-1].parent is not None:
+        head = Head(alternative=cut.alternative, revision=found[-1].parent)
+        path = revision_path(folder, head)
+        if not path.exists():
+            break
+        found.append(Revision.load(path))
+    return found[::-1]
+
+
+def _edit_time(edits: list[Edit], cut: Revision) -> datetime | None:
+    same = [
+        edit
+        for edit in edits
+        if (edit.alternative, edit.revision) == (cut.alternative, cut.revision)
+    ]
+    return same[-1].at if same else None
+
+
+def _first_changes(cut: Revision) -> list[str]:
+    if cut.command.startswith("assemble"):
+        return []
+    return [_clip_rule(number, clip) for number, clip in enumerate(cut.clips, 1)]
+
+
+def _edit_steps(folder: Folder, cut: Revision) -> list[RecipeStep]:
+    edits = Edit.load_lines(project_folder(folder) / HISTORY)
+    found: list[RecipeStep] = []
+    before = None
+    for each in _revisions(folder, cut):
+        changes = _changes(each, before) if before else _first_changes(each)
+        found.append(
+            RecipeStep(
+                number=0,
+                name="edit",
+                command=each.command,
+                actor=each.actor,
+                at=_edit_time(edits, each),
+                carries_over=not changes,
+                rule="; ".join(changes) or None,
+                details={"revision": f"{each.alternative}{each.revision}"},
+            )
+        )
+        before = each
+    return found
+
+
+def _stamped(folder: Folder, cut: Revision) -> list[RecipeStep]:
+    steps: dict[str, Step] = {
+        "scan": scan_step(folder),
+        "proxies": proxies_step(folder),
+        "song": song_step(folder),
+        "analyse": analyse_step(folder),
+        "assemble": assemble_step(folder),
+    }
+    used = _used_files(folder, cut)
+    found = []
+    for name, step in steps.items():
+        if not (stamp := step.stamp()):
+            continue
+        details = {"inputs": fingerprint(stamp.inputs)}
+        if name == "proxies":
+            details |= {
+                file.path: " ".join(proxy_options(folder, file)) for file in used
+            }
+        found.append(
+            RecipeStep(
+                number=0,
+                name=name,
+                command=f"pmag {name}",
+                actor=stamp.actor,
+                at=stamp.ran_at,
+                carries_over=True,
+                details=details,
+            )
+        )
+    return found
+
+
+def steps(folder: Folder, cut: Revision, final: bool, name: str) -> list[RecipeStep]:
+    kind = "final" if final else "draft"
+    render = RecipeStep(
+        number=0,
+        name="render",
+        command=f"pmag render --{kind}",
+        at=datetime.now().astimezone(),
+        carries_over=True,
+        details={"format": name, "encoder": environment().encoder},
+    )
+    found = [*_stamped(folder, cut), *_edit_steps(folder, cut), render]
+    return [step.model_copy(update={"number": n}) for n, step in enumerate(found, 1)]
+
+
+def _used_files(folder: Folder, cut: Revision) -> list[File]:
+    files = {file.id: file for file in clips(folder)}
+    used: dict[str, File] = {}
+    shown: list[Clip | Inset] = [*cut.clips, *cut.insets]
+    names = [each.file for each in shown]
+    for name in names:
+        if name in files:
+            used[name] = files[name]
+    return list(used.values())
+
+
+def _input(folder: Folder, role: str, path: Path) -> Input:
+    return Input(
+        role=role,
+        path=path.relative_to(folder.root).as_posix(),
+        sha256=full_hash(folder, path),
+        bytes=path.stat().st_size,
+    )
+
+
+def _inputs(folder: Folder, cut: Revision, final: bool) -> list[Input]:
+    found = []
+    used = _used_files(folder, cut)
+    found += [_input(folder, "original", original(folder, file)) for file in used]
+    if not final:
+        found += [
+            _input(folder, "proxy", path)
+            for file in used
+            if (path := proxy_path(folder, file)).exists()
+        ]
+    if (song := song_path(folder)).exists():
+        found.append(_input(folder, "song", song))
+    return found
+
+
+def write(
+    folder: Folder,
+    cut: Revision,
+    name: str,
+    video: Path,
+    final: bool,
+    inputs: dict[str, str],
+) -> Recipe:
+    where = environment()
+    recipe = Recipe(
+        video=Video(
+            name=video.name,
+            path=video.relative_to(folder.root).as_posix(),
+            format=name,
+            final=final,
+            sha256=full_hash(folder, video),
+            bytes=video.stat().st_size,
+            made_at=datetime.fromtimestamp(video.stat().st_mtime).astimezone(),
+        ),
+        inputs=_inputs(folder, cut, final),
+        steps=steps(folder, cut, final, name),
+        revision=cut.model_dump(mode="json", by_alias=True),
+        presets=presets(folder).model_dump(mode="json"),
+        render=inputs,
+        environment=where,
+        packages=packages(),
+        not_exact=not_exact(cut, where),
+    )
+    recipe.save(recipes_folder(folder) / f"{video.stem}.json")
+    return recipe
+
+
+def _known(name: str) -> Known | None:
+    parts = VIDEO_NAME.fullmatch(name.removesuffix(".mp4"))
+    if not parts:
+        return None
+    return Known(
+        name=name,
+        format=parts["format"],
+        revision=int(parts["revision"]),
+        alternative=parts["letter"] or "a",
+        final=not parts["draft"],
+    )
+
+
+def _outside(folder: Folder, path: Path) -> bool:
+    return not path.resolve().is_relative_to(folder.root.resolve())
+
+
+def _existing(folder: Folder, target: str) -> Path | None:
+    for path in (Path(target).expanduser(), folder.root / target):
+        if path.is_file():
+            return path
+    return None
+
+
+def find(folder: Folder, target: str) -> Recipe | Known:
+    path = _existing(folder, target)
+    if path and _outside(folder, path):
+        refuse_claude(
+            "Only the user looks at a file outside the folder. "
+            "Fix: use the name of a video in the folder."
+        )
+    if path and path.suffix == ".json":
+        return Recipe.load(path)
+    name = (path or Path(target)).name
+    kept = recipes_folder(folder) / f"{Path(name).stem}.json"
+    if kept.is_file():
+        return Recipe.load(kept)
+    if path:
+        found = full_hash(folder, path)
+        for recipe in list_recipes(folder):
+            if recipe.video.sha256 == found:
+                return recipe
+    if known := _known(name):
+        return known
+    raise UserError(
+        f"{target} is not a video with a recipe. Fix: pmag recipe list, and use a name from it"
+    )
+
+
+def list_recipes(folder: Folder) -> list[Recipe]:
+    found = []
+    for path in sorted(recipes_folder(folder).glob("*.json")):
+        try:
+            found.append(Recipe.load(path))
+        except UserError:
+            continue
+    return sorted(found, key=lambda recipe: recipe.video.made_at, reverse=True)
+
+
+def _flat(value: object, place: str) -> dict[str, object]:
+    items: Iterable[tuple[Any, object]]
+    if isinstance(value, dict):
+        items = value.items()
+    elif isinstance(value, list):
+        items = enumerate(value)
+    else:
+        return {place: value}
+    found: dict[str, object] = {}
+    for key, each in items:
+        found |= _flat(each, f"{place}.{key}")
+    return found or {place: value}
+
+
+def _flat_parts(parts: dict[str, Any]) -> dict[str, object]:
+    found: dict[str, object] = {}
+    for name, part in parts.items():
+        found |= _flat(_plain(part), name)
+    return found
+
+
+def _places(recipe: Recipe) -> dict[str, object]:
+    inputs = {f"{each.role}:{each.path}": each.sha256 for each in recipe.inputs}
+    parts = {
+        "inputs": inputs,
+        "revision": recipe.revision,
+        "presets": recipe.presets,
+        "render": recipe.render,
+        "environment": recipe.environment.model_dump(),
+        "packages": recipe.packages,
+    }
+    return _flat_parts(parts)
+
+
+def _compare(a: dict[str, object], b: dict[str, object]) -> list[Difference]:
+    return [
+        Difference(place=place, a=a.get(place), b=b.get(place))
+        for place in sorted(a.keys() | b.keys())
+        if a.get(place) != b.get(place)
+    ]
+
+
+def _step_places(recipe: Recipe) -> dict[str, object]:
+    return {
+        f"steps.{step.number}": f"{step.name}: {step.command}" for step in recipe.steps
+    }
+
+
+def differences(a: Recipe, b: Recipe) -> list[Difference]:
+    return [
+        *_compare(_places(a), _places(b)),
+        *_compare(_step_places(a), _step_places(b)),
+    ]
+
+
+def changed_surroundings(recipe: Recipe) -> list[Difference]:
+    now = {"environment": environment().model_dump(), "packages": packages()}
+    then = {"environment": recipe.environment.model_dump(), "packages": recipe.packages}
+    return _compare(_flat_parts(then), _flat_parts(now))
+
+
+def changed_inputs(folder: Folder, recipe: Recipe, *, proxies: bool) -> list[str]:
+    names = []
+    for each in recipe.inputs:
+        if each.role == "proxy" and not proxies:
+            continue
+        path = folder.root / each.path
+        if not path.is_file() or full_hash(folder, path) != each.sha256:
+            names.append(_input_name(each))
+    return names
+
+
+def _input_name(each: Input) -> str:
+    if each.role == "song":
+        return "the song"
+    return f"the {each.role} {each.path}"
+
+
+def _short(sha256: str) -> str:
+    return sha256.removeprefix("sha256:")[:12]
+
+
+def _when(at: datetime | None) -> str:
+    return at.astimezone().strftime("%Y-%m-%d %H:%M") if at else "-"
+
+
+def _step_line(step: RecipeStep) -> str:
+    tie = "carries over" if step.carries_over else f"bound to the footage: {step.rule}"
+    who = f", {step.actor}" if step.actor else ""
+    return f"{step.number}. {step.name}: {step.command}{who}, {_when(step.at)}, {tie}"
+
+
+def summary(found: Recipe | Known) -> list[str]:
+    if isinstance(found, Known):
+        kind = "final" if found.final else "draft"
+        cut = f"revision {found.revision}{found.alternative}"
+        return [
+            f"{found.name} has no recipe: it was made before recipes were kept.",
+            f"Its name says: {kind}, format {found.format}, {cut}.",
+        ]
+    video = found.video
+    kind = "final" if video.final else "draft"
+    lines = [f"{video.name}: {kind}, {video.format}, {_short(video.sha256)}"]
+    lines += [_step_line(step) for step in found.steps]
+    lines += [
+        f"{each.role}: {each.path} {_short(each.sha256)}" for each in found.inputs
+    ]
+    return lines + [f"Not exact: {sentence}" for sentence in found.not_exact]
+
+
+def listing(found: list[Recipe]) -> list[str]:
+    return [
+        f"{each.video.name}  {each.video.format}  "
+        f"{'final' if each.video.final else 'draft'}  {_when(each.video.made_at)}"
+        for each in found
+    ]
+
+
+def difference_lines(found: list[Difference]) -> list[str]:
+    return [f"{each.place}: {each.a} -> {each.b}" for each in found]

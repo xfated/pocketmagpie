@@ -45,7 +45,7 @@ def proxy_fps(folder: Folder, file: File) -> float:
 
 
 def proxy_path(folder: Folder, file: File) -> Path:
-    settings = fingerprint(_options(folder, file)).removeprefix("b2:")[:12]
+    settings = fingerprint(proxy_options(folder, file)).removeprefix("b2:")[:12]
     return folder.state / "proxies" / f"{file.id}-{settings}.mp4"
 
 
@@ -155,7 +155,7 @@ def _save_picture(raw: bytes, width: int, height: int, path: Path) -> Path:
     return path
 
 
-def _options(folder: Folder, file: File) -> list[str]:
+def proxy_options(folder: Folder, file: File) -> list[str]:
     assert file.video
     preset = presets(folder).proxy
     fps = proxy_fps(folder, file)
@@ -179,7 +179,7 @@ def _make(folder: Folder, file: File) -> None:
         "ffmpeg",
         *decoder(),
         *("-i", original(folder, file)),
-        *_options(folder, file),
+        *proxy_options(folder, file),
         output=output,
         folder=folder.state,
         timeout=60 + 30 * file.video.duration,
