@@ -41,7 +41,7 @@ _DIAGONAL = "2*ceil(hypot(iw,ih)/2)"
 def _turning(on: Canvas, rotation: list[Key]) -> str:
     degrees = expression(rotation, on.fps, TURN)
     return (
-        f",pad=iw+2:ih+2:1:1:color=black@0"
+        ",pad=iw+2:ih+2:1:1:color=black@0"
         f",rotate=a='({degrees})*PI/180':c=none"
         f":ow='{_DIAGONAL}+mod(iw,2)':oh='{_DIAGONAL}+mod(ih,2)'"
     )
@@ -112,9 +112,11 @@ def overlay(
     shown = shown_frames(on)
     if not shown:
         return "null"
-    keyed_turn = isinstance(rotation, list)
-    turn_by_keys = _turning(on, rotation) if isinstance(rotation, list) else ""
-    turn_before_loop = "" if isinstance(rotation, list) else _turned(rotation)
+    turn_by_keys, turn_before_loop = (
+        (_turning(on, rotation), "")
+        if isinstance(rotation, list)
+        else ("", _turned(rotation))
+    )
     first_width = WIDTH.high if isinstance(width, list) else width
     first_scale = f",scale={_pixels(on, first_width)}:-1"
     source = (
@@ -128,8 +130,8 @@ def overlay(
     where_x = expression(x, on.fps, UNIT)
     where_y = expression(y, on.fps, UNIT)
     place = (
-        f"overlay=x='{_corner(f'main_w*{where_x}-overlay_w/2', keyed_turn)}'"
-        f":y='{_corner(f'main_h*{where_y}-overlay_h/2', keyed_turn)}'"
+        f"overlay=x='{_corner(f'main_w*{where_x}-overlay_w/2', bool(turn_by_keys))}'"
+        f":y='{_corner(f'main_h*{where_y}-overlay_h/2', bool(turn_by_keys))}'"
         ":format=gbrp:eof_action=pass:repeatlast=0"
     )
     return over_the_shot(source, "picture", place)

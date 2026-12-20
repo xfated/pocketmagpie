@@ -21,6 +21,10 @@ EFFECT_FROM, EFFECT_TO = 10 / FPS, 20 / FPS
 SOURCES = {"a": "testsrc2", "b": "rgbtestsrc"}
 ROUNDING = 3
 RESAMPLED_EDGE_SHARE = 0.06
+# A picture turned by keys is resampled on another canvas than a plain turn, so its edges
+# differ by about a pixel, as much as the small square sticker turns between keys.
+# tests/test_overlay.py checks the keyed turn with a long bar instead.
+RESAMPLED_WHEN_KEYED = {("overlay", "rotation")}
 SMALL_SHARE, LARGE_SHARE = 0.25, 0.6
 
 
@@ -114,6 +118,8 @@ def check_key_changes_the_picture_at_its_time(
     on = effect_canvas(cache)
     first, last = effects.covered_frames(on)[0], effects.covered_frames(on)[-1]
     for name, (low, high) in keyed_numbers(tool).items():
+        if (tool.settings.__name__, name) in RESAMPLED_WHEN_KEYED:
+            continue
         small = low + SMALL_SHARE * (high - low)
         large = low + LARGE_SHARE * (high - low)
         keys = [
@@ -127,8 +133,7 @@ def check_key_changes_the_picture_at_its_time(
             (first, with_small, with_large),
             (last, with_large, with_small),
         ]:
-            differing = np.abs(keyed[frame] - same[frame]).max(axis=2) > ROUNDING
-            assert differing.mean() <= RESAMPLED_EDGE_SHARE, name
+            assert np.abs(keyed[frame] - same[frame]).max() <= ROUNDING, name
             assert np.abs(keyed[frame] - other[frame]).max() > ROUNDING, name
 
 
