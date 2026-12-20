@@ -88,7 +88,9 @@ def test_a_matte_that_does_not_open_from_black_to_white_fails_the_contract(
 ):
     def grey(on, level: float = 1):
         size = f"s={on.width}x{on.height}:r={on.fps}:d={on.frames / on.fps}"
-        return f"color=black:{size},format=gray,geq=lum='{255 * level}*N/{on.frames - 1}'"
+        return (
+            f"color=black:{size},format=gray,geq=lum='{255 * level}*N/{on.frames - 1}'"
+        )
 
     mattes.matte(examples=[{}])(grey)
     checks.check_matte_opens_from_black_to_white(mattes.find("grey"), {}, library)
