@@ -67,6 +67,10 @@ def test_zoom_blur_smears_outwards():
     assert sharpness(smeared) < sharpness(sharp) * 0.9
 
 
+# ffmpeg 8.0 and 6.1 round a moved frame's edge column differently, by one column.
+EDGE_COLUMN_ROUNDING = 1
+
+
 def filled_columns(frame):
     return int((frame[:, :, 0] > 250).all(axis=0).sum())
 
@@ -90,7 +94,7 @@ def test_a_linear_push_moves_at_one_speed_and_a_slow_start_lags_behind(library):
     back = [2 * EDGE - filled_columns(frame) for frame in even[here:]]
     assert away[0] == 0 and back[-1] == 2 * EDGE
     for side in (away, back):
-        assert np.diff(side).max() - np.diff(side).min() <= 2
+        assert np.diff(side).max() - np.diff(side).min() <= 2 + 2 * EDGE_COLUMN_ROUNDING
     assert filled_columns(slow_start[here // 2]) < filled_columns(even[here // 2]) - 5
     assert filled_columns(slow_start[-3]) > filled_columns(even[-3]) + 5
 
@@ -101,10 +105,12 @@ def test_a_push_left_out_speeds_up_into_the_cut_and_slows_after_it(library):
     leaving = [filled_columns(frame) for frame in frames[:here]]
     arriving = [filled_columns(frame) for frame in frames[here:]]
     assert leaving == pytest.approx(
-        [EDGE * (n / (here - 1)) ** 2 for n in range(here)], abs=1.5
+        [EDGE * (n / (here - 1)) ** 2 for n in range(here)],
+        abs=1.5 + EDGE_COLUMN_ROUNDING,
     )
     assert arriving == pytest.approx(
-        [EDGE * (1 - n / (12 - here)) ** 2 for n in range(13 - here)], abs=1.5
+        [EDGE * (1 - n / (12 - here)) ** 2 for n in range(13 - here)],
+        abs=1.5 + EDGE_COLUMN_ROUNDING,
     )
 
 
