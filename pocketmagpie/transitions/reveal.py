@@ -25,7 +25,15 @@ class MatteUse(State):
     @classmethod
     def _checked(cls, settings: dict[str, Any], info: ValidationInfo) -> dict[str, Any]:
         name = info.data.get("matte")
-        return mattes.check(name, settings) if name else settings
+        if not name:
+            return settings
+        checked = mattes.check(name, settings)
+        if checked.get("way") == "close" or {"from", "to"} & checked.keys():
+            raise ValueError(
+                "a reveal must end on the next shot: remove way close, from and to. "
+                "Fix: use ease to shape the reveal"
+            )
+        return checked
 
 
 @transition(
