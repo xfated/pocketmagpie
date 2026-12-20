@@ -1,3 +1,5 @@
+from typing import Literal
+
 SAMPLES = 5
 
 
@@ -23,17 +25,20 @@ def radial_zoom(
     x: float,
     y: float,
     spread: float,
-    away: bool = False,
+    way: Literal["in", "out"] = "in",
     fill: str = "black",
 ) -> str:
-    draw = _shrunk if away else _scaled
-    return smeared(
-        label,
-        [
-            draw(zoom, number, spread, (width, height), (x, y), fill)
+    if way == "out":
+        samples = [
+            _shrunk(zoom, number, spread, width, height, x, y, fill)
             for number in range(SAMPLES)
-        ],
-    )
+        ]
+    else:
+        samples = [
+            _scaled(zoom, number, spread, width, height, x, y)
+            for number in range(SAMPLES)
+        ]
+    return smeared(label, samples)
 
 
 def _factor(zoom: str, number: int, spread: float) -> str:
@@ -42,15 +47,9 @@ def _factor(zoom: str, number: int, spread: float) -> str:
 
 
 def _scaled(
-    zoom: str,
-    number: int,
-    spread: float,
-    size: tuple[int, int],
-    point: tuple[float, float],
-    fill: str,
+    zoom: str, number: int, spread: float, width: int, height: int, x: float, y: float
 ) -> str:
     factor = _factor(zoom, number, spread)
-    (width, height), (x, y) = size, point
     return (
         f"scale=w='iw*{factor}':h='ih*{factor}':eval=frame,"
         f"crop=w={width}:h={height}:x='{width * x:.6f}*({factor}-1)':y='{height * y:.6f}*({factor}-1)'"
@@ -61,12 +60,13 @@ def _shrunk(
     zoom: str,
     number: int,
     spread: float,
-    size: tuple[int, int],
-    point: tuple[float, float],
+    width: int,
+    height: int,
+    x: float,
+    y: float,
     fill: str,
 ) -> str:
     factor = f"1/{_factor(zoom, number, spread)}"
-    (width, height), (x, y) = size, point
     return (
         f"scale=w='iw*{factor}':h='ih*{factor}':eval=frame,"
         f"pad=w={width}:h={height}:x='(ow-iw)*{x:.6f}':y='(oh-ih)*{y:.6f}'"

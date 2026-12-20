@@ -4,7 +4,7 @@ from pydantic import Field
 
 from pocketmagpie.effects.base import Colour, Fraction
 from pocketmagpie.layers.radial import radial_zoom
-from pocketmagpie.transitions.base import Across, Window, away, transition
+from pocketmagpie.transitions.base import CutEase, Window, transition, travelled
 from pocketmagpie.transitions.cut import first_then_next
 
 
@@ -47,7 +47,7 @@ def zoom(
         ),
     ] = "in",
     ease: Annotated[
-        Across,
+        CutEase,
         Field(
             description="How the zoom runs over the whole length, into the cut and "
             "out of it as one move: linear, cubic-in, cubic-out, cubic-in-out or a "
@@ -67,7 +67,7 @@ def zoom(
     frame = f"(t*{on.fps:.6f})"
 
     def drawn(label: str, arriving: bool) -> str:
-        moved = away(ease, frame, on, arriving=arriving)
+        moved = travelled(ease, frame, on, arriving=arriving)
         return radial_zoom(
             label=label,
             zoom=f"(1+({depth - 1:.6f})*{moved})",
@@ -76,7 +76,7 @@ def zoom(
             x=x,
             y=y,
             spread=blur,
-            away=way == "out",
+            way=way,
             fill=fill,
         )
 

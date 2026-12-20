@@ -9,7 +9,7 @@ from pocketmagpie.transitions.cut import first_then_next
 
 
 def held(wanted: int, frames: int) -> int:
-    return max(0, min(wanted, frames - 2))
+    return max(0, min(wanted, frames - 3))
 
 
 def _fade(way: str, start: int, frames: int, colour: str) -> str:

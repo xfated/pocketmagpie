@@ -5,7 +5,7 @@ from pydantic import Field
 
 from pocketmagpie.effects.base import Colour, Fraction
 from pocketmagpie.layers.radial import smeared
-from pocketmagpie.transitions.base import Across, Window, away, transition
+from pocketmagpie.transitions.base import CutEase, Window, transition, travelled
 from pocketmagpie.transitions.cut import first_then_next
 
 PUSH_SAMPLES = 7
@@ -44,7 +44,7 @@ def push(
         Colour, Field(description="What shows where a shot has moved away.")
     ] = "black",
     ease: Annotated[
-        Across,
+        CutEase,
         Field(
             description="How the move runs over the whole length, the shot before "
             "leaving and the next arriving as one move: linear, cubic-in, cubic-out, "
@@ -65,14 +65,14 @@ def push(
 def _moving(
     label: str,
     on: Window,
-    ease: Across,
+    ease: CutEase,
     reach: tuple[float, float],
     blur: float,
     fill: str,
     *,
     arriving: bool,
 ) -> str:
-    moved = away(ease, "n", on, arriving=arriving)
+    moved = travelled(ease, "n", on, arriving=arriving)
     sign = -1 if arriving else 1
     pad = f"pad=w=3*iw:h=3*ih:x=iw:y=ih:color={fill.replace('#', '0x')}"
     crops = [

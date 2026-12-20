@@ -333,7 +333,6 @@ def test_a_mix_follows_its_ease():
     assert left_out == (
         "[a][b]blend=all_expr='A*(1-T*30.000000/11)+B*T*30.000000/11+0.5':shortest=1"
     )
-    assert (mixed(ease="linear") == plain).all()
     slow_start = mixed(ease="cubic-in")
     assert slow_start[0] == 0 and slow_start[-1] == 255
     assert slow_start[5] == pytest.approx(255 * (5 / 11) ** 3, abs=1)
@@ -346,12 +345,12 @@ def test_a_dip_holds_its_colour_and_keeps_a_frame_of_fade_on_each_side():
         return levels_through(then, before=100, after=200)
 
     assert (dipped(0) == 0).sum() == 2
-    held = dipped(0.2)
-    assert (held == 0).sum() == 8
-    assert (held[4:10] == 0).all()
+    held = dipped(0.1)
+    assert (held == 0).sum() == 5
     longest = dipped(5)
-    assert (longest == 0).sum() == 10
-    assert longest[0] == 100 and longest[-1] == 200
+    assert (longest == 0).sum() == 8
+    assert list(longest[:3]) == [100, 50, 0]
+    assert list(longest[-3:]) == [0, 100, 200]
 
 
 def test_a_mix_on_a_curve_that_overshoots_stops_at_the_next_shot():

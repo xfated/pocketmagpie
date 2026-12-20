@@ -9,7 +9,6 @@ from pydantic import (
     Field,
     GetCoreSchemaHandler,
     GetJsonSchemaHandler,
-    field_validator,
 )
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, core_schema
@@ -21,31 +20,25 @@ FLOAT_NOISE = 1e-9
 BEZIER_PIECES = 16
 BISECTIONS = 40
 
-Curve = Annotated[list[float], Field(min_length=4, max_length=4)]
-Ease = Literal["linear", "hold", "cubic-in", "cubic-out", "cubic-in-out"] | Curve
 
-
-def _curve_stays_in_time[E: Ease](ease: E) -> E:
-    if isinstance(ease, list) and not all(0 <= ease[n] <= 1 for n in (0, 2)):
+def _curve_stays_in_time(curve: list[float]) -> list[float]:
+    if not all(0 <= curve[n] <= 1 for n in (0, 2)):
         raise ValueError("a curve's x1 and x2 must be from 0 to 1")
-    return ease
+    return curve
 
 
-Eased = Annotated[
-    Literal["linear", "cubic-in", "cubic-out", "cubic-in-out"] | Curve,
+Curve = Annotated[
+    list[float],
+    Field(min_length=4, max_length=4),
     AfterValidator(_curve_stays_in_time),
 ]
+Ease = Literal["linear", "cubic-in", "cubic-out", "cubic-in-out"] | Curve
 
 
 class Key(State):
     at: Time
     value: float
-    ease: Ease = "linear"
-
-    @field_validator("ease")
-    @classmethod
-    def _curve_stays_in_time(cls, ease: Ease) -> Ease:
-        return _curve_stays_in_time(ease)
+    ease: Ease | Literal["hold"] = "linear"
 
 
 def frame_at(seconds: Seconds, fps: float) -> int:

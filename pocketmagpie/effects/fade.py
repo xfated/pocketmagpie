@@ -11,7 +11,7 @@ from pocketmagpie.effects.base import (
     enabled_on,
     find,
 )
-from pocketmagpie.keys import Eased, Key
+from pocketmagpie.keys import Ease, Key
 
 
 @effect(
@@ -26,7 +26,7 @@ def fade(
     way: Annotated[Literal["in", "out"], Field(description="In or out.")],
     colour: Annotated[Colour, Field(description="black, white or #rrggbb.")] = "black",
     ease: Annotated[
-        Eased,
+        Ease,
         Field(
             description="How the fade moves over its time: linear, cubic-in, "
             "cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys."
