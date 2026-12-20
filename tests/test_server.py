@@ -40,7 +40,8 @@ from pocketmagpie.project import (
 from pocketmagpie.proxies import make_proxies, proxy_path
 from pocketmagpie.render import Made, Rendered, render, render_step
 from pocketmagpie.scan import File, Library, Video, library, scan
-from pocketmagpie.song import Bar, Song, add_song, analyse_song, song_step
+from pocketmagpie.song import Bar, Song, analyse_song, song_step
+from pocketmagpie.songs import take
 from pocketmagpie.state import (
     FolderSettings,
     active_folder,
@@ -769,7 +770,7 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda _: (beats, beats[::4]))
     make_proxies(folder)
     analyse(folder)
-    add_song(folder, SYNTHETIC / "clicks.flac")
+    take(folder, SYNTHETIC / "clicks.flac", None)
     analyse_song(folder)
     change_settings(folder, {"length": 4, "song": {"start": 1}, "formats": ["square"]})
     assemble(folder, alternatives=2)

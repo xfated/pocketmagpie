@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable
 from contextlib import suppress
 from contextvars import ContextVar
 from enum import StrEnum
+from functools import partial
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
@@ -30,6 +31,7 @@ from pocketmagpie import (
     pipeline,
     transitions,
 )
+from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots
 from pocketmagpie.analyse import analyse as find_shots
@@ -88,7 +90,7 @@ from pocketmagpie.sheets import (
 from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.sheets import review_pack as make_review_pack
-from pocketmagpie.song import add_song, analyse_song
+from pocketmagpie.song import analyse_song
 from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
@@ -107,6 +109,7 @@ from pocketmagpie.state import (
     open_folder,
     printable,
     recorded,
+    refuse_claude_import,
     replace_file_below,
     request_tool,
     storage,
@@ -402,6 +405,11 @@ sounds = typer.Typer(
     help="Your own sound effects, to put in an edit with `pmag build`.",
 )
 app.add_typer(sounds, name="sounds")
+songs_group = typer.Typer(
+    invoke_without_command=True,
+    help="Songs kept in ~/.pocketmagpie/songs, to use again with `pmag song --kept`.",
+)
+app.add_typer(songs_group, name="songs")
 pictures = typer.Typer(
     invoke_without_command=True,
     help="Your own pictures, such as a logo, to put over the video with `pmag build`.",
@@ -789,6 +797,16 @@ def song(
     file: Annotated[
         Path | None, typer.Argument(help="An audio file, or a video with sound.")
     ] = None,
+    kept: Annotated[
+        str | None, typer.Option(help="A song from pmag songs, to use again.")
+    ] = None,
+    name: Annotated[
+        str | None,
+        typer.Option(
+            help="Letters, digits and _: the name it is kept under. The file's name, "
+            "if left out."
+        ),
+    ] = None,
     downbeat_offset: Annotated[
         int | None,
         typer.Option(min=-16, max=16, help="Beats to move the start of every bar by."),
@@ -796,23 +814,44 @@ def song(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project, and find its beats and bars. Claude can use only a file inside the open folder."""
+    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder."""
+    if file and kept:
+        raise typer.BadParameter("give a file or --kept, not both")
+    if name and not file:
+        raise typer.BadParameter("--name goes with a file")
     folder = announced_folder()
     if dry_run:
-        given = "song" if file or downbeat_offset is not None else None
+        given = "song" if file or kept or downbeat_offset is not None else None
         return _print_steps_to_run(["song"], as_json, given)
     if file:
-        add_song(folder, file)
+        song_library.take(folder, file, name)
+    if kept:
+        song_library.take_kept(folder, kept)
     if downbeat_offset is not None:
         changes = {"song": {"downbeat_offset": downbeat_offset}}
         change_settings(folder, changes)
-    found = analyse_song(folder)
+    found = analyse_song(folder, partial(song_library.known_beats, folder))
     bands = " ".join(bar.band for bar in found.bars)
+    kept_as = song_library.placed_facts(folder)
     if as_json:
         counts = {"beats": len(found.beats), "bars": len(found.bars)}
-        _print_json({"duration": found.duration, **counts, "bands": bands})
+        shown = {"duration": found.duration, **counts, "bands": bands}
+        _print_json(shown | {"kept": kept_as})
         return
     say(f"{found.duration:.1f} s, {len(found.beats)} beats, bars: {bands}")
+    if kept_as:
+        licence = printable(kept_as["licence"] or "?")
+        cleared = _cleared_text(kept_as["cleared"])
+        say(
+            f"Kept as {kept_as['name']} (licence {licence}, {cleared}). "
+            f"To use it again: pmag song --kept {kept_as['name']}"
+        )
+
+
+def _cleared_text(cleared: bool | None) -> str:
+    if cleared is None:
+        return "cleared: unknown"
+    return "cleared" if cleared else "not cleared"
 
 
 @app.command("set")
@@ -2110,6 +2149,110 @@ def _print_sounds(as_json: bool) -> None:
         say(
             "No sounds yet. Fix: pmag sounds add <file>, or make one with pmag sounds make whoosh --name whoosh1"
         )
+
+
+@songs_group.callback()
+def show_songs(context: typer.Context, as_json: Json = False) -> None:
+    """List the kept songs. Use one again with `pmag song --kept <name>`."""
+    if context.invoked_subcommand:
+        if as_json:
+            raise typer.BadParameter(f"put --json after {context.invoked_subcommand}")
+        return
+    _print_songs(as_json)
+
+
+@songs_group.command("list")
+def list_songs(as_json: Json = False) -> None:
+    """List the kept songs with their length, tempo, licence and whether they may be posted."""
+    _print_songs(as_json)
+
+
+def _print_songs(as_json: bool) -> None:
+    rows = song_library.list_songs()
+    if as_json:
+        _print_json({"songs": rows})
+        return
+    for row in rows:
+        minutes, seconds = divmod(round(row["length"]), 60)
+        tempo = f"{row['tempo']:g} bpm" if row["tempo"] else "-"
+        licence = printable(row["licence"] or "-")
+        say(
+            f"{row['name']:<20} {minutes}:{seconds:02}  {tempo:<9} {licence:<10} "
+            f"{_cleared_text(row['cleared'])}  from {printable(row['source'])}"
+        )
+    if not rows:
+        say("No songs yet. Fix: pmag song <file>, or pmag songs add <file>")
+
+
+SongLicence = Annotated[
+    str | None,
+    typer.Option(help="Where it may be used: own, cc0, by, or the terms you have."),
+]
+SongCredit = Annotated[
+    str | None, typer.Option(help="The line to put in the caption, if one is due.")
+]
+SongCleared = Annotated[
+    bool | None,
+    typer.Option(
+        "--cleared/--not-cleared",
+        help="Whether it may be posted. Left out, nobody has said yet.",
+    ),
+]
+
+
+@songs_group.command("add")
+def add_a_song(
+    file: Annotated[
+        Path,
+        typer.Argument(help="An audio file, or a video with sound. It is only read."),
+    ],
+    name: Annotated[
+        str | None,
+        typer.Option(help="Letters, digits and _. The file's name, if left out."),
+    ] = None,
+    licence: SongLicence = None,
+    credit: SongCredit = None,
+    cleared: SongCleared = None,
+    as_json: Json = False,
+) -> None:
+    """Check a song, or the sound of a video, and keep it in ~/.pocketmagpie/songs without using it. A song kept before keeps its name. Only a person can do this."""
+    refuse_claude_import("songs")
+    kept = song_library.keep(
+        file, name, licence=licence, credit=credit, cleared=cleared
+    )
+    if as_json:
+        _print_json({"name": kept.name, "file": tilde(kept.path), "new": kept.new})
+        return
+    if kept.new:
+        say(f"Kept {kept.name}. To use it: pmag song --kept {kept.name}")
+        return
+    say(
+        f"Already kept as {kept.name}; its licence and credit stay. "
+        f"To change them: pmag songs set {kept.name}"
+    )
+
+
+@songs_group.command("set")
+def set_a_song(
+    name: Annotated[str, typer.Argument(help="A song from pmag songs.")],
+    licence: SongLicence = None,
+    credit: SongCredit = None,
+    cleared: SongCleared = None,
+    as_json: Json = False,
+) -> None:
+    """Say where a kept song may be used, the credit it needs and whether it may be posted. Only a person can do this."""
+    if licence is None and credit is None and cleared is None:
+        raise typer.BadParameter("say what, with --licence, --credit or --cleared")
+    record = song_library.set_song(
+        name, licence=licence, credit=credit, cleared=cleared
+    )
+    if as_json:
+        _print_json({"name": name} | song_library.said_facts(record))
+        return
+    say(
+        f"{name}: licence {printable(record.licence or '-')}, "
+        f"{_cleared_text(record.cleared)}."
+    )
 
 
 @sounds.command("add")

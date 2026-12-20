@@ -87,6 +87,9 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - `pmag sounds extract <reference> --start <s> --end <s> --name <name>` cuts a moment from
   a reference's own sound. It is reference only: never for a posted video. Use its `closest`
   list or `make` to get a cleared sound that does the same job.
+- `pmag song` keeps every song it takes. `pmag songs --json` lists them with `licence` and
+  `cleared` (null: nobody has said yet); use one with `pmag song --kept <name>`. Only the
+  user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
 
 ## A tool that doesn't exist
 

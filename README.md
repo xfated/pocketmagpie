@@ -352,6 +352,7 @@ before, and `pmag shell --watch` in a second terminal gives the same read-only v
 | `pmag active` | Show the folder and the settings in use |
 | `pmag status` | Show each step and the next command to run |
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
+| `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`. |
 | `pmag app` | Open the app in Chrome |
 | `pmag` | Open the shell: the folder's state and a line for commands |
 | `pmag chat` | Edit with Claude |
