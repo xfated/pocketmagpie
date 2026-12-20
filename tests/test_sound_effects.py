@@ -8,9 +8,10 @@ from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
 from pocketmagpie.sound import Placed, mix
-from pocketmagpie.sound.facts import RATE, decode, measure
+from pocketmagpie.sound.facts import MEASURED_SECONDS, RATE, decode, measure
 from pocketmagpie.sound.library import read_sound, sounds
-from pocketmagpie.sound.make import KINDS
+from pocketmagpie.sound.make import KINDS, wav_bytes
+from pocketmagpie.sound.make import RATE as make_rate
 from pocketmagpie.tools import run_tool
 
 STEP = 0.01
@@ -76,6 +77,28 @@ def test_a_role_can_be_set_by_hand(home):
     )
 
 
+def test_a_sound_replaces_a_link_and_never_writes_through_it(home, tmp_path):
+    victim = tmp_path / "victim.json"
+    victim.write_text('{"role": "mine"}')
+    folder = home / ".pocketmagpie/sounds"
+    folder.mkdir(parents=True)
+    (folder / "z.json").symlink_to(victim)
+    make("tick", "z")
+    make("hit", "h")
+    (folder / "h.json").unlink()
+    (folder / "h.json").symlink_to(victim)
+    pmag("sounds", "tag", "h", "impact")
+    assert victim.read_text() == '{"role": "mine"}'
+    assert json.loads((folder / "h.json").read_text()) == {"role": "impact"}
+
+
+def test_a_broken_role_file_is_replaced_by_the_new_role(home):
+    make("hit", "h")
+    (home / ".pocketmagpie/sounds/h.json").write_text("[not a role")
+    pmag("sounds", "tag", "h", "impact")
+    assert pmag("sounds", "list")["sounds"][0]["role"] == "impact"
+
+
 def peak_time(path, at, align, lead):
     use = Placed(sound="w", at=at, align=align)
     chain = ",".join(
@@ -129,3 +152,9 @@ def test_a_sound_that_is_too_short_to_make_is_refused(home):
         app, ["sounds", "make", "tick", "--name", "t", "--length", "0.001"]
     )
     assert refused.exit_code != 0
+
+
+def test_only_the_start_of_a_long_sound_is_measured(tmp_path):
+    long = tmp_path / "long.wav"
+    long.write_bytes(wav_bytes(np.full((MEASURED_SECONDS + 10) * make_rate, 0.5)))
+    assert len(decode(long)) == MEASURED_SECONDS * RATE

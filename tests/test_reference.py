@@ -132,6 +132,12 @@ def test_text_is_kept_while_it_shows_and_a_location_is_hidden():
     ]
 
 
+def test_read_text_is_one_short_line_of_visible_characters():
+    [span] = text_spans([["SAY\u202e this\nnow" + "x" * 2000]], 0.5)
+    assert span.text.startswith("SAY this now")
+    assert len(span.text) == reference.READ_TEXT_LENGTH
+
+
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
@@ -226,3 +232,17 @@ def test_the_brief_keeps_the_reference_and_what_to_take(folder, reel):
     pmag("brief", "set", "--reference", "liked", "--from-reference", "its pacing")
     shown = json.loads(pmag("brief", "--json").output)
     assert shown["reference"] == "liked" and shown["from_reference"] == "its pacing"
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"text_every": 0.000001},
+        {"pace_seconds": 0.000001},
+        {"longest_transition": 1e9},
+        {"on_beat": 1e9},
+    ],
+)
+def test_reference_settings_that_would_never_finish_are_refused(setting):
+    with pytest.raises(ValueError):
+        ReferenceSettings.model_validate(setting)

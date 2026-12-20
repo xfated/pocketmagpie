@@ -65,11 +65,15 @@ def place_rule(text: str) -> str | None:
     return next((rule for rule, p in _PLACES.items() if re.search(p, text)), None)
 
 
+def invisible(char: str) -> bool:
+    return unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp")
+
+
 def checked_text(text: str, limit: int, noun: str, minimum: int = 0) -> str:
     text = text.strip()
     if not minimum <= len(text) <= limit:
         raise UserError(f"{noun} has {_range(minimum, limit)} characters.")
-    if any(unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") for char in text):
+    if any(invisible(char) for char in text):
         raise UserError(
             f"{noun} is one paragraph of visible text, without line breaks."
         )

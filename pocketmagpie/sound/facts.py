@@ -10,6 +10,7 @@ RATE = 22050
 STEP_SECONDS = 0.005
 BRIGHT_ABOVE_HZ = 4000
 AUDIBLE_RATIO = 0.03
+MEASURED_SECONDS = 30
 
 
 class SoundFacts(NamedTuple):
@@ -21,7 +22,10 @@ class SoundFacts(NamedTuple):
 
 
 def decode(path: Path) -> np.ndarray:
-    raw = run_tool("ffmpeg", "-i", path, "-ac", "1", "-ar", str(RATE), "-f", "f32le")
+    raw = run_tool(
+        *("ffmpeg", "-i", path, "-t", str(MEASURED_SECONDS)),
+        *("-ac", "1", "-ar", str(RATE), "-f", "f32le"),
+    )
     return np.frombuffer(raw, dtype="<f4").astype(float)
 
 

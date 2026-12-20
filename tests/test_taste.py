@@ -25,9 +25,12 @@ def test_taste_is_kept_without_a_folder_listed_filtered_and_removed():
     assert pmag("taste", "add", "--kind", "habit", "--", "-x").exit_code == 0
     assert [row["id"] for row in listed()] == ["t1", "t2", "t3"]
     assert listed("--kind", "dislike") == [
-        {"id": "t2", "kind": "dislike", "text": "Glitch"}
+        {"id": "t2", "kind": "dislike", "by": "you-terminal", "text": "Glitch"}
     ]
-    assert pmag("taste").stdout.splitlines()[0] == "t1  like  Slow, warm cuts"
+    assert (
+        pmag("taste").stdout.splitlines()[0]
+        == "t1  like  by you-terminal  Slow, warm cuts"
+    )
     assert json.loads(pmag("taste", "remove", "t2", "--json").stdout) == {
         "removed": ["t2"]
     }
@@ -98,3 +101,9 @@ def test_a_kind_without_notes_is_not_an_empty_list():
     assert json.loads(pmag("taste", "--kind", "dislike", "--json").stdout) == {
         "taste": []
     }
+
+
+def test_a_note_says_who_wrote_it(monkeypatch):
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    pmag("taste", "add", "--kind", "habit", "Cuts on the beat")
+    assert [row["by"] for row in listed()] == ["claude"]

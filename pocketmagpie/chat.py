@@ -53,13 +53,14 @@ def _installed_before(target: Path) -> set[Path]:
 
 
 def _strays(target: Path, wanted: set[Path]) -> set[Path]:
-    # A session can write under .claude/ or CLAUDE.md, and Claude Code loads skills, agents,
-    # settings and instructions from there in the next session, so only kit files stay.
-    found = {
-        file.relative_to(target)
-        for file in [target / "CLAUDE.md", *(target / ".claude").rglob("*")]
-        if file.is_file()
-    }
+    # Claude Code loads skills, agents, settings, MCP servers and instructions from these
+    # in the next session (a CLAUDE*.md at any depth), so only kit files stay.
+    loaded = [
+        *target.rglob("CLAUDE*.md"),
+        *(target / ".claude").rglob("*"),
+        target / ".mcp.json",
+    ]
+    found = {file.relative_to(target) for file in loaded if file.is_file()}
     return found - wanted
 
 

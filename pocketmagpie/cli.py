@@ -2356,7 +2356,7 @@ def list_tastes(
         _print_json({"taste": rows})
         return
     for row in rows:
-        say(f"{row['id']}  {row['kind']}  {row['text']}")
+        say(f"{row['id']}  {row['kind']}  by {row['by']}  {row['text']}")
     if rows:
         return
     if kind and taste_rows([]):

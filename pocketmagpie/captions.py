@@ -203,7 +203,9 @@ def fetch_model(settings: Config) -> None:
             "whisper_model is set to your own file, so nothing is fetched. "
             "Fix: unset whisper_model to use the pinned model"
         )
-    path = model_path(settings)
+    path = DEFAULT_MODEL.expanduser()
+    if path.is_symlink():
+        raise UserError(f"{path} is a link. Fix: remove the link.")
     try:
         if path.is_file() and _sha256(path) == WHISPER_SHA256:
             return
