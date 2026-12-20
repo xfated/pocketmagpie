@@ -184,9 +184,7 @@ def remove_new_sheets(before: set[str], temporary: Path) -> None:
             sheet.unlink()
 
 
-def restore_config(
-    active: Path | None, recent: list[Path], temporary: Path
-) -> None:
+def restore_config(active: Path | None, recent: list[Path], temporary: Path) -> None:
     with locked(config_lock()):
         current = config()
         if current.active_folder == temporary:

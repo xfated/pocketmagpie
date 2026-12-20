@@ -133,7 +133,9 @@ def test_ten_recent_folders_all_survive_a_run(fake_claude, tmp_path):
     assert config().active_folder == folders[-1]
 
 
-def test_a_folder_opened_during_the_run_stays_active(fake_claude, monkeypatch, tmp_path):
+def test_a_folder_opened_during_the_run_stays_active(
+    fake_claude, monkeypatch, tmp_path
+):
     other = tmp_path / "other"
     other.mkdir()
 
