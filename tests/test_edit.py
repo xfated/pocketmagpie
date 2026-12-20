@@ -9,6 +9,7 @@ from pocketmagpie.assemble import (
     TOLERANCE,
     Revision,
     _seconds,
+    add_revision,
     assemble_step,
     load_revision,
 )
@@ -16,6 +17,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, Tone
 from pocketmagpie.edit import Part
 from pocketmagpie.framing import Crop, Subject, main_subject
+from pocketmagpie.insets import Inset, InsetBox
 from pocketmagpie.keys import frame_at
 from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
@@ -1132,3 +1134,32 @@ def test_a_command_that_looks_for_the_folder_twice_names_it_once(folder):
     result = pmag("edit hero", "d1", "--dry-run")
     assert result.exit_code == 0, result.stderr
     assert result.stdout.count("Folder:") == 1
+
+
+def test_a_following_inset_keeps_the_subject_of_each_second_of_its_footage(folder):
+    place = folder.state / "project/shots.json"
+    shots = Shots.load(place)
+    people = [Subject(kind="person", box=(n / 10, 0, 0.1, 0.5)) for n in range(10)]
+    shots.subjects = {"c": [[person] for person in people]}
+    shots.save(place)
+    inset = Inset(
+        shot="c1",
+        file="c",
+        **{"in": 2, "from": 0},
+        out=4,
+        to=1,
+        box=InsetBox(width=0.3, height=1),
+    )
+
+    def laid():
+        old = now(folder)
+        return add_revision(folder, old, "test", old.clips, insets=[inset])
+
+    assert laid().insets[0].track == []
+    pmag("set", "framing.follow=true")
+    track = laid().insets[0].track
+    assert [point.at for point in track] == [1.5, 2.5, 3.5, 4.5]
+    assert track[0].box == pytest.approx((0.1, 0, 0.1, 0.5))
+    pmag("set", "framing.follow=false")
+    assert laid().insets[0].track == []
+    assert "track" not in laid().fingerprinted()["insets"][0]
