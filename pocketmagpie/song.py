@@ -229,8 +229,7 @@ def decode_song(path: Path) -> Samples:
     return np.frombuffer(raw, np.float32).reshape(-1, 2).mean(axis=1)
 
 
-def song_facts(flac: Path) -> SongFacts:
-    samples = decode_song(flac)
+def song_facts(samples: Samples) -> SongFacts:
     beats, downbeats = find_beats(samples)
     found = measure(samples, beats, shift(beats, downbeats, 0))
     gaps = np.diff(beats)

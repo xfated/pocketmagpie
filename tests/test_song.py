@@ -299,6 +299,10 @@ def test_the_next_song_does_not_replace_a_kept_one_and_kept_comes_back(
         "licence": None,
         "credit": None,
         "cleared": None,
+        "proposed": [],
+        "checked": ["silence", "ending stitch"],
+        "cut_from": None,
+        "cuts": [],
     }
     assert counted == [1, 1]
     shutil.copy(tmp_path / "hum.flac", copy)
@@ -404,7 +408,7 @@ def test_the_slow_analysis_of_a_new_song_runs_before_the_library_lock(
     monkeypatch.setattr(
         songs,
         "song_facts",
-        lambda flac: seen.append(songs.songs.lock in held_locks()) or facts(flac),
+        lambda samples: seen.append(songs.songs.lock in held_locks()) or facts(samples),
     )
     pmag(CLICKS)
     assert seen == [False]

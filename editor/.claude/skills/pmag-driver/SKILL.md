@@ -90,6 +90,13 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - `pmag song` keeps every song it takes. `pmag songs --json` lists them with `licence` and
   `cleared` (null: nobody has said yet); use one with `pmag song --kept <name>`. Only the
   user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
+- After taking a song, read `kept.proposed`: parts that may not be the song (silence, an
+  ending stitch, talking). Show the owner each one with its times and reason. Run
+  `pmag song --cut START-END` (or `--keep START-END`) only on their yes; never cut on your own.
+  It makes a new kept song and the full one stays. Times are always the full song's, and
+  each --cut adds to the earlier ones; to start again from the whole song, use
+  `pmag song --kept <parent>`. A cut copy proposes nothing. If `kept.checked` is not empty and lacks
+  `talking`, say talking was not checked.
 - Check `pmag recommend "<words>" --json` before looking online. It ranks kept songs and
   sounds by their tags, role, description and what was heard. Unless a pick's `posting` is
   `cleared`, it is for drafts: say so. After you use a new song or sound, run
