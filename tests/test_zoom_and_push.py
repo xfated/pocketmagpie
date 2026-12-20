@@ -85,9 +85,10 @@ def test_a_push_whose_ease_overshoots_still_leaves_no_gap():
     assert not gap.any()
 
 
-@pytest.mark.parametrize("angle", [0, 30, 90, 135])
-def test_a_push_at_any_angle_brings_the_next_shot_from_behind_with_no_gap(angle):
-    next_shot, gap = pushed(64, 36, 12, angle=angle, blur=0)
+@pytest.mark.parametrize("blur", [0, 1])
+@pytest.mark.parametrize("angle", [0, 1, 30, 89.5, 90, 120, 135, 181, 210, 359])
+def test_a_push_at_any_angle_brings_the_next_shot_from_behind_with_no_gap(angle, blur):
+    next_shot, gap = pushed(64, 36, 12, angle=angle, blur=blur)
     assert next_shot[0].mean() == 0 and next_shot[-1].mean() == 1
     assert not gap.any()
 

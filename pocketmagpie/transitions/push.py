@@ -17,7 +17,6 @@ from pocketmagpie.transitions.cut import first_then_next
 
 PUSH_SAMPLES = 7
 PAN_EASE: Ease = "cubic-in-out"
-UNDER_A_PIXEL = 1
 
 
 @transition(
@@ -74,7 +73,7 @@ def push(
     """A whip: the shot before is pushed out and the next shot is pushed in, with motion blur. Place it with align."""
     if fill == "shots":
         across, down = off_the_frame(angle)
-        return _panned(on, ease, (on.width * across, on.height * down), blur)
+        return _panned(on, ease, _whole_pixels(on, across, down), blur)
     across, down = math.cos(math.radians(angle)), math.sin(math.radians(angle))
     reach = (on.width * across * travel, on.height * down * travel)
     leaving = _moving("a", on, ease, reach, blur, fill, arriving=False)
@@ -141,9 +140,13 @@ def _strip(on: Window, behind: tuple[float, float]) -> str:
     return f"{chain};[strip{last}][a]overlay=x={on.width}:y={on.height}:format=gbrp"
 
 
+def _whole_pixels(on: Window, across: float, down: float) -> tuple[int, int]:
+    return round(on.width * across), round(on.height * down)
+
+
 def _next_spots(on: Window, behind: tuple[float, float]) -> list[tuple[float, float]]:
     x, y = on.width - behind[0], on.height - behind[1]
-    if abs(behind[0]) < UNDER_A_PIXEL or abs(behind[1]) < UNDER_A_PIXEL:
+    if 0 in behind:
         return [(x, y)]
     beside = x + math.copysign(on.width, behind[0])
     below = y + math.copysign(on.height, behind[1])
