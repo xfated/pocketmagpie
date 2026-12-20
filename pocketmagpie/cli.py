@@ -2112,7 +2112,7 @@ def _cut_out_facts(still: Still) -> str:
         return ""
     free = ", ".join(f"{each.side} {each.share:g}" for each in cut_out.free)
     return (
-        f"  Cut-out of {cut_out.of} {cut_out.start:g}-{cut_out.end:g} s  "
+        f"  Cut-out of {cut_out.of} {cut_out.start}-{cut_out.end} s  "
         f"matte {cut_out.matte_share:g}  cover {cut_out.cover:g}  "
         f"free {free or 'none'}"
     )
@@ -2142,16 +2142,19 @@ def fits_(
     light. On a Mac each still also has cut_out, measured on the middle
     fits.cutout_seconds of it (start and end: ask pmag cutouts for the same seconds to
     get the matte, which is cached): of (people when the subject is a person, else
-    things), matte_share (of the frames with a matte), cover (median share of the
+    things), matte_share (the share of frames with a matte), cover (median share of the
     frame), box and free, the sides (above, left, right) with at least fits.free_share
     of the frame beside the subject, each with share and detail (the share of edge
     pixels there: low is sky or a wall). busy_scenery is true when no frame has a clear
-    subject: no cut-out effect. crossings: a foreground object that enters across one
-    edge of a still and leaves across the opposite one (entry, exit as left, right, top
-    or bottom, start, end, widest: the moment it covers most of the frame, and cover:
-    its largest share of the frame's height, or width), found from the frames and so
-    on every machine. same_framing: pairs of shots from different clips whose edges overlap more
-    than chance (match 0 to 1), so the layout matches by day or night.
+    subject: no cut-out effect; it is null off a Mac, where it is not known.
+    crossings: a foreground object that enters across one edge of a still and leaves
+    across the opposite one (entry, exit as left, right, top or bottom, start, end,
+    widest: the moment it takes up the most of the frame, and cover: its largest share
+    of the frame's height, or width for top and bottom entries), found from the
+    frames, on any machine; two that overlap in the frame count as one, and one that
+    takes up more than half the frame is missed. same_framing: pairs of shots from
+    different clips whose edges overlap more than chance (match 0 to 1), so the layout
+    matches by day or night.
     places: groups of at least fits.place_shots shots with close colours, and how many
     clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs;
     a quiet stretch that touches the first or last second is a fade and is left out),
@@ -2159,8 +2162,9 @@ def fits_(
     start, end (reel seconds, as in pmag hits) and hits, and level_db against the
     song's median. missing names what is not listed and why. The limits are the
     fits.* and hits.* settings (pmag set-folder), placeholders not measured yet: check
-    on pmag frames before relying on them. For the hits one by one, see pmag hits. --clip limits the stills
-    to that clip, and the pairs and places to those with a shot of it.
+    on pmag frames before relying on them. For the hits one by one, see pmag hits.
+    --clip limits the stills to that clip, and the pairs and places to those with a
+    shot of it.
     """
     made = clip_fits(announced_folder(), clip)
     if as_json:
