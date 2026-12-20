@@ -417,13 +417,11 @@ def active_box(pictures: Pictures) -> Box:
     rows, columns = bars.all(axis=1), bars.all(axis=0)
     top, bottom = _leading(rows), _leading(rows[::-1])
     left, right = _leading(columns), _leading(columns[::-1])
-    if top + bottom >= len(rows) or left + right >= len(columns):
-        return slice(None), slice(None)
     return slice(top, len(rows) - bottom), slice(left, len(columns) - right)
 
 
 def _leading(mask: NDArray[np.bool_]) -> int:
-    return int(np.argmin(mask)) if not mask.all() else len(mask)
+    return int(np.argmin(mask))
 
 
 def distance(a: NDArray[np.float32], b: NDArray[np.float32]) -> float:
@@ -942,15 +940,15 @@ def _in_band(samples: NDArray[np.float32], band: Band) -> NDArray[np.float32]:
 
 
 def _envelope(samples: NDArray[np.float32]) -> NDArray[np.float64]:
-    smooth = np.ones(ONSET_ENVELOPE_SAMPLES) / ONSET_ENVELOPE_SAMPLES
-    return np.convolve(np.abs(samples), smooth, mode="same")
+    window = np.ones(ONSET_ENVELOPE_SAMPLES)
+    return np.convolve(np.abs(samples), window, mode="same")
 
 
 def _flux_peaks(levels: NDArray[np.float64], gap: int) -> list[tuple[float, int]]:
     flux = np.maximum(np.diff(levels, prepend=levels[0]), 0)
     hops = np.flatnonzero(flux > ONSET_JUMP_DB)
     added = [_added_power(levels, int(hop)) for hop in hops]
-    lows = np.searchsorted(hops, hops - gap, "left")
+    lows = np.searchsorted(hops, hops - gap)
     highs = np.searchsorted(hops, hops + gap, "right")
     return [
         (power, int(hop))
@@ -960,7 +958,7 @@ def _flux_peaks(levels: NDArray[np.float64], gap: int) -> list[tuple[float, int]
 
 
 def _rise(levels: NDArray[np.float64], hop: int) -> int:
-    smooth = np.convolve(levels, np.ones(ONSET_SMOOTH) / ONSET_SMOOTH, mode="same")
+    smooth = np.convolve(levels, np.ones(ONSET_SMOOTH), mode="same")
     steps = 0
     while (
         hop + steps + 1 < len(smooth) and smooth[hop + steps + 1] > smooth[hop + steps]
@@ -1059,7 +1057,7 @@ class Parts:
         if self._no_sound("rhythm"):
             return None
         kept = self._kept("rhythm", Beats, self._find_beats)
-        return kept.times if kept and kept.times else None
+        return kept.times if kept else None
 
     def _find_beats(self) -> Beats:
         beats, _ = find_beats(self._samples())
@@ -1192,12 +1190,12 @@ def recognise_text(picture: Picture) -> list[str]:
 
 
 def sharpness(grey: NDArray[np.float64]) -> list[float]:
-    return [float((_gradient(frame) ** 2).sum(axis=0).mean()) for frame in grey]
+    return [float((_gradient(frame) ** 2).mean()) for frame in grey]
 
 
 def _gradient(frame: NDArray[np.float64]) -> NDArray[np.float64]:
-    across = cv2.Sobel(frame, cv2.CV_64F, 1, 0, ksize=3)
-    down = cv2.Sobel(frame, cv2.CV_64F, 0, 1, ksize=3)
+    across = cv2.Sobel(frame, cv2.CV_64F, 1, 0)
+    down = cv2.Sobel(frame, cv2.CV_64F, 0, 1)
     return np.stack([across, down])
 
 
