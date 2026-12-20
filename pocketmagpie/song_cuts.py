@@ -24,6 +24,8 @@ MIN_TALK_SECONDS = 2
 
 FRAME_SIZE = int(FRAME_SECONDS * RATE)
 EPSILON = 1e-6
+CUT_DECIMALS = 2
+ROUNDED_HALF_STEP: Seconds = 0.5 * 10**-CUT_DECIMALS
 SOUND_CHECKS = ["silence", "ending stitch"]
 TALKING_CHECK = "talking"
 
@@ -198,7 +200,11 @@ def merged(cuts: list[Cut]) -> list[Cut]:
         else:
             joined.append(cut)
     return [
-        Cut(start=round(c.start, 2), end=round(c.end, 2), reason=c.reason)
+        Cut(
+            start=round(c.start, CUT_DECIMALS),
+            end=round(c.end, CUT_DECIMALS),
+            reason=c.reason,
+        )
         for c in joined
     ]
 

@@ -257,9 +257,7 @@ def test_a_cut_past_the_end_of_an_odd_length_song_is_refused(folder, tmp_path, b
     assert not (Path.home() / ".pocketmagpie/songs/x_cut.flac").exists()
 
 
-def test_a_cut_copy_finds_its_full_song_by_sound_after_a_rename(
-    folder, tmp_path, beats
-):
+def renamed_full_song(tmp_path):
     songs = Path.home() / ".pocketmagpie/songs"
     pmag(write_wav(tmp_path / "a.wav", [quiet(1), clicks(10)]), "--name", "x")
     pmag("--cut", "0-1")
@@ -267,10 +265,31 @@ def test_a_cut_copy_finds_its_full_song_by_sound_after_a_rename(
         (songs / f"x{suffix}").rename(songs / f"y{suffix}")
     pmag(write_wav(tmp_path / "b.wav", [clicks(6), quiet(2), clicks(6)]), "--name", "x")
     pmag("--kept", "x_cut")
+    return songs
+
+
+def test_a_cut_copy_finds_its_full_song_by_sound_after_a_rename(
+    folder, tmp_path, beats
+):
+    renamed_full_song(tmp_path)
     assert pmag("--cut", "3-4")["kept"]["cut_from"] == "y"
+
+
+def test_a_cut_copy_whose_full_song_is_gone_is_refused(folder, tmp_path, beats):
+    songs = renamed_full_song(tmp_path)
     (songs / "y.flac").unlink()
     (songs / "y.json").unlink()
-    assert "is gone" in pmag("--kept", "x_cut", "--cut", "5-6", ok=False)
+    assert "is gone" in pmag("--cut", "5-6", ok=False)
+
+
+def test_a_cut_to_the_end_of_an_odd_length_song_leaves_none_of_its_tail(
+    folder, tmp_path, beats
+):
+    odd = write_wav(tmp_path / "odd.wav", [clicks(10), quiet(0.3046)])
+    pmag(odd, "--name", "x")
+    pmag("--keep", "0-9")
+    copy = Path.home() / ".pocketmagpie/songs/x_cut.flac"
+    assert length(copy) == pytest.approx(9, abs=0.001)
 
 
 def test_a_copy_of_a_copy_keeps_what_was_set_on_the_first_copy(folder, tmp_path, beats):

@@ -28,6 +28,7 @@ from pocketmagpie.song import (
     to_flac,
 )
 from pocketmagpie.song_cuts import (
+    ROUNDED_HALF_STEP,
     Cut,
     Proposals,
     heard_whole_song,
@@ -243,16 +244,24 @@ def cuts_to_make(
             for a, b in ((0, kept.start), (kept.end, length))
             if a < b
         ]
-    return merged(asked)
+    return merged([c for c in asked if c.end > c.start])
 
 
 def kept_parts(cuts: list[Cut], length: Seconds) -> list[Span]:
-    edges = [0, *(t for c in cuts for t in (c.start, c.end)), length]
+    edges = [
+        0,
+        *(_at_end(t, length) for c in cuts for t in (c.start, c.end)),
+        length,
+    ]
     return [
         (start, end)
         for start, end in zip(edges[::2], edges[1::2], strict=True)
         if start < end
     ]
+
+
+def _at_end(time: Seconds, length: Seconds) -> Seconds:
+    return length if time >= length - ROUNDED_HALF_STEP else time
 
 
 def cut_filter(cuts: list[Cut], length: Seconds) -> str:
@@ -271,18 +280,13 @@ def cut_filter(cuts: list[Cut], length: Seconds) -> str:
 
 
 def _full_song_of(name: str, record: KeptSong) -> tuple[str, Path, KeptSong]:
-    gone = UserError(
-        f"The full song {name} was cut from is gone. Fix: pmag song <file> again, then cut"
-    )
-    if record.cut_from_hash:
-        found = find_kept(record.cut_from_hash)
-        if not found:
-            raise gone
-        return found.name, found.path, read_kept(found.path)
-    path = songs.path(record.cut_from or "")
-    if path is None:
-        raise gone
-    return path.stem, path, read_kept(path)
+    found = record.cut_from_hash and find_kept(record.cut_from_hash)
+    if not found:
+        raise UserError(
+            f"The full song that {name} was cut from ({record.cut_from}) is gone. "
+            "Fix: pmag song <file> again, then cut"
+        )
+    return found.name, found.path, read_kept(found.path)
 
 
 def cut(
@@ -291,18 +295,18 @@ def cut(
     songs.refuse_linked()
     if new_name is not None:
         songs.check_name(new_name)
-    record = read_kept(songs.check(name))
-    parent_name, parent, parent_record = name, songs.check(name), record
+    path = songs.check(name)
+    record = read_kept(path)
+    parent_name, parent, parent_record = name, path, record
     if record.cut_from:
         parent_name, parent, parent_record = _full_song_of(name, record)
     length = parent_record.length
     removed = cuts_to_make(cuts, keep_part, length)
-    removed = merged([*record.cuts, *removed])
-    removed = [c for c in removed if c.end > c.start]
     if not removed:
         raise UserError(
             "There is nothing to cut. Fix: give a part with --cut or --keep"
         )
+    removed = merged([*record.cuts, *removed])
     left = length - sum(c.end - c.start for c in removed)
     if left < MIN_CUT_SONG_SECONDS:
         raise UserError(
