@@ -21,11 +21,30 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   thump, boom, whoomp, tick, click, pop, shutter, sparkle, ting, glitch) and read
   `pmag sounds list --json` for each one's `peak`. Put `"align": "peak"` on a whoosh, a
   riser or a whoomp so that its peak lands on the cut.
+- Prefer cleared sounds (`cleared` in `pmag sounds list --json`). Render warns about a
+  sound that is reference only (not cleared). To match the sound of a reference, cut it with
+  `pmag sounds extract`, then use the cleared sound from its `closest` list, or make one
+  with the `make` kind and length it gives.
 - Big moments sit on downbeats, small ones on 8th and 16th notes (`pmag song`).
 - Keep a budget: a heavy transition (zoom, push, tiles) at most once every four bars, and
   one accent colour for flashes and lines.
 - Cost: `mix`, `reveal`, `zoom` and `push` need spare footage on both sides of the cut and
   take longer to render than a cut. Try them on a draft first.
+
+## Sounds from a reference
+
+To match the sound of a reference:
+
+1. Read `pmag reference <name>`: its loudness and its storyboard show where the sound
+   changes with the picture. Pick the moments that sell a picture change.
+2. Cut each one with `pmag sounds extract`, with a little padding on both sides.
+3. Clean it: `--low-cut` and `--high-cut` around the band of the sound, `--gate` and
+   `--trim` for the quiet around it, `--fade-in` and `--fade-out` so that it does not click,
+   `--normalise` to a known peak. Cleaning can't remove a song under the sound.
+4. Compare `before` and `sound` in the answer. If the sound is still full of song, cut
+   another moment.
+5. The cut stays reference only. Match it to a cleared sound from `closest`, or make one
+   with `pmag sounds make`.
 
 ## Recipes
 

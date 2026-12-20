@@ -8,7 +8,7 @@ from pocketmagpie import timing
 from pocketmagpie.colour import Gamma
 from pocketmagpie.effects.base import Mask
 from pocketmagpie.framing import Box as Subject
-from pocketmagpie.framing import Crop
+from pocketmagpie.framing import Crop, TrackPoint
 from pocketmagpie.keys import Key, Keyed, check_within, frame_at
 from pocketmagpie.moves import Use as Moved
 from pocketmagpie.sound import Decibels
@@ -75,6 +75,7 @@ class Inset(State):
     crops: dict[str, Crop] = Field(default_factory=dict)
     moves: list[Moved] = Field(default_factory=list)
     subject: Subject | None = None
+    track: list[TrackPoint] = Field(default_factory=list)
     gamma: Gamma | None = None
     steady: Steady | None = None
     matte: Mask | None = None

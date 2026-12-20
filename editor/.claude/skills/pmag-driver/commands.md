@@ -114,7 +114,7 @@ Turn the speech in the cut's clips into text, with its time in the reel. Every c
 
 ### pmag build
 
-Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects, insets, sounds and mix. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and `clean` (1 to 40) is the dB of noise taken out of it. `mix` is {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or keys in reel time, and duck is {threshold, ratio, attack, release} that lowers the song while shots with sound are loud. Left out, `mix` is kept as it was, and `{}` clears it. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how it goes into the next shot: {transition, length, align, settings}, from `pmag transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time or beat inside the shot, so the shot slows into a moment and speeds out of it. `until` still fixes the cut, and build works out `out` from the speed. A keyed speed refuses `sound`. A clip's `in` can be "follow": where the shot before it ended, in the same clip. A clip's `moves` are `[{move, settings}]` from `pmag moves`, drawn in order inside the shot's picture: keys are times in the reel inside the shot. Build warns with times where a move shows past the edge of the picture. A clip can be `{"moment": "m3", "until": ...}` in place of `clip` and `in`: it starts where that moment starts, from `pmag moments`. `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to `in`, with its sound backwards too. A freeze in the middle of a moving shot is three shots of one clip, the last two with `"in": "follow"`. A clip's or inset's `steady` is {smoothing, edges}, both required, to smooth the shake of a handheld shot: smoothing is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. It is refused with freeze or reverse, and the first render measures the shot once. An inset is footage over the reel, on its own track: {clip, in, from, to, box, speed, freeze, sound, clean, low_cut, steady, crops, moves}. `from` and `to` are reel times, `in` is a number or "follow" (where the inset before it of the same clip ended), and `box` is {x, y, width, height, scale, opacity}: x and y are the centre and width and height are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale and opacity can be keys in reel times. `freeze` holds the frame at `in`, and `reverse` plays it backwards, from its `out` to `in`, with its sound backwards too. The inset fills its box around the clip's subject and is over the shots and transitions, under the effects. At most three insets can be on screen at once. An inset's `sound` is a level in dB for its own sound, from the same part of its clip at its speed, with `low_cut` and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is refused. An inset's `matte` is {matte, settings, invert}: it shows only where a matte from `pmag transitions` is white, drawn in its box over its own time, so a `shape` matte makes an iris. With `window` true the clip is framed for the whole frame as a shot is, in the format's mode, and the inset shows only the part under its box, in the same place. It lines up with the shot's own framing and does not follow the shot's `track` or `moves`. The box can't have keyed x, y or scale and must lie inside the frame. Without `insets` the ones there are stay, `[]` removes them, and the printed edit shows each inset's `out` in its clip.
+Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects, insets, sounds and mix. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and `clean` (1 to 40) is the dB of noise taken out of it. `mix` is {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or keys in reel time, and duck is {threshold, ratio, attack, release} that lowers the song while shots with sound are loud. Left out, `mix` is kept as it was, and `{}` clears it. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how it goes into the next shot: {transition, length, align, settings}, from `pmag transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time or beat inside the shot, so the shot slows into a moment and speeds out of it. `until` still fixes the cut, and build works out `out` from the speed. A keyed speed refuses `sound`. A clip's `in` can be "follow": where the shot before it ended, in the same clip. A clip's `moves` are `[{move, settings}]` from `pmag moves`, drawn in order inside the shot's picture: keys are times in the reel inside the shot. Build warns with times where a move shows past the edge of the picture. A clip can be `{"moment": "m3", "until": ...}` in place of `clip` and `in`: it starts where that moment starts, from `pmag moments`. `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to `in`, with its sound backwards too. A freeze in the middle of a moving shot is three shots of one clip, the last two with `"in": "follow"`. A clip's or inset's `steady` is {smoothing, edges}, both required, to smooth the shake of a handheld shot: smoothing is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. It is refused with freeze or reverse, and the first render measures the shot once. An inset is footage over the reel, on its own track: {clip, in, from, to, box, speed, freeze, sound, clean, low_cut, steady, crops, moves}. `from` and `to` are reel times, `in` is a number or "follow" (where the inset before it of the same clip ended), and `box` is {x, y, width, height, scale, opacity}: x and y are the centre and width and height are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale and opacity can be keys in reel times. `freeze` holds the frame at `in`, and `reverse` plays it backwards, from its `out` to `in`, with its sound backwards too. The inset fills its box around the clip's subject and is over the shots and transitions, under the effects. At most three insets can be on screen at once. An inset's `sound` is a level in dB for its own sound, from the same part of its clip at its speed, with `low_cut` and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is refused. An inset's `matte` is {matte, settings, invert}: it shows only where a matte from `pmag transitions` is white, drawn in its box over its own time, so a `shape` matte makes an iris. With `window` true the clip is framed for the whole frame as a shot is, in the format's mode, and the inset shows only the part under its box, in the same place. It is framed and follows its subject as a shot is, but it does not copy the shot's `moves`. The box can't have keyed x, y or scale and must lie inside the frame. Without `insets` the ones there are stay, `[]` removes them, and the printed edit shows each inset's `out` in its clip.
 
 - `<edit>` (str): The whole edit.
 - `--dry-run` (bool): Show what it would do, and change nothing.
@@ -365,6 +365,46 @@ Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Onl
 
 - `<file>` (path, required): An audio file. It is only read.
 - `--name` (str): Letters, digits and _. The file's name, if left out.
+- `--licence` (str): Where it may be used: own, cc0, by, or the terms you have.
+- `--credit` (str): The line to put in the caption, if one is due.
+- `--cleared, --not-cleared` (bool, default True): Whether it may be posted. Not cleared sounds are for trying only.
+- `--json` (bool): Print a short JSON result.
+
+### pmag sounds find
+
+Look for sounds that may be used, on Openverse and, with a key, Freesound. Only the words are sent. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown.
+
+- `<words>` (list[str], repeatable, required): What to look for, such as whoosh or camera click.
+- `--licence` (str, default any): any: cc0, public domain or by (needs a credit). cc0: no credit.
+- `--count` (int range, default 10): Most sounds from each place.
+- `--json` (bool): Print a short JSON result.
+
+### pmag sounds get
+
+Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). Freesound gives a preview quality file.
+
+- `<identifier>` (str, required): An id from pmag sounds find.
+- `--name` (str, required): Letters, digits and _.
+- `--role` (str): For example whoosh, hit, tick, riser.
+- `--json` (bool): Print a short JSON result.
+
+### pmag sounds extract
+
+Cut a moment from a reference's own sound, and clean it if asked. It is reference only: never for a posted video, and cleaning does not change that. It is cut from the reference's mix and is never separated, so cleaning can't remove a song under the sound. The answer holds the facts of the raw cut as `before`. Lists the closest cleared sounds.
+
+- `<reference>` (str, required): A name from pmag reference list.
+- `--start` (float range, required): Seconds into the reference.
+- `--end` (float range, required): Seconds into the reference.
+- `--name` (str, required): Letters, digits and _.
+- `--role` (str): For example whoosh, hit, tick, riser.
+- `--low-cut` (float): Hz, 20 to 2000: sound below it goes.
+- `--high-cut` (float): Hz, 1000 to 20000: sound above it goes.
+- `--clean` (float): Noise reduction in dB, 1 to 40.
+- `--gate` (float): dB, -80 to -10: sound quieter than this is silenced.
+- `--trim, --no-trim` (bool): Remove the quiet at both ends.
+- `--fade-in` (float): Seconds, up to half the sound.
+- `--fade-out` (float): Seconds, up to half the sound.
+- `--normalise, --no-normalise` (bool): Raise the peak to -1 dBFS.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag sounds make

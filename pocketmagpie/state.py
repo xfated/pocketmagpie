@@ -237,6 +237,7 @@ class Config(State):
     sound_min_confidence: float = Field(default=0.5, ge=0, le=1)
     watcher: str = DEFAULT_WATCHER
     watch_model: Path | None = None
+    freesound_key: str | None = None
 
     def save(self, path: Path) -> None:
         # Defaults stay out of the file, so that an older build still loads it.
@@ -423,6 +424,9 @@ def config() -> Config:
     return Config.load(config_path()) if config_path().exists() else Config()
 
 
+RECENT_FOLDERS_LIMIT = 10
+
+
 def open_folder(path: Path) -> Folder:
     # An editor session that chose folders could read, and write beside, any folder on this Mac.
     refuse_claude(
@@ -434,7 +438,7 @@ def open_folder(path: Path) -> Folder:
         new = config()
         new.active_folder = folder.root
         others = [recent for recent in new.recent_folders if recent != folder.root]
-        new.recent_folders = [folder.root, *others][:10]
+        new.recent_folders = [folder.root, *others][:RECENT_FOLDERS_LIMIT]
         new.save(config_path())
     if log := _log.get():
         log.root = folder.root

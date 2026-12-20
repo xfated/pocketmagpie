@@ -197,8 +197,8 @@ class Laid(State):
         description="true: the clip is framed for the whole frame as a shot is, in the "
         "format's mode, and the inset shows only the part that lies under its box, in "
         "the same place, so a box of the same clip as the shot is a cut-out of it. The "
-        "framing is the shot's own: the window does not follow the shot's `track` or "
-        "its `moves`. Over the bars of a fit format it is black. The box can't move or "
+        "window follows its subject as a shot does, but does not copy the shot's `moves`. "
+        "Over the bars of a fit format it is black. The box can't move or "
         "scale by keys and must lie inside the frame. Left out: the whole clip fits in "
         "the box.",
     )

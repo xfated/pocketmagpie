@@ -1,4 +1,6 @@
+import fcntl
 import json
+import os
 import signal
 import socket
 import subprocess
@@ -9,8 +11,9 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie import chat, tools
+from pocketmagpie import cli as cli_module
 from pocketmagpie.cli import app
-from pocketmagpie.state import Folder
+from pocketmagpie.state import Folder, open_folder
 
 
 @pytest.fixture
@@ -75,8 +78,17 @@ def started(kit, tmp_path, monkeypatch):
     seen = Started()
 
     class FakeApp:
-        def __init__(self, command, quiet=False):
+        def __init__(self, command, output=None, errors=None, quiet=False):
             seen.apps.append(command)
+            seen.output = output
+            seen.errors = errors
+            port = command[command.index("--port") + 1]
+            output.write_text(
+                json.dumps({"url": f"http://127.0.0.1:{port}", "opened": True}) + "\n"
+            )
+
+        def running(self):
+            return True
 
         def stop(self):
             seen.events.append("stop")
@@ -87,11 +99,18 @@ def started(kit, tmp_path, monkeypatch):
         seen.sigint_during_claude = signal.getsignal(signal.SIGINT)
         return 3
 
+    def fake_port_in_use(port):
+        seen.checked.append(port)
+        return bool(seen.apps)
+
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "Trip").mkdir()
+    open_folder(tmp_path / "Trip")
     monkeypatch.setattr(
         chat.shutil, "which", lambda name: "/bin/claude" if name == "claude" else None
     )
-    monkeypatch.setattr(chat, "port_in_use", lambda port: seen.checked.append(port))
+    monkeypatch.setattr(chat, "port_in_use", fake_port_in_use)
+    monkeypatch.setattr(chat.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(chat.tools, "Detached", FakeApp)
     monkeypatch.setattr(chat.tools, "run_attached", fake_run)
     return seen
@@ -111,9 +130,9 @@ def test_claude_is_started_in_the_kit_with_the_first_message(started, tmp_path):
 def test_the_app_starts_on_the_port_given(started):
     run_chat("--port", "5000")
     assert started.apps == [
-        [sys.executable, "-m", "pocketmagpie", "app", "--port", "5000"]
+        [sys.executable, "-m", "pocketmagpie", "app", "--json", "--port", "5000"]
     ]
-    assert started.checked == [5000]
+    assert set(started.checked) == {5000}
 
 
 def test_the_app_runs_in_its_own_session(monkeypatch):
@@ -371,3 +390,295 @@ def test_a_quiet_app_sends_its_output_nowhere(monkeypatch):
     tools.Detached(["pmag"], quiet=True)
     assert popen["stdout"] is tools.subprocess.DEVNULL
     assert popen["stderr"] is tools.subprocess.DEVNULL
+
+
+def test_the_app_start_line_and_errors_go_to_files(monkeypatch, tmp_path):
+    popen = {}
+
+    class FakeProcess:
+        def __init__(self, command, **options):
+            popen.update(options)
+
+    monkeypatch.setattr(tools.subprocess, "Popen", FakeProcess)
+    tools.Detached(
+        ["pmag"], output=tmp_path / "sub/start.json", errors=tmp_path / "sub/app.log"
+    )
+    assert popen["stdout"].name == str(tmp_path / "sub/start.json")
+    assert popen["stderr"].name == str(tmp_path / "sub/app.log")
+
+
+def test_the_chat_keeps_the_app_errors_in_the_app_log(started, tmp_path):
+    run_chat()
+    assert started.errors == tmp_path / "home/.pocketmagpie/app.log"
+
+
+def test_the_app_waits_longer_than_the_browser_can_take_to_open():
+    assert chat.APP_START_SECONDS > 2 * tools.BROWSER_OPEN_SECONDS
+
+
+def lock_file(tmp_path):
+    return tmp_path / "home/.pocketmagpie/chat.json"
+
+
+def hold_lock(tmp_path, pane="%3", content=None):
+    path = lock_file(tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    os.write(
+        fd,
+        (content or json.dumps({"pid": os.getpid(), "pane": pane})).encode(),
+    )
+    return fd
+
+
+def can_lock(tmp_path):
+    fd = os.open(lock_file(tmp_path), os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    finally:
+        os.close(fd)
+    return True
+
+
+class SilentApp:
+    alive = True
+
+    def __init__(self, command, output=None, errors=None, quiet=False):
+        self.stopped = False
+
+    def running(self):
+        return self.alive
+
+    def stop(self):
+        self.stopped = True
+
+
+def test_the_app_line_is_printed_before_claude_starts(started, monkeypatch):
+    monkeypatch.setattr(chat.tools, "run_attached", lambda *args: print("CLAUDE") or 0)
+    out = run_chat("--port", "5000").stdout
+    assert out.index("trust") < out.index("PocketMagpie is at http://127.0.0.1:5000")
+    assert out.index("PocketMagpie is at") < out.index("CLAUDE")
+
+
+@pytest.mark.parametrize("alive", [True, False])
+def test_an_app_that_does_not_answer_is_reported_and_claude_still_starts(
+    started, monkeypatch, alive
+):
+    class QuietApp(SilentApp):
+        pass
+
+    QuietApp.alive = alive
+    monkeypatch.setattr(chat.tools, "Detached", QuietApp)
+    waited = []
+    monkeypatch.setattr(chat.time, "sleep", waited.append)
+    result = run_chat()
+    assert (
+        "The app didn't start. Fix: see ~/.pocketmagpie/app.log, "
+        "or run pmag app in another terminal." in result.stdout
+    )
+    assert (sum(waited) == pytest.approx(chat.APP_START_SECONDS)) is alive
+    assert len(started.claudes) == 1
+
+
+def test_a_browser_that_did_not_open_is_said_before_claude_starts(started, monkeypatch):
+    class NoBrowserApp(SilentApp):
+        def __init__(self, command, output=None, errors=None, quiet=False):
+            output.write_text('{"url": "http://127.0.0.1:5000", "opened": false}\n')
+
+    monkeypatch.setattr(chat.tools, "Detached", NoBrowserApp)
+    monkeypatch.setattr(chat.tools, "run_attached", lambda *args: print("CLAUDE") or 0)
+    out = run_chat("--port", "5000").stdout
+    assert chat.no_browser_note("http://127.0.0.1:5000") in out
+    assert out.index("PocketMagpie is at") < out.index("Couldn't open")
+    assert out.index("Couldn't open") < out.index("CLAUDE")
+
+
+def test_the_app_stop_failing_still_releases_the_lock(started, tmp_path, monkeypatch):
+    class BrokenStop(SilentApp):
+        def __init__(self, command, output=None, errors=None, quiet=False):
+            output.write_text('{"url": "http://x", "opened": true}\n')
+
+        def stop(self):
+            raise OSError("no")
+
+    monkeypatch.setattr(chat.tools, "Detached", BrokenStop)
+    run_chat()
+    assert can_lock(tmp_path)
+
+
+def test_a_lock_error_that_is_not_contention_is_not_called_a_running_chat(
+    started, monkeypatch
+):
+    def broken(fd, how):
+        raise OSError("no locks here")
+
+    monkeypatch.setattr(chat.fcntl, "flock", broken)
+    result = run_chat()
+    assert "already running" not in result.stderr
+    assert started.claudes == []
+
+
+def test_a_chat_outside_tmux_has_no_pane(started, monkeypatch):
+    monkeypatch.delenv("TMUX", raising=False)
+    monkeypatch.setenv("TMUX_PANE", "%3")
+    seen = []
+    monkeypatch.setattr(
+        chat.tools, "run_attached", lambda *a: seen.append(chat.running_chat()) or 0
+    )
+    run_chat()
+    assert seen[0].pane is None
+
+
+def test_the_chat_is_locked_and_named_while_claude_runs_and_free_after(
+    started, tmp_path, monkeypatch
+):
+    seen = {}
+    monkeypatch.setenv("TMUX", "/tmp/tmux")
+    monkeypatch.setenv("TMUX_PANE", "%3")
+
+    def fake_run(command, cwd, env):
+        seen["free"] = can_lock(tmp_path)
+        seen["running"] = chat.running_chat()
+        return 0
+
+    monkeypatch.setattr(chat.tools, "run_attached", fake_run)
+    run_chat()
+    assert seen["free"] is False
+    assert (seen["running"].pid, seen["running"].pane) == (os.getpid(), "%3")
+    assert can_lock(tmp_path)
+    assert chat.running_chat() is None
+
+
+def test_the_lock_is_released_when_claude_cannot_start(started, tmp_path, monkeypatch):
+    def broken(command, cwd, env):
+        raise OSError("no")
+
+    monkeypatch.setattr(chat.tools, "run_attached", broken)
+    run_chat()
+    assert can_lock(tmp_path)
+
+
+def test_a_chat_that_ended_without_cleanup_is_not_running_and_its_file_stays(
+    started, tmp_path
+):
+    lock_file(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+    lock_file(tmp_path).write_text(json.dumps({"pid": 1, "pane": "%3"}))
+    assert chat.running_chat() is None
+    assert lock_file(tmp_path).exists()
+    assert run_chat().exit_code == 3
+    assert len(started.claudes) == 1
+
+
+def test_a_locked_file_with_nothing_in_it_is_a_running_chat_with_no_pane(tmp_path):
+    fd = hold_lock(tmp_path, content=" ")
+    os.ftruncate(fd, 0)
+    try:
+        assert chat.running_chat() == chat.RunningChat(pid=0, pane=None)
+    finally:
+        os.close(fd)
+
+
+def test_a_locked_file_that_cannot_be_read_is_a_running_chat_with_no_pane(tmp_path):
+    fd = hold_lock(tmp_path, content="not json")
+    try:
+        assert chat.running_chat().pane is None
+    finally:
+        os.close(fd)
+
+
+def test_a_running_chat_starts_nothing(started, tmp_path):
+    fd = hold_lock(tmp_path, pane=None)
+    try:
+        result = run_chat()
+    finally:
+        os.close(fd)
+    assert result.exit_code != 0
+    assert "already running in another terminal. Fix:" in result.stderr
+    assert started.claudes == [] and started.apps == []
+
+
+def test_the_json_says_what_is_running(kit, tmp_path):
+    assert json.loads(run_chat("--json").stdout)["running"] is None
+    fd = hold_lock(tmp_path)
+    try:
+        assert json.loads(run_chat("--json").stdout)["running"] == {
+            "pid": os.getpid(),
+            "pane": "%3",
+        }
+    finally:
+        os.close(fd)
+
+
+KEY = "secret-key-for-the-test"
+
+
+@pytest.fixture
+def served(monkeypatch):
+    from pocketmagpie import server
+
+    ran = []
+
+    class FakeServer:
+        def run(self, sockets):
+            ran.append(sockets)
+            sockets[0].close()
+
+    monkeypatch.setattr(server, "create", lambda listener, key: FakeServer())
+    monkeypatch.setattr(cli_module.secrets, "token_urlsafe", lambda size: KEY)
+    return ran
+
+
+def test_the_app_keeps_serving_when_no_browser_opens(served, monkeypatch):
+    monkeypatch.setattr(cli_module, "open_page", lambda url: False)
+    result = CliRunner().invoke(app, ["app", "--port", "4798"])
+    assert result.exit_code == 0
+    assert len(served) == 1
+    assert (
+        "Couldn't open a browser. Open http://127.0.0.1:4798 yourself" in result.stdout
+    )
+
+
+@pytest.mark.parametrize("opened", [True, False])
+def test_the_app_json_says_whether_the_browser_opened(served, monkeypatch, opened):
+    monkeypatch.setattr(cli_module, "open_page", lambda url: opened)
+    result = CliRunner().invoke(app, ["app", "--port", "4796", "--json"])
+    assert json.loads(result.stdout.splitlines()[-1])["opened"] is opened
+
+
+@pytest.mark.parametrize("args", [[], ["--json"]])
+def test_the_key_goes_only_to_the_page_that_opens(served, monkeypatch, args):
+    opened = []
+    monkeypatch.setattr(
+        cli_module, "open_page", lambda url: opened.append(url) or False
+    )
+    result = CliRunner().invoke(app, ["app", "--port", "4795", *args])
+    assert opened[0].endswith(f"/#key={KEY}")
+    assert KEY not in result.stdout and KEY not in result.stderr
+
+
+def test_the_default_browser_is_the_fallback_when_chrome_fails(monkeypatch):
+    tried = []
+
+    def run(name, command, timeout):
+        tried.append(command)
+        if "-a" in command:
+            raise tools.ToolError("no chrome")
+        return b""
+
+    monkeypatch.setattr(tools, "_run", run)
+    assert tools.open_page("http://x") is True
+    assert tried == [
+        ["open", "-a", "Google Chrome", "http://x"],
+        ["open", "http://x"],
+    ]
+
+
+def test_a_page_that_no_browser_opens_is_reported_as_false(monkeypatch):
+    def run(name, command, timeout):
+        raise FileNotFoundError("open")
+
+    monkeypatch.setattr(tools, "_run", run)
+    assert tools.open_page("http://x") is False

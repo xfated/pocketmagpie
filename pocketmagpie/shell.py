@@ -21,6 +21,7 @@ from textual.worker import get_current_worker
 
 from pocketmagpie import chat, cli, pipeline, tools
 from pocketmagpie.assemble import last_revision
+from pocketmagpie.machines import asked_text
 from pocketmagpie.notes import brief
 from pocketmagpie.state import (
     TERMINAL_ACTOR,
@@ -157,7 +158,7 @@ def _brief_line(found: Brief) -> str:
 
 def _waiting_lines(found: pipeline.Status) -> list[str]:
     return [
-        f"Waiting for you: {each.actor} wants to {each.command}. Run: /approve {each.id}"
+        f"Waiting for you: {each.actor} wants to {asked_text(each)}. Run: /approve {each.id}"
         for each in found.approvals
         if each.state == "pending"
     ]
@@ -341,7 +342,7 @@ class ShellApp(App[str | None]):
         if name in ("ai", "quit") and self.process:
             self.write(f"Wait for the running command to finish before /{name}.")
         elif name == "ai":
-            self.exit("ai")
+            self.leave_for_ai()
         elif name == "quit":
             self.exit(None)
         elif name == "clear":
@@ -355,6 +356,14 @@ class ShellApp(App[str | None]):
         else:
             for line in _help_lines(self.commands):
                 self.write(line)
+
+    def leave_for_ai(self) -> None:
+        try:
+            chat_to_join()
+        except UserError as error:
+            self.write(str(error))
+            return
+        self.exit("ai")
 
     def start_app(self) -> None:
         if self.background and not self.background.running():
@@ -432,11 +441,42 @@ def _plan_ai(port: int, here: bool) -> AiPlan:
 
 def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
     plan = _plan_ai(port, False) if ai else None
+    running = chat.running_chat() if ai else None
     return {
         "mode": "ai" if ai else "watch" if watch else "manual",
         "tmux": ["tmux", *plan.tmux] if plan and plan.tmux else None,
         "claude": chat.COMMAND if plan and plan.where == "here" else None,
+        "running": running and running.model_dump(),
     }
+
+
+def chat_to_join() -> chat.RunningChat | None:
+    running = chat.running_chat()
+    if running and not running.pane:
+        raise UserError(chat.ALREADY_RUNNING)
+    return running
+
+
+def _join(running: chat.RunningChat) -> int:
+    pane = str(running.pane)
+    if os.environ.get("TMUX"):
+        tools.run_tmux("switch-client", "-t", pane)
+        tools.run_tmux("select-pane", "-t", pane)
+        return 0
+    return tools.run_attached(
+        ["tmux", "attach-session", "-t", pane], Path.cwd(), dict(os.environ)
+    )
+
+
+def _joined_or_refused() -> bool:
+    try:
+        running = chat_to_join()
+        if running:
+            _join(running)
+    except UserError as error:
+        print(error, flush=True)
+        return True
+    return running is not None
 
 
 def _prepare_ai(port: int, here: bool) -> AiPlan:
@@ -453,6 +493,9 @@ def _run_claude_in_place(plan: AiPlan, port: int, here: bool) -> int:
 
 
 def start_ai(port: int, here: bool = False) -> int:
+    running = chat_to_join()
+    if running:
+        return _join(running)
     plan = _prepare_ai(port, here)
     if plan.where == "split":
         return open_shell(port, "watch", tools.run_tmux(*plan.tmux))
@@ -461,6 +504,9 @@ def start_ai(port: int, here: bool = False) -> int:
 
 def open_shell(port: int, mode: Mode = "manual", follow: str | None = None) -> int:
     while ShellApp(port, mode, follow).run() == "ai":
+        if _joined_or_refused():
+            mode, follow = "manual", None
+            continue
         plan = _prepare_ai(port, False)
         if plan.where == "split":
             mode, follow = "watch", tools.run_tmux(*plan.tmux)

@@ -1,16 +1,24 @@
 import json
+import math
 import re
+from collections.abc import Callable, Iterable
+from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+from pydantic import model_validator
 
 from pocketmagpie.library import Library
-from pocketmagpie.sound import SOUND_NAME, Placed
+from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
+from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.facts import measure
 from pocketmagpie.sound.make import Settings, render, wav_bytes
 from pocketmagpie.state import (
     AUDIO,
     Seconds,
+    State,
     UserError,
+    add_own_file,
     locked,
     replace_file,
     tilde,
@@ -52,70 +60,216 @@ sounds = Library(
 )
 
 
-def _role_file(path: Path) -> Path:
+SoundSource = Literal["made", "added", "downloaded", "extracted"]
+MOST_CLOSEST = 5
+OTHER_ROLE_DISTANCE = 1
+
+
+class SoundRecord(State):
+    role: str | None = None
+    source: SoundSource = "added"
+    licence: str | None = None
+    url: str | None = None
+    credit: str | None = None
+    clip: str | None = None
+    start: Seconds | None = None
+    end: Seconds | None = None
+    cleared: bool = True
+    cleanup: Cleanup | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_old_made_flag(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        old = {"source": "made"} if data.get("made") else {}
+        return old | {key: value for key, value in data.items() if key != "made"}
+
+    def save(self, path: Path) -> None:
+        text = self.model_dump_json(indent=2, exclude_defaults=True)
+        replace_file(path, text.encode() + b"\n")
+
+
+def _record_file(path: Path) -> Path:
     return path.with_suffix(".json")
 
 
-def _sidecar(path: Path) -> dict[str, Any]:
-    record = _role_file(path)
-    # Only a plain sidecar is read: tag can't copy a linked file into it, and a pipe
+def read_record(path: Path) -> SoundRecord:
+    record = _record_file(path)
+    # Only a plain record is read: tag can't copy a linked file into it, and a pipe
     # can't hang it.
     if record.is_symlink() or not record.is_file():
-        return {}
+        return SoundRecord()
     try:
-        found = json.loads(record.read_text())
-    except (OSError, ValueError):
-        return {}
-    return found if isinstance(found, dict) else {}
+        return SoundRecord.load(record)
+    except UserError:
+        return SoundRecord()
 
 
-def _keep_sidecar(path: Path, record: dict[str, Any]) -> None:
-    replace_file(_role_file(path), json.dumps(record).encode())
-
-
-def role_of(path: Path) -> str | None:
-    role = _sidecar(path).get("role")
-    return role if isinstance(role, str) else None
+def check_role(role: str | None) -> None:
+    if role is not None and not re.fullmatch(ROLE_NAME, role):
+        raise UserError(f"The role {role!r} is not allowed. Fix: letters and _")
 
 
 def tag(name: str, role: str) -> None:
-    if not re.fullmatch(ROLE_NAME, role):
-        raise UserError(f"The role {role!r} is not allowed. Fix: letters and _")
+    check_role(role)
     path = sounds.check(name)
-    _keep_sidecar(path, _sidecar(path) | {"role": role})
+    read_record(path).model_copy(update={"role": role}).save(_record_file(path))
 
 
-def make_sound(kind: str, name: str, settings: Settings) -> Path:
+def check_free_name(name: str) -> None:
     if not re.fullmatch(SOUND_NAME, name):
         raise UserError(
             f"The name {name!r} is not allowed. Fix: --name with letters, digits or _"
         )
-    samples = render(kind, settings)
+    if sounds.path(name):
+        raise UserError(f"The name {name} is already used. Fix: choose another --name")
+
+
+def to_wav(
+    source: Path, target: Path, *, start: Seconds = 0, length: Seconds | None = None
+) -> None:
+    longest = min(length or LONGEST_SECONDS, LONGEST_SECONDS)
+    run_tool(
+        "ffmpeg",
+        "-i",
+        source,
+        *("-ss", f"{start:.3f}", "-t", f"{longest:.3f}"),
+        *("-map", "0:a:0", "-vn", "-sn", "-dn", "-c:a", "pcm_s16le"),
+        *("-fs", str(MOST_SOUND_BYTES)),
+        output=target,
+        folder=target.parent,
+    )
+
+
+def _write_with_record(
+    target: Path, record: SoundRecord, write: Callable[[Path], object]
+) -> None:
+    file = _record_file(target)
+    record.save(file)
+    try:
+        write(target)
+    except BaseException:
+        file.unlink(missing_ok=True)
+        raise
+
+
+def store_sound(
+    name: str, record: SoundRecord, write: Callable[[Path], object]
+) -> Path:
     target = sounds.folder / f"{name}.wav"
     sounds.folder.mkdir(parents=True, exist_ok=True)
     with locked(sounds.folder.parent / f"{sounds.folder_name}.lock"):
-        if sounds.path(name):
-            raise UserError(
-                f"The name {name} is already used. Fix: choose another --name"
-            )
-        replace_file(target, wav_bytes(samples))
-        _keep_sidecar(target, {"role": kind, "made": True})
+        check_free_name(name)
+        _write_with_record(target, record, write)
     return target
+
+
+def remove_sound(name: str) -> None:
+    target = sounds.folder / f"{name}.wav"
+    with locked(sounds.folder.parent / f"{sounds.folder_name}.lock"):
+        target.unlink(missing_ok=True)
+        _record_file(target).unlink(missing_ok=True)
+
+
+def make_sound(kind: str, name: str, settings: Settings) -> Path:
+    check_free_name(name)
+    samples = render(kind, settings)
+    record = SoundRecord(role=kind, source="made", licence="own")
+    return store_sound(
+        name, record, lambda target: replace_file(target, wav_bytes(samples))
+    )
+
+
+def add_sound(
+    source: Path,
+    name: str | None,
+    *,
+    licence: str | None,
+    credit: str | None,
+    cleared: bool,
+) -> Path:
+    record = SoundRecord(
+        source="added", licence=licence or "own", credit=credit, cleared=cleared
+    )
+
+    def store(copied: Path, target: Path) -> None:
+        _write_with_record(target, record, lambda to: add_own_file(copied, to))
+
+    return replace(sounds, store=store).add(source, name)
+
+
+def sound_row(name: str, path: Path, length: Seconds) -> dict[str, Any]:
+    record = read_record(path)
+    return (
+        {"name": name, "file": tilde(path), "length": round(length, 3)}
+        | measure(path)._asdict()
+        | {
+            "role": record.role,
+            "source": record.source,
+            "licence": record.licence,
+            "cleared": record.cleared,
+            "credit": record.credit,
+            "url": record.url,
+            "clip": record.clip,
+        }
+    )
 
 
 def list_sounds() -> list[dict[str, Any]]:
     rows = []
     for name, path, length in sounds.entries():
         try:
-            found = measure(path)
+            rows.append(sound_row(name, path, length))
         except ToolError:
             continue
-        rows.append(
-            {"name": name, "file": tilde(path), "length": round(length, 3)}
-            | found._asdict()
-            | {"role": role_of(path)}
-        )
     return rows
+
+
+def sound_distance(a: dict[str, Any], b: dict[str, Any]) -> float:
+    longest = max(a["length"], b["length"])
+    apart = (
+        abs(math.log(a["length"] / b["length"]))
+        + abs(a["brightness"] - b["brightness"])
+        + abs(a["peak"] - b["peak"]) / longest
+    )
+    differ = a["role"] and b["role"] and a["role"] != b["role"]
+    return float(apart + (OTHER_ROLE_DISTANCE if differ else 0))
+
+
+def closest_cleared(row: dict[str, Any]) -> list[dict[str, Any]]:
+    others = [
+        other
+        for other in list_sounds()
+        if other["cleared"] and other["name"] != row["name"]
+    ]
+    measured = sorted(
+        ((sound_distance(row, other), other) for other in others),
+        key=lambda pair: pair[0],
+    )
+    return [
+        other | {"distance": round(distance, 3)}
+        for distance, other in measured[:MOST_CLOSEST]
+    ]
+
+
+def sound_notes(names: Iterable[str]) -> tuple[list[str], list[str]]:
+    warnings, credits = [], []
+    for name in dict.fromkeys(names):
+        path = sounds.path(name)
+        if path is None:
+            continue
+        record = read_record(path)
+        if not record.cleared:
+            source = f" (cut from reference {record.clip})" if record.clip else ""
+            warnings.append(
+                f"{name} is reference only{source}: fine for drafts, not for "
+                "posting. Fix: swap it for a cleared sound, such as one from pmag "
+                "sounds extract's closest list"
+            )
+        if record.credit and record.credit not in credits:
+            credits.append(record.credit)
+    return warnings, credits
 
 
 def used_hashes(uses: list[Placed]) -> dict[str, str]:

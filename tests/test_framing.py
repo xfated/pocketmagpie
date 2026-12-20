@@ -16,7 +16,9 @@ from pocketmagpie.framing import (
     subject_track,
     view,
 )
+from pocketmagpie.keys import Key
 from pocketmagpie.scan import Video
+from pocketmagpie.timing import reel_time
 
 FACTS = dict.fromkeys(("primaries", "transfer", "matrix"))
 TALL = Video(
@@ -93,10 +95,20 @@ def lefts(path):
     return [point.left for point in path]
 
 
-def follow(track, *, crop=None, mode="fill", smoothing=0, limit=2, speed=1, start=0):
+def follow(
+    track,
+    *,
+    crop=None,
+    mode="fill",
+    smoothing=0,
+    limit=2,
+    speed=1,
+    start=0,
+    footage=None,
+):
     return follow_path(
         WIDE, VERTICAL, track, crop, mode,
-        smoothing=smoothing, limit=limit, speed=speed, start=start,
+        smoothing=smoothing, limit=limit, speed=speed, start=start, footage=footage,
     )  # fmt: skip
 
 
@@ -201,3 +213,12 @@ def test_the_track_has_a_box_for_each_second_of_the_main_kind():
     wanted = [(0.1, 0.1, 0.1, 0.1), (0.2, 0.1, 0.4, 0.3), (0.6, 0.1, 0.1, 0.1)]
     for point, box in zip(track, wanted, strict=True):
         assert point.box == pytest.approx(box)
+
+
+def test_a_reversed_path_counts_back_through_a_keyed_speed():
+    ramp = [Key(at=0, value=1), Key(at=3, value=3)]
+    track = walking(0.2, 0.3, 0.4)
+    path = follow(track, speed=ramp, start=0.5, footage=2)
+    wanted = [-reel_time(ramp, 2 - (n + 0.5 - 0.5)) for n in range(3)]
+    assert [point.at for point in path] == pytest.approx(wanted)
+    assert lefts(path) == lefts(follow(track, speed=ramp, start=0.5))

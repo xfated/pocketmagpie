@@ -54,11 +54,15 @@ def follow_path(
     limit: float,
     speed: Speed,
     start: Seconds,
+    footage: Seconds | None = None,
 ) -> FollowPath:
     if len(track) < 2 or (mode == "fit" and not crop):
         return ()
     boxes = [view(video, shape, point.box, crop, mode) for point in track]
-    times = [reel_time(speed, point.at - start) for point in track]
+    if footage is None:
+        times = [reel_time(speed, point.at - start) for point in track]
+    else:
+        times = [-reel_time(speed, footage - (point.at - start)) for point in track]
     lefts = _limited(
         _average(times, [box[0] for box in boxes], smoothing), times, limit
     )

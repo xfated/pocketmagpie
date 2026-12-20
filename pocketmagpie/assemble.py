@@ -149,6 +149,8 @@ class Revision(Head):
                 del shown["matte"]
             if not inset.window:
                 del shown["window"]
+            if not inset.track:
+                del shown["track"]
         for clip, shown in zip(self.clips, found["clips"], strict=True):
             if clip.grade.is_neutral:
                 del shown["grade"]
@@ -276,6 +278,10 @@ def add_revision(
             shot.track = (
                 _follow_track(shots.subjects, shot) if settings.framing.follow else []
             )
+        for inset in insets:
+            inset.track = (
+                _follow_track(shots.subjects, inset) if settings.framing.follow else []
+            )
         analysed: list[Clip | Inset] = [*clips, *insets]
         for clip in analysed:
             clip.subject = main_subject(_seconds(shots.subjects, clip))
@@ -325,7 +331,7 @@ def _seconds[T](found: dict[str, list[T]], clip: Clip | Inset) -> list[T]:
 
 
 def _follow_track(
-    found: dict[str, list[list[Subject]]], clip: Clip
+    found: dict[str, list[list[Subject]]], clip: Clip | Inset
 ) -> list[TrackPoint]:
     kind = subject_kind(_seconds(found, clip))
     if kind is None:

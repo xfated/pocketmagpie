@@ -1,10 +1,12 @@
 import asyncio
+import fcntl
 import json
 import os
 import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import ClassVar
 
 import pytest
@@ -224,7 +226,7 @@ class FakeBackground:
     started: ClassVar[list] = []
     alive = True
 
-    def __init__(self, command, quiet=False):
+    def __init__(self, command, output=None, errors=None, quiet=False):
         self.started.append((command, quiet))
 
     def running(self):
@@ -373,7 +375,7 @@ def test_a_pane_is_finished_when_it_is_gone_or_dead(monkeypatch, listed, finishe
     assert shell._pane_finished("%7") is finished
 
 
-def test_ai_in_the_shell_leaves_the_view_to_start_claude():
+def test_ai_in_the_shell_leaves_the_view_to_start_claude(trip):
     async def script(pilot, shown):
         await submit(pilot, shown, "/ai")
 
@@ -381,7 +383,37 @@ def test_ai_in_the_shell_leaves_the_view_to_start_claude():
 
 
 @pytest.fixture
-def claude(monkeypatch):
+def chat_lock():
+    held = []
+
+    def hold(pane):
+        path = Path.home() / ".pocketmagpie/chat.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT)
+        held.append(fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        os.write(fd, json.dumps({"pid": os.getpid(), "pane": pane}).encode())
+
+    yield hold
+    for fd in held:
+        os.close(fd)
+
+
+def test_ai_in_the_shell_with_a_chat_in_another_terminal_says_so_and_stays(
+    trip, chat_lock
+):
+    chat_lock(None)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/ai")
+        await until(pilot, lambda: "Claude is already running" in output_text(shown))
+        assert shown.is_running
+
+    assert drive(script, PORT).return_value is None
+
+
+@pytest.fixture
+def claude(monkeypatch, trip):
     seen = {"kit": 0, "started": []}
     monkeypatch.setattr(chat, "install_kit", lambda: seen.update(kit=seen["kit"] + 1))
     monkeypatch.setattr(chat, "start", lambda port: seen["started"].append(port) or 4)
@@ -549,3 +581,58 @@ def test_two_dashes_alone_do_not_open_the_shell(monkeypatch):
     monkeypatch.setattr(shell, "open_shell", lambda port: pytest.fail("opened"))
     result = CliRunner().invoke(app, ["--"])
     assert "Fix: pmag --help" in result.stderr
+
+
+def test_a_chat_that_is_running_in_a_pane_is_attached_to_from_outside_tmux(
+    claude, chat_lock, monkeypatch
+):
+    chat_lock("%3")
+    attached = []
+    monkeypatch.setattr(
+        shell.tools,
+        "run_attached",
+        lambda command, cwd, env: attached.append(command) or 5,
+    )
+    assert shell.start_ai(PORT) == 5
+    assert attached == [["tmux", "attach-session", "-t", "%3"]]
+    assert claude["kit"] == 0 and claude["started"] == []
+
+
+def test_a_chat_that_is_running_in_a_pane_is_switched_to_from_inside_tmux(
+    claude, chat_lock, monkeypatch
+):
+    chat_lock("%3")
+    monkeypatch.setenv("TMUX", "x")
+    asked = []
+    monkeypatch.setattr(shell.tools, "run_tmux", lambda *args: asked.append(args) or "")
+    assert shell.start_ai(PORT) == 0
+    assert asked == [("switch-client", "-t", "%3"), ("select-pane", "-t", "%3")]
+    assert claude["started"] == []
+
+
+def test_a_chat_that_cannot_be_joined_sends_the_shell_back_up(
+    trip, claude, chat_lock, monkeypatch, capsys
+):
+    chat_lock(None)
+    answers = iter(["ai", None])
+    monkeypatch.setattr(shell.ShellApp, "run", lambda self: next(answers), raising=True)
+    assert shell.open_shell(PORT) == 0
+    assert "already running in another terminal" in capsys.readouterr().out
+    assert claude["started"] == []
+
+
+def test_a_chat_whose_pane_cannot_be_reached_sends_the_shell_back_up(
+    trip, claude, chat_lock, monkeypatch, capsys
+):
+    chat_lock("%3")
+
+    def broken(*args):
+        raise UserError("tmux can't find the pane. Fix: quit the chat.")
+
+    monkeypatch.setattr(shell.tools, "run_tmux", broken)
+    monkeypatch.setenv("TMUX", "x")
+    answers = iter(["ai", None])
+    monkeypatch.setattr(shell.ShellApp, "run", lambda self: next(answers), raising=True)
+    assert shell.open_shell(PORT) == 0
+    assert "tmux can't find the pane" in capsys.readouterr().out
+    assert claude["started"] == []
