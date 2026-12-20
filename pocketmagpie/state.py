@@ -108,7 +108,7 @@ def _user_error_names() -> set[str]:
     return names
 
 
-_OLD_RESULT = re.compile(r"^(?P<kind>[A-Z]\w*): ?(?P<message>.*)$", re.S)
+_OLD_RESULT = re.compile(r"^(?P<kind>[A-Z]\w*): ?(?P<message>.*)$", re.DOTALL)
 _OLD_KIND_ENDINGS = ("Error", "Exit", "Interrupt")
 
 
