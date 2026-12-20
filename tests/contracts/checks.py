@@ -1,5 +1,6 @@
 import json
 import subprocess
+import tempfile
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -101,8 +102,32 @@ def run_effect(filter_text: str, frames: int = CLIP_FRAMES) -> np.ndarray:
     return decode_effect(filter_text, frames)
 
 
+def run_effects(filter_texts: list[str], frames: int) -> list[np.ndarray]:
+    """One ffmpeg for all of them, because starting it costs more than a clip of effect."""
+    with tempfile.TemporaryDirectory() as work:
+        command = [find_tool("ffmpeg"), "-v", "error", *source("a")]
+        paths = []
+        for number, filter_text in enumerate(filter_texts):
+            chain = effect_chain(filter_text)
+            paths.append(Path(work) / f"{number}.raw")
+            command += ["-vf", chain, "-frames:v", str(frames)]
+            command += ["-fps_mode", "passthrough", "-pix_fmt", "rgb24"]
+            command += ["-f", "rawvideo", str(paths[-1])]
+        subprocess.run(command, check=True, capture_output=True)
+        return [
+            np.frombuffer(path.read_bytes(), np.uint8)
+            .reshape(-1, EDGE, EDGE, 3)
+            .astype(int)
+            for path in paths
+        ]
+
+
+def effect_chain(filter_text: str) -> str:
+    return f"fps={FPS},format=gbrp,setpts=PTS+0,{filter_text},setpts=PTS-STARTPTS"
+
+
 def decode_effect(filter_text: str, frames: int) -> np.ndarray:
-    chain = f"fps={FPS},format=gbrp,setpts=PTS+0,{filter_text},setpts=PTS-STARTPTS"
+    chain = effect_chain(filter_text)
     return decode([*source("a"), "-vf", chain, "-frames:v", str(frames)])
 
 
@@ -132,23 +157,42 @@ def keyed_run(
     return run_effect(tool.make(on, **settings), frames_through(on))
 
 
+def keyed_runs(
+    tool: Tool,
+    example: dict[str, Any],
+    on: effects.Canvas,
+    changes: list[tuple[str, Any]],
+) -> list[np.ndarray]:
+    texts = [
+        tool.make(on, **settings_of(tool, example | {name: value}))
+        for name, value in changes
+    ]
+    return run_effects(texts, frames_through(on))
+
+
 def check_key_changes_the_picture_at_its_time(
     tool: Tool, example: dict[str, Any], cache: Path
 ) -> None:
     on = effect_canvas(cache)
     first, last = effects.covered_frames(on)[0], effects.covered_frames(on)[-1]
-    for name, (low, high) in keyed_numbers(tool).items():
-        if (tool.settings.__name__, name) in SKIPPED_SETTINGS:
-            continue
+    names = [
+        name
+        for name in keyed_numbers(tool)
+        if (tool.settings.__name__, name) not in SKIPPED_SETTINGS
+    ]
+    changes = []
+    for name in names:
+        low, high = keyed_numbers(tool)[name]
         small = low + SMALL_SHARE * (high - low)
         large = low + LARGE_SHARE * (high - low)
         keys = [
             {"at": first / FPS, "value": small},
             {"at": last / FPS, "value": large},
         ]
-        keyed = keyed_run(tool, example, on, name, keys)
-        with_small = keyed_run(tool, example, on, name, small)
-        with_large = keyed_run(tool, example, on, name, large)
+        changes += [(name, keys), (name, small), (name, large)]
+    runs = iter(keyed_runs(tool, example, on, changes))
+    for name in names:
+        keyed, with_small, with_large = next(runs), next(runs), next(runs)
         for frame, same, other in [
             (first, with_small, with_large),
             (last, with_large, with_small),
@@ -174,14 +218,21 @@ def check_colour_keys_change_the_colour_at_their_time(
 ) -> None:
     on = effect_canvas(cache)
     first, last = effects.covered_frames(on)[0], effects.covered_frames(on)[-1]
-    for name in keyed_colours(tool):
-        keys = [
-            {"at": first / FPS, "value": "#ff0000"},
-            {"at": last / FPS, "value": "#0000ff"},
+    names = keyed_colours(tool)
+    keys = [
+        {"at": first / FPS, "value": "#ff0000"},
+        {"at": last / FPS, "value": "#0000ff"},
+    ]
+    changes = []
+    for name in names:
+        changes += [
+            (name, keys),
+            (name, still("#ff0000", first, last)),
+            (name, still("#0000ff", first, last)),
         ]
-        keyed = keyed_run(tool, example, on, name, keys)
-        with_red = keyed_run(tool, example, on, name, still("#ff0000", first, last))
-        with_blue = keyed_run(tool, example, on, name, still("#0000ff", first, last))
+    runs = iter(keyed_runs(tool, example, on, changes))
+    for name in names:
+        keyed, with_red, with_blue = next(runs), next(runs), next(runs)
         assert np.abs(keyed[first] - with_red[first]).max() <= ROUNDING, name
         assert np.abs(keyed[last] - with_blue[last]).max() <= ROUNDING, name
         assert np.abs(keyed[first] - with_blue[first]).max() > ROUNDING, name
@@ -195,48 +246,55 @@ def changed_box(frame: np.ndarray, background: np.ndarray) -> tuple[int, ...] | 
     return rows.min(), rows.max(), columns.min(), columns.max()
 
 
-def keyed_constants_match_plain_values(
-    tool: Tool, example: dict[str, Any], on: effects.Canvas, names: list[str]
-) -> str | None:
-    covered = effects.covered_frames(on)
+def constant_keys(covered: list[int], value: float) -> list[dict[str, Any]]:
+    return [
+        {"at": covered[0] / FPS, "value": value},
+        {"at": covered[-1] / FPS, "value": value},
+    ]
+
+
+def keyed_constant_matches_plain(
+    keyed: np.ndarray, plain: np.ndarray, covered: list[int]
+) -> bool:
     background = run_effect("null")
-    ranges = keyed_numbers(tool)
-    middles = {name: sum(ranges[name]) / 2 for name in names}
-    constant = {
-        name: [
-            {"at": covered[0] / FPS, "value": middle},
-            {"at": covered[-1] / FPS, "value": middle},
-        ]
-        for name, middle in middles.items()
-    }
-    keyed = run_effect(
-        tool.make(on, **settings_of(tool, example | constant)), frames_through(on)
-    )
-    plain = run_effect(
-        tool.make(on, **settings_of(tool, example | middles)), frames_through(on)
-    )
     for frame in covered:
         if changed_box(keyed[frame], background[frame]) != changed_box(
             plain[frame], background[frame]
         ):
-            return ", ".join(names)
+            return False
         differing = np.abs(keyed[frame] - plain[frame]).max(axis=2) > ROUNDING
         if differing.mean() > RESAMPLED_EDGE_SHARE:
-            return ", ".join(names)
-    return None
+            return False
+    return True
 
 
 def check_keyed_constant_equals_the_plain_value(
     tool: Tool, example: dict[str, Any], cache: Path
 ) -> None:
     on = effect_canvas(cache)
-    names = list(keyed_numbers(tool))
-    if keyed_constants_match_plain_values(tool, example, on, names) is None:
+    covered = list(effects.covered_frames(on))
+    ranges = keyed_numbers(tool)
+    middles = {name: sum(span) / 2 for name, span in ranges.items()}
+    together = [
+        (name, constant_keys(covered, middle)) for name, middle in middles.items()
+    ]
+    both = {name: value for name, value in together}
+    keyed, plain = run_effects(
+        [
+            tool.make(on, **settings_of(tool, example | both)),
+            tool.make(on, **settings_of(tool, example | middles)),
+        ],
+        frames_through(on),
+    )
+    if keyed_constant_matches_plain(keyed, plain, covered):
         return
-    for name in names:
-        assert keyed_constants_match_plain_values(tool, example, on, [name]) is None, (
-            name
-        )
+    changes = []
+    for name, middle in middles.items():
+        changes += [(name, constant_keys(covered, middle)), (name, middle)]
+    runs = iter(keyed_runs(tool, example, on, changes))
+    for name in middles:
+        keyed, plain = next(runs), next(runs)
+        assert keyed_constant_matches_plain(keyed, plain, covered), name
 
 
 def check_effect_keeps_its_time(tool: Tool, example: dict[str, Any], cache: Path):
