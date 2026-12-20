@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import ClassVar
 
 import pytest
+from textual.events import Key
 from textual.widgets import Input, RichLog, Static
 from typer.testing import CliRunner
 
@@ -96,7 +97,7 @@ def test_the_panel_shows_the_folder_next_step_brief_and_app(trip):
     text = "\n".join(shell.panel_lines(PORT))
     assert "Trip" in text
     assert "scan: missing" in text
-    assert "Next: pmag scan" in text
+    assert "Next: /scan" in text
     assert "Brief: none yet" in text
     assert "Revision: no cut yet" in text
     assert "App: not running" in text
@@ -164,6 +165,52 @@ def test_a_slash_suggests_the_commands_with_their_help():
     assert shell.suggestions("/scan now", {"scan": ""}) == []
 
 
+def send_keys_without_waiting(shown, keys):
+    for key, character in keys:
+        shown._driver.send_message(Key(key, character))
+
+
+def test_tab_completes_what_was_typed_just_before_it():
+    async def script(pilot, shown):
+        typed = [("slash", "/"), ("s", "s"), ("c", "c"), ("tab", None)]
+        send_keys_without_waiting(shown, typed)
+        await until(pilot, lambda: shown.query_one(Input).value == "/scan ")
+
+    drive(script, PORT)
+
+
+def test_next_steps_in_the_shell_read_as_slash_commands():
+    commands = {"scan": "", "song": "", "pitch": "", "shell": "", "chat": ""}
+    assert shell.in_shell("Fix: pmag song <file>", commands) == "Fix: /song <file>"
+    assert shell.in_shell("then: uv run pmag scan", commands) == "then: /scan"
+    assert shell.in_shell("Run pmag chat, then pmag scan", commands) == (
+        "Run /chat, then /scan"
+    )
+    unchanged = (
+        "pmag shell --watch, pmag --help, pmag nothing, xpmag or ~/bin/pmag scan"
+    )
+    assert shell.in_shell(unchanged, commands) == unchanged
+
+
+def test_help_gives_each_command_its_whole_first_sentence():
+    wrapped = "Joins\n    wrapped lines. Then stops."
+    assert shell._first_sentence(wrapped) == "Joins wrapped lines."
+
+
+@pytest.mark.parametrize(
+    ("args", "json"),
+    [(["notes", "--json"], True), (["notes", "--", "--json"], False),
+     (["notes", "--json", "--help"], False)],
+)  # fmt: skip
+def test_the_shell_reads_json_output_as_the_cli_decides_it(args, json):
+    assert cli.prints_json(args) is json
+
+
+def test_help_and_hints_in_the_shell_name_slash_commands():
+    commands = {"sounds": "Effects to use with `pmag build`.", "build": "Make it."}
+    assert "/sounds  Effects to use with `/build`." in shell._help_lines(commands)
+
+
 def fake_pmag(monkeypatch, command=None):
     real = tools.start_streaming
     monkeypatch.setattr(
@@ -186,6 +233,23 @@ def test_a_command_streams_into_the_output_with_you_as_actor_and_no_input(
         )
         assert "['status', '--json', 'a b'] you-terminal ''" in output_text(shown)
         assert "Trip" in panel_text(shown)
+
+    drive(script, PORT)
+
+
+@pytest.mark.parametrize(
+    ("typed", "shown"),
+    [("/notes", "Fix: /scan"), ("/notes --json", "Fix: pmag scan"),
+     ("/notes 'like pmag scan'", "> /notes 'like pmag scan'")],
+)  # fmt: skip
+def test_the_shell_names_slash_commands_but_keeps_json_and_what_was_typed(
+    trip, monkeypatch, typed, shown
+):
+    fake_pmag(monkeypatch, [sys.executable, "-c", "print('Fix: pmag scan')"])
+
+    async def script(pilot, app):
+        await submit(pilot, app, typed)
+        await until(pilot, lambda: shown in output_text(app))
 
     drive(script, PORT)
 
@@ -301,9 +365,10 @@ def test_the_arrow_keys_bring_back_earlier_lines():
 def test_watching_has_no_input_and_shows_new_activity_lines(trip):
     async def script(pilot, shown):
         assert not shown.query_one(Input).display
-        with recorded("scan"):
+        with recorded("request-tool 'like pmag scan'"):
             pass
-        await until(pilot, lambda: "you: scan (ok)" in output_text(shown))
+        typed = "you: request-tool 'like pmag scan' (ok)"
+        await until(pilot, lambda: typed in output_text(shown))
         assert shell.WATCHING_NOTE in str(shown.query_one("#watching", Static).render())
 
     drive(script, PORT, "watch")
