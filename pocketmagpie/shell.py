@@ -66,6 +66,7 @@ GO_HOME = "Fix: !cd ~"
 NO_PREVIOUS_FOLDER = "There is no previous folder yet. Fix: !cd <folder>"
 WATCHING_NOTE = "Claude is working. Ctrl+Q closes this."
 READ_ONLY_NOTE = "Keys do nothing here while Claude works."
+TYPING_GOES_TO_CLAUDE = "Typing goes to Claude on the left."
 IDLE_PLACEHOLDER = "/command, /help, or /ai"
 CLAUDE_PANE_SHARE = "65%"
 STATUS_STYLES = {
@@ -923,9 +924,24 @@ class ShellApp(App[str | None]):
     def on_key(self, event: Key) -> None:
         if self.mode != "watch":
             return
-        if (event.is_printable or event.key == "enter") and not self.said_read_only:
+        if not (event.is_printable or event.key == "enter"):
+            return
+        if self.follow and self.hand_key_to_claude(event):
+            if not self.said_read_only:
+                self.said_read_only = True
+                self.write(TYPING_GOES_TO_CLAUDE, verbatim=True)
+        elif not self.said_read_only:
             self.said_read_only = True
             self.write(READ_ONLY_NOTE, verbatim=True)
+
+    def hand_key_to_claude(self, event: Key) -> bool:
+        keys = ["Enter"] if event.key == "enter" else ["-l", str(event.character)]
+        try:
+            tools.run_tmux("select-pane", "-t", str(self.follow))
+            tools.run_tmux("send-keys", "-t", str(self.follow), *keys)
+        except UserError:
+            return False
+        return True
 
 
 class AiPlan(NamedTuple):
@@ -941,20 +957,22 @@ def _inside_tmux() -> bool:
     return bool(os.environ.get("TMUX"))
 
 
-def _plan_ai(port: int, here: bool) -> AiPlan:
+def _plan_ai(port: int, here: bool, folder: Path | None = None) -> AiPlan:
     pane = os.environ.get("TMUX_PANE")
     if here or not shutil.which("tmux") or (_inside_tmux() and not pane):
         return AiPlan("here", [])
     if _inside_tmux():
         split = [
-            "split-window", "-h", "-b", "-d", "-l", CLAUDE_PANE_SHARE,
+            "split-window", "-h", "-b", "-l", CLAUDE_PANE_SHARE,
             "-P", "-F", "#{pane_id}",
             "-t", str(pane), "-c", str(_working_folder()),
             *_pmag_command(["chat", "--pane", "--port", str(port)]),
         ]  # fmt: skip
         return AiPlan("split", split)
     name = f"{SESSION_PREFIX}-{os.getpid()}"
-    session = ["new-session", "-s", name, *_pmag_command(["chat", "--port", str(port)])]
+    chosen = [str(folder)] if folder else []
+    inner = _pmag_command(["chat", *chosen, "--port", str(port)])
+    session = ["new-session", "-s", name, *inner]
     return AiPlan("session", session)
 
 
@@ -1032,12 +1050,14 @@ class AiRun(NamedTuple):
     note: str | None = None
 
 
-def _start_claude(port: int, here: bool, wait: str | None) -> AiRun:
+def _start_claude(
+    port: int, here: bool, wait: str | None, folder: Path | None = None
+) -> AiRun:
     running = chat_to_join()
     if running:
         return AiRun(_join(running), note=_left_in_tmux())
     installed = chat.install_kit()
-    plan = _plan_ai(port, here)
+    plan = _plan_ai(port, here, folder)
     kit_note = chat.removed_note(installed.yours_removed)
     if plan.where == "split" and (pane := _split(plan)):
         return AiRun(pane=pane, note=kit_note)
@@ -1045,8 +1065,24 @@ def _start_claude(port: int, here: bool, wait: str | None) -> AiRun:
     return AiRun(_run_claude_in_place(plan, port, here, wait), note=_left_in_tmux())
 
 
-def start_ai(port: int, here: bool = False, pane: bool = False) -> int:
-    run = _start_claude(port, here or pane, PANE_WAIT if pane else None)
+def _folder_to_work_on(given: Path | None, pane: bool) -> tuple[bool, Path | None]:
+    if chat.running_chat():
+        return True, None
+    if given:
+        return True, chat.work_on(given).root
+    if not pane and chat.at_a_terminal():
+        chosen = chat.ask_for_folder()
+        return (False, None) if chosen is None else (True, chat.work_on(chosen).root)
+    return True, config().active_folder
+
+
+def start_ai(
+    port: int, here: bool = False, pane: bool = False, folder: Path | None = None
+) -> int:
+    go, working = _folder_to_work_on(folder, pane)
+    if not go:
+        return 0
+    run = _start_claude(port, here or pane, PANE_WAIT if pane else None, working)
     if run.pane:
         return open_shell(port, "watch", run.pane, note=run.note)
     chat.say(run.note)

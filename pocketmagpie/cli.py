@@ -1676,6 +1676,12 @@ def approve(
 
 @app.command("chat")
 def chat_(
+    folder: Annotated[
+        Path | None,
+        typer.Argument(
+            help="The folder of videos to work on. Without it, pmag chat asks."
+        ),
+    ] = None,
     port: Port = DEFAULT_PORT,
     here: Annotated[
         bool,
@@ -1691,7 +1697,7 @@ def chat_(
         # Imported here because Textual would slow down every other command.
         from pocketmagpie import shell
 
-        raise typer.Exit(shell.start_ai(port, here, pane))
+        raise typer.Exit(shell.start_ai(port, here, pane, folder))
     updated = chat.install_kit(dry_run=dry_run).updated
     kit = tilde(chat.installed_kit())
     if as_json:

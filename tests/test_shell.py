@@ -24,6 +24,7 @@ from pocketmagpie.state import (
     StepStatus,
     UserError,
     activities,
+    config,
     open_folder,
     recorded,
 )
@@ -845,6 +846,7 @@ def test_inside_tmux_claude_is_split_off_to_the_left_and_the_view_follows(
     [split, view] = opened
     assert split[0] == "split-window"
     assert "-b" in split
+    assert "-d" not in split
     assert split[-3:] == ("--pane", "--port", str(PORT))
     assert view == (PORT, "watch", "%9")
     assert claude["kit"] == 1
@@ -1300,6 +1302,65 @@ def test_a_key_in_watch_mode_says_it_is_read_only_once(trip):
     drive(script, PORT, "watch")
 
 
+@pytest.fixture
+def followed_pane(monkeypatch):
+    asked = []
+
+    def run_tmux(*args):
+        asked.append(args)
+        return "%7 0" if args[0] == "list-panes" else ""
+
+    monkeypatch.setattr(shell.tools, "run_tmux", run_tmux)
+    return asked
+
+
+def typed_keys(asked):
+    return [args for args in asked if args[0] != "list-panes"]
+
+
+def test_keys_in_the_view_of_a_followed_pane_go_to_claude(trip, followed_pane):
+    async def script(pilot, shown):
+        await pilot.press("h", "i", "enter")
+        await until(pilot, lambda: shell.TYPING_GOES_TO_CLAUDE in output_text(shown))
+        assert output_text(shown).count(shell.TYPING_GOES_TO_CLAUDE) == 1
+        assert shell.READ_ONLY_NOTE not in output_text(shown)
+
+    drive(script, PORT, "watch", "%7")
+    assert typed_keys(followed_pane) == [
+        ("select-pane", "-t", "%7"),
+        ("send-keys", "-t", "%7", "-l", "h"),
+        ("select-pane", "-t", "%7"),
+        ("send-keys", "-t", "%7", "-l", "i"),
+        ("select-pane", "-t", "%7"),
+        ("send-keys", "-t", "%7", "Enter"),
+    ]
+
+
+def test_a_followed_pane_that_is_gone_keeps_the_old_note(trip, monkeypatch):
+    def run_tmux(*args):
+        if args[0] == "list-panes":
+            return "%7 0"
+        raise UserError("tmux failed: can't find pane")
+
+    monkeypatch.setattr(shell.tools, "run_tmux", run_tmux)
+
+    async def script(pilot, shown):
+        await pilot.press("a")
+        await until(pilot, lambda: shell.READ_ONLY_NOTE in output_text(shown))
+        assert shell.TYPING_GOES_TO_CLAUDE not in output_text(shown)
+
+    drive(script, PORT, "watch", "%7")
+
+
+def test_the_view_with_no_pane_to_follow_sends_keys_nowhere(trip, followed_pane):
+    async def script(pilot, shown):
+        await pilot.press("a")
+        await until(pilot, lambda: shell.READ_ONLY_NOTE in output_text(shown))
+
+    drive(script, PORT, "watch")
+    assert typed_keys(followed_pane) == []
+
+
 def test_the_input_says_a_command_is_running_until_it_ends(monkeypatch):
     fake_pmag(monkeypatch, SLEEP)
 
@@ -1739,3 +1800,99 @@ def test_a_second_app_command_right_after_the_probe_finishes_starts_nothing_more
 
     drive(script, PORT)
     assert len(FakeBackground.started) == 1
+
+
+@pytest.fixture
+def other_folder(tmp_path):
+    folder = tmp_path / "Party"
+    folder.mkdir()
+    return folder
+
+
+@pytest.fixture
+def at_a_terminal(monkeypatch):
+    monkeypatch.setattr(chat, "at_a_terminal", lambda: True)
+
+
+def answers_with(monkeypatch, folder):
+    asked = []
+
+    def ask():
+        asked.append(1)
+        return folder
+
+    monkeypatch.setattr(chat, "ask_for_folder", ask)
+    return asked
+
+
+def test_chat_with_a_folder_opens_it_and_asks_nothing(
+    claude, at_a_terminal, other_folder, monkeypatch, capsys
+):
+    asked = answers_with(monkeypatch, None)
+    assert shell.start_ai(PORT, folder=other_folder) == 4
+    assert asked == []
+    assert config().active_folder == other_folder
+    assert "Working on" in capsys.readouterr().out
+
+
+def test_chat_at_a_terminal_with_no_folder_asks_and_opens_the_answer(
+    claude, at_a_terminal, other_folder, monkeypatch
+):
+    asked = answers_with(monkeypatch, other_folder)
+    assert shell.start_ai(PORT) == 4
+    assert asked == [1]
+    assert config().active_folder == other_folder
+    assert claude["started"] == [PORT]
+
+
+def test_ending_the_question_starts_nothing(claude, at_a_terminal, monkeypatch):
+    answers_with(monkeypatch, None)
+    before = config().active_folder
+    assert shell.start_ai(PORT) == 0
+    assert claude["kit"] == 0 and claude["started"] == []
+    assert config().active_folder == before
+
+
+def test_chat_with_no_terminal_asks_nothing_and_uses_the_active_folder(
+    claude, monkeypatch
+):
+    asked = answers_with(monkeypatch, None)
+    monkeypatch.setattr(chat, "at_a_terminal", lambda: False)
+    assert shell.start_ai(PORT) == 4
+    assert asked == []
+
+
+def test_the_pane_that_runs_claude_asks_nothing(claude, at_a_terminal, monkeypatch):
+    asked = answers_with(monkeypatch, None)
+    assert shell.start_ai(PORT, pane=True) == 4
+    assert asked == []
+
+
+def test_joining_a_running_chat_asks_nothing(
+    claude, chat_lock, at_a_terminal, monkeypatch
+):
+    chat_lock("%3")
+    asked = answers_with(monkeypatch, None)
+    monkeypatch.setattr(shell.tools, "run_attached", lambda command, cwd, env: 0)
+    shell.start_ai(PORT)
+    assert asked == []
+
+
+def test_a_new_folder_says_a_new_project_starts_with_a_scan(
+    claude, other_folder, capsys
+):
+    shell.start_ai(PORT, folder=other_folder)
+    assert "New project: Claude starts with a scan." in capsys.readouterr().out
+
+
+def test_the_tmux_session_carries_the_chosen_folder(claude, other_folder, monkeypatch):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
+    attached = []
+    monkeypatch.setattr(
+        shell.tools,
+        "run_attached",
+        lambda command, cwd, env: attached.append(command) or 0,
+    )
+    shell.start_ai(PORT, folder=other_folder)
+    [command] = attached
+    assert command[-4:] == ["chat", str(other_folder), "--port", str(PORT)]

@@ -16,7 +16,7 @@ from typer.testing import CliRunner
 from pocketmagpie import chat, tools
 from pocketmagpie import cli as cli_module
 from pocketmagpie.cli import app
-from pocketmagpie.state import Folder, open_folder
+from pocketmagpie.state import Folder, config, open_folder
 
 
 @pytest.fixture
@@ -844,3 +844,103 @@ def test_closing_the_pane_during_the_wait_exits_with_the_code_of_claude(
         run_start(monkeypatch, 2, Closed(True))
     assert stopped.value.code == 2
     assert signal.getsignal(signal.SIGHUP) is before
+
+
+@pytest.fixture
+def typed(monkeypatch):
+    answers = []
+    shown = []
+
+    def fake_input(prompt=""):
+        shown.append(prompt)
+        answer = answers.pop(0)
+        if answer is EOFError or answer is KeyboardInterrupt:
+            raise answer
+        return answer
+
+    monkeypatch.setattr("builtins.input", fake_input)
+    return answers
+
+
+@pytest.fixture
+def two_folders(tmp_path):
+    first, second = tmp_path / "hotairballoon", tmp_path / "party"
+    first.mkdir()
+    second.mkdir()
+    (second / "a.mov").write_bytes(b"x")
+    open_folder(second)
+    open_folder(first)
+    return first, second
+
+
+def test_the_question_lists_recent_folders_newest_first_with_clip_counts(
+    typed, two_folders, capsys
+):
+    typed.append("2")
+    ask = chat.ask_for_folder()
+    out = capsys.readouterr().out
+    assert ask == two_folders[1]
+    assert out.index("1  ") < out.index("2  ")
+    assert "hotairballoon" in out.split("2  ")[0]
+    assert "not scanned" in out
+    assert "Type a number, or a folder path (Tab completes):" in out
+
+
+def test_a_path_is_picked_by_typing_it(typed, tmp_path):
+    (tmp_path / "Trip2").mkdir()
+    typed.append(str(tmp_path / "Trip2"))
+    assert chat.ask_for_folder() == tmp_path / "Trip2"
+
+
+def test_with_no_recent_folders_the_question_asks_for_a_path(typed, tmp_path, capsys):
+    typed.append(str(tmp_path))
+    chat.ask_for_folder()
+    assert "Type a folder path (Tab completes):" in capsys.readouterr().out
+
+
+def test_recent_folders_that_are_gone_are_not_offered(typed, two_folders, capsys):
+    two_folders[1].rename(two_folders[1].with_name("moved"))
+    typed.append("1")
+    assert chat.ask_for_folder() == two_folders[0]
+    assert "party" not in capsys.readouterr().out
+
+
+def test_an_empty_answer_and_then_a_bad_path_ask_again(typed, tmp_path, capsys):
+    typed.extend(["", "/no/such/folder", "9", str(tmp_path)])
+    assert chat.ask_for_folder() == tmp_path
+    out = capsys.readouterr().out
+    assert "is not a folder" in out
+
+
+def test_ctrl_c_and_ctrl_d_say_nothing_started(typed, capsys):
+    for stop in (EOFError, KeyboardInterrupt):
+        typed.append(stop)
+        assert chat.ask_for_folder() is None
+    assert capsys.readouterr().out.count("Nothing started.") == 2
+
+
+def test_chat_at_a_terminal_asks_and_ctrl_d_starts_nothing(started, typed, monkeypatch):
+    monkeypatch.setattr(chat, "at_a_terminal", lambda: True)
+    typed.append(EOFError)
+    result = run_chat()
+    assert result.exit_code == 0
+    assert "Nothing started." in result.stdout
+    assert started.claudes == [] and started.apps == []
+
+
+def test_chat_with_a_folder_works_there_and_asks_nothing(
+    started, typed, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(chat, "at_a_terminal", lambda: True)
+    (tmp_path / "Other").mkdir()
+    result = run_chat(str(tmp_path / "Other"))
+    assert result.exit_code == 3
+    assert "Working on" in result.stdout
+    assert Folder(tmp_path / "Other").root == config().active_folder
+
+
+def test_a_folder_that_is_not_one_stops_chat_before_claude(started, tmp_path):
+    result = run_chat(str(tmp_path / "missing"))
+    assert result.exit_code != 0
+    assert "not a folder" in result.stderr
+    assert started.claudes == []

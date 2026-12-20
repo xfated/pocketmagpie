@@ -171,6 +171,7 @@ Let Claude do what it asked for, once. Only a person can do this.
 
 Start the app and Claude Code in the editor kit, to edit with Claude. Only a person can do this.
 
+- `<folder>` (path): The folder of videos to work on. Without it, pmag chat asks.
 - `--port` (int range, default 4747)
 - `--here` (bool): Run Claude in this terminal, with no split.
 - `--dry-run` (bool): Show what it would do, and change nothing.
