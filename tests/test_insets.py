@@ -607,3 +607,15 @@ def test_a_window_inside_a_filled_frame_fills_its_whole_box(box_edges):
     through, box = through_box_of((1080, 1920), (1920, 1080), box_edges, mode="fill")
     assert through.cut.size == box
     assert through.at == "0:0"
+
+
+def test_a_window_wholly_over_a_bar_shows_black(folder):
+    pmag("set", "framing.default_mode=fit")
+    plan = window_shot(RED, box(0.5, 0.1, 0.5, 0.1))
+    pmag("build", json.dumps(plan))
+    frames = draft_frames()
+    height, width = frames.shape[1:3]
+    over_the_bar = frames[
+        12, int(0.06 * height) : int(0.14 * height), width // 3 : -width // 3
+    ]
+    assert over_the_bar.max() <= 3

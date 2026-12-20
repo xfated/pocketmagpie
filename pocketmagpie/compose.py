@@ -272,6 +272,7 @@ def _shot_spans(file: File, shot: Box, frame: tuple[int, int]) -> tuple[Span, Sp
 
 def _box_spans(inset: Inset, frame: tuple[int, int]) -> tuple[Span, Span]:
     size = box_pixels(inset, frame, inset.box.largest_scale())
+    # overlay places the box from the same 6-decimal number, so they round alike.
     centre = [
         float(expression(timing.values(edge)[0], 0, POSITION))
         for edge in (inset.box.x, inset.box.y)
@@ -360,7 +361,7 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     )
     offset = on.first / scene.fps
     placing = fitted(size, framing.at)
-    blanked = ",drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill" if framing.blank else ""
+    blanked = "colorchannelmixer=rr=0:gg=0:bb=0," if framing.blank else ""
     picture = f"[{number}:V:0]{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
     if inset.matte:
         picture += (
