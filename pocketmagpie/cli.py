@@ -136,7 +136,7 @@ from pocketmagpie.state import (
 from pocketmagpie.state import active_folder as chosen_folder
 from pocketmagpie.taste import KINDS, add_taste, remove_tastes, taste_rows
 from pocketmagpie.toolkit import Registry
-from pocketmagpie.tools import open_page
+from pocketmagpie.tools import exiting_on_hangup, open_page
 
 ROOT = Path(__file__).parents[1]
 REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
@@ -3610,7 +3610,8 @@ def watch_(
         parts = watching.clip_parts(folder, clip, start, end)
     else:
         parts = watching.top_parts(folder, top)
-    found = watching.watch_parts(folder, parts)
+    with exiting_on_hangup():
+        found = watching.watch_parts(folder, parts)
     if as_json:
         _print_json({"parts": [each.model_dump(mode="json") for each in found]})
         return

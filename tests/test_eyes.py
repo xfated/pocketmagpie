@@ -1,3 +1,4 @@
+import fcntl
 import hashlib
 import json
 from pathlib import Path
@@ -8,7 +9,7 @@ from typer.testing import CliRunner
 from pocketmagpie import captions, eyes
 from pocketmagpie.cli import app
 from pocketmagpie.eyes import Job, LocalWatcher, ModelList
-from pocketmagpie.state import Config, UserError
+from pocketmagpie.state import Busy, Config, UserError
 
 
 @pytest.fixture(autouse=True)
@@ -280,3 +281,22 @@ def test_files_the_downloader_keeps_for_itself_are_not_counted_as_the_model(tmp_
 def test_the_model_setting_is_a_path_with_a_default():
     assert eyes.model_path(Config()).name == "qwen3-vl-4b-instruct-4bit"
     assert eyes.model_path(Config(watch_model=Path("/a/b"))) == Path("/a/b")
+
+
+def test_the_video_model_runs_one_clip_at_a_time(tmp_path, monkeypatch):
+    monkeypatch.setattr(eyes, "WATCH_WAIT_SECONDS", 0.2)
+    ran = []
+    jobs = [Job(tmp_path / "a.mp4", 2, "p", 10)]
+
+    def program(command, **options):
+        ran.append(command)
+        Path(command[-1]).write_text(json.dumps({"texts": ["seen"]}))
+
+    lock = eyes.watch_lock()
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("w") as other_run:
+        fcntl.flock(other_run, fcntl.LOCK_EX)
+        with pytest.raises(Busy, match="video model is busy"):
+            LocalWatcher(tmp_path / "m", program).watch(jobs, tmp_path)
+    assert ran == []
+    assert LocalWatcher(tmp_path / "m", program).watch(jobs, tmp_path) == ["seen"]
