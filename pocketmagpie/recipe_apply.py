@@ -1,5 +1,4 @@
 import json
-import re
 from collections.abc import Callable
 from functools import partial
 from typing import Any, NamedTuple
@@ -15,6 +14,7 @@ from pocketmagpie.assemble import (
     load_revision,
 )
 from pocketmagpie.effects import Use
+from pocketmagpie.keys import frame_at
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import clips
@@ -109,21 +109,20 @@ def _dropped(what: str, start: Seconds, end: Seconds | None, why: str) -> Droppe
 def _lay_effects(
     uses: list[Use], old_end: int, new_length: Seconds, fps: float
 ) -> tuple[list[Use], list[Dropped]]:
-    end = round(new_length * fps)
+    end = frame_at(new_length, fps)
     ends = f"the reel ends at {new_length:.1f} s"
     unseen = "it started after the end of the recipe's reel, where it was never seen"
     kept: list[Use] = []
     dropped: list[Dropped] = []
     for number, use in enumerate(uses, 1):
         what = f"effect {number} {use.effect}"
-        starts, stops = round(use.from_ * fps), round(use.to * fps)
-        if starts >= old_end:
+        if round(use.from_ * fps) >= old_end:
             dropped.append(_dropped(what, use.from_, use.to, unseen))
-        elif starts >= end:
+        elif frame_at(use.from_, fps) >= end:
             dropped.append(_dropped(what, use.from_, use.to, ends))
-        elif stops >= old_end:
+        elif round(use.to * fps) >= old_end:
             kept.append(use.model_copy(update={"to": round(new_length, 6)}))
-        elif stops > end:
+        elif frame_at(use.to, fps) > end:
             dropped.append(_dropped(what, use.from_, use.to, ends))
         else:
             kept.append(use)
@@ -401,8 +400,14 @@ def _carried_settings(cut: Revision) -> dict[str, Any]:
 
 
 def _applied_settings(folder: Folder, carried: dict[str, Any]) -> list[str]:
-    now = project_settings(folder).model_dump(mode="json", by_alias=True)
-    return [name for name, value in carried.items() if now.get(name) != value]
+    now = _without_what_build_writes(
+        project_settings(folder).model_dump(mode="json", by_alias=True)
+    )
+    return [
+        name
+        for name, value in _without_what_build_writes(carried).items()
+        if now.get(name) != value
+    ]
 
 
 def _without_what_build_writes(settings: dict[str, Any]) -> dict[str, Any]:
@@ -450,7 +455,9 @@ def _refuse_without_clips(folder: Folder) -> None:
 def _refused_by_build(
     error: UserError, name: str, before: Revision | None
 ) -> UserError:
-    problems = re.sub(r"\.? ?Fix:[^;]*", "", str(error)).rstrip(". ")
+    problems = "; ".join(
+        part.partition(" Fix:")[0].rstrip(". ") for part in str(error).split("; ")
+    )
     undo = (
         f"pmag edit restore {before.revision} goes back to the cut before the recipe"
         if before
