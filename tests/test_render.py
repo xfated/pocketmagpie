@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 from helpers import CLICKS, build_two_shots, cut, ffmpeg, make_trip, pmag
 from pydantic import Field
-from test_framing import WIDE
 from typer.testing import CliRunner
 
 from pocketmagpie import colour, compose, effects, moves, pipeline, render, sheets
@@ -19,6 +18,7 @@ from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.colour import FROM_709, Grade, grade, to_rgb
 from pocketmagpie.framing import TrackPoint
+from pocketmagpie.insets import Inset, InsetBox
 from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
 from pocketmagpie.project import (
@@ -1003,20 +1003,29 @@ def test_an_inset_with_a_hand_set_crop_does_not_follow(moving_square):
     assert all(len(columns) == 0 for columns in shown)
 
 
-def test_a_frozen_shot_and_a_frozen_inset_get_no_follow_path():
+def test_a_frozen_shot_and_a_frozen_inset_get_no_follow_path(monkeypatch):
+    monkeypatch.setattr(render, "follow_path", lambda *args, **more: "a path")
     track = [TrackPoint(at=n + 0.5, box=(n * 0.2, 0.4, 0.1, 0.2)) for n in range(3)]
-    file = SimpleNamespace(video=WIDE)
-    framing = SimpleNamespace(follow_smoothing=0, follow_speed=1)
-    cut = SimpleNamespace(settings=SimpleNamespace(framing=framing))
+    clip = Clip(slot=1, shot="s", file="f", **{"in": 0}, out=3, why="", track=track)
+    inset = Inset(
+        shot="s",
+        file="f",
+        **{"in": 0, "from": 0},
+        out=3,
+        to=3,
+        box=InsetBox(width=0.5, height=0.5),
+        track=track,
+    )
+    file = SimpleNamespace(video=object())
+    cut = SimpleNamespace(settings=ProjectSettings())
 
-    def followed(freeze):
-        shown = SimpleNamespace(
-            freeze=freeze, track=track, speed=1, in_=0, out=3, reverse=False
-        )
+    def followed(shown, freeze):
+        shown = shown.model_copy(update={"freeze": freeze})
         return render._followed(shown, file, 9 / 16, None, "fill", cut)
 
-    assert followed(False)
-    assert followed(True) == ()
+    for shown in (clip, inset):
+        assert followed(shown, False) == "a path"
+        assert followed(shown, True) == ()
 
 
 def test_a_following_crop_leaves_a_hand_set_crop_and_a_whole_picture_alone(
