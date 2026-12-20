@@ -213,7 +213,12 @@ def test_typed_command_names_what_to_type_in_the_shell():
 
 @pytest.mark.parametrize(
     ("line", "folder"),
-    [("!cd -P foo", "foo"), ("!cd -L foo", "foo"), ("!cd -- foo", "foo"), ("!cd -P", "<folder>")],
+    [
+        ("!cd -P foo", "foo"),
+        ("!cd -L foo", "foo"),
+        ("!cd -- foo", "foo"),
+        ("!cd -P", "<folder>"),
+    ],
 )
 def test_cd_with_an_option_is_refused_because_it_would_do_nothing(line, folder):
     says = f"!cd takes only a folder. Fix: !cd {folder}"
@@ -554,9 +559,7 @@ def test_leaving_while_the_app_probe_runs_stops_the_app_it_starts(monkeypatch):
             stops.append(self)
 
     Stoppable.started = []
-    monkeypatch.setattr(
-        chat, "port_in_use", lambda port: time.sleep(0.5) or False
-    )
+    monkeypatch.setattr(chat, "port_in_use", lambda port: time.sleep(0.5) or False)
     monkeypatch.setattr(tools, "Detached", Stoppable)
 
     async def script(pilot, shown):
@@ -765,7 +768,9 @@ def test_ai_in_the_shell_with_an_unreadable_folder_says_so_and_stays(
     def denied():
         raise PermissionError(1, "Operation not permitted", "/x")
 
-    monkeypatch.setattr(shell, "config", lambda: type("C", (), {"active_folder": Path("/x")})())
+    monkeypatch.setattr(
+        shell, "config", lambda: type("C", (), {"active_folder": Path("/x")})()
+    )
     monkeypatch.setattr(shell, "active_folder", denied)
 
     async def script(pilot, shown):
