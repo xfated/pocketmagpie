@@ -262,17 +262,15 @@ has not been judged by eye, so watch the draft.
 with `pmag sounds add`, or make some with `pmag sounds make whoosh --name whoosh1` (no licence
 question; `pmag sounds make --help` lists the kinds). Free packs such as Kenney's Interface
 Sounds (CC0) work with `pmag sounds add`; keep any pack on your own Mac, never in the repo.
-`pmag sounds find <words>` looks for sounds you may use on Openverse (CC0, public domain and
-CC BY, whose credit goes in your caption; `pmag render` prints it). To search Freesound too,
-see `pmag sounds find --help` for the free key. Claude asks you to run `pmag approve` before
-it downloads a sound with `pmag sounds get`; the request names the sound and its licence.
+`pmag sounds find <words>` looks for sounds you may use on Openverse and, with a free key in
+`~/.pocketmagpie/config.json` as `freesound_key`, Freesound. Credit for a CC BY sound goes in
+your caption; `pmag render` prints it. Claude asks you to run `pmag approve` before it
+downloads one with `pmag sounds get`; the request names the sound and its licence.
 
-A sound cut from a reference with `pmag sounds extract` is reference only: fine for private
-drafts and study, never for a posted video. Render warns if one is in your cut. Sounds you
-download keep their licence and credit, and sounds you make are your own. You or Claude can
-place any of them in the edit with `pmag build`. See
-what an edit can use with `pmag effects`, and the cuts, dips, mixes and wipes between shots
-with `pmag transitions`. A shot can also zoom, push, pan or turn inside its own picture:
+A sound cut with `pmag sounds extract` is reference only: never for a posted video, and render
+warns if one is in your cut. Sounds you make are your own. Place any of them in the edit with
+`pmag build`. See what an edit can use with `pmag effects`, and the cuts, dips, mixes and
+wipes between shots with `pmag transitions`. A shot can also zoom, push, pan or turn inside its own picture:
 `pmag moves` lists how. A second clip can play over the first: a picture in a picture,
 two clips side by side, or one above the other (`insets` in `pmag build`), and one can
 freeze while the other plays. Add words to the picture with the `text` effect: any installed font

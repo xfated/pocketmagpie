@@ -164,12 +164,12 @@ def served(monkeypatch, mp3):
     def fetch(url):
         return details["details"]
 
-    def download(url, target):
+    def opened(url):
         downloads.append(url)
-        target.write_bytes(mp3.read_bytes())
+        return io.BytesIO(mp3.read_bytes())
 
     monkeypatch.setattr(online, "fetch_json", fetch)
-    monkeypatch.setattr(online, "download", download)
+    monkeypatch.setattr(online, "_open", opened)
     return details, downloads
 
 
@@ -199,7 +199,7 @@ def test_get_through_freesound_says_that_it_is_a_preview(folder, monkeypatch, se
     assert got["quality"] == "preview" and got["credit"] is None
 
 
-def test_get_refuses_a_licence_that_changed_a_bad_id_and_a_used_name(folder, served):
+def test_get_refuses_a_licence_that_changed_and_a_bad_id(folder, served):
     details, downloads = served
     details["details"] = openverse_item(FIRST, "by-nc")
     refused = CliRunner().invoke(
@@ -211,12 +211,6 @@ def test_get_refuses_a_licence_that_changed_a_bad_id_and_a_used_name(folder, ser
     )
     assert "not a sound id" in bad.stderr
     assert downloads == [] and not sounds.names()
-    details["details"] = openverse_item(FIRST, "cc0")
-    pmag("sounds", "get", f"openverse:{FIRST}", "--name", "a")
-    again = CliRunner().invoke(
-        app, ["sounds", "get", f"openverse:{FIRST}", "--name", "a"]
-    )
-    assert "already used" in again.stderr
 
 
 def test_claude_needs_a_yes_for_each_get_and_it_works_once(folder, served, monkeypatch):
@@ -235,19 +229,58 @@ def test_claude_needs_a_yes_for_each_get_and_it_works_once(folder, served, monke
     assert again.exit_code == 4
 
 
+def test_a_failed_download_keeps_the_yes(folder, served, monkeypatch):
+    command = ["sounds", "get", f"openverse:{FIRST}", "--name", "click"]
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    asked_first = CliRunner().invoke(app, command)
+    request = asked_first.stderr.split("pmag approve ")[1].split()[0]
+    monkeypatch.delenv("PMAG_ACTOR")
+    CliRunner().invoke(app, ["approve", request])
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+
+    def broken(url, target):
+        raise http.client.IncompleteRead(b"x")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(online, "download", broken)
+        failed = CliRunner().invoke(app, command)
+    assert failed.exit_code != 0 and "Openverse gave no answer" in failed.stderr
+    assert not sounds.names()
+    assert CliRunner().invoke(app, command).exit_code == 0
+
+
+def test_claude_is_told_what_a_get_is_for_and_the_name_is_checked_first(
+    folder, served, monkeypatch
+):
+    details, _ = served
+    details["details"] = openverse_item(FIRST, "by", title="Big\nBang " + "x" * 200)
+    pmag("sounds", "get", f"openverse:{FIRST}", "--name", "taken")
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    used = CliRunner().invoke(
+        app, ["sounds", "get", f"openverse:{FIRST}", "--name", "taken"]
+    )
+    assert used.exit_code == 1 and "already used" in used.stderr
+    assert not (folder.state / "approvals.jsonl").exists()
+    asked_for = CliRunner().invoke(
+        app, ["sounds", "get", f"openverse:{FIRST}", "--name", "click"]
+    )
+    assert f"openverse:{FIRST}" in asked_for.stderr
+    assert "Big Bang xxx" in asked_for.stderr and "licence by" in asked_for.stderr
+    assert "x" * 81 not in asked_for.stderr
+    request = asked_for.stderr.split("pmag approve ")[1].split()[0]
+    waiting = CliRunner().invoke(app, ["status"])
+    assert f"wants to sounds get openverse:{FIRST}" in waiting.output
+    monkeypatch.delenv("PMAG_ACTOR")
+    approved = CliRunner().invoke(app, ["approve", request])
+    assert f"sounds get openverse:{FIRST}" in approved.output
+
+
 def test_a_download_refuses_http_without_opening_anything(tmp_path, monkeypatch):
     opened = []
     monkeypatch.setattr(urllib.request.OpenerDirector, "open", opened.append)
     with pytest.raises(UserError, match="https"):
         online.download("http://example.org/a.mp3", tmp_path / "a")
     assert opened == [] and not (tmp_path / "a").exists()
-
-
-def test_a_download_over_the_limit_is_refused(tmp_path, monkeypatch):
-    monkeypatch.setattr(online, "MOST_SOUND_BYTES", 10)
-    monkeypatch.setattr(online, "_open", lambda url: io.BytesIO(b"x" * 12))
-    with pytest.raises(UserError, match="over"):
-        online.download("https://example.org/a.mp3", tmp_path / "a")
 
 
 def test_a_redirect_to_http_is_refused():
@@ -369,19 +402,15 @@ def test_openverse_is_asked_for_no_more_than_twenty_and_freesound_for_all(
     assert "page_size=20" in asked[0] and "page_size=30" in asked[1]
 
 
-def test_a_download_that_breaks_off_is_a_one_line_error(folder, served, monkeypatch):
-    def broken(url, target):
-        raise http.client.IncompleteRead(b"x")
-
-    monkeypatch.setattr(online, "download", broken)
-    shown = CliRunner().invoke(
-        app, ["sounds", "get", f"openverse:{FIRST}", "--name", "a"]
-    )
-    assert shown.exit_code != 0 and "Openverse gave no answer" in shown.stderr
-    assert not sounds.names()
-
-
-def test_a_long_download_is_cut_to_the_longest_sound(folder, served, monkeypatch):
+def test_a_download_over_the_limit_is_refused_and_a_long_one_is_cut(
+    folder, served, monkeypatch
+):
+    with monkeypatch.context() as patch:
+        patch.setattr(online, "MOST_SOUND_BYTES", 10)
+        shown = CliRunner().invoke(
+            app, ["sounds", "get", f"openverse:{FIRST}", "--name", "big"]
+        )
+    assert shown.exit_code != 0 and "over" in shown.stderr and not sounds.names()
     monkeypatch.setattr(library, "LONGEST_SECONDS", 0.2)
     pmag("sounds", "get", f"openverse:{FIRST}", "--name", "long")
     [row] = pmag("sounds", "list")["sounds"]
@@ -400,26 +429,3 @@ def test_the_record_is_saved_before_the_sound_and_removed_if_the_sound_fails(fol
         library.store_sound("x", record, write)
     assert seen == [True]
     assert list(sounds.folder.glob("*")) == []
-
-
-def test_claude_is_told_what_a_get_is_for_and_the_name_is_checked_first(
-    folder, served, monkeypatch
-):
-    pmag("sounds", "get", f"openverse:{FIRST}", "--name", "taken")
-    monkeypatch.setenv("PMAG_ACTOR", "claude")
-    used = CliRunner().invoke(
-        app, ["sounds", "get", f"openverse:{FIRST}", "--name", "taken"]
-    )
-    assert used.exit_code == 1 and "already used" in used.stderr
-    assert not (folder.state / "approvals.jsonl").exists()
-    asked_for = CliRunner().invoke(
-        app, ["sounds", "get", f"openverse:{FIRST}", "--name", "click"]
-    )
-    assert f"openverse:{FIRST}" in asked_for.stderr
-    assert "Title 1" in asked_for.stderr and "licence by" in asked_for.stderr
-    request = asked_for.stderr.split("pmag approve ")[1].split()[0]
-    waiting = CliRunner().invoke(app, ["status"])
-    assert f"wants to sounds get openverse:{FIRST}" in waiting.output
-    monkeypatch.delenv("PMAG_ACTOR")
-    approved = CliRunner().invoke(app, ["approve", request])
-    assert f"sounds get openverse:{FIRST}" in approved.output

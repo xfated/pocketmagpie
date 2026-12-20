@@ -25,6 +25,7 @@ TIMEOUT_SECONDS = 30
 MOST_JSON_BYTES = 4 * 1024 * 1024
 CHUNK_BYTES = 1 << 16
 DEFAULT_COUNT = 10
+MOST_TITLE_CHARS = 80
 MOST_COUNT = 50
 # Openverse refuses a larger page_size without a key.
 OPENVERSE_MOST_COUNT = 20
@@ -105,31 +106,35 @@ def _credit(title: str, creator: Any, version: Any, page: str | None) -> str:
     return ", ".join(part for part in parts if part)
 
 
-def _length(seconds: Any) -> float | None:
-    return round(seconds, 2) if isinstance(seconds, int | float) else None
+def _length(duration: Any, per_second: int) -> float | None:
+    if isinstance(duration, int | float):
+        return round(duration / per_second, 2)
+    return None
+
+
+def _clean(title: Any) -> str:
+    return " ".join(str(title or "untitled").split())[:MOST_TITLE_CHARS]
 
 
 def _row(
-    source: str,
-    found: dict[str, Any],
-    *,
+    identifier: str,
     licence: str,
-    title: str,
-    creator: Any,
-    version: Any,
+    title: Any,
+    credit_to: tuple[Any, Any],
     page: str | None,
-    seconds: Any,
+    length: float | None,
     preview: str,
 ) -> dict[str, Any]:
+    title = _clean(title)
     return {
-        "id": f"{source}:{found['id']}",
+        "id": identifier,
         "title": title,
         "licence": licence,
-        "credit": _credit(title, creator, version, page) if licence == "by" else None,
-        "length": _length(seconds),
+        "credit": _credit(title, *credit_to, page) if licence == "by" else None,
+        "length": length,
         "preview": preview,
         "page": page,
-        "source": source,
+        "source": identifier.partition(":")[0],
     }
 
 
@@ -137,17 +142,14 @@ def _openverse_row(found: dict[str, Any]) -> dict[str, Any] | None:
     licence = found.get("license")
     if licence not in ALL_LICENCES or not found.get("id") or not found.get("url"):
         return None
-    duration = found.get("duration")
     return _row(
-        "openverse",
-        found,
-        licence=licence,
-        title=found.get("title") or "untitled",
-        creator=found.get("creator"),
-        version=found.get("license_version"),
-        page=found.get("foreign_landing_url"),
-        seconds=duration / 1000 if isinstance(duration, int | float) else None,
-        preview=found["url"],
+        f"openverse:{found['id']}",
+        licence,
+        found.get("title"),
+        (found.get("creator"), found.get("license_version")),
+        found.get("foreign_landing_url"),
+        _length(found.get("duration"), 1000),
+        found["url"],
     )
 
 
@@ -169,15 +171,13 @@ def _freesound_row(found: dict[str, Any]) -> dict[str, Any] | None:
         return None
     licence, version = kept
     return _row(
-        "freesound",
-        found,
-        licence=licence,
-        title=found.get("name") or "untitled",
-        creator=found.get("username"),
-        version=version,
-        page=found.get("url"),
-        seconds=found.get("duration"),
-        preview=preview,
+        f"freesound:{found['id']}",
+        licence,
+        found.get("name"),
+        (found.get("username"), version),
+        found.get("url"),
+        _length(found.get("duration"), 1),
+        preview,
     )
 
 
@@ -232,7 +232,7 @@ def find(words: str, licence: str, count: int) -> dict[str, Any]:
         raise UserError(
             "There are no words to search for. Fix: pmag sounds find <words>"
         )
-    count = max(1, min(count, MOST_COUNT))
+    count = min(count, MOST_COUNT)
     rows: list[dict[str, Any]] = []
     notes: list[str] = []
     try:
@@ -252,35 +252,38 @@ def find(words: str, licence: str, count: int) -> dict[str, Any]:
         except UserError as error:
             notes.append(f"{error}. Freesound was skipped.")
     allowed = _licences(licence)
+    # Services can return other licences: NC and SA must never be offered.
     return {
         "sounds": [row for row in rows if row["licence"] in allowed],
         "notes": notes,
     }
 
 
-def check_id(identifier: str) -> None:
-    if not (OPENVERSE_ID.fullmatch(identifier) or FREESOUND_ID.fullmatch(identifier)):
-        raise UserError(
-            f"{identifier!r} is not a sound id. Fix: use an id from pmag sounds find, "
-            "such as openverse:<uuid> or freesound:<number>"
-        )
+def _parse_id(identifier: str) -> tuple[str, str]:
+    if found := OPENVERSE_ID.fullmatch(identifier):
+        return "openverse", found[1]
+    if found := FREESOUND_ID.fullmatch(identifier):
+        return "freesound", found[1]
+    raise UserError(
+        f"{identifier!r} is not a sound id. Fix: use an id from pmag sounds find, "
+        "such as openverse:<uuid> or freesound:<number>"
+    )
 
 
 def details(identifier: str) -> dict[str, Any]:
-    if found := OPENVERSE_ID.fullmatch(identifier):
-        row = _openverse_row(_ask("Openverse", f"{OPENVERSE}{found[1]}/") or {})
+    source, key = _parse_id(identifier)
+    if source == "openverse":
+        row = _openverse_row(_ask("Openverse", f"{OPENVERSE}{key}/") or {})
     else:
-        found = FREESOUND_ID.fullmatch(identifier)
-        assert found
-        key = config().freesound_key
-        if key is None:
+        secret = config().freesound_key
+        if secret is None:
             raise UserError(
                 "Freesound needs a key. Fix: ask the user to add freesound_key to "
                 "~/.pocketmagpie/config.json (a free key from freesound.org/apiv2/apply)"
             )
-        query = urllib.parse.urlencode({"fields": FREESOUND_FIELDS, "token": key})
+        query = urllib.parse.urlencode({"fields": FREESOUND_FIELDS, "token": secret})
         row = _freesound_row(
-            _ask("Freesound", f"{FREESOUND}sounds/{found[1]}/?{query}") or {}
+            _ask("Freesound", f"{FREESOUND}sounds/{key}/?{query}") or {}
         )
     if row is None:
         raise UserError(
@@ -290,8 +293,7 @@ def details(identifier: str) -> dict[str, Any]:
     return row
 
 
-def get_sound(identifier: str, name: str, role: str | None) -> dict[str, Any]:
-    row = details(identifier)
+def get_sound(row: dict[str, Any], name: str, role: str | None) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="pmag-download-") as scratch:
         received = Path(scratch, "download")
         try:

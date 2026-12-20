@@ -382,7 +382,7 @@ Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the 
 
 ### pmag sounds extract
 
-Cut a moment from a reference's own sound. It is reference only: fine for private drafts and study, never for a posted video. It is cut from the reference's mix and is never separated. Lists the closest cleared sounds.
+Cut a moment from a reference's own sound. It is reference only: never for a posted video. It is cut from the reference's mix and is never separated. Lists the closest cleared sounds.
 
 - `<reference>` (str, required): A name from pmag reference list.
 - `--start` (float range, required): Seconds into the reference.

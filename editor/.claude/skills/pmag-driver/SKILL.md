@@ -84,8 +84,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `render --final`: it gives a request id, the user runs `pmag approve <id>`, then run it
   again. A sound with a `credit` needs that line in the caption.
 - `pmag sounds extract <reference> --start <s> --end <s> --name <name>` cuts a moment from
-  a reference's own sound. It is reference only: fine for private drafts and study, never for a posted video. Use
-  its `closest` list or `make` to get a cleared sound that does the same job.
+  a reference's own sound. It is reference only: never for a posted video. Use its `closest`
+  list or `make` to get a cleared sound that does the same job.
 
 ## A tool that doesn't exist
 

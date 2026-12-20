@@ -11,11 +11,7 @@ from pydantic import model_validator
 from pocketmagpie.library import Library
 from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
 from pocketmagpie.sound.facts import measure
-from pocketmagpie.sound.make import (
-    Settings,
-    render,
-    write_wav,
-)
+from pocketmagpie.sound.make import Settings, render, write_wav
 from pocketmagpie.state import (
     AUDIO,
     Seconds,
@@ -220,7 +216,7 @@ def sound_distance(a: dict[str, Any], b: dict[str, Any]) -> float:
         + abs(a["peak"] - b["peak"]) / longest
     )
     differ = a["role"] and b["role"] and a["role"] != b["role"]
-    return float(apart + OTHER_ROLE_DISTANCE * bool(differ))
+    return float(apart + (OTHER_ROLE_DISTANCE if differ else 0))
 
 
 def closest_cleared(row: dict[str, Any]) -> list[dict[str, Any]]:
@@ -229,11 +225,13 @@ def closest_cleared(row: dict[str, Any]) -> list[dict[str, Any]]:
         for other in list_sounds()
         if other["cleared"] and other["name"] != row["name"]
     ]
-    nearest = sorted(others, key=lambda other: sound_distance(row, other))[
-        :MOST_CLOSEST
-    ]
+    measured = sorted(
+        ((sound_distance(row, other), other) for other in others),
+        key=lambda pair: pair[0],
+    )
     return [
-        other | {"distance": round(sound_distance(row, other), 3)} for other in nearest
+        other | {"distance": round(distance, 3)}
+        for distance, other in measured[:MOST_CLOSEST]
     ]
 
 

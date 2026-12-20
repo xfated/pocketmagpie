@@ -240,11 +240,14 @@ def _status(request: Request) -> Response:
             "approvals": [
                 {**asked.model_dump(mode="json"), "cut": project_status["cut"]}
                 for asked in found.approvals
+                if asked.command == "render --final"
                 # A card to decide shows the cut, so it must be the one Claude asks for.
-                if asked.state == "approved"
-                or (
-                    project_status["cut"]
-                    and project_status["cut"]["inputs"] == asked.inputs
+                and (
+                    asked.state == "approved"
+                    or (
+                        project_status["cut"]
+                        and project_status["cut"]["inputs"] == asked.inputs
+                    )
                 )
             ],
         }

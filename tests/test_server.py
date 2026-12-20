@@ -352,6 +352,19 @@ def status(address):
     return json.loads(ask(address, "/api/status")[2])
 
 
+def test_the_app_is_only_sent_requests_to_render_a_final_video(address, trip):
+    asked = datetime.now().astimezone()
+    Approval(
+        id="aaaaaa",
+        state="approved",
+        asked=asked,
+        command="sounds get",
+        revision=0,
+        inputs="openverse:x",
+    ).write(trip.state / "approvals.jsonl")
+    assert status(address)["approvals"] == []
+
+
 def test_a_request_shows_the_cut_that_it_is_for(address, trip):
     add_cut(trip, 1)
     request(trip)

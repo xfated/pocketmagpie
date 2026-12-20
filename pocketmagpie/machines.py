@@ -91,17 +91,21 @@ def current_revision(folder: Folder) -> int:
         return 0
 
 
-def use_approval(
-    folder: Folder, *, command: str, revision: int, inputs: str, detail: str = ""
-) -> None:
+def asked_text(request: Approval) -> str:
+    final = request.command == "render --final"
+    return request.command if final else f"{request.command} {request.inputs}"
+
+
+def _approved(
+    folder: Folder, *, command: str, revision: int, inputs: str, detail: str, use: bool
+) -> Approval:
     path = folder.state / "approvals.jsonl"
     with locked(folder.state / "stamps/approvals.lock"):
         for request in approvals(folder):
             if (request.command, request.inputs) != (command, inputs):
                 continue
             if request.state == "approved":
-                request.move(APPROVAL, "used").write(path)
-                return
+                return request.move(APPROVAL, "used").write(path) if use else request
             if request.state == "declined":
                 raise NeedsApproval(
                     f"The user declined request {request.id}. Fix: ask what to change."
@@ -121,6 +125,43 @@ def use_approval(
     raise NeedsApproval(
         f"The user must approve this first{detail}. Fix: ask them to run: "
         f"pmag approve {request.id}"
+    )
+
+
+def use_approval(
+    folder: Folder, *, command: str, revision: int, inputs: str, detail: str = ""
+) -> None:
+    _approved(
+        folder,
+        command=command,
+        revision=revision,
+        inputs=inputs,
+        detail=detail,
+        use=True,
+    )
+
+
+def check_approval(
+    folder: Folder, *, command: str, revision: int, inputs: str, detail: str = ""
+) -> Approval:
+    return _approved(
+        folder,
+        command=command,
+        revision=revision,
+        inputs=inputs,
+        detail=detail,
+        use=False,
+    )
+
+
+def mark_used(folder: Folder, request: Approval) -> None:
+    with locked(folder.state / "stamps/approvals.lock"):
+        for current in approvals(folder):
+            if current.id == request.id and current.state == "approved":
+                current.move(APPROVAL, "used").write(folder.state / "approvals.jsonl")
+                return
+    raise NeedsApproval(
+        f"The user took back request {request.id}. Fix: ask what to change."
     )
 
 
