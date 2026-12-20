@@ -4,18 +4,19 @@ import multiprocessing
 import os
 import signal
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 import pytest
 from typer.testing import CliRunner
 
+from pocketmagpie import machines, project, server, state
 from pocketmagpie import pitches as pitch_module
-from pocketmagpie import project, server, state
 from pocketmagpie.assemble import Clip, add_revision
 from pocketmagpie.cli import app
 from pocketmagpie.comments import add_comment, comments, finish_comment
-from pocketmagpie.machines import Approval, NeedsApproval, check_approval
+from pocketmagpie.machines import Approval, NeedsApproval, check_approval, mark_used
 from pocketmagpie.pitches import add_pitch, pitches
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Library, Video
@@ -126,7 +127,7 @@ def activity_lines(folder):
 
 
 def test_comments_added_in_the_app_and_marked_done_by_claude_are_all_kept(
-    folder, address, monkeypatch
+    folder, address
 ):
     for number in range(EACH):
         add_comment(folder, f"first {number}", number / 10)
@@ -218,7 +219,15 @@ def test_an_approval_answered_in_the_app_and_a_final_asked_for_by_claude_are_bot
     seeded = [each.id for each in Approval.load_lines(folder.state / "approvals.jsonl")]
     together = FORK.Barrier(3)
 
+    real_approvals = machines.approvals
+
+    def slow_approvals(folder):
+        found = real_approvals(folder)
+        time.sleep(0.05)
+        return found
+
     def ask_at_the_same_time(n):
+        machines.approvals = slow_approvals
         together.wait(10)
         ask_for_final(folder, f"claude {n // 3}")
 
@@ -242,11 +251,42 @@ def test_an_approval_answered_in_the_app_and_a_final_asked_for_by_claude_are_bot
     assert len(activity_lines(folder)) == 2 * EACH
 
 
+def test_a_decline_in_the_app_cannot_follow_claude_using_an_approval(folder, address):
+    ask_for_final(folder, "one")
+    request = Approval.load_lines(folder.state / "approvals.jsonl")[0]
+    where = {"folder": str(folder.root)}
+    assert post(address, "approvals", **where, id=request.id, approve=True)[0] == 200
+    reading = FORK.Event()
+    real_approvals = machines.approvals
+
+    def slow_approvals(folder):
+        found = real_approvals(folder)
+        reading.set()
+        time.sleep(0.5)
+        return found
+
+    def use():
+        os.environ["PMAG_ACTOR"] = "claude"
+        approved = check_approval(
+            folder, command="render --final", revision=1, inputs="one"
+        )
+        machines.approvals = slow_approvals
+        with recorded("render --final"):
+            mark_used(folder, approved)
+
+    process = FORK.Process(target=use, daemon=True)
+    process.start()
+    assert reading.wait(10)
+    status, body = post(address, "approvals", **where, id=request.id, approve=False)
+    process.join(10)
+    assert process.exitcode == 0
+    last = Approval.load_lines(folder.state / "approvals.jsonl")[-1]
+    assert (status, "used already" in body["error"], last.state) == (400, True, "used")
+
+
 def saved_files(folder):
     return {
-        path.name: path.read_bytes()
-        for path in project_folder(folder).glob("*/*.json")
-        if path.is_file()
+        path.name: path.read_bytes() for path in project_folder(folder).glob("*/*.json")
     }
 
 
