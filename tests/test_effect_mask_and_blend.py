@@ -123,3 +123,39 @@ def test_a_one_frame_masked_effect_shows_on_its_frame(canvas):
     (frame,) = effects.covered_frames(one)
     assert (frames[frame] > 250).all()
     assert np.abs(frames[frame + 1] - before[frame + 1]).max() <= 3
+
+
+def test_the_matte_settings_shape_the_mask(canvas):
+    before = run_effect("null")
+    frames = drawn(canvas, mask={"matte": "wipe", "settings": {"angle": 180}})
+    _, middle, _ = first_middle_last_frames(canvas)
+    shown = np.abs(frames[middle] - before[middle]).max(axis=2) > 3
+    assert shown[:, : HALF // 2].mean() < 0.1
+    assert shown[:, -HALF // 2 :].mean() > 0.9
+
+
+def test_a_mask_follows_a_shot_that_starts_later_in_the_reel(library):
+    shot_first = 5
+    canvas = checks.effect_canvas(library)._replace(
+        shot_first_frame=shot_first, shot_frames=checks.CLIP_FRAMES - shot_first
+    )
+
+    def run(chain: str) -> np.ndarray:
+        timed = f"fps={checks.FPS},format=gbrp,setpts=PTS+{shot_first}/{checks.FPS}/TB"
+        return checks.decode(
+            [
+                *checks.source("a", checks.CLIP_FRAMES - shot_first),
+                "-vf",
+                f"{timed},{chain},setpts=PTS-STARTPTS",
+            ]
+        )
+
+    tool = effects.EFFECTS["flat"]
+    settings = FLAT | {"opacity": 0.5, "mask": {"matte": "wipe"}}
+    frames = run(tool.make(canvas, **dict(tool.settings.model_validate(settings))))
+    before = run("null")
+    _, middle, _ = first_middle_last_frames(canvas)
+    index = middle - shot_first
+    half_white = (before[index] + 255) / 2
+    assert np.abs(frames[index] - half_white)[:, : HALF // 2].max() <= 4
+    assert np.abs(frames[index] - before[index])[:, -HALF // 2 :].max() <= 3
