@@ -1047,9 +1047,9 @@ def build(
     effects. At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
-    refused. An inset's `matte` is {matte, settings, invert}: it shows only where a matte
-    from `pmag transitions` is white, drawn in its box over its own time, so a `shape`
-    matte makes an iris.
+    refused. An inset's `matte` is {matte, settings, invert, soft}: it shows only where a
+    matte from `pmag transitions` is white, drawn in its box over its own time, so a
+    `shape` matte makes an iris, and `soft` blurs its edge, as a part of the box's height.
     With `window` true the clip is framed for the whole frame as a shot is, in the
     format's mode, and the inset shows only the part under its box, in the same place.
     It is framed and follows its subject as a shot is, but it does not copy the shot's

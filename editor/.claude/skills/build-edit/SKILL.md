@@ -155,12 +155,16 @@ reel times, as in the recipes below. Combine them with the `frame` move on the s
 them for a fast camera move.
 
 Every effect also takes `mask` and `blend`. `mask` is `{"matte": "tiles", "settings": {...},
-"invert": false}`: the effect shows only where a matte from `pmag transitions` is white, and
-the matte opens over the effect's time, so a `wipe` mask wipes the effect on. `blend` is
-`normal`, or `add`, `screen` or `multiply` to join what an effect that draws (such as flat, shape,
-text, overlay, grid, light_leak) adds to the shot, such as a bright glint with `add`. On effects that change
-the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: a blend changes little, or tints the shot grey. Masks
-cost render time, so try them on a draft first.
+"invert": false, "soft": 0}`: the effect shows only where a matte from `pmag transitions` is
+white, and the matte opens over the effect's time, so a `wipe` mask wipes the effect on.
+`soft` blurs the matte's edge, as a part of the frame's height; an inset's `matte` takes it
+too, as a part of its box's height. `blend` is `normal`, or one of these to join what an effect that
+draws (such as flat, shape, text, overlay, grid, light_leak) adds to the shot: `add` or
+`screen` to light it, such as a bright glint; `multiply` to darken it; `overlay` or
+`soft-light` for contrast or a gentle tint; `lighten` or `darken` to keep the lighter or darker
+of the two; `difference` to invert it where the drawing is bright, for a hit. On effects that
+change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: a blend changes
+little, or tints the shot grey. Masks cost render time, so try them on a draft first.
 
 These recipes are starting points, not styles: change the words, colours, places, sizes and
 times to fit the reel, or build something else from the same effects.
