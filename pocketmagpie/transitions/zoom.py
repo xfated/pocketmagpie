@@ -1,56 +1,82 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 
-from pocketmagpie.effects.base import Fraction
+from pocketmagpie.effects.base import Colour, Fraction
+from pocketmagpie.keys import EASES_LISTED
 from pocketmagpie.layers.radial import radial_zoom
-from pocketmagpie.transitions.base import Window, cut_frame, transition
+from pocketmagpie.transitions.base import CutEase, Window, transition, travelled
 from pocketmagpie.transitions.cut import first_then_next
 
 
-@transition(examples=[{}, {"x": 0.3, "y": 0.6, "depth": 6, "blur": 1}])
+@transition(
+    examples=[
+        {},
+        {"x": 0.3, "y": 0.6, "depth": 6, "blur": 1},
+        {"way": "out", "depth": 2.5, "ease": [0.3, 0, 0.2, 1], "fill": "white"},
+    ]
+)
 def zoom(
     on: Window,
     x: Annotated[
-        Fraction, Field(description="The point zoomed into, from the left edge.")
+        Fraction,
+        Field(description="The point zoomed into or away from, from the left edge."),
     ] = 0.5,
     y: Annotated[
-        Fraction, Field(description="The point zoomed into, from the top edge.")
+        Fraction,
+        Field(description="The point zoomed into or away from, from the top edge."),
     ] = 0.5,
     depth: Annotated[
         float,
         Field(
-            ge=1.1, le=8, description="How many times larger the shots get at the cut."
+            ge=1.1,
+            le=8,
+            description="How many times larger the shots get at the cut, or smaller "
+            "with way out.",
         ),
     ] = 3,
     blur: Annotated[
         Fraction, Field(description="How much the zoom smears outwards. 0 is sharp.")
     ] = 0.6,
+    way: Annotated[
+        Literal["in", "out"],
+        Field(
+            description="in zooms into the point and the next shot comes out of it. "
+            "out pulls back from it, and the next shot grows from small to fill the "
+            "frame."
+        ),
+    ] = "in",
+    ease: Annotated[
+        CutEase,
+        Field(
+            description="How the zoom runs over the whole length, into the cut and "
+            f"out of it as one move: {EASES_LISTED} linear keeps one speed through "
+            "the cut. Left out, it speeds up into the cut and slows down after it."
+        ),
+    ] = None,
+    fill: Annotated[
+        Colour,
+        Field(
+            description="What shows around a shot smaller than the frame, with way out."
+        ),
+    ] = "black",
 ) -> str:
-    """Zooms into a point with radial blur, and the next shot comes out of the same point. Place it with align."""
-    here = cut_frame(on.frames)
+    """Zooms into a point with radial blur, and the next shot comes out of the same point, or out of it with way out. Place it with align."""
     # scale's n does not start at 0 in ffmpeg 8, so the frame is counted from the time.
     frame = f"(t*{on.fps:.6f})"
-    into = _grow(frame, here, depth)
-    out = _grow(frame, on.frames - here, depth, shrinking=True)
-    return first_then_next(
-        on,
-        radial_zoom(
-            label="a",
-            zoom=into,
+
+    def drawn(label: str, arriving: bool) -> str:
+        moved = travelled(ease, frame, on, arriving=arriving)
+        return radial_zoom(
+            label=label,
+            zoom=f"(1+({depth - 1:.6f})*{moved})",
             width=on.width,
             height=on.height,
             x=x,
             y=y,
             spread=blur,
-        ),
-        radial_zoom(
-            label="b", zoom=out, width=on.width, height=on.height, x=x, y=y, spread=blur
-        ),
-    )
+            way=way,
+            fill=fill,
+        )
 
-
-def _grow(frame: str, frames: int, depth: float, shrinking: bool = False) -> str:
-    along = f"min({frame}/{max(frames - 1, 1)},1)"
-    eased = f"pow({'(1-' + along + ')' if shrinking else along},2)"
-    return f"(1+({depth - 1:.6f})*{eased})"
+    return first_then_next(on, drawn("a", False), drawn("b", True))
