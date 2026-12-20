@@ -112,8 +112,23 @@ def chrome():
         yield browser
 
 
-def opened(chrome, drawn, **settings):
-    return keyed_page(chrome, **settings)
+START = 7 / FPS
+
+
+def opened(chrome, frames=60, **settings):
+    checked = dict(
+        effects.EFFECTS["text"].settings.model_validate(
+            {**WORDS, "size": 0.2, **settings}
+        )
+    )
+    on = effects.Canvas(
+        360, 640, FPS, START, START + frames / FPS, Path(), 0, 7 + frames, "text"
+    )
+    page = chrome.new_page(viewport={"width": 360, "height": 640})
+    page.set_content(
+        drawing.page(text_effect.layer_settings(checked, on), 360, 640, FPS, frames)
+    )
+    return page
 
 
 def seek(page, time):
@@ -138,7 +153,6 @@ def test_words_arrive_one_after_another_and_the_last_is_gone_at_the_end(
 ):
     page = opened(
         chrome,
-        drawn,
         words="one two",
         piece="word",
         gap=0.5,
@@ -160,7 +174,7 @@ def test_words_arrive_one_after_another_and_the_last_is_gone_at_the_end(
 
 
 def test_a_piece_shows_on_the_frame_where_it_starts_despite_rounding(chrome, drawn):
-    page = opened(chrome, drawn, words="a b c d", piece="word", gap=0.1)
+    page = opened(chrome, words="a b c d", piece="word", gap=0.1)
     seek(page, 9 / 30)
     assert opacities(page) == [1, 1, 1, 1]
     seek(page, 8 / 30)
@@ -175,10 +189,10 @@ def letter_tops(page):
 
 
 def test_a_curve_puts_the_outer_letters_lower_than_the_middle_one(chrome, drawn):
-    arch = opened(chrome, drawn, words="ABCDE", curve=120)
+    arch = opened(chrome, words="ABCDE", curve=120)
     first, _, middle, _, last = letter_tops(arch)
     assert first > middle + 10 and last > middle + 10
-    valley = opened(chrome, drawn, words="ABCDE", curve=-120)
+    valley = opened(chrome, words="ABCDE", curve=-120)
     first, _, middle, _, last = letter_tops(valley)
     assert first < middle - 10 and last < middle - 10
 
@@ -210,7 +224,7 @@ def arrivals_and_leavings(page):
 )
 def test_pieces_arrive_and_leave_in_their_order(chrome, drawn, order, expected):
     page = opened(
-        chrome, drawn, words="a b c d", piece="word", gap=0.1, out_time=0.1, order=order
+        chrome, words="a b c d", piece="word", gap=0.1, out_time=0.1, order=order
     )
     assert arrivals_and_leavings(page) == (expected, expected)
     page.close()
@@ -220,30 +234,11 @@ def test_a_random_order_is_the_same_for_a_seed(chrome, drawn):
     settings = {"words": "a b c d e f", "piece": "word", "gap": 0.1, "order": "random"}
     orders = []
     for seed in (3, 3, 4):
-        page = opened(chrome, drawn, **settings, seed=seed)
+        page = opened(chrome, **settings, seed=seed)
         orders.append(first_frames(page, range(30), shown=True))
         page.close()
     assert orders[0] == orders[1] == [2, 3, 5, 1, 0, 4]
     assert orders[2] != orders[0]
-
-
-START = 7 / FPS
-
-
-def keyed_page(chrome, frames=60, **settings):
-    checked = dict(
-        effects.EFFECTS["text"].settings.model_validate(
-            {**WORDS, "size": 0.2, **settings}
-        )
-    )
-    on = effects.Canvas(
-        360, 640, FPS, START, START + frames / FPS, Path(), 0, 7 + frames, "text"
-    )
-    page = chrome.new_page(viewport={"width": 360, "height": 640})
-    page.set_content(
-        drawing.page(text_effect.layer_settings(checked, on), 360, 640, FPS, frames)
-    )
-    return page
 
 
 def box_of(page):
@@ -262,7 +257,7 @@ def test_a_hold_colour_key_turns_the_letters_red_on_its_frame(chrome, drawn):
         {"at": START, "value": "white"},
         {"at": START + 10 / FPS, "value": "#ff0000", "ease": "hold"},
     ]
-    page = keyed_page(chrome, colour=keys)
+    page = opened(chrome, colour=keys)
     seek(page, 9 / FPS)
     assert colour_of_text(page) == "rgb(255, 255, 255)"
     seek(page, 10 / FPS)
@@ -272,7 +267,7 @@ def test_a_hold_colour_key_turns_the_letters_red_on_its_frame(chrome, drawn):
 
 def test_keyed_x_and_y_move_the_text_between_the_keys_at_reel_times(chrome, drawn):
     last = START + 1
-    page = keyed_page(
+    page = opened(
         chrome,
         x=[{"at": START, "value": 0.2}, {"at": last, "value": 0.8}],
         y=[{"at": START, "value": 0.2}, {"at": last, "value": 0.8}],
@@ -289,7 +284,7 @@ def test_keyed_x_and_y_move_the_text_between_the_keys_at_reel_times(chrome, draw
 
 
 def arriving(chrome, ease):
-    page = keyed_page(chrome, piece="word", in_time=0.3, out_time=0.2, ease=ease)
+    page = opened(chrome, piece="word", in_time=0.3, out_time=0.2, ease=ease)
     found = []
     for frame in range(12):
         seek(page, frame / FPS)
