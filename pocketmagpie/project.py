@@ -137,7 +137,7 @@ def clean(folder: Folder, places: Sequence[str], dry_run: bool) -> dict[str, int
         "Only the user cleans up. Fix: ask them to run pmag clean in their own terminal."
     )
     stamps = project_folder(folder) / "stamps"
-    with locked(stamps / "video.lock"), locked(stamps / "edit.lock"):
+    with locked(stamps / "edit.lock"), locked(stamps / "video.lock"):
         return {place: empty_place(folder, place) for place in chosen}
 
 
