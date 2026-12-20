@@ -7,11 +7,15 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie.analyse import Features, Scores
-from pocketmagpie.cli import app
+from pocketmagpie import fits
+from pocketmagpie.analyse import Features, Scores, load_shots
+from pocketmagpie.cli import _still_facts, app
 from pocketmagpie.colour import Tone
 from pocketmagpie.fits import (
+    FitSubject,
     Look,
+    Still,
+    _look,
     places_of,
     same_framing_of,
     song_facts,
@@ -20,9 +24,13 @@ from pocketmagpie.fits import (
 from pocketmagpie.framing import Subject
 from pocketmagpie.motion import STEP_SECONDS
 from pocketmagpie.project import project_folder
+from pocketmagpie.proxies import clips, ready_proxy
+from pocketmagpie.reference import distance
 from pocketmagpie.scan import scan
+from pocketmagpie.scenes import colour_histogram
+from pocketmagpie.sheets import first_frame
 from pocketmagpie.song import Bar, Song, Waveform
-from pocketmagpie.state import FitsSettings, MotionSettings, open_folder
+from pocketmagpie.state import FitsSettings, FolderSettings, MotionSettings, open_folder
 from tests.test_motion import step
 
 FIXTURES = Path(__file__).parent / "synthetic"
@@ -65,6 +73,18 @@ def test_a_clip_still_for_long_enough_is_a_still_shot():
     assert found.subject is None
 
 
+def test_a_still_run_of_exactly_the_limit_is_a_still_shot():
+    (found,) = stills(features(["static"] * 6))
+    assert (found.start, found.end) == (0, 3)
+
+
+def test_a_still_shot_has_the_light_rounded_and_none_without_tones():
+    (found,) = stills(features(["static"] * 12, light=0.123456))
+    assert found.light == 0.123
+    (found,) = stills(features(["static"] * 12).model_copy(update={"tones": []}))
+    assert found.light is None
+
+
 def test_a_short_still_run_is_not_listed():
     assert stills(features(["static"] * 4 + ["pan_left"] * 4 + ["static"] * 4)) == []
 
@@ -77,6 +97,29 @@ def test_the_subject_of_a_still_shot_is_the_median_of_the_seconds_it_is_seen():
     assert found.subject.seen == pytest.approx(0.833, abs=0.001)
     assert found.subject.height == 0.4
     assert found.subject.centre == pytest.approx((0.5, 0.52), abs=0.001)
+
+
+def test_a_subject_is_rounded_to_three_places():
+    box = Subject(kind="person", box=(0.1234, 0.2345, 0.3, 0.4567))
+    (found,) = stills(features(["static"] * 12, [[box]] * 6))
+    assert found.subject
+    assert found.subject.height == 0.457
+    assert found.subject.centre == (0.273, 0.463)
+
+
+def test_the_main_subject_is_the_one_with_the_most_area_not_the_tallest():
+    wide = Subject(kind="object", box=(0.1, 0.5, 0.5, 0.2))
+    tall = Subject(kind="object", box=(0.7, 0.2, 0.1, 0.3))
+    (found,) = stills(features(["static"] * 12, [[tall, wide]] * 6))
+    assert found.subject
+    assert found.subject.height == 0.2
+
+
+def test_a_subject_seen_in_exactly_half_the_seconds_is_kept():
+    seen = [[person(0.3)]] * 3 + [[]] * 3
+    (found,) = stills(features(["static"] * 12, seen))
+    assert found.subject
+    assert (found.subject.kind, found.subject.seen) == ("person", 0.5)
 
 
 def test_an_object_is_the_subject_when_no_person_is_seen():
@@ -147,7 +190,26 @@ def test_the_same_view_by_day_and_by_night_has_the_same_framing():
         SETTINGS,
     )
     assert [(p.a, p.b) for p in pairs] == [("c014_w02", "c021_w01")]
-    assert pairs[0].match > 0.8
+    assert pairs[0].match == 0.965
+
+
+def test_pairs_are_listed_best_match_first_and_only_from_the_threshold():
+    looks = [
+        look("c001_w01", "c001", scene(1)),
+        look("c002_w01", "c002", scene(1, mix=0.4, tint=(0, 0, 40))),
+        look("c003_w01", "c003", scene(1)),
+    ]
+    exact = FitsSettings(same_framing=1)
+    assert [(p.a, p.b, p.match) for p in same_framing_of(looks, exact)] == [
+        ("c001_w01", "c003_w01", 1)
+    ]
+    found = same_framing_of(looks, SETTINGS)
+    assert [(p.a, p.b) for p in found] == [
+        ("c001_w01", "c003_w01"),
+        ("c001_w01", "c002_w01"),
+        ("c002_w01", "c003_w01"),
+    ]
+    assert found[0].match == 1
 
 
 def test_two_unrelated_busy_textures_do_not_have_the_same_framing():
@@ -225,6 +287,24 @@ def test_a_dark_noisy_picture_has_no_framing_to_match():
     assert pairs == []
 
 
+def test_places_are_listed_by_their_first_shot_and_split_at_the_colour_limit():
+    red, blue = flat((200, 20, 20)), flat((20, 20, 200))
+    looks = [
+        look("c002_w01", "c002", blue),
+        look("c003_w01", "c003", blue),
+        look("c001_w01", "c001", red),
+        look("c009_w01", "c009", red),
+    ]
+    two = FitsSettings(place_shots=2)
+    assert [p.shots for p in places_of(looks, two)] == [
+        ["c001_w01", "c009_w01"],
+        ["c002_w01", "c003_w01"],
+    ]
+    apart = distance(colour_histogram(red), colour_histogram(blue))
+    assert places_of(looks[1:3], FitsSettings(place_shots=2, same_place=apart)) == []
+    assert places_of(looks[1:3], FitsSettings(place_shots=2, same_place=apart + 0.01))
+
+
 def test_four_shots_of_one_colour_make_a_place_with_its_clip_count():
     looks = [
         look("c003_w01", "c003", flat((200, 120, 40))),
@@ -273,6 +353,12 @@ def test_the_song_gives_tempo_and_beat_and_downbeats():
     assert found.loud_bars == [(2, 4)]
 
 
+def test_two_beats_are_enough_for_a_tempo_and_a_beat_rounded_to_three_places():
+    song, wave = made_song([0.5] * 500, beats=[0, 0.1237])
+    found = song_facts(song, wave, SETTINGS)
+    assert (found.tempo, found.beat) == (485.0, 0.124)
+
+
 def test_a_song_with_one_beat_has_no_tempo():
     song, wave = made_song([0.5] * 500, beats=[1.0])
     found = song_facts(song, wave, SETTINGS)
@@ -281,6 +367,31 @@ def test_a_song_with_one_beat_has_no_tempo():
 
 def test_a_quiet_stretch_in_the_middle_is_a_gap():
     assert gaps_of((200, 225)) == [(4, 4.5)]
+
+
+def test_gap_times_are_rounded_to_three_places():
+    peaks = quiet([0.5] * 300, (100, 112))
+    song, _ = made_song(peaks)
+    wave = Waveform(peaks_per_second=30, peaks=peaks)
+    assert song_facts(song, wave, SETTINGS).gaps == [(3.333, 3.733)]
+
+
+def test_every_quiet_stretch_between_the_fades_is_a_gap():
+    assert gaps_of((50, 75), (200, 225), (425, 450)) == [
+        (1, 1.5),
+        (4, 4.5),
+        (8.5, 9),
+    ]
+
+
+def test_a_stretch_is_quiet_by_the_decibels_below_the_median():
+    just_below, just_above = 0.1 - 0.001, 0.1 + 0.001
+    song, _ = made_song([])
+    for level, expected in ((just_below, 1), (0.1, 0), (just_above, 0)):
+        peaks = [1.0] * 500
+        peaks[200:225] = [level] * 25
+        wave = Waveform(peaks_per_second=50, peaks=peaks)
+        assert len(song_facts(song, wave, SETTINGS).gaps) == expected
 
 
 def test_quiet_stretches_in_the_fades_are_not_gaps():
@@ -365,3 +476,92 @@ def test_the_text_output_of_a_one_beat_song_has_no_tempo(analysed):
     result = pmag("fits")
     assert result.exit_code == 0, result.stderr
     assert "Song 0 gaps" in result.stdout
+    assert "Missing song" not in result.stdout
+    assert "Missing cut_outs" in result.stdout
+
+
+def test_a_still_shot_is_described_by_its_subject_and_light():
+    subject = FitSubject(kind="person", seen=1, height=0.4, centre=(0.5, 0.5))
+    still = Still(clip="c001", start=0, end=4, subject=subject, light=0.25)
+    assert _still_facts(still) == "  person height 0.4  light 0.25"
+    assert _still_facts(still.model_copy(update={"subject": None})) == "  light 0.25"
+    assert _still_facts(still.model_copy(update={"light": 0})) == (
+        "  person height 0.4  light 0"
+    )
+    assert _still_facts(still.model_copy(update={"subject": None, "light": None})) == ""
+
+
+@pytest.fixture
+def three_clips(tmp_path):
+    (tmp_path / "Trip").mkdir()
+    folder = open_folder(tmp_path / "Trip")
+    for name in ("two_scenes", "landscape", "wide"):
+        shutil.copy(FIXTURES / f"{name}.mp4", folder.root)
+    scan(folder)
+    assert pmag("proxies").exit_code == 0
+    assert pmag("analyse").exit_code == 0
+    return folder
+
+
+def test_a_look_is_the_middle_frame_of_the_shot_in_rgb_and_is_cached(three_clips):
+    shots = load_shots(three_clips).shots
+    files = {file.id: file for file in clips(three_clips)}
+    shot = shots[0]
+    file = files[shot.file]
+    found = _look(three_clips, shot, file, SETTINGS)
+    assert (found.shot, found.clip) == (shot.id, str(file.clip))
+    width, height = found.picture.shape[1], found.picture.shape[0]
+    middle = first_frame(
+        ready_proxy(three_clips, file),
+        (shot.in_ + shot.out) / 2,
+        ["-vf", f"scale={width}:{height}:flags=area"],
+        (width, height),
+        pix_fmt="rgb24",
+    )
+    assert np.array_equal(found.picture, middle)
+    assert np.array_equal(_look(three_clips, shot, file, SETTINGS).picture, middle)
+    assert len(list((three_clips.state / "cache/fits").glob("*.npy"))) == 1
+
+
+def test_a_look_is_made_again_when_the_size_or_the_shot_changes(three_clips):
+    shots = load_shots(three_clips).shots
+    shot = shots[0]
+    file = {each.id: each for each in clips(three_clips)}[shot.file]
+    _look(three_clips, shot, file, SETTINGS)
+    small = _look(three_clips, shot, file, FitsSettings(look_edge=32))
+    assert max(small.picture.shape) == 32
+    _look(three_clips, shot.model_copy(update={"out": shot.in_ + 1}), file, SETTINGS)
+    assert len(list((three_clips.state / "cache/fits").glob("*.npy"))) == 3
+
+
+def test_fits_of_a_clip_keeps_only_what_that_clip_has(three_clips, monkeypatch):
+    pictures = {"c001": scene(1), "c002": scene(1), "c003": flat((10, 10, 10))}
+    monkeypatch.setattr(
+        fits,
+        "_look",
+        lambda folder, shot, file, settings: Look(
+            shot=shot.id, clip=str(file.clip), picture=pictures[str(file.clip)]
+        ),
+    )
+    FolderSettings(fits=FitsSettings(place_shots=2)).save(
+        three_clips.state / "folder.json"
+    )
+
+    def found(*clip):
+        return json.loads(pmag("fits", "--json", *clip).stdout)
+
+    everything = found()
+    assert [(s["clip"], s["start"], s["end"]) for s in everything["stills"]] == [
+        ("c002", 0, 6)
+    ]
+    assert [(p["a"], p["b"]) for p in everything["same_framing"]] == [
+        ("c001_w01", "c002_w01")
+    ]
+    assert [p["shots"] for p in everything["places"]] == [["c001_w01", "c002_w01"]]
+    first = found("--clip", "c001")
+    assert first["stills"] == []
+    assert first["same_framing"] == everything["same_framing"]
+    assert first["places"] == everything["places"]
+    third = found("--clip", "c003")
+    assert (third["stills"], third["same_framing"], third["places"]) == ([], [], [])
+    assert found("--clip", "c002")["stills"] == everything["stills"]

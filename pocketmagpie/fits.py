@@ -215,8 +215,10 @@ def _subject_of(
         for second in seconds
         if (main := max((s for s in second if s.kind == kind), key=_area, default=None))
     ]
-    seen = len(mains) / len(seconds) if seconds else 0
-    if not mains or seen < settings.subject_seen:
+    if not mains:
+        return None
+    seen = len(mains) / len(seconds)
+    if seen < settings.subject_seen:
         return None
     boxes = [main.box for main in mains]
     return FitSubject(
@@ -321,7 +323,7 @@ def _look(folder: Folder, shot: Shot, file: File, settings: FitsSettings) -> Loo
         picture = np.load(path)
     else:
         picture = _frame(folder, file, (shot.in_ + shot.out) / 2, settings.look_edge)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(exist_ok=True)
         np.save(path, picture)
     return Look(shot=shot.id, clip=str(file.clip), picture=picture)
 
