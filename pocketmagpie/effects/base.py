@@ -1,18 +1,41 @@
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
-from pydantic import Field, ValidationInfo, create_model, field_validator
+from pydantic import (
+    AfterValidator,
+    Discriminator,
+    Field,
+    GetJsonSchemaHandler,
+    Tag,
+    ValidationInfo,
+    create_model,
+    field_validator,
+)
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
 
 from pocketmagpie import colour as colours
-from pocketmagpie.keys import UNIT, Key, check_within, frame_at
+from pocketmagpie.keys import (
+    UNIT,
+    Ease,
+    Key,
+    Keyed,
+    check_key_order,
+    check_within,
+    expression,
+    frame_at,
+)
 from pocketmagpie.pictures import pictures
-from pocketmagpie.song import Beats
+from pocketmagpie.song import Beats, Time
 from pocketmagpie.state import Seconds, State, UserError
 from pocketmagpie.toolkit import Registry
 
 FINE_TIME_BASE = "settb=AVTB"
-Colour = Annotated[str, Field(pattern="^(black|white|#[0-9a-fA-F]{6})$")]
+COLOUR_PATTERN = "^(black|white|#[0-9a-fA-F]{6})$"
+Colour = Annotated[str, Field(pattern=COLOUR_PATTERN)]
+LEVEL = Keyed(0, 255)
 NAMED_COLOURS = {"black": "#000000", "white": "#ffffff"}
 Fraction = Annotated[float, Field(ge=0, le=1)]
 MOST_CELLS_ON_A_SIDE = 24
@@ -23,6 +46,64 @@ KeyedFraction = Annotated[float | list[Key], UNIT]
 def colour_channels(colour: str) -> list[int]:
     hexed = NAMED_COLOURS.get(colour, colour).removeprefix("#")
     return [int(hexed[n : n + 2], 16) for n in (0, 2, 4)]
+
+
+class ColourKey(State):
+    at: Time
+    value: Colour
+    ease: Ease | Literal["hold"] = "linear"
+
+
+PLAIN_COLOUR, COLOUR_KEYS = "plain-colour", "colour-keys"
+UNION_TAGS = frozenset({PLAIN_COLOUR, COLOUR_KEYS})
+
+
+def _keyed_or_plain(value: Any) -> str:
+    return COLOUR_KEYS if isinstance(value, list) else PLAIN_COLOUR
+
+
+def _checked_keys(keys: list[ColourKey]) -> list[ColourKey]:
+    check_key_order(keys)
+    return keys
+
+
+@dataclass(frozen=True)
+class _KeyedColourSchema:
+    def __get_pydantic_json_schema__(
+        self, schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        shown = handler(schema)
+        shown.pop("oneOf", None)
+        shown.pop("discriminator", None)
+        return shown | {"type": "string", "pattern": COLOUR_PATTERN, "keyed": True}
+
+
+KeyedColour = Annotated[
+    Annotated[Colour, Tag(PLAIN_COLOUR)]
+    | Annotated[
+        Annotated[list[ColourKey], AfterValidator(_checked_keys)], Tag(COLOUR_KEYS)
+    ],
+    Discriminator(_keyed_or_plain),
+    _KeyedColourSchema(),
+]
+KEYED_COLOUR_HELP = "black, white or #rrggbb, or keys of them."
+
+
+def channel_expressions(colour: str | list[ColourKey], fps: float) -> list[str]:
+    if not isinstance(colour, list):
+        return [str(level) for level in colour_channels(colour)]
+    return [
+        expression(
+            [
+                Key(at=key.at, value=colour_channels(key.value)[channel], ease=key.ease)
+                for key in colour
+            ],
+            fps,
+            LEVEL,
+            variable="T",
+        )
+        for channel in range(3)
+    ]
 
 
 class Canvas(NamedTuple):
@@ -332,7 +413,7 @@ def layer_over_shot(on: Canvas, made: Path, label: str, recolour: str = "") -> s
     start, stop = shown.start - covered.start, shown.stop - covered.start
     source = (
         f"{colours.movie_filter(made)},trim=start_frame={start}:end_frame={stop}"
-        f",format=gbrap{recolour},{on_reel_time(on, shown)},{just_before_each_frame(on)}"
+        f",format=gbrap,{on_reel_time(on, shown)}{recolour},{just_before_each_frame(on)}"
     )
     mix = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
     return over_the_shot(source, label, mix)

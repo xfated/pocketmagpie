@@ -40,7 +40,7 @@ from pocketmagpie.assemble import (
     slowest,
 )
 from pocketmagpie.colour import Grade, look_path
-from pocketmagpie.effects.base import Mask
+from pocketmagpie.effects.base import UNION_TAGS, Mask
 from pocketmagpie.framing import Crop, Mode, view
 from pocketmagpie.keys import Key, Keyed, frame_at
 from pocketmagpie.moments import moment_sources
@@ -546,7 +546,9 @@ def _plan(text: str, start: float, song: Song, fps: float) -> tuple[Plan, Beats]
 def _wrong(error: ValidationError, place: list[Any]) -> list[str]:
     found = []
     for each in error.errors():
-        where = ": ".join(map(str, [*place, *each["loc"]]))
+        where = ": ".join(
+            str(part) for part in [*place, *each["loc"]] if part not in UNION_TAGS
+        )
         found.append(f"{where}: {each['msg'].removeprefix('Value error, ')}")
     return found
 

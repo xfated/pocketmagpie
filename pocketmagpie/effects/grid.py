@@ -3,12 +3,13 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import (
+    KEYED_COLOUR_HELP,
     Canvas,
     CellCount,
-    Colour,
     Fraction,
+    KeyedColour,
     KeyedFraction,
-    colour_channels,
+    channel_expressions,
     covered_frames,
     effect,
     enabled_on,
@@ -49,7 +50,9 @@ def grid(
         Annotated[float, Field(gt=0, le=0.2)],
         Field(description="Line width, as a part of the frame's height."),
     ] = 0.004,
-    colour: Annotated[Colour, Field(description="Line colour.")] = "white",
+    colour: Annotated[
+        KeyedColour, Field(description=f"Line colour: {KEYED_COLOUR_HELP}")
+    ] = "white",
     opacity: Annotated[Fraction, Field(description="0 is invisible, 1 is solid.")] = 1,
     inset: Annotated[
         Annotated[float, Field(ge=0, lt=0.5)],
@@ -92,7 +95,7 @@ def grid(
     covered = f"max({vertical},{horizontal})*gt({drawn},0)*{opacity:.6f}"
     mixed = ":".join(
         f"{plane}='{plane}(X,Y)*(1-{covered})+{value}*{covered}'"
-        for plane, value in zip("rgb", colour_channels(colour), strict=True)
+        for plane, value in zip("rgb", channel_expressions(colour, on.fps), strict=True)
     )
     return f"format=gbrp,geq={mixed}:{enabled_on(covered_frames(on), on.fps)}"
 

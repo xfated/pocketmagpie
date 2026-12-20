@@ -838,7 +838,7 @@ Go back to any revision, with its settings.
 
 Settings of each effect that an edit can use.
 
-A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`.
+A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`. A colour setting marked `keyed` takes keys of colours: they blend per channel, or with `hold` snap on the key's frame.
 
 ### blur
 
@@ -858,7 +858,7 @@ Examples:
 Fade in from a colour, or out to it.
 
 - `way` (required): {"description": "In or out.", "enum": ["in", "out"], "title": "Way", "type": "string"}
-- `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `colour`: {"default": "black", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the fade moves over its time: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
 - `amount`: {"default": 1, "description": "How far it fades: 1 reaches the colour, 0.5 dims to half.", "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
@@ -874,7 +874,7 @@ Examples:
 
 Fill the frame, or a box of it, with one flat colour: a colour scene or a bar.
 
-- `colour`: {"default": "black", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `colour`: {"default": "black", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `opacity`: {"default": 1, "description": "0 shows the video, 1 hides it.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
 - `x`: {"default": 0.5, "description": "Centre of the colour, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "Centre of the colour, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
@@ -927,7 +927,7 @@ Thin lines of a grid over the shot, which can draw themselves on.
 - `columns`: {"default": 3, "description": "Cells across.", "maximum": 24, "minimum": 1, "title": "Columns", "type": "integer"}
 - `rows`: {"default": 3, "description": "Cells down.", "maximum": 24, "minimum": 1, "title": "Rows", "type": "integer"}
 - `line`: {"default": 0.004, "description": "Line width, as a part of the frame's height.", "exclusiveMinimum": 0, "maximum": 0.2, "title": "Line", "type": "number"}
-- `colour`: {"default": "white", "description": "Line colour.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `colour`: {"default": "white", "description": "Line colour: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `opacity`: {"default": 1, "description": "0 is invisible, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
 - `inset`: {"default": 0, "description": "Distance of the outer lines from the frame's edges, as a part of its height.", "exclusiveMaximum": 0.5, "minimum": 0, "title": "Inset", "type": "number"}
 - `draw`: {"default": 1, "description": "How much of the lines is drawn: 0 none, 1 all.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Draw", "type": "number"}
@@ -946,7 +946,7 @@ Examples:
 
 Add a soft glow of colour over the frame.
 
-- `colour`: {"default": "#ff9040", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `colour`: {"default": "#ff9040", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `strength`: {"default": 0.8, "description": "0 is none, 1 is full.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
 - `x`: {"default": 0.5, "description": "Centre, from the left edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
@@ -999,7 +999,7 @@ Examples:
 A box or an ellipse over the video, filled or as a line, whose place, size, turn and drawn part can move: bars, dots, rings and wipes.
 
 - `shape`: {"default": "box", "description": "A box, or an ellipse that fits the same box.", "enum": ["box", "ellipse"], "title": "Shape", "type": "string"}
-- `colour`: {"default": "white", "description": "black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `colour`: {"default": "white", "description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `opacity`: {"default": 1, "description": "0 is clear, 1 is solid.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Opacity", "type": "number"}
 - `x`: {"default": 0.5, "description": "Where the anchor is, from the left edge, part of the width.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "Where the anchor is, from the top edge, part of the height.", "keyed": true, "maximum": 1.5, "minimum": -0.5, "title": "Y", "type": "number"}
@@ -1296,7 +1296,7 @@ Examples:
 
 Settings of each move that an edit can use.
 
-A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`.
+A setting marked `keyed` is one number, or a list of keys that move it over time: `[{"at": 8.0, "value": 0.1}, {"at": 10.0, "value": 0.4, "ease": "cubic-out"}]`. `at` is a time in the reel, in seconds or as a beat, inside the time of the effect or shot. Keys must be in order, with no two at the same time, and every value inside the setting's range. `ease` shapes the move into the key: `linear` (default), `hold`, `cubic-in`, `cubic-out`, `cubic-in-out`, or a curve `[x1, y1, x2, y2]`. A colour setting marked `keyed` takes keys of colours: they blend per channel, or with `hold` snap on the key's frame.
 
 ### frame
 

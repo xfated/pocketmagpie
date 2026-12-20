@@ -45,3 +45,14 @@ def test_a_keyed_constant_is_the_plain_value_in_every_example(name, number, libr
     checks.check_keyed_constant_equals_the_plain_value(
         tool, tool.examples[number], library
     )
+
+
+KEYED_COLOUR = [name for name in NAMES if checks.keyed_colours(effects.EFFECTS[name])]
+
+
+@pytest.mark.parametrize("name", KEYED_COLOUR)
+def test_colour_keys_change_the_colour_on_the_frame_at_their_time(name, library):
+    tool = effects.EFFECTS[name]
+    checks.check_colour_keys_change_the_colour_at_their_time(
+        tool, tool.examples[0], library
+    )

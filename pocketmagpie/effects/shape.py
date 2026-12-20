@@ -3,10 +3,12 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import (
+    KEYED_COLOUR_HELP,
     Canvas,
-    Colour,
+    ColourKey,
+    KeyedColour,
     KeyedFraction,
-    colour_channels,
+    channel_expressions,
     covered_frames,
     effect,
     layer_over_shot,
@@ -51,6 +53,13 @@ def _poses(on: Canvas, moving: dict[str, Moving]) -> list[Pose]:
         )
         for frame in covered_frames(on)
     ]
+
+
+def _coloured_on_reel(colour: str | list[ColourKey], fps: float) -> str:
+    red, green, blue = channel_expressions(colour, fps)
+    if isinstance(colour, list):
+        return f",colorchannelmixer=aa=0:ar=1,geq=r='{red}':g='{green}':b='{blue}':a='alpha(X,Y)'"
+    return f",colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
 
 
 @effect(
@@ -99,7 +108,7 @@ def shape(
         Literal["box", "ellipse"],
         Field(description="A box, or an ellipse that fits the same box."),
     ] = "box",
-    colour: Annotated[Colour, Field(description="black, white or #rrggbb.")] = "white",
+    colour: Annotated[KeyedColour, Field(description=KEYED_COLOUR_HELP)] = "white",
     opacity: Annotated[KeyedFraction, Field(description="0 is clear, 1 is solid.")] = 1,
     x: Annotated[
         Moving,
@@ -198,6 +207,4 @@ def shape(
     made = drawing.layer(
         form, _poses(on, moving), (on.width, on.height), on.fps, on.cache
     )
-    red, green, blue = colour_channels(colour)
-    recolour = f",colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
-    return layer_over_shot(on, made, "shape", recolour)
+    return layer_over_shot(on, made, "shape", _coloured_on_reel(colour, on.fps))
