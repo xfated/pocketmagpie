@@ -199,6 +199,18 @@ def read(look: Look | None = None, mac: bool | None = None) -> Health:
         return Health.unknown()
 
 
+recent: dict[str, tuple[float, Health]] = {}
+
+
+def looked(settings: HealthSettings) -> Health:
+    now = monotonic()
+    if (seen := recent.get("last")) and now - seen[0] < settings.check_seconds:
+        return seen[1]
+    found = read()
+    recent["last"] = (now, found)
+    return found
+
+
 def line(found: Health) -> str:
     swap = (
         f", swap {found.swap_used_gb:.1f} GB" if found.swap_used_gb is not None else ""

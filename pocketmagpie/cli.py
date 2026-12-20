@@ -25,6 +25,7 @@ from pocketmagpie import (
     edit,
     effects,
     eyes,
+    health,
     mattes,
     moves,
     pipeline,
@@ -121,6 +122,7 @@ from pocketmagpie.state import (
     actor,
     ask_user_to,
     config,
+    folder_settings,
     mark_built,
     merge_settings,
     open_folder,
@@ -652,8 +654,11 @@ def status(as_json: Json = False) -> None:
     folder = announced_folder()
     result = pipeline.status(folder)
     watched = watching.status_line(folder)
+    memory = health.line(health.looked(folder_settings(folder).health))
     if as_json:
-        _print_json(result.model_dump(mode="json") | {"watching": watched})
+        _print_json(
+            result.model_dump(mode="json") | {"watching": watched, "health": memory}
+        )
         return
     _print_steps(result.steps, "  ")
     _print_steps(result.project, "  ")
@@ -677,6 +682,7 @@ def status(as_json: Json = False) -> None:
         )
     if watched:
         say(watched)
+    say(memory)
     say(f"Next: {result.next}" if result.next else "Everything is up to date.")
 
 
@@ -684,6 +690,28 @@ def _print_steps(steps: dict[str, StepStatus], indent: str) -> None:
     for name, step in steps.items():
         reason = f" ({step.reason})" if step.reason else ""
         say(f"{indent}{name}: {step.status}{reason}")
+
+
+@app.command("health")
+def health_(as_json: Json = False) -> None:
+    """Show how much memory and swap this Mac has free, and the heaviest pmag work.
+
+    Read it before starting anything heavy. Never shows file names or arguments.
+    """
+    found = health.read()
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    say(health.line(found))
+    say(found.advice)
+    say(f"Free memory: {_gigabytes(found.free_gb)}")
+    say(f"Load: {found.load_average} on {found.cores} cores")
+    for each in found.heavy:
+        say(f"  {each.name}: {each.rss_gb:.1f} GB, {each.cpu:.0f}% of a core")
+
+
+def _gigabytes(size: float | None) -> str:
+    return "unknown" if size is None else f"{size:.1f} GB"
 
 
 @app.command()

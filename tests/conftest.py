@@ -91,6 +91,13 @@ def session_home(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def fresh_memory_reading():
+    from pocketmagpie import health
+
+    health.recent.clear()
+
+
+@pytest.fixture(autouse=True)
 def own_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
 

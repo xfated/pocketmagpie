@@ -3,10 +3,12 @@ import time
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from pocketmagpie import health
+from pocketmagpie.cli import app
 from pocketmagpie.health import Health, Heavy, ShortOfMemory
-from pocketmagpie.state import HealthSettings, UserError
+from pocketmagpie.state import HealthSettings, UserError, open_folder
 from pocketmagpie.tools import run_program
 
 MAC_SYSCTL = {
@@ -244,3 +246,28 @@ def test_the_reading_has_the_documented_shape():
         "heavy",
         "advice",
     }
+
+
+def test_pmag_health_json_gives_the_reading(monkeypatch):
+    monkeypatch.setattr(health, "read", lambda: reading("warn", 2.0))
+    ended = CliRunner().invoke(app, ["health", "--json"])
+    assert ended.exit_code == 0
+    assert json.loads(ended.output) == json.loads(
+        reading("warn", 2.0).model_dump_json()
+    )
+
+
+def test_pmag_health_says_the_line_and_the_advice(monkeypatch):
+    found = reading("warn", 2.0).model_copy(update={"advice": "Wait."})
+    monkeypatch.setattr(health, "read", lambda: found)
+    ended = CliRunner().invoke(app, ["health"])
+    assert "Mac: memory warn, swap 2.0 GB" in ended.output
+    assert "Wait." in ended.output
+
+
+def test_pmag_status_carries_the_memory_line(tmp_path, monkeypatch):
+    (tmp_path / "Trip").mkdir()
+    open_folder(tmp_path / "Trip")
+    monkeypatch.setattr(health, "read", lambda: reading("critical", 3.0))
+    ended = CliRunner().invoke(app, ["status", "--json"])
+    assert json.loads(ended.output)["health"] == "Mac: memory critical, swap 3.0 GB"
