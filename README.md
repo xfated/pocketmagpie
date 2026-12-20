@@ -320,7 +320,8 @@ on that model. They have the same limits.
 Type `pmag` on its own in a terminal to open the shell. It stays open. The top shows the
 folder you work on, the status of each step, the next command, your brief, the current
 revision, anything waiting for your approval, whether the app is running and the last few
-commands, with who ran each. It refreshes every second.
+commands, with who ran each. It refreshes every second. If the folder has moved, is on a
+drive that isn't connected or can't be read, the top says so and how to fix it.
 
 Type a command with a `/` in front to run it: `/scan` runs `pmag scan`, and `/status --json`
 runs `pmag status --json`. Type `/` to see the commands, Tab to complete the one you are

@@ -64,7 +64,7 @@ NO_TERMINAL_COMMAND = "Type a terminal command after the !, such as !ls."
 TERMINAL_CLASS = "-terminal"
 GO_HOME = "Fix: !cd ~"
 NO_PREVIOUS_FOLDER = "There is no previous folder yet. Fix: !cd <folder>"
-WATCHING_NOTE = "Claude is working. This panel is read only. Ctrl+Q closes it."
+WATCHING_NOTE = "Claude is working. Ctrl+Q closes this."
 READ_ONLY_NOTE = "Keys do nothing here while Claude works."
 IDLE_PLACEHOLDER = "/command, /help, or /ai"
 CLAUDE_PANE_SHARE = "65%"
@@ -75,7 +75,6 @@ STATUS_STYLES = {
     "failed": "red",
     "blocked": "red",
 }
-NO_FOLDER = "No folder is open. Fix: /open <path>"
 NO_TMUX_NOTE = "To watch what Claude does, run pmag shell --watch in a second terminal."
 SPLIT_REFUSED = (
     "tmux couldn't split this window ({reason}). Fix: update tmux to 3.1 or newer; "
@@ -435,15 +434,28 @@ class Panel(NamedTuple):
     recent: list[str]
 
 
-def panel_lines(port: int) -> Panel:
+def _unreadable(root: Path) -> str:
+    return (
+        f"You can't read {tilde(root)}: permission denied. Fix: give yourself access "
+        "to it, or pmag open another folder."
+    )
+
+
+def panel_lines(port: int, commands: dict[str, str]) -> Panel:
+    root = None
     try:
+        root = config().active_folder
         folder = active_folder()
-    except UserError:
-        return Panel([NO_FOLDER], [])
+    except UserError as error:
+        return Panel([in_shell(str(error), commands)], [])
     except Exception as error:  # noqa: BLE001
+        if root and isinstance(error, PermissionError):
+            return Panel([in_shell(_unreadable(root), commands)], [])
         return Panel([in_words(error)], [])
     try:
         return Panel(_status_lines(folder, port), _recent_lines(folder))
+    except PermissionError:
+        return Panel([in_shell(_unreadable(folder.root), commands)], [])
     except Exception as error:  # noqa: BLE001
         return Panel([tilde(folder.root), in_words(error)], [])
 
@@ -603,7 +615,7 @@ class ShellApp(App[str | None]):
 
     @work(thread=True, exclusive=True, group="refresh")
     def refresh_view(self) -> None:
-        panel = panel_lines(self.port)
+        panel = panel_lines(self.port, self.commands)
         seen, fresh = _new_activity(self.seen)
         finished = bool(self.follow) and _pane_finished(str(self.follow))
         if not get_current_worker().is_cancelled:

@@ -28,6 +28,7 @@ from pocketmagpie.state import (
 )
 
 PORT = 4747
+COMMANDS = {"open": "", "scan": ""}
 ECHO = [
     sys.executable,
     "-c",
@@ -98,13 +99,45 @@ async def submit(pilot, shown, line):
 
 
 def test_the_panel_says_no_folder_is_open_and_the_fix():
-    assert shell.panel_lines(PORT) == shell.Panel(
+    assert shell.panel_lines(PORT, COMMANDS) == shell.Panel(
         ["No folder is open. Fix: /open <path>"], []
     )
 
 
+def test_the_panel_says_when_the_open_folder_is_gone(trip):
+    trip.root.rmdir()
+    says = (
+        f"{trip.root} is not a folder. Fix: connect the drive it is on, or choose "
+        "another folder with: /open <path>"
+    )
+    assert shell.panel_lines(PORT, COMMANDS) == shell.Panel([says], [])
+
+
+@pytest.mark.parametrize("where", ["_status_lines", "active_folder"])
+def test_the_panel_says_when_the_open_folder_cannot_be_read(trip, monkeypatch, where):
+    def refused(*args):
+        raise PermissionError(13, "Permission denied", str(trip.root))
+
+    monkeypatch.setattr(shell, where, refused)
+    says = (
+        f"You can't read {trip.root}: permission denied. Fix: give yourself access "
+        "to it, or /open another folder."
+    )
+    assert shell.panel_lines(PORT, COMMANDS).lines == [says]
+
+
+def test_the_watching_note_fits_beside_claude_in_a_120_column_window(trip):
+    beside_claude = 120 - round(120 * 0.65) - 1
+
+    async def script(pilot, shown):
+        note = shown.query_one("#watching")
+        assert note.region.width >= len(shell.WATCHING_NOTE)
+
+    drive(script, PORT, "watch", size=(beside_claude, 24))
+
+
 def test_the_panel_shows_the_folder_next_step_brief_and_app(trip):
-    text = "\n".join(map(str, shell.panel_lines(PORT).lines))
+    text = "\n".join(map(str, shell.panel_lines(PORT, COMMANDS).lines))
     assert "Trip" in text
     assert "scan: missing" in text
     assert "Next: /scan" in text
@@ -119,7 +152,7 @@ def test_the_panel_names_who_ran_each_command(trip, monkeypatch):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     with recorded("status"):
         pass
-    _, recent = shell.panel_lines(PORT)
+    _, recent = shell.panel_lines(PORT, COMMANDS)
     assert any(" you: scan (done)" in line for line in recent)
     assert any(" Claude: status (done)" in line for line in recent)
 
@@ -129,7 +162,7 @@ def test_the_panel_says_a_failed_status_in_words(trip, monkeypatch):
         raise OSError("disk gone")
 
     monkeypatch.setattr(shell, "_status_lines", broken)
-    assert shell.panel_lines(PORT).lines[-1] == "failed: disk gone"
+    assert shell.panel_lines(PORT, COMMANDS).lines[-1] == "failed: disk gone"
 
 
 @pytest.mark.parametrize("where", ["folder name", "command"])
@@ -716,7 +749,7 @@ def test_opening_the_shell_writes_nothing_to_the_activity_log(trip, monkeypatch,
 
 def test_a_brief_with_only_people_or_a_song_counts_as_set(trip):
     set_brief(trip, {"song": "Music/a.mp3"})
-    assert "Brief: set. See it with /brief" in shell.panel_lines(PORT).lines
+    assert "Brief: set. See it with /brief" in shell.panel_lines(PORT, COMMANDS).lines
 
 
 def test_a_folder_opened_by_someone_else_does_not_print_its_old_history(trip, tmp_path):
