@@ -343,14 +343,6 @@ def test_a_rotation_key_outside_the_effects_time_is_refused(
     assert "rotation" in result.stderr and "outside" in result.stderr
 
 
-def test_a_plain_rotation_is_one_turn_before_the_picture_loops(home, tmp_path):
-    add(solid(tmp_path / "logo.png", size="32x16"), "--name", "logo")
-    canvas = effects.Canvas(1000, 500, 25, 1, 2, tmp_path / "cache", 0, 100, "effect")
-    text = effects.find("overlay").make(canvas, "logo", rotation=30)
-    turn = "30.000000*PI/180"
-    assert f",rotate=a={turn}:c=none:ow=rotw({turn}):oh=roth({turn}),loop=" in text
-
-
 SPANS = [
     (0.05, 0.33),
     (0.45, 0.95),

@@ -14,8 +14,7 @@ from pocketmagpie.effects.base import (
     over_the_shot,
     shown_frames,
 )
-from pocketmagpie.effects.shape import TURN
-from pocketmagpie.keys import UNIT, WIDTH, Key, expression
+from pocketmagpie.keys import TURN, UNIT, WIDTH, Key, expression
 from pocketmagpie.library import digest
 from pocketmagpie.pictures import PICTURE_NAME, pictures
 from pocketmagpie.state import replace_file
@@ -48,8 +47,8 @@ def _turning(on: Canvas, rotation: list[Key]) -> str:
     )
 
 
-def _corner(position: str, rotation: float | list[Key]) -> str:
-    return f"floor({position})" if isinstance(rotation, list) else position
+def _corner(position: str, keyed: bool) -> str:
+    return f"floor({position})" if keyed else position
 
 
 def _pixels(on: Canvas, width: float) -> int:
@@ -113,14 +112,15 @@ def overlay(
     shown = shown_frames(on)
     if not shown:
         return "null"
-    turned_by_keys = _turning(on, rotation) if isinstance(rotation, list) else ""
-    turned_before = "" if isinstance(rotation, list) else _turned(rotation)
+    keyed_turn = isinstance(rotation, list)
+    turn_by_keys = _turning(on, rotation) if isinstance(rotation, list) else ""
+    turn_before_loop = "" if isinstance(rotation, list) else _turned(rotation)
     first_width = WIDTH.high if isinstance(width, list) else width
     first_scale = f",scale={_pixels(on, first_width)}:-1"
     source = (
         f"{path}:f=png_pipe{first_scale}"
-        f",format=gbrap{turned_before},loop=loop={len(shown) - 1}:size=1"
-        f",{on_reel_time(on, shown)}{turned_by_keys}"
+        f",format=gbrap{turn_before_loop},loop=loop={len(shown) - 1}:size=1"
+        f",{on_reel_time(on, shown)}{turn_by_keys}"
         f"{_faded(on, fade_in, fade_out)}{_translucent(on, opacity)}"
         f"{_resized(on, width)}"
         f",{just_before_each_frame(on)}"
@@ -128,8 +128,8 @@ def overlay(
     where_x = expression(x, on.fps, UNIT)
     where_y = expression(y, on.fps, UNIT)
     place = (
-        f"overlay=x='{_corner(f'main_w*{where_x}-overlay_w/2', rotation)}'"
-        f":y='{_corner(f'main_h*{where_y}-overlay_h/2', rotation)}'"
+        f"overlay=x='{_corner(f'main_w*{where_x}-overlay_w/2', keyed_turn)}'"
+        f":y='{_corner(f'main_h*{where_y}-overlay_h/2', keyed_turn)}'"
         ":format=gbrp:eof_action=pass:repeatlast=0"
     )
     return over_the_shot(source, "picture", place)
