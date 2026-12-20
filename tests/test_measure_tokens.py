@@ -204,11 +204,15 @@ def test_refuses_without_a_terminal_unless_told_to(fake_claude):
 
 def test_setup_that_scans_fewer_clips_than_copied_stops_plainly(tmp_path, monkeypatch):
     def pmag(args, cwd):
-        return json.dumps({"videos": 0, "ready": 0})
+        if args[0] == "scan":
+            return json.dumps(
+                {"videos": 0, "unreadable": {"/tmp/a.mp4": "no video stream"}}
+            )
+        return json.dumps({"ready": 0})
 
     monkeypatch.setattr(measure_tokens, "pmag", pmag)
 
-    with pytest.raises(SystemExit, match="Setup skipped clips"):
+    with pytest.raises(SystemExit, match="Setup skipped clips.*no video stream"):
         measure_tokens.prepare(tmp_path)
 
 

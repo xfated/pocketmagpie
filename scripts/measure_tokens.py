@@ -50,6 +50,10 @@ def scenario_command(text: str, cap: float, model: str | None) -> list[str]:
     return [*chat.COMMAND[:-2], *flags, "--", text]
 
 
+def last_lines(text: str) -> str:
+    return " | ".join(text.strip().splitlines()[-3:])
+
+
 def pmag(args: Sequence[str], cwd: Path) -> str:
     env = os.environ | {"PMAG_ACTOR": "you-terminal"}
     command = [sys.executable, "-m", "pocketmagpie", *args]
@@ -57,10 +61,10 @@ def pmag(args: Sequence[str], cwd: Path) -> str:
         command, cwd=cwd, env=env, check=False, capture_output=True, text=True
     )
     if done.returncode:
-        last_lines = " | ".join(
-            (done.stderr.strip() or done.stdout.strip()).splitlines()[-3:]
+        raise SystemExit(
+            f"pmag {' '.join(args)} failed: "
+            f"{last_lines(done.stderr.strip() or done.stdout)}"
         )
-        raise SystemExit(f"pmag {' '.join(args)} failed: {last_lines}")
     return done.stdout
 
 
@@ -70,17 +74,20 @@ def prepare(folder: Path) -> None:
         shutil.copy(clip, folder)
     shutil.copy(SYNTHETIC / SONG, folder)
     pmag(["open", str(folder)], folder)
-    scanned = json.loads(pmag(["scan", "--json"], folder))["videos"]
+    scan = json.loads(pmag(["scan", "--json"], folder))
+    scanned = scan["videos"]
     ready = json.loads(pmag(["proxies", "--json"], folder))["ready"]
     if scanned != len(clips) or ready != len(clips):
+        reasons = sorted(set(scan.get("unreadable", {}).values()))
         raise SystemExit(
-            f"Setup skipped clips: copied {len(clips)}, scanned {scanned}, proxies {ready}."
+            f"Setup skipped clips: copied {len(clips)}, scanned {scanned}, proxies {ready}. "
+            f"Unreadable: {'; '.join(reasons) or 'none'}."
         )
     pmag(["song", SONG], folder)
 
 
 def row_from(name: str, result: dict[str, Any]) -> dict[str, Any]:
-    return {
+    row = {
         "scenario": name,
         "total_cost_usd": result.get("total_cost_usd"),
         "num_turns": result.get("num_turns"),
@@ -90,6 +97,9 @@ def row_from(name: str, result: dict[str, Any]) -> dict[str, Any]:
         "permission_denials": len(result.get("permission_denials", [])),
         "modelUsage": result.get("modelUsage", {}),
     }
+    if result.get("is_error"):
+        row["error"] = str(result.get("result", ""))[:200]
+    return row
 
 
 def error_row(name: str, error: str) -> dict[str, Any]:
@@ -108,17 +118,17 @@ def run_scenario(name: str, cap: float, model: str | None) -> dict[str, Any]:
     try:
         return row_from(name, json.loads(done.stdout))
     except json.JSONDecodeError:
-        last_lines = " | ".join(done.stderr.strip().splitlines()[-3:])
         return error_row(
-            name, f"claude gave no JSON (exit {done.returncode}): {last_lines}"
+            name,
+            f"claude gave no JSON (exit {done.returncode}): {last_lines(done.stderr)}",
         )
 
 
 def blocker(row: dict[str, Any]) -> str | None:
+    if row.get("is_error"):
+        return "ended with an error"
     if row.get("error"):
         return "failed"
-    if row["is_error"]:
-        return "ended with an error"
     if "budget" in (row["subtype"] or ""):
         return "stopped at the budget"
     if row["permission_denials"]:
@@ -145,11 +155,13 @@ def table(rows: list[dict[str, Any]]) -> str:
     head = f"{'scenario':<8} {'input':>7} {'cache write':>12} {'cache read':>11} {'output':>7} {'total':>8} {'cost $':>8} {'turns':>5} {'sec':>6}  notes"
     lines = [head]
     for row in rows:
-        if row.get("error"):
+        if "modelUsage" not in row:
             lines.append(f"{row['scenario']:<8} {row['error']}")
             continue
         tokens = token_totals(row)
         notes = [row["subtype"] or ""]
+        if row.get("error"):
+            notes.append(row["error"])
         if row["permission_denials"]:
             notes.append(f"DENIED x{row['permission_denials']}: pmag was refused")
         seconds = (row["duration_ms"] or 0) / 1000
@@ -177,11 +189,7 @@ def remove_new_sheets(before: set[str], temporary: Path) -> None:
     for name in sheet_names() - before:
         if not name.startswith(prefix):
             continue
-        sheet = sheets_folder() / name
-        if sheet.is_dir():
-            shutil.rmtree(sheet)
-        else:
-            sheet.unlink()
+        (sheets_folder() / name).unlink()
 
 
 def restore_config(active: Path | None, recent: list[Path], temporary: Path) -> None:
