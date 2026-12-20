@@ -95,6 +95,12 @@ To have it watch every clip, run `pmag watch --all --background`. It works throu
 clips one at a time, and `pmag watch --progress` shows how far it is. Claude then reads
 what it wrote instead of watching the clips itself.
 
+The video model, renders and proxies wait while your Mac reports that memory is short,
+and stop with an error if it stays short. The video model's run also ends when the Mac
+reports critical pressure; set `health.stop_at_critical=false` to turn that off.
+`pmag health` shows what the Mac reports. The limits are the `health` settings of the
+folder (`pmag set-folder`), which are placeholders until they are measured on a Mac.
+
 </details>
 
 Drawing text needs three more parts that `just setup` does not install: the

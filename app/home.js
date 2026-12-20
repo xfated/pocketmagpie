@@ -37,12 +37,14 @@ export async function refresh({ folder, recent }) {
     $("overview").hidden = true;
     return false;
   }
-  const { approvals, project, next, claude } = found;
+  const { approvals, project, next, claude, health } = found;
   const busy = project.clips.working;
   draw($("requests"), [approvals, project], () => approvals.map((request) => requestCard(request, project)));
   draw($("claude"), claude, () => (claude ? [claudeWorking(claude.last)] : []));
   draw($("next"), [next, busy, Boolean(claude)], () => (busy ? [] : [nextStep(next, claude)]));
-  draw($("reels"), project, () => [el("section", { className: "card" }, ...projectCard(project))]);
+  draw($("reels"), [project, health], () => [
+    el("section", { className: "card" }, ...projectCard(project, health)),
+  ]);
   const stamp = JSON.stringify(project);
   const due = ticks++ % PROJECT_EVERY === 0 || stamp !== seen;
   if (!due) return projectLoaded;
@@ -78,7 +80,9 @@ function nextStep(next, claude) {
   return el("p", {}, `Next, ${where}: `, el("code", {}, next));
 }
 
-function projectCard(project) {
+const SHORT = new Set(["warn", "critical"]);
+
+function projectCard(project, health) {
   const { name, steps, jobs, clips } = project;
   const strip = Object.entries(STEPS).map(([name, text]) =>
     el(
@@ -96,6 +100,7 @@ function projectCard(project) {
       el("span", { className: "quiet" }, count(clips.total, "clip")),
     ),
     el("ol", { className: "steps" }, ...strip),
+    el("p", { className: SHORT.has(health.pressure) ? "failed" : "quiet" }, health.line),
     ...(clips.working ? [work(project)] : [...problems(steps, jobs), copies(project)]),
   ];
 }

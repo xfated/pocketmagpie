@@ -15,6 +15,7 @@ from pocketmagpie.library import (
     MOST_NAME_LENGTH,
     Library,
     name_rule,
+    odd_record,
     plain_record,
     record_file,
     write_with_record,
@@ -47,6 +48,7 @@ from pocketmagpie.state import (
     Seconds,
     State,
     UserError,
+    ask_user_to,
     file_hash,
     file_sha256,
     locked,
@@ -528,6 +530,51 @@ def edit_song(name: str, change: Callable[[KeptSong], KeptSong]) -> KeptSong:
         changed = change(read_kept(path))
         changed.save(record_file(path))
     return changed
+
+
+class Removed(NamedTuple):
+    files: list[str]
+    cut_copies: list[str]
+    left: list[str]
+
+
+def remove_song(name: str) -> Removed:
+    songs.check_name(name)
+    refuse_claude(
+        "Only the user removes a song, because every project shares the library. "
+        f"Fix: {ask_user_to(f'songs remove {name}')}."
+    )
+    songs.refuse_linked()
+    with locked(songs.lock):
+        path = songs.path(name)
+        if path is None:
+            raise UserError(
+                f"There is no song called {name}. Fix: choose from "
+                f"{', '.join(songs.names()) or 'none yet'} (pmag songs)"
+            )
+        if not (path.is_symlink() or path.is_file()):
+            raise UserError(
+                f"{path.name} is not a file. Fix: move it out of "
+                "~/.pocketmagpie/songs yourself"
+            )
+        rows = songs.entries()
+        sound_hash = next((kept.sound_hash for n, _, kept in rows if n == name), None)
+        cut_copies = [
+            other
+            for other, _, record in rows
+            if other != name
+            and (
+                record.cut_from == name
+                or (sound_hash and record.cut_from_hash == sound_hash)
+            )
+        ]
+        record = plain_record(path)
+        files = [path.name] + ([record.name] if record else [])
+        left = [record_file(path).name] if odd_record(path) else []
+        path.unlink()
+        if record:
+            record.unlink()
+    return Removed(files, cut_copies, left)
 
 
 def describe_song(

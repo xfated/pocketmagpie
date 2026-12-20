@@ -21,6 +21,12 @@ Show the state of each step, and the next command to run.
 
 - `--json` (bool): Print a short JSON result.
 
+### pmag health
+
+Show the memory pressure, the swap used and the heaviest programs PocketMagpie runs. Start nothing heavy when room is false. It never shows file names or arguments.
+
+- `--json` (bool): Print a short JSON result.
+
 ### pmag why
 
 Explain the status of a step: what changed, when and by whom.
@@ -525,6 +531,13 @@ Say where a kept song may be used, the credit it needs and whether it may be pos
 - `--licence` (str): Where it may be used: own, cc0, by, or the terms you have.
 - `--credit` (str): The line to put in the caption, if one is due.
 - `--cleared, --not-cleared` (bool): Whether it may be posted. Left out, nobody has said yet.
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs remove
+
+Delete a kept song from ~/.pocketmagpie/songs. Projects that used it keep their own copy. Cut copies of it stay. Only a person can do this.
+
+- `<name>` (str, required): A song from pmag songs.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag songs describe

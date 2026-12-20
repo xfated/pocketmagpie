@@ -299,3 +299,15 @@ def test_the_kit_sends_user_only_commands_to_the_pmag_pane(path, command):
     text = " ".join((ROOT / "editor" / path).read_text().split())
     assert command in text
     assert "`pmag` pane beside the chat" in text
+
+
+def test_the_kit_says_to_read_health_before_heavy_work_and_not_to_poll():
+    for name in (
+        "CLAUDE.md",
+        ".claude/skills/pmag-driver/SKILL.md",
+        ".claude/skills/study-clips/SKILL.md",
+    ):
+        assert "pmag health --json" in kit_text(name), name
+    assert "Don't poll in a loop" in kit_text("CLAUDE.md")
+    readers = " ".join(kit_text(".claude/skills/study-clips/SKILL.md").split())
+    assert "never more than one while the video model runs" in readers

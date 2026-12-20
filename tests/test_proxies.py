@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 from pocketmagpie import pipeline
 from pocketmagpie.cli import app
 from pocketmagpie.colour import quote, to_rgb
+from pocketmagpie.health import SHORT_OF_MEMORY, ShortOfMemory
 from pocketmagpie.presets import fit, presets
 from pocketmagpie.proxies import (
     clips,
@@ -286,3 +287,17 @@ def test_a_proxy_capped_below_the_clip_frame_rate_drops_frames(folder, max_fps, 
     settings = FolderSettings(presets={"proxy": {"max_fps": max_fps}})
     settings.save(folder.state / "folder.json")
     assert keeps_every_frame(folder, clips(folder)[0]) is keeps
+
+
+def test_proxies_wait_for_room_and_make_nothing_when_memory_stays_short(
+    folder, monkeypatch
+):
+    add(folder, "landscape.mp4")
+
+    def short(kind, settings):
+        raise ShortOfMemory(SHORT_OF_MEMORY)
+
+    monkeypatch.setattr("pocketmagpie.health.wait_for_room", short)
+    with pytest.raises(ShortOfMemory):
+        make_proxies(folder)
+    assert not proxy_path(folder, clips(folder)[0]).exists()

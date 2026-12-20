@@ -397,6 +397,7 @@ def run_program(
     failure: str,
     exempt_launcher: str | None = None,
     online: bool = False,
+    guard: Callable[[], UserError | None] | None = None,
 ) -> None:
     # Nothing may leave this Mac, so any connection to another machine stops the program.
     # `online` is only for downloading a model that was asked for.
@@ -415,6 +416,8 @@ def run_program(
                         f"The {what} opened a connection to {', '.join(remote)}, so "
                         "it was stopped. Nothing may leave this Mac."
                     )
+                if guard and (stopping := guard()):
+                    raise stopping
                 if time.monotonic() - started > timeout:
                     raise UserError(f"The {what} took more than {timeout:.0f} s.")
                 time.sleep(LOOK_EVERY_SECONDS)

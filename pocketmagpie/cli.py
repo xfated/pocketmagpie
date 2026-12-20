@@ -25,6 +25,7 @@ from pocketmagpie import (
     edit,
     effects,
     eyes,
+    health,
     mattes,
     moves,
     pipeline,
@@ -653,8 +654,11 @@ def status(as_json: Json = False) -> None:
     folder = announced_folder()
     result = pipeline.status(folder)
     watched = watching.status_line(folder)
+    memory = health.now(folder).line
     if as_json:
-        _print_json(result.model_dump(mode="json") | {"watching": watched})
+        _print_json(
+            result.model_dump(mode="json") | {"watching": watched, "health": memory}
+        )
         return
     _print_steps(result.steps, "  ")
     _print_steps(result.project, "  ")
@@ -678,6 +682,7 @@ def status(as_json: Json = False) -> None:
         )
     if watched:
         say(watched)
+    say(memory)
     say(f"Next: {result.next}" if result.next else "Everything is up to date.")
 
 
@@ -685,6 +690,37 @@ def _print_steps(steps: dict[str, StepStatus], indent: str) -> None:
     for name, step in steps.items():
         reason = f" ({step.reason})" if step.reason else ""
         say(f"{indent}{name}: {step.status}{reason}")
+
+
+@app.command("health")
+def health_(as_json: Json = False) -> None:
+    """Show the memory pressure, the swap used and the heaviest programs PocketMagpie runs.
+
+    Start nothing heavy when room is false. It never shows file names or arguments.
+    """
+    found = health.now(_open_folder_or_none())
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    say(found.line)
+    say(found.advice)
+    say(f"Free memory: {_gigabytes(found.free_gb)}")
+    if found.load_average is not None:
+        cores = f" on {found.cores} cores" if found.cores is not None else ""
+        say(f"Load: {found.load_average}{cores}")
+    for each in found.heavy:
+        say(f"  {each.name}: {each.rss_gb:.1f} GB, {each.cpu:.0f}% of a core")
+
+
+def _open_folder_or_none() -> Folder | None:
+    try:
+        return chosen_folder()
+    except UserError:
+        return None
+
+
+def _gigabytes(size: float | None) -> str:
+    return "unknown" if size is None else f"{size:.1f} GB"
 
 
 @app.command()
@@ -2728,6 +2764,37 @@ def set_a_song(
     )
 
 
+@songs_group.command("remove")
+def remove_a_song(
+    name: Annotated[str, typer.Argument(help="A song from pmag songs.")],
+    as_json: Json = False,
+) -> None:
+    """Delete a kept song from ~/.pocketmagpie/songs. Projects that used it keep their own copy. Cut copies of it stay. Only a person can do this."""
+    removed = song_library.remove_song(name)
+    if as_json:
+        _print_json(
+            {
+                "removed": name,
+                "files": removed.files,
+                "cut_copies": removed.cut_copies,
+                "left": removed.left,
+            }
+        )
+        return
+    say(f"Removed song {name}.")
+    if removed.cut_copies:
+        say(
+            f"Cut copies stay and still play: {', '.join(removed.cut_copies)}. "
+            "They can't be cut again from the whole song."
+        )
+    if removed.left:
+        say(
+            f"Left, not a plain file: {', '.join(removed.left)}. "
+            "Fix: delete it from ~/.pocketmagpie/songs yourself."
+        )
+    say("Projects that used it keep their copy but lose its proposed cuts and lyrics.")
+
+
 @sounds.command("add")
 def add_sound(
     file: Annotated[Path, typer.Argument(help="An audio file. It is only read.")],
@@ -3685,7 +3752,8 @@ def _show_progress(folder: Folder, wait: float, as_json: bool) -> None:
     found = watching.progress(folder, wait)
     if as_json:
         fix = {"fix": watching.START_COMMAND} if found.stopped else {}
-        _print_json(found.model_dump(mode="json") | fix)
+        memory = health.now(folder).line
+        _print_json(found.model_dump(mode="json") | fix | {"health": memory})
     else:
         say(watching.progress_line(found))
 
