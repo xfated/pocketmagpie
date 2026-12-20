@@ -202,11 +202,11 @@ def test_an_event_with_a_missing_time_or_words_is_dropped_and_the_rest_are_kept(
             {"start": None, "end": 0.5, "what": "No start."},
             {"start": 0.1, "end": None, "what": "No end."},
             {"start": 0.1, "end": 0.5, "what": None},
-            {"start": 0.1, "end": 0.5, "what": "Kept."},
+            {"start": 0.1, "end": 0.5, "what": "Kept.", "sure": True},
         ]
     )
     [found] = watch_clip(folder, "c001", 0, 1, Fake(lambda job: reply))
-    assert [(e.what, e.sure) for e in found.notes.events] == [("Kept.", False)]
+    assert [(e.what, e.sure) for e in found.notes.events] == [("Kept.", True)]
 
 
 def test_only_eight_events_are_kept(folder):
@@ -594,6 +594,10 @@ def test_a_line_says_what_was_watched_in_the_part():
         update={"notes": notes.model_copy(update={"action_arc": "w" * 500})}
     )
     assert len(watch.summary(long)) == watch.SUMMARY_CHARACTERS
+    failed = watch.ClipResult(
+        clip="c001", start=0, end=3, watched=True, failed="No reply."
+    )
+    assert watch.summary(failed) == "c001  0.00-3.00 s  failed: No reply."
 
 
 def test_the_chosen_watcher_is_made_from_the_settings(monkeypatch, tmp_path):

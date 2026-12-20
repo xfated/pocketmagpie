@@ -1,8 +1,15 @@
 import pytest
 
 from pocketmagpie.looks import Look, checked, look_at, record_looks
-from pocketmagpie.sheets import MAX_STILLS, _stills, check_command, stills_needed
-from pocketmagpie.state import CheckSettings, FolderSettings, open_folder
+from pocketmagpie.sheets import (
+    MAX_STILLS,
+    CheckSpan,
+    _fitting,
+    _stills,
+    check_command,
+    stills_needed,
+)
+from pocketmagpie.state import CheckSettings, FolderSettings, UserError, open_folder
 
 
 @pytest.fixture
@@ -86,3 +93,54 @@ def test_a_span_that_needs_too_many_stills_is_split_into_equal_pieces():
     pieces = command.split(" and ")
     assert len(pieces) == 3
     assert pieces[0] == "pmag frames c015 --start 0 --end 20 --count 41"
+
+
+def test_a_look_at_one_still_has_no_spacing_and_two_have_theirs():
+    assert look_at("a", [2], 0.1, False).spacing == 0
+    assert look_at("a", [2, 2.5], 0.1, False).spacing == 0.5
+
+
+def test_a_check_command_prints_times_to_the_millisecond():
+    command = check_command("c1", 0, 100.1, 1)
+    assert "--start 33.367 --end 66.733" in command
+
+
+def test_a_span_that_needs_exactly_the_most_stills_is_one_piece():
+    assert check_command("c1", 0, 23.5, 0.5) == (
+        f"pmag frames c1 --start 0 --end 23.5 --count {MAX_STILLS}"
+    )
+
+
+def test_stills_without_an_end_run_to_the_end_of_the_clip():
+    assert _stills("c1", 10, 10, 8, None, 5).reaches_end
+
+
+def test_stills_of_a_start_after_the_end_are_refused_with_the_length():
+    with pytest.raises(UserError, match="no picture from 5 to 3 s. c1 is 10.00 s long"):
+        _stills("c1", 10, 10, 5, 3, 5)
+
+
+def test_one_still_is_made_when_the_start_is_the_end():
+    assert _stills("c1", 10, 10, 2, 2, 5).frames == [20]
+
+
+def test_stills_from_the_first_frame_past_the_clip_are_refused():
+    with pytest.raises(UserError, match="is 10.00 s long"):
+        _stills("c1", 10, 10, 10, 10, 5)
+
+
+def test_fewer_frames_than_asked_are_made_when_the_span_has_fewer():
+    assert _stills("c1", 10, 10, 2, 2.3, 5).frames == [20, 21, 22]
+
+
+def test_a_span_of_the_most_stills_is_shown_and_not_split():
+    shown, left, too_long = _fitting(
+        [CheckSpan(id="m1", clip="c1", start=0, end=47)], 1
+    )
+    assert (len(shown), left, too_long) == (1, [], {})
+
+
+def test_spans_that_exactly_fill_the_sheet_are_all_shown():
+    spans = [CheckSpan(id=f"m{n}", clip="c1", start=0, end=23) for n in (1, 2)]
+    shown, left, _ = _fitting(spans, 1)
+    assert (len(shown), left) == (2, [])

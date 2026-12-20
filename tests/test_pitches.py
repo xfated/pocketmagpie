@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import sheets
 from pocketmagpie.cli import app
-from pocketmagpie.proxies import make_proxies
+from pocketmagpie.proxies import make_proxies, proxy_fps
 from pocketmagpie.scan import File, Library, Video, library
 from pocketmagpie.state import activities, open_folder
 
@@ -288,8 +288,13 @@ def test_moments_check_makes_one_sheet_and_records_looks(unlooked_folder):
     assert [m["id"] for m in made["moments"]] == ["m1", "m2"]
     assert made["left"] == []
     assert made["moments"][0]["times"][0] == 1
-    assert cv2.imread(made["file"]) is not None
+    assert Path(made["file"]).name == "check-m1-m2-6.jpg"
+    assert cv2.imread(made["file"]).shape[:2] == (800, 1200)
     assert len(saved_looks(folder)) == 2
+    files = {file.id: file for file in library(folder).files}
+    for look in saved_looks(folder):
+        fps = proxy_fps(folder, files[look["file"]])
+        assert look["frame_seconds"] == pytest.approx(1 / fps)
     assert "Every moment is checked." in run("moments", "check").stdout
 
 
@@ -345,6 +350,14 @@ def test_checking_only_a_moment_too_long_for_a_sheet_fails_with_the_command(
     assert result.exit_code == 1
     assert "m1 is too long for one picture. Fix: pmag frames c001" in result.stdout
     assert "Nothing could be shown" in result.stderr
+
+
+def test_naming_a_checked_moment_checks_it_again_and_naming_none_skips_it(folder):
+    run("moments", "add", "c001", "--start", 1, "--end", 2, "--tags", "a", "one")
+    run("moments", "check")
+    assert "Every moment is checked." in run("moments", "check").stdout
+    again = json.loads(run("moments", "check", "m1", "--json").stdout)
+    assert [m["id"] for m in again["moments"]] == ["m1"]
 
 
 def test_a_moment_after_the_decoded_end_is_reported_and_the_others_are_shown(
