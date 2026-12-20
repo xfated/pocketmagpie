@@ -185,6 +185,8 @@ def _overshoots(ease: Ease) -> bool:
 
 
 def _move(before: Key, after: Key, progress: float, low: float, high: float) -> float:
+    if after.ease == "hold":
+        return before.value
     moved = before.value + (after.value - before.value) * eased_value(
         after.ease, progress
     )
@@ -241,8 +243,6 @@ def _value_on_frame(
         if end <= start or now >= end - half_frame:
             continue
         before, after = keys[number - 1], keys[number]
-        if after.ease == "hold":
-            return before.value
         progress = min(1, max(0, (now - start) / (end - start)))
         return _move(before, after, progress, bounds.low, bounds.high)
     return keys[-1].value
@@ -273,8 +273,6 @@ def value_at(keys: list[Key], at: Seconds) -> float:
     for before, after in pairwise(keys):
         if at >= after.at:
             continue
-        if after.ease == "hold":
-            return before.value
         progress = (at - before.at) / (after.at - before.at)
         low, high = sorted((before.value, after.value))
         return _move(before, after, progress, low, high)
