@@ -32,7 +32,8 @@ def dip(
             le=10,
             description="Seconds the picture stays all colour between the fade out "
             "and the fade in, as part of the length. A hold too long for the length "
-            "is cut short to leave a frame of fade on each side.",
+            "is cut short to leave a frame of fade on each side. At the end of the "
+            "reel the colour holds to the last frame.",
         ),
     ] = 0,
 ) -> str:
