@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, Annotated, Any, Literal, Self
 
+from click.exceptions import Exit as ClickExit
 from pydantic import (
     AwareDatetime,
     BaseModel,
@@ -25,6 +26,7 @@ from pydantic import (
     StringConstraints,
     ValidationError,
 )
+from typer import Exit as TyperExit
 
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".mts", ".m2ts", ".webm", ".insv"}
 PHOTO = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".dng", ".tif", ".tiff", ".webp"}
@@ -44,8 +46,32 @@ def _few(names: list[str]) -> str:
     return ", ".join(names[:5]) + more
 
 
+SIGNAL_EXIT_CODES = range(129, 160)
+
+
 def one_line(error: BaseException) -> str:
     text = " ".join(f"{type(error).__name__}: {error}".split())
+    return text if len(text) <= 300 else f"{text[:300]}…"
+
+
+def _exit_result(code: object) -> str:
+    if code in (None, 0):
+        return "ok"
+    if code in SIGNAL_EXIT_CODES:
+        return "stopped"
+    return f"failed with code {code}"
+
+
+def _result(error: BaseException) -> str:
+    if isinstance(error, KeyboardInterrupt):
+        return "stopped"
+    if isinstance(error, ClickExit | TyperExit):
+        return _exit_result(error.exit_code)
+    if isinstance(error, SystemExit) and not isinstance(error.code, str):
+        return _exit_result(error.code)
+    text = " ".join(
+        (str(error) if isinstance(error, UserError) else f"failed: {error}").split()
+    )
     return text if len(text) <= 300 else f"{text[:300]}…"
 
 
@@ -474,7 +500,7 @@ def recorded(command: str) -> Iterator[None]:
     try:
         yield
     except BaseException as error:
-        result = one_line(error)
+        result = _result(error)
         raise
     finally:
         _log.reset(token)

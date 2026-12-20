@@ -682,3 +682,38 @@ def test_a_page_that_no_browser_opens_is_reported_as_false(monkeypatch):
 
     monkeypatch.setattr(tools, "_run", run)
     assert tools.open_page("http://x") is False
+
+
+@pytest.mark.parametrize(
+    ("code", "tmux", "tty", "waits"),
+    [
+        (1, "1", True, True),
+        (0, "1", True, False),
+        (1, None, True, False),
+        (1, "1", False, False),
+    ],
+)
+def test_the_pane_waits_for_enter_only_when_claude_failed_under_tmux(
+    started, monkeypatch, capsys, code, tmux, tty, waits
+):
+    class Input:
+        reads = 0
+
+        def isatty(self):
+            return tty
+
+        def readline(self):
+            Input.reads += 1
+            return "\n"
+
+    monkeypatch.setattr(chat.tools, "run_attached", lambda *a: code)
+    monkeypatch.setattr(chat.sys, "stdin", Input())
+    if tmux:
+        monkeypatch.setenv("TMUX", tmux)
+    else:
+        monkeypatch.delenv("TMUX", raising=False)
+    assert chat.start(4793) == code
+    assert (Input.reads == 1, "Press Enter to close" in capsys.readouterr().out) == (
+        waits,
+        waits,
+    )

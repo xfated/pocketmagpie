@@ -563,7 +563,7 @@ def test_proxies_are_made_and_can_be_stopped(address, trip, monkeypatch):
     shown = json.loads(ask(address, "/api/activity")[2])["commands"]
     last = shown[0]
     assert (last["command"], last["actor"]) == ("proxies", "you-ui")
-    assert [line["result"] for line in shown][::-1][-2:] == ["KeyboardInterrupt:", "ok"]
+    assert [line["result"] for line in shown][::-1][-2:] == ["stopped", "ok"]
 
 
 def test_claude_is_answered_in_chrome(address, trip, chrome, monkeypatch):

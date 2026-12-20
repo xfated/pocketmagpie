@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
 
@@ -17,7 +18,7 @@ from typer.testing import CliRunner
 from pocketmagpie import chat, cli, shell, tools
 from pocketmagpie.cli import app
 from pocketmagpie.notes import set_brief
-from pocketmagpie.state import UserError, open_folder, recorded
+from pocketmagpie.state import Activity, UserError, open_folder, recorded
 
 PORT = 4747
 ECHO = [
@@ -110,8 +111,8 @@ def test_the_panel_names_who_ran_each_command(trip, monkeypatch):
     with recorded("status"):
         pass
     lines = shell.panel_lines(PORT)
-    assert any(" you: scan (ok)" in line for line in lines)
-    assert any(" Claude: status (ok)" in line for line in lines)
+    assert any(" you: scan (done)" in line for line in lines)
+    assert any(" Claude: status (done)" in line for line in lines)
 
 
 @pytest.mark.parametrize("where", ["folder name", "command"])
@@ -367,7 +368,7 @@ def test_watching_has_no_input_and_shows_new_activity_lines(trip):
         assert not shown.query_one(Input).display
         with recorded("request-tool 'like pmag scan'"):
             pass
-        typed = "you: request-tool 'like pmag scan' (ok)"
+        typed = "you: request-tool 'like pmag scan' (done)"
         await until(pilot, lambda: typed in output_text(shown))
         assert shell.WATCHING_NOTE in str(shown.query_one("#watching", Static).render())
 
@@ -394,7 +395,7 @@ def test_watching_does_not_replay_the_history_of_a_folder_opened_later(
         await until(pilot, lambda: "Trip" in panel_text(shown))
         with recorded("new"):
             pass
-        await until(pilot, lambda: "you: new (ok)" in output_text(shown))
+        await until(pilot, lambda: "you: new (done)" in output_text(shown))
         assert "old" not in output_text(shown)
 
     drive(script, PORT, "watch")
@@ -701,3 +702,17 @@ def test_a_chat_whose_pane_cannot_be_reached_sends_the_shell_back_up(
     assert shell.open_shell(PORT) == 0
     assert "tmux can't find the pane" in capsys.readouterr().out
     assert claude["started"] == []
+
+
+def test_an_activity_line_shows_when_it_ended_and_says_done(trip):
+    at = datetime(2026, 1, 1, 10, 0, 0).astimezone()
+    line = Activity(
+        at=at, seconds=90, actor="claude", command="chat", changed={}, result="ok"
+    )
+    assert (
+        shell._activity_line(line)
+        == f"{at + timedelta(seconds=90):%H:%M:%S} Claude: chat (done)"
+    )
+    assert shell._activity_line(line.model_copy(update={"result": "stopped"})).endswith(
+        "(stopped)"
+    )

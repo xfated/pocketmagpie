@@ -268,6 +268,11 @@ def session_env() -> dict[str, str]:
     return dict(os.environ) | {"PMAG_ACTOR": "claude"}
 
 
+CLAUDE_STOPPED = (
+    "Claude stopped (code {code}). Its last lines are above. Press Enter to close."
+)
+
+
 def start(port: int) -> int:
     if not shutil.which("claude"):
         raise UserError(CLAUDE_MISSING)
@@ -278,10 +283,14 @@ def start(port: int) -> int:
             app = start_app(port, lambda message: print(message, flush=True))
             if app:
                 _say_where_the_app_is(app)
-            return tools.run_attached(COMMAND, installed_kit(), session_env())
+            code = tools.run_attached(COMMAND, installed_kit(), session_env())
         finally:
             if app:
                 app.stop()
+    if code and os.environ.get("TMUX") and sys.stdin.isatty():
+        print(CLAUDE_STOPPED.format(code=code), flush=True)
+        sys.stdin.readline()
+    return code
 
 
 def sheet_prefix(folder: Folder) -> str:
