@@ -31,6 +31,21 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
 - Cost: `mix`, `reveal`, `zoom` and `push` need spare footage on both sides of the cut and
   take longer to render than a cut. Try them on a draft first.
 
+## Sounds from a reference
+
+To match the sound of a reference, which is reference only:
+
+1. Read `pmag reference <name>`: its loudness and its storyboard show where the sound
+   changes with the picture. Pick the moments that sell a picture change.
+2. Cut each one with `pmag sounds extract`, with a little padding on both sides.
+3. Clean it: `--low-cut` and `--high-cut` around the band of the sound, `--gate` and
+   `--trim` for the quiet around it, `--fade-in` and `--fade-out` so that it does not click,
+   `--normalise` to a known peak. Cleaning can't remove a song under the sound.
+4. Compare `before` and `sound` in the answer. If the sound is still full of song, cut
+   another moment.
+5. The cut stays reference only. Match it to a cleared sound from `closest`, or make one
+   with `pmag sounds make`.
+
 ## Recipes
 
 Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of `effects`,

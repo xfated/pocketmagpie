@@ -91,6 +91,7 @@ from pocketmagpie.sheets import review_pack as make_review_pack
 from pocketmagpie.song import add_song, analyse_song
 from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
+from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.timeline import sound_timeline
 from pocketmagpie.state import (
     CLEANABLE,
@@ -2180,10 +2181,54 @@ def extract_sound(
     role: Annotated[
         str | None, typer.Option(help="For example whoosh, hit, tick, riser.")
     ] = None,
+    low_cut: Annotated[
+        float | None, typer.Option(help="Hz, 20 to 2000: sound below it goes.")
+    ] = None,
+    high_cut: Annotated[
+        float | None, typer.Option(help="Hz, 1000 to 20000: sound above it goes.")
+    ] = None,
+    clean: Annotated[
+        float | None, typer.Option(help="Noise reduction in dB, 1 to 40.")
+    ] = None,
+    gate: Annotated[
+        float | None,
+        typer.Option(help="dB, -80 to -10: sound quieter than this is silenced."),
+    ] = None,
+    trim: Annotated[bool, typer.Option(help="Remove the quiet at both ends.")] = False,
+    fade_in: Annotated[
+        float | None, typer.Option(min=0, help="Seconds, up to half the part.")
+    ] = None,
+    fade_out: Annotated[
+        float | None, typer.Option(min=0, help="Seconds, up to half the part.")
+    ] = None,
+    normalise: Annotated[bool, typer.Option(help="Raise the peak to -1 dBFS.")] = False,
     as_json: Json = False,
 ) -> None:
-    """Cut a moment from a reference's own sound. It is reference only: never for a posted video. It is cut from the reference's mix and is never separated. Lists the closest cleared sounds."""
-    found = extract.extract_sound(announced_folder(), reference, start, end, name, role)
+    """Cut a moment from a reference's own sound, and clean it if asked. It is reference only: never for a posted video, and cleaning does not change that. It is cut from the reference's mix and is never separated, so cleaning can't remove a song under the sound. The answer holds the facts of the raw cut as `before`. Lists the closest cleared sounds."""
+    try:
+        cleanup = Cleanup(
+            low_cut=low_cut,
+            high_cut=high_cut,
+            clean=clean,
+            gate=gate,
+            trim=trim,
+            fade_in=fade_in or None,
+            fade_out=fade_out or None,
+            normalise=normalise,
+        )
+    except ValidationError as error:
+        first = error.errors()[0]
+        place = f"{first['loc'][-1]}: " if first["loc"] else ""
+        raise typer.BadParameter(place + first["msg"]) from None
+    found = extract.extract_sound(
+        announced_folder(),
+        reference,
+        start,
+        end,
+        name,
+        role,
+        cleanup if cleanup != Cleanup() else None,
+    )
     if as_json:
         _print_json(found)
         return
@@ -2191,6 +2236,12 @@ def extract_sound(
     say(
         f"Cut {row['name']} ({row['length']} s). It is reference only: not for posting."
     )
+    if "before" in found:
+        raw = found["before"]
+        say(
+            f"Cleaned: {raw['length']} s at {raw['loudness']} dB before, "
+            f"{row['length']} s at {row['loudness']} dB after."
+        )
     for each in found["closest"]:
         say(f"Closest cleared: {each['name']} (distance {each['distance']})")
     if "make" in found:

@@ -390,13 +390,21 @@ Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the 
 
 ### pmag sounds extract
 
-Cut a moment from a reference's own sound. It is reference only: never for a posted video. It is cut from the reference's mix and is never separated. Lists the closest cleared sounds.
+Cut a moment from a reference's own sound, and clean it if asked. It is reference only: never for a posted video, and cleaning does not change that. It is cut from the reference's mix and is never separated, so cleaning can't remove a song under the sound. The answer holds the facts of the raw cut as `before`. Lists the closest cleared sounds.
 
 - `<reference>` (str, required): A name from pmag reference list.
 - `--start` (float range, required): Seconds into the reference.
 - `--end` (float range, required): Seconds into the reference.
 - `--name` (str, required): Letters, digits and _.
 - `--role` (str): For example whoosh, hit, tick, riser.
+- `--low-cut` (float): Hz, 20 to 2000: sound below it goes.
+- `--high-cut` (float): Hz, 1000 to 20000: sound above it goes.
+- `--clean` (float): Noise reduction in dB, 1 to 40.
+- `--gate` (float): dB, -80 to -10: sound quieter than this is silenced.
+- `--trim, --no-trim` (bool): Remove the quiet at both ends.
+- `--fade-in` (float range): Seconds, up to half the part.
+- `--fade-out` (float range): Seconds, up to half the part.
+- `--normalise, --no-normalise` (bool): Raise the peak to -1 dBFS.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag sounds make

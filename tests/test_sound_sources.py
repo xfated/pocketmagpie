@@ -1,8 +1,10 @@
 import http.client
 import io
+import json
 import urllib.request
 from pathlib import Path
 
+import numpy as np
 import pytest
 from helpers import ffmpeg, pmag
 from typer.testing import CliRunner
@@ -10,6 +12,7 @@ from typer.testing import CliRunner
 from pocketmagpie import machines
 from pocketmagpie.cli import app
 from pocketmagpie.sound import extract, library, online
+from pocketmagpie.sound.facts import RATE, decode
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import UserError, config, config_path, open_folder
 
@@ -338,9 +341,11 @@ def test_a_redirect_to_http_is_refused():
         )
 
 
-def reference_with_sound(folder, tmp_path, name, sound=True):
+def reference_with_sound(
+    folder, tmp_path, name, sound=True, tone="sine=f=440:r=48000:d=3"
+):
     source = tmp_path / f"{name}.mov"
-    audio = ["-f", "lavfi", "-i", "sine=f=440:r=48000:d=3", "-c:a", "aac"]
+    audio = ["-f", "lavfi", "-i", tone, "-c:a", "aac"]
     ffmpeg(
         "-i",
         FIXTURES / "two_scenes.mp4",
@@ -385,6 +390,95 @@ def test_extract_saves_an_uncleared_guide_and_lists_only_cleared_sounds(
     assert found["closest"][0]["distance"] >= 0
     assert found["make"] == {"kind": "whoosh", "length": pytest.approx(1, abs=0.05)}
     assert sounds.check("guide").suffix == ".wav"
+
+
+def band_energy(name, hertz):
+    samples = decode(sounds.check(name))
+    spectrum = np.abs(np.fft.rfft(samples)) ** 2
+    heard = np.fft.rfftfreq(len(samples), 1 / RATE)
+    return spectrum[abs(heard - hertz) < 50].sum()
+
+
+def extract_cleaned(name, *options, start="0", end="2.5"):
+    return pmag(
+        "sounds", "extract", "my_reel", "--start", start, "--end", end,
+        "--name", name, *options,
+    )  # fmt: skip
+
+
+def test_extract_cuts_the_bands_around_the_sound(folder, tmp_path):
+    three = (
+        "aevalsrc='0.2*(sin(2*PI*100*t)+sin(2*PI*1000*t)+sin(2*PI*8000*t))':s=48000:d=3"
+    )
+    reference_with_sound(folder, tmp_path, "my_reel", tone=three)
+    extract_cleaned("raw")
+    found = extract_cleaned("cut", "--low-cut", "500", "--high-cut", "4000")
+    for hertz, falls in ((100, True), (1000, False), (8000, True)):
+        kept = band_energy("cut", hertz) / band_energy("raw", hertz)
+        assert (kept < 0.01) == falls and (kept > 0.5) != falls
+    assert found["cleanup"] == {"low_cut": 500, "high_cut": 4000}
+    assert found["before"]["length"] == pytest.approx(2.5, abs=0.05)
+    assert found["sound"]["cleared"] is False
+
+
+def test_extract_gate_and_trim_keep_only_the_burst(folder, tmp_path):
+    hiss = "anoisesrc=a=0.003:r=48000:d=1"
+    burst = "sine=f=800:r=48000:d=0.5,volume=0.5"
+    steps = f"{hiss}[a];{burst}[b];{hiss}[c];[a][b][c]concat=n=3:v=0:a=1[out]"
+    source = tmp_path / "burst.wav"
+    ffmpeg("-filter_complex", steps, "-map", "[out]", source)
+    ffmpeg(
+        "-i", FIXTURES / "two_scenes.mp4", "-i", source, "-map", "0:v", "-map", "1:a",
+        "-c:v", "copy", "-c:a", "aac", tmp_path / "burst.mov",
+    )  # fmt: skip
+    pmag("reference", "add", tmp_path / "burst.mov", "--name", "burst")
+    found = pmag(
+        "sounds", "extract", "burst", "--start", "0", "--end", "2.5",
+        "--name", "only", "--gate", "-30", "--trim",
+    )  # fmt: skip
+    assert found["before"]["length"] == pytest.approx(2.5, abs=0.05)
+    assert found["sound"]["length"] == pytest.approx(0.5, abs=0.15)
+
+
+def test_extract_fades_and_normalises_and_keeps_the_settings(folder, tmp_path):
+    reference_with_sound(
+        folder, tmp_path, "my_reel", tone="sine=f=440:r=48000:d=3,volume=0.2"
+    )
+    found = extract_cleaned(
+        "even", "--fade-in", "0.2", "--fade-out", "0.2", "--normalise", end="2"
+    )
+    samples = decode(sounds.check("even"))
+    assert abs(samples[:20]).max() < 0.02 and abs(samples[-20:]).max() < 0.02
+    assert 20 * np.log10(abs(samples).max()) == pytest.approx(-1, abs=0.3)
+    assert found["cleanup"] == {"fade_in": 0.2, "fade_out": 0.2, "normalise": True}
+    saved = json.loads(sounds.check("even").with_suffix(".json").read_text())
+    assert saved["cleanup"] == found["cleanup"]
+    plain = extract_cleaned("plain", end="1")
+    assert "cleanup" not in plain and "before" not in plain
+
+
+def test_extract_refuses_settings_that_do_not_fit(folder, tmp_path):
+    reference_with_sound(folder, tmp_path, "my_reel")
+
+    def refused(*options):
+        words = [
+            "sounds",
+            "extract",
+            "my_reel",
+            "--start",
+            "0",
+            "--end",
+            "1",
+            "--name",
+            "g",
+        ]
+        shown = CliRunner().invoke(app, [*words, *options])
+        assert shown.exit_code != 0 and not sounds.names()
+        return shown.stderr
+
+    assert "high_cut" in refused("--low-cut", "1500", "--high-cut", "1200")
+    assert "half" in refused("--fade-in", "0.6")
+    assert "clean" in refused("--clean", "50")
 
 
 def test_extract_refuses_what_it_can_not_cut(folder, tmp_path, monkeypatch):
