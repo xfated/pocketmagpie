@@ -1321,7 +1321,7 @@ def _cropped(old: Crop, new: dict[str, Any]) -> Crop:
         problems = []
         for each in error.errors():
             said = each["msg"].removeprefix("Value error, ")
-            fix = CROP_FIXES.get(str(each["loc"][-1])) if each["loc"] else None
+            fix = CROP_FIXES.get(str(each["loc"][0])) if each["loc"] else None
             problems.append(
                 said if "Fix:" in said or not fix else f"{said}. Fix: {fix}"
             )
