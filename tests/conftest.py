@@ -30,16 +30,14 @@ def watch() -> None:
 
 
 def time_budget() -> int:
-    from typer.main import get_command
-
-    from pocketmagpie.cli import app
+    from pocketmagpie.cli import command_tree
     from pocketmagpie.effects import EFFECTS
     from pocketmagpie.mattes import MATTES
     from pocketmagpie.moves import MOVES
     from pocketmagpie.transitions import TRANSITIONS
 
     registries = (EFFECTS, TRANSITIONS, MATTES, MOVES)
-    return 30 + 3 * (len(get_command(app).commands) + sum(map(len, registries)))
+    return 30 + 3 * (len(command_tree().commands) + sum(map(len, registries)))
 
 
 @pytest.hookimpl(tryfirst=True)
