@@ -1999,7 +1999,7 @@ def show_sounds(context: typer.Context, as_json: Json = False) -> None:
 
 @sounds.command("list")
 def list_sounds(as_json: Json = False) -> None:
-    """List your sound effects with their lengths."""
+    """List your sound effects with their lengths and facts. A long sound is measured on its start."""
     _print_sounds(as_json)
 
 

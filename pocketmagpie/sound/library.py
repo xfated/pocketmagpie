@@ -58,8 +58,9 @@ def _role_file(path: Path) -> Path:
 
 def _sidecar(path: Path) -> dict[str, Any]:
     record = _role_file(path)
-    # A linked sidecar is never read, so tag can't copy another file's content into it.
-    if record.is_symlink():
+    # Only a plain sidecar is read: tag can't copy a linked file into it, and a pipe
+    # can't hang it.
+    if record.is_symlink() or not record.is_file():
         return {}
     try:
         found = json.loads(record.read_text())

@@ -17,7 +17,7 @@ from pydantic import Field
 from pocketmagpie.captions import Segment, chosen_language, chosen_transcriber
 from pocketmagpie.colour import LUMA
 from pocketmagpie.framing import cg_image
-from pocketmagpie.notes import invisible, place_rule
+from pocketmagpie.notes import is_invisible, place_rule
 from pocketmagpie.presets import fit, h264, presets
 from pocketmagpie.scan import Video, read_video
 from pocketmagpie.scenes import colour_histogram
@@ -48,7 +48,7 @@ TIMEOUT_BASE_SECONDS = 60
 TIMEOUT_SECONDS_PER_SECOND = 10
 LOOK_SAMPLES = 5
 HIDDEN_PLACE = "[hidden: it looks like a location]"
-READ_TEXT_CHARACTERS = 300
+LONGEST_READ_TEXT = 300
 COMMAND_NAMES = {"add", "list"}
 # Chosen on a test reel of seven stock clips joined by known cuts, mixes, dips and
 # flashes, with pans and pushes inside the shots, and on those clips alone (spec 8.14).
@@ -737,9 +737,8 @@ def text_spans(seen: list[list[str]], every: Seconds) -> list[OnScreenText]:
 
 
 def _cleaned_text(text: str) -> str:
-    visible = " ".join("".join(" " if invisible(c) else c for c in text).split())
-    visible = visible[:READ_TEXT_CHARACTERS]
-    return HIDDEN_PLACE if place_rule(visible) else visible
+    visible = " ".join("".join(" " if is_invisible(c) else c for c in text).split())
+    return HIDDEN_PLACE if place_rule(visible) else visible[:LONGEST_READ_TEXT]
 
 
 def _cleaned_line(line: Segment) -> Segment:

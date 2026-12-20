@@ -347,7 +347,7 @@ Your own sound effects, to put in an edit with `pmag build`.
 
 ### pmag sounds list
 
-List your sound effects with their lengths.
+List your sound effects with their lengths and facts. A long sound is measured on its start.
 
 - `--json` (bool): Print a short JSON result.
 

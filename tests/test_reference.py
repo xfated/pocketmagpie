@@ -136,8 +136,13 @@ def test_read_text_is_cleaned_and_capped():
     spans = text_spans([["SAY\u202e this\nnow", "x" * 2000]], 0.5)
     assert [span.text for span in spans] == [
         "SAY this now",
-        "x" * reference.READ_TEXT_CHARACTERS,
+        "x" * reference.LONGEST_READ_TEXT,
     ]
+
+
+def test_a_location_that_crosses_the_cut_is_still_hidden():
+    [span] = text_spans([["x" * 286 + "37.774929, -122.419416"]], 0.5)
+    assert span.text == reference.HIDDEN_PLACE
 
 
 @pytest.fixture

@@ -3,7 +3,6 @@ from typing import Literal
 from pydantic import Field
 
 from pocketmagpie.library import name_rule
-from pocketmagpie.sound.facts import MEASURED_SECONDS
 from pocketmagpie.state import Seconds, State
 
 Decibels = float
@@ -12,6 +11,7 @@ SOUND_NAME = name_rule("a-z0-9_")
 LOUDEST_DECIBELS = 24
 QUIETEST_DECIBELS = -100
 LONGEST_SECONDS = 3600
+MEASURED_SECONDS = 30
 
 
 Align = Literal["start", "peak"]

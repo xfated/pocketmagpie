@@ -3,6 +3,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from pocketmagpie.sound import MEASURED_SECONDS
 from pocketmagpie.state import Seconds
 from pocketmagpie.tools import run_tool
 
@@ -10,7 +11,6 @@ RATE = 22050
 STEP_SECONDS = 0.005
 BRIGHT_ABOVE_HZ = 4000
 AUDIBLE_RATIO = 0.03
-MEASURED_SECONDS = 30
 
 
 class SoundFacts(NamedTuple):
