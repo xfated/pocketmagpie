@@ -186,6 +186,23 @@ def test_a_failed_brief_is_saved_and_study_is_skipped(fake_claude, monkeypatch):
     assert "skipped" in study["error"]
 
 
+def test_a_budget_stop_error_is_one_line_and_skips_study(fake_claude, monkeypatch):
+    stopped = RESULT | {
+        "is_error": True,
+        "subtype": "error_max_budget_usd",
+        "result": "Reached the budget\nof $0.50\n",
+    }
+    monkeypatch.setenv("FAKE_RESULT", json.dumps(stopped))
+
+    measure_tokens.main(["0.5", "--yes"])
+
+    saved = next((Path.home() / ".pocketmagpie/measurements").glob("tokens-*.json"))
+    brief, study = json.loads(saved.read_text())["rows"]
+    assert brief["error"] == "Reached the budget of $0.50"
+    assert "stopped at the budget" in study["error"]
+    assert len(fake_claude()) == 1
+
+
 def test_refuses_in_ci(fake_claude, monkeypatch):
     monkeypatch.setenv("CI", "1")
 

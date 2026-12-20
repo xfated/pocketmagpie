@@ -62,8 +62,7 @@ def pmag(args: Sequence[str], cwd: Path) -> str:
     )
     if done.returncode:
         raise SystemExit(
-            f"pmag {' '.join(args)} failed: "
-            f"{last_lines(done.stderr.strip() or done.stdout)}"
+            f"pmag {' '.join(args)} failed: {last_lines(done.stderr or done.stdout)}"
         )
     return done.stdout
 
@@ -76,12 +75,19 @@ def prepare(folder: Path) -> None:
     pmag(["open", str(folder)], folder)
     scan = json.loads(pmag(["scan", "--json"], folder))
     scanned = scan["videos"]
-    ready = json.loads(pmag(["proxies", "--json"], folder))["ready"]
+    proxies = json.loads(pmag(["proxies", "--json"], folder))
+    ready = proxies["ready"]
     if scanned != len(clips) or ready != len(clips):
-        reasons = sorted(set(scan.get("unreadable", {}).values()))
+        unreadable = sorted(set(scan.get("unreadable", {}).values()))
+        warnings = sorted({str(warning) for warning in proxies.get("warnings", [])})
+        details = [
+            f"{label}: {'; '.join(found)}."
+            for label, found in (("Unreadable", unreadable), ("Warnings", warnings))
+            if found
+        ]
         raise SystemExit(
             f"Setup skipped clips: copied {len(clips)}, scanned {scanned}, proxies {ready}. "
-            f"Unreadable: {'; '.join(reasons) or 'none'}."
+            + " ".join(details)
         )
     pmag(["song", SONG], folder)
 
@@ -98,7 +104,7 @@ def row_from(name: str, result: dict[str, Any]) -> dict[str, Any]:
         "modelUsage": result.get("modelUsage", {}),
     }
     if result.get("is_error"):
-        row["error"] = str(result.get("result", ""))[:200]
+        row["error"] = " ".join(str(result.get("result") or "").split())[:200]
     return row
 
 
@@ -125,12 +131,12 @@ def run_scenario(name: str, cap: float, model: str | None) -> dict[str, Any]:
 
 
 def blocker(row: dict[str, Any]) -> str | None:
+    if "budget" in (row.get("subtype") or ""):
+        return "stopped at the budget"
     if row.get("is_error"):
         return "ended with an error"
     if row.get("error"):
         return "failed"
-    if "budget" in (row["subtype"] or ""):
-        return "stopped at the budget"
     if row["permission_denials"]:
         return "was refused pmag"
     return None
@@ -187,9 +193,8 @@ def sheet_names() -> set[str]:
 def remove_new_sheets(before: set[str], temporary: Path) -> None:
     prefix = chat.sheet_prefix(Folder(temporary))
     for name in sheet_names() - before:
-        if not name.startswith(prefix):
-            continue
-        (sheets_folder() / name).unlink()
+        if name.startswith(prefix):
+            (sheets_folder() / name).unlink()
 
 
 def restore_config(active: Path | None, recent: list[Path], temporary: Path) -> None:
