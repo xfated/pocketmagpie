@@ -1,6 +1,6 @@
 import pytest
 
-from pocketmagpie.order import Position, Turns, landing_groups, ranked
+from pocketmagpie.order import Position, Turns, landing_groups, ranked, ranked_points
 
 
 def spots(found):
@@ -72,3 +72,15 @@ def test_groups_are_made_only_of_the_wanted_positions_in_their_order():
     wanted = [Position(1, 1), Position(0, 0), Position(0, 1)]
     groups = landing_groups(Turns("rows", together=2), 2, 2, wanted)
     assert [spots(group) for group in groups] == [[(0, 0), (0, 1)], [(1, 1)]]
+
+
+def test_points_spiral_round_their_ring_as_a_grid_does():
+    centres = [
+        ((column + 0.4 + 0.02 * row) / 3, (row + 0.6 - 0.03 * column) / 3)
+        for row in range(3)
+        for column in range(3)
+    ]
+    found = [
+        divmod(number, 3)[::-1] for number in ranked_points(Turns("spiral"), centres)
+    ]
+    assert found == spots(ranked(Turns("spiral"), 3, 3))

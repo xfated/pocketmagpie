@@ -1173,8 +1173,8 @@ Examples:
 
 Tiles that each turn from black to white at their own time: a grid, or blocks of random sizes scattered over the frame.
 
-- `columns`: {"default": 4, "description": "Tiles across.", "maximum": 24, "minimum": 1, "title": "Columns", "type": "integer"}
-- `rows`: {"default": 4, "description": "Tiles down.", "maximum": 24, "minimum": 1, "title": "Rows", "type": "integer"}
+- `columns`: {"default": 4, "description": "With layout grid: tiles across.", "maximum": 24, "minimum": 1, "title": "Columns", "type": "integer"}
+- `rows`: {"default": 4, "description": "With layout grid: tiles down.", "maximum": 24, "minimum": 1, "title": "Rows", "type": "integer"}
 - `order`: {"$ref": "#/$defs/OrderName", "default": "random", "description": "Which go first: random (see seed), rows from the top left, columns from the top left, spiral out from the centre, from the point x, y, or list (sequence first, then the rest in rows)."}
 - `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
 - `stagger`: {"default": 0.8, "description": "How much of the window the tiles' starts are spread over. 0 is every tile at once; towards 1 each tile opens faster and they open more in turn.", "maximum": 1, "minimum": 0, "title": "Stagger", "type": "number"}
@@ -1183,7 +1183,7 @@ Tiles that each turn from black to white at their own time: a grid, or blocks of
 - `reverse`: {"default": false, "description": "Turn the order around: the last tile goes first.", "title": "Reverse", "type": "boolean"}
 - `sequence`: {"default": [], "description": "With order list: the tiles that go first, in turn.", "items": {"description": "[column, row], counted from 1.", "items": {"type": "integer"}, "maxItems": 2, "minItems": 2, "type": "array"}, "title": "Sequence", "type": "array"}
 - `together`: {"default": 1, "description": "How many land at the same time, in order.", "maximum": 576, "minimum": 1, "title": "Together", "type": "integer"}
-- `layout`: {"default": "grid", "description": "grid: columns \u00d7 rows of equal tiles. scatter: count blocks of random sizes and places (see seed) that together cover the frame; the order goes by each block's centre.", "enum": ["grid", "scatter"], "title": "Layout", "type": "string"}
+- `layout`: {"default": "grid", "description": "grid: columns \u00d7 rows of equal tiles. scatter: count blocks of random sizes and places (see seed) that together cover the frame; the order goes by each block's centre, and order list is grid only.", "enum": ["grid", "scatter"], "title": "Layout", "type": "string"}
 - `count`: {"default": 16, "description": "With layout scatter: how many blocks.", "maximum": 576, "minimum": 2, "title": "Count", "type": "integer"}
 
 Examples:

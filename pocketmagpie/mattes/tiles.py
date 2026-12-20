@@ -1,6 +1,5 @@
 import hashlib
 import random
-from collections.abc import Sequence
 from itertools import batched
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
@@ -58,8 +57,10 @@ def _settled(settings: dict[str, Any]) -> None:
 )
 def tiles(
     on: Window,
-    columns: Annotated[CellCount, Field(description="Tiles across.")] = 4,
-    rows: Annotated[CellCount, Field(description="Tiles down.")] = 4,
+    columns: Annotated[
+        CellCount, Field(description="With layout grid: tiles across.")
+    ] = 4,
+    rows: Annotated[CellCount, Field(description="With layout grid: tiles down.")] = 4,
     order: Annotated[OrderName, Field(description=ORDER_HELP)] = "random",
     seed: Seed = 0,
     stagger: Annotated[
@@ -85,7 +86,7 @@ def tiles(
     layout: Annotated[
         Literal["grid", "scatter"],
         Field(
-            description="grid: columns × rows of equal tiles. scatter: count blocks of random sizes and places (see seed) that together cover the frame; the order goes by each block's centre."
+            description="grid: columns × rows of equal tiles. scatter: count blocks of random sizes and places (see seed) that together cover the frame; the order goes by each block's centre, and order list is grid only."
         ),
     ] = "grid",
     count: Annotated[
@@ -164,7 +165,7 @@ def _blocks(count: int, seed: int, aspect: float) -> list[Block]:
     return blocks
 
 
-def _split(block: Block, at: float, aspect: float) -> Sequence[Block]:
+def _split(block: Block, at: float, aspect: float) -> tuple[Block, Block]:
     left, top, right, bottom = block
     if (right - left) * aspect >= bottom - top:
         middle = left + (right - left) * at
