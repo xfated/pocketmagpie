@@ -291,6 +291,7 @@ def test_a_crop_can_fit_a_clip_and_say_what_shows_behind_it(folder):
         folder, "crop", 1, "--format", "square", "--mode", "fit", "--behind", "blur"
     )
     assert cut.clips[0].crops == {"square": Crop(mode="fit", behind="blur")}
+    assert cut.clips[0].pinned
     assert cut.command == "edit crop 1 --format square --mode fit --behind blur"
 
 
@@ -323,7 +324,7 @@ def test_fitting_a_placed_clip_drops_its_placement(folder):
 
 def test_a_clip_that_fills_cannot_say_what_shows_behind_it(folder):
     said = pmag("edit crop", 1, "--format", "square", "--behind", "blur")
-    assert "fills square" in said.stderr
+    assert "Clip 1 fills square" in said.stderr
     assert "Fix: add --mode fit" in said.stderr
 
 
@@ -347,6 +348,7 @@ def test_a_crop_with_nothing_chosen_stays_as_a_pinned_fill(folder):
 
 def test_a_wrong_colour_behind_a_clip_is_refused_with_one_fix(folder):
     said = pmag("edit crop", 1, "--format", "square", "--behind", "red")
+    assert "Value error" not in said.stderr
     assert said.stderr.count("Fix:") == 1
     assert "Fix: use black, blur or a colour such as #1a1a1a" in said.stderr
 

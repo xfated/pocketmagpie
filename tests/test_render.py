@@ -1222,6 +1222,16 @@ def fitted_in_the_output_format(behind):
     return compose.converted_and_fitted(FRAME, behind, BEHIND_BLUR)
 
 
+def blurred_contrast(blur):
+    frame = np.frombuffer(raw_frame(compose._blurred_copy(FRAME, blur)), np.uint8)
+    middle_row = frame.reshape(FRAME[::-1])[FRAME[1] // 2].astype(int)
+    return middle_row[: FRAME[0] // 8].mean() - middle_row[FRAME[0] // 2]
+
+
+def test_a_stronger_blur_behind_shows_less_of_the_picture():
+    assert blurred_contrast(0.02) > blurred_contrast(0.2) > 0
+
+
 def test_black_is_padded_as_before():
     black = f"pad=200:120:{compose.EVEN_MIDDLE},{compose.HOLD_LAST}"
     assert fitted_in_rgb("black") == black
