@@ -330,8 +330,10 @@ finishes. Ctrl+Q stops the command and quits.
 Type `/ai` (or run `pmag chat`) to talk to Claude. With tmux, the window splits: Claude
 on the left and the shell on the right, read only while Claude works. It shows each
 command Claude runs and the result. When Claude exits, the shell takes your commands
-again. Without tmux, Claude runs in the terminal as before, and `pmag shell --watch` in
-a second terminal gives the same read-only view.
+again. If Claude stops with an error, for example when it is not signed in, the Claude
+pane stays open with a note until you press Enter. Without tmux, Claude runs in the
+terminal as before, and `pmag shell --watch` in a second terminal gives the same read-only
+view.
 
 ## Command cheat sheet
 

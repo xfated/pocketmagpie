@@ -693,3 +693,71 @@ def test_a_page_that_no_browser_opens_is_reported_as_false(monkeypatch):
 
     monkeypatch.setattr(tools, "_run", run)
     assert tools.open_page("http://x") is False
+
+
+class Terminal:
+    def __init__(self, tty, interrupt=None):
+        self.tty = tty
+        self.interrupt = interrupt
+        self.reads = 0
+
+    def isatty(self):
+        return self.tty
+
+    def readline(self):
+        self.reads += 1
+        if self.interrupt:
+            raise self.interrupt
+        return "\n"
+
+
+def run_start(monkeypatch, code, tmux, terminal):
+    monkeypatch.setattr(chat.tools, "run_attached", lambda *a: code)
+    monkeypatch.setattr(chat.sys, "stdin", terminal)
+    if tmux:
+        monkeypatch.setenv("TMUX", tmux)
+    else:
+        monkeypatch.delenv("TMUX", raising=False)
+    return chat.start(4793)
+
+
+@pytest.mark.parametrize(
+    ("code", "tmux", "tty", "waits"),
+    [
+        (1, "1", True, True),
+        (0, "1", True, False),
+        (143, "1", True, False),
+        (1, None, True, False),
+        (1, "1", False, False),
+    ],
+)
+def test_the_pane_waits_for_enter_only_when_claude_failed_under_tmux(
+    started, monkeypatch, capsys, code, tmux, tty, waits
+):
+    terminal = Terminal(tty)
+    assert run_start(monkeypatch, code, tmux, terminal) == code
+    assert terminal.reads == waits
+    assert ("Press Enter to close" in capsys.readouterr().out) == waits
+
+
+@pytest.mark.parametrize("interrupt", [KeyboardInterrupt, EOFError])
+def test_ctrl_c_or_end_of_input_closes_the_wait_like_enter(
+    started, monkeypatch, interrupt
+):
+    terminal = Terminal(True, interrupt)
+    assert run_start(monkeypatch, 2, "1", terminal) == 2
+    assert terminal.reads == 1
+
+
+def test_closing_the_pane_during_the_wait_exits_with_the_code_of_claude(
+    started, monkeypatch
+):
+    class Closed(Terminal):
+        def readline(self):
+            os.kill(os.getpid(), signal.SIGHUP)
+
+    before = signal.getsignal(signal.SIGHUP)
+    with pytest.raises(SystemExit) as stopped:
+        run_start(monkeypatch, 2, "1", Closed(True))
+    assert stopped.value.code == 2
+    assert signal.getsignal(signal.SIGHUP) is before

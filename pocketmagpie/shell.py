@@ -7,6 +7,7 @@ import signal
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from typing import ClassVar, Literal, NamedTuple
 
@@ -32,7 +33,7 @@ from pocketmagpie.state import (
     UserError,
     active_folder,
     activities,
-    one_line,
+    in_words,
     printable,
     tilde,
 )
@@ -129,10 +130,9 @@ def suggestions(typed: str, commands: dict[str, str]) -> list[str]:
 
 def _activity_line(activity: Activity) -> str:
     who = "Claude" if activity.actor == "claude" else "you"
-    return (
-        f"{activity.at.astimezone():%H:%M:%S} {who}: "
-        f"{activity.command} ({activity.result})"
-    )
+    ended = activity.at.astimezone() + timedelta(seconds=activity.seconds)
+    result = "done" if activity.result == "ok" else activity.result
+    return f"{ended:%H:%M:%S} {who}: {activity.command} ({result})"
 
 
 class Seen(NamedTuple):
@@ -210,11 +210,11 @@ def panel_lines(port: int) -> list[str]:
     except UserError:
         return [NO_FOLDER]
     except Exception as error:  # noqa: BLE001
-        return [one_line(error)]
+        return [in_words(error)]
     try:
         return _status_lines(folder, port)
     except Exception as error:  # noqa: BLE001
-        return [tilde(folder.root), one_line(error)]
+        return [tilde(folder.root), in_words(error)]
 
 
 def _pane_finished(pane: str) -> bool:
