@@ -366,6 +366,10 @@ details[open] > summary {
   justify-content: space-between;
 }
 
+#claude > p {
+  margin: 0 0 var(--space-2);
+}
+
 #next > p {
   color: var(--quiet);
   margin: 0 0 var(--space-4);

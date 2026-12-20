@@ -5,6 +5,7 @@ import signal
 import socket
 import subprocess
 import sys
+from datetime import UTC, datetime
 from importlib.metadata import version as package_version
 
 import pytest
@@ -545,9 +546,11 @@ def test_the_chat_is_locked_and_named_while_claude_runs_and_free_after(
         return 0
 
     monkeypatch.setattr(chat.tools, "run_attached", fake_run)
+    before = datetime.now(UTC)
     run_chat()
     assert seen["free"] is False
     assert (seen["running"].pid, seen["running"].pane) == (os.getpid(), "%3")
+    assert before <= seen["running"].started <= datetime.now(UTC)
     assert can_lock(tmp_path)
     assert chat.running_chat() is None
 
@@ -607,6 +610,7 @@ def test_the_json_says_what_is_running(kit, tmp_path):
         assert json.loads(run_chat("--json").stdout)["running"] == {
             "pid": os.getpid(),
             "pane": "%3",
+            "started": None,
         }
     finally:
         os.close(fd)
