@@ -53,7 +53,7 @@ def slide(
     movers = "".join(f"[moving{number}]" for number in range(copies))
     parts = [
         f"[{still}]split={copies}{stills}",
-        f"[{moving}]format=gbrap,split={copies}{movers}",
+        f"[{moving}]split={copies}{movers}",
     ]
     for number, shift in enumerate(shifts):
         travelled = _travelled(on, ease, shift, way)

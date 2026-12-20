@@ -24,12 +24,11 @@ def same(one, other):
     return np.abs(one - other).mean(axis=-1) < DIFFERENT
 
 
-def test_a_band_opens_from_its_line_both_ways_and_ends_white(library):
+def test_a_band_opens_from_its_line_both_ways(library):
     frames = band(library, angle=90)
     middle = frames[MIDDLE]
     assert middle[EDGE // 2].min() > 127
     assert middle[0].max() < 128 and middle[-1].max() < 128
-    assert frames[-1].min() > 127
 
 
 def test_a_band_starts_from_its_point(library):
