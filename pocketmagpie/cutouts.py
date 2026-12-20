@@ -82,8 +82,7 @@ def _not_a_point(text: str) -> UserError:
 
 
 def overlap(a: Matte, b: Matte) -> float:
-    union = np.count_nonzero(a | b)
-    return np.count_nonzero(a & b) / union if union else 0.0
+    return np.count_nonzero(a & b) / np.count_nonzero(a | b)
 
 
 def box_of(matte: Matte) -> Box:
@@ -298,7 +297,7 @@ def pictures_of(
 ) -> Iterator[NDArray[np.uint8]]:
     assert file.video
     width, height = fit(file.video.width, file.video.height, SUBJECT_EDGE)
-    total = max(1, round((end - start) * rate))
+    total = round((end - start) * rate)
     per_chunk = max(1, round(CHUNK_SECONDS * rate))
     raw = ["-vf", f"scale={width}:{height}:flags=area", "-pix_fmt", "rgb24"]
     for first in range(0, total, per_chunk):

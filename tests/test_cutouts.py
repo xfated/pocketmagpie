@@ -23,7 +23,7 @@ from pocketmagpie.scan import scan
 from pocketmagpie.state import CutoutsSettings, UserError, open_folder
 from tests.helpers import ffmpeg
 
-SHAPE = (20, 40)
+SHAPE = (20, 37)
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
 
 
@@ -54,27 +54,37 @@ def test_the_chosen_instance_is_followed_when_the_numbers_swap_between_frames():
 
 
 def test_a_frame_with_less_overlap_than_asked_is_empty_and_following_resumes_after_it():
-    frames = [[blob(2)], [blob(20)], [], [blob(3)]]
-    assert kept_lefts(follow(frames, None, 0.3)) == [2, None, None, 3]
-    assert kept_lefts(follow(frames, None, 0.05))[1] is None
+    frames = [[], [blob(2)], [blob(20)], [], [blob(3)]]
+    assert kept_lefts(follow(frames, None, 0.3)) == [None, 2, None, None, 3]
+    assert kept_lefts(follow([[blob(2)], [blob(6)]], None, 1 / 3)) == [2, 6]
 
 
 def test_a_gap_up_to_the_longest_is_filled_from_the_nearer_side_and_a_longer_one_stays():
     near, far = np.packbits(blob(2)), np.packbits(blob(10))
-    kept, count = fill_gaps([near, None, None, None, far, None, None, None], 3)
-    assert kept_lefts(kept) == [2, 2, 2, 10, 10, 10, 10, 10]
-    assert count == 6
-    kept, count = fill_gaps([near, None, None, None, far, None, None, None], 2)
-    assert kept_lefts(kept) == [2, None, None, None, 10, None, None, None]
-    assert count == 0
+    gaps = [None, near, None, None, None, far, None, None, None]
+    kept, count = fill_gaps(gaps, 3)
+    assert kept_lefts(kept) == [2, 2, 2, 2, 10, 10, 10, 10, 10]
+    assert count == 7
+    kept, count = fill_gaps(gaps, 2)
+    assert kept_lefts(kept) == [2, 2, None, None, None, 10, None, None, None]
+    assert count == 1
+    kept, count = fill_gaps([None, near, far], 3)
+    assert kept_lefts(kept) == [2, 2, 10]
     assert fill_gaps([None, None], 6) == ([None, None], 0)
 
 
 def test_the_subject_is_the_one_at_the_point_else_the_largest_and_background_is_refused():
     wide, narrow = blob(2, 12), blob(30, 4)
     assert pick([narrow, wide], None) is wide
-    assert pick([wide, narrow], (0.8, 0.5)) is narrow
-    with pytest.raises(UserError, match=r"Nothing is at 0.5,0.1.*1: \(0.05, 0.2, 0.3"):
+    assert pick([wide, narrow], (0.85, 0.5)) is narrow
+    corner = np.zeros(SHAPE, bool)
+    corner[-1, -1] = True
+    assert pick([wide, corner], (1, 1)) is corner
+    edge = blob(36, 1)
+    assert pick([wide, edge], (1, 0.5)) is edge
+    with pytest.raises(
+        UserError, match=r"Nothing is at 0.5,0.1.*1: \(0.054, 0.2, 0.324"
+    ):
         pick([wide, narrow], (0.5, 0.1))
 
 
@@ -90,13 +100,14 @@ def test_a_point_is_two_parts_of_the_frame(text):
 
 
 def test_the_report_counts_empty_frames_and_how_much_the_matte_moves():
-    kept = [np.packbits(blob(n)) for n in (2, 4)] + [None]
+    kept = [np.packbits(blob(n)) for n in (2, 5, 7)] + [None]
     made = {"clip": "c001", "start": 0.0, "end": 3.0, "of": Of.things, "path": "p"}
     report = report_of(kept, SHAPE, 1, 10.0, made)
-    assert report.empty_share == pytest.approx(0.333)
-    assert report.jump.median == pytest.approx(6 / 10)
-    assert report.cover == pytest.approx(12 * 8 / 800)
-    assert report.box == pytest.approx((0.05, 0.2, 0.25, 0.6))
+    assert report.empty_share == 0.25
+    assert (report.jump.median, report.jump.p10) == (0.527, 0.469)
+    assert report.cover == 0.13
+    assert report.box == (0.054, 0.2, 0.351, 0.6)
+    assert report_of(kept[:1], SHAPE, 0, 10.0, made).jump is None
     with pytest.raises(UserError, match=r"No clear subject in c001 0-3 s.*Fix:"):
         report_of([None], SHAPE, 0, 10.0, made)
 
