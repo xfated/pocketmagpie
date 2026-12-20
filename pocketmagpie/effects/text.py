@@ -1,10 +1,10 @@
 import math
 import re
-import unicodedata
 from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast, get_args
 
+import regex
 from pydantic import AfterValidator, Field
 
 from pocketmagpie.effects.base import (
@@ -34,12 +34,13 @@ Blur = Annotated[float, Field(ge=0, le=0.1)]
 Scale = Annotated[float, Field(ge=0, le=10)]
 POSITION = Keyed(-2, 2)
 KeyedPart = Annotated[float | list[Key], POSITION]
-SEAMS = {"Mn", "Me", "Cf"}
 SLACK = 1e-6
 MOST_FONTS = 12
 PAGE_SPACES = re.compile(
     "[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+"
 )
+INVISIBLE_CLUSTER = regex.compile(r"\p{Default_Ignorable_Code_Point}+")
+GRAPHEME = regex.compile(r"\X")
 
 
 def _some_words(words: str) -> str:
@@ -84,13 +85,18 @@ def _split_as_the_page_does(words: str) -> list[str]:
     return [word for word in PAGE_SPACES.split(words) if word]
 
 
+def _letters_in(word: str) -> int:
+    return sum(
+        not INVISIBLE_CLUSTER.fullmatch(cluster) for cluster in GRAPHEME.findall(word)
+    )
+
+
 def pieces_of(words: str, piece: Piece) -> int:
-    letters = "".join(_split_as_the_page_does(words))
     return {
         "all": 1,
         "line": words.count("\n") + 1,
         "word": len(_split_as_the_page_does(words)),
-        "letter": sum(unicodedata.category(c) not in SEAMS for c in letters),
+        "letter": sum(map(_letters_in, _split_as_the_page_does(words))),
     }[piece]
 
 
@@ -98,11 +104,6 @@ def _refuse_bad_timing(on: Canvas, settings: dict[str, Any]) -> None:
     piece, times, gap = settings["piece"], settings["times"], settings["gap"]
     pieces = pieces_of(settings["words"], piece)
     if times is not None:
-        if piece == "letter":
-            raise UserError(
-                "times cannot count letters the way the page does. "
-                "Fix: use piece word or line, or gap"
-            )
         if len(times) != pieces:
             raise UserError(
                 f"The text has {pieces} pieces and times has {len(times)} times. "
@@ -309,9 +310,10 @@ def text(
     piece: Annotated[
         Piece,
         Field(
-            description="What arrives and leaves as one. The check that the text "
-            "fits its time counts letters in an approximate way, so it can be off "
-            "by a mark."
+            description="What arrives and leaves as one. A letter is what the "
+            "browser counts as one character, so an emoji with a skin tone is one "
+            "letter. Letters of joined scripts such as Arabic are drawn in their "
+            "separate forms."
         ),
     ] = "all",
     gap: Annotated[Duration, Field(description="Seconds between pieces.")] = 0,

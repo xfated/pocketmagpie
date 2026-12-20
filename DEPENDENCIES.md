@@ -11,6 +11,7 @@ are covered by the automatic checks below.
 | numpy | Maths on frames and sound | NumPy | BSD and other permissive licences | Large and widely tested |
 | opencv-python-headless | Reading and comparing frames | OpenCV | Apache 2.0; includes FFmpeg (LGPL) | Media formats |
 | pydantic | Checking saved state | Pydantic | MIT | Many edge cases |
+| regex | Counting letters the way the browser does | Matthew Barnett | Apache 2.0 | Unicode rules for what counts as one character |
 | typer, rich | Commands and progress bars | FastAPI, Textualize | MIT | Many edge cases |
 | Textual | The pmag shell: a live status view in the terminal | Textualize | MIT | Many edge cases (terminal input, drawing) |
 | starlette, uvicorn | Local web server | Kludex | BSD | Security |

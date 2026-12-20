@@ -75,7 +75,7 @@ const hideSpaces = S.one_at_a_time && S.piece !== "line";
 
 function appendLetters(box, word) {
   for (const { segment } of segmenter.segment(word)) {
-    if (/^\p{Cf}+$/u.test(segment)) { continue; }
+    if (/^\p{Default_Ignorable_Code_Point}+$/u.test(segment)) { continue; }
     const outer = box.appendChild(document.createElement("span"));
     outer.className = "letter";
     const inner = outer.appendChild(document.createElement("span"));
@@ -88,6 +88,18 @@ function appendLetters(box, word) {
   }
 }
 
+/* Browser bidi treats inline-blocks as neutral, so words of one direction are grouped in a run. */
+function directionOf(words) {
+  const probe = document.body.appendChild(document.createElement("span"));
+  probe.dir = "auto";
+  const [afterLatin, afterHebrew] = ["a", "\u05d0"].map((tail) => {
+    probe.textContent = words + tail;
+    return getComputedStyle(probe).direction;
+  });
+  probe.remove();
+  return afterLatin === afterHebrew ? afterLatin : null;
+}
+
 for (const line of S.words.split("\n")) {
   const row = text.appendChild(document.createElement("div"));
   const content = row.appendChild(document.createElement("span"));
@@ -97,14 +109,35 @@ for (const line of S.words.split("\n")) {
   if (S.piece === "line") { pieces.push(content); }
   const words = line.split(/\s+/).filter((word) => word !== "");
   if (words.length === 0) { content.textContent = "\u200b"; }
+  const lineDirection = directionOf(line) || "ltr";
+  content.dir = lineDirection;
+  let run = null;
+  let runDirection = null;
+  const strong = words.map(directionOf);
+  const isNumber = (word) => /\p{N}/u.test(word);
+  const nextDirection = (n) => {
+    const next = words.findIndex((word, m) => m > n && (strong[m] || isNumber(word)));
+    return next === -1 ? lineDirection : strong[next] || runDirection;
+  };
+  const betweenRuns = (word, n) => !strong[n] && !isNumber(word) && runDirection !== null
+    && nextDirection(n) !== runDirection;
   words.forEach((word, n) => {
+    const between = betweenRuns(word, n);
+    const wordDirection = strong[n] || (between ? lineDirection : runDirection || lineDirection);
+    const newRun = between || wordDirection !== runDirection;
     if (n > 0) {
-      const space = content.appendChild(document.createElement("span"));
+      const space = (newRun ? content : run).appendChild(document.createElement("span"));
       space.textContent = " ";
       if (hideSpaces) { space.className = "gone"; }
     }
-    const box = content.appendChild(document.createElement("span"));
+    if (newRun) {
+      run = content.appendChild(document.createElement("span"));
+      run.dir = wordDirection;
+      runDirection = between ? null : wordDirection;
+    }
+    const box = run.appendChild(document.createElement("span"));
     box.className = "word";
+    box.dir = "auto";
     holders.push(box);
     if (S.piece === "word") { pieces.push(box); }
     if (splitLetters) { appendLetters(box, word); } else { box.textContent = word; }
@@ -180,9 +213,10 @@ function arrivalOrder(count, order, seed) {
 
 const rankOf = Array(pieces.length);
 arrivalOrder(pieces.length, S.order, S.seed).forEach((n, rank) => { rankOf[n] = rank; });
-const arrivals = S.times || pieces.map((_, rank) => rank * S.gap);
+const timeOf = (rank) => S.times ? S.times[Math.min(rank, S.times.length - 1)] : rank * S.gap;
+const arrivals = pieces.map((_, rank) => timeOf(rank));
 function leaveEndOfRank(rank) {
-  const next = arrivals[rank + 1];
+  const next = arrivals.slice(rank + 1).find((time) => time > arrivals[rank]);
   if (S.one_at_a_time && next !== undefined) { return next; }
   if (S.out_time === 0) { return null; }
   if (S.one_at_a_time || S.times) { return LAST; }
