@@ -197,15 +197,19 @@ def prepare(
     return filters, inner
 
 
-def _even(edge: float) -> int:
+def _nearest_even(edge: float) -> int:
+    return round(edge / 2) * 2
+
+
+def _even_up(edge: float) -> int:
     return max(2, math.ceil(edge / 2 - ROUNDING_NOISE) * 2)
 
 
 def box_pixels(inset: Inset, frame: tuple[int, int], scale: float) -> tuple[int, int]:
     width, height = frame
     return (
-        _even(width * inset.box.width * scale),
-        _even(height * inset.box.height * scale),
+        _even_up(width * inset.box.width * scale),
+        _even_up(height * inset.box.height * scale),
     )
 
 
@@ -240,36 +244,68 @@ class Through(NamedTuple):
     blank: bool
 
 
-def _even_pixels(parts: float) -> int:
-    return round(parts / 2) * 2
+class Coverage(NamedTuple):
+    share: tuple[float, float]
+    offset: tuple[float, float]
+
+
+def _shot_coverage(file: File, shot: Box, frame: tuple[int, int]) -> Coverage:
+    width, height = frame
+    wide, high = pixels(file, shot)
+    fit_scale = min(width / wide, height / high)
+    share = tuple(
+        1.0 if 1 - found < ROUNDING_NOISE else found
+        for found in (
+            min(1, wide * fit_scale / width),
+            min(1, high * fit_scale / height),
+        )
+    )
+    offset = ((1 - share[0]) / 2, (1 - share[1]) / 2)
+    return Coverage((share[0], share[1]), offset)
+
+
+def _framing(
+    inset: Inset, file: File, scene: Scene, crop: Crop | None, size: tuple[int, int]
+) -> Through:
+    assert file.video
+    if not inset.window:
+        shown = view(file.video, size[0] / size[1], inset.subject, crop, "fill")
+        return Through(shown, size, EVEN_MIDDLE, False)
+    return _through_box(inset, file, scene, crop)
 
 
 def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> Through:
     assert file.video
     width, height = scene.frame
     shot = view(file.video, width / height, inset.subject, crop, scene.mode)
-    wide, high = pixels(file, shot)
-    fit = min(width / wide, height / high)
-    covers = [
-        1.0 if 1 - found < ROUNDING_NOISE else found
-        for found in (min(1, wide * fit / width), min(1, high * fit / height))
-    ]
-    x, y = ((1 - each) / 2 for each in covers)
-    left, top, right, bottom = inset.box.edges_in_frame()
-    near = max(left, x), max(top, y)
-    far = min(right, x + covers[0]), min(bottom, y + covers[1])
-    seen = far[0] - near[0], far[1] - near[1]
-    blank = min(seen) <= ROUNDING_NOISE
-    seen = max(seen[0], 2 / width), max(seen[1], 2 / height)
-    part = (
-        shot[0] + shot[2] * (near[0] - x) / covers[0],
-        shot[1] + shot[3] * (near[1] - y) / covers[1],
-        min(shot[2], shot[2] * seen[0] / covers[0]),
-        min(shot[3], shot[3] * seen[1] / covers[1]),
+    shot_share, shot_offset = _shot_coverage(file, shot, scene.frame)
+    box_start_x, box_start_y, box_end_x, box_end_y = inset.box.still_edges()
+    visible_start = max(box_start_x, shot_offset[0]), max(box_start_y, shot_offset[1])
+    visible_end = (
+        min(box_end_x, shot_offset[0] + shot_share[0]),
+        min(box_end_y, shot_offset[1] + shot_share[1]),
     )
-    size = _even(width * seen[0]), _even(height * seen[1])
-    at = f"{_even_pixels(width * (near[0] - left))}:{_even_pixels(height * (near[1] - top))}"
-    return Through(part, size, at, blank)
+    visible = visible_end[0] - visible_start[0], visible_end[1] - visible_start[1]
+    if min(visible) <= ROUNDING_NOISE:
+        return Through(shot, (2, 2), "0:0", True)
+    box_size = box_pixels(inset, scene.frame, inset.box.largest_scale())
+    near = (
+        _nearest_even(width * (visible_start[0] - box_start_x)),
+        _nearest_even(height * (visible_start[1] - box_start_y)),
+    )
+    far = (
+        min(box_size[0], _nearest_even(width * (visible_end[0] - box_start_x))),
+        min(box_size[1], _nearest_even(height * (visible_end[1] - box_start_y))),
+    )
+    size = max(2, far[0] - near[0]), max(2, far[1] - near[1])
+    near = min(near[0], box_size[0] - size[0]), min(near[1], box_size[1] - size[1])
+    part = (
+        shot[0] + shot[2] * (visible_start[0] - shot_offset[0]) / shot_share[0],
+        shot[1] + shot[3] * (visible_start[1] - shot_offset[1]) / shot_share[1],
+        shot[2] * visible[0] / shot_share[0],
+        shot[3] * visible[1] / shot_share[1],
+    )
+    return Through(part, size, f"{near[0]}:{near[1]}", False)
 
 
 def _matted(on: Placed, scene: Scene, size: tuple[int, int]) -> str:
@@ -294,17 +330,12 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     frames, skipped = on.stop - on.first, on.first - layer.first
     size = box_pixels(inset, scene.frame, inset.box.largest_scale())
     crop = inset.crops.get(scene.format)
-    through = _through_box(inset, file, scene, crop) if inset.window else None
-    part = (
-        through.part
-        if through
-        else view(file.video, size[0] / size[1], inset.subject, crop, "fill")
-    )
+    framing = _framing(inset, file, scene, crop, size)
     head, _ = prepare(
         scene.folder,
         file,
-        part,
-        through.size if through else size,
+        framing.part,
+        framing.size,
         scene.fps,
         scene.look,
         scene.final,
@@ -316,12 +347,8 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
         stabilising=layer.stabilising,
     )
     offset = on.first / scene.fps
-    placing = fitted(size, through.at) if through else fitted(size)
-    blanked = (
-        ",drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill"
-        if through and through.blank
-        else ""
-    )
+    placing = fitted(size, framing.at)
+    blanked = ",drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill" if framing.blank else ""
     picture = f"[{number}:V:0]{head}{blanked}{placing},{RGB}"
     if inset.matte:
         picture += (

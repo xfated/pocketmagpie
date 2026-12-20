@@ -604,7 +604,7 @@ def _window_problem(each: Laid) -> str | None:
                 f"{name} is not allowed with window, because a window stays in place. "
                 f"Fix: give {name} as one number, or leave out window"
             )
-    left, top, right, bottom = box.edges_in_frame()
+    left, top, right, bottom = box.still_edges()
     if (
         min(left, top) < -insets.ROUNDING_NOISE
         or max(right, bottom) > 1 + insets.ROUNDING_NOISE

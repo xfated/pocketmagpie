@@ -556,3 +556,39 @@ def test_a_matted_inset_puts_its_matte_version_in_the_render_stamp(folder):
     assert "mattes/wipe" not in render.render_step(folder, final=False).inputs()
     pmag("build", json.dumps(matted({"matte": "wipe"})))
     assert "mattes/wipe" in render.render_step(folder, final=False).inputs()
+
+
+def through_box_of(file_size, frame, box_edges, mode="fit"):
+    from pocketmagpie import compose
+    from pocketmagpie.insets import InsetBox
+
+    x, y, width, height = box_edges
+    inset = SimpleNamespace(
+        subject=None,
+        box=InsetBox(x=x, y=y, width=width, height=height),
+    )
+    file = SimpleNamespace(
+        video=SimpleNamespace(width=file_size[0], height=file_size[1])
+    )
+    scene = SimpleNamespace(frame=frame, mode=mode)
+    through = compose._through_box(inset, file, scene, None)
+    return through, compose.box_pixels(inset, frame, 1)
+
+
+@pytest.mark.parametrize(
+    "box_edges",
+    [
+        (0.3722, 0.333, 0.4403, 0.3822),
+        (0.5647, 0.2455, 0.1659, 0.4448),
+        (0.5, 0.05, 0.3, 0.1),
+        (0.5, 0.5, 0.3333, 0.3333),
+        (0.1667, 0.5, 0.3333, 1),
+        (0.5, 0.9, 0.2, 0.2),
+    ],
+)
+def test_a_window_picture_never_reaches_past_its_box(box_edges):
+    through, box = through_box_of((3840, 2160), (1080, 1920), box_edges)
+    assert through.size[0] > 0 and through.size[1] > 0
+    at_x, at_y = (int(each) for each in through.at.split(":"))
+    assert at_x + through.size[0] <= box[0]
+    assert at_y + through.size[1] <= box[1]

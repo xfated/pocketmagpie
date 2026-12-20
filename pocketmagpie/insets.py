@@ -51,7 +51,7 @@ class InsetBox(State):
     def largest_scale(self) -> float:
         return max(timing.values(self.scale))
 
-    def edges_in_frame(self) -> tuple[float, float, float, float]:
+    def still_edges(self) -> tuple[float, float, float, float]:
         scale = self.largest_scale()
         wide, high = self.width * scale, self.height * scale
         x, y = timing.values(self.x)[0], timing.values(self.y)[0]
