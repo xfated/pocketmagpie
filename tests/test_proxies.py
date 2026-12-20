@@ -12,7 +12,14 @@ from pocketmagpie import pipeline
 from pocketmagpie.cli import app
 from pocketmagpie.colour import quote, to_rgb
 from pocketmagpie.presets import fit, presets
-from pocketmagpie.proxies import clips, make_proxies, proxy_path, still, thumbnail
+from pocketmagpie.proxies import (
+    clips,
+    keeps_every_frame,
+    make_proxies,
+    proxy_path,
+    still,
+    thumbnail,
+)
 from pocketmagpie.scan import library, scan
 from pocketmagpie.state import Config, FolderSettings, UserError, config, open_folder
 from pocketmagpie.tools import find_tool, run_tool
@@ -271,3 +278,11 @@ def test_a_thumbnail_has_the_shape_and_colour_of_the_clip(folder):
     assert thumbnail(folder, clip).stat().st_mtime_ns == made
     path.unlink()
     assert thumbnail(folder, clip).exists()
+
+
+@pytest.mark.parametrize(("max_fps", "keeps"), [(120, True), (60, False)])
+def test_a_proxy_capped_below_the_clip_frame_rate_drops_frames(folder, max_fps, keeps):
+    add(folder, "slow_motion.mp4")
+    settings = FolderSettings(presets={"proxy": {"max_fps": max_fps}})
+    settings.save(folder.state / "folder.json")
+    assert keeps_every_frame(folder, clips(folder)[0]) is keeps
