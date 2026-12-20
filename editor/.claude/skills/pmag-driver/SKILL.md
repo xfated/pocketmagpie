@@ -95,8 +95,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `pmag song --cut START-END` (or `--keep START-END`) only on their yes; never cut on your own.
   It makes a new kept song and the full one stays. Times are always the full song's, and
   each --cut adds to the earlier ones; to start again from the whole song, use
-  `pmag song --kept <parent>`. A cut copy proposes nothing. If `kept.checked` lacks `talking`, say
-  that talking was not checked.
+  `pmag song --kept <parent>`. A cut copy proposes nothing. If `kept.checked` is not empty and lacks
+  `talking`, say talking was not checked.
 - Check `pmag recommend "<words>" --json` before looking online. It ranks kept songs and
   sounds by their tags, role, description and what was heard. Unless a pick's `posting` is
   `cleared`, it is for drafts: say so. After you use a new song or sound, run

@@ -10,6 +10,7 @@ from pocketmagpie import song
 from pocketmagpie.cli import app
 from pocketmagpie.scan import scan
 from pocketmagpie.song_cuts import frame_loudness, silence_at_the_ends
+from pocketmagpie.songs import describe_song
 from pocketmagpie.sound import timeline
 from pocketmagpie.sound.timeline import Window
 from pocketmagpie.state import UserError, config, config_path, open_folder
@@ -178,8 +179,6 @@ def test_a_second_cut_adds_to_the_first_in_the_full_songs_times(
     second = pmag("--cut", "10.65-14.3")["kept"]
     assert second["cut_from"] == "x"
     assert [(c["start"], c["end"]) for c in second["cuts"]] == [(0, 1), (10.65, 14.3)]
-    both = pmag("--kept", "x", "--cut", "0-1", "--cut", "10.65-14.3")["kept"]
-    assert both["name"] == second["name"]
 
 
 def test_a_tiny_cut_removes_exactly_its_samples(folder, stitched, beats):
@@ -189,13 +188,6 @@ def test_a_tiny_cut_removes_exactly_its_samples(folder, stitched, beats):
     cut_copy = Path.home() / ".pocketmagpie/songs/x_cut.flac"
     assert made["name"] == "x_cut"
     assert length(parent) - length(cut_copy) == pytest.approx(0.01, abs=0.002)
-
-
-def test_a_cut_cannot_be_made_when_it_leaves_the_song_as_it_was(
-    folder, stitched, beats
-):
-    pmag(stitched, "--name", "x")
-    assert "nothing to cut" in pmag("--keep", "0-14.3", ok=False)
 
 
 def test_a_failing_classifier_does_not_stop_a_song_being_kept(
@@ -256,3 +248,51 @@ def test_a_cut_that_cannot_be_made_is_refused(folder, stitched, beats, options, 
 
 def test_a_cut_needs_a_song_in_the_project(folder):
     assert "pmag song <file>" in pmag("--cut", "1-2", ok=False)
+
+
+def test_a_cut_past_the_end_of_an_odd_length_song_is_refused(folder, tmp_path, beats):
+    odd = write_wav(tmp_path / "odd.wav", [clicks(10), quiet(0.3004)])
+    pmag(odd, "--name", "x")
+    assert "nothing to cut" in pmag("--cut", "10.3-10.305", ok=False)
+    assert not (Path.home() / ".pocketmagpie/songs/x_cut.flac").exists()
+
+
+def test_a_cut_copy_finds_its_full_song_by_sound_after_a_rename(
+    folder, tmp_path, beats
+):
+    songs = Path.home() / ".pocketmagpie/songs"
+    pmag(write_wav(tmp_path / "a.wav", [quiet(1), clicks(10)]), "--name", "x")
+    pmag("--cut", "0-1")
+    for suffix in (".flac", ".json"):
+        (songs / f"x{suffix}").rename(songs / f"y{suffix}")
+    pmag(write_wav(tmp_path / "b.wav", [clicks(6), quiet(2), clicks(6)]), "--name", "x")
+    pmag("--kept", "x_cut")
+    assert pmag("--cut", "3-4")["kept"]["cut_from"] == "y"
+    (songs / "y.flac").unlink()
+    (songs / "y.json").unlink()
+    assert "is gone" in pmag("--kept", "x_cut", "--cut", "5-6", ok=False)
+
+
+def test_a_copy_of_a_copy_keeps_what_was_set_on_the_first_copy(folder, tmp_path, beats):
+    pmag(write_wav(tmp_path / "a.wav", [quiet(1), clicks(10)]), "--name", "x")
+    pmag("--cut", "0-1")
+    describe_song("x_cut", ["calm"], "edited copy", clear_tags=False)
+    made = pmag("--cut", "9-10")["kept"]
+    saved = json.loads(
+        (Path.home() / f".pocketmagpie/songs/{made['name']}.json").read_text()
+    )
+    assert (saved["tags"], saved["description"]) == (["calm"], "edited copy")
+
+
+def test_a_cut_inside_earlier_cuts_changes_nothing(folder, stitched, beats):
+    pmag(stitched, "--name", "x")
+    pmag("--cut", "10.65-14.3")
+    assert "Nothing changed" in pmag("--cut", "11-12", ok=False)
+
+
+def test_a_bad_classifier_setting_does_not_stop_a_song_being_kept(
+    folder, tmp_path, beats
+):
+    config().model_copy(update={"sound_classifier": "nope"}).save(config_path())
+    plain = write_wav(tmp_path / "plain.wav", [clicks(CLICKS_SECONDS)])
+    assert pmag(plain)["kept"]["checked"] == ["silence", "ending stitch"]

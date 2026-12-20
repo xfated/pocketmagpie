@@ -219,8 +219,8 @@ def propose_cuts(
 
 
 def heard_whole_song(flac: Path) -> list[Window] | None:
-    classifier = chosen_classifier()
     try:
+        classifier = chosen_classifier()
         classifier.check_ready()
         with tempfile.TemporaryDirectory(prefix="pmag-heard-") as scratch:
             wav = Path(scratch) / "sound.wav"

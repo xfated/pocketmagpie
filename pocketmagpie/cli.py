@@ -827,7 +827,8 @@ def song(
         str | None,
         typer.Option(
             help="START-END in seconds of the full song: the only part to keep. Makes a "
-            "cut copy, like --cut."
+            "cut copy, like --cut. On a cut copy, earlier cuts inside the kept part stay "
+            "removed."
         ),
     ] = None,
     dry_run: DryRun = False,
@@ -890,7 +891,7 @@ def _say_proposals(kept_as: dict[str, Any]) -> None:
             f"To cut: pmag song --cut {start:g}-{end:g}"
         )
     if kept_as["checked"] and TALKING_CHECK not in kept_as["checked"]:
-        say("Talking was not checked: the sound classifier is not ready.")
+        say("Talking was not checked: the sound classifier did not run.")
 
 
 def _cleared_text(cleared: bool | None) -> str:

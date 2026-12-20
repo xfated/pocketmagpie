@@ -74,6 +74,7 @@ class KeptSong(Described):
     proposed: list[Cut] = Field(default_factory=list)
     checked: list[str] = Field(default_factory=list)
     cut_from: str | None = None
+    cut_from_hash: str | None = None
     cuts: list[Cut] = Field(default_factory=list)
 
 
@@ -261,11 +262,27 @@ def cut_filter(cuts: list[Cut], length: Seconds) -> str:
         f"[s{n}]" for n in range(len(parts))
     )
     trims = [
-        f"[s{n}]atrim=start={start}:end={end},asetpts=PTS-STARTPTS[p{n}]"
+        f"[s{n}]atrim=start={start}{'' if end >= length else f':end={end}'},"
+        f"asetpts=PTS-STARTPTS[p{n}]"
         for n, (start, end) in enumerate(parts)
     ]
     joined = f"{names}concat=n={len(parts)}:v=0:a=1[out]"
     return ";".join([splits, *trims, joined])
+
+
+def _full_song_of(name: str, record: KeptSong) -> tuple[str, Path, KeptSong]:
+    gone = UserError(
+        f"The full song {name} was cut from is gone. Fix: pmag song <file> again, then cut"
+    )
+    if record.cut_from_hash:
+        found = find_kept(record.cut_from_hash)
+        if not found:
+            raise gone
+        return found.name, found.path, read_kept(found.path)
+    path = songs.path(record.cut_from or "")
+    if path is None:
+        raise gone
+    return path.stem, path, read_kept(path)
 
 
 def cut(
@@ -275,16 +292,17 @@ def cut(
     if new_name is not None:
         songs.check_name(new_name)
     record = read_kept(songs.check(name))
-    parent_name = record.cut_from or name
-    parent = songs.check(parent_name)
-    parent_record = read_kept(parent)
+    parent_name, parent, parent_record = name, songs.check(name), record
+    if record.cut_from:
+        parent_name, parent, parent_record = _full_song_of(name, record)
     length = parent_record.length
     removed = cuts_to_make(cuts, keep_part, length)
+    removed = merged([*record.cuts, *removed])
+    removed = [c for c in removed if c.end > c.start]
     if not removed:
         raise UserError(
             "There is nothing to cut. Fix: give a part with --cut or --keep"
         )
-    removed = merged([*record.cuts, *removed])
     left = length - sum(c.end - c.start for c in removed)
     if left < MIN_CUT_SONG_SECONDS:
         raise UserError(
@@ -303,11 +321,15 @@ def cut(
             flac,
             new_name,
             default=Path(f"{parent_name}_cut"),
-            fields=parent_record.model_dump(include=INHERITED)
-            | {"cut_from": parent_name, "cuts": removed},
+            fields=record.model_dump(include=INHERITED)
+            | {
+                "cut_from": parent_name,
+                "cut_from_hash": parent_record.sound_hash,
+                "cuts": removed,
+            },
             propose=False,
         )
-    if made.name == parent_name:
+    if made.name in (name, parent_name):
         raise UserError("Nothing changed: the cut leaves the song as it was.")
     return made
 
