@@ -51,7 +51,14 @@ from pocketmagpie.presets import (
     presets,
 )
 from pocketmagpie.project import Look, project_folder, project_name
-from pocketmagpie.proxies import clips, proxy_path, reads_original, ready_proxy
+from pocketmagpie.proxies import (
+    clips,
+    keeps_every_frame,
+    proxy_path,
+    proxy_size,
+    reads_original,
+    ready_proxy,
+)
 from pocketmagpie.scan import File, original
 from pocketmagpie.song import load_song, song_path
 from pocketmagpie.sound import mix
@@ -823,11 +830,8 @@ class Shoot:
         size = collage.even_size(box)
         crop = cell.crops.get(self.name)
         part = view(file.video, size[0] / size[1], cell.subject, crop, "fill")
-        share = presets(self.folder).proxy.long_edge / max(
-            file.video.width, file.video.height
-        )
         from_original = self.final and not collage.from_proxy(
-            compose.pixels(file, part), share, box
+            compose.pixels(file, part), self._proxy(file), box
         )
         frames = frame_at(shown.to, fps) - frame_at(cell.lands, fps)
         playback = Playback(cell.speed, freeze=cell.freeze)
@@ -859,6 +863,16 @@ class Shoot:
         versions = {"collage": collage.VERSION}
         return _make_fed_segment(
             self.folder, fed, options, versions, from_original, timeout
+        )
+
+    def _proxy(self, file: File) -> collage.Proxy:
+        assert file.video
+        wide, high = proxy_size(self.folder, file)
+        return collage.Proxy(
+            wide / file.video.width,
+            high / file.video.height,
+            keeps_every_frame(self.folder, file),
+            colour.is_hdr(self.folder, file),
         )
 
     def _encode(self) -> list[str]:

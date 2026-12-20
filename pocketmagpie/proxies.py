@@ -40,10 +40,22 @@ def clips(folder: Folder) -> list[File]:
     return sorted(files, key=_clip_number)
 
 
-def proxy_fps(folder: Folder, file: File) -> float:
+def _source_fps(file: File) -> float:
     assert file.video
-    fastest = max(file.video.fps, file.video.nominal_fps)
-    return min(round(fastest, 3), presets(folder).proxy.max_fps)
+    return round(max(file.video.fps, file.video.nominal_fps), 3)
+
+
+def proxy_fps(folder: Folder, file: File) -> float:
+    return min(_source_fps(file), presets(folder).proxy.max_fps)
+
+
+def keeps_every_frame(folder: Folder, file: File) -> bool:
+    return proxy_fps(folder, file) >= _source_fps(file)
+
+
+def proxy_size(folder: Folder, file: File) -> tuple[int, int]:
+    assert file.video
+    return fit(file.video.width, file.video.height, presets(folder).proxy.long_edge)
 
 
 def proxy_path(folder: Folder, file: File) -> Path:
@@ -191,7 +203,7 @@ def _options(folder: Folder, file: File) -> list[str]:
         return _photo_options(folder, file, "")
     preset = presets(folder).proxy
     fps = proxy_fps(folder, file)
-    width, height = fit(file.video.width, file.video.height, preset.long_edge)
+    width, height = proxy_size(folder, file)
     filters = (
         f"setpts=PTS-STARTPTS,fps={fps},"
         f"zscale=w={width}:h={height}:filter=lanczos,{colour.to_rgb(folder, file)},"

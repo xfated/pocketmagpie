@@ -39,7 +39,7 @@ from pocketmagpie.song import Time
 from pocketmagpie.state import Seconds, State
 
 MOST_CELLS = 48
-VERSION = 1
+VERSION = 2
 
 
 class Area(State):
@@ -170,11 +170,21 @@ def even_size(box: Pixels) -> tuple[int, int]:
     return box.width + box.width % 2, box.height + box.height % 2
 
 
-def from_proxy(
-    part_pixels: tuple[float, float], proxy_share: float, cell: Pixels
-) -> bool:
+class Proxy(NamedTuple):
+    width_share: float
+    height_share: float
+    every_frame: bool
+    hdr: bool
+
+
+def from_proxy(part_pixels: tuple[float, float], proxy: Proxy, cell: Pixels) -> bool:
     wide, high = part_pixels
-    return wide * proxy_share >= cell.width and high * proxy_share >= cell.height
+    return (
+        not proxy.hdr
+        and proxy.every_frame
+        and wide * proxy.width_share >= cell.width
+        and high * proxy.height_share >= cell.height
+    )
 
 
 def background_chain(on: Canvas, background: str) -> str:
