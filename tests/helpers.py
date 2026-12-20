@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 from pocketmagpie.assemble import Clip, Head, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.project import ProjectSettings
-from pocketmagpie.scan import library, scan
+from pocketmagpie.scan import File, Video, library, scan
 from pocketmagpie.state import Folder
 from pocketmagpie.tools import find_tool, run_tool
 
@@ -43,6 +43,25 @@ def make_trip(made, edge):
     folder = Folder(made)
     scan(folder)
     return made
+
+
+def a_video_file(
+    id="f1", clip="c1", kind="video", width=1920, height=1080, duration=100
+):
+    video = Video(
+        width=width,
+        height=height,
+        rotation=0,
+        fps=30,
+        nominal_fps=30,
+        start=0,
+        duration=duration,
+        bit_depth=8,
+        primaries=None,
+        transfer=None,
+        matrix=None,
+    )
+    return File(id=id, path="x.mov", copies=[], kind=kind, clip=clip, video=video)
 
 
 def cut(folder, settings):

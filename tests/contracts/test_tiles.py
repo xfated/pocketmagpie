@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from contracts.checks import EDGE, WINDOW_FRAMES, decode, window_of
 from pocketmagpie import mattes
+from pocketmagpie.mattes.tiles import _table_file
 from pocketmagpie.order import Position, Turns, landing_groups
 
 
@@ -210,3 +211,33 @@ def test_scatter_settings_are_saved_and_grid_defaults_are_not():
     assert "layout" not in mattes.check("tiles", {"layout": "grid"})
     saved = mattes.check("tiles", {"layout": "scatter", "count": 9})
     assert saved["layout"] == "scatter" and saved["count"] == 9
+
+
+LEVELS = np.array([[0, 65535, 100], [7, 8, 9]])
+
+
+def test_a_table_file_is_a_16_bit_pgm_of_its_levels(tmp_path):
+    path = _table_file(tmp_path, LEVELS)
+    assert path.parent == tmp_path / "mattes"
+    assert path.read_bytes() == b"P5\n3 2\n65535\n" + LEVELS.astype(">u2").tobytes()
+
+
+def test_a_table_file_is_named_by_the_hash_of_its_bytes(tmp_path):
+    path = _table_file(tmp_path, LEVELS)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    assert path.name == f"tiles-{digest}.pgm"
+
+
+def test_a_table_file_that_exists_is_kept_when_written_again(tmp_path):
+    path = _table_file(tmp_path, LEVELS)
+    path.write_bytes(b"kept")
+    assert _table_file(tmp_path, LEVELS) == path
+    assert path.read_bytes() == b"kept"
+
+
+def test_other_levels_or_another_shape_make_another_file_beside_it(tmp_path):
+    path = _table_file(tmp_path, LEVELS)
+    other = _table_file(tmp_path, LEVELS + 1)
+    reshaped = _table_file(tmp_path, LEVELS.reshape(3, 2))
+    assert len({path, other, reshaped}) == 3
+    assert len(list(path.parent.iterdir())) == 3

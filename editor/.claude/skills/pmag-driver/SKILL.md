@@ -102,6 +102,7 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - `pmag song` keeps every song it takes. `pmag songs --json` lists them with `licence` and
   `cleared` (null: nobody has said yet); use one with `pmag song --kept <name>`. Only the
   user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
+  Removing a kept song is the user's to do, with `/songs remove <name>`.
 - `pmag hits --json` lists the song's hits in reel seconds with the beat name an edit can use.
 - After taking a song, read `kept.proposed`: parts that may not be the song (silence, an
   ending stitch, talking). Show the owner each one with its times and reason. Run

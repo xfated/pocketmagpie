@@ -9,11 +9,20 @@ from typing import Annotated
 import cv2
 import numpy as np
 import pytest
-from helpers import CLICKS, build_two_shots, cut, ffmpeg, make_trip, pmag
+from helpers import CLICKS, a_video_file, build_two_shots, cut, ffmpeg, make_trip, pmag
 from pydantic import Field
 from typer.testing import CliRunner
 
-from pocketmagpie import colour, compose, effects, moves, pipeline, render, sheets
+from pocketmagpie import (
+    collage,
+    colour,
+    compose,
+    effects,
+    moves,
+    pipeline,
+    render,
+    sheets,
+)
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.colour import FROM_709, Grade, grade, to_rgb
@@ -1379,3 +1388,125 @@ def test_a_render_with_text_checks_the_text_tools_before_any_work(monkeypatch):
             "x",
             final=False,
         )
+
+
+def a_collage_cell(**more):
+    shown = collage.Collage.model_validate(
+        {"from": 0, "to": 2, "columns": 3, "rows": 2, "gap": 0, "cells": []}
+    )
+    cell = collage.Cell.model_validate(
+        {
+            "shot": "c1",
+            "file": "f1",
+            "in": 3,
+            "out": 5,
+            "column": 3,
+            "row": 2,
+            "lands": 0.5,
+            **more,
+        }
+    )
+    return shown, cell
+
+
+def a_shoot_for_cells(monkeypatch, tmp_path, final, proxy_share=0.1):
+    file = a_video_file()
+    seen = {}
+
+    def prepare(
+        folder, file, part, size, fps, look, final, playback, span, gamma, **more
+    ):
+        seen["prepare"] = SimpleNamespace(
+            size=size,
+            fps=fps,
+            look=look,
+            final=final,
+            playback=playback,
+            span=span,
+            gamma=gamma,
+            more=more,
+        )
+        return "PREPARED", []
+
+    def make(folder, fed, options, versions, from_original, timeout):
+        seen["make"] = (fed, options, versions, from_original, timeout)
+        return Path("made.mp4")
+
+    monkeypatch.setattr(compose, "prepare", prepare)
+    monkeypatch.setattr(render, "_make_fed_segment", make)
+    monkeypatch.setattr(
+        render.Shoot,
+        "_proxy",
+        lambda self, file: collage.Proxy(proxy_share, proxy_share, True, False),
+    )
+    cut = SimpleNamespace(
+        settings=SimpleNamespace(
+            grade=Grade(),
+            look=Look(),
+            framing=SimpleNamespace(behind="black", behind_blur=0.1),
+        )
+    )
+    folder = SimpleNamespace(state=tmp_path)
+    style = SimpleNamespace(fps=30.0)
+    shoot = render.Shoot(
+        folder,
+        cut,
+        "reels_vertical",
+        style,
+        (300, 200),
+        "fill",
+        final,
+        tmp_path,
+        {"f1": file},
+        8.0,
+        [],
+        [],
+        [],
+    )
+    return shoot, seen
+
+
+@pytest.mark.parametrize(
+    ("columns", "rows", "column", "row", "size"),
+    [(3, 2, 3, 2, (100, 100)), (4, 3, 1, 1, (76, 68))],
+    ids=["even", "odd"],
+)
+def test_a_collage_cell_is_made_at_its_even_size_for_the_frames_it_shows(
+    monkeypatch, tmp_path, columns, rows, column, row, size
+):
+    shoot, seen = a_shoot_for_cells(monkeypatch, tmp_path, final=False)
+    shown, cell = a_collage_cell(speed=2, column=column, row=row)
+    shown = shown.model_copy(update={"columns": columns, "rows": rows})
+    assert shoot.cell(shown, cell) == Path("made.mp4")
+    prepared = seen["prepare"]
+    assert prepared.size == size
+    assert prepared.fps == 30.0 and prepared.look == Look()
+    assert prepared.final is False
+    assert prepared.playback == Playback(2, freeze=False)
+    assert prepared.span == (0, 45) and prepared.gamma is None
+    assert prepared.more == {"grading": ""}
+    fed, options, versions, from_original, timeout = seen["make"]
+    assert fed[0].in_ == 3 and fed[0].offset == 0 and fed[0].speed == 2
+    assert options[:2] == ["-map", "0:V:0"] and "-an" in options
+    assert options[options.index("-frames:v") + 1] == "45"
+    assert options[options.index("-bf") + 1] == "0"
+    assert options[options.index("-g") + 1] == "60"
+    assert options[options.index("-b:v") + 1] == "8.0M"
+    assert versions == {"collage": collage.VERSION}
+    assert from_original is False
+    assert timeout == 60 + 60 * 45 / 30
+
+
+@pytest.mark.parametrize(
+    ("final", "proxy_share", "from_original"),
+    [(True, 0.1, False), (True, 0.05, True), (False, 0.05, False)],
+)
+def test_only_a_final_collage_cell_reads_the_original_when_the_proxy_is_too_small(
+    monkeypatch, tmp_path, final, proxy_share, from_original
+):
+    shoot, seen = a_shoot_for_cells(monkeypatch, tmp_path, final, proxy_share)
+    shown, cell = a_collage_cell(freeze=True, out=3)
+    shoot.cell(shown, cell)
+    assert seen["make"][3] is from_original
+    assert seen["prepare"].final is from_original
+    assert seen["prepare"].playback == Playback(1, freeze=True)
