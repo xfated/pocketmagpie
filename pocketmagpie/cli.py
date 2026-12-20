@@ -36,7 +36,7 @@ from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots
 from pocketmagpie.analyse import analyse as find_shots
-from pocketmagpie.assemble import Revision
+from pocketmagpie.assemble import Revision, last_revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
 from pocketmagpie.comments import (
@@ -120,6 +120,7 @@ from pocketmagpie.state import (
     UserError,
     actor,
     ask_user_to,
+    clip_fix,
     config,
     mark_built,
     merge_settings,
@@ -784,24 +785,54 @@ def analyse(dry_run: DryRun = False, as_json: Json = False) -> None:
         return _print_steps_to_run(["analyse"], as_json)
     found = find_shots(folder)
     warnings = colour.warnings(folder, clips(folder), found.tones)
-    _print_shots(found.shots[:20], as_json, warnings)
+    _print_shots(_shown_shots(folder, found.shots, None)[:20], as_json, warnings)
 
 
 @app.command()
 def shots(
     top: Annotated[int, typer.Option(min=1, help="How many to show.")] = 20,
+    clip: Annotated[
+        str | None,
+        typer.Option(
+            help="Only the shots of this clip, even if it is left out with "
+            "exclude_clips. Without it, the shots of left-out clips are hidden."
+        ),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """List the best moments that were found."""
     folder = announced_folder()
-    _print_shots(load_shots(folder).shots[:top], as_json)
+    found = _shown_shots(folder, load_shots(folder).shots, clip)[:top]
+    left_out = None if clip is None else clip in project_settings(folder).exclude_clips
+    _print_shots(found, as_json, left_out=left_out)
+
+
+def _shown_shots(folder: Folder, shots: list[Shot], clip: str | None) -> list[Shot]:
+    names = {file.id: str(file.clip) for file in clips(folder)}
+    if clip is not None and clip not in names.values():
+        raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(sorted(names.values()))}")
+    left_out = project_settings(folder).exclude_clips
+    return [
+        shot
+        for shot in shots
+        if (
+            names.get(shot.file) == clip
+            if clip
+            else names.get(shot.file) not in left_out
+        )
+    ]
 
 
 def _print_shots(
-    shots: list[Shot], as_json: bool, warnings: list[str] | None = None
+    shots: list[Shot],
+    as_json: bool,
+    warnings: list[str] | None = None,
+    left_out: bool | None = None,
 ) -> None:
     if as_json:
-        shown = {"shots": [shot.model_dump() for shot in shots]}
+        shown: dict[str, Any] = {"shots": [shot.model_dump() for shot in shots]}
+        if left_out is not None:
+            shown["excluded"] = left_out
         _print_json(shown if warnings is None else shown | {"warnings": warnings})
         return
     for warning in warnings or []:
@@ -955,7 +986,7 @@ def set_(
         list[str] | None,
         typer.Argument(
             metavar="[key=value]...",
-            help="Such as vibe=calm length=20 pacing.high='1 beat' formats=square. "
+            help="Such as vibe=calm length=20 pacing.high='1 beat' formats=square exclude_clips=c014,c022. "
             "Shows the settings, if left out.",
         ),
     ] = None,
@@ -966,16 +997,23 @@ def set_(
     folder = announced_folder()
     if changes:
         wanted = parse_changes(changes)
+        before = last_revision(folder)
         found, cut = pipeline.set_settings(
             folder, wanted, f"set {shlex.join(changes)}", save=not dry_run
         )
+        replaced = pipeline.replaced_places(folder, before, cut)
     else:
-        found, cut = project_settings(folder), None
+        found, cut, replaced = project_settings(folder), None, []
     names = list(vibes())
     if as_json:
         revision = cut and cut.revision
         _print_json(
-            {"settings": found.model_dump(), "revision": revision, "vibes": names}
+            {
+                "settings": found.model_dump(),
+                "revision": revision,
+                "replaced": replaced,
+                "vibes": names,
+            }
         )
         return
     _print_changed(changes, dry_run)
@@ -983,6 +1021,8 @@ def set_(
     say(f"Vibes: {', '.join(names)}")
     if cut:
         say(f"New revision: {cut.revision}.")
+    if replaced:
+        say(f"Replaced: {', '.join(map(str, replaced))}.")
 
 
 @app.command("set-folder")
@@ -1046,9 +1086,13 @@ def parse_changes(changes: list[str]) -> dict[str, Any]:
         if not equals:
             raise UserError(f"{change!r} has no value. Fix: write {change}=<value>")
         value: Any = None if text == "null" else text
-        if key in ("hero_shots", "must_include", "exclude", "slowmo_in") or (
-            key in ("formats", "presets.defaults.formats") and value
-        ):
+        if key in (
+            "hero_shots",
+            "must_include",
+            "exclude",
+            "exclude_clips",
+            "slowmo_in",
+        ) or (key in ("formats", "presets.defaults.formats") and value):
             value = (value or "").replace(",", " ").split()
         for part in key.split(".")[::-1]:
             value = {part: value}

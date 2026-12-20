@@ -12,7 +12,7 @@ from pocketmagpie.chat import share_sheet
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import project_folder
-from pocketmagpie.proxies import clips
+from pocketmagpie.proxies import clips, left_out_problem
 from pocketmagpie.sheets import MAX_STILLS, storyboard_sheet
 from pocketmagpie.state import (
     Folder,
@@ -198,7 +198,9 @@ def _shot_problems(folder: Folder, draft: PitchDraft) -> Iterator[str]:
     files = {file.clip: file for file in clips(folder)}
     for number, shot in enumerate(draft.storyboard, 1):
         file = files.get(shot.clip)
-        if file is None or not file.video:
+        if problem := left_out_problem(folder, shot.clip):
+            yield f"shot {number}: {problem}"
+        elif file is None or not file.video:
             yield f"shot {number}: {shot.clip} isn't a clip. Fix: {clip_fix(files)}"
         elif not shot.start < shot.end <= file.video.duration:
             yield (

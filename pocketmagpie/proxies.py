@@ -7,7 +7,7 @@ import numpy as np
 
 from pocketmagpie import colour
 from pocketmagpie.presets import decoder, fit, h264, presets
-from pocketmagpie.project import project_folder
+from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.scan import File, library, original
 from pocketmagpie.state import (
     Folder,
@@ -38,6 +38,17 @@ def _clip_number(file: File) -> int:
 def clips(folder: Folder) -> list[File]:
     files = [file for file in library(folder).files if file.video and not file.missing]
     return sorted(files, key=_clip_number)
+
+
+def kept_clips(folder: Folder) -> list[File]:
+    left_out = project_settings(folder).exclude_clips
+    return [file for file in clips(folder) if file.clip not in left_out]
+
+
+def left_out_problem(folder: Folder, clip: str | None) -> str | None:
+    if clip not in project_settings(folder).exclude_clips:
+        return None
+    return f"{clip} is left out. Fix: bring it back with pmag set exclude_clips=null"
 
 
 def _source_fps(file: File) -> float:

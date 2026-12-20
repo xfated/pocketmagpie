@@ -1296,3 +1296,112 @@ def test_show_leaves_out_an_effect_that_starts_at_a_half_frame_end(folder):
     cut.effects = [Use(effect="fade", **{"from": 1.0}, to=1.2, settings=FADE)]
     cut.save(assembler.revision_path(folder, cut))
     assert "effects" not in edit_module.show(folder)
+
+
+def files_of(cut):
+    return {clip.file for clip in cut.clips}
+
+
+def test_leaving_a_clip_out_replaces_it_even_where_it_was_pinned_and_undo_brings_it_back(
+    folder,
+):
+    swapped = edit(folder, "swap", 2, "d1")
+    held = [n for n, clip in enumerate(swapped.clips, 1) if clip.file == "d"]
+    assert 2 in held
+    result = pmag("set", "exclude_clips=c004", "--json")
+    assert result.exit_code == 0, result.stderr
+    answer = json.loads(result.stdout)
+    cut = now(folder)
+    assert answer["revision"] == cut.revision == swapped.revision + 1
+    assert answer["replaced"] == held
+    assert "d" not in files_of(cut)
+    assert len(cut.clips) == len(swapped.clips)
+    assert project_settings(folder).exclude_clips == ["c004"]
+    assert edit(folder, "undo") == swapped
+    assert project_settings(folder).exclude_clips == []
+
+
+def test_leaving_out_a_clip_that_is_not_in_the_cut_replaces_nothing(folder):
+    for number in range(1, 7):
+        edit(folder, "swap", number, "a1")
+    assert files_of(now(folder)) == {"a"}
+    answer = json.loads(pmag("set", "exclude_clips=c004", "--json").stdout)
+    assert answer["replaced"] == []
+    assert now(folder).revision == 8
+
+
+def test_the_clips_left_out_come_back_with_null(folder):
+    pmag("set", "exclude_clips=c001,c002")
+    assert project_settings(folder).exclude_clips == ["c001", "c002"]
+    assert pmag("set", "exclude_clips=null").exit_code == 0
+    assert project_settings(folder).exclude_clips == []
+
+
+def test_a_clip_that_is_not_one_is_refused_when_leaving_out(folder):
+    for name in ("c099", "d1"):
+        result = pmag("set", f"exclude_clips={name}")
+        assert result.exit_code == 1
+    assert project_settings(folder).exclude_clips == []
+    assert "isn't a clip" in pmag("set", "exclude_clips=c099").stderr
+
+
+def test_a_hero_shot_of_a_left_out_clip_is_refused_both_ways(folder):
+    first = pmag("set", "hero_shots=d1", "exclude_clips=c004")
+    assert first.exit_code == 1
+    assert "can't be excluded and also be in hero_shots" in first.stderr
+    pmag("set", "must_include=d1")
+    second = pmag("set", "exclude_clips=c004")
+    assert second.exit_code == 1
+    assert "can't be excluded and also be in hero_shots" in second.stderr
+    assert project_settings(folder).exclude_clips == []
+
+
+def test_swap_refuses_a_shot_of_a_left_out_clip_and_says_how_to_bring_it_back(folder):
+    pmag("set", "exclude_clips=c004")
+    before = now(folder)
+    result = pmag("edit swap", 2, "d1")
+    assert result.exit_code == 1
+    assert "c004 is left out" in result.stderr
+    assert "pmag set exclude_clips" in result.stderr
+    assert now(folder) == before
+
+
+def test_build_refuses_a_left_out_clip_in_a_shot_or_an_inset(folder):
+    pmag("set", "exclude_clips=c004")
+    before = now(folder)
+    shot = {"clip": "c004", "in": 1, "until": 2}
+    wrong = pmag("build", json.dumps({"clips": [shot]}))
+    assert wrong.exit_code == 1
+    assert "Shot 1: c004 is left out" in wrong.stderr
+    assert "pmag set exclude_clips" in wrong.stderr
+    inset = {
+        "clip": "c004",
+        "from": 0,
+        "to": 1,
+        "in": 1,
+        "box": {"width": 0.5, "height": 0.5},
+    }
+    other = {"clip": "c001", "in": 1, "until": 2}
+    plan = {"clips": [other], "insets": [inset]}
+    refused = pmag("build", json.dumps(plan))
+    assert refused.exit_code == 1
+    assert "Inset 1: c004 is left out" in refused.stderr
+    assert now(folder) == before
+
+
+def test_shots_hides_a_left_out_clip_and_clip_lists_only_its_shots(folder):
+    pmag("set", "exclude_clips=c004")
+
+    def listed(*args):
+        return json.loads(pmag("shots", "--json", *args).stdout)
+
+    assert [shot["id"] for shot in listed()["shots"]] == ["a1", "b1", "c1"]
+    assert "excluded" not in listed()
+    only = listed("--clip", "c004")
+    assert [shot["id"] for shot in only["shots"]] == ["d1"]
+    assert only["excluded"] is True
+    assert listed("--clip", "c001")["excluded"] is False
+    assert listed("--clip", "c004", "--top", 1)["shots"][0]["id"] == "d1"
+    unknown = pmag("shots", "--clip", "c099")
+    assert unknown.exit_code == 1
+    assert "isn't a clip" in unknown.stderr

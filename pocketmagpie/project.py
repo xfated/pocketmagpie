@@ -146,6 +146,9 @@ def _without_cleared(ratings: Any) -> Any:
     return {shot: stars for shot, stars in ratings.items() if stars is not None}
 
 
+ClipName = Annotated[str, Field(pattern="^c[0-9]+$")]
+
+
 class ProjectSettings(State):
     vibe: str | None = None
     song: SongSettings = SongSettings()
@@ -156,6 +159,11 @@ class ProjectSettings(State):
     hero_shots: list[Hero] = Field(default_factory=list)
     must_include: list[str] = Field(default_factory=list)
     exclude: list[str] = Field(default_factory=list)
+    exclude_clips: list[ClipName] = Field(
+        default_factory=list,
+        description="Clips left out of the automatic cut, shot lists, fits and the "
+        "watch queue.",
+    )
     ratings: Annotated[dict[str, Stars], BeforeValidator(_without_cleared)] = Field(
         default_factory=dict
     )

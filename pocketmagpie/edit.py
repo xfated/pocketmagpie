@@ -1,7 +1,7 @@
 import json
 import re
 import shlex
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
@@ -18,7 +18,7 @@ from pydantic import (
 )
 
 from pocketmagpie import collage, effects, insets, moves, timing, transitions
-from pocketmagpie.analyse import load_shots
+from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.assemble import (
     LETTERS,
     SHORTEST_SECONDS,
@@ -54,7 +54,8 @@ from pocketmagpie.project import (
     project_folder,
     project_settings,
 )
-from pocketmagpie.proxies import clips as videos
+from pocketmagpie.proxies import clips, left_out_problem
+from pocketmagpie.proxies import kept_clips as videos
 from pocketmagpie.scan import File, library
 from pocketmagpie.song import (
     Beats,
@@ -661,6 +662,7 @@ def _insets(
     folder: Folder, plan: Plan, beats: Beats, length: float, problems: list[str]
 ) -> list[insets.Inset]:
     where = _Where(
+        folder,
         {file.clip: file for file in videos(folder) if file.clip},
         load_shots(folder).lengths,
         output_fps(folder, project_settings(folder)),
@@ -743,7 +745,14 @@ def _cell_facts(folder: Folder, found: list[collage.Collage]) -> list[CellFacts]
     ]
 
 
+def _not_a_clip(folder: Folder, clip: str, files: Iterable[str | None]) -> str:
+    return left_out_problem(folder, clip) or (
+        f"{clip} isn't one of {', '.join(map(str, files))}"
+    )
+
+
 class _Where(NamedTuple):
+    folder: Folder
     files: dict[str, File]
     lengths: dict[str, Seconds]
     output_fps: float
@@ -847,7 +856,7 @@ def _inset(
     unknown = [name for name in each.crops if name not in where.formats.formats]
     first, last = frame_at(each.from_, fps), frame_at(each.to, fps)
     if not file or not file.video:
-        return refuse(f"{each.clip} isn't one of {', '.join(where.files)}")
+        return refuse(_not_a_clip(where.folder, each.clip, where.files))
     if unknown:
         return refuse(f"there is no format {unknown[0]!r}")
     if problem := _photo_problem(each, label, file) or _refused(each, label):
@@ -1081,8 +1090,7 @@ def _clips(
         follow = before[1] if before else 0.0
         unknown = [name for name in part.crops if name not in formats.formats]
         if not file or not file.video:
-            names = ", ".join(map(str, files))
-            problems.append(f"{label}: {part.clip} isn't one of {names}")
+            problems.append(f"{label}: {_not_a_clip(folder, part.clip, files)}")
         elif unknown:
             problems.append(f"{label}: there is no format {unknown[0]!r}")
         elif then is None or moved is None:
@@ -1277,12 +1285,20 @@ def _forward(clip: Clip, number: int) -> None:
         raise _cannot_change(number, "reversed")
 
 
+def _left_out_shot(folder: Folder, shots: list[Shot], id: str) -> str | None:
+    names = {file.id: file.clip for file in clips(folder)}
+    owner = next((names.get(each.file) for each in shots if each.id == id), None)
+    return left_out_problem(folder, owner)
+
+
 def swap(folder: Folder, number: int, shot: str) -> Revision:
     def change(clips: list[Clip]) -> list[Clip]:
         old, found = _clip(clips, number), load_shots(folder)
         here = {file.id: file for file in videos(folder)}
         shots = [each for each in found.shots if each.file in here]
         new = next((each for each in shots if each.id == shot), None)
+        if not new and (problem := _left_out_shot(folder, found.shots, shot)):
+            raise UserError(problem)
         if not new:
             raise UserError(f"There is no shot {shot!r}. Fix: pmag shots")
         length = old.length

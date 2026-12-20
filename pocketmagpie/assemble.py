@@ -33,7 +33,7 @@ from pocketmagpie.project import (
     project_folder,
     project_settings,
 )
-from pocketmagpie.proxies import clips
+from pocketmagpie.proxies import kept_clips
 from pocketmagpie.scan import Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
 from pocketmagpie.songs import known_beats
@@ -387,7 +387,7 @@ def assemble(
         place = project_folder(folder)
         found = load_shots(folder)
         settings = project_settings(folder)
-        here = {file.id: file for file in clips(folder) if file.kind == "video"}
+        here = {file.id: file for file in kept_clips(folder) if file.kind == "video"}
         output = output_fps(folder, settings)
         slow = {
             id: slowest(file.video, output)
@@ -741,7 +741,8 @@ def fill(
             if not options:
                 raise UserError(
                     "There are no shots to use. Fix: add clips to the project, or allow "
-                    "more shots with: pmag set exclude=null min_rating=1"
+                    "more shots with: pmag set exclude=null exclude_clips=null "
+                    "min_rating=1"
                 )
             reel.places[number] = max(options, key=lambda option: option[0])[1]
     reel.improve(free)

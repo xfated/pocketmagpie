@@ -30,7 +30,7 @@ from pocketmagpie.framing import Box, Kind, Subject
 from pocketmagpie.motion import segments_of
 from pocketmagpie.presets import fit
 from pocketmagpie.project import project_folder, project_settings
-from pocketmagpie.proxies import clips, proxy_path, ready_proxy
+from pocketmagpie.proxies import clips, kept_clips, proxy_path, ready_proxy
 from pocketmagpie.reference import distance
 from pocketmagpie.scan import File
 from pocketmagpie.scenes import Picture, colour_histogram
@@ -258,10 +258,13 @@ def song_facts(
 
 def clip_fits(folder: Folder, clip: str | None) -> Fits:
     shots = load_shots(folder).shots
-    files = {file.id: file for file in clips(folder)}
-    names = {str(file.clip) for file in files.values()}
+    kept = {file.id for file in kept_clips(folder)}
+    names = {str(file.clip) for file in clips(folder)}
     if clip is not None and clip not in names:
         raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(sorted(names))}")
+    files = {
+        file.id: file for file in clips(folder) if file.id in kept or file.clip == clip
+    }
     settings = folder_settings(folder)
     on_a_mac = sys.platform == "darwin"
     stills: list[Still] = []
