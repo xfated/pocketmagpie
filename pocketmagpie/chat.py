@@ -133,14 +133,17 @@ def start_app(
     )
 
 
+def session_env() -> dict[str, str]:
+    return dict(os.environ) | {"PMAG_ACTOR": "claude"}
+
+
 def start(port: int) -> int:
     if not shutil.which("claude"):
         raise UserError(CLAUDE_MISSING)
     print(TRUST_NOTE, flush=True)
     app = start_app(port, lambda message: print(message, flush=True))
     try:
-        env = dict(os.environ) | {"PMAG_ACTOR": "claude"}
-        return tools.run_attached(COMMAND, installed_kit(), env)
+        return tools.run_attached(COMMAND, installed_kit(), session_env())
     finally:
         if app:
             app.stop()

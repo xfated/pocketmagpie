@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from pocketmagpie import chat
-from pocketmagpie.state import config_path, open_folder
+from pocketmagpie.state import config, open_folder
 from scripts import measure_tokens
 
 RESULT = {
@@ -17,13 +17,16 @@ RESULT = {
     "duration_ms": 1200,
     "num_turns": 3,
     "total_cost_usd": 0.25,
-    "usage": {
-        "input_tokens": 10,
-        "cache_creation_input_tokens": 200,
-        "cache_read_input_tokens": 3000,
-        "output_tokens": 40,
+    "usage": {"input_tokens": 1},
+    "modelUsage": {
+        "claude-test": {
+            "inputTokens": 10,
+            "cacheCreationInputTokens": 200,
+            "cacheReadInputTokens": 3000,
+            "outputTokens": 40,
+        },
+        "claude-sub": {"inputTokens": 5},
     },
-    "modelUsage": {"claude-test": {}},
     "permission_denials": [],
 }
 FAKE = """#!{python}
@@ -33,6 +36,7 @@ if sys.argv[1:] == ["--version"]:
     raise SystemExit
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps({{"argv": sys.argv[1:], "cwd": os.getcwd(), "actor": os.environ.get("PMAG_ACTOR")}}) + "\\n")
+open(os.path.join(os.getcwd(), "sheets", "made.png"), "w").close()
 if os.environ.get("FAKE_FAIL"):
     raise SystemExit(1)
 print(os.environ["FAKE_RESULT"])
@@ -51,7 +55,7 @@ def fake_claude(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_LOG", str(log))
     monkeypatch.setenv("FAKE_RESULT", json.dumps(RESULT))
     monkeypatch.delenv("CI", raising=False)
-    monkeypatch.setattr(measure_tokens, "prepare", lambda folder: None)
+    monkeypatch.setattr(measure_tokens, "prepare", open_folder)
     return lambda: (
         [json.loads(line) for line in log.read_text().splitlines()]
         if log.exists()
@@ -63,23 +67,24 @@ def test_scenario_command_keeps_the_chat_flags_and_ends_with_the_text():
     command = measure_tokens.scenario_command("Hello", 0.5, None)
 
     assert command[: len(chat.COMMAND) - 2] == chat.COMMAND[:-2]
-    assert ["-p", "--output-format", "json"] == command[
-        command.index("-p") : command.index("-p") + 3
-    ]
-    assert command[command.index("--max-budget-usd") + 1] == "0.5"
-    assert "--no-session-persistence" in command
-    assert "--model" not in command
     assert command[-2:] == ["--", "Hello"]
+    assert "-p" in command
+    assert "--no-session-persistence" in command
+    assert command[command.index("--output-format") + 1] == "json"
+    assert command[command.index("--max-budget-usd") + 1] == "0.5"
+    assert "--model" not in command
     assert "--model" in measure_tokens.scenario_command("Hello", 0.5, "haiku")
 
 
-def test_run_measures_both_scenarios_in_the_kit_and_restores_the_folder(
+def test_run_measures_both_scenarios_in_the_kit_and_leaves_nothing_behind(
     fake_claude, tmp_path, capsys
 ):
     mine = tmp_path / "mine"
     mine.mkdir()
     open_folder(mine)
-    before = config_path().read_bytes()
+    chat.install_kit()
+    sheet = chat.installed_kit() / chat.SHEETS / "mine.png"
+    sheet.touch()
 
     measure_tokens.main(["0.5", "--yes"])
 
@@ -89,15 +94,18 @@ def test_run_measures_both_scenarios_in_the_kit_and_restores_the_folder(
     assert all(call["actor"] == "claude" for call in calls)
     assert calls[0]["argv"][-1] == measure_tokens.SCENARIOS["brief"]
     assert calls[1]["argv"][-1] == measure_tokens.SCENARIOS["study"]
-    assert "--max-budget-usd" in calls[0]["argv"]
     saved = sorted((Path.home() / ".pocketmagpie/measurements").glob("tokens-*.json"))
     assert len(saved) == 1
     summary = json.loads(saved[0].read_text())
     assert [row["scenario"] for row in summary["rows"]] == ["brief", "study"]
-    assert summary["rows"][0]["cache_read_input_tokens"] == 3000
+    assert summary["rows"][0]["modelUsage"] == RESULT["modelUsage"]
     assert summary["claude_version"] == "9.9.9 (Claude Code)"
-    assert "brief" in capsys.readouterr().out
-    assert config_path().read_bytes() == before
+    out = capsys.readouterr().out
+    assert "brief" in out
+    assert "3255" in out
+    assert config().active_folder == mine.resolve()
+    assert config().recent_folders == [mine.resolve()]
+    assert [path.name for path in sheet.parent.iterdir()] == ["mine.png"]
 
 
 def test_a_permission_denial_is_flagged(fake_claude, monkeypatch, capsys):
@@ -109,22 +117,37 @@ def test_a_permission_denial_is_flagged(fake_claude, monkeypatch, capsys):
     assert "DENIED" in capsys.readouterr().out
 
 
-def test_a_failing_claude_still_restores_the_folder(fake_claude, monkeypatch):
+def test_a_failure_during_the_run_still_restores_the_folder(fake_claude, monkeypatch):
+    def fail_after_opening(folder):
+        open_folder(folder)
+        raise SystemExit("setup failed")
+
+    monkeypatch.setattr(measure_tokens, "prepare", fail_after_opening)
+    assert config().active_folder is None
+
+    with pytest.raises(SystemExit):
+        measure_tokens.main(["0.5", "--yes"])
+
+    assert config().active_folder is None
+    assert config().recent_folders == []
+
+
+def test_a_failed_brief_is_saved_and_study_is_skipped(fake_claude, monkeypatch):
     monkeypatch.setenv("FAKE_FAIL", "1")
-    assert not config_path().exists()
 
-    with pytest.raises(SystemExit):
-        measure_tokens.main(["0.5", "--yes"])
+    measure_tokens.main(["0.5", "--yes"])
 
-    assert not config_path().exists()
+    assert len(fake_claude()) == 1
+    saved = next((Path.home() / ".pocketmagpie/measurements").glob("tokens-*.json"))
+    brief, study = json.loads(saved.read_text())["rows"]
+    assert "no JSON" in brief["error"]
+    assert "skipped" in study["error"]
 
 
-def test_refuses_in_ci_and_without_a_cap(fake_claude, monkeypatch):
+def test_refuses_in_ci(fake_claude, monkeypatch):
     monkeypatch.setenv("CI", "1")
+
     with pytest.raises(SystemExit):
         measure_tokens.main(["0.5", "--yes"])
+
     assert fake_claude() == []
-    monkeypatch.delenv("CI")
-    with pytest.raises(SystemExit) as usage:
-        measure_tokens.main(["--yes"])
-    assert usage.value.code == 2
