@@ -20,6 +20,10 @@ description: Two or three ideas for the video that really differ, honest about t
 - Which parts follow the reference, if there is one: `from_reference` in the pitch.
 - Pacing, and where it changes with the song.
 - The look, transitions and effects, by their names in the tools.
+- Motifs: two to five techniques that come back, each with its sound and where it returns,
+  and one accent colour (`motifs` and `accent`). Read the `effects` skill and propose them
+  yourself, from what the clips and the song allow, in every pitch of a creative reel and
+  wherever they fit in the others. A reference the user liked feeds them too.
 - Length and formats.
 - Anything it needs that no tool does yet.
 - A storyboard: one line per shot, in order.
@@ -40,6 +44,8 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   "look": "Warm, a little soft",
   "left_out": "The dancing, which has no steady shots",
   "unsure": "The last shot is a bit shaky",
+  "motifs": [{"name": "warm flash on each chorus downbeat", "tools": ["dip"], "sound": "hit", "returns": "every chorus downbeat", "budget": 4}],
+  "accent": "#ffb347",
   "needs": [{"what": "Text that appears word by word", "shots": [2]}],
   "mixes": [],
   "storyboard": [
@@ -56,6 +62,9 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 - `start`, `end` and `still` are seconds in the clip. Left out, `still` is the middle.
 - `tools` are names from `pmag effects` and `pmag transitions`. Anything else is a need:
   put it in `needs` with the numbers of the shots that need it, from 1.
+- A motif's `tools` are names from `pmag effects` and `pmag transitions`, its `sound` is a
+  kind from `pmag sounds make` or a sound of the library, and `budget` is how many times the
+  video may use it.
 - `mixes` names the pitches that this one mixes. A pitch is never changed: a corrected or
   mixed idea is a new pitch.
 - Read the `file` it gives once, and check that each still shows what its line says. If one

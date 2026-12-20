@@ -172,6 +172,30 @@ def test_a_shot_names_only_tools_that_exist_and_the_rest_are_needs(folder):
     assert add(pitch(needs=[{"what": "x", "shots": [7]}])).exit_code == 1
 
 
+def test_motifs_are_kept_and_name_only_tools_that_exist(folder):
+    motif = {
+        "name": "white flash on the downbeat",
+        "tools": ["dip", "zoom_blur"],
+        "sound": "hit",
+        "returns": "every chorus",
+        "budget": 4,
+    }
+    made = added(pitch(motifs=[motif], accent="#ff3000"))
+    kept = json.loads(run("pitch", "show", made["id"], "--json").stdout)
+    assert kept["motifs"] == [motif]
+    assert kept["accent"] == "#ff3000"
+    assert json.loads(run("pitch", "show", 1, "--json").stdout)["motifs"] == [motif]
+    refused = add(pitch(motifs=[motif | {"tools": ["spin_around"]}]))
+    assert refused.exit_code == 1
+    assert "motif 1" in refused.stderr
+    assert add(pitch(motifs=[motif] * 6)).exit_code == 1
+
+
+def test_a_pitch_without_motifs_has_none(folder):
+    made = added(pitch())
+    assert json.loads(run("pitch", "show", made["id"], "--json").stdout)["motifs"] == []
+
+
 def test_a_refused_tool_or_key_that_is_not_a_plain_name_is_not_echoed(folder):
     shots = pitch()["storyboard"]
     shots[1]["tools"] = ["41.40338 2.17403"]

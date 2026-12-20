@@ -27,6 +27,11 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 - Everything the brief and the chosen pitch promised: the opening, the pacing, where cuts
   fall, the ending and the length.
+- The chosen pitch's motifs (`pmag pitch show <id> --json`): each is used where the pitch
+  said and no more often than its `budget`, a heavy transition (zoom, push, tiles) is not
+  repeated within four bars, every heavy transition has a sound near its cut and every sound
+  has a picture change, and a hold follows each burst. Read these from the edit and the
+  draft's stills.
 - No shot repeats by mistake.
 - Transitions have no frozen, black or missing frames.
 - The subject stays in frame in each format.

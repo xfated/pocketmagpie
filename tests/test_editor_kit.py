@@ -9,6 +9,7 @@ from pocketmagpie.edit import Added, Heard, Laid, Part, Plan
 from pocketmagpie.insets import InsetBox
 from pocketmagpie.pitches import PitchDraft
 from pocketmagpie.song import Beats
+from pocketmagpie.transitions.base import Then
 
 SKILLS = ROOT / "editor/.claude/skills"
 AGENTS = ROOT / "editor/.claude/agents"
@@ -120,6 +121,30 @@ def test_the_motion_graphics_recipes_are_effects_that_build_reads(library):
     for use in (use for recipe in recipes for use in recipe):
         added = Added.model_validate(use, context=beats)
         effects.check(added.effect, added.settings, within=(use["from"], use["to"], 30))
+
+
+def test_the_effects_recipes_are_ones_that_build_reads(library):
+    text = (SKILLS / "effects/SKILL.md").read_text()
+    section = text.split("## Recipes")[1].split("\n## ")[0]
+    recipes = [json.loads(found) for found in re.findall(r"`(\{.+?\})`\n", section)]
+    beats = Beats([BEAT_SECONDS * number for number in range(80)], fps=30)
+    assert len(recipes) >= 10
+    for recipe in recipes:
+        assert set(recipe) <= {"then", "effects", "sounds", "clips", "mix"}
+        if "then" in recipe:
+            Then.model_validate(recipe["then"])
+            transitions.check(
+                recipe["then"]["transition"], recipe["then"].get("settings", {})
+            )
+        for use in recipe.get("effects", []):
+            added = Added.model_validate(use, context=beats)
+            effects.check(
+                added.effect, added.settings, within=(use["from"], use["to"], 30)
+            )
+        for use in recipe.get("sounds", []):
+            Heard.model_validate(use, context=beats)
+        for use in recipe.get("clips", []):
+            Part.model_validate(use, context=beats)
 
 
 def test_the_inset_examples_are_ones_that_build_reads():

@@ -40,6 +40,7 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 | Act on the user's comments (`pmag comments`) | fix-comments |
 | What this user likes | taste |
 | Story, shots, cutting, pacing and the modes | craft |
+| Flashes, zooms, whips, tile changes and the sounds that sell them | effects |
 
 For a new video: brief, study-clips, pitch, build-edit, judge-draft, then fix-comments.
 
