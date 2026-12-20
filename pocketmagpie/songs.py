@@ -16,6 +16,7 @@ from pocketmagpie.library import (
     write_with_record,
 )
 from pocketmagpie.song import (
+    BeatTimes,
     load_source,
     place_song,
     refuse_claude_outside,
@@ -219,7 +220,7 @@ def placed(folder: Folder) -> PlacedSong | None:
     return PlacedSong(source.kept, record)
 
 
-def known_beats(folder: Folder) -> tuple[list[Seconds], list[Seconds]] | None:
+def known_beats(folder: Folder) -> BeatTimes | None:
     found = placed(folder)
     return (found.record.beats, found.record.downbeats) if found else None
 
