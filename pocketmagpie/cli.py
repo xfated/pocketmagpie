@@ -1528,7 +1528,7 @@ def edit_speed(
 class CropMode(StrEnum):
     fit = "fit"
     fill = "fill"
-    null = "null"
+    null = edit.NO_CHOICE
 
 
 @edits.command("crop")

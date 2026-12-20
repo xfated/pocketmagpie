@@ -790,8 +790,8 @@ class Shoot:
             self.final,
             grading,
             self.mode,
-            over,
             self.cut.settings.framing,
+            over,
         )
 
     def _under(self, first: int, frames: int) -> tuple[list[str], dict[str, int | str]]:

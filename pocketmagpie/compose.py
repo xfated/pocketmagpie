@@ -1,6 +1,6 @@
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import NamedTuple
 
 from pocketmagpie import colour, moves, steady, timing
@@ -55,8 +55,8 @@ class Scene:
     final: bool
     grading: str
     mode: Mode
+    framing: Framing
     over: Sequence[Placed] = ()
-    framing: Framing = field(default_factory=Framing)
 
 
 def placed(layers: Sequence[Layer], first: int, frames: int) -> list[Placed]:
@@ -142,9 +142,9 @@ def _blurred_copy(size: tuple[int, int], blur: float) -> str:
 
 def _over(picture: str, backdrop: str, label: str, overlay_format: str) -> str:
     return (
-        f"split[{label}fg][{label}bg];[{label}fg]{picture}[{label}picture];"
+        f"split[{label}fg][{label}bg];[{label}fg]{picture}[{label}front];"
         f"[{label}bg]{backdrop}[{label}bb];"
-        f"[{label}bb][{label}picture]overlay={EVEN_MIDDLE_OVER}:format={overlay_format}"
+        f"[{label}bb][{label}front]overlay={EVEN_MIDDLE_OVER}:format={overlay_format}"
     )
 
 

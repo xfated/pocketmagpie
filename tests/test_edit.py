@@ -327,6 +327,13 @@ def test_a_clip_that_fills_cannot_say_what_shows_behind_it(folder):
     assert "Fix: add --mode fit" in said.stderr
 
 
+def test_a_placed_clip_in_a_format_that_fits_cannot_say_what_shows_behind_it(folder):
+    pmag("set", "framing.default_mode=fit")
+    edit(folder, "crop", 1, "--format", "square", "--x", "0.3")
+    said = pmag("edit crop", 1, "--format", "square", "--behind", "blur")
+    assert "Fix: add --mode fit" in said.stderr
+
+
 def test_a_clip_in_a_format_that_fits_can_say_what_shows_behind_it(folder):
     pmag("set", "framing.default_mode=fit")
     cut = edit(folder, "crop", 1, "--format", "square", "--behind", "blur")

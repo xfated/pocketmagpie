@@ -42,7 +42,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.effects.base import UNION_TAGS, Mask
-from pocketmagpie.framing import Crop, Mode, view
+from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed, frame_at
 from pocketmagpie.moments import moment_sources
 from pocketmagpie.pipeline import set_settings
@@ -1346,10 +1346,11 @@ NO_CHOICE = "null"
 
 
 def _cropped(old: Crop, new: dict[str, Any]) -> Crop:
+    base = old.model_dump()
     if new.get("mode") == "fit":
-        old = old.model_copy(update={"x": None, "y": None, "zoom": 1})
+        base |= {"x": None, "y": None, "zoom": 1}
     try:
-        return Crop.model_validate({**old.model_dump(), **new})
+        return Crop.model_validate(base | new)
     except ValidationError as error:
         said = "; ".join(
             each["msg"].removeprefix("Value error, ") for each in error.errors()
@@ -1365,8 +1366,9 @@ def _refuse_behind_on_a_clip_that_fills(
     folder: Folder, format: str, made: Crop, number: int
 ) -> None:
     style = presets(folder).formats[format]
-    mode = made.mode or style.mode or project_settings(folder).framing.default_mode
-    if mode == "fill":
+    if not fits_whole(
+        made, style.mode or project_settings(folder).framing.default_mode
+    ):
         raise UserError(
             f"Clip {number} fills {format}, so nothing shows behind it. "
             "Fix: add --mode fit"

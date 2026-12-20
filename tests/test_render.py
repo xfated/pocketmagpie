@@ -21,7 +21,7 @@ from pocketmagpie.framing import TrackPoint
 from pocketmagpie.insets import Inset, InsetBox
 from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
-from pocketmagpie.project import Look, ProjectSettings
+from pocketmagpie.project import BEHIND_BLUR, Look, ProjectSettings
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import planned_sizes
 from pocketmagpie.scan import File, Video, library, scan
@@ -1188,7 +1188,6 @@ def test_a_window_follows_its_subject_as_the_shot_does(moving_square):
 
 
 FRAME, PICTURE = (200, 120), (60, 100)
-BLUR_STRENGTH = 0.05
 SOURCE = (
     f"color=c=0x6090c0:s={PICTURE[0]}x{PICTURE[1]}:r=30:d=1,"
     "drawbox=x=20:y=30:w=20:h=40:color=red:t=fill,format=yuv420p"
@@ -1216,11 +1215,11 @@ def fitted_middle(frame):
 
 
 def fitted_in_rgb(behind, label=""):
-    return compose.fitted(FRAME, behind, BLUR_STRENGTH, label=label)
+    return compose.fitted(FRAME, behind, BEHIND_BLUR, label=label)
 
 
 def fitted_in_the_output_format(behind):
-    return compose.converted_and_fitted(FRAME, behind, BLUR_STRENGTH)
+    return compose.converted_and_fitted(FRAME, behind, BEHIND_BLUR)
 
 
 def test_black_is_padded_as_before():
@@ -1234,7 +1233,6 @@ def test_what_is_behind_a_picture_leaves_the_middle_as_it_was(fit, behind):
     black = padded_frame(AS_RGB + fit("black"))
     around = padded_frame(AS_RGB + fit(behind))
     assert np.abs(fitted_middle(around).astype(int) - fitted_middle(black)).max() <= 1
-    assert black[:, :20].max() <= 16
 
 
 @pytest.mark.parametrize("fit", [fitted_in_rgb, fitted_in_the_output_format])
