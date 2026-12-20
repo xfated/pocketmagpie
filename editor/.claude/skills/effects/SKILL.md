@@ -116,13 +116,15 @@ subject out of a range, frame by frame, and saves the mattes. Ask for it when on
 clearly stands out from its background. Busy scenery, a crowd or a flash gives nothing, and
 the command refuses with "No clear subject".
 
-- Judge it by `empty_share` (the frames with no cut-out after short gaps are filled; over 0.3 is poor) and `jump` (how
-  much a cut-out overlaps the one before, on frames Vision found, not filled ones; a median under 0.8 or a `p10` under 0.5 means a
-  flicker or a swap of subject). Check a doubtful one with `pmag frames`.
+- Judge it by `empty_share` (frames with no cut-out after short gaps are filled; over 0.3
+  is poor, the subject was lost or swapped) and `jump` (how much a cut-out overlaps the one
+  before, on frames Vision found; a median under 0.8 or a `p10` under 0.5 means a
+  flicker). Check a doubtful one with `pmag frames`.
 - `--of things` follows the biggest thing, or the one at `--at`. People close together
   merge into one thing. `--at` is refused, with the subjects it found, when the point is not
-  on one (for people too). A subject lost for longer than `cutouts.fill` frames is picked
-  again.
+  on one on the first frame with a subject (for people too).
+- A subject lost for longer than `cutouts.fill` frames is picked again on the next frame
+  with a cut-out at `--at`, or the biggest one without `--at`.
 - No effect reads the saved mattes yet, so do not promise one that does.
 
 ## Not built yet
