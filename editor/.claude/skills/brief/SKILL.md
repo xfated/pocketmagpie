@@ -70,8 +70,8 @@ pmag brief set --occasion "..." --audience "..." --person Mia --person Jun \
 Set the length and formats in the settings too, with `pmag set`. Change a field later with
 `pmag brief set --<field>`. Repeat the brief at the top of each pitch.
 
-Match a reference with the tools and their settings. Never copy its footage, music or
-text into the video.
+Match a reference with the tools and their settings. Never copy its footage or text into
+the video. Use its song only when the owner asks for it (`pmag song --reference <name>`).
 
 Each `--person` is one name, as the user says it. Notes and moments use the same names. The
 brief never names a place, like notes.

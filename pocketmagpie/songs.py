@@ -60,7 +60,15 @@ MOST_SOURCE_BYTES = 16 * 2**30
 FALLBACK_NAME = "song"
 MIN_CUT_SONG_SECONDS: Seconds = 1
 ASKED = "asked"
-INHERITED = {"source", "licence", "credit", "cleared", "tags", "description"}
+INHERITED = {
+    "source",
+    "licence",
+    "credit",
+    "cleared",
+    "tags",
+    "description",
+    "from_reference",
+}
 
 Span = tuple[Seconds, Seconds]
 
@@ -90,6 +98,7 @@ class KeptSong(Described):
     licence: str | None = None
     credit: str | None = None
     cleared: bool | None = None
+    from_reference: str | None = None
     proposed: list[Cut] = Field(default_factory=list)
     checked: list[str] = Field(default_factory=list)
     cut_from: str | None = None
@@ -369,6 +378,12 @@ def cut(
         )
     if made.name in (name, parent_name):
         raise UserError("Nothing changed: the cut leaves the song as it was.")
+    if (
+        record.from_reference
+        and not made.new
+        and not read_kept(made.path).from_reference
+    ):
+        _tag_reference(made.name, record.from_reference)
     return made
 
 
@@ -381,15 +396,34 @@ def take_cut(
             "There is no song in the project to cut. Fix: pmag song <file> first"
         )
     made = cut(found.name, cuts, keep_part, new_name)
-    place_song(folder, made.path, made.name)
+    place_kept(folder, made.path, made.name)
     return made
 
 
 def take(folder: Folder, source: Path, name: str | None) -> Kept:
     refuse_claude_outside(folder, source)
     kept = keep(source, name)
-    place_song(folder, kept.path, kept.name)
+    place_kept(folder, kept.path, kept.name)
     return kept
+
+
+def take_reference(
+    folder: Folder, source: Path, reference: str, name: str | None
+) -> Kept:
+    kept = keep(source, name)
+    _tag_reference(kept.name, reference)
+    place_kept(folder, kept.path, kept.name)
+    return kept
+
+
+def _tag_reference(name: str, reference: str) -> None:
+    edit_song(
+        name, lambda record: record.model_copy(update={"from_reference": reference})
+    )
+
+
+def place_kept(folder: Folder, path: Path, name: str) -> None:
+    place_song(folder, path, name, read_kept(path).from_reference)
 
 
 def take_kept(folder: Folder, name: str) -> None:
@@ -400,8 +434,7 @@ def take_kept(folder: Folder, name: str) -> None:
             f"There is no song called {name}. Fix: choose from "
             f"{', '.join(songs.names()) or 'none yet'} (pmag songs), or pmag song <file>"
         )
-    read_kept(path)
-    place_song(folder, path, name)
+    place_kept(folder, path, name)
 
 
 def placed(folder: Folder) -> PlacedSong | None:
@@ -427,7 +460,9 @@ def placed_facts(folder: Folder) -> dict[str, Any] | None:
     found = placed(folder)
     if not found:
         return None
-    shown = found.record.model_dump(include={"proposed", "checked", "cut_from", "cuts"})
+    shown = found.record.model_dump(
+        include={"proposed", "checked", "cut_from", "cuts", "from_reference"}
+    )
     return (
         {"name": found.name}
         | said_facts(found.record)
@@ -517,6 +552,7 @@ def song_row(name: str, record: KeptSong) -> dict[str, Any]:
         "description": record.description,
         "heard": record.heard,
         "cut_from": record.cut_from,
+        "from_reference": record.from_reference,
     }
 
 

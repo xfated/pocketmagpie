@@ -61,7 +61,7 @@ from pocketmagpie.proxies import (
     ready_proxy,
 )
 from pocketmagpie.scan import File, original
-from pocketmagpie.song import load_song, song_path
+from pocketmagpie.song import load_song, load_source, song_path
 from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
@@ -175,6 +175,17 @@ def _place(folder: Folder, final: bool) -> Path:
     return folder.root / "Exports" if final else folder.state / "renders"
 
 
+def song_warnings(folder: Folder) -> list[str]:
+    source = load_source(folder)
+    if not source or not source.from_reference:
+        return []
+    note = (
+        f"The song is from the reference {source.from_reference}: tag that song "
+        "when you post (TikTok: use song)."
+    )
+    return [note]
+
+
 def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rendered:
     load_revision(folder)
     step = render_step(folder, final=final)
@@ -203,7 +214,7 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
         return (
             Rendered(
                 files=[str(path) for path in paths],
-                warnings=warnings + sound_warnings,
+                warnings=warnings + song_warnings(folder) + sound_warnings,
                 credits=credits,
             ),
             paths,

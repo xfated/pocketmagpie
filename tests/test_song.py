@@ -156,7 +156,10 @@ def test_mistakes_are_explained(folder, args, problem):
 @pytest.mark.parametrize(
     ("args", "problem"),
     [
-        (["song", CLICKS, "--kept", "clicks"], "give a file or --kept, not both"),
+        (
+            ["song", CLICKS, "--kept", "clicks"],
+            "give only one of a file, --kept or --reference",
+        ),
         (["song", "--name", "tune"], "--name goes with a file"),
         (["songs", "set", "clicks"], "say what, with --licence"),
     ],
@@ -299,6 +302,7 @@ def test_the_next_song_does_not_replace_a_kept_one_and_kept_comes_back(
         "licence": None,
         "credit": None,
         "cleared": None,
+        "from_reference": None,
         "proposed": [],
         "checked": ["silence", "ending stitch"],
         "cut_from": None,
