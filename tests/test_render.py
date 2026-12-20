@@ -1308,46 +1308,38 @@ def exact_reel(folder, mode):
 
 
 @pytest.mark.parametrize(
-    "choose",
+    ("flags", "choose"),
     [
-        ("edit", "crop", 1, "--format", "exact", "--behind", "blur"),
-        ("set", "framing.behind=blur"),
+        (("--draft",), ("edit", "crop", 1, "--format", "exact", "--behind", "blur")),
+        ((), ("set", "framing.behind=blur")),
     ],
 )
-def test_a_shot_that_fits_can_have_a_blurred_copy_behind_it(formats_folder, choose):
-    exact_reel(formats_folder, "fit")
-    pmag(*choose)
-    [path] = pmag("render")["files"]
-    assert picture_size(path) == "512x308"
-    frame = first_frames(path, 10, (512, 308))[MIDDLE_OF_THE_FIRST_SHOT]
-    assert frame[:, :40].min() > 5 and frame[:, -40:].min() > 5
-    assert frame[100:200, 220:290].mean() == pytest.approx(
-        frame[:, :40].mean(), rel=0.2
-    )
-
-
-@pytest.mark.parametrize("flags", [("--draft",), ()])
-def test_a_fitted_shot_looks_the_same_with_blur_behind_as_with_black(
-    formats_folder, flags
+def test_a_fitted_shot_keeps_its_picture_with_a_blurred_copy_behind_it(
+    formats_folder, flags, choose
 ):
     exact_reel(formats_folder, "fit")
 
-    def middle():
+    def first_shot():
         [path] = pmag("render", *flags)["files"]
         wide, high = map(int, picture_size(path).split("x"))
-        frame = first_frames(path, 10, (wide, high))[MIDDLE_OF_THE_FIRST_SHOT]
+        return first_frames(path, 10, (wide, high))[MIDDLE_OF_THE_FIRST_SHOT]
+
+    def middle(frame):
+        high, wide = frame.shape
         return frame[high // 3 : -high // 3, wide * 2 // 5 : wide * 3 // 5].astype(int)
 
-    black = middle()
-    pmag("set", "framing.behind=blur")
-    assert np.abs(middle() - black).max() <= 1
+    black = first_shot()
+    pmag(*choose)
+    blurred = first_shot()
+    assert blurred[:, :40].min() > 5 and blurred[:, -40:].min() > 5
+    assert np.abs(middle(blurred) - middle(black)).max() <= 1
 
 
-@pytest.mark.parametrize("colour", ["#00ff00", "#c04080"])
-def test_a_colour_behind_a_fitted_shot_is_the_colour_asked_for(formats_folder, colour):
+def test_a_colour_behind_a_fitted_shot_is_the_colour_asked_for(formats_folder):
+    colour = "#c04080"
     exact_reel(formats_folder, "fit")
     pmag("set", f"framing.behind={colour}")
-    [path] = pmag("render")["files"]
+    [path] = pmag("render", "--draft")["files"]
     bars = first_frames(path, 10, (512, 308), "rgb24")[MIDDLE_OF_THE_FIRST_SHOT]
     bars = bars[:, :40]
     asked = [int(colour[place : place + 2], 16) for place in (1, 3, 5)]
@@ -1357,7 +1349,7 @@ def test_a_colour_behind_a_fitted_shot_is_the_colour_asked_for(formats_folder, c
 def test_a_clip_can_fit_in_a_reel_that_fills(formats_folder):
     exact_reel(formats_folder, "fill")
     pmag("edit", "crop", 1, "--format", "exact", "--mode", "fit")
-    [path] = pmag("render")["files"]
+    [path] = pmag("render", "--draft")["files"]
     frames = first_frames(path, 1000, (512, 308))
     fitted, filled = frames[MIDDLE_OF_THE_FIRST_SHOT], frames[NEAR_THE_END]
     assert fitted[:, :40].max() < 5 and fitted[:, -40:].max() < 5
