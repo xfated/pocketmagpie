@@ -2196,10 +2196,10 @@ def extract_sound(
     ] = None,
     trim: Annotated[bool, typer.Option(help="Remove the quiet at both ends.")] = False,
     fade_in: Annotated[
-        float | None, typer.Option(min=0, help="Seconds, up to half the part.")
+        float | None, typer.Option(help="Seconds, up to half the sound.")
     ] = None,
     fade_out: Annotated[
-        float | None, typer.Option(min=0, help="Seconds, up to half the part.")
+        float | None, typer.Option(help="Seconds, up to half the sound.")
     ] = None,
     normalise: Annotated[bool, typer.Option(help="Raise the peak to -1 dBFS.")] = False,
     as_json: Json = False,
@@ -2212,8 +2212,8 @@ def extract_sound(
             clean=clean,
             gate=gate,
             trim=trim,
-            fade_in=fade_in or None,
-            fade_out=fade_out or None,
+            fade_in=fade_in,
+            fade_out=fade_out,
             normalise=normalise,
         )
     except ValidationError as error:
@@ -2227,7 +2227,7 @@ def extract_sound(
         end,
         name,
         role,
-        cleanup if cleanup != Cleanup() else None,
+        cleanup if cleanup.model_dump(exclude_defaults=True) else None,
     )
     if as_json:
         _print_json(found)

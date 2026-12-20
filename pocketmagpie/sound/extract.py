@@ -1,4 +1,3 @@
-import shutil
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -47,11 +46,6 @@ def extract_sound(
             f"The part is longer than {LONGEST_EXTRACT_SECONDS} s. Fix: choose a "
             "shorter part around the sound"
         )
-    if cleanup and max(cleanup.fade_in or 0, cleanup.fade_out or 0) > (end - start) / 2:
-        raise UserError(
-            "A fade is longer than half of the part. Fix: a shorter --fade-in or "
-            "--fade-out"
-        )
     record = SoundRecord(
         role=role,
         source="extracted",
@@ -62,22 +56,24 @@ def extract_sound(
         cleared=False,
         cleanup=cleanup,
     )
-    before: dict[str, Any] | None = None
-    with tempfile.TemporaryDirectory() as scratch:
-        raw = Path(scratch) / "raw.wav"
-        to_wav(path, raw, start=start, length=end - start)
-        if cleanup:
+    before: dict[str, Any] = {}
+    if cleanup:
+        with tempfile.TemporaryDirectory() as scratch:
+            raw = Path(scratch) / "raw.wav"
+            to_wav(path, raw, start=start, length=end - start)
             before = {"length": round(read_sound(raw), 3)} | measure(raw)._asdict()
             made = store_sound(
                 name, record, lambda target: apply_cleanup(raw, target, cleanup)
             )
-        else:
-            made = store_sound(
-                name, record, lambda target: shutil.copyfile(raw, target)
-            )
+    else:
+        made = store_sound(
+            name,
+            record,
+            lambda target: to_wav(path, target, start=start, length=end - start),
+        )
     row = sound_row(name, made, read_sound(made))
-    answer = {"sound": row, "closest": closest_cleared(row)}
-    if cleanup and before:
+    answer: dict[str, Any] = {"sound": row, "closest": closest_cleared(row)}
+    if cleanup:
         answer["cleanup"] = cleanup.model_dump(exclude_defaults=True)
         answer["before"] = before
     if role in make.KINDS:

@@ -5,7 +5,8 @@ import numpy as np
 from pydantic import Field, model_validator
 
 from pocketmagpie.sound import Decibels
-from pocketmagpie.state import Seconds, State
+from pocketmagpie.sound.facts import RATE
+from pocketmagpie.state import Seconds, State, UserError
 from pocketmagpie.tools import run_tool
 
 RESTART = "asetpts=PTS-STARTPTS"
@@ -24,7 +25,7 @@ def low_cut_filters(below: float | None) -> list[str]:
     return [f"highpass=f={below:g}"] * 2
 
 
-def high_cut_filters(above: float | None) -> list[str]:
+def _high_cut_filters(above: float | None) -> list[str]:
     if above is None:
         return []
     return [f"lowpass=f={above:g}"] * 2
@@ -67,6 +68,13 @@ class Cleanup(State):
             raise ValueError("high_cut must be above low_cut")
         return self
 
+    def check_fades_fit(self, length: Seconds) -> None:
+        if max(self.fade_in or 0, self.fade_out or 0) > length / 2:
+            raise UserError(
+                "A fade is longer than half of the sound. Fix: a shorter --fade-in or "
+                "--fade-out"
+            )
+
 
 def _gate(level: Decibels | None) -> list[str]:
     if level is None:
@@ -86,24 +94,27 @@ def _trim(cleanup: Cleanup) -> list[str]:
 
 
 def _fades(cleanup: Cleanup) -> list[str]:
-    fade_in = cleanup.fade_in and [f"afade=t=in:d={cleanup.fade_in:g}"]
-    fade_out = cleanup.fade_out and [
-        "areverse",
-        f"afade=t=in:d={cleanup.fade_out:g}",
-        "areverse",
-    ]
-    return [*(fade_in or []), *(fade_out or [])]
+    fade_in = [f"afade=t=in:d={cleanup.fade_in:g}"] if cleanup.fade_in else []
+    fade_out = (
+        ["areverse", f"afade=t=in:d={cleanup.fade_out:g}", "areverse"]
+        if cleanup.fade_out
+        else []
+    )
+    return [*fade_in, *fade_out]
 
 
-def cleanup_filters(cleanup: Cleanup) -> list[str]:
+def _before_fades(cleanup: Cleanup) -> list[str]:
     return [
         *low_cut_filters(cleanup.low_cut),
-        *high_cut_filters(cleanup.high_cut),
+        *_high_cut_filters(cleanup.high_cut),
         *clean_filters(cleanup.clean),
         *_gate(cleanup.gate),
         *_trim(cleanup),
-        *_fades(cleanup),
     ]
+
+
+def cleanup_filters(cleanup: Cleanup) -> list[str]:
+    return [*_before_fades(cleanup), *_fades(cleanup)]
 
 
 def _filter_arguments(chain: list[str]) -> list[str]:
@@ -117,7 +128,22 @@ def _peak_decibels(source: Path, chain: list[str]) -> float:
     return float(20 * np.log10(max(peak, PEAK_FLOOR)))
 
 
+def _kept_length(source: Path, cleanup: Cleanup) -> Seconds:
+    raw = run_tool(
+        "ffmpeg",
+        *("-i", source),
+        *_filter_arguments(_before_fades(cleanup)),
+        *("-ac", "1", "-ar", str(RATE), "-f", "f32le"),
+    )
+    if not raw:
+        raise UserError(
+            "Nothing is left after --gate and --trim. Fix: a lower --gate, or no --trim"
+        )
+    return len(raw) / 4 / RATE
+
+
 def apply_cleanup(source: Path, target: Path, cleanup: Cleanup) -> None:
+    cleanup.check_fades_fit(_kept_length(source, cleanup))
     chain = cleanup_filters(cleanup)
     if cleanup.normalise:
         gain = NORMAL_PEAK_DECIBELS - _peak_decibels(source, chain)

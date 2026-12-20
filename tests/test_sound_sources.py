@@ -421,7 +421,7 @@ def test_extract_cuts_the_bands_around_the_sound(folder, tmp_path):
     assert found["sound"]["cleared"] is False
 
 
-def test_extract_gate_and_trim_keep_only_the_burst(folder, tmp_path):
+def reference_with_burst(tmp_path):
     hiss = "anoisesrc=a=0.003:r=48000:d=1"
     burst = "sine=f=800:r=48000:d=0.5,volume=0.5"
     steps = f"{hiss}[a];{burst}[b];{hiss}[c];[a][b][c]concat=n=3:v=0:a=1[out]"
@@ -432,6 +432,20 @@ def test_extract_gate_and_trim_keep_only_the_burst(folder, tmp_path):
         "-c:v", "copy", "-c:a", "aac", tmp_path / "burst.mov",
     )  # fmt: skip
     pmag("reference", "add", tmp_path / "burst.mov", "--name", "burst")
+
+
+def refused_burst(*options):
+    shown = CliRunner().invoke(
+        app,
+        ["sounds", "extract", "burst", "--start", "0", "--end", "2.5", "--name", "g"]
+        + list(options),
+    )
+    assert shown.exit_code != 0 and not sounds.names()
+    return shown.stderr
+
+
+def test_extract_gate_and_trim_keep_only_the_burst(folder, tmp_path):
+    reference_with_burst(tmp_path)
     found = pmag(
         "sounds", "extract", "burst", "--start", "0", "--end", "2.5",
         "--name", "only", "--gate", "-30", "--trim",
@@ -440,7 +454,24 @@ def test_extract_gate_and_trim_keep_only_the_burst(folder, tmp_path):
     assert found["sound"]["length"] == pytest.approx(0.5, abs=0.15)
 
 
-def test_extract_fades_and_normalises_and_keeps_the_settings(folder, tmp_path):
+def test_extract_refuses_a_trim_that_leaves_nothing(folder, tmp_path):
+    reference_with_sound(
+        folder, tmp_path, "my_reel", tone="sine=f=440:r=48000:d=3,volume=0.01"
+    )
+    shown = CliRunner().invoke(app, [
+        "sounds", "extract", "my_reel", "--start", "0", "--end", "1", "--name", "g",
+        "--gate", "-20", "--trim",
+    ])  # fmt: skip
+    assert shown.exit_code != 0 and not sounds.names()
+    assert "Nothing is left" in shown.stderr
+
+
+def test_extract_fades_must_fit_the_length_after_trim(folder, tmp_path):
+    reference_with_burst(tmp_path)
+    assert "half" in refused_burst("--gate", "-30", "--trim", "--fade-in", "0.3")
+
+
+def test_extract_fades_and_normalises_and_saves_the_settings(folder, tmp_path):
     reference_with_sound(
         folder, tmp_path, "my_reel", tone="sine=f=440:r=48000:d=3,volume=0.2"
     )
@@ -462,16 +493,8 @@ def test_extract_refuses_settings_that_do_not_fit(folder, tmp_path):
 
     def refused(*options):
         words = [
-            "sounds",
-            "extract",
-            "my_reel",
-            "--start",
-            "0",
-            "--end",
-            "1",
-            "--name",
-            "g",
-        ]
+            "sounds", "extract", "my_reel", "--start", "0", "--end", "1", "--name", "g",
+        ]  # fmt: skip
         shown = CliRunner().invoke(app, [*words, *options])
         assert shown.exit_code != 0 and not sounds.names()
         return shown.stderr

@@ -402,8 +402,8 @@ Cut a moment from a reference's own sound, and clean it if asked. It is referenc
 - `--clean` (float): Noise reduction in dB, 1 to 40.
 - `--gate` (float): dB, -80 to -10: sound quieter than this is silenced.
 - `--trim, --no-trim` (bool): Remove the quiet at both ends.
-- `--fade-in` (float range): Seconds, up to half the part.
-- `--fade-out` (float range): Seconds, up to half the part.
+- `--fade-in` (float): Seconds, up to half the sound.
+- `--fade-out` (float): Seconds, up to half the sound.
 - `--normalise, --no-normalise` (bool): Raise the peak to -1 dBFS.
 - `--json` (bool): Print a short JSON result.
 

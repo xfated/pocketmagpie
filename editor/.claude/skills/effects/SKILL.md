@@ -33,7 +33,7 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
 
 ## Sounds from a reference
 
-To match the sound of a reference, which is reference only:
+To match the sound of a reference:
 
 1. Read `pmag reference <name>`: its loudness and its storyboard show where the sound
    changes with the picture. Pick the moments that sell a picture change.
