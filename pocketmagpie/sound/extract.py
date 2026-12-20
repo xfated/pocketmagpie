@@ -57,20 +57,20 @@ def extract_sound(
         cleanup=cleanup,
     )
     before: dict[str, Any] = {}
-    if cleanup:
+    length = end - start
+
+    def write(target: Path) -> None:
+        if not cleanup:
+            to_wav(path, target, start=start, length=length)
+            return
         with tempfile.TemporaryDirectory() as scratch:
             raw = Path(scratch) / "raw.wav"
-            to_wav(path, raw, start=start, length=end - start)
-            before = {"length": round(read_sound(raw), 3)} | measure(raw)._asdict()
-            made = store_sound(
-                name, record, lambda target: apply_cleanup(raw, target, cleanup)
-            )
-    else:
-        made = store_sound(
-            name,
-            record,
-            lambda target: to_wav(path, target, start=start, length=end - start),
-        )
+            to_wav(path, raw, start=start, length=length)
+            before.update({"length": round(read_sound(raw), 3)})
+            before.update(measure(raw)._asdict())
+            apply_cleanup(raw, target, cleanup)
+
+    made = store_sound(name, record, write)
     row = sound_row(name, made, read_sound(made))
     answer: dict[str, Any] = {"sound": row, "closest": closest_cleared(row)}
     if cleanup:

@@ -18,17 +18,13 @@ GATE_RELEASE_MILLISECONDS = 20
 PEAK_FLOOR = 1e-6
 
 
+def _cut(name: str, hertz: float) -> list[str]:
+    # One `highpass` or `lowpass` falls by only 12 dB an octave.
+    return [f"{name}=f={hertz:g}"] * 2
+
+
 def low_cut_filters(below: float | None) -> list[str]:
-    if below is None:
-        return []
-    # One `highpass` falls by only 12 dB an octave.
-    return [f"highpass=f={below:g}"] * 2
-
-
-def _high_cut_filters(above: float | None) -> list[str]:
-    if above is None:
-        return []
-    return [f"lowpass=f={above:g}"] * 2
+    return [] if below is None else _cut("highpass", below)
 
 
 def clean_filters(clean: Decibels | None) -> list[str]:
@@ -106,15 +102,11 @@ def _fades(cleanup: Cleanup) -> list[str]:
 def _before_fades(cleanup: Cleanup) -> list[str]:
     return [
         *low_cut_filters(cleanup.low_cut),
-        *_high_cut_filters(cleanup.high_cut),
+        *([] if cleanup.high_cut is None else _cut("lowpass", cleanup.high_cut)),
         *clean_filters(cleanup.clean),
         *_gate(cleanup.gate),
         *_trim(cleanup),
     ]
-
-
-def cleanup_filters(cleanup: Cleanup) -> list[str]:
-    return [*_before_fades(cleanup), *_fades(cleanup)]
 
 
 def _filter_arguments(chain: list[str]) -> list[str]:
@@ -144,7 +136,7 @@ def _kept_length(source: Path, cleanup: Cleanup) -> Seconds:
 
 def apply_cleanup(source: Path, target: Path, cleanup: Cleanup) -> None:
     cleanup.check_fades_fit(_kept_length(source, cleanup))
-    chain = cleanup_filters(cleanup)
+    chain = [*_before_fades(cleanup), *_fades(cleanup)]
     if cleanup.normalise:
         gain = NORMAL_PEAK_DECIBELS - _peak_decibels(source, chain)
         chain = [*chain, f"volume={gain:.3f}dB"]

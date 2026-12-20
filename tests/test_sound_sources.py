@@ -434,12 +434,8 @@ def reference_with_burst(tmp_path):
     pmag("reference", "add", tmp_path / "burst.mov", "--name", "burst")
 
 
-def refused_burst(*options):
-    shown = CliRunner().invoke(
-        app,
-        ["sounds", "extract", "burst", "--start", "0", "--end", "2.5", "--name", "g"]
-        + list(options),
-    )
+def refused_extract(*words):
+    shown = CliRunner().invoke(app, ["sounds", "extract", *words, "--name", "g"])
     assert shown.exit_code != 0 and not sounds.names()
     return shown.stderr
 
@@ -458,17 +454,17 @@ def test_extract_refuses_a_trim_that_leaves_nothing(folder, tmp_path):
     reference_with_sound(
         folder, tmp_path, "my_reel", tone="sine=f=440:r=48000:d=3,volume=0.01"
     )
-    shown = CliRunner().invoke(app, [
-        "sounds", "extract", "my_reel", "--start", "0", "--end", "1", "--name", "g",
-        "--gate", "-20", "--trim",
-    ])  # fmt: skip
-    assert shown.exit_code != 0 and not sounds.names()
-    assert "Nothing is left" in shown.stderr
+    assert "Nothing is left" in refused_extract(
+        "my_reel", "--start", "0", "--end", "1", "--gate", "-20", "--trim"
+    )
 
 
 def test_extract_fades_must_fit_the_length_after_trim(folder, tmp_path):
     reference_with_burst(tmp_path)
-    assert "half" in refused_burst("--gate", "-30", "--trim", "--fade-in", "0.3")
+    assert "half" in refused_extract(
+        "burst", "--start", "0", "--end", "2.5",
+        "--gate", "-30", "--trim", "--fade-in", "0.3",
+    )  # fmt: skip
 
 
 def test_extract_fades_and_normalises_and_saves_the_settings(folder, tmp_path):
@@ -490,35 +486,23 @@ def test_extract_fades_and_normalises_and_saves_the_settings(folder, tmp_path):
 
 def test_extract_refuses_settings_that_do_not_fit(folder, tmp_path):
     reference_with_sound(folder, tmp_path, "my_reel")
-
-    def refused(*options):
-        words = [
-            "sounds", "extract", "my_reel", "--start", "0", "--end", "1", "--name", "g",
-        ]  # fmt: skip
-        shown = CliRunner().invoke(app, [*words, *options])
-        assert shown.exit_code != 0 and not sounds.names()
-        return shown.stderr
-
-    assert "high_cut" in refused("--low-cut", "1500", "--high-cut", "1200")
-    assert "half" in refused("--fade-in", "0.6")
-    assert "clean" in refused("--clean", "50")
+    words = ("my_reel", "--start", "0", "--end", "1")
+    assert "high_cut" in refused_extract(
+        *words, "--low-cut", "1500", "--high-cut", "1200"
+    )
+    assert "clean" in refused_extract(*words, "--clean", "50")
 
 
 def test_extract_refuses_what_it_can_not_cut(folder, tmp_path, monkeypatch):
     reference_with_sound(folder, tmp_path, "my_reel")
     reference_with_sound(folder, tmp_path, "quiet", sound=False)
 
-    def refused(*words):
-        shown = CliRunner().invoke(app, ["sounds", "extract", *words, "--name", "g"])
-        assert shown.exit_code != 0 and not sounds.names()
-        return shown.stderr
-
-    assert "has no sound" in refused("quiet", "--start", "0", "--end", "1")
-    assert "not inside" in refused("my_reel", "--start", "0", "--end", "99")
-    assert "not inside" in refused("my_reel", "--start", "1", "--end", "1")
+    assert "has no sound" in refused_extract("quiet", "--start", "0", "--end", "1")
+    assert "not inside" in refused_extract("my_reel", "--start", "0", "--end", "99")
+    assert "not inside" in refused_extract("my_reel", "--start", "1", "--end", "1")
     monkeypatch.setattr(extract, "LONGEST_EXTRACT_SECONDS", 1)
-    assert "longer than" in refused("my_reel", "--start", "0", "--end", "2")
-    assert "no reference" in refused("nope", "--start", "0", "--end", "1")
+    assert "longer than" in refused_extract("my_reel", "--start", "0", "--end", "2")
+    assert "no reference" in refused_extract("nope", "--start", "0", "--end", "1")
 
 
 def test_freesound_licences_given_as_addresses_are_read_and_an_unreadable_answer_is_a_note(
