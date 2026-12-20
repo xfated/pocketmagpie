@@ -226,7 +226,7 @@ def test_beats_are_read_and_named_between_and_at_the_ends():
 
 
 def test_a_song_is_kept_once_by_its_sound_with_its_file_name_only(folder, counted):
-    pmag(CLICKS)
+    first = pmag(CLICKS)
     other = folder.root / "other.flac"
     shutil.copy(CLICKS, other)
     found = pmag(other)
@@ -235,6 +235,7 @@ def test_a_song_is_kept_once_by_its_sound_with_its_file_name_only(folder, counte
     assert list(kept) == ["clicks"]
     row = kept["clicks"]
     assert (row["source"], row["cleared"], row["tempo"]) == ("clicks.flac", None, 120)
+    assert (row["bands"], row["bars"]) == (first["bands"], first["bars"])
     record = Path.home() / ".pocketmagpie/songs/clicks.json"
     assert "/" not in record.read_text()
     listed = CliRunner().invoke(app, ["songs", "--json"]).stdout
@@ -259,6 +260,9 @@ def test_the_next_song_does_not_replace_a_kept_one_and_kept_comes_back(
         "cleared": None,
     }
     assert counted == [1, 1]
+    shutil.copy(tmp_path / "hum.flac", copy)
+    assert pmag()["kept"] is None
+    assert counted == [1, 1, 1]
 
 
 def test_a_default_name_gets_a_number_and_a_chosen_name_that_is_taken_is_refused(
@@ -271,6 +275,7 @@ def test_a_default_name_gets_a_number_and_a_chosen_name_that_is_taken_is_refused
     result = CliRunner().invoke(app, ["song", str(third), "--name", "song"])
     assert (result.exit_code, "already used" in result.stderr) == (1, True)
     assert sorted(kept_songs()) == ["song", "song_2"]
+    assert pmag(tone(tmp_path / "c/+++.flac", 700))["kept"]["name"] == "song_3"
 
 
 def test_only_a_person_sets_licence_credit_and_cleared(folder, counted, monkeypatch):
@@ -292,20 +297,31 @@ def test_only_a_person_sets_licence_credit_and_cleared(folder, counted, monkeypa
 
 
 def test_a_song_kept_before_keeps_its_name_and_licence(folder, counted, tmp_path):
-    add = ["songs", "add", str(CLICKS), "--licence", "own", "--not-cleared"]
-    first = CliRunner().invoke(app, [*add, "--json"])
+    add = ["songs", "add", str(CLICKS), "--name", "tune", "--licence", "own"]
+    first = CliRunner().invoke(app, [*add, "--credit", "Me", "--not-cleared", "--json"])
     assert json.loads(first.stdout) == {
-        "name": "clicks",
-        "file": "~/.pocketmagpie/songs/clicks.flac",
+        "name": "tune",
+        "file": "~/.pocketmagpie/songs/tune.flac",
         "new": True,
     }
     copy = tmp_path / "again.flac"
     shutil.copy(CLICKS, copy)
     again = CliRunner().invoke(app, ["songs", "add", str(copy), "--licence", "by"])
-    assert "Already kept as clicks" in again.stdout
-    row = kept_songs()["clicks"]
-    assert (row["licence"], row["cleared"]) == ("own", False)
+    assert "Already kept as tune" in again.stdout
+    row = kept_songs()["tune"]
+    assert (row["licence"], row["credit"], row["cleared"]) == ("own", "Me", False)
     assert not (folder.state / "project/audio/song.flac").exists()
+
+
+def test_a_song_that_could_not_be_moved_in_leaves_no_record(folder, counted):
+    def fail(*paths):
+        raise OSError("disk full")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("pocketmagpie.songs.os.replace", fail)
+        result = CliRunner().invoke(app, ["song", str(CLICKS)])
+    assert result.exit_code != 0
+    assert not list((Path.home() / ".pocketmagpie/songs").iterdir())
 
 
 def test_claude_uses_a_kept_song(folder, counted, monkeypatch):

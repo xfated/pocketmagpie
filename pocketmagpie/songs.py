@@ -54,7 +54,6 @@ class KeptSong(State):
 class Kept(NamedTuple):
     name: str
     path: Path
-    record: KeptSong
     new: bool
 
 
@@ -140,7 +139,7 @@ def free_name(wanted: str | None, source: Path) -> str:
 def find_kept(audio: str) -> Kept | None:
     for name, path, record in songs.entries():
         if record.audio == audio:
-            return Kept(name, path, record, new=False)
+            return Kept(name, path, new=False)
     return None
 
 
@@ -193,7 +192,7 @@ def keep(
             except BaseException:
                 _record_file(target).unlink(missing_ok=True)
                 raise
-    return Kept(name, target, record, new=True)
+    return Kept(name, target, new=True)
 
 
 def take(folder: Folder, source: Path, name: str | None) -> Kept:
@@ -203,34 +202,32 @@ def take(folder: Folder, source: Path, name: str | None) -> Kept:
     return kept
 
 
-def take_kept(folder: Folder, name: str) -> Kept:
-    path = songs.check(name)
-    place_song(folder, path, name)
-    return Kept(name, path, read_kept(path), new=False)
+def take_kept(folder: Folder, name: str) -> None:
+    place_song(folder, songs.check(name), name)
 
 
-def _kept_for(folder: Folder) -> Kept | None:
+def _placed_record(folder: Folder) -> tuple[str, KeptSong] | None:
     source = load_source(folder)
     path = source and songs.path(source.kept)
     if not source or not path or file_hash(path) != source.audio:
         return None
     try:
-        return Kept(source.kept, path, read_kept(path), new=False)
+        return source.kept, read_kept(path)
     except UserError:
         return None
 
 
 def known_beats(folder: Folder) -> BeatTimes | None:
-    kept = _kept_for(folder)
-    return (kept.record.beats, kept.record.downbeats) if kept else None
+    placed = _placed_record(folder)
+    return (placed[1].beats, placed[1].downbeats) if placed else None
 
 
 def kept_facts(folder: Folder) -> dict[str, Any] | None:
-    kept = _kept_for(folder)
-    if not kept:
+    placed = _placed_record(folder)
+    if not placed:
         return None
-    facts = kept.record.model_dump(include={"licence", "credit", "cleared"})
-    return {"name": kept.name} | facts
+    name, record = placed
+    return {"name": name} | record.model_dump(include={"licence", "credit", "cleared"})
 
 
 def set_song(
@@ -278,7 +275,7 @@ def song_row(name: str, path: Path, record: KeptSong) -> dict[str, Any]:
         "file": tilde(path),
         "source": record.source,
         "added": record.added.date().isoformat(),
-        "length": round(record.length, 3),
+        "length": record.length,
         "tempo": record.tempo,
         "bars": len(record.bands.split()),
         "bands": record.bands,
