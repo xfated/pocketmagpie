@@ -329,6 +329,17 @@ def test_a_picture_keeps_its_centre_while_a_keyed_rotation_turns_it(
         assert (left + right) / 2 == pytest.approx(WIDTH * 0.25, abs=6)
 
 
+@pytest.mark.parametrize("rotation", [45, turned_keys((FROM, 45), (TO, 45))])
+def test_a_rotation_turns_clockwise(folder, monkeypatch, tmp_path, rotation):
+    solid(tmp_path / "bar.png", size="10x40")
+    add(tmp_path / "bar.png", "--name", "logo")
+    build(folder, monkeypatch, overlay(width=0.25, rotation=rotation))
+    rows, columns = np.where(frames()[15][:, :, 0] > 200)
+    top_end = columns[rows < rows.min() + 4].mean()
+    bottom_end = columns[rows > rows.max() - 4].mean()
+    assert top_end > bottom_end
+
+
 def test_a_rotation_key_outside_the_effects_time_is_refused(
     folder, monkeypatch, tmp_path
 ):
