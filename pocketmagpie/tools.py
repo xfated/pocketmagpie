@@ -32,7 +32,10 @@ INPUT_LIMITS = [
 
 # The demuxers of one picture, for `allow_stills`. Not image2 or apng, which read
 # sequences and animations.
-STILL_FORMATS = "png_pipe,jpeg_pipe,webp_pipe"
+STILL_FORMATS = "png_pipe,jpeg_pipe,webp_pipe,tiff_pipe"
+
+# Brands of one HEIF picture. `msf1`, `hevc` and `heis` are sequences.
+HEIF_BRANDS = {b"heic", b"heix", b"mif1"}
 
 stop: ContextVar[threading.Event | None] = ContextVar("stop", default=None)
 
@@ -40,6 +43,22 @@ stop: ContextVar[threading.Event | None] = ContextVar("stop", default=None)
 # PATH may be the standard build, which has no zscale.
 FFMPEG_FULL_BIN = "/opt/homebrew/opt/ffmpeg-full/bin"
 NTSC_DENOMINATOR = 1001
+
+
+def still_format(path: Path) -> str | None:
+    with path.open("rb") as file:
+        start = file.read(12)
+    if start.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png_pipe"
+    if start.startswith(b"\xff\xd8\xff"):
+        return "jpeg_pipe"
+    if start[:4] == b"RIFF" and start[8:12] == b"WEBP":
+        return "webp_pipe"
+    if start[:4] in (b"II*\0", b"MM\0*"):
+        return "tiff_pipe"
+    if start[4:8] == b"ftyp" and start[8:12] in HEIF_BRANDS:
+        return "mov"
+    return None
 
 
 def find_tool(name: str) -> str | None:

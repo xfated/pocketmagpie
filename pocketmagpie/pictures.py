@@ -4,10 +4,10 @@ from typing import Any, NamedTuple
 
 from pocketmagpie.library import Library, name_rule
 from pocketmagpie.state import UserError, refuse_links, tilde
-from pocketmagpie.tools import STILL_FORMATS, ToolError, run_tool
+from pocketmagpie.tools import ToolError, run_tool, still_format
 
 PICTURE_NAME = name_rule("a-z0-9_-")
-PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif"}
 STORED_SUFFIX = ".png"
 MOST_PICTURE_BYTES = 50 * 1024 * 1024
 MOST_PICTURE_EDGE = 8192
@@ -27,16 +27,16 @@ def _checked(path: Path) -> Probed:
     if _is_animated_png(path):
         raise UserError(
             f"{path.name} is an animated PNG, not one still picture. "
-            "Fix: use a PNG, JPEG or WebP file with one picture"
+            "Fix: use a PNG, JPEG, WebP or HEIC file with one picture"
         )
     try:
         probed = _probe(path)
     except (ToolError, KeyError, ValueError, IndexError):
         probed = None
-    if probed is None or probed.format_name not in STILL_FORMATS.split(","):
+    if probed is None:
         raise UserError(
             f"{path.name} can't be read as one still picture. "
-            "Fix: use a PNG, JPEG or WebP file"
+            "Fix: use a PNG, JPEG, WebP or HEIC file"
         )
     if max(probed.size) > MOST_PICTURE_EDGE:
         raise UserError(
@@ -69,21 +69,23 @@ def _is_animated_png(path: Path) -> bool:
 
 
 def _probe(path: Path) -> Probed:
+    format_name = still_format(path)
+    if format_name is None:
+        raise ToolError(f"{path.name} is not a picture format")
     text = run_tool(
         "ffprobe",
+        *("-f", format_name),
         "-select_streams",
         "v",
         "-show_entries",
-        "stream=width,height:format=format_name",
+        "stream=width,height",
         "-of",
         "json",
         path,
         allow_stills=True,
     )
-    found = json.loads(text)
-    [stream] = found["streams"]
-    size = Size(int(stream["width"]), int(stream["height"]))
-    return Probed(found["format"]["format_name"], size)
+    [stream] = json.loads(text)["streams"]
+    return Probed(format_name, Size(int(stream["width"]), int(stream["height"])))
 
 
 def store_as_png(source: Path, target: Path) -> None:

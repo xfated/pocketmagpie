@@ -447,6 +447,13 @@ def test_a_picture_is_stored_as_our_own_png_the_right_way_up(home, tmp_path):
     assert [(row["width"], row["height"]) for row in shown["pictures"]] == [(16, 32)]
 
 
+def test_a_jpeg_made_by_ffmpeg_is_accepted(home, tmp_path):
+    ffmpeg(
+        "-f", "lavfi", "-i", "testsrc2=s=640x480", "-frames:v", "1", tmp_path / "a.jpg"
+    )
+    assert json.loads(add(tmp_path / "a.jpg").stdout)["file"].endswith("a.png")
+
+
 def test_only_picture_files_are_in_the_library_and_names_keep_dashes(home, tmp_path):
     add(solid(tmp_path / "my-logo.png"))
     folder = home / ".pocketmagpie/pictures"
