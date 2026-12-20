@@ -28,6 +28,7 @@ from pocketmagpie import (
     mattes,
     moves,
     pipeline,
+    recipe_apply,
     recommend,
     transitions,
 )
@@ -1904,6 +1905,34 @@ def rebuild_video(
             f"Pictures differ by {result.picture_difference} of 255 at most, "
             f"sound by {result.sound_difference}."
         )
+
+
+@recipe.command("apply")
+def apply_the_recipe(
+    video: Annotated[str, typer.Argument(help="A video's name or path, or a recipe.")],
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Make a draft of the folder's footage from the recipe of a video: its song, settings, effects, sounds, mix, transitions and moves, laid on this footage's own cuts.
+
+    What the recipe tied to the footage it was made on (the shots picked by hand) is not copied: it is listed as instructions to carry out here, with the original values. Run it in a folder with the new footage; the song must be in the song library. Never makes a final: render --final as usual. --dry-run lists the steps that would run and the instructions, and writes nothing.
+    """
+    result = recipe_apply.apply_recipe(announced_folder(), video, dry_run)
+    if as_json:
+        _print_json(result.model_dump(mode="json"))
+        return
+    for name, state in result.steps.items():
+        say(f"{name}: {state}")
+    for line in result.warnings:
+        say(line)
+    for left_out in result.dropped:
+        say(f"Left out: {left_out.what}: {left_out.why}")
+    for instruction in result.instructions:
+        say(recipe_apply.instruction_line(instruction))
+    if result.instructions:
+        say("Shot ids in these lines are from the folder the recipe was made in.")
+    for line in result.files:
+        say(line)
 
 
 def _print_videos(result: Rendered, as_json: bool) -> None:

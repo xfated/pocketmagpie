@@ -1,12 +1,13 @@
 import re
+from collections.abc import Callable
 from contextlib import suppress
 from datetime import datetime
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from pocketmagpie import colour
-from pocketmagpie.analyse import Shot, analyse, analyse_step, load_shots
+from pocketmagpie.analyse import Shot, Shots, analyse, analyse_step, load_shots
 from pocketmagpie.assemble import (
     Revision,
     add_revision,
@@ -47,7 +48,7 @@ from pocketmagpie.render import (
     render_inputs,
     render_step,
 )
-from pocketmagpie.scan import scan, scan_step
+from pocketmagpie.scan import ScanResult, scan, scan_step
 from pocketmagpie.song import analyse_song, song_step
 from pocketmagpie.songs import known_beats, take
 from pocketmagpie.sound.levels import Mix
@@ -155,19 +156,32 @@ def _check_shots(folder: Folder, old: ProjectSettings, new: ProjectSettings) -> 
         )
 
 
+class Prepared(NamedTuple):
+    scanned: ScanResult
+    shots: Shots
+
+
+def prepare(
+    folder: Folder, place_song: Callable[[Folder], object] | None = None
+) -> Prepared:
+    scanned = scan(folder)
+    if place_song:
+        place_song(folder)
+    if song_step(folder).status(needs={}).status != "ready":
+        analyse_song(folder, partial(known_beats, folder))
+    make_proxies(folder)
+    return Prepared(scanned, analyse(folder))
+
+
 def make_reel(
     folder: Folder,
     *,
     song: Path | None,
     changes: dict[str, Any],
 ) -> Rendered:
-    scanned = scan(folder)
-    if song:
-        take(folder, song, None)
-    if song_step(folder).status(needs={}).status != "ready":
-        analyse_song(folder, partial(known_beats, folder))
-    make_proxies(folder)
-    shots = analyse(folder)
+    scanned, shots = prepare(
+        folder, partial(take, source=song, name=None) if song else None
+    )
     set_settings(folder, changes, "make-reel")
     if assemble_step(folder).status(needs={}).status != "ready":
         assemble(folder)

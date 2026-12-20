@@ -203,3 +203,23 @@ times to fit the reel, or build something else from the same effects.
    collage cells take the same through `crops`. A fitted shot takes no `x`, `y` or
    `zoom`.
 2. `pmag render --draft --json`, then judge-draft.
+
+## Make it again on new footage
+
+For a video of this folder that has a recipe (`pmag recipe list`), `pmag recipe apply
+<video> --json` makes a draft of the new footage with the recipe's song, settings, effects,
+sounds, mix, transitions and moves. Use `--dry-run` first to see the steps and instructions.
+It never picks shots and never makes a final.
+
+1. Tell the user what was `dropped` and why: a drop is an effect, sound, transition or
+   move that had no place on this footage, and nothing was shortened or moved to fit.
+2. Each `instructions` entry is a choice the recipe tied to its own footage: `rule` says
+   what it was, `original` has the values (shot, in, out, speed, why, reel times). The shot
+   ids are those of the recipe's folder, so never reuse them. Find a shot of this footage
+   that fits the rule from the notes and moments (study-clips, and look only once), and
+   place it at the same reel times with `pmag edit swap` or `pmag edit trim`, or with
+   `pmag build` (start from the output of `pmag build`).
+3. Render a draft and use judge-draft. For a final, ask for `pmag render --final` as usual.
+4. If the song is not in the library, or a sound or format is missing, the refusal says
+   what to ask the user to run. A recipe from another folder: ask the user to run
+   `pmag recipe apply <path>`.

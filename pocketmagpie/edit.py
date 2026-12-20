@@ -316,31 +316,20 @@ def show(folder: Folder) -> dict[str, Any]:
         )
     given = [
         part.model_dump(exclude_defaults=True, context=beats)
-        | {"then": _printed(clip.then)}
+        | {"then": printed_then(clip.then)}
         for part, clip in zip(parts, cut.clips, strict=True)
     ]
-    added = []
-    for use in cut.effects:
-        if round(use.from_ * fps) >= round(total * fps):  # Not shown, as when rendered.
-            continue
-        defaults = effects.find(use.effect).settings.model_validate(use.settings)
-        facts: dict[str, Any] = {"effect": use.effect}
-        if use.from_:
-            facts["from"] = use.from_
-        facts["to"] = min(use.to, round(total, 6))
-        facts["settings"] = defaults.model_dump(mode="json", exclude_defaults=True)
-        added.append(
-            Added.model_validate(facts).model_dump(exclude_defaults=True, context=beats)
-        )
+    added = [
+        printed_effect(use, min(use.to, round(total, 6)), beats)
+        for use in cut.effects
+        if round(use.from_ * fps) < round(total * fps)  # Not shown, as when rendered.
+    ]
     laid = [
         _printed_inset(inset, names, total, fps, beats)
         for inset in cut.insets
         if round(inset.from_ * fps) < round(total * fps)
     ]
-    heard = [
-        Heard.from_placed(use).model_dump(exclude_defaults=True, context=beats)
-        for use in cut.sounds
-    ]
+    heard = [printed_sound(use, beats) for use in cut.sounds]
     gathered = [_printed_collage(each, names, beats) for each in cut.collages]
     plan = Plan(
         song_start=start,
@@ -349,9 +338,67 @@ def show(folder: Folder) -> dict[str, Any]:
         insets=laid or None,
         collages=gathered or None,
         sounds=heard or None,
-        mix=cut.mix.model_dump(exclude_defaults=True, context=beats) or None,
+        mix=printed_mix(cut.mix, beats) or None,
     )
     return plan.model_dump(exclude_none=True)
+
+
+def printed_effect(use: effects.Use, to: float, beats: Beats | None) -> dict[str, Any]:
+    defaults = effects.find(use.effect).settings.model_validate(use.settings)
+    facts: dict[str, Any] = {"effect": use.effect}
+    if use.from_:
+        facts["from"] = use.from_
+    facts["to"] = to
+    facts["settings"] = defaults.model_dump(mode="json", exclude_defaults=True)
+    return Added.model_validate(facts).model_dump(exclude_defaults=True, context=beats)
+
+
+def printed_sound(use: Placed, beats: Beats | None) -> dict[str, Any]:
+    return Heard.from_placed(use).model_dump(exclude_defaults=True, context=beats)
+
+
+def printed_mix(mix: Mix, beats: Beats | None) -> dict[str, Any]:
+    return mix.model_dump(exclude_defaults=True, context=beats)
+
+
+class ReelParts(NamedTuple):
+    length: Seconds
+    effects: list[effects.Use]
+    sounds: list[Placed]
+    mix: Mix
+    thens: dict[int, transitions.Then]
+    moves: dict[tuple[int, int], list[dict[str, Any]]]
+
+
+def reel_spans(cut: Revision, fps: float) -> list[tuple[float, float]]:
+    spans, total = [], 0.0
+    for clip in cut.clips:
+        began = round(round(total * fps) / fps, 6)
+        total += clip.length
+        spans.append((began, round(total, 6)))
+    return spans
+
+
+def reel_time_parts(cut: Revision, fps: float) -> ReelParts:
+    spans = reel_spans(cut, fps)
+    frames = [(round(began * fps), round(until * fps)) for began, until in spans]
+    plain = transitions.Then()
+    return ReelParts(
+        length=spans[-1][1] if spans else 0.0,
+        effects=cut.effects,
+        sounds=cut.sounds,
+        mix=cut.mix,
+        thens={
+            until: clip.then
+            for clip, (_, until) in zip(cut.clips[:-1], frames, strict=False)
+            if clip.then != plain
+        },
+        moves={
+            frame: [_shown(use, began, fps) for use in clip.moves]
+            for clip, frame, (began, _) in zip(cut.clips, frames, spans, strict=True)
+            if clip.moves
+        },
+    )
 
 
 def _printed_collage(
@@ -425,7 +472,7 @@ def _shown(use: moves.Use, began: float, fps: float) -> dict[str, Any]:
     return {"move": use.move, "settings": settings}
 
 
-def _printed(then: transitions.Then) -> dict[str, Any]:
+def printed_then(then: transitions.Then) -> dict[str, Any]:
     shown: dict[str, Any] = {"transition": then.transition}
     if then.length is not None:
         shown["length"] = then.length
@@ -437,7 +484,7 @@ def _printed(then: transitions.Then) -> dict[str, Any]:
     return shown
 
 
-def build(folder: Folder, text: str, dry_run: bool) -> Built:
+def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> Built:
     step = assemble_step(folder)
     with locked(step.lock):
         if song_step(folder).status(needs={}).status != "ready":
@@ -511,7 +558,7 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
             new = add_revision(
                 folder,
                 old,
-                "build",
+                command,
                 clips,
                 effects=added,
                 sounds=placed,

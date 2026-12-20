@@ -7,7 +7,7 @@ from datetime import datetime
 from functools import cache
 from importlib import metadata
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, NamedTuple
 
 import numpy as np
 from pydantic import AwareDatetime, Field
@@ -20,6 +20,7 @@ from pocketmagpie.assemble import (
     Head,
     Revision,
     assemble_step,
+    reel_starts,
     revision_path,
 )
 from pocketmagpie.collage import Cell
@@ -48,6 +49,9 @@ SONG_KEY = "audio/song.flac"
 CLIPS_KEY = "clips"
 COMPARE_PIXELS = 64
 COMPARE_SAMPLE_RATE = 16000
+RECIPE_VERSION = 1
+CARRIED_COMMANDS = ("assemble", "recipe apply")
+BOUND_SETTINGS = ("hero_shots", "must_include", "exclude", "ratings")
 CLIP_FIELDS = {"file", "in_", "out", "speed", "freeze", "reverse", "crops", "shot"}
 INSET_FIELDS = {"file", "in_", "out"}
 VIDEO_NAME = re.compile(
@@ -80,6 +84,18 @@ class Input(State):
     bytes: int
 
 
+class BoundPart(State):
+    part: Literal["clip", "inset", "cell"]
+    number: int
+    shot: str
+    in_: float = Field(alias="in")
+    out: float
+    speed: Any = 1
+    why: str = ""
+    reel_from: float
+    reel_to: float | None = None
+
+
 class RecipeStep(State):
     number: int
     name: str
@@ -91,6 +107,7 @@ class RecipeStep(State):
         default=None,
         description="What ties this step to the footage it was made on.",
     )
+    bound: list[BoundPart] = Field(default_factory=list)
     details: dict[str, str] = Field(default_factory=dict)
 
 
@@ -109,7 +126,7 @@ class Environment(State):
 
 
 class Recipe(State):
-    version: int = 1
+    version: int = RECIPE_VERSION
     video: Video
     inputs: list[Input]
     steps: list[RecipeStep]
@@ -254,6 +271,46 @@ def not_exact(cut: Revision, where: Environment) -> list[str]:
     return found
 
 
+class Changes(NamedTuple):
+    rules: list[str]
+    parts: list[BoundPart]
+
+
+def _bound(
+    part: str, number: int, shown: Clip | Inset | Cell, **reel: Any
+) -> BoundPart:
+    return BoundPart.model_validate(
+        {
+            "part": part,
+            "number": number,
+            "shot": shown.shot,
+            "in": shown.in_,
+            "out": shown.out,
+            "speed": shown.speed,
+            **reel,
+        }
+    )
+
+
+def _clip_bound(number: int, clip: Clip, reel_from: float) -> BoundPart:
+    return _bound(
+        "clip",
+        number,
+        clip,
+        why=clip.why,
+        reel_from=round(reel_from, 6),
+        reel_to=round(reel_from + clip.length, 6),
+    )
+
+
+def _inset_bound(number: int, inset: Inset) -> BoundPart:
+    return _bound("inset", number, inset, reel_from=inset.from_, reel_to=inset.to)
+
+
+def _cell_bound(number: int, cell: Cell) -> BoundPart:
+    return _bound("cell", number, cell, reel_from=cell.lands)
+
+
 def _clip_rule(number: int, clip: Clip) -> str:
     why = clip.why or "no reason given"
     return f"clip {number}: {clip.shot} from {clip.in_:g} to {clip.out:g} s, {why}"
@@ -267,7 +324,7 @@ def _cell_rule(number: int, cell: Cell) -> str:
     return f"collage cell {number}: {cell.shot} from {cell.in_:g} to {cell.out:g} s"
 
 
-def _cells(cut: Revision | None) -> list[Cell]:
+def all_cells(cut: Revision | None) -> list[Cell]:
     return [cell for each in cut.collages for cell in each.cells] if cut else []
 
 
@@ -276,32 +333,87 @@ def _part_changes(
     shown: Sequence[Any],
     before: Sequence[Any],
     fields: set[str],
-    describe: Callable[[int, Any], str],
-) -> list[str]:
-    found = [
+    describe: Callable[[int, Any], tuple[str, BoundPart]],
+) -> Changes:
+    changed = [
         describe(number, each)
         for number, each in enumerate(shown, 1)
         if number > len(before)
         or before[number - 1].model_dump(include=fields)
         != each.model_dump(include=fields)
     ]
-    return found + [
+    gone = [
         f"{noun} {number} is taken out"
         for number in range(len(shown) + 1, len(before) + 1)
     ]
+    return Changes([rule for rule, _ in changed] + gone, [part for _, part in changed])
 
 
-def _changes(cut: Revision, parent: Revision | None) -> list[str]:
-    if cut.command.startswith("assemble"):
-        return []
+def _clip_change(starts: list[float]) -> Callable[[int, Clip], tuple[str, BoundPart]]:
+    def describe(number: int, clip: Clip) -> tuple[str, BoundPart]:
+        return _clip_rule(number, clip), _clip_bound(number, clip, starts[number - 1])
+
+    return describe
+
+
+def inset_change(number: int, inset: Inset) -> tuple[str, BoundPart]:
+    return _inset_rule(number, inset), _inset_bound(number, inset)
+
+
+def cell_change(number: int, cell: Cell) -> tuple[str, BoundPart]:
+    return _cell_rule(number, cell), _cell_bound(number, cell)
+
+
+def _setting_text(value: Any) -> str:
+    if isinstance(value, dict):
+        return ", ".join(f"{key}: {each}" for key, each in value.items())
+    return ", ".join(map(str, value))
+
+
+def bound_setting_values(cut: Revision) -> dict[str, str]:
+    values = {name: getattr(cut.settings, name) for name in BOUND_SETTINGS}
+    return {name: _setting_text(value) for name, value in values.items() if value}
+
+
+def _bound_setting_changes(cut: Revision, parent: Revision) -> list[str]:
+    return [
+        f"{name}: {_setting_text(getattr(cut.settings, name)) or 'none'}"
+        for name in BOUND_SETTINGS
+        if getattr(cut.settings, name) != getattr(parent.settings, name)
+    ]
+
+
+def _was_reassembled_by_the_app(cut: Revision, parent: Revision | None) -> bool:
+    return (
+        parent is not None
+        and not cut.command.startswith("build")
+        and cut.settings != parent.settings
+    )
+
+
+def _changes(cut: Revision, parent: Revision | None) -> Changes:
+    if cut.command.startswith(CARRIED_COMMANDS):
+        return Changes([], [])
+    if parent and _was_reassembled_by_the_app(cut, parent):
+        return Changes(_bound_setting_changes(cut, parent), [])
     clips_before = parent.clips if parent else []
     insets_before = parent.insets if parent else []
-    return (
-        _part_changes("clip", cut.clips, clips_before, CLIP_FIELDS, _clip_rule)
-        + _part_changes("inset", cut.insets, insets_before, INSET_FIELDS, _inset_rule)
-        + _part_changes(
-            "collage cell", _cells(cut), _cells(parent), INSET_FIELDS, _cell_rule
-        )
+    found = [
+        _part_changes(
+            "clip",
+            cut.clips,
+            clips_before,
+            CLIP_FIELDS,
+            _clip_change([start for _, start in reel_starts(cut.clips)]),
+        ),
+        _part_changes("inset", cut.insets, insets_before, INSET_FIELDS, inset_change),
+        _part_changes(
+            "collage cell", all_cells(cut), all_cells(parent), INSET_FIELDS, cell_change
+        ),
+    ]
+    return Changes(
+        [rule for each in found for rule in each.rules],
+        [part for each in found for part in each.parts],
     )
 
 
@@ -338,8 +450,9 @@ def _edit_steps(folder: Folder, cut: Revision, first: int) -> list[RecipeStep]:
                 command=each.command,
                 actor=each.actor,
                 at=_edit_time(edits, each),
-                carries_over=not changes,
-                rule="; ".join(changes) or None,
+                carries_over=not changes.rules,
+                rule="; ".join(changes.rules) or None,
+                bound=changes.parts,
                 details={"revision": f"{each.alternative}{each.revision}"},
             )
         )
@@ -349,7 +462,7 @@ def _edit_steps(folder: Folder, cut: Revision, first: int) -> list[RecipeStep]:
 
 def _used_files(folder: Folder, cut: Revision) -> list[File]:
     files = {file.id: file for file in clips(folder)}
-    shown: list[Clip | Inset | Cell] = [*cut.clips, *cut.insets, *_cells(cut)]
+    shown: list[Clip | Inset | Cell] = [*cut.clips, *cut.insets, *all_cells(cut)]
     names = dict.fromkeys(each.file for each in shown)
     return [files[name] for name in names if name in files]
 
@@ -498,12 +611,15 @@ def _existing(folder: Folder, target: str) -> Path | None:
     return None
 
 
-def find(folder: Folder, target: str) -> Recipe | Known:
+def find(
+    folder: Folder,
+    target: str,
+    outside_fix: str = "use the name of a video in the folder",
+) -> Recipe | Known:
     path = _existing(folder, target)
     if path and _outside(folder, path):
         refuse_claude(
-            "Only the user looks at a file outside the folder. "
-            "Fix: use the name of a video in the folder."
+            f"Only the user looks at a file outside the folder. Fix: {outside_fix}."
         )
     if path and path.suffix == ".json":
         return Recipe.load(path)
@@ -523,8 +639,12 @@ def find(folder: Folder, target: str) -> Recipe | Known:
     )
 
 
-def find_recipe(folder: Folder, target: str) -> Recipe:
-    found = find(folder, target)
+def find_recipe(
+    folder: Folder,
+    target: str,
+    outside_fix: str = "use the name of a video in the folder",
+) -> Recipe:
+    found = find(folder, target, outside_fix)
     if isinstance(found, Known):
         raise UserError(
             f"{found.name} has no recipe: it was made before recipes were kept. "
@@ -598,6 +718,11 @@ def differences(a: Recipe, b: Recipe) -> list[Difference]:
         *_compare(_places(a), _places(b)),
         *_compare(_step_counts(a), _step_counts(b)),
     ]
+
+
+def preset_differences(folder: Folder, recipe: Recipe) -> list[Difference]:
+    now = presets(folder).model_dump(mode="json")
+    return _compare(_flat({"presets": recipe.presets}), _flat({"presets": now}))
 
 
 def changed_surroundings(recipe: Recipe) -> list[Difference]:

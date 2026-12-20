@@ -48,6 +48,7 @@ from pocketmagpie.state import (
     State,
     UserError,
     file_hash,
+    file_sha256,
     locked,
     refuse_claude,
     refuse_devices,
@@ -183,6 +184,13 @@ def free_name(wanted: str | None, source: Path) -> str:
 def find_kept(sound_hash: str) -> Kept | None:
     for name, path, record in songs.entries():
         if record.sound_hash == sound_hash:
+            return Kept(name, path, new=False)
+    return None
+
+
+def find_kept_file(sha256: str, size: int) -> Kept | None:
+    for name, path, _ in songs.entries():
+        if path.stat().st_size == size and "sha256:" + file_sha256(path) == sha256:
             return Kept(name, path, new=False)
     return None
 
