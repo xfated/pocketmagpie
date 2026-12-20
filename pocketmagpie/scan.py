@@ -19,9 +19,10 @@ from pocketmagpie.state import (
     UserError,
     fingerprint,
 )
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import ToolError, run_tool, still_format
 
 MB = 1024 * 1024
+SIDEWAYS = {5, 6, 7, 8}
 PROBE = (
     "stream=width,height,r_frame_rate,avg_frame_rate,start_time,duration,pix_fmt,"
     "color_primaries,color_transfer,color_space,sample_aspect_ratio"
@@ -175,7 +176,7 @@ def _file_id(path: Path) -> str:
 
 def _name_clips(files: list[File]) -> None:
     last = max((int(file.clip[1:]) for file in files if file.clip), default=0)
-    unnamed = [file for file in files if file.kind == "video" and not file.clip]
+    unnamed = [file for file in files if file.video and not file.clip]
     unnamed.sort(key=lambda file: (file.taken is None, file.taken or 0, file.path))
     for number, file in enumerate(unnamed, last + 1):
         file.clip = f"c{number:03}"
@@ -187,9 +188,13 @@ def _read(folder: Folder, file_id: str, name: str) -> File:
     if suffix in AUDIO:
         return File(id=file_id, path=name, copies=[], kind="audio")
     tags = ["-Make", "-Model", "-CreationDate", "-CreateDate"]
-    tags += ["-DateTimeOriginal", "-OffsetTimeOriginal"]
+    tags += ["-DateTimeOriginal", "-OffsetTimeOriginal", "-Orientation#"]
     facts = json.loads(run_tool("exiftool", "-j", *tags, path))[0]
-    video = None if suffix in PHOTO else read_video(path)
+    video = (
+        read_photo(path, facts.get("Orientation", 1))
+        if suffix in PHOTO
+        else read_video(path)
+    )
     camera = f"{facts.get('Make', '')} {facts.get('Model', '')}".lower()
     return File(
         id=file_id,
@@ -249,3 +254,31 @@ def read_video(path: Path) -> Video | None:
         )
     except (KeyError, ValueError, ZeroDivisionError):
         raise UserError("its size, length or frame rate is missing or wrong") from None
+
+
+def read_photo(path: Path, orientation: int) -> Video:
+    format_name = still_format(path)
+    if format_name is None:
+        raise UserError("it is not a photo ffmpeg can read")
+    show = ["-f", format_name, "-select_streams", "v:0"]
+    show += ["-show_entries", "stream=width,height", "-of", "json"]
+    try:
+        found = json.loads(run_tool("ffprobe", *show, path, allow_stills=True))
+        width, height = found["streams"][0]["width"], found["streams"][0]["height"]
+    except (ToolError, KeyError, IndexError):
+        raise UserError("it is not a photo ffmpeg can read") from None
+    if orientation in SIDEWAYS:
+        width, height = height, width
+    return Video(
+        width=width,
+        height=height,
+        rotation=0,
+        fps=1,
+        nominal_fps=1,
+        start=0,
+        duration=1,
+        bit_depth=8,
+        primaries="bt709",
+        transfer="bt709",
+        matrix="bt709",
+    )

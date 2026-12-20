@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag
+from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag, rotated_jpeg
 from typer.testing import CliRunner
 
 from pocketmagpie import effects, render
@@ -427,14 +427,6 @@ def test_a_picture_is_clear_on_its_first_and_last_frame_when_it_fades(home, tmp_
     assert shown == list(range(7, 29))
     assert values[6] == 0 and values[29] == 0
     assert values[14] == 255
-
-
-def rotated_jpeg(path):
-    ffmpeg("-f", "lavfi", "-i", "color=red:s=32x16", "-frames:v", "1", path)
-    data = path.read_bytes()
-    exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0"
-    segment = b"\xff\xe1" + (len(exif) + 2).to_bytes(2, "big") + exif
-    path.write_bytes(data[:2] + segment + data[2:])
 
 
 def test_a_picture_is_stored_as_our_own_png_the_right_way_up(home, tmp_path):

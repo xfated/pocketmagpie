@@ -65,6 +65,14 @@ def cut(folder, settings):
     head.save(edits / "head.json")
 
 
+def rotated_jpeg(path):
+    ffmpeg("-f", "lavfi", "-i", "color=red:s=32x16", "-frames:v", "1", path)
+    data = path.read_bytes()
+    exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0"
+    segment = b"\xff\xe1" + (len(exif) + 2).to_bytes(2, "big") + exif
+    path.write_bytes(data[:2] + segment + data[2:])
+
+
 def pmag(*args):
     result = CliRunner().invoke(app, [*map(str, args), "--json"])
     assert result.exit_code == 0, result.stderr
