@@ -3,6 +3,7 @@ import json
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
+from pocketmagpie.taste import MAX_TASTES, add_taste
 
 
 def pmag(*args):
@@ -70,10 +71,11 @@ def test_taste_never_reuses_an_id_when_the_counter_is_behind():
 
 
 def test_taste_keeps_at_most_one_hundred_notes():
-    for number in range(100):
-        assert pmag("taste", "add", "--kind", "like", f"Note {number}").exit_code == 0
+    for number in range(MAX_TASTES - 1):
+        add_taste("like", f"Note {number}")
+    assert pmag("taste", "add", "--kind", "like", "The last one").exit_code == 0
     assert pmag("taste", "add", "--kind", "like", "One too many").exit_code == 1
-    assert len(listed()) == 100
+    assert len(listed()) == MAX_TASTES == 100
 
 
 def test_the_log_keeps_taste_ids_and_hides_the_text(tmp_path):
