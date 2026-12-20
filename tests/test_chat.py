@@ -443,14 +443,6 @@ def can_lock(tmp_path):
     return True
 
 
-def test_no_folder_open_starts_nothing_and_says_the_fix(started, tmp_path):
-    (tmp_path / "home/.pocketmagpie/config.json").unlink()
-    result = run_chat()
-    assert result.exit_code != 0
-    assert "pmag open" in result.stderr
-    assert started.claudes == [] and started.apps == []
-
-
 class SilentApp:
     alive = True
 

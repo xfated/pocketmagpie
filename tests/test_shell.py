@@ -382,15 +382,6 @@ def test_ai_in_the_shell_leaves_the_view_to_start_claude(trip):
     assert drive(script, PORT).return_value == "ai"
 
 
-def test_ai_in_the_shell_with_no_folder_says_the_fix_and_stays():
-    async def script(pilot, shown):
-        await submit(pilot, shown, "/ai")
-        await until(pilot, lambda: shell.NO_FOLDER in output_text(shown))
-        assert shown.is_running
-
-    assert drive(script, PORT).return_value is None
-
-
 @pytest.fixture
 def chat_lock():
     held = []
@@ -590,12 +581,6 @@ def test_two_dashes_alone_do_not_open_the_shell(monkeypatch):
     monkeypatch.setattr(shell, "open_shell", lambda port: pytest.fail("opened"))
     result = CliRunner().invoke(app, ["--"])
     assert "Fix: pmag --help" in result.stderr
-
-
-def test_without_a_folder_no_chat_starts(monkeypatch):
-    monkeypatch.setattr(chat, "install_kit", lambda: pytest.fail("installed"))
-    with pytest.raises(UserError, match="pmag open"):
-        shell.start_ai(PORT)
 
 
 def test_a_chat_that_is_running_in_a_pane_is_attached_to_from_outside_tmux(

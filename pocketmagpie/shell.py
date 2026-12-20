@@ -361,7 +361,7 @@ class ShellApp(App[str | None]):
         try:
             chat_to_join()
         except UserError as error:
-            self.write(str(error).replace("pmag open", "/open"))
+            self.write(str(error))
             return
         self.exit("ai")
 
@@ -451,7 +451,6 @@ def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
 
 
 def chat_to_join() -> chat.RunningChat | None:
-    active_folder()
     running = chat.running_chat()
     if running and not running.pane:
         raise UserError(chat.ALREADY_RUNNING)

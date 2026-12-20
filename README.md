@@ -298,8 +298,7 @@ In its editing session, Claude works under firm rules:
 - Notes, comments and the brief never say where your clips were filmed.
 - It always says no when any tool offers to send usage data.
 
-Start it with `pmag chat`. A folder must be open first (`pmag open <path>`), or it stops and
-tells you. It installs Claude's editing kit in `~/.pocketmagpie/editor/`, starts the app
+Start it with `pmag chat`. It installs Claude's editing kit in `~/.pocketmagpie/editor/`, starts the app
 (`--port <number>` to change it), prints the link to it and starts Claude Code there. Claude
 greets you and starts. The app stops when you leave the chat. Claude Code asks once whether
 to trust that folder, and every `pmag` command is refused until you say yes.
