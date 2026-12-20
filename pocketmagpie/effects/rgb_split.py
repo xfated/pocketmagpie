@@ -4,7 +4,7 @@ from typing import Annotated
 from pydantic import Field
 
 from pocketmagpie.effects.base import Canvas, effect, enabled_on, shown_frames
-from pocketmagpie.keys import Key, Keyed, first_value, scaled, sendcmd_script
+from pocketmagpie.keys import TURN, Key, Keyed, on_frames
 
 AMOUNT = Keyed(0, 0.05)
 MOVES = {
@@ -15,12 +15,50 @@ MOVES = {
 }
 
 
-def _bounds(on: Canvas, factor: float) -> Keyed:
-    far = AMOUNT.high * on.width * factor
-    return Keyed(min(0, far), max(0, far))
+def _moves(width: int, amount: float, angle: float) -> dict[str, float]:
+    turn = math.radians(angle)
+    return {
+        option: width * amount * sign * direction(turn) / 2
+        for option, (sign, direction) in MOVES.items()
+    }
 
 
-@effect(examples=[{"amount": 0.02}, {"amount": 0.03, "angle": 90}])
+def _script(
+    name: str,
+    on: Canvas,
+    shown: range,
+    amount: float | list[Key],
+    angle: float | list[Key],
+) -> str:
+    amount_on = on_frames(amount, on.fps, AMOUNT)
+    angle_on = on_frames(angle, on.fps, TURN)
+    lines: list[str] = []
+    sent: dict[str, str] = {}
+    for frame in shown:
+        moves = _moves(on.width, amount_on(frame), angle_on(frame))
+        changed = {
+            option: f"{value:.6f}"
+            for option, value in moves.items()
+            if f"{value:.6f}" != sent.get(option)
+        }
+        if not changed:
+            continue
+        sent |= changed
+        when = (frame - 0.5) / on.fps
+        sends = ", ".join(
+            f"{name} {option} {value}" for option, value in changed.items()
+        )
+        lines.append(f"{when:.6f} {sends}")
+    return ";".join(lines)
+
+
+@effect(
+    examples=[
+        {"amount": 0.02},
+        {"amount": 0.03, "angle": 90},
+        {"amount": 0.03, "angle": [{"at": 0, "value": 0}, {"at": 0.5, "value": 90}]},
+    ]
+)
 def rgb_split(
     on: Canvas,
     amount: Annotated[
@@ -29,7 +67,8 @@ def rgb_split(
         Field(description="Distance of red from blue, as a part of the frame's width."),
     ] = 0.01,
     angle: Annotated[
-        float,
+        float | list[Key],
+        TURN,
         Field(description="Degrees, clockwise from pointing right; red goes this way."),
     ] = 0,
 ) -> str:
@@ -38,25 +77,13 @@ def rgb_split(
     if not shown:
         return "null"
     name = f"rgbashift@{on.instance}"
-    turn = math.radians(angle)
-    factors = {
-        option: sign * direction(turn) / 2
-        for option, (sign, direction) in MOVES.items()
-    }
-    moves = {
-        option: scaled(amount, on.width * factor) for option, factor in factors.items()
-    }
-    options = ":".join(
-        f"{option}={round(first_value(value))}" for option, value in moves.items()
+    first = _moves(
+        on.width,
+        on_frames(amount, on.fps, AMOUNT)(shown.start),
+        on_frames(angle, on.fps, TURN)(shown.start),
     )
+    options = ":".join(f"{option}={round(value)}" for option, value in first.items())
     shifted = f"{name}={options}:{enabled_on(shown, on.fps)}"
-    if not isinstance(amount, list):
+    if not isinstance(amount, list) and not isinstance(angle, list):
         return shifted
-    sent = ";".join(
-        sendcmd_script(
-            value, on.fps, shown, name, [option], bounds=_bounds(on, factors[option])
-        )
-        for option, value in moves.items()
-        if isinstance(value, list)
-    )
-    return f"sendcmd=c='{sent}',{shifted}"
+    return f"sendcmd=c='{_script(name, on, shown, amount, angle)}',{shifted}"
