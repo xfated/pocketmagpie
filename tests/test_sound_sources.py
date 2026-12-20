@@ -367,7 +367,7 @@ def test_a_redirect_from_https_to_https_is_followed_and_its_body_returned(
     hosts = opened_through(
         monkeypatch,
         {
-            "https://example.org/a": (302, "HTTPS://cdn.example.org/b", b""),
+            "https://example.org/a": (302, "https://cdn.example.org/b", b""),
             "https://cdn.example.org/b": (200, None, b'{"found": true}'),
         },
     )
@@ -398,9 +398,9 @@ def test_a_redirect_to_https_gives_a_request_for_the_new_address():
     handler = online._OnlyHttps()
     request = urllib.request.Request("https://example.org/a", headers={"X": "y"})
     again = handler.redirect_request(
-        request, None, 302, "Found", {}, "https://example.org/b c"
+        request, None, 302, "Found", {}, "HTTPS://example.org/b c"
     )
-    assert again.full_url == "https://example.org/b%20c"
+    assert again.full_url == "HTTPS://example.org/b%20c"
     assert again.get_method() == "GET"
 
 

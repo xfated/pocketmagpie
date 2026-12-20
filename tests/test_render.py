@@ -1472,11 +1472,14 @@ def test_a_collage_cell_is_made_at_its_even_size_for_the_frames_it_shows(
     assert timeout == 60 + 60 * 45 / 30
 
 
-@pytest.mark.parametrize(("proxy_share", "from_original"), [(0.1, False), (0.05, True)])
-def test_a_final_collage_cell_reads_the_original_only_when_the_proxy_is_too_small(
-    monkeypatch, tmp_path, proxy_share, from_original
+@pytest.mark.parametrize(
+    ("final", "proxy_share", "from_original"),
+    [(True, 0.1, False), (True, 0.05, True), (False, 0.05, False)],
+)
+def test_only_a_final_collage_cell_reads_the_original_when_the_proxy_is_too_small(
+    monkeypatch, tmp_path, final, proxy_share, from_original
 ):
-    shoot, seen = a_shoot_for_cells(monkeypatch, tmp_path, True, proxy_share)
+    shoot, seen = a_shoot_for_cells(monkeypatch, tmp_path, final, proxy_share)
     shown, cell = a_collage_cell(freeze=True, out=3)
     shoot.cell(shown, cell)
     assert seen["make"][3] is from_original
