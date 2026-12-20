@@ -109,12 +109,26 @@ Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of
 
 A `shape` matte works as an effect `mask` too, like `wipe` and `tiles`.
 
+## Cut-outs
+
+`pmag cutouts <clip> --start <s> --end <s> [--of people|things] [--at x,y] --json` cuts a
+subject out of a range, frame by frame, and saves the mattes. Ask for it when one subject
+clearly stands out from its background. Busy scenery, a crowd or a flash gives nothing, and
+the command refuses with "No clear subject".
+
+- Judge it by `empty_share` (the frames with no cut-out; over 0.3 is poor) and `jump` (how
+  much a cut-out overlaps the one before; a median under 0.8 or a `p10` under 0.5 means a
+  flicker or a swap of subject). Check a doubtful one with `pmag frames`.
+- `--of things` follows the biggest thing, or the one at `--at`. People close together
+  merge into one thing.
+- No effect reads the saved mattes yet, so do not promise one that does.
+
 ## Not built yet
 
 These wait for the engine. Do not promise them to the user until `pmag effects` and
 `pmag transitions` list them.
 
-- Cut-outs: text behind a subject, silhouettes, clones, object wipes, a cut-out on a colour,
+- Effects that use cut-outs: text behind a subject, silhouettes, clones, object wipes, a cut-out on a colour,
   glints on an object, and stickers cut from the footage.
 - A command that lists what each shot allows: a still camera, one clear subject, two shots
   with the same framing. Until then, read `pmag motion` and stills.

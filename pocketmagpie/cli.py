@@ -46,6 +46,7 @@ from pocketmagpie.comments import (
     finish_comment,
     reopen_comment,
 )
+from pocketmagpie.cutouts import Of, clip_cutouts, parse_point
 from pocketmagpie.describe import Described
 from pocketmagpie.fits import Still, clip_fits
 from pocketmagpie.layers import text as text_layer
@@ -2211,6 +2212,59 @@ def motion_(
             f"{each.start:g} s  {each.move}  dx {each.dx:g}  dy {each.dy:g}  "
             f"zoom {each.zoom:g}  jitter {each.jitter:g}"
         )
+
+
+@app.command("cutouts")
+def cutouts_(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
+    end: Annotated[
+        float | None, typer.Option(min=0, help="Stop here, not at the end.")
+    ] = None,
+    of: Annotated[
+        Of, typer.Option(help="people cuts out every person; things the main objects.")
+    ] = Of.people,
+    at: Annotated[
+        str | None,
+        typer.Option(
+            help="Follow the thing at this point of the first frame that has one, "
+            "as two parts of the frame from 0 to 1: x,y such as 0.5,0.4."
+        ),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Cut a subject out of a clip, frame by frame, for effects that need a matte.
+
+    Gives the clip, the range, frames, fps (the proxy's own, so frame n is at
+    start + n / fps), empty_share (the part of the frames with no cut-out, after
+    short gaps are filled), filled (how many frames were filled), jump (median and p10
+    of how much a cut-out overlaps the one before, from 0 to 1), cover (the median part
+    of the frame the cut-out fills), box (left, top, width and height of every
+    cut-out together, as parts of the frame) and path, the file that keeps the mattes.
+    Ask for it when one subject clearly stands out; busy scenery gives nothing and the
+    command refuses. Judge it by empty_share (over 0.3 is a poor cut-out) and by jump
+    (a median under 0.8 or a p10 under 0.5 means the matte flickers or the subject
+    was swapped for another), and check it on pmag frames. With --of things the
+    biggest thing is followed, or the one at --at, and people standing close together
+    become one thing. The limits are the settings cutouts.quality (fast, balanced or
+    accurate, for people), cutouts.follow and cutouts.fill (pmag set-folder). follow
+    and fill are placeholders and are not measured yet. A repeat with the same
+    settings reads the saved cut-outs. Needs a Mac (Apple Vision).
+    """
+    point = parse_point(at) if at else None
+    made = clip_cutouts(announced_folder(), clip, start, end, of, point)
+    if as_json:
+        _print_json(made.model_dump())
+        return
+    say(
+        f"Cut-outs of {made.of.value} in {made.clip}  {made.start:g}-{made.end:g} s: "
+        f"{made.frames} frames, {made.empty_share:.0%} empty, {made.filled} filled"
+    )
+    if made.jump:
+        say(
+            f"Overlap from frame to frame: median {made.jump.median:g}, p10 {made.jump.p10:g}"
+        )
+    say(f"Cover {made.cover:g}  saved in {made.path}")
 
 
 @app.command()
