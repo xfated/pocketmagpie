@@ -39,6 +39,10 @@ Packed = NDArray[np.uint8]
 Point = tuple[float, float]
 
 
+class NoSubject(UserError):
+    pass
+
+
 class Of(StrEnum):
     people = "people"
     things = "things"
@@ -203,7 +207,7 @@ def report_of(
             covers.append(np.count_nonzero(matte) / matte.size)
             union |= matte
     if not covers:
-        raise UserError(
+        raise NoSubject(
             f"No clear subject in {clip} {start:g}-{end:g} s. "
             "Fix: try the other --of, or another range."
         )

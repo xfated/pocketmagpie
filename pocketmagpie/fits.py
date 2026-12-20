@@ -3,14 +3,15 @@ from collections.abc import Iterable, Sequence
 from itertools import combinations
 from math import ceil, floor
 from statistics import median
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import cv2
 import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie.analyse import Features, Shot, clip_features, load_shots
-from pocketmagpie.framing import Kind, Subject
+from pocketmagpie.cutouts import NoSubject, Of, clip_cutouts
+from pocketmagpie.framing import Box, Kind, Subject
 from pocketmagpie.motion import segments_of
 from pocketmagpie.presets import fit
 from pocketmagpie.project import project_folder, project_settings
@@ -58,12 +59,30 @@ class FitSubject(State):
     centre: tuple[float, float]
 
 
+class FreeSide(State):
+    side: Literal["above", "left", "right"]
+    share: float
+    detail: float
+
+
+class CutOut(State):
+    of: Of
+    start: Seconds
+    end: Seconds
+    matte_share: float
+    cover: float
+    box: Box
+    free: list[FreeSide]
+
+
 class Still(State):
     clip: str
     start: Seconds
     end: Seconds
     subject: FitSubject | None
     light: float | None
+    cut_out: CutOut | None = None
+    busy_scenery: bool = False
 
 
 class Pair(State):
@@ -224,6 +243,49 @@ def clip_fits(folder: Folder, clip: str | None) -> Fits:
     )
 
 
+def still_cut_out(
+    folder: Folder, file: File, still: Still, settings: FitsSettings
+) -> Still:
+    length = still.end - still.start
+    seconds = min(length, settings.cutout_seconds)
+    start = round(still.start + (length - seconds) / 2, 3)
+    end = round(start + seconds, 3)
+    of = Of.people if still.subject and still.subject.kind == "person" else Of.things
+    try:
+        report = clip_cutouts(folder, still.clip, start, end, of, None)
+    except NoSubject:
+        return still.model_copy(update={"busy_scenery": True})
+    edges = _edge_map(_frame(folder, file, (start + end) / 2, settings.look_edge))
+    return still.model_copy(
+        update={
+            "cut_out": CutOut(
+                of=of,
+                start=start,
+                end=end,
+                matte_share=round(1 - report.empty_share, 3),
+                cover=report.cover,
+                box=report.box,
+                free=_free_sides(report.box, edges, settings.free_share),
+            )
+        }
+    )
+
+
+def _free_sides(box: Box, edges: NDArray[np.bool_], least: float) -> list[FreeSide]:
+    height, width = edges.shape
+    left, top, across, down = box
+    strips = {
+        "above": (top, edges[: floor(top * height)]),
+        "left": (left, edges[:, : floor(left * width)]),
+        "right": (1 - left - across, edges[:, ceil((left + across) * width) :]),
+    }
+    return [
+        FreeSide(side=side, share=round(share, 3), detail=round(float(strip.mean()), 3))
+        for side, (share, strip) in strips.items()
+        if share >= least - 1e-9 and strip.size
+    ]
+
+
 def _subject_of(
     seconds: Sequence[Sequence[Subject]], settings: FitsSettings
 ) -> FitSubject | None:
@@ -313,13 +375,17 @@ def _overlap(layouts: NDArray[np.float32]) -> NDArray[np.float32]:
 
 
 def _layout(picture: Picture) -> NDArray[np.float32]:
+    return _edge_map(picture).astype(np.float32).ravel()
+
+
+def _edge_map(picture: Picture) -> NDArray[np.bool_]:
     grey = cv2.GaussianBlur(cv2.cvtColor(picture, cv2.COLOR_RGB2GRAY), (3, 3), 0)
     middle = float(np.median(grey))
     low = round(middle * (1 - CANNY_BAND))
     high = max(CANNY_FLOOR, min(255, round(middle * (1 + CANNY_BAND))))
     edges = cv2.Canny(grey, min(low, high), high)
-    thick = cv2.dilate(edges, np.ones((3, 3), np.uint8)) > 0
-    return thick.astype(np.float32).ravel()
+    thick: NDArray[np.bool_] = cv2.dilate(edges, np.ones((3, 3), np.uint8)) > 0
+    return thick
 
 
 def _gaps(wave: Waveform, settings: FitsSettings) -> list[tuple[Seconds, Seconds]]:

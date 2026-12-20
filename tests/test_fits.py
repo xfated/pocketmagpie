@@ -8,6 +8,7 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie import fits
+from pocketmagpie.cutouts import CutoutsReport, NoSubject, Of
 from pocketmagpie.analyse import Features, Scores, load_shots
 from pocketmagpie.cli import _still_facts, app
 from pocketmagpie.colour import Tone
@@ -19,6 +20,7 @@ from pocketmagpie.fits import (
     places_of,
     same_framing_of,
     song_facts,
+    still_cut_out,
     stills_of,
 )
 from pocketmagpie.framing import Subject
@@ -608,3 +610,81 @@ def test_fits_of_a_clip_keeps_only_what_that_clip_has(three_clips, monkeypatch):
     third = found("--clip", "c003")
     assert (third["stills"], third["same_framing"], third["places"]) == ([], [], [])
     assert found("--clip", "c002")["stills"] == everything["stills"]
+
+
+def fake_cutouts(monkeypatch, asked, box=(0.4, 0.3, 0.2, 0.5)):
+    def report(folder, clip, start, end, of, at):
+        asked.append((clip, start, end, of, at))
+        return CutoutsReport(
+            clip=clip,
+            start=start,
+            end=end,
+            of=of,
+            frames=9,
+            fps=3,
+            empty_share=0.04,
+            filled=1,
+            jump=None,
+            cover=0.2,
+            box=box,
+            path="",
+        )
+
+    noise = np.zeros((36, 64, 3), np.uint8)
+    noise[:, 40:] = np.random.default_rng(1).integers(0, 255, (36, 24, 3))
+    monkeypatch.setattr(fits, "clip_cutouts", report)
+    monkeypatch.setattr(fits, "_frame", lambda folder, file, time, edge: noise)
+
+
+def a_still(subject=None, start=2, end=12):
+    return Still(clip="c001", start=start, end=end, subject=subject, light=0.4)
+
+
+def test_a_cut_out_fact_asks_for_the_middle_seconds_and_lists_the_free_sides(
+    folder, monkeypatch
+):
+    asked = []
+    fake_cutouts(monkeypatch, asked)
+    (file,) = clips(folder)
+    person = FitSubject(kind="person", seen=1, height=0.5, centre=(0.5, 0.5))
+    found = still_cut_out(folder, file, a_still(person), SETTINGS)
+    assert asked == [("c001", 5.5, 8.5, Of.people, None)]
+    cut_out = found.cut_out
+    assert cut_out
+    assert (cut_out.of, cut_out.start, cut_out.end) == ("people", 5.5, 8.5)
+    assert (cut_out.matte_share, cut_out.cover, cut_out.box) == (
+        0.96,
+        0.2,
+        (0.4, 0.3, 0.2, 0.5),
+    )
+    assert [(each.side, each.share) for each in cut_out.free] == [
+        ("above", 0.3),
+        ("left", 0.4),
+        ("right", 0.4),
+    ]
+    above, left, right = cut_out.free
+    assert left.detail == 0
+    assert 0 < above.detail < right.detail
+    assert right.detail > 0.1
+    assert not found.busy_scenery
+
+
+def test_a_cut_out_of_a_thing_when_the_subject_is_not_a_person(folder, monkeypatch):
+    asked = []
+    fake_cutouts(monkeypatch, asked, box=(0.1, 0.1, 0.5, 0.5))
+    (file,) = clips(folder)
+    found = still_cut_out(folder, file, a_still(end=4), SETTINGS)
+    assert asked == [("c001", 2, 4, Of.things, None)]
+    assert found.cut_out
+    assert [each.side for each in found.cut_out.free] == ["right"]
+
+
+def test_busy_scenery_has_no_cut_out_and_says_so(folder, monkeypatch):
+    def refuse(*args):
+        raise NoSubject("No clear subject in c001 2-4 s.")
+
+    monkeypatch.setattr(fits, "clip_cutouts", refuse)
+    (file,) = clips(folder)
+    found = still_cut_out(folder, file, a_still(end=4), SETTINGS)
+    assert found.cut_out is None
+    assert found.busy_scenery

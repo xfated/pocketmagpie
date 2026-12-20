@@ -850,6 +850,20 @@ class FitsSettings(State):
         description="The long side, in pixels, of the small picture of each shot "
         "that framing and places are compared on.",
     )
+    cutout_seconds: Seconds = Field(
+        default=3,
+        gt=0,
+        description="How many seconds from the middle of a still shot its cut-out "
+        "facts are measured on. Ask pmag cutouts for the same seconds to get the "
+        "matte.",
+    )
+    free_share: float = Field(
+        default=0.2,
+        gt=0,
+        le=1,
+        description="The least share of the frame (0 to 1) beside a cut-out "
+        "subject, above, left or right, for that side to be listed as free space.",
+    )
     same_framing: float = Field(
         default=0.5,
         gt=0,
