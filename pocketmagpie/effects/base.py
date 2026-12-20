@@ -126,7 +126,9 @@ def effect[F: Callable[..., str]](
         ) -> str:
             return _joined(on, make(on, *given, **named), mask, blend)
 
-        EFFECTS[make.__name__] = registered._replace(settings=settings, make=with_mask_and_blend)
+        EFFECTS[make.__name__] = registered._replace(
+            settings=settings, make=with_mask_and_blend
+        )
         return make
 
     return add
@@ -173,7 +175,11 @@ def matte_versions(uses: list[Use]) -> dict[str, str]:
 def used_hashes(uses: list[Use]) -> dict[str, str]:
     named = (picture_of(use.effect, use.settings) for use in uses)
     versions = {f"effects/{use.effect}": str(find(use.effect).version) for use in uses}
-    return versions | matte_versions(uses) | pictures.hashes({name for name in named if name})
+    return (
+        versions
+        | matte_versions(uses)
+        | pictures.hashes({name for name in named if name})
+    )
 
 
 def _matte_frames(on: Canvas, mask: Mask) -> str:
@@ -221,7 +227,9 @@ def _masked(on: Canvas, chain: str, mask: Mask, blend: Blend) -> str:
         f"trim=start_frame={matte_start}:end_frame={matte_start + count},{reel_time}[{name}_matte]"
     )
     layer = f"[{name}_timed][{name}_matte]alphamerge,{just_before_each_frame(on)}[{name}_layer]"
-    over = f"[{name}_keep][{name}_layer]overlay=format=gbrp:eof_action=pass:repeatlast=0"
+    over = (
+        f"[{name}_keep][{name}_layer]overlay=format=gbrp:eof_action=pass:repeatlast=0"
+    )
     return f"split={copies}{names};{timed};{matte};{layer};{over}"
 
 
