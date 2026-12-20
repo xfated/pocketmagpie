@@ -237,11 +237,23 @@ def _translucent(on: Placed, scene: Scene, offset: float) -> str:
     return ""
 
 
+class Cut(NamedTuple):
+    size: tuple[int, int]
+    corner: tuple[int, int]
+
+
 class Through(NamedTuple):
     part: Box
     size: tuple[int, int]
     at: str
     blank: bool
+    cut: Cut | None = None
+
+    def cut_filter(self) -> str:
+        if self.cut is None:
+            return ""
+        (wide, high), (left, top) = self.cut
+        return f"crop={wide}:{high}:{left}:{top},"
 
 
 class Span(NamedTuple):
@@ -260,8 +272,10 @@ def _shot_spans(file: File, shot: Box, frame: tuple[int, int]) -> tuple[Span, Sp
 
 def _box_spans(inset: Inset, frame: tuple[int, int]) -> tuple[Span, Span]:
     size = box_pixels(inset, frame, inset.box.largest_scale())
-    left, top, right, bottom = inset.box.still_edges()
-    centre = (left + right) / 2, (top + bottom) / 2
+    centre = [
+        float(expression(timing.values(edge)[0], 0, POSITION))
+        for edge in (inset.box.x, inset.box.y)
+    ]
     starts = [
         math.trunc(edge * middle - pixels / 2)
         for edge, middle, pixels in zip(frame, centre, size, strict=True)
@@ -295,14 +309,12 @@ def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> T
     size = seen_x.stop - seen_x.start, seen_y.stop - seen_y.start
     if min(size) < 2:
         return Through(shot, (2, 2), "0:0", True)
-    shot_size = shot_x.stop - shot_x.start, shot_y.stop - shot_y.start
-    part = (
-        shot[0] + shot[2] * (box_x.start + seen_x.start - shot_x.start) / shot_size[0],
-        shot[1] + shot[3] * (box_y.start + seen_y.start - shot_y.start) / shot_size[1],
-        shot[2] * size[0] / shot_size[0],
-        shot[3] * size[1] / shot_size[1],
+    corner = (
+        box_x.start + seen_x.start - shot_x.start,
+        box_y.start + seen_y.start - shot_y.start,
     )
-    return Through(part, size, f"{seen_x.start}:{seen_y.start}", False)
+    at = f"{seen_x.start}:{seen_y.start}"
+    return Through(shot, scene.frame, at, False, Cut(size, corner))
 
 
 def _matted(on: Placed, scene: Scene, size: tuple[int, int]) -> str:
@@ -349,7 +361,7 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     offset = on.first / scene.fps
     placing = fitted(size, framing.at)
     blanked = ",drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill" if framing.blank else ""
-    picture = f"[{number}:V:0]{head}{blanked}{placing},{RGB}"
+    picture = f"[{number}:V:0]{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
     if inset.matte:
         picture += (
             f"[inset{number}_picture];{_matted(on, scene, size)}"
