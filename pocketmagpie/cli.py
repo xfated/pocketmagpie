@@ -1502,7 +1502,7 @@ def chat_(
                 "kit": kit,
                 "updated": updated,
                 "command": chat.COMMAND,
-                "running": running and {"pid": running.pid, "pane": running.pane},
+                "running": running and running.summary(),
             }
         )
         return

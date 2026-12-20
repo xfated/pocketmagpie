@@ -166,7 +166,7 @@ def encode_gray_frames(
 
 
 def _run(
-    name: str, command: list[str | Path], timeout: float, stdin: bytes = b""
+    name: str, command: Sequence[str | Path], timeout: float, stdin: bytes = b""
 ) -> bytes:
     pipe, stopped = subprocess.PIPE, stop.get()
     with subprocess.Popen(
@@ -215,9 +215,7 @@ def show_in_finder(path: Path) -> None:
 
 
 def open_page(url: str) -> bool:
-    chrome: list[str | Path] = ["open", "-a", "Google Chrome", url]
-    default: list[str | Path] = ["open", url]
-    for command in (chrome, default):
+    for command in (["open", "-a", "Google Chrome", url], ["open", url]):
         try:
             _run("open", command, timeout=30)
         except (ToolError, OSError):

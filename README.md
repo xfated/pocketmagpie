@@ -296,8 +296,8 @@ tells you. It installs Claude's editing kit in `~/.pocketmagpie/editor/`, starts
 (`--port <number>` to change it), prints the link to it and starts Claude Code there. Claude
 greets you and starts. The app stops when you leave the chat. Claude Code asks once whether
 to trust that folder, and every `pmag` command is refused until you say yes.
-Only one chat runs at a time. Run `pmag chat` again and it joins the one that is running
-(with tmux), or tells you to go back to that terminal.
+Only one chat runs at a time. If a chat is already running in tmux, `pmag chat` switches to
+it. Otherwise it tells you to go back to that terminal.
 `pmag app` opens Chrome, or your default browser when Chrome can't open. If no browser opens,
 it keeps running and prints the link to open yourself. That page can watch but not comment
 or approve; start the app again once a browser can open for that.

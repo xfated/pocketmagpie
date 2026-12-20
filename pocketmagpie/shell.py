@@ -358,14 +358,9 @@ class ShellApp(App[str | None]):
 
     def start_ai(self) -> None:
         try:
-            active_folder()
-        except UserError:
-            self.write(NO_FOLDER)
-            return
-        try:
-            _refuse_an_ai_that_cannot_start()
+            chat_to_join()
         except UserError as error:
-            self.write(str(error))
+            self.write(str(error).replace("pmag open", "/open"))
             return
         self.exit("ai")
 
@@ -450,11 +445,11 @@ def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
         "mode": "ai" if ai else "watch" if watch else "manual",
         "tmux": ["tmux", *plan.tmux] if plan and plan.tmux else None,
         "claude": chat.COMMAND if plan and plan.where == "here" else None,
-        "running": running and {"pid": running.pid, "pane": running.pane},
+        "running": running and running.summary(),
     }
 
 
-def _refuse_an_ai_that_cannot_start() -> chat.RunningChat | None:
+def chat_to_join() -> chat.RunningChat | None:
     active_folder()
     running = chat.running_chat()
     if running and not running.pane:
@@ -487,7 +482,7 @@ def _run_claude_in_place(plan: AiPlan, port: int, here: bool) -> int:
 
 
 def start_ai(port: int, here: bool = False) -> int:
-    running = _refuse_an_ai_that_cannot_start()
+    running = chat_to_join()
     if running:
         return _join(running)
     plan = _prepare_ai(port, here)
@@ -498,7 +493,7 @@ def start_ai(port: int, here: bool = False) -> int:
 
 def open_shell(port: int, mode: Mode = "manual", follow: str | None = None) -> int:
     while ShellApp(port, mode, follow).run() == "ai":
-        running = chat.running_chat()
+        running = chat_to_join()
         if running:
             _join(running)
             mode, follow = "manual", None

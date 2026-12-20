@@ -1,3 +1,4 @@
+import fcntl
 import hashlib
 import json
 import os
@@ -6,10 +7,9 @@ import socket
 import sys
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
 from pathlib import Path
 
-from pydantic import AwareDatetime
+from pydantic import ValidationError
 
 from pocketmagpie import tools
 from pocketmagpie.project import project_name
@@ -43,6 +43,7 @@ TRUST_NOTE = (
 )
 APP_START_SECONDS = 10
 APP_POLL_SECONDS = 0.1
+MAX_LOCK_BYTES = 1000
 ALREADY_RUNNING = (
     "Claude is already running in another terminal. "
     "Fix: go back to it, or quit it first."
@@ -138,37 +139,6 @@ def start_app(
     )
 
 
-class RunningChat(State):
-    pid: int
-    pane: str | None
-    started: AwareDatetime
-
-
-def _marker() -> Path:
-    return Path.home() / ".pocketmagpie/chat.json"
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
-
-
-def running_chat() -> RunningChat | None:
-    try:
-        found = RunningChat.load(_marker())
-    except (UserError, OSError):
-        found = None
-    if found and _alive(found.pid):
-        return found
-    _marker().unlink(missing_ok=True)
-    return None
-
-
 def wait_for_app(port: int) -> bool:
     for _ in range(round(APP_START_SECONDS / APP_POLL_SECONDS)):
         if port_in_use(port):
@@ -177,11 +147,55 @@ def wait_for_app(port: int) -> bool:
     return False
 
 
-def _mark_running() -> None:
-    marker = RunningChat(
-        pid=os.getpid(), pane=os.environ.get("TMUX_PANE"), started=datetime.now(UTC)
-    )
-    replace_file(_marker(), marker.model_dump_json().encode())
+class RunningChat(State):
+    pid: int
+    pane: str | None
+
+    def summary(self) -> dict[str, object]:
+        return self.model_dump(include={"pid", "pane"})
+
+
+def _lock_path() -> Path:
+    return Path.home() / ".pocketmagpie/chat.json"
+
+
+def running_chat() -> RunningChat | None:
+    try:
+        fd = os.open(_lock_path(), os.O_RDONLY)
+    except OSError:
+        return None
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return _written_by_holder(fd)
+        return None
+    finally:
+        os.close(fd)
+
+
+def _written_by_holder(fd: int) -> RunningChat:
+    try:
+        return RunningChat.model_validate_json(os.pread(fd, MAX_LOCK_BYTES, 0))
+    except ValidationError:
+        return RunningChat(pid=0, pane=None)
+
+
+def _lock_for_this_chat() -> int:
+    path = _lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        mine = RunningChat(pid=os.getpid(), pane=os.environ.get("TMUX_PANE"))
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, mine.model_dump_json().encode(), 0)
+    except OSError as error:
+        os.close(fd)
+        if isinstance(error, BlockingIOError):
+            raise UserError(ALREADY_RUNNING) from None
+        raise
+    return fd
 
 
 def start(port: int) -> int:
@@ -190,9 +204,11 @@ def start(port: int) -> int:
             "Claude Code isn't installed. Fix: install it from "
             "https://claude.com/claude-code"
         )
-    print(TRUST_NOTE, flush=True)
-    app = start_app(port, lambda message: print(message, flush=True), quiet=True)
+    lock = _lock_for_this_chat()
+    app = None
     try:
+        print(TRUST_NOTE, flush=True)
+        app = start_app(port, lambda message: print(message, flush=True), quiet=True)
         if wait_for_app(port):
             print(f"PocketMagpie is at http://127.0.0.1:{port}", flush=True)
         else:
@@ -201,12 +217,11 @@ def start(port: int) -> int:
                 flush=True,
             )
         env = dict(os.environ) | {"PMAG_ACTOR": "claude"}
-        _mark_running()
         return tools.run_attached(COMMAND, installed_kit(), env)
     finally:
-        _marker().unlink(missing_ok=True)
         if app:
             app.stop()
+        os.close(lock)
 
 
 def share_sheet(folder: Folder, sheet: Path) -> Path:

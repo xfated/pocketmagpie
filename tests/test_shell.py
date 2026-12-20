@@ -1,4 +1,5 @@
 import asyncio
+import fcntl
 import json
 import os
 import signal
@@ -390,18 +391,27 @@ def test_ai_in_the_shell_with_no_folder_says_the_fix_and_stays():
     assert drive(script, PORT).return_value is None
 
 
-def write_chat_marker(pane):
-    marker = Path.home() / ".pocketmagpie/chat.json"
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(
-        json.dumps(
-            {"pid": os.getpid(), "pane": pane, "started": "2026-12-20T03:00:00+00:00"}
-        )
-    )
+@pytest.fixture
+def chat_lock():
+    held = []
+
+    def hold(pane):
+        path = Path.home() / ".pocketmagpie/chat.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT)
+        held.append(fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        os.write(fd, json.dumps({"pid": os.getpid(), "pane": pane}).encode())
+
+    yield hold
+    for fd in held:
+        os.close(fd)
 
 
-def test_ai_in_the_shell_with_a_chat_in_another_terminal_says_so_and_stays(trip):
-    write_chat_marker(None)
+def test_ai_in_the_shell_with_a_chat_in_another_terminal_says_so_and_stays(
+    trip, chat_lock
+):
+    chat_lock(None)
 
     async def script(pilot, shown):
         await submit(pilot, shown, "/ai")
@@ -589,9 +599,9 @@ def test_without_a_folder_no_chat_starts(monkeypatch):
 
 
 def test_a_chat_that_is_running_in_a_pane_is_attached_to_from_outside_tmux(
-    claude, monkeypatch
+    claude, chat_lock, monkeypatch
 ):
-    write_chat_marker("%3")
+    chat_lock("%3")
     attached = []
     monkeypatch.setattr(
         shell.tools,
@@ -604,21 +614,12 @@ def test_a_chat_that_is_running_in_a_pane_is_attached_to_from_outside_tmux(
 
 
 def test_a_chat_that_is_running_in_a_pane_is_switched_to_from_inside_tmux(
-    claude, monkeypatch
+    claude, chat_lock, monkeypatch
 ):
-    write_chat_marker("%3")
+    chat_lock("%3")
     monkeypatch.setenv("TMUX", "x")
     asked = []
     monkeypatch.setattr(shell.tools, "run_tmux", lambda *args: asked.append(args) or "")
     assert shell.start_ai(PORT) == 0
     assert asked == [("switch-client", "-t", "%3"), ("select-pane", "-t", "%3")]
     assert claude["started"] == []
-
-
-def test_the_shell_json_says_what_is_running():
-    assert shell.describe(PORT, True, False)["running"] is None
-    write_chat_marker("%3")
-    assert shell.describe(PORT, True, False)["running"] == {
-        "pid": os.getpid(),
-        "pane": "%3",
-    }
