@@ -1,4 +1,5 @@
 import unicodedata
+from itertools import pairwise
 from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import AfterValidator, Field
@@ -26,6 +27,7 @@ Order = Literal["forward", "backward", "random", "middle", "edges"]
 Part = Annotated[float, Field(ge=-2, le=2)]
 Duration = Annotated[Seconds, Field(ge=0, le=60)]
 Degrees = Annotated[float, Field(ge=-360, le=360)]
+MOST_FONTS = 12
 Blur = Annotated[float, Field(ge=0, le=0.1)]
 Scale = Annotated[float, Field(ge=0, le=10)]
 POSITION = Keyed(-2, 2)
@@ -57,10 +59,46 @@ def pieces_of(words: str, piece: Piece) -> int:
     }[piece]
 
 
-def _refuse_if_too_long(
-    on: Canvas, pieces: int, in_time: float, out_time: float, gap: float
+def _arrivals(pieces: int, times: list[float] | None, gap: float) -> list[float]:
+    return times if times is not None else [n * gap for n in range(pieces)]
+
+
+def _refuse_bad_times(times: list[float], pieces: int, gap: float, order: str) -> None:
+    if len(times) != pieces:
+        raise UserError(
+            f"The text has {pieces} pieces and times has {len(times)} times. "
+            "Fix: give one time for each piece"
+        )
+    if any(later <= earlier for earlier, later in pairwise(times)):
+        raise UserError("times must be increasing, one after the other")
+    if gap != 0 or order != "forward":
+        raise UserError(
+            "times replaces gap and order. Fix: leave gap at 0 and order at forward"
+        )
+
+
+def _refuse_steps_too_short(
+    arrivals: list[float], in_time: float, out_time: float, gap_mode: bool
 ) -> None:
-    needed = in_time + out_time + (pieces - 1) * gap
+    for n, (earlier, later) in enumerate(pairwise(arrivals)):
+        if later - earlier < in_time + out_time - 1e-6:
+            what = (
+                f"gap of {later - earlier:.2f} s"
+                if gap_mode
+                else f"step from piece {n + 1} to {n + 2} is {later - earlier:.2f} s"
+            )
+            raise UserError(
+                f"With one_at_a_time each piece must arrive and leave before the "
+                f"next: the {what} and in_time + out_time need "
+                f"{in_time + out_time:.2f} s. Fix: a longer step, or shorter in_time "
+                "and out_time"
+            )
+
+
+def _refuse_if_too_long(
+    on: Canvas, pieces: int, in_time: float, out_time: float, arrivals: list[float]
+) -> None:
+    needed = arrivals[-1] + in_time + out_time
     available = (len(covered_frames(on)) - 1) / on.fps
     if needed > available + 1e-6:
         raise UserError(
@@ -162,6 +200,33 @@ def text(
         float, Field(gt=0, le=1, description="Part of the video's height.")
     ],
     colour: Annotated[KeyedColour, Field(description=KEYED_COLOUR_HELP)],
+    colour_to: Annotated[
+        Colour | None,
+        Field(
+            description="A second colour: the fill runs from colour to this one "
+            "across each piece (across each letter with a curve, and across the whole "
+            "text with piece all). A keyed colour is the first stop. An outline is "
+            "drawn over the fill, so it covers the fill's inner half: keep it thin."
+        ),
+    ] = None,
+    gradient_angle: Annotated[
+        Degrees,
+        Field(
+            description="CSS degrees of the gradient: 180 runs from colour at the "
+            "top to colour_to at the bottom, 90 from the left to the right."
+        ),
+    ] = 180,
+    fonts: Annotated[
+        list[Annotated[str, AfterValidator(_installed)]],
+        Field(
+            max_length=MOST_FONTS,
+            description="Other installed fonts (pmag fonts): the text swaps through "
+            "font and then these, one every font_every seconds, from the effect's start.",
+        ),
+    ] = [],  # noqa: B006
+    font_every: Annotated[
+        float, Field(gt=0, le=10, description="Seconds each font stays, with fonts.")
+    ] = 0.1,
     x: Annotated[
         KeyedPart, Field(description="Middle of the text, part of the width.")
     ] = 0.5,
@@ -209,6 +274,22 @@ def text(
         ),
     ] = "all",
     gap: Annotated[Duration, Field(description="Seconds between pieces.")] = 0,
+    times: Annotated[
+        list[Duration] | None,
+        Field(
+            description="Seconds after the effect starts when each piece arrives, in "
+            "reading order, one time per piece, increasing. Replaces gap and order, "
+            "and the pieces leave together at the end."
+        ),
+    ] = None,
+    one_at_a_time: Annotated[
+        bool,
+        Field(
+            description="Each piece shows alone at the text's spot and leaves as the "
+            "next one arrives. The last stays to the end. Needs a piece other than "
+            "all, and each step between pieces at least in_time + out_time."
+        ),
+    ] = False,
     order: Annotated[
         Order,
         Field(
@@ -262,7 +343,18 @@ def text(
     """Words over the video, whole or as lines, words or letters that arrive and leave one by one."""
     settings = {**locals()}
     del settings["on"]
-    _refuse_if_too_long(on, pieces_of(words, piece), in_time, out_time, gap)
+    pieces = pieces_of(words, piece)
+    if times is not None:
+        _refuse_bad_times(times, pieces, gap, order)
+    if one_at_a_time and pieces == 1:
+        raise UserError(
+            "one_at_a_time has nothing to swap in a single piece. "
+            "Fix: set piece to line, word or letter"
+        )
+    arrivals = _arrivals(pieces, times, gap)
+    if one_at_a_time:
+        _refuse_steps_too_short(arrivals, in_time, out_time, times is None)
+    _refuse_if_too_long(on, pieces, in_time, out_time, arrivals)
     shown = shown_frames(on)
     if not shown:
         return "null"

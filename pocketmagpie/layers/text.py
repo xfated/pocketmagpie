@@ -101,10 +101,18 @@ def _filled(template: str, values: dict[str, str]) -> str:
     return re.sub(r"__([A-Z]+)__", lambda found: values[found[1]], template)
 
 
+def _font_face(index: int, font: str) -> str:
+    names = dict.fromkeys(installed_font(font))
+    sources = ", ".join(f'local("{_css_string(name)}")' for name in names)
+    return f'@font-face {{ font-family: "pmag-text-{index}"; src: {sources}; }}'
+
+
 def page(settings: dict[str, Any], width: int, height: int, fps: float, n: int) -> str:
-    names = dict.fromkeys(installed_font(settings["font"]))
+    fonts = [settings["font"], *settings.get("fonts", [])]
     values = {
-        "FONT": ", ".join(f'local("{_css_string(name)}")' for name in names),
+        "FONTFACES": "\n".join(
+            _font_face(index, font) for index, font in enumerate(fonts)
+        ),
         "WIDTH": str(width),
         "HEIGHT": str(height),
         "FPS": f"{fps:.6f}",

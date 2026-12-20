@@ -145,6 +145,7 @@ def test_fonts_are_listed_by_name(monkeypatch):
     ("change", "message"),
     [
         ({"font": "Nope"}, "'Nope' is not an installed font.*pmag fonts"),
+        ({"fonts": ["Nope"]}, "'Nope' is not an installed font.*pmag fonts"),
         ({"words": "  \n "}, "only spaces"),
     ],
 )

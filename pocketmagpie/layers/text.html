@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <style>
 html, body { margin: 0; background: transparent; }
-@font-face { font-family: "pmag-text"; src: __FONT__; }
+__FONTFACES__
 #root { position: relative; overflow: hidden; width: __WIDTH__px; height: __HEIGHT__px; }
 #where { position: absolute; width: max-content; }
-#text { position: relative; font-family: "pmag-text"; line-height: 1.2; white-space: normal; paint-order: stroke fill; }
+#text { position: relative; font-family: "pmag-text-0"; line-height: 1.2; white-space: normal; paint-order: stroke fill; }
 .word, .letter, .inner { display: inline-block; white-space: pre; }
+.gone { display: none !important; }
 </style>
 </head>
 <body>
@@ -36,7 +37,13 @@ const perFrame = (value, frame) => Array.isArray(value) ? value[Math.min(Math.ma
 function placeAt(frame) {
   where.style.left = perFrame(S.x, frame) * W + "px";
   where.style.top = perFrame(S.y, frame) * H + "px";
-  text.style.color = perFrame(S.colour, frame);
+  const colour = perFrame(S.colour, frame);
+  if (S.colour_to) {
+    const fill = `linear-gradient(${S.gradient_angle}deg, ${colour}, ${S.colour_to})`;
+    filled.forEach((box) => { box.style.backgroundImage = fill; });
+  } else {
+    text.style.color = colour;
+  }
 }
 where.style.maxWidth = S.wrap * W + "px";
 where.style.transform = `translate(-50%, -50%) rotate(${S.angle}deg)`;
@@ -51,13 +58,15 @@ if (S.shadow > 0) {
   const across = S.shadow_x * H * Math.cos(turn) + S.shadow_y * H * Math.sin(turn);
   const down = S.shadow_y * H * Math.cos(turn) - S.shadow_x * H * Math.sin(turn);
   const blur = S.shadow_blur * H;
-  text.style.textShadow = `${across}px ${down}px ${blur}px ${withAlpha(S.shadow_colour, S.shadow)}`;
+  const shadow = `${across}px ${down}px ${blur}px ${withAlpha(S.shadow_colour, S.shadow)}`;
+  if (S.colour_to) { text.style.filter = `drop-shadow(${shadow})`; } else { text.style.textShadow = shadow; }
 }
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const splitLetters = S.piece === "letter" || S.curve !== 0;
 const pieces = [];
 const letters = [];
+const inners = [];
 
 function appendLetters(box, word) {
   for (const { segment } of segmenter.segment(word)) {
@@ -67,6 +76,7 @@ function appendLetters(box, word) {
     inner.className = "inner";
     inner.textContent = segment;
     letters.push(outer);
+    inners.push(inner);
     if (S.piece === "letter") { pieces.push(inner); }
   }
 }
@@ -85,6 +95,12 @@ for (const line of S.words.split("\n")) {
   });
 }
 if (S.piece === "all") { pieces.push(text); }
+
+const filled = S.curve !== 0 ? inners : pieces;
+if (S.colour_to) {
+  text.style.color = "transparent";
+  filled.forEach((box) => { box.style.backgroundClip = "text"; });
+}
 
 function placeLettersOnTheArc() {
   const lines = new Map();
@@ -143,18 +159,47 @@ function arrivalOrder(count, order, seed) {
 }
 
 const rankOf = Array(pieces.length);
-arrivalOrder(pieces.length, S.order, S.seed).forEach((n, rank) => { rankOf[n] = rank; });
+const byRank = Array(pieces.length);
+const ranks = S.times ? [...Array(pieces.length).keys()] : arrivalOrder(pieces.length, S.order, S.seed);
+ranks.forEach((n, rank) => { rankOf[n] = rank; byRank[rank] = n; });
+const last = pieces.length - 1;
+const startOf = (n) => S.times ? S.times[n] : rankOf[n] * S.gap;
+const leaveEndOf = (n) => {
+  if (S.one_at_a_time) { return rankOf[n] < last ? startOf(byRank[rankOf[n] + 1]) : LAST; }
+  return S.times ? LAST : LAST - (last - rankOf[n]) * S.gap;
+};
 
+const families = [S.font, ...S.fonts].map((_, n) => `pmag-text-${n}`);
+const framesPerFont = Math.max(1, Math.round(S.font_every * FPS));
+const familyAt = (time) => families[Math.floor(frameOf(time) / framesPerFont) % families.length];
+families.forEach((family) => document.fonts.load(`${fontSize}px ${family}`));
+
+function stateOf(n, time) {
+  const start = startOf(n);
+  const leaveEnd = leaveEndOf(n);
+  const leave = leaveEnd - S.out_time;
+  const started = frameOf(time) >= frameOf(start);
+  const leaves = S.out_time > 0 || (S.one_at_a_time && rankOf[n] < last);
+  const left = leaves && frameOf(time) >= frameOf(leaveEnd);
+  const arrived = slow(part(time - start, S.in_time));
+  const gone = left ? 1 : S.out_time > 0 ? quick(part(time - leave, S.out_time)) : 0;
+  return { started, left, arrived, gone };
+}
+
+let layout = "";
 function drawAt(time) {
   placeAt(frameOf(time));
-  const last = pieces.length - 1;
+  const states = pieces.map((_, n) => stateOf(n, time));
+  const family = familyAt(time);
+  text.style.fontFamily = family;
+  const placed = family + states.map((state) => state.started && !state.left ? "1" : "0").join("");
+  if (S.one_at_a_time) {
+    pieces.forEach((piece, n) => piece.classList.toggle("gone", !states[n].started || states[n].left));
+  }
+  if (S.curve !== 0 && placed !== layout) { placeLettersOnTheArc(); }
+  layout = placed;
   pieces.forEach((piece, n) => {
-    const start = rankOf[n] * S.gap;
-    const leave = LAST - S.out_time - (last - rankOf[n]) * S.gap;
-    const started = frameOf(time) >= frameOf(start);
-    const left = S.out_time > 0 && frameOf(time) >= frameOf(leave + S.out_time);
-    const arrived = slow(part(time - start, S.in_time));
-    const gone = left ? 1 : S.out_time > 0 ? quick(part(time - leave, S.out_time)) : 0;
+    const { started, left, arrived, gone } = states[n];
     const coming = 1 - arrived;
     const shown = started && !left ? 1 : 0;
     piece.style.opacity = S.fade ? arrived * (1 - gone) : shown;
@@ -170,7 +215,7 @@ function drawAt(time) {
 
 let now = 0;
 function draw() {
-  if (S.curve !== 0) { placeLettersOnTheArc(); }
+  layout = "";
   drawAt(now);
 }
 window.addEventListener("hf-seek", (event) => { now = event.detail.time; drawAt(now); });
