@@ -81,6 +81,15 @@ def find_tool(name: str) -> str | None:
     return shutil.which(name, path=FFMPEG_FULL_BIN) or shutil.which(name)
 
 
+def required_tools(*names: str) -> dict[str, str]:
+    found = {name: find_tool(name) for name in names}
+    missing = [name for name, path in found.items() if path is None]
+    if missing:
+        verb = "is" if len(missing) == 1 else "are"
+        raise ToolError(f"{' and '.join(missing)} {verb} missing. Fix: run just setup")
+    return {name: path for name, path in found.items() if path}
+
+
 def printed_by(program: str, *args: str | Path, timeout: float = 20) -> str | None:
     try:
         done = subprocess.run(

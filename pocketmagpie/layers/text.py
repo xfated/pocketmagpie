@@ -7,7 +7,13 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from pocketmagpie.state import UserError, config, refuse_links, short_fingerprint
-from pocketmagpie.tools import frame_rate, node_version, run_program, run_tool
+from pocketmagpie.tools import (
+    frame_rate,
+    node_version,
+    required_tools,
+    run_program,
+    run_tool,
+)
 
 VERSION = "0.10.46"  # The one that was measured. Updates are reviewed first.
 NODE_FROM = (22, 19)
@@ -137,7 +143,9 @@ def layer(
     return output
 
 
+# HyperFrames looks for ffmpeg only on the PATH, where Homebrew's keg-only ffmpeg-full is not.
 def _render(work: Path, fps: Fraction, engine: Path) -> None:
+    media = required_tools("ffmpeg", "ffprobe")
     node, launcher, browser = tools()
     engine.mkdir(exist_ok=True)
     command: list[str | Path] = [node, launcher, "render", work, "--format", "mov"]
@@ -147,6 +155,8 @@ def _render(work: Path, fps: Fraction, engine: Path) -> None:
         **OFF,
         "HYPERFRAMES_CACHE_DIR": str(engine),
         "HYPERFRAMES_BROWSER_PATH": str(browser),
+        "HYPERFRAMES_FFMPEG_PATH": media["ffmpeg"],
+        "HYPERFRAMES_FFPROBE_PATH": media["ffprobe"],
     }
     run_program(
         command,

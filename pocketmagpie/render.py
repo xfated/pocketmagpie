@@ -40,6 +40,7 @@ from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import frame_at
+from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import job, use_approval
 from pocketmagpie.presets import (
     MAX_EDGE,
@@ -77,7 +78,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
-from pocketmagpie.tools import ToolError, run_tool
+from pocketmagpie.tools import ToolError, required_tools, run_tool
 from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
@@ -268,6 +269,9 @@ def render_cut(
     final: bool,
     into: Path | None = None,
 ) -> tuple[Path, list[str]]:
+    required_tools("ffmpeg", "ffprobe")
+    if any(use.effect == "text" for use in cut.effects):
+        text_layer.tools()
     song = song_path(folder)
     start = cut.settings.song.start
     if start >= load_song(folder).duration:

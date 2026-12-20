@@ -49,7 +49,7 @@ def test_names_every_missing_ffmpeg_feature(mac, capsys):
     [
         ("exiftool", None, "brew install exiftool"),
         ("ffmpeg", None, "ffmpeg is missing"),
-        ("ffprobe", None, "ffmpeg is missing"),
+        ("ffprobe", None, "ffprobe is missing"),
         ("ffmpeg", f"ffmpeg version 6.1 {FEATURES}", "too old"),
     ],
 )
@@ -87,7 +87,7 @@ def test_reports_an_ffmpeg_that_does_not_run_with_other_problems(mac, capsys):
     mac("ffmpeg", "'; exit 1; '")
     assert doctor.main() == 1
     out, err = capsys.readouterr()
-    assert not out
+    assert "Optional" not in out
     exiftool, ffmpeg = err.splitlines()
     assert "exiftool is missing" in exiftool
     assert "brew reinstall ffmpeg-full" in ffmpeg
@@ -99,3 +99,10 @@ def test_whisper_is_optional_and_reported_when_ffmpeg_lacks_it(mac, capsys):
     mac("ffmpeg", f"ffmpeg version 7.0 {FEATURES} whisper A->A")
     assert doctor.main() == 0
     assert "no whisper filter" not in capsys.readouterr().out
+
+
+def test_reports_where_ffmpeg_and_ffprobe_come_from(mac, capsys, tmp_path):
+    assert doctor.main() == 0
+    out = capsys.readouterr().out
+    assert f"ffmpeg: {tmp_path / 'path' / 'ffmpeg'}" in out
+    assert f"ffprobe: {tmp_path / 'path' / 'ffprobe'}" in out

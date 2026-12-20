@@ -1354,3 +1354,12 @@ def test_a_clip_can_fit_in_a_reel_that_fills(formats_folder):
     fitted, filled = frames[MIDDLE_OF_THE_FIRST_SHOT], frames[NEAR_THE_END]
     assert fitted[:, :40].max() < 5 and fitted[:, -40:].max() < 5
     assert filled[:, :40].min() > 5 and filled[:, -40:].min() > 5
+
+
+def test_a_render_without_ffprobe_stops_before_any_work(monkeypatch):
+    monkeypatch.setattr(
+        "pocketmagpie.tools.find_tool",
+        lambda name: None if name == "ffprobe" else "/bin/ffmpeg",
+    )
+    with pytest.raises(UserError, match=r"ffprobe is missing\. Fix: run just setup"):
+        render.render_cut(None, SimpleNamespace(effects=[]), "x", final=False)
