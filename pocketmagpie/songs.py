@@ -378,8 +378,12 @@ def cut(
         )
     if made.name in (name, parent_name):
         raise UserError("Nothing changed: the cut leaves the song as it was.")
-    if record.from_reference and not made.new:
-        _tag_reference(made.name, record.from_reference, only_if_missing=True)
+    if (
+        record.from_reference
+        and not made.new
+        and not read_kept(made.path).from_reference
+    ):
+        _tag_reference(made.name, record.from_reference)
     return made
 
 
@@ -407,18 +411,15 @@ def take_reference(
     folder: Folder, source: Path, reference: str, name: str | None
 ) -> Kept:
     kept = keep(source, name)
-    _tag_reference(kept.name, reference, only_if_missing=False)
+    _tag_reference(kept.name, reference)
     place_kept(folder, kept.path, kept.name)
     return kept
 
 
-def _tag_reference(name: str, reference: str, *, only_if_missing: bool) -> None:
-    def tag(record: KeptSong) -> KeptSong:
-        if only_if_missing and record.from_reference:
-            return record
-        return record.model_copy(update={"from_reference": reference})
-
-    edit_song(name, tag)
+def _tag_reference(name: str, reference: str) -> None:
+    edit_song(
+        name, lambda record: record.model_copy(update={"from_reference": reference})
+    )
 
 
 def place_kept(folder: Folder, path: Path, name: str) -> None:
