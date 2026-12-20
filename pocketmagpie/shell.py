@@ -5,6 +5,8 @@ import shlex
 import shutil
 import signal
 import sys
+import threading
+from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -61,8 +63,6 @@ NO_TERMINAL_COMMAND = "Type a terminal command after the !, such as !ls."
 TERMINAL_CLASS = "-terminal"
 GO_HOME = "Fix: !cd ~"
 NO_PREVIOUS_FOLDER = "There is no previous folder yet. Fix: !cd <folder>"
-SPECIAL_CHARACTERS = re.compile(r"[^\w@%+=:,./~-]")
-ESCAPED = re.compile(r"\\(.)")
 WATCHING_NOTE = "Claude is working. This panel is read only. Ctrl+Q closes it."
 READ_ONLY_NOTE = "Keys do nothing here while Claude works."
 IDLE_PLACEHOLDER = "/command, /help, or /ai"
@@ -83,6 +83,8 @@ MAX_SUGGESTIONS = 8
 MAX_OUTPUT_LINES = 5000
 RUN_ENV = {"PMAG_ACTOR": TERMINAL_ACTOR, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
 SESSION_PREFIX = "pocketmagpie"
+SPECIAL_CHARACTERS = re.compile(r"[^\w@%+=:,./~-]")
+ESCAPED = re.compile(r"\\(.)")
 PMAG_COMMAND = re.compile(r"(?<![\w/.-])(?:uv run )?pmag ([a-z][a-z-]*)")
 SENTENCE_END = re.compile(r"(?<=[.!?])\s")
 
@@ -387,9 +389,32 @@ class Refreshed(Message):
 
 
 class CommandOutput(Message):
-    def __init__(self, line: str = "", code: int | None = None) -> None:
+    def __init__(self, code: int | None = None) -> None:
         super().__init__()
-        self.line, self.code = line, code
+        self.code = code
+
+
+class WaitingOutput:
+    def __init__(self, keep: int) -> None:
+        self.keep = keep
+        self.lines: deque[str] = deque(maxlen=keep)
+        self.skipped = 0
+        self.announced = False
+        self.lock = threading.Lock()
+
+    def add(self, lines: list[str]) -> bool:
+        with self.lock:
+            self.skipped += max(0, len(self.lines) + len(lines) - self.keep)
+            self.lines.extend(lines)
+            first, self.announced = not self.announced, True
+            return first
+
+    def take(self) -> tuple[int, list[str]]:
+        with self.lock:
+            taken = (self.skipped, list(self.lines))
+            self.lines.clear()
+            self.skipped, self.announced = 0, False
+            return taken
 
 
 class CommandLine(Input):
@@ -425,6 +450,7 @@ class ShellApp(App[str | None]):
         self.verbatim_output = False
         self.offered: tuple[str, list[str]] = ("", [])
         self.previous_folder: Path | None = None
+        self.waiting = WaitingOutput(MAX_OUTPUT_LINES)
         self.said_read_only = False
         self.parts = Panel([], [])
 
@@ -626,14 +652,20 @@ class ShellApp(App[str | None]):
 
     @work(thread=True, group="command")
     def stream(self, process: tools.Streaming) -> None:
-        code = tools.stream_lines(
-            process, lambda line: self.post_from_thread(CommandOutput(line))
-        )
-        self.post_from_thread(CommandOutput(code=code))
+        code = tools.stream_lines(process, self.queue_output)
+        self.post_from_thread(CommandOutput(code))
+
+    def queue_output(self, lines: list[str]) -> None:
+        if self.waiting.add(lines):
+            self.post_from_thread(CommandOutput())
 
     def on_command_output(self, message: CommandOutput) -> None:
+        skipped, lines = self.waiting.take()
+        if skipped:
+            self.write(f"…{skipped} lines skipped", verbatim=True)
+        for line in lines:
+            self.write(line, verbatim=self.verbatim_output)
         if message.code is None:
-            self.write(message.line, verbatim=self.verbatim_output)
             return
         self.process = None
         self.query_one("#line", Input).placeholder = IDLE_PLACEHOLDER

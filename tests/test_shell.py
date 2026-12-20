@@ -891,7 +891,7 @@ def test_stopping_also_stops_a_background_child_after_the_shell_has_exited():
 
 def test_a_command_that_reads_the_terminal_fails_instead_of_hanging():
     process = tools.start_streaming(["sh", "-c", "cat /dev/tty"], dict(os.environ))
-    assert tools.stream_lines(process, lambda line: None) != 0
+    assert tools.stream_lines(process, lambda lines: None) != 0
 
 
 def test_output_lines_split_on_any_newline_and_keep_an_unfinished_last_line():
@@ -899,7 +899,7 @@ def test_output_lines_split_on_any_newline_and_keep_an_unfinished_last_line():
         ["printf", "one\\r\\ntwo\\rthree\\nfour"], dict(os.environ)
     )
     lines: list[str] = []
-    tools.stream_lines(process, lines.append)
+    tools.stream_lines(process, lines.extend)
     assert lines == ["one", "two", "three", "four"]
 
 
@@ -912,7 +912,7 @@ def test_a_job_in_its_own_session_does_not_keep_the_output_open():
     )
     started = time.monotonic()
     lines: list[str] = []
-    tools.stream_lines(process, lines.append)
+    tools.stream_lines(process, lines.extend)
     assert lines == ["started"]
     assert time.monotonic() - started < 5
 
@@ -1063,12 +1063,22 @@ def test_a_terminal_command_streams_python_output_unbuffered(monkeypatch):
     drive(script, PORT)
 
 
-def test_a_terminal_command_writes_its_output():
+def test_a_flood_of_output_ends_with_its_latest_lines_shown(monkeypatch):
+    monkeypatch.setattr(shell, "MAX_OUTPUT_LINES", 50)
+
     async def script(pilot, shown):
-        await submit(pilot, shown, "!echo hi")
-        await until(pilot, lambda: not shown.process and "hi" in output_text(shown))
+        await submit(pilot, shown, "!seq 1 300000")
+        await until(pilot, lambda: shown.process is None)
+        assert output_text(shown).endswith("300000")
 
     drive(script, PORT)
+
+
+def test_output_waiting_to_be_shown_keeps_the_latest_lines_and_counts_the_rest():
+    waiting = shell.WaitingOutput(keep=2)
+    waiting.add(["a", "b"])
+    waiting.add(["c"])
+    assert waiting.take() == (1, ["b", "c"])
 
 
 def test_a_job_left_in_the_background_does_not_keep_the_command_running():
@@ -1153,13 +1163,28 @@ def test_cd_dash_goes_back_to_the_previous_folder(tmp_path, monkeypatch):
     (tmp_path / "inside").mkdir()
 
     async def script(pilot, shown):
-        await submit(pilot, shown, "!cd -")
-        await until(pilot, lambda: shell.NO_PREVIOUS_FOLDER in output_text(shown))
         await submit(pilot, shown, "!cd inside")
         await submit(pilot, shown, "!cd -")
         await until(pilot, lambda: Path.cwd() == tmp_path)
 
     drive(script, PORT)
+
+
+def test_cd_dash_with_no_previous_folder_says_what_to_do():
+    async def script(pilot, shown):
+        await submit(pilot, shown, "!cd -")
+        await until(pilot, lambda: shell.NO_PREVIOUS_FOLDER in output_text(shown))
+
+    drive(script, PORT)
+
+
+def test_a_redirected_background_job_is_stopped_when_its_command_ends():
+    process = tools.start_streaming(
+        ["sh", "-c", "sleep 30 >/dev/null 2>&1 & echo $!"], dict(os.environ)
+    )
+    lines: list[str] = []
+    tools.stream_lines(process, lines.extend)
+    assert eventually(lambda: _state(lines[0]) in ("", "Z"))
 
 
 def test_cd_alone_goes_home(tmp_path, monkeypatch):

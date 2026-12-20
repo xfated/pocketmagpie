@@ -431,10 +431,13 @@ def start_streaming(command: list[str], env: dict[str, str]) -> Streaming:
     )
 
 
-def stream_lines(process: Streaming, on_line: Callable[[str], None]) -> int:
+def stream_lines(process: Streaming, on_lines: Callable[[list[str]], None]) -> int:
     with process:
-        for line in _lines_while_leader_runs(process):
-            on_line(line)
+        for lines in _lines_while_leader_runs(process):
+            on_lines(lines)
+        process.wait()
+        # Background jobs ignore SIGINT (POSIX starts them so), so they get SIGTERM at once.
+        stop_process(process, (signal.SIGTERM, signal.SIGKILL))
     return process.returncode
 
 
@@ -446,42 +449,39 @@ READ_BYTES = 65536
 NEWLINE = re.compile(r"\r\n|\r|\n")
 
 
-def _lines_while_leader_runs(process: Streaming) -> Iterator[str]:
+def _lines_while_leader_runs(process: Streaming) -> Iterator[list[str]]:
     # A job left in the background (`sleep 40 &`, or one in its own session that killpg can't
     # reach) keeps the output open after the command has ended, so reading stops shortly
-    # after the leader exits instead of at the end of the output.
+    # after the leader exits instead of at the end of the output. The leader is checked
+    # before select, so what it wrote just before exiting is already in the pipe.
     assert process.stdout
     output = process.stdout.fileno()
     decoder = codecs.getincrementaldecoder(OUTPUT_ENCODING)(errors="replace")
     pending = ""
     ended_at: float | None = None
     while True:
+        exited = process.poll() is not None
         ready = select.select([output], [], [], READ_CHECK_SECONDS)[0]
         chunk = os.read(output, READ_BYTES) if ready else b""
         if ready and not chunk:
             break
         pending += decoder.decode(chunk)
         lines, pending = _split_lines(pending)
-        yield from lines
-        if process.poll() is not None:
+        if lines:
+            yield lines
+        if exited:
             ended_at = ended_at or time.monotonic()
             if not ready or time.monotonic() - ended_at > LEFTOVER_SECONDS:
-                _stop_leftovers(process)
                 break
-    pending += decoder.decode(b"", final=True)
-    if pending.rstrip("\r"):
-        yield pending.rstrip("\r")
+    last = (pending + decoder.decode(b"", final=True)).rstrip("\r")
+    if last:
+        yield [last]
 
 
 def _split_lines(text: str) -> tuple[list[str], str]:
     held = "\r" if text.endswith("\r") else ""
     *lines, rest = NEWLINE.split(text.removesuffix(held))
     return lines, rest + held
-
-
-def _stop_leftovers(process: Streaming) -> None:
-    # Background jobs ignore SIGINT (POSIX starts them so), so they get SIGTERM at once.
-    stop_process(process, (signal.SIGTERM, signal.SIGKILL))
 
 
 def stop_process(
