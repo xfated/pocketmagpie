@@ -41,6 +41,7 @@ from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
 from pocketmagpie.comments import (
     add_comment,
+    checked_tastes,
     comments,
     describe,
     finish_comment,
@@ -258,7 +259,7 @@ def logged(args: list[str]) -> str:
 def _usage(group: str) -> str:
     if group == "request-tool":
         return (
-            "That isn't `request-tool <what> --why <why>`. "
+            "That isn't `request-tool <what> --why <why> [--skill <skill>]`. "
             "Fix: quote the text, and put -- before text that starts with -"
         )
     if group == "moments":
@@ -3581,12 +3582,13 @@ def comments_(
         raise UserError("A note goes with --done. Fix: add --done <number>")
     if done is not None and not note:
         raise UserError('Say what changed. Fix: add --note "..."')
-    if sort is not None:
-        sort_comment(folder, sort, keep=keep, tastes=taste or [])
+    checked_tastes(taste or [])
     if done is not None:
         finish_comment(folder, done, note)
     if reopen is not None:
         reopen_comment(folder, reopen)
+    if sort is not None:
+        sort_comment(folder, sort, keep=keep, tastes=taste or [])
     found = sorted(comments(folder), key=lambda each: each.done is not None)
     shown = [
         describe(folder, each) if each.done else comment_view(folder, each)

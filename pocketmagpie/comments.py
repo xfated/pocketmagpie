@@ -215,7 +215,7 @@ def reopen_comment(folder: Folder, number: int) -> Comment:
         return comment
 
 
-def _checked_tastes(tastes: list[str]) -> list[str]:
+def checked_tastes(tastes: list[str]) -> list[str]:
     known = {row["id"] for row in taste_rows([])}
     for each in tastes:
         if each not in known:
@@ -234,7 +234,7 @@ def sort_comment(
             at=datetime.now().astimezone(),
             actor=actor(),
             keep=keep,
-            tastes=_checked_tastes(tastes),
+            tastes=checked_tastes(tastes),
         )
         return comment
 

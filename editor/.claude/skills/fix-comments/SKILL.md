@@ -21,7 +21,7 @@ description: Turn the user's comments on a draft into changes, and say what chan
    anything. In the chat, save one with `--x`, `--y` and `--format`. `still` is empty when
    the draft that was watched is gone; then use the edit and a frame sheet.
 3. If the comment isn't clear from the edit, look at a frame sheet of the draft around it.
-4. Sort the comment, once, with `pmag comments --sort <number>`:
+4. Decide how to sort the comment, for `pmag comments --sort <number>`:
    - About this video only (a shot, a moment, a caption's words, this song): add `--keep`
      if it must hold in every later draft, such as "first caption on the lyric at about
      11 s". Otherwise it is a one-off.
@@ -47,9 +47,9 @@ description: Turn the user's comments on a draft into changes, and say what chan
      `sounds` list, changed. A list replaces the old one, so a list of one shot makes a
      one-shot reel.
 6. After the fix, `pmag comments --done <number> --note "<one line on what changed>"`,
-   with the `--sort` from step 4 in the same call. The note says what changed, never a place
-   or coordinates. Write times like "1.5 s", with two decimals at most: two numbers with
-   three or more decimals read as coordinates.
+   with the `--sort` from step 4 in the same call; with no change to make, sort it alone.
+   The note says what changed, never a place or coordinates. Write times like "1.5 s", with
+   two decimals at most: two numbers with three or more decimals read as coordinates.
    Mark done only what really changed. `--done` is refused until a new revision has been made
    since the comment; undo, redo, restore and pick don't count. If no change is needed, or no
    tool can do it, leave the comment open and say why in the chat.

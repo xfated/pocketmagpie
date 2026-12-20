@@ -354,7 +354,9 @@ def test_a_comment_without_clips_does_not_name_a_slot(folder):
 def test_the_text_of_a_comment_is_not_logged(folder):
     pmag("comment", "--at", "1", "--", "- the lake house")
     pmag("comments", "--done", "1", "--note", "the lake house")
-    pmag("request-tool", "Hold", "--why", "comment 1: the lake house", "--skill", "craft")
+    pmag(
+        "request-tool", "Hold", "--why", "comment 1: the lake house", "--skill", "craft"
+    )
     assert all("lake" not in line.command for line in activities(folder))
 
 
@@ -560,10 +562,12 @@ def test_a_comment_is_done_and_sorted_in_one_call(folder):
     assert saved.done and saved.sort and saved.sort.keep
 
 
-def test_a_bad_sort_refuses_the_done_in_the_same_call(folder):
+def test_done_and_sort_in_one_call_are_saved_together_or_not_at_all(folder):
     add_comment(folder, "x", 1)
     pmag("comments", "--done", "1", "--note", "Held", "--sort", "1", "--taste", "t9")
     assert comments(folder)[0].done is None
+    pmag("comments", "--done", "1", "--note", "At 51.5072, -0.1276", "--sort", "1")
+    assert comments(folder)[0].sort is None
     assert "no comment 4" in pmag("comments", "--sort", "4").output
 
 
