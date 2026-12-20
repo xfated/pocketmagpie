@@ -19,6 +19,7 @@ from pocketmagpie import (
     colour,
     compose,
     effects,
+    health,
     insets,
     mattes,
     moves,
@@ -72,6 +73,7 @@ from pocketmagpie.state import (
     actor,
     file_hash,
     fingerprint,
+    folder_settings,
     locked,
     refuse_links,
 )
@@ -199,6 +201,7 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
             )
 
     def work() -> tuple[Rendered, list[Path]]:
+        health.wait_for_room("rendering", folder_settings(folder).health)
         cut = load_revision(folder)
         found = presets(folder)
         paths, warnings = [], []

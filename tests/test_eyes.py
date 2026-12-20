@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 from pocketmagpie import captions, eyes
 from pocketmagpie.cli import app
 from pocketmagpie.eyes import Job, LocalWatcher, ModelList
-from pocketmagpie.state import Busy, Config, UserError
+from pocketmagpie.state import Busy, Config, HealthSettings, UserError
 
 
 @pytest.fixture(autouse=True)
@@ -300,3 +300,27 @@ def test_the_video_model_runs_one_clip_at_a_time(tmp_path, monkeypatch):
             LocalWatcher(tmp_path / "m", program).watch(jobs, tmp_path)
     assert ran == []
     assert LocalWatcher(tmp_path / "m", program).watch(jobs, tmp_path) == ["seen"]
+
+
+def test_the_video_model_waits_for_room_inside_the_lock_and_is_watched_for_critical(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(eyes.shutil, "which", lambda name: "/bin/uv")
+    order = []
+
+    def waits(kind, settings):
+        with eyes.watch_lock().open("w") as other, pytest.raises(BlockingIOError):
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        order.append(("wait", kind, settings.wait_at))
+
+    def program(command, **options):
+        order.append(("run", callable(options["guard"])))
+        Path(command[-1]).write_text(json.dumps({"texts": ["a"]}))
+
+    monkeypatch.setattr(eyes.health, "wait_for_room", waits)
+    limits = HealthSettings(wait_at="critical")
+    LocalWatcher(tmp_path / "m", program, limits).watch(
+        [Job(tmp_path / "a", 1, "p", 1)], tmp_path
+    )
+    assert order == [("wait", "the video model", "critical"), ("run", True)]

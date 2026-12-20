@@ -27,6 +27,7 @@ from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.colour import FROM_709, Grade, grade, to_rgb
 from pocketmagpie.framing import TrackPoint
+from pocketmagpie.health import SHORT_OF_MEMORY, ShortOfMemory
 from pocketmagpie.insets import Inset, InsetBox
 from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
@@ -1485,3 +1486,11 @@ def test_only_a_final_collage_cell_reads_the_original_when_the_proxy_is_too_smal
     assert seen["make"][3] is from_original
     assert seen["prepare"].final is from_original
     assert seen["prepare"].playback == Playback(1, freeze=True)
+def test_a_render_waits_for_room_and_stops_when_memory_stays_short(folder, monkeypatch):
+    def short(kind, settings):
+        raise ShortOfMemory(SHORT_OF_MEMORY)
+
+    monkeypatch.setattr("pocketmagpie.health.wait_for_room", short)
+    with pytest.raises(ShortOfMemory):
+        render.render(folder, final=False)
+    assert not list(folder.state.glob("renders/**/*.mp4"))

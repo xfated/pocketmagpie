@@ -8,9 +8,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
+from pocketmagpie import health
 from pocketmagpie.state import (
     DEFAULT_WATCHER,
     Config,
+    HealthSettings,
     State,
     UserError,
     config,
@@ -104,9 +106,15 @@ def watch_lock() -> Path:
 class LocalWatcher:
     name = DEFAULT_WATCHER
 
-    def __init__(self, model: Path, run: Callable[..., None] = run_program) -> None:
+    def __init__(
+        self,
+        model: Path,
+        run: Callable[..., None] = run_program,
+        settings: HealthSettings | None = None,
+    ) -> None:
         self.model = model
         self.run = run
+        self.health = settings or HealthSettings()
 
     @property
     def version(self) -> str:
@@ -135,6 +143,7 @@ class LocalWatcher:
         request.write_text(json.dumps({"model": str(self.model), "jobs": asked}))
         command: list[str | Path] = [_uv(), "run", "--script", "--locked", "--offline"]
         with locked(watch_lock(), WATCH_WAIT_SECONDS, MODEL_BUSY):
+            health.wait_for_room("the video model", self.health)
             self.run(
                 [*command, ENGINE, "watch", request, reply],
                 env=_environment(offline=True),
@@ -142,6 +151,7 @@ class LocalWatcher:
                 timeout=LOAD_SECONDS + SECONDS_PER_JOB * len(jobs),
                 what="video model",
                 failure="could not watch",
+                guard=health.critical_guard(self.health),
             )
         texts = json.loads(reply.read_text())["texts"]
         if len(texts) != len(jobs) or not all(isinstance(each, str) for each in texts):
@@ -151,19 +161,21 @@ class LocalWatcher:
         return [str(each) for each in texts]
 
 
-WATCHERS: dict[str, Callable[[Config], Watcher]] = {
-    DEFAULT_WATCHER: lambda settings: LocalWatcher(model_path(settings))
+WATCHERS: dict[str, Callable[[Config, HealthSettings], Watcher]] = {
+    DEFAULT_WATCHER: lambda settings, limits: LocalWatcher(
+        model_path(settings), settings=limits
+    )
 }
 
 
-def chosen_watcher() -> Watcher:
+def chosen_watcher(limits: HealthSettings | None = None) -> Watcher:
     settings = config()
     name = settings.watcher
     if name not in WATCHERS:
         raise UserError(
             f"There is no watcher {name}. Choose from: {', '.join(WATCHERS)}"
         )
-    return WATCHERS[name](settings)
+    return WATCHERS[name](settings, limits or HealthSettings())
 
 
 def model_fingerprint() -> str:

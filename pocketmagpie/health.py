@@ -222,14 +222,14 @@ def _reason(found: Health, settings: HealthSettings) -> str | None:
     return ", ".join(reasons) or None
 
 
-def _to_stderr(text: str) -> None:
+def to_stderr(text: str) -> None:
     print(text, file=sys.stderr, flush=True)
 
 
 def wait_for_room(
     kind: str,
     settings: HealthSettings,
-    on_wait: Callable[[str], None] = _to_stderr,
+    on_wait: Callable[[str], None] = to_stderr,
 ) -> None:
     started, said = monotonic(), None
     while reason := _reason(read(), settings):
