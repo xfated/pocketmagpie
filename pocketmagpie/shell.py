@@ -81,6 +81,7 @@ SPLIT_REFUSED = (
     "Claude runs in this terminal for now."
 )
 BACK_TO_THE_SHELL = "Press Enter to go back to the shell."
+APP_STOPPED = "The app stopped at once. Fix: see {log}, or quit and run pmag shell --port <number>."
 STILL_IN_TMUX = "Claude is still running in tmux. Fix: run pmag chat to go back to it."
 PANEL_ACTIVITY_LINES = 5
 PANEL_FRAME_COLUMNS = 4
@@ -492,6 +493,12 @@ class Refreshed(Message):
         self.panel, self.seen, self.fresh, self.finished = panel, seen, fresh, finished
 
 
+class Note(Message):
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.text = text
+
+
 class CommandOutput(Message):
     def __init__(self, code: int | None = None) -> None:
         super().__init__()
@@ -718,9 +725,22 @@ class ShellApp(App[str | None]):
         if self.background:
             self.write(f"The app is already running at http://127.0.0.1:{self.port}.")
             return
-        self.background = chat.start_app(self.port, self.write, quiet=True)
+        self.background = chat.start_app(self.port, self.write, "pmag shell")
         if self.background:
             self.write(f"Starting the app at http://127.0.0.1:{self.port}.")
+            self.watch_app_start(self.background)
+
+    @work(thread=True, group="app")
+    def watch_app_start(self, app: tools.Detached) -> None:
+        answer = chat.wait_for_app(app)
+        if not app.running():
+            log = tilde(chat.app_log_file())
+            self.post_from_thread(Note(APP_STOPPED.format(log=log)))
+        elif answer and not answer.opened:
+            self.post_from_thread(Note(chat.no_browser_note(answer.url)))
+
+    def on_note(self, message: Note) -> None:
+        self.write(message.text)
 
     def run_command(self, args: list[str], label: str | None = None) -> None:
         label = f"/{label or args[0]}"

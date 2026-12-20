@@ -1,5 +1,6 @@
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import shutil
@@ -55,6 +56,8 @@ TRUST_NOTE = (
 )
 APP_START_SECONDS = 2 * tools.BROWSER_OPEN_SECONDS + 5
 APP_POLL_SECONDS = 0.1
+APP_TITLE = b"<title>PocketMagpie</title>"
+MAX_PAGE_BYTES = 4096
 MAX_LOCK_BYTES = 1000
 ALREADY_RUNNING = (
     "Claude is already running in another terminal. "
@@ -178,25 +181,44 @@ def port_in_use(port: int) -> bool:
     return True
 
 
+def is_pocketmagpie(port: int) -> bool:
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
+    try:
+        connection.request("GET", "/")
+        return APP_TITLE in connection.getresponse().read(MAX_PAGE_BYTES)
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        connection.close()
+
+
+def _port_taken(port: int, again: str) -> str:
+    if is_pocketmagpie(port):
+        return f"The app may already be running at http://127.0.0.1:{port}."
+    return (
+        f"Something is already using port {port}, so the app didn't start. Fix: if it "
+        f"isn't PocketMagpie, quit and run {again} --port <number>."
+    )
+
+
 def _app_start_file() -> Path:
     return Path.home() / ".pocketmagpie/app-start.json"
 
 
-def _app_log_file() -> Path:
+def app_log_file() -> Path:
     return Path.home() / ".pocketmagpie/app.log"
 
 
 def start_app(
-    port: int, say: Callable[[str], None], quiet: bool = False
+    port: int, say: Callable[[str], None], again: str = "pmag chat"
 ) -> tools.Detached | None:
     if port_in_use(port):
-        say(f"The app may already be running at http://127.0.0.1:{port}.")
+        say(_port_taken(port, again))
         return None
     return tools.Detached(
         [sys.executable, "-m", "pocketmagpie", "app", "--json", "--port", str(port)],
-        output=None if quiet else _app_start_file(),
-        errors=None if quiet else _app_log_file(),
-        quiet=quiet,
+        output=_app_start_file(),
+        errors=app_log_file(),
     )
 
 
@@ -221,7 +243,7 @@ def _app_line() -> AppLine | None:
         return None
 
 
-def _wait_for_app(app: tools.Detached) -> AppLine | None:
+def wait_for_app(app: tools.Detached) -> AppLine | None:
     for _ in range(round(APP_START_SECONDS / APP_POLL_SECONDS)):
         answer = _app_line()
         if answer:
@@ -233,10 +255,10 @@ def _wait_for_app(app: tools.Detached) -> AppLine | None:
 
 
 def _say_where_the_app_is(app: tools.Detached) -> None:
-    answer = _wait_for_app(app)
+    answer = wait_for_app(app)
     if not answer:
         print(
-            f"The app didn't start. Fix: see {tilde(_app_log_file())}, "
+            f"The app didn't start. Fix: see {tilde(app_log_file())}, "
             "or run pmag app in another terminal.",
             flush=True,
         )

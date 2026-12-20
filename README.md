@@ -302,8 +302,9 @@ In its editing session, Claude works under firm rules:
 
 Start it with `pmag chat`. It installs Claude's editing kit in `~/.pocketmagpie/editor/`, starts the app
 (`--port <number>` to change it), prints the link to it and starts Claude Code there. Claude
-greets you and starts. The app stops when you leave the chat. Claude Code asks once whether
-to trust that folder, and every `pmag` command is refused until you say yes.
+greets you and starts. The app stops when you leave the chat. If another program already
+uses the port, `pmag chat` says so and starts Claude without the app. Claude Code asks once
+whether to trust that folder, and every `pmag` command is refused until you say yes.
 Only one chat runs at a time. If the running chat is in tmux, `pmag chat` switches to it. If
 it runs outside tmux, `pmag chat` tells you to go back to that terminal. A chat needs an open
 folder and Claude Code: without either, `pmag chat` stops before anything starts and says
@@ -327,6 +328,8 @@ Type a command with a `/` in front to run it: `/scan` runs `pmag scan`, and `/st
 runs `pmag status --json`. Type `/` to see the commands, Tab to complete the one you are
 typing, `/help` to list them and `/help <command>` for one of them. Inside the shell,
 next steps and fixes name commands as you type them there, such as `/scan`. `/app` starts the app, and it stops when you quit.
+Its errors go to `~/.pocketmagpie/app.log`; if it stops at once, no browser opens or another
+program uses the port, the shell says what to do.
 `pmag app` does not run inside the shell; use `/app`. `/clear` clears the output and
 `/quit` leaves. While a command is running, `/quit` and `/ai` are refused until it
 finishes. Ctrl+C stops the running command, and Ctrl+Q stops it and quits.

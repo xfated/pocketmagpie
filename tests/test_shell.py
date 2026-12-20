@@ -403,9 +403,13 @@ def test_a_signal_stops_the_app_and_what_it_started():
 class FakeBackground:
     started: ClassVar[list] = []
     alive = True
+    opened = True
 
-    def __init__(self, command, output=None, errors=None, quiet=False):
-        self.started.append((command, quiet))
+    def __init__(self, command, output=None, errors=None):
+        self.started.append((command, output, errors))
+        line = {"url": "http://127.0.0.1:4747", "opened": self.opened}
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(line) + "\n")
 
     def running(self):
         return self.alive
@@ -418,20 +422,61 @@ class FakeBackground:
 def background(monkeypatch):
     FakeBackground.started = []
     FakeBackground.alive = True
+    FakeBackground.opened = True
     monkeypatch.setattr(chat, "port_in_use", lambda port: False)
     monkeypatch.setattr(tools, "Detached", FakeBackground)
     return FakeBackground
 
 
-def test_the_app_started_from_the_shell_does_not_write_over_the_view(background):
+def test_the_app_started_from_the_shell_writes_to_files_not_over_the_view(
+    background,
+):
     async def script(pilot, shown):
         await submit(pilot, shown, "/app")
         await until(pilot, lambda: "Starting the app" in output_text(shown))
 
     drive(script, PORT)
-    [(command, quiet)] = background.started
+    [(command, output, errors)] = background.started
     assert command[-2:] == ["--port", str(PORT)]
-    assert quiet
+    assert output == Path.home() / ".pocketmagpie/app-start.json"
+    assert errors == Path.home() / ".pocketmagpie/app.log"
+
+
+def test_an_app_that_stops_at_once_says_where_to_look(background):
+    FakeBackground.alive = False
+    says = (
+        "The app stopped at once. Fix: see ~/.pocketmagpie/app.log, or quit and run "
+        "pmag shell --port <number>."
+    )
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: says in " ".join(output_text(shown).split()))
+
+    drive(script, PORT)
+
+
+def test_an_app_that_could_not_open_a_browser_says_where_to_watch(background):
+    FakeBackground.opened = False
+    says = chat.no_browser_note("http://127.0.0.1:4747")
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: says in " ".join(output_text(shown).split()))
+
+    drive(script, PORT)
+
+
+def test_a_port_taken_by_another_program_says_so_in_the_shell(monkeypatch):
+    monkeypatch.setattr(chat, "port_in_use", lambda port: True)
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: False)
+    says = f"Something is already using port {PORT}, so the app didn't start."
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: says in " ".join(output_text(shown).split()))
+
+    drive(script, PORT)
 
 
 def test_an_app_that_is_running_is_not_started_twice(background):

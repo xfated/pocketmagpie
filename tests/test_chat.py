@@ -1,10 +1,12 @@
 import fcntl
+import http.server
 import json
 import os
 import signal
 import socket
 import subprocess
 import sys
+import threading
 from datetime import UTC, datetime
 from importlib.metadata import version as package_version
 
@@ -79,7 +81,7 @@ def started(kit, tmp_path, monkeypatch):
     seen = Started()
 
     class FakeApp:
-        def __init__(self, command, output=None, errors=None, quiet=False):
+        def __init__(self, command, output=None, errors=None):
             seen.apps.append(command)
             seen.output = output
             seen.errors = errors
@@ -210,12 +212,56 @@ def test_the_app_is_stopped_when_claude_cannot_start(started, monkeypatch):
     assert started.events == ["stop"]
 
 
-def test_a_taken_port_starts_no_app_and_says_so(started, monkeypatch):
+def test_a_port_taken_by_the_app_starts_no_app_and_says_so(started, monkeypatch):
     monkeypatch.setattr(chat, "port_in_use", lambda port: True)
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: True)
     result = run_chat("--port", "5000")
     assert started.apps == []
     assert "http://127.0.0.1:5000" in result.stdout
     assert "already be running" in result.stdout
+
+
+def test_a_port_taken_by_another_program_says_how_to_choose_another(
+    started, monkeypatch
+):
+    monkeypatch.setattr(chat, "port_in_use", lambda port: True)
+    monkeypatch.setattr(chat, "is_pocketmagpie", lambda port: False)
+    result = run_chat("--port", "5000")
+    assert started.apps == []
+    assert (
+        "Something is already using port 5000, so the app didn't start. "
+        "Fix: if it isn't PocketMagpie, quit and run pmag chat --port <number>."
+        in result.stdout
+    )
+
+
+@pytest.mark.parametrize(
+    ("page", "ours"), [(b"<title>PocketMagpie</title>", True), (b"<title>Other", False)]
+)
+def test_the_app_is_told_apart_from_another_program_by_its_page(page, ours):
+    class Page(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(page)
+
+        def log_message(self, *args):
+            pass
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Page) as server:
+        threading.Thread(target=server.handle_request, daemon=True).start()
+        assert chat.is_pocketmagpie(server.server_address[1]) is ours
+
+
+def test_something_that_does_not_answer_like_a_web_server_is_not_the_app():
+    def answer_like_ssh(server):
+        connection, _ = server.accept()
+        with connection:
+            connection.sendall(b"SSH-2.0-OpenSSH_9.6\r\n")
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        threading.Thread(target=answer_like_ssh, args=[server], daemon=True).start()
+        assert chat.is_pocketmagpie(server.getsockname()[1]) is False
 
 
 def test_the_json_gives_the_full_command_and_starts_nothing(started):
@@ -419,19 +465,6 @@ def test_python_dash_m_pocketmagpie_runs_the_cli():
     assert result.stdout.strip() == package_version("pocketmagpie")
 
 
-def test_a_quiet_app_sends_its_output_nowhere(monkeypatch):
-    popen = {}
-
-    class FakeProcess:
-        def __init__(self, command, **options):
-            popen.update(options)
-
-    monkeypatch.setattr(tools.subprocess, "Popen", FakeProcess)
-    tools.Detached(["pmag"], quiet=True)
-    assert popen["stdout"] is tools.subprocess.DEVNULL
-    assert popen["stderr"] is tools.subprocess.DEVNULL
-
-
 def test_the_app_start_line_and_errors_go_to_files(monkeypatch, tmp_path):
     popen = {}
 
@@ -486,7 +519,7 @@ def can_lock(tmp_path):
 class SilentApp:
     alive = True
 
-    def __init__(self, command, output=None, errors=None, quiet=False):
+    def __init__(self, command, output=None, errors=None):
         self.stopped = False
 
     def running(self):
@@ -525,7 +558,7 @@ def test_an_app_that_does_not_answer_is_reported_and_claude_still_starts(
 
 def test_a_browser_that_did_not_open_is_said_before_claude_starts(started, monkeypatch):
     class NoBrowserApp(SilentApp):
-        def __init__(self, command, output=None, errors=None, quiet=False):
+        def __init__(self, command, output=None, errors=None):
             output.write_text('{"url": "http://127.0.0.1:5000", "opened": false}\n')
 
     monkeypatch.setattr(chat.tools, "Detached", NoBrowserApp)
@@ -538,7 +571,7 @@ def test_a_browser_that_did_not_open_is_said_before_claude_starts(started, monke
 
 def test_the_app_stop_failing_still_releases_the_lock(started, tmp_path, monkeypatch):
     class BrokenStop(SilentApp):
-        def __init__(self, command, output=None, errors=None, quiet=False):
+        def __init__(self, command, output=None, errors=None):
             output.write_text('{"url": "http://x", "opened": true}\n')
 
         def stop(self):

@@ -237,19 +237,14 @@ def _replaced(path: Path) -> IO[bytes]:
 
 class Detached:
     def __init__(
-        self,
-        command: list[str],
-        output: Path | None = None,
-        errors: Path | None = None,
-        quiet: bool = False,
+        self, command: list[str], output: Path | None = None, errors: Path | None = None
     ) -> None:
-        nowhere = subprocess.DEVNULL if quiet else None
         with contextlib.ExitStack() as files:
             self._process = subprocess.Popen(
                 command,
                 start_new_session=True,
-                stdout=files.enter_context(_replaced(output)) if output else nowhere,
-                stderr=files.enter_context(_replaced(errors)) if errors else nowhere,
+                stdout=files.enter_context(_replaced(output)) if output else None,
+                stderr=files.enter_context(_replaced(errors)) if errors else None,
             )
 
     def running(self) -> bool:
