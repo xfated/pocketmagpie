@@ -87,8 +87,7 @@ def _split_as_the_page_does(words: str) -> list[str]:
 
 def _letters_in(word: str) -> int:
     return sum(
-        not INVISIBLE_CLUSTER.fullmatch(cluster)
-        for cluster in GRAPHEME.findall(word)
+        not INVISIBLE_CLUSTER.fullmatch(cluster) for cluster in GRAPHEME.findall(word)
     )
 
 
