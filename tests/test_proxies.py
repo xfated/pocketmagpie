@@ -208,14 +208,39 @@ def test_a_photo_in_any_format_is_turned_by_its_orientation(folder, suffix):
     picture = np.frombuffer(raw, np.uint8).reshape(40, 20, 3).astype(int)
     source = folder.root / f"strip{suffix}"
     facts = subprocess.run(
-        ["ffprobe", "-v", "error", "-noautorotate", "-show_frames", "-show_streams", str(source)],
-        capture_output=True, text=True,
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-noautorotate",
+            "-show_frames",
+            "-show_streams",
+            str(source),
+        ],
+        capture_output=True,
+        check=False,
+        text=True,
     ).stdout
     plain = subprocess.run(
-        ["ffmpeg", "-v", "error", "-noautorotate", "-i", str(source), "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-noautorotate",
+            "-i",
+            str(source),
+            "-frames:v",
+            "1",
+            "-pix_fmt",
+            "rgb24",
+            "-f",
+            "rawvideo",
+            "-",
+        ],
         capture_output=True,
+        check=False,
     ).stdout
-    debug = f"{facts}\nRAW {len(plain)} B rows: {[list(np.frombuffer(plain, np.uint8)[i*120:(i+1)*120:3]) for i in range(0, len(plain)//120, 3)]}\nOUT B: {picture[:, :, 2].tolist()}"
+    debug = f"{facts}\nRAW {len(plain)} B rows: {[list(np.frombuffer(plain, np.uint8)[i * 120 : (i + 1) * 120 : 3]) for i in range(0, len(plain) // 120, 3)]}\nOUT B: {picture[:, :, 2].tolist()}"
     assert picture[:6, :, 2].min() - picture[:6, :, 0].max() > 100, debug
     assert abs(picture[14:, :, 2] - picture[14:, :, 0]).max() < 30
     shown = run_tool(
