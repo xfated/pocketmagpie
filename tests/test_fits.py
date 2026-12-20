@@ -1,5 +1,7 @@
 import json
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import cv2
@@ -11,14 +13,18 @@ from pocketmagpie import fits
 from pocketmagpie.analyse import Features, Scores, load_shots
 from pocketmagpie.cli import _still_facts, app
 from pocketmagpie.colour import Tone
+from pocketmagpie.cutouts import CutoutsReport, NoSubject, Of
 from pocketmagpie.fits import (
     FitSubject,
     Look,
     Still,
+    _crossings_in,
     _look,
+    _still_frames,
     places_of,
     same_framing_of,
     song_facts,
+    still_cut_out,
     stills_of,
 )
 from pocketmagpie.framing import Subject
@@ -461,6 +467,11 @@ def pmag(*args):
     return CliRunner().invoke(app, args)
 
 
+@pytest.fixture(autouse=True)
+def on_linux(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+
+
 @pytest.fixture
 def analysed(folder):
     assert pmag("proxies").exit_code == 0
@@ -472,13 +483,25 @@ def test_fits_needs_the_shots_first(folder):
     assert "Fix: pmag analyse" in pmag("fits").stderr
 
 
-def test_fits_json_lists_everything_and_says_what_is_missing(analysed):
+def test_fits_json_lists_everything_and_says_what_is_missing(analysed, monkeypatch):
     result = pmag("fits", "--json")
     assert result.exit_code == 0, result.stderr
     found = json.loads(result.stdout)
-    assert set(found) == {"stills", "same_framing", "places", "song", "missing"}
+    assert set(found) == {
+        "stills",
+        "crossings",
+        "same_framing",
+        "places",
+        "song",
+        "missing",
+    }
     assert found["song"] is None
-    assert set(found["missing"]) == {"song", "cut_outs", "crossings"}
+    assert set(found["missing"]) == {"song", "cut_outs"}
+
+
+def test_busy_scenery_is_unknown_without_a_mac(analysed):
+    found = json.loads(pmag("fits", "--json").stdout)
+    assert all(each["busy_scenery"] is None for each in found["stills"])
 
 
 def test_fits_of_the_only_clip_is_all_of_it(analysed):
@@ -505,7 +528,7 @@ def test_a_shot_of_a_file_that_is_gone_is_skipped(analysed):
     assert gone not in kept
 
 
-def test_the_text_output_names_what_is_missing(analysed):
+def test_the_text_output_names_what_is_missing(analysed, monkeypatch):
     result = pmag("fits")
     assert result.exit_code == 0, result.stderr
     assert "Missing song: Run pmag song" in result.stdout
@@ -608,3 +631,298 @@ def test_fits_of_a_clip_keeps_only_what_that_clip_has(three_clips, monkeypatch):
     third = found("--clip", "c003")
     assert (third["stills"], third["same_framing"], third["places"]) == ([], [], [])
     assert found("--clip", "c002")["stills"] == everything["stills"]
+
+
+def fake_cutouts(monkeypatch, asked, box=(0.4, 0.3, 0.2, 0.5)):
+    def report(folder, clip, start, end, of, at):
+        asked.append((clip, start, end, of, at))
+        return CutoutsReport(
+            clip=clip,
+            start=start,
+            end=end,
+            of=of,
+            frames=9,
+            fps=3,
+            empty_share=0.04,
+            filled=1,
+            jump=None,
+            cover=0.2,
+            box=box,
+            path="",
+        )
+
+    picture = np.zeros((36, 64, 3), np.uint8)
+    picture[5:30, 44:60] = 255
+    monkeypatch.setattr(fits, "clip_cutouts", report)
+    monkeypatch.setattr(fits, "_frame", lambda folder, file, time, edge: picture)
+
+
+def a_still(subject=None, start=2, end=12):
+    return Still(clip="c001", start=start, end=end, subject=subject, light=0.4)
+
+
+A_PERSON = FitSubject(kind="person", seen=1, height=0.5, centre=(0.5, 0.5))
+
+
+def cut_out_of(folder, monkeypatch, still, **fake):
+    asked = []
+    fake_cutouts(monkeypatch, asked, **fake)
+    (file,) = clips(folder)
+    return still_cut_out(folder, file, still, SETTINGS), asked
+
+
+def test_a_cut_out_fact_asks_for_the_middle_seconds_of_the_still(folder, monkeypatch):
+    _, asked = cut_out_of(folder, monkeypatch, a_still(A_PERSON))
+    assert asked == [("c001", 5.5, 8.5, Of.people, None)]
+
+
+def test_a_cut_out_fact_has_the_matte_share_the_cover_and_the_box(folder, monkeypatch):
+    found, _ = cut_out_of(folder, monkeypatch, a_still(A_PERSON))
+    cut_out = found.cut_out
+    assert (cut_out.matte_share, cut_out.cover, cut_out.box) == (
+        0.96,
+        0.2,
+        (0.4, 0.3, 0.2, 0.5),
+    )
+
+
+def test_the_free_sides_are_listed_with_their_share_and_edge_detail(
+    folder, monkeypatch
+):
+    found, _ = cut_out_of(folder, monkeypatch, a_still(A_PERSON))
+    above, left, right = found.cut_out.free
+    assert [(each.side, each.share) for each in (above, left, right)] == [
+        ("above", 0.3),
+        ("left", 0.4),
+        ("right", 0.4),
+    ]
+    assert left.detail == 0
+    assert 0 < above.detail < right.detail
+
+
+def test_a_side_below_the_free_share_is_not_listed(folder, monkeypatch):
+    found, _ = cut_out_of(folder, monkeypatch, a_still(end=4), box=(0.1, 0.1, 0.5, 0.5))
+    assert [each.side for each in found.cut_out.free] == ["right"]
+
+
+def test_a_cut_out_of_a_thing_when_the_subject_is_not_a_person(folder, monkeypatch):
+    _, asked = cut_out_of(folder, monkeypatch, a_still(end=4))
+    assert asked == [("c001", 2, 4, Of.things, None)]
+
+
+def refusing(monkeypatch, *refused):
+    asked = []
+    fake_cutouts(monkeypatch, asked)
+    works = fits.clip_cutouts
+
+    def clip_cutouts(folder, clip, start, end, of, at):
+        if of in refused:
+            raise NoSubject("No clear subject in c001 2-4 s.")
+        return works(folder, clip, start, end, of, at)
+
+    monkeypatch.setattr(fits, "clip_cutouts", clip_cutouts)
+
+
+@pytest.mark.parametrize("subject", [None, A_PERSON])
+def test_busy_scenery_has_no_cut_out_and_says_so(folder, monkeypatch, subject):
+    refusing(monkeypatch, Of.people, Of.things)
+    (file,) = clips(folder)
+    found = still_cut_out(folder, file, a_still(subject, end=4), SETTINGS)
+    assert found.cut_out is None
+    assert found.busy_scenery is True
+
+
+def test_a_person_without_a_people_matte_is_cut_out_as_a_thing(folder, monkeypatch):
+    refusing(monkeypatch, Of.people)
+    (file,) = clips(folder)
+    found = still_cut_out(folder, file, a_still(A_PERSON, end=4), SETTINGS)
+    assert found.cut_out.of == Of.things
+    assert found.busy_scenery is False
+
+
+def lavfi_clip(path, graph, *codec):
+    subprocess.run(
+        [shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", graph, *codec]
+        + ["-y", path],
+        check=True,
+    )
+    return path
+
+
+def sliding(path, x, size=40, rate=12):
+    graph = (
+        f"color=c=gray:s=128x72:r={rate}:d=3[back];"
+        f"color=c=white:s={size}x{size}:r={rate}:d=3[box];"
+        f"[back][box]overlay=x='{x}':y=10"
+    )
+    return lavfi_clip(path, graph)
+
+
+def crossings_of_clip(path, settings=SETTINGS):
+    frames = _still_frames(path, 0, 3, (64, 36), settings.crossing_fps)
+    return _crossings_in(frames, "c001", 0, settings)
+
+
+def test_frames_are_read_at_their_own_times(tmp_path):
+    clip = tmp_path / "numbered.mp4"
+    graph = "color=s=32x18:r=30:d=2,format=gray,geq=lum='N*4'"
+    lavfi_clip(clip, graph, "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p")
+    frames = _still_frames(clip, 0.5, 1.5, (32, 18), 6)
+    numbers = [round(float(each.mean()) / 4) for each in frames]
+    assert numbers == pytest.approx([15, 20, 25, 30, 35, 40], abs=1)
+
+
+def test_a_box_sliding_across_a_still_clip_is_a_crossing(tmp_path):
+    clip = sliding(tmp_path / "slide.mp4", "-40+t*60")
+    (found,) = crossings_of_clip(clip)
+    assert (found.clip, found.entry, found.exit) == ("c001", "left", "right")
+
+
+def test_a_box_that_enters_and_leaves_on_one_side_is_not_a_crossing(tmp_path):
+    clip = sliding(tmp_path / "back.mp4", "-40+60*t*(2-t)")
+    assert crossings_of_clip(clip) == []
+
+
+def test_noise_only_has_no_crossing():
+    noise = np.random.default_rng(2).integers(100, 106, (18, 36, 64), np.uint8)
+    assert _crossings_in(noise, "c001", 0, SETTINGS) == []
+
+
+def boxes_in_frames(paths, size=12, tall=24, shift=None):
+    frames = np.full((len(paths[0]), 36, 64), 100, np.int16)
+    for path in paths:
+        for number, left in enumerate(path):
+            frames[number, 4 : 4 + tall, max(left, 0) : max(left + size, 0)] = 220
+    if shift:
+        frames += np.array(shift, np.int16)[:, None, None]
+    return frames.astype(np.uint8)
+
+
+def test_a_box_that_stands_in_the_frame_for_most_of_the_run_still_crosses():
+    positions = (
+        [-12 + 8 * n for n in range(7)] + [44] * 20 + [44 + 8 * n for n in range(1, 8)]
+    )
+    (found,) = _crossings_in(boxes_in_frames([positions]), "c001", 0, SETTINGS)
+    assert (found.entry, found.exit) == ("left", "right")
+
+
+def test_a_change_of_exposure_larger_than_the_level_does_not_hide_a_crossing():
+    positions = [-12 + 8 * n for n in range(14)]
+    shift = [0] * 3 + [-40] * 8 + [0] * 3
+    frames = boxes_in_frames([positions], shift=shift)
+    (found,) = _crossings_in(frames, "c001", 0, SETTINGS)
+    assert (found.entry, found.exit) == ("left", "right")
+
+
+def test_other_movement_in_the_box_columns_does_not_add_to_its_cover():
+    positions = [-12 + 8 * n for n in range(14)]
+    frames = boxes_in_frames([positions], tall=10)
+    frames[::2, 30:36, 28:32] = 220
+    assert _crossings_in(frames, "c001", 0, FitsSettings(crossing_cover=0.3)) == []
+
+
+def test_a_run_of_fewer_than_two_frames_has_no_crossing():
+    frames = boxes_in_frames([[10, 20]])
+    assert _crossings_in(frames[:0], "c001", 0, SETTINGS) == []
+    assert _crossings_in(frames[:1], "c001", 0, SETTINGS) == []
+
+
+def test_an_object_wider_than_half_the_frame_is_widest_while_it_is_whole():
+    frames = boxes_in_frames([[-45 + 8 * n for n in range(14)]], size=45)
+    (found,) = _crossings_in(frames, "c001", 0, SETTINGS)
+    assert 1 <= found.widest <= 3.5
+
+
+def test_an_object_that_jumps_most_of_the_frame_between_frames_still_crosses():
+    frames = boxes_in_frames([[-30, 8, 28, 46, 80]], size=14)
+    (found,) = _crossings_in(frames, "c001", 0, SETTINGS)
+    assert (found.entry, found.exit) == ("left", "right")
+    assert (found.start, found.end) == pytest.approx((1 / 6, 4 / 6), abs=0.001)
+
+
+def test_an_object_seen_for_one_frame_is_not_a_crossing():
+    frames = boxes_in_frames([[-30, -30, 24, -30, -30]], size=14)
+    assert _crossings_in(frames, "c001", 0, SETTINGS) == []
+
+
+def test_two_objects_crossing_in_opposite_directions_are_both_found():
+    frames = boxes_in_frames(
+        [[-12 + 8 * n for n in range(14)], [64 - 8 * n for n in range(14)]]
+    )
+    found = _crossings_in(frames, "c001", 0, SETTINGS)
+    assert sorted((each.entry, each.exit) for each in found) == [
+        ("left", "right"),
+        ("right", "left"),
+    ]
+
+
+def test_an_object_leaving_by_an_edge_as_another_enters_there_are_two_crossings():
+    leaving = [-12 + 8 * n for n in range(16)]
+    entering = [80] * 8 + [64 - 8 * n for n in range(1, 9)]
+    found = _crossings_in(boxes_in_frames([leaving, entering]), "c001", 0, SETTINGS)
+    assert sorted((each.entry, each.exit) for each in found) == [
+        ("left", "right"),
+        ("right", "left"),
+    ]
+
+
+def test_a_crossing_is_found_once_and_read_from_the_cache_after(folder, monkeypatch):
+    (file,) = clips(folder)
+    asked = []
+    monkeypatch.setattr(fits, "ready_proxy", lambda folder, file: None)
+
+    def frames(*args):
+        asked.append(args)
+        return boxes_in_frames([[-12 + 8 * n for n in range(14)]])
+
+    monkeypatch.setattr(fits, "_still_frames", frames)
+    still = Still(clip="c001", start=0, end=2.5, subject=None, light=None)
+    first = fits._crossings(folder, file, still, SETTINGS)
+    assert first == fits._crossings(folder, file, still, SETTINGS)
+    assert len(asked) == 1
+
+
+def test_a_crossing_is_timed_from_the_first_frame_read_not_the_still_start(
+    folder, monkeypatch
+):
+    (file,) = clips(folder)
+    monkeypatch.setattr(fits, "ready_proxy", lambda folder, file: None)
+    frames = boxes_in_frames([[-12 + 8 * n for n in range(14)]])
+    monkeypatch.setattr(fits, "_still_frames", lambda *args: frames)
+    still = Still(clip="c001", start=0.45, end=3, subject=None, light=None)
+    (found,) = fits._crossings(folder, file, still, FitsSettings(crossing_fps=5))
+    assert found.start == pytest.approx(0.8, abs=0.001)
+
+
+def test_the_text_output_shows_the_cut_out_and_the_crossing(folder, monkeypatch):
+    cut = fits.CutOut(
+        of="things",
+        start=1.25,
+        end=4.125,
+        matte_share=0.96,
+        cover=0.2,
+        box=(0.4, 0.3, 0.2, 0.5),
+        free=[fits.FreeSide(side="above", share=0.3, detail=0.01)],
+    )
+    still = a_still(end=6).model_copy(update={"cut_out": cut})
+    busy = a_still().model_copy(update={"busy_scenery": True})
+    crossing = fits.Crossing(
+        clip="c001", start=1, end=3, entry="left", exit="right", widest=2, cover=0.5
+    )
+    monkeypatch.setattr(
+        "pocketmagpie.cli.clip_fits",
+        lambda folder, clip: fits.Fits(
+            stills=[still, busy],
+            crossings=[crossing],
+            same_framing=[],
+            places=[],
+            song=None,
+            missing={},
+        ),
+    )
+    text = pmag("fits").stdout
+    assert (
+        "Cut-out of things 1.25-4.125 s  matte 0.96  cover 0.2  free above 0.3" in text
+    )
+    assert "Cut-out: busy scenery, no matte" in text
+    assert "Crossing c001  1-3 s  left to right  widest at 2 s  cover 0.5" in text

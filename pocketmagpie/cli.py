@@ -48,7 +48,7 @@ from pocketmagpie.comments import (
 )
 from pocketmagpie.cutouts import Of, clip_cutouts, parse_point
 from pocketmagpie.describe import Described
-from pocketmagpie.fits import Still, clip_fits
+from pocketmagpie.fits import Crossing, Still, clip_fits
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
 from pocketmagpie.machines import (
@@ -2104,6 +2104,28 @@ def _still_facts(still: Still) -> str:
     return subject + light
 
 
+def _cut_out_facts(still: Still) -> str:
+    if still.busy_scenery:
+        return "  Cut-out: busy scenery, no matte"
+    cut_out = still.cut_out
+    if not cut_out:
+        return ""
+    free = ", ".join(f"{each.side} {each.share:g}" for each in cut_out.free)
+    return (
+        f"  Cut-out of {cut_out.of} {cut_out.start}-{cut_out.end} s  "
+        f"matte {cut_out.matte_share:g}  cover {cut_out.cover:g}  "
+        f"free {free or 'none'}"
+    )
+
+
+def _crossing_facts(each: Crossing) -> str:
+    return (
+        f"Crossing {each.clip}  {each.start:g}-{each.end:g} s  "
+        f"{each.entry} to {each.exit}  widest at {each.widest:g} s  "
+        f"cover {each.cover:g}"
+    )
+
+
 @app.command("fits")
 def fits_(
     clip: Annotated[
@@ -2117,8 +2139,21 @@ def fits_(
     fits.still_seconds, with the main subject (a person when people are in enough of
     it, else an object: kind, seen, height and centre as parts of the frame; null when
     it is in view for too little of it, and always null off a Mac) and the median
-    light. same_framing: pairs of shots from different clips whose edges overlap more
-    than chance (match 0 to 1), so the layout matches by day or night.
+    light. On a Mac each still also has cut_out, measured on the middle
+    fits.cutout_seconds of it (start and end: run pmag cutouts with the same clip,
+    start, end and of to get the matte, which is cached): of (people when the subject
+    is a person, else things), matte_share (the share of frames with a matte), cover
+    (median share of the frame), box and free, the sides (above, left, right) with at
+    least fits.free_share of the frame beside the subject, each with share and detail
+    (the share of edge pixels there: low is sky or a wall). busy_scenery is true when
+    no frame has a clear subject: no cut-out effect; it is null off a Mac.
+    crossings: a foreground object that enters across one edge of a still and leaves
+    across the opposite one (entry, exit as left, right, top or bottom, start, end,
+    widest: the moment it takes up the most of the frame, and cover: its largest share
+    of the frame's height, or width for top and bottom), found from the frames, on any
+    machine; two crossers that overlap in the frame may be missed.
+    same_framing: pairs of shots from different clips whose edges overlap more than
+    chance (match 0 to 1), so the layout matches by day or night.
     places: groups of at least fits.place_shots shots with close colours, and how many
     clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs;
     a quiet stretch that touches the first or last second is a fade and is left out),
@@ -2126,8 +2161,9 @@ def fits_(
     start, end (reel seconds, as in pmag hits) and hits, and level_db against the
     song's median. missing names what is not listed and why. The limits are the
     fits.* and hits.* settings (pmag set-folder), placeholders not measured yet: check
-    on pmag frames before relying on them. For the hits one by one, see pmag hits. --clip limits the stills
-    to that clip, and the pairs and places to those with a shot of it.
+    on pmag frames before relying on them. For the hits one by one, see pmag hits.
+    --clip limits the stills to that clip, and the pairs and places to those with a
+    shot of it.
     """
     made = clip_fits(announced_folder(), clip)
     if as_json:
@@ -2135,6 +2171,10 @@ def fits_(
         return
     for each in made.stills:
         say(f"Still {each.clip}  {each.start:g}-{each.end:g} s{_still_facts(each)}")
+        if line := _cut_out_facts(each):
+            say(line)
+    for crossing in made.crossings:
+        say(_crossing_facts(crossing))
     for pair in made.same_framing:
         say(f"Same framing {pair.a} {pair.b}  match {pair.match:g}")
     for place in made.places:
