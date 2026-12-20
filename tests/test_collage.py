@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 from pocketmagpie import collage
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
-from pocketmagpie.scan import scan
+from pocketmagpie.scan import File, Video, scan
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -239,3 +239,270 @@ def test_a_cell_swapped_by_a_second_collage_changes_with_nothing_else_moving(fol
         for number in (14, 15, 16)
     ]
     assert seen == [["red", "blue"], ["green", "blue"], ["green", "blue"]]
+
+
+FRAME = (300, 200)
+
+
+def whole(**more):
+    return collage.Collage.model_validate(
+        {"from": 0, "to": 1, "columns": 3, "rows": 2, "cells": [], **more}
+    )
+
+
+def placed(column, row, across=1, down=1):
+    return collage.Cell(
+        shot=RED,
+        file="f",
+        **{"in": 0},
+        out=1,
+        column=column,
+        row=row,
+        across=across,
+        down=down,
+        lands=0,
+    )
+
+
+@pytest.mark.parametrize(
+    ("each", "box"),
+    [
+        (placed(1, 1), (0, 0, 96, 97)),
+        (placed(3, 2), (204, 103, 96, 97)),
+        (placed(1, 1, across=2), (0, 0, 198, 97)),
+        (placed(2, 1, down=2), (102, 0, 96, 200)),
+        (placed(1, 1, across=3, down=2), (0, 0, 300, 200)),
+    ],
+)
+def test_a_cell_covers_its_columns_and_rows_with_a_gap_between_neighbours(each, box):
+    assert collage.cell_pixels(whole(gap=0.02), each, FRAME) == box
+
+
+def test_a_cell_without_a_gap_splits_the_area_evenly():
+    boxes = [collage.cell_pixels(whole(gap=0), placed(n, 1), FRAME) for n in (1, 2, 3)]
+    assert boxes == [(0, 0, 100, 100), (100, 0, 100, 100), (200, 0, 100, 100)]
+
+
+def test_cells_fill_only_the_area():
+    area = {"x": 0.5, "y": 0.6, "width": 0.8, "height": 0.8}
+    shown = whole(gap=0, area=area)
+    assert collage.area_pixels(shown, FRAME) == (30, 40, 240, 160)
+    assert collage.cell_pixels(shown, placed(3, 2), FRAME) == (190, 120, 80, 80)
+
+
+def test_gaps_are_narrowed_until_every_cell_keeps_a_pixel():
+    assert collage._edges(0, 10, 100, 3) == [(0, 1), (4, 6), (9, 10)]
+    assert collage._edges(5, 7, 0, 1) == [(5, 12)]
+
+
+def test_a_box_is_told_as_shares_of_the_frame():
+    box = collage.Pixels(30, 40, 240, 160)
+    assert box.share_of(FRAME) == {"x": 0.5, "y": 0.6, "width": 0.8, "height": 0.8}
+
+
+def test_a_cell_share_is_measured_on_the_shape_of_the_format():
+    shown = whole(gap=0, columns=2, rows=2)
+    assert collage.cell_share(shown, placed(2, 2), (9, 16)) == {
+        "x": 0.75,
+        "y": 0.75,
+        "width": 0.5,
+        "height": 0.5,
+    }
+    assert collage._share_frame((9, 16)) == (56250, 100000)
+    assert collage._share_frame((16, 9)) == (100000, 56250)
+
+
+@pytest.mark.parametrize(("size", "even"), [((5, 7), (6, 8)), ((6, 8), (6, 8))])
+def test_a_cell_is_made_in_even_pixels(size, even):
+    assert collage.even_size(collage.Pixels(0, 0, *size)) == even
+
+
+@pytest.mark.parametrize(
+    ("columns", "rows", "gap", "area", "shape", "room"),
+    [
+        (3, 1, 0.25, 0.5, (1, 1), False),
+        (3, 1, 0.2499, 0.5, (1, 1), True),
+        (1, 2, 0.25, 0.5, (2, 1), False),
+        (1, 2, 0.2499, 0.5, (2, 1), True),
+        (1, 2, 0.25, 0.5, (1, 2), True),
+        (1, 1, 0.2, 1, (1, 1), True),
+    ],
+)
+def test_gaps_leave_room_only_while_the_cells_stay_inside_the_area(
+    columns, rows, gap, area, shape, room
+):
+    shown = whole(
+        columns=columns,
+        rows=rows,
+        gap=gap,
+        area={"x": 0.5, "y": 0.5, "width": area, "height": area},
+    )
+    assert collage.gaps_leave_room(shown, shape) is room
+
+
+def a_file(number):
+    video = Video(
+        width=1920,
+        height=1080,
+        rotation=0,
+        fps=30,
+        nominal_fps=30,
+        start=0,
+        duration=100,
+        bit_depth=8,
+        primaries=None,
+        transfer=None,
+        matrix=None,
+    )
+    return File(
+        id=f"f{number}",
+        path="x",
+        copies=[],
+        kind="video",
+        clip=f"c{number}",
+        video=video,
+    )
+
+
+def footage(reel_seconds=10):
+    files = {f"c{n}": a_file(n) for n in range(1, 7)}
+    return collage.Footage(
+        files, {f"f{n}": 100.0 for n in range(1, 7)}, 30, reel_seconds
+    )
+
+
+def gathered(cells=None, reel_seconds=10, **more):
+    cells = cells or [{"clip": f"c{n}", "in": 0} for n in range(1, 7)]
+    given = collage.Gathered.model_validate(
+        {"from": 1, "to": 4, "columns": 3, "rows": 2, **more, "cells": cells}
+    )
+    return collage.gathered(given, footage(reel_seconds))
+
+
+def landings(**more):
+    made, problems = gathered(**more)
+    assert not problems
+    return [each.lands for each in made.cells]
+
+
+@pytest.mark.parametrize(
+    ("order", "more", "lands"),
+    [
+        ("rows", {}, [1.0, 1.5, 2.0, 2.5, 3.0, 3.5]),
+        ("columns", {}, [1.0, 2.0, 3.0, 1.5, 2.5, 3.5]),
+        ("spiral", {}, [1.5, 1.0, 2.5, 3.5, 2.0, 3.0]),
+        ("from", {"x": 1, "y": 0}, [2.5, 1.5, 1.0, 3.5, 3.0, 2.0]),
+        ("random", {"seed": 3}, [3.5, 1.0, 3.0, 1.5, 2.5, 2.0]),
+        ("list", {"sequence": [[3, 2], [1, 1]]}, [1.5, 2.0, 2.5, 3.0, 3.5, 1.0]),
+        ("rows", {"reverse": True}, [3.5, 3.0, 2.5, 2.0, 1.5, 1.0]),
+        ("rows", {"together": 2}, [1.0, 1.0, 1.5, 1.5, 2.0, 2.0]),
+        ("rows", {"spacing": 0.3}, [1.0, 1.3, 1.6, 1.9, 2.2, 2.5]),
+    ],
+)
+def test_cells_land_in_the_order_one_spacing_apart_from_the_start(order, more, lands):
+    assert landings(order=order, **more) == lands
+
+
+def test_a_cell_with_its_own_time_leaves_the_order_to_the_others():
+    cells = [{"clip": f"c{n}", "in": 0} for n in range(1, 7)]
+    cells[1]["lands"] = 3
+    assert landings(cells=cells) == [1.0, 3.0, 1.5, 2.0, 2.5, 3.0]
+
+
+def test_a_cell_is_made_from_its_clip_for_as_long_as_the_collage_shows():
+    cells = [
+        {"clip": "c1", "in": 2, "speed": 2, "column": 1, "row": 2, "across": 2},
+        {"clip": "c2", "in": 5, "freeze": True, "lands": 2},
+    ]
+    made, problems = gathered(cells, columns=2, spacing=0.5)
+    assert problems == []
+    assert (made.from_, made.to) == (1, 4)
+    first, second = (each.model_dump(by_alias=True) for each in made.cells)
+    assert first == {
+        "shot": "c1",
+        "file": "f1",
+        "in": 2,
+        "out": 8,
+        "column": 1,
+        "row": 2,
+        "across": 2,
+        "down": 1,
+        "lands": 1,
+        "speed": 2,
+        "freeze": False,
+        "crops": {},
+        "subject": None,
+        "gamma": None,
+    }
+    assert (second["in"], second["out"], second["lands"]) == (5, 5, 2)
+    assert second["freeze"] is True
+
+
+@pytest.mark.parametrize(
+    ("more", "says"),
+    [
+        ({"to": 1}, ["to must be after from"]),
+        ({"to": 12}, ["the reel ends at 10.00 s"]),
+        ({"sequence": [[4, 1]], "order": "list"}, ["[4, 1] is outside the 3 × 2 grid"]),
+    ],
+)
+def test_a_collage_outside_the_reel_or_the_grid_says_so(more, says):
+    made, problems = gathered(**more)
+    assert made is None and [text.split(". Fix")[0] for text in problems] == says
+
+
+def test_a_cell_that_cannot_be_filled_says_why():
+    cells = [
+        {"clip": "c9", "in": 0},
+        {"clip": "c1", "in": 0, "lands": 4},
+        {"clip": "c2", "in": 0, "speed": 2, "freeze": True},
+        {"clip": "c3", "in": 99.5},
+    ]
+    made, problems = gathered(cells)
+    assert made is None
+    assert [text.split(". Fix")[0] for text in problems] == [
+        "cell 1: c9 isn't one of c1, c2, c3, c4, c5, c6",
+        "cell 2: it lands at 4.00 s, outside the collage, 1.00 to 4.00 s",
+        "cell 3: speed is not allowed with freeze",
+        "cell 4: c3 ends at 100.00 s, so it can't fill 1.50 s",
+    ]
+
+
+def test_the_printed_collage_builds_the_same_revision_with_spans_gaps_and_an_area(
+    folder,
+):
+    cells = [
+        cell(RED, column=1, row=1, across=2),
+        cell(BLUE, column=1, row=2, speed=2),
+        cell(GREEN, column=2, row=2, freeze=True, lands=0.4),
+    ]
+    shown = grid(
+        cells,
+        gap=0.02,
+        background=None,
+        area={"x": 0.5, "y": 0.6, "width": 0.8, "height": 0.8},
+    )
+    first = pmag("build", edit(shown))
+    printed = json.loads(CliRunner().invoke(app, ["build"]).stdout)
+    [again] = printed["collages"]
+    assert again["gap"] == 0.02 and again["background"] is None
+    assert again["area"] == {"y": 0.6, "width": 0.8, "height": 0.8}
+    assert [each["column"] for each in again["cells"]] == [1, 1, 2]
+    assert again["cells"][0]["across"] == 2
+    assert pmag("build", json.dumps(printed))["revision"] == first["revision"]
+
+
+def test_build_reports_a_cell_box_for_each_format_shape(folder):
+    built = pmag("build", edit(grid([cell(RED, across=2), cell(BLUE)], gap=0.05)))
+    boxes = [each["boxes"] for each in built["cells"]]
+    assert boxes == [
+        {"reels_vertical": {"x": 0.5, "y": 0.24297, "width": 1.0, "height": 0.48594}},
+        {
+            "reels_vertical": {
+                "x": 0.237502,
+                "y": 0.75703,
+                "width": 0.475004,
+                "height": 0.48594,
+            }
+        },
+    ]

@@ -2,6 +2,7 @@ import http.client
 import io
 import json
 import urllib.request
+import urllib.response
 from pathlib import Path
 
 import numpy as np
@@ -339,6 +340,87 @@ def test_a_redirect_to_http_is_refused():
         handler.redirect_request(
             request, None, 302, "Found", {}, "http://example.org/b"
         )
+
+
+class Hosts(urllib.request.HTTPSHandler):
+    def __init__(self, pages):
+        super().__init__()
+        self.pages = pages
+        self.asked = []
+
+    def https_open(self, request):
+        self.asked.append((request.full_url, request.get_header("User-agent")))
+        code, location, body = self.pages[request.full_url]
+        headers = http.client.HTTPMessage()
+        if location:
+            headers["Location"] = location
+        answer = urllib.response.addinfourl(
+            io.BytesIO(body), headers, request.full_url, code
+        )
+        answer.msg = "answer"
+        return answer
+
+
+def opened_through(monkeypatch, pages):
+    hosts = Hosts(pages)
+    original = urllib.request.build_opener
+    monkeypatch.setattr(
+        urllib.request, "build_opener", lambda *more: original(*more, hosts)
+    )
+    return hosts
+
+
+def test_a_redirect_from_https_to_https_is_followed_and_its_body_returned(
+    monkeypatch,
+):
+    hosts = opened_through(
+        monkeypatch,
+        {
+            "https://example.org/a": (302, "HTTPS://cdn.example.org/b", b""),
+            "https://cdn.example.org/b": (200, None, b'{"found": true}'),
+        },
+    )
+    assert online.fetch_json("https://example.org/a") == {"found": True}
+    assert hosts.asked == [
+        ("https://example.org/a", "PocketMagpie"),
+        ("https://cdn.example.org/b", "PocketMagpie"),
+    ]
+
+
+def test_a_redirect_from_https_to_http_is_refused_before_anything_is_asked(
+    monkeypatch,
+):
+    hosts = opened_through(
+        monkeypatch,
+        {
+            "https://example.org/a": (301, "http://example.org/b", b""),
+            "http://example.org/b": (200, None, b"{}"),
+        },
+    )
+    with pytest.raises(UserError) as refused:
+        online.fetch_json("https://example.org/a")
+    assert str(refused.value) == "A download was sent to an address that is not https"
+    assert hosts.asked == [("https://example.org/a", "PocketMagpie")]
+
+
+def test_a_redirect_to_https_gives_a_request_for_the_new_address():
+    handler = online._OnlyHttps()
+    request = urllib.request.Request("https://example.org/a", headers={"X": "y"})
+    again = handler.redirect_request(
+        request, None, 302, "Found", {}, "https://example.org/b c"
+    )
+    assert again.full_url == "https://example.org/b%20c"
+    assert again.get_method() == "GET"
+
+
+@pytest.mark.parametrize(
+    "address", ["ftp://example.org/b", "//example.org/b", "https:/b"]
+)
+def test_a_redirect_to_anything_but_https_is_refused(address):
+    handler = online._OnlyHttps()
+    request = urllib.request.Request("https://example.org/a")
+    with pytest.raises(UserError, match="not https"):
+        handler.redirect_request(request, None, 302, "Found", {}, address)
 
 
 def reference_with_sound(

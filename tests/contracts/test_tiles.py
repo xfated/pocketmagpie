@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from contracts.checks import EDGE, WINDOW_FRAMES, decode, window_of
 from pocketmagpie import mattes
+from pocketmagpie.mattes.tiles import _table_file
 from pocketmagpie.order import Position, Turns, landing_groups
 
 
@@ -210,3 +211,21 @@ def test_scatter_settings_are_saved_and_grid_defaults_are_not():
     assert "layout" not in mattes.check("tiles", {"layout": "grid"})
     saved = mattes.check("tiles", {"layout": "scatter", "count": 9})
     assert saved["layout"] == "scatter" and saved["count"] == 9
+
+
+def test_a_table_file_is_named_by_its_levels_and_kept_when_written_again(tmp_path):
+    levels = np.array([[0, 65535, 100], [7, 8, 9]])
+    path = _table_file(tmp_path, levels)
+    assert path.parent == tmp_path / "mattes"
+    assert (
+        path.name
+        == "tiles-" + hashlib.sha256(path.read_bytes()).hexdigest()[:16] + ".pgm"
+    )
+    assert path.read_bytes() == b"P5\n3 2\n65535\n" + levels.astype(">u2").tobytes()
+    path.write_bytes(b"kept")
+    assert _table_file(tmp_path, levels) == path
+    assert path.read_bytes() == b"kept"
+    other = _table_file(tmp_path, levels + 1)
+    assert other != path and other.parent == path.parent
+    assert len(list(path.parent.iterdir())) == 2
+    assert _table_file(tmp_path, levels.reshape(3, 2)) not in (path, other)

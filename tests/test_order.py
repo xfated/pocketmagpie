@@ -1,6 +1,13 @@
 import pytest
 
-from pocketmagpie.order import Position, Turns, landing_groups, ranked, ranked_points
+from pocketmagpie.order import (
+    Position,
+    Turns,
+    landing_groups,
+    ranked,
+    ranked_points,
+    start_expression,
+)
 
 
 def spots(found):
@@ -84,3 +91,78 @@ def test_points_spiral_round_their_ring_as_a_grid_does():
         divmod(number, 3)[::-1] for number in ranked_points(Turns("spiral"), centres)
     ]
     assert found == spots(ranked(Turns("spiral"), 3, 3))
+
+
+@pytest.mark.parametrize(
+    ("turns", "found"),
+    [
+        (
+            Turns("spiral"),
+            [(2, 1), (1, 0), (2, 0), (1, 1), (0, 0), (2, 2)]
+            + [(1, 2), (3, 0), (3, 1), (3, 2), (0, 2), (0, 1)],
+        ),
+        (
+            Turns("from", x=0.9, y=0.1),
+            [(3, 0), (2, 0), (3, 1), (2, 1), (1, 0), (1, 1)]
+            + [(3, 2), (0, 0), (2, 2), (0, 1), (1, 2), (0, 2)],
+        ),
+        (
+            Turns("random", seed=2),
+            [(3, 1), (2, 0), (0, 0), (2, 2), (1, 0), (1, 1)]
+            + [(1, 2), (3, 2), (3, 0), (0, 1), (0, 2), (2, 1)],
+        ),
+        (
+            Turns("columns"),
+            [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)]
+            + [(2, 0), (2, 1), (2, 2), (3, 0), (3, 1), (3, 2)],
+        ),
+    ],
+)
+def test_each_order_ranks_a_four_by_three_grid_in_its_own_exact_way(turns, found):
+    assert spots(ranked(turns, 4, 3)) == found
+
+
+@pytest.mark.parametrize(
+    ("turns", "expression"),
+    [
+        (Turns("rows"), "(r*4+c)/11"),
+        (Turns("columns"), "(c*3+r)/11"),
+        (
+            Turns("spiral"),
+            (
+                "(max(abs((c-1.5)),abs((r-1.0)))+0.999*(atan2((r-1.0),(c-1.5))"
+                "/6.283185307+0.5))/3.000000"
+            ),
+        ),
+        (Turns("from", x=0.9, y=0.1), "hypot((c+0.5)/4-0.9,(r+0.5)/3-0.1)/1.272792"),
+        (
+            Turns("random", seed=2),
+            "mod(abs(sin((r*4+c+1+14.620000)*12.9898)*43758.5453),1)",
+        ),
+    ],
+)
+def test_each_order_is_written_as_a_filter_expression_of_column_and_row(
+    turns, expression
+):
+    assert start_expression(turns, "c", "r", 4, 3) == expression
+
+
+def test_a_one_tile_grid_does_not_divide_by_zero():
+    assert start_expression(Turns("rows"), "c", "r", 1, 1) == "(r*1+c)/1"
+
+
+POINTS = [(0.1, 0.1), (0.9, 0.1), (0.5, 0.5), (0.2, 0.9)]
+
+
+@pytest.mark.parametrize(
+    ("turns", "found"),
+    [
+        (Turns("rows"), [0, 1, 2, 3]),
+        (Turns("columns"), [0, 3, 2, 1]),
+        (Turns("from", x=1, y=0), [1, 2, 0, 3]),
+        (Turns("rows", reverse=True), [3, 2, 1, 0]),
+        (Turns("random", seed=1), [1, 3, 2, 0]),
+    ],
+)
+def test_points_are_ranked_like_the_grid_positions_they_fall_on(turns, found):
+    assert ranked_points(turns, POINTS) == found
