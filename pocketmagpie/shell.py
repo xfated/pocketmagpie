@@ -67,10 +67,10 @@ NO_PREVIOUS_FOLDER = "There is no previous folder yet. Fix: !cd <folder>"
 WATCHING_NOTE = "Claude is working. Ctrl+Q closes this."
 READ_ONLY_NOTE = "Keys do nothing here while Claude works."
 BESIDE_NOTE = (
-    "Claude works on the left. Your own commands go here: "
-    "/reference add <file>, /song <file>, !ls. "
-    "Click a pane, or Ctrl+B then ← / → to move between Claude and this pane."
+    "Claude is on the left. Type /reference add <file>, /song <file> or !ls here. "
+    "Ctrl+B ←/→ switches."
 )
+BESIDE_NOTE_WITH_CLICK = BESIDE_NOTE + " Clicking works too."
 CLAUDE_IS_ON_THE_LEFT = "Claude is already on the left. Fix: type to it there."
 CLAUDE_IS_STILL_WORKING = (
     "Claude is still working. Fix: quit Claude first; this pane goes back to the shell."
@@ -571,6 +571,7 @@ class CommandLine(Input):
 class ShellApp(App[str | None]):
     CSS = """
     #panel { height: auto; max-height: 50%; border: round $primary; padding: 0 1; }
+    ShellApp.-beside #panel { max-height: 35%; }
     #output { height: 1fr; }
     #hints { height: auto; color: $text-muted; }
     #watching { height: auto; color: $warning; }
@@ -588,8 +589,10 @@ class ShellApp(App[str | None]):
         mode: Mode = "manual",
         follow: str | None = None,
         note: str | None = None,
+        mouse: bool = False,
     ) -> None:
         super().__init__()
+        self.mouse = mouse
         self.port = port
         self.mode = mode
         self.follow = follow
@@ -623,10 +626,12 @@ class ShellApp(App[str | None]):
         yield Static(id="hints")
         yield CommandLine(id="line", placeholder=IDLE_PLACEHOLDER)
         yield Static(
-            BESIDE_NOTE if self.mode == "beside" else WATCHING_NOTE, id="watching"
+            self.beside_note if self.mode == "beside" else WATCHING_NOTE,
+            id="watching",
         )
 
     def on_mount(self) -> None:
+        self.set_class(self.mode == "beside", "-beside")
         self.seen, _ = _new_activity(None)
         loop = asyncio.get_running_loop()
         for number in (signal.SIGHUP, signal.SIGTERM):
@@ -659,8 +664,16 @@ class ShellApp(App[str | None]):
         return self.mode == "watch"
 
     @property
-    def following(self) -> bool:
+    def claude_working(self) -> bool:
         return self.mode != "manual"
+
+    @property
+    def panel_share(self) -> int:
+        return 3 if self.mode == "beside" else 2
+
+    @property
+    def beside_note(self) -> str:
+        return BESIDE_NOTE_WITH_CLICK if self.mouse else BESIDE_NOTE
 
     @property
     def idle_placeholder(self) -> str:
@@ -669,7 +682,7 @@ class ShellApp(App[str | None]):
     def show_mode(self) -> None:
         self.query_one("#line", Input).placeholder = self.idle_placeholder
         self.query_one("#line").display = not self.reading
-        self.query_one("#watching").display = self.following
+        self.query_one("#watching").display = self.claude_working
         if not self.reading:
             self.query_one("#line").focus()
 
@@ -684,7 +697,7 @@ class ShellApp(App[str | None]):
     def on_refreshed(self, message: Refreshed) -> None:
         self.seen = message.seen
         self.parts = message.panel
-        if self.following:
+        if self.claude_working:
             for each in message.fresh:
                 if self.reading or each.actor == "claude":
                     self.write(_activity_line(each), verbatim=True)
@@ -701,9 +714,9 @@ class ShellApp(App[str | None]):
         size = size or self.size
         lines, recent = self.parts
         panel = self.query_one("#panel", Static)
-        shown = [] if self.following else list(recent)
+        shown = [] if self.claude_working else list(recent)
         width = max(size.width - PANEL_FRAME_COLUMNS, 1)
-        room = max(size.height // 2 - PANEL_FRAME_ROWS, 1)
+        room = max(size.height // self.panel_share - PANEL_FRAME_ROWS, 1)
         while shown and _rows([*lines, *shown], self.console, width) > room:
             shown.pop(0)
         panel.update(_text([*lines, *shown]))
@@ -1132,10 +1145,23 @@ def start_shell(port: int, mode: Mode = "manual", folder: Path | None = None) ->
     return open_shell(port, mode)
 
 
+def _in_own_session() -> bool:
+    try:
+        name = tools.run_tmux("display-message", "-p", "#{session_name}")
+    except UserError:
+        return False
+    return name.startswith(f"{SESSION_PREFIX}-")
+
+
 def open_shell(
     port: int, mode: Mode = "manual", follow: str | None = None, note: str | None = None
 ) -> int:
-    while ShellApp(port, mode, follow, note=note).run() == "ai":
+    while (
+        ShellApp(
+            port, mode, follow, note=note, mouse=mode == "beside" and _in_own_session()
+        ).run()
+        == "ai"
+    ):
         try:
             run = _start_claude(port, False, BACK_TO_THE_SHELL, config().active_folder)
         except UserError as error:

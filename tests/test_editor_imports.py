@@ -43,10 +43,14 @@ def pmag(*args):
 @pytest.mark.parametrize(
     ("command", "file", "ask"),
     [
-        (["pictures", "add"], "photo.png", "pictures add"),
-        (["sounds", "add"], "memo.wav", "sounds add"),
-        (["songs", "add"], "memo.wav", "songs add"),
-        (["luts", "add", "--kind", "look"], "look.cube", "luts add"),
+        (["pictures", "add"], "photo.png", "pictures add <file>"),
+        (["sounds", "add"], "memo.wav", "sounds add <file>"),
+        (["songs", "add"], "memo.wav", "songs add <file>"),
+        (
+            ["luts", "add", "--kind", "look"],
+            "look.cube",
+            "luts add <file> --kind <kind>",
+        ),
     ],
 )
 def test_claude_can_not_add_a_picture_sound_song_or_lut(
@@ -57,8 +61,8 @@ def test_claude_can_not_add_a_picture_sound_song_or_lut(
     result = pmag(*command, outside / file)
     assert result.exit_code == 1
     assert "Only the user adds" in result.stderr
-    assert f"ask them to type /{ask} <file> in the pmag pane" in result.stderr
-    assert f"or run pmag {ask} <file> in their own terminal" in result.stderr
+    assert f"ask the user to type /{ask} in the pmag pane" in result.stderr
+    assert f"or run pmag {ask} in their own terminal" in result.stderr
     assert library_files(tmp_path) == before
 
 

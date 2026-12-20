@@ -353,19 +353,19 @@ def refuse_claude(message: str) -> None:
         raise UserError(message)
 
 
-def ask_user_to(typed: str, terminal: str | None = None) -> str:
+def ask_user_to(typed: str) -> str:
     return (
-        f"ask them to type /{typed} in the pmag pane beside the chat, "
-        f"or run pmag {terminal or typed} in their own terminal"
+        f"ask the user to type /{typed} in the pmag pane beside the chat, "
+        f"or run pmag {typed} in their own terminal"
     )
 
 
-def refuse_claude_import(plural: str) -> None:
+def refuse_claude_import(plural: str, required: str = "") -> None:
     # An editor session that imported pictures, sounds or LUTs from anywhere on this Mac could
     # then look at a private file through pmag frames, which sends it to the model.
     refuse_claude(
         f"Only the user adds {plural}, from files on their Mac. "
-        f"Fix: {ask_user_to(f'{plural} add <file>')}."
+        f"Fix: {ask_user_to(f'{plural} add <file>{required}')}."
     )
 
 

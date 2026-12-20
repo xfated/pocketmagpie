@@ -1213,6 +1213,36 @@ def test_the_session_plan_turns_on_mouse_for_its_own_session_only(monkeypatch):
     assert plan.tmux[-6:] == [";", "set-option", "-t", name, "mouse", "on"]
 
 
+def test_the_output_keeps_eight_rows_beside_claude_in_an_80_by_24_window(trip):
+    claude_share = int(shell.CLAUDE_PANE_SHARE.rstrip("%")) / 100
+    beside_claude = 80 - round(80 * claude_share) - 1
+
+    async def script(pilot, shown):
+        await pilot.pause(0.2)
+        assert shown.query_one("#output").region.height >= 8
+
+    drive(script, PORT, "beside", "%7", size=(beside_claude, 24))
+
+
+def test_the_note_beside_claude_mentions_clicking_only_when_pmag_made_the_session(
+    trip, monkeypatch
+):
+    assert "lick" not in shell.BESIDE_NOTE
+
+    async def script(pilot, shown):
+        assert (
+            str(shown.query_one("#watching").render()) == shell.BESIDE_NOTE_WITH_CLICK
+        )
+
+    drive(script, PORT, "beside", "%7", None, True)
+    monkeypatch.setattr(
+        shell.tools, "run_tmux", lambda *args: f"{shell.SESSION_PREFIX}-9"
+    )
+    assert shell._in_own_session()
+    monkeypatch.setattr(shell.tools, "run_tmux", lambda *args: "work")
+    assert not shell._in_own_session()
+
+
 def test_a_split_inside_the_users_tmux_leaves_mouse_alone(monkeypatch):
     monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
     monkeypatch.setenv("TMUX", "x")
@@ -1348,18 +1378,6 @@ def test_a_key_in_watch_mode_says_it_is_read_only_once(trip):
         assert output_text(shown).count(shell.READ_ONLY_NOTE) == 1
 
     drive(script, PORT, "watch")
-
-
-@pytest.fixture
-def followed_pane(monkeypatch):
-    asked = []
-
-    def run_tmux(*args):
-        asked.append(args)
-        return "%7 0" if args[0] == "list-panes" else ""
-
-    monkeypatch.setattr(shell.tools, "run_tmux", run_tmux)
-    return asked
 
 
 def test_a_followed_pane_takes_a_slash_command_as_you_terminal(trip, monkeypatch):
