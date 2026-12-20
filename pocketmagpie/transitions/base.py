@@ -1,9 +1,10 @@
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 
-from pydantic import Field
+from pydantic import AfterValidator, Field
 
+from pocketmagpie.keys import Eased, eased, eased_value
 from pocketmagpie.state import Seconds, State
 from pocketmagpie.toolkit import Registry
 
@@ -47,6 +48,43 @@ def needs_overlap(name: str) -> bool:
 
 def cut_frame(frames: int) -> int:
     return frames // 2
+
+
+def share(ease: Eased, progress: str) -> str:
+    shaped = eased(ease, progress)
+    return f"min(1,max(0,{shaped}))" if isinstance(ease, list) else shaped
+
+
+def _middle(ease: Eased) -> float:
+    return min(1.0, max(0.0, eased_value(ease, 0.5)))
+
+
+def _part_way_at_the_cut(ease: Eased | None) -> Eased | None:
+    if ease is not None and not 0 < _middle(ease) < 1:
+        raise ValueError(
+            "a curve must be part way through its move at the middle of the window, "
+            "where the cut is. Fix: a curve that rises before its middle and ends "
+            "after it"
+        )
+    return ease
+
+
+Across = Annotated[Eased | None, AfterValidator(_part_way_at_the_cut)]
+
+
+def away(ease: Across, frame: str, on: Window, *, arriving: bool) -> str:
+    here = cut_frame(on.frames)
+    if ease is None:
+        frames = on.frames - here if arriving else here
+        along = f"min({frame}/{max(frames - 1, 1)},1)"
+        return f"pow({'(1-' + along + ')' if arriving else along},2)"
+    first = here if arriving else 0
+    shaped = share(ease, f"min(({frame}+{first})/{on.frames - 1},1)")
+    if arriving:
+        moved = f"(1-{shaped})*{1 / (1 - _middle(ease)):.6f}"
+    else:
+        moved = f"{shaped}*{1 / _middle(ease):.6f}"
+    return f"min(1,{moved})" if isinstance(ease, list) else moved
 
 
 def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:

@@ -70,6 +70,7 @@ from pocketmagpie.state import (
 from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.tools import ToolError, run_tool
+from pocketmagpie.transitions.dip import held
 from pocketmagpie.windows import (
     Joined,
     last_shot_problem,
@@ -1027,16 +1028,21 @@ def _dip_out(last: Clip, frames: int, total: int, fps: float) -> list[effects.Us
     if then.transition != "dip" or then.length is None:
         return []
     covered = min(window_frames(then.length, fps), frames)
-    fade = {"way": "out", "colour": then.settings["colour"]}
+    colour = then.settings["colour"]
+    hold = held(round(then.settings.get("hold", 0) * fps), covered)
+    fade = {"way": "out", "colour": colour}
+    parts = [("fade", total - covered, total - hold, fade)]
+    parts += [("flat", total - hold, total, {"colour": colour})] * bool(hold)
     return [
         effects.Use.model_validate(
             {
-                "effect": "fade",
-                "from": round((total - covered) / fps, 6),
-                "to": round(total / fps, 6),
-                "settings": fade,
+                "effect": name,
+                "from": round(first / fps, 6),
+                "to": round(stop / fps, 6),
+                "settings": settings,
             }
         )
+        for name, first, stop, settings in parts
     ]
 
 

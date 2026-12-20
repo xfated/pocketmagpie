@@ -5,6 +5,7 @@ from itertools import pairwise
 from typing import Annotated, Any, Literal
 
 from pydantic import (
+    AfterValidator,
     Field,
     GetCoreSchemaHandler,
     GetJsonSchemaHandler,
@@ -24,6 +25,18 @@ Curve = Annotated[list[float], Field(min_length=4, max_length=4)]
 Ease = Literal["linear", "hold", "cubic-in", "cubic-out", "cubic-in-out"] | Curve
 
 
+def _curve_stays_in_time[E: Ease](ease: E) -> E:
+    if isinstance(ease, list) and not all(0 <= ease[n] <= 1 for n in (0, 2)):
+        raise ValueError("a curve's x1 and x2 must be from 0 to 1")
+    return ease
+
+
+Eased = Annotated[
+    Literal["linear", "cubic-in", "cubic-out", "cubic-in-out"] | Curve,
+    AfterValidator(_curve_stays_in_time),
+]
+
+
 class Key(State):
     at: Time
     value: float
@@ -32,9 +45,7 @@ class Key(State):
     @field_validator("ease")
     @classmethod
     def _curve_stays_in_time(cls, ease: Ease) -> Ease:
-        if isinstance(ease, list) and not all(0 <= ease[n] <= 1 for n in (0, 2)):
-            raise ValueError("a curve's x1 and x2 must be from 0 to 1")
-        return ease
+        return _curve_stays_in_time(ease)
 
 
 def frame_at(seconds: Seconds, fps: float) -> int:
@@ -161,13 +172,13 @@ NAMED_EASES: dict[str, tuple[Callable[[float], float], str]] = {
 }
 
 
-def _eased(ease: Ease, progress: str) -> str:
+def eased(ease: Ease, progress: str) -> str:
     if isinstance(ease, list):
         return _bezier_ease(ease, progress)
     return NAMED_EASES[ease][1].format(p=progress)
 
 
-def _eased_value(ease: Ease, progress: float) -> float:
+def eased_value(ease: Ease, progress: float) -> float:
     if isinstance(ease, list):
         return _bezier_value(ease, progress)
     return NAMED_EASES[ease][0](progress)
@@ -178,7 +189,7 @@ def _overshoots(ease: Ease) -> bool:
 
 
 def _move(before: Key, after: Key, progress: float, low: float, high: float) -> float:
-    moved = before.value + (after.value - before.value) * _eased_value(
+    moved = before.value + (after.value - before.value) * eased_value(
         after.ease, progress
     )
     if _overshoots(after.ease):
@@ -193,8 +204,8 @@ def _segment(
         return f"{before.value:.6f}"
     start, end = times
     progress = f"min(1,max(0,({variable}-{start:.6f})/{end - start:.6f}))"
-    eased = _eased(after.ease, progress)
-    moved = f"{before.value:.6f}+({after.value - before.value:.6f})*{eased}"
+    shaped = eased(after.ease, progress)
+    moved = f"{before.value:.6f}+({after.value - before.value:.6f})*{shaped}"
     if _overshoots(after.ease):
         return f"min({bounds.high:.6f},max({bounds.low:.6f},{moved}))"
     return moved

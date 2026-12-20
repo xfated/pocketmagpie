@@ -147,6 +147,10 @@ def test_a_dip_goes_through_its_colour_and_reads_no_spare_footage(folder, monkey
     ending = middles()
     assert len(ending) == 33
     assert ending[-1] < 2 < ending[-4]
+    held = {"transition": "dip", "length": 0.2, "settings": {"hold": 0.1}}
+    two_shots(folder, monkeypatch, {"transition": "cut"}, held)
+    holding = middles()
+    assert holding[-4:].max() < 2 < holding[-5] < ending[-5] - 10
 
 
 def test_a_reveal_shows_the_next_shot_where_the_matte_is_white(folder, monkeypatch):
@@ -298,3 +302,47 @@ def test_a_flat_shot_mixed_with_itself_keeps_its_level_on_every_frame(level):
         "rawvideo",
     )
     assert set(np.frombuffer(raw, np.uint8)) == {level}
+
+
+def levels_through(then, before=0, after=255, frames=12):
+    window = Window(32, 32, FPS, frames, Path("."))
+    flats = [
+        f"color=c=0x{level:02x}{level:02x}{level:02x}:s=32x32:r={FPS}:d=1,format=gbrp[{name}]"
+        for name, level in (("a", before), ("b", after))
+    ]
+    raw = run_tool(
+        "ffmpeg",
+        "-filter_complex",
+        f"{';'.join(flats)};{graph(then, window)},format=gray",
+        "-frames:v",
+        str(frames),
+        "-f",
+        "rawvideo",
+    )
+    return np.frombuffer(raw, np.uint8).reshape(frames, -1).mean(axis=1)
+
+
+def test_a_mix_follows_its_ease():
+    def mixed(**settings):
+        return levels_through(Then(transition="mix", length=0.4, settings=settings))
+
+    plain = mixed()
+    assert (mixed(ease="linear") == plain).all()
+    slow_start = mixed(ease="cubic-in")
+    assert slow_start[0] == 0 and slow_start[-1] == 255
+    assert slow_start[5] == pytest.approx(255 * (5 / 11) ** 3, abs=1)
+    assert plain[5] == pytest.approx(255 * 5 / 11, abs=1)
+
+
+def test_a_dip_holds_its_colour_and_keeps_a_frame_of_fade_on_each_side():
+    def dipped(hold):
+        then = Then(transition="dip", length=0.4, settings={"hold": hold})
+        return levels_through(then, before=100, after=200)
+
+    assert (dipped(0) == 0).sum() == 2
+    held = dipped(0.2)
+    assert (held == 0).sum() == 8
+    assert (held[4:10] == 0).all()
+    longest = dipped(5)
+    assert (longest == 0).sum() == 10
+    assert longest[0] == 100 and longest[-1] == 200
