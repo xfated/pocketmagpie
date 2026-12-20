@@ -3,17 +3,18 @@ import math
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import model_validator
 
-from pocketmagpie.describe import Described, describing
+from pocketmagpie.describe import Described, described
 from pocketmagpie.library import Library, plain_record, record_file, write_with_record
 from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.facts import measure
-from pocketmagpie.sound.labels import listening
+from pocketmagpie.sound.labels import heard_labels
 from pocketmagpie.sound.make import Settings, render, wav_bytes
 from pocketmagpie.state import (
     AUDIO,
@@ -131,12 +132,20 @@ def edit_sound(name: str, change: Callable[[SoundRecord], SoundRecord]) -> Sound
 def describe_sound(
     name: str, tags: list[str], description: str | None, *, clear_tags: bool
 ) -> SoundRecord:
-    return edit_sound(name, describing(tags, description, clear_tags=clear_tags))
+    return edit_sound(
+        name,
+        partial(described, tags=tags, description=description, clear_tags=clear_tags),
+    )
 
 
 def listen_to_sound(name: str, *, again: bool) -> SoundRecord:
     sounds.refuse_linked()
-    return edit_sound(name, listening(sounds.check(name), again=again))
+    path = sounds.check(name)
+    record = editable_record(path)
+    if record.heard is not None and not again:
+        return record
+    labels = heard_labels(path)
+    return edit_sound(name, lambda kept: kept.model_copy(update={"heard": labels}))
 
 
 def check_free_name(name: str) -> None:

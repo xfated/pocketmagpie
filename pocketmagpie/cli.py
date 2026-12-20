@@ -1049,10 +1049,10 @@ def build(
 ) -> None:
     """Make exactly the edit that is given. Without one, print the current edit.
 
-    Its keys are song_start, clips, effects, insets, sounds and mix. A clip's `sound` is the
-    level in dB of its own sound, which drafts read from the original file. `low_cut`
-    (40 to 300) cuts that sound below that many Hz, for wind, and `clean` (1 to 40) is
-    the dB of noise taken out of it. `mix` is
+    Its keys are song_start, clips, effects, insets, collages, sounds and mix. A clip's
+    `sound` is the level in dB of its own sound, which drafts read from the original
+    file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and
+    `clean` (1 to 40) is the dB of noise taken out of it. `mix` is
     {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or
     keys in reel time, and duck is {threshold, ratio, attack, release} that lowers the
     song while shots with sound are loud. Left out, `mix` is kept as it was, and `{}`
@@ -1097,6 +1097,16 @@ def build(
     `moves`. The box can't have keyed x, y or scale and must lie inside the frame.
     Without `insets` the ones there are stay, `[]` removes them, and the printed edit
     shows each inset's `out` in its clip.
+    A collage is many clips at once in a grid, over the shots and insets and under the
+    effects, silent: {from, to, columns, rows, area, gap, background, order, reverse,
+    seed, x, y, sequence, together, spacing, cells}. Each cell is {clip, in, column,
+    row, across, down, lands, speed, freeze, crops}, filled around its clip's subject,
+    at most 48 cells. A cell gives both column and row, or neither to take the next free
+    place; one without `lands` lands by the order (as the `tiles` matte's), `together`
+    at a time, `spacing` seconds apart from `from`. Without `collages` the ones there
+    are stay, and `[]` removes them. The answer gives `cells`: each cell's column, row,
+    `lands`, and `boxes`, its box in each format, which a `flat` or `tone` with the same
+    x, y, width and height covers.
     """
     folder = announced_folder(announce=edit_ is not None)
     if edit_ is None:

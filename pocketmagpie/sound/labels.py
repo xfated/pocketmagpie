@@ -1,10 +1,8 @@
 import tempfile
 from collections import Counter
-from collections.abc import Callable
 from pathlib import Path
 
-from pocketmagpie.describe import Described
-from pocketmagpie.sound.timeline import _chosen_classifier
+from pocketmagpie.sound.timeline import chosen_classifier
 from pocketmagpie.state import Seconds, UserError, config
 from pocketmagpie.tools import run_tool
 
@@ -13,7 +11,7 @@ HEARD_SECONDS: Seconds = 120
 
 
 def heard_labels(source: Path) -> list[str]:
-    classifier = _chosen_classifier()
+    classifier = chosen_classifier()
     try:
         classifier.check_ready()
     except UserError:
@@ -39,14 +37,3 @@ def heard_labels(source: Path) -> list[str]:
     )
     ranked = sorted(covered, key=lambda label: (-covered[label], label))
     return ranked[:MOST_HEARD]
-
-
-def listening[Record: Described](
-    source: Path, *, again: bool
-) -> Callable[[Record], Record]:
-    def listen(record: Record) -> Record:
-        if record.heard is not None and not again:
-            return record
-        return record.model_copy(update={"heard": heard_labels(source)})
-
-    return listen

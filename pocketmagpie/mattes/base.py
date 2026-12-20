@@ -9,8 +9,19 @@ matte = MATTES.register
 find = MATTES.find
 
 
+UNSAVED_DEFAULTS: dict[str, Any] = {"reverse": False, "sequence": [], "together": 1}
+
+
 def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:
-    return find(name).settings.model_validate(settings).model_dump(mode="json")
+    found = find(name)
+    valid = found.settings.model_validate(settings).model_dump(mode="json")
+    if settled := found.extra.get("settled"):
+        settled(valid)
+    return {
+        key: value
+        for key, value in valid.items()
+        if key not in UNSAVED_DEFAULTS or UNSAVED_DEFAULTS[key] != value
+    }
 
 
 def grey_frames(on: Window, lum: str) -> str:

@@ -124,6 +124,12 @@ as text are over the insets. No layout is built in: these are all just boxes.
 - At most three insets can be on screen at the same time, a clip that is too short is refused
   with how much is missing. An inset can be `freeze`d or `reverse`d like a shot, with its
   sound backwards too.
+- For more clips at once, use `collages`: a grid of `columns` × `rows` cells, each a clip
+  filled around its subject, landing one by one or in groups (`order`, `together`,
+  `spacing`, or a cell's own `lands`). A collage is silent and holds at most 48 cells.
+  `pmag build --json` answers with `cells[].boxes`, each cell's box per format, so a `flat`
+  flash or a `tone` can cover one cell or, with the area's box, the whole grid.
+  Send only `collages` to keep the rest, and `"collages": []` to remove them.
 
 ## Speech and captions
 

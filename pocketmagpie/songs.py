@@ -2,13 +2,14 @@ import os
 import re
 from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple
 
 from pydantic import AwareDatetime
 
-from pocketmagpie.describe import Described, describing
+from pocketmagpie.describe import Described, described
 from pocketmagpie.library import (
     MOST_NAME_LENGTH,
     Library,
@@ -25,7 +26,7 @@ from pocketmagpie.song import (
     song_facts,
     to_flac,
 )
-from pocketmagpie.sound.labels import listening
+from pocketmagpie.sound.labels import heard_labels
 from pocketmagpie.state import (
     AUDIO,
     VIDEO,
@@ -260,12 +261,20 @@ def edit_song(name: str, change: Callable[[KeptSong], KeptSong]) -> KeptSong:
 def describe_song(
     name: str, tags: list[str], description: str | None, *, clear_tags: bool
 ) -> KeptSong:
-    return edit_song(name, describing(tags, description, clear_tags=clear_tags))
+    return edit_song(
+        name,
+        partial(described, tags=tags, description=description, clear_tags=clear_tags),
+    )
 
 
 def listen_to_song(name: str, *, again: bool) -> KeptSong:
     songs.refuse_linked()
-    return edit_song(name, listening(songs.check(name), again=again))
+    path = songs.check(name)
+    record = read_kept(path)
+    if record.heard is not None and not again:
+        return record
+    labels = heard_labels(path)
+    return edit_song(name, lambda kept: kept.model_copy(update={"heard": labels}))
 
 
 def song_row(name: str, record: KeptSong) -> dict[str, Any]:

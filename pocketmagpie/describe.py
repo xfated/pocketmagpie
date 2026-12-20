@@ -1,5 +1,4 @@
 import re
-from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 
@@ -57,9 +56,3 @@ def described[Record: Described](
             else None
         )
     return record.model_copy(update=changes)
-
-
-def describing[Record: Described](
-    tags: list[str], description: str | None, *, clear_tags: bool
-) -> Callable[[Record], Record]:
-    return lambda record: described(record, tags, description, clear_tags=clear_tags)

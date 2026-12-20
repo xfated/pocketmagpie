@@ -97,14 +97,14 @@ def rank(
     rows.sort(key=lambda row: (-row["score"], row["cleared"] is not True, row["name"]))
     return {
         "recommended": rows[:count],
-        "not_heard": [
-            {"kind": item.row["kind"], "name": item.row["name"]}
-            for item in items
-            if item.heard is None
-        ],
+        "not_heard": [_ref(item) for item in items if item.heard is None],
         "not_described": [
-            {"kind": item.row["kind"], "name": item.row["name"]}
+            _ref(item)
             for item in items
             if not item.row["tags"] and not item.row["description"]
         ],
     }
+
+
+def _ref(item: Item) -> dict[str, Any]:
+    return {"kind": item.row["kind"], "name": item.row["name"]}

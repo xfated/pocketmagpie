@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -7,8 +8,9 @@ from test_song import tone
 from test_sound_timeline import Fake
 from typer.testing import CliRunner
 
-from pocketmagpie import song
+from pocketmagpie import song, state
 from pocketmagpie.cli import app
+from pocketmagpie.songs import songs
 from pocketmagpie.sound import timeline
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import Config, config_path
@@ -81,6 +83,27 @@ def test_listen_saves_what_was_heard_once_and_again_on_request(home, fake_classi
     pmag("sounds", "make", "tick", "--name", "t1")
     assert pmag("sounds", "listen", "t1")["heard"] == ["laughter", "music"]
     assert sounds.check("t1")
+
+
+def test_listen_leaves_the_library_free_while_it_classifies(
+    home, fake_classifier, monkeypatch
+):
+    keep_song("tune")
+    pmag("sounds", "make", "tick", "--name", "t1")
+    free: list[bool] = []
+
+    def classify(wav):
+        for library in (songs, sounds):
+            lock = state._flock(library.lock)
+            free.append(lock is not None)
+            if lock is not None:
+                os.close(lock)
+        return []
+
+    monkeypatch.setattr(fake_classifier, "classify", classify)
+    pmag("songs", "listen", "tune")
+    pmag("sounds", "listen", "t1")
+    assert free == [True, True, True, True]
 
 
 def test_listen_without_the_classifier_says_how_to_fix_it(home, monkeypatch):
