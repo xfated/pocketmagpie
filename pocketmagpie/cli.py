@@ -1827,7 +1827,7 @@ def fits_(
     night. places: groups of at least fits.place_shots shots with close colours, and how
     many clips they come from. song: tempo, beat, sixteenth, downbeats, loud bars and
     gaps (drop-outs), or null without a song. missing names the facts that need
-    pmag cutouts and are not listed yet. The limits are the settings fits.still_seconds,
+    cut-outs, which are not built yet. The limits are the settings fits.still_seconds,
     fits.subject_seen, fits.still_edge, fits.same_framing, fits.most_pairs,
     fits.same_place, fits.place_shots, fits.gap_seconds and fits.gap_db (pmag
     set-folder). They are placeholders chosen on synthetic tests and are not measured

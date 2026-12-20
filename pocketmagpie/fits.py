@@ -36,9 +36,11 @@ STILLS_VERSION = 1
 CANNY_SPREAD = 0.33
 KINDS: tuple[Kind, ...] = ("person", "object")
 MISSING = {
-    "cut_outs": "Needs pmag cutouts: a matte on most frames, free space beside "
+    "cut_outs": "Needs cut-outs, which are not built yet: a matte on most frames, "
+    "free space beside "
     "the subject and one clear close object are not listed yet.",
-    "crossings": "Needs pmag cutouts: a foreground object crossing the frame "
+    "crossings": "Needs cut-outs, which are not built yet: a foreground object "
+    "crossing the frame "
     "is not listed yet.",
 }
 
