@@ -4,11 +4,11 @@ from collections.abc import Iterable, Iterator, Sequence
 from enum import StrEnum
 from math import ceil
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import cv2
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 from pocketmagpie.analyse import CHUNK_SECONDS, SUBJECT_EDGE
 from pocketmagpie.framing import Box, cg_image
@@ -37,6 +37,8 @@ FRAME_EPSILON = 1e-6
 Matte = NDArray[np.bool_]
 Packed = NDArray[np.uint8]
 Point = tuple[float, float]
+PixelFormat = Literal["rgb24", "gray"]
+CHANNELS: dict[PixelFormat, int] = {"rgb24": 3, "gray": 1}
 
 
 class NoSubject(UserError):
@@ -323,16 +325,26 @@ def frame_range(start: Seconds, end: Seconds, rate: float) -> tuple[int, int]:
 
 
 def pictures_of(
-    proxy: Path, size: tuple[int, int], first: int, total: int, rate: float
+    proxy: Path,
+    size: tuple[int, int],
+    first: int,
+    total: int,
+    rate: float,
+    pix_fmt: PixelFormat = "rgb24",
+    resample: bool = False,
 ) -> Iterator[NDArray[np.uint8]]:
     width, height = size
     per_chunk = max(1, round(CHUNK_SECONDS * rate))
-    raw = ["-vf", f"scale={width}:{height}:flags=area", "-pix_fmt", "rgb24"]
+    steady = f"fps={rate:g}:round=up:start_time=0," if resample else ""
+    scale = f"{steady}scale={width}:{height}:flags=area"
+    raw = ["-vf", scale, "-pix_fmt", pix_fmt, "-f", "rawvideo"]
     for done in range(0, total, per_chunk):
         count = min(per_chunk, total - done)
         part = ["-ss", f"{(first + done) / rate:.6f}", "-t", f"{count / rate:.6f}"]
-        data = run_tool("ffmpeg", *part, "-i", proxy, *raw, "-f", "rawvideo")
-        pictures = np.frombuffer(data, np.uint8).reshape(-1, height, width, 3)
+        data = run_tool("ffmpeg", *part, "-i", proxy, *raw)
+        pictures = np.frombuffer(data, np.uint8).reshape(
+            -1, height, width, CHANNELS[pix_fmt]
+        )
         yield from pictures[:count]
         if len(pictures) < count:
             return
@@ -370,9 +382,8 @@ def save(
     empty = np.zeros(ceil(shape[0] * shape[1] / 8), np.uint8)
     bits = np.stack([empty if each is None else each for each in kept])
     present = np.array([each is not None for each in kept])
-    out = io.BytesIO()
-    np.savez_compressed(
-        out,
+    _write_npz(
+        path,
         bits=bits,
         present=present,
         shape=np.array(shape),
@@ -380,13 +391,15 @@ def save(
         start=report.start,
         report=report.model_dump_json(),
     )
-    refuse_links(path)
-    replace_file(path, out.getvalue())
 
 
 def save_no_subject(path: Path, message: str) -> None:
+    _write_npz(path, no_subject=message)
+
+
+def _write_npz(path: Path, **arrays: ArrayLike) -> None:
     out = io.BytesIO()
-    np.savez_compressed(out, no_subject=message)
+    np.savez_compressed(out, **arrays)
     refuse_links(path)
     replace_file(path, out.getvalue())
 
