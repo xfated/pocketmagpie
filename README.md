@@ -318,8 +318,9 @@ revision, anything waiting for your approval, whether the app is running and the
 commands, with who ran each. It refreshes every second.
 
 Type a command with a `/` in front to run it: `/scan` runs `pmag scan`, and `/status --json`
-runs `pmag status --json`. Type `/` to see the commands, `/help` to list them and
-`/help <command>` for one of them. `/app` starts the app, and it stops when you quit.
+runs `pmag status --json`. Type `/` to see the commands, Tab to complete the one you are
+typing, `/help` to list them and `/help <command>` for one of them. Inside the shell,
+next steps and fixes name commands as you type them there, such as `/scan`. `/app` starts the app, and it stops when you quit.
 `pmag app` does not run inside the shell; use `/app`. `/clear` clears the output and
 `/quit` leaves. While a command is running, `/quit` and `/ai` are refused until it
 finishes. Ctrl+Q stops the command and quits.
