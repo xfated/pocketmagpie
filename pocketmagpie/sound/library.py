@@ -14,7 +14,7 @@ from pocketmagpie.library import Library, plain_record, record_file, write_with_
 from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.facts import measure
-from pocketmagpie.sound.labels import heard_labels
+from pocketmagpie.sound.labels import listened
 from pocketmagpie.sound.make import Settings, render, wav_bytes
 from pocketmagpie.state import (
     AUDIO,
@@ -89,8 +89,11 @@ class SoundRecord(Described):
 
 
 def read_record(path: Path) -> SoundRecord:
-    # Only a plain record is read: tag can't copy a linked file into it, and a pipe
-    # can't hang it.
+    # A record that can't be read, or is a link or not a file, never counts as
+    # cleared: what it says can't be trusted for a posted video.
+    record = record_file(path)
+    if record.is_symlink() or (record.exists() and not record.is_file()):
+        return SoundRecord(cleared=False)
     try:
         return editable_record(path)
     except UserError:
@@ -98,6 +101,8 @@ def read_record(path: Path) -> SoundRecord:
 
 
 def editable_record(path: Path) -> SoundRecord:
+    # Only a plain record is read: tag, describe and listen can't copy a linked file
+    # into it, and a pipe can't hang it.
     record = plain_record(path)
     if record is None:
         return SoundRecord()
@@ -141,11 +146,7 @@ def describe_sound(
 def listen_to_sound(name: str, *, again: bool) -> SoundRecord:
     sounds.refuse_linked()
     path = sounds.check(name)
-    record = editable_record(path)
-    if record.heard is not None and not again:
-        return record
-    labels = heard_labels(path)
-    return edit_sound(name, lambda kept: kept.model_copy(update={"heard": labels}))
+    return listened(path, editable_record(path), partial(edit_sound, name), again=again)
 
 
 def check_free_name(name: str) -> None:

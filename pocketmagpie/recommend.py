@@ -27,7 +27,7 @@ def same_word(a: str, b: str) -> bool:
     return min(len(a), len(b)) >= MIN_PREFIX and (a.startswith(b) or b.startswith(a))
 
 
-def score(wanted: list[str], item: Item) -> tuple[int, dict[str, list[str]]]:
+def score(wanted: list[str], said: str, item: Item) -> tuple[int, dict[str, list[str]]]:
     row = item.row
     texts = {
         "tags": " ".join(row["tags"]),
@@ -36,14 +36,24 @@ def score(wanted: list[str], item: Item) -> tuple[int, dict[str, list[str]]]:
         "heard": " ".join(item.heard or []),
         "name": row["name"],
     }
+    whole = {"tags": row["tags"], "role": [row["role"]] if row.get("role") else []}
     total, matched = 0, {}
     for field, weight in WEIGHTS.items():
         have = words(texts[field])
         hits = [w for w in wanted if any(same_word(w, other) for other in have)]
+        hits += [
+            value
+            for value in whole.get(field, [])
+            if not words(value) and _names(said, value)
+        ]
         if hits:
             matched[field] = hits
             total += weight * len(hits)
     return total, matched
+
+
+def _names(said: str, value: str) -> bool:
+    return re.search(rf"(?<![a-z0-9]){re.escape(value)}(?![a-z0-9])", said) is not None
 
 
 def posting(cleared: bool | None) -> str:
@@ -86,12 +96,13 @@ def rank(
     count: int = DEFAULT_COUNT,
 ) -> dict[str, Any]:
     wanted = list(dict.fromkeys(words(text)))
+    said = " ".join(text.lower().split())
     items = candidates(with_songs=with_songs, with_sounds=with_sounds)
     if cleared_only:
         items = [item for item in items if item.row["cleared"] is True]
     rows = []
     for item in items:
-        total, matched = score(wanted, item)
+        total, matched = score(wanted, said, item)
         if total:
             rows.append(item.row | {"score": total, "matched": matched})
     rows.sort(key=lambda row: (-row["score"], row["cleared"] is not True, row["name"]))

@@ -91,9 +91,11 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `cleared` (null: nobody has said yet); use one with `pmag song --kept <name>`. Only the
   user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
 - Check `pmag recommend "<words>" --json` before looking online. It ranks kept songs and
-  sounds by their tags, role, description and what was heard. A pick whose `posting` is
-  reference only is for drafts: say so. After you use a new song or sound, run `listen` and
-  `describe --tag <word>` on it.
+  sounds by their tags, role, description and what was heard. Unless a pick's `posting` is
+  `cleared`, it is for drafts: say so. After you use a new song or sound, run
+  `pmag songs describe <name> --tag <word>` (or `pmag sounds describe`) on it, and
+  `pmag songs listen <name>` (or `pmag sounds listen`). `listen` needs the Mac; when it
+  fails, `describe` and `recommend` still work.
 
 ## A tool that doesn't exist
 

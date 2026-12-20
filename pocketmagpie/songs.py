@@ -26,7 +26,7 @@ from pocketmagpie.song import (
     song_facts,
     to_flac,
 )
-from pocketmagpie.sound.labels import heard_labels
+from pocketmagpie.sound.labels import listened
 from pocketmagpie.state import (
     AUDIO,
     VIDEO,
@@ -270,11 +270,7 @@ def describe_song(
 def listen_to_song(name: str, *, again: bool) -> KeptSong:
     songs.refuse_linked()
     path = songs.check(name)
-    record = read_kept(path)
-    if record.heard is not None and not again:
-        return record
-    labels = heard_labels(path)
-    return edit_song(name, lambda kept: kept.model_copy(update={"heard": labels}))
+    return listened(path, read_kept(path), partial(edit_song, name), again=again)
 
 
 def song_row(name: str, record: KeptSong) -> dict[str, Any]:

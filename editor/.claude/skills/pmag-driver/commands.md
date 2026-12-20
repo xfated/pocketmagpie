@@ -286,7 +286,7 @@ Hear one clip: its loudness in each second, and when it has laughter, cheering, 
 
 ### pmag recommend
 
-Find kept songs and sounds that match some words, by their tags, role, description, what was heard and name. Items that are reference only or not said are marked. `not_heard` and `not_described` name what to `listen` to and `describe`.
+Find kept songs and sounds that match some words, by their tags, role, description, what was heard and name. Each item says whether it may be posted: `posting` is cleared, reference only or unknown. A tag of short words, such as lo-fi, matches when the words name it whole. `not_heard` and `not_described` name what to `listen` to and `describe`.
 
 - `<words>` (list[str], repeatable, required): Mood or subject words, such as: calm beach.
 - `--songs` (bool): Only songs.

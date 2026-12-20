@@ -52,7 +52,7 @@ def described[Record: Described](
     if description is not None:
         changes["description"] = (
             checked_text(description, DESCRIPTION_LENGTH, "A description")
-            if description
+            if description.strip()
             else None
         )
     return record.model_copy(update=changes)

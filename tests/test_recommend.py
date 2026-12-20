@@ -152,7 +152,45 @@ def test_recommend_ranks_by_field_and_filters(home):
 def test_an_empty_description_clears_it(home):
     pmag("sounds", "make", "whoosh", "--name", "w1")
     pmag("sounds", "describe", "w1", "--description", "swish")
-    assert pmag("sounds", "describe", "w1", "--description", "")["description"] is None
+    for empty in ["", "   "]:
+        pmag("sounds", "describe", "w1", "--description", "swish")
+        said = pmag("sounds", "describe", "w1", "--description", empty)
+        assert said["description"] is None
+
+
+def test_a_tag_of_short_words_is_found_when_named_whole(home):
+    pmag("sounds", "make", "whoosh", "--name", "w1")
+    pmag("sounds", "describe", "w1", "--tag", "lo-fi", "--tag", "dj")
+    found = pmag("recommend", "some", "LO-FI", "dj")["recommended"]
+    assert found[0]["matched"] == {"tags": ["lo-fi", "dj"]}
+    assert pmag("recommend", "fi", "lo")["recommended"] == []
+
+
+def test_a_linked_sound_record_is_not_cleared(home, tmp_path):
+    pmag("sounds", "make", "whoosh", "--name", "swish")
+    record = Path.home() / ".pocketmagpie/sounds/swish.json"
+    elsewhere = tmp_path / "elsewhere.json"
+    elsewhere.write_text('{"cleared": true}')
+    record.unlink()
+    record.symlink_to(elsewhere)
+    assert pmag("recommend", "swish")["recommended"][0]["posting"] == "reference only"
+
+
+def test_listen_refuses_when_the_sound_changes_while_it_is_heard(
+    home, fake_classifier, monkeypatch
+):
+    pmag("sounds", "make", "tick", "--name", "t1")
+    wav = sounds.check("t1")
+    heard = fake_classifier.classify
+
+    def classify(path):
+        os.utime(wav, ns=(1, 1))
+        return heard(path)
+
+    monkeypatch.setattr(fake_classifier, "classify", classify)
+    failed = run("sounds", "listen", "t1")
+    assert (failed.exit_code, "Fix: run listen again" in failed.stderr) == (1, True)
+    assert pmag("sounds", "list")["sounds"][0].get("heard") is None
 
 
 def test_an_unreadable_sound_record_is_left_alone_and_not_cleared(home):
