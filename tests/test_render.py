@@ -45,15 +45,24 @@ SQUARE = (0, 0.21875, 1, 0.5625)  # Of a vertical clip.
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
 
 
+DRAFT_LONG_EDGE = 640
+
+
 @pytest.fixture(scope="module")
-def trip(tmp_path_factory):
+def trip(shared_template):
     """With proxies, which several tests need and one test must do without."""
-    made = make_trip(tmp_path_factory.mktemp("Trip"), 640)
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        folder = open_folder(made)
-        make_proxies(folder)
-    return made
+
+    def build(made):
+        make_trip(made, 640)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            folder = open_folder(made)
+            FolderSettings(presets={"draft": {"long_edge": DRAFT_LONG_EDGE}}).save(
+                folder.state / "folder.json"
+            )
+            make_proxies(folder)
+
+    return shared_template("render", build)
 
 
 # Small pictures, because their size changes nothing about which frames are shown. Widths
@@ -63,10 +72,12 @@ SMALL = {"draft": {"long_edge": 512}, "formats": {"reels_vertical": REEL}}
 
 
 @pytest.fixture(scope="module")
-def small_trip(tmp_path_factory):
-    made = make_trip(tmp_path_factory.mktemp("Small"), 192)
-    FolderSettings(presets=SMALL).save(open_folder(made).state / "folder.json")
-    return made
+def small_trip(shared_template):
+    def build(made):
+        make_trip(made, 192)
+        FolderSettings(presets=SMALL).save(open_folder(made).state / "folder.json")
+
+    return shared_template("render_small", build)
 
 
 @pytest.fixture
@@ -541,7 +552,7 @@ def test_frame_sheets_show_the_frames_at_the_times_they_say(folder, monkeypatch)
 def brightness(kind="draft"):
     """Of the middle of each frame."""
     [video] = pmag("render", f"--{kind}")["files"]
-    size = (1280, 720) if kind == "draft" else (540, 304)
+    size = (DRAFT_LONG_EDGE, 360) if kind == "draft" else (540, 304)
     raw = run_tool("ffmpeg", "-i", Path(video), "-pix_fmt", "gray", "-f", "rawvideo")
     frames = np.frombuffer(raw, np.uint8).reshape(-1, *size)
     return frames[:, size[0] // 4 : -size[0] // 4, 20:-20].mean(axis=(1, 2))
@@ -632,7 +643,7 @@ def test_an_effect_changes_only_its_own_time(folder, monkeypatch):
     outside = [*range(7), *range(24, 33)]
     assert faded[outside] == pytest.approx(plain[outside], abs=0.6)
     assert faded[23] < 2
-    assert seen[0] == (720, 1280, 30, 0.233333, 0.8, ("cache", "effects"))
+    assert seen[0] == (360, DRAFT_LONG_EDGE, 30, 0.233333, 0.8, ("cache", "effects"))
     four = [8, 12, 18]
     assert faded[four] == pytest.approx(plain[four] * [0.94, 0.69, 0.31], rel=0.08)
     assert brightness("final") == pytest.approx(faded, abs=2)

@@ -472,11 +472,23 @@ def on_linux(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
 
 
+@pytest.fixture(scope="module")
+def analysed_trip(shared_template):
+    def build(root):
+        shutil.copy(FIXTURES / "two_scenes.mp4", root)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(sys, "platform", "linux")
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            scan(open_folder(root))
+            assert pmag("proxies").exit_code == 0
+            assert pmag("analyse").exit_code == 0
+
+    return shared_template("fits", build)
+
+
 @pytest.fixture
-def analysed(folder):
-    assert pmag("proxies").exit_code == 0
-    assert pmag("analyse").exit_code == 0
-    return folder
+def analysed(tmp_path, analysed_trip):
+    return open_folder(shutil.copytree(analysed_trip, tmp_path / "Trip"))
 
 
 def test_fits_needs_the_shots_first(folder):

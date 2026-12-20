@@ -1,6 +1,7 @@
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import cache
 from itertools import pairwise
 from typing import Annotated, Any, Literal, Protocol
 
@@ -150,8 +151,15 @@ def _bezier_y(curve: list[float], x: float) -> float:
 
 
 def _bezier_pieces(curve: list[float]) -> list[float]:
-    heights = [_bezier_y(curve, n / BEZIER_PIECES) for n in range(BEZIER_PIECES + 1)]
-    return [after - before for before, after in pairwise(heights)]
+    return list(_bezier_pieces_of(tuple(curve)))
+
+
+@cache
+def _bezier_pieces_of(curve: tuple[float, ...]) -> tuple[float, ...]:
+    heights = [
+        _bezier_y(list(curve), n / BEZIER_PIECES) for n in range(BEZIER_PIECES + 1)
+    ]
+    return tuple(after - before for before, after in pairwise(heights))
 
 
 def _bezier_ease(curve: list[float], progress: str) -> str:

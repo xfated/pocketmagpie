@@ -4,6 +4,7 @@ import stat
 import subprocess
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie.assemble import Clip, Head, Revision
@@ -11,7 +12,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.looks import Look, record_looks
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.scan import File, Video, library, scan
-from pocketmagpie.state import Folder
+from pocketmagpie.state import Folder, open_folder
 from pocketmagpie.tools import find_tool, run_tool
 
 CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
@@ -116,18 +117,31 @@ def pmag(*args):
     return json.loads(result.stdout)
 
 
-def build_two_shots(folder, monkeypatch, **more):
-    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+def song_and_lengths(folder):
     pmag("song", CLICKS)
     lengths = {file.id: file.video.duration for file in library(folder).files}
     path = folder.state / "project/shots.json"
     path.write_text(json.dumps({"shots": [], "lengths": lengths}))
     pmag("set", "look.preset=null")
+
+
+def build_two_shots(folder, monkeypatch, **more):
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    if not (folder.state / "project/audio/song.flac").exists():
+        song_and_lengths(folder)
     plan = [
         {"clip": "c001", "in": 1, "until": 0.5},
         {"clip": "c002", "in": 0.5, "until": 1.1},
     ]
     return pmag("build", json.dumps({"clips": plan} | more))
+
+
+def prepare_two_shots(made, before=None):
+    folder = open_folder(made)
+    with pytest.MonkeyPatch.context() as patch:
+        if before:
+            before(folder)
+        build_two_shots(folder, patch)
 
 
 PRORES_4444 = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"]

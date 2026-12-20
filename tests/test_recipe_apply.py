@@ -1,6 +1,7 @@
 import hashlib
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 from helpers import CLICKS, cut, ffmpeg, make_trip, pmag
@@ -39,36 +40,46 @@ def draft_encoder(monkeypatch):
     )
 
 
-def new_folder(tmp_path, name):
-    root = tmp_path / name
-    root.mkdir()
-    folder = open_folder(make_trip(root, 160))
-    FolderSettings(presets=SMALL).save(folder.state / "folder.json")
-    return folder
+def make_new_trip(root):
+    make_trip(root, 160)
+    FolderSettings(presets=SMALL).save(open_folder(root).state / "folder.json")
 
 
 @pytest.fixture(scope="module")
-def made(tmp_path_factory):
-    root = make_trip(tmp_path_factory.mktemp("Trip"), 192)
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        patch.setattr(
-            "pocketmagpie.song.find_beats", lambda samples: ([0.5, 1, 1.5], [0.5])
-        )
-        folder = open_folder(root)
-        FolderSettings(presets=SMALL).save(folder.state / "folder.json")
-        cut(folder, {"look": {"preset": None}, "length": 2.1})
-        pmag("proxies")
-        pmag("song", CLICKS)
-        make_tick()
-        laid = load_revision(folder)
-        laid.effects = [effect(0, 0.3), effect(1.5, 2.1)]
-        laid.sounds = [Placed(sound="tick", at=0.5)]
-        laid.mix = Mix(song_volume=-3)
-        laid.clips[0].then = Then(transition="mix", length=0.2)
-        laid.save(revision_path(folder, laid))
-        [video] = pmag("render")["files"]
-    return root, video
+def new_trip(shared_template):
+    return shared_template("recipe_apply_new", make_new_trip)
+
+
+def new_folder(tmp_path, template):
+    return open_folder(shutil.copytree(template, tmp_path / "Target"))
+
+
+@pytest.fixture(scope="module")
+def made(shared_template):
+    def build(root):
+        make_trip(root, 192)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            patch.setattr(
+                "pocketmagpie.song.find_beats", lambda samples: ([0.5, 1, 1.5], [0.5])
+            )
+            folder = open_folder(root)
+            FolderSettings(presets=SMALL).save(folder.state / "folder.json")
+            cut(folder, {"look": {"preset": None}, "length": 2.1})
+            pmag("proxies")
+            pmag("song", CLICKS)
+            make_tick()
+            laid = load_revision(folder)
+            laid.effects = [effect(0, 0.3), effect(1.5, 2.1)]
+            laid.sounds = [Placed(sound="tick", at=0.5)]
+            laid.mix = Mix(song_volume=-3)
+            laid.clips[0].then = Then(transition="mix", length=0.2)
+            laid.save(revision_path(folder, laid))
+            pmag("render")
+
+    root = shared_template("recipe_apply", build)
+    [video] = (root / ".pocketmagpie/renders").glob("*.mp4")
+    return root, str(video)
 
 
 @pytest.fixture
@@ -78,8 +89,34 @@ def source(made, tmp_path):
 
 
 @pytest.fixture
-def target(tmp_path, source):
-    other = new_folder(tmp_path, "Target")
+def target(tmp_path, source, new_trip):
+    other = new_folder(tmp_path, new_trip)
+    make_tick()
+    keep(CLICKS, None)
+    return other
+
+
+@pytest.fixture(scope="module")
+def applied_trip(shared_template, made, tmp_path_factory):
+    def build(root):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            patch.setattr(
+                "pocketmagpie.song.find_beats", lambda samples: ([0.5, 1, 1.5], [0.5])
+            )
+            recipe = recipes_folder(open_folder(made[0])) / f"{Path(made[1]).stem}.json"
+            make_new_trip(root)
+            make_tick()
+            keep(CLICKS, None)
+            pmag("recipe", "apply", recipe)
+
+    return shared_template("recipe_apply_applied", build)
+
+
+@pytest.fixture
+def applied(applied_trip, source, tmp_path):
+    other = open_folder(shutil.copytree(applied_trip, tmp_path / "Target"))
     make_tick()
     keep(CLICKS, None)
     return other
@@ -153,16 +190,18 @@ def add_clip(folder):
 
 
 @pytest.mark.parametrize("options", [[], ["--dry-run"]])
-def test_applying_a_recipe_twice_makes_no_new_revision(source, target, options):
-    apply(source)
+def test_applying_a_recipe_twice_makes_no_new_revision(source, applied, options):
+    target = applied
     revision = load_revision(target).revision
     again = apply(source, *options)
     assert load_revision(target).revision == revision
     assert set(again["steps"].values()) <= {"ready"}
 
 
-def test_applying_again_after_new_clips_assembles_the_new_footage_again(source, target):
-    apply(source)
+def test_applying_again_after_new_clips_assembles_the_new_footage_again(
+    source, applied
+):
+    target = applied
     add_clip(target)
     assert apply(source, "--dry-run")["steps"]["assemble"] == "would run"
     result = apply(source)
@@ -171,8 +210,7 @@ def test_applying_again_after_new_clips_assembles_the_new_footage_again(source, 
     assert "c.mp4" in {file.path for file in library(target).files}
 
 
-def test_applying_to_a_folder_with_other_settings_reassembles(source, target):
-    apply(source)
+def test_applying_to_a_folder_with_other_settings_reassembles(source, applied):
     pmag("set", "length=1.5")
     assert apply(source, "--dry-run")["steps"]["assemble"] == "would run"
     assert apply(source)["steps"]["assemble"] == "ran"
@@ -291,9 +329,9 @@ def test_a_step_that_changed_a_clip_becomes_an_instruction_and_a_pace_change_doe
 
 
 def test_a_song_that_is_not_in_the_library_is_refused_before_anything_runs(
-    source, tmp_path
+    source, tmp_path, new_trip
 ):
-    other = new_folder(tmp_path, "Target")
+    other = new_folder(tmp_path, new_trip)
     stamp = scan_step(other).stamp()
     result = CliRunner().invoke(app, ["recipe", "apply", str(recipe_path(source))])
     assert result.exit_code != 0

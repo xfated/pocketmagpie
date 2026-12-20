@@ -24,20 +24,24 @@ FORMAT = "reels_vertical"
 
 
 @pytest.fixture(scope="module")
-def made(tmp_path_factory):
-    root = make_trip(tmp_path_factory.mktemp("Trip"), 192)
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        patch.setattr(
-            "pocketmagpie.song.find_beats", lambda samples: ([0.5, 1, 1.5], [0.5])
-        )
-        folder = open_folder(root)
-        FolderSettings(presets=SMALL).save(folder.state / "folder.json")
-        cut(folder, {"look": {"preset": None}})
-        pmag("proxies")
-        pmag("song", CLICKS)
-        [video] = pmag("render")["files"]
-    return root, video
+def made(shared_template):
+    def build(root):
+        make_trip(root, 192)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            patch.setattr(
+                "pocketmagpie.song.find_beats", lambda samples: ([0.5, 1, 1.5], [0.5])
+            )
+            folder = open_folder(root)
+            FolderSettings(presets=SMALL).save(folder.state / "folder.json")
+            cut(folder, {"look": {"preset": None}})
+            pmag("proxies")
+            pmag("song", CLICKS)
+            pmag("render")
+
+    root = shared_template("recipes", build)
+    [video] = (root / ".pocketmagpie/renders").glob("*.mp4")
+    return root, str(video)
 
 
 @pytest.fixture

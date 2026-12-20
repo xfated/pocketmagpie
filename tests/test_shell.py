@@ -140,6 +140,13 @@ def test_the_watching_note_fits_beside_claude_in_a_120_column_window(trip):
     drive(script, PORT, "watch", size=(beside_claude, 24))
 
 
+def test_a_refresh_that_arrives_after_the_shell_closed_is_dropped(trip):
+    shown = drive(lambda pilot, shown: asyncio.sleep(0), PORT)
+    late = shell.Refreshed(shell.Panel(["late"], []), None, [], False)
+    shown.on_refreshed(late)
+    shown.on_resize(shell.Resize(shell.Size(80, 24), shell.Size(80, 24)))
+
+
 def test_the_note_beside_claude_fits_in_a_120_column_window(trip):
     claude_share = int(shell.CLAUDE_PANE_SHARE.rstrip("%")) / 100
     beside_claude = 120 - round(120 * claude_share) - 1

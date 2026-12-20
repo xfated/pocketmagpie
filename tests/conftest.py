@@ -1,5 +1,7 @@
 import ctypes
+import fcntl
 import os
+import shutil
 import sys
 import threading
 from pathlib import Path
@@ -88,6 +90,26 @@ def session_home(tmp_path_factory):
         patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
         yield real
     assert read_or_none(real) == before, "The tests changed the real config.json."
+
+
+@pytest.fixture(scope="session")
+def shared_template(tmp_path_factory, worker_id):
+    """Each template is built once for all the workers of a run, and copied by the tests."""
+    base = tmp_path_factory.getbasetemp()
+    shared = base if worker_id == "master" else base.parent
+
+    def template(name: str, build) -> Path:
+        folder, done = shared / f"template-{name}", shared / f"template-{name}.done"
+        with (shared / f"template-{name}.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not done.exists():
+                shutil.rmtree(folder, ignore_errors=True)
+                folder.mkdir()
+                build(folder)
+                done.touch()
+        return folder
+
+    return template
 
 
 @pytest.fixture(autouse=True)

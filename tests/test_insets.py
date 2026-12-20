@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from helpers import build_two_shots, ffmpeg, pmag
+from helpers import ffmpeg, pmag, prepare_two_shots
 from typer.testing import CliRunner
 
 from pocketmagpie import render
@@ -48,29 +48,29 @@ def steps(path):
 
 
 @pytest.fixture(scope="module")
-def trip(tmp_path_factory):
-    made = tmp_path_factory.mktemp("Trip")
-    for name, colour in COLOURS.items():
-        solid(made / f"{name}.mp4", colour)
-    ramp(made / "d_ramp.mp4")
-    gradient(made / "e_gradient.mp4")
-    steps(made / "f_steps.mp4")
-    folder = open_folder(made)
-    scan(folder)
-    FolderSettings(presets={"draft": {"long_edge": LONG_EDGE}}).save(
-        folder.state / "folder.json"
-    )
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        make_proxies(folder)
-    return made
+def trip(shared_template):
+    def build(made):
+        for name, colour in COLOURS.items():
+            solid(made / f"{name}.mp4", colour)
+        ramp(made / "d_ramp.mp4")
+        gradient(made / "e_gradient.mp4")
+        steps(made / "f_steps.mp4")
+        folder = open_folder(made)
+        scan(folder)
+        FolderSettings(presets={"draft": {"long_edge": LONG_EDGE}}).save(
+            folder.state / "folder.json"
+        )
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            make_proxies(folder)
+            prepare_two_shots(made)
+
+    return shared_template("insets", build)
 
 
 @pytest.fixture
-def folder(tmp_path, trip, monkeypatch):
-    folder = open_folder(shutil.copytree(trip, tmp_path / "Trip"))
-    build_two_shots(folder, monkeypatch)
-    return folder
+def folder(tmp_path, trip):
+    return open_folder(shutil.copytree(trip, tmp_path / "Trip"))
 
 
 RED, BLUE, GREEN, RAMP = "c001", "c002", "c003", "c004"
