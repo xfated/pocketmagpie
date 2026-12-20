@@ -68,31 +68,36 @@ def post(address, name, **details):
     return answer.status, body
 
 
+@contextmanager
 def claude_does(work, *, count=1, command="claude"):
     ready, go = FORK.Event(), FORK.Event()
 
     def run(share):
         os.environ["PMAG_ACTOR"] = "claude"
         ready.set()
-        go.wait()
+        go.wait(30)
         for item in share:
             with recorded(command):
                 work(item)
 
     processes = [
-        FORK.Process(target=run, args=[range(n, EACH, count)]) for n in range(count)
+        FORK.Process(target=run, args=[range(n, EACH, count)], daemon=True)
+        for n in range(count)
     ]
     for process in processes:
         process.start()
-    ready.wait()
+    try:
+        assert ready.wait(10)
 
-    def release():
+        def release():
+            go.set()
+            for process in processes:
+                process.join(30)
+                assert process.exitcode == 0
+
+        yield release
+    finally:
         go.set()
-        for process in processes:
-            process.join(30)
-            assert process.exitcode == 0
-
-    return release
 
 
 def hold(path, seconds):
@@ -103,7 +108,7 @@ def hold(path, seconds):
             held.set()
             release.wait(seconds)
 
-    process = FORK.Process(target=run)
+    process = FORK.Process(target=run, daemon=True)
     process.start()
     assert held.wait(10)
 
@@ -111,7 +116,7 @@ def hold(path, seconds):
         release.set()
         process.join(10)
 
-    return let_go
+    return process, let_go
 
 
 def activity_lines(folder):
@@ -128,7 +133,7 @@ def test_comments_added_in_the_app_and_marked_done_by_claude_are_all_kept(
     shot = Clip(slot=1, shot="s1", file="f1", **{"in": 0}, out=3, why="")
     add_revision(folder, None, "edit", [shot])
     seeded = [comment.id for comment in comments(folder)]
-    release = claude_does(
+    claude = claude_does(
         lambda n: finish_comment(folder, seeded[n], f"done {n}"),
         count=3,
         command="comments --done",
@@ -140,7 +145,7 @@ def test_comments_added_in_the_app_and_marked_done_by_claude_are_all_kept(
             address, "comment", **where, text=f"app {number}", start=0.5, end=None
         )
 
-    with ThreadPoolExecutor(3) as pool:
+    with claude as release, ThreadPoolExecutor(3) as pool:
         answers = pool.map(comment, range(EACH))
         release()
         assert [status for status, _ in answers] == [200] * EACH
@@ -172,7 +177,7 @@ def pitch_text(title):
 def test_pitches_chosen_in_the_app_and_added_by_claude_are_all_kept(folder, address):
     for number in range(3):
         add_pitch(folder, pitch_text(f"seed {number}"))
-    release = claude_does(
+    claude = claude_does(
         lambda n: add_pitch(folder, pitch_text(f"claude {n}")),
         count=3,
         command="pitch add",
@@ -186,7 +191,7 @@ def test_pitches_chosen_in_the_app_and_added_by_claude_are_all_kept(folder, addr
             post(address, "pitch/choose", **where, id=3)[0],
         ]
 
-    with ThreadPoolExecutor(1) as pool:
+    with claude as release, ThreadPoolExecutor(1) as pool:
         answered = pool.submit(answer)
         release()
         assert answered.result() == [200] * 3
@@ -200,11 +205,9 @@ def test_pitches_chosen_in_the_app_and_added_by_claude_are_all_kept(folder, addr
     assert len(activity_lines(folder)) == 3 + EACH
 
 
-def ask_for_final(folder, number):
+def ask_for_final(folder, inputs):
     with pytest.raises(NeedsApproval):
-        check_approval(
-            folder, command="render --final", revision=1, inputs=f"claude {number}"
-        )
+        check_approval(folder, command="render --final", revision=1, inputs=inputs)
 
 
 def test_an_approval_answered_in_the_app_and_a_final_asked_for_by_claude_are_both_kept(
@@ -213,26 +216,38 @@ def test_an_approval_answered_in_the_app_and_a_final_asked_for_by_claude_are_bot
     for number in range(EACH):
         ask_for_final(folder, f"seed {number}")
     seeded = [each.id for each in Approval.load_lines(folder.state / "approvals.jsonl")]
-    release = claude_does(
-        lambda n: ask_for_final(folder, n), count=3, command="render --final"
-    )
+    together = FORK.Barrier(3)
+
+    def ask_at_the_same_time(n):
+        together.wait(10)
+        ask_for_final(folder, f"claude {n // 3}")
+
+    claude = claude_does(ask_at_the_same_time, count=3, command="render --final")
     where = {"folder": str(folder.root)}
 
     def approve(id):
         return post(address, "approvals", **where, id=id, approve=True)
 
-    with ThreadPoolExecutor(3) as pool:
+    with claude as release, ThreadPoolExecutor(3) as pool:
         answers = pool.map(approve, seeded)
         release()
         assert [status for status, _ in answers] == [200] * EACH
     latest = {}
     for each in Approval.load_lines(folder.state / "approvals.jsonl"):
         latest[each.id] = each
-    assert len(latest) == 2 * EACH
     assert [latest[id].state for id in seeded] == ["approved"] * EACH
     others = [each for id, each in latest.items() if id not in seeded]
+    assert sorted(each.inputs for each in others) == [f"claude {n}" for n in range(4)]
     assert {each.state for each in others} == {"pending"}
     assert len(activity_lines(folder)) == 2 * EACH
+
+
+def saved_files(folder):
+    return {
+        path.name: path.read_bytes()
+        for path in project_folder(folder).glob("*/*.json")
+        if path.is_file()
+    }
 
 
 COMMENT = {"alternative": "a", "revision": 1, "text": "x", "start": 0.5, "end": None}
@@ -253,23 +268,12 @@ def test_the_app_says_busy_and_changes_nothing_while_claude_holds_the_lock(
     monkeypatch.setattr(state, "PATIENCE", 0.3)
     add_pitch(folder, pitch_text("one"))
     add_comment(folder, "one", 0.1)
-    before = {
-        path.name: path.read_bytes()
-        for path in project_folder(folder).glob("*/*.json")
-        if path.is_file()
-    }
-    let_go = hold(folder.state / lock, 5)
+    before = saved_files(folder)
+    _, let_go = hold(folder.state / lock, 5)
     status, body = post(address, route, folder=str(folder.root), **details)
     let_go()
     assert (status, BUSY in body["error"]) == (400, True)
-    after = {
-        path.name: path.read_bytes()
-        for path in project_folder(folder).glob("*/*.json")
-        if path.is_file()
-    }
-    assert after == before
-    assert len(comments(folder)) == 1
-    assert [each.state for each in pitches(folder)] == ["open"]
+    assert saved_files(folder) == before
 
 
 def test_claude_exits_with_busy_and_changes_nothing_while_the_app_holds_the_lock(
@@ -277,7 +281,7 @@ def test_claude_exits_with_busy_and_changes_nothing_while_the_app_holds_the_lock
 ):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     monkeypatch.setattr(state, "PATIENCE", 0.3)
-    let_go = hold(project_folder(folder) / "stamps/comments.lock", 5)
+    _, let_go = hold(project_folder(folder) / "stamps/comments.lock", 5)
     result = CliRunner().invoke(app, ["comment", "--at", "0.5", "--", "late"])
     let_go()
     assert (result.exit_code, BUSY in result.stderr) == (3, True)
@@ -289,7 +293,7 @@ def test_claude_exits_with_busy_and_changes_nothing_while_the_app_holds_the_lock
 
 def test_comments_are_not_held_up_by_an_edit_in_progress(folder, address, monkeypatch):
     monkeypatch.setattr(state, "PATIENCE", 0.3)
-    let_go = hold(project_folder(folder) / "stamps/edit.lock", 5)
+    _, let_go = hold(project_folder(folder) / "stamps/edit.lock", 5)
     where = {"folder": str(folder.root), **COMMENT}
     answer = post(address, "comment", **where)
     let_go()
@@ -299,16 +303,7 @@ def test_comments_are_not_held_up_by_an_edit_in_progress(folder, address, monkey
 
 def test_a_lock_is_free_after_the_process_holding_it_is_killed(folder):
     edit = project_folder(folder) / "stamps/edit.lock"
-    held = FORK.Event()
-
-    def run():
-        with locked(edit):
-            held.set()
-            signal.pause()
-
-    process = FORK.Process(target=run)
-    process.start()
-    assert held.wait(10)
+    process, _ = hold(edit, 60)
     os.kill(process.pid, signal.SIGKILL)
     process.join(10)
     with locked(edit):
