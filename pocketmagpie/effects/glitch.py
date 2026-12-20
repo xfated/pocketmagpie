@@ -126,10 +126,10 @@ def glitch(
     lines = []
     for frame in range(shown.start, shown.stop + 1):
         if frame in glitched:
-            size = amount_on(frame)
+            covered = amount_on(frame)
             commands = [
-                *_swaps(on, frame, seed, strips, size, way),
-                *_split(on, frame, seed, size),
+                *_swaps(on, frame, seed, strips, covered, way),
+                *_split(on, frame, seed, covered),
             ]
         elif frame - 1 in glitched:
             commands = _end(on, strips)

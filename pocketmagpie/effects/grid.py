@@ -49,7 +49,9 @@ def grid(
     line: Annotated[
         float | list[Key],
         LINE,
-        Field(description="Line width, as a part of the frame's height."),
+        Field(
+            description="Line width, as a part of the frame's height; never thinner than one pixel."
+        ),
     ] = 0.004,
     colour: Annotated[
         KeyedColour, Field(description=f"Line colour: {KEYED_COLOUR_HELP}")
