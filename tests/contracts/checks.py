@@ -240,10 +240,13 @@ def make_picture(path: Path) -> None:
     ffmpeg("-f", "lavfi", "-i", "color=red:s=16x16", "-frames:v", "1", path)
 
 
-def transitioned(name: str, cache: Path, **settings: Any) -> np.ndarray:
+def transitioned(
+    name: str, cache: Path, frames: int = WINDOW_FRAMES, **settings: Any
+) -> np.ndarray:
     tool = transitions.TRANSITIONS[name]
-    graph = tool.make(window_of(cache), **dict(tool.settings.model_validate(settings)))
-    inputs = [*source("a", WINDOW_FRAMES), *source("b", WINDOW_FRAMES)]
+    on = transitions.Window(EDGE, EDGE, FPS, frames, cache)
+    graph = tool.make(on, **dict(tool.settings.model_validate(settings)))
+    inputs = [*source("a", frames), *source("b", frames)]
     prefix = "[0:v]format=gbrp,fps=30[a];[1:v]format=gbrp,fps=30[b];"
     return decode([*inputs, "-filter_complex", prefix + graph]).astype(float)
 

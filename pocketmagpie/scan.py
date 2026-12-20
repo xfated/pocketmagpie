@@ -12,6 +12,7 @@ from pydantic import AwareDatetime, Field
 from pocketmagpie.state import (
     AUDIO,
     PHOTO,
+    RAW_PHOTO,
     Folder,
     Seconds,
     State,
@@ -19,7 +20,7 @@ from pocketmagpie.state import (
     UserError,
     fingerprint,
 )
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import SIDEWAYS, run_tool, still_size
 
 MB = 1024 * 1024
 PROBE = (
@@ -131,7 +132,7 @@ def _scan(folder: Folder) -> tuple[ScanResult, list[Path]]:
         new = {
             file_id: pool.submit(_read, folder, file_id, same[0])
             for file_id, same in paths.items()
-            if file_id not in known
+            if file_id not in known or _unread_photo(known[file_id])
         }
     for file_id, reading in new.items():
         try:
@@ -163,6 +164,14 @@ def _scan(folder: Folder) -> tuple[ScanResult, list[Path]]:
     return result, [saved]
 
 
+def _unread_photo(file: File) -> bool:
+    return (
+        file.kind == "photo"
+        and file.video is None
+        and Path(file.path).suffix.lower() not in RAW_PHOTO
+    )
+
+
 def _file_id(path: Path) -> str:
     size = path.stat().st_size
     digest = hashlib.blake2b(str(size).encode(), digest_size=6)
@@ -175,7 +184,7 @@ def _file_id(path: Path) -> str:
 
 def _name_clips(files: list[File]) -> None:
     last = max((int(file.clip[1:]) for file in files if file.clip), default=0)
-    unnamed = [file for file in files if file.kind == "video" and not file.clip]
+    unnamed = [file for file in files if file.video and not file.clip]
     unnamed.sort(key=lambda file: (file.taken is None, file.taken or 0, file.path))
     for number, file in enumerate(unnamed, last + 1):
         file.clip = f"c{number:03}"
@@ -187,9 +196,15 @@ def _read(folder: Folder, file_id: str, name: str) -> File:
     if suffix in AUDIO:
         return File(id=file_id, path=name, copies=[], kind="audio")
     tags = ["-Make", "-Model", "-CreationDate", "-CreateDate"]
-    tags += ["-DateTimeOriginal", "-OffsetTimeOriginal"]
+    tags += ["-DateTimeOriginal", "-OffsetTimeOriginal", "-Orientation#"]
     facts = json.loads(run_tool("exiftool", "-j", *tags, path))[0]
-    video = None if suffix in PHOTO else read_video(path)
+    video = (
+        None
+        if suffix in RAW_PHOTO
+        else read_photo(path, facts.get("Orientation", 1))
+        if suffix in PHOTO
+        else read_video(path)
+    )
     camera = f"{facts.get('Make', '')} {facts.get('Model', '')}".lower()
     return File(
         id=file_id,
@@ -249,3 +264,37 @@ def read_video(path: Path) -> Video | None:
         )
     except (KeyError, ValueError, ZeroDivisionError):
         raise UserError("its size, length or frame rate is missing or wrong") from None
+
+
+def moving_video(file: File) -> Video:
+    if file.kind == "photo":
+        raise UserError(
+            f"{file.clip} is a photo, so it has no moving picture or sound. "
+            "Fix: pick a video clip"
+        )
+    return clip_video(file)
+
+
+def clip_video(file: File) -> Video:
+    if not file.video:
+        raise UserError(f"{file.clip} could not be read. Fix: pmag scan")
+    return file.video
+
+
+def read_photo(path: Path, orientation: int) -> Video:
+    width, height = still_size(path)
+    if orientation in SIDEWAYS:
+        width, height = height, width
+    return Video(
+        width=width,
+        height=height,
+        rotation=0,
+        fps=1,
+        nominal_fps=1,
+        start=0,
+        duration=1,
+        bit_depth=8,
+        primaries="bt709",
+        transfer="bt709",
+        matrix="bt709",
+    )

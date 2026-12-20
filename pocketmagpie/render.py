@@ -51,7 +51,14 @@ from pocketmagpie.presets import (
     presets,
 )
 from pocketmagpie.project import Look, project_folder, project_name
-from pocketmagpie.proxies import clips, proxy_path, ready_proxy
+from pocketmagpie.proxies import (
+    clips,
+    keeps_every_frame,
+    proxy_path,
+    proxy_size,
+    reads_original,
+    ready_proxy,
+)
 from pocketmagpie.scan import File, original
 from pocketmagpie.song import load_song, song_path
 from pocketmagpie.sound import mix
@@ -70,6 +77,7 @@ from pocketmagpie.state import (
 from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.tools import ToolError, run_tool
+from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
     last_shot_problem,
@@ -400,8 +408,11 @@ def _stabilising(
 ) -> Stabilising:
     assert shown.steady
     speed = shown.speed
-    path = original(folder, file) if final else ready_proxy(folder, file)
-    start = _start(shown.in_, file, timing.clip_time(speed, reading.first / fps), final)
+    direct = reads_original(file, final)
+    path = original(folder, file) if direct else ready_proxy(folder, file)
+    start = _start(
+        shown.in_, file, timing.clip_time(speed, reading.first / fps), direct
+    )
     assert file.video
     long_edge = max(file.video.width, file.video.height)
     if not final:
@@ -409,7 +420,7 @@ def _stabilising(
     search = steady.search_options(long_edge)
     trace = steady.trace_path(
         folder.state / "cache",
-        file.id if final else path.name,
+        file.id if direct else path.name,
         start,
         reading,
         speed,
@@ -825,11 +836,8 @@ class Shoot:
         size = collage.even_size(box)
         crop = cell.crops.get(self.name)
         part = view(file.video, size[0] / size[1], cell.subject, crop, "fill")
-        share = presets(self.folder).proxy.long_edge / max(
-            file.video.width, file.video.height
-        )
         from_original = self.final and not collage.from_proxy(
-            compose.pixels(file, part), share, box
+            compose.pixels(file, part), self._proxy(file), box
         )
         frames = frame_at(shown.to, fps) - frame_at(cell.lands, fps)
         playback = Playback(cell.speed, freeze=cell.freeze)
@@ -861,6 +869,16 @@ class Shoot:
         versions = {"collage": collage.VERSION}
         return _make_fed_segment(
             self.folder, fed, options, versions, from_original, timeout
+        )
+
+    def _proxy(self, file: File) -> collage.Proxy:
+        assert file.video
+        wide, high = proxy_size(self.folder, file)
+        return collage.Proxy(
+            wide / file.video.width,
+            high / file.video.height,
+            keeps_every_frame(self.folder, file),
+            colour.is_hdr(self.folder, file),
         )
 
     def _encode(self) -> list[str]:
@@ -1042,16 +1060,22 @@ def _dip_out(last: Clip, frames: int, total: int, fps: float) -> list[effects.Us
     if then.transition != "dip" or then.length is None:
         return []
     covered = min(window_frames(then.length, fps), frames)
-    fade = {"way": "out", "colour": then.settings["colour"]}
+    colour = then.settings["colour"]
+    [hold] = hold_frames(then.settings.get("hold", 0), fps, covered)
+    fade = {"way": "out", "colour": colour}
+    parts = [("fade", total - covered, total - hold, fade)]
+    if hold:
+        parts.append(("flat", total - hold, total, {"colour": colour}))
     return [
         effects.Use.model_validate(
             {
-                "effect": "fade",
-                "from": round((total - covered) / fps, 6),
-                "to": round(total / fps, 6),
-                "settings": fade,
+                "effect": name,
+                "from": round(first / fps, 6),
+                "to": round(stop / fps, 6),
+                "settings": settings,
             }
         )
+        for name, first, stop, settings in parts
     ]
 
 
@@ -1084,15 +1108,16 @@ def _make_fed_segment(
     measured: list[tuple[Stabilising, Path, str]] = []
     for each in fed:
         assert each.file.video
-        if final:
+        direct = reads_original(each.file, final)
+        if direct:
             colour.check_lut(folder, each.file)
-        path = original(folder, each.file) if final else ready_proxy(folder, each.file)
-        start = _start(each.in_, each.file, each.offset, final)
+        path = original(folder, each.file) if direct else ready_proxy(folder, each.file)
+        start = _start(each.in_, each.file, each.offset, direct)
         seeking.append((path, start, each.speed))
         if each.stabilising:
             measured.append((each.stabilising, path, start))
         # Originals can be renamed.
-        named += [each.file.id if final else path.name, start]
+        named += [each.file.id if direct else path.name, start]
     key = (
         [named, options, versions]
         if len(fed) > 1
@@ -1181,9 +1206,9 @@ def _trimmed(option: str, starts: list[float]) -> str:
     return re.sub(":start_time=0,", trim, option)
 
 
-def _start(in_: float, file: File, offset: float, final: bool) -> str:
+def _start(in_: float, file: File, offset: float, direct: bool) -> str:
     assert file.video
     # ffmpeg counts from the start of the file, which can be before the video's. With
     # fewer decimals, the cut can start one frame late.
-    seconds = begin(in_, file.video) + (file.video.start if final else 0) + offset
+    seconds = begin(in_, file.video) + (file.video.start if direct else 0) + offset
     return f"{max(0.0, seconds):.6f}"

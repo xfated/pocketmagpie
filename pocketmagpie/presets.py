@@ -32,6 +32,11 @@ class Proxy(State):
     bitrate_mbps: float = Field(gt=0)
 
 
+class Photo(State):
+    long_edge: int = Field(ge=16, le=8192)
+    crf: int = Field(ge=0, le=51)
+
+
 class Draft(State):
     long_edge: int = Field(ge=16, le=8192)
     bitrate_mbps: float = Field(gt=0)
@@ -136,6 +141,7 @@ class Defaults(State):
 
 class Presets(State):
     proxy: Proxy
+    photo: Photo
     draft: Draft
     # The names are part of file names.
     formats: dict[Annotated[str, Field(pattern=FORMAT_NAME)], Format]

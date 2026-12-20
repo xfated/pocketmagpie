@@ -213,6 +213,8 @@ def warnings(
 ) -> list[str]:
     found = defaultdict(list)
     for file in files:
+        if file.kind == "photo":
+            continue
         profile, transfer = _declared(folder, file), _transfer(file)
         problem = None
         if profile == "auto" and transfer not in HDR | NORMAL:
@@ -241,9 +243,14 @@ def _is_flat(tone: Tone) -> bool:
     return tone.black >= 0.09 and tone.white - tone.black <= 0.55
 
 
+def is_hdr(folder: Folder, file: File) -> bool:
+    profile = _declared(folder, file)
+    return profile == "hdr" or (profile == "auto" and _transfer(file) in HDR)
+
+
 def to_rgb(folder: Folder, file: File) -> str:
     profile, transfer = _declared(folder, file), _transfer(file)
-    if profile == "hdr" or (profile == "auto" and transfer in HDR):
+    if is_hdr(folder, file):
         source = "" if transfer in HDR else f"{AS_HLG}:"
         return (
             f"zscale={source}t=linear:npl=203:p=709,format=gbrpf32le,"
@@ -262,6 +269,8 @@ def camera(file: File) -> str:
 
 
 def check_lut(folder: Folder, file: File) -> None:
+    if file.kind == "photo":
+        return
     profile = _declared(folder, file)
     lut = _conversion(profile)
     if lut and not lut.exists():

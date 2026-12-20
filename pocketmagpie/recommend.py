@@ -1,7 +1,7 @@
 import re
 from typing import Any, NamedTuple
 
-from pocketmagpie.songs import songs
+from pocketmagpie.songs import LyricLine, Lyrics, songs
 from pocketmagpie.sound import library
 
 STOP_WORDS = frozenset(
@@ -10,17 +10,19 @@ STOP_WORDS = frozenset(
 MIN_WORD = 3
 MIN_WHOLE_PART = 2
 MIN_PREFIX = 4
-WEIGHTS = {"tags": 3, "role": 3, "description": 2, "heard": 2, "name": 1}
+WEIGHTS = {"tags": 3, "role": 3, "description": 2, "lyrics": 2, "heard": 2, "name": 1}
 DEFAULT_COUNT = 10
+MOST_LINES = 3
 
 
 class Item(NamedTuple):
     row: dict[str, Any]
     heard: list[str] | None
+    lyrics: Lyrics | None = None
 
 
 def tokens(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9]+", text.lower())
+    return re.findall(r"[^\W_]+", text.casefold())
 
 
 def words(text: str) -> list[str]:
@@ -43,6 +45,7 @@ def score(wanted: list[str], said: str, item: Item) -> tuple[int, dict[str, list
         "tags": " ".join(row["tags"]),
         "role": row.get("role") or "",
         "description": row["description"] or "",
+        "lyrics": " ".join(line.text for line in _lines(item)),
         "heard": " ".join(item.heard or []),
         "name": row["name"],
     }
@@ -60,6 +63,19 @@ def score(wanted: list[str], said: str, item: Item) -> tuple[int, dict[str, list
             matched[field] = hits
             total += weight * len(hits)
     return total, matched
+
+
+def _lines(item: Item) -> list[LyricLine]:
+    return item.lyrics.lines if item.lyrics else []
+
+
+def matched_lines(wanted: list[str], item: Item) -> list[dict[str, Any]]:
+    found = [
+        line.model_dump()
+        for line in _lines(item)
+        if any(same_word(w, word) for w in wanted for word in words(line.text))
+    ]
+    return found[:MOST_LINES]
 
 
 def _nameable(value: str) -> bool:
@@ -83,7 +99,9 @@ def candidates(*, with_songs: bool, with_sounds: bool) -> list[Item]:
     if with_songs:
         for name, _, kept in songs.entries():
             row = {"kind": "song", "name": name, "tempo": kept.tempo}
-            found.append(Item(row | _shared(kept, kept.length), kept.heard))
+            found.append(
+                Item(row | _shared(kept, kept.length), kept.heard, kept.lyrics)
+            )
     if with_sounds:
         for name, path, length in library.sounds.entries():
             record = library.read_record(path)
@@ -120,11 +138,19 @@ def rank(
     for item in items:
         total, matched = score(wanted, said, item)
         if total:
-            rows.append(item.row | {"score": total, "matched": matched})
+            row = item.row | {"score": total, "matched": matched}
+            if "lyrics" in matched:
+                row["lines"] = matched_lines(wanted, item)
+            rows.append(row)
     rows.sort(key=lambda row: (-row["score"], row["cleared"] is not True, row["name"]))
     return {
         "recommended": rows[:count],
         "not_heard": [_ref(item) for item in items if item.heard is None],
+        "no_lyrics": [
+            _ref(item)
+            for item in items
+            if item.row["kind"] == "song" and item.lyrics is None
+        ],
         "not_described": [
             _ref(item)
             for item in items

@@ -3,6 +3,8 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
+from pydantic import BaseModel
+
 from pocketmagpie.describe import Described
 from pocketmagpie.sound.timeline import chosen_classifier
 from pocketmagpie.state import Seconds, UserError, config
@@ -48,19 +50,45 @@ def listened[Record: Described](
     *,
     again: bool,
 ) -> Record:
-    if record.heard is not None and not again:
+    return computed_once(
+        path,
+        record,
+        edit,
+        again=again,
+        done=lambda now: now.heard is not None,
+        compute=lambda: heard_labels(path),
+        store=lambda now, labels: now.model_copy(update={"heard": labels}),
+        doing="heard",
+        command="listen",
+    )
+
+
+def computed_once[Record: BaseModel, Value](
+    path: Path,
+    record: Record,
+    edit: Callable[[Callable[[Record], Record]], Record],
+    *,
+    again: bool,
+    done: Callable[[Record], bool],
+    compute: Callable[[], Value],
+    store: Callable[[Record, Value], Record],
+    doing: str,
+    command: str,
+) -> Record:
+    if done(record) and not again:
         return record
     before = _identity(path)
-    labels = heard_labels(path)
+    value = compute()
 
-    def keep_heard(now: Record) -> Record:
+    def keep_value(now: Record) -> Record:
         if _identity(path) != before:
             raise UserError(
-                f"{path.stem} changed while it was being heard. Fix: run listen again"
+                f"{path.stem} changed while it was being {doing}. "
+                f"Fix: run {command} again"
             )
-        return now.model_copy(update={"heard": labels})
+        return store(now, value)
 
-    return edit(keep_heard)
+    return edit(keep_value)
 
 
 def _identity(path: Path) -> tuple[int, int, int] | None:

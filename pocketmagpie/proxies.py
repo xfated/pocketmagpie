@@ -1,3 +1,4 @@
+import json
 import tempfile
 from pathlib import Path
 
@@ -17,9 +18,10 @@ from pocketmagpie.state import (
     is_locked,
     refuse_links,
 )
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import ORIENTATION_FILTERS, run_tool, still_input
 
 THUMBNAIL_PIXELS = 480
+BT709_LIMITED = "range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
 
 class ProxiesResult(State):
@@ -38,15 +40,31 @@ def clips(folder: Folder) -> list[File]:
     return sorted(files, key=_clip_number)
 
 
-def proxy_fps(folder: Folder, file: File) -> float:
+def _source_fps(file: File) -> float:
     assert file.video
-    fastest = max(file.video.fps, file.video.nominal_fps)
-    return min(round(fastest, 3), presets(folder).proxy.max_fps)
+    return round(max(file.video.fps, file.video.nominal_fps), 3)
+
+
+def proxy_fps(folder: Folder, file: File) -> float:
+    return min(_source_fps(file), presets(folder).proxy.max_fps)
+
+
+def keeps_every_frame(folder: Folder, file: File) -> bool:
+    return proxy_fps(folder, file) >= _source_fps(file)
+
+
+def proxy_size(folder: Folder, file: File) -> tuple[int, int]:
+    assert file.video
+    return fit(file.video.width, file.video.height, presets(folder).proxy.long_edge)
 
 
 def proxy_path(folder: Folder, file: File) -> Path:
     settings = fingerprint(_options(folder, file)).removeprefix("b2:")[:12]
     return folder.state / "proxies" / f"{file.id}-{settings}.mp4"
+
+
+def reads_original(file: File, final: bool) -> bool:
+    return final and file.kind == "video"
 
 
 def ready_proxy(folder: Folder, file: File) -> Path:
@@ -105,6 +123,8 @@ def make_proxies(folder: Folder) -> ProxiesResult:
 
 
 def thumbnail(folder: Folder, file: File) -> Path:
+    if file.kind == "photo":
+        return still(folder, file, 0)
     assert file.video
     path = folder.state / "cache/thumbnails" / f"{proxy_path(folder, file).stem}.jpg"
     if path.exists():
@@ -130,7 +150,7 @@ def still(folder: Folder, file: File, at: float) -> Path:
     assert file.video
     proxy = ready_proxy(folder, file)
     last = max(0, file.video.duration - 0.2)
-    at = round(min(max(0.0, at), last), 1)
+    at = 0.0 if file.kind == "photo" else round(min(max(0.0, at), last), 1)
     path = folder.state / "cache/thumbnails" / f"{proxy.stem}-{at}.jpg"
     if path.exists():
         return path
@@ -155,11 +175,35 @@ def _save_picture(raw: bytes, width: int, height: int, path: Path) -> Path:
     return path
 
 
+def _photo_options(folder: Folder, file: File, turn: str) -> list[str]:
+    assert file.video
+    preset = presets(folder).photo
+    width, height = fit(file.video.width, file.video.height, preset.long_edge)
+    # With ffmpeg 8's zscale here, a turned JPEG's still had a black band down one side.
+    filters = (
+        f"{turn}sidedata=mode=delete:type=DISPLAYMATRIX,"
+        f"scale={width}:{height}:flags=lanczos:out_color_matrix=bt709:out_range=tv,"
+        f"setparams={BT709_LIMITED},setsar=1,format=yuv420p"
+    )
+    return [
+        *("-frames:v", "1", "-r", "1", "-an", "-vf", filters, "-c:v", "libx264"),
+        *("-crf", str(preset.crf)),
+    ]
+
+
+def _turn(source: Path) -> str:
+    facts = json.loads(run_tool("exiftool", "-j", "-Orientation#", source))[0]
+    turn = ORIENTATION_FILTERS.get(int(facts.get("Orientation", 1)))
+    return f"{turn}," if turn else ""
+
+
 def _options(folder: Folder, file: File) -> list[str]:
     assert file.video
+    if file.kind == "photo":
+        return _photo_options(folder, file, "")
     preset = presets(folder).proxy
     fps = proxy_fps(folder, file)
-    width, height = fit(file.video.width, file.video.height, preset.long_edge)
+    width, height = proxy_size(folder, file)
     filters = (
         f"setpts=PTS-STARTPTS,fps={fps},"
         f"zscale=w={width}:h={height}:filter=lanczos,{colour.to_rgb(folder, file)},"
@@ -175,12 +219,19 @@ def _make(folder: Folder, file: File) -> None:
     output = proxy_path(folder, file)
     refuse_links(output)
     output.parent.mkdir(exist_ok=True)
+    source = original(folder, file)
+    if file.kind == "photo":
+        reading = ["-noautorotate", "-display_rotation", "0", *still_input(source)]
+        options = _photo_options(folder, file, _turn(source))
+    else:
+        reading, options = decoder(), _options(folder, file)
     run_tool(
         "ffmpeg",
-        *decoder(),
-        *("-i", original(folder, file)),
-        *_options(folder, file),
+        *reading,
+        *("-i", source),
+        *options,
         output=output,
         folder=folder.state,
         timeout=60 + 30 * file.video.duration,
+        allow_stills=file.kind == "photo",
     )

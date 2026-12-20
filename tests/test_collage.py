@@ -167,3 +167,44 @@ def test_cells_stay_inside_the_area_when_the_gaps_are_wider_than_the_frame_allow
     )
     box = collage.cell_pixels(made, end, (720, 1280))
     assert box.left + box.width <= 720
+
+
+@pytest.mark.parametrize(
+    ("proxy", "used"),
+    [
+        (
+            collage.Proxy(
+                width_share=0.5, height_share=0.5, every_frame=True, hdr=False
+            ),
+            True,
+        ),
+        (
+            collage.Proxy(
+                width_share=0.2, height_share=0.5, every_frame=True, hdr=False
+            ),
+            False,
+        ),
+        (
+            collage.Proxy(
+                width_share=0.5, height_share=0.2, every_frame=True, hdr=False
+            ),
+            False,
+        ),
+        (
+            collage.Proxy(
+                width_share=0.5, height_share=0.5, every_frame=True, hdr=True
+            ),
+            False,
+        ),
+        (
+            collage.Proxy(
+                width_share=0.5, height_share=0.5, every_frame=False, hdr=False
+            ),
+            False,
+        ),
+    ],
+)
+def test_a_final_reads_the_proxy_only_without_losing_pixels_frames_or_hdr(proxy, used):
+    cell = collage.Pixels(left=0, top=0, width=360, height=640)
+    framed_part = (1080, 1920)
+    assert collage.from_proxy(framed_part, proxy, cell) is used

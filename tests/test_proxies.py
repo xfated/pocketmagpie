@@ -5,13 +5,21 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from helpers import blue_strip_photo, rotated_jpeg
 from typer.testing import CliRunner
 
 from pocketmagpie import pipeline
 from pocketmagpie.cli import app
 from pocketmagpie.colour import quote, to_rgb
 from pocketmagpie.presets import fit, presets
-from pocketmagpie.proxies import clips, make_proxies, proxy_path, thumbnail
+from pocketmagpie.proxies import (
+    clips,
+    keeps_every_frame,
+    make_proxies,
+    proxy_path,
+    still,
+    thumbnail,
+)
 from pocketmagpie.scan import library, scan
 from pocketmagpie.state import Config, FolderSettings, UserError, config, open_folder
 from pocketmagpie.tools import find_tool, run_tool
@@ -178,6 +186,43 @@ def test_which_conversion_is_used(folder):
         assert to_rgb(folder, other).startswith("zscale=pin=")
 
 
+def test_a_photo_gets_a_one_frame_still_upright_and_capped_by_the_photo_preset(folder):
+    rotated_jpeg(folder.root / "turned.jpg")
+    FolderSettings(presets={"photo": {"long_edge": 24}}).save(
+        folder.state / "folder.json"
+    )
+    scan(folder)
+    make_proxies(folder)
+    [photo] = clips(folder)
+    found = probe(
+        proxy_path(folder, photo), "width", "height", "nb_read_packets", "duration"
+    )
+    assert found == ("12", "24", "1", "1.000000")
+    assert thumbnail(folder, photo).exists()
+    assert still(folder, photo, 5).exists()
+
+
+@pytest.mark.parametrize("suffix", [".jpg", ".png"])
+def test_a_photo_in_any_format_is_turned_by_its_orientation(folder, suffix):
+    blue_strip_photo(folder.root / f"strip{suffix}")
+    scan(folder)
+    make_proxies(folder)
+    [photo] = clips(folder)
+    raw = run_tool(
+        "ffmpeg", *("-i", proxy_path(folder, photo), "-frames:v", "1"),
+        *("-pix_fmt", "rgb24", "-f", "rawvideo"),
+    )  # fmt: skip
+    picture = np.frombuffer(raw, np.uint8).reshape(40, 20, 3).astype(int)
+    assert picture[:6, :, 2].min() - picture[:6, :, 0].max() > 100
+    assert abs(picture[14:, :, 2] - picture[14:, :, 0]).max() < 30
+    shown = run_tool(
+        "ffprobe", *("-show_entries", "stream_side_data:frame_side_data"),
+        *("-of", "json", proxy_path(folder, photo)),
+    )  # fmt: skip
+    assert "rotation" not in shown.decode().lower()
+    assert "displaymatrix" not in shown.decode().lower().replace(" ", "")
+
+
 def test_presets_can_be_changed_for_every_folder_or_for_one(folder):
     default = presets(folder).proxy
     mine = config().model_dump() | {"presets": {"proxy": {"long_edge": 160}}}
@@ -233,3 +278,11 @@ def test_a_thumbnail_has_the_shape_and_colour_of_the_clip(folder):
     assert thumbnail(folder, clip).stat().st_mtime_ns == made
     path.unlink()
     assert thumbnail(folder, clip).exists()
+
+
+@pytest.mark.parametrize(("max_fps", "keeps"), [(120, True), (60, False)])
+def test_a_proxy_capped_below_the_clip_frame_rate_drops_frames(folder, max_fps, keeps):
+    add(folder, "slow_motion.mp4")
+    settings = FolderSettings(presets={"proxy": {"max_fps": max_fps}})
+    settings.save(folder.state / "folder.json")
+    assert keeps_every_frame(folder, clips(folder)[0]) is keeps

@@ -1,6 +1,7 @@
 import json
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -10,7 +11,7 @@ from typer.testing import CliRunner
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
-from pocketmagpie.render import render_step
+from pocketmagpie.render import _dip_out, render_step
 from pocketmagpie.scan import library
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
@@ -298,3 +299,75 @@ def test_a_flat_shot_mixed_with_itself_keeps_its_level_on_every_frame(level):
         "rawvideo",
     )
     assert set(np.frombuffer(raw, np.uint8)) == {level}
+
+
+def levels_through(then, before=0, after=255, frames=12, width=32, height=32):
+    window = Window(width, height, FPS, frames, Path("."))
+    flats = [
+        f"color=c=0x{level:02x}{level:02x}{level:02x}:s={width}x{height}:r={FPS}:d=1,format=gbrp[{name}]"
+        for name, level in (("a", before), ("b", after))
+    ]
+    raw = run_tool(
+        "ffmpeg",
+        "-filter_complex",
+        f"{';'.join(flats)};{graph(then, window)},format=gray",
+        "-frames:v",
+        str(frames),
+        "-f",
+        "rawvideo",
+    )
+    return np.frombuffer(raw, np.uint8).reshape(frames, -1).mean(axis=1)
+
+
+def test_a_mix_follows_its_ease():
+    def mixed(**settings):
+        return levels_through(Then(transition="mix", length=0.4, settings=settings))
+
+    plain = mixed()
+    slow_start = mixed(ease="cubic-in")
+    assert slow_start[0] == 0 and slow_start[-1] == 255
+    assert slow_start[5] == pytest.approx(255 * (5 / 11) ** 3, abs=1)
+    assert plain[5] == pytest.approx(255 * 5 / 11, abs=1)
+
+
+def test_a_dip_holds_its_colour_and_keeps_a_frame_of_fade_on_each_side():
+    def dipped(hold):
+        then = Then(transition="dip", length=0.4, settings={"hold": hold})
+        return levels_through(then, before=100, after=200)
+
+    assert (dipped(0) == 0).sum() == 2
+    held = dipped(0.1)
+    assert (held == 0).sum() == 5
+    longest = dipped(5)
+    assert (longest == 0).sum() == 8
+    assert list(longest[:3]) == [100, 50, 0]
+    assert list(longest[-3:]) == [0, 100, 200]
+
+
+def test_a_mix_on_a_curve_that_overshoots_stops_at_the_next_shot():
+    then = Then(transition="mix", length=0.4, settings={"ease": [0.3, 1.6, 0.6, 1]})
+    levels = levels_through(then)
+    assert (np.diff(levels) >= 0).all()
+    assert levels[-4:].min() == 255
+
+
+def test_a_dip_at_the_end_saved_before_hold_fades_out_as_before():
+    then = Then(transition="dip", length=0.2, settings={"colour": "white"})
+    [fade] = _dip_out(SimpleNamespace(then=then), 20, 31, FPS)
+    assert (fade.effect, fade.from_, fade.to) == ("fade", 0.833333, 1.033333)
+    assert fade.settings == {"way": "out", "colour": "white"}
+    held = then.model_copy(update={"settings": {"colour": "white", "hold": 0.1}})
+    faded, flat = _dip_out(SimpleNamespace(then=held), 20, 31, FPS)
+    assert (faded.from_, faded.to, flat.from_, flat.to) == (
+        0.833333,
+        0.933333,
+        0.933333,
+        1.033333,
+    )
+    assert flat.effect == "flat" and flat.settings == {"colour": "white"}
+
+
+def test_an_eased_zoom_in_renders_at_a_wide_frame():
+    then = Then(transition="zoom", length=0.4, settings={"ease": "linear", "blur": 0})
+    levels = levels_through(then, width=96, height=54)
+    assert len(levels) == 12
