@@ -81,6 +81,15 @@ def find_tool(name: str) -> str | None:
     return shutil.which(name, path=FFMPEG_FULL_BIN) or shutil.which(name)
 
 
+def required_tools(*names: str) -> dict[str, str]:
+    found = {name: find_tool(name) for name in names}
+    missing = [name for name, path in found.items() if path is None]
+    if missing:
+        verb = "is" if len(missing) == 1 else "are"
+        raise ToolError(f"{' and '.join(missing)} {verb} missing. Fix: just setup")
+    return {name: path for name, path in found.items() if path}
+
+
 def printed_by(program: str, *args: str | Path, timeout: float = 20) -> str | None:
     try:
         done = subprocess.run(
@@ -207,10 +216,7 @@ def frame_rate(fps: float) -> Fraction:
 
 
 def _ffmpeg() -> str:
-    tool = find_tool("ffmpeg")
-    if tool is None:
-        raise ToolError("ffmpeg is missing. Fix: just setup")
-    return tool
+    return required_tools("ffmpeg")["ffmpeg"]
 
 
 def _failed(name: str, errors: bytes) -> ToolError:
@@ -397,6 +403,7 @@ def run_program(
     failure: str,
     exempt_launcher: str | None = None,
     online: bool = False,
+    guard: Callable[[], UserError | None] | None = None,
 ) -> None:
     # Nothing may leave this Mac, so any connection to another machine stops the program.
     # `online` is only for downloading a model that was asked for.
@@ -415,6 +422,8 @@ def run_program(
                         f"The {what} opened a connection to {', '.join(remote)}, so "
                         "it was stopped. Nothing may leave this Mac."
                     )
+                if guard and (stopping := guard()):
+                    raise stopping
                 if time.monotonic() - started > timeout:
                     raise UserError(f"The {what} took more than {timeout:.0f} s.")
                 time.sleep(LOOK_EVERY_SECONDS)

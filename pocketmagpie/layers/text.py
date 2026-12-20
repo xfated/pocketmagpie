@@ -7,7 +7,13 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from pocketmagpie.state import UserError, config, refuse_links, short_fingerprint
-from pocketmagpie.tools import frame_rate, node_version, run_program, run_tool
+from pocketmagpie.tools import (
+    frame_rate,
+    node_version,
+    required_tools,
+    run_program,
+    run_tool,
+)
 
 VERSION = "0.10.46"  # The one that was measured. Updates are reviewed first.
 NODE_FROM = (22, 19)
@@ -101,16 +107,26 @@ def _filled(template: str, values: dict[str, str]) -> str:
     return re.sub(r"__([A-Z]+)__", lambda found: values[found[1]], template)
 
 
+def _font_face(family: str, font: str) -> str:
+    names = dict.fromkeys(installed_font(font))
+    sources = ", ".join(f'local("{_css_string(name)}")' for name in names)
+    return f'@font-face {{ font-family: "{family}"; src: {sources}; }}'
+
+
 def page(settings: dict[str, Any], width: int, height: int, fps: float, n: int) -> str:
-    names = dict.fromkeys(installed_font(settings["font"]))
+    fonts = [settings["font"], *settings["fonts"]]
+    families = [f"pmag-text-{index}" for index in range(len(fonts))]
     values = {
-        "FONT": ", ".join(f'local("{_css_string(name)}")' for name in names),
+        "FONTFACES": "\n".join(
+            _font_face(family, font)
+            for family, font in zip(families, fonts, strict=True)
+        ),
         "WIDTH": str(width),
         "HEIGHT": str(height),
         "FPS": f"{fps:.6f}",
         "DURATION": f"{n / fps:.6f}",
         "LAST": f"{(n - 1) / fps:.6f}",
-        "SETTINGS": _script_safe(settings),
+        "SETTINGS": _script_safe({**settings, "families": families}),
     }
     return _filled(PAGE.read_text(), values)
 
@@ -137,7 +153,10 @@ def layer(
     return output
 
 
+# HyperFrames looks for ffmpeg on the PATH and a few common folders, never in
+# Homebrew's keg-only ffmpeg-full, which is where just setup installs it.
 def _render(work: Path, fps: Fraction, engine: Path) -> None:
+    media = required_tools("ffmpeg", "ffprobe")
     node, launcher, browser = tools()
     engine.mkdir(exist_ok=True)
     command: list[str | Path] = [node, launcher, "render", work, "--format", "mov"]
@@ -147,6 +166,8 @@ def _render(work: Path, fps: Fraction, engine: Path) -> None:
         **OFF,
         "HYPERFRAMES_CACHE_DIR": str(engine),
         "HYPERFRAMES_BROWSER_PATH": str(browser),
+        "HYPERFRAMES_FFMPEG_PATH": media["ffmpeg"],
+        "HYPERFRAMES_FFPROBE_PATH": media["ffprobe"],
     }
     run_program(
         command,

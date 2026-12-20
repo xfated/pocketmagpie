@@ -145,6 +145,7 @@ def test_fonts_are_listed_by_name(monkeypatch):
     ("change", "message"),
     [
         ({"font": "Nope"}, "'Nope' is not an installed font.*pmag fonts"),
+        ({"fonts": ["Nope"]}, "'Nope' is not an installed font.*pmag fonts"),
         ({"words": "  \n "}, "only spaces"),
     ],
 )
@@ -241,3 +242,19 @@ def test_a_title_is_drawn_for_real_with_a_fade_a_hold_and_a_slide(
     assert white.min() > 250
     assert not list(tmp_path.glob("work-*"))
     assert drawing.layer(settings, (180, 320), 30, 45, tmp_path) == made
+
+
+def test_the_engine_is_told_where_ffmpeg_and_ffprobe_are(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr("pocketmagpie.tools.find_tool", lambda name: f"/keg/bin/{name}")
+    monkeypatch.setattr(
+        drawing,
+        "tools",
+        lambda: drawing.Tools(tmp_path / "node", tmp_path / "cli", tmp_path / "chrome"),
+    )
+    monkeypatch.setattr(
+        drawing, "run_program", lambda command, **kwargs: seen.update(kwargs["env"])
+    )
+    drawing._render(tmp_path, 30, tmp_path / "engine")
+    assert seen["HYPERFRAMES_FFMPEG_PATH"] == "/keg/bin/ffmpeg"
+    assert seen["HYPERFRAMES_FFPROBE_PATH"] == "/keg/bin/ffprobe"

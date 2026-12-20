@@ -25,7 +25,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from pocketmagpie import chat, colour, pipeline, proxies, tools
+from pocketmagpie import chat, colour, health, pipeline, proxies, tools
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     HISTORY,
@@ -255,6 +255,11 @@ def _claude_working(folder: Folder) -> dict[str, Any] | None:
     return {"last": last and last.model_dump(mode="json", include={"command", "at"})}
 
 
+def _health(folder: Folder) -> dict[str, str]:
+    found = health.now(folder)
+    return {"pressure": found.pressure, "line": found.line}
+
+
 def _status(request: Request) -> Response:
     folder = active_folder()
     found = pipeline.status(folder)
@@ -273,6 +278,7 @@ def _status(request: Request) -> Response:
         {
             **found.model_dump(mode="json", include={"folder", "steps", "next"}),
             "project": project_status,
+            "health": _health(folder),
             "claude": _claude_working(folder),
             "approvals": [
                 {**asked.model_dump(mode="json"), "cut": project_status["cut"]}

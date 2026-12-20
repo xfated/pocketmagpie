@@ -39,9 +39,11 @@ def problems() -> Iterator[str]:
     if not find_tool("exiftool"):
         yield "exiftool is missing. Fix: brew install exiftool"
 
-    ffmpeg = find_tool("ffmpeg")
-    if not (ffmpeg and find_tool("ffprobe")):
-        yield f"ffmpeg is missing. Fix: {FIX_FFMPEG}"
+    ffmpeg, ffprobe = find_tool("ffmpeg"), find_tool("ffprobe")
+    for name, path in (("ffmpeg", ffmpeg), ("ffprobe", ffprobe)):
+        if not path:
+            yield f"{name} is missing. Fix: {FIX_FFMPEG}"
+    if not (ffmpeg and ffprobe):
         return
     try:
         yield from ffmpeg_problems(ffmpeg)
@@ -81,6 +83,9 @@ def main() -> int:
     if not find_tool("claude"):
         print("Optional: Claude Code is missing, so `pmag chat` will not work.")
         print("  Fix: brew install --cask claude-code")
+    for name in ("ffmpeg", "ffprobe"):
+        if path := find_tool(name):
+            print(f"{name}: {path}")
     for line in optional_notes():
         print(line)
     found = list(problems())

@@ -22,7 +22,7 @@ from pocketmagpie.looks import Look, look_at, record_looks
 from pocketmagpie.moments import moment_rows, require_moments
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
-from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
+from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
 from pocketmagpie.render import (
     PlannedSize,
     frame_options,
@@ -443,6 +443,7 @@ class ReviewPack(State):
     mix: dict[str, Any]
     sounds: list[dict[str, Any]]
     open_comments: list[dict[str, Any]]
+    kept_comments: list[dict[str, Any]]
 
 
 def spread_frames(frames: list[int]) -> list[int]:
@@ -554,6 +555,11 @@ def review_pack(folder: Folder) -> ReviewPack:
         open_comments=[
             comment_view(folder, each) for each in comments(folder) if each.done is None
         ],
+        kept_comments=[
+            comment_view(folder, each)
+            for each in comments(folder)
+            if each.done and each.sort and each.sort.keep
+        ],
     )
 
 
@@ -569,7 +575,7 @@ def contact_sheet(
             moments.append((Path(video), time + length / 2, f"{clip.shot} {time:.1f}s"))
             time += length
     else:
-        files = {file.id: file for file in clips(folder)}
+        files = {file.id: file for file in kept_clips(folder)}
         shots = load_shots(folder).shots
         for shot in [shot for shot in shots if shot.file in files][:top]:
             proxy = ready_proxy(folder, files[shot.file])

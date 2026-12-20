@@ -21,6 +21,12 @@ Show the state of each step, and the next command to run.
 
 - `--json` (bool): Print a short JSON result.
 
+### pmag health
+
+Show the memory pressure, the swap used and the heaviest programs PocketMagpie runs. Start nothing heavy when room is false. It never shows file names or arguments.
+
+- `--json` (bool): Print a short JSON result.
+
 ### pmag why
 
 Explain the status of a step: what changed, when and by whom.
@@ -62,6 +68,7 @@ Find the best moments of each clip.
 List the best moments that were found.
 
 - `--top` (int range, default 20): How many to show.
+- `--clip` (str): Only the shots of this clip, even if it is left out with exclude_clips. Without it, the shots of left-out clips are hidden.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag song
@@ -82,7 +89,7 @@ Copy a song into the project and find its beats and bars. It is also kept in ~/.
 
 Change settings. If there is a cut, a new revision follows them.
 
-- `<changes>` (list[str], repeatable): Such as vibe=calm length=20 pacing.high='1 beat' formats=square. Shows the settings, if left out.
+- `<changes>` (list[str], repeatable): Such as vibe=calm length=20 pacing.high='1 beat' formats=square exclude_clips=c014,c022. Shows the settings, if left out.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
@@ -238,10 +245,11 @@ Render the draft and give two sheets of stills (every shot, and the moments that
 
 ### pmag request-tool
 
-Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates.
+Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates. With --skill it asks for a change to that editor skill instead, such as a lesson from the user's comments that every session should follow. Only on the user's yes.
 
 - `<what>` (str, required): What the tool must do.
 - `--why` (str, required): The idea that needs it.
+- `--skill` (str): A change to this editor skill instead of a new tool.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag tool-requests
@@ -342,11 +350,14 @@ Leave a comment at a moment, or on a part, of a draft. With --x and --y it is ab
 
 ### pmag comments
 
-List the comments on the drafts, the open ones first. Each has the clips that it is about, with the second of each clip on screen at its start. They are for the revision that was watched. For Claude, --done is refused until a revision has been made since the comment; undo, redo and restore do not count.
+List the comments on the drafts, the open ones first. Each has the clips that it is about, with the second of each clip on screen at its start. They are for the revision that was watched. For Claude, --done is refused until a revision has been made since the comment; undo, redo and restore do not count. Sort each comment once with --sort: --keep makes it a rule for every later draft of this video, --taste names the taste note it taught (pmag taste add first), and neither marks a one-off.
 
 - `--done` (int): Mark this one as done in the current revision.
 - `--note` (str): With --done: what changed, in 1 to 1,000 characters.
 - `--reopen` (int): Open this one again.
+- `--sort` (int): Sort this one: what it keeps and teaches.
+- `--keep` (bool): With --sort: a rule for later drafts.
+- `--taste` (list[str]): With --sort: a taste note it taught, such as t3. Repeat.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag watch
@@ -524,6 +535,13 @@ Say where a kept song may be used, the credit it needs and whether it may be pos
 - `--licence` (str): Where it may be used: own, cc0, by, or the terms you have.
 - `--credit` (str): The line to put in the caption, if one is due.
 - `--cleared, --not-cleared` (bool): Whether it may be posted. Left out, nobody has said yet.
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs remove
+
+Delete a kept song from ~/.pocketmagpie/songs. Projects that used it keep their own copy. Cut copies of it stay. Only a person can do this.
+
+- `<name>` (str, required): A song from pmag songs.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag songs describe
@@ -1111,6 +1129,10 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `font` (required): {"description": "Installed on this Mac: pmag fonts.", "title": "Font", "type": "string"}
 - `size` (required): {"description": "Part of the video's height.", "exclusiveMinimum": 0, "maximum": 1, "title": "Size", "type": "number"}
 - `colour` (required): {"description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
+- `colour_to`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "A second colour: the fill runs from colour to this one across each piece (across each letter with a curve, and across the whole text with piece all). A keyed colour is the first stop. An outline is drawn over the fill, so it covers the fill's inner half: keep it thin.", "title": "Colour To"}
+- `gradient_angle`: {"default": 180, "description": "CSS degrees of the gradient: 180 runs from colour at the top to colour_to at the bottom, 90 from the left to the right.", "maximum": 360, "minimum": -360, "title": "Gradient Angle", "type": "number"}
+- `fonts`: {"default": [], "description": "Other installed fonts (pmag fonts): the text swaps through font and then these, one every font_every seconds, from the effect's start.", "items": {"type": "string"}, "maxItems": 12, "title": "Fonts", "type": "array"}
+- `font_every`: {"default": 0.1, "description": "Seconds each font stays, with fonts.", "exclusiveMinimum": 0, "maximum": 10, "title": "Font Every", "type": "number"}
 - `x`: {"default": 0.5, "description": "Middle of the text, part of the width.", "keyed": true, "maximum": 2, "minimum": -2, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "Middle of the text, part of the height.", "keyed": true, "maximum": 2, "minimum": -2, "title": "Y", "type": "number"}
 - `wrap`: {"default": 0.9, "description": "Widest line, part of the width.", "exclusiveMinimum": 0, "maximum": 1, "title": "Wrap", "type": "number"}
@@ -1127,6 +1149,8 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `shadow_colour`: {"default": "black", "description": "Of the shadow.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Shadow Colour", "type": "string"}
 - `piece`: {"default": "all", "description": "What arrives and leaves as one. The check that the text fits its time counts letters in an approximate way, so it can be off by a mark.", "enum": ["all", "line", "word", "letter"], "title": "Piece", "type": "string"}
 - `gap`: {"default": 0, "description": "Seconds between pieces.", "maximum": 60, "minimum": 0, "title": "Gap", "type": "number"}
+- `times`: {"anyOf": [{"items": {"maximum": 60, "minimum": 0, "type": "number"}, "type": "array"}, {"type": "null"}], "default": null, "description": "Seconds after the effect starts when each piece arrives, in reading order, one time per piece, increasing. Replaces gap and order, and the pieces leave together at the end.", "title": "Times"}
+- `one_at_a_time`: {"default": false, "description": "Each piece shows alone at the text's spot and leaves as the next one arrives. The last stays to the end. Needs a piece other than all, and each step between pieces at least in_time + out_time.", "title": "One At A Time", "type": "boolean"}
 - `order`: {"default": "forward", "description": "Which piece arrives first: forward in reading order, backward from the last, random (see seed), middle from the centre outwards, edges from both ends inwards. They leave in the same order.", "enum": ["forward", "backward", "random", "middle", "edges"], "title": "Order", "type": "string"}
 - `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
 - `in_time`: {"default": 0, "description": "Seconds for a piece to arrive.", "maximum": 60, "minimum": 0, "title": "In Time", "type": "number"}
@@ -1347,6 +1371,30 @@ Examples:
 
 - `{}`
 - `{"shape": "box", "x": 0.2, "y": 0.8}`
+
+### text
+
+The shape of words, white where the letters are: a knockout. It is a fixed shape, so the pace settings (ease, way, from, to) change nothing and are refused.
+
+- `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the matte's opening eases over its window: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
+- `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
+- `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
+- `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
+- `words` (required): {"description": "Use \\n for a new line.", "maxLength": 500, "minLength": 1, "title": "Words", "type": "string"}
+- `font` (required): {"description": "Installed on this Mac: pmag fonts.", "title": "Font", "type": "string"}
+- `size` (required): {"description": "Part of the video's height.", "exclusiveMinimum": 0, "maximum": 1, "title": "Size", "type": "number"}
+- `x`: {"default": 0.5, "description": "Middle of the text, part of the width.", "maximum": 2, "minimum": -2, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Middle of the text, part of the height.", "maximum": 2, "minimum": -2, "title": "Y", "type": "number"}
+- `angle`: {"default": 0, "description": "Degrees, clockwise.", "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
+- `spacing`: {"default": 0, "description": "Between letters, part of size.", "maximum": 2, "minimum": -0.5, "title": "Spacing", "type": "number"}
+- `wrap`: {"default": 0.9, "description": "Widest line, part of the width.", "exclusiveMinimum": 0, "maximum": 1, "title": "Wrap", "type": "number"}
+- `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "title": "Align", "type": "string"}
+- `margin`: {"default": 0, "description": "Grows the letters all round, part of size.", "maximum": 0.3, "minimum": 0, "title": "Margin", "type": "number"}
+
+Examples:
+
+- `{"words": "ME", "font": "Helvetica", "size": 0.3}`
+- `{"words": "NO\nWAY", "font": "Helvetica", "size": 0.2, "x": 0.3, "y": 0.6, "angle": -8, "margin": 0.06}`
 
 ### tiles
 
