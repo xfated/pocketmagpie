@@ -2150,12 +2150,10 @@ def fits_(
     crossings: a foreground object that enters across one edge of a still and leaves
     across the opposite one (entry, exit as left, right, top or bottom, start, end,
     widest: the moment it takes up the most of the frame, and cover: its largest share
-    of the frame's height, or width for top and bottom), found from the frames on any
-    machine, also when it is big or fast; two crossers that overlap in the frame may be
-    missed.
-    same_framing: pairs of shots from
-    different clips whose edges overlap more than chance (match 0 to 1), so the layout
-    matches by day or night.
+    of the frame's height, or width for top and bottom), found from the frames, on any
+    machine; two crossers that overlap in the frame may be missed.
+    same_framing: pairs of shots from different clips whose edges overlap more than
+    chance (match 0 to 1), so the layout matches by day or night.
     places: groups of at least fits.place_shots shots with close colours, and how many
     clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs;
     a quiet stretch that touches the first or last second is a fade and is left out),

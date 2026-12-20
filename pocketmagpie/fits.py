@@ -58,6 +58,8 @@ from pocketmagpie.state import (
     short_fingerprint,
 )
 
+FULL_RANGE = 255
+MOST_FRAMES_APART = 2
 CANNY_BAND = 0.33
 CANNY_FLOOR = 25
 NEEDS_A_MAC = (
@@ -345,9 +347,6 @@ def _free_sides(box: Box, edges: NDArray[np.bool_], least: float) -> list[FreeSi
     ]
 
 
-FULL_RANGE = 255
-
-
 class Span(NamedTuple):
     entry: Side
     exit: Side
@@ -361,14 +360,20 @@ class Touch(NamedTuple):
     side: Side
 
 
+class Ends(NamedTuple):
+    first: int
+    last: int
+    top: tuple[int, int]
+    bottom: tuple[int, int]
+
+
 def _still_frames(
     proxy: Path, start: Seconds, end: Seconds, size: tuple[int, int], fps: float
 ) -> Frames:
     first, total = frame_range(start, end, fps)
     width, height = size
     pictures = pictures_of(proxy, size, first, total, fps, "gray", resample=True)
-    frames: Frames = np.array(list(pictures), np.uint8).reshape(-1, height, width)
-    return frames
+    return np.array(list(pictures), np.uint8).reshape(-1, height, width)
 
 
 def _crossings_in(
@@ -389,20 +394,22 @@ def _crossings_in(
 
 def _moving(frames: Frames, settings: FitsSettings) -> NDArray[np.bool_]:
     level = settings.crossing_level * FULL_RANGE
-    differences = frames.astype(np.float32)
-    levelled = differences - np.median(differences, axis=(1, 2), keepdims=True)
-    differences -= _background(levelled, level)
-    del levelled
-    offsets = _exposure_offsets(differences, level, settings.crossing_exposure_share)
-    differences -= offsets[:, None, None]
-    moving: NDArray[np.bool_] = np.abs(differences, out=differences) > level
+    pictures = frames.astype(np.float32)
+    pictures -= _background(frames, level)
+    offsets = _exposure_offsets(pictures, level, settings.crossing_exposure_share)
+    pictures -= offsets[:, None, None]
+    moving: NDArray[np.bool_] = np.abs(pictures, out=pictures) > level
     return moving
 
 
-def _background(levelled: NDArray[np.float32], level: float) -> NDArray[np.float32]:
-    ends = (levelled[0] + levelled[-1]) / 2
+def _background(frames: Frames, level: float) -> NDArray[np.float32]:
+    brightness = np.median(frames, axis=(1, 2)).astype(np.float32)[:, None, None]
+    first = frames[0] - brightness[0]
+    last = frames[-1] - brightness[-1]
     background: NDArray[np.float32] = np.where(
-        np.abs(levelled[0] - levelled[-1]) <= level, ends, np.median(levelled, axis=0)
+        np.abs(first - last) <= level,
+        (first + last) / 2,
+        np.median(frames - brightness, axis=0),
     )
     return background
 
@@ -416,8 +423,7 @@ def _exposure_offsets(
     )
     anchor = int(moving_share.argmin())
     offsets = guesses.copy()
-    count = len(differences)
-    for walk in (range(anchor + 1, count), range(anchor - 1, -1, -1)):
+    for walk in (range(anchor + 1, len(differences)), range(anchor - 1, -1, -1)):
         offset = float(guesses[anchor])
         for number in walk:
             offset = _follow_offset(differences[number], offset, level, least)
@@ -439,8 +445,10 @@ def _nearest_peak(
     picture: NDArray[np.float32], previous: float, level: float, least: float
 ) -> float:
     width = level / 2
-    bins = np.arange(-2 * FULL_RANGE, 2 * FULL_RANGE + width, width)
-    counts, edges = np.histogram(picture, bins=bins)
+    lowest = int(np.floor((picture.min() - previous) / width + 0.5))
+    highest = int(np.floor((picture.max() - previous) / width + 0.5))
+    edges = previous + width * (np.arange(lowest, highest + 2) - 0.5)
+    counts, _ = np.histogram(picture, bins=edges)
     centres = ((edges[:-1] + edges[1:]) / 2)[counts >= least * picture.size]
     if not len(centres):
         return previous
@@ -475,24 +483,23 @@ def _passes(
         np.asarray(labels, np.int32), count, round(positions * settings.crossing_jump)
     )
     found = []
+
+    def at(index: int) -> Seconds:
+        return round(start + index / settings.crossing_fps, 3)
+
     for label in range(1, int(objects.max()) + 1):
         inside = objects == label
-        for span in _spans(inside, sides, settings):
+        area = np.where(inside, heights, 0).sum(axis=1)
+        for span in _spans(inside, sides, settings.crossing_travel):
             rows = slice(span.first, span.last + 1)
-            area = np.where(inside, heights, 0).sum(axis=1)
             found.append(
                 Crossing(
                     clip=clip,
-                    start=round(start + span.first / settings.crossing_fps, 3),
-                    end=round(start + (span.last + 1) / settings.crossing_fps, 3),
+                    start=at(span.first),
+                    end=at(span.last + 1),
                     entry=span.entry,
                     exit=span.exit,
-                    widest=round(
-                        start
-                        + (span.first + int(area[rows].argmax()))
-                        / settings.crossing_fps,
-                        3,
-                    ),
+                    widest=at(span.first + int(area[rows].argmax())),
                     cover=round(float(heights[rows][inside[rows]].max()), 3),
                 )
             )
@@ -503,9 +510,10 @@ def _linked(labels: NDArray[np.int32], count: int, jump: int) -> NDArray[np.int3
     ends = [_ends_of(labels == label) for label in range(1, count)]
     close = [
         (before, after)
-        for before, (_, last, _, (low, high)) in enumerate(ends)
-        for after, (first, _, (next_low, next_high), _) in enumerate(ends)
-        if last < first <= last + 2 and max(next_low - high, low - next_high, 0) <= jump
+        for before, earlier in enumerate(ends)
+        for after, later in enumerate(ends)
+        if earlier.last < later.first <= earlier.last + MOST_FRAMES_APART
+        and _distance(earlier.bottom, later.top) <= jump
     ]
     objects = np.zeros(count, np.int32)
     for number, group in enumerate(_components(len(ends), close), 1):
@@ -513,12 +521,14 @@ def _linked(labels: NDArray[np.int32], count: int, jump: int) -> NDArray[np.int3
     return objects[labels]
 
 
-def _ends_of(
-    inside: NDArray[np.bool_],
-) -> tuple[int, int, tuple[int, int], tuple[int, int]]:
+def _distance(one: tuple[int, int], other: tuple[int, int]) -> int:
+    return max(other[0] - one[1], one[0] - other[1], 0)
+
+
+def _ends_of(inside: NDArray[np.bool_]) -> Ends:
     rows = np.flatnonzero(inside.any(axis=1))
     first, last = int(rows[0]), int(rows[-1])
-    return first, last, _extent(inside[first]), _extent(inside[last])
+    return Ends(first, last, _extent(inside[first]), _extent(inside[last]))
 
 
 def _extent(row: NDArray[np.bool_]) -> tuple[int, int]:
@@ -527,14 +537,14 @@ def _extent(row: NDArray[np.bool_]) -> tuple[int, int]:
 
 
 def _spans(
-    inside: NDArray[np.bool_], sides: tuple[Side, Side], settings: FitsSettings
+    inside: NDArray[np.bool_], sides: tuple[Side, Side], travel: float
 ) -> list[Span]:
     touches = sorted(
         Touch(first, last, side)
         for side, column in zip(sides, (inside[:, 0], inside[:, -1]))
         for first, last in _runs(column)
     )
-    return _by_touching(touches) or _by_travel(inside, sides, settings)
+    return _by_touching(touches) or _by_travel(inside, sides, travel)
 
 
 def _runs(rows: NDArray[np.bool_]) -> list[tuple[int, int]]:
@@ -559,20 +569,20 @@ def _by_touching(touches: list[Touch]) -> list[Span]:
 
 
 def _by_travel(
-    inside: NDArray[np.bool_], sides: tuple[Side, Side], settings: FitsSettings
+    inside: NDArray[np.bool_], sides: tuple[Side, Side], least: float
 ) -> list[Span]:
-    first, last, (low, high), (next_low, next_high) = _ends_of(inside)
-    if last == first:
-        return []
+    ends = _ends_of(inside)
     width = inside.shape[1]
-    travel = ((next_low + next_high) - (low + high)) / 2
-    step = travel / (last - first)
-    if abs(travel) < settings.crossing_travel * width:
+    if ends.last == ends.first:
         return []
-    if step > 0 and low - step <= 0 and next_high + step >= width - 1:
-        return [Span(sides[0], sides[1], first, last)]
-    if step < 0 and high - step >= width - 1 and next_low + step <= 0:
-        return [Span(sides[1], sides[0], first, last)]
+    moved = (sum(ends.bottom) - sum(ends.top)) / 2
+    if abs(moved) < least * width:
+        return []
+    step = moved / (ends.last - ends.first)
+    if step > 0 and ends.top[0] - step <= 0 and ends.bottom[1] + step >= width - 1:
+        return [Span(sides[0], sides[1], ends.first, ends.last)]
+    if step < 0 and ends.top[1] - step >= width - 1 and ends.bottom[0] + step <= 0:
+        return [Span(sides[1], sides[0], ends.first, ends.last)]
     return []
 
 
@@ -598,7 +608,8 @@ def _crossings(
     frames = _still_frames(
         ready_proxy(folder, file), still.start, still.end, size, settings.crossing_fps
     )
-    found = _crossings_in(frames, still.clip, still.start, settings)
+    first, _ = frame_range(still.start, still.end, settings.crossing_fps)
+    found = _crossings_in(frames, still.clip, first / settings.crossing_fps, settings)
     replace_file(path, CROSSINGS.dump_json(found))
     return found
 
@@ -699,7 +710,7 @@ def _edge_map(picture: Picture) -> NDArray[np.bool_]:
     grey = cv2.GaussianBlur(cv2.cvtColor(picture, cv2.COLOR_RGB2GRAY), (3, 3), 0)
     middle = float(np.median(grey))
     low = round(middle * (1 - CANNY_BAND))
-    high = max(CANNY_FLOOR, min(255, round(middle * (1 + CANNY_BAND))))
+    high = max(CANNY_FLOOR, min(FULL_RANGE, round(middle * (1 + CANNY_BAND))))
     edges = cv2.Canny(grey, min(low, high), high)
     thick: NDArray[np.bool_] = cv2.dilate(edges, np.ones((3, 3), np.uint8)) > 0
     return thick

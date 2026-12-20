@@ -880,19 +880,18 @@ class FitsSettings(State):
         default=0.05,
         gt=0,
         le=1,
-        description="The least share of a frame that must keep the brightness of "
-        "the frame before it (within fits.crossing_level) for that brightness to "
-        "be followed through changes of exposure. Under it, the nearest brightness "
-        "that this share of the frame has is taken.",
+        description="The least share of a frame that must keep the previous frame's "
+        "brightness (within fits.crossing_level) for that brightness to be followed. "
+        "Under it, the nearest brightness that this share of the frame has is taken.",
     )
     crossing_cover: float = Field(
         default=0.3,
         gt=0,
         le=1,
         description="The share of the frame's height (or width for a crossing "
-        "from the top or bottom) that a moving column must stand tall for "
-        "something crossing to be followed, and that it must reach at its "
-        "largest to be listed.",
+        "from the top or bottom) that a moving column must stand tall to be "
+        "followed, and that something crossing must reach at its largest to be "
+        "listed.",
     )
     crossing_gap: float = Field(
         default=0.15,
