@@ -357,12 +357,13 @@ use them.
 
 Type `/ai` (or run `pmag chat`) to talk to Claude. With tmux, the window splits: Claude on
 the left (about two thirds of the width) and the shell on the right. It shows each command
-Claude runs and the result, and it still takes your commands while Claude works: type
-`/reference add <file>`, `/song <file>` or `!ls` there. `/ai` and `/quit` are refused
-there until Claude exits. Claude's pane has the focus. If Claude stops
+Claude runs and the result, and it takes your commands while Claude works: type
+`/reference add <file>`, `/song <file>` or `!ls` there. `/ai`, `/chat` and `/quit` are
+refused there until Claude exits. Click a pane, or press Ctrl+B then the left or right
+arrow, to move between Claude and the shell. Claude's pane has the focus. If Claude stops
 with an error, for example when it is not signed in, the Claude pane stays open with a note
-until you press Enter. Without tmux, Claude runs in the terminal as before, and `pmag shell
---watch` in a second terminal gives the same read-only view; if Claude stops with an error
+until you press Enter. Without tmux, Claude runs in the terminal as before, and `pmag shell --watch`
+in a second terminal gives a read-only view of what Claude runs; if Claude stops with an error
 there, the note waits for Enter before the shell comes back. If tmux can't split the window
 (too narrow, or tmux before 3.1), Claude runs in the same terminal. If you detach from tmux
 while Claude runs, `pmag chat` takes you back to it.

@@ -32,6 +32,7 @@ from pocketmagpie.state import (
     Seconds,
     State,
     UserError,
+    ask_user_to,
     file_hash,
     folder_settings,
     locked,
@@ -270,8 +271,7 @@ def reference_path(folder: Folder, name: str) -> tuple[Path, Video]:
         found = ", ".join(each["name"] for each in list_references(folder))
         raise UserError(
             f"There is no reference called {name}. Fix: choose from "
-            f"{found or 'none yet'}, or ask the user to type /reference add <file> in "
-            "the pmag pane beside the chat"
+            f"{found or 'none yet'}, or {ask_user_to('reference add <file>')}."
         )
     return path, video
 
@@ -295,9 +295,8 @@ def add_reference(folder: Folder, source: Path, name: str | None) -> str:
     # An editor session that added a file from anywhere on this Mac could then look at a
     # private file through the storyboard, which sends it to the model.
     refuse_claude(
-        "Only the user adds a reference video, from a file on their Mac. Fix: ask "
-        "them to type /reference add <file> in the pmag pane beside the chat, or run "
-        "pmag reference add <file> in their own terminal."
+        "Only the user adds a reference video, from a file on their Mac. "
+        f"Fix: {ask_user_to('reference add <file>')}."
     )
     source = source.expanduser().resolve()
     if not source.is_file():

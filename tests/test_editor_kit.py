@@ -225,4 +225,4 @@ def test_fix_comments_turns_comments_into_edits_the_cli_has():
 def test_the_kit_sends_user_only_commands_to_the_pmag_pane(path, command):
     text = " ".join((ROOT / "editor" / path).read_text().split())
     assert command in text
-    assert "`pmag` pane beside this chat" in text
+    assert "`pmag` pane beside the chat" in text

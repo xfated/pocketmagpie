@@ -353,12 +353,19 @@ def refuse_claude(message: str) -> None:
         raise UserError(message)
 
 
+def ask_user_to(typed: str, terminal: str | None = None) -> str:
+    return (
+        f"ask them to type /{typed} in the pmag pane beside the chat, "
+        f"or run pmag {terminal or typed} in their own terminal"
+    )
+
+
 def refuse_claude_import(plural: str) -> None:
     # An editor session that imported pictures, sounds or LUTs from anywhere on this Mac could
     # then look at a private file through pmag frames, which sends it to the model.
     refuse_claude(
         f"Only the user adds {plural}, from files on their Mac. "
-        f"Fix: ask them to run pmag {plural} add <file> in their own terminal."
+        f"Fix: {ask_user_to(f'{plural} add <file>')}."
     )
 
 
@@ -504,8 +511,7 @@ def open_folder(path: Path) -> Folder:
     # An editor session that chose folders could read, and write beside, any folder on this Mac.
     refuse_claude(
         "Only the user chooses the folder. Fix: ask them to choose it in the app, "
-        "to type /open <path> in the pmag pane beside the chat, or to run "
-        "pmag open <path> in their own terminal."
+        f"or {ask_user_to('open <path>')}."
     )
     folder = Folder(path.expanduser().resolve())
     with locked(config_lock()):

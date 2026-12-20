@@ -16,7 +16,7 @@ holds, rather than asking everything again.
 Ask first: "Is there a video you'd like this to feel like?"
 
 If there is, `pmag reference --json` lists the ones the user added. If it isn't there, ask
-the user to type `/reference add <file>` in the `pmag` pane beside this chat (or run
+the user to type `/reference add <file>` in the `pmag` pane beside the chat (or run
 `pmag reference add <file>` in their own terminal): only they can add one.
 
 Read it once with `pmag reference <name> --json`, and look at its `storyboard` sheet. It

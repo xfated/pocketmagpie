@@ -19,9 +19,9 @@ skill says how, and the other skills cover each part of the work.
 - Run one plain `pmag` command at a time. Redirects to a file, variables in front of the
   command and programs that change things are refused.
 - Final renders need the user's approval. The command returns a request id. Ask the user to
-  approve it in the app, with `/approve <id>` in the `pmag` pane beside this chat, or with
+  approve it in the app, with `/approve <id>` in the `pmag` pane beside the chat, or with
   `pmag approve <id>` in their own terminal.
-- Only the user cleans up, with `/clean` in the `pmag` pane beside this chat (or `pmag clean`
+- Only the user cleans up, with `/clean` in the `pmag` pane beside the chat (or `pmag clean`
   in their own terminal). You may run
   `pmag clean --dry-run` to see how much storage there is.
 - Notes, moments, taste notes, comments and the brief never name a place or give

@@ -1205,6 +1205,43 @@ def test_inside_tmux_claude_gets_the_wider_share_of_the_split(monkeypatch):
     assert split[split.index("-l") + 1] == "65%"
 
 
+def test_the_session_plan_turns_on_mouse_for_its_own_session_only(monkeypatch):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
+    monkeypatch.delenv("TMUX", raising=False)
+    plan = shell._plan_ai(PORT, False)
+    name = plan.tmux[plan.tmux.index("-s") + 1]
+    assert plan.tmux[-6:] == [";", "set-option", "-t", name, "mouse", "on"]
+
+
+def test_a_split_inside_the_users_tmux_leaves_mouse_alone(monkeypatch):
+    monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
+    monkeypatch.setenv("TMUX", "x")
+    monkeypatch.setenv("TMUX_PANE", "%2")
+    assert "mouse" not in shell._plan_ai(PORT, False).tmux
+
+
+def test_the_beside_pane_does_not_advertise_ai(trip):
+    async def script(pilot, shown):
+        assert "/ai" not in shown.query_one(Input).placeholder
+        assert "Ctrl+B" in shell.BESIDE_NOTE
+
+    drive(script, PORT, "beside", "%7")
+
+
+def test_the_beside_placeholder_comes_back_without_ai_after_a_command(
+    trip, monkeypatch
+):
+    fake_pmag(monkeypatch)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/status")
+        await until(pilot, lambda: "['status']" in output_text(shown))
+        await until(pilot, lambda: "Running" not in shown.query_one(Input).placeholder)
+        assert "/ai" not in shown.query_one(Input).placeholder
+
+    drive(script, PORT, "beside", "%7")
+
+
 def steps_styles(statuses):
     found = pipeline.Status.model_construct(
         steps={name: StepStatus(status=status) for name, status in statuses.items()},
@@ -1325,10 +1362,6 @@ def followed_pane(monkeypatch):
     return asked
 
 
-def typed_keys(asked):
-    return [args for args in asked if args[0] != "list-panes"]
-
-
 def test_a_followed_pane_takes_a_slash_command_as_you_terminal(trip, monkeypatch):
     fake_pmag(monkeypatch)
     monkeypatch.setenv("PMAG_ACTOR", "claude")
@@ -1341,15 +1374,19 @@ def test_a_followed_pane_takes_a_slash_command_as_you_terminal(trip, monkeypatch
     drive(script, PORT, "beside", "%7")
 
 
-def test_a_followed_pane_keeps_streaming_claudes_activity_and_keeps_it_out_of_the_panel(
-    trip,
-):
+def test_a_followed_pane_echoes_only_claudes_activity(trip, monkeypatch):
     async def script(pilot, shown):
+        monkeypatch.setenv("PMAG_ACTOR", "claude")
         with recorded("request-tool 'like pmag scan'"):
             pass
-        typed = "you: request-tool 'like pmag scan' (done)"
-        await until(pilot, lambda: typed in output_text(shown))
-        assert "you: request-tool" not in panel_text(shown)
+        monkeypatch.setenv("PMAG_ACTOR", "you-terminal")
+        with recorded("status"):
+            pass
+        claude = "Claude: request-tool 'like pmag scan' (done)"
+        await until(pilot, lambda: claude in output_text(shown))
+        await pilot.pause(1.5)
+        assert "you: status" not in output_text(shown)
+        assert "request-tool" not in panel_text(shown)
 
     drive(script, PORT, "beside", "%7")
 
@@ -1374,16 +1411,13 @@ def test_a_followed_pane_refuses_ai_chat_and_quit(trip, monkeypatch, typed, says
     assert app.return_value is None
 
 
-def test_typing_in_a_followed_pane_goes_to_its_own_line_not_to_claude(
-    trip, followed_pane
-):
+def test_typing_in_a_followed_pane_goes_to_its_own_line_not_to_claude(trip):
     async def script(pilot, shown):
         await pilot.press("h", "i")
         assert shown.query_one(Input).value == "hi"
         assert shell.READ_ONLY_NOTE not in output_text(shown)
 
     drive(script, PORT, "beside", "%7")
-    assert typed_keys(followed_pane) == []
 
 
 def test_ctrl_q_still_closes_a_followed_pane(trip):
@@ -1394,13 +1428,12 @@ def test_ctrl_q_still_closes_a_followed_pane(trip):
     assert not shown.is_running
 
 
-def test_the_view_with_no_pane_to_follow_sends_keys_nowhere(trip, followed_pane):
+def test_the_view_with_no_pane_to_follow_shows_the_read_only_note(trip):
     async def script(pilot, shown):
         await pilot.press("a")
         await until(pilot, lambda: shell.READ_ONLY_NOTE in output_text(shown))
 
     drive(script, PORT, "watch")
-    assert typed_keys(followed_pane) == []
 
 
 def test_the_input_says_a_command_is_running_until_it_ends(monkeypatch):
@@ -1939,7 +1972,12 @@ def test_the_tmux_session_carries_the_chosen_folder(claude, other_folder, monkey
     )
     shell.start_ai(PORT, folder=other_folder)
     [command] = attached
-    assert command[-4:] == ["chat", str(other_folder), "--port", str(PORT)]
+    assert command_before_mouse(command)[-4:] == [
+        "chat",
+        str(other_folder),
+        "--port",
+        str(PORT),
+    ]
 
 
 def test_ai_from_the_shell_outside_tmux_carries_the_open_folder(
@@ -1956,7 +1994,12 @@ def test_ai_from_the_shell_outside_tmux_carries_the_open_folder(
     monkeypatch.setattr(shell, "ShellApp", FakeShell(["ai", None]))
     shell.open_shell(PORT)
     [command] = attached
-    assert command[-4:] == ["chat", str(other_folder.resolve()), "--port", str(PORT)]
+    assert command_before_mouse(command)[-4:] == [
+        "chat",
+        str(other_folder.resolve()),
+        "--port",
+        str(PORT),
+    ]
 
 
 def test_chat_without_claude_code_asks_and_opens_nothing(
@@ -1995,6 +2038,10 @@ def test_chat_with_the_folder_of_the_running_chat_joins_it(
     assert shell.start_ai(PORT, folder=other_folder) == 0
 
 
+def command_before_mouse(command):
+    return command[: command.index(";")]
+
+
 def test_the_tmux_session_carries_no_folder_when_none_was_chosen(claude, monkeypatch):
     monkeypatch.setattr(shell.shutil, "which", lambda name: "/bin/tmux")
     attached = []
@@ -2005,7 +2052,7 @@ def test_the_tmux_session_carries_no_folder_when_none_was_chosen(claude, monkeyp
     )
     shell.start_ai(PORT)
     [command] = attached
-    assert command[-3:] == ["chat", "--port", str(PORT)]
+    assert command_before_mouse(command)[-3:] == ["chat", "--port", str(PORT)]
 
 
 @pytest.fixture
