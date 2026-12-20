@@ -19,6 +19,7 @@ from pocketmagpie.tools import run_tool
 COLOURS = {"a_red": "red", "b_blue": "blue", "c_green": "green"}
 FPS = 30
 LONG_EDGE = 320
+STEP = 8
 
 
 def solid(path, colour):
@@ -40,6 +41,11 @@ def gradient(path):
     ffmpeg("-f", "lavfi", "-i", look, "-pix_fmt", "yuv420p", path)
 
 
+def steps(path):
+    look = f"color=s=320x240:r={FPS}:d=3,format=gray,geq=lum='min(20+{STEP}*N,250)'"
+    ffmpeg("-f", "lavfi", "-i", look, "-pix_fmt", "yuv420p", path)
+
+
 @pytest.fixture(scope="module")
 def trip(tmp_path_factory):
     made = tmp_path_factory.mktemp("Trip")
@@ -47,6 +53,7 @@ def trip(tmp_path_factory):
         solid(made / f"{name}.mp4", colour)
     ramp(made / "d_ramp.mp4")
     gradient(made / "e_gradient.mp4")
+    steps(made / "f_steps.mp4")
     folder = open_folder(made)
     scan(folder)
     FolderSettings(presets={"draft": {"long_edge": LONG_EDGE}}).save(
@@ -65,7 +72,8 @@ def folder(tmp_path, trip, monkeypatch):
     return folder
 
 
-RED, BLUE, GREEN, RAMP, GRADIENT = "c001", "c002", "c003", "c004", "c005"
+RED, BLUE, GREEN, RAMP = "c001", "c002", "c003", "c004"
+GRADIENT, STEPS = "c005", "c006"
 
 
 def shots(*insets, then=None):
@@ -217,6 +225,21 @@ def test_insets_cross_a_cut_and_the_window_of_a_transition(folder):
     assert seen(frames, 20, 0.75, 0.5) in ("other", "blue", "red")
     assert seen(frames, 4, 0.25, 0.5) == "red"
     assert seen(frames, 28, 0.25, 0.5) == "blue"
+
+
+def test_every_inset_frame_lands_on_its_own_reel_frame_across_a_cut(folder):
+    first, last = 6, 27
+    inset = {
+        "clip": STEPS,
+        "in": 0,
+        "from": first / FPS,
+        "to": (last + 1) / FPS,
+        "box": box(0.5, 0.5, 1, 1),
+    }
+    pmag("build", json.dumps(shots(inset)))
+    level = draft_frames()[:, 100:220, 20:160].mean(axis=(1, 2, 3))
+    shown = [round((level[n] - 20) / STEP) for n in range(first, last + 1)]
+    assert shown == list(range(last - first + 1))
 
 
 def test_an_inset_remakes_only_the_shots_under_it(folder):

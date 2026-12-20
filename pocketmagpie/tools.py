@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextvars import ContextVar
 from fractions import Fraction
 from pathlib import Path
@@ -257,25 +257,33 @@ class Detached:
         self._process.wait()
 
 
-def _exit_on(number: int, frame: FrameType | None) -> None:
-    raise SystemExit(128 + number)
+@contextlib.contextmanager
+def exiting_on_hangup(
+    code: int | None = None, *, ignoring_interrupt: bool = False
+) -> Iterator[None]:
+    def exit_now(number: int, frame: FrameType | None) -> None:
+        raise SystemExit(128 + number if code is None else code)
 
-
-def run_attached(command: list[str], cwd: Path, env: dict[str, str]) -> int:
-    process = subprocess.Popen(command, cwd=cwd, env=env)
     handlers: dict[signal.Signals, Any] = {
-        signal.SIGINT: signal.SIG_IGN,
-        signal.SIGHUP: _exit_on,
-        signal.SIGTERM: _exit_on,
+        signal.SIGHUP: exit_now,
+        signal.SIGTERM: exit_now,
     }
+    if ignoring_interrupt:
+        handlers[signal.SIGINT] = signal.SIG_IGN
     before = {
         number: signal.signal(number, handler) for number, handler in handlers.items()
     }
     try:
-        code = process.wait()
+        yield
     finally:
         for number, handler in before.items():
             signal.signal(number, handler)
+
+
+def run_attached(command: list[str], cwd: Path, env: dict[str, str]) -> int:
+    process = subprocess.Popen(command, cwd=cwd, env=env)
+    with exiting_on_hangup(ignoring_interrupt=True):
+        code = process.wait()
     return 128 - code if code < 0 else code
 
 

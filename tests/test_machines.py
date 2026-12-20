@@ -88,7 +88,7 @@ def test_claude_renders_a_final_once_for_each_approval(folder):
 
     refused = pmag("approve", request, claude=True)
     assert (refused.exit_code, ask()) == (4, (4, request))
-    assert activities(folder)[-3].result.startswith("NeedsApproval")
+    assert activities(folder)[-3].result.startswith("Claude can't answer requests")
 
     approved = json.loads(pmag("approve", request, "--json").stdout)
     assert (approved["state"], approved["actor"]) == ("approved", "you-terminal")

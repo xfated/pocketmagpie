@@ -302,7 +302,7 @@ def test_a_command_that_could_not_be_used_is_logged_without_what_was_typed(
     pmag("edit", "undo", "extra")
     pmag("notes", "secretword")
     done = [each.result for each in activities(active_folder())][-3:]
-    assert all(line.startswith("Misuse:") for line in done)
+    assert all(line != "ok" for line in done)
     assert not any("secretword" in line for line in done)
 
 
@@ -367,6 +367,4 @@ def test_a_group_without_a_command_shows_its_help_and_nothing_else(pmag, opened,
     assert result.exit_code == 2
     assert "Usage:" in result.stdout
     assert result.stderr == ""
-    assert not any(
-        each.result.startswith("Misuse") for each in activities(active_folder())
-    )
+    assert all(each.result == "ok" for each in activities(active_folder()))

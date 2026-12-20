@@ -3,6 +3,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -17,14 +18,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, Annotated, Any, Literal, Self
 
+from click.exceptions import Exit as ClickExit
 from pydantic import (
     AwareDatetime,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
     ValidationError,
 )
+from typer import Exit as TyperExit
 
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".mts", ".m2ts", ".webm", ".insv"}
 PHOTO = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".dng", ".tif", ".tiff", ".webp"}
@@ -44,9 +48,74 @@ def _few(names: list[str]) -> str:
     return ", ".join(names[:5]) + more
 
 
-def one_line(error: BaseException) -> str:
-    text = " ".join(f"{type(error).__name__}: {error}".split())
+SIGNAL_EXIT_CODES = range(129, 160)
+
+
+def _squeezed(text: str) -> str:
+    text = " ".join(text.split())
     return text if len(text) <= 300 else f"{text[:300]}…"
+
+
+def one_line(error: BaseException) -> str:
+    return _squeezed(f"{type(error).__name__}: {error}")
+
+
+USER_ERROR_NAMES = ("UserError", "ToolError", "Busy", "NeedsApproval", "Misuse")
+CLASS_NAMES_IN_OLD_RESULTS = (
+    "Exit",
+    "Abort",
+    "KeyboardInterrupt",
+    "SystemExit",
+    "TimeoutExpired",
+    *USER_ERROR_NAMES,
+)
+
+
+def _exit_words(code: int) -> str:
+    if code == 0:
+        return "ok"
+    if code in SIGNAL_EXIT_CODES:
+        return "stopped"
+    return f"failed with code {code}"
+
+
+def _failed(message: str) -> str:
+    return _squeezed(f"failed: {message}" if message.strip() else "failed")
+
+
+def _described(name: str, message: str) -> str:
+    if name in ("Exit", "SystemExit"):
+        if not message.strip():
+            return "ok"
+        if re.fullmatch(r"-?\d+", message.strip()):
+            return _exit_words(int(message))
+    elif name in ("KeyboardInterrupt", "Abort"):
+        return "stopped"
+    elif name in USER_ERROR_NAMES:
+        return _squeezed(message)
+    return _failed(message)
+
+
+def in_words(error: BaseException) -> str:
+    if isinstance(error, ClickExit | TyperExit):
+        return _exit_words(error.exit_code)
+    if isinstance(error, SystemExit):
+        return _described("SystemExit", "" if error.code is None else str(error.code))
+    name = "UserError" if isinstance(error, UserError) else type(error).__name__
+    return _described(name, str(error))
+
+
+_OLD_RESULT = re.compile(r"(?P<name>[A-Z]\w*): ?(?P<message>.*)", re.DOTALL)
+
+
+def _result_in_words(result: object) -> object:
+    found = _OLD_RESULT.fullmatch(result) if isinstance(result, str) else None
+    if not found:
+        return result
+    name = found["name"]
+    if name in CLASS_NAMES_IN_OLD_RESULTS or name.endswith(("Error", "Exception")):
+        return _described(name, found["message"])
+    return result
 
 
 Seconds = float
@@ -458,7 +527,7 @@ class Activity(State):
     actor: str
     command: str
     changed: dict[str, AwareDatetime]
-    result: str
+    result: Annotated[str, BeforeValidator(_result_in_words)]
 
 
 def activities(folder: Folder) -> list[Activity]:
@@ -474,7 +543,7 @@ def recorded(command: str) -> Iterator[None]:
     try:
         yield
     except BaseException as error:
-        result = one_line(error)
+        result = in_words(error)
         raise
     finally:
         _log.reset(token)

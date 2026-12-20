@@ -5,7 +5,7 @@ import re
 import secrets
 import shlex
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import suppress
 from contextvars import ContextVar
 from enum import StrEnum
@@ -308,6 +308,15 @@ _announced: ContextVar[bool] = ContextVar("announced", default=False)
 _printing_json: ContextVar[bool] = ContextVar("printing_json", default=False)
 
 
+def _options(args: Iterable[str]) -> list[str]:
+    return list(takewhile(lambda arg: arg != "--", args))
+
+
+def prints_json(args: Iterable[str]) -> bool:
+    options = _options(args)
+    return "--json" in options and "--help" not in options
+
+
 def announced_folder(announce: bool = True) -> Folder:
     folder = chosen_folder()
     if announce and not _announced.get() and not _printing_json.get():
@@ -343,10 +352,10 @@ class Commands(TyperGroup):
             _fail(_misuse(ctx.obj, self.list_commands(ctx), error).shown, 1)
 
     def invoke(self, ctx: Any) -> Any:
-        if "--help" in takewhile(lambda arg: arg != "--", ctx.obj):
+        if "--help" in _options(ctx.obj):
             return super().invoke(ctx)
         _announced.set(False)
-        _printing_json.set("--json" in takewhile(lambda arg: arg != "--", ctx.obj))
+        _printing_json.set(prints_json(ctx.obj))
         asked_for_help: typer.TyperException | None = None
         try:
             if _unrecorded(ctx.obj):
@@ -1556,7 +1565,7 @@ def chat_(
                 "kit": kit,
                 "updated": updated,
                 "command": chat.COMMAND,
-                "running": running and running.model_dump(),
+                "running": running and running.model_dump(mode="json"),
             }
         )
         return

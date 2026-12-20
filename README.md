@@ -181,7 +181,9 @@ you clicked, and says what it changed.
 ### Home: what's done, and what needs you
 
 Each step of the project, from playable copies to the final video, with its state. When
-Claude asks for something that needs your say, it shows up here first.
+Claude asks for something that needs your say, it shows up here first. While a chat with
+Claude runs, Home says so, with the last command Claude ran and when, and the next step
+points to the chat.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.png" />
@@ -318,8 +320,9 @@ revision, anything waiting for your approval, whether the app is running and the
 commands, with who ran each. It refreshes every second.
 
 Type a command with a `/` in front to run it: `/scan` runs `pmag scan`, and `/status --json`
-runs `pmag status --json`. Type `/` to see the commands, `/help` to list them and
-`/help <command>` for one of them. `/app` starts the app, and it stops when you quit.
+runs `pmag status --json`. Type `/` to see the commands, Tab to complete the one you are
+typing, `/help` to list them and `/help <command>` for one of them. Inside the shell,
+next steps and fixes name commands as you type them there, such as `/scan`. `/app` starts the app, and it stops when you quit.
 `pmag app` does not run inside the shell; use `/app`. `/clear` clears the output and
 `/quit` leaves. While a command is running, `/quit` and `/ai` are refused until it
 finishes. Ctrl+Q stops the command and quits.
@@ -327,8 +330,10 @@ finishes. Ctrl+Q stops the command and quits.
 Type `/ai` (or run `pmag chat`) to talk to Claude. With tmux, the window splits: Claude
 on the left and the shell on the right, read only while Claude works. It shows each
 command Claude runs and the result. When Claude exits, the shell takes your commands
-again. Without tmux, Claude runs in the terminal as before, and `pmag shell --watch` in
-a second terminal gives the same read-only view.
+again. If Claude stops with an error, for example when it is not signed in, the Claude
+pane stays open with a note until you press Enter. Without tmux, Claude runs in the
+terminal as before, and `pmag shell --watch` in a second terminal gives the same read-only
+view.
 
 ## Command cheat sheet
 

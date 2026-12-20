@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from pocketmagpie import colour, moves, steady, timing
-from pocketmagpie.effects.base import enabled_on, matte_frames
+from pocketmagpie.effects.base import FINE_TIME_BASE, enabled_on, matte_frames
 from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
 from pocketmagpie.keys import UNIT, Key, expression, frame_at
@@ -25,7 +25,6 @@ HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
 # `reverse` holds every frame it is given in memory, so a reversed shot is given in
 # pieces of a few frames.
 BACKWARDS = "reverse,setpts=PTS-STARTPTS"
-JUST_BEFORE_FRAME = 0.01
 
 
 class Layer(NamedTuple):
@@ -342,6 +341,8 @@ def _matted(on: Placed, scene: Scene, size: tuple[int, int]) -> str:
     )
 
 
+# setpts truncates to the stream time base (1/fps), which moves every inset frame one
+# frame early, so the shift is made in the fine time base.
 def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     layer = on.layer
     inset, file = layer.inset, layer.file
@@ -377,7 +378,7 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     return (
         f"{picture}"
         f"{_resized(on, scene, offset)}{_translucent(on, scene, offset)}"
-        f",setpts=PTS+{on.first - shot_first - JUST_BEFORE_FRAME}"
+        f",{FINE_TIME_BASE},setpts=PTS+{(on.first - shot_first) / scene.fps}/TB"
     )
 
 
