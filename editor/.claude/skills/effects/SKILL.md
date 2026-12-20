@@ -56,7 +56,8 @@ These wait for the engine. Do not promise them to the user until `pmag effects` 
 
 - Cut-outs: text behind a subject, silhouettes, clones, object wipes, a cut-out on a colour
   and glints.
-- A command that fits clips to a shot. Until then, read `pmag motion` and stills.
+- A command that lists what each shot allows: a still camera, one clear subject, two shots
+  with the same framing. Until then, read `pmag motion` and stills.
 - Effect masks and blends.
 - Inset mattes and windows: an iris composite and a block collage.
 - A 3x3 grid build, which needs more than three insets at once.
