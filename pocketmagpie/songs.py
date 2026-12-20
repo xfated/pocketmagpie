@@ -7,7 +7,13 @@ from typing import Any, NamedTuple
 
 from pydantic import AwareDatetime
 
-from pocketmagpie.library import MOST_NAME_LENGTH, Library, name_rule
+from pocketmagpie.library import (
+    MOST_NAME_LENGTH,
+    Library,
+    name_rule,
+    record_file,
+    write_with_record,
+)
 from pocketmagpie.song import (
     BeatTimes,
     load_source,
@@ -40,7 +46,7 @@ FALLBACK_NAME = "song"
 class KeptSong(State):
     source: str
     added: AwareDatetime
-    audio: str
+    sound_hash: str
     length: Seconds
     tempo: float | None = None
     beats: list[Seconds]
@@ -57,12 +63,8 @@ class Kept(NamedTuple):
     new: bool
 
 
-def _record_file(path: Path) -> Path:
-    return path.with_suffix(".json")
-
-
 def read_kept(path: Path) -> KeptSong:
-    record = _record_file(path)
+    record = record_file(path)
     # Only a plain record is read, so a link can't show another file's text.
     if not record.is_symlink() and record.is_file():
         try:
@@ -87,15 +89,30 @@ songs = Library(
 )
 
 
-def _lock() -> Path:
-    return songs.folder.parent / f"{songs.folder_name}.lock"
+class PlacedSong(NamedTuple):
+    name: str
+    record: KeptSong
+
+    @property
+    def beats(self) -> BeatTimes:
+        return self.record.beats, self.record.downbeats
+
+    def facts(self) -> dict[str, Any]:
+        return {"name": self.name} | said_facts(self.record)
+
+
+def refuse_linked_library() -> None:
+    # A linked songs folder would let a kept song, or its record, be read from or
+    # written to wherever the link leads.
+    if songs.folder.is_symlink():
+        raise UserError(f"{tilde(songs.folder)} is a link. Fix: remove the link")
 
 
 def save_kept(name: str, record: KeptSong) -> None:
     record.save(songs.folder / f"{name}.json")
 
 
-def audio_hash(flac: Path) -> str:
+def hash_sound(flac: Path) -> str:
     printed = run_tool(
         "ffmpeg", "-i", flac, "-map", "0:a:0", "-f", "hash", "-hash", "sha256"
     )
@@ -109,21 +126,14 @@ def _taken(name: str) -> bool:
     return songs.path(name) is not None or (songs.folder / f"{name}.json").exists()
 
 
-def _check_name(name: str) -> None:
-    if not re.fullmatch(SONG_NAME, name):
-        raise UserError(
-            f"The name {name!r} is not allowed. Fix: --name with 1 to "
-            f"{MOST_NAME_LENGTH} {songs.name_help}"
-        )
+def refuse_taken(name: str) -> None:
+    if _taken(name):
+        raise UserError(f"The name {name} is already used. Fix: choose another --name")
 
 
 def free_name(wanted: str | None, source: Path) -> str:
     if wanted is not None:
-        _check_name(wanted)
-        if _taken(wanted):
-            raise UserError(
-                f"The name {wanted} is already used. Fix: choose another --name"
-            )
+        refuse_taken(wanted)
         return wanted
     base = songs.default_name(source)
     if not re.search("[a-z0-9]", base):
@@ -136,26 +146,11 @@ def free_name(wanted: str | None, source: Path) -> str:
     return name
 
 
-def find_kept(audio: str) -> Kept | None:
+def find_kept(sound_hash: str) -> Kept | None:
     for name, path, record in songs.entries():
-        if record.audio == audio:
+        if record.sound_hash == sound_hash:
             return Kept(name, path, new=False)
     return None
-
-
-def _kept_song(source: Path, audio: str, flac: Path, **said: Any) -> KeptSong:
-    facts = song_facts(flac)
-    return KeptSong(
-        source=source.name,
-        added=datetime.now().astimezone(),
-        audio=audio,
-        length=facts.length,
-        tempo=facts.tempo,
-        beats=facts.beats,
-        downbeats=facts.downbeats,
-        bands=facts.bands,
-        **said,
-    )
 
 
 def keep(
@@ -166,68 +161,77 @@ def keep(
     credit: str | None = None,
     cleared: bool | None = None,
 ) -> Kept:
+    refuse_linked_library()
+    source = source.expanduser().resolve()
     songs.check_source(source)
     if name is not None:
-        _check_name(name)
+        songs.check_name(name)
     songs.folder.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=songs.folder, prefix="work-") as work:
         scratch = Path(work).resolve()
         flac = scratch / "song.flac"
         to_flac(source, flac, scratch)
-        audio = audio_hash(flac)
-        with locked(_lock()):
-            if found := find_kept(audio):
+        sound = hash_sound(flac)
+        with locked(songs.lock):
+            if found := find_kept(sound):
                 return found
-        record = _kept_song(
-            source, audio, flac, licence=licence, credit=credit, cleared=cleared
+            if name is not None:
+                refuse_taken(name)
+        record = KeptSong(
+            source=source.name,
+            added=datetime.now().astimezone(),
+            sound_hash=sound,
+            licence=licence,
+            credit=credit,
+            cleared=cleared,
+            **song_facts(flac)._asdict(),
         )
-        with locked(_lock()):
-            if found := find_kept(audio):
+        with locked(songs.lock):
+            if found := find_kept(sound):
                 return found
             name = free_name(name, source)
             target = songs.folder / f"{name}.flac"
-            save_kept(name, record)
-            try:
-                os.replace(flac, target)
-            except BaseException:
-                _record_file(target).unlink(missing_ok=True)
-                raise
+            write_with_record(target, record, lambda to: os.replace(flac, to))
     return Kept(name, target, new=True)
 
 
 def take(folder: Folder, source: Path, name: str | None) -> Kept:
     refuse_outside(folder, source)
-    kept = keep(source.expanduser().resolve(), name)
+    kept = keep(source, name)
     place_song(folder, kept.path, kept.name)
     return kept
 
 
 def take_kept(folder: Folder, name: str) -> None:
-    place_song(folder, songs.check(name), name)
+    refuse_linked_library()
+    path = songs.path(name)
+    if path is None:
+        raise UserError(
+            f"There is no song called {name}. Fix: choose from "
+            f"{', '.join(songs.names()) or 'none yet'} (pmag songs), or pmag song <file>"
+        )
+    read_kept(path)
+    place_song(folder, path, name)
 
 
-def _placed_record(folder: Folder) -> tuple[str, KeptSong] | None:
+def placed(folder: Folder) -> PlacedSong | None:
     source = load_source(folder)
     path = source and songs.path(source.kept)
-    if not source or not path or file_hash(path) != source.audio:
+    if not source or not path or file_hash(path) != source.file_hash:
         return None
     try:
-        return source.kept, read_kept(path)
+        return PlacedSong(source.kept, read_kept(path))
     except UserError:
         return None
 
 
 def known_beats(folder: Folder) -> BeatTimes | None:
-    placed = _placed_record(folder)
-    return (placed[1].beats, placed[1].downbeats) if placed else None
+    found = placed(folder)
+    return found.beats if found else None
 
 
-def kept_facts(folder: Folder) -> dict[str, Any] | None:
-    placed = _placed_record(folder)
-    if not placed:
-        return None
-    name, record = placed
-    return {"name": name} | record.model_dump(include={"licence", "credit", "cleared"})
+def said_facts(record: KeptSong) -> dict[str, Any]:
+    return record.model_dump(include={"licence", "credit", "cleared"})
 
 
 def set_song(
@@ -241,8 +245,9 @@ def set_song(
         "Only the user says where a song may be used and whether it may be posted. "
         f"Fix: ask them to run pmag songs set {name} --cleared in their own terminal."
     )
+    refuse_linked_library()
     said = {"licence": licence, "credit": credit, "cleared": cleared}
-    with locked(_lock()):
+    with locked(songs.lock):
         record = read_kept(songs.check(name))
         changed = record.model_copy(
             update={key: value for key, value in said.items() if value is not None}
@@ -260,13 +265,7 @@ def add_song_to_library(
     cleared: bool | None,
 ) -> Kept:
     refuse_claude_import("songs")
-    return keep(
-        source.expanduser().resolve(),
-        name,
-        licence=licence,
-        credit=credit,
-        cleared=cleared,
-    )
+    return keep(source, name, licence=licence, credit=credit, cleared=cleared)
 
 
 def song_row(name: str, path: Path, record: KeptSong) -> dict[str, Any]:

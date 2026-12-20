@@ -57,7 +57,7 @@ class Song(State):
 
 class SongSource(State):
     kept: str
-    audio: str
+    file_hash: str
 
 
 class SongFacts(NamedTuple):
@@ -169,12 +169,7 @@ def refuse_outside(folder: Folder, source: Path) -> None:
             )
 
 
-def to_flac(source: Path, output: Path, folder: Path) -> Seconds:
-    if not source.is_file():
-        raise UserError(
-            f"{source.name} is not a file. Fix: give an audio file, or a video with "
-            "sound"
-        )
+def to_flac(source: Path, output: Path, folder: Path) -> None:
     probed = probe_sound(source)
     track = best_track(probed)
     if not track:
@@ -189,7 +184,6 @@ def to_flac(source: Path, output: Path, folder: Path) -> Seconds:
         folder=folder,
         timeout=60 + min(length, LONGEST_SECONDS),
     )
-    return length
 
 
 def _source_path(folder: Folder) -> Path:
@@ -202,10 +196,10 @@ def place_song(folder: Folder, flac: Path, kept: str) -> None:
         refuse_links(output)
         before = file_hash(output) if output.exists() else None
         add_own_file(flac, output)
-        audio = file_hash(output)
-        if audio != before:
+        placed = file_hash(output)
+        if placed != before:
             note_change(output)
-        SongSource(kept=kept, audio=audio).save(_source_path(folder))
+        SongSource(kept=kept, file_hash=placed).save(_source_path(folder))
 
 
 def load_source(folder: Folder) -> SongSource | None:
@@ -216,7 +210,7 @@ def load_source(folder: Folder) -> SongSource | None:
         found = SongSource.load(path)
     except UserError:
         return None
-    return found if found.audio == file_hash(song) else None
+    return found if found.file_hash == file_hash(song) else None
 
 
 def decode_song(path: Path) -> Samples:

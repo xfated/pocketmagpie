@@ -34,6 +34,7 @@ from pocketmagpie.project import (
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
+from pocketmagpie.songs import known_beats
 from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import Folder, State, Step, UserError, actor, file_hash
@@ -384,7 +385,7 @@ def assemble(
         ]
         fps = presets(folder).defaults.fps
         if song_step(folder).status(needs={}).status != "ready":
-            analyse_song(folder)
+            analyse_song(folder, known_beats(folder))
         song = load_song(folder)
         usable = [lengths[s.file] for s in _usable(found.shots, lengths, settings)]
         longest = max(usable or lengths.values(), default=0)

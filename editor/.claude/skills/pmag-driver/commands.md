@@ -430,7 +430,7 @@ Say what a sound is for, so that it can be found by its role.
 
 ### pmag songs
 
-Every song you used, kept to use again with `pmag song --kept`.
+Songs kept in ~/.pocketmagpie/songs, to use again with `pmag song --kept`.
 
 - `--json` (bool): Print a short JSON result.
 

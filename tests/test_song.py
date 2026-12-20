@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -141,12 +142,28 @@ def test_the_downbeat_offset_is_kept_for_the_next_song(folder, monkeypatch):
         ([], "pmag song <file>"),
         (["missing.mp3"], "is not a file"),
         ([CLICKS.parent / "wide.mp4"], "has no sound"),
-        (["--kept", "nope"], "There is no song called nope"),
+        (
+            ["--kept", "nope"],
+            "no song called nope. Fix: choose from none yet (pmag songs), or pmag song <file>",
+        ),
     ],
 )
 def test_mistakes_are_explained(folder, args, problem):
     result = CliRunner().invoke(app, ["song", *map(str, args)])
     assert (result.exit_code, problem in result.stderr) == (1, True)
+
+
+@pytest.mark.parametrize(
+    ("args", "problem"),
+    [
+        (["song", CLICKS, "--kept", "clicks"], "give a file or --kept, not both"),
+        (["song", "--name", "tune"], "--name goes with a file"),
+        (["songs", "set", "clicks"], "say what, with --licence"),
+    ],
+)
+def test_options_that_do_not_go_together_are_refused(folder, args, problem):
+    result = CliRunner().invoke(app, list(map(str, args)))
+    assert (result.exit_code, f"Invalid value: {problem}" in result.stderr) == (1, True)
 
 
 def test_only_the_first_hour_of_a_song_is_used(folder, monkeypatch):
@@ -275,6 +292,7 @@ def test_a_default_name_gets_a_number_and_a_chosen_name_that_is_taken_is_refused
     result = CliRunner().invoke(app, ["song", str(third), "--name", "song"])
     assert (result.exit_code, "already used" in result.stderr) == (1, True)
     assert sorted(kept_songs()) == ["song", "song_2"]
+    assert counted == [1, 1]
     assert pmag(tone(tmp_path / "c/+++.flac", 700))["kept"]["name"] == "song_3"
 
 
@@ -314,14 +332,46 @@ def test_a_song_kept_before_keeps_its_name_and_licence(folder, counted, tmp_path
 
 
 def test_a_song_that_could_not_be_moved_in_leaves_no_record(folder, counted):
-    def fail(*paths):
-        raise OSError("disk full")
+    kept = Path.home() / ".pocketmagpie/songs"
+    move = os.replace
+
+    def fail_into_songs(source, target):
+        if Path(target).parent == kept and Path(target).suffix == ".flac":
+            raise OSError("disk full")
+        move(source, target)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.songs.os.replace", fail)
+        patch.setattr("pocketmagpie.songs.os.replace", fail_into_songs)
         result = CliRunner().invoke(app, ["song", str(CLICKS)])
-    assert result.exit_code != 0
-    assert not list((Path.home() / ".pocketmagpie/songs").iterdir())
+    assert (result.exit_code, counted) == (1, [1])
+    assert not list(kept.iterdir())
+
+
+def test_a_linked_songs_folder_or_record_is_not_used(folder, counted, tmp_path):
+    pmag(CLICKS)
+    kept = Path.home() / ".pocketmagpie/songs"
+    record = kept / "clicks.json"
+    copy = tmp_path / "record.json"
+    shutil.copy(record, copy)
+    record.unlink()
+    record.symlink_to(copy)
+    assert kept_songs() == {}
+    result = CliRunner().invoke(app, ["song", "--kept", "clicks"])
+    assert (result.exit_code, "no record that can be read" in result.stderr) == (
+        1,
+        True,
+    )
+    elsewhere = tmp_path / "elsewhere"
+    kept.rename(elsewhere)
+    kept.symlink_to(elsewhere)
+    for args in ([CLICKS], ["--kept", "clicks"]):
+        result = CliRunner().invoke(app, ["song", *map(str, args)])
+        assert (result.exit_code, "is a link" in result.stderr) == (1, True)
+    assert sorted(path.name for path in elsewhere.iterdir()) == [
+        "clicks.flac",
+        "clicks.json",
+    ]
+    assert counted == [1]
 
 
 def test_claude_uses_a_kept_song(folder, counted, monkeypatch):

@@ -6,6 +6,7 @@ from functools import cache
 from pathlib import Path
 
 from pocketmagpie.state import (
+    State,
     UserError,
     add_own_file,
     file_hash,
@@ -41,6 +42,10 @@ class Library[Facts]:
     @property
     def folder(self) -> Path:
         return Path.home() / ".pocketmagpie" / self.folder_name
+
+    @property
+    def lock(self) -> Path:
+        return self.folder.parent / f"{self.folder_name}.lock"
 
     @property
     def _listed_suffixes(self) -> Collection[str]:
@@ -104,18 +109,21 @@ class Library[Facts]:
             )
         return suffix
 
-    def add(self, source: Path, name: str | None) -> Path:
-        refuse_claude_import(self.folder_name)
-        name = name or self.default_name(source)
-        suffix = self.check_source(source)
+    def check_name(self, name: str) -> None:
         if not re.fullmatch(self.name_rule, name):
             raise UserError(
                 f"The name {name!r} is not allowed. Fix: --name with 1 to "
                 f"{MOST_NAME_LENGTH} {self.name_help}"
             )
+
+    def add(self, source: Path, name: str | None) -> Path:
+        refuse_claude_import(self.folder_name)
+        name = name or self.default_name(source)
+        suffix = self.check_source(source)
+        self.check_name(name)
         self.read_facts(source)
         target = self.folder / f"{name}{self.stored_suffix or suffix}"
-        with locked(self.folder.parent / f"{self.folder_name}.lock"):
+        with locked(self.lock):
             if self.path(name):
                 raise UserError(
                     f"The name {name} is already used. Fix: choose another --name"
@@ -129,6 +137,22 @@ class Library[Facts]:
             path = self.path(name)
             found[f"{self.folder_name}/{name}"] = hash_of(path) if path else MISSING
         return found
+
+
+def record_file(path: Path) -> Path:
+    return path.with_suffix(".json")
+
+
+def write_with_record(
+    target: Path, record: State, write: Callable[[Path], object]
+) -> None:
+    file = record_file(target)
+    record.save(file)
+    try:
+        write(target)
+    except BaseException:
+        file.unlink(missing_ok=True)
+        raise
 
 
 @cache

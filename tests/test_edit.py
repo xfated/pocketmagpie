@@ -381,7 +381,7 @@ def test_an_edit_never_hides_what_changed_since_the_cut(folder, monkeypatch):
     moved = edit(folder, "move", 1, "--to", 3)
     change_settings(folder, {"song": {"downbeat_offset": 1}})
 
-    def analyse(folder):
+    def analyse(folder, known):
         offset = project_settings(folder).song.downbeat_offset
         other = tune.model_copy(update={"downbeats": [BEAT * offset]})
         song_step(folder).run(lambda: (other.save(beats), [beats]))
@@ -390,7 +390,7 @@ def test_an_edit_never_hides_what_changed_since_the_cut(folder, monkeypatch):
     assert pmag("assemble").exit_code == 0
     assert load_song(folder).downbeats == [BEAT]
     assert edit(folder, "undo") == moved
-    analyse(folder)
+    analyse(folder, None)
     assert load_song(folder).downbeats == [0]
     assert assemble_step(folder).status(needs={}).status == "ready"
 
@@ -697,7 +697,7 @@ def test_build_makes_exactly_the_edit_that_is_given(folder, monkeypatch):
     (folder.state / "project/audio").mkdir()
     song_path(folder).touch()
     built(folder, short, "--dry-run")
-    assert asked == [(folder,)]
+    assert asked == [(folder, None)]
     (folder.state / "project/edits/head.json").unlink()
     assert built(folder, short, "--dry-run")["alternative"] == "a"
 

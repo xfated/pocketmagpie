@@ -49,7 +49,7 @@ def pmag(*args):
         (["luts", "add", "--kind", "look"], "look.cube", "pmag luts add"),
     ],
 )
-def test_claude_can_not_add_a_picture_sound_or_lut(
+def test_claude_can_not_add_a_picture_sound_song_or_lut(
     command, file, ask, outside, tmp_path, monkeypatch
 ):
     monkeypatch.setenv("PMAG_ACTOR", "claude")

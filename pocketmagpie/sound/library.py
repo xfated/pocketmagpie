@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import model_validator
 
-from pocketmagpie.library import Library
+from pocketmagpie.library import Library, record_file, write_with_record
 from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.facts import measure
@@ -90,12 +90,8 @@ class SoundRecord(State):
         replace_file(path, text.encode() + b"\n")
 
 
-def _record_file(path: Path) -> Path:
-    return path.with_suffix(".json")
-
-
 def read_record(path: Path) -> SoundRecord:
-    record = _record_file(path)
+    record = record_file(path)
     # Only a plain record is read: tag can't copy a linked file into it, and a pipe
     # can't hang it.
     if record.is_symlink() or not record.is_file():
@@ -114,7 +110,7 @@ def check_role(role: str | None) -> None:
 def tag(name: str, role: str) -> None:
     check_role(role)
     path = sounds.check(name)
-    read_record(path).model_copy(update={"role": role}).save(_record_file(path))
+    read_record(path).model_copy(update={"role": role}).save(record_file(path))
 
 
 def check_free_name(name: str) -> None:
@@ -142,34 +138,22 @@ def to_wav(
     )
 
 
-def _write_with_record(
-    target: Path, record: SoundRecord, write: Callable[[Path], object]
-) -> None:
-    file = _record_file(target)
-    record.save(file)
-    try:
-        write(target)
-    except BaseException:
-        file.unlink(missing_ok=True)
-        raise
-
-
 def store_sound(
     name: str, record: SoundRecord, write: Callable[[Path], object]
 ) -> Path:
     target = sounds.folder / f"{name}.wav"
     sounds.folder.mkdir(parents=True, exist_ok=True)
-    with locked(sounds.folder.parent / f"{sounds.folder_name}.lock"):
+    with locked(sounds.lock):
         check_free_name(name)
-        _write_with_record(target, record, write)
+        write_with_record(target, record, write)
     return target
 
 
 def remove_sound(name: str) -> None:
     target = sounds.folder / f"{name}.wav"
-    with locked(sounds.folder.parent / f"{sounds.folder_name}.lock"):
+    with locked(sounds.lock):
         target.unlink(missing_ok=True)
-        _record_file(target).unlink(missing_ok=True)
+        record_file(target).unlink(missing_ok=True)
 
 
 def make_sound(kind: str, name: str, settings: Settings) -> Path:
@@ -194,7 +178,7 @@ def add_sound(
     )
 
     def store(copied: Path, target: Path) -> None:
-        _write_with_record(target, record, lambda to: add_own_file(copied, to))
+        write_with_record(target, record, lambda to: add_own_file(copied, to))
 
     return replace(sounds, store=store).add(source, name)
 

@@ -405,7 +405,7 @@ sounds = typer.Typer(
 app.add_typer(sounds, name="sounds")
 songs_group = typer.Typer(
     invoke_without_command=True,
-    help="Every song you used, kept to use again with `pmag song --kept`.",
+    help="Songs kept in ~/.pocketmagpie/songs, to use again with `pmag song --kept`.",
 )
 app.add_typer(songs_group, name="songs")
 pictures = typer.Typer(
@@ -828,9 +828,10 @@ def song(
     if downbeat_offset is not None:
         changes = {"song": {"downbeat_offset": downbeat_offset}}
         change_settings(folder, changes)
-    found = analyse_song(folder, song_library.known_beats(folder))
+    placed = song_library.placed(folder)
+    found = analyse_song(folder, placed.beats if placed else None)
     bands = " ".join(bar.band for bar in found.bars)
-    kept_as = song_library.kept_facts(folder)
+    kept_as = placed.facts() if placed else None
     if as_json:
         counts = {"beats": len(found.beats), "bars": len(found.bars)}
         shown = {"duration": found.duration, **counts, "bands": bands}
@@ -2138,7 +2139,7 @@ def _print_sounds(as_json: bool) -> None:
 
 @songs_group.callback()
 def show_songs(context: typer.Context, as_json: Json = False) -> None:
-    """List the songs you used. Use one again with `pmag song --kept <name>`."""
+    """List the kept songs. Use one again with `pmag song --kept <name>`."""
     if context.invoked_subcommand:
         if as_json:
             raise typer.BadParameter(f"put --json after {context.invoked_subcommand}")
@@ -2231,9 +2232,7 @@ def set_a_song(
         name, licence=licence, credit=credit, cleared=cleared
     )
     if as_json:
-        _print_json(
-            {"name": name} | record.model_dump(include={"licence", "credit", "cleared"})
-        )
+        _print_json({"name": name} | song_library.said_facts(record))
         return
     say(
         f"{name}: licence {printable(record.licence or '-')}, "

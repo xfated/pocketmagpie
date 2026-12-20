@@ -55,6 +55,7 @@ from pocketmagpie.song import (
     load_song,
     song_step,
 )
+from pocketmagpie.songs import known_beats
 from pocketmagpie.sound import (
     LOUDEST_DECIBELS,
     QUIETEST_DECIBELS,
@@ -384,7 +385,7 @@ def build(folder: Folder, text: str, dry_run: bool) -> Built:
     step = assemble_step(folder)
     with locked(step.lock):
         if song_step(folder).status(needs={}).status != "ready":
-            analyse_song(folder)
+            analyse_song(folder, known_beats(folder))
         song, fps = load_song(folder), presets(folder).defaults.fps
         settings = project_settings(folder)
         plan, beats = _plan(text, settings.song.start, song, fps)
