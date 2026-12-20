@@ -142,6 +142,14 @@ in every format, and `anchor` is the point that stays put while it grows. Key nu
 reel times, as in the recipes below. Combine them with the `frame` move on the shot under
 them for a fast camera move.
 
+Every effect also takes `mask` and `blend`. `mask` is `{"matte": "tiles", "settings": {...},
+"invert": false}`: the effect shows only where a matte from `pmag transitions` is white, and
+the matte opens over the effect's time, so a `wipe` mask wipes the effect on. `blend` is
+`normal`, or `add`, `screen` or `multiply` to join what an effect that draws (such as flat, shape,
+text, overlay, grid, light_leak) adds to the shot, such as a bright glint with `add`. On effects that change
+the shot (blur, glitch, rgb_split, zoom_blur, grain) a blend changes little or nothing. Masks
+cost render time, so try them on a draft first.
+
 These recipes are starting points, not styles: change the words, colours, places, sizes and
 times to fit the reel, or build something else from the same effects.
 
