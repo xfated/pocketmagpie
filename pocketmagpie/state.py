@@ -212,7 +212,7 @@ def replace_file(path: Path, content: bytes) -> None:
     refuse_devices(path)
     changed = not path.exists() or path.read_bytes() != content
     _write_atomically(path, lambda file: file.write(content))
-    if changed and path.parent.name not in ("stamps", "features", "effects"):
+    if changed and path.parent.name not in ("stamps", "features", "effects", "masks"):
         note_change(path)
 
 
@@ -809,6 +809,26 @@ class MotionSettings(State):
     )
 
 
+class CutoutsSettings(State):
+    quality: Literal["fast", "balanced", "accurate"] = Field(
+        default="balanced",
+        description="How carefully a person is cut out. Better takes longer a frame.",
+    )
+    follow: float = Field(
+        default=0.3,
+        gt=0,
+        le=1,
+        description="How much a cut-out must overlap the last one kept, from 0 to 1, "
+        "for the same subject to be followed. A frame below it is empty.",
+    )
+    fill: int = Field(
+        default=6,
+        ge=0,
+        description="The most empty frames in a row that are filled from the nearer "
+        "frame that has a cut-out. Longer gaps stay empty.",
+    )
+
+
 class FitsSettings(State):
     still_seconds: Seconds = Field(
         default=3,
@@ -953,6 +973,7 @@ class FolderSettings(State):
     presets: dict[str, Any] = {}
     scenes: SceneSettings = SceneSettings()
     motion: MotionSettings = MotionSettings()
+    cutouts: CutoutsSettings = CutoutsSettings()
     fits: FitsSettings = FitsSettings()
     hits: HitsSettings = HitsSettings()
     watch: WatchSettings = WatchSettings()
