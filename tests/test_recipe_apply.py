@@ -40,12 +40,18 @@ def draft_encoder(monkeypatch):
     )
 
 
-def new_folder(tmp_path, name):
-    root = tmp_path / name
-    root.mkdir()
-    folder = open_folder(make_trip(root, 160))
-    FolderSettings(presets=SMALL).save(folder.state / "folder.json")
-    return folder
+def make_new_trip(root):
+    make_trip(root, 160)
+    FolderSettings(presets=SMALL).save(open_folder(root).state / "folder.json")
+
+
+@pytest.fixture(scope="module")
+def new_trip(shared_template):
+    return shared_template("recipe_apply_new", make_new_trip)
+
+
+def new_folder(tmp_path, template):
+    return open_folder(shutil.copytree(template, tmp_path / "Target"))
 
 
 @pytest.fixture(scope="module")
@@ -83,8 +89,8 @@ def source(made, tmp_path):
 
 
 @pytest.fixture
-def target(tmp_path, source):
-    other = new_folder(tmp_path, "Target")
+def target(tmp_path, source, new_trip):
+    other = new_folder(tmp_path, new_trip)
     make_tick()
     keep(CLICKS, None)
     return other
@@ -100,8 +106,7 @@ def applied_trip(shared_template, made, tmp_path_factory):
                 "pocketmagpie.song.find_beats", lambda samples: ([0.5, 1, 1.5], [0.5])
             )
             recipe = recipes_folder(open_folder(made[0])) / f"{Path(made[1]).stem}.json"
-            make_trip(root, 160)
-            FolderSettings(presets=SMALL).save(open_folder(root).state / "folder.json")
+            make_new_trip(root)
             make_tick()
             keep(CLICKS, None)
             pmag("recipe", "apply", recipe)
@@ -324,9 +329,9 @@ def test_a_step_that_changed_a_clip_becomes_an_instruction_and_a_pace_change_doe
 
 
 def test_a_song_that_is_not_in_the_library_is_refused_before_anything_runs(
-    source, tmp_path
+    source, tmp_path, new_trip
 ):
-    other = new_folder(tmp_path, "Target")
+    other = new_folder(tmp_path, new_trip)
     stamp = scan_step(other).stamp()
     result = CliRunner().invoke(app, ["recipe", "apply", str(recipe_path(source))])
     assert result.exit_code != 0
