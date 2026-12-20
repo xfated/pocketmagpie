@@ -24,6 +24,7 @@ from pocketmagpie.sheets import newest_draft
 from pocketmagpie.state import (
     Config,
     UserError,
+    WatchSettings,
     config_path,
     folder_settings,
     open_folder,
@@ -40,9 +41,7 @@ def notes_reply(**more):
         "action_arc": "A person walks across.",
         "camera": "static",
         "mood": "calm",
-        "reveal_at": None,
-        "best_in": 0.5,
-        "best_out": 1.5,
+        "events": [{"start": 0.2, "end": 0.8, "what": "A person walks.", "sure": True}],
         "awkward": [],
     }
     return json.dumps(found | more)
@@ -139,6 +138,11 @@ def test_without_a_number_the_setting_decides_how_many_windows_are_watched(folde
     assert spans(found) == [("c001", 0.4, 1.2)]
 
 
+def test_the_default_longest_part_cuts_a_14_second_clip_into_three():
+    cut = watch.pieces(0, 14, WatchSettings().max_seconds)
+    assert cut == [(0, 4.667), (4.667, 9.333), (9.333, 14)]
+
+
 def test_a_clip_is_watched_in_pieces_of_the_longest_part(folder):
     pmag("set-folder", "watch.max_seconds=1")
     found = watch_clip(folder, "c001", 0.5, 2.5, Fake())
@@ -171,27 +175,39 @@ def test_times_come_back_in_seconds_of_the_clip_and_those_outside_the_part_are_d
     folder,
 ):
     reply = notes_reply(
-        reveal_at=0.7,
-        best_in=0.2,
-        best_out=1.0,
+        events=[
+            {"start": 0.2, "end": 0.8, "what": "A man waves.", "sure": False},
+            {"start": 0.5, "end": 7, "what": "Too long."},
+        ],
         awkward=[{"at": 0.3, "why": "A jolt."}, {"at": 9, "why": "Nowhere."}],
     )
     [found] = watch_clip(folder, "c001", 1, 2, Fake(lambda job: reply))
     notes = found.notes
-    assert (notes.reveal_at, notes.best_in, notes.best_out) == (1.7, 1.2, 2)
+    assert [(e.start, e.end, e.what, e.sure) for e in notes.events] == [
+        (1.2, 1.8, "A man waves.", False)
+    ]
     assert [(each.at, each.why) for each in notes.awkward] == [(1.3, "A jolt.")]
     assert found.watched
 
-    outside = notes_reply(reveal_at=-3, best_in=0.5, best_out=7)
-    [found] = watch_clip(folder, "c002", 0, 1, Fake(lambda job: outside))
-    assert found.notes.reveal_at is None
-    assert (found.notes.best_in, found.notes.best_out) == (None, None)
 
-
-def test_a_best_part_that_ends_before_it_starts_is_dropped(folder):
-    reply = notes_reply(best_in=0.9, best_out=0.4)
+def test_an_event_that_ends_before_it_starts_is_dropped(folder):
+    reply = notes_reply(events=[{"start": 0.9, "end": 0.4, "what": "Backwards."}])
     [found] = watch_clip(folder, "c001", 0, 1, Fake(lambda job: reply))
-    assert (found.notes.best_in, found.notes.best_out) == (None, None)
+    assert found.notes.events == []
+
+
+def test_only_eight_events_are_kept(folder):
+    many = [{"start": 0.1, "end": 0.2, "what": f"Step {n}."} for n in range(12)]
+    [found] = watch_clip(
+        folder, "c001", 0, 1, Fake(lambda job: notes_reply(events=many))
+    )
+    assert [e.what for e in found.notes.events] == [f"Step {n}." for n in range(8)]
+
+
+def test_an_old_note_without_events_still_loads(folder):
+    old = {"action_arc": "x", "camera": "y", "mood": "z", "best_in": 1, "best_out": 2}
+    notes = watch.ClipNotes.model_validate(old)
+    assert notes.events == []
 
 
 def test_a_reply_that_is_not_valid_is_asked_again_once_and_is_not_saved_as_failed(
@@ -282,6 +298,10 @@ def test_text_that_names_a_place_is_dropped_and_counted(folder):
     reply = notes_reply(
         action_arc="Standing at 51.5074, -0.1278 by the water.",
         mood="warm",
+        events=[
+            {"start": 0.1, "end": 0.2, "what": "Stands at 51.5074, -0.1278."},
+            {"start": 0.2, "end": 0.3, "what": "Waves."},
+        ],
         awkward=[
             {"at": 0.5, "why": "Faces 40.7128° north."},
             {"at": 0.6, "why": "Blur."},
@@ -291,8 +311,9 @@ def test_text_that_names_a_place_is_dropped_and_counted(folder):
     assert found.notes.action_arc == ""
     assert found.notes.mood == "warm"
     assert [each.why for each in found.notes.awkward] == ["Blur."]
-    assert found.dropped == 2
-    assert json.loads(found.model_dump_json())["dropped"] == 2
+    assert [each.what for each in found.notes.events] == ["Waves."]
+    assert found.dropped == 3
+    assert json.loads(found.model_dump_json())["dropped"] == 3
 
 
 def test_a_part_that_was_watched_is_not_watched_again(folder):
@@ -339,7 +360,8 @@ def test_the_prompt_asks_for_json_and_never_for_places():
         "written text",
     ):
         assert word in text
-    assert "best_in" in watch.CLIP_PROMPT
+    assert "events" in watch.CLIP_PROMPT
+    assert "something" in watch.CLIP_PROMPT
 
 
 def test_the_draft_check_finds_a_frozen_and_a_black_stretch_and_uses_no_model(
@@ -389,9 +411,9 @@ def test_only_five_awkward_moments_are_kept(folder):
 
 
 def test_a_reply_without_a_needed_field_says_which(folder):
-    reply = json.dumps({"action_arc": "x", "camera": "y", "mood": "z"})
+    reply = json.dumps({"action_arc": "x", "camera": "y"})
     [found] = watch_clip(folder, "c001", 0, 1, Fake(lambda job: reply))
-    assert found.failed == "The model's reply had no valid best_in."
+    assert found.failed == "The model's reply had no valid mood."
 
 
 def test_watch_settings_are_folder_settings_that_set_folder_changes(folder):
@@ -399,7 +421,7 @@ def test_watch_settings_are_folder_settings_that_set_folder_changes(folder):
     assert shown == {
         "top": 20,
         "margin": 1,
-        "max_seconds": 20,
+        "max_seconds": 6,
         "long_edge": 480,
         "fps": 2,
     }
@@ -421,11 +443,11 @@ def test_cli_prints_parts_as_json_and_as_one_line_each(folder, monkeypatch):
     [part] = shown["parts"]
     assert set(shown) == {"parts"}
     assert set(part) == {"clip", "start", "end", "watched", "notes", "dropped"}
-    assert part["notes"]["best_in"] == 1
+    assert part["notes"]["events"][0]["start"] == 0.7
     assert (part["clip"], part["watched"]) == ("c001", True)
     plain = CliRunner().invoke(app, ["watch", "c001", "--start", "0.5", "--end", "2"])
     assert plain.stdout.splitlines()[1:] == [
-        "c001  0.50-2.00 s  best 1.00-2.00 s, 0 awkward: A person walks across.",
+        "c001  0.50-2.00 s  1 events, 0 awkward: A person walks across.",
         "1 parts (0 watched now).",
     ]
     top = pmag("watch", "--top", 2)
@@ -455,14 +477,15 @@ def part(clip="c001", length=2.0, start=0.0, key="k"):
 
 def test_a_time_at_the_edge_of_the_part_is_kept_and_one_beyond_it_is_dropped():
     edge = watch.TIME_TOLERANCE
-    reply = notes_reply(reveal_at=-edge, best_in=0, best_out=2 + edge)
-    found = watch.read_reply(reply, part(start=10)).notes
-    assert (found.reveal_at, found.best_in, found.best_out) == (10, 10, 12)
-    beyond = notes_reply(reveal_at=-edge * 2, best_in=0, best_out=2 + edge * 2)
-    found = watch.read_reply(beyond, part(start=10)).notes
-    assert (found.reveal_at, found.best_in, found.best_out) == (None, None, None)
-    exactly = notes_reply(best_in=1, best_out=1)
-    assert watch.read_reply(exactly, part()).notes.best_in is None
+
+    def read(start, end):
+        events = [{"start": start, "end": end, "what": "Waves."}]
+        return watch.read_reply(notes_reply(events=events), part(start=10)).notes.events
+
+    assert [(e.start, e.end) for e in read(-edge, 2 + edge)] == [(10, 12)]
+    assert read(-edge * 2, 2) == []
+    assert read(0, 2 + edge * 2) == []
+    assert read(1, 1) == []
 
 
 @pytest.mark.parametrize("text", ["no braces", "} then {", "{", '{"a": 1} tail }'])
@@ -532,20 +555,14 @@ def test_a_line_says_what_was_watched_in_the_part():
         action_arc="Walks.",
         camera="static",
         mood="calm",
-        reveal_at=None,
-        best_in=1,
-        best_out=2.5,
+        events=[watch.Event(start=1, end=2.5, what="A man walks.")],
         awkward=[watch.Awkward(at=1.2, why="x")],
     )
     result = watch.ClipResult(clip="c001", start=0, end=3, watched=True, notes=notes)
-    assert (
-        watch.summary(result)
-        == "c001  0.00-3.00 s  best 1.00-2.50 s, 1 awkward: Walks."
-    )
-    bare = notes.model_copy(update={"best_in": None, "best_out": None})
-    dropped = result.model_copy(update={"notes": bare, "dropped": 2})
+    assert watch.summary(result) == "c001  0.00-3.00 s  1 events, 1 awkward: Walks."
+    dropped = result.model_copy(update={"dropped": 2})
     assert watch.summary(dropped) == (
-        "c001  0.00-3.00 s  no best part, 1 awkward: Walks. (2 texts dropped)"
+        "c001  0.00-3.00 s  1 events, 1 awkward: Walks. (2 texts dropped)"
     )
     long = result.model_copy(
         update={"notes": notes.model_copy(update={"action_arc": "w" * 500})}

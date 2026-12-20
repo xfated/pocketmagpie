@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from helpers import cut as save_cut
-from helpers import make_trip
+from helpers import look_at_every_clip, make_trip
 from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
@@ -54,7 +54,7 @@ from pocketmagpie.state import (
     recorded,
 )
 from pocketmagpie.tools import ToolError
-from pocketmagpie.watch import ClipNotes, ClipResult
+from pocketmagpie.watch import ClipNotes, ClipResult, Event
 
 SYNTHETIC = Path(__file__).parent / "synthetic"
 FACTS = dict.fromkeys(["primaries", "transfer", "matrix"]) | {"bit_depth": 8}
@@ -953,6 +953,7 @@ def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
     )
     scan(folder)
     make_proxies(folder)
+    look_at_every_clip(folder)
     [first, second] = [file.clip for file in library(folder).files]
     shots = [
         {"clip": first, "start": 0, "end": 0.5, "see": "Waves", "why": "Opens"},
@@ -1054,8 +1055,7 @@ def kept(trip):
         action_arc="Waves roll in",
         camera="static",
         mood="calm",
-        best_in=0.2,
-        best_out=0.8,
+        events=[Event(start=0.2, end=0.8, what="A wave breaks.", sure=False)],
     )
     result = ClipResult(clip="c001", start=0, end=1, watched=True, notes=seen)
     result.save(trip.state / "cache/watch/f_1-0.000-1.000-local.json")
@@ -1095,6 +1095,7 @@ def test_the_project_lists_what_the_engine_made(address, kept):
     assert first["note"]["text"] == "Sunrise at the pier"
     [watched] = first["watched"]
     assert (watched["start"], watched["notes"]["mood"]) == (0, "calm")
+    assert watched["notes"]["events"][0]["what"] == "A wave breaks."
     assert first["moments"][0]["tags"] == ["wave"]
     assert first["scenes"] == "c001-scenes.jpg"
     assert (second["note"], second["watched"], second["scenes"]) == (None, [], None)
@@ -1102,6 +1103,21 @@ def test_the_project_lists_what_the_engine_made(address, kept):
     assert (reference["name"], reference["sheet"]) == ("ref", "reference-ref.jpg")
     assert {each["name"]: each["group"] for each in found["sheets"]} == SHEETS
     assert found["videos"] == []
+
+
+def test_only_the_parts_of_the_newest_fingerprint_are_shown(address, kept):
+    older = ClipResult(
+        clip="c001",
+        start=0,
+        end=20,
+        watched=True,
+        notes=ClipNotes(action_arc="Old", camera="static", mood="old"),
+    )
+    place = kept.state / "cache/watch"
+    older.save(place / "f_1-0.000-20.000-previous.json")
+    os.utime(place / "f_1-0.000-20.000-previous.json", (1, 1))
+    [only] = project(address)["clips"][0]["watched"]
+    assert (only["start"], only["end"]) == (0, 1)
 
 
 def test_a_broken_file_hides_only_its_own_part_of_the_project(address, kept):

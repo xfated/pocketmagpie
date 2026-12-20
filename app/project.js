@@ -324,7 +324,9 @@ function openClip(clip) {
 }
 
 function watchedPart({ start, end, notes }) {
-  const best = notes.best_in !== null && notes.best_out !== null ? `${seconds(notes.best_in)} to ${seconds(notes.best_out)}` : null;
+  const events = notes.events
+    .map(({ start, end, what, sure }) => `${start.toFixed(1)} to ${seconds(end)} ${what}${sure ? "" : " (unsure)"}`)
+    .join("; ");
   return el(
     "div",
     { className: "part" },
@@ -333,8 +335,7 @@ function watchedPart({ start, end, notes }) {
       ["Action", notes.action_arc],
       ["Camera", notes.camera],
       ["Mood", notes.mood],
-      ["Best part", best],
-      ["Reveal", notes.reveal_at === null ? null : seconds(notes.reveal_at)],
+      ["Events", events],
       ["Awkward", notes.awkward.map(({ at, why }) => `${seconds(at)} ${why}`).join("; ")],
     ]),
   );
