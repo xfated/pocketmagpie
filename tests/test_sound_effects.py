@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from helpers import pmag
+from helpers import ffmpeg, pmag
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
@@ -129,3 +129,23 @@ def test_a_sound_that_is_too_short_to_make_is_refused(home):
         app, ["sounds", "make", "tick", "--name", "t", "--length", "0.001"]
     )
     assert refused.exit_code != 0
+
+
+def test_an_old_record_reads_as_made_and_cleared_and_a_tag_keeps_the_rest(home):
+    make("whoosh", "w")
+    path = sounds.check("w")
+    path.with_suffix(".json").write_text(json.dumps({"role": "whoosh", "made": True}))
+    row = pmag("sounds", "list")["sounds"][0]
+    assert (row["source"], row["cleared"], row["licence"]) == ("made", True, None)
+    pmag("sounds", "tag", "w", "hit")
+    kept = json.loads(path.with_suffix(".json").read_text())
+    assert (kept["role"], kept["made"]) == ("hit", True)
+
+
+def test_a_sound_added_as_not_cleared_lists_as_added_and_uncleared(home, tmp_path):
+    source = tmp_path / "blip.wav"
+    ffmpeg("-f", "lavfi", "-i", "sine=d=0.2", source)
+    pmag("sounds", "add", source, "--licence", "terms", "--not-cleared")
+    [row] = pmag("sounds", "list")["sounds"]
+    assert (row["source"], row["licence"], row["cleared"]) == ("added", "terms", False)
+    assert (row["credit"], row["clip"]) == (None, None)

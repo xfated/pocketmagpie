@@ -1,0 +1,332 @@
+import urllib.request
+from pathlib import Path
+
+import pytest
+from helpers import ffmpeg, pmag
+from typer.testing import CliRunner
+
+from pocketmagpie.cli import app
+from pocketmagpie.sound import extract, online
+from pocketmagpie.sound.library import MOST_SOUND_BYTES, sounds
+from pocketmagpie.state import UserError, config, config_path, open_folder
+
+FIXTURES = Path(__file__).parent / "synthetic"
+KEY = "secret-key-123"
+FIRST, SECOND, THIRD, FOURTH, FIFTH = (
+    f"{n}0000000-0000-0000-0000-000000000000" for n in range(1, 6)
+)
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "Trip").mkdir()
+    return open_folder(tmp_path / "Trip")
+
+
+def with_key(key=KEY):
+    saved = config()
+    saved.freesound_key = key
+    saved.save(config_path())
+
+
+def openverse_item(id, licence, **more):
+    return {
+        "id": id,
+        "title": f"Title {id[:1]}",
+        "creator": "Ann",
+        "license": licence,
+        "license_version": "4.0",
+        "foreign_landing_url": f"https://example.org/{id[:1]}",
+        "url": f"https://example.org/{id[:1]}.mp3",
+        "duration": 1500,
+    } | more
+
+
+def freesound_item(id, licence):
+    return {
+        "id": id,
+        "name": f"Sound {id}",
+        "username": "bob",
+        "license": licence,
+        "duration": 2.5,
+        "previews": {"preview-hq-mp3": f"https://cdn.example.org/{id}.mp3"},
+        "url": f"https://freesound.org/s/{id}/",
+    }
+
+
+SEARCHES = {
+    "openverse": {
+        "results": [
+            openverse_item(FIRST, "cc0"),
+            openverse_item(SECOND, "pdm"),
+            openverse_item(THIRD, "by"),
+            openverse_item(FOURTH, "by-nc"),
+            openverse_item(FIFTH, "by-sa"),
+        ]
+    },
+    "freesound": {
+        "results": [
+            freesound_item(5, "Creative Commons 0"),
+            freesound_item(6, "Attribution NonCommercial"),
+            freesound_item(7, "Attribution"),
+            freesound_item(8, "Sampling+"),
+        ]
+    },
+}
+
+
+@pytest.fixture
+def asked(monkeypatch):
+    urls = []
+
+    def fetch(url):
+        urls.append(url)
+        name = "openverse" if "openverse" in url else "freesound"
+        if isinstance(SEARCHES[name], Exception):
+            raise SEARCHES[name]
+        return SEARCHES[name]
+
+    monkeypatch.setattr(online, "fetch_json", fetch)
+    return urls
+
+
+def test_find_merges_both_places_and_keeps_only_licences_that_may_be_used(
+    folder, asked
+):
+    with_key()
+    found = pmag("sounds", "find", "camera", "click")
+    ids = {row["id"] for row in found["sounds"]}
+    assert ids == {
+        f"openverse:{FIRST}",
+        f"openverse:{SECOND}",
+        f"openverse:{THIRD}",
+        "freesound:5",
+        "freesound:7",
+    }
+    by = {row["id"]: row for row in found["sounds"]}
+    assert by[f"openverse:{THIRD}"]["credit"] == (
+        "Title 3 by Ann, CC BY 4.0, https://example.org/3"
+    )
+    assert by["freesound:7"]["credit"].startswith("Sound 7 by bob, CC BY")
+    assert by["freesound:5"]["credit"] is None
+    assert by[f"openverse:{FIRST}"]["length"] == 1.5
+    assert found["notes"] == []
+    assert "q=camera+click" in asked[0] and "query=camera+click" in asked[1]
+    no_credit = pmag("sounds", "find", "x", "--licence", "cc0")["sounds"]
+    assert {row["licence"] for row in no_credit} == {"cc0", "pdm"}
+    assert len(no_credit) == 3
+
+
+def test_find_sends_only_the_words_and_never_shows_the_key(folder, asked):
+    with_key()
+    shown = CliRunner().invoke(app, ["sounds", "find", "whoosh"])
+    assert KEY not in shown.output
+    assert all(str(folder.root) not in url and "Trip" not in url for url in asked)
+    assert "freesound.org/apiv2/search/" in asked[1]
+
+
+def test_find_says_when_freesound_is_skipped_for_want_of_a_key(folder, asked):
+    found = pmag("sounds", "find", "whoosh")
+    assert len(asked) == 1
+    assert "Freesound was skipped" in found["notes"][0]
+    assert "freesound_key" in found["notes"][0]
+
+
+def test_a_place_that_fails_becomes_a_note_and_the_other_still_answers(
+    folder, asked, monkeypatch
+):
+    with_key()
+    SEARCHES["openverse"], saved = OSError(f"boom {KEY}"), SEARCHES["openverse"]
+    try:
+        found = pmag("sounds", "find", "whoosh")
+    finally:
+        SEARCHES["openverse"] = saved
+    assert {row["source"] for row in found["sounds"]} == {"freesound"}
+    [note] = found["notes"]
+    assert "Openverse" in note and KEY not in note and "https" not in note
+
+
+@pytest.fixture
+def mp3(tmp_path):
+    made = tmp_path / "served.mp3"
+    ffmpeg("-f", "lavfi", "-i", "sine=f=440:d=0.5", made)
+    return made
+
+
+@pytest.fixture
+def served(monkeypatch, mp3):
+    details = {"details": openverse_item(FIRST, "by")}
+    downloads = []
+
+    def fetch(url):
+        return details["details"]
+
+    def download(url, target):
+        downloads.append(url)
+        target.write_bytes(mp3.read_bytes())
+
+    monkeypatch.setattr(online, "fetch_json", fetch)
+    monkeypatch.setattr(online, "download", download)
+    return details, downloads
+
+
+def test_get_keeps_a_wav_with_its_record_and_credit(folder, served):
+    got = pmag(
+        "sounds", "get", f"openverse:{FIRST}", "--name", "click", "--role", "tick"
+    )
+    assert got["licence"] == "by" and got["cleared"] and got["quality"] == "original"
+    assert got["credit"] == "Title 1 by Ann, CC BY 4.0, https://example.org/1"
+    path = sounds.check("click")
+    assert path.suffix == ".wav"
+    [row] = pmag("sounds", "list")["sounds"]
+    assert (row["source"], row["role"], row["url"]) == (
+        "downloaded",
+        "tick",
+        "https://example.org/1",
+    )
+    assert sorted(path.parent.glob("*")) == [path.with_suffix(".json"), path]
+
+
+def test_get_through_freesound_says_that_it_is_a_preview(folder, monkeypatch, served):
+    with_key()
+    monkeypatch.setattr(
+        online, "fetch_json", lambda url: freesound_item(5, "Creative Commons 0")
+    )
+    got = pmag("sounds", "get", "freesound:5", "--name", "boom")
+    assert got["quality"] == "preview" and got["credit"] is None
+
+
+def test_get_refuses_a_licence_that_changed_a_bad_id_and_a_used_name(folder, served):
+    details, downloads = served
+    details["details"] = openverse_item(FIRST, "by-nc")
+    refused = CliRunner().invoke(
+        app, ["sounds", "get", f"openverse:{FIRST}", "--name", "a"]
+    )
+    assert "licence is not cc0, pdm or by" in refused.stderr
+    bad = CliRunner().invoke(
+        app, ["sounds", "get", "https://x.org/a.mp3", "--name", "a"]
+    )
+    assert "not a sound id" in bad.stderr
+    assert downloads == [] and not sounds.names()
+    details["details"] = openverse_item(FIRST, "cc0")
+    pmag("sounds", "get", f"openverse:{FIRST}", "--name", "a")
+    again = CliRunner().invoke(
+        app, ["sounds", "get", f"openverse:{FIRST}", "--name", "a"]
+    )
+    assert "already used" in again.stderr
+
+
+def test_claude_needs_a_yes_for_each_get_and_it_works_once(folder, served, monkeypatch):
+    command = ["sounds", "get", f"openverse:{FIRST}", "--name", "click"]
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    asked_first = CliRunner().invoke(app, command)
+    assert asked_first.exit_code == 4 and "pmag approve" in asked_first.stderr
+    assert not sounds.names()
+    request = asked_first.stderr.split("pmag approve ")[1].split()[0]
+    monkeypatch.delenv("PMAG_ACTOR")
+    assert CliRunner().invoke(app, ["approve", request]).exit_code == 0
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    assert CliRunner().invoke(app, command).exit_code == 0
+    assert sounds.names() == ["click"]
+    again = CliRunner().invoke(app, [*command[:-1], "click2"])
+    assert again.exit_code == 4
+
+
+class Answer:
+    def __init__(self, chunks):
+        self.chunks = list(chunks)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *error):
+        return False
+
+    def read(self, size=-1):
+        return self.chunks.pop(0) if self.chunks else b""
+
+
+def test_a_download_refuses_http_and_a_file_over_the_limit(tmp_path, monkeypatch):
+    with pytest.raises(UserError, match="https"):
+        online.download("http://example.org/a.mp3", tmp_path / "a")
+    monkeypatch.setattr(online, "MOST_SOUND_BYTES", 10)
+    monkeypatch.setattr(online, "_open", lambda url: Answer([b"x" * 6, b"x" * 6]))
+    with pytest.raises(UserError, match="over"):
+        online.download("https://example.org/a.mp3", tmp_path / "a")
+    assert MOST_SOUND_BYTES > 10
+
+
+def test_a_redirect_to_http_is_refused():
+    handler = online._OnlyHttps()
+    request = urllib.request.Request("https://example.org/a")
+    with pytest.raises(UserError, match="https"):
+        handler.redirect_request(
+            request, None, 302, "Found", {}, "http://example.org/b"
+        )
+
+
+def reference_with_sound(folder, tmp_path, name, sound=True):
+    source = tmp_path / f"{name}.mov"
+    audio = ["-f", "lavfi", "-i", "sine=f=440:r=48000:d=3", "-c:a", "aac"]
+    ffmpeg(
+        "-i",
+        FIXTURES / "two_scenes.mp4",
+        *(audio if sound else ["-an"]),
+        "-c:v",
+        "copy",
+        source,
+    )
+    pmag("reference", "add", source, "--name", name)
+
+
+def test_extract_saves_an_uncleared_guide_and_lists_only_cleared_sounds(
+    folder, tmp_path
+):
+    reference_with_sound(folder, tmp_path, "my_reel")
+    pmag("sounds", "make", "whoosh", "--name", "mine", "--length", "1")
+    other = tmp_path / "other.wav"
+    ffmpeg("-f", "lavfi", "-i", "sine=d=0.3", other)
+    pmag("sounds", "add", other, "--not-cleared")
+    found = pmag(
+        "sounds",
+        "extract",
+        "my_reel",
+        "--start",
+        "0.5",
+        "--end",
+        "1.5",
+        "--name",
+        "guide",
+        "--role",
+        "whoosh",
+    )
+    row = found["sound"]
+    assert (row["source"], row["cleared"], row["clip"]) == (
+        "extracted",
+        False,
+        "my_reel",
+    )
+    assert (row["licence"], row["role"]) == ("none", "whoosh")
+    assert row["length"] == pytest.approx(1, abs=0.05) and row["peak"] >= 0
+    assert [each["name"] for each in found["closest"]] == ["mine"]
+    assert found["closest"][0]["distance"] >= 0
+    assert found["make"] == {"kind": "whoosh", "length": pytest.approx(1, abs=0.05)}
+    assert sounds.check("guide").suffix == ".wav"
+
+
+def test_extract_refuses_what_it_can_not_cut(folder, tmp_path, monkeypatch):
+    reference_with_sound(folder, tmp_path, "my_reel")
+    reference_with_sound(folder, tmp_path, "quiet", sound=False)
+
+    def refused(*words):
+        shown = CliRunner().invoke(app, ["sounds", "extract", *words, "--name", "g"])
+        assert shown.exit_code != 0 and not sounds.names()
+        return shown.stderr
+
+    assert "has no sound" in refused("quiet", "--start", "0", "--end", "1")
+    assert "not inside" in refused("my_reel", "--start", "0", "--end", "99")
+    assert "not inside" in refused("my_reel", "--start", "1", "--end", "1")
+    monkeypatch.setattr(extract, "LONGEST_EXTRACT_SECONDS", 1)
+    assert "longer than" in refused("my_reel", "--start", "0", "--end", "2")
+    assert "no reference" in refused("nope", "--start", "0", "--end", "1")

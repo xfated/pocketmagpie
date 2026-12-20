@@ -357,6 +357,38 @@ Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Onl
 
 - `<file>` (path, required): An audio file. It is only read.
 - `--name` (str): Letters, digits and _. The file's name, if left out.
+- `--licence` (str): Where it may be used: own, cc0, by, or the terms you have.
+- `--credit` (str): The line to put in the caption, if one is due.
+- `--cleared, --not-cleared` (bool, default True): Whether it may be posted. Not cleared sounds are for trying only.
+- `--json` (bool): Print a short JSON result.
+
+### pmag sounds find
+
+Look for sounds that may be used, on Openverse and, with a key, Freesound. Only the words are sent.
+
+- `<words>` (list[str], repeatable, required): What to look for, such as whoosh or camera click.
+- `--licence` (str, default any): any: cc0, public domain or by (needs a credit). cc0: no credit.
+- `--count` (int range, default 10): Most sounds from each place.
+- `--json` (bool): Print a short JSON result.
+
+### pmag sounds get
+
+Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). Freesound gives a preview quality file.
+
+- `<identifier>` (str, required): An id from pmag sounds find.
+- `--name` (str, required): Letters, digits and _.
+- `--role` (str): For example whoosh, hit, tick, riser.
+- `--json` (bool): Print a short JSON result.
+
+### pmag sounds extract
+
+Cut a moment from a reference's own sound, as a guide that is not cleared for posting. It is cut from the reference's mix and is never separated. Lists the closest cleared sounds.
+
+- `<reference>` (str, required): A name from pmag reference list.
+- `--start` (float range, required): Seconds into the reference.
+- `--end` (float range, required): Seconds into the reference.
+- `--name` (str, required): Letters, digits and _.
+- `--role` (str): For example whoosh, hit, tick, riser.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag sounds make

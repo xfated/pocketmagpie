@@ -11,7 +11,7 @@ from contextvars import ContextVar
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
-from typing import Annotated, Any, NoReturn
+from typing import Annotated, Any, NoReturn, cast
 
 import typer
 from pydantic import ValidationError
@@ -32,7 +32,7 @@ from pocketmagpie import (
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots
 from pocketmagpie.analyse import analyse as find_shots
-from pocketmagpie.assemble import Revision
+from pocketmagpie.assemble import Revision, load_revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
 from pocketmagpie.comments import (
@@ -43,7 +43,7 @@ from pocketmagpie.comments import (
     reopen_comment,
 )
 from pocketmagpie.layers import text as text_layer
-from pocketmagpie.machines import answer
+from pocketmagpie.machines import answer, use_approval
 from pocketmagpie.moments import add_moment, moment_rows, remove_moments
 from pocketmagpie.notes import brief, clip_notes, set_brief, set_note
 from pocketmagpie.pictures import list_pictures
@@ -81,7 +81,7 @@ from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.sheets import review_pack as make_review_pack
 from pocketmagpie.song import add_song, analyse_song
-from pocketmagpie.sound import library
+from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.timeline import sound_timeline
 from pocketmagpie.state import (
@@ -1581,6 +1581,8 @@ def _print_videos(result: Rendered, as_json: bool) -> None:
         return
     for line in [*result.warnings, *result.files]:
         say(line)
+    if result.credits:
+        say(f"Credit in the caption: {'; '.join(result.credits)}")
 
 
 @app.command()
@@ -2026,14 +2028,121 @@ def add_sound(
         str | None,
         typer.Option(help="Letters, digits and _. The file's name, if left out."),
     ] = None,
+    licence: Annotated[
+        str | None,
+        typer.Option(help="Where it may be used: own, cc0, by, or the terms you have."),
+    ] = None,
+    credit: Annotated[
+        str | None, typer.Option(help="The line to put in the caption, if one is due.")
+    ] = None,
+    cleared: Annotated[
+        bool,
+        typer.Option(
+            "--cleared/--not-cleared",
+            help="Whether it may be posted. Not cleared sounds are for trying only.",
+        ),
+    ] = True,
     as_json: Json = False,
 ) -> None:
     """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Only a person can do this."""
-    made = library.sounds.add(file.absolute(), name)
+    made = library.add_sound(
+        file.absolute(), name, licence=licence, credit=credit, cleared=cleared
+    )
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
         return
     say(f"Added {made.stem}. To use it: pmag build, with sounds: [{{...}}]")
+
+
+@sounds.command("find")
+def find_sounds(
+    words: Annotated[
+        list[str],
+        typer.Argument(help="What to look for, such as whoosh or camera click."),
+    ],
+    licence: Annotated[
+        str,
+        typer.Option(
+            help="any: cc0, public domain or by (needs a credit). cc0: no credit."
+        ),
+    ] = "any",
+    count: Annotated[
+        int, typer.Option(min=1, help="Most sounds from each place.")
+    ] = 10,
+    as_json: Json = False,
+) -> None:
+    """Look for sounds that may be used, on Openverse and, with a key, Freesound. Only the words are sent."""
+    found = online.find(" ".join(words), cast(online.Licence, licence), count)
+    if as_json:
+        _print_json(found)
+        return
+    for each in found["sounds"]:
+        credit = " (credit needed)" if each["credit"] else ""
+        say(
+            f"{each['id']}  {each['title']}  {each['length']} s  {each['licence']}{credit}"
+        )
+    for note in found["notes"]:
+        say(note)
+
+
+@sounds.command("get")
+def get_sound(
+    identifier: Annotated[str, typer.Argument(help="An id from pmag sounds find.")],
+    name: Annotated[str, typer.Option(help="Letters, digits and _.")],
+    role: Annotated[
+        str | None, typer.Option(help="For example whoosh, hit, tick, riser.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). Freesound gives a preview quality file."""
+    online.check_id(identifier)
+    library.check_new_name(name)
+    if actor() == "claude":
+        folder = announced_folder()
+        use_approval(
+            folder,
+            command="sounds get",
+            revision=_current_revision(folder),
+            inputs=identifier,
+        )
+    made = online.get_sound(identifier, name, role)
+    if as_json:
+        _print_json(made)
+        return
+    say(f"Got {made['name']} ({made['licence']}). To use it: pmag build")
+    if made["credit"]:
+        say(f"Credit in the caption: {made['credit']}")
+
+
+def _current_revision(folder: Folder) -> int:
+    try:
+        return load_revision(folder).revision
+    except UserError:
+        return 0
+
+
+@sounds.command("extract")
+def extract_sound(
+    reference: Annotated[str, typer.Argument(help="A name from pmag reference list.")],
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the reference.")],
+    end: Annotated[float, typer.Option(min=0, help="Seconds into the reference.")],
+    name: Annotated[str, typer.Option(help="Letters, digits and _.")],
+    role: Annotated[
+        str | None, typer.Option(help="For example whoosh, hit, tick, riser.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Cut a moment from a reference's own sound, as a guide that is not cleared for posting. It is cut from the reference's mix and is never separated. Lists the closest cleared sounds."""
+    found = extract.extract_sound(announced_folder(), reference, start, end, name, role)
+    if as_json:
+        _print_json(found)
+        return
+    row = found["sound"]
+    say(f"Cut {row['name']} ({row['length']} s). It is not cleared for posting.")
+    for each in found["closest"]:
+        say(f"Closest cleared: {each['name']} (distance {each['distance']})")
+    if "make" in found:
+        say(f"Or make one: pmag sounds make {found['make']['kind']} --name <name>")
 
 
 @sounds.command("make")
