@@ -145,7 +145,9 @@ def _next_spots(on: Window, behind: tuple[float, float]) -> list[tuple[float, fl
     x, y = on.width - behind[0], on.height - behind[1]
     if abs(behind[0]) < UNDER_A_PIXEL or abs(behind[1]) < UNDER_A_PIXEL:
         return [(x, y)]
-    return [(x, on.height), (on.width, y), (x, y)]
+    beside = x + math.copysign(on.width, behind[0])
+    below = y + math.copysign(on.height, behind[1])
+    return [(beside, y), (x, below), (x, y)]
 
 
 def _pan_crop(

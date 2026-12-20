@@ -44,7 +44,7 @@ def test_a_push_down_leaves_the_fill_above(library):
     assert frame[:4].min() > 250
 
 
-def pushed(width, height, frames, **settings):
+def pushed_picture(width, height, frames, paint="", **settings):
     on = Window(width, height, FPS, frames, Path())
     tool = TRANSITIONS["push"]
     graph = tool.make(on, **dict(tool.settings.model_validate(settings)))
@@ -53,10 +53,18 @@ def pushed(width, height, frames, **settings):
     command = [find_tool("ffmpeg"), "-v", "error"]
     command += ["-f", "lavfi", "-i", f"color=red:{solid}"]
     command += ["-f", "lavfi", "-i", f"color=blue:{solid}", "-filter_complex"]
-    command += [f"[0:v]{held}[a];[1:v]{held}[b];{graph}", "-frames:v", str(frames)]
+    command += [
+        f"[0:v]{held}[a];[1:v]{paint}{held}[b];{graph}",
+        "-frames:v",
+        str(frames),
+    ]
     command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
     raw = subprocess.run(command, check=True, capture_output=True).stdout
-    picture = np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3).astype(int)
+    return np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3).astype(int)
+
+
+def pushed(width, height, frames, **settings):
+    picture = pushed_picture(width, height, frames, **settings)
     return picture[..., 2] > 128, picture.max(axis=3) < 64
 
 
@@ -80,11 +88,32 @@ def test_a_push_at_any_angle_brings_the_next_shot_from_behind_with_no_gap(angle)
     next_shot, gap = pushed(64, 36, 12, angle=angle, blur=0)
     assert next_shot[0].mean() == 0 and next_shot[-1].mean() == 1
     assert not gap.any()
-    halfway = next_shot[6]
-    if angle == 0:
-        assert halfway[:, 0].all() and not halfway[:, -1].any()
-    if angle == 90:
-        assert halfway[0].all() and not halfway[-1].any()
+
+
+def test_a_push_at_zero_degrees_brings_the_next_shot_in_from_the_left():
+    halfway = pushed(64, 36, 12, angle=0, blur=0)[0][6]
+    assert halfway[:, 0].all() and not halfway[:, -1].any()
+
+
+def test_a_push_at_ninety_degrees_brings_the_next_shot_in_from_the_top():
+    halfway = pushed(64, 36, 12, angle=90, blur=0)[0][6]
+    assert halfway[0].all() and not halfway[-1].any()
+
+
+def rows_run_on(shade, next_shot, rows):
+    step = 255 / rows
+    jumps = np.diff(shade, axis=0)[next_shot[1:] & next_shot[:-1]]
+    return bool(((np.abs(jumps) <= 2 * step) | (jumps <= -(255 - 3 * step))).all())
+
+
+@pytest.mark.parametrize("angle", [30, 60, 210])
+def test_a_diagonal_push_keeps_the_next_shot_whole(angle):
+    gradient = "format=gbrp,geq=r='X*255/W':g='Y*255/H':b=255,"
+    picture = pushed_picture(64, 36, 12, gradient, angle=angle, blur=0)
+    for frame in picture[1:-1]:
+        next_shot = frame[..., 2] > 128
+        assert rows_run_on(frame[..., 1], next_shot, 36)
+        assert rows_run_on(frame[..., 0].T, next_shot.T, 64)
 
 
 def test_a_shorter_travel_leaves_less_of_the_fill(library):
