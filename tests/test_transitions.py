@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from helpers import build_two_shots, cut, make_trip, pmag
+from helpers import build_two_shots, cut, make_trip, pmag, prepare_two_shots
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
@@ -33,6 +33,7 @@ def trip(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("pocketmagpie.presets.HARDWARE", False)
         make_proxies(open_folder(made))
+        prepare_two_shots(made)
     return made
 
 

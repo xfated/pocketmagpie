@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag
+from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag, prepare_two_shots
 from typer.testing import CliRunner
 
 from pocketmagpie import edit, render
@@ -31,6 +31,7 @@ def trip(tmp_path_factory):
         patch.setattr("pocketmagpie.presets.HARDWARE", False)
         folder = open_folder(made)
         make_proxies(folder)
+        prepare_two_shots(made)
     return made
 
 

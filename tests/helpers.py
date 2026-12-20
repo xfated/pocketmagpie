@@ -105,13 +105,18 @@ def pmag(*args):
     return json.loads(result.stdout)
 
 
-def build_two_shots(folder, monkeypatch, **more):
-    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+def song_and_lengths(folder):
     pmag("song", CLICKS)
     lengths = {file.id: file.video.duration for file in library(folder).files}
     path = folder.state / "project/shots.json"
     path.write_text(json.dumps({"shots": [], "lengths": lengths}))
     pmag("set", "look.preset=null")
+
+
+def build_two_shots(folder, monkeypatch, **more):
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    if not (folder.state / "project/shots.json").exists():
+        song_and_lengths(folder)
     plan = [
         {"clip": "c001", "in": 1, "until": 0.5},
         {"clip": "c002", "in": 0.5, "until": 1.1},
