@@ -4,8 +4,6 @@ import stat
 import subprocess
 from pathlib import Path
 
-import cv2
-import numpy as np
 from typer.testing import CliRunner
 
 from pocketmagpie.assemble import Clip, Head, Revision
@@ -76,9 +74,8 @@ def rotated_jpeg(path):
 
 
 def blue_strip_photo(path):
-    picture = np.full((20, 40, 3), 128, np.uint8)
-    picture[:, :10] = (255, 0, 0)
-    cv2.imwrite(str(path), picture)
+    strip = "color=gray:s=40x20,drawbox=x=0:y=0:w=10:h=20:color=blue:t=fill"
+    ffmpeg("-f", "lavfi", "-i", strip, "-frames:v", "1", path)
     run_tool("exiftool", "-overwrite_original", "-Orientation#=6", path)
 
 

@@ -21,6 +21,7 @@ from pocketmagpie.state import (
 from pocketmagpie.tools import ORIENTATION_FILTERS, run_tool, still_input
 
 THUMBNAIL_PIXELS = 480
+BT709_LIMITED = "range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
 
 class ProxiesResult(State):
@@ -166,10 +167,11 @@ def _photo_options(folder: Folder, file: File, turn: str) -> list[str]:
     assert file.video
     preset = presets(folder).photo
     width, height = fit(file.video.width, file.video.height, preset.long_edge)
+    # With ffmpeg 8's zscale here, a turned JPEG's still had a black band down one side.
     filters = (
         f"{turn}sidedata=mode=delete:type=DISPLAYMATRIX,"
-        f"scale={width}:{height}:flags=lanczos,format=gbrp,"
-        "zscale=m=709:r=limited,setsar=1,format=yuv420p"
+        f"scale={width}:{height}:flags=lanczos:out_color_matrix=bt709:out_range=tv,"
+        f"setparams={BT709_LIMITED},setsar=1,format=yuv420p"
     )
     return [
         *("-frames:v", "1", "-r", "1", "-an", "-vf", filters, "-c:v", "libx264"),
