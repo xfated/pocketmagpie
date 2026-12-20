@@ -30,8 +30,8 @@ class MatteUse(State):
         checked = mattes.check(name, settings)
         if checked.get("way") == "close" or {"from", "to"} & checked.keys():
             raise ValueError(
-                "a reveal must end on the next shot: way close, from and to are for an effect's mask or an inset's matte. "
-                "Fix: remove them, or use ease to shape the reveal"
+                "a reveal must end on the next shot: remove way close, from and to. "
+                "Fix: use ease to shape the reveal"
             )
         return checked
 

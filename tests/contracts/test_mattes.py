@@ -66,10 +66,11 @@ def grey_share(frame):
     return ((frame > 5) & (frame < 250)).mean()
 
 
-def test_tiles_stopped_part_way_leave_tiles_black_or_white(library):
+@pytest.mark.parametrize(("setting", "frame"), [("to", -1), ("from", 0)])
+def test_tiles_stopped_part_way_leave_tiles_black_or_white(setting, frame, library):
     for example in mattes.MATTES["tiles"].examples:
-        assert grey_share(drawn("tiles", library, **example, to=0.5)[-1]) == 0
-        assert grey_share(drawn("tiles", library, **example, **{"from": 0.5})[0]) == 0
+        frames = drawn("tiles", library, **example, **{setting: 0.5})
+        assert grey_share(frames[frame]) == 0
 
 
 def test_default_timing_leaves_the_progress_expression_as_it_was():

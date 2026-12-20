@@ -115,19 +115,27 @@ def _beyond_expression(turns: Turns) -> bool:
     return turns.reverse or turns.order == "list" or turns.together > 1
 
 
+def _not_yet_started(opened: str, start: str, first: float) -> str:
+    return f"if(lt({start},{first:.6f}),1,{opened})"
+
+
+def _already_stopped(opened: str, start: str, last: float) -> str:
+    return f"if(gte({start},{last:.6f}),0,{opened})"
+
+
 def _opened(on: Window, start: str, spread: float) -> str:
     first, last = on.pace.from_, on.pace.to
     whole = on._replace(pace=on.pace._replace(from_=PACE.from_, to=PACE.to))
-    taking_part = start
+    start_in_span = start
     if (first, last) != (PACE.from_, PACE.to):
-        taking_part = f"(({start})-{first:.6f})/{last - first:.6f}"
+        start_in_span = f"(({start})-{first:.6f})/{last - first:.6f}"
     opened = (
-        f"clip(({progress(whole)}-({taking_part})*{spread:.6f})/{1 - spread:.6f},0,1)"
+        f"clip(({progress(whole)}-({start_in_span})*{spread:.6f})/{1 - spread:.6f},0,1)"
     )
     if first > PACE.from_:
-        opened = f"if(lt({start},{first:.6f}),1,{opened})"
+        opened = _not_yet_started(opened, start, first)
     if last < PACE.to:
-        opened = f"if(gte({start},{last:.6f}),0,{opened})"
+        opened = _already_stopped(opened, start, last)
     return opened
 
 

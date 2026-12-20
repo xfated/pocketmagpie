@@ -45,12 +45,14 @@ class Pacing(State):
         Fraction,
         Field(
             alias="from",
-            description="Where the matte starts, 0 to 1.",
+            description="How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.",
         ),
     ] = PACE.from_
     to: Annotated[
         Fraction,
-        Field(description="Where it stops and holds, 0 to 1."),
+        Field(
+            description="How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open."
+        ),
     ] = PACE.to
 
     @model_validator(mode="after")
@@ -72,7 +74,9 @@ def matte[F: Callable[..., str]](
         settings = create_model(make.__name__, __base__=(registered.settings, Pacing))
 
         def paced(on: Window, *given: Any, **named: Any) -> str:
-            pace = Pace(**{key: named.pop(key) for key in Pace._fields if key in named})
+            pace = Pace(
+                **{key: named.pop(key) for key in Pacing.model_fields if key in named}
+            )
             return make(on._replace(pace=pace), *given, **named)
 
         MATTES[make.__name__] = registered._replace(settings=settings, make=paced)

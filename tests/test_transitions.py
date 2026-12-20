@@ -384,4 +384,5 @@ def test_a_reveal_that_would_not_end_on_the_next_shot_is_refused(timing):
 
 
 def test_a_reveal_may_ease_its_matte():
-    MatteUse(matte="wipe", settings={"ease": "cubic-in"})
+    use = MatteUse(matte="wipe", settings={"ease": "cubic-in"})
+    assert use.settings["ease"] == "cubic-in"
