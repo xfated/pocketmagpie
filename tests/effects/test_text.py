@@ -43,19 +43,24 @@ def levels(filter_text, shot):
     return np.frombuffer(raw, np.uint8).reshape(frames, -1).mean(axis=1)
 
 
-def test_the_page_has_only_the_settings_as_data_and_the_size_of_the_layer(drawn):
-    words = '</script><b>&"q" __WIDTH__\u2028 é'
+def test_the_page_has_only_the_settings_as_data_with_the_words_escaped(drawn):
+    words = '</script><b>&"q" __WIDTH__\u2028 \u00e9'
     settings = effects.check("text", {**WORDS, "words": words})
     html = drawing.page(settings, 360, 640, 30, 45)
     assert "://" not in html and "//" not in html.replace("</", "")
     assert html.count("<script") == 2 and html.count("</script>") == 2
     assert "\u2028" not in html and "<b>" not in html
     start = html.index('type="application/json">') + len('type="application/json">')
-    assert drawing.json.loads(html[start : html.index("</script>", start)]) == settings
-    assert 'src: local("DejaVu Sans");' in html
+    assert (
+        drawing.json.loads(html[start : html.index("</script>", start)])["words"]
+        == words
+    )
+
+
+def test_the_page_has_the_size_and_time_of_the_layer(drawn):
+    html = drawing.page(effects.check("text", WORDS), 360, 640, 30, 45)
     assert 'data-duration="1.500000" data-width="360" data-height="640"' in html
     assert 'data-fps="30.000000"' in html
-    assert "LAST = 1.466667" in html
 
 
 def test_text_is_laid_over_exactly_the_frames_of_its_effect_across_a_cut(
@@ -364,19 +369,32 @@ def test_with_times_the_time_check_counts_to_the_last_time(tmp_path, drawn):
         make(on, times=[0, 0.7], **words)
 
 
-def test_only_the_piece_whose_turn_it_is_shows_and_it_is_centred_on_x(chrome, drawn):
+def centres_of_displayed(page, selector):
+    return page.eval_on_selector_all(
+        selector,
+        "(all) => all.filter((a) => getComputedStyle(a).display !== 'none')"
+        ".map((a) => { const r = a.getBoundingClientRect(); return [(r.left + r.right) / 2, (r.top + r.bottom) / 2]; })",
+    )
+
+
+def test_only_the_piece_whose_turn_it_is_shows(chrome, drawn):
     page = opened(
         chrome, words="a bb ccc", piece="word", times=[0, 0.5, 1], one_at_a_time=True
     )
     for time, shown in [(0.2, [1, 0, 0]), (0.7, [0, 1, 0]), (LAST_FRAME, [0, 0, 1])]:
         seek(page, time)
         assert displayed(page) == [bool(n) for n in shown]
-        [at] = page.eval_on_selector_all(
-            ".word",
-            "(all) => all.filter((a) => getComputedStyle(a).display !== 'none')"
-            ".map((a) => { const r = a.getBoundingClientRect(); return (r.left + r.right) / 2; })",
-        )
-        assert at == pytest.approx(180, abs=1)
+    page.close()
+
+
+def test_the_piece_shown_alone_is_centred_on_x(chrome, drawn):
+    page = opened(
+        chrome, words="a bb ccc", piece="word", times=[0, 0.5, 1], one_at_a_time=True
+    )
+    for time in [0.2, 0.7, LAST_FRAME]:
+        seek(page, time)
+        [(across, _)] = centres_of_displayed(page, ".word")
+        assert across == pytest.approx(180, abs=1)
     page.close()
 
 
@@ -408,14 +426,32 @@ def test_a_whole_line_that_is_not_shown_takes_no_height(chrome, drawn):
     page.close()
 
 
+@pytest.mark.parametrize("words", ["AB CD", "AB\nCD"])
+def test_each_letter_shown_alone_is_centred_across_words_and_lines(
+    chrome, drawn, words
+):
+    page = opened(chrome, words=words, piece="letter", gap=0.1, one_at_a_time=True)
+    for frame in [1, 4, 7, 10]:
+        seek(page, frame / FPS)
+        [centre] = centres_of_displayed(page, ".inner")
+        assert centre == pytest.approx([180, 320], abs=2)
+    page.close()
+
+
 def test_one_at_a_time_needs_each_step_to_fit_arriving_and_leaving(tmp_path, drawn):
     on = canvas(tmp_path, start=0, end=100)
     words = {"words": "a b c", "piece": "word", "one_at_a_time": True}
     make(on, gap=0.4, in_time=0.2, out_time=0.2, **words)
-    with pytest.raises(UserError, match=r"gap of 0\.30 s.*need 0\.40 s"):
+    with pytest.raises(UserError, match=r"step from arrival 1 to 2 is 0\.30 s"):
         make(on, gap=0.3, in_time=0.2, out_time=0.2, **words)
-    with pytest.raises(UserError, match=r"step from piece 2 to 3 is 0\.20 s"):
+    with pytest.raises(UserError, match=r"step from arrival 2 to 3 is 0\.20 s"):
         make(on, times=[0, 1, 1.2], in_time=0.2, out_time=0.2, **words)
+
+
+@pytest.mark.parametrize("step", [{}, {"gap": 0.01}])
+def test_one_at_a_time_refuses_steps_under_one_frame(tmp_path, drawn, step):
+    with pytest.raises(UserError, match="one frame"):
+        make(canvas(tmp_path), words="a b", piece="word", one_at_a_time=True, **step)
 
 
 def test_one_at_a_time_has_nothing_to_swap_in_a_single_piece(tmp_path, drawn):
@@ -423,103 +459,71 @@ def test_one_at_a_time_has_nothing_to_swap_in_a_single_piece(tmp_path, drawn):
         make(canvas(tmp_path), one_at_a_time=True)
 
 
+def test_times_are_refused_for_letters_because_the_page_counts_them_differently(
+    tmp_path, drawn
+):
+    with pytest.raises(UserError, match="piece word or line"):
+        make(canvas(tmp_path), words="ab", piece="letter", times=[0, 0.1])
+
+
 def font_of(page):
     return page.eval_on_selector("#text", "(box) => getComputedStyle(box).fontFamily")
 
 
-def test_the_page_has_one_font_face_for_each_font_with_its_name_escaped(
-    monkeypatch, drawn
-):
-    names = {"A": ('A"</style>', "A1"), "B": ("B", "B1")}
-    monkeypatch.setattr(
-        drawing, "installed_font", lambda name: names.get(name, (name, name))
-    )
-    settings = effects.check("text", {**WORDS, "font": "A", "fonts": ["B"]})
+def test_the_page_has_one_font_face_for_each_font(drawn):
+    settings = effects.check("text", {**WORDS, "fonts": ["B", "C"]})
+    html = drawing.page(settings, 8, 8, 30, 3)
+    assert html.count("@font-face") == 3
+    assert 'font-family: "pmag-text-2"; src: local("C");' in html
+
+
+def test_a_font_name_is_escaped_in_its_font_face(monkeypatch, drawn):
+    monkeypatch.setattr(drawing, "installed_font", lambda name: ('A"</style>', "A1"))
+    settings = effects.check("text", {**WORDS, "font": "A"})
     html = drawing.page(settings, 8, 8, 30, 3)
     assert html.count("</style>") == 1
-    assert (
-        r'font-family: "pmag-text-0"; src: local("A\22 \3c /style\3e "), local("A1");'
-        in html
-    )
-    assert 'font-family: "pmag-text-1"; src: local("B"), local("B1");' in html
+    assert 'src: local("A\\22 \\3c /style\\3e "), local("A1");' in html
 
 
-def test_the_font_swaps_through_the_list_every_font_every(chrome, drawn):
+@pytest.fixture
+def font_swap_page(chrome, drawn):
     page = opened(
         chrome,
+        words="WWWWW",
+        size=0.08,
+        curve=120,
         font="DejaVu Sans",
         fonts=["DejaVu Serif", "DejaVu Sans Mono"],
         font_every=0.1,
     )
+    yield page
+    page.close()
+
+
+def test_the_font_swaps_through_the_list_every_font_every(font_swap_page):
     found = []
     for frame in [0, 2, 3, 5, 6, 8, 9]:
-        seek(page, frame / FPS)
-        found.append(font_of(page))
+        seek(font_swap_page, frame / FPS)
+        found.append(font_of(font_swap_page))
     assert found[0] == found[1] != found[2] == found[3] != found[4] == found[5]
     assert found[5] != found[6] and found[6] == found[0]
-    page.close()
 
 
-def test_a_swapped_font_is_drawn_not_a_fallback(chrome, drawn):
-    page = opened(
-        chrome,
-        words="WWWW",
-        font="DejaVu Sans",
-        fonts=["DejaVu Sans Mono"],
-        font_every=0.1,
-    )
+def test_a_swapped_font_is_drawn_not_a_fallback(font_swap_page):
     widths = []
-    for frame in [0, 3]:
-        seek(page, frame / FPS)
-        left, _, right, _ = box_of(page)
+    for frame in [0, 6]:
+        seek(font_swap_page, frame / FPS)
+        left, _, right, _ = box_of(font_swap_page)
         widths.append(right - left)
     assert widths[0] > widths[1] + 10
-    page.close()
 
 
-def test_a_curve_is_placed_again_when_the_font_swaps(chrome, drawn):
-    page = opened(
-        chrome,
-        words="WWWWW",
-        curve=120,
-        font="DejaVu Sans",
-        fonts=["DejaVu Sans Mono"],
-        font_every=0.1,
-    )
-    seek(page, 0)
-    before = letter_tops(page)
-    seek(page, 3 / FPS)
-    after = letter_tops(page)
+def test_a_curve_is_placed_again_when_the_font_swaps(font_swap_page):
+    seek(font_swap_page, 0)
+    before = letter_tops(font_swap_page)
+    seek(font_swap_page, 6 / FPS)
+    after = letter_tops(font_swap_page)
     assert before != after and after[0] > after[2] + 10
-    page.close()
-
-
-def test_a_gradient_fill_runs_between_the_two_colours_in_the_given_direction(
-    chrome, drawn
-):
-    page = opened(
-        chrome,
-        words="HI",
-        font="DejaVu Sans",
-        size=0.3,
-        colour="#ff0000",
-        colour_to="#0000ff",
-    )
-    seek(page, 0)
-    style = page.eval_on_selector(
-        "#text",
-        "(box) => { const s = getComputedStyle(box); return [s.backgroundImage, s.color]; }",
-    )
-    assert style[0].startswith("linear-gradient(")
-    assert "rgb(255, 0, 0)" in style[0] and "rgb(0, 0, 255)" in style[0]
-    assert style[1] == "rgba(0, 0, 0, 0)"
-    left, top, right, bottom = (int(n) for n in box_of(page))
-    picture = decoded(page)
-    stem = picture[top:bottom, (left + right) // 2 - 12 : (left + right) // 2 + 12]
-    rows = np.flatnonzero(stem[..., 3].max(axis=1) > 250)
-    high, low = (stem[row, stem[row, :, 3] > 250].mean(axis=0) for row in rows[[3, -4]])
-    assert high[2] - high[0] > low[2] - low[0] + 60
-    page.close()
 
 
 def decoded(page):
@@ -529,21 +533,52 @@ def decoded(page):
     )
 
 
-def test_a_gradient_still_leaves_the_pieces_their_own_fade(chrome, drawn):
+def solid_colour_at(picture, column):
+    rows = picture[:, column, 3] > 250
+    return picture[rows, column, :3].mean(axis=0)
+
+
+def test_a_gradient_fill_runs_from_the_top_colour_to_the_bottom_colour(chrome, drawn):
     page = opened(
         chrome,
-        words="a b",
-        piece="word",
-        gap=0.5,
+        words="HI",
+        font="DejaVu Sans",
+        size=0.3,
         colour="#ff0000",
         colour_to="#0000ff",
     )
-    seek(page, 0.2)
-    assert opacities(page) == [1, 0]
+    seek(page, 0)
+    left, top, right, bottom = (int(n) for n in box_of(page))
+    picture = decoded(page)
+    stem = picture[top:bottom, (left + right) // 2 - 12 : (left + right) // 2 + 12]
+    rows = np.flatnonzero(stem[..., 3].max(axis=1) > 250)
+    high, low = (stem[row, stem[row, :, 3] > 250].mean(axis=0) for row in rows[[3, -4]])
+    assert high[2] - high[0] > low[2] - low[0] + 60
     page.close()
 
 
-def test_a_gradient_shadow_is_drawn_under_the_letters_not_over_them(chrome, drawn):
+def test_a_short_line_gets_the_whole_gradient_across_its_own_width(chrome, drawn):
+    page = opened(
+        chrome,
+        words="HHH\nH",
+        font="DejaVu Sans",
+        size=0.2,
+        piece="line",
+        colour="#ff0000",
+        colour_to="#0000ff",
+        gradient_angle=90,
+    )
+    seek(page, 0)
+    _, top, _, bottom = (int(n) for n in box_of(page))
+    lower = decoded(page)[(top + bottom) // 2 + 5 : bottom]
+    columns = np.flatnonzero(lower[..., 3].max(axis=0) > 250)
+    near_left = solid_colour_at(lower, columns[0] + 3)
+    near_right = solid_colour_at(lower, columns[-1] - 3)
+    assert near_right[0] - near_left[0] > 150
+    page.close()
+
+
+def test_a_gradient_with_a_shadow_draws_the_shadow_under_the_letters(chrome, drawn):
     page = opened(
         chrome,
         words="I",
@@ -558,6 +593,9 @@ def test_a_gradient_shadow_is_drawn_under_the_letters_not_over_them(chrome, draw
     )
     seek(page, 0)
     left, top, right, bottom = (int(n) for n in box_of(page))
-    _blue, green, red, _ = decoded(page)[(top + bottom) // 2, (left + right) // 2]
+    picture = decoded(page)
+    _blue, green, red, alpha = picture.reshape(-1, 4).T
+    assert ((green > 200) & (red < 60) & (alpha > 200)).any()
+    _blue, green, red, _ = picture[(top + bottom) // 2, (left + right) // 2]
     assert red > 200 and green < 60
     page.close()

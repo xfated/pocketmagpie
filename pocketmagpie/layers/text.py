@@ -101,24 +101,25 @@ def _filled(template: str, values: dict[str, str]) -> str:
     return re.sub(r"__([A-Z]+)__", lambda found: values[found[1]], template)
 
 
-def _font_face(index: int, font: str) -> str:
+def _font_face(family: str, font: str) -> str:
     names = dict.fromkeys(installed_font(font))
     sources = ", ".join(f'local("{_css_string(name)}")' for name in names)
-    return f'@font-face {{ font-family: "pmag-text-{index}"; src: {sources}; }}'
+    return f'@font-face {{ font-family: "{family}"; src: {sources}; }}'
 
 
 def page(settings: dict[str, Any], width: int, height: int, fps: float, n: int) -> str:
-    fonts = [settings["font"], *settings.get("fonts", [])]
+    fonts = [settings["font"], *settings["fonts"]]
+    families = [f"pmag-text-{index}" for index in range(len(fonts))]
     values = {
         "FONTFACES": "\n".join(
-            _font_face(index, font) for index, font in enumerate(fonts)
+            _font_face(family, font)
+            for family, font in zip(families, fonts, strict=True)
         ),
         "WIDTH": str(width),
         "HEIGHT": str(height),
         "FPS": f"{fps:.6f}",
         "DURATION": f"{n / fps:.6f}",
-        "LAST": f"{(n - 1) / fps:.6f}",
-        "SETTINGS": _script_safe(settings),
+        "SETTINGS": _script_safe({**settings, "families": families}),
     }
     return _filled(PAGE.read_text(), values)
 

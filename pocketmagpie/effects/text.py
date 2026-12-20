@@ -34,6 +34,7 @@ Scale = Annotated[float, Field(ge=0, le=10)]
 POSITION = Keyed(-2, 2)
 KeyedPart = Annotated[float | list[Key], POSITION]
 SEAMS = {"Mn", "Me", "Cf"}
+SLACK = 1e-6
 
 
 def _some_words(words: str) -> str:
@@ -80,53 +81,75 @@ def pieces_of(words: str, piece: Piece) -> int:
     }[piece]
 
 
-def _arrivals(pieces: int, times: list[float] | None, gap: float) -> list[float]:
-    return times if times is not None else [n * gap for n in range(pieces)]
-
-
-def _refuse_bad_times(times: list[float], pieces: int, gap: float, order: str) -> None:
-    if len(times) != pieces:
-        raise UserError(
-            f"The text has {pieces} pieces and times has {len(times)} times. "
-            "Fix: give one time for each piece"
-        )
-    if any(later <= earlier for earlier, later in pairwise(times)):
-        raise UserError("times must be increasing, one after the other")
-    if gap != 0 or order != "forward":
-        raise UserError(
-            "times replaces gap and order. Fix: leave gap at 0 and order at forward"
-        )
-
-
-def _refuse_steps_too_short(
-    arrivals: list[float], in_time: float, out_time: float, gap_mode: bool
-) -> None:
-    for n, (earlier, later) in enumerate(pairwise(arrivals)):
-        if later - earlier < in_time + out_time - 1e-6:
-            what = (
-                f"gap of {later - earlier:.2f} s"
-                if gap_mode
-                else f"step from piece {n + 1} to {n + 2} is {later - earlier:.2f} s"
-            )
+def _arrival_seconds(on: Canvas, settings: dict[str, Any]) -> list[float]:
+    piece, times, gap = settings["piece"], settings["times"], settings["gap"]
+    pieces = pieces_of(settings["words"], piece)
+    if times is not None:
+        if piece == "letter":
             raise UserError(
-                f"With one_at_a_time each piece must arrive and leave before the "
-                f"next: the {what} and in_time + out_time need "
-                f"{in_time + out_time:.2f} s. Fix: a longer step, or shorter in_time "
-                "and out_time"
+                "times cannot count letters the way the page does. "
+                "Fix: use piece word or line, or gap"
             )
-
-
-def _refuse_if_too_long(
-    on: Canvas, pieces: int, in_time: float, out_time: float, arrivals: list[float]
-) -> None:
+        if len(times) != pieces:
+            raise UserError(
+                f"The text has {pieces} pieces and times has {len(times)} times. "
+                "Fix: give one time for each piece"
+            )
+        if any(later <= earlier for earlier, later in pairwise(times)):
+            raise UserError("times must be increasing, one after the other")
+        if gap != 0 or settings["order"] != "forward":
+            raise UserError(
+                "times replaces gap and order. Fix: leave gap at 0 and order at forward"
+            )
+    if settings["one_at_a_time"] and pieces == 1:
+        raise UserError(
+            "one_at_a_time has nothing to swap in a single piece. "
+            "Fix: set piece to line, word or letter"
+        )
+    arrivals = _starts(settings)
+    in_time, out_time = settings["in_time"], settings["out_time"]
+    if settings["one_at_a_time"]:
+        for n, (earlier, later) in enumerate(pairwise(arrivals)):
+            whole_frames = round(later * on.fps) - round(earlier * on.fps)
+            if whole_frames < 1 or later - earlier < in_time + out_time - SLACK:
+                raise UserError(
+                    f"With one_at_a_time each piece must arrive and leave before the "
+                    f"next: the step from arrival {n + 1} to {n + 2} is "
+                    f"{later - earlier:.2f} s, and it needs in_time + out_time "
+                    f"({in_time + out_time:.2f} s) and at least one frame. "
+                    "Fix: a longer step, or shorter in_time and out_time"
+                )
     needed = arrivals[-1] + in_time + out_time
     available = (len(covered_frames(on)) - 1) / on.fps
-    if needed > available + 1e-6:
+    if needed > available + SLACK:
         raise UserError(
-            f"The text is too long for its time: in_time, out_time and the gaps "
-            f"between {pieces} pieces need {needed:.2f} s, and the effect has "
-            f"{available:.2f} s. Fix: make the effect longer, or these times shorter"
+            f"The text is too long for its time: its {pieces} pieces need "
+            f"{needed:.2f} s from the last arrival, in_time and out_time, and the "
+            f"effect has {available:.2f} s. Fix: make the effect longer, or these "
+            "times shorter"
         )
+    return arrivals
+
+
+def _leave_ends(
+    settings: dict[str, Any], arrivals: list[float], last: float
+) -> list[float | None]:
+    leaves_together = settings["times"] is not None
+    ends: list[float | None] = []
+    for rank, start in enumerate(arrivals):
+        if settings["one_at_a_time"]:
+            following = arrivals[rank + 1 :]
+            ends.append(following[0] if following else last)
+        elif leaves_together:
+            ends.append(last)
+        else:
+            ends.append(last - (arrivals[-1] - start))
+    if settings["out_time"] > 0:
+        return ends
+    return [
+        end if settings["one_at_a_time"] and rank < len(ends) - 1 else None
+        for rank, end in enumerate(ends)
+    ]
 
 
 DRAWN_AS_OLD_EASE: dict[str, str] = {
@@ -142,6 +165,25 @@ def _page_ease(ease: Ease | OldEase) -> str | list[float]:
     return ease_rises(cast(Ease, ease))
 
 
+def _paced(
+    settings: dict[str, Any], fps: float, frames: int, starts: list[float]
+) -> dict[str, Any]:
+    last = (frames - 1) / fps
+    return {
+        **settings,
+        "ease": _page_ease(settings["ease"]),
+        "starts": starts,
+        "leave_ends": _leave_ends(settings, starts, last),
+    }
+
+
+def _starts(settings: dict[str, Any]) -> list[float]:
+    if settings["times"] is not None:
+        return list(settings["times"])
+    pieces = pieces_of(settings["words"], settings["piece"])
+    return [n * settings["gap"] for n in range(pieces)]
+
+
 def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
     covered = covered_frames(on)
     made = dict(settings)
@@ -151,8 +193,7 @@ def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
             made[name] = [at(frame) for frame in covered]
     if isinstance(settings["colour"], list):
         made["colour"] = colour_on_frames(settings["colour"], on.fps, covered)
-    made["ease"] = _page_ease(settings["ease"])
-    return made
+    return _paced(made, on.fps, len(covered), _starts(settings))
 
 
 def still_layer(
@@ -162,7 +203,7 @@ def still_layer(
     frames: int,
     cache: Path,
 ) -> Path:
-    page = {**settings, "ease": _page_ease(settings["ease"])}
+    page = _paced(settings, fps, frames, _starts(settings))
     return drawing.layer(page, size, fps, frames, cache)
 
 
@@ -239,13 +280,13 @@ def text(
         ),
     ] = 180,
     fonts: Annotated[
-        list[Annotated[str, AfterValidator(_installed)]],
+        tuple[Annotated[str, AfterValidator(_installed)], ...],
         Field(
             max_length=MOST_FONTS,
             description="Other installed fonts (pmag fonts): the text swaps through "
             "font and then these, one every font_every seconds, from the effect's start.",
         ),
-    ] = [],  # noqa: B006
+    ] = (),
     font_every: Annotated[
         float, Field(gt=0, le=10, description="Seconds each font stays, with fonts.")
     ] = 0.1,
@@ -361,18 +402,7 @@ def text(
     """Words over the video, whole or as lines, words or letters that arrive and leave one by one."""
     settings = {**locals()}
     del settings["on"]
-    pieces = pieces_of(words, piece)
-    if times is not None:
-        _refuse_bad_times(times, pieces, gap, order)
-    if one_at_a_time and pieces == 1:
-        raise UserError(
-            "one_at_a_time has nothing to swap in a single piece. "
-            "Fix: set piece to line, word or letter"
-        )
-    arrivals = _arrivals(pieces, times, gap)
-    if one_at_a_time:
-        _refuse_steps_too_short(arrivals, in_time, out_time, times is None)
-    _refuse_if_too_long(on, pieces, in_time, out_time, arrivals)
+    _arrival_seconds(on, settings)
     shown = shown_frames(on)
     if not shown:
         return "null"

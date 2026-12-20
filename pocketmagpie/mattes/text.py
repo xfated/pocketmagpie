@@ -38,6 +38,19 @@ def _fixed_shape(settings: dict[str, Any]) -> None:
             )
 
 
+def _white_words(matte_settings: dict[str, Any]) -> dict[str, Any]:
+    margin = matte_settings.pop("margin")
+    drawn = EFFECTS["text"].settings.model_validate(
+        {
+            **matte_settings,
+            "colour": "white",
+            "outline": margin,
+            "outline_colour": "white",
+        }
+    )
+    return dict(drawn)
+
+
 @matte(
     settled=_fixed_shape,
     examples=[
@@ -71,21 +84,9 @@ def text(
     margin: Margin = 0,
 ) -> str:
     """The shape of words, white where the letters are: a knockout. It is a fixed shape, so the pace settings (ease, way, from, to) change nothing and are refused."""
-    drawn = EFFECTS["text"].settings.model_validate(
-        {
-            "words": words,
-            "font": font,
-            "size": size,
-            "colour": "white",
-            "x": x,
-            "y": y,
-            "angle": angle,
-            "spacing": spacing,
-            "wrap": wrap,
-            "align": align,
-            "outline": margin,
-            "outline_colour": "white",
-        }
+    settings = {**locals()}
+    del settings["on"]
+    made = still_layer(
+        _white_words(settings), (on.width, on.height), on.fps, on.frames, on.cache
     )
-    made = still_layer(dict(drawn), (on.width, on.height), on.fps, on.frames, on.cache)
     return f"{colour.movie_filter(made)},alphaextract,format=gray,trim=end_frame={on.frames}"

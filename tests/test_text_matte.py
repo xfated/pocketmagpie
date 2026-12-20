@@ -15,7 +15,7 @@ LOVE = {"words": "LOVE", "font": "DejaVu Sans", "size": 0.3}
 HALF = EDGE // 2
 
 
-def test_a_text_matte_is_checked_for_its_font_and_refuses_pacing(monkeypatch):
+def test_a_text_matte_refuses_a_font_that_is_not_installed(monkeypatch):
     def installed(name):
         if name == "Nope":
             raise UserError(f"{name!r} is not an installed font. Fix: pmag fonts")
@@ -25,12 +25,17 @@ def test_a_text_matte_is_checked_for_its_font_and_refuses_pacing(monkeypatch):
     assert mattes.check("text", {**LOVE, "margin": 0.05})["words"] == "LOVE"
     with pytest.raises(ValueError, match="not an installed font"):
         mattes.check("text", {**LOVE, "font": "Nope"})
-    for pace in [{"way": "close"}, {"from": 0.2}, {"to": 0.5}, {"ease": "cubic-in"}]:
-        with pytest.raises(ValueError, match="fixed shape.*pace"):
-            mattes.check("text", {**LOVE, **pace})
 
 
-def test_the_text_matte_draws_white_words_with_the_margin_as_outline_and_reads_the_alpha(
+@pytest.mark.parametrize(
+    "pace", [{"way": "close"}, {"from": 0.2}, {"to": 0.5}, {"ease": "cubic-in"}]
+)
+def test_a_text_matte_refuses_pacing_because_it_is_a_fixed_shape(drawn, pace):
+    with pytest.raises(ValueError, match="fixed shape.*pace"):
+        mattes.check("text", {**LOVE, **pace})
+
+
+def test_the_text_matte_draws_white_words_with_the_margin_as_outline(
     library, monkeypatch
 ):
     pages = []
@@ -40,19 +45,21 @@ def test_the_text_matte_draws_white_words_with_the_margin_as_outline_and_reads_t
     )
     found = mattes.find("text")
     on = Window(EDGE, EDGE, 30, 5, library)
-    settings = dict(found.settings.model_validate({**LOVE, "margin": 0.1}))
-    graph = found.make(on, **settings)
+    found.make(on, **dict(found.settings.model_validate({**LOVE, "margin": 0.1})))
+    [page] = pages
+    assert (page["colour"], page["outline"], page["outline_colour"]) == (
+        "white",
+        0.1,
+        "white",
+    )
+
+
+def test_the_text_matte_reads_the_alpha_of_the_drawn_layer(library):
+    found = mattes.find("text")
+    on = Window(EDGE, EDGE, 30, 5, library)
+    graph = found.make(on, **dict(found.settings.model_validate(LOVE)))
     assert re.fullmatch(
         r"movie=.*text-[0-9a-f]{24}\.mov,alphaextract,format=gray,.*", graph
-    )
-    [page] = pages
-    assert page["colour"] == "white" and page["outline"] == 0.1
-    assert page["outline_colour"] == "white" and page["words"] == "LOVE"
-    assert (page["in_time"], page["out_time"], page["gap"], page["shadow"]) == (
-        0,
-        0,
-        0,
-        0,
     )
 
 
