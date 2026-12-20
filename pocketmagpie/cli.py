@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable
 from contextlib import suppress
 from contextvars import ContextVar
+from enum import StrEnum
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
@@ -57,7 +58,7 @@ from pocketmagpie.pitches import (
 )
 from pocketmagpie.pitches import pitches as kept_pitches
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
-from pocketmagpie.project import change_settings, project_settings
+from pocketmagpie.project import change_settings, clean, project_settings
 from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.reference import (
     Reading,
@@ -99,6 +100,7 @@ from pocketmagpie.state import (
     recorded,
     replace_file_below,
     request_tool,
+    storage,
     tilde,
     tool_requests,
 )
@@ -689,6 +691,43 @@ def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
     say(f"{result.ready} proxies ({result.made} new)")
     for warning in result.warnings:
         say(f"  {warning}")
+
+
+Place = StrEnum("Place", ["proxies", "cache", "renders"])
+
+
+def _size(count: int) -> str:
+    amount = float(count)
+    for unit in ("B", "kB", "MB", "GB"):
+        if amount < 1000:
+            return f"{count} B" if unit == "B" else f"{amount:.1f} {unit}"
+        amount /= 1000
+    return f"{amount:.1f} TB"
+
+
+@app.command("clean")
+def clean_up(
+    places: Annotated[
+        list[Place] | None,
+        typer.Argument(help="Which to empty. Default: all of them."),
+    ] = None,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Free space by deleting proxies, cache and renders. Originals and Exports stay."""
+    folder = announced_folder(announce=not as_json)
+    sizes = clean(folder, [str(place) for place in places or []], dry_run)
+    exports = storage(folder)["Exports"]
+    if as_json:
+        _print_json({"would_free" if dry_run else "freed": sizes, "exports": exports})
+        return
+    parts = ", ".join(f"{place} {_size(size)}" for place, size in sizes.items())
+    say(
+        f"{'It would free' if dry_run else 'Freed'} {_size(sum(sizes.values()))}: {parts}."
+    )
+    say(f"Exports holds {_size(exports)} and is never cleaned.")
+    if "proxies" in sizes and not dry_run:
+        say("Run pmag proxies before the next step.")
 
 
 @app.command()

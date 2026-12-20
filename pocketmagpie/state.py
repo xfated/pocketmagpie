@@ -576,14 +576,41 @@ def file_hash(path: Path) -> str:
         return "b2:" + hashlib.file_digest(file, "blake2b").hexdigest()[:32]
 
 
+CLEANABLE = ("proxies", "cache", "renders")
+
+
 def storage(folder: Folder) -> dict[str, int]:
-    places = [folder.state / name for name in ("proxies", "cache", "renders")]
+    places = [folder.state / name for name in CLEANABLE]
     return {
-        place.name: sum(
-            path.lstat().st_size for path in place.rglob("*") if path.is_file()
-        )
-        for place in [*places, folder.root / "Exports"]
+        place.name: _bytes_in(place) for place in [*places, folder.root / "Exports"]
     }
+
+
+def _bytes_in(path: Path) -> int:
+    return sum(
+        each.lstat().st_size
+        for each in path.rglob("*")
+        if each.is_file() and not each.is_symlink()
+    )
+
+
+def empty_place(folder: Folder, place: str) -> int:
+    if place not in CLEANABLE:
+        raise UserError(
+            f"{place} is not cleaned. Fix: choose from {', '.join(CLEANABLE)}"
+        )
+    path = folder.state / place
+    if path.is_symlink():
+        raise UserError(f"{path} is a link. Fix: remove the link.")
+    if not path.is_dir():
+        return 0
+    freed = _bytes_in(path)
+    for child in path.iterdir():
+        if child.is_symlink() or not child.is_dir():
+            child.unlink()
+        else:
+            shutil.rmtree(child)
+    return freed
 
 
 NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
