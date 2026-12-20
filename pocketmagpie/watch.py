@@ -1,13 +1,12 @@
 import json
 import math
-import os
 import re
 import sys
 import tempfile
-from itertools import pairwise
-from time import monotonic, sleep
 from datetime import datetime
+from itertools import pairwise
 from pathlib import Path
+from time import monotonic, sleep
 from typing import Any, Literal, NamedTuple
 
 from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
@@ -22,6 +21,7 @@ from pocketmagpie.proxies import clips, ready_proxy
 from pocketmagpie.scan import File, clip_video
 from pocketmagpie.sheets import newest_draft
 from pocketmagpie.state import (
+    Busy,
     Folder,
     Seconds,
     State,
@@ -29,6 +29,8 @@ from pocketmagpie.state import (
     WatchSettings,
     clamp_range,
     folder_settings,
+    is_locked,
+    locked,
     short_fingerprint,
 )
 from pocketmagpie.tools import run_tool
@@ -39,7 +41,14 @@ MAX_AWKWARD = 5
 MAX_TEXT_CHARACTERS = 600
 SUMMARY_CHARACTERS = 240
 CLIP_MAX_TOKENS = 600
-MAX_WAIT_SECONDS = 540
+# Claude Code's Bash tool stops a command after 120 seconds unless told otherwise.
+MAX_WAIT_SECONDS = 100
+START_SECONDS = 10
+START_POLL_SECONDS = 0.05
+SUMMARY_BUDGET_CHARACTERS = 5000
+CLIP_ENTRY_CHARACTERS = 90
+MIN_NOTE_CHARACTERS = 12
+MAX_NOTE_CHARACTERS = 80
 START_COMMAND = "pmag watch --all --background"
 QUEUE_POLL_SECONDS = 2
 COPY_BITRATE_MBPS = 1
@@ -459,56 +468,65 @@ def draft_summary(result: DraftResult) -> str:
 
 
 class Queue(State):
-    pid: int
-    started: AwareDatetime
+    started: AwareDatetime | None = None
     finished: AwareDatetime | None = None
-    total: int
+    total: int = 0
     done: int = 0
     current: str | None = None
-    failed: list[str] = Field(default_factory=list)
+    failed: dict[str, str] = Field(default_factory=dict)
+    error: str | None = OMIT_NONE
 
 
-class Progress(State):
-    total: int
-    done: int
-    current: str | None
-    failed: list[str]
-    finished: AwareDatetime | None
+class Progress(Queue):
     running: bool
 
 
-NO_QUEUE = Progress(
-    total=0, done=0, current=None, failed=[], finished=None, running=False
+NO_QUEUE = Queue()
+NO_QUEUE_LINE = f"No clips are being watched. Fix: {START_COMMAND}"
+ALREADY_RUNNING = (
+    "Clips are already being watched in the background. "
+    f"Fix: pmag watch --progress --wait {MAX_WAIT_SECONDS}"
 )
 
 
 class Started(State):
     started: bool
     total: int
-    running_pid: int
 
 
 class Everything(NamedTuple):
     parts: list[ClipResult]
-    failed: list[str]
+    failed: dict[str, str]
+
+
+class ClipSummary(State):
+    clip: str
+    parts: int
+    failed: int
+    unwatched: int
+    notes: list[str]
+    reason: str | None = OMIT_NONE
+
+
+class Saved(NamedTuple):
+    parts: list[ClipResult]
+    missing: int
 
 
 def _queue_path(folder: Folder) -> Path:
     return folder.state / "watch-queue.json"
 
 
+def _lock_path(folder: Folder) -> Path:
+    return folder.state / "watch-queue.lock"
+
+
 def _now() -> datetime:
     return datetime.now().astimezone()
 
 
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+def _current(clip: str | None) -> str:
+    return f" ({clip} now)" if clip else ""
 
 
 def _saved_queue(folder: Folder) -> Queue | None:
@@ -521,11 +539,8 @@ def _saved_queue(folder: Folder) -> Queue | None:
         return None
 
 
-def running_queue(folder: Folder) -> Queue | None:
-    queue = _saved_queue(folder)
-    if queue and queue.finished is None and _alive(queue.pid):
-        return queue
-    return None
+def queue_running(folder: Folder) -> bool:
+    return is_locked(_lock_path(folder))
 
 
 def _clip_all_parts(
@@ -546,25 +561,11 @@ def _known_shots(folder: Folder) -> list[Shot]:
     return load_shots(folder).shots
 
 
-def watch_all(folder: Folder, watcher: Watcher | None = None) -> Everything:
-    before = _saved_queue(folder)
-    open_queue = before if before and before.finished is None else None
-    if open_queue and open_queue.pid != os.getpid() and _alive(open_queue.pid):
-        raise UserError(
-            "Clips are already being watched in the background. "
-            "Fix: pmag watch --progress --wait 540"
-        )
-    watcher = watcher or eyes.chosen_watcher()
+def _watch_each(
+    folder: Folder, watcher: Watcher, queue: Queue, files: list[File]
+) -> list[ClipResult]:
     settings = folder_settings(folder).watch
-    files = clips(folder)
     shots = _known_shots(folder)
-    mine = open_queue is not None and open_queue.pid == os.getpid()
-    queue = Queue(
-        pid=os.getpid(),
-        started=open_queue.started if open_queue and mine else _now(),
-        total=len(files),
-    )
-    queue.save(_queue_path(folder))
     results: list[ClipResult] = []
     for file in files:
         assert file.clip
@@ -575,74 +576,156 @@ def watch_all(folder: Folder, watcher: Watcher | None = None) -> Everything:
                 folder, file, [shot for shot in shots if shot.file == file.id], settings
             )
             found = watch_parts(folder, parts, watcher)
-        except UserError:
-            queue.failed.append(file.clip)
+        except Busy:
+            raise
+        except UserError as error:
+            queue.failed[file.clip] = str(error)
         else:
             results += found
-            if any(each.failed for each in found):
-                queue.failed.append(file.clip)
+            if reason := next((each.failed for each in found if each.failed), None):
+                queue.failed[file.clip] = reason
         queue.done += 1
-    queue.current = None
-    queue.finished = _now()
-    queue.save(_queue_path(folder))
+    return results
+
+
+def watch_all(folder: Folder, watcher: Watcher | None = None) -> Everything:
+    with locked(_lock_path(folder), 0, ALREADY_RUNNING):
+        files = clips(folder)
+        queue = Queue(started=_now(), total=len(files))
+        queue.save(_queue_path(folder))
+        try:
+            watcher = watcher or eyes.chosen_watcher()
+            watcher.check_ready()
+            results = _watch_each(folder, watcher, queue, files)
+        except UserError as error:
+            queue.error, queue.current = str(error), None
+            queue.save(_queue_path(folder))
+            raise
+        queue.current = None
+        queue.finished = _now()
+        queue.save(_queue_path(folder))
     return Everything(results, queue.failed)
 
 
-def start_queue(folder: Folder) -> Started:
-    if queue := running_queue(folder):
-        return Started(started=False, total=queue.total, running_pid=queue.pid)
+def _wait_until_running(folder: Folder, process: tools.Detached) -> None:
+    deadline = monotonic() + START_SECONDS
+    while process.running() and not queue_running(folder) and monotonic() < deadline:
+        sleep(START_POLL_SECONDS)
+
+
+def start_queue(folder: Folder, watcher: Watcher | None = None) -> Started:
+    if queue_running(folder):
+        return Started(started=False, total=(_saved_queue(folder) or NO_QUEUE).total)
+    (watcher or eyes.chosen_watcher()).check_ready()
     total = len(clips(folder))
     if not total:
         raise UserError("There are no clips to watch. Fix: pmag scan")
     process = tools.Detached(
-        [sys.executable, "-m", "pocketmagpie", "watch", "--all"],
+        [
+            *(sys.executable, "-m", "pocketmagpie", "watch", "--all"),
+            *("--folder", str(folder.root)),
+        ],
         output=folder.state / "watch-queue.log",
         errors=folder.state / "watch-queue-errors.log",
     )
-    Queue(pid=process.pid, started=_now(), total=total).save(_queue_path(folder))
-    return Started(started=True, total=total, running_pid=process.pid)
+    _wait_until_running(folder, process)
+    return Started(started=True, total=total)
 
 
-def capped_wait(seconds: float) -> float:
-    return min(seconds, MAX_WAIT_SECONDS)
-
-
-def progress(folder: Folder, wait: float = 0) -> Progress | None:
-    deadline = monotonic() + capped_wait(wait)
-    while queue := _saved_queue(folder):
-        running = queue.finished is None and _alive(queue.pid)
+def progress(folder: Folder, wait: float = 0) -> Progress:
+    deadline = monotonic() + min(wait, MAX_WAIT_SECONDS)
+    while True:
+        running = queue_running(folder)
         left = deadline - monotonic()
         if not running or left <= 0:
-            return Progress(
-                total=queue.total,
-                done=queue.done,
-                current=queue.current,
-                failed=queue.failed,
-                finished=queue.finished,
-                running=running,
-            )
+            queue = _saved_queue(folder) or NO_QUEUE
+            return Progress.model_validate(dict(queue) | {"running": running})
         sleep(min(QUEUE_POLL_SECONDS, left))
-    return None
 
 
 def status_line(folder: Folder) -> str | None:
-    if not (queue := running_queue(folder)):
-        return None
-    now = f" ({queue.current} now)" if queue.current else ""
-    return f"Watching clips: {queue.done} of {queue.total}{now}"
+    queue = _saved_queue(folder) or NO_QUEUE
+    if queue_running(folder):
+        return f"Watching clips: {queue.done} of {queue.total}{_current(queue.current)}"
+    if queue.error:
+        return f"Watching clips stopped: {queue.error}"
+    return None
 
 
 def progress_line(found: Progress) -> str:
     if found.running:
-        now = f" ({found.current} now)" if found.current else ""
-        line = f"Watched {found.done} of {found.total} clips{now}."
+        line = f"Watched {found.done} of {found.total} clips{_current(found.current)}."
     elif found.finished:
         line = f"Watched all {found.total} clips."
-    else:
+    elif found.error:
+        line = f"The watching stopped after {found.done} of {found.total} clips: "
+        line += found.error
+    elif found.started:
         line = (
             f"The watching stopped after {found.done} of {found.total} clips. "
-            "Fix: pmag watch --all --background"
+            f"Fix: {START_COMMAND}"
         )
+    else:
+        return NO_QUEUE_LINE
     if found.failed:
         line += f" {len(found.failed)} failed: {', '.join(found.failed)}."
     return line
+
+
+def _kept_parts(
+    folder: Folder, parts: list[Part], watcher: Watcher
+) -> list[ClipResult]:
+    source = _source(watcher, folder_settings(folder).watch)
+    paths = [_cache_path(folder, part, source) for part in parts]
+    return [_kept(part, path) for part, path in zip(parts, paths) if path.exists()]
+
+
+def saved_results(folder: Folder, clip: str) -> Saved:
+    file = clip_file(folder, clip)
+    settings = folder_settings(folder).watch
+    shots = [shot for shot in _known_shots(folder) if shot.file == file.id]
+    parts = _clip_all_parts(folder, file, shots, settings)
+    kept = _kept_parts(folder, parts, eyes.chosen_watcher())
+    return Saved(kept, len(parts) - len(kept))
+
+
+def _part_note(result: ClipResult, characters: int) -> str:
+    arc = result.notes.action_arc if result.notes else ""
+    return f"{result.start:g}-{result.end:g} {arc}"[:characters]
+
+
+def saved_summary(folder: Folder) -> list[ClipSummary]:
+    failed = (_saved_queue(folder) or NO_QUEUE).failed
+    names = [file.clip for file in clips(folder) if file.clip]
+    found: dict[str, Saved | str] = {}
+    for clip in names:
+        try:
+            found[clip] = saved_results(folder, clip)
+        except UserError as error:
+            found[clip] = str(error)
+    parts = sum(len(each.parts) for each in found.values() if isinstance(each, Saved))
+    room = (SUMMARY_BUDGET_CHARACTERS - CLIP_ENTRY_CHARACTERS * len(names)) // max(
+        1, parts
+    )
+    characters = max(MIN_NOTE_CHARACTERS, min(MAX_NOTE_CHARACTERS, room))
+    return [
+        _clip_summary(clip, each, clip in failed, failed.get(clip), characters)
+        for clip, each in found.items()
+    ]
+
+
+def _clip_summary(
+    clip: str, saved: Saved | str, failed: bool, reason: str | None, characters: int
+) -> ClipSummary:
+    if isinstance(saved, str):
+        return ClipSummary(
+            clip=clip, parts=0, failed=0, unwatched=0, notes=[], reason=saved
+        )
+    return ClipSummary(
+        clip=clip,
+        parts=len(saved.parts) + saved.missing,
+        failed=saved.missing if failed else 0,
+        unwatched=0 if failed else saved.missing,
+        notes=[_part_note(each, characters) for each in saved.parts],
+        reason=reason,
+    )

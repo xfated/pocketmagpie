@@ -92,7 +92,7 @@ silicon. Run `pmag models fetch watch` once to download it. `just setup` skips i
 download is pinned.
 
 To have it watch every clip, run `pmag watch --all --background`. It works through the clips
-one at a time, so your Mac stays usable, and `pmag watch --progress` shows how far it is. Claude
+one at a time, and `pmag watch --progress` shows how far it is. Claude
 then reads what it wrote instead of watching the clips itself.
 
 </details>

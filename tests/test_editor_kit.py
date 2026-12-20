@@ -65,22 +65,34 @@ def kit_text(path):
     return " ".join((ROOT / "editor" / path).read_text().split())
 
 
-@pytest.mark.parametrize(
-    "path",
-    [".claude/skills/study-clips/SKILL.md", ".claude/skills/pmag-driver/SKILL.md"],
-)
-def test_the_first_look_runs_the_video_model_in_the_background_and_reads_its_text(path):
-    text = kit_text(path)
-    assert "pmag watch --all --background --json" in text
-    assert "pmag watch --progress --wait 540 --json" in text
-    assert "pmag watch --all --json" in text
+def test_the_queue_recipe_is_in_study_clips_and_the_driver_points_to_it():
+    recipe = kit_text(".claude/skills/study-clips/SKILL.md")
+    assert "pmag watch --all --background --json" in recipe
+    driver = kit_text(".claude/skills/pmag-driver/SKILL.md")
+    assert "study-clips step 2" in driver
+    assert "pmag watch --progress" not in driver
+
+
+def test_study_clips_reads_the_summary_then_one_clip_and_asks_before_it_waits():
+    text = kit_text(".claude/skills/study-clips/SKILL.md")
+    assert "pmag watch --progress --wait 100 --json" in text
+    assert "--wait 540" not in text
+    assert "pmag watch --results --json" in text
+    assert "pmag watch --results <clip> --json" in text
+    assert "pmag watch --all --json" not in text
+    assert "Ask the brief's questions first" in text
+
+
+def test_the_driver_asks_about_a_cheaper_pass_when_the_video_model_cannot_run():
+    text = kit_text(".claude/skills/pmag-driver/SKILL.md")
+    assert "can't run" in text
+    assert "Apple-silicon" in text
 
 
 def test_study_clips_sends_clip_readers_only_when_the_user_asks():
     text = kit_text(".claude/skills/study-clips/SKILL.md")
     assert "## Many clips: batches" not in text
     assert "## Clip readers, when the user asks" in text
-    assert "only when the user asks" in text
 
 
 def test_the_driver_says_qwen_watches_and_asks_about_a_cheaper_pass_only_for_a_big_folder():

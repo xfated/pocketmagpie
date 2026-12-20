@@ -3505,17 +3505,8 @@ def fetch(
 
 
 def _check_queue_options(
-    clip: str | None,
-    top: int | None,
-    draft: bool,
-    start: float,
-    end: float | None,
-    all_: bool,
-    background: bool,
-    progress: bool,
-    wait: float,
+    others: bool, all_: bool, background: bool, progress: bool, wait: float
 ) -> None:
-    others = clip is not None or top is not None or draft or start or end is not None
     if all_ and (others or progress):
         raise typer.BadParameter("--all goes with --background and --json only")
     if progress and others:
@@ -3529,16 +3520,10 @@ def _check_queue_options(
 def _show_progress(folder: Folder, wait: float, as_json: bool) -> None:
     found = watching.progress(folder, wait)
     if as_json:
-        _print_json(
-            found.model_dump(mode="json")
-            if found
-            else watching.NO_QUEUE.model_dump(mode="json")
-            | {"fix": watching.START_COMMAND}
-        )
-    elif found:
-        say(watching.progress_line(found))
+        fix = {} if found.running or found.finished else {"fix": watching.START_COMMAND}
+        _print_json(found.model_dump(mode="json") | fix)
     else:
-        say(f"No clips are being watched. Fix: {watching.START_COMMAND}")
+        say(watching.progress_line(found))
 
 
 def _start_queue(folder: Folder, as_json: bool) -> None:
@@ -3576,6 +3561,42 @@ def _watch_everything(folder: Folder, as_json: bool) -> None:
     )
     if found.failed:
         say(f"{len(found.failed)} clips failed: {', '.join(found.failed)}.")
+
+
+def _show_results(folder: Folder, clip: str | None, as_json: bool) -> None:
+    if clip is None:
+        summaries = watching.saved_summary(folder)
+        if as_json:
+            _print_json({"clips": [each.model_dump(mode="json") for each in summaries]})
+            return
+        for one in summaries:
+            say(
+                f"{one.clip}  {one.parts} parts, {one.failed} failed: "
+                + " | ".join(one.notes)
+            )
+        return
+    saved = watching.saved_results(folder, clip)
+    if as_json:
+        _print_json(
+            {
+                "parts": [each.model_dump(mode="json") for each in saved.parts],
+                "missing": saved.missing,
+            }
+        )
+        return
+    for each in saved.parts:
+        say(watching.summary(each))
+    say(f"{len(saved.parts)} parts, {saved.missing} without notes.")
+
+
+def _queue_folder(given: Path | None) -> Folder:
+    if given is None:
+        return announced_folder()
+    root = given.expanduser().resolve()
+    settings = config()
+    if root != settings.active_folder and root not in settings.recent_folders:
+        raise UserError("Only the user chooses the folder. Fix: pmag open <path>")
+    return Folder(root)
 
 
 @app.command("watch")
@@ -3633,6 +3654,18 @@ def watch_(
             f"finish. At most {watching.MAX_WAIT_SECONDS}.",
         ),
     ] = 0,
+    results: Annotated[
+        bool,
+        typer.Option(
+            "--results",
+            help="Show what was already watched, for one clip or as a short summary "
+            "of every clip. The model is never started.",
+        ),
+    ] = False,
+    folder_path: Annotated[
+        Path | None,
+        typer.Option("--folder", hidden=True, help="Used by the background queue."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """Let a small video model on this Mac watch short, small copies of the best parts of
@@ -3644,10 +3677,27 @@ def watch_(
     draft, code lists the stretches of half a second or more that are black or frozen,
     in seconds of the reel.
     """
-    folder = announced_folder()
+    folder = _queue_folder(folder_path)
     if clip is not None and (draft or top is not None):
         raise typer.BadParameter("give a clip, or --top, or --draft")
-    _check_queue_options(clip, top, draft, start, end, all_, background, progress, wait)
+    if results:
+        if (
+            top is not None
+            or draft
+            or start
+            or end is not None
+            or all_
+            or background
+            or progress
+            or wait
+        ):
+            raise typer.BadParameter("--results goes with a clip and --json only")
+        _show_results(folder, clip, as_json)
+        return
+    others = (
+        clip is not None or top is not None or draft or bool(start) or end is not None
+    )
+    _check_queue_options(others, all_, background, progress, wait)
     if progress:
         _show_progress(folder, wait, as_json)
         return

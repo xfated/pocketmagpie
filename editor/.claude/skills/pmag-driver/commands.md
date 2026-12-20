@@ -350,7 +350,8 @@ Let a small video model on this Mac watch short, small copies of the best parts 
 - `--all` (bool): Watch every clip, one at a time, using the parts of its shots. Parts that were watched are not watched again.
 - `--background` (bool): With --all: start it in the background and return at once.
 - `--progress` (bool): Show how far the clips being watched in the background are.
-- `--wait` (float range): With --progress: wait up to this many seconds for the queue to finish. At most 540.
+- `--wait` (float range): With --progress: wait up to this many seconds for the queue to finish. At most 100.
+- `--results` (bool): Show what was already watched, for one clip or as a short summary of every clip. The model is never started.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag models
