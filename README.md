@@ -133,7 +133,9 @@ their best moments, studies the song, cuts the reel and renders a draft of each 
 pmag app
 ```
 
-The app opens in Chrome. Go to **Review** to play the draft, step through it clip by clip,
+The app opens in Chrome on your project: your brief, the song (press play), your clips with
+their notes, reference videos, pitches, drafts, and the sheets and pitch storyboards in your
+project. Go to **Review** to play the draft, step through it clip by clip,
 and see why each shot was chosen.
 
 **4. Change what you don't like.** For example:
