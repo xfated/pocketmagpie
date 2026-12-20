@@ -355,7 +355,7 @@ Your own sound effects, to put in an edit with `pmag build`.
 
 ### pmag sounds list
 
-List your sound effects with their lengths.
+List your sound effects with their lengths and facts. A long sound is measured on its start.
 
 - `--json` (bool): Print a short JSON result.
 
@@ -1052,7 +1052,7 @@ A grid of tiles that each turn from black to white at their own time.
 - `columns`: {"default": 4, "description": "Tiles across.", "maximum": 24, "minimum": 1, "title": "Columns", "type": "integer"}
 - `rows`: {"default": 4, "description": "Tiles down.", "maximum": 24, "minimum": 1, "title": "Rows", "type": "integer"}
 - `order`: {"default": "random", "description": "Which tiles turn white first: random (see seed), rows from the top left, columns from the top left, spiral out from the centre, or from the point x, y.", "enum": ["random", "rows", "columns", "spiral", "from"], "title": "Order", "type": "string"}
-- `seed`: {"default": 0, "description": "Another seed, another random order.", "minimum": 0, "title": "Seed", "type": "integer"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
 - `stagger`: {"default": 0.8, "description": "How much of the window the tiles' starts are spread over. 0 is every tile at once; towards 1 each tile opens faster and they open more in turn.", "maximum": 1, "minimum": 0, "title": "Stagger", "type": "number"}
 - `x`: {"default": 0.5, "description": "With order from: its point, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "With order from: its point, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}

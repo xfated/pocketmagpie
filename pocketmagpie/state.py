@@ -758,18 +758,19 @@ class ReferenceSettings(State):
         "white.",
     )
     longest_transition: Seconds = Field(
-        default=1.5, gt=0, description="The longest mix or dip."
+        default=1.5, gt=0, le=10, description="The longest mix or dip."
     )
     on_beat: Seconds = Field(
         default=0.07,
         ge=0,
+        le=1,
         description="How near a beat a cut must be to count as on it.",
     )
     pace_seconds: Seconds = Field(
-        default=5, gt=0, description="The length of each part of the pace over time."
+        default=5, ge=1, description="The length of each part of the pace over time."
     )
     text_every: Seconds = Field(
-        default=0.5, gt=0, description="How often a picture is read for text."
+        default=0.5, ge=0.1, description="How often a picture is read for text."
     )
     long_edge: int = Field(
         default=720,

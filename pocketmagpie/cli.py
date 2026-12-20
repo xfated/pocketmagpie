@@ -2039,7 +2039,7 @@ def show_sounds(context: typer.Context, as_json: Json = False) -> None:
 
 @sounds.command("list")
 def list_sounds(as_json: Json = False) -> None:
-    """List your sound effects with their lengths."""
+    """List your sound effects with their lengths and facts. A long sound is measured on its start."""
     _print_sounds(as_json)
 
 
@@ -2396,7 +2396,7 @@ def list_tastes(
         _print_json({"taste": rows})
         return
     for row in rows:
-        say(f"{row['id']}  {row['kind']}  {row['text']}")
+        say(f"{row['id']}  {row['kind']}  by {row['by']}  {row['text']}")
     if rows:
         return
     if kind and taste_rows([]):

@@ -6,8 +6,15 @@ from typing import Any
 from pocketmagpie.library import Library
 from pocketmagpie.sound import SOUND_NAME, Placed
 from pocketmagpie.sound.facts import measure
-from pocketmagpie.sound.make import Settings, render, write_wav
-from pocketmagpie.state import AUDIO, Seconds, UserError, locked, tilde
+from pocketmagpie.sound.make import Settings, render, wav_bytes
+from pocketmagpie.state import (
+    AUDIO,
+    Seconds,
+    UserError,
+    locked,
+    replace_file,
+    tilde,
+)
 from pocketmagpie.tools import ToolError, run_tool
 
 ROLE_NAME = "^[a-z_]{1,40}$"
@@ -49,12 +56,25 @@ def _role_file(path: Path) -> Path:
     return path.with_suffix(".json")
 
 
-def role_of(path: Path) -> str | None:
+def _sidecar(path: Path) -> dict[str, Any]:
     record = _role_file(path)
+    # Only a plain sidecar is read: tag can't copy a linked file into it, and a pipe
+    # can't hang it.
+    if record.is_symlink() or not record.is_file():
+        return {}
     try:
-        role = json.loads(record.read_text()).get("role")
-    except (OSError, ValueError, AttributeError):
-        return None
+        found = json.loads(record.read_text())
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _keep_sidecar(path: Path, record: dict[str, Any]) -> None:
+    replace_file(_role_file(path), json.dumps(record).encode())
+
+
+def role_of(path: Path) -> str | None:
+    role = _sidecar(path).get("role")
     return role if isinstance(role, str) else None
 
 
@@ -62,9 +82,7 @@ def tag(name: str, role: str) -> None:
     if not re.fullmatch(ROLE_NAME, role):
         raise UserError(f"The role {role!r} is not allowed. Fix: letters and _")
     path = sounds.check(name)
-    record = _role_file(path)
-    kept = json.loads(record.read_text()) if record.is_file() else {}
-    record.write_text(json.dumps(kept | {"role": role}))
+    _keep_sidecar(path, _sidecar(path) | {"role": role})
 
 
 def make_sound(kind: str, name: str, settings: Settings) -> Path:
@@ -80,8 +98,8 @@ def make_sound(kind: str, name: str, settings: Settings) -> Path:
             raise UserError(
                 f"The name {name} is already used. Fix: choose another --name"
             )
-        write_wav(target, samples)
-        _role_file(target).write_text(json.dumps({"role": kind, "made": True}))
+        replace_file(target, wav_bytes(samples))
+        _keep_sidecar(target, {"role": kind, "made": True})
     return target
 
 

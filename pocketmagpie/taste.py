@@ -95,7 +95,7 @@ def taste_rows(kinds: list[str]) -> list[dict[str, Any]]:
     _checked_kinds(kinds)
     wanted = set(kinds)
     return [
-        {"id": each.id, "kind": each.kind, "text": each.text}
+        {"id": each.id, "kind": each.kind, "by": each.actor, "text": each.text}
         for each in _saved().tastes
         if not wanted or each.kind in wanted
     ]
