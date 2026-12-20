@@ -25,6 +25,8 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   sound that is reference only (not cleared). To match the sound of a reference, cut it with
   `pmag sounds extract`, then use the cleared sound from its `closest` list, or make one
   with the `make` kind and length it gives.
+- To copy a technique from a reference, read `pmag reference <name> --json`: it names the
+  tiles, wipes, zooms and whips, the cut-outs and the sounds that line up with a change.
 - Big moments sit on downbeats, small ones on 8th and 16th notes (`pmag song`).
 - Keep a budget: a heavy transition (zoom, push, tiles) at most once every four bars, and
   one accent colour for flashes and lines.

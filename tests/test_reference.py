@@ -1,29 +1,44 @@
 import json
+import math
 import subprocess
+from itertools import pairwise
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie import reference
 from pocketmagpie.captions import Segment
-from pocketmagpie.cli import app
+from pocketmagpie.cli import _print_reading, app
 from pocketmagpie.reference import (
+    CutOut,
+    HeardSound,
     Look,
+    OnScreenText,
+    Onset,
+    PacePart,
+    Reading,
     ReferenceShot,
+    Rhythm,
     Transition,
+    find_onsets,
     find_transitions,
+    heard_sounds,
     measure,
     pace,
     rhythm,
+    shots_between,
     text_spans,
 )
-from pocketmagpie.state import ReferenceSettings, open_folder
+from pocketmagpie.song import RATE
+from pocketmagpie.state import ReferenceSettings, UserError, open_folder
 from pocketmagpie.tools import find_tool
 
 FIXTURES = Path(__file__).parent / "synthetic"
 FPS = 30
+ON_BEAT = ReferenceSettings().on_beat
 PLAIN = Look(light=0, contrast=0, saturation=0, warmth=0)
 
 
@@ -37,6 +52,13 @@ def shot(
     seed: int, tint: tuple[float, float, float], frames: int, every: int = 4
 ) -> list[np.ndarray]:
     return [texture(seed, tint, shift=n // every) for n in range(frames)]
+
+
+def shots_of(pictures: list[np.ndarray]) -> list[ReferenceShot]:
+    stacked = np.stack(pictures)
+    measures = measure(stacked)
+    made = find_transitions(measures, FPS, ReferenceSettings())
+    return shots_between(made, len(pictures) / FPS, stacked, FPS, measures.box)
 
 
 def found(pictures: list[np.ndarray]) -> list[tuple[str, float, float]]:
@@ -81,6 +103,527 @@ def test_a_cut_between_still_pictures_is_found():
         assert found(stills) == [("cut", 0.667, 0.667)]
 
 
+def test_windows_over_a_change_come_farthest_first_and_only_when_far_enough():
+    one, other = np.float32([1, 0, 0, 0]), np.float32([0, 0, 0, 1])
+    between = np.float32([0.5, 0, 0, 0.5])
+    histograms = [one] * 10 + [between] * 2 + [other] * 10
+    measures = reference.Measures(
+        histograms, np.zeros(22), np.zeros((22, 2, 2)), (slice(None), slice(None))
+    )
+    farthest = reference.distance(one, other)
+    assert reference.far_windows(measures, 4, farthest) == [range(8, 13), range(9, 14)]
+    assert reference.far_windows(measures, 4, 0.3) == [
+        range(8, 13),
+        range(9, 14),
+        range(6, 11),
+        range(7, 12),
+        range(10, 15),
+        range(11, 16),
+    ]
+
+
+def test_black_bars_around_a_moving_picture_are_left_out_and_light_is_0_to_1():
+    noise = np.random.default_rng(2)
+    pictures = np.zeros((8, 20, 30, 3), np.uint8)
+    pictures[:, 2:17, 4:25] = noise.integers(40, 215, (8, 15, 21, 3))
+    pictures[:, 2:17, 4:9] = 200
+    assert measure(pictures).box == (slice(2, 17), slice(4, 25))
+    white = measure(np.full((2, 4, 4, 3), 255, np.uint8))
+    assert white.light.tolist() == pytest.approx([1, 1])
+
+
+def test_a_plane_fits_the_times_a_wipe_switched_and_flat_times_fit_nothing():
+    x, y = np.float64([0, 1, 0, 1]), np.float64([0, 0, 1, 1])
+    assert reference.plane_fit(x, y, np.float64([0, 0, 0, 1])) == pytest.approx(2 / 3)
+    assert reference.plane_fit(x, y, np.float64([2, 2, 2, 2])) == 0.0
+
+
+TILE_HEIGHT, TILE_WIDTH = 18, 32
+BEFORE_TILES, AFTER_TILES = texture(1, WARM), texture(2, COOL)
+
+
+def tile_steps(
+    switch_frames: list[int],
+    before: np.ndarray = BEFORE_TILES,
+    after: np.ndarray = AFTER_TILES,
+) -> list[np.ndarray]:
+    steps = []
+    for frame in range(12):
+        picture = before.copy()
+        for tile, switched_at in enumerate(switch_frames):
+            top, left = tile // 3 * TILE_HEIGHT, tile % 3 * TILE_WIDTH
+            if switched_at <= frame:
+                tile_rows = slice(top, top + TILE_HEIGHT)
+                tile_columns = slice(left, left + TILE_WIDTH)
+                picture[tile_rows, tile_columns] = after[tile_rows, tile_columns]
+        steps.append(picture)
+    return steps
+
+
+def test_tiles_that_switch_in_a_random_order_are_one_tile_change():
+    order = np.random.default_rng(3).permutation(9).tolist()
+    pictures = [
+        *[texture(1, WARM)] * 20,
+        *tile_steps(order),
+        *[texture(2, COOL)] * 20,
+    ]
+    assert found(pictures) == [("tiles", 0.667, 0.933)]
+
+
+@pytest.mark.parametrize(
+    ("switch_frames", "cuts"),
+    [([3] * 9, [0.767]), ([3] * 5 + [6] * 4, [0.767, 0.867])],
+    ids=["all at once", "in two steps"],
+)
+def test_tiles_that_switch_in_fewer_than_three_steps_are_cuts(switch_frames, cuts):
+    pictures = [
+        *[texture(1, WARM)] * 20,
+        *tile_steps(switch_frames),
+        *[texture(2, COOL)] * 20,
+    ]
+    assert found(pictures) == [("cut", at, at) for at in cuts]
+
+
+def mix_steps(before: np.ndarray, after: np.ndarray) -> list[np.ndarray]:
+    return [
+        ((1 - (k + 1) / 11) * before + (k + 1) / 11 * after).astype(np.uint8)
+        for k in range(10)
+    ]
+
+
+def test_mixes_and_tile_changes_in_a_row_are_all_found_and_cut_the_reel_in_shots():
+    first, second, third = texture(1, WARM), texture(2, COOL), texture(3, WARM)
+    fourth, fifth = texture(4, COOL), texture(5, WARM)
+    order, other = [7, 0, 2, 1, 4, 6, 5, 3, 8], [1, 4, 2, 3, 0, 7, 5, 6, 8]
+    hold = 36
+    pictures = [
+        *[first] * hold,
+        *mix_steps(first, second),
+        *[second] * hold,
+        *tile_steps(order, second, third),
+        *[third] * hold,
+        *mix_steps(third, fourth),
+        *[fourth] * hold,
+        *tile_steps(other, fourth, fifth),
+        *[fifth] * hold,
+    ]
+    stacked = np.stack(pictures)
+    measures = measure(stacked)
+    made = find_transitions(measures, FPS, ReferenceSettings())
+    assert [(t.kind, t.start, t.end, t.sure) for t in made] == [
+        ("mix", 1.233, 1.5, 1.0),
+        ("tiles", 2.733, 3.0, 1.0),
+        ("mix", 4.367, 4.633, 1.0),
+        ("tiles", 5.867, 6.133, 1.0),
+    ]
+    shots = shots_between(made, len(pictures) / FPS, stacked, FPS, measures.box)
+    assert [(s.shot, s.start, s.end, s.length) for s in shots] == [
+        (1, 0.0, 1.233, 1.233),
+        (2, 1.5, 2.733, 1.233),
+        (3, 3.0, 4.367, 1.367),
+        (4, 4.633, 5.867, 1.234),
+        (5, 6.133, 7.467, 1.334),
+    ]
+
+
+def wipe_steps(before_frames, after_frames):
+    steps = []
+    for frame, (before, after) in enumerate(zip(before_frames, after_frames)):
+        picture = before.copy()
+        edge = 96 * (frame + 1) // 10
+        picture[:, :edge] = after[:, :edge]
+        steps.append(picture)
+    return steps
+
+
+def test_a_wipe_across_the_picture_is_one_wipe():
+    before, after = texture(1, WARM), texture(2, COOL)
+    steps = wipe_steps([before] * 10, [after] * 10)
+    assert found([*[before] * 20, *steps, *[after] * 20]) == [("wipe", 0.667, 0.967)]
+
+
+def test_a_wipe_between_slowly_panning_shots_is_found():
+    wide_before = np.concatenate([texture(1, WARM), texture(3, WARM)], 1)
+    wide_after = np.concatenate([texture(2, COOL), texture(4, COOL)], 1)
+    pan = 6
+    before = [wide_before[:, k // pan : k // pan + 96] for k in range(60)]
+    after = [wide_after[:, k // pan : k // pan + 96] for k in range(60)]
+    steps = wipe_steps(before[30:40], after[:10])
+    assert found([*before[:30], *steps, *after[10:]]) == [("wipe", 1.0, 1.3)]
+
+
+def zoom_blur(picture: np.ndarray) -> np.ndarray:
+    height, width = picture.shape[:2]
+    scaled = []
+    for step in np.linspace(1.0, 1.4, 5):
+        big = cv2.resize(picture, None, fx=step, fy=step)
+        top, left = (big.shape[0] - height) // 2, (big.shape[1] - width) // 2
+        scaled.append(big[top : top + height, left : left + width].astype(float))
+    return np.mean(scaled, axis=0).astype(np.uint8)
+
+
+def side_blur(picture: np.ndarray) -> np.ndarray:
+    return cv2.blur(picture, (61, 1))
+
+
+@pytest.mark.parametrize(("blur", "kind"), [(zoom_blur, "zoom"), (side_blur, "whip")])
+@pytest.mark.parametrize(
+    ("before_frames", "after_frames", "at"),
+    [(2, 2, 1.4), (2, 0, 1.4), (0, 2, 1.333)],
+    ids=["both sides", "before the cut", "after the cut"],
+)
+def test_a_cut_hidden_in_heavy_blur_is_a_zoom_or_a_whip(
+    blur, kind, before_frames, after_frames, at
+):
+    before, after = shot(1, WARM, 40, every=1000), shot(2, COOL, 40, every=1000)
+    blurred = [blur(before[-1])] * before_frames + [blur(after[0])] * after_frames
+    assert found([*before, *blurred, *after]) == [(kind, at, at)]
+
+
+def test_an_object_moving_before_a_cut_leaves_the_cut_a_cut():
+    background = texture(1, WARM)
+    moving = []
+    for step in range(20):
+        picture = background.copy()
+        picture[15:40, 10 + step : 30 + step] = 30
+        moving.append(picture)
+    assert found([*moving, *[texture(2, COOL)] * 30]) == [("cut", 0.667, 0.667)]
+
+
+def test_a_cut_into_a_slow_push_in_stays_a_cut():
+    before, after = texture(1, WARM), texture(2, COOL)
+    pushed = []
+    for step in range(40):
+        big = cv2.resize(after, None, fx=1 + 0.005 * step, fy=1 + 0.005 * step)
+        top, left = (big.shape[0] - 54) // 2, (big.shape[1] - 96) // 2
+        pushed.append(big[top : top + 54, left : left + 96])
+    assert found([*[before] * 40, *pushed]) == [("cut", 1.333, 1.333)]
+
+
+def test_an_object_sliding_across_a_still_shot_and_out_is_no_transition():
+    background, thing = texture(1, WARM), texture(7, GREEN)
+    sliding = []
+    for step in range(40):
+        picture = background.copy()
+        left, right = max(0, step * 5 - 60), min(96, step * 5)
+        picture[:, left:right] = thing[:, left:right]
+        sliding.append(picture)
+    assert found([*[background] * 20, *sliding, *[background] * 20]) == []
+
+
+def test_a_cut_between_a_texture_and_a_smooth_sky_stays_a_cut():
+    sky = np.linspace(200, 120, 54)[:, None].repeat(96, 1)
+    smooth = np.stack([sky * 0.6, sky * 0.8, sky], -1).astype(np.uint8)
+    assert found([*shot(1, WARM, 30), *[smooth] * 30]) == [("cut", 1.0, 1.0)]
+    assert found([*[smooth] * 30, *shot(1, WARM, 30)]) == [("cut", 1.0, 1.0)]
+
+
+def test_a_cut_to_a_plain_colour_card_stays_a_cut():
+    card = np.full((54, 96, 3), (200, 30, 30), np.uint8)
+    pictures = [*shot(1, WARM, 40), *[card] * 30, *shot(2, COOL, 40)]
+    assert found(pictures) == [("cut", 1.333, 1.333), ("cut", 2.333, 2.333)]
+
+
+def test_two_blurred_cuts_close_together_leave_no_negative_shot():
+    first, middle, last = texture(1, WARM), texture(3, GREEN), texture(2, COOL)
+    pictures = [
+        *[first] * 40,
+        *[side_blur(first)] * 6,
+        *[side_blur(middle)] * 8,
+        *[side_blur(last)] * 6,
+        *[last] * 40,
+    ]
+    shots = shots_of(pictures)
+    assert len(shots) == 5
+    assert all(each.length > 0 for each in shots)
+
+
+def test_cuts_around_a_short_soft_shot_stay_cuts():
+    noise = np.random.default_rng(3)
+    rows = 128 + 60 * np.sin(np.arange(54) / 3.0)
+    soft = [
+        np.roll(rows, k % 3)[:, None, None] + noise.normal(0, 2, (54, 96, 3))
+        for k in range(6)
+    ]
+    soft = [np.clip(each, 0, 255).astype(np.uint8) for each in soft]
+    pictures = [*[texture(1, (1, 1, 1))] * 30, *soft, *[texture(2, COOL)] * 30]
+    assert [kind for kind, _, _ in found(pictures)] == ["cut", "cut"]
+
+
+def cut_out_of(pictures: list[np.ndarray]):
+    stacked = np.stack(pictures)
+    box = measure(stacked).box
+    return shots_between([], len(pictures) / FPS, stacked, FPS, box)[0].cut_out
+
+
+def test_a_flat_colour_behind_an_irregular_subject_is_a_cut_out():
+    picture = np.full((54, 96, 3), (200, 30, 30), np.uint8)
+    mask = np.zeros((54, 96), np.uint8)
+    cv2.circle(mask, (30, 20), 12, 1, -1)
+    cv2.fillPoly(mask, [np.array([[36, 30], [75, 52], [20, 52]])], 1)
+    picture[mask == 1] = texture(7, (1, 1, 1))[mask == 1]
+    the_cut_out = cut_out_of([picture] * 5)
+    assert the_cut_out is not None
+    assert the_cut_out.colour == "#c81e1e"
+    assert the_cut_out.share == pytest.approx(0.75, abs=0.05)
+    assert the_cut_out.start == 0
+    assert the_cut_out.end == pytest.approx(5 / FPS, abs=0.001)
+
+
+def test_black_bars_merged_with_a_dark_shadow_are_no_cut_out():
+    pictures = []
+    for seed in range(8):
+        picture = np.zeros((96, 54, 3), np.uint8)
+        picture[33:63] = texture(seed, (1, 1, 1))[:30, :54] // 2 + 60
+        rows, columns = np.mgrid[:30, :54]
+        shadow = (rows > 12) & ((columns - 14) ** 2 / 300 + (rows - 30) ** 2 / 300 < 1)
+        picture[33:63][shadow] = 0
+        pictures.append(picture)
+    assert cut_out_of(pictures) is None
+
+
+def test_a_cut_with_black_bars_into_a_blur_is_still_a_zoom():
+    def barred(picture: np.ndarray) -> np.ndarray:
+        picture = picture.copy()
+        picture[:9] = 0
+        picture[-9:] = 0
+        return picture
+
+    before, after = shot(1, WARM, 40, every=1000), shot(2, COOL, 40, every=1000)
+    blurred = [zoom_blur(before[-1]), zoom_blur(before[-1])]
+    blurred += [zoom_blur(after[0]), zoom_blur(after[0])]
+    pictures = [barred(each) for each in [*before, *blurred, *after]]
+    assert found(pictures) == [("zoom", 1.4, 1.4)]
+
+
+def test_a_rise_in_radial_sharpness_is_no_zoom():
+    sharp = texture(1, WARM)[:, :, 0].astype(np.float64) / 255
+    blurred = cv2.GaussianBlur(sharp, (0, 0), 3)
+    assert reference.blur_kind(sharp[None], blurred[None]) is None
+
+
+def test_boxes_on_black_are_no_cut_out():
+    grid = np.zeros((54, 96, 3), np.uint8)
+    for row in range(3):
+        for column in range(3):
+            top, left = 3 + row * 18, 4 + column * 32
+            grid[top : top + 12, left : left + 24] = texture(5, (1, 1, 1))[
+                top : top + 12, left : left + 24
+            ]
+    assert cut_out_of([grid] * 5) is None
+
+
+def test_a_plain_texture_is_no_cut_out():
+    assert cut_out_of(shot(1, WARM, 5)) is None
+
+
+def quiet() -> np.ndarray:
+    hiss = np.random.default_rng(9).normal(size=8 * RATE) * 1e-3
+    return hiss.astype(np.float32)
+
+
+def place(samples: np.ndarray, at: float, sound: np.ndarray) -> None:
+    first = round(at * RATE)
+    samples[first : first + len(sound)] += sound[: len(samples) - first]
+
+
+def band_noise(seconds: float, low: float, high: float, seed: int) -> np.ndarray:
+    spectrum = np.fft.rfft(
+        np.random.default_rng(seed).normal(size=round(seconds * RATE))
+    )
+    freqs = np.fft.rfftfreq(round(seconds * RATE), 1 / RATE)
+    spectrum[(freqs < low) | (freqs > high)] = 0
+    heard = np.fft.irfft(spectrum)
+    return (heard / np.abs(heard).max()).astype(np.float32)
+
+
+def thump(seconds: float, pitch: float) -> np.ndarray:
+    times = np.arange(round(seconds * RATE)) / RATE
+    return (np.sin(2 * np.pi * pitch * times) * np.exp(-times * 60)).astype(np.float32)
+
+
+@pytest.fixture
+def song():
+    samples = quiet()
+    for beat in np.arange(0.5, 8, 0.5):
+        place(samples, beat, thump(0.15, 55) * 0.2)
+    place(samples, 2.27, band_noise(0.03, 5000, 9000, 1) * 0.1)
+    place(samples, 3.27, band_noise(0.03, 5000, 9000, 2) * 0.6)
+    place(samples, 5.2, thump(0.2, 70))
+    place(samples, 4.1, band_noise(0.05, 20, 10000, 4) * 0.1)
+    swell = band_noise(0.25, 800, 3000, 3) * np.linspace(0, 0.8, round(0.25 * RATE))
+    place(samples, 6.8, swell.astype(np.float32))
+    return samples
+
+
+def test_onsets_are_found_with_their_band_strength_and_how_long_they_swell(song):
+    onsets = {round(each.at, 1): each for each in find_onsets(song)}
+    assert [onsets[at].band for at in (2.3, 3.3, 5.2)] == ["high", "high", "low"]
+    assert onsets[4.1].band == "high"
+    assert onsets[4.1].at == pytest.approx(4.1, abs=0.003)
+    assert onsets[2.3].at == pytest.approx(2.27, abs=0.003)
+    assert onsets[3.3].at == pytest.approx(3.27, abs=0.003)
+    assert onsets[3.3].strength == pytest.approx(41.6, abs=0.3)
+    assert onsets[5.2].strength == pytest.approx(48.9, abs=0.3)
+    assert onsets[6.8].band == "mid"
+    assert onsets[6.8].rise == pytest.approx(0.186, abs=0.012)
+    assert all(onsets[at].rise < 0.12 for at in (2.3, 3.3, 4.1, 5.2))
+
+
+def test_sounds_off_the_beat_that_line_up_with_a_change_get_a_role(song):
+    shots = [
+        a_shot(1, 0, 1.0, "cut"),
+        a_shot(2, 1.0, 2.28, "cut"),
+        a_shot(3, 2.28, 3.3, "cut"),
+        a_shot(4, 3.3, 5.22, "cut"),
+        a_shot(5, 5.22, 7.05, "cut"),
+        a_shot(6, 7.05, 8, None),
+    ]
+    heard = heard_sounds(find_onsets(song), shots, BEATS, ON_BEAT)
+    assert [(h.role, h.shot, h.change) for h in heard] == [
+        ("tick", 4, "cut"),
+        ("hit", 5, "cut"),
+        ("whoosh", 6, "cut"),
+    ]
+    assert heard[0].from_beat == pytest.approx(-0.23, abs=0.05)
+
+
+def test_digital_silence_and_a_sound_shorter_than_a_window_have_no_onsets():
+    assert find_onsets(np.zeros(2 * RATE, np.float32)) == []
+    assert find_onsets(np.ones(100, np.float32)) == []
+
+
+def at_a_cut(start: float) -> Transition:
+    return Transition(kind="cut", start=start, end=start, sure=1)
+
+
+@pytest.mark.parametrize(("near", "far"), [(3.04, 2.92), (2.97, 3.06)])
+def test_a_sound_goes_with_the_nearest_change_that_reaches_it(near, far):
+    sound = Onset(at=3.0, band="low", rise=0, strength=1)
+    for starts in ([near, far], [far, near]):
+        changes = [(at_a_cut(start), number) for number, start in enumerate(starts)]
+        assert reference._nearest_change(sound, changes) == changes[starts.index(near)]
+
+
+def test_a_swelling_sound_is_heard_further_ahead_of_a_change_than_a_sharp_one():
+    ahead = [(at_a_cut(3.25), 1)]
+    sharp = Onset(at=3.0, band="low", rise=0.0, strength=1)
+    swelling = Onset(at=3.0, band="mid", rise=0.2, strength=1)
+    assert reference._nearest_change(sharp, ahead) is None
+    assert reference._nearest_change(swelling, ahead) == ahead[0]
+
+
+def test_a_sound_stands_out_over_the_music_near_it_or_else_over_all_of_it():
+    def music(at: float, strength: float) -> Onset:
+        return Onset(at=at, band="high", rise=0, strength=strength)
+
+    sound = music(100, 0)
+    close, far = [music(at, 20) for at in (98, 99, 100)], [music(1, 40)] * 6
+    assert reference._standout_level(sound, [*close, *far]) == 26
+    assert reference._standout_level(sound, far) == 46
+    assert reference._standout_level(sound, []) == -math.inf
+
+
+def test_without_beats_every_standing_out_sound_that_lines_up_with_a_change_is_kept(
+    song,
+):
+    shots = [
+        a_shot(1, 0, 3.35, "cut"),
+        a_shot(2, 3.35, 5.25, "cut"),
+        a_shot(3, 5.25, 8, None),
+    ]
+    heard = heard_sounds(find_onsets(song), shots, None, ON_BEAT)
+    assert [(h.role, h.shot, h.from_beat) for h in heard] == [
+        ("tick", 2, None),
+        ("hit", 3, None),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("bed_gain", "bed_pitch", "click_gain", "at", "tolerance"),
+    [
+        (0.1, 220, 0.3, 1.5, 0.01),
+        (0.4, 55, 0.2, 1.5, 0.015),
+        (0.6, 55, 0.05, 0.1, 0.01),
+    ],
+    ids=["music bed", "loud bass bed", "quiet click at the start"],
+)
+def test_a_click_over_a_bed_starts_where_it_is_heard(
+    bed_gain, bed_pitch, click_gain, at, tolerance
+):
+    times = np.arange(4 * RATE) / RATE
+    samples = (bed_gain * np.sin(2 * np.pi * bed_pitch * times)).astype(np.float32)
+    place(samples, at, band_noise(0.03, 1000, 3000, 6) * click_gain)
+    [click] = [each for each in find_onsets(samples) if abs(each.at - at) < 0.05]
+    assert click.at == pytest.approx(at, abs=tolerance)
+
+
+def test_a_burst_has_the_same_strength_wherever_it_falls_between_hops():
+    burst = band_noise(0.03, 5000, 9000, 7) * 0.3
+    strengths = []
+    for offset in range(0, 512, 64):
+        samples = quiet()
+        place(samples, 2 + offset / RATE, burst)
+        [each] = [x for x in find_onsets(samples) if abs(x.at - 2) < 0.05]
+        strengths.append(each.strength)
+    assert max(strengths) - min(strengths) < 2
+
+
+def test_hats_in_the_loud_part_of_a_building_song_give_no_sound_at_cuts():
+    samples = np.concatenate([quiet(), quiet(), quiet()])
+    for beat in np.arange(0.5, 24, 0.5):
+        gain = 0.1 if beat < 12 else 0.8
+        place(samples, beat, thump(0.15, 55) * gain)
+        hat = band_noise(0.03, 5000, 9000, int(beat * 10)) * gain * 0.2
+        place(samples, beat + 0.25, hat)
+    shots = shots_cut_at([16.76, 18.26, 20.76], length=24)
+    beats = [round(n * 0.5, 3) for n in range(1, 48)]
+    assert heard_sounds(find_onsets(samples), shots, beats, ON_BEAT) == []
+
+
+def test_an_empty_beat_list_counts_as_no_beats(song):
+    shots = [a_shot(1, 0, 3.35, "cut"), a_shot(2, 3.35, 8, None)]
+    with_none = heard_sounds(find_onsets(song), shots, None, ON_BEAT)
+    assert heard_sounds(find_onsets(song), shots, [], ON_BEAT) == with_none
+
+
+def test_a_band_keeps_only_its_pitches_and_a_sound_keeps_its_length():
+    times = np.arange(RATE) / RATE
+    tones = [
+        np.sin(2 * np.pi * hz * times).astype(np.float32) for hz in (200, 1000, 5000)
+    ]
+    assert reference._in_band(sum(tones), "mid") == pytest.approx(tones[1], abs=1e-3)
+    padded = reference._zero_filled(np.float32([1, 2, 3]), -2, 5)
+    assert padded.tolist() == [0, 0, 1, 2, 3, 0, 0]
+    assert len(reference._envelope(np.ones(1000, np.float32))) == 1000
+
+
+def test_onsets_do_not_depend_on_how_the_sound_is_processed_in_chunks(
+    song, monkeypatch
+):
+    whole = find_onsets(song)
+    monkeypatch.setattr(reference, "ONSET_CHUNK_FRAMES", 100)
+    assert find_onsets(song) == whole
+
+
+def test_busy_off_beat_hats_give_no_sound_at_cuts():
+    samples = quiet()
+    for beat in np.arange(0.5, 8, 0.5):
+        place(samples, beat, thump(0.15, 55) * 0.5)
+        place(samples, beat + 0.25, band_noise(0.03, 5000, 9000, int(beat * 10)) * 0.1)
+    shots = shots_cut_at([1.26, 2.76, 4.26, 5.76])
+    assert len(find_onsets(samples)) > 15
+    assert heard_sounds(find_onsets(samples), shots, BEATS, ON_BEAT) == []
+
+
+def test_a_steady_kick_under_quiet_noise_gives_no_sound_off_the_beat():
+    samples = quiet()
+    for beat in np.arange(0.5, 8, 0.5):
+        place(samples, beat, thump(0.15, 55) * 0.8)
+    shots = shots_cut_at([1.23, 2.37, 3.61, 4.82, 6.13, 7.29])
+    assert heard_sounds(find_onsets(samples), shots, BEATS, ON_BEAT) == []
+
+
 def a_shot(number: int, start: float, end: float, then: str | None) -> ReferenceShot:
     into = then and Transition(kind=then, start=end, end=end, sure=1)
     return ReferenceShot(
@@ -91,6 +634,17 @@ def a_shot(number: int, start: float, end: float, then: str | None) -> Reference
         look=PLAIN,
         then=into or None,
     )
+
+
+def shots_cut_at(cuts: list[float], length: float = 8) -> list[ReferenceShot]:
+    edges = [0, *cuts, length]
+    return [
+        a_shot(number, start, end, "cut" if number <= len(cuts) else None)
+        for number, (start, end) in enumerate(pairwise(edges), 1)
+    ]
+
+
+BEATS = [round(n * 0.5, 3) for n in range(1, 16)]
 
 
 SHOTS = [
@@ -118,7 +672,7 @@ def test_each_cut_is_measured_from_the_nearest_beat():
         (3, 4.5, 0, True),
         (4, 5, -0.1, False),
     ]
-    assert found.on_beat == 0.67
+    assert found.on_beat == 0.67 and found.beats == 10
     assert rhythm(SHOTS, [1.0], 0.07) is None
 
 
@@ -173,12 +727,14 @@ class Fake:
 
     def __init__(self) -> None:
         self.calls = 0
+        self.ends = []
 
     def check_ready(self):
         pass
 
     def transcribe(self, audio_source, start, end, language, scratch):
         self.calls += 1
+        self.ends.append(end)
         return [
             Segment(start=1, end=2, text="hi"),
             Segment(start=2, end=3, text="at 1.2345, 103.8765"),
@@ -193,8 +749,17 @@ def test_a_reference_is_kept_without_its_location_and_read(folder, reel, monkeyp
     heard = Fake()
     beats = []
     monkeypatch.setattr(reference, "chosen_transcriber", lambda: heard)
+    decoded = []
     monkeypatch.setattr(
-        reference, "find_beats", lambda samples: beats.append(1) or ([1, 2, 3], [1])
+        reference,
+        "find_beats",
+        lambda samples: decoded.append(samples) or beats.append(1) or ([1, 2, 3], [1]),
+    )
+    on_the_cut = Onset(at=3.0, band="low", rise=0, strength=20)
+    monkeypatch.setattr(
+        reference,
+        "find_onsets",
+        lambda samples: decoded.append(samples) or [on_the_cut],
     )
     assert pmag("reference", "add", str(reel)).output.endswith(
         "Added my_reel. To read it: pmag reference my_reel\n"
@@ -215,9 +780,37 @@ def test_a_reference_is_kept_without_its_location_and_read(folder, reel, monkeyp
     ]
     assert [line["text"] for line in read["speech"]] == ["hi", reference.HIDDEN_PLACE]
     assert len(read["loudness"]) == 6
+    assert read["length"] == 6 and read["fps"] == 30
     assert read["stills"] == 2 and Path(read["storyboard"]).is_file()
-    assert heard.calls == 1 and beats == [1]
+    assert "reference-my_reel" in read["storyboard"]
+    assert heard.calls == 1 and heard.ends == [6] and beats == [1]
+    assert len(decoded) == 2 and decoded[0] is decoded[1] and len(decoded[0]) > 0
+    assert read["sounds"] == []
     assert "text" in read["missing"] or read["text"] is not None
+    monkeypatch.setattr(reference, "READING_VERSION", reference.READING_VERSION + 1)
+    pmag("reference", "my_reel", "--json")
+    assert heard.calls == 2 and beats == [1, 1]
+
+
+def test_a_reference_without_sound_has_no_rhythm_sounds_or_speech(folder):
+    pmag("reference", "add", str(FIXTURES / "two_scenes.mp4"))
+    read = json.loads(pmag("reference", "two_scenes", "--json").output)
+    assert read["rhythm"] is None and read["sounds"] is None
+    assert read["speech"] is None and read["loudness"] == []
+    silent = "The reference has no sound."
+    assert [read["missing"][part] for part in ("rhythm", "sounds", "loudness")] == [
+        silent
+    ] * 3 and read["missing"]["speech"] == silent
+
+
+def test_sounds_that_cannot_be_read_are_reported_as_missing(folder, reel, monkeypatch):
+    def refuse(samples):
+        raise UserError("The sound cannot be decoded.")
+
+    monkeypatch.setattr(reference, "find_onsets", refuse)
+    parts = reference.Parts(folder, reel)
+    assert parts.onsets() is None
+    assert parts.missing == {"sounds": "The sound cannot be decoded."}
 
 
 def test_only_the_user_adds_a_reference(folder, reel, monkeypatch):
@@ -253,3 +846,52 @@ def test_the_brief_keeps_the_reference_and_what_to_take(folder, reel):
 def test_reference_settings_that_would_never_finish_are_refused(setting):
     with pytest.raises(ValueError):
         ReferenceSettings.model_validate(setting)
+
+
+def test_the_printed_reading_names_each_part_of_the_reading(capsys):
+    shot_with_cut_out = a_shot(1, 0, 2, "mix").model_copy(
+        update={
+            "cut_out": CutOut(start=0, end=2, colour="#c81e1e", share=0.6),
+            "look": Look(light=0.5, contrast=0.25, saturation=0.1, warmth=-0.2),
+        }
+    )
+    shot_with_cut_out.then.sure = 0.75
+    reading = Reading(
+        name="reel",
+        length=2,
+        width=96,
+        height=54,
+        fps=FPS,
+        stills=1,
+        storyboard="board.jpg",
+        missing={"loudness": "The reference has no sound."},
+        shots=[shot_with_cut_out],
+        pace=[
+            PacePart(start=0, end=1, cuts=1, average_shot=0.5),
+            PacePart(start=1, end=2, cuts=0, average_shot=None),
+        ],
+        rhythm=Rhythm(tempo=120, beats=4, on_beat=0.5, cuts=[]),
+        sounds=[
+            HeardSound(at=1.5, role="whoosh", change="zoom", shot=2, from_beat=None)
+        ],
+        text=[OnScreenText(start=0, end=1, text="HELLO")],
+        speech=[Segment(start=1, end=2, text="hi")],
+        loudness=[],
+    )
+    _print_reading(reading, as_json=False)
+    assert capsys.readouterr().out.splitlines() == [
+        "board.jpg",
+        (
+            "1  0-2 s  light 0.5 contrast 0.25 saturation 0.1 warmth -0.2"
+            "  then mix (0.75)  cut out on #c81e1e"
+        ),
+        "Pace 0-1 s: 1 cuts, shots 0.5 s",
+        "Pace 1-2 s: 0 cuts, shots -",
+        "Rhythm: 120 beats a minute, 50% of cuts on a beat",
+        "Sound 1.5 s: whoosh into shot 2 (zoom)",
+        "Text 0-1 s: HELLO",
+        "Said 1-2 s: hi",
+        "No loudness: The reference has no sound.",
+    ]
+    _print_reading(reading, as_json=True)
+    assert json.loads(capsys.readouterr().out)["storyboard"] == "board.jpg"
