@@ -4,7 +4,6 @@ import json
 import re
 import secrets
 import shlex
-import sys
 from collections.abc import Callable, Iterable
 from contextlib import suppress
 from contextvars import ContextVar
@@ -469,15 +468,11 @@ def _print_version(show: bool) -> None:
         raise typer.Exit
 
 
-def _at_a_terminal() -> bool:
-    return bool(sys.stdin and sys.stdout and sys.stdin.isatty() and sys.stdout.isatty())
-
-
 def _open_the_shell(ctx: typer.Context) -> None:
     if ctx.obj:
         message = "Nothing comes after --. Fix: pmag --help"
         raise Misuse(message, message)
-    if not _at_a_terminal():
+    if not chat.at_a_terminal():
         typer.echo(ctx.get_help())
         raise typer.Exit(2)
     chat.refuse_claude_session("open the shell", "pmag")
@@ -1676,6 +1671,12 @@ def approve(
 
 @app.command("chat")
 def chat_(
+    folder: Annotated[
+        Path | None,
+        typer.Argument(
+            help="The folder of videos to work on. Without it, pmag chat asks."
+        ),
+    ] = None,
     port: Port = DEFAULT_PORT,
     here: Annotated[
         bool,
@@ -1691,7 +1692,7 @@ def chat_(
         # Imported here because Textual would slow down every other command.
         from pocketmagpie import shell
 
-        raise typer.Exit(shell.start_ai(port, here, pane))
+        raise typer.Exit(shell.start_ai(port, here, pane, folder))
     updated = chat.install_kit(dry_run=dry_run).updated
     kit = tilde(chat.installed_kit())
     if as_json:
