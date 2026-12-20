@@ -33,6 +33,7 @@ from pocketmagpie.tools import find_tool
 
 FIXTURES = Path(__file__).parent / "synthetic"
 FPS = 30
+ON_BEAT = ReferenceSettings().on_beat
 PLAIN = Look(light=0, contrast=0, saturation=0, warmth=0)
 
 
@@ -46,6 +47,12 @@ def shot(
     seed: int, tint: tuple[float, float, float], frames: int, every: int = 4
 ) -> list[np.ndarray]:
     return [texture(seed, tint, shift=n // every) for n in range(frames)]
+
+
+def shots_of(pictures: list[np.ndarray]) -> list[ReferenceShot]:
+    stacked = np.stack(pictures)
+    made = find_transitions(measure(stacked), FPS, ReferenceSettings())
+    return shots_between(made, len(pictures) / FPS, stacked, FPS)
 
 
 def found(pictures: list[np.ndarray]) -> list[tuple[str, float, float]]:
@@ -152,10 +159,17 @@ def side_blur(picture: np.ndarray) -> np.ndarray:
 def test_a_cut_hidden_in_heavy_blur_is_a_zoom_or_a_whip(blur, kind):
     before, after = shot(1, WARM, 40, every=1000), shot(2, COOL, 40, every=1000)
     blurred = [blur(before[-1]), blur(before[-1]), blur(after[0]), blur(after[0])]
-    [(found_kind, start, end)] = found([*before, *blurred, *after])
-    assert found_kind == kind
-    assert start == pytest.approx(40 / FPS, abs=0.001)
-    assert end == pytest.approx(44 / FPS, abs=0.001)
+    assert found([*before, *blurred, *after]) == [(kind, 1.4, 1.4)]
+
+
+def test_an_object_moving_before_a_cut_leaves_the_cut_a_cut():
+    background = texture(1, WARM)
+    moving = []
+    for step in range(20):
+        picture = background.copy()
+        picture[15:40, 10 + step : 30 + step] = 30
+        moving.append(picture)
+    assert found([*moving, *[texture(2, COOL)] * 30]) == [("cut", 0.667, 0.667)]
 
 
 def test_a_cut_into_a_slow_push_in_stays_a_cut():
@@ -179,6 +193,13 @@ def test_an_object_sliding_across_a_still_shot_and_out_is_no_transition():
     assert found([*[background] * 20, *sliding, *[background] * 20]) == []
 
 
+def test_a_cut_between_a_texture_and_a_smooth_sky_stays_a_cut():
+    sky = np.linspace(200, 120, 54)[:, None].repeat(96, 1)
+    smooth = np.stack([sky * 0.6, sky * 0.8, sky], -1).astype(np.uint8)
+    assert found([*shot(1, WARM, 30), *[smooth] * 30]) == [("cut", 1.0, 1.0)]
+    assert found([*[smooth] * 30, *shot(1, WARM, 30)]) == [("cut", 1.0, 1.0)]
+
+
 def test_a_cut_to_a_plain_colour_card_stays_a_cut():
     card = np.full((54, 96, 3), (200, 30, 30), np.uint8)
     pictures = [*shot(1, WARM, 40), *[card] * 30, *shot(2, COOL, 40)]
@@ -194,11 +215,7 @@ def test_two_blurred_cuts_close_together_leave_no_negative_shot():
         *[side_blur(last)] * 6,
         *[last] * 40,
     ]
-    transitions = find_transitions(
-        measure(np.stack(pictures)), FPS, ReferenceSettings()
-    )
-    shots = shots_between(transitions, len(pictures) / FPS, np.stack(pictures), FPS)
-    assert all(each.length >= 0 for each in shots)
+    assert all(each.length >= 0 for each in shots_of(pictures))
 
 
 def cut_out_of(pictures: list[np.ndarray]):
@@ -215,10 +232,8 @@ def test_a_flat_colour_behind_an_irregular_subject_is_a_cut_out():
     assert found_cut_out is not None
     assert found_cut_out.colour == "#c81e1e"
     assert found_cut_out.share == pytest.approx(0.75, abs=0.05)
-    assert (found_cut_out.start, found_cut_out.end) == (
-        0,
-        pytest.approx(5 / FPS, abs=0.001),
-    )
+    assert found_cut_out.start == 0
+    assert found_cut_out.end == pytest.approx(5 / FPS, abs=0.001)
 
 
 def test_boxes_on_black_are_no_cut_out():
@@ -269,6 +284,7 @@ def song():
     place(samples, 2.27, band_noise(0.03, 5000, 9000, 1) * 0.6)
     place(samples, 3.27, band_noise(0.03, 5000, 9000, 2) * 0.6)
     place(samples, 5.2, thump(0.2, 70))
+    place(samples, 4.1, band_noise(0.05, 20, 10000, 4) * 0.6)
     swell = band_noise(0.25, 800, 3000, 3) * np.linspace(0, 0.8, round(0.25 * RATE))
     place(samples, 6.8, swell.astype(np.float32))
     return samples
@@ -277,8 +293,11 @@ def song():
 def test_onsets_are_found_with_their_band_and_how_long_they_swell(song):
     onsets = {round(each.at, 1): each for each in find_onsets(song)}
     assert [onsets[at].band for at in (2.3, 3.3, 5.2)] == ["high", "high", "low"]
+    assert onsets[4.1].band == "high"
+    assert onsets[4.1].at == pytest.approx(4.1, abs=0.01)
+    assert onsets[2.3].at == pytest.approx(2.27, abs=0.01)
     assert onsets[6.8].band == "mid" and onsets[6.8].rise >= 0.12
-    assert all(onsets[at].rise < 0.12 for at in (2.3, 3.3, 5.2))
+    assert all(onsets[at].rise < 0.12 for at in (2.3, 3.3, 4.1, 5.2))
 
 
 def test_sounds_off_the_beat_that_line_up_with_a_change_get_a_role(song):
@@ -290,7 +309,7 @@ def test_sounds_off_the_beat_that_line_up_with_a_change_get_a_role(song):
         a_shot(5, 7.05, 8, None),
     ]
     beats = [round(n * 0.5, 3) for n in range(1, 16)]
-    heard = heard_sounds(find_onsets(song), shots, beats, ReferenceSettings())
+    heard = heard_sounds(find_onsets(song), shots, beats, ON_BEAT)
     assert [(h.role, h.shot, h.change) for h in heard] == [
         ("tick", 3, "cut"),
         ("hit", 4, "cut"),
@@ -302,10 +321,10 @@ def test_sounds_off_the_beat_that_line_up_with_a_change_get_a_role(song):
 def test_without_beats_every_sound_that_lines_up_with_a_change_is_kept(song):
     shots = [
         a_shot(1, 0, 1.0, "cut"),
-        a_shot(2, 1.0, 3.3, "cut"),
-        a_shot(3, 3.3, 8, None),
+        a_shot(2, 1.0, 3.35, "cut"),
+        a_shot(3, 3.35, 8, None),
     ]
-    heard = heard_sounds(find_onsets(song), shots, None, ReferenceSettings())
+    heard = heard_sounds(find_onsets(song), shots, None, ON_BEAT)
     assert [(h.role, h.shot, h.from_beat) for h in heard] == [
         ("hit", 2, None),
         ("tick", 3, None),
@@ -323,7 +342,7 @@ def test_a_steady_kick_under_quiet_noise_gives_no_sound_off_the_beat():
         for number, (start, end) in enumerate(pairwise(edges), 1)
     ]
     beats = [round(n * 0.5, 3) for n in range(1, 16)]
-    assert heard_sounds(find_onsets(samples), shots, beats, ReferenceSettings()) == []
+    assert heard_sounds(find_onsets(samples), shots, beats, ON_BEAT) == []
 
 
 def a_shot(number: int, start: float, end: float, then: str | None) -> ReferenceShot:

@@ -8,7 +8,7 @@ from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
 from statistics import median
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, get_args
 
 import cv2
 import numpy as np
@@ -66,7 +66,9 @@ SAME_PICTURE = 0.002
 # subject, built sounds); not yet measured on real reels (XFA-153).
 TILE_PIXEL_SPAN = 0.15
 TILE_MIN_SHARE = 0.3
-TILE_STAGES = 2
+TILE_STAGES = 3
+TILE_STAGE_SHARE = 0.05
+TILE_ONE_STEP = 0.6
 TILE_EDGE = 0.05
 TILE_BETWEEN = 0.1
 TILE_BACK = 0.01
@@ -94,6 +96,7 @@ ONSET_JUMP_DB = 6
 ONSET_FLOOR_DB = -60
 ONSET_QUIET_DB = -75
 ONSET_SMOOTH = 3
+ONSET_START_SHARE = 0.2
 LOW_BAND_TOP = 250
 MID_BAND_TOP = 4000
 SOUND_LEAD_SECONDS = 0.3
@@ -103,7 +106,7 @@ WHOOSH_RISE = 0.12
 Kind = Literal["cut", "mix", "dip", "flash", "tiles", "wipe", "zoom", "whip"]
 Band = Literal["low", "mid", "high"]
 Role = Literal["whoosh", "hit", "click", "tick"]
-BANDS: tuple[Band, ...] = ("low", "mid", "high")
+BANDS = get_args(Band)
 ROLE_OF_BAND: dict[Band, Role] = {"low": "hit", "mid": "click", "high": "tick"}
 Pictures = NDArray[np.uint8]
 
@@ -351,7 +354,9 @@ def read_reference(folder: Folder, name: str) -> Reading:
         shots=shots,
         pace=pace(shots, length, settings.pace_seconds),
         rhythm=None if beats is None else rhythm(shots, beats, settings.on_beat),
-        sounds=None if onsets is None else heard_sounds(onsets, shots, beats, settings),
+        sounds=None
+        if onsets is None
+        else heard_sounds(onsets, shots, beats, settings.on_beat),
         text=parts.text(video, settings.text_every),
         speech=parts.speech(length),
         loudness=parts.loudness(length),
@@ -540,10 +545,9 @@ def far_windows(measures: Measures, longest: int, threshold: float) -> list[rang
         )
         for middle in range(half, count - half)
     }
-    best_first = sorted(far, key=lambda m: (-far[m], m))
     return [
         range(middle - half, middle + half + 1)
-        for middle in best_first
+        for middle in sorted(far, key=lambda m: (-far[m], m))
         if far[middle] >= threshold
     ]
 
@@ -597,9 +601,12 @@ def tile_change(
     if went_back > TILE_BACK:
         return None
     switched = closer_to_last.mean(axis=1)
+    steps = np.diff(switched, prepend=0, append=1)
+    if (steps >= TILE_STAGE_SHARE).sum() < TILE_STAGES or steps.max() >= TILE_ONE_STEP:
+        return None
     off_ends = np.minimum(to_first, to_last) / span[changing]
     partly = np.flatnonzero((switched > TILE_EDGE) & (switched < 1 - TILE_EDGE))
-    if len(partly) < TILE_STAGES:
+    if not len(partly):
         return None
     worst = float(off_ends.mean(axis=1)[partly].max())
     if worst > TILE_BETWEEN:
@@ -812,17 +819,17 @@ def find_onsets(samples: NDArray[np.float32]) -> list[Onset]:
     levels = np.maximum(decibels, floor)
     gap = round(ONSET_GAP * RATE / ONSET_HOP)
     candidates = [
-        (strength, hop, band)
+        (_added_power(band_levels, hop), hop, band)
         for band, band_levels in enumerate(levels)
-        for strength, hop in _flux_peaks(band_levels, gap)
+        for hop in _flux_peaks(band_levels, gap)
     ]
     kept: list[tuple[float, int, int]] = []
-    for strength, hop, band in sorted(candidates, reverse=True):
+    for added, hop, band in sorted(candidates, reverse=True):
         if all(abs(hop - other_hop) > gap for _, other_hop, _ in kept):
-            kept.append((strength, hop, band))
+            kept.append((added, hop, band))
     return [
         Onset(
-            at=round((hop * ONSET_HOP + ONSET_WINDOW / 2) / RATE, 3),
+            at=round(_sound_start(samples, hop) / RATE, 3),
             band=BANDS[band],
             rise=round(_rise(levels[band], hop) * ONSET_HOP / RATE, 3),
         )
@@ -830,10 +837,22 @@ def find_onsets(samples: NDArray[np.float32]) -> list[Onset]:
     ]
 
 
-def _flux_peaks(levels: NDArray[np.float64], gap: int) -> list[tuple[float, int]]:
+def _added_power(levels: NDArray[np.float64], hop: int) -> float:
+    return float(10 ** (levels[hop] / 10) - 10 ** (levels[max(0, hop - 1)] / 10))
+
+
+def _sound_start(samples: NDArray[np.float32], hop: int) -> int:
+    first = max(0, (hop - 1) * ONSET_HOP + ONSET_WINDOW // 2)
+    near = np.abs(samples[first : hop * ONSET_HOP + ONSET_WINDOW])
+    if not len(near):
+        return first
+    return first + int(np.argmax(near >= ONSET_START_SHARE * near.max()))
+
+
+def _flux_peaks(levels: NDArray[np.float64], gap: int) -> list[int]:
     flux = np.maximum(np.diff(levels, prepend=levels[0]), 0)
     return [
-        (float(flux[hop]), int(hop))
+        int(hop)
         for hop in np.flatnonzero(flux > ONSET_JUMP_DB)
         if flux[hop] >= flux[max(0, hop - gap) : hop + gap + 1].max()
     ]
@@ -853,13 +872,13 @@ def heard_sounds(
     onsets: list[Onset],
     shots: list[ReferenceShot],
     beats: list[Seconds] | None,
-    settings: ReferenceSettings,
+    on_beat: Seconds,
 ) -> list[HeardSound]:
     changes = [(each.then, each.shot + 1) for each in shots if each.then]
     heard = []
     for onset in onsets:
-        gap = _beat_gap(onset.at, beats) if beats else None
-        if gap is not None and abs(gap) <= settings.on_beat:
+        gap = None if beats is None else _beat_gap(onset.at, beats)
+        if gap is not None and abs(gap) <= on_beat:
             continue
         nearest = _nearest_change(onset.at, changes)
         if nearest is None:
@@ -881,13 +900,15 @@ def heard_sounds(
 def _nearest_change(
     at: Seconds, changes: list[tuple[Transition, int]]
 ) -> tuple[Transition, int] | None:
-    nearest = min(changes, key=lambda each: _apart(at, each[0]), default=None)
-    return nearest if nearest and _apart(at, nearest[0]) < math.inf else None
+    reached = [each for each in changes if _reaches(at, each[0])]
+    return min(reached, key=lambda each: _gap(at, each[0]), default=None)
 
 
-def _apart(at: Seconds, change: Transition) -> Seconds:
-    if not change.start - SOUND_LEAD_SECONDS <= at <= change.end + SOUND_LAG_SECONDS:
-        return math.inf
+def _reaches(at: Seconds, change: Transition) -> bool:
+    return change.start - SOUND_LEAD_SECONDS <= at <= change.end + SOUND_LAG_SECONDS
+
+
+def _gap(at: Seconds, change: Transition) -> Seconds:
     return max(change.start - at, at - change.end, 0)
 
 
@@ -924,7 +945,7 @@ class Parts:
         if self._no_sound("rhythm"):
             return None
         kept = self._kept("rhythm", Beats, self._find_beats)
-        return kept.times if kept else None
+        return kept.times if kept and kept.times else None
 
     def _find_beats(self) -> Beats:
         beats, _ = find_beats(self._samples())
@@ -1068,56 +1089,42 @@ def named_by_blur(
     found: list[Transition], measures: Measures, fps: float
 ) -> list[Transition]:
     sharp = sharpness(measures.grey)
-    count = len(sharp)
-    named: list[Transition] = []
-    for number, each in enumerate(found):
-        if each.kind in ("cut", "mix"):
-            free_from = named[-1].end if named else 0.0
-            free_to = found[number + 1].start if number + 1 < len(found) else math.inf
-            room = range(
-                round(free_from * fps),
-                count if free_to == math.inf else min(count, round(free_to * fps)),
-            )
-            each = _named_by_blur(each, sharp, measures.grey, fps, room)
-        named.append(each)
-    return named
+    return [
+        _named_by_blur(each, sharp, measures.grey, fps)
+        if each.kind in ("cut", "mix")
+        else each
+        for each in found
+    ]
 
 
 def _named_by_blur(
-    each: Transition,
-    sharp: list[float],
-    grey: NDArray[np.float64],
-    fps: float,
-    room: range,
+    each: Transition, sharp: list[float], grey: NDArray[np.float64], fps: float
 ) -> Transition:
     first = round(each.start * fps)
     after = max(round(each.end * fps), first)
     reach, calm = round(BLUR_REACH * fps), round(BLUR_CALM * fps)
-    calm_frames = [
-        *range(max(0, first - reach - calm), max(0, first - reach)),
-        *range(min(len(sharp), after + reach), min(len(sharp), after + reach + calm)),
+    count = len(sharp)
+    sides = [
+        (
+            range(first - 1, max(0, first - reach) - 1, -1),
+            range(max(0, first - reach - calm), max(0, first - reach)),
+        ),
+        (
+            range(after, min(count, after + reach)),
+            range(min(count, after + reach), min(count, after + reach + calm)),
+        ),
     ]
-    if not calm_frames:
-        return each
-    usual = median(sharp[n] for n in calm_frames)
-    before = range(first - 1, max(room.start, first - reach) - 1, -1)
-    ahead = range(after, min(room.stop, after + reach))
-    blurred = [
-        *_blurred_run(sharp, before, usual),
-        *_blurred_run(sharp, ahead, usual),
-    ]
+    blurred: list[int] = []
+    calm_frames: list[int] = []
+    for near, calm_range in sides:
+        if calm_range:
+            usual = median(sharp[n] for n in calm_range)
+            blurred += _blurred_run(sharp, near, usual)
+            calm_frames += calm_range
     if len(blurred) < BLUR_FRAMES:
         return each
     kind = blur_kind(grey[blurred], grey[calm_frames])
-    if kind is None:
-        return each
-    return each.model_copy(
-        update={
-            "kind": kind,
-            "start": min(each.start, round(min(blurred) / fps, 3)),
-            "end": max(each.end, round((max(blurred) + 1) / fps, 3)),
-        }
-    )
+    return each if kind is None else each.model_copy(update={"kind": kind})
 
 
 def _blurred_run(sharp: list[float], frames: range, usual: float) -> list[int]:
