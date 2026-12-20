@@ -50,7 +50,7 @@ from pocketmagpie.presets import (
     h264,
     presets,
 )
-from pocketmagpie.project import Look, project_folder, project_name
+from pocketmagpie.project import Framing, Look, project_folder, project_name
 from pocketmagpie.proxies import (
     clips,
     keeps_every_frame,
@@ -573,9 +573,7 @@ def frame_options(
         (0, 0),
         clip.gamma,
         grading=_clip_grading(folder, clip, cut),
-        backdrop=compose.backdrop_for(
-            crop, planned.mode, compose.backdrop_of(cut.settings.framing)
-        ),
+        behind=compose.behind_for(crop, planned.mode, cut.settings.framing),
     )
 
 
@@ -664,8 +662,9 @@ def _filters(
     grading: str = "",
     scene: compose.Scene | None = None,
     stabilising: Stabilising | None = None,
-    backdrop: compose.Backdrop = compose.BLACK,
+    behind: Framing | None = None,
 ) -> list[str]:
+    behind = behind or Framing()
     filters, _ = compose.prepare(
         folder,
         file,
@@ -684,15 +683,22 @@ def _filters(
     if scene and scene.over:
         stages, label = compose.stack("base", scene, 1, before)
         tail = _timed(before, under) if under else "null"
-        base = f"[0:V:0]{filters}{compose.fitted(size, backdrop=backdrop, label='base_')},{RGB}[base]"
+        base = (
+            f"[0:V:0]{filters}{compose.fitted(size, behind, label='base_')},{RGB}[base]"
+        )
         graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
         return ["-map", "[v]", "-an", *_filter_option(folder, graph, whole=True)]
     if under:
-        filters += f"{compose.fitted(size, backdrop=backdrop)},{RGB},{_timed(before, under)},{OUT}"
+        filters += f"{compose.fitted(size, behind)},{RGB},{_timed(before, under)},{OUT}"
     else:
-        fill = compose.fitted(size, compose.CENTRED, backdrop, pixels="yuv420p")
-        filters += f"{OUT},{fill}"
+        filters += _fitted_after_out(size, behind)
     return ["-map", "0:V:0", "-an", *_filter_option(folder, filters)]
+
+
+def _fitted_after_out(size: tuple[int, int], behind: Framing) -> str:
+    if behind.behind != "black":
+        return f"{compose.fitted(size, behind)},{RGB},{OUT}"
+    return f"{OUT},pad={size[0]}:{size[1]}:-1:-1,{HOLD_LAST}"
 
 
 # One argument can be 128 KiB at most on Linux, and a chain of keyed speed grows with the shot.
@@ -765,7 +771,7 @@ class Shoot:
             grading,
             self.mode,
             over,
-            compose.backdrop_of(self.cut.settings.framing),
+            self.cut.settings.framing,
         )
 
     def _under(self, first: int, frames: int) -> tuple[list[str], dict[str, int | str]]:
@@ -844,6 +850,7 @@ class Shoot:
         grading = colour.grade_filter(
             self.folder.state / "cache/grades", colour.Grade(), self.cut.settings.grade
         )
+        behind = compose.behind_for(crop, "fill", self.cut.settings.framing)
         filters, _ = compose.prepare(
             self.folder,
             file,
@@ -859,7 +866,7 @@ class Shoot:
         )
         options = [
             *("-map", "0:V:0", "-an"),
-            *("-vf", f"{filters}{OUT},pad={size[0]}:{size[1]}:-1:-1,{HOLD_LAST}"),
+            *("-vf", f"{filters}{_fitted_after_out(size, behind)}"),
             *self._encode(),
             *("-frames:v", str(frames)),
         ]
@@ -892,12 +899,9 @@ class Shoot:
         crop = clip.crops.get(self.name)
         return view(file.video, width / height, clip.subject, crop, self.mode)
 
-    def _backdrop(self, clip: Clip) -> compose.Backdrop:
-        return compose.backdrop_for(
-            clip.crops.get(self.name),
-            self.mode,
-            compose.backdrop_of(self.cut.settings.framing),
-        )
+    def _behind(self, clip: Clip) -> Framing:
+        crop = clip.crops.get(self.name)
+        return compose.behind_for(crop, self.mode, self.cut.settings.framing)
 
     def _playback(self, clip: Clip, file: File) -> Playback:
         width, height = self.size
@@ -931,7 +935,7 @@ class Shoot:
                 grading=_clip_grading(self.folder, clip, self.cut),
                 scene=self._scene(over),
                 stabilising=stabilising,
-                backdrop=self._backdrop(clip),
+                behind=self._behind(clip),
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
@@ -1015,7 +1019,7 @@ class Shoot:
                 stabilising=stabilising,
             )
             fill = compose.fitted(
-                self.size, backdrop=self._backdrop(each), label=f"shot{input_number}_"
+                self.size, self._behind(each), label=f"shot{input_number}_"
             )
             chains.append(
                 f"[{input_number}:V:0]{head}{fill},{RGB},setsar=1{hold}[{label}]"

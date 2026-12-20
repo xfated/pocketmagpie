@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 from pocketmagpie import render
 from pocketmagpie.assemble import _seconds, load_revision
 from pocketmagpie.cli import app
+from pocketmagpie.project import Framing
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
 from pocketmagpie.state import FolderSettings, fingerprint, open_folder
@@ -611,8 +612,8 @@ def through_box_of(file_size, frame, box_edges, mode="fit"):
     file = SimpleNamespace(
         video=SimpleNamespace(width=file_size[0], height=file_size[1])
     )
-    scene = SimpleNamespace(frame=frame, mode=mode)
-    through = compose._through_box(inset, file, scene, None)
+    scene = SimpleNamespace(frame=frame, mode=mode, framing=Framing())
+    through = compose._through_box(inset, file, scene, None, "")
     return through, compose.box_pixels(inset, frame, 1)
 
 
@@ -675,3 +676,32 @@ def test_a_window_can_blur_the_shot_behind_the_fitted_picture(folder):
     plan["insets"][0]["crops"] = {"reels_vertical": {"mode": "fit", "behind": "blur"}}
     pmag("build", json.dumps(plan))
     assert draft_frames()[12, 68:88, 50:130].min() > 20
+
+
+@pytest.mark.parametrize(
+    ("placed", "region"),
+    [
+        (box(0.5, 0.29, 0.5, 0.2), (0.2, 0.38, 0.3, 0.7)),
+        (box(0.5, 0.1, 0.5, 0.1), (0.06, 0.14, 0.3, 0.7)),
+    ],
+    ids=["across the edge of the picture", "wholly over a bar"],
+)
+def test_a_window_shows_the_blur_the_shot_has_there(folder, placed, region):
+    pmag("set", "framing.default_mode=fit", "framing.behind=blur")
+    pmag("build", json.dumps({"clips": [{"clip": GRADIENT, "in": 0, "until": 1}]}))
+    alone = box_pixels(draft_frames(), region)
+    pmag("build", json.dumps(window_shot(GRADIENT, placed)))
+    assert np.abs(box_pixels(draft_frames(), region) - alone).max() <= 6
+    assert alone.mean() > 20
+
+
+def test_an_inset_that_fits_shows_the_colour_behind_it(folder):
+    fitted = {"reels_vertical": {"mode": "fit", "behind": "#0000ff"}}
+    plan = shots(
+        {"clip": GREEN, "in": 0, "from": 0.2, "to": 0.8, "box": box(0.5, 0.5, 0.6, 0.5)}
+        | {"crops": fitted}
+    )
+    pmag("build", json.dumps(plan))
+    frames = draft_frames()
+    assert seen(frames, 12, 0.5, 0.5) == "green"
+    assert seen(frames, 12, 0.5, 0.5 - 0.2) == "blue"

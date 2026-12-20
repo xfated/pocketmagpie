@@ -208,3 +208,12 @@ def test_a_final_reads_the_proxy_only_without_losing_pixels_frames_or_hdr(proxy,
     cell = collage.Pixels(left=0, top=0, width=360, height=640)
     framed_part = (1080, 1920)
     assert collage.from_proxy(framed_part, proxy, cell) is used
+
+
+def test_a_cell_that_fits_shows_the_colour_behind_it(folder):
+    fitted = {"reels_vertical": {"mode": "fit", "behind": "#0000ff"}}
+    cells = [cell(GREEN, column=2, row=1, crops=fitted)]
+    pmag("build", edit(grid(cells, gap=0.1)))
+    frames = draft_frames()
+    assert colour_at(frames, 15, 0.75, 0.25) == "green"
+    assert colour_at(frames, 15, 0.75, 0.02) == "blue"
