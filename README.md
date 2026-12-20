@@ -109,7 +109,7 @@ echo "alias pmag='uv run --project $PWD pmag'" >> ~/.zshrc && source ~/.zshrc
 ## Your first reel
 
 **1. Put your clips in a folder.** Any videos from a phone, action camera or drone work:
-`.mp4`, `.mov`, `.mkv`, `.insv` and more. Photos (`.jpg`, `.png`, `.heic` and more) are clips too, and can be shots in a reel you build by hand; for a Live Photo, the still is the HEIC and the moving part is the MOV, which is a video clip. Other files in the folder are left alone.
+`.mp4`, `.mov`, `.mkv`, `.insv` and more. Photos (JPEG, PNG, WebP, TIFF and HEIC/HEIF) are clips too, and can be shots in a reel you build by hand. A Live Photo's HEIC is its still; its MOV is a video clip. Other files in the folder are left alone.
 
 **2. Open the folder and make a reel.**
 

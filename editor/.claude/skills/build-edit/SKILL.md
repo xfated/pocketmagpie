@@ -131,6 +131,9 @@ as text are over the insets. No layout is built in: these are all just boxes.
   flash or a `tone` can cover one cell or, with the area's box, the whole grid.
   Send only `collages` to keep the rest, and `"collages": []` to remove them.
 
+- A photo is a clip like a video, always frozen, so leave out `speed`, `reverse`, `sound`,
+  `steady` and `in: follow`. A photo shot or inset can be any length.
+
 ## Speech and captions
 
 `pmag captions --json` gives what is said, with its time in the reel. Show it, or any title,
