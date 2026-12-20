@@ -2,7 +2,6 @@ import io
 import sys
 from collections.abc import Iterable, Iterator, Sequence
 from enum import StrEnum
-from itertools import pairwise
 from math import ceil
 from pathlib import Path
 from typing import Any
@@ -15,7 +14,7 @@ from pocketmagpie.analyse import CHUNK_SECONDS, SUBJECT_EDGE
 from pocketmagpie.framing import Box, cg_image
 from pocketmagpie.presets import fit
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
-from pocketmagpie.scan import File, moving_video
+from pocketmagpie.scan import moving_video
 from pocketmagpie.state import (
     CutoutsSettings,
     Folder,
@@ -33,6 +32,7 @@ from pocketmagpie.tools import run_tool
 
 FORMAT_VERSION = 1
 HALF = 127
+FRAME_EPSILON = 1e-6
 
 Matte = NDArray[np.bool_]
 Packed = NDArray[np.uint8]
@@ -93,7 +93,7 @@ def box_of(matte: Matte) -> Box:
     return round(left, 3), round(top, 3), round(right - left, 3), round(bottom - top, 3)
 
 
-def pick(candidates: Sequence[Matte], at: Point | None) -> Matte:
+def _under(candidates: Sequence[Matte], at: Point | None) -> Matte | None:
     if at is None:
         return max(candidates, key=np.count_nonzero)
     height, width = candidates[0].shape
@@ -101,13 +101,18 @@ def pick(candidates: Sequence[Matte], at: Point | None) -> Matte:
         min(int(at[0] * width), width - 1),
         min(int(at[1] * height), height - 1),
     )
-    for each in candidates:
-        if each[row, column]:
-            return each
-    found = "; ".join(f"{n}: {box_of(each)}" for n, each in enumerate(candidates, 1))
+    return next((each for each in candidates if each[row, column]), None)
+
+
+def pick(candidates: Sequence[Matte], at: Point | None) -> Matte:
+    found = _under(candidates, at)
+    if found is not None:
+        return found
+    assert at
+    boxes = "; ".join(f"{n}: {box_of(each)}" for n, each in enumerate(candidates, 1))
     raise UserError(
         f"Nothing is at {at[0]:g},{at[1]:g} on the first frame with a subject. "
-        f"Found (left, top, width, height as parts of the frame) {found}. "
+        f"Found (left, top, width, height as parts of the frame) {boxes}. "
         "Fix: put --at inside one of them, or leave it out."
     )
 
@@ -120,19 +125,28 @@ def follow_on(last: Matte, candidates: Sequence[Matte], least: float) -> Matte |
 
 
 def follow(
-    frames: Iterable[Sequence[Matte]], at: Point | None, least: float
+    frames: Iterable[Sequence[Matte]], at: Point | None, least: float, longest: int
 ) -> list[Packed | None]:
     kept: list[Packed | None] = []
     last: Matte | None = None
+    started = False
+    gap = 0
     for candidates in frames:
-        if last is None:
-            found = pick(candidates, at) if candidates else None
-        else:
+        if last is not None:
             found = follow_on(last, candidates, least)
+        elif not candidates:
+            found = None
+        elif started:
+            found = _under(candidates, at)
+        else:
+            found = pick(candidates, at)
         if found is None:
+            gap += 1
             kept.append(None)
+            if gap > longest:
+                last = None
             continue
-        last = found
+        gap, last, started = 0, found, True
         kept.append(np.packbits(found))
     return kept
 
@@ -169,53 +183,60 @@ def unpack(packed: Packed, shape: tuple[int, int]) -> Matte:
 
 
 def report_of(
-    kept: list[Packed | None],
+    found: list[Packed | None],
+    filled: list[Packed | None],
     shape: tuple[int, int],
-    filled: int,
+    filled_count: int,
     fps: float,
-    made: dict[str, Any],
+    *,
+    clip: str,
+    start: Seconds,
+    end: Seconds,
+    of: Of,
+    path: str,
 ) -> CutoutsReport:
-    present = [
-        (number, unpack(each, shape))
-        for number, each in enumerate(kept)
-        if each is not None
-    ]
-    if not present:
+    covers: list[float] = []
+    union = np.zeros(shape, bool)
+    for each in filled:
+        if each is not None:
+            matte = unpack(each, shape)
+            covers.append(np.count_nonzero(matte) / matte.size)
+            union |= matte
+    if not covers:
         raise UserError(
-            f"No clear subject in {made['clip']} {made['start']:g}-{made['end']:g} s. "
+            f"No clear subject in {clip} {start:g}-{end:g} s. "
             "Fix: try the other --of, or another range."
         )
-    jumps = [
-        overlap(a, b)
-        for (first, a), (second, b) in pairwise(present)
-        if second == first + 1
-    ]
-    spread = (
-        IouSpread(
-            median=round(float(np.median(jumps)), 3),
-            p10=round(float(np.percentile(jumps, 10)), 3),
-        )
-        if jumps
-        else None
-    )
-    cover = float(
-        np.median([np.count_nonzero(each) / each.size for _, each in present])
-    )
-    union = np.any([each for _, each in present], axis=0)
     return CutoutsReport(
-        frames=len(kept),
+        clip=clip,
+        start=start,
+        end=end,
+        of=of,
+        frames=len(filled),
         fps=fps,
-        empty_share=round(1 - len(present) / len(kept), 3),
-        filled=filled,
-        jump=spread,
-        cover=round(cover, 3),
+        empty_share=round(1 - len(covers) / len(filled), 3),
+        filled=filled_count,
+        jump=_jump(found, shape),
+        cover=round(float(np.median(covers)), 3),
         box=box_of(union),
-        **made,
+        path=path,
     )
 
 
-def _label_mattes(labels: NDArray[Any]) -> list[Matte]:
-    return [labels == each for each in np.unique(labels) if each]
+def _jump(found: list[Packed | None], shape: tuple[int, int]) -> IouSpread | None:
+    jumps: list[float] = []
+    before: Matte | None = None
+    for each in found:
+        now = None if each is None else unpack(each, shape)
+        if before is not None and now is not None:
+            jumps.append(overlap(before, now))
+        before = now
+    if not jumps:
+        return None
+    return IouSpread(
+        median=round(float(np.median(jumps)), 3),
+        p10=round(float(np.percentile(jumps, 10)), 3),
+    )
 
 
 def _pixels(buffer: Any) -> NDArray[np.uint8]:
@@ -276,7 +297,7 @@ def _instance_mattes(picture: NDArray[np.uint8]) -> list[Matte]:
     height, width, _ = picture.shape
     labels = _pixels(found[0].instanceMask())
     scaled = cv2.resize(labels, (width, height), interpolation=cv2.INTER_NEAREST)
-    return _label_mattes(scaled)
+    return [scaled == each for each in np.unique(scaled) if each]
 
 
 def mattes_in(
@@ -292,17 +313,20 @@ def mattes_in(
                 yield _instance_mattes(picture)
 
 
+def frame_range(start: Seconds, end: Seconds, rate: float) -> tuple[int, int]:
+    first = ceil(start * rate - FRAME_EPSILON)
+    return first, ceil(end * rate - FRAME_EPSILON) - first
+
+
 def pictures_of(
-    proxy: Path, file: File, start: Seconds, end: Seconds, rate: float
+    proxy: Path, size: tuple[int, int], first: int, total: int, rate: float
 ) -> Iterator[NDArray[np.uint8]]:
-    assert file.video
-    width, height = fit(file.video.width, file.video.height, SUBJECT_EDGE)
-    total = round((end - start) * rate)
+    width, height = size
     per_chunk = max(1, round(CHUNK_SECONDS * rate))
     raw = ["-vf", f"scale={width}:{height}:flags=area", "-pix_fmt", "rgb24"]
-    for first in range(0, total, per_chunk):
-        count = min(per_chunk, total - first)
-        part = ["-ss", f"{start + first / rate:.6f}", "-t", f"{count / rate:.6f}"]
+    for done in range(0, total, per_chunk):
+        count = min(per_chunk, total - done)
+        part = ["-ss", f"{(first + done) / rate:.6f}", "-t", f"{count / rate:.6f}"]
         data = run_tool("ffmpeg", *part, "-i", proxy, *raw, "-f", "rawvideo")
         pictures = np.frombuffer(data, np.uint8).reshape(-1, height, width, 3)
         yield from pictures[:count]
@@ -358,14 +382,13 @@ def save(
 
 def load_mattes(path: Path) -> tuple[NDArray[np.uint8], float, Seconds]:
     with np.load(path) as saved:
-        height, width = saved["shape"]
-        shape = (int(height), int(width))
-        mattes = np.stack(
-            [
-                unpack(bits, shape) * 255 if there else np.zeros(shape, bool)
-                for bits, there in zip(saved["bits"], saved["present"], strict=True)
-            ]
-        ).astype(np.uint8)
+        height, width = (int(each) for each in saved["shape"])
+        mattes = np.zeros((len(saved["bits"]), height, width), np.uint8)
+        for number, (bits, there) in enumerate(
+            zip(saved["bits"], saved["present"], strict=True)
+        ):
+            if there:
+                mattes[number] = unpack(bits, (height, width)) * np.uint8(255)
         return mattes, float(saved["fps"]), float(saved["start"])
 
 
@@ -387,22 +410,35 @@ def clip_cutouts(
     start, end = clamp_range(start, end, video.duration, "no cut-out", clip)
     settings = folder_settings(folder).cutouts
     proxy = ready_proxy(folder, file)
+    rate = proxy_fps(folder, file)
+    first, total = frame_range(start, end, rate)
+    if total < 1:
+        raise UserError(
+            f"{clip} {start:g}-{end:g} s is shorter than one frame ({1 / rate:.3f} s). "
+            "Fix: change --start or --end."
+        )
     path = cache_path(folder, proxy, start, end, of, at, settings)
     if path.exists():
         with np.load(path) as saved:
             return CutoutsReport.model_validate_json(str(saved["report"]))
-    rate = proxy_fps(folder, file)
-    pictures = pictures_of(proxy, file, start, end, rate)
-    kept = follow(mattes_in(pictures, of, settings.quality), at, settings.follow)
-    filled, count = fill_gaps(kept, settings.fill)
-    width, height = fit(video.width, video.height, SUBJECT_EDGE)
-    made = {
-        "clip": clip,
-        "start": start,
-        "end": end,
-        "of": of,
-        "path": str(path.relative_to(folder.root)),
-    }
-    report = report_of(filled, (height, width), count, rate, made)
-    save(path, filled, (height, width), report)
+    size = fit(video.width, video.height, SUBJECT_EDGE)
+    pictures = pictures_of(proxy, size, first, total, rate)
+    found = follow(
+        mattes_in(pictures, of, settings.quality), at, settings.follow, settings.fill
+    )
+    filled, count = fill_gaps(found, settings.fill)
+    shape = (size[1], size[0])
+    report = report_of(
+        found,
+        filled,
+        shape,
+        count,
+        rate,
+        clip=clip,
+        start=round(first / rate, 6),
+        end=end,
+        of=of,
+        path=str(path.relative_to(folder.root)),
+    )
+    save(path, filled, shape, report)
     return report

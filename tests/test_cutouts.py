@@ -50,13 +50,20 @@ def test_the_chosen_instance_is_followed_when_the_numbers_swap_between_frames():
         [blob(30), blob(3)],
         [blob(4), blob(32)],
     ]
-    assert kept_lefts(follow(frames, (0.8, 0.5), 0.3)) == [28, 30, 32]
+    assert kept_lefts(follow(frames, (0.8, 0.5), 0.3, 0)) == [28, 30, 32]
 
 
 def test_a_frame_with_less_overlap_than_asked_is_empty_and_following_resumes_after_it():
     frames = [[], [blob(2)], [blob(20)], [], [blob(3)]]
-    assert kept_lefts(follow(frames, None, 0.3)) == [None, 2, None, None, 3]
-    assert kept_lefts(follow([[blob(2)], [blob(6)]], None, 1 / 3)) == [2, 6]
+    assert kept_lefts(follow(frames, None, 0.3, 9)) == [None, 2, None, None, 3]
+    assert kept_lefts(follow([[blob(2)], [blob(6)]], None, 1 / 3, 9)) == [2, 6]
+
+
+def test_a_subject_lost_for_more_than_the_longest_gap_is_picked_again():
+    frames = [[blob(2)], *[[]] * 3, *[[blob(25)]] * 3]
+    assert kept_lefts(follow(frames, None, 0.3, 2)) == [2, None, None, None, 25, 25, 25]
+    assert kept_lefts(follow(frames, None, 0.3, 3)) == [2] + [None] * 4 + [25] * 2
+    assert kept_lefts(follow(frames, (0.15, 0.5), 0.3, 2)) == [2] + [None] * 6
 
 
 def test_a_gap_up_to_the_longest_is_filled_from_the_nearer_side_and_a_longer_one_stays():
@@ -99,17 +106,36 @@ def test_a_point_is_two_parts_of_the_frame(text):
         parse_point(text)
 
 
+def report(found, filled=None, count=0, *, start=0.0):
+    return report_of(
+        found,
+        filled or found,
+        SHAPE,
+        count,
+        10.0,
+        clip="c001",
+        start=start,
+        end=3.0,
+        of=Of.things,
+        path="p",
+    )
+
+
 def test_the_report_counts_empty_frames_and_how_much_the_matte_moves():
     kept = [np.packbits(blob(n)) for n in (2, 5, 7)] + [None] * 4
-    made = {"clip": "c001", "start": 0.0, "end": 3.0, "of": Of.things, "path": "p"}
-    report = report_of(kept, SHAPE, 1, 10.0, made)
-    assert report.empty_share == 0.571
-    assert (report.jump.median, report.jump.p10) == (0.527, 0.469)
-    assert report.cover == 0.113
-    assert report.box == (0.054, 0.174, 0.351, 0.522)
-    assert report_of(kept[:1], SHAPE, 0, 10.0, made).jump is None
+    made = report(kept, count=1)
+    assert made.empty_share == 0.571
+    assert (made.jump.median, made.jump.p10) == (0.527, 0.469)
+    assert made.cover == 0.113
+    assert made.box == (0.054, 0.174, 0.351, 0.522)
+    assert report(kept[:1]).jump is None
     with pytest.raises(UserError, match=r"No clear subject in c001 0-3 s.*Fix:"):
-        report_of([None], SHAPE, 0, 10.0, made)
+        report([None])
+
+
+def test_the_jump_is_measured_between_frames_that_were_found_not_filled():
+    seen = np.packbits(blob(2))
+    assert report([seen, None, seen], [seen] * 3, 1).jump is None
 
 
 @pytest.mark.parametrize(
@@ -172,15 +198,15 @@ def cut_out_the_disc(folder, monkeypatch):
     disc_clip(folder)
     monkeypatch.setattr("pocketmagpie.cutouts.CHUNK_SECONDS", 1)
     pmag("set-folder", "cutouts.fill=0")
-    where = ["--of", "things", "--start", 0.5, "--end", 1.7]
+    where = ["--of", "things", "--start", 0.55, "--end", 1.7]
     result = pmag("cutouts", "c001", *where, "--json")
     assert result.exit_code == 0, result.stderr
     found = json.loads(result.stdout)
-    assert (found["frames"], found["start"], found["end"]) == (12, 0.5, 1.7)
+    assert (found["frames"], found["start"], found["end"]) == (11, 0.6, 1.7)
     mattes, fps, start = load_mattes(folder / found["path"])
-    assert (fps, start, mattes.shape[0], mattes.dtype) == (10, 0.5, 12, np.uint8)
+    assert (fps, start, mattes.shape[0], mattes.dtype) == (10, 0.6, 11, np.uint8)
     middles = [np.flatnonzero(each.any(0)).mean() / each.shape[1] for each in mattes]
-    assert middles == pytest.approx([(250 + 20 * n) / 640 for n in range(12)], abs=0.05)
+    assert middles == pytest.approx([(270 + 20 * n) / 640 for n in range(11)], abs=0.05)
     monkeypatch.setattr("pocketmagpie.cutouts.mattes_in", lambda *_: pytest.fail("ran"))
     assert json.loads(pmag("cutouts", "c001", *where, "--json").stdout) == found
 
@@ -201,6 +227,8 @@ def test_a_clip_is_cut_out_on_every_frame_and_the_second_run_reads_the_saved_fil
         "no cut-out from 9 to 2 s. c001 is"
         in pmag("cutouts", "c001", "--start", 9).stderr
     )
+    one_frame = pmag("cutouts", "c001", "--start", 1.02, "--end", 1.08).stderr
+    assert "shorter than one frame" in one_frame
     asked = []
 
     def noting(pictures, of, quality):
@@ -208,14 +236,12 @@ def test_a_clip_is_cut_out_on_every_frame_and_the_second_run_reads_the_saved_fil
         return bright(pictures, of, quality)
 
     monkeypatch.setattr("pocketmagpie.cutouts.mattes_in", noting)
-    shorter = ["cutouts", "c001", "--of", "things", "--start", 0.5, "--end", 1.5]
-    assert json.loads(pmag(*shorter, "--json").stdout)["frames"] == 10
+    shorter = ["cutouts", "c001", "--of", "things", "--start", 0.55, "--end", 1.5]
+    assert json.loads(pmag(*shorter, "--json").stdout)["frames"] == 9
     assert asked == [(Of.things, "balanced")]
     refused = pmag(*shorter, "--at", "0.95,0.05")
     assert "Nothing is at 0.95,0.05" in refused.stderr
-    assert (
-        json.loads(pmag(*shorter, "--at", "0.4,0.5", "--json").stdout)["frames"] == 10
-    )
+    assert json.loads(pmag(*shorter, "--at", "0.4,0.5", "--json").stdout)["frames"] == 9
 
 
 def test_a_frame_with_no_cut_out_is_left_empty_when_nothing_may_be_filled(

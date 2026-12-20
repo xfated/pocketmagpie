@@ -2235,10 +2235,11 @@ def cutouts_(
 ) -> None:
     """Cut a subject out of a clip, frame by frame, for effects that need a matte.
 
-    Gives the clip, the range, frames, fps (the proxy's own, so frame n is at
+    Gives the clip, the range (start moves up to the first whole frame), frames, fps (the proxy's own, so frame n is at
     start + n / fps), empty_share (the part of the frames with no cut-out, after
     short gaps are filled), filled (how many frames were filled), jump (median and p10
-    of how much a cut-out overlaps the one before, from 0 to 1), cover (the median part
+    of how much a cut-out overlaps the one before, from 0 to 1, counting only frames
+    that were found, not filled), cover (the median part
     of the frame the cut-out fills), box (left, top, width and height of every
     cut-out together, as parts of the frame) and path, the file that keeps the mattes.
     Ask for it when one subject clearly stands out; busy scenery gives nothing and the
@@ -2248,7 +2249,9 @@ def cutouts_(
     biggest thing is followed, or the one at --at, and people standing close together
     become one thing. The limits are the settings cutouts.quality (fast, balanced or
     accurate, for people), cutouts.follow and cutouts.fill (pmag set-folder). follow
-    and fill are placeholders and are not measured yet. A repeat with the same
+    and fill are placeholders and are not measured yet. A subject lost for more than fill
+    frames is picked again on the next frame that has one (at --at if given, else the
+    biggest). A repeat with the same
     settings reads the saved cut-outs. Needs a Mac (Apple Vision).
     """
     point = parse_point(at) if at else None
