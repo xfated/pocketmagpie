@@ -138,7 +138,25 @@ def test_a_wipe_across_the_picture_is_one_wipe():
         steps.append(picture)
     [(kind, start, end)] = found([*[before] * 20, *steps, *[after] * 20])
     assert kind == "wipe"
-    assert 20 / FPS <= start < end <= 30 / FPS
+    assert start == pytest.approx(20 / FPS, abs=0.001)
+    assert end == pytest.approx(29 / FPS, abs=0.001)
+
+
+def test_a_wipe_between_slowly_panning_shots_is_found():
+    wide_before = np.concatenate([texture(1, WARM), texture(3, WARM)], 1)
+    wide_after = np.concatenate([texture(2, COOL), texture(4, COOL)], 1)
+    pan = 6
+    before = [wide_before[:, k // pan : k // pan + 96] for k in range(60)]
+    after = [wide_after[:, k // pan : k // pan + 96] for k in range(60)]
+    steps = []
+    for frame in range(10):
+        picture = before[30 + frame].copy()
+        edge = 96 * (frame + 1) // 10
+        picture[:, :edge] = after[frame][:, :edge]
+        steps.append(picture)
+    [(kind, start, end)] = found([*before[:30], *steps, *after[10:]])
+    assert kind == "wipe"
+    assert 30 / FPS <= start < end <= 40 / FPS
 
 
 def zoom_blur(picture: np.ndarray) -> np.ndarray:
@@ -215,7 +233,21 @@ def test_two_blurred_cuts_close_together_leave_no_negative_shot():
         *[side_blur(last)] * 6,
         *[last] * 40,
     ]
-    assert all(each.length >= 0 for each in shots_of(pictures))
+    shots = shots_of(pictures)
+    assert len(shots) == 5
+    assert all(each.length > 0 for each in shots)
+
+
+def test_cuts_around_a_short_soft_shot_stay_cuts():
+    noise = np.random.default_rng(3)
+    rows = 128 + 60 * np.sin(np.arange(54) / 3.0)
+    soft = [
+        np.roll(rows, k % 3)[:, None, None] + noise.normal(0, 2, (54, 96, 3))
+        for k in range(6)
+    ]
+    soft = [np.clip(each, 0, 255).astype(np.uint8) for each in soft]
+    pictures = [*[texture(1, (1, 1, 1))] * 30, *soft, *[texture(2, COOL)] * 30]
+    assert [kind for kind, _, _ in found(pictures)] == ["cut", "cut"]
 
 
 def cut_out_of(pictures: list[np.ndarray]):
@@ -228,12 +260,44 @@ def test_a_flat_colour_behind_an_irregular_subject_is_a_cut_out():
     cv2.circle(mask, (30, 20), 12, 1, -1)
     cv2.fillPoly(mask, [np.array([[36, 30], [75, 52], [20, 52]])], 1)
     picture[mask == 1] = texture(7, (1, 1, 1))[mask == 1]
-    found_cut_out = cut_out_of([picture] * 5)
-    assert found_cut_out is not None
-    assert found_cut_out.colour == "#c81e1e"
-    assert found_cut_out.share == pytest.approx(0.75, abs=0.05)
-    assert found_cut_out.start == 0
-    assert found_cut_out.end == pytest.approx(5 / FPS, abs=0.001)
+    the_cut_out = cut_out_of([picture] * 5)
+    assert the_cut_out is not None
+    assert the_cut_out.colour == "#c81e1e"
+    assert the_cut_out.share == pytest.approx(0.75, abs=0.05)
+    assert the_cut_out.start == 0
+    assert the_cut_out.end == pytest.approx(5 / FPS, abs=0.001)
+
+
+def test_black_bars_merged_with_a_dark_shadow_are_no_cut_out():
+    pictures = []
+    for seed in range(8):
+        picture = np.zeros((96, 54, 3), np.uint8)
+        picture[33:63] = texture(seed, (1, 1, 1))[:30, :54] // 2 + 60
+        rows, columns = np.mgrid[:30, :54]
+        shadow = (rows > 12) & ((columns - 14) ** 2 / 300 + (rows - 30) ** 2 / 300 < 1)
+        picture[33:63][shadow] = 0
+        pictures.append(picture)
+    assert cut_out_of(pictures) is None
+
+
+def test_a_cut_with_black_bars_into_a_blur_is_still_a_zoom():
+    def barred(picture: np.ndarray) -> np.ndarray:
+        picture = picture.copy()
+        picture[:9] = 0
+        picture[-9:] = 0
+        return picture
+
+    before, after = shot(1, WARM, 40, every=1000), shot(2, COOL, 40, every=1000)
+    blurred = [zoom_blur(before[-1]), zoom_blur(before[-1])]
+    blurred += [zoom_blur(after[0]), zoom_blur(after[0])]
+    pictures = [barred(each) for each in [*before, *blurred, *after]]
+    assert found(pictures) == [("zoom", 1.4, 1.4)]
+
+
+def test_a_rise_in_radial_sharpness_is_no_zoom():
+    sharp = texture(1, WARM)[:, :, 0].astype(np.float64) / 255
+    blurred = cv2.GaussianBlur(sharp, (0, 0), 3)
+    assert reference.blur_kind(sharp[None], blurred[None]) != "zoom"
 
 
 def test_boxes_on_black_are_no_cut_out():
@@ -280,11 +344,11 @@ def thump(seconds: float, pitch: float) -> np.ndarray:
 def song():
     samples = quiet()
     for beat in np.arange(0.5, 8, 0.5):
-        place(samples, beat, thump(0.15, 55) * 0.8)
-    place(samples, 2.27, band_noise(0.03, 5000, 9000, 1) * 0.6)
+        place(samples, beat, thump(0.15, 55) * 0.2)
+    place(samples, 2.27, band_noise(0.03, 5000, 9000, 1) * 0.1)
     place(samples, 3.27, band_noise(0.03, 5000, 9000, 2) * 0.6)
     place(samples, 5.2, thump(0.2, 70))
-    place(samples, 4.1, band_noise(0.05, 20, 10000, 4) * 0.6)
+    place(samples, 4.1, band_noise(0.05, 20, 10000, 4) * 0.1)
     swell = band_noise(0.25, 800, 3000, 3) * np.linspace(0, 0.8, round(0.25 * RATE))
     place(samples, 6.8, swell.astype(np.float32))
     return samples
@@ -318,17 +382,57 @@ def test_sounds_off_the_beat_that_line_up_with_a_change_get_a_role(song):
     assert heard[0].from_beat == pytest.approx(-0.23, abs=0.05)
 
 
-def test_without_beats_every_sound_that_lines_up_with_a_change_is_kept(song):
+def test_without_beats_every_standing_out_sound_that_lines_up_with_a_change_is_kept(
+    song,
+):
     shots = [
-        a_shot(1, 0, 1.0, "cut"),
-        a_shot(2, 1.0, 3.35, "cut"),
-        a_shot(3, 3.35, 8, None),
+        a_shot(1, 0, 3.35, "cut"),
+        a_shot(2, 3.35, 5.25, "cut"),
+        a_shot(3, 5.25, 8, None),
     ]
     heard = heard_sounds(find_onsets(song), shots, None, ON_BEAT)
     assert [(h.role, h.shot, h.from_beat) for h in heard] == [
-        ("hit", 2, None),
-        ("tick", 3, None),
+        ("tick", 2, None),
+        ("hit", 3, None),
     ]
+
+
+def test_a_click_over_a_music_bed_starts_where_it_is_heard():
+    times = np.arange(4 * RATE) / RATE
+    samples = (0.1 * np.sin(2 * np.pi * 220 * times)).astype(np.float32)
+    place(samples, 1.5, band_noise(0.03, 5000, 9000, 6) * 0.3)
+    [click] = [each for each in find_onsets(samples) if abs(each.at - 1.5) < 0.1]
+    assert click.at == pytest.approx(1.5, abs=0.01)
+
+
+def test_an_empty_beat_list_counts_as_no_beats(song):
+    shots = [a_shot(1, 0, 3.35, "cut"), a_shot(2, 3.35, 8, None)]
+    with_none = heard_sounds(find_onsets(song), shots, None, ON_BEAT)
+    assert heard_sounds(find_onsets(song), shots, [], ON_BEAT) == with_none
+
+
+def test_onsets_do_not_depend_on_how_the_sound_is_processed_in_chunks(
+    song, monkeypatch
+):
+    whole = find_onsets(song)
+    monkeypatch.setattr(reference, "ONSET_CHUNK_FRAMES", 100)
+    assert find_onsets(song) == whole
+
+
+def test_busy_off_beat_hats_give_no_sound_at_cuts():
+    samples = quiet()
+    for beat in np.arange(0.5, 8, 0.5):
+        place(samples, beat, thump(0.15, 55) * 0.5)
+        place(samples, beat + 0.25, band_noise(0.03, 5000, 9000, int(beat * 10)) * 0.1)
+    cuts = [1.26, 2.76, 4.26, 5.76]
+    edges = [0, *cuts, 8]
+    shots = [
+        a_shot(number, start, end, "cut" if number <= len(cuts) else None)
+        for number, (start, end) in enumerate(pairwise(edges), 1)
+    ]
+    beats = [round(n * 0.5, 3) for n in range(1, 16)]
+    assert len(find_onsets(samples)) > 15
+    assert heard_sounds(find_onsets(samples), shots, beats, ON_BEAT) == []
 
 
 def test_a_steady_kick_under_quiet_noise_gives_no_sound_off_the_beat():
