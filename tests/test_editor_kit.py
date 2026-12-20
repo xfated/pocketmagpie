@@ -128,9 +128,9 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
     section = text.split("## Recipes")[1].split("\n## ")[0]
     recipes = [json.loads(found) for found in re.findall(r"`(\{.+?\})`\n", section)]
     beats = Beats([BEAT_SECONDS * number for number in range(80)], fps=30)
-    assert len(recipes) >= 10
+    assert len(recipes) >= 14
     for recipe in recipes:
-        assert set(recipe) <= {"then", "effects", "sounds", "clips", "mix"}
+        assert set(recipe) <= {"then", "effects", "sounds", "clips", "mix", "insets"}
         if "then" in recipe:
             Then.model_validate(recipe["then"])
             transitions.check(
@@ -145,6 +145,8 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
             Heard.model_validate(use, context=beats)
         for use in recipe.get("clips", []):
             Part.model_validate(use, context=beats)
+        for use in recipe.get("insets", []):
+            Laid.model_validate(use, context=beats)
 
 
 def test_the_inset_examples_are_ones_that_build_reads():
