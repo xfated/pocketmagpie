@@ -5,9 +5,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from pocketmagpie import colour
+from pocketmagpie import colour, health
 from pocketmagpie.presets import decoder, fit, h264, presets
-from pocketmagpie.project import project_folder
+from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.scan import File, library, original
 from pocketmagpie.state import (
     Folder,
@@ -15,6 +15,7 @@ from pocketmagpie.state import (
     Step,
     UserError,
     fingerprint,
+    folder_settings,
     is_locked,
     refuse_links,
 )
@@ -38,6 +39,22 @@ def _clip_number(file: File) -> int:
 def clips(folder: Folder) -> list[File]:
     files = [file for file in library(folder).files if file.video and not file.missing]
     return sorted(files, key=_clip_number)
+
+
+def kept_clips(folder: Folder) -> list[File]:
+    left_out = project_settings(folder).exclude_clips
+    return [file for file in clips(folder) if file.clip not in left_out]
+
+
+def left_out_files(folder: Folder) -> set[str]:
+    left_out = project_settings(folder).exclude_clips
+    return {file.id for file in clips(folder) if file.clip in left_out}
+
+
+def left_out_problem(folder: Folder, clip: str | None) -> str | None:
+    if clip not in project_settings(folder).exclude_clips:
+        return None
+    return f"{clip} is left out. Fix: bring it back with pmag set exclude_clips=null"
 
 
 def _source_fps(file: File) -> float:
@@ -98,7 +115,10 @@ def progress(folder: Folder) -> Progress:
 
 
 def make_proxies(folder: Folder) -> ProxiesResult:
+    health.wait_for_room("making proxies", folder_settings(folder).health)
+
     def work() -> tuple[ProxiesResult, list[Path]]:
+        health.require_room(folder_settings(folder).health)
         files = clips(folder)
         failed, made = [], 0
         for file in files:

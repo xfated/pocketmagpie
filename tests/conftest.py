@@ -111,6 +111,29 @@ def shared_template(tmp_path_factory, worker_id):
 
 
 @pytest.fixture(autouse=True)
+def memory_is_normal(monkeypatch):
+    from pocketmagpie import health
+
+    health._last = None
+    monkeypatch.setattr(health, "light", lambda: health.Light("normal", 0.0))
+    real_read = health.read
+    normal = health.Health(
+        pressure="normal",
+        swap_used_gb=0.0,
+        free_gb=8.0,
+        load=1.0,
+        cores=8,
+        heavy=[],
+        advice=health.ADVICE["normal"],
+    )
+
+    def read(look=None, mac=None):
+        return real_read(look, mac) if look else normal
+
+    monkeypatch.setattr(health, "read", read)
+
+
+@pytest.fixture(autouse=True)
 def own_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
@@ -164,6 +187,7 @@ def drawn(monkeypatch):
     found: list[tuple[int, int, int]] = []
     monkeypatch.setattr(text, "installed_font", lambda name: (name, name))
     monkeypatch.setattr(text, "_render", stand_in_layer(found))
+    monkeypatch.setattr(text, "tools", lambda: ("node", "launcher", "browser"))
     return found
 
 

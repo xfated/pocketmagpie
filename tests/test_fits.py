@@ -10,7 +10,7 @@ import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie import fits
-from pocketmagpie.analyse import Features, Scores, load_shots
+from pocketmagpie.analyse import Features, Scores, Shots, load_shots
 from pocketmagpie.cli import _still_facts, app
 from pocketmagpie.colour import Tone
 from pocketmagpie.cutouts import CutoutsReport, NoSubject, Of
@@ -938,3 +938,31 @@ def test_the_text_output_shows_the_cut_out_and_the_crossing(folder, monkeypatch)
     )
     assert "Cut-out: busy scenery, no matte" in text
     assert "Crossing c001  1-3 s  left to right  widest at 2 s  cover 0.5" in text
+
+
+@pytest.fixture
+def two_clips(folder):
+    shutil.copy(FIXTURES / "wide.mp4", folder.root)
+    scan(folder)
+    assert [file.clip for file in clips(folder)] == ["c001", "c002"]
+    return folder
+
+
+def test_stills_skip_a_left_out_clip_unless_it_is_named(two_clips, monkeypatch):
+    asked = []
+
+    def stills_of_each(clip, features, motion, settings):
+        asked.append(clip)
+        return []
+
+    monkeypatch.setattr(fits, "stills_of", stills_of_each)
+    monkeypatch.setattr(fits, "clip_features", lambda folder, file: None)
+    monkeypatch.setattr(fits, "_song", lambda folder, settings: None)
+    Shots(shots=[], lengths={}).save(project_folder(two_clips) / "shots.json")
+    assert pmag("set", "exclude_clips=c002").exit_code == 0
+
+    fits.clip_fits(two_clips, None)
+    assert asked == ["c001"]
+    asked.clear()
+    fits.clip_fits(two_clips, "c002")
+    assert asked == ["c002"]

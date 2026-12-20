@@ -60,7 +60,7 @@ def test_a_review_pack_has_the_draft_its_sheets_and_the_edit(
         "clips": pack["shots"],
         "effects": pack["effects"],
     } == {key: printed.get(key) for key in ("song_start", "clips", "effects")}
-    assert pack["open_comments"] == []
+    assert pack["open_comments"] == [] and pack["kept_comments"] == []
     [cut] = pack["cuts"]
     assert cut["at"] == 0.5
     assert set(cut) == {"at", "beat", "off_by", "off_hit"}
@@ -91,9 +91,10 @@ def test_only_open_comments_are_in_the_pack_and_the_plain_answer_counts_them(
     two_shots(folder, monkeypatch, CUT)
     pmag("comment", "too slow", "--at", 0.2)
     pmag("comment", "fine now", "--at", 0.8)
-    pmag("comments", "--done", 2, "--note", "changed")
-    texts = [each["text"] for each in pmag("review-pack")["open_comments"]]
-    assert texts == ["too slow"]
+    pmag("comments", "--done", 2, "--note", "changed", "--sort", 2, "--keep")
+    pack = pmag("review-pack")
+    assert [each["text"] for each in pack["open_comments"]] == ["too slow"]
+    assert [each["text"] for each in pack["kept_comments"]] == ["fine now"]
     named, *lines = CliRunner().invoke(app, ["review-pack"]).stdout.splitlines()
     assert named.startswith("Folder: ")
     assert lines[0] == "Revision 2a, 1.10 s"
@@ -188,6 +189,7 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
         effects=[{"effect": "text", "settings": {"words": "Hello there"}}],
         sounds=[],
         open_comments=[],
+        kept_comments=[],
     )
     cli._print_json(pack.model_dump(mode="json"))
     shown = json.loads(capsys.readouterr().out)

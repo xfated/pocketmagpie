@@ -16,12 +16,17 @@ those moments, not for everything.
    that exist. Don't look at those clips again unless you are choosing a moment in one.
 2. The first look at clips without notes is the video model on this Mac, which watches every
    clip in the background, so you don't:
-   1. Run `pmag watch --all --background --json` and tell the user it runs on their Mac, one
-      clip at a time. If it says `started: false`, a queue is already running.
+   1. Read `pmag health --json`. If `room` is false, don't start the queue: tell the user in
+      one line that memory is short. Otherwise run `pmag watch --all --background --json`
+      and tell the user it runs on their Mac, one clip at a time. If it says
+      `started: false`, a queue is already running.
    2. Ask the brief's questions first. Then wait with `pmag watch --progress --wait 100 --json`
-      and repeat it until `finished` is set. If `error` is set, or `running` is false and
-      `finished` is null, the queue stopped: tell the user the error, and once it is fixed,
-      run `pmag watch --all --background --json` again. It goes on where it stopped.
+      and repeat it until `finished` is set. Don't check `pmag health` in between: the queue
+      waits for memory by itself. If it stopped with `waiting` set, that clip is waiting
+      for memory, not failed: tell the user, and run the queue again once memory is free.
+      If `error` is set, or `running` is false and `finished` is null, the queue stopped:
+      tell the user the error, and once it is fixed, run
+      `pmag watch --all --background --json` again. It goes on where it stopped.
       `failed` in the `--progress` answer names each clip it couldn't read, with the reason.
    3. Read `pmag watch --results --json`. It gives, for each clip, how many parts it has, how
       many failed and one short line per part. It leaves out a failed or unwatched count of zero. When there
@@ -59,16 +64,18 @@ those moments, not for everything.
 Use clip-reader subagents only when the user asks, such as "use haiku for a first pass".
 Otherwise read the video model's text yourself, as in step 2.
 
-1. Split the clips without a note into batches of a few clips each.
-2. Start one `clip-reader` per batch, one at a time: start the next batch when the last one
+1. Read `pmag health --json`. Start readers only when `room` is true, and never more than
+   one while the video model runs (the queue counts).
+2. Split the clips without a note into batches of a few clips each.
+3. Start one `clip-reader` per batch, one at a time: start the next batch when the last one
    reports. Each reader runs the video model on this Mac, and readers side by side made it
    too slow to use. Run more at once only when the user asks, up to the number they give; if
    they give none, ask. Give each the look-for list and its clip names. Pass `model` only
    when the user picked a cheaper model.
    Each reader reads the brief with `pmag brief --json` and saves a note and its timed moments
    for every clip (see "What a moment says").
-3. Start no other kind of subagent.
-4. Wait for every report, then run `pmag notes list --json` and `pmag moments list --json`
+4. Start no other kind of subagent.
+5. Wait for every report, then run `pmag notes list --json` and `pmag moments list --json`
    and check the shortlist up close yourself (step 7 above).
 
 ## What a note says
@@ -100,7 +107,13 @@ command.
 - Camera moves and the subject's path are in text: `pmag motion <clip> --json` (see build-edit).
 - In `pmag frames --json`, each second has `steadiness`, `sharpness`, `exposure`, `motion`,
   `light`, `black` and `white`. Low steadiness can come from things passing close to the
-  camera, not from shake. Check on a close sheet before you drop a clip for it.
+  camera, not from shake. Check on a close sheet before you drop a clip for it. To drop a
+  clip from everything, run `pmag set exclude_clips=c014,c022` (write the whole list each
+  time); `pmag set exclude_clips=null` brings them all back. It leaves the cut, the shot
+  lists, contact sheets, `pmag fits` and the watch queue. `replaced` in the answer lists the
+  reel places that were refilled, and `removed_insets` and `removed_collages` list the
+  insets and collages that were removed because they used a left-out clip. Effects stay
+  where they were, so check any effect that sat over a removed collage.
 - `pmag shots --json` gives each moment a `total` score. A low score is a hint, not a
   verdict. It scores sharpness and steadiness, not expression: a blurry laugh can be the
   best shot of the party.

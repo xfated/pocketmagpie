@@ -148,6 +148,12 @@ def clip_fix(clips: Iterable[object]) -> str:
     return f"pick one of {names}" if names else "pmag scan"
 
 
+def refuse_unknown_clip(clip: str, names: Iterable[object]) -> None:
+    names = sorted(map(str, names))
+    if clip not in names:
+        raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(names)}")
+
+
 def refuse_links(path: Path, below: Path | None = None) -> None:
     """Refuse a path that a link could lead out of `.pocketmagpie`, or out of `below`."""
     for parent in path.parents:
@@ -333,6 +339,7 @@ class ToolRequest(State):
     why: str
     actor: str = "unknown"
     built: AwareDatetime | None = None
+    skill: str | None = None
 
 
 class ToolRequests(State):
@@ -375,15 +382,20 @@ def refuse_claude_import(plural: str, required: str = "") -> None:
     )
 
 
-def request_tool(what: str, why: str) -> ToolRequest:
+def request_tool(what: str, why: str, skill: str | None = None) -> ToolRequest:
+    from pocketmagpie.chat import kit_skills
     from pocketmagpie.notes import checked_text
 
     what = checked_text(what, REQUEST_LENGTH, "What", minimum=1)
     why = checked_text(why, REQUEST_LENGTH, "Why", minimum=1)
+    if skill is not None and skill not in (known := kit_skills()):
+        raise UserError(f"That isn't a kit skill. Fix: one of {', '.join(known)}")
     with _changed_requests() as requests:
         number = max((each.id for each in requests), default=0) + 1
         now = datetime.now().astimezone()
-        made = ToolRequest(id=number, at=now, what=what, why=why, actor=actor())
+        made = ToolRequest(
+            id=number, at=now, what=what, why=why, actor=actor(), skill=skill
+        )
         requests.append(made)
     return made
 
@@ -980,6 +992,38 @@ class WatchSettings(State):
     )
 
 
+class HealthSettings(State):
+    wait_at: Literal["warn", "critical"] = Field(
+        default="critical",
+        description="The memory pressure level the Mac reports at which heavy steps "
+        "wait. Critical is the level the system itself reports last; warn is not "
+        "measured on a Mac yet.",
+    )
+    stop_at_critical: bool = Field(
+        default=True,
+        description="End the video model's run when the Mac reports critical memory "
+        "pressure. Not measured on a Mac yet.",
+    )
+    swap_limit_gb: float | None = Field(
+        default=None,
+        gt=0,
+        description="Heavy steps also wait while more swap than this, in GB, is "
+        "used. Off until it is measured on a Mac.",
+    )
+    check_seconds: Seconds = Field(
+        default=5,
+        gt=0,
+        description="How often a waiting step, or the video model's run, looks at "
+        "memory. Not measured yet.",
+    )
+    give_up_seconds: Seconds = Field(
+        default=600,
+        gt=0,
+        description="How long a step waits for memory before it stops with an "
+        "error. Not measured yet.",
+    )
+
+
 class ReferenceSettings(State):
     cut: float = Field(
         default=0.3,
@@ -1055,6 +1099,7 @@ class FolderSettings(State):
     fits: FitsSettings = FitsSettings()
     hits: HitsSettings = HitsSettings()
     watch: WatchSettings = WatchSettings()
+    health: HealthSettings = HealthSettings()
     reference: ReferenceSettings = ReferenceSettings()
 
 

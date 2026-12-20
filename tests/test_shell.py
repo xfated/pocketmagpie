@@ -16,8 +16,9 @@ from textual.events import Key
 from textual.widgets import Input, RichLog, Static
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, cli, pipeline, shell, tools
+from pocketmagpie import chat, cli, health, pipeline, shell, tools
 from pocketmagpie.cli import app
+from pocketmagpie.health import Health
 from pocketmagpie.notes import set_brief
 from pocketmagpie.state import (
     Activity,
@@ -188,6 +189,28 @@ def test_the_panel_shows_how_far_the_clip_watching_is_while_it_runs(trip):
         lines = shell.panel_lines(PORT, COMMANDS).lines
     assert "Watching clips: 12 of 40 (c013 now)" in lines
     assert not [line for line in before if "Watching clips" in str(line)]
+
+
+def test_the_panel_shows_the_memory_line_in_red_at_warn_and_critical(trip, monkeypatch):
+    def lines(pressure):
+        monkeypatch.setattr(
+            health,
+            "read",
+            lambda: Health.unknown().model_copy(
+                update={"pressure": pressure, "swap_used_gb": 1.2}
+            ),
+        )
+        health._last = None
+        return [
+            line
+            for line in shell.panel_lines(PORT, COMMANDS).lines
+            if "memory" in str(line)
+        ]
+
+    [fine] = lines("normal")
+    assert (str(fine), fine.style) == ("Mac: memory normal, swap 1.2 GB", "")
+    [short] = lines("warn")
+    assert (str(short), str(short.style)) == ("Mac: memory warn, swap 1.2 GB", "red")
 
 
 def test_the_panel_names_who_ran_each_command(trip, monkeypatch):

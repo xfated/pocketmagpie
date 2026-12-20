@@ -25,6 +25,7 @@ from pocketmagpie import (
     edit,
     effects,
     eyes,
+    health,
     mattes,
     moves,
     pipeline,
@@ -36,15 +37,17 @@ from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots
 from pocketmagpie.analyse import analyse as find_shots
-from pocketmagpie.assemble import Revision
+from pocketmagpie.assemble import Revision, last_revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
 from pocketmagpie.comments import (
     add_comment,
+    checked_tastes,
     comments,
     describe,
     finish_comment,
     reopen_comment,
+    sort_comment,
 )
 from pocketmagpie.cutouts import Of, clip_cutouts, parse_point
 from pocketmagpie.describe import Described
@@ -127,6 +130,7 @@ from pocketmagpie.state import (
     printable,
     recorded,
     refuse_claude_import,
+    refuse_unknown_clip,
     replace_file_below,
     request_tool,
     storage,
@@ -151,6 +155,8 @@ _KNOWN = {
     "choose",
     "back",
     "--why",
+    "request-tool",
+    "--skill",
     "set",
     "add",
     "remove",
@@ -185,11 +191,15 @@ _KNOWN = {
     "--done",
     "--reopen",
     "--note",
+    "--sort",
+    "--keep",
+    "--taste",
 }
 
 _PRIVATE = {"notes", "brief", "moments", "taste", "pitch", "comment", "comments"}
+_PRIVATE |= {"request-tool"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
-_NUMBERED |= {"--x", "--y"}
+_NUMBERED |= {"--x", "--y", "--sort"}
 _TAKES_TEXT = {
     "--note",
     "--kind",
@@ -249,6 +259,11 @@ def logged(args: list[str]) -> str:
 
 
 def _usage(group: str) -> str:
+    if group == "request-tool":
+        return (
+            "That isn't `request-tool <what> --why <why> [--skill <skill>]`. "
+            "Fix: quote the text, and put -- before text that starts with -"
+        )
     if group == "moments":
         return (
             "That isn't `moments [list]`, `moments add <clip> ... <text>` or "
@@ -652,8 +667,11 @@ def status(as_json: Json = False) -> None:
     folder = announced_folder()
     result = pipeline.status(folder)
     watched = watching.status_line(folder)
+    memory = health.now(folder).line
     if as_json:
-        _print_json(result.model_dump(mode="json") | {"watching": watched})
+        _print_json(
+            result.model_dump(mode="json") | {"watching": watched, "health": memory}
+        )
         return
     _print_steps(result.steps, "  ")
     _print_steps(result.project, "  ")
@@ -677,6 +695,7 @@ def status(as_json: Json = False) -> None:
         )
     if watched:
         say(watched)
+    say(memory)
     say(f"Next: {result.next}" if result.next else "Everything is up to date.")
 
 
@@ -684,6 +703,37 @@ def _print_steps(steps: dict[str, StepStatus], indent: str) -> None:
     for name, step in steps.items():
         reason = f" ({step.reason})" if step.reason else ""
         say(f"{indent}{name}: {step.status}{reason}")
+
+
+@app.command("health")
+def health_(as_json: Json = False) -> None:
+    """Show the memory pressure, the swap used and the heaviest programs PocketMagpie runs.
+
+    Start nothing heavy when room is false. It never shows file names or arguments.
+    """
+    found = health.now(_open_folder_or_none())
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    say(found.line)
+    say(found.advice)
+    say(f"Free memory: {_gigabytes(found.free_gb)}")
+    if found.load_average is not None:
+        cores = f" on {found.cores} cores" if found.cores is not None else ""
+        say(f"Load: {found.load_average}{cores}")
+    for each in found.heavy:
+        say(f"  {each.name}: {each.rss_gb:.1f} GB, {each.cpu:.0f}% of a core")
+
+
+def _open_folder_or_none() -> Folder | None:
+    try:
+        return chosen_folder()
+    except UserError:
+        return None
+
+
+def _gigabytes(size: float | None) -> str:
+    return "unknown" if size is None else f"{size:.1f} GB"
 
 
 @app.command()
@@ -784,24 +834,49 @@ def analyse(dry_run: DryRun = False, as_json: Json = False) -> None:
         return _print_steps_to_run(["analyse"], as_json)
     found = find_shots(folder)
     warnings = colour.warnings(folder, clips(folder), found.tones)
-    _print_shots(found.shots[:20], as_json, warnings)
+    _print_shots(_shown_shots(folder, found.shots, None)[:20], as_json, warnings)
 
 
 @app.command()
 def shots(
     top: Annotated[int, typer.Option(min=1, help="How many to show.")] = 20,
+    clip: Annotated[
+        str | None,
+        typer.Option(
+            help="Only the shots of this clip, even if it is left out with "
+            "exclude_clips. Without it, the shots of left-out clips are hidden."
+        ),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """List the best moments that were found."""
     folder = announced_folder()
-    _print_shots(load_shots(folder).shots[:top], as_json)
+    found = _shown_shots(folder, load_shots(folder).shots, clip)[:top]
+    excluded = None
+    if clip is not None:
+        excluded = clip in project_settings(folder).exclude_clips
+    _print_shots(found, as_json, excluded=excluded)
+
+
+def _shown_shots(folder: Folder, shots: list[Shot], clip: str | None) -> list[Shot]:
+    names = {file.id: str(file.clip) for file in clips(folder)}
+    if clip is not None:
+        refuse_unknown_clip(clip, names.values())
+        return [shot for shot in shots if names.get(shot.file) == clip]
+    left_out = project_settings(folder).exclude_clips
+    return [shot for shot in shots if names.get(shot.file) not in left_out]
 
 
 def _print_shots(
-    shots: list[Shot], as_json: bool, warnings: list[str] | None = None
+    shots: list[Shot],
+    as_json: bool,
+    warnings: list[str] | None = None,
+    excluded: bool | None = None,
 ) -> None:
     if as_json:
-        shown = {"shots": [shot.model_dump() for shot in shots]}
+        shown: dict[str, Any] = {"shots": [shot.model_dump() for shot in shots]}
+        if excluded is not None:
+            shown["excluded"] = excluded
         _print_json(shown if warnings is None else shown | {"warnings": warnings})
         return
     for warning in warnings or []:
@@ -955,8 +1030,8 @@ def set_(
         list[str] | None,
         typer.Argument(
             metavar="[key=value]...",
-            help="Such as vibe=calm length=20 pacing.high='1 beat' formats=square. "
-            "Shows the settings, if left out.",
+            help="Such as vibe=calm length=20 pacing.high='1 beat' formats=square "
+            "exclude_clips=c014,c022. Shows the settings, if left out.",
         ),
     ] = None,
     dry_run: DryRun = False,
@@ -966,16 +1041,27 @@ def set_(
     folder = announced_folder()
     if changes:
         wanted = parse_changes(changes)
+        before = last_revision(folder)
         found, cut = pipeline.set_settings(
             folder, wanted, f"set {shlex.join(changes)}", save=not dry_run
         )
+        replaced = pipeline.replaced_places(folder, before, cut)
+        removed = pipeline.removed_overlays(folder, before, cut)
     else:
-        found, cut = project_settings(folder), None
+        found, cut, replaced = project_settings(folder), None, []
+        removed = pipeline.Removed([], [])
     names = list(vibes())
     if as_json:
         revision = cut and cut.revision
         _print_json(
-            {"settings": found.model_dump(), "revision": revision, "vibes": names}
+            {
+                "settings": found.model_dump(),
+                "revision": revision,
+                "replaced": replaced,
+                "removed_insets": removed.insets,
+                "removed_collages": removed.collages,
+                "vibes": names,
+            }
         )
         return
     _print_changed(changes, dry_run)
@@ -983,6 +1069,12 @@ def set_(
     say(f"Vibes: {', '.join(names)}")
     if cut:
         say(f"New revision: {cut.revision}.")
+    if replaced:
+        say(f"Replaced: {', '.join(map(str, replaced))}.")
+    if removed.insets:
+        say(f"Removed insets: {', '.join(map(str, removed.insets))}.")
+    if removed.collages:
+        say(f"Removed collages: {', '.join(map(str, removed.collages))}.")
 
 
 @app.command("set-folder")
@@ -1046,9 +1138,13 @@ def parse_changes(changes: list[str]) -> dict[str, Any]:
         if not equals:
             raise UserError(f"{change!r} has no value. Fix: write {change}=<value>")
         value: Any = None if text == "null" else text
-        if key in ("hero_shots", "must_include", "exclude", "slowmo_in") or (
-            key in ("formats", "presets.defaults.formats") and value
-        ):
+        if key in (
+            "hero_shots",
+            "must_include",
+            "exclude",
+            "exclude_clips",
+            "slowmo_in",
+        ) or (key in ("formats", "presets.defaults.formats") and value):
             value = (value or "").replace(",", " ").split()
         for part in key.split(".")[::-1]:
             value = {part: value}
@@ -2038,10 +2134,18 @@ def review_pack_(as_json: Json = False) -> None:
 def request_tool_(
     what: Annotated[str, typer.Argument(help="What the tool must do.")],
     why: Annotated[str, typer.Option(help="The idea that needs it.")],
+    skill: Annotated[
+        str | None,
+        typer.Option(help="A change to this editor skill instead of a new tool."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
-    """Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates."""
-    made = request_tool(what, why)
+    """Record a tool that doesn't exist yet, for a builder to make. Each text is one paragraph without coordinates.
+
+    With --skill it asks for a change to that editor skill instead, such as a lesson from
+    the user's comments that every session should follow. Only on the user's yes.
+    """
+    made = request_tool(what, why, skill)
     if as_json:
         _print_json(made.model_dump(mode="json"))
     else:
@@ -2065,7 +2169,11 @@ def tool_requests_(
         return
     for each in found:
         state = "built" if each.built else "open"
-        say(f"{each.id} ({state}, by {each.actor}): {each.what}\n  For: {each.why}")
+        skill = f", skill {each.skill}" if each.skill else ""
+        say(
+            f"{each.id} ({state}, by {each.actor}{skill}): {each.what}\n"
+            f"  For: {each.why}"
+        )
     if not found:
         say("No tools were asked for.")
 
@@ -2679,6 +2787,37 @@ def set_a_song(
         f"{name}: licence {printable(record.licence or '-')}, "
         f"{_cleared_text(record.cleared)}."
     )
+
+
+@songs_group.command("remove")
+def remove_a_song(
+    name: Annotated[str, typer.Argument(help="A song from pmag songs.")],
+    as_json: Json = False,
+) -> None:
+    """Delete a kept song from ~/.pocketmagpie/songs. Projects that used it keep their own copy. Cut copies of it stay. Only a person can do this."""
+    removed = song_library.remove_song(name)
+    if as_json:
+        _print_json(
+            {
+                "removed": name,
+                "files": removed.files,
+                "cut_copies": removed.cut_copies,
+                "left": removed.left,
+            }
+        )
+        return
+    say(f"Removed song {name}.")
+    if removed.cut_copies:
+        say(
+            f"Cut copies stay and still play: {', '.join(removed.cut_copies)}. "
+            "They can't be cut again from the whole song."
+        )
+    if removed.left:
+        say(
+            f"Left, not a plain file: {', '.join(removed.left)}. "
+            "Fix: delete it from ~/.pocketmagpie/songs yourself."
+        )
+    say("Projects that used it keep their copy but lose its proposed cuts and lyrics.")
 
 
 @sounds.command("add")
@@ -3506,6 +3645,15 @@ def comment_(
         say(f"Comment {made.id} is saved.")
 
 
+def _sort_line(sort: dict[str, Any]) -> str:
+    taught = ", ".join(sort["tastes"])
+    if sort["keep"] and taught:
+        return f"Kept for this video; taught {taught}."
+    if sort["keep"]:
+        return "Kept for this video."
+    return f"Taught {taught}." if taught else "A one-off."
+
+
 @app.command("comments")
 def comments_(
     done: Annotated[
@@ -3515,6 +3663,16 @@ def comments_(
         str, typer.Option(help="With --done: what changed, in 1 to 1,000 characters.")
     ] = "",
     reopen: Annotated[int | None, typer.Option(help="Open this one again.")] = None,
+    sort: Annotated[
+        int | None, typer.Option(help="Sort this one: what it keeps and teaches.")
+    ] = None,
+    keep: Annotated[
+        bool, typer.Option("--keep", help="With --sort: a rule for later drafts.")
+    ] = False,
+    taste: Annotated[
+        list[str] | None,
+        typer.Option(help="With --sort: a taste note it taught, such as t3. Repeat."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """List the comments on the drafts, the open ones first.
@@ -3524,18 +3682,27 @@ def comments_(
 
     For Claude, --done is refused until a revision has been made since the comment;
     undo, redo and restore do not count.
+
+    Sort each comment once with --sort: --keep makes it a rule for every later draft
+    of this video, --taste names the taste note it taught (pmag taste add first), and
+    neither marks a one-off.
     """
     folder = announced_folder()
+    if (keep or taste) and sort is None:
+        raise UserError("--keep and --taste go with --sort. Fix: add --sort <number>")
     if done is not None and reopen is not None:
         raise UserError("Choose one. Fix: use --done or --reopen, not both")
     if note and done is None:
         raise UserError("A note goes with --done. Fix: add --done <number>")
+    if done is not None and not note:
+        raise UserError('Say what changed. Fix: add --note "..."')
+    checked_tastes(taste or [])
     if done is not None:
-        if not note:
-            raise UserError('Say what changed. Fix: add --note "..."')
         finish_comment(folder, done, note)
     if reopen is not None:
         reopen_comment(folder, reopen)
+    if sort is not None:
+        sort_comment(folder, sort, keep=keep, tastes=taste or [])
     found = sorted(comments(folder), key=lambda each: each.done is not None)
     shown = [
         describe(folder, each) if each.done else comment_view(folder, each)
@@ -3566,6 +3733,8 @@ def comments_(
                 else ""
             )
             say(f"  Done{where}: {fixed['note']}")
+        if each.get("sort"):
+            say(f"  {_sort_line(each['sort'])}")
     if not shown:
         say("No comments.")
 
@@ -3638,7 +3807,8 @@ def _show_progress(folder: Folder, wait: float, as_json: bool) -> None:
     found = watching.progress(folder, wait)
     if as_json:
         fix = {"fix": watching.START_COMMAND} if found.stopped else {}
-        _print_json(found.model_dump(mode="json") | fix)
+        memory = health.now(folder).line
+        _print_json(found.model_dump(mode="json") | fix | {"health": memory})
     else:
         say(watching.progress_line(found))
 
