@@ -8,6 +8,7 @@ STOP_WORDS = frozenset(
     ["the", "and", "for", "with", "from", "that", "this", "an", "of", "to", "in", "on"]
 )
 MIN_WORD = 3
+MIN_WHOLE_PART = 2
 MIN_PREFIX = 4
 WEIGHTS = {"tags": 3, "role": 3, "description": 2, "heard": 2, "name": 1}
 DEFAULT_COUNT = 10
@@ -18,9 +19,16 @@ class Item(NamedTuple):
     heard: list[str] | None
 
 
+def tokens(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
 def words(text: str) -> list[str]:
-    found = re.findall(r"[a-z0-9]+", text.lower())
-    return [word for word in found if len(word) >= MIN_WORD and word not in STOP_WORDS]
+    return [
+        word
+        for word in tokens(text)
+        if len(word) >= MIN_WORD and word not in STOP_WORDS
+    ]
 
 
 def same_word(a: str, b: str) -> bool:
@@ -55,8 +63,9 @@ def score(wanted: list[str], said: str, item: Item) -> tuple[int, dict[str, list
 
 
 def _nameable(value: str) -> bool:
-    parts = re.findall(r"[a-z0-9]+", value)
-    return any(len(part) >= 2 and part not in STOP_WORDS for part in parts)
+    return any(
+        len(part) >= MIN_WHOLE_PART and part not in STOP_WORDS for part in tokens(value)
+    )
 
 
 def _names(said: str, value: str) -> bool:
