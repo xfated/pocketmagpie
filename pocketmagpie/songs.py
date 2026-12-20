@@ -27,7 +27,13 @@ from pocketmagpie.song import (
     song_facts,
     to_flac,
 )
-from pocketmagpie.song_cuts import Cut, heard_whole_song, merged, propose_cuts
+from pocketmagpie.song_cuts import (
+    Cut,
+    Proposals,
+    heard_whole_song,
+    merged,
+    propose_cuts,
+)
 from pocketmagpie.sound.labels import listened
 from pocketmagpie.state import (
     AUDIO,
@@ -46,6 +52,11 @@ SONG_NAME = name_rule("a-z0-9_")
 SONG_SOURCES = AUDIO | VIDEO
 MOST_SOURCE_BYTES = 16 * 2**30
 FALLBACK_NAME = "song"
+MIN_CUT_SONG_SECONDS: Seconds = 1
+ASKED = "asked"
+INHERITED = {"source", "licence", "credit", "cleared", "tags", "description"}
+
+Span = tuple[Seconds, Seconds]
 
 
 class KeptSong(Described):
@@ -177,7 +188,12 @@ def keep(
 
 
 def keep_flac(
-    flac: Path, name: str | None, *, default: Path, fields: dict[str, Any]
+    flac: Path,
+    name: str | None,
+    *,
+    default: Path,
+    fields: dict[str, Any],
+    propose: bool = True,
 ) -> Kept:
     sound = hash_sound(flac)
     if found := find_kept(sound):
@@ -186,8 +202,9 @@ def keep_flac(
         refuse_taken(name)
     samples = decode_song(flac)
     facts = song_facts(samples)
-    heard = heard_whole_song(flac)
-    proposals = propose_cuts(samples, facts.beats, heard)
+    proposals = Proposals(proposed=[], checked=[])
+    if propose:
+        proposals = propose_cuts(samples, facts.beats, heard_whole_song(flac))
     with locked(songs.lock):
         if found := find_kept(sound):
             return found
@@ -204,11 +221,7 @@ def keep_flac(
     return Kept(name, target, new=True)
 
 
-MIN_CUT_SONG_SECONDS: Seconds = 1
-ASKED = "asked"
-
-
-def _span(start: float, end: float, length: Seconds) -> Cut:
+def _span(start: Seconds, end: Seconds, length: Seconds) -> Cut:
     if start >= end:
         raise UserError(f"A cut must start before its end ({start:g}-{end:g}).")
     if start < 0 or end > length + 0.01:
@@ -219,9 +232,7 @@ def _span(start: float, end: float, length: Seconds) -> Cut:
 
 
 def cuts_to_make(
-    cuts: list[tuple[float, float]],
-    keep_part: tuple[float, float] | None,
-    length: Seconds,
+    cuts: list[Span], keep_part: Span | None, length: Seconds
 ) -> list[Cut]:
     asked = [_span(start, end, length) for start, end in cuts]
     if keep_part:
@@ -234,58 +245,76 @@ def cuts_to_make(
     return merged(asked)
 
 
-def cut_filter(cuts: list[Cut]) -> str:
-    inside = "+".join(f"between(t,{c.start},{c.end})" for c in cuts)
-    return f"aselect='not({inside})',asetpts=N/SR/TB"
+def kept_parts(cuts: list[Cut], length: Seconds) -> list[Span]:
+    edges = [0, *(t for c in cuts for t in (c.start, c.end)), length]
+    return [
+        (start, end)
+        for start, end in zip(edges[::2], edges[1::2], strict=True)
+        if start < end
+    ]
+
+
+def cut_filter(cuts: list[Cut], length: Seconds) -> str:
+    parts = kept_parts(cuts, length)
+    names = "".join(f"[p{n}]" for n in range(len(parts)))
+    splits = f"[0:a:0]asplit={len(parts)}" + "".join(
+        f"[s{n}]" for n in range(len(parts))
+    )
+    trims = [
+        f"[s{n}]atrim=start={start}:end={end},asetpts=PTS-STARTPTS[p{n}]"
+        for n, (start, end) in enumerate(parts)
+    ]
+    joined = f"{names}concat=n={len(parts)}:v=0:a=1[out]"
+    return ";".join([splits, *trims, joined])
 
 
 def cut(
-    name: str,
-    cuts: list[tuple[float, float]],
-    keep_part: tuple[float, float] | None,
-    new_name: str | None,
+    name: str, cuts: list[Span], keep_part: Span | None, new_name: str | None
 ) -> Kept:
     songs.refuse_linked()
     if new_name is not None:
         songs.check_name(new_name)
-    parent = songs.check(name)
-    record = read_kept(parent)
-    removed = cuts_to_make(cuts, keep_part, record.length)
+    record = read_kept(songs.check(name))
+    parent_name = record.cut_from or name
+    parent = songs.check(parent_name)
+    parent_record = read_kept(parent)
+    length = parent_record.length
+    removed = cuts_to_make(cuts, keep_part, length)
     if not removed:
         raise UserError(
             "There is nothing to cut. Fix: give a part with --cut or --keep"
         )
-    left = record.length - sum(c.end - c.start for c in removed)
-    if left <= 0:
-        raise UserError("The cuts leave nothing of the song. Fix: cut less")
+    removed = merged([*record.cuts, *removed])
+    left = length - sum(c.end - c.start for c in removed)
     if left < MIN_CUT_SONG_SECONDS:
         raise UserError(
             f"The cuts leave {left:.2f} s, shorter than a second. Fix: cut less"
         )
-    if new_name is not None:
-        refuse_taken(new_name)
     with TemporaryDirectory(dir=songs.folder, prefix="work-") as work:
         flac = Path(work).resolve() / "song.flac"
         run_tool(
-            *("ffmpeg", "-i", parent, "-map", "0:a:0"),
-            *("-af", cut_filter(removed), "-c:a", "flac"),
+            *("ffmpeg", "-i", parent, "-filter_complex", cut_filter(removed, length)),
+            *("-map", "[out]", "-c:a", "flac"),
             output=flac,
             folder=flac.parent,
-            timeout=60 + record.length,
+            timeout=60 + length,
         )
-        fields = record.model_dump(
-            include={"source", "licence", "credit", "cleared", "tags", "description"}
-        ) | {"cut_from": name, "cuts": removed}
-        return keep_flac(flac, new_name, default=Path(f"{name}_cut"), fields=fields)
+        made = keep_flac(
+            flac,
+            new_name,
+            default=Path(f"{parent_name}_cut"),
+            fields=parent_record.model_dump(include=INHERITED)
+            | {"cut_from": parent_name, "cuts": removed},
+            propose=False,
+        )
+    if made.name == parent_name:
+        raise UserError("Nothing changed: the cut leaves the song as it was.")
+    return made
 
 
 def take_cut(
-    folder: Folder,
-    cuts: list[tuple[float, float]],
-    keep_part: tuple[float, float] | None,
-    new_name: str | None,
+    folder: Folder, cuts: list[Span], keep_part: Span | None, new_name: str | None
 ) -> Kept:
-    songs.refuse_linked()
     found = placed(folder)
     if not found:
         raise UserError(

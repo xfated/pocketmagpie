@@ -93,6 +93,7 @@ from pocketmagpie.sheets import contact_sheet as make_sheet
 from pocketmagpie.sheets import grade_sheet as make_grade_sheet
 from pocketmagpie.sheets import review_pack as make_review_pack
 from pocketmagpie.song import analyse_song
+from pocketmagpie.song_cuts import TALKING_CHECK
 from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
@@ -806,7 +807,7 @@ def song(
         str | None,
         typer.Option(
             help="Letters, digits and _: the name it is kept under. The file's name, "
-            "if left out."
+            "if left out. With --cut or --keep it names the cut copy."
         ),
     ] = None,
     downbeat_offset: Annotated[
@@ -816,36 +817,39 @@ def song(
     cut: Annotated[
         list[str] | None,
         typer.Option(
-            help="START-END in seconds, such as 95.2-102: a part to remove. Can be "
-            "given again. Makes a cut copy of the song in the project, kept as a new "
-            "song; the full song stays."
+            help="START-END in seconds of the full song, such as 95.2-102: a part to "
+            "remove. Can be given again. Makes a cut copy of the song in the project, "
+            "kept as a new song; the full song stays. Each --cut adds to the cuts "
+            "made before; to start again from the whole song, use --kept <parent>."
         ),
     ] = None,
     keep: Annotated[
         str | None,
         typer.Option(
-            help="START-END in seconds: the only part to keep. Makes a cut copy, like --cut."
+            help="START-END in seconds of the full song: the only part to keep. Makes a "
+            "cut copy, like --cut."
         ),
     ] = None,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists `proposed` cuts: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes."""
+    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes."""
     if file and kept:
         raise typer.BadParameter("give a file or --kept, not both")
     cuts = [_read_span(text) for text in cut or []]
     keep_part = _read_span(keep) if keep else None
-    if name and not (file or cuts or keep_part):
+    cutting = bool(cuts or keep_part)
+    if name and not (file or cutting):
         raise typer.BadParameter("--name goes with a file or a cut")
     folder = announced_folder()
     if dry_run:
-        asked = file or kept or cuts or keep_part or downbeat_offset is not None
+        asked = file or kept or cutting or downbeat_offset is not None
         return _print_steps_to_run(["song"], as_json, "song" if asked else None)
     if file:
-        song_library.take(folder, file, name if not (cuts or keep_part) else None)
+        song_library.take(folder, file, None if cutting else name)
     if kept:
         song_library.take_kept(folder, kept)
-    if cuts or keep_part:
+    if cutting:
         song_library.take_cut(folder, cuts, keep_part, name)
     if downbeat_offset is not None:
         changes = {"song": {"downbeat_offset": downbeat_offset}}
@@ -869,7 +873,7 @@ def song(
         _say_proposals(kept_as)
 
 
-def _read_span(text: str) -> tuple[float, float]:
+def _read_span(text: str) -> song_library.Span:
     found = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*", text)
     if not found:
         raise typer.BadParameter(
@@ -885,8 +889,8 @@ def _say_proposals(kept_as: dict[str, Any]) -> None:
             f"Maybe cut {start:.2f}-{end:.2f} s: {cut['reason']}. "
             f"To cut: pmag song --cut {start:g}-{end:g}"
         )
-    if kept_as["checked"] and "talking" not in kept_as["checked"]:
-        say("Talking was not checked: it needs the Mac.")
+    if kept_as["checked"] and TALKING_CHECK not in kept_as["checked"]:
+        say("Talking was not checked: the sound classifier is not ready.")
 
 
 def _cleared_text(cleared: bool | None) -> str:
