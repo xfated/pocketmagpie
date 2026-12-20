@@ -554,3 +554,10 @@ def test_a_video_that_is_not_bit_exact_or_draws_text_says_so(folder):
     assert found[1].startswith("Text is drawn")
     plain = where.model_copy(update={"encoder": "libx264"})
     assert recipes.not_exact(SimpleNamespace(effects=[]), plain) == []
+
+
+def test_a_video_made_again_with_other_bytes_gets_a_new_recipe(folder, video):
+    video.unlink()
+    shutil.copy(folder.root / "a.mp4", video)
+    pmag("render")
+    assert kept(folder, video).video.sha256 == recipes.full_hash(folder, video)

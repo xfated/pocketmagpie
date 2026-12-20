@@ -423,6 +423,11 @@ def _inputs(folder: Folder, cut: Revision, final: bool) -> list[Input]:
     return found
 
 
+def describes(folder: Folder, video: Path) -> bool:
+    path = recipes_folder(folder) / f"{video.stem}.json"
+    return path.exists() and Recipe.load(path).video.sha256 == full_hash(folder, video)
+
+
 def write(
     folder: Folder,
     cut: Revision,

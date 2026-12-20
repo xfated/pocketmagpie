@@ -1730,11 +1730,11 @@ def rebuild_video(
     say(f"Rebuilt: {result.rebuilt}")
     if result.identical:
         say("It is identical to the video.")
-        return
-    say(
-        f"Pictures differ by {result.picture_difference} of 255 at most, "
-        f"sound by {result.sound_difference}."
-    )
+    elif result.picture_difference is not None:
+        say(
+            f"Pictures differ by {result.picture_difference} of 255 at most, "
+            f"sound by {result.sound_difference}."
+        )
 
 
 def _print_videos(result: Rendered, as_json: bool) -> None:

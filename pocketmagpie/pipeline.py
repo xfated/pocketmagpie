@@ -370,7 +370,7 @@ def _changed_keys(recipe: Recipe, now: dict[str, str]) -> list[str]:
     )
 
 
-def _ready_proxies(
+def _remake_missing_proxies(
     folder: Folder, recipe: Recipe, cut: Revision, now: dict[str, str]
 ) -> list[str]:
     if recipe.video.final:
@@ -443,7 +443,7 @@ def rebuild(folder: Folder, target: str, fresh: bool) -> Rebuilt:
     ]
     if fresh:
         empty_what_a_render_reuses(folder, proxies=not recipe.video.final)
-    warnings += _ready_proxies(folder, recipe, cut, now)
+    warnings += _remake_missing_proxies(folder, recipe, cut, now)
     made, more = _render_again(folder, recipe, cut)
     kept = video_to_compare(folder, target, recipe)
     return _compared(folder, recipe, cut, made, kept, warnings + more)

@@ -228,10 +228,9 @@ def _keep_recipe(
     final: bool,
     inputs: dict[str, str],
 ) -> list[str]:
-    if (recipes.recipes_folder(folder) / f"{output.stem}.json").exists():
-        return []
     try:
-        recipes.write(folder, cut, name, output, final, inputs)
+        if not recipes.describes(folder, output):
+            recipes.write(folder, cut, name, output, final, inputs)
     except Exception as error:  # noqa: BLE001
         return [f"The recipe of {output.name} couldn't be written: {error}"]
     return []
