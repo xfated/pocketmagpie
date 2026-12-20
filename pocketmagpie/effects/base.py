@@ -1,6 +1,6 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import Field, ValidationInfo, create_model, field_validator
 
@@ -10,9 +10,6 @@ from pocketmagpie.pictures import pictures
 from pocketmagpie.song import Beats
 from pocketmagpie.state import Seconds, State, UserError
 from pocketmagpie.toolkit import Registry
-
-if TYPE_CHECKING:
-    from pocketmagpie.transitions.base import Window
 
 FINE_TIME_BASE = "settb=AVTB"
 Colour = Annotated[str, Field(pattern="^(black|white|#[0-9a-fA-F]{6})$")]
@@ -164,16 +161,11 @@ def check(
     return found
 
 
-def versions_of_mattes(names: Iterable[str]) -> dict[str, str]:
+def matte_versions(uses: list[Use]) -> dict[str, str]:
     from pocketmagpie import mattes
 
+    names = {use.settings["mask"]["matte"] for use in uses if use.settings.get("mask")}
     return mattes.used_versions(names)
-
-
-def matte_versions(uses: list[Use]) -> dict[str, str]:
-    return versions_of_mattes(
-        use.settings["mask"]["matte"] for use in uses if use.settings.get("mask")
-    )
 
 
 def used_hashes(uses: list[Use]) -> dict[str, str]:
@@ -186,18 +178,15 @@ def used_hashes(uses: list[Use]) -> dict[str, str]:
     )
 
 
-def matte_frames(window: "Window", mask: Mask) -> str:
+def matte_frames(mask: Mask, window: tuple[int, int, float, int, Path]) -> str:
     from pocketmagpie import mattes
-
-    found = mattes.find(mask.matte)
-    drawn = found.make(window, **dict(found.settings.model_validate(mask.settings)))
-    return f"{drawn},format=gray{',negate' if mask.invert else ''}"
-
-
-def _covered_window(on: Canvas) -> "Window":
     from pocketmagpie.transitions.base import Window
 
-    return Window(on.width, on.height, on.fps, len(covered_frames(on)), on.cache)
+    found = mattes.find(mask.matte)
+    drawn = found.make(
+        Window(*window), **dict(found.settings.model_validate(mask.settings))
+    )
+    return f"{drawn},format=gray{',negate' if mask.invert else ''}"
 
 
 def _blended(name: str, chain: str, blend: Blend, base: str) -> str:
@@ -231,7 +220,7 @@ def _masked(on: Canvas, chain: str, mask: Mask, blend: Blend) -> str:
         f"trim=start_frame={shot_start}:end_frame={shot_start + count},{reel_time}[{name}_timed]"
     )
     matte = (
-        f"{matte_frames(_covered_window(on), mask)},"
+        f"{matte_frames(mask, (on.width, on.height, on.fps, len(covered), on.cache))},"
         f"trim=start_frame={matte_start}:end_frame={matte_start + count},{reel_time}[{name}_matte]"
     )
     layer = f"[{name}_timed][{name}_matte]alphamerge,{just_before_each_frame(on)}[{name}_layer]"

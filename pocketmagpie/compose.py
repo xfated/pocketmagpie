@@ -4,16 +4,15 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from pocketmagpie import colour, moves, steady, timing
-from pocketmagpie.effects.base import enabled_on, matte_frames, versions_of_mattes
-from pocketmagpie.framing import Box, Crop, view
-from pocketmagpie.insets import OPACITY, POSITION, SCALE, Inset
+from pocketmagpie.effects.base import enabled_on, matte_frames
+from pocketmagpie.framing import Box, Crop, Mode, view
+from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
 from pocketmagpie.keys import UNIT, Key, expression, frame_at
 from pocketmagpie.project import Look
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds
 from pocketmagpie.steady import Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
-from pocketmagpie.transitions.base import Window
 
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
 # Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the change to
@@ -27,7 +26,6 @@ HOLD_LAST = "tpad=stop=-1:stop_mode=clone"
 # pieces of a few frames.
 BACKWARDS = "reverse,setpts=PTS-STARTPTS"
 JUST_BEFORE_FRAME = 0.01
-ROUNDING_NOISE = 1e-6
 
 
 class Layer(NamedTuple):
@@ -53,6 +51,7 @@ class Scene:
     look: Look
     final: bool
     grading: str
+    mode: Mode
     over: Sequence[Placed] = ()
 
 
@@ -121,8 +120,8 @@ def stabilised(stabilising: Stabilising, offset: int, before: str) -> str:
     )
 
 
-def fitted(size: tuple[int, int]) -> str:
-    return f"pad={size[0]}:{size[1]}:{EVEN_MIDDLE},{HOLD_LAST}"
+def fitted(size: tuple[int, int], at: str = EVEN_MIDDLE) -> str:
+    return f"pad={size[0]}:{size[1]}:{at},{HOLD_LAST}"
 
 
 def pixels(file: File, part: Box) -> tuple[float, float]:
@@ -202,12 +201,6 @@ def _even(edge: float) -> int:
     return max(2, math.ceil(edge / 2 - ROUNDING_NOISE) * 2)
 
 
-def matte_versions(over: Sequence[Placed]) -> dict[str, str]:
-    return versions_of_mattes(
-        on.layer.inset.matte.matte for on in over if on.layer.inset.matte
-    )
-
-
 def box_pixels(inset: Inset, frame: tuple[int, int], scale: float) -> tuple[int, int]:
     width, height = frame
     return (
@@ -240,22 +233,43 @@ def _translucent(on: Placed, scene: Scene, offset: float) -> str:
     return ""
 
 
-def _under_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> Box:
+class Through(NamedTuple):
+    part: Box
+    size: tuple[int, int]
+    at: str
+    blank: bool
+
+
+def _even_pixels(parts: float) -> int:
+    return round(parts / 2) * 2
+
+
+def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> Through:
     assert file.video
     width, height = scene.frame
-    left, top, across, down = view(
-        file.video, width / height, inset.subject, crop, "fill"
+    shot = view(file.video, width / height, inset.subject, crop, scene.mode)
+    wide, high = pixels(file, shot)
+    fit = min(width / wide, height / high)
+    covers = [
+        1.0 if 1 - found < ROUNDING_NOISE else found
+        for found in (min(1, wide * fit / width), min(1, high * fit / height))
+    ]
+    x, y = ((1 - each) / 2 for each in covers)
+    left, top, right, bottom = inset.box.edges_in_frame()
+    near = max(left, x), max(top, y)
+    far = min(right, x + covers[0]), min(bottom, y + covers[1])
+    seen = far[0] - near[0], far[1] - near[1]
+    blank = min(seen) <= ROUNDING_NOISE
+    seen = max(seen[0], 2 / width), max(seen[1], 2 / height)
+    part = (
+        shot[0] + shot[2] * (near[0] - x) / covers[0],
+        shot[1] + shot[3] * (near[1] - y) / covers[1],
+        min(shot[2], shot[2] * seen[0] / covers[0]),
+        min(shot[3], shot[3] * seen[1] / covers[1]),
     )
-    wide, high = (
-        edge * inset.box.scale for edge in (inset.box.width, inset.box.height)
-    )
-    assert not isinstance(wide, list)
-    return (
-        left + across * (inset.box.x - wide / 2),
-        top + down * (inset.box.y - high / 2),
-        across * wide,
-        down * high,
-    )
+    size = _even(width * seen[0]), _even(height * seen[1])
+    at = f"{_even_pixels(width * (near[0] - left))}:{_even_pixels(height * (near[1] - top))}"
+    return Through(part, size, at, blank)
 
 
 def _matted(on: Placed, scene: Scene, size: tuple[int, int]) -> str:
@@ -264,8 +278,8 @@ def _matted(on: Placed, scene: Scene, size: tuple[int, int]) -> str:
     skipped = on.first - on.layer.first
     own_frames = frame_at(inset.to, scene.fps) - frame_at(inset.from_, scene.fps)
     drawn = matte_frames(
-        Window(*size, scene.fps, own_frames, scene.folder.state / "cache/effects"),
         inset.matte,
+        (*size, scene.fps, own_frames, scene.folder.state / "cache/effects"),
     )
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
@@ -280,15 +294,17 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     frames, skipped = on.stop - on.first, on.first - layer.first
     size = box_pixels(inset, scene.frame, inset.box.largest_scale())
     crop = inset.crops.get(scene.format)
-    if inset.window:
-        part = _under_box(inset, file, scene, crop)
-    else:
-        part = view(file.video, size[0] / size[1], inset.subject, crop, "fill")
+    through = _through_box(inset, file, scene, crop) if inset.window else None
+    part = (
+        through.part
+        if through
+        else view(file.video, size[0] / size[1], inset.subject, crop, "fill")
+    )
     head, _ = prepare(
         scene.folder,
         file,
         part,
-        size,
+        through.size if through else size,
         scene.fps,
         scene.look,
         scene.final,
@@ -300,7 +316,13 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
         stabilising=layer.stabilising,
     )
     offset = on.first / scene.fps
-    picture = f"[{number}:V:0]{head}{fitted(size)},{RGB}"
+    placing = fitted(size, through.at) if through else fitted(size)
+    blanked = (
+        ",drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill"
+        if through and through.blank
+        else ""
+    )
+    picture = f"[{number}:V:0]{head}{blanked}{placing},{RGB}"
     if inset.matte:
         picture += (
             f"[inset{number}_picture];{_matted(on, scene, size)}"

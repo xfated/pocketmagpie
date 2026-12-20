@@ -12,7 +12,17 @@ from itertools import accumulate, pairwise
 from pathlib import Path
 from typing import NamedTuple
 
-from pocketmagpie import colour, compose, effects, moves, steady, timing, transitions
+from pocketmagpie import (
+    colour,
+    compose,
+    effects,
+    insets,
+    mattes,
+    moves,
+    steady,
+    timing,
+    transitions,
+)
 from pocketmagpie.assemble import (
     TOLERANCE,
     Clip,
@@ -83,9 +93,7 @@ def render_step(folder: Folder, *, final: bool) -> Step:
             "audio/song.flac": file_hash(song) if song.exists() else "missing",
             **used_hashes(cut.sounds),
             **effects.used_hashes(cut.effects),
-            **effects.versions_of_mattes(
-                each.matte.matte for each in cut.insets if each.matte
-            ),
+            **mattes.used_versions(insets.matte_names(cut.insets)),
             **used_versions(cut.clips),
             **moves.used_versions([use for each in used for use in each.moves]),
             "presets": fingerprint(found.model_dump(exclude={"proxy"})),
@@ -546,6 +554,10 @@ def _size(style: Format, long_edge: float, *, floor: bool = False) -> tuple[int,
     return max(1, rounding(across * scale)) * 2, max(1, rounding(down * scale)) * 2
 
 
+def _inset_matte_versions(over: Sequence[compose.Placed]) -> dict[str, str]:
+    return mattes.used_versions(insets.matte_names(on.layer.inset for on in over))
+
+
 def _clip_grading(folder: Folder, clip: Clip, cut: Revision) -> str:
     return colour.grade_filter(
         folder.state / "cache/grades", clip.grade, cut.settings.grade
@@ -672,6 +684,7 @@ class Shoot:
             self.cut.settings.look,
             self.final,
             grading,
+            self.mode,
             over,
         )
 
@@ -738,7 +751,7 @@ class Shoot:
         stabilising = self._stabilising_of(number)
         under, versions = self._under(first, frames)
         over = compose.placed(self.layers, first, frames)
-        versions |= compose.matte_versions(over)
+        versions |= _inset_matte_versions(over)
         options = [
             *_filters(
                 self.folder,
@@ -847,7 +860,7 @@ class Shoot:
         on = transitions.Window(width, height, fps, frames, self.cache)
         graph = transitions.graph(clip.then, on)
         over = compose.placed(self.layers, first, frames)
-        versions |= compose.matte_versions(over)
+        versions |= _inset_matte_versions(over)
         scene = self._scene(over)
         stages, label = compose.stack("window", scene, 2, first)
         sources += [compose.fed(each, fps) for each in over]

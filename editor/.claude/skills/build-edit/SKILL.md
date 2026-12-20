@@ -117,7 +117,8 @@ as text are over the insets. No layout is built in: these are all just boxes.
   box, in the same place. With the shot's own clip and `in`, boxes pop in as cut-outs of the
   shot: `{"clip": "c021", "in": 2.0, "from": "8b", "to": "10b", "window": true, "box": {"x": 0.7, "y": 0.35, "width": 0.4, "height": 0.3}}`.
   Add a `tiles` matte to open a box tile by tile. A window can't have keyed `x`, `y` or
-  `scale` and must lie inside the frame; `opacity` can still be keyed.
+  `scale` and must lie inside the frame; `opacity` can still be keyed. A window lines up
+  with the shot's own framing in fill and fit, and does not follow the shot's `track` or `moves`.
 - Fade an inset in or out with `opacity` keys. Send only `insets` to keep the shots as they are,
   and `"insets": []` to remove them. `pmag build` prints each inset's `out` in its clip.
 - At most three insets can be on screen at the same time, a clip that is too short is refused

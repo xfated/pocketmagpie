@@ -194,11 +194,13 @@ class Laid(State):
     window: bool = Field(
         default=False,
         strict=True,
-        description="true: the clip is framed for the whole frame, as a shot is, and "
-        "the inset shows only the part that lies under its box, in the same place, so "
-        "a box of the same clip as the shot is a cut-out of it. The box can't move or "
-        "scale by keys and must lie inside the frame. Left out: the whole clip fits "
-        "in the box.",
+        description="true: the clip is framed for the whole frame as a shot is, in the "
+        "format's mode, and the inset shows only the part that lies under its box, in "
+        "the same place, so a box of the same clip as the shot is a cut-out of it. The "
+        "framing is the shot's own: the window does not follow the shot's `track` or "
+        "its `moves`. Over the bars of a fit format it is black. The box can't move or "
+        "scale by keys and must lie inside the frame. Left out: the whole clip fits in "
+        "the box.",
     )
     out: float | None = Field(
         default=None,
@@ -602,14 +604,16 @@ def _window_problem(each: Laid) -> str | None:
                 f"{name} is not allowed with window, because a window stays in place. "
                 f"Fix: give {name} as one number, or leave out window"
             )
-    scale = box.scale
-    for middle, edge in ((box.x, box.width), (box.y, box.height)):
-        if abs(middle - 0.5) + edge * scale / 2 > 0.5 + 1e-6:
-            return (
-                "the box reaches outside the frame, and a window shows only what is "
-                "under it. Fix: move or shrink the box to lie inside the frame, or "
-                "leave out window"
-            )
+    left, top, right, bottom = box.edges_in_frame()
+    if (
+        min(left, top) < -insets.ROUNDING_NOISE
+        or max(right, bottom) > 1 + insets.ROUNDING_NOISE
+    ):
+        return (
+            "the box reaches outside the frame, and a window shows only what is "
+            "under it. Fix: move or shrink the box to lie inside the frame, or "
+            "leave out window"
+        )
     return None
 
 

@@ -280,6 +280,17 @@ def test_insets_stay_until_an_empty_list_removes_them(folder, faded_in):
     assert load_revision(folder).insets == []
 
 
+def test_a_window_lines_up_with_the_shot_in_a_fit_format_with_black_over_the_bars(
+    folder,
+):
+    pmag("set", "framing.default_mode=fit")
+    pmag("build", json.dumps({"clips": [{"clip": GRADIENT, "in": 0, "until": 1}]}))
+    alone = box_pixels(draft_frames())
+    pmag("build", json.dumps(window_shot(GRADIENT)))
+    assert np.abs(box_pixels(draft_frames()) - alone).max() <= 6
+    assert alone[0].max() == 0
+
+
 @pytest.mark.parametrize(
     ("changes", "says"),
     [

@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from itertools import pairwise
 from typing import Annotated, Any
 
@@ -23,6 +24,8 @@ LONGEST_EDGE = 4
 
 KeyedNumber = float | list[Key]
 
+ROUNDING_NOISE = 1e-6
+
 
 class InsetBox(State):
     x: Annotated[KeyedNumber, POSITION] = Field(
@@ -47,6 +50,12 @@ class InsetBox(State):
 
     def largest_scale(self) -> float:
         return max(timing.values(self.scale))
+
+    def edges_in_frame(self) -> tuple[float, float, float, float]:
+        scale = self.largest_scale()
+        wide, high = self.width * scale, self.height * scale
+        x, y = timing.values(self.x)[0], timing.values(self.y)[0]
+        return x - wide / 2, y - high / 2, x + wide / 2, y + high / 2
 
 
 class Inset(State):
@@ -101,3 +110,7 @@ def crowded(found: list[Inset], fps: float) -> str | None:
                 "that a final was timed with. Fix: move one so that they don't overlap"
             )
     return None
+
+
+def matte_names(found: Iterable[Inset]) -> list[str]:
+    return [each.matte.matte for each in found if each.matte]

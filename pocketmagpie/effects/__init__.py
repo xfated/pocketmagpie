@@ -12,7 +12,6 @@ from pocketmagpie.effects.base import (
     matte_versions,
     touches,
     used_hashes,
-    versions_of_mattes,
 )
 
 toolkit.load_tools(__name__)
@@ -30,5 +29,4 @@ __all__ = [
     "matte_versions",
     "touches",
     "used_hashes",
-    "versions_of_mattes",
 ]
