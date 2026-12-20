@@ -115,6 +115,14 @@ def test_the_panel_names_who_ran_each_command(trip, monkeypatch):
     assert any(" Claude: status (done)" in line for line in lines)
 
 
+def test_the_panel_says_a_failed_status_in_words(trip, monkeypatch):
+    def broken(folder, port):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(shell, "_status_lines", broken)
+    assert shell.panel_lines(PORT)[-1] == "failed: disk gone"
+
+
 @pytest.mark.parametrize("where", ["folder name", "command"])
 def test_the_panel_shows_control_codes_as_text(tmp_path, where):
     root = tmp_path / (f"Trip{ESCAPE}" if where == "folder name" else "Trip")

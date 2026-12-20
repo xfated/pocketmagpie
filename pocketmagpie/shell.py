@@ -33,7 +33,7 @@ from pocketmagpie.state import (
     UserError,
     active_folder,
     activities,
-    one_line,
+    in_words,
     printable,
     tilde,
 )
@@ -210,11 +210,11 @@ def panel_lines(port: int) -> list[str]:
     except UserError:
         return [NO_FOLDER]
     except Exception as error:  # noqa: BLE001
-        return [one_line(error)]
+        return [in_words(error)]
     try:
         return _status_lines(folder, port)
     except Exception as error:  # noqa: BLE001
-        return [tilde(folder.root), one_line(error)]
+        return [tilde(folder.root), in_words(error)]
 
 
 def _pane_finished(pane: str) -> bool:

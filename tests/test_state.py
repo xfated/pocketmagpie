@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from datetime import datetime
 
+import click
 import pytest
 import typer
 
@@ -512,6 +513,8 @@ def test_a_huge_state_file_is_refused_unread(tmp_path, monkeypatch):
         (SystemExit(2), "failed with code 2"),
         (UserError("No folder is open."), "No folder is open."),
         (ValueError("x"), "failed: x"),
+        (ValueError(), "failed"),
+        (click.Abort(), "stopped"),
     ],
 )
 def test_a_command_result_says_in_words_how_it_ended(folder, active, error, result):
@@ -523,7 +526,14 @@ def test_a_command_result_says_in_words_how_it_ended(folder, active, error, resu
 @pytest.mark.parametrize(
     ("old", "new"),
     [
+        ("Exit:", "ok"),
         ("Exit: ", "ok"),
+        ("Exit: -1", "failed with code -1"),
+        ("KeyboardInterrupt:", "stopped"),
+        ("Abort: ", "stopped"),
+        ("TimeoutExpired: Command timed out", "failed: Command timed out"),
+        ("OSError: boom", "failed: boom"),
+        ("ConnectionException: down", "failed: down"),
         ("Exit: 0", "ok"),
         ("Exit: 1", "failed with code 1"),
         ("KeyboardInterrupt: ", "stopped"),

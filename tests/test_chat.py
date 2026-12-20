@@ -738,18 +738,15 @@ def test_ctrl_c_or_end_of_input_closes_the_wait_like_enter(
     assert terminal.reads == 1
 
 
-def test_closing_the_pane_during_the_wait_exits_and_restores_the_handlers(
+def test_closing_the_pane_during_the_wait_exits_with_the_code_of_claude(
     started, monkeypatch
 ):
-    seen = {}
-
     class Closed(Terminal):
         def readline(self):
-            seen["handler"] = signal.getsignal(signal.SIGHUP)
-            raise SystemExit(129)
+            os.kill(os.getpid(), signal.SIGHUP)
 
     before = signal.getsignal(signal.SIGHUP)
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as stopped:
         run_start(monkeypatch, 2, "1", Closed(True))
-    assert seen["handler"] is chat.tools.exit_on
+    assert stopped.value.code == 2
     assert signal.getsignal(signal.SIGHUP) is before

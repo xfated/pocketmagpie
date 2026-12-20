@@ -3,7 +3,6 @@ import hashlib
 import json
 import os
 import shutil
-import signal
 import socket
 import sys
 import time
@@ -279,14 +278,8 @@ def _wait_for_enter(code: int) -> None:
     if not sys.stdin.isatty():
         return
     print(CLAUDE_STOPPED.format(code=code), flush=True)
-    handlers = {signal.SIGHUP: tools.exit_on, signal.SIGTERM: tools.exit_on}
-    before = {number: signal.signal(number, h) for number, h in handlers.items()}
-    try:
-        with suppress(KeyboardInterrupt, EOFError):
-            sys.stdin.readline()
-    finally:
-        for number, handler in before.items():
-            signal.signal(number, handler)
+    with tools.exiting_on_hangup(code), suppress(KeyboardInterrupt, EOFError):
+        sys.stdin.readline()
 
 
 def start(port: int) -> int:

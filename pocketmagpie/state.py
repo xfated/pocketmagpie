@@ -60,70 +60,66 @@ def one_line(error: BaseException) -> str:
     return _squeezed(f"{type(error).__name__}: {error}")
 
 
-def _exit_result(code: object) -> str:
-    if code in (None, 0):
+CLASS_NAMES_IN_OLD_RESULTS = (
+    "Exit",
+    "Abort",
+    "KeyboardInterrupt",
+    "SystemExit",
+    "TimeoutExpired",
+    "UserError",
+    "ToolError",
+    "Busy",
+    "NeedsApproval",
+    "Misuse",
+)
+USER_ERROR_NAMES = ("UserError", "ToolError", "Busy", "NeedsApproval", "Misuse")
+
+
+def _exit_words(code: int) -> str:
+    if code == 0:
         return "ok"
     if code in SIGNAL_EXIT_CODES:
         return "stopped"
     return f"failed with code {code}"
 
 
-def _ended(kind: str, message: str, code: int | None, is_user_error: bool) -> str:
-    if kind == "KeyboardInterrupt":
+def _failed(message: str) -> str:
+    return _squeezed(f"failed: {message}" if message.strip() else "failed")
+
+
+def _described(name: str, message: str) -> str:
+    if name in ("Exit", "SystemExit"):
+        if not message.strip():
+            return "ok"
+        if re.fullmatch(r"-?\d+", message.strip()):
+            return _exit_words(int(message))
+    elif name in ("KeyboardInterrupt", "Abort"):
         return "stopped"
-    if code is not None:
-        return _exit_result(code)
-    return _squeezed(message if is_user_error else f"failed: {message}")
+    elif name in USER_ERROR_NAMES:
+        return _squeezed(message)
+    return _failed(message)
 
 
-def _exit_code(error: BaseException) -> int | None:
+def in_words(error: BaseException) -> str:
     if isinstance(error, ClickExit | TyperExit):
-        return error.exit_code
+        return _exit_words(error.exit_code)
     if isinstance(error, SystemExit):
-        return (
-            0
-            if error.code is None
-            else error.code
-            if isinstance(error.code, int)
-            else None
-        )
-    return None
+        return _described("SystemExit", "" if error.code is None else str(error.code))
+    name = "UserError" if isinstance(error, UserError) else type(error).__name__
+    return _described(name, str(error))
 
 
-def _result(error: BaseException) -> str:
-    return _ended(
-        type(error).__name__,
-        str(error),
-        _exit_code(error),
-        isinstance(error, UserError),
-    )
-
-
-def _user_error_names() -> set[str]:
-    names, pending = set(), [UserError]
-    while pending:
-        kind = pending.pop()
-        names.add(kind.__name__)
-        pending.extend(kind.__subclasses__())
-    return names
-
-
-_OLD_RESULT = re.compile(r"^(?P<kind>[A-Z]\w*): ?(?P<message>.*)$", re.DOTALL)
-_OLD_KIND_ENDINGS = ("Error", "Exit", "Interrupt")
+_OLD_RESULT = re.compile(r"(?P<name>[A-Z]\w*): ?(?P<message>.*)", re.DOTALL)
 
 
 def _result_in_words(result: object) -> object:
-    found = _OLD_RESULT.match(result) if isinstance(result, str) else None
+    found = _OLD_RESULT.fullmatch(result) if isinstance(result, str) else None
     if not found:
         return result
-    kind, message = found["kind"], found["message"]
-    is_user_error = kind in _user_error_names()
-    if not (is_user_error or kind.endswith(_OLD_KIND_ENDINGS)):
-        return result
-    code = None
-    if kind in ("Exit", "SystemExit"):
-        code = int(message) if message.strip().isdigit() else 0 if not message else None
-    return _ended(kind, message, code, is_user_error)
+    name = found["name"]
+    if name in CLASS_NAMES_IN_OLD_RESULTS or name.endswith(("Error", "Exception")):
+        return _described(name, found["message"])
+    return result
 
 
 Seconds = float
@@ -551,7 +547,7 @@ def recorded(command: str) -> Iterator[None]:
     try:
         yield
     except BaseException as error:
-        result = _result(error)
+        result = in_words(error)
         raise
     finally:
         _log.reset(token)
