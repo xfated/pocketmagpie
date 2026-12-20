@@ -205,15 +205,16 @@ def app_log_file() -> Path:
     return Path.home() / ".pocketmagpie/app.log"
 
 
-def say(note: str) -> None:
-    print(note, flush=True)
+def say(note: str | None) -> None:
+    if note:
+        print(note, flush=True)
 
 
 def start_app(
-    port: int, say: Callable[[str], None], again: str
+    port: int, report: Callable[[str], None], again: str
 ) -> tools.Detached | None:
     if port_in_use(port):
-        say(_port_taken(port, again))
+        report(_port_taken(port, again))
         return None
     return tools.Detached(
         [sys.executable, "-m", "pocketmagpie", "app", "--json", "--port", str(port)],
@@ -347,7 +348,7 @@ def wait_for_enter(message: str, code: int) -> None:
         sys.stdin.readline()
 
 
-def start(port: int, retry: str, wait: str | None) -> int:
+def start(port: int, wait: str | None) -> int:
     if not shutil.which("claude"):
         raise UserError(CLAUDE_MISSING)
     with chat_lock():
@@ -362,7 +363,7 @@ def start(port: int, retry: str, wait: str | None) -> int:
             if app:
                 app.stop()
     if is_failure_exit(code):
-        note = claude_failed_note(code, retry)
+        note = claude_failed_note(code, "/ai" if wait else "pmag chat")
         if wait:
             wait_for_enter(f"{note} {wait}", code)
         else:

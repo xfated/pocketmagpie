@@ -94,7 +94,7 @@ SESSION_PREFIX = "pocketmagpie"
 SPECIAL_CHARACTERS = re.compile(r"[^\w@%+=:,./~-]")
 ESCAPED = re.compile(r"\\(.)")
 PMAG_COMMAND = re.compile(r"(?<![\w/.!-])(?:uv run )?pmag ([a-z][a-z-]*)")
-CHAIN_CHARACTERS = frozenset(";&|")
+SEPARATOR = re.compile(r"[;&|]+")
 PUNCTUATION = re.compile(r"[();<>|&]+")
 NEEDS_QUOTES = re.compile(r"^$|[\s'\"]")
 ALREADY_IN_SHELL = "You're already in the pmag shell."
@@ -157,15 +157,25 @@ def _cd_refusal(words: list[str]) -> str:
     cut = next(
         (at for at, word in enumerate(words) if PUNCTUATION.fullmatch(word)), None
     )
-    if cut is None:
-        return _spaces_in_folder_refusal(words)
-    if set(words[cut]) <= CHAIN_CHARACTERS:
+    if cut is not None and SEPARATOR.fullmatch(words[cut]):
         fix = _typed_again(words[:cut])
         then = _typed_again(words[cut + 1 :])
         return f"!cd works only on its own line. Fix: !{fix}" + (
             f", then !{then}." if then else "."
         )
+    if cut is None:
+        return _option_refusal(words) or _spaces_in_folder_refusal(words)
     return ""
+
+
+def _option_refusal(words: list[str]) -> str:
+    if not any(word.startswith("-") and word != "-" for word in words[1:]):
+        return ""
+    folder = next(
+        (word for word in words[1:] if not word.startswith("-") or word == "-"),
+        "<folder>",
+    )
+    return f"!cd takes only a folder. Fix: !cd {_typed_again([folder])}"
 
 
 def _spaces_in_folder_refusal(words: list[str]) -> str:
@@ -584,6 +594,7 @@ class ShellApp(App[str | None]):
         self.stopping = False
         self.background: tools.Detached | None = None
         self.launching = False
+        self.exiting = False
         self.verbatim_output = False
         self.offered: tuple[str, list[str]] = ("", [])
         self.previous_folder: Path | None = None
@@ -616,6 +627,7 @@ class ShellApp(App[str | None]):
         self.refresh_view()
 
     def on_unmount(self) -> None:
+        self.exiting = True
         if self.background:
             self.background.stop()
         if self.process:
@@ -627,6 +639,9 @@ class ShellApp(App[str | None]):
         except RuntimeError:
             # A thread can still be reading after the loop has closed.
             pass
+
+    def note_from_thread(self, text: str) -> None:
+        self.post_from_thread(Note(text))
 
     def show_mode(self) -> None:
         reading = self.mode == "watch"
@@ -741,30 +756,34 @@ class ShellApp(App[str | None]):
             self.write(f"The app is already running at http://127.0.0.1:{self.port}.")
             return
         if self.launching:
+            self.write(f"The app is starting at http://127.0.0.1:{self.port}.")
             return
         self.launching = True
         self.launch_app()
 
     @work(thread=True, group="app")
     def launch_app(self) -> None:
-        app = chat.start_app(
-            self.port, lambda text: self.post_from_thread(Note(text)), "pmag shell"
-        )
+        try:
+            app = chat.start_app(self.port, self.note_from_thread, "pmag shell")
+        except OSError as error:
+            self.note_from_thread(in_words(error))
+            return
+        finally:
+            self.launching = False
         self.background = app
-        self.launching = False
-        if app:
-            self.post_from_thread(
-                Note(f"Starting the app at http://127.0.0.1:{self.port}.")
-            )
+        if app and self.exiting:
+            app.stop()
+        elif app:
+            self.note_from_thread(f"Starting the app at http://127.0.0.1:{self.port}.")
             self.watch_app_start(app)
 
     def watch_app_start(self, app: tools.Detached) -> None:
         answer = chat.wait_for_app(app)
         if not app.running():
             log = tilde(chat.app_log_file())
-            self.post_from_thread(Note(APP_STOPPED.format(log=log)))
+            self.note_from_thread(APP_STOPPED.format(log=log))
         elif answer and not answer.opened:
-            self.post_from_thread(Note(chat.no_browser_note(answer.url)))
+            self.note_from_thread(chat.no_browser_note(answer.url))
 
     def on_note(self, message: Note) -> None:
         self.write(message.text)
@@ -925,7 +944,7 @@ def _plan_ai(port: int, here: bool) -> AiPlan:
             "split-window", "-h", "-b", "-d", "-l", CLAUDE_PANE_SHARE,
             "-P", "-F", "#{pane_id}",
             "-t", str(pane), "-c", str(_working_folder()),
-            *_pmag_command(["chat", "--here", "--pane", "--port", str(port)]),
+            *_pmag_command(["chat", "--pane", "--port", str(port)]),
         ]  # fmt: skip
         return AiPlan("split", split)
     name = f"{SESSION_PREFIX}-{os.getpid()}"
@@ -944,12 +963,11 @@ def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
     }
 
 
-def _refuse_when_no_folder_is_open() -> None:
-    active_folder()
-
-
 def _refuse_a_chat_that_cannot_start() -> None:
-    _refuse_when_no_folder_is_open()
+    try:
+        active_folder()
+    except PermissionError:
+        raise UserError(_unreadable(config().active_folder)) from None
     if not shutil.which("claude"):
         raise UserError(chat.CLAUDE_MISSING)
 
@@ -989,19 +1007,14 @@ def _split(plan: AiPlan) -> str | None:
         return None
 
 
-class Retry(NamedTuple):
-    command: str
-    wait: str | None
-
-
-def _run_claude_in_place(plan: AiPlan, port: int, here: bool, retry: Retry) -> int:
+def _run_claude_in_place(plan: AiPlan, port: int, here: bool, wait: str | None) -> int:
     if plan.where == "session":
         return tools.run_attached(
             ["tmux", *plan.tmux], _working_folder(), dict(os.environ)
         )
     if not here and plan.where == "here":
         chat.say(NO_TMUX_NOTE)
-    return chat.start(port, retry.command, retry.wait)
+    return chat.start(port, wait)
 
 
 class AiRun(NamedTuple):
@@ -1010,7 +1023,7 @@ class AiRun(NamedTuple):
     note: str | None = None
 
 
-def _start_claude(port: int, here: bool, retry: Retry) -> AiRun:
+def _start_claude(port: int, here: bool, wait: str | None) -> AiRun:
     running = chat_to_join()
     if running:
         return AiRun(_join(running), note=_left_in_tmux())
@@ -1019,18 +1032,15 @@ def _start_claude(port: int, here: bool, retry: Retry) -> AiRun:
     kit_note = chat.removed_note(installed.yours_removed)
     if plan.where == "split" and (pane := _split(plan)):
         return AiRun(pane=pane, note=kit_note)
-    if kit_note:
-        chat.say(kit_note)
-    return AiRun(_run_claude_in_place(plan, port, here, retry), note=_left_in_tmux())
+    chat.say(kit_note)
+    return AiRun(_run_claude_in_place(plan, port, here, wait), note=_left_in_tmux())
 
 
 def start_ai(port: int, here: bool = False, pane: bool = False) -> int:
-    retry = Retry("/ai", PANE_WAIT) if pane else Retry("pmag chat", None)
-    run = _start_claude(port, here, retry)
+    run = _start_claude(port, here or pane, PANE_WAIT if pane else None)
     if run.pane:
         return open_shell(port, "watch", run.pane, note=run.note)
-    if run.note:
-        chat.say(run.note)
+    chat.say(run.note)
     return run.code
 
 
@@ -1039,7 +1049,7 @@ def open_shell(
 ) -> int:
     while ShellApp(port, mode, follow, note=note).run() == "ai":
         try:
-            run = _start_claude(port, False, Retry("/ai", BACK_TO_THE_SHELL))
+            run = _start_claude(port, False, BACK_TO_THE_SHELL)
         except UserError as error:
             mode, follow, note = "manual", None, str(error)
             continue

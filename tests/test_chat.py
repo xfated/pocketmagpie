@@ -791,14 +791,10 @@ class Terminal:
         return "\n"
 
 
-def run_start(monkeypatch, code, tmux, terminal, wait="Press Enter to close."):
+def run_start(monkeypatch, code, terminal, wait="Press Enter to close."):
     monkeypatch.setattr(chat.tools, "run_attached", lambda *a: code)
     monkeypatch.setattr(chat.sys, "stdin", terminal)
-    if tmux:
-        monkeypatch.setenv("TMUX", tmux)
-    else:
-        monkeypatch.delenv("TMUX", raising=False)
-    return chat.start(4793, "/ai", wait)
+    return chat.start(4793, wait)
 
 
 @pytest.mark.parametrize(
@@ -809,7 +805,7 @@ def test_the_chat_waits_for_enter_only_when_asked_and_claude_failed(
     started, monkeypatch, capsys, code, tty, waits
 ):
     terminal = Terminal(tty)
-    assert run_start(monkeypatch, code, "1", terminal) == code
+    assert run_start(monkeypatch, code, terminal) == code
     assert terminal.reads == waits
     fix = (
         "Fix: if it says you're not signed in, run claude once to sign in, then /ai. "
@@ -822,9 +818,9 @@ def test_the_chat_asked_not_to_wait_says_how_to_retry_and_reads_nothing(
     started, monkeypatch, capsys
 ):
     terminal = Terminal(True)
-    assert run_start(monkeypatch, 1, "1", terminal, wait=None) == 1
+    assert run_start(monkeypatch, 1, terminal, wait=None) == 1
     assert terminal.reads == 0
-    assert "run claude once to sign in, then /ai." in capsys.readouterr().out
+    assert "run claude once to sign in, then pmag chat." in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("interrupt", [KeyboardInterrupt, EOFError])
@@ -832,7 +828,7 @@ def test_ctrl_c_or_end_of_input_closes_the_wait_like_enter(
     started, monkeypatch, interrupt
 ):
     terminal = Terminal(True, interrupt)
-    assert run_start(monkeypatch, 2, "1", terminal) == 2
+    assert run_start(monkeypatch, 2, terminal) == 2
     assert terminal.reads == 1
 
 
@@ -845,6 +841,6 @@ def test_closing_the_pane_during_the_wait_exits_with_the_code_of_claude(
 
     before = signal.getsignal(signal.SIGHUP)
     with pytest.raises(SystemExit) as stopped:
-        run_start(monkeypatch, 2, "1", Closed(True))
+        run_start(monkeypatch, 2, Closed(True))
     assert stopped.value.code == 2
     assert signal.getsignal(signal.SIGHUP) is before

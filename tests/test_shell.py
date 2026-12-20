@@ -211,9 +211,17 @@ def test_typed_command_names_what_to_type_in_the_shell():
     assert shell.typed_command("nothing", {}) is None
 
 
-def test_cd_with_an_option_is_not_told_to_quote_its_folder():
-    line = "!cd -P foo bar"
-    assert shell.route(line, {}) == shell.Route(terminal="cd -P foo bar")
+@pytest.mark.parametrize(
+    ("line", "folder"),
+    [("!cd -P foo", "foo"), ("!cd -L foo", "foo"), ("!cd -- foo", "foo"), ("!cd -P", "<folder>")],
+)
+def test_cd_with_an_option_is_refused_because_it_would_do_nothing(line, folder):
+    says = f"!cd takes only a folder. Fix: !cd {folder}"
+    assert shell.route(line, {}) == shell.Route(message=says)
+
+
+def test_cd_to_the_previous_folder_is_not_an_option():
+    assert shell.route("!cd -", {}) == shell.Route(terminal="cd -")
 
 
 @pytest.mark.parametrize(
@@ -533,6 +541,62 @@ def test_an_app_that_is_running_is_not_started_twice(background):
     assert len(background.started) == 1
 
 
+def test_leaving_while_the_app_probe_runs_stops_the_app_it_starts(monkeypatch):
+    stops = []
+
+    class Stoppable(FakeBackground):
+        def stop(self):
+            stops.append(self)
+
+    Stoppable.started = []
+    monkeypatch.setattr(
+        chat, "port_in_use", lambda port: time.sleep(0.5) or False
+    )
+    monkeypatch.setattr(tools, "Detached", Stoppable)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await submit(pilot, shown, "/quit")
+
+    drive(script, PORT)
+    time.sleep(1)
+    assert len(stops) == len(Stoppable.started)
+
+
+def test_a_second_app_command_while_it_starts_says_it_is_starting(monkeypatch):
+    monkeypatch.setattr(chat, "port_in_use", lambda port: time.sleep(0.5) or False)
+    monkeypatch.setattr(tools, "Detached", FakeBackground)
+    FakeBackground.started = []
+    says = f"The app is starting at http://127.0.0.1:{PORT}."
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: says in output_text(shown))
+
+    drive(script, PORT)
+
+
+def test_an_app_that_cannot_be_launched_says_why_and_can_be_tried_again(monkeypatch):
+    monkeypatch.setattr(chat, "port_in_use", lambda port: False)
+    attempts = []
+
+    def refuse(*args, **options):
+        attempts.append(1)
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(tools, "Detached", refuse)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: "Permission denied" in output_text(shown))
+        await submit(pilot, shown, "/app")
+        await until(pilot, lambda: len(attempts) == 2)
+        assert shown.is_running
+
+    drive(script, PORT)
+
+
 def test_an_app_that_failed_to_start_can_be_started_again(background):
     FakeBackground.alive = False
 
@@ -687,6 +751,23 @@ def test_ai_in_the_shell_with_no_folder_open_says_to_open_one_and_stays(
     assert drive(script, PORT).return_value is None
 
 
+def test_ai_in_the_shell_with_an_unreadable_folder_says_so_and_stays(
+    claude_installed, monkeypatch
+):
+    def denied():
+        raise PermissionError(1, "Operation not permitted", "/x")
+
+    monkeypatch.setattr(shell, "config", lambda: type("C", (), {"active_folder": Path("/x")})())
+    monkeypatch.setattr(shell, "active_folder", denied)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/ai")
+        await until(pilot, lambda: "You can't read" in output_text(shown))
+        assert shown.is_running
+
+    assert drive(script, PORT).return_value is None
+
+
 def test_ai_in_the_shell_without_claude_code_says_how_to_get_it_and_stays(
     trip, monkeypatch
 ):
@@ -723,9 +804,9 @@ def claude(monkeypatch, trip, claude_installed):
 
     monkeypatch.setattr(chat, "install_kit", install_kit)
 
-    def start(port, retry, wait):
+    def start(port, wait):
         seen["started"].append(port)
-        seen["retries"].append((retry, wait))
+        seen["retries"].append(wait)
         return 4
 
     monkeypatch.setattr(chat, "start", start)
@@ -751,7 +832,7 @@ def test_inside_tmux_claude_is_split_off_to_the_left_and_the_view_follows(
     [split, view] = opened
     assert split[0] == "split-window"
     assert "-b" in split
-    assert split[-4:] == ("--here", "--pane", "--port", str(PORT))
+    assert split[-3:] == ("--pane", "--port", str(PORT))
     assert view == (PORT, "watch", "%9")
     assert claude["kit"] == 1
 
@@ -979,17 +1060,17 @@ def test_the_chat_started_from_the_shell_retries_with_ai_and_waits_to_go_back(
 ):
     monkeypatch.setattr(shell, "ShellApp", FakeShell(["ai", None]))
     shell.open_shell(PORT)
-    assert claude["retries"] == [("/ai", shell.BACK_TO_THE_SHELL)]
+    assert claude["retries"] == [shell.BACK_TO_THE_SHELL]
 
 
 def test_the_chat_started_by_pmag_chat_retries_with_pmag_chat_and_does_not_wait(claude):
     shell.start_ai(PORT)
-    assert claude["retries"] == [("pmag chat", None)]
+    assert claude["retries"] == [None]
 
 
 def test_the_chat_in_the_split_pane_retries_with_ai_and_waits_to_close(claude):
     shell.start_ai(PORT, here=True, pane=True)
-    assert claude["retries"] == [("/ai", "Press Enter to close.")]
+    assert claude["retries"] == ["Press Enter to close."]
 
 
 @pytest.fixture
@@ -1016,7 +1097,7 @@ def test_a_split_that_tmux_refuses_runs_claude_in_this_terminal(
     assert shell.start_ai(PORT) == 4
     assert claude["started"] == [PORT]
     assert SPLIT_REFUSED in capsys.readouterr().out
-    assert claude["retries"] == [("pmag chat", None)]
+    assert claude["retries"] == [None]
 
 
 def test_a_split_that_tmux_refuses_from_the_shell_runs_claude_in_this_terminal(
