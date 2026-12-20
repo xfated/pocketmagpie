@@ -336,25 +336,26 @@ finishes. Ctrl+C stops the running command, and Ctrl+Q stops it and quits.
 
 Tab also completes folders and files: after `/open ~/Mo`, Tab gives `/open ~/Movies/`, and
 when several names fit it fills the shared start and lists them under the line. After an
-opening quote, such as `!ls "my`, Tab completes inside the quote and closes it after a file.
-Start a line with `!` to run a terminal command without leaving the shell: `!ls`, `!pwd`.
-`!cd <folder>` changes the folder that terminal commands and pmag commands run in; it works
-only on its own line, and a folder name with spaces needs quotes. `!pmag <command>` is
-refused: type `/<command>` instead. The line gets a yellow border while it starts with `!`. Programs that take over the screen, such as `vim`
-and `less`, don't work here. A job left running with `&` is stopped when its command ends.
+opening quote, such as `!ls "my`, Tab completes inside the quote and closes it after a
+file. Start a line with `!` to run a terminal command without leaving the shell: `!ls`,
+`!pwd`. `!cd <folder>` changes the folder that terminal commands and pmag commands run in;
+it works only on its own line, and a folder name with spaces needs quotes. `!pmag
+<command>` is refused and names the `/` command to type instead. The line gets a yellow
+border while it starts with `!`. Programs that take over the screen, such as `vim` and
+`less`, don't work here. A job left running with `&` is stopped when its command ends.
 Terminal commands other than `pmag` are not written to the activity log, and Claude can't
 use them.
 
-Type `/ai` (or run `pmag chat`) to talk to Claude. With tmux, the window splits: Claude
-on the left (about two thirds of the width) and the shell on the right, read only while
-Claude works. It shows each command Claude runs and the result. When Claude exits, the
-shell takes your commands again. The first key pressed in the read-only view says so. If
-Claude stops with an error, for example when it is not signed in, the Claude pane stays
-open with a note until you press Enter. Without tmux, Claude runs in the terminal as
-before, and `pmag shell --watch` in a second terminal gives the same read-only view; if
-Claude stops with an error there, the note waits for Enter before the shell comes back. If
-tmux can't split the window (tmux before 3.1), Claude runs in the same terminal. If you
-detach from tmux while Claude runs, `pmag chat` takes you back to it.
+Type `/ai` (or run `pmag chat`) to talk to Claude. With tmux, the window splits: Claude on
+the left (about two thirds of the width) and the shell on the right, read only while Claude
+works. It shows each command Claude runs and the result. When Claude exits, the shell takes
+your commands again. The first key pressed in the read-only view says so. If Claude stops
+with an error, for example when it is not signed in, the Claude pane stays open with a note
+until you press Enter. Without tmux, Claude runs in the terminal as before, and `pmag shell
+--watch` in a second terminal gives the same read-only view; if Claude stops with an error
+there, the note waits for Enter before the shell comes back. If tmux can't split the window
+(too narrow, or tmux before 3.1), Claude runs in the same terminal. If you detach from tmux
+while Claude runs, `pmag chat` takes you back to it.
 
 ## Command cheat sheet
 

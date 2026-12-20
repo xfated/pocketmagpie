@@ -127,7 +127,8 @@ def test_the_panel_says_when_the_open_folder_cannot_be_read(trip, monkeypatch, w
 
 
 def test_the_watching_note_fits_beside_claude_in_a_120_column_window(trip):
-    beside_claude = 120 - round(120 * 0.65) - 1
+    claude_share = int(shell.CLAUDE_PANE_SHARE.rstrip("%")) / 100
+    beside_claude = 120 - round(120 * claude_share) - 1
 
     async def script(pilot, shown):
         note = shown.query_one("#watching")
@@ -444,10 +445,7 @@ def test_the_app_started_from_the_shell_writes_to_files_not_over_the_view(
 
 def test_an_app_that_stops_at_once_says_where_to_look(background):
     FakeBackground.alive = False
-    says = (
-        "The app stopped at once. Fix: see ~/.pocketmagpie/app.log, or quit and run "
-        "pmag shell --port <number>."
-    )
+    says = "The app stopped at once. Fix: see ~/.pocketmagpie/app.log."
 
     async def script(pilot, shown):
         await submit(pilot, shown, "/app")
@@ -670,7 +668,7 @@ def test_ai_in_the_shell_with_a_chat_in_another_terminal_says_so_and_stays(
 
 
 @pytest.fixture
-def claude(monkeypatch, trip):
+def claude(monkeypatch, trip, claude_installed):
     seen = {"kit": 0, "started": []}
 
     def install_kit():
@@ -679,9 +677,6 @@ def claude(monkeypatch, trip):
 
     monkeypatch.setattr(chat, "install_kit", install_kit)
     monkeypatch.setattr(chat, "start", lambda port: seen["started"].append(port) or 4)
-    monkeypatch.setattr(
-        shell.shutil, "which", lambda name: "/bin/claude" if name == "claude" else None
-    )
     monkeypatch.delenv("TMUX", raising=False)
     monkeypatch.delenv("TMUX_PANE", raising=False)
     return seen
@@ -967,8 +962,8 @@ def split_refused(claude, monkeypatch):
 
 
 SPLIT_REFUSED = (
-    "tmux couldn't split this window (invalid -l value). Fix: update tmux to 3.1 or "
-    "newer; Claude runs in this terminal for now."
+    "tmux couldn't split this window (invalid -l value). Fix: make the window wider, "
+    "or update tmux to 3.1 or newer; Claude runs in this terminal for now."
 )
 
 

@@ -77,11 +77,11 @@ STATUS_STYLES = {
 }
 NO_TMUX_NOTE = "To watch what Claude does, run pmag shell --watch in a second terminal."
 SPLIT_REFUSED = (
-    "tmux couldn't split this window ({reason}). Fix: update tmux to 3.1 or newer; "
-    "Claude runs in this terminal for now."
+    "tmux couldn't split this window ({reason}). Fix: make the window wider, or update "
+    "tmux to 3.1 or newer; Claude runs in this terminal for now."
 )
 BACK_TO_THE_SHELL = "Press Enter to go back to the shell."
-APP_STOPPED = "The app stopped at once. Fix: see {log}, or quit and run pmag shell --port <number>."
+APP_STOPPED = "The app stopped at once. Fix: see {log}."
 STILL_IN_TMUX = "Claude is still running in tmux. Fix: run pmag chat to go back to it."
 PANEL_ACTIVITY_LINES = 5
 PANEL_FRAME_COLUMNS = 4
