@@ -970,10 +970,13 @@ def describe(port: int, ai: bool, watch: bool) -> dict[str, object]:
 
 
 def _refuse_a_chat_that_cannot_start() -> None:
+    root = config().active_folder
     try:
         active_folder()
-    except PermissionError:
-        raise UserError(_unreadable(config().active_folder)) from None
+    except PermissionError as error:
+        if not root:
+            raise
+        raise UserError(_unreadable(root)) from error
     if not shutil.which("claude"):
         raise UserError(chat.CLAUDE_MISSING)
 
