@@ -144,6 +144,7 @@ def drawn(monkeypatch):
     found: list[tuple[int, int, int]] = []
     monkeypatch.setattr(text, "installed_font", lambda name: (name, name))
     monkeypatch.setattr(text, "_render", stand_in_layer(found))
+    monkeypatch.setattr(text, "tools", lambda: ("node", "launcher", "browser"))
     return found
 
 
