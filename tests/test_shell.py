@@ -170,6 +170,39 @@ def test_a_line_is_routed(line, words, says):
     assert says in found.message
 
 
+@pytest.mark.parametrize(
+    ("line", "says"),
+    [
+        ("!pmag scan --json", "Inside the shell, type /scan instead of !pmag scan."),
+        ("!uv run pmag chat", "Inside the shell, type /ai instead of !pmag chat."),
+        ("!pmag", "You're already in the pmag shell."),
+        ("!pmag shell --watch", "You're already in the pmag shell."),
+        (
+            "!cd sub && ls -l",
+            "!cd works only on its own line. Fix: !cd sub, then !ls -l.",
+        ),
+        ("!cd sub;ls", "!cd works only on its own line. Fix: !cd sub, then !ls."),
+        ("!cd ~/x | cat", "!cd works only on its own line. Fix: !cd ~/x, then !cat."),
+        (
+            "!cd my folder",
+            (
+                'Folder names with spaces need quotes. Fix: !cd "my folder", '
+                "or Tab to complete it."
+            ),
+        ),
+    ],
+)
+def test_a_terminal_line_that_cannot_work_in_the_shell_is_refused(line, says):
+    assert shell.route(line, {"scan": "", "chat": ""}) == shell.Route(message=says)
+
+
+@pytest.mark.parametrize(
+    "line", ["!pmag --version", "!ls pmag scan", '!cd "my folder"', "!echo a && echo b"]
+)
+def test_other_terminal_lines_run(line):
+    assert shell.route(line, {"scan": ""}).terminal == line[1:]
+
+
 def test_chat_is_another_name_for_ai_and_is_listed_once():
     commands = {"chat": "", "app": "", "shell": "", "scan": ""}
     assert shell.route("/chat", commands).words == ["ai"]
@@ -206,7 +239,8 @@ def test_next_steps_in_the_shell_read_as_slash_commands():
         "Run /ai, then /scan"
     )
     unchanged = (
-        "pmag shell --watch, pmag --help, pmag nothing, xpmag or ~/bin/pmag scan"
+        "pmag shell --watch, pmag --help, pmag nothing, xpmag, ~/bin/pmag scan "
+        "or !pmag scan"
     )
     assert shell.in_shell(unchanged, commands) == unchanged
 
@@ -276,17 +310,45 @@ def test_the_shell_names_slash_commands_but_keeps_json_and_what_was_typed(
 @pytest.mark.parametrize("leaving", ["/quit", "/ai"])
 def test_leaving_waits_while_a_command_runs_and_ctrl_q_stops_it(monkeypatch, leaving):
     fake_pmag(monkeypatch, SLEEP)
+    says = f"A command is still running. Fix: wait, or press Ctrl+C to stop it, then {leaving}."
 
     async def script(pilot, shown):
         await submit(pilot, shown, "/scan")
         await submit(pilot, shown, leaving)
-        await until(pilot, lambda: "Wait for the running command" in output_text(shown))
+        await until(pilot, lambda: says in " ".join(output_text(shown).split()))
         running.append(shown.process)
         await pilot.press("ctrl+q")
 
     running = []
     drive(script, PORT)
     assert running[0].poll() is not None
+
+
+def test_ctrl_c_stops_the_running_command_and_says_so(monkeypatch):
+    fake_pmag(monkeypatch, SLEEP)
+
+    async def script(pilot, shown):
+        await submit(pilot, shown, "/scan")
+        running.append(shown.process)
+        await pilot.press("ctrl+c")
+        await until(pilot, lambda: shown.process is None)
+        assert "Stopped /scan." in output_text(shown)
+        assert "It stopped with code" not in output_text(shown)
+        assert shown.is_running
+
+    running = []
+    drive(script, PORT)
+    assert running[0].poll() is not None
+
+
+def test_ctrl_c_with_nothing_running_leaves_the_shell_as_it_was():
+    async def script(pilot, shown):
+        await pilot.press("ctrl+c")
+        await pilot.pause(0.1)
+        assert output_text(shown) == ""
+        assert shown.is_running
+
+    drive(script, PORT)
 
 
 def test_a_signal_stops_the_app_and_what_it_started():
@@ -1033,7 +1095,7 @@ def test_the_input_says_a_command_is_running_until_it_ends(monkeypatch):
     async def script(pilot, shown):
         await submit(pilot, shown, "/scan")
         line = shown.query_one(Input)
-        assert line.placeholder == "Running /scan… Ctrl+Q stops it and quits"
+        assert line.placeholder == "Running /scan… Ctrl+C stops it"
         tools.stop_process(shown.process)
         await until(pilot, lambda: shown.process is None)
         assert "Running" not in line.placeholder
@@ -1161,6 +1223,30 @@ def test_a_name_with_a_space_comes_back_escaped(tmp_path):
 def test_an_escaped_space_in_the_typed_word_is_read_as_a_space(tmp_path):
     (tmp_path / "My Trip").mkdir()
     assert shell.complete_path("My\\ T", tmp_path).text == "My\\ Trip/"
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_a_folder_after_an_opening_quote_completes_inside_it(tmp_path, quote):
+    (tmp_path / "My Trip").mkdir()
+    found = shell.complete_path(f"{quote}My", tmp_path)
+    assert found.text == f"{quote}My Trip/"
+
+
+def test_a_file_after_an_opening_quote_closes_the_quote(tmp_path):
+    (tmp_path / "my notes.txt").touch()
+    assert shell.complete_path('"my', tmp_path).text == '"my notes.txt" '
+
+
+def test_tab_inside_a_quote_completes_the_whole_quoted_name(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "my notes.txt").touch()
+
+    async def script(pilot, shown):
+        press_tab(shown, '!ls "my no')
+        assert shown.query_one(Input).value == '!ls "my notes.txt" '
+        await pilot.pause()
+
+    drive(script, PORT)
 
 
 def test_nothing_found_leaves_the_word_unchanged(tmp_path):

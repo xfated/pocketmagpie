@@ -328,13 +328,15 @@ typing, `/help` to list them and `/help <command>` for one of them. Inside the s
 next steps and fixes name commands as you type them there, such as `/scan`. `/app` starts the app, and it stops when you quit.
 `pmag app` does not run inside the shell; use `/app`. `/clear` clears the output and
 `/quit` leaves. While a command is running, `/quit` and `/ai` are refused until it
-finishes. Ctrl+Q stops the command and quits.
+finishes. Ctrl+C stops the running command, and Ctrl+Q stops it and quits.
 
 Tab also completes folders and files: after `/open ~/Mo`, Tab gives `/open ~/Movies/`, and
-when several names fit it fills the shared start and lists them under the line. Start a
-line with `!` to run a terminal command without leaving the shell: `!ls`, `!pwd`. `!cd
-<folder>` changes the folder that terminal commands and pmag commands run in. The line gets
-a yellow border while it starts with `!`. Programs that take over the screen, such as `vim`
+when several names fit it fills the shared start and lists them under the line. After an
+opening quote, such as `!ls "my`, Tab completes inside the quote and closes it after a file.
+Start a line with `!` to run a terminal command without leaving the shell: `!ls`, `!pwd`.
+`!cd <folder>` changes the folder that terminal commands and pmag commands run in; it works
+only on its own line, and a folder name with spaces needs quotes. `!pmag <command>` is
+refused: type `/<command>` instead. The line gets a yellow border while it starts with `!`. Programs that take over the screen, such as `vim`
 and `less`, don't work here. A job left running with `&` is stopped when its command ends.
 Terminal commands other than `pmag` are not written to the activity log, and Claude can't
 use them.

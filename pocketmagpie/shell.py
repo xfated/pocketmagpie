@@ -92,8 +92,13 @@ RUN_ENV = {"PMAG_ACTOR": TERMINAL_ACTOR, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1
 SESSION_PREFIX = "pocketmagpie"
 SPECIAL_CHARACTERS = re.compile(r"[^\w@%+=:,./~-]")
 ESCAPED = re.compile(r"\\(.)")
-PMAG_COMMAND = re.compile(r"(?<![\w/.-])(?:uv run )?pmag ([a-z][a-z-]*)")
+PMAG_COMMAND = re.compile(r"(?<![\w/.!-])(?:uv run )?pmag ([a-z][a-z-]*)")
+SEPARATOR = re.compile(r"[;&|]+")
+PUNCTUATION = re.compile(r"[();<>|&]+")
+NEEDS_QUOTES = re.compile(r"^$|[\s'\"]")
+ALREADY_IN_SHELL = "You're already in the pmag shell."
 SENTENCE_END = re.compile(r"(?<=[.!?])\s")
+QUOTES = "'\""
 
 
 def _first_sentence(help_text: str) -> str:
@@ -120,10 +125,65 @@ class Route:
     terminal: str = ""
 
 
+def _shell_words(text: str) -> list[str]:
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    return list(lexer)
+
+
+def _pmag_refusal(words: list[str], commands: dict[str, str]) -> str:
+    if words[:2] == ["uv", "run"]:
+        words = words[2:]
+    if words[:1] != ["pmag"]:
+        return ""
+    if words[1:2] in ([], ["shell"]):
+        return ALREADY_IN_SHELL
+    typed = route(f"/{words[1]}", commands).words
+    if not typed:
+        return ""
+    return f"Inside the shell, type /{typed[0]} instead of !pmag {words[1]}."
+
+
+def _typed_again(words: list[str]) -> str:
+    return " ".join(
+        shlex.quote(word) if NEEDS_QUOTES.search(word) else word for word in words
+    )
+
+
+def _cd_refusal(words: list[str]) -> str:
+    if words[:1] != ["cd"]:
+        return ""
+    cut = next((at for at, word in enumerate(words) if SEPARATOR.fullmatch(word)), None)
+    if cut is not None:
+        fix = _typed_again(words[:cut])
+        then = _typed_again(words[cut + 1 :])
+        return f"!cd works only on its own line. Fix: !{fix}" + (
+            f", then !{then}." if then else "."
+        )
+    if len(words) > 2 and not any(PUNCTUATION.fullmatch(word) for word in words):
+        folder = " ".join(words[1:])
+        return (
+            f'Folder names with spaces need quotes. Fix: !cd "{folder}", '
+            "or Tab to complete it."
+        )
+    return ""
+
+
+def _terminal_refusal(text: str, commands: dict[str, str]) -> str:
+    try:
+        words = _shell_words(text)
+    except ValueError:
+        return ""
+    return _pmag_refusal(words, commands) or _cd_refusal(words)
+
+
 def route(line: str, commands: dict[str, str]) -> Route:
     if line.startswith("!"):
         text = line[1:].strip()
-        return Route(terminal=text) if text else Route(message=NO_TERMINAL_COMMAND)
+        if not text:
+            return Route(message=NO_TERMINAL_COMMAND)
+        refusal = _terminal_refusal(text, commands)
+        return Route(message=refusal) if refusal else Route(terminal=text)
     if not line.startswith("/"):
         return Route(message=USE_A_COMMAND)
     try:
@@ -169,10 +229,20 @@ def _escaped(name: str) -> str:
 
 
 def _last_word_start(line: str) -> int:
-    for index in range(len(line) - 1, 0, -1):
-        if line[index] == " " and line[index - 1] != "\\":
-            return index + 1
-    return 1 if line.startswith("!") else 0
+    start = 1 if line.startswith("!") else 0
+    quote, escaped = "", False
+    for index, character in enumerate(line):
+        if escaped:
+            escaped = False
+        elif quote:
+            quote = "" if character == quote else quote
+        elif character == "\\":
+            escaped = True
+        elif character in QUOTES:
+            quote = character
+        elif character == " ":
+            start = index + 1
+    return start
 
 
 def _completes_paths(line: str) -> bool:
@@ -203,10 +273,17 @@ def _here_for(prefix: str) -> str:
     return "./" if prefix.startswith("~") else ""
 
 
+def _open_quote(word: str) -> str:
+    quote = word[:1]
+    return quote if quote and quote in QUOTES and word.count(quote) == 1 else ""
+
+
 def complete_path(word: str, here: Path) -> PathCompletion:
-    typed = ESCAPED.sub(r"\1", word)
+    quote = _open_quote(word)
+    typed = word[1:] if quote else ESCAPED.sub(r"\1", word)
+    written = (lambda name: quote + name) if quote else _escaped
     if typed == "~":
-        return PathCompletion("~/", [])
+        return PathCompletion(written("~/"), [])
     folder_text, slash, prefix = typed.rpartition("/")
     folder_text = folder_text + slash or _here_for(prefix)
     try:
@@ -217,13 +294,13 @@ def complete_path(word: str, here: Path) -> PathCompletion:
     if not found:
         return PathCompletion(word, [])
     if len(found) == 1:
-        ending = "/" if _is_folder(found[0]) else " "
-        return PathCompletion(_escaped(folder_text + found[0].name) + ending, [])
+        ending = "/" if _is_folder(found[0]) else f"{quote} "
+        return PathCompletion(written(folder_text + found[0].name) + ending, [])
     shared = os.path.commonprefix([each.name for each in found])
     choices = [_listed(each) for each in found[:MAX_SUGGESTIONS]]
     extra = len(found) - MAX_SUGGESTIONS
     more = [f"…and {extra} more"] if extra > 0 else []
-    return PathCompletion(_escaped(folder_text + shared), choices + more)
+    return PathCompletion(written(folder_text + shared), choices + more)
 
 
 def _current_folder() -> Path | None:
@@ -434,7 +511,10 @@ class WaitingOutput:
 
 
 class CommandLine(Input):
-    BINDINGS: ClassVar = [Binding("tab", "app.complete", show=False)]
+    BINDINGS: ClassVar = [
+        Binding("tab", "app.complete", show=False),
+        Binding("ctrl+c", "app.stop_command", show=False),
+    ]
 
 
 class ShellApp(App[str | None]):
@@ -467,6 +547,8 @@ class ShellApp(App[str | None]):
         self.place = 0
         self.seen: Seen | None = None
         self.process: tools.Streaming | None = None
+        self.label = ""
+        self.stopping = False
         self.background: tools.Detached | None = None
         self.verbatim_output = False
         self.offered: tuple[str, list[str]] = ("", [])
@@ -587,7 +669,10 @@ class ShellApp(App[str | None]):
     def builtin(self, words: list[str]) -> None:
         name, rest = words[0], words[1:]
         if name in ("ai", "quit") and self.process:
-            self.write(f"Wait for the running command to finish before /{name}.")
+            self.write(
+                "A command is still running. Fix: wait, or press Ctrl+C to stop it, "
+                f"then /{name}."
+            )
         elif name == "ai":
             self.leave_for_ai()
         elif name == "quit":
@@ -673,9 +758,21 @@ class ShellApp(App[str | None]):
             )
             return
         self.verbatim_output = verbatim
+        self.label, self.stopping = label, False
         line = self.query_one("#line", Input)
-        line.placeholder = f"Running {label}… Ctrl+Q stops it and quits"
+        line.placeholder = f"Running {label}… Ctrl+C stops it"
         self.stream(self.process)
+
+    def action_stop_command(self) -> None:
+        if not self.process:
+            self.query_one(CommandLine).action_copy()
+        elif not self.stopping:
+            self.stopping = True
+            self.stop_running(self.process)
+
+    @work(thread=True, group="stop")
+    def stop_running(self, process: tools.Streaming) -> None:
+        tools.stop_process(process)
 
     @work(thread=True, group="command")
     def stream(self, process: tools.Streaming) -> None:
@@ -696,7 +793,9 @@ class ShellApp(App[str | None]):
             return
         self.process = None
         self.query_one("#line", Input).placeholder = IDLE_PLACEHOLDER
-        if message.code:
+        if self.stopping:
+            self.write(f"Stopped {self.label}.", verbatim=True)
+        elif message.code:
             self.write(f"It stopped with code {message.code}.")
 
     def action_history(self, step: int) -> None:
