@@ -7,14 +7,16 @@ import socket
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from datetime import datetime
 from pathlib import Path
 
-from pydantic import ValidationError
+from pydantic import AwareDatetime, ValidationError
 
 from pocketmagpie import tools
 from pocketmagpie.project import project_name
 from pocketmagpie.state import (
+    SIGNAL_EXIT_CODES,
     Folder,
     State,
     UserError,
@@ -213,6 +215,7 @@ def _say_where_the_app_is(app: tools.Detached) -> None:
 class RunningChat(State):
     pid: int
     pane: str | None
+    started: AwareDatetime | None = None
 
 
 def _lock_path() -> Path:
@@ -256,7 +259,9 @@ def chat_lock() -> Iterator[None]:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise UserError(ALREADY_RUNNING) from None
-        mine = RunningChat(pid=os.getpid(), pane=_pane())
+        mine = RunningChat(
+            pid=os.getpid(), pane=_pane(), started=datetime.now().astimezone()
+        )
         os.ftruncate(fd, 0)
         os.pwrite(fd, mine.model_dump_json().encode(), 0)
         yield
@@ -266,6 +271,19 @@ def chat_lock() -> Iterator[None]:
 
 def session_env() -> dict[str, str]:
     return dict(os.environ) | {"PMAG_ACTOR": "claude"}
+
+
+CLAUDE_STOPPED = (
+    "Claude failed with code {code}. Its last lines are above. Press Enter to close."
+)
+
+
+def _wait_for_enter(code: int) -> None:
+    if not sys.stdin.isatty():
+        return
+    print(CLAUDE_STOPPED.format(code=code), flush=True)
+    with tools.exiting_on_hangup(code), suppress(KeyboardInterrupt, EOFError):
+        sys.stdin.readline()
 
 
 def start(port: int) -> int:
@@ -278,10 +296,13 @@ def start(port: int) -> int:
             app = start_app(port, lambda message: print(message, flush=True))
             if app:
                 _say_where_the_app_is(app)
-            return tools.run_attached(COMMAND, installed_kit(), session_env())
+            code = tools.run_attached(COMMAND, installed_kit(), session_env())
         finally:
             if app:
                 app.stop()
+    if code and code not in SIGNAL_EXIT_CODES and os.environ.get("TMUX"):
+        _wait_for_enter(code)
+    return code
 
 
 def sheet_prefix(folder: Folder) -> str:
