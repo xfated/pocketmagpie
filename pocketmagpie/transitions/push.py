@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import Colour, Fraction
-from pocketmagpie.keys import EASES_LISTED, eased
+from pocketmagpie.keys import EASES_LISTED, Ease, eased
 from pocketmagpie.layers.radial import smeared
 from pocketmagpie.transitions.base import (
     CutEase,
@@ -16,6 +16,8 @@ from pocketmagpie.transitions.base import (
 from pocketmagpie.transitions.cut import first_then_next
 
 PUSH_SAMPLES = 7
+PAN_EASE: Ease = "cubic-in-out"
+UNDER_A_PIXEL = 1
 
 
 @transition(
@@ -109,13 +111,18 @@ def _cropped(
 ) -> str:
     around = number / (PUSH_SAMPLES - 1) - 0.5
     factor = f"{sign * (1 + blur * around):.6f}"
-    x = f"{on.width}-({reach[0]:.6f})*{moved}*{factor}"
-    y = f"{on.height}-({reach[1]:.6f})*{moved}*{factor}"
+    return _crop_at(on, reach, f"{moved}*{factor}")
+
+
+def _crop_at(on: Window, reach: tuple[float, float], along: str) -> str:
+    x = f"{on.width}-({reach[0]:.6f})*{along}"
+    y = f"{on.height}-({reach[1]:.6f})*{along}"
     return f"crop=w={on.width}:h={on.height}:x='{x}':y='{y}'"
 
 
 def _panned(on: Window, ease: CutEase, behind: tuple[float, float], blur: float) -> str:
-    moved = eased(ease or "cubic-in-out", f"min(n/{max(on.frames - 1, 1)},1)")
+    progress = eased(ease or PAN_EASE, f"min(n/{max(on.frames - 1, 1)},1)")
+    moved = f"min(1,max(0,{progress}))"
     samples = [_pan_crop(on, behind, moved, blur, n) for n in range(PUSH_SAMPLES)]
     return _strip(on, behind) + smeared("pan", samples)
 
@@ -136,7 +143,7 @@ def _strip(on: Window, behind: tuple[float, float]) -> str:
 
 def _next_spots(on: Window, behind: tuple[float, float]) -> list[tuple[float, float]]:
     x, y = on.width - behind[0], on.height - behind[1]
-    if abs(behind[0]) < 1 or abs(behind[1]) < 1:
+    if abs(behind[0]) < UNDER_A_PIXEL or abs(behind[1]) < UNDER_A_PIXEL:
         return [(x, y)]
     return [(x, on.height), (on.width, y), (x, y)]
 
@@ -146,7 +153,4 @@ def _pan_crop(
 ) -> str:
     around = number / (PUSH_SAMPLES - 1) - 0.5
     smear = f"{blur * around:.6f}*(1-abs(2*{moved}-1))"
-    along = f"({moved}+{smear})"
-    x = f"{on.width}-({behind[0]:.6f})*{along}"
-    y = f"{on.height}-({behind[1]:.6f})*{along}"
-    return f"crop=w={on.width}:h={on.height}:x='{x}':y='{y}'"
+    return _crop_at(on, behind, f"({moved}+{smear})")

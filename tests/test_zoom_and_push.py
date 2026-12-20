@@ -70,18 +70,21 @@ def test_a_push_moves_the_next_shot_in_right_behind_on_every_frame(frames, ease)
     assert not gap.any()
 
 
-@pytest.mark.parametrize("angle", [0, 30, 90, 135])
-def test_a_push_at_any_angle_starts_on_the_shot_before_and_leaves_no_gap(angle):
-    next_shot, gap = pushed(64, 36, 12, angle=angle, blur=0)
-    assert next_shot[0].mean() == 0 and next_shot[-1].mean() == 1
+def test_a_push_whose_ease_overshoots_still_leaves_no_gap():
+    _, gap = pushed(64, 36, 12, blur=0, ease=[0.3, -0.6, 0.7, 1.6])
     assert not gap.any()
 
 
-def test_the_next_shot_comes_in_from_where_the_picture_moves_away():
-    from_left, _ = pushed(64, 36, 12, angle=0, blur=0)
-    from_top, _ = pushed(64, 36, 12, angle=90, blur=0)
-    assert from_left[6][:, 0].all() and not from_left[6][:, -1].any()
-    assert from_top[6][0].all() and not from_top[6][-1].any()
+@pytest.mark.parametrize("angle", [0, 30, 90, 135])
+def test_a_push_at_any_angle_brings_the_next_shot_from_behind_with_no_gap(angle):
+    next_shot, gap = pushed(64, 36, 12, angle=angle, blur=0)
+    assert next_shot[0].mean() == 0 and next_shot[-1].mean() == 1
+    assert not gap.any()
+    halfway = next_shot[6]
+    if angle == 0:
+        assert halfway[:, 0].all() and not halfway[:, -1].any()
+    if angle == 90:
+        assert halfway[0].all() and not halfway[-1].any()
 
 
 def test_a_shorter_travel_leaves_less_of_the_fill(library):
