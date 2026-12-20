@@ -1,6 +1,7 @@
 import json
 import sys
 
+import cv2
 import numpy as np
 import pytest
 from typer.testing import CliRunner
@@ -12,6 +13,7 @@ from pocketmagpie.cutouts import (
     fill_gaps,
     follow,
     load_mattes,
+    parse_point,
     pick,
     report_of,
     unpack,
@@ -21,6 +23,7 @@ from pocketmagpie.state import CutoutsSettings, UserError, open_folder
 from tests.helpers import ffmpeg
 
 SHAPE = (20, 40)
+cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
 
 
 def blob(left, width=8):
@@ -72,6 +75,14 @@ def test_the_subject_is_the_one_at_the_point_else_the_largest_and_background_is_
     assert pick([wide, narrow], (0.8, 0.5)) is narrow
     with pytest.raises(UserError, match=r"Nothing is at 0.5,0.1.*1: \(0.05, 0.2, 0.3"):
         pick([wide, narrow], (0.5, 0.1))
+
+
+@pytest.mark.parametrize("text", ["0.5", "1.5,0.5", "a,b", "0.1,0.2,0.3", "0.5,-0.1"])
+def test_a_point_is_two_parts_of_the_frame(text):
+    assert parse_point("0,1") == (0, 1)
+    assert parse_point("0.25,0.5") == (0.25, 0.5)
+    with pytest.raises(UserError, match="not a point in the frame"):
+        parse_point(text)
 
 
 def test_the_report_counts_empty_frames_and_how_much_the_matte_moves():
