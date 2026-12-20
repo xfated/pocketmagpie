@@ -1174,5 +1174,5 @@ def _start(in_: float, file: File, offset: float, direct: bool) -> str:
     assert file.video
     # ffmpeg counts from the start of the file, which can be before the video's. With
     # fewer decimals, the cut can start one frame late.
-    seconds = begin(in_, file.video) + offset + (file.video.start if direct else 0)
+    seconds = begin(in_, file.video) + (file.video.start if direct else 0) + offset
     return f"{max(0.0, seconds):.6f}"

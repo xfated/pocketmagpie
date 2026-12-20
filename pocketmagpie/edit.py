@@ -1023,11 +1023,10 @@ def _clips(
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
         elif problem := _photo_problem(part, label, file) or _part_problem(
-            _held(part, file), label, last, cut, before
+            (part := _held(part, file)), label, last, cut, before
         ):
             problems.append(problem)
         else:
-            part = _held(part, file)
             start = part.in_ if isinstance(part.in_, float) else follow
             speed = timing.shifted(part.speed, -last)
             end = lengths[file.id]

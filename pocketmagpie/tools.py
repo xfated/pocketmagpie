@@ -97,6 +97,13 @@ def still_input(path: Path) -> list[str]:
 
 
 def still_size(path: Path) -> tuple[int, int]:
+    width, height = _stated_size(path)
+    if width <= 0 or height <= 0:
+        raise _not_a_still(path)
+    return width, height
+
+
+def _stated_size(path: Path) -> tuple[int, int]:
     try:
         if still_format(path) == "mov":
             return _heif_size(path)

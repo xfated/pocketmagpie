@@ -339,11 +339,16 @@ def test_captions_leave_photos_out_of_what_they_transcribe(folder, photo):
     assert photo.id not in found
 
 
-@pytest.mark.parametrize("setting", ["must_include", "hero_shots"])
+@pytest.mark.parametrize(
+    ("setting", "earlier"),
+    [("must_include", None), ("hero_shots", None), ("must_include", "ratings.{}=5")],
+)
 def test_a_photo_shot_cannot_be_asked_for_from_automatic_assembly(
-    folder, photo, setting
+    folder, photo, setting, earlier
 ):
     [chosen] = [each.id for each in load_shots(folder).shots if each.file == photo.id]
+    if earlier:
+        assert run("set", earlier.format(chosen)).exit_code == 0
     result = run("set", f"{setting}={chosen}")
     assert result.exit_code == 1, result.stdout
     assert f"{chosen} is from a photo" in result.stderr

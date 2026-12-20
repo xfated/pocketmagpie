@@ -126,6 +126,12 @@ def test_a_dng_stays_a_photo_file_without_a_clip_and_is_not_unreadable(folder):
     assert (raw.kind, raw.video, raw.clip) == ("photo", None, None)
 
 
+def test_an_animated_webp_is_unreadable_and_does_not_stop_the_scan(folder):
+    animation = ["-f", "lavfi", "-i", "testsrc=s=64x48:d=0.5:r=4"]
+    ffmpeg(*animation, "-c:v", "libwebp_anim", folder.root / "moving.webp")
+    assert "moving.webp" in scan(folder).unreadable
+
+
 def test_file_id_depends_on_the_size_and_three_places(tmp_path, monkeypatch):
     monkeypatch.setattr(scanning, "MB", 2)
 
