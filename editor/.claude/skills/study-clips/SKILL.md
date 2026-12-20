@@ -107,7 +107,13 @@ command.
 - Camera moves and the subject's path are in text: `pmag motion <clip> --json` (see build-edit).
 - In `pmag frames --json`, each second has `steadiness`, `sharpness`, `exposure`, `motion`,
   `light`, `black` and `white`. Low steadiness can come from things passing close to the
-  camera, not from shake. Check on a close sheet before you drop a clip for it.
+  camera, not from shake. Check on a close sheet before you drop a clip for it. To drop a
+  clip from everything, run `pmag set exclude_clips=c014,c022` (write the whole list each
+  time); `pmag set exclude_clips=null` brings them all back. It leaves the cut, the shot
+  lists, contact sheets, `pmag fits` and the watch queue. `replaced` in the answer lists the
+  reel places that were refilled, and `removed_insets` and `removed_collages` list the
+  insets and collages that were removed because they used a left-out clip. Effects stay
+  where they were, so check any effect that sat over a removed collage.
 - `pmag shots --json` gives each moment a `total` score. A low score is a hint, not a
   verdict. It scores sharpness and steadiness, not expression: a blurry laugh can be the
   best shot of the party.

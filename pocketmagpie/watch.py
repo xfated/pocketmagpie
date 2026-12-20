@@ -19,7 +19,7 @@ from pocketmagpie.eyes import Job, Watcher
 from pocketmagpie.notes import clip_file, place_rule
 from pocketmagpie.presets import fit, h264
 from pocketmagpie.project import project_folder
-from pocketmagpie.proxies import clips, proxy_path, ready_proxy
+from pocketmagpie.proxies import clips, kept_clips, proxy_path, ready_proxy
 from pocketmagpie.scan import File, clip_video
 from pocketmagpie.sheets import newest_draft
 from pocketmagpie.state import (
@@ -203,7 +203,7 @@ def _shot_parts(
 def top_parts(folder: Folder, top: int | None) -> list[Part]:
     settings = folder_settings(folder).watch
     count = settings.top if top is None else top
-    files = {file.id: file for file in clips(folder)}
+    files = {file.id: file for file in kept_clips(folder)}
     chosen = [shot for shot in load_shots(folder).shots if shot.file in files][:count]
     if not chosen:
         raise UserError("There are no shots to watch. Fix: pmag analyse")
@@ -684,7 +684,7 @@ def _watch_each(
 
 def watch_all(folder: Folder, watcher: Watcher | None = None) -> Everything:
     with locked(_lock_path(folder), QUEUE_LOCK_PATIENCE_SECONDS, ALREADY_RUNNING):
-        files = clips(folder)
+        files = kept_clips(folder)
         queue = Queue(started=_now(), total=len(files))
         queue.save(_queue_path(folder))
         try:
@@ -711,7 +711,7 @@ def start_queue(folder: Folder, watcher: Watcher | None = None) -> Started:
     if _queue_running(folder):
         return Started(started=False, total=(_saved_queue(folder) or NO_QUEUE).total)
     (watcher or eyes.chosen_watcher(folder_settings(folder).health)).check_ready()
-    total = len(clips(folder))
+    total = len(kept_clips(folder))
     if not total:
         raise UserError("There are no clips to watch. Fix: pmag scan")
     process = tools.Detached(

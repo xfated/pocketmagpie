@@ -1118,6 +1118,20 @@ def test_options_that_do_not_go_together_are_refused(folder, args):
     assert CliRunner().invoke(app, ["watch", *shown]).exit_code != 0
 
 
+def test_all_and_the_queue_skip_a_left_out_clip_and_count_without_it(folder, detached):
+    pmag("set", "exclude_clips=c002")
+    found = watch.watch_all(folder, Fake())
+    assert {each.clip for each in found.parts} == {"c001"}
+    assert json.loads(queue_file(folder).read_text())["total"] == 1
+    assert watch.start_queue(folder).total == 1
+
+
+def test_the_top_shots_skip_a_left_out_clip_but_a_named_clip_is_still_watched(folder):
+    pmag("set", "exclude_clips=c002")
+    assert {each.clip for each in watch.top_parts(folder, 3)} == {"c001"}
+    assert {each.clip for each in watch.clip_parts(folder, "c002", 0, 1)} == {"c002"}
+
+
 def memory_gate(monkeypatch, *, give_up_at=None):
     asked = []
 

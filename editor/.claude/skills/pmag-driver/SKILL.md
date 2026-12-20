@@ -58,6 +58,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `pmag notes list --missing --json` and `pmag moments list --tag laughing --json`. A long clip's
   answer can be kept short too: `pmag sound-timeline c014 --start 30 --end 90 --json`. If
   `left_out` appears, narrow with more filters.
+- `pmag shots --clip c014 --json` lists the shots of one clip, even a clip that is left out.
+  The answer's `excluded` says whether that clip is left out.
 - `pmag watch <clip>` gives a small video model's notes as text: look at frames only to check them.
   For every clip, follow study-clips step 2.
 - A sheet is the `file` in the answer. Read it once, and keep what you saw in a note.

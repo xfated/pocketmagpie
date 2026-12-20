@@ -16,6 +16,7 @@ from pocketmagpie.assemble import (
     last_revision,
     load_revision,
     same_cut,
+    uses_left_out,
 )
 from pocketmagpie.machines import JOB, Approval, Job, approvals, last_job
 from pocketmagpie.notes import clip_notes
@@ -28,7 +29,7 @@ from pocketmagpie.project import (
     project_folder,
     project_settings,
 )
-from pocketmagpie.proxies import clips, make_proxies, proxies_step
+from pocketmagpie.proxies import clips, left_out_files, make_proxies, proxies_step
 from pocketmagpie.recipes import (
     CLIPS_KEY,
     SONG_KEY,
@@ -60,6 +61,7 @@ from pocketmagpie.state import (
     StepStatus,
     UserError,
     activities,
+    clip_fix,
     empty_place,
     fingerprint,
     locked,
@@ -121,6 +123,35 @@ def set_settings(
             raise
 
 
+def replaced_places(
+    folder: Folder, before: Revision | None, after: Revision | None
+) -> list[int]:
+    if not before or not after or after.revision == before.revision:
+        return []
+    left_out = set(project_settings(folder).exclude_clips)
+    names = {file.id: file.clip for file in clips(folder)}
+    return [
+        number
+        for number, clip in enumerate(before.clips, 1)
+        if names.get(clip.file) in left_out
+    ]
+
+
+class Removed(NamedTuple):
+    insets: list[int]
+    collages: list[int]
+
+
+def removed_overlays(
+    folder: Folder, before: Revision | None, after: Revision | None
+) -> Removed:
+    if not before or not after or after.revision == before.revision:
+        return Removed([], [])
+    return Removed(
+        *uses_left_out(before.insets, before.collages, left_out_files(folder))
+    )
+
+
 def _refuse_photo_shots(folder: Folder, wanted: list[Shot]) -> None:
     photos = {file.id for file in clips(folder) if file.kind == "photo"}
     for shot in wanted:
@@ -131,11 +162,12 @@ def _refuse_photo_shots(folder: Folder, wanted: list[Shot]) -> None:
             )
 
 
-def _check_shots(folder: Folder, old: ProjectSettings, new: ProjectSettings) -> None:
-    def named(settings: ProjectSettings) -> tuple[set[str], set[str]]:
-        heroes = (hero.partition("@")[0] for hero in settings.hero_shots)
-        return {*heroes, *settings.must_include}, {*settings.exclude}
+def named(settings: ProjectSettings) -> tuple[set[str], set[str]]:
+    heroes = (hero.partition("@")[0] for hero in settings.hero_shots)
+    return {*heroes, *settings.must_include}, {*settings.exclude}
 
+
+def _check_shots(folder: Folder, old: ProjectSettings, new: ProjectSettings) -> None:
     (wanted, excluded), before = named(new), named(old)
     added = (
         (wanted | excluded | {*new.ratings}) - before[0] - before[1] - {*old.ratings}
@@ -150,10 +182,40 @@ def _check_shots(folder: Folder, old: ProjectSettings, new: ProjectSettings) -> 
         )
     both = sorted(wanted & excluded)
     if both and (wanted, excluded) != before:
+        raise _excluded_and_wanted(both)
+    _check_clips_left_out(folder, old, new)
+
+
+def _excluded_and_wanted(shots: list[str]) -> UserError:
+    return UserError(
+        f"{', '.join(shots)} can't be excluded and also be in hero_shots or "
+        "must_include. Fix: take it out of one of them"
+    )
+
+
+def _check_clips_left_out(
+    folder: Folder, old: ProjectSettings, new: ProjectSettings
+) -> None:
+    if not new.exclude_clips:
+        return
+    names = {str(file.clip) for file in clips(folder)}
+    if unknown := sorted(set(new.exclude_clips) - set(old.exclude_clips) - names):
         raise UserError(
-            f"{', '.join(both)} can't be excluded and also be in hero_shots or "
-            "must_include. Fix: take it out of one of them"
+            f"{', '.join(unknown)} isn't a clip. Fix: {clip_fix(sorted(names))}"
         )
+    if not named(new)[0]:
+        return
+    if not (project_folder(folder) / "shots.json").exists():
+        return
+    owners = {file.id: file.clip for file in clips(folder)}
+    shots = {shot.id: owners.get(shot.file) for shot in load_shots(folder).shots}
+
+    def wanted_from_left_out(settings: ProjectSettings) -> list[str]:
+        wanted = named(settings)[0]
+        return sorted(id for id in wanted if shots.get(id) in settings.exclude_clips)
+
+    if (stuck := wanted_from_left_out(new)) and stuck != wanted_from_left_out(old):
+        raise _excluded_and_wanted(stuck)
 
 
 class Prepared(NamedTuple):

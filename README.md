@@ -254,6 +254,13 @@ pmag set pacing.high="1 beat"
 pmag save-vibe my_style        # keep these settings for every folder
 ```
 
+To leave whole clips out of the cut, list them in `exclude_clips`. Their places are refilled,
+and any inset or collage that uses them is removed. `exclude_clips=null` brings the clips back.
+
+```bash
+pmag set exclude_clips=c014,c022
+```
+
 **Formats and sizes.** Pick any of `landscape_4k`, `landscape_1080`, `reels_vertical`,
 `feed_portrait` and `square`, with `pmag set formats=...`. Run `pmag sizes` to see the exact
 size and framing of each video before you render. To choose which part of a wide shot a
