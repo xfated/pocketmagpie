@@ -466,7 +466,7 @@ def every_clip(
         sound, _ = heard(folder, file, chosen)
         if not sound.loudness:
             continue
-        length = moving_video(file).duration
+        length = sound.length
         heard_events = events(sound.scores, min_confidence, 0, length, length)
         found.append(
             ClipSounds(
