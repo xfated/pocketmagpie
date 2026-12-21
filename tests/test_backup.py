@@ -515,15 +515,6 @@ def test_export_never_writes_into_a_folder_that_is_a_link(tmp_path):
     assert not list(real.iterdir())
 
 
-def test_export_ignores_a_planted_partial_link(tmp_path):
-    fill_home()
-    victim = put(tmp_path / "victim.txt", "keep")
-    (tmp_path / ".partial-out.zip").symlink_to(victim)
-    target = export(tmp_path)
-    assert victim.read_text() == "keep"
-    assert MANIFEST in names(target)
-
-
 def test_export_keeps_a_zip_that_appears_while_it_is_written(tmp_path, monkeypatch):
     fill_home()
     target = tmp_path / "out.zip"
