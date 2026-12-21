@@ -2149,7 +2149,7 @@ def save_technique(
 ) -> None:
     """Keep shots of the current edit as a technique for every folder: their transitions, moves, effects, insets, collages and sounds, timed from the start of the first shot, without their clips. A small example cut from the draft and a sheet of its frames go with it. Renders the draft first if it is out of date.
 
-    An effect, inset or collage that starts before the first shot is left out and listed. The last shot's transition, into the shot after it, is kept.
+    An effect, inset or collage that starts before the first shot or runs on after the last is left out and listed. The last shot's transition, into the shot after it, is kept.
     """
     made = techniques.save(announced_folder(), name, shots, about)
     if as_json:

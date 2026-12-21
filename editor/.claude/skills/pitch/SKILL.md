@@ -28,7 +28,7 @@ description: Two or three ideas for the video that really differ, honest about t
   a creative reel and wherever they fit in the others. A reference the user liked feeds
   them too.
   Motifs the user liked before (in taste) are the first ones you propose, and so are the
-  techniques they saved (`pmag technique --json`): a motif that is one names it in
+  techniques they saved (`pmag technique list --json`): a motif that is one names it in
   `technique`.
 - Length and formats.
 - Anything it needs that no tool does yet.

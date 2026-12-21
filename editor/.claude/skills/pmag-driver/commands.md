@@ -855,7 +855,7 @@ List the saved techniques by name, with what each is for.
 
 ### pmag technique save
 
-Keep shots of the current edit as a technique for every folder: their transitions, moves, effects, insets, collages and sounds, timed from the start of the first shot, without their clips. A small example cut from the draft and a sheet of its frames go with it. Renders the draft first if it is out of date. An effect, inset or collage that starts before the first shot is left out and listed. The last shot's transition, into the shot after it, is kept.
+Keep shots of the current edit as a technique for every folder: their transitions, moves, effects, insets, collages and sounds, timed from the start of the first shot, without their clips. A small example cut from the draft and a sheet of its frames go with it. Renders the draft first if it is out of date. An effect, inset or collage that starts before the first shot or runs on after the last is left out and listed. The last shot's transition, into the shot after it, is kept.
 
 - `<name>` (str, required): 1 to 40 lowercase letters, digits and _, such as black_grid_cells.
 - `--shots` (str, required): The shots of the current edit it covers: 3, or 3-5.

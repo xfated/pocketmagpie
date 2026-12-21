@@ -87,9 +87,9 @@ sounds, and a short example clip the user can watch on the Taste page.
   the fragment in this reel's times, stretched to this song's beat (`--no-stretch` keeps
   its seconds). `?1`, `?2`... are its clips: `holes` says which shots, insets and cells
   showed the same clip, so give those the same clip. Put its `clips` where the shot before
-  ends at `--at`, set each shot's `in` (0 in the fragment), add its `effects`, `insets`, `collages` and
-  `sounds` to yours, and `pmag build` the whole edit. The last shot's `then` leads into the
-  shot after it.
+  ends at `--at` and set each shot's `in` (it is 0 in the fragment). Add its `effects`,
+  `insets`, `collages` and `sounds` to yours, and `pmag build` the whole edit. The last
+  shot's `then` leads into the shot after it.
 - **Remove** a technique with `pmag technique remove <name>` only when the user asks.
 
 ## Recipes

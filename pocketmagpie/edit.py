@@ -291,9 +291,9 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
     start = cut.settings.song.start
     fps = presets(folder).defaults.fps
     beats = (
-        Beats.of(load_song(folder), start, fps, cut.settings.song.steps_per_beat)
-        if not as_seconds
-        else None
+        None
+        if as_seconds
+        else Beats.of(load_song(folder), start, fps, cut.settings.song.steps_per_beat)
     )
     spans = reel_spans(cut, fps)
     total = reel_length(cut)

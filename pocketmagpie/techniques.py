@@ -1,3 +1,4 @@
+import math
 import re
 from collections.abc import Callable
 from datetime import datetime
@@ -120,11 +121,13 @@ def every() -> list[Technique]:
 
 
 def kept_file(name: str, suffix: str) -> Path | None:
+    if not exists(name):
+        return None
     path = _file(name, suffix)
     # A link could lead to any file on this Mac.
     if folder().is_symlink() or path.is_symlink() or not path.is_file():
         return None
-    return path if exists(name) else None
+    return path
 
 
 def shown(name: str) -> Shown:
@@ -214,6 +217,10 @@ class _Span(NamedTuple):
     start: Seconds
     end: Seconds
 
+    @property
+    def length(self) -> Seconds:
+        return round(self.end - self.start, 6)
+
     def holds(self, time: float) -> bool:
         return self.start - SAME_TIME <= time < self.end - SAME_TIME
 
@@ -246,7 +253,8 @@ def _cut_out(plan: dict[str, Any], first: int, last: int) -> _Cut:
     clips = plan["clips"]
     starts = [0.0] + [shot["until"] for shot in clips[:-1]]
     span = _Span(starts[first - 1], clips[last - 1]["until"])
-    holes, left_out = _Holes(), list[str]()
+    holes = _Holes()
+    left_out: list[str] = []
     fragment: dict[str, Any] = {"clips": _shots(clips[first - 1 : last], holes)}
     for kind, without_clips in OVERLAYS.items():
         kept = _overlays(kind, plan.get(kind, []), span, left_out)
@@ -287,7 +295,7 @@ def _cut_example(folder_: Folder, span: _Span, target: Path) -> tuple[int, int]:
         "-i",
         video,
         "-t",
-        f"{span.end - span.start:.6f}",
+        f"{span.length:.6f}",
         "-vf",
         f"scale={width}:{height}",
         "-c:v",
@@ -332,13 +340,11 @@ def save(folder_: Folder, name: str, shots: str, about: str) -> Technique:
             )
         example = _file(name, ".mp4")
         size = _cut_example(folder_, span, example)
-        replace_file(
-            _file(name, ".jpg"), _example_sheet(example, size, span.end - span.start)
-        )
+        replace_file(_file(name, ".jpg"), _example_sheet(example, size, span.length))
         made = Technique(
             name=name,
             about=about,
-            length=round(span.end - span.start, 6),
+            length=span.length,
             seconds_per_beat=_song_beat(folder_),
             shots=last - first + 1,
             holes=holes,
@@ -354,12 +360,15 @@ def save(folder_: Folder, name: str, shots: str, about: str) -> Technique:
 def _start(folder_: Folder, at: str) -> Seconds:
     if not at.endswith("b"):
         try:
-            return float(at)
+            time = float(at)
         except ValueError:
+            time = math.nan
+        if not math.isfinite(time) or time < 0:
             raise UserError(
-                f"--at {at} isn't a time. Fix: give seconds such as 12.5, or a beat "
-                "such as 16b"
-            ) from None
+                f"--at {at} isn't a time in the reel. Fix: give seconds from 0 such as "
+                "12.5, or a beat such as 16b"
+            )
+        return time
     cut = load_revision(folder_)
     beats = Beats.of(
         load_song(folder_),

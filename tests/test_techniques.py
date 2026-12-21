@@ -120,6 +120,7 @@ def test_a_taken_name_or_shots_outside_the_edit_are_refused(folder):
     assert run("technique", "save", "once", "--shots", "2").exit_code == 1
     assert run("technique", "save", "other", "--shots", "3-4").exit_code == 1
     assert run("technique", "save", "Bad-Name", "--shots", "1").exit_code == 1
+    assert run("technique", "place", "once", "--at", "nan").exit_code == 1
 
 
 def test_placing_moves_it_to_a_beat_stretches_it_to_the_song_and_fills_clips(
