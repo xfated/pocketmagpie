@@ -276,6 +276,10 @@ def test_cli_hears_every_clip_with_all_and_wants_a_clip_or_all(folder, monkeypat
     pmag("set", "exclude_clips=c002")
     quiet = CliRunner().invoke(app, ["sound-timeline", "--all"]).stdout
     assert quiet.endswith("\nNo clip has a sound track.\n")
-    for args in (["c002", "--all"], []):
+    for args, problem in (
+        (["c002", "--all"], "--all hears whole clips"),
+        (["--all", "--start", "1"], "--all hears whole clips"),
+        ([], "give a clip, such as c014, or --all"),
+    ):
         result = CliRunner().invoke(app, ["sound-timeline", *args])
-        assert "give a clip or --all, not both" in result.stderr
+        assert problem in result.stderr

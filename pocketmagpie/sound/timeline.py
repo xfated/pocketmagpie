@@ -72,8 +72,8 @@ GROUPS: dict[Label, tuple[str, ...]] = {
         *("train_horn", "train_whistle", "train_wheels_squealing"),
     ),
     "traffic": (
-        *("traffic_noise", "car_passing_by", "engine", "engine_idling"),
-        *("engine_accelerating_revving", "bus", "truck", "motorcycle", "car_horn"),
+        *("traffic_noise", "car_passing_by", "bus", "truck", "motorcycle"),
+        "car_horn",
     ),
     "aircraft": ("aircraft", "airplane", "helicopter"),
     "boat": (
@@ -94,11 +94,12 @@ GROUPS: dict[Label, tuple[str, ...]] = {
     "birds": (
         *("bird", "bird_chirp_tweet", "bird_vocalization", "bird_squawk"),
         *("bird_flapping", "crow_caw", "pigeon_dove_coo", "owl_hoot", "rooster_crow"),
+        *("chicken_cluck", "duck_quack", "goose_honk"),
     ),
-    "insects": ("insect", "cricket_chirp", "bee_buzz", "frog_croak"),
+    "insects": ("insect", "cricket_chirp", "bee_buzz"),
     "animals": (
         *("dog", "dog_bark", "cat", "cat_meow", "horse_neigh", "horse_clip_clop"),
-        *("cow_moo", "sheep_bleat", "chicken_cluck", "duck_quack", "goose_honk"),
+        *("cow_moo", "sheep_bleat", "frog", "frog_croak"),
     ),
     "fire": ("fire", "fire_crackle"),
     "fireworks": ("fireworks", "firecracker"),

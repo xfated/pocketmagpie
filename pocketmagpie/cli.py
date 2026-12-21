@@ -2511,13 +2511,16 @@ def sound_timeline_(
     for how many seconds.
     Each clip is heard once. For the words that were said, use `pmag captions`.
     """
-    if (clip is None) == (not every):
-        raise typer.BadParameter("give a clip or --all, not both")
     sure = config().sound_min_confidence if min_confidence is None else min_confidence
     if every:
+        if clip is not None or start or end is not None:
+            raise typer.BadParameter(
+                "--all hears whole clips: leave out the clip, --start and --end"
+            )
         _say_every_clip(every_clip(announced_folder(), sure), as_json)
         return
-    assert clip is not None
+    if clip is None:
+        raise typer.BadParameter("give a clip, such as c014, or --all")
     found = sound_timeline(announced_folder(), clip, start, end, sure)
     if as_json:
         _print_json(found.model_dump(mode="json"))

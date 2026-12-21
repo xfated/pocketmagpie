@@ -28,10 +28,10 @@ description: Two or three ideas for the video that really differ, honest about t
   a creative reel and wherever they fit in the others. A reference the user liked feeds
   them too.
   Motifs the user liked before (in taste) are the first ones you propose.
-- Natural sound: which shots keep their own sound, such as a train going past, chatter,
-  waves or laughter, and how the song makes room for it. Put it in the shot's `sound`. Take
-  it from the notes, the moments tagged `sound` and `pmag sound-timeline --all --json`.
-  Consider it in every pitch, and say why when a pitch keeps none.
+- Natural sound: which shots keep their own sound and how the song makes room for it (craft),
+  in the shot's `sound`. Take it from the brief, the notes, the moments tagged `sound` and
+  `pmag sound-timeline --all --json`. Consider it in every pitch, and say why when a pitch
+  keeps none.
 - Length and formats.
 - Anything it needs that no tool does yet.
 - A storyboard: one line per shot, in order.

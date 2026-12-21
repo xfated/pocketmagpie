@@ -40,8 +40,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   repeated within four bars, every heavy transition has a sound near its cut and every sound
   has a picture change, and a hold follows each burst. Read these from the edit and the
   draft's stills.
-- Every shot that the chosen pitch gave a `sound` has its clip's `sound` in the edit, and
-  the song makes room for it (`mix`). You can't listen: ask the user how it sounds.
+- Every shot the chosen pitch gave a `sound` has it in the edit, with the song lowered
+  (`mix`). You can't listen: ask the user how it sounds.
 - No shot repeats by mistake.
 - Transitions have no frozen, black or missing frames.
 - The subject stays in frame in each format.
