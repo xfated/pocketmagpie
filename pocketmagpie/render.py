@@ -517,7 +517,7 @@ def _with_follow(
         inset, layer.file, width / height, inset.crops.get(name), mode, cut
     )
     if path and inset.matte:
-        mattes.refuse_following(inset)
+        mattes.refuse_following(inset.matte.matte)
     return layer._replace(follow=path)
 
 

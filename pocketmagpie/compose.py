@@ -4,12 +4,17 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from pocketmagpie import colour, mattes, moves, steady, timing
-from pocketmagpie.analyse import SUBJECT_EDGE
-from pocketmagpie.effects.base import FINE_TIME_BASE, enabled_on, matte_frames
+from pocketmagpie.cutouts import cut_out_size
+from pocketmagpie.effects.base import (
+    FINE_TIME_BASE,
+    drawn_matte,
+    enabled_on,
+    finished_matte,
+    matte_frames,
+)
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
 from pocketmagpie.keys import UNIT, Key, expression, frame_at
-from pocketmagpie.presets import fit
 from pocketmagpie.project import Framing, Look
 from pocketmagpie.proxies import reads_original
 from pocketmagpie.scan import File
@@ -409,22 +414,44 @@ def _matted(
     own_frames = frame_at(inset.to, scene.fps) - frame_at(inset.from_, scene.fps)
     cache = scene.folder.state / "cache/effects"
     if mattes.cut_from_the_inset(inset.matte.matte):
-        source = Source(scene.folder, inset.shot, inset.in_, inset.freeze, inset.from_)
-        drawn = matte_frames(
-            inset.matte, _cut_out_size(file), scene.fps, own_frames, cache, source
-        )
-        drawn += f",{_framed_like_the_picture(file, framing, scene.frame, size)}"
-    else:
-        drawn = matte_frames(inset.matte, size, scene.fps, own_frames, cache)
+        return _cut_out_matte(on, scene, size, framing, file, own_frames)
+    drawn = matte_frames(inset.matte, size, scene.fps, own_frames, cache)
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
         f"setpts=N/({scene.fps}*TB)"
     )
 
 
-def _cut_out_size(file: File) -> tuple[int, int]:
-    assert file.video
-    return fit(file.video.width, file.video.height, SUBJECT_EDGE)
+def _cut_out_matte(
+    on: Placed,
+    scene: Scene,
+    size: tuple[int, int],
+    framing: Through,
+    file: File,
+    own_frames: int,
+) -> str:
+    inset = on.layer.inset
+    assert inset.matte and file.video
+    source = Source(
+        scene.folder,
+        inset.shot,
+        inset.in_,
+        inset.freeze,
+        inset.from_,
+        own_frames,
+        on.first - on.layer.first,
+    )
+    drawn = drawn_matte(
+        inset.matte,
+        cut_out_size(file.video),
+        scene.fps,
+        on.stop - on.first,
+        scene.folder.state / "cache/effects",
+        source,
+    )
+    framed = _framed_like_the_picture(file, framing, scene.frame, size)
+    finished = finished_matte(inset.matte, size[1])
+    return f"{drawn},{framed}{finished},setpts=N/({scene.fps}*TB)"
 
 
 def _framed_like_the_picture(

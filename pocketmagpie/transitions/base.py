@@ -27,6 +27,8 @@ class Source(NamedTuple):
     clip_in: Seconds
     freeze: bool
     starts: Seconds
+    frames: int
+    skipped: int
 
 
 class Window(NamedTuple):

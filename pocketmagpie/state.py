@@ -723,13 +723,18 @@ def short_fingerprint(value: object, length: int = 12) -> str:
 
 
 def clamp_range(
-    start: Seconds, end: Seconds | None, length: Seconds, nothing: str, name: str
+    start: Seconds,
+    end: Seconds | None,
+    length: Seconds,
+    nothing: str,
+    name: str,
+    fix: str = "change --start or --end.",
 ) -> tuple[Seconds, Seconds]:
     end = length if end is None else min(end, length)
     if start >= end:
         raise UserError(
             f"There is {nothing} from {start:g} to {end:g} s. {name} is "
-            f"{length:.2f} s long. Fix: change --start or --end."
+            f"{length:.2f} s long. Fix: {fix}"
         )
     return start, end
 

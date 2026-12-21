@@ -319,7 +319,7 @@ def soft_edge(soft: float, height: int) -> str:
     return f",gblur=sigma={sigma:.6f}" if soft else ""
 
 
-def matte_frames(
+def drawn_matte(
     mask: Mask,
     size: tuple[int, int],
     fps: float,
@@ -331,12 +331,25 @@ def matte_frames(
     from pocketmagpie.transitions.base import Window
 
     found = mattes.find(mask.matte)
-    drawn = found.make(
+    drawn: str = found.make(
         Window(*size, fps, frames, cache, source=source),
         **dict(found.settings.model_validate(mask.settings)),
     )
-    soft = soft_edge(mask.soft, size[1])
-    return f"{drawn}{soft},format=gray{',negate' if mask.invert else ''}"
+    return drawn
+
+
+def finished_matte(mask: Mask, height: int) -> str:
+    return (
+        f"{soft_edge(mask.soft, height)},format=gray{',negate' if mask.invert else ''}"
+    )
+
+
+def matte_frames(
+    mask: Mask, size: tuple[int, int], fps: float, frames: int, cache: Path
+) -> str:
+    return (
+        f"{drawn_matte(mask, size, fps, frames, cache)}{finished_matte(mask, size[1])}"
+    )
 
 
 def _blended(name: str, chain: str, blend: Blend, base: str) -> str:

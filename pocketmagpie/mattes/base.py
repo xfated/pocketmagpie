@@ -141,7 +141,7 @@ def used_versions(names: Iterable[str]) -> dict[str, str]:
 
 
 def cut_from_the_inset(name: str) -> bool:
-    return bool(find(name).extra.get("in_source"))
+    return "for_inset" in find(name).extra
 
 
 def outside_an_inset(name: str) -> str:
@@ -157,9 +157,7 @@ def refuse_outside_an_inset(name: str) -> str:
     return name
 
 
-def refuse_following(inset: "Inset") -> None:
-    assert inset.matte
-    name = inset.matte.matte
+def refuse_following(name: str) -> None:
     if cut_from_the_inset(name):
         raise UserError(
             f"The {name} matte is cut from the inset's own clip, which does not move "
