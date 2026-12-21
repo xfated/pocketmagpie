@@ -193,8 +193,6 @@ def write_atomically(
     write: Callable[[IO[bytes]], object],
     below: Path | None = None,
     mode: int | None = None,
-    *,
-    keep_existing: bool = False,
 ) -> None:
     refuse_links(path, below)
     refuse_devices(path)
@@ -208,15 +206,42 @@ def write_atomically(
                 os.fchmod(file.fileno(), mode)
             file.flush()
             os.fsync(file.fileno())
-            if keep_existing:
-                os.link(file.name, path)
-                os.unlink(file.name)
-            else:
-                os.replace(file.name, path)
+            os.replace(file.name, path)
         except BaseException:
             with suppress(OSError):
                 os.unlink(file.name)
             raise
+
+
+class Appeared(UserError):
+    pass
+
+
+def write_new(
+    path: Path,
+    write: Callable[[IO[bytes]], object],
+    below: Path | None = None,
+    mode: int = 0o600,
+) -> None:
+    refuse_links(path, below)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    # Written in place: a hard link from a partial file fails on exFAT/FAT drives and many SMB shares.
+    try:
+        descriptor = os.open(path, flags, mode)
+    except FileExistsError:
+        raise Appeared(f"{path} already exists. Fix: move it away.") from None
+    made = os.fstat(descriptor)
+    try:
+        with os.fdopen(descriptor, "wb") as file:
+            write(file)
+            file.flush()
+            os.fsync(file.fileno())
+    except BaseException:
+        with suppress(OSError):
+            if os.path.samestat(os.lstat(path), made):
+                os.unlink(path)
+        raise
 
 
 def replace_file(path: Path, content: bytes) -> None:
@@ -276,7 +301,10 @@ class State(BaseModel):
             ) from None
 
     def save(self, path: Path) -> None:
-        replace_file(path, self.model_dump_json(indent=2).encode() + b"\n")
+        replace_file(path, self.file_bytes())
+
+    def file_bytes(self) -> bytes:
+        return self.model_dump_json(indent=2).encode() + b"\n"
 
     def append(self, path: Path) -> None:
         """Add this as one line. Nothing is written to a file outside the folder."""
@@ -328,11 +356,9 @@ class Config(State):
     watch_model: Path | None = None
     freesound_key: str | None = None
 
-    def save(self, path: Path) -> None:
+    def file_bytes(self) -> bytes:
         # Defaults stay out of the file, so that an older build still loads it.
-        replace_file(
-            path, self.model_dump_json(indent=2, exclude_defaults=True).encode() + b"\n"
-        )
+        return self.model_dump_json(indent=2, exclude_defaults=True).encode() + b"\n"
 
 
 PORTABLE_SETTINGS = (

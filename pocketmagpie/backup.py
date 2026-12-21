@@ -4,7 +4,6 @@ import os
 import re
 import shutil
 import stat
-import tempfile
 import time
 import unicodedata
 import zipfile
@@ -27,6 +26,7 @@ from pocketmagpie.state import (
     MAX_STATE_FILE_BYTES,
     PORTABLE_SETTINGS,
     SCRATCH_PREFIXES,
+    Appeared,
     Config,
     State,
     UserError,
@@ -39,6 +39,7 @@ from pocketmagpie.state import (
     refuse_devices,
     tilde,
     write_atomically,
+    write_new,
 )
 
 MANIFEST_NAME = "pocketmagpie-export.json"
@@ -229,32 +230,28 @@ def write_zip(
 ) -> dict[str, Entry]:
     refuse_link(target)
     refuse_link(target.parent)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        dir=target.parent, prefix=".partial-", delete=False
-    ) as partial:
-        try:
-            with zipfile.ZipFile(partial, "w") as archive:
-                entries = {
-                    name: add_member(archive, name, source)
-                    for name, source in sorted(sources.items())
-                }
-                manifest = Manifest(
-                    format=1,
-                    made=datetime.now().astimezone(),
-                    pmag=package_version("pocketmagpie"),
-                    everything=everything,
-                    project=project,
-                    files=entries,
-                )
-                archive.writestr(MANIFEST_NAME, manifest.model_dump_json(indent=2))
-            os.link(partial.name, target)
-        except FileExistsError:
-            raise UserError(
-                f"{tilde(target)} already exists. Fix: choose another name, or move it away."
-            ) from None
-        finally:
-            os.unlink(partial.name)
+    entries: dict[str, Entry] = {}
+
+    def write(file: IO[bytes]) -> None:
+        with zipfile.ZipFile(file, "w") as archive:
+            for name, source in sorted(sources.items()):
+                entries[name] = add_member(archive, name, source)
+            manifest = Manifest(
+                format=1,
+                made=datetime.now().astimezone(),
+                pmag=package_version("pocketmagpie"),
+                everything=everything,
+                project=project,
+                files=entries,
+            )
+            archive.writestr(MANIFEST_NAME, manifest.model_dump_json(indent=2))
+
+    try:
+        write_new(target, write)
+    except Appeared:
+        raise UserError(
+            f"{tilde(target)} already exists. Fix: choose another name, or move it away."
+        ) from None
     return entries
 
 
@@ -481,14 +478,13 @@ def write_member(
                 for key in PORTABLE_SETTINGS
             }
         )
-        merged.save(target)
+        if new:
+            write_new(target, lambda file: file.write(merged.file_bytes()))
+        else:
+            merged.save(target)
         return
-    write_atomically(
-        target,
-        lambda file: verified_copy(archive, name, entry, file),
-        root_of(name),
-        keep_existing=new,
-    )
+    write = write_new if new else write_atomically
+    write(target, lambda file: verified_copy(archive, name, entry, file), root_of(name))
 
 
 def import_all(
@@ -551,7 +547,7 @@ def import_all(
                     add_own_file(target, backup / name)
                 write_member(archive, name, manifest.files[name], target, new=new)
                 written.append(name)
-        except FileExistsError:
+        except Appeared:
             raise stopped_for_a_changed_file(target, written, result.backup) from None
         except OSError as error:
             raise UserError(

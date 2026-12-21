@@ -17,10 +17,12 @@ from pocketmagpie.cli import app
 from pocketmagpie.state import (
     MACHINE_SETTINGS,
     PORTABLE_SETTINGS,
+    Appeared,
     Config,
     config_path,
     is_locked,
     open_folder,
+    write_new,
 )
 
 MANIFEST = "pocketmagpie-export.json"
@@ -291,7 +293,7 @@ def test_a_failed_write_names_the_files_already_written(tmp_path, monkeypatch):
     fill_home()
     zip_path = export(tmp_path)
     wipe_home()
-    real = backup.write_atomically
+    real = backup.write_new
     calls = []
 
     def failing(*args, **kwargs):
@@ -300,7 +302,7 @@ def test_a_failed_write_names_the_files_already_written(tmp_path, monkeypatch):
             raise OSError(28, "No space left on device")
         real(*args, **kwargs)
 
-    monkeypatch.setattr(backup, "write_atomically", failing)
+    monkeypatch.setattr(backup, "write_new", failing)
     error = run("import", zip_path, code=1)
     assert "Fix:" in error and str(calls[0].name) in error
     assert "No space left on device" in error and "free some space" not in error
@@ -525,16 +527,56 @@ def test_export_ignores_a_planted_partial_link(tmp_path):
 def test_export_keeps_a_zip_that_appears_while_it_is_written(tmp_path, monkeypatch):
     fill_home()
     target = tmp_path / "out.zip"
-    real = backup.add_member
+    real = backup.write_new
 
-    def other_writer(*args, **kwargs):
+    def other_writer(path, write, *args):
         target.write_bytes(b"theirs")
-        return real(*args, **kwargs)
+        real(path, write, *args)
 
-    monkeypatch.setattr(backup, "add_member", other_writer)
+    monkeypatch.setattr(backup, "write_new", other_writer)
     assert "exists" in run("export", target, code=1)
     assert target.read_bytes() == b"theirs"
-    assert not list(tmp_path.glob(".partial-*"))
+
+
+def test_the_exported_zip_is_private(tmp_path):
+    fill_home()
+    target = export(tmp_path)
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+def test_a_failed_write_leaves_no_file_behind(tmp_path):
+    target = tmp_path / "deep/new.bin"
+
+    def fail(file):
+        file.write(b"half")
+        raise OSError(28, "No space left on device")
+
+    with pytest.raises(OSError):
+        write_new(target, fail)
+    assert not target.exists()
+    assert not list(tmp_path.rglob(".partial-*"))
+
+
+def test_a_failed_write_keeps_a_file_that_replaced_it(tmp_path):
+    target = tmp_path / "new.bin"
+
+    def swap_then_fail(file):
+        target.unlink()
+        target.write_bytes(b"theirs")
+        raise OSError(5, "Input/output error")
+
+    with pytest.raises(OSError):
+        write_new(target, swap_then_fail)
+    assert target.read_bytes() == b"theirs"
+
+
+def test_write_new_never_writes_through_a_link(tmp_path):
+    victim = tmp_path / "victim"
+    target = tmp_path / "new.bin"
+    target.symlink_to(victim)
+    with pytest.raises(Appeared):
+        write_new(target, lambda file: file.write(b"x"))
+    assert not victim.exists()
 
 
 def test_import_keeps_a_file_that_appears_after_planning(tmp_path, monkeypatch):
