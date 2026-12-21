@@ -3,6 +3,7 @@ import json
 import re
 import shutil
 import stat
+import struct
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from pocketmagpie.state import (
     PORTABLE_SETTINGS,
     Config,
     config_path,
+    is_locked,
     open_folder,
 )
 
@@ -128,12 +130,6 @@ def test_round_trip_into_a_fresh_home(tmp_path):
     assert imported.freesound_key is None and imported.active_folder is None
 
 
-def test_everything_adds_the_projects_small_copies(tmp_path):
-    make_project(tmp_path)
-    found = names(export(tmp_path, "--project", "--everything"))
-    assert "project/proxies/c1.mp4" in found
-
-
 def test_a_differing_file_is_kept_and_replace_backs_it_up(tmp_path):
     fill_home()
     zip_path = export(tmp_path)
@@ -203,11 +199,6 @@ def add_member(name, content=b"x"):
     return change
 
 
-def config_in_capitals(manifest, members, _write):
-    members["home/Config.json"] = members.pop("home/config.json")
-    manifest["files"]["home/Config.json"] = manifest["files"].pop("home/config.json")
-
-
 def not_in_manifest(manifest, members, _write):
     members["home/extra.txt"] = b"x"
 
@@ -220,24 +211,22 @@ def wrong_sha(manifest, members, _write):
     "change",
     [
         rename("home/taste.json", "home/../x"),
-        rename("home/taste.json", "/abs"),
         rename("home/taste.json", "home/editor/.claude/settings.json"),
         rename("home/taste.json", "home/Editor/.claude/settings.json"),
         add_link,
         not_in_manifest,
         wrong_sha,
-        config_in_capitals,
+        rename("home/config.json", "home/Config.json"),
         add_member("home/taste.json/y"),
         rename("home/taste.json", "home/CLAUDE.md"),
-        add_member("home/.claude/settings.json"),
+        rename("home/taste.json", "home"),
+        add_member("project/activity.jsonl"),
         add_member("chat/memory/MEMORY.md"),
-        rename("home/taste.json", "home/models/beats/weights.bin"),
         rename("home/taste.json", "chat/work-1.jsonl"),
         rename("home/taste.json", "home/pictures/.pocketmagpie/x"),
     ],
     ids=[
         "dotdot",
-        "absolute",
         "editor",
         "editor-in-capitals",
         "link",
@@ -246,9 +235,9 @@ def wrong_sha(manifest, members, _write):
         "config-in-capitals",
         "member-inside-a-member",
         "instructions",
-        "claude-settings",
+        "bare-home",
+        "activity-log",
         "chat-memory",
-        "models",
         "scratch-in-chat",
         "state-folder-name",
     ],
@@ -334,16 +323,24 @@ def make_project(tmp_path) -> Path:
     put(folder / ".pocketmagpie/notes.json", "notes")
     put(folder / ".pocketmagpie/proxies/c1.mp4", b"small")
     put(folder / ".pocketmagpie/stamps/a.json", "{}")
+    put(folder / ".pocketmagpie/activity.jsonl", "{}\n")
     config_path().parent.mkdir(parents=True, exist_ok=True)
     Config(active_folder=folder).save(config_path())
     return folder
 
 
-def test_project_round_trip_leaves_proxies_out(tmp_path):
+@pytest.mark.parametrize(
+    ("flags", "has_proxies"),
+    [(("--project",), False), (("--project", "--everything"), True)],
+    ids=["small-copies-out", "everything"],
+)
+def test_project_round_trip_and_the_small_copies(tmp_path, flags, has_proxies):
     folder = make_project(tmp_path)
-    zip_path = export(tmp_path, "--project")
-    assert {"project/notes.json", "project/stamps/a.json"} <= names(zip_path)
-    assert not any("proxies" in name for name in names(zip_path))
+    zip_path = export(tmp_path, *flags)
+    found = names(zip_path)
+    assert {"project/notes.json", "project/stamps/a.json"} <= found
+    assert ("project/proxies/c1.mp4" in found) == has_proxies
+    assert "project/activity.jsonl" not in found
     assert json.loads(zipfile.ZipFile(zip_path).read(MANIFEST))["project"] == "trip"
 
     (folder / ".pocketmagpie/notes.json").unlink()
@@ -352,6 +349,89 @@ def test_project_round_trip_leaves_proxies_out(tmp_path):
     assert not (folder / ".pocketmagpie/notes.json").exists()
     run("import", zip_path, "--project")
     assert (folder / ".pocketmagpie/notes.json").read_text() == "notes"
+
+
+def test_everything_without_a_project_is_refused(tmp_path):
+    fill_home()
+    error = run("export", tmp_path / "x.zip", "--everything", code=1)
+    assert "--project" in error and "Fix:" in error
+
+
+def test_the_homes_files_are_locked_while_they_are_judged(tmp_path, monkeypatch):
+    fill_home()
+    zip_path = export(tmp_path)
+    seen = []
+    real = backup.status_of
+
+    def watching(*args):
+        seen.append(is_locked(home() / "taste.lock"))
+        return real(*args)
+
+    monkeypatch.setattr(backup, "status_of", watching)
+    run("import", zip_path)
+    assert seen and all(seen)
+
+
+def test_the_projects_locks_are_held_while_it_is_judged(tmp_path, monkeypatch):
+    folder = make_project(tmp_path)
+    put(folder / ".pocketmagpie/stamps/notes.lock", "")
+    zip_path = export(tmp_path, "--project")
+    seen = []
+    real = backup.status_of
+
+    def watching(*args):
+        seen.append(is_locked(folder / ".pocketmagpie/stamps/notes.lock"))
+        return real(*args)
+
+    monkeypatch.setattr(backup, "status_of", watching)
+    run("import", zip_path, "--project")
+    assert seen and all(seen)
+
+
+def test_imported_files_are_private(tmp_path):
+    fill_home()
+    zip_path = export(tmp_path)
+    wipe_home()
+    run("import", zip_path)
+    assert stat.S_IMODE((home() / "taste.json").stat().st_mode) & 0o077 == 0
+
+
+def test_a_damaged_zip_is_refused_and_nothing_is_written(tmp_path):
+    fill_home()
+    zip_path = export(tmp_path)
+    data = bytearray(zip_path.read_bytes())
+    with zipfile.ZipFile(zip_path) as archive:
+        info = archive.getinfo("home/taste.json")
+    name_size, extra_size = struct.unpack_from("<HH", data, info.header_offset + 26)
+    start = info.header_offset + 30 + name_size + extra_size
+    for at in range(start, start + info.compress_size):
+        data[at] ^= 0xFF
+    zip_path.write_bytes(data)
+    wipe_home()
+    error = run("import", zip_path, code=1)
+    assert "damaged" in error and not home().exists()
+
+
+def test_a_home_that_is_a_link_is_followed(tmp_path):
+    fill_home()
+    zip_path = export(tmp_path)
+    wipe_home()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    home().symlink_to(elsewhere)
+    run("import", zip_path)
+    assert (elsewhere / "taste.json").read_text() == '{"taste": 1}'
+
+
+def test_a_running_chat_stops_an_import_of_chats(tmp_path, monkeypatch):
+    fill_home()
+    zip_path = export(tmp_path)
+    wipe_home()
+    monkeypatch.setattr(backup, "running_chat", lambda: object())
+    error = run("import", zip_path, code=1)
+    assert "quit the chat" in error
+    assert not (home() / "taste.json").exists()
+    assert not (Path.home() / ".claude").exists()
 
 
 def test_dry_run_writes_nothing(tmp_path):

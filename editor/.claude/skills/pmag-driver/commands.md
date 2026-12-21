@@ -325,11 +325,11 @@ Hear one clip: its loudness in each second, and when it has laughter, cheering, 
 
 ### pmag export
 
-Write your settings, taste, libraries, saved techniques and editor chats to one zip, to keep or to move to another Mac. The project's small copies (proxies, caches, renders) stay out unless --everything. Models stay out: pmag models fetch gets them again. This Mac's paths and the Freesound key are never written.
+Write your settings, taste, libraries, saved techniques and editor chats to one zip, to keep or to move to another Mac. The project's small copies (proxies, caches, renders) stay out unless --project --everything. Models stay out: pmag models fetch gets them again. This Mac's paths and the Freesound key are never written.
 
 - `<zip-file>` (path): Where to write it. Default: ~/Downloads/pocketmagpie-<date>.zip. Only a person can name it.
 - `--project` (bool): Add the open folder's notes and edits.
-- `--everything` (bool): Add the project's proxies, caches and renders.
+- `--everything` (bool): With --project, also add the project's proxies, caches and renders.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag import

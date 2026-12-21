@@ -7,6 +7,7 @@ import stat
 import time
 import unicodedata
 import zipfile
+import zlib
 from collections import defaultdict
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -17,7 +18,7 @@ from typing import IO, Literal
 
 from pydantic import AwareDatetime, Field, ValidationError
 
-from pocketmagpie.chat import installed_kit, loaded_by_claude_code
+from pocketmagpie.chat import installed_kit, loaded_by_claude_code, running_chat
 from pocketmagpie.project import project_name
 from pocketmagpie.state import (
     CLEANABLE,
@@ -32,7 +33,6 @@ from pocketmagpie.state import (
     config,
     config_path,
     file_sha256,
-    is_locked,
     locked,
     refuse_devices,
     tilde,
@@ -50,6 +50,7 @@ NEVER_EXPORTED = (
     "app-start.json",
     "chat.json",
 )
+PROJECT_NEVER_EXPORTED = ("activity.jsonl",)
 CHAT_SUFFIX = ".jsonl"
 STATE_FOLDER = ".pocketmagpie"
 DEFLATED_SUFFIXES = {".json", ".jsonl", ".txt", ".md", ".cube", ".srt", ".lrc"}
@@ -57,6 +58,7 @@ CHUNK_BYTES = 1 << 20
 FILE_MODE = 0o644
 
 Source = Path | bytes
+Status = Literal["new", "same", "differs"]
 
 
 class Entry(State):
@@ -166,10 +168,6 @@ def stamp() -> str:
     return datetime.now().strftime("%Y-%m-%d-%H%M%S")
 
 
-def default_zip() -> Path:
-    return Path.home() / "Downloads" / f"pocketmagpie-{stamp()}.zip"
-
-
 def add_member(archive: zipfile.ZipFile, name: str, source: Source) -> Entry:
     if isinstance(source, bytes):
         info = zipfile.ZipInfo(name, time.localtime()[:6])
@@ -191,7 +189,12 @@ def add_member(archive: zipfile.ZipFile, name: str, source: Source) -> Entry:
 
 
 def export_all(target: Path | None, *, project: bool, everything: bool) -> Exported:
-    target = target or default_zip()
+    if everything and not project:
+        raise UserError(
+            "--everything adds the project's small copies, and no project is named. "
+            "Fix: add --project."
+        )
+    target = target or Path.home() / "Downloads" / f"pocketmagpie-{stamp()}.zip"
     if target.exists():
         raise UserError(
             f"{tilde(target)} already exists. Fix: choose another name, or move it away."
@@ -208,7 +211,7 @@ def export_all(target: Path | None, *, project: bool, everything: bool) -> Expor
     project_label: str | None = None
     if project:
         folder = active_folder()
-        skip = () if everything else CLEANABLE
+        skip = (*PROJECT_NEVER_EXPORTED, *(() if everything else CLEANABLE))
         files, project_links = chosen("project", folder.state, skip)
         sources |= files
         links += project_links
@@ -284,24 +287,20 @@ def refuse_unsafe_name(name: str) -> None:
         or parts[0] not in PARTS
         or any(part in ("", ".", "..") for part in parts)
     )
+    if unsafe:
+        raise refuse_zip(f"The zip has a name pmag never writes: {name!r}")
     seen = [as_the_disk_sees(part) for part in parts]
     never_written = (
         (seen[0] == "home" and seen[1] in NEVER_EXPORTED)
+        or (seen[0] == "project" and seen[1] in PROJECT_NEVER_EXPORTED)
         or (seen[0] == "chat" and not seen[-1].endswith(CHAT_SUFFIX))
         or (seen == ["home", "config.json"] and name != CONFIG_NAME)
         or any(map(is_scratch, seen[1:]))
         or STATE_FOLDER in seen[1:]
         or loaded_by_claude_code(Path(*seen))
     )
-    if unsafe or never_written:
+    if never_written:
         raise refuse_zip(f"The zip has a name pmag never writes: {name!r}")
-
-
-def refuse_clashes(names: list[str]) -> None:
-    disk = {as_the_disk_sees(name) for name in names}
-    for name in disk:
-        if any(str(folder) in disk for folder in PurePosixPath(name).parents):
-            raise refuse_zip(f"The zip has {name!r} as both a file and a folder")
 
 
 def checked_names(archive: zipfile.ZipFile, manifest: Manifest) -> None:
@@ -315,34 +314,32 @@ def checked_names(archive: zipfile.ZipFile, manifest: Manifest) -> None:
             if stat.S_ISLNK(info.external_attr >> 16):
                 raise refuse_zip(f"The zip has a link: {info.filename!r}")
             members.add(info.filename)
-    for name in manifest.files:
-        refuse_unsafe_name(name)
     if members != set(manifest.files):
         odd = min(members ^ set(manifest.files))
         raise refuse_zip(f"The zip and its manifest disagree about {odd!r}")
-    refuse_clashes(list(members))
+    disk = {as_the_disk_sees(name) for name in members}
+    for name in disk:
+        if any(str(folder) in disk for folder in PurePosixPath(name).parents):
+            raise refuse_zip(f"The zip has {name!r} as both a file and a folder")
 
 
 def verified_copy(
-    archive: zipfile.ZipFile, name: str, entry: Entry, out: IO[bytes] | None
+    archive: zipfile.ZipFile, name: str, entry: Entry, out: IO[bytes]
 ) -> None:
     digest = hashlib.sha256()
     size = 0
-    with archive.open(name) as source:
-        while chunk := source.read(CHUNK_BYTES):
-            size += len(chunk)
-            if size > entry.bytes:
-                raise refuse_zip(f"{name!r} is bigger than the manifest says")
-            digest.update(chunk)
-            if out:
+    try:
+        with archive.open(name) as source:
+            while chunk := source.read(CHUNK_BYTES):
+                size += len(chunk)
+                if size > entry.bytes:
+                    raise refuse_zip(f"{name!r} is bigger than the manifest says")
+                digest.update(chunk)
                 out.write(chunk)
+    except (zipfile.BadZipFile, zlib.error, EOFError):
+        raise refuse_zip(f"{name!r} is damaged") from None
     if size != entry.bytes or digest.hexdigest() != entry.sha256:
         raise refuse_zip(f"{name!r} does not match the manifest")
-
-
-def verified(archive: zipfile.ZipFile, manifest: Manifest) -> None:
-    for name, entry in manifest.files.items():
-        verified_copy(archive, name, entry, None)
 
 
 def root_of(name: str) -> Path:
@@ -363,9 +360,8 @@ def zipped_config(archive: zipfile.ZipFile, entry: Entry) -> Config:
 
 def status_of(
     archive: zipfile.ZipFile, name: str, entry: Entry, target: Path
-) -> Literal["new", "same", "differs"]:
-    if target.is_symlink():
-        raise UserError(f"{tilde(target)} is a link. Fix: remove the link.")
+) -> Status:
+    refuse_link(target)
     refuse_devices(target)
     if not target.exists():
         return "new"
@@ -387,25 +383,18 @@ def refuse_other_project(manifest: Manifest) -> None:
         )
 
 
-def refuse_held_project() -> None:
-    state = active_folder().state
-    if any(is_locked(path) for path in state.rglob("*.lock")):
-        raise UserError(
-            "A command is working on this folder. Fix: try again when it is done."
-        )
-
-
-def nearest_existing(path: Path) -> Path:
-    while not path.exists():
-        path = path.parent
-    return path
+def refuse_link(path: Path) -> None:
+    if path.is_symlink():
+        raise UserError(f"{tilde(path)} is a link. Fix: remove the link.")
 
 
 def refuse_full_disks(needs: list[tuple[Path, int]]) -> None:
     needed: defaultdict[int, int] = defaultdict(int)
     places: dict[int, Path] = {}
     for root, size in needs:
-        place = nearest_existing(root)
+        place = root
+        while not place.exists():
+            place = place.parent
         disk = place.stat().st_dev
         places[disk] = place
         needed[disk] += size
@@ -421,8 +410,7 @@ def refuse_full_disks(needs: list[tuple[Path, int]]) -> None:
 def refuse_links_between(root: Path, target: Path) -> None:
     folder = target.parent
     while folder != root:
-        if folder.is_symlink():
-            raise UserError(f"{tilde(folder)} is a link. Fix: remove the link.")
+        refuse_link(folder)
         if folder.exists() and not folder.is_dir():
             raise UserError(
                 f"{tilde(folder)} is a file, and the zip needs a folder there. "
@@ -433,8 +421,8 @@ def refuse_links_between(root: Path, target: Path) -> None:
 
 def planned(
     archive: zipfile.ZipFile, manifest: Manifest, with_project: bool
-) -> tuple[dict[str, str], dict[str, Path], list[str]]:
-    statuses: dict[str, str] = {}
+) -> tuple[dict[str, Status], dict[str, Path], list[str]]:
+    statuses: dict[str, Status] = {}
     targets: dict[str, Path] = {}
     left_out: list[str] = []
     for name, entry in manifest.files.items():
@@ -442,20 +430,23 @@ def planned(
             left_out.append(name)
             continue
         root = root_of(name)
-        if root.is_symlink():
-            raise UserError(f"{tilde(root)} is a link. Fix: remove the link.")
         target = root / name.partition("/")[2]
         refuse_links_between(root, target)
         targets[name] = target
         statuses[name] = status_of(archive, name, entry, target)
-    if any(name.startswith("project/") for name in targets):
-        refuse_held_project()
     return statuses, targets, left_out
 
 
 def lock_of(name: str) -> Path | None:
     parts = name.split("/")
     return home_root() / f"{Path(parts[1]).stem}.lock" if parts[0] == "home" else None
+
+
+def locks_of(manifest: Manifest, with_project: bool) -> list[Path]:
+    locks = {lock for name in manifest.files if (lock := lock_of(name))}
+    if with_project and any(name.startswith("project/") for name in manifest.files):
+        locks |= set(active_folder().state.rglob("*.lock"))
+    return sorted(locks)
 
 
 def write_member(
@@ -474,7 +465,6 @@ def write_member(
         target,
         lambda file: verified_copy(archive, name, entry, file),
         root_of(name),
-        FILE_MODE,
     )
 
 
@@ -487,13 +477,18 @@ def import_all(
         raise UserError(
             f"{tilde(zip_path)} can't be read as a zip. Fix: check the path."
         ) from None
-    with archive:
+    with archive, ExitStack() as stack:
         refuse_repeats(archive)
         manifest = read_manifest(archive)
         if with_project:
             refuse_other_project(manifest)
         checked_names(archive, manifest)
-        verified(archive, manifest)
+        with open(os.devnull, "wb") as discard:
+            for name, entry in manifest.files.items():
+                verified_copy(archive, name, entry, discard)
+        if not dry_run:
+            for lock in locks_of(manifest, with_project):
+                stack.enter_context(locked(lock))
         statuses, targets, left_out = planned(archive, manifest, with_project)
         result = Imported(project_files_left_out=left_out)
         result.added = [name for name, kind in statuses.items() if kind == "new"]
@@ -504,6 +499,11 @@ def import_all(
         else:
             result.differs = changed
         writing = [*result.added, *result.replaced]
+        if any(name.startswith("chat/") for name in writing) and running_chat():
+            raise UserError(
+                "The editor chat is running and would not see the imported chats. "
+                "Fix: quit the chat first, then run pmag import again."
+            )
         refuse_full_disks(
             [(root_of(name), manifest.files[name].bytes) for name in writing]
             + [(home_root(), targets[name].stat().st_size) for name in result.replaced]
@@ -514,19 +514,16 @@ def import_all(
         if result.replaced:
             result.backup = backup
         written: list[str] = []
-        with ExitStack() as stack:
-            for lock in sorted({lock for name in writing if (lock := lock_of(name))}):
-                stack.enter_context(locked(lock))
-            try:
-                for name in writing:
-                    if name in result.replaced:
-                        add_own_file(targets[name], backup / name)
-                    write_member(archive, name, manifest.files[name], targets[name])
-                    written.append(name)
-            except OSError as error:
-                raise UserError(
-                    f"Writing stopped: {error.strerror or error}. "
-                    f"Already written: {', '.join(written) or 'nothing'}. "
-                    "Fix: free some space, then run pmag import again."
-                ) from error
+        try:
+            for name in writing:
+                if name in result.replaced:
+                    add_own_file(targets[name], backup / name)
+                write_member(archive, name, manifest.files[name], targets[name])
+                written.append(name)
+        except OSError as error:
+            raise UserError(
+                f"Writing stopped: {error.strerror or error}. "
+                f"Already written: {', '.join(written) or 'nothing'}. "
+                "Fix: free some space, then run pmag import again."
+            ) from error
         return result

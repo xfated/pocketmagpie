@@ -7,6 +7,7 @@ import shlex
 from collections.abc import Callable, Iterable
 from contextlib import suppress
 from contextvars import ContextVar
+from dataclasses import asdict
 from enum import StrEnum
 from functools import cache, partial
 from importlib.metadata import version as package_version
@@ -2913,12 +2914,13 @@ def export_everything(
     everything: Annotated[
         bool,
         typer.Option(
-            "--everything", help="Add the project's proxies, caches and renders."
+            "--everything",
+            help="With --project, also add the project's proxies, caches and renders.",
         ),
     ] = False,
     as_json: Json = False,
 ) -> None:
-    """Write your settings, taste, libraries, saved techniques and editor chats to one zip, to keep or to move to another Mac. The project's small copies (proxies, caches, renders) stay out unless --everything. Models stay out: pmag models fetch gets them again. This Mac's paths and the Freesound key are never written."""
+    """Write your settings, taste, libraries, saved techniques and editor chats to one zip, to keep or to move to another Mac. The project's small copies (proxies, caches, renders) stay out unless --project --everything. Models stay out: pmag models fetch gets them again. This Mac's paths and the Freesound key are never written."""
     if zip_file is not None:
         refuse_claude(
             "Claude can export only to the default place. "
@@ -2926,15 +2928,7 @@ def export_everything(
         )
     made = backup.export_all(zip_file, project=project, everything=everything)
     if as_json:
-        _print_json(
-            {
-                "zip": tilde(made.zip),
-                "files": made.files,
-                "bytes": made.bytes,
-                "parts": made.parts,
-                "skipped_links": made.skipped_links,
-            }
-        )
+        _print_json({**asdict(made), "zip": tilde(made.zip)})
         return
     say(f"Wrote {tilde(made.zip)}: {made.files} files, {made.bytes // 10**6} MB.")
     if made.skipped_links:
@@ -2968,16 +2962,7 @@ def import_everything(
         zip_file, with_project=project, replace=replace, dry_run=dry_run
     )
     if as_json:
-        _print_json(
-            {
-                "added": found.added,
-                "same": found.same,
-                "differs": found.differs,
-                "replaced": found.replaced,
-                "backup": found.backup and tilde(found.backup),
-                "project_files_left_out": found.project_files_left_out,
-            }
-        )
+        _print_json({**asdict(found), "backup": found.backup and tilde(found.backup)})
         return
     verb = "Would add" if dry_run else "Added"
     say(f"{verb} {len(found.added)} files. {found.same} are already here.")
