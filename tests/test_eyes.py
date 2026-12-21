@@ -19,11 +19,6 @@ def no_whisper_download(monkeypatch):
     monkeypatch.setattr(sam, "fetch_model", lambda: None)
 
 
-@pytest.fixture
-def mac(monkeypatch):
-    monkeypatch.setattr(localmodel, "runs_here", lambda: True)
-
-
 def listing(**files):
     return {name: hashlib.sha256(body).hexdigest() for name, body in files.items()}
 
@@ -116,7 +111,8 @@ def test_fetch_skips_the_video_model_off_apple_silicon_and_names_it_refuses(
     result = CliRunner().invoke(app, ["models", "fetch"])
     assert result.exit_code == 0
     assert (
-        "Skipped the video model: it needs a Mac with Apple silicon." in result.stdout
+        "Skipped the video model and the cut-out model: they need a Mac with Apple "
+        "silicon." in result.stdout
     )
     named = CliRunner().invoke(app, ["models", "fetch", "watch"])
     assert named.exit_code == 1
@@ -304,7 +300,7 @@ def test_the_video_model_runs_one_clip_at_a_time(tmp_path, monkeypatch):
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("w") as other_run:
         fcntl.flock(other_run, fcntl.LOCK_EX)
-        with pytest.raises(Busy, match="video model is busy"):
+        with pytest.raises(Busy, match="Another local model is running"):
             LocalWatcher(tmp_path / "m", program).watch(jobs, tmp_path)
     assert ran == []
     assert LocalWatcher(tmp_path / "m", program).watch(jobs, tmp_path) == ["seen"]

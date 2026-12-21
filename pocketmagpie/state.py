@@ -1094,7 +1094,7 @@ class HealthSettings(State):
     )
     stop_at_critical: bool = Field(
         default=True,
-        description="End the video model's run when the Mac reports critical memory "
+        description="End a local model's run (the video model or the cut-out model) when the Mac reports critical memory "
         "pressure. Not measured on a Mac yet.",
     )
     swap_limit_gb: float | None = Field(

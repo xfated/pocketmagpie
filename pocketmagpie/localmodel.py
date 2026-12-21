@@ -20,8 +20,11 @@ from pocketmagpie.tools import run_program
 
 SETUP_SECONDS = 1800
 # Each run loads a whole model into memory, and runs side by side made a Mac too slow to
-# use (Kai, 20 Dec 2026, with 8 clip-readers), so runs wait their turn.
+# use (20 Dec 2026, with 8 clip-readers), so runs wait their turn.
 WAIT_SECONDS = 600
+MODEL_BUSY = (
+    "Another local model is running. Fix: run the same pmag command again in a minute."
+)
 OFFLINE = {
     "HF_HUB_OFFLINE": "1",
     "TRANSFORMERS_OFFLINE": "1",
@@ -33,6 +36,10 @@ class ModelList(State):
     repo: str
     revision: str | None
     files: dict[str, str]
+
+    @property
+    def pinned(self) -> bool:
+        return self.revision is not None and bool(self.files)
 
 
 def runs_here() -> bool:
@@ -56,7 +63,7 @@ def environment(*, offline: bool) -> dict[str, str]:
 
 
 def model_lock() -> Path:
-    return Path.home() / ".pocketmagpie/watch.lock"
+    return Path.home() / ".pocketmagpie/models.lock"
 
 
 def run_engine(
@@ -64,17 +71,15 @@ def run_engine(
     engine: Path,
     arguments: list[str | Path],
     *,
-    name: str,
     what: str,
     failure: str,
-    busy: str,
     timeout: float,
     scratch: Path,
     settings: HealthSettings,
 ) -> None:
     command: list[str | Path] = [uv(), "run", "--script", "--locked", "--offline"]
-    health.wait_for_room(name, settings)
-    with locked(model_lock(), WAIT_SECONDS, busy):
+    health.wait_for_room(f"the {what}", settings)
+    with locked(model_lock(), WAIT_SECONDS, MODEL_BUSY):
         health.require_room(settings)
         run(
             [*command, engine, *arguments],
@@ -88,13 +93,23 @@ def run_engine(
 
 
 def fetch_pinned(
-    listed: ModelList,
+    load_list: Callable[[], ModelList],
     folder: Path,
     engine: Path,
     what: str,
     fetch_command: str,
     run: Callable[..., None] = run_program,
 ) -> None:
+    if not runs_here():
+        raise UserError(
+            f"The {what} runs only on a Mac with Apple silicon, so it isn't fetched here."
+        )
+    listed = load_list()
+    if not listed.pinned:
+        raise UserError(
+            f"The {what} isn't pinned yet, so it can't be fetched. "
+            "Fix: ask the builder to pin it in its models list"
+        )
     program = uv()
     with tempfile.TemporaryDirectory(prefix="pmag-fetch-") as made:
         scratch = Path(made)

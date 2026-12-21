@@ -21,10 +21,6 @@ EDGES = {"fast": 512, "careful": 1024}
 LOAD_SECONDS = 300
 # Careful took about 1.3 s a frame on an M1.
 SECONDS_PER_FRAME = 4
-MODEL_BUSY = (
-    "The cut-out model is busy with another clip. Fix: run the same pmag cutouts "
-    "again in a minute."
-)
 
 
 class Guess(StrEnum):
@@ -38,10 +34,6 @@ def model_list() -> ModelList:
 
 def model_path() -> Path:
     return MODEL_FOLDER.expanduser().resolve()
-
-
-def revision() -> str | None:
-    return model_list().revision
 
 
 def check_ready() -> None:
@@ -59,12 +51,8 @@ def check_ready() -> None:
 
 
 def fetch_model(run: Callable[..., None] = run_program) -> None:
-    if not localmodel.runs_here():
-        raise UserError(
-            "The cut-out model runs only on a Mac with Apple silicon, so it isn't fetched here."
-        )
     localmodel.fetch_pinned(
-        model_list(), model_path(), ENGINE, MODEL_NAME, FETCH_COMMAND, run
+        model_list, model_path(), ENGINE, MODEL_NAME, FETCH_COMMAND, run
     )
 
 
@@ -92,10 +80,8 @@ def cut_out(
         run,
         ENGINE,
         ["cut", request, reply],
-        name="the cut-out model",
         what=MODEL_NAME,
         failure="could not cut out",
-        busy=MODEL_BUSY,
         timeout=LOAD_SECONDS + SECONDS_PER_FRAME * count,
         scratch=scratch,
         settings=limits,

@@ -96,6 +96,15 @@ def with_edge(config: Any, processor: Any, edge: int) -> None:
             each.mask_size = {"height": edge // 4, "width": edge // 4}
 
 
+def forget(session: Any, number: int, lookback: int) -> None:
+    session.processed_frames.pop(number)
+    stored = session.output_dict_per_obj[0]
+    for outputs in stored.values():
+        if number in outputs:
+            outputs[number].pop("high_res_masks", None)
+    stored["non_cond_frame_outputs"].pop(number - lookback, None)
+
+
 def follow(
     folder: Path, frames: Any, count: int, seed: Any, edge: int, device: str, dtype: Any
 ) -> list[Any]:
@@ -111,6 +120,7 @@ def follow(
     )
     model = model.to(device).eval()
     session = processor.init_video_session(inference_device=device, dtype=dtype)
+    lookback = max(config.num_maskmem, config.max_object_pointers_in_encoder) - 1
     height, width = frames.shape[1:3]
     masks = []
     with torch.inference_mode():
@@ -126,33 +136,32 @@ def follow(
                     input_masks=[seed],
                 )
             found = model(
-                inference_session=session, frame=inputs.pixel_values[0].to(dtype)
+                inference_session=session,
+                frame=inputs.pixel_values[0].to(dtype),
+                frame_idx=number,
             )
             shown = processor.post_process_masks(
                 [found.pred_masks], original_sizes=[[height, width]], binarize=True
             )[0]
-            masks.append(shown[0, 0].cpu().numpy().astype(bool))
+            masks.append(np.packbits(shown[0, 0].cpu().numpy().astype(bool)))
+            forget(session, number, lookback)
     return masks
 
 
 def cut(request: Path, reply: Path) -> None:
     asked = json.loads(request.read_text())
     folder = Path(asked["model"])
-    if not (folder / "config.json").is_file():
-        raise SystemExit(f"The model folder {folder.name} is missing.")
     frames = np.load(asked["frames"], mmap_mode="r")
     count = asked["count"]
     device, dtype = device_and_dtype()
     masks, scores = guesses(folder, np.asarray(frames[0]), asked["at"], device, dtype)
     seed = choose(masks, scores, asked["guess"])
     free(device)
-    found = [seed]
+    found = [np.packbits(seed)]
     if count > 1:
         found = follow(folder, frames, count, seed, asked["edge"], device, dtype)
     np.savez(
-        reply,
-        bits=np.stack([np.packbits(each) for each in found]),
-        present=np.array([each.any() for each in found]),
+        reply, bits=np.stack(found), present=np.array([each.any() for each in found])
     )
 
 

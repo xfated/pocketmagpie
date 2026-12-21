@@ -34,6 +34,8 @@ from pocketmagpie.state import (
 from pocketmagpie.tools import run_tool
 
 FORMAT_VERSION = 1
+NO_SUBJECT_FIX = "try the other --of, or another range."
+NO_SAM_SUBJECT_FIX = "try another --at, --guess largest, or another range."
 HALF = 127
 TIME_EPSILON = 1e-6
 TIME_DIGITS = 6
@@ -204,6 +206,7 @@ def report_of(
     end: Seconds,
     of: Of,
     path: str,
+    fix: str = NO_SUBJECT_FIX,
 ) -> CutoutsReport:
     covers: list[float] = []
     union = np.zeros(shape, bool)
@@ -213,10 +216,7 @@ def report_of(
             covers.append(np.count_nonzero(matte) / matte.size)
             union |= matte
     if not covers:
-        raise NoSubject(
-            f"No clear subject in {clip} {start:g}-{end:g} s. "
-            "Fix: try the other --of, or another range."
-        )
+        raise NoSubject(f"No clear subject in {clip} {start:g}-{end:g} s. Fix: {fix}")
     return CutoutsReport(
         clip=clip,
         start=start,
@@ -378,16 +378,16 @@ def pictures_of(
             return
 
 
-def uses_sam(of: Of, at: Point | None, settings: CutoutsSettings) -> bool:
-    return of is Of.things and at is not None and settings.engine == "sam"
+def sam_point(of: Of, at: Point | None, settings: CutoutsSettings) -> Point | None:
+    return at if of is Of.things and settings.engine == "sam" else None
 
 
 def _engine_key(
     of: Of, at: Point | None, settings: CutoutsSettings, guess: Guess
-) -> list[str | None]:
-    if not uses_sam(of, at, settings):
-        return ["vision"]
-    return ["sam", sam.revision(), settings.detail, guess.value]
+) -> list[str | float | int | None]:
+    if sam_point(of, at, settings) is None:
+        return ["vision", settings.quality, settings.follow, settings.fill]
+    return ["sam", sam.model_list().revision, settings.detail, guess.value]
 
 
 def cache_path(
@@ -398,7 +398,7 @@ def cache_path(
     of: Of,
     at: Point | None,
     settings: CutoutsSettings,
-    guess: Guess = Guess.best,
+    guess: Guess,
 ) -> Path:
     stat = proxy.stat()
     wanted = [
@@ -410,9 +410,6 @@ def cache_path(
         rounded(end),
         of.value,
         at,
-        settings.quality,
-        settings.follow,
-        settings.fill,
         _engine_key(of, at, settings, guess),
     ]
     return folder.state / "cache/masks" / f"{short_fingerprint(wanted, 24)}.npz"
@@ -477,7 +474,7 @@ def cutouts_command(
     end: Seconds,
     of: Of,
     at: Point | None,
-    guess: Guess = Guess.best,
+    guess: Guess,
 ) -> str:
     where = f" --at {at[0]},{at[1]}" if at else ""
     chosen = "" if guess is Guess.best else f" --guess {guess.value}"
@@ -546,7 +543,7 @@ def _located(
 def _refuse_unused_guess(
     of: Of, at: Point | None, settings: CutoutsSettings, guess: Guess
 ) -> None:
-    if guess is not Guess.best and not uses_sam(of, at, settings):
+    if guess is not Guess.best and sam_point(of, at, settings) is None:
         raise UserError(
             f"--guess {guess.value} chooses between the guesses of the SAM model, so it "
             "needs --of things, --at and cutouts.engine sam. Fix: leave --guess out, "
@@ -568,7 +565,7 @@ def saved_cutouts(
     end: Seconds,
     of: Of,
     at: Point | None,
-    guess: Guess = Guess.best,
+    guess: Guess,
 ) -> Path:
     found = _located(
         folder,
@@ -598,9 +595,8 @@ def _write_pictures(
         path, "w+", np.uint8, (total, height, width, CHANNELS["rgb24"])
     )
     count = 0
-    for each in pictures:
-        written[count] = each
-        count += 1
+    for count, each in enumerate(pictures, 1):
+        written[count - 1] = each
     written.flush()
     return count
 
@@ -644,9 +640,10 @@ def clip_cutouts(
     first, total = frame_range(found.start, found.end, found.rate)
     size = cut_out_size(found.video)
     pictures = pictures_of(found.proxy, size, first, total, found.rate)
-    if at is not None and uses_sam(of, at, settings):
+    point = sam_point(of, at, settings)
+    if point is not None:
         sam.check_ready()
-        kept = _sam_mattes(folder, pictures, size, total, at, guess, settings)
+        kept = _sam_mattes(folder, pictures, size, total, point, guess, settings)
         filled, count = kept, 0
     else:
         kept = follow(
@@ -669,6 +666,7 @@ def clip_cutouts(
             end=found.end,
             of=of,
             path=str(found.path.relative_to(folder.root)),
+            fix=NO_SUBJECT_FIX if point is None else NO_SAM_SUBJECT_FIX,
         )
     except NoSubject as refusal:
         save_no_subject(found.path, str(refusal))

@@ -149,6 +149,13 @@ def memory_is_normal(monkeypatch):
     monkeypatch.setattr(health, "read", read)
 
 
+@pytest.fixture
+def mac(monkeypatch):
+    from pocketmagpie import localmodel
+
+    monkeypatch.setattr(localmodel, "runs_here", lambda: True)
+
+
 @pytest.fixture(autouse=True)
 def own_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
