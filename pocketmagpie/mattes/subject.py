@@ -99,7 +99,7 @@ def _cutouts(on: Window, source: Source, pieces: list[Piece]) -> list[Cutouts]:
         start, end = _clip_range(on, source, each.lands)
         try:
             path = cached_cutouts(
-                source.folder, source.clip, start, end, each.of, tuple(each.at)
+                source.folder, source.clip, start, end, each.of, each.at
             )
             found.append(Cutouts(path, *load_mattes(path)))
         except UserError as refusal:
@@ -110,8 +110,8 @@ def _cutouts(on: Window, source: Source, pieces: list[Piece]) -> list[Cutouts]:
 def _drawn(cut: Cutouts, number: int, size: tuple[int, int]) -> NDArray[np.uint8]:
     drawn = cut.mattes[number]
     if drawn.shape != (size[1], size[0]):
-        return cv2.resize(drawn, size, interpolation=cv2.INTER_NEAREST)
-    return drawn
+        drawn = cv2.resize(drawn, size, interpolation=cv2.INTER_NEAREST)
+    return np.asarray(drawn, np.uint8)
 
 
 def _cut_out_number(on: Window, source: Source, cut: Cutouts, frame: int) -> int:
