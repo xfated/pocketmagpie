@@ -9,7 +9,7 @@ from pydantic import AwareDatetime, Field
 
 from pocketmagpie.assemble import Head, Letter, Revision, revision_path
 from pocketmagpie.notes import checked_text
-from pocketmagpie.pitches import LONGEST_TEXT
+from pocketmagpie.pitches import LONGEST_TEXT, newest_of, newest_versions, pitches
 from pocketmagpie.project import project_folder
 from pocketmagpie.render import rendered
 from pocketmagpie.state import Folder, State, UserError, actor, locked
@@ -108,8 +108,9 @@ def add_variant(
         sides.append(
             Side(alternative=draft.alternative, revision=draft.revision, does=does)
         )
-    pitch = drafts[0].pitch
-    if pitch != drafts[1].pitch:
+    newest = newest_versions(pitches(folder))
+    pitch, other = (newest_of(each.pitch, newest) for each in drafts)
+    if pitch != other:
         raise UserError(
             "Variants compare two drafts of one pitch. Fix: name two drafts made "
             "while the same pitch was chosen"

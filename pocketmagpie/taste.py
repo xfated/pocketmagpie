@@ -236,6 +236,10 @@ def current_taste(id: str) -> str | None:
     return id
 
 
+def changed_since(when: datetime) -> list[str]:
+    return [each.id for each in _saved().tastes if (each.changed_at or each.at) > when]
+
+
 def taste_row(each: Taste) -> dict[str, Any]:
     row: dict[str, Any] = {
         "id": each.id,

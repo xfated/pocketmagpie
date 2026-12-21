@@ -48,7 +48,16 @@ from pocketmagpie.comments import (
 )
 from pocketmagpie.machines import answer as answer_request
 from pocketmagpie.notes import brief
-from pocketmagpie.pitches import choose_pitch, pitches, send_back, still_time
+from pocketmagpie.pitches import (
+    behind,
+    choose_pitch,
+    earlier_versions,
+    newest_of,
+    newest_versions,
+    pitches,
+    send_back,
+    still_time,
+)
 from pocketmagpie.presets import FORMAT_NAME, presets
 from pocketmagpie.project import project_folder, project_settings
 from pocketmagpie.proxies import make_proxies, progress, proxy_path, still, thumbnail
@@ -363,12 +372,24 @@ def _pitch_cards(folder: Folder) -> dict[str, Any]:
     files = _clip_ids(folder)
     cards = []
     for each in kept:
+        if each.state == "revised":
+            continue
         card = each.model_dump(mode="json")
         for shot, made in zip(each.storyboard, card["storyboard"], strict=True):
             made["file"] = files.get(shot.clip)
             made["at"] = still_time(shot)
+        card["earlier"] = [
+            old.model_dump(mode="json", include={"id", "title", "changes", "at"})
+            for old in earlier_versions(kept, each.id)
+        ]
+        card["behind"] = behind(folder, each)
         cards.append(card)
-    return {"pitches": cards, "tracks": _tracks(folder, [each.id for each in kept])}
+    return {
+        "pitches": cards,
+        "tracks": _tracks(
+            folder, [card["id"] for card in cards], newest_versions(kept)
+        ),
+    }
 
 
 def _unfinished(folder: Folder) -> list[Made]:
@@ -398,9 +419,14 @@ def _shown_draft(video: Made) -> dict[str, Any]:
     return video.model_dump(mode="json", exclude={"current"})
 
 
-def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
+def _tracks(
+    folder: Folder, ids: list[int], newest_pitch: dict[int, int]
+) -> list[dict[str, Any]]:
     drafts = _unfinished(folder)
-    pitch_of = _pitch_of_each(folder, drafts)
+    pitch_of = {
+        key: newest_of(pitch, newest_pitch)
+        for key, pitch in _pitch_of_each(folder, drafts).items()
+    }
     newest = {(video.alternative, video.revision): video for video in reversed(drafts)}
     compared = [each.model_dump(mode="json") for each in variants(folder)]
     for each in compared:
@@ -421,7 +447,9 @@ def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
             if pitch_of[(video.alternative, video.revision)] == pitch
             and (video.alternative, video.revision) not in inside
         ]
-        side_by_side = [each for each in compared if each["pitch"] == pitch]
+        side_by_side = [
+            each for each in compared if newest_of(each["pitch"], newest_pitch) == pitch
+        ]
         if mine or side_by_side:
             tracks.append({"pitch": pitch, "drafts": mine, "variants": side_by_side})
     return tracks
@@ -1051,6 +1079,7 @@ def _pitch_facts(folder: Folder) -> list[dict[str, Any]]:
             mode="json", include={"id", "title", "state", "length", "formats"}
         )
         for each in pitches(folder)
+        if each.state != "revised"
     ]
 
 

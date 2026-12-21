@@ -126,6 +126,14 @@ def moment_rows(
     ]
 
 
+def checked_since(folder: Folder, when: datetime) -> list[str]:
+    return [
+        moment.id
+        for moment in _moments(folder).moments
+        if moment.at > when and checked(folder, moment.file, moment.start, moment.end)
+    ]
+
+
 def _known(saved: Moments, ids: list[str]) -> None:
     known = {moment.id for moment in saved.moments}
     for id in ids:

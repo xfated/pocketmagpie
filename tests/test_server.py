@@ -7,6 +7,7 @@ import threading
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import ANY
 
 import pytest
 from helpers import cut as save_cut
@@ -49,6 +50,7 @@ from pocketmagpie.state import (
     FolderSettings,
     Moment,
     Moments,
+    UserError,
     active_folder,
     activities,
     open_folder,
@@ -1016,6 +1018,61 @@ def test_drafts_are_grouped_in_one_track_per_pitch_and_a_variant_is_picked(
     assert (picked["picked"], picked["why"]) == (2, "Calmer")
     assert activities(trip)[-1].command == "variant pick 1 2 --why <text>"
     assert post(address, "variant/pick", **details | {"side": 3})[0] == 400
+
+
+def revise_pitch_one(trip):
+    path = trip.state / "project/pitches/pitches.json"
+    kept = Pitches.load(path)
+    kept.pitches[0].state = "revised"
+    kept.pitches[2].revises = 1
+    kept.pitches[2].changes = "Slower"
+    kept.save(path)
+
+
+def test_cards_are_the_newest_versions_and_drafts_sit_on_their_track(address, trip):
+    keep_pitches(trip, 1, 2, 3)
+    add_cut(trip, 1)
+    first = load_revision(trip)
+    edits = trip.state / "project/edits"
+    for number, pitch in ((2, 1), (3, 3)):
+        head = Head(alternative="a", revision=number)
+        new = first.model_copy(update={**head.model_dump(), "pitch": pitch})
+        new.save(edits / f"a/r{number:04}.json")
+    renders = trip.state / "renders"
+    renders.mkdir()
+    for name in ("r2", "r3"):
+        (renders / f"trip-square-{name}-draft-0123abcd.mp4").write_bytes(b"0123")
+    revise_pitch_one(trip)
+    shown = json.loads(ask(address, "/api/pitches")[2])
+    assert [card["id"] for card in shown["pitches"]] == [2, 3]
+    assert shown["pitches"][1]["earlier"] == [
+        {"id": 1, "title": "Pitch 1", "changes": "", "at": ANY}
+    ]
+    assert shown["pitches"][1]["behind"] == {"taste": [], "comments": [], "moments": []}
+    assert shown["pitches"][0]["earlier"] == []
+    [track] = shown["tracks"]
+    assert track["pitch"] == 3
+    assert len(track["drafts"]) == 2
+    home = json.loads(ask(address, "/api/project")[2])
+    assert [each["id"] for each in home["pitches"]] == [2, 3]
+
+
+def test_drafts_under_a_pitch_and_its_revision_are_compared_as_one_pitch(trip):
+    keep_pitches(trip, 1, 2, 3)
+    revise_pitch_one(trip)
+    add_cut(trip, 1)
+    first = load_revision(trip)
+    edits = trip.state / "project/edits"
+    renders = trip.state / "renders"
+    renders.mkdir()
+    for number, pitch in ((2, 1), (3, 3), (4, 2)):
+        head = Head(alternative="a", revision=number)
+        new = first.model_copy(update={**head.model_dump(), "pitch": pitch})
+        new.save(edits / f"a/r{number:04}.json")
+        (renders / f"trip-square-r{number}-draft-0123abcd.mp4").write_bytes(b"0123")
+    assert add_variant(trip, "pacing", "2", "fast", "3", "slow").pitch == 3
+    with pytest.raises(UserError, match="same pitch"):
+        add_variant(trip, "pacing", "2", "fast", "4", "slow")
 
 
 def test_each_pitch_has_a_track_of_drafts_to_compare_in_chrome(address, trip, chrome):
