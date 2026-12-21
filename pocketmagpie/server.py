@@ -9,6 +9,7 @@ import socket
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterable
+from contextlib import suppress
 from pathlib import Path
 from types import FrameType
 from typing import Annotated, Any
@@ -25,7 +26,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from pocketmagpie import chat, colour, health, pipeline, proxies, tools
+from pocketmagpie import chat, colour, health, pipeline, proxies, techniques, tools
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     HISTORY,
@@ -38,7 +39,13 @@ from pocketmagpie.assemble import (
     reel_starts,
 )
 from pocketmagpie.cli import logged
-from pocketmagpie.comments import add_comment, comments, reopen_comment
+from pocketmagpie.comments import (
+    add_comment,
+    comments,
+    keep_comment,
+    live_tastes,
+    reopen_comment,
+)
 from pocketmagpie.machines import answer as answer_request
 from pocketmagpie.notes import brief
 from pocketmagpie.pitches import choose_pitch, pitches, send_back, still_time
@@ -76,7 +83,16 @@ from pocketmagpie.state import (
     recorded,
     storage,
 )
+from pocketmagpie.taste import (
+    KINDS,
+    TOPICS,
+    add_taste,
+    edit_taste,
+    remove_tastes,
+    taste_rows,
+)
 from pocketmagpie.tools import choose_folder, show_in_finder
+from pocketmagpie.variants import pick_variant, variants
 from pocketmagpie.watch import ClipResult
 
 PAGES = Path(__file__).parents[1] / "app"
@@ -173,14 +189,21 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/review", _review),
             _post("/api/comment", NewComment, _comment),
             _post("/api/reopen", Reopen, _reopen),
+            Route("/api/taste", _taste),
+            _post("/api/taste/add", NewTaste, _add_taste),
+            _post("/api/taste/edit", EditedTaste, _edit_taste),
+            _post("/api/taste/remove", RemovedTaste, _remove_taste),
+            _post("/api/comment/keep", Keep, _keep),
             Route("/api/pitches", _pitches),
             _post("/api/pitch/choose", Choose, _choose_pitch),
             _post("/api/pitch/back", SendBack, _send_back),
+            _post("/api/variant/pick", PickVariant, _pick_variant),
             Route("/api/details", _details),
             Route("/api/activity", _activity),
             Route("/api/project", _project),
             Route("/song", _song),
             Route("/reference/{name}", _reference),
+            Route("/technique/{name}", _technique_example),
             Route("/sheet/{name}", _sheet),
             Route("/thumbnail/{id}", _thumbnail),
             Route("/still/{id}", _still),
@@ -345,13 +368,67 @@ def _pitch_cards(folder: Folder) -> dict[str, Any]:
             made["file"] = files.get(shot.clip)
             made["at"] = still_time(shot)
         cards.append(card)
-    return {"pitches": cards}
+    return {"pitches": cards, "tracks": _tracks(folder, [each.id for each in kept])}
+
+
+def _unfinished(folder: Folder) -> list[Made]:
+    found = pipeline.current_cut(folder)
+    videos = rendered(folder, found and found[1]).values()
+    return [video for video in videos if not video.final]
+
+
+def _pitch_of_each(
+    folder: Folder, drafts: list[Made]
+) -> dict[tuple[str, int], int | None]:
+    pitch_of: dict[tuple[str, int], int | None] = {}
+    for video in drafts:
+        key = (video.alternative, video.revision)
+        if key in pitch_of:
+            continue
+        pitch_of[key] = None
+        with suppress(UserError, OSError, ValidationError):
+            head = Head.model_validate(
+                video.model_dump(include={"alternative", "revision"})
+            )
+            pitch_of[key] = load_revision(folder, head).pitch
+    return pitch_of
+
+
+def _shown_draft(video: Made) -> dict[str, Any]:
+    return video.model_dump(mode="json", exclude={"current"})
+
+
+def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
+    drafts = _unfinished(folder)
+    pitch_of = _pitch_of_each(folder, drafts)
+    newest = {(video.alternative, video.revision): video for video in reversed(drafts)}
+    compared = [each.model_dump(mode="json") for each in variants(folder)]
+    for each in compared:
+        for side in each["sides"]:
+            draft = newest.get((side["alternative"], side["revision"]))
+            side["draft"] = draft and _shown_draft(draft)
+    inside = {
+        (side["alternative"], side["revision"])
+        for each in compared
+        for side in each["sides"]
+        if side["draft"]
+    }
+    tracks = []
+    for pitch in [*ids, None]:
+        mine = [
+            _shown_draft(video)
+            for video in reversed(drafts)
+            if pitch_of[(video.alternative, video.revision)] == pitch
+            and (video.alternative, video.revision) not in inside
+        ]
+        side_by_side = [each for each in compared if each["pitch"] == pitch]
+        if mine or side_by_side:
+            tracks.append({"pitch": pitch, "drafts": mine, "variants": side_by_side})
+    return tracks
 
 
 def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
-    found = pipeline.current_cut(folder)
-    videos = rendered(folder, found and found[1]).values()
-    drafts = [v for v in videos if not v.final]
+    drafts = _unfinished(folder)
     newest = next((v for v in drafts if v.current), drafts[0] if drafts else None)
     shown = next((v for v in drafts if v.name == wanted), newest)
     jobs = pipeline.status(folder).jobs
@@ -455,6 +532,22 @@ def _send_back(asked: SendBack) -> dict[str, Any]:
     words = ["pitch", "back", str(asked.id), *(["--why", why] if why else [])]
     with recorded(logged(words)):
         send_back(folder, asked.id, why)
+    return {}
+
+
+class PickVariant(InFolder):
+    id: int
+    side: int
+    why: str
+
+
+def _pick_variant(asked: PickVariant) -> dict[str, Any]:
+    folder = asked.open()
+    why = asked.why.strip() or None
+    words = ["variant", "pick", str(asked.id), str(asked.side)]
+    words += ["--why", why] if why else []
+    with recorded(logged(words)):
+        pick_variant(folder, asked.id, asked.side, why)
     return {}
 
 
@@ -644,6 +737,115 @@ def _reopen(asked: Reopen) -> dict[str, Any]:
     folder = asked.open()
     with recorded(logged(["comments", "--reopen", str(asked.id)])):
         reopen_comment(folder, asked.id)
+    return {}
+
+
+class Keep(InFolder):
+    id: int
+    keep: bool
+
+
+def _keep(asked: Keep) -> dict[str, Any]:
+    folder = asked.open()
+    found = next((each for each in comments(folder) if each.id == asked.id), None)
+    taught = live_tastes(found.sort.tastes) if found and found.sort else []
+    words = ["comments", "--sort", str(asked.id), *(["--keep"] if asked.keep else [])]
+    words += [part for each in taught for part in ("--taste", each)]
+    with recorded(logged(words)):
+        keep_comment(folder, asked.id, asked.keep)
+    return {}
+
+
+def _kept_comments(folder: Folder) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": each.id,
+            "text": each.text,
+            "start": each.start,
+            "end": each.end,
+            "done": each.done is not None,
+            "tastes": live_tastes(each.sort.tastes),
+        }
+        for each in comments(folder)
+        if each.sort and each.sort.keep
+    ]
+
+
+def _kept_or_none() -> list[dict[str, Any]]:
+    try:
+        return _kept_comments(active_folder())
+    except (UserError, OSError, ValidationError):
+        return []
+
+
+def _taste(request: Request) -> Response:
+    rows = taste_rows([])
+    kept = _kept_or_none()
+    return JSONResponse(
+        {
+            "taste": rows,
+            "kinds": KINDS,
+            "topics": TOPICS,
+            "kept": kept,
+            "techniques": _technique_rows(),
+        }
+    )
+
+
+TECHNIQUE_FACTS = {"name", "about", "shots", "length", "by", "at"}
+
+
+def _technique_rows() -> list[dict[str, Any]]:
+    try:
+        found = techniques.every()
+    except UserError:
+        return []
+    return [each.model_dump(mode="json", include=TECHNIQUE_FACTS) for each in found]
+
+
+class NewTaste(State):
+    kind: str
+    topic: str
+    text: str
+
+
+def _add_taste(asked: NewTaste) -> dict[str, Any]:
+    words = [
+        "taste",
+        "add",
+        "--kind",
+        asked.kind,
+        "--topic",
+        asked.topic,
+        "--",
+        asked.text,
+    ]
+    with recorded(logged(words)):
+        made = add_taste(asked.kind, asked.text, asked.topic).made
+    return {"id": made.id}
+
+
+class EditedTaste(State):
+    id: str
+    text: str
+    kind: str
+    topic: str
+
+
+def _edit_taste(asked: EditedTaste) -> dict[str, Any]:
+    words = ["taste", "edit", asked.id, "--kind", asked.kind, "--topic", asked.topic]
+    with recorded(logged([*words, "--", asked.text])):
+        edit_taste(asked.id, text=asked.text, kind=asked.kind, topic=asked.topic)
+    return {}
+
+
+class RemovedTaste(State):
+    id: str
+
+
+def _remove_taste(asked: RemovedTaste) -> dict[str, Any]:
+    with recorded(logged(["taste", "remove", asked.id])):
+        remove_tastes([asked.id])
     return {}
 
 
@@ -889,6 +1091,13 @@ def _reference(request: Request) -> Response:
     if not is_reference_name(name) or not path.is_file():
         raise HTTPException(404)
     return _send(folder, path)
+
+
+def _technique_example(request: Request) -> Response:
+    path = techniques.kept_file(request.path_params["name"], ".mp4")
+    if path is None:
+        raise HTTPException(404)
+    return FileResponse(path, media_type="video/mp4")
 
 
 def _sheet(request: Request) -> Response:

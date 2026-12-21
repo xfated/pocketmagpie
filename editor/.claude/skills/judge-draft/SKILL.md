@@ -17,6 +17,10 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
      seconds, so negative means the step came earlier, and `off_hit`: the nearest song hit
      minus the cut (null when the song has no hits). In a fast burst a cut is fine when
      either is within a frame;
+   - `cut_short`: each shot that ends before a saved moment or a timed event of its clip
+     has played out, with the action, its `start` and `end` in the clip, where the shot
+     `ends`, and `missing`: the seconds of the reel the rest would take. Events from the
+     notes are hints: when one has `sure: false`, check it on frames before you act on it;
    - the open comments, and `kept_comments`: the done ones that the user's sort says must
      hold in every draft;
    - two sheets to read: every shot once, and the moments that matter (the opening, each
@@ -25,8 +29,14 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
    half a second or more, with `at` and `until` in seconds of the reel. It costs no tokens.
    A freeze or a fade to black that the edit asks for is listed too, and so can be a photo or a
    very still tripod shot: look before you fix one.
-   It does not judge anything else, so do the checks below.
-3. `pmag frames --draft --start <s> --end <s> --count 6` only where something needs a closer
+   It does not judge anything else.
+3. `pmag watch --draft --story --json` lets the video model watch the draft cold, without the
+   brief or the pitch. For each part of about 6 s it gives `what_happens`, `who`, `mood` and
+   timed `events`, in seconds of the reel. It costs no tokens but takes about 11 s a part
+   (measured on clips) and waits while the model watches clips, so give it a timeout of 10
+   minutes. Read `pmag health --json` first and skip this step if `room` is false. Parts of
+   an unchanged draft are not watched again. Read the parts in order as one story.
+4. `pmag frames --draft --start <s> --end <s> --count 6` only where something needs a closer
    look.
 
 ## Check
@@ -40,6 +50,14 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   repeated within four bars, every heavy transition has a sound near its cut and every sound
   has a picture change, and a hold follows each burst. Read these from the edit and the
   draft's stills.
+- Every `cut_short` entry: let the shot run to the action's end, or end it before the
+  action starts. Leave one only for a reason you can tell the user, such as their ask for
+  pace.
+- The cold story matches the chosen pitch: the same people, the same order, the moment it
+  builds to. Where it doesn't, look at that stretch on frames first, because the model's words
+  and times are hints. A part told wrongly on clear frames is the model's mistake; a part that
+  shows another moment than the pitch's, or cuts it off, is the edit's. A story the model
+  can't tell is no fault of the draft.
 - Every shot the chosen pitch gave a `sound` has it in the edit, with the song lowered
   (`mix`), unless the user agreed to drop it. You can't listen: ask the user how it sounds.
 - No shot repeats by mistake.

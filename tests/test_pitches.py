@@ -7,7 +7,7 @@ import pytest
 from helpers import blue_strip_photo, look_at_every_clip, make_trip
 from typer.testing import CliRunner
 
-from pocketmagpie import sheets
+from pocketmagpie import sheets, techniques
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies, proxy_fps
 from pocketmagpie.scan import File, Library, Video, library, scan
@@ -197,6 +197,16 @@ def test_motifs_are_kept_and_name_only_tools_that_exist(folder):
     assert refused.exit_code == 1
     assert "motif 1" in refused.stderr
     assert add(pitch(motifs=[motif] * 6)).exit_code == 1
+
+
+def test_a_motif_names_only_a_saved_technique(folder):
+    motif = {"name": "grid", "tools": ["dip"], "technique": "black_grid"}
+    refused = add(pitch(motifs=[motif]))
+    assert refused.exit_code == 1
+    assert "no technique 'black_grid'" in refused.stderr
+    techniques.folder().mkdir(parents=True)
+    (techniques.folder() / "black_grid.json").write_text("{}")
+    assert added(pitch(motifs=[motif]))["id"]
 
 
 def test_a_pitch_without_motifs_has_none(folder):

@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
-from pocketmagpie import effects
+from pocketmagpie import effects, timing
 from pocketmagpie.analyse import clip_features, load_shots
 from pocketmagpie.assemble import Clip, Revision, footage_span, load_revision
 from pocketmagpie.chat import share_sheet
@@ -19,7 +19,7 @@ from pocketmagpie.edit import show
 from pocketmagpie.effects import Use
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
-from pocketmagpie.moments import moment_rows, require_moments
+from pocketmagpie.moments import Action, moment_actions, moment_rows, require_moments
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
@@ -428,6 +428,18 @@ class CutOnBeat(State):
     off_hit: Seconds | None
 
 
+class CutShort(State):
+    shot: int
+    clip: str
+    ends: Seconds
+    what: str
+    source: str
+    sure: bool
+    start: Seconds
+    end: Seconds
+    missing: Seconds
+
+
 class ReviewPack(State):
     revision: str
     length: Seconds
@@ -438,6 +450,7 @@ class ReviewPack(State):
     song_start: float | None
     shots: list[dict[str, Any]]
     cuts: list[CutOnBeat]
+    cut_short: list[CutShort]
     effects: list[dict[str, Any]]
     insets: list[dict[str, Any]]
     mix: dict[str, Any]
@@ -503,13 +516,63 @@ def cuts_on_beats(
     return found
 
 
+def _continues(before: Clip, after: Clip) -> bool:
+    return (
+        before.file == after.file
+        and not (before.reverse or after.reverse)
+        and abs(after.in_ - before.out) <= 1e-3
+    )
+
+
+def _run_ends(clips: list[Clip]) -> list[tuple[int, Clip]]:
+    ends: list[tuple[int, Clip]] = []
+    for number, clip in enumerate(clips, 1):
+        if clip.freeze:
+            continue
+        if ends and _continues(ends[-1][1], clip):
+            ends[-1] = (number, clip)
+        else:
+            ends.append((number, clip))
+    return ends
+
+
+def _unseen(shot: Clip, action: Action) -> Seconds:
+    speed = timing.speed_at(shot.speed, shot.length)
+    return round((action.end - shot.out) / speed, 3)
+
+
+def cut_short(
+    cut: Revision, actions: Sequence[Action], margin: Seconds
+) -> list[CutShort]:
+    in_order = sorted(actions, key=lambda each: each.start)
+    return [
+        CutShort(
+            shot=number,
+            clip=last.shot,
+            ends=last.out,
+            what=action.what,
+            source=action.source,
+            sure=action.sure,
+            start=action.start,
+            end=action.end,
+            missing=_unseen(last, action),
+        )
+        for number, last in _run_ends(cut.clips)
+        if not last.reverse
+        for action in in_order
+        if action.file == last.file
+        and action.start < last.out
+        and _unseen(last, action) > margin
+    ]
+
+
 def _hits_in_reel(folder: Folder, song_start: Seconds) -> list[Seconds]:
     if not song_path(folder).exists():
         return []
     return [each.at for each in reel_onsets(folder, song_start)]
 
 
-def review_pack(folder: Folder) -> ReviewPack:
+def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     rendered = render(folder, final=False)
     cut = load_revision(folder)
     size, fps = _draft_format(folder)
@@ -547,6 +610,11 @@ def review_pack(folder: Folder) -> ReviewPack:
             ),
             fps,
             _hits_in_reel(folder, cut.settings.song.start),
+        ),
+        cut_short=cut_short(
+            cut,
+            [*moment_actions(folder), *events],
+            folder_settings(folder).checks.cut_short,
         ),
         effects=edit.get("effects", []),
         insets=edit.get("insets", []),
@@ -695,6 +763,11 @@ def _frame(
     return first_frame(
         ready_proxy(folder, file), sum(footage_span(clip)) / 2, options, size
     )
+
+
+def stills_sheet(video: Path, size: tuple[int, int], times: list[float]) -> bytes:
+    columns, box = _grid(len(times), *size)
+    return _jpg(_sheet([(video, time, f"{time:.2f}s") for time in times], columns, box))
 
 
 def _jpg(picture: Picture) -> bytes:

@@ -126,7 +126,7 @@ Turn the speech in the cut's clips into text, with its time in the reel. Every c
 
 ### pmag build
 
-Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects, insets, collages, sounds and mix. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and `clean` (1 to 40) is the dB of noise taken out of it. `mix` is {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or keys in reel time, and duck is {threshold, ratio, attack, release} that lowers the song while shots with sound are loud. Left out, `mix` is kept as it was, and `{}` clears it. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how it goes into the next shot: {transition, length, align, settings}, from `pmag transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time or beat inside the shot, so the shot slows into a moment and speeds out of it. `until` still fixes the cut, and build works out `out` from the speed. A keyed speed refuses `sound`. A clip's `in` can be "follow": where the shot before it ended, in the same clip. A clip's `moves` are `[{move, settings}]` from `pmag moves`, drawn in order inside the shot's picture: keys are times in the reel inside the shot. Build warns with times where a move shows past the edge of the picture. A clip can be `{"moment": "m3", "until": ...}` in place of `clip` and `in`: it starts where that moment starts, from `pmag moments`. `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to `in`, with its sound backwards too. A freeze in the middle of a moving shot is three shots of one clip, the last two with `"in": "follow"`. A clip's or inset's `steady` is {smoothing, edges}, both required, to smooth the shake of a handheld shot: smoothing is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. It is refused with freeze or reverse, and the first render measures the shot once. An inset is footage over the reel, on its own track: {clip, in, from, to, box, speed, freeze, sound, clean, low_cut, steady, crops, moves}. `from` and `to` are reel times, `in` is a number or "follow" (where the inset before it of the same clip ended), and `box` is {x, y, width, height, scale, opacity}: x and y are the centre and width and height are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale and opacity can be keys in reel times. `freeze` holds the frame at `in`, and `reverse` plays it backwards, from its `out` to `in`, with its sound backwards too. The inset fills its box around the clip's subject and is over the shots and transitions, under the effects. At most three insets can be on screen at once. An inset's `sound` is a level in dB for its own sound, from the same part of its clip at its speed, with `low_cut` and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is refused. An inset's `matte` is {matte, settings, invert, soft}: it shows only where a matte from `pmag transitions` is white, drawn in its box over its own time, so a `shape` matte makes an iris, and `soft` blurs its edge, as a part of the box's height. With `window` true the clip is framed for the whole frame as a shot is, in the format's mode, and the inset shows only the part under its box, in the same place. It is framed and follows its subject as a shot is, but it does not copy the shot's `moves`. The box can't have keyed x, y or scale and must lie inside the frame. Without `insets` the ones there are stay, `[]` removes them, and the printed edit shows each inset's `out` in its clip. A collage is many clips at once in a grid, over the shots and insets and under the effects, silent: {from, to, columns, rows, area, gap, background, order, reverse, seed, x, y, sequence, together, spacing, cells}. Each cell is {clip, in, column, row, across, down, lands, speed, freeze, crops}, filled around its clip's subject, at most 48 cells. A cell gives both column and row, or neither to take the next free place; one without `lands` lands by the order (as the `tiles` matte's), `together` at a time, `spacing` seconds apart from `from`. Without `collages` the ones there are stay, and `[]` removes them. The answer gives `cells`: each cell's column, row, `lands`, and `boxes`, its box in each format, which a `flat` or `tone` with the same x, y, width and height covers.
+Make exactly the edit that is given. Without one, print the current edit. Its keys are song_start, clips, effects, insets, collages, sounds and mix. A clip's `sound` is the level in dB of its own sound, which drafts read from the original file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and `clean` (1 to 40) is the dB of noise taken out of it. `mix` is {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or keys in reel time, and duck is {threshold, ratio, attack, release} that lowers the song while shots with sound are loud. Left out, `mix` is kept as it was, and `{}` clears it. A sound is {sound, at, volume, fade_in, fade_out, length}, from `pmag sounds`. A clip's `then` is how it goes into the next shot: {transition, length, align, settings}, from `pmag transitions`. Left out, it is a cut. The last shot can only cut or dip. A clip's `speed` is a number, or keys `[{"at", "value", "ease"}]` with `at` as a reel time or beat inside the shot, so the shot slows into a moment and speeds out of it. `until` still fixes the cut, and build works out `out` from the speed. A keyed speed refuses `sound`. A clip's `in` can be "follow": where the shot before it ended, in the same clip. A clip's `moves` are `[{move, settings}]` from `pmag moves`, drawn in order inside the shot's picture: keys are times in the reel inside the shot. Build warns with times where a move shows past the edge of the picture. A clip can be `{"moment": "m3"}` in place of `clip` and `in`: it starts where that moment starts, from `pmag moments`. Leave `until` out and the shot runs to the moment's end (at the shot's speed); a keyed speed needs `until`. `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to `in`, with its sound backwards too. A freeze in the middle of a moving shot is three shots of one clip, the last two with `"in": "follow"`. A clip's or inset's `steady` is {smoothing, edges}, both required, to smooth the shake of a handheld shot: smoothing is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. It is refused with freeze or reverse, and the first render measures the shot once. An inset is footage over the reel, on its own track: {clip, in, from, to, box, speed, freeze, sound, clean, low_cut, steady, crops, moves}. `from` and `to` are reel times, `in` is a number or "follow" (where the inset before it of the same clip ended), and `box` is {x, y, width, height, scale, opacity}: x and y are the centre and width and height are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale and opacity can be keys in reel times. `freeze` holds the frame at `in`, and `reverse` plays it backwards, from its `out` to `in`, with its sound backwards too. The inset fills its box around the clip's subject and is over the shots and transitions, under the effects. At most three insets can be on screen at once. An inset's `sound` is a level in dB for its own sound, from the same part of its clip at its speed, with `low_cut` and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is refused. An inset's `matte` is {matte, settings, invert, soft}: it shows only where a matte from `pmag transitions` is white, drawn in its box over its own time, so a `shape` matte makes an iris, and `soft` blurs its edge, as a part of the box's height. With `window` true the clip is framed for the whole frame as a shot is, in the format's mode, and the inset shows only the part under its box, in the same place. It is framed and follows its subject as a shot is, but it does not copy the shot's `moves`. The box can't have keyed x, y or scale and must lie inside the frame. Without `insets` the ones there are stay, `[]` removes them, and the printed edit shows each inset's `out` in its clip. A collage is many clips at once in a grid, over the shots and insets and under the effects, silent: {from, to, columns, rows, area, gap, background, order, reverse, seed, x, y, sequence, together, spacing, cells}. Each cell is {clip, in, column, row, across, down, lands, speed, freeze, crops}, filled around its clip's subject, at most 48 cells. A cell gives both column and row, or neither to take the next free place; one without `lands` lands by the order (as the `tiles` matte's), `together` at a time, `spacing` seconds apart from `from`. Without `collages` the ones there are stay, and `[]` removes them. The answer gives `cells`: each cell's column, row, `lands`, and `boxes`, its box in each format, which a `flat` or `tone` with the same x, y, width and height covers.
 
 - `<edit>` (str): The whole edit.
 - `--dry-run` (bool): Show what it would do, and change nothing.
@@ -239,7 +239,7 @@ Make one picture with a numbered thumbnail of each shot.
 
 ### pmag review-pack
 
-Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments. A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full.
+Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments. A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full. cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. Fix the cut, or have a reason to leave it.
 
 - `--json` (bool): Print a short JSON result.
 
@@ -324,6 +324,25 @@ Hear a clip: its loudness in each second, and when each kind of sound is in it, 
 - `--min-confidence` (float range): How sure the classifier must be. Left out: the setting sound_min_confidence.
 - `--json` (bool): Print a short JSON result.
 
+### pmag export
+
+Write your settings, taste, libraries, saved techniques and editor chats to one zip, to keep or to move to another Mac. The project's small copies (proxies, caches, renders) stay out unless --project --everything. Models stay out: pmag models fetch gets them again. This Mac's paths and the Freesound key are never written.
+
+- `<zip-file>` (path): Where to write it. Default: ~/Downloads/pocketmagpie-<date>.zip. Only a person can name it.
+- `--project` (bool): Add the open folder's notes and edits.
+- `--everything` (bool): With --project, also add the project's proxies, caches and renders.
+- `--json` (bool): Print a short JSON result.
+
+### pmag import
+
+Add what a pmag export zip holds to this Mac. A file that is already here and differs stays as it is, unless --replace. Only a person can do this.
+
+- `<zip-file>` (path, required): A zip from pmag export.
+- `--project` (bool): Also add the zip's project files to the open folder.
+- `--replace` (bool): Replace files that differ. The old ones are copied to ~/.pocketmagpie/backups first.
+- `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag recommend
 
 Find kept songs and sounds that match some words, by their tags, role, description, what was heard, lyrics and name. Each item says whether it may be posted: `posting` is cleared, reference only or unknown. A tag or role made only of short words, such as lo-fi, matches when the words name it whole. A song whose lyrics match also gives `lines`: up to three matched lines with their times. `not_heard`, `no_lyrics` and `not_described` name what to `listen` to, run `songs lyrics` on and `describe`.
@@ -363,11 +382,12 @@ List the comments on the drafts, the open ones first. Each has the clips that it
 
 ### pmag watch
 
-Let a small video model on this Mac watch short, small copies of the best parts of clips and write what it saw as text, or check the draft for black and frozen pictures. For a clip it gives the action, the camera, the mood, the best in and out and the awkward moments, in seconds of the clip. Each part is watched once, and the notes are kept. Its times and camera words are not measured: check them on frames. For the draft, code lists the stretches of half a second or more that are black or frozen, in seconds of the reel.
+Let a small video model on this Mac watch short, small copies of the best parts of clips and write what it saw as text, or check the draft for black and frozen pictures. For a clip it gives the action, the camera, the mood, the best in and out and the awkward moments, in seconds of the clip. Each part is watched once, and the notes are kept. Its times and camera words are not measured: check them on frames. For the draft, code lists the stretches of half a second or more that are black or frozen, in seconds of the reel. With --story the model instead watches the newest draft cold, in parts, without the pitch or the brief, and tells only what happens, who is in it and the mood, in seconds of the reel. Compare that with what the pitch promised.
 
 - `<clip>` (str): Such as c014. Left out with --top or --draft.
 - `--top` (int range): Watch the best windows of the shots. Left out: the setting watch.top.
 - `--draft` (bool): Find black and frozen pictures in the newest draft. No model is used.
+- `--story` (bool): With --draft: let the video model watch the newest draft cold, instead of finding black and frozen pictures, and tell what happens.
 - `--start` (float range): Seconds into the clip.
 - `--end` (float range): Stop here, not at the end.
 - `--all` (bool): Watch every clip, one at a time, using the parts of its shots. Parts that were watched are not watched again.
@@ -679,17 +699,32 @@ What the owner likes and dislikes, kept for every folder.
 
 ### pmag taste list
 
-Show the kept taste notes, oldest first. They apply to every folder. Read them before pitching.
+Show the kept taste notes, grouped by topic, oldest first. They apply to every folder. Read them before pitching.
 
 - `--kind` (list[str]): Only this kind: like, dislike, habit.
+- `--topic` (list[str]): Only this topic: story, pacing, shots, text, sound, look, effects, other.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag taste add
 
-Keep a note on what the owner likes, for every folder. Keep what carries over between videos, never a place, and say it once. A text that starts with `-` goes after `--`.
+Keep a note on what the owner likes, for every folder. Keep what carries over between videos, never a place, one idea per note. Read the notes on its topic first: if one says the same, don't add it, and if the owner changed their mind or two notes belong together, use --replaces instead of adding another. A text that starts with `-` goes after `--`.
 
 - `<text>` (str, required): One sentence of 1 to 300 characters.
 - `--kind` (str, required): like or dislike: what the owner said. habit: what their changes show.
+- `--topic` (str, required): What it is about: story, pacing, shots, text, sound, look, effects, other.
+- `--source` (str): Where it came from, such as 'comment 4'. Never a place.
+- `--replaces` (list[str]): A note this one takes the place of, such as t3. Repeat.
+- `--json` (bool): Print a short JSON result.
+
+### pmag taste edit
+
+Change a taste note in place, and keep its id. Use it to say a note better or file it under another topic. Only on the owner's words.
+
+- `<id>` (str, required): Such as t3.
+- `<text>` (str): The new sentence of 1 to 300 characters.
+- `--kind` (str): The new kind: like, dislike, habit.
+- `--topic` (str): The new topic: story, pacing, shots, text, sound, look, effects, other.
+- `--source` (str): The new source.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag taste remove
@@ -735,6 +770,36 @@ Mark the pitch that the owner chose. Only one is chosen at a time.
 Mark the pitch as sent back, with the owner's words.
 
 - `<id>` (int, required): The pitch.
+- `--why` (str): The owner's words.
+- `--json` (bool): Print a short JSON result.
+
+### pmag variant
+
+Two drafts of one pitch that differ in one thing, for the owner to pick from.
+
+### pmag variant list
+
+Show every variant, oldest first, with the side that the owner picked.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag variant add
+
+Offer two rendered drafts of one pitch that differ in one thing, to be picked from. Both drafts need a draft video from pmag render --draft. The owner picks one in the app, under Pitches.
+
+- `<first>` (str, required): A draft: 5 is revision 5 of a, 2b is 2 of b.
+- `<second>` (str, required): The other draft, of the same pitch.
+- `--differs` (str, required): The one thing that differs, such as pacing.
+- `--first-does` (str, required): What the first draft does.
+- `--second-does` (str, required): What the second draft does.
+- `--json` (bool): Print a short JSON result.
+
+### pmag variant pick
+
+Record the side that the owner picked, with their words. The edit doesn't change.
+
+- `<id>` (int, required): The variant.
+- `<side>` (int, required): 1 or 2.
 - `--why` (str): The owner's words.
 - `--json` (bool): Print a short JSON result.
 
@@ -796,6 +861,49 @@ Make a draft of this folder's footage from the recipe of a video, with its song,
 
 - `<video>` (str, required): A video's name or path, or a recipe.
 - `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
+### pmag technique
+
+Parts of an edit kept by name with a short example, to use again in any folder. Kept in ~/.pocketmagpie/techniques.
+
+### pmag technique list
+
+List the saved techniques by name, with what each is for.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag technique save
+
+Keep shots of the current edit as a technique for every folder: their transitions, moves, effects, insets, collages and sounds, timed from the start of the first shot, without their clips. A small example cut from the draft and a sheet of its frames go with it. Renders the draft first if it is out of date. An effect, inset or collage that starts before the first shot or runs on after the last is left out and listed. The last shot's transition, into the shot after it, is kept.
+
+- `<name>` (str, required): 1 to 40 lowercase letters, digits and _, such as black_grid_cells.
+- `--shots` (str, required): The shots of the current edit it covers: 3, or 3-5.
+- `--about` (str): What it is and when it works, in one line.
+- `--json` (bool): Print a short JSON result.
+
+### pmag technique show
+
+Show a technique: its fragment of the edit, the clips it needs, and its example clip and sheet of frames. Look at the sheet once; the fragment says the rest.
+
+- `<name>` (str, required): A technique from pmag technique list.
+- `--json` (bool): Print a short JSON result.
+
+### pmag technique place
+
+Print a technique as a fragment of what pmag build takes, with reel times from --at, to put into the edit by hand: its shots go into clips where the shot before it ends at --at, and its effects, insets, collages and sounds join theirs. Give each shot an in. Changes nothing.
+
+- `<name>` (str, required): A technique from pmag technique list.
+- `--at` (str, required): Where it starts in this reel: seconds, or a beat such as 16b.
+- `--clips` (str): Clip names for ?1, ?2... in order, separated by commas.
+- `--stretch, --no-stretch` (bool, default True): Stretch its times to this song's beat. --no-stretch keeps its seconds.
+- `--json` (bool): Print a short JSON result.
+
+### pmag technique remove
+
+Delete a saved technique, its example and its sheet. Do it only when the user asks.
+
+- `<name>` (str, required): A technique from pmag technique list.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit
@@ -908,6 +1016,13 @@ Let a clip go.
 Switch to another alternative.
 
 - `<alternative>` (str, required)
+- `--json` (bool): Print a short JSON result.
+
+### pmag edit fork
+
+Copy the cut to another alternative, to change one thing there and compare.
+
+- `<letter>` (str, required): The alternative to copy to: a, b or c.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit undo

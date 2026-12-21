@@ -36,7 +36,11 @@ footage and the user's comments, and the pitch says why.
 
 ## Cutting
 
-- **Cut on action.** Cut in the middle of a movement, and the cut hides.
+- **Cut on action.** Cut in the middle of a movement, and the cut hides. This is for a
+  movement that the next shot carries on, never for an interaction between people.
+- **Let interactions play out.** A shot built on an interaction (a glance answered, a
+  hand on a shoulder, a laugh) runs until the action ends, so the viewer sees how it
+  lands. Shorten one only when the user asks for pace, and then cut between actions.
 - **Match cuts.** Join two shots by shape, colour or movement.
 - **J and L cuts.** Let a clip's sound start before its picture, or run on after it.
 - **On the beat and against it.** Cuts on the beat feel tight. A cut held across a bar

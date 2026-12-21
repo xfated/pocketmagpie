@@ -1,4 +1,5 @@
 import json
+import math
 import re
 import shlex
 from collections.abc import Callable, Iterable
@@ -74,7 +75,7 @@ from pocketmagpie.sound import (
 )
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.sound.library import sounds
-from pocketmagpie.state import Folder, Seconds, State, UserError, locked
+from pocketmagpie.state import Folder, Seconds, State, UserError, actor, locked
 from pocketmagpie.steady import Steady
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
 from pocketmagpie.windows import plan as plan_windows
@@ -284,12 +285,16 @@ class Built(State):
     warnings: list[str] = Field(default_factory=list)
 
 
-def show(folder: Folder) -> dict[str, Any]:
+def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
     cut = load_revision(folder)
     names = {file.id: file.clip for file in library(folder).files}
     start = cut.settings.song.start
     fps = presets(folder).defaults.fps
-    beats = Beats.of(load_song(folder), start, fps, cut.settings.song.steps_per_beat)
+    beats = (
+        None
+        if as_seconds
+        else Beats.of(load_song(folder), start, fps, cut.settings.song.steps_per_beat)
+    )
     spans = reel_spans(cut, fps)
     total = reel_length(cut)
     parts = []
@@ -410,7 +415,7 @@ def reel_time_parts(cut: Revision, fps: float) -> ReelParts:
 
 
 def _printed_collage(
-    shown: collage.Collage, names: dict[str, str | None], beats: Beats
+    shown: collage.Collage, names: dict[str, str | None], beats: Beats | None
 ) -> dict[str, Any]:
     given = collage.Gathered.model_validate(
         {
@@ -446,7 +451,7 @@ def _printed_inset(
     names: dict[str, str | None],
     total: float,
     fps: float,
-    beats: Beats,
+    beats: Beats | None,
 ) -> dict[str, Any]:
     to = min(inset.to, round(total, 6))
     out = inset.in_ + insets.footage(inset.speed, to - inset.from_, freeze=inset.freeze)
@@ -1033,9 +1038,11 @@ def _then(
 
 def _with_moment(
     each: Any,
-    sources: dict[str, tuple[str, Seconds]],
+    sources: dict[str, tuple[str, Seconds, Seconds]],
     label: str,
     problems: list[str],
+    last: Seconds,
+    fps: float,
 ) -> Any:
     if not isinstance(each, dict) or "moment" not in each:
         return each
@@ -1052,8 +1059,22 @@ def _with_moment(
         )
         problems.append(f"{label}: there is no {what}. Fix: pmag moments list")
         return None
-    clip, start = sources[id]
-    return {**rest, "clip": clip, "in": start}
+    clip, start, end = sources[id]
+    placed = {**rest, "clip": clip, "in": start}
+    speed = rest.get("speed", 1)
+    if "until" in rest:
+        return placed
+    if isinstance(speed, list):
+        problems.append(f"{label}: a moment shot with a keyed speed needs until")
+        return None
+    if isinstance(speed, int | float) and not isinstance(speed, bool) and speed > 0:
+        placed["until"] = _moment_end(last, fps, timing.reel_time(speed, end - start))
+    return placed
+
+
+def _moment_end(last: Seconds, fps: float, length: Seconds) -> Seconds:
+    frames = round(last * fps) + math.floor(length * fps + 1e-6)
+    return round(frames / fps, 6)
 
 
 def _clips(
@@ -1076,7 +1097,7 @@ def _clips(
     for number, each in enumerate(plan.clips or [], 1):
         label = f"Shot {number}"
         before, earlier = earlier, None
-        each = _with_moment(each, sources, label, problems)
+        each = _with_moment(each, sources, label, problems, last, fps)
         if each is None:
             continue
         try:
@@ -1619,16 +1640,45 @@ def restore(folder: Folder, revision: int, alternative: str | None = None) -> Re
     return _go(folder, command, known, alternative)
 
 
+def _known_letter(letter: str) -> None:
+    if letter not in LETTERS:
+        raise UserError(
+            f"There is no alternative {letter!r}. Choose from: {', '.join(LETTERS)}"
+        )
+
+
+def fork(folder: Folder, letter: str) -> Revision:
+    _known_letter(letter)
+    with locked(assemble_step(folder).lock):
+        here = load_revision(folder)
+        if letter == here.alternative:
+            others = " or ".join(x for x in LETTERS if x != letter)
+            raise UserError(
+                f"The cut is already on alternative {letter}. Fix: fork to {others}"
+            )
+        new = here.model_copy(
+            update={
+                "alternative": letter,
+                "revision": max(revision_numbers(folder, letter), default=0) + 1,
+                "parent": None,
+                "command": f"edit fork {letter}",
+                "actor": actor(),
+            }
+        )
+        note_edit(folder, new, new.command)
+        new.save(revision_path(folder, new))
+        move_head(folder, new)
+        return new
+
+
 def _go(
     folder: Folder,
     command: str,
     find: Callable[[Revision], int | None],
     alternative: str | None = None,
 ) -> Revision:
-    if alternative and alternative not in LETTERS:
-        raise UserError(
-            f"There is no alternative {alternative!r}. Choose from: {', '.join(LETTERS)}"
-        )
+    if alternative:
+        _known_letter(alternative)
     with locked(assemble_step(folder).lock):
         here = load_revision(folder)
         number = find(here)

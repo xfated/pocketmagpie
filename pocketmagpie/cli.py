@@ -7,6 +7,7 @@ import shlex
 from collections.abc import Callable, Iterable
 from contextlib import suppress
 from contextvars import ContextVar
+from dataclasses import asdict
 from enum import StrEnum
 from functools import cache, partial
 from importlib.metadata import version as package_version
@@ -18,8 +19,8 @@ import typer
 from pydantic import ValidationError
 from typer.core import TyperGroup
 
-from pocketmagpie import captions as speech
 from pocketmagpie import (
+    backup,
     chat,
     colour,
     edit,
@@ -31,8 +32,10 @@ from pocketmagpie import (
     pipeline,
     recipe_apply,
     recommend,
+    techniques,
     transitions,
 )
+from pocketmagpie import captions as speech
 from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots
@@ -131,6 +134,7 @@ from pocketmagpie.state import (
     open_folder,
     printable,
     recorded,
+    refuse_claude,
     refuse_claude_import,
     refuse_unknown_clip,
     replace_file_below,
@@ -140,9 +144,19 @@ from pocketmagpie.state import (
     tool_requests,
 )
 from pocketmagpie.state import active_folder as chosen_folder
-from pocketmagpie.taste import KINDS, add_taste, remove_tastes, taste_rows
+from pocketmagpie.taste import (
+    KINDS,
+    TOPICS,
+    add_taste,
+    edit_taste,
+    remove_tastes,
+    taste_row,
+    taste_rows,
+)
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import exiting_on_hangup, open_page
+from pocketmagpie.variants import add_variant, pick_variant
+from pocketmagpie.variants import variants as kept_variants
 
 ROOT = Path(__file__).parents[1]
 REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
@@ -151,8 +165,15 @@ _KNOWN = {
     "brief",
     "moments",
     "taste",
+    "edit",
+    "--topic",
+    "--source",
+    "--replaces",
     "--kind",
     "pitch",
+    "--differs",
+    "--first-does",
+    "--second-does",
     "show",
     "choose",
     "back",
@@ -198,13 +219,27 @@ _KNOWN = {
     "--taste",
 }
 
-_PRIVATE = {"notes", "brief", "moments", "taste", "pitch", "comment", "comments"}
-_PRIVATE |= {"request-tool"}
+_CHOICES: dict[str, set[str]] = {"--kind": set(KINDS), "--topic": set(TOPICS)}
+_PRIVATE = {
+    "notes",
+    "brief",
+    "moments",
+    "taste",
+    "pitch",
+    "variant",
+    "comment",
+    "comments",
+}
+_PRIVATE |= {"request-tool", "technique"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
 _NUMBERED |= {"--x", "--y", "--sort"}
 _TAKES_TEXT = {
     "--note",
-    "--kind",
+    "--differs",
+    "--first-does",
+    "--second-does",
+    "--source",
+    "--replaces",
     "--why",
     "--tags",
     "--tag",
@@ -231,14 +266,27 @@ def _redacts(args: list[str], commands: list[str]) -> bool:
     return bool(_PRIVATE & set(args)) or _first_word(args) not in commands
 
 
+def _variant_word(arg: str, previous: str) -> bool:
+    if previous in _TAKES_TEXT:
+        return False
+    return (
+        (arg == "variant" and previous == "")
+        or (arg == "pick" and previous == "variant")
+        or re.fullmatch(r"\d+[abc]?", arg) is not None
+    )
+
+
 def _logged(args: list[str], commands: list[str]) -> str:
     if not _redacts(args, commands):
         return shlex.join(args)
     kept: list[str] = []
+    variant = args[:1] == ["variant"] and "--" not in args
     for before, previous, arg in zip(["", "", *args], ["", *args], args):
         if (
             (arg in _KNOWN and previous not in _TAKES_TEXT)
+            or arg in _CHOICES.get(previous, set())
             or re.fullmatch(r"[cmt]\d+", arg)
+            or (variant and _variant_word(arg, previous))
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
             or (
                 re.fullmatch(r"\d+", arg)
@@ -278,9 +326,9 @@ def _usage(group: str) -> str:
         )
     if group == "taste":
         return (
-            "That isn't `taste [list]`, `taste add <text> --kind like` or "
-            "`taste remove <id>`. Fix: quote the text, and put -- before text "
-            "that starts with -"
+            "That isn't `taste [list]`, `taste add <text> --kind like --topic pacing`, "
+            "`taste edit <id> [text]` or `taste remove <id>`. Fix: quote the text, "
+            "and put -- before text that starts with -"
         )
     if group == "brief":
         return (
@@ -291,6 +339,12 @@ def _usage(group: str) -> str:
         return (
             "That isn't `comment <text> --at <seconds>` or `comments`. "
             "Fix: quote the text, and put -- before text that starts with -"
+        )
+    if group == "variant":
+        return (
+            "That isn't `variant [list]`, `variant add <draft> <draft> --differs "
+            "<text> --first-does <text> --second-does <text>` or `variant pick <id> "
+            "<1|2>`. Fix: quote the text, and put -- before text that starts with -"
         )
     if group == "pitch":
         return "That isn't a pitch command. Fix: pmag pitch --help, and quote the JSON"
@@ -474,6 +528,11 @@ pitches = typer.Typer(
     cls=ListByDefault, help="Ideas for the video, each with a storyboard."
 )
 app.add_typer(pitches, name="pitch")
+variant_group = typer.Typer(
+    cls=ListByDefault,
+    help="Two drafts of one pitch that differ in one thing, for the owner to pick from.",
+)
+app.add_typer(variant_group, name="variant")
 references = typer.Typer(
     cls=ListByDefault,
     help="Videos the user likes, to learn a style from. Only the user adds one.",
@@ -483,6 +542,12 @@ recipe = typer.Typer(
     cls=ListByDefault, help="How each video was made, kept beside it as a recipe."
 )
 app.add_typer(recipe, name="recipe")
+technique = typer.Typer(
+    cls=ListByDefault,
+    help="Parts of an edit kept by name with a short example, to use again in any "
+    "folder. Kept in ~/.pocketmagpie/techniques.",
+)
+app.add_typer(technique, name="technique")
 edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
 app.add_typer(edits, name="edit")
 
@@ -1262,8 +1327,9 @@ def build(
     ended, in the same clip. A clip's `moves` are `[{move, settings}]` from `pmag moves`,
     drawn in order inside the shot's picture: keys are times in the reel inside the shot.
     Build warns with times where a move shows past the edge of the picture.
-    A clip can be `{"moment": "m3", "until": ...}` in place of `clip` and `in`: it
-    starts where that moment starts, from `pmag moments`.
+    A clip can be `{"moment": "m3"}` in place of `clip` and `in`: it starts where
+    that moment starts, from `pmag moments`. Leave `until` out and the shot runs to
+    the moment's end (at the shot's speed); a keyed speed needs `until`.
     `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and
     `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to
     `in`, with its sound backwards too. A freeze in the middle of a moving shot is three
@@ -1766,6 +1832,17 @@ def edit_pick(alternative: str, as_json: Json = False) -> None:
     )
 
 
+@edits.command("fork")
+def edit_fork(
+    letter: Annotated[
+        str, typer.Argument(help="The alternative to copy to: a, b or c.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Copy the cut to another alternative, to change one thing there and compare."""
+    _edited(as_json, edit.fork, letter, did=f"Copied the cut to alternative {letter}.")
+
+
 @edits.command("undo")
 def edit_undo(as_json: Json = False) -> None:
     """Go back to the revision before this one, with its settings."""
@@ -2044,6 +2121,123 @@ def apply_the_recipe(
         say(line)
 
 
+@technique.command("list")
+def list_techniques(as_json: Json = False) -> None:
+    """List the saved techniques by name, with what each is for."""
+    found = techniques.every()
+    if as_json:
+        _print_json({"techniques": [each.model_dump(mode="json") for each in found]})
+        return
+    for each in found:
+        say(f"{each.name}: {each.shots} shots, {each.length:.1f} s. {each.about}")
+    if not found:
+        say("No techniques yet. Fix: pmag technique save <name> --shots 3-5")
+
+
+@technique.command("save")
+def save_technique(
+    name: Annotated[
+        str,
+        typer.Argument(
+            help="1 to 40 lowercase letters, digits and _, such as black_grid_cells."
+        ),
+    ],
+    shots: Annotated[
+        str, typer.Option(help="The shots of the current edit it covers: 3, or 3-5.")
+    ],
+    about: Annotated[
+        str, typer.Option(help="What it is and when it works, in one line.")
+    ] = "",
+    as_json: Json = False,
+) -> None:
+    """Keep shots of the current edit as a technique for every folder: their transitions, moves, effects, insets, collages and sounds, timed from the start of the first shot, without their clips. A small example cut from the draft and a sheet of its frames go with it. Renders the draft first if it is out of date.
+
+    An effect, inset or collage that starts before the first shot or runs on after the last is left out and listed. The last shot's transition, into the shot after it, is kept.
+    """
+    made = techniques.save(announced_folder(), name, shots, about)
+    if as_json:
+        _print_json(made.model_dump(mode="json"))
+        return
+    say(f"Saved technique {name}: {made.shots} shots, {made.length:.1f} s.")
+    for line in made.left_out:
+        say(f"Left out: {line}")
+    say(f"To use it: pmag technique place {name} --at <time>")
+
+
+@technique.command("show")
+def show_technique(
+    name: Annotated[str, typer.Argument(help="A technique from pmag technique list.")],
+    as_json: Json = False,
+) -> None:
+    """Show a technique: its fragment of the edit, the clips it needs, and its example clip and sheet of frames. Look at the sheet once; the fragment says the rest."""
+    found, example, sheet = techniques.shown(name)
+    shared = str(chat.share_sheet(announced_folder(), sheet)) if sheet else None
+    if as_json:
+        _print_json(
+            found.model_dump(mode="json")
+            | {"example_file": example and str(example), "sheet": shared}
+        )
+        return
+    say(f"{found.name}: {found.shots} shots, {found.length:.1f} s. {found.about}")
+    for line in found.holes:
+        say(f"Clip {line}")
+    say(json.dumps(found.fragment))
+    if shared:
+        say(f"Sheet: {shared}")
+
+
+@technique.command("place")
+def place_technique(
+    name: Annotated[str, typer.Argument(help="A technique from pmag technique list.")],
+    at: Annotated[
+        str,
+        typer.Option(
+            help="Where it starts in this reel: seconds, or a beat such as 16b."
+        ),
+    ],
+    clips: Annotated[
+        str,
+        typer.Option(help="Clip names for ?1, ?2... in order, separated by commas."),
+    ] = "",
+    stretch: Annotated[
+        bool,
+        typer.Option(
+            help="Stretch its times to this song's beat. --no-stretch keeps its seconds."
+        ),
+    ] = True,
+    as_json: Json = False,
+) -> None:
+    """Print a technique as a fragment of what pmag build takes, with reel times from --at, to put into the edit by hand: its shots go into clips where the shot before it ends at --at, and its effects, insets, collages and sounds join theirs. Give each shot an in. Changes nothing."""
+    names = [each.strip() for each in clips.split(",") if each.strip()]
+    found = techniques.place(announced_folder(), name, at, names, stretch)
+    if as_json:
+        _print_json(
+            {
+                "technique": name,
+                "stretch": found.stretch,
+                "fragment": found.fragment,
+                "holes": found.holes,
+            }
+        )
+        return
+    say(json.dumps(found.fragment))
+    for line in found.holes:
+        say(f"Still to fill: {line}")
+
+
+@technique.command("remove")
+def remove_technique(
+    name: Annotated[str, typer.Argument(help="A technique from pmag technique list.")],
+    as_json: Json = False,
+) -> None:
+    """Delete a saved technique, its example and its sheet. Do it only when the user asks."""
+    removed = techniques.remove(name)
+    if as_json:
+        _print_json({"removed": name, "files": removed})
+        return
+    say(f"Removed technique {name}.")
+
+
 def _print_videos(result: Rendered, as_json: bool) -> None:
     if as_json:
         _print_json(result.model_dump())
@@ -2122,8 +2316,11 @@ def review_pack_(as_json: Json = False) -> None:
     """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments.
 
     A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full.
+
+    cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. Fix the cut, or have a reason to leave it.
     """
-    pack = make_review_pack(announced_folder())
+    folder = announced_folder()
+    pack = make_review_pack(folder, watching.event_actions(folder))
     if as_json:
         _print_json(pack.model_dump(mode="json"))
         return
@@ -2863,6 +3060,89 @@ def remove_a_song(
     say("Projects that used it keep their copy but lose its proposed cuts and lyrics.")
 
 
+@app.command("export")
+def export_everything(
+    zip_file: Annotated[
+        Path | None,
+        typer.Argument(
+            metavar="[ZIP]",
+            help="Where to write it. Default: ~/Downloads/pocketmagpie-<date>.zip. Only a person can name it.",
+        ),
+    ] = None,
+    project: Annotated[
+        bool, typer.Option("--project", help="Add the open folder's notes and edits.")
+    ] = False,
+    everything: Annotated[
+        bool,
+        typer.Option(
+            "--everything",
+            help="With --project, also add the project's proxies, caches and renders.",
+        ),
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Write your settings, taste, libraries, saved techniques and editor chats to one zip, to keep or to move to another Mac. The project's small copies (proxies, caches, renders) stay out unless --project --everything. Models stay out: pmag models fetch gets them again. This Mac's paths and the Freesound key are never written."""
+    if zip_file is not None:
+        refuse_claude(
+            "Claude can export only to the default place. "
+            f"Fix: {ask_user_to('export <zip>')}, or run pmag export without a name."
+        )
+    made = backup.export_all(zip_file, project=project, everything=everything)
+    if as_json:
+        _print_json({**asdict(made), "zip": tilde(made.zip)})
+        return
+    say(f"Wrote {tilde(made.zip)}: {made.files} files, {made.bytes // 10**6} MB.")
+    if made.skipped_links:
+        say(f"Left out, a link: {', '.join(made.skipped_links)}.")
+
+
+@app.command("import")
+def import_everything(
+    zip_file: Annotated[
+        Path, typer.Argument(metavar="ZIP", help="A zip from pmag export.")
+    ],
+    project: Annotated[
+        bool,
+        typer.Option(
+            "--project", help="Also add the zip's project files to the open folder."
+        ),
+    ] = False,
+    replace: Annotated[
+        bool,
+        typer.Option(
+            "--replace",
+            help="Replace files that differ. The old ones are copied to ~/.pocketmagpie/backups first.",
+        ),
+    ] = False,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Add what a pmag export zip holds to this Mac. A file that is already here and differs stays as it is, unless --replace. Only a person can do this."""
+    refuse_claude(f"Only a person can import. Fix: {ask_user_to('import <zip>')}.")
+    found = backup.import_all(
+        zip_file, with_project=project, replace=replace, dry_run=dry_run
+    )
+    if as_json:
+        _print_json({**asdict(found), "backup": found.backup and tilde(found.backup)})
+        return
+    verb = "Would add" if dry_run else "Added"
+    say(f"{verb} {len(found.added)} files. {found.same} are already here.")
+    if found.differs:
+        say(
+            f"Kept as they are, they differ: {', '.join(found.differs)}. Add --replace to use the zip's."
+        )
+    if found.replaced:
+        say(
+            f"{'Would replace' if dry_run else 'Replaced'}: {', '.join(found.replaced)}."
+        )
+    if found.backup:
+        say(f"The old files are in {tilde(found.backup)}.")
+    if found.project_files_left_out:
+        say(
+            f"Left out: {len(found.project_files_left_out)} project files. Add --project to bring them."
+        )
+
+
 @sounds.command("add")
 def add_sound(
     file: Annotated[Path, typer.Argument(help="An audio file. It is only read.")],
@@ -3530,24 +3810,41 @@ def list_tastes(
         list[str] | None,
         typer.Option(help=f"Only this kind: {', '.join(KINDS)}."),
     ] = None,
+    topic: Annotated[
+        list[str] | None,
+        typer.Option(help=f"Only this topic: {', '.join(TOPICS)}."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
-    """Show the kept taste notes, oldest first.
+    """Show the kept taste notes, grouped by topic, oldest first.
 
     They apply to every folder. Read them before pitching.
     """
-    rows = taste_rows(kind or [])
+    rows = taste_rows(kind or [], topic or [])
     if as_json:
         _print_json({"taste": rows})
         return
+    shown = ""
     for row in rows:
-        say(f"{row['id']}  {row['kind']}  by {row['by']}  {row['text']}")
+        if row["topic"] != shown:
+            shown = row["topic"]
+            say(shown)
+        source = f"from {row['source']}  " if row["source"] else ""
+        say(f"  {row['id']}  {row['kind']}  by {row['by']}  {source}{row['text']}")
     if rows:
         return
-    if kind and taste_rows([]):
-        say("No taste note is of that kind. Fix: pmag taste, to list them all")
+    if (kind or topic) and taste_rows([]):
+        say("No taste note is of that kind or topic. Fix: pmag taste, to list them all")
     else:
-        say("No taste notes yet. Fix: pmag taste add <text> --kind like")
+        say("No taste notes yet. Fix: pmag taste add <text> --kind like --topic pacing")
+
+
+def _also_on_topic(topic: str, same: list[dict[str, Any]]) -> str:
+    notes = "; ".join(f'{row["id"]} {row["kind"]} "{row["text"]}"' for row in same)
+    return (
+        f"Also on {topic}: {notes}. If one says the same or the opposite, fix: "
+        "pmag taste edit <id>, or pmag taste add --replaces <id>."
+    )
 
 
 @tastes.command("add")
@@ -3559,18 +3856,68 @@ def add_taste_note(
             help="like or dislike: what the owner said. habit: what their changes show."
         ),
     ],
+    topic: Annotated[str, typer.Option(help=f"What it is about: {', '.join(TOPICS)}.")],
+    source: Annotated[
+        str | None,
+        typer.Option(help="Where it came from, such as 'comment 4'. Never a place."),
+    ] = None,
+    replaces: Annotated[
+        list[str] | None,
+        typer.Option(help="A note this one takes the place of, such as t3. Repeat."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """Keep a note on what the owner likes, for every folder.
 
-    Keep what carries over between videos, never a place, and say it once. A text that
-    starts with `-` goes after `--`.
+    Keep what carries over between videos, never a place, one idea per note. Read the
+    notes on its topic first: if one says the same, don't add it, and if the owner changed
+    their mind or two notes belong together, use --replaces instead of adding another.
+    A text that starts with `-` goes after `--`.
     """
-    made = add_taste(kind, text)
+    made, replaced, same = add_taste(kind, text, topic, source, replaces or [])
+    others = [taste_row(each) for each in same]
     if as_json:
-        _print_json({"id": made.id, "kind": made.kind})
+        _print_json(
+            {
+                "id": made.id,
+                "kind": made.kind,
+                "topic": made.topic,
+                "replaced": replaced,
+                "same_topic": others,
+            }
+        )
+        return
+    say(f"Kept {made.id} ({made.kind}, {made.topic}).")
+    if replaced:
+        say(f"Replaced {', '.join(replaced)}.")
+    if others:
+        say(_also_on_topic(made.topic, others))
+
+
+@tastes.command("edit")
+def edit_taste_note(
+    id: Annotated[str, typer.Argument(help="Such as t3.")],
+    text: Annotated[
+        str | None, typer.Argument(help="The new sentence of 1 to 300 characters.")
+    ] = None,
+    kind: Annotated[
+        str | None, typer.Option(help=f"The new kind: {', '.join(KINDS)}.")
+    ] = None,
+    topic: Annotated[
+        str | None, typer.Option(help=f"The new topic: {', '.join(TOPICS)}.")
+    ] = None,
+    source: Annotated[str | None, typer.Option(help="The new source.")] = None,
+    as_json: Json = False,
+) -> None:
+    """Change a taste note in place, and keep its id.
+
+    Use it to say a note better or file it under another topic. Only on the owner's words.
+    """
+    made = edit_taste(id, text=text, kind=kind, topic=topic, source=source)
+    if as_json:
+        _print_json(taste_row(made))
     else:
-        say(f"Kept {made.id} ({made.kind}).")
+        say(f"Changed {made.id}.")
 
 
 @tastes.command("remove")
@@ -3689,6 +4036,62 @@ def send_a_pitch_back(
         _print_json({"id": made.id, "state": made.state})
     else:
         say(f"Pitch {made.id} is sent back.")
+
+
+@variant_group.command("list")
+def list_variants(as_json: Json = False) -> None:
+    """Show every variant, oldest first, with the side that the owner picked."""
+    rows = kept_variants(announced_folder())
+    if as_json:
+        _print_json({"variants": [each.model_dump(mode="json") for each in rows]})
+        return
+    for each in rows:
+        picked = "not picked" if each.picked is None else f"side {each.picked} picked"
+        say(f"{each.id} {each.differs}: {picked}")
+    if not rows:
+        say("No variants yet. Fix: pmag variant add --help")
+
+
+@variant_group.command("add")
+def add_a_variant(
+    first: Annotated[
+        str, typer.Argument(help="A draft: 5 is revision 5 of a, 2b is 2 of b.")
+    ],
+    second: Annotated[str, typer.Argument(help="The other draft, of the same pitch.")],
+    differs: Annotated[
+        str, typer.Option(help="The one thing that differs, such as pacing.")
+    ],
+    first_does: Annotated[str, typer.Option(help="What the first draft does.")],
+    second_does: Annotated[str, typer.Option(help="What the second draft does.")],
+    as_json: Json = False,
+) -> None:
+    """Offer two rendered drafts of one pitch that differ in one thing, to be picked from.
+
+    Both drafts need a draft video from pmag render --draft. The owner picks one in the
+    app, under Pitches.
+    """
+    made = add_variant(
+        announced_folder(), differs, first, first_does, second, second_does
+    )
+    if as_json:
+        _print_json(made.model_dump(mode="json"))
+    else:
+        say(f"Variant {made.id} is ready to pick from in the app.")
+
+
+@variant_group.command("pick")
+def pick_a_variant(
+    id_: Annotated[int, typer.Argument(help="The variant.")],
+    side: Annotated[int, typer.Argument(help="1 or 2.")],
+    why: Annotated[str | None, typer.Option("--why", help="The owner's words.")] = None,
+    as_json: Json = False,
+) -> None:
+    """Record the side that the owner picked, with their words. The edit doesn't change."""
+    made = pick_variant(announced_folder(), id_, side, why)
+    if as_json:
+        _print_json(made.model_dump(mode="json"))
+    else:
+        say(f"Side {side} of variant {made.id} is picked.")
 
 
 @app.command("comment")
@@ -3864,6 +4267,7 @@ def _check_watch_options(
     *,
     top: int | None,
     draft: bool,
+    story: bool,
     ranged: bool,
     all_: bool,
     background: bool,
@@ -3873,7 +4277,7 @@ def _check_watch_options(
 ) -> bool:
     picks = top is not None or draft or ranged
     others = clip is not None or picks
-    if clip is not None and (draft or top is not None):
+    if sum([clip is not None, draft, top is not None]) > 1:
         raise typer.BadParameter("give a clip, or --top, or --draft")
     if results and (picks or all_ or background or progress or wait):
         raise typer.BadParameter("--results goes with a clip and --json only")
@@ -3885,6 +4289,8 @@ def _check_watch_options(
         raise typer.BadParameter("--background needs --all")
     if wait and not progress:
         raise typer.BadParameter("--wait needs --progress")
+    if story and not draft:
+        raise typer.BadParameter("--story needs --draft")
     if clip is None and not draft and ranged:
         raise typer.BadParameter("--start and --end need a clip or --draft")
     return all_ and not (others or background or results or progress or wait)
@@ -3935,6 +4341,18 @@ def _watch_everything(folder: Folder, as_json: bool) -> None:
     )
     if found.failed:
         say(f"{len(found.failed)} clips failed: {', '.join(found.failed)}.")
+
+
+def _show_story(folder: Folder, start: float, end: float | None, as_json: bool) -> None:
+    parts = watching.draft_parts(folder, start, end)
+    with exiting_on_hangup():
+        found = watching.watch_parts(folder, parts, viewing=watching.STORY_VIEWING)
+    if as_json:
+        _print_json({"parts": [each.model_dump(mode="json") for each in found]})
+        return
+    for each in found:
+        say(watching.summary(each))
+    say(f"{len(found)} parts ({sum(each.watched for each in found)} watched now).")
 
 
 def _show_summary(folder: Folder, as_json: bool) -> None:
@@ -4000,6 +4418,14 @@ def watch_(
             help="Find black and frozen pictures in the newest draft. No model is used.",
         ),
     ] = False,
+    story: Annotated[
+        bool,
+        typer.Option(
+            "--story",
+            help="With --draft: let the video model watch the newest draft cold, "
+            "instead of finding black and frozen pictures, and tell what happens.",
+        ),
+    ] = False,
     start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
     end: Annotated[
         float | None, typer.Option(min=0, help="Stop here, not at the end.")
@@ -4055,13 +4481,16 @@ def watch_(
     awkward moments, in seconds of the clip. Each part is watched once, and the notes are
     kept. Its times and camera words are not measured: check them on frames. For the
     draft, code lists the stretches of half a second or more that are black or frozen,
-    in seconds of the reel.
+    in seconds of the reel. With --story the model instead watches the newest draft cold,
+    in parts, without the pitch or the brief, and tells only what happens, who is in it
+    and the mood, in seconds of the reel. Compare that with what the pitch promised.
     """
     ranged = bool(start) or end is not None
     all_alone = _check_watch_options(
         clip,
         top=top,
         draft=draft,
+        story=story,
         ranged=ranged,
         all_=all_,
         background=background,
@@ -4084,6 +4513,9 @@ def watch_(
         return
     if all_:
         _watch_everything(folder, as_json)
+        return
+    if draft and story:
+        _show_story(folder, start, end, as_json)
         return
     if draft:
         checked = watching.check_draft(folder, start, end)

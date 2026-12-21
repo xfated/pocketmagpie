@@ -14,7 +14,7 @@ from helpers import look_at_every_clip, make_trip
 from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, edit, health, server, tools
+from pocketmagpie import chat, edit, health, server, techniques, tools
 from pocketmagpie.analyse import Shots, analyse
 from pocketmagpie.assemble import (
     HISTORY,
@@ -27,12 +27,12 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, Tone
-from pocketmagpie.comments import comments, finish_comment
+from pocketmagpie.comments import add_comment, comments, finish_comment, sort_comment
 from pocketmagpie.health import Health
 from pocketmagpie.machines import Approval
 from pocketmagpie.notes import set_note
 from pocketmagpie.pipeline import set_settings
-from pocketmagpie.pitches import pitches
+from pocketmagpie.pitches import Pitch, Pitches, StoryShot, pitches
 from pocketmagpie.project import (
     ProjectSettings,
     change_settings,
@@ -54,7 +54,9 @@ from pocketmagpie.state import (
     open_folder,
     recorded,
 )
+from pocketmagpie.taste import add_taste, taste_rows
 from pocketmagpie.tools import ToolError
+from pocketmagpie.variants import add_variant
 from pocketmagpie.watch import ClipNotes, ClipResult, Event
 
 SYNTHETIC = Path(__file__).parent / "synthetic"
@@ -945,6 +947,111 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     assert errors == []
 
 
+def keep_pitches(folder, *numbers):
+    shot = StoryShot(clip="c001", start=0, end=1, see="Waves", why="Opens")
+    facts = {"idea": "Idea.", "shape": "slow", "length": 10, "formats": ["square"]}
+    kept = [
+        Pitch(
+            id=number,
+            title=f"Pitch {number}",
+            actor="claude",
+            at=datetime.now(UTC),
+            storyboard=[shot],
+            **facts,
+        )
+        for number in numbers
+    ]
+    path = folder.state / "project/pitches/pitches.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Pitches(pitches=kept).save(path)
+
+
+def draft_tracks(trip):
+    keep_pitches(trip, 1, 2)
+    add_cut(trip, 1)
+    first = load_revision(trip)
+    edits = trip.state / "project/edits"
+    for letter, number, pitch in (
+        ("a", 2, 2), ("b", 1, 2), ("a", 3, None), ("a", 4, 2)
+    ):  # fmt: skip
+        head = Head(alternative=letter, revision=number)
+        new = first.model_copy(update={**head.model_dump(), "pitch": pitch})
+        new.save(edits / f"{letter}/r{number:04}.json")
+    renders = trip.state / "renders"
+    renders.mkdir()
+    for at, name in enumerate(("r1", "r2", "r1b", "r3", "r4", "r1d")):
+        path = renders / f"trip-square-{name}-draft-0123abcd.mp4"
+        path.write_bytes(b"0123456789")
+        os.utime(path, (at, at))
+    add_variant(trip, "pacing", "2", "fast", "1b", "slow")
+
+
+def test_drafts_are_grouped_in_one_track_per_pitch_and_a_variant_is_picked(
+    address, trip
+):
+    draft_tracks(trip)
+
+    def tracks():
+        return json.loads(ask(address, "/api/pitches")[2])["tracks"]
+
+    shown = tracks()
+    assert [track["pitch"] for track in shown] == [2, None]
+    [two, loose] = shown
+    assert [d["name"] for d in two["drafts"]] == ["trip-square-r4-draft-0123abcd.mp4"]
+    assert all("pitch" not in d for d in two["drafts"])
+    assert [d["name"] for d in loose["drafts"]] == [
+        "trip-square-r1-draft-0123abcd.mp4",
+        "trip-square-r3-draft-0123abcd.mp4",
+        "trip-square-r1d-draft-0123abcd.mp4",
+    ]
+    [compared] = two["variants"]
+    assert [side["draft"]["name"] for side in compared["sides"]] == [
+        "trip-square-r2-draft-0123abcd.mp4",
+        "trip-square-r1b-draft-0123abcd.mp4",
+    ]
+
+    details = {"folder": str(trip.root), "id": 1, "side": 2, "why": "Calmer"}
+    assert post(address, "variant/pick", **details) == (200, {})
+    picked = tracks()[0]["variants"][0]
+    assert (picked["picked"], picked["why"]) == (2, "Calmer")
+    assert activities(trip)[-1].command == "variant pick 1 2 --why <text>"
+    assert post(address, "variant/pick", **details | {"side": 3})[0] == 400
+
+
+def test_each_pitch_has_a_track_of_drafts_to_compare_in_chrome(address, trip, chrome):
+    draft_tracks(trip)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#pitches")
+    tracks = page.locator("#ideas .track")
+    expect(tracks).to_have_count(3)
+    expect(tracks.nth(2)).to_contain_text("Drafts with no pitch")
+    expect(tracks.nth(0).locator(".strip > .card")).to_have_count(0)
+    expect(tracks.nth(1).locator(".strip > .draft")).to_have_count(1)
+    shown = tracks.nth(1).locator(".strip > .variant")
+    expect(shown.locator(".half").first).to_contain_text("Revision 2, square")
+    expect(shown.locator(".half").last).to_contain_text("Revision 1b, square")
+    pitch = tracks.nth(1).locator(".track-pitch")
+    before = pitch.bounding_box()
+    tracks.nth(1).locator(".strip").evaluate("each => each.scrollLeft = 9999")
+    assert pitch.bounding_box() == before
+
+    shown.get_by_label("Your words (optional)").fill("Calmer")
+    shown.get_by_role("button", name="Pick this").nth(1).click()
+    expect(shown).to_contain_text("Picked")
+    expect(shown).to_contain_text("Your words: Calmer")
+
+    name = "trip-square-r1b-draft-0123abcd.mp4"
+    shown.get_by_role("link", name="Review").last.click()
+    expect(page.locator("#review-which select")).to_have_value(name)
+    page.get_by_label("Draft").select_option(index=1)
+    expect(page.locator("#draft")).to_have_attribute("src", re.compile("-r4-draft-"))
+    page.goto(f"http://{address}/#pitches")
+    shown.get_by_role("link", name="Review").last.click()
+    expect(page.locator("#review-which select")).to_have_value(name)
+    assert errors == []
+
+
 def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
     for name in ("landscape.mp4", "late_start.mp4"):
         shutil.copy(SYNTHETIC / name, folder.root)
@@ -983,7 +1090,7 @@ def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
     page, errors = chrome
     page.goto(f"http://{address}/#key=key")
     page.goto(f"http://{address}/#pitches")
-    columns = page.locator("#ideas .columns > section")
+    columns = page.locator("#ideas .track-pitch > section")
     expect(columns).to_have_count(2)
     expect(columns.first).to_contain_text("Pitch 1: Tide")
     expect(page.locator("#ideas img")).to_have_count(4)
@@ -1021,7 +1128,7 @@ def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
 
     page.get_by_text("Sent back (1)").click()
     page.locator("#ideas > details").get_by_role("button", name="Choose").click()
-    expect(page.locator("#ideas > .columns > section")).to_have_count(3)
+    expect(columns).to_have_count(3)
     assert [each.state for each in pitches(folder)] == ["chosen", "open", "open"]
 
     (folder.state / "library.json").write_text("{")
@@ -1240,3 +1347,128 @@ def test_status_gives_the_memory_line_and_its_pressure(address, folder, monkeypa
         "pressure": "warn",
         "line": "Mac: memory warn, swap 9.1 GB",
     }
+
+
+def kept_comment(trip, text="slow down"):
+    add_cut(trip, 1)
+    saved = add_comment(trip, text, 0.5)
+    sort_comment(trip, saved.id, keep=True, tastes=["t1"])
+    return saved
+
+
+def test_taste_is_listed_added_edited_and_removed_by_the_app(address, trip):
+    assert ask(address, "/api/taste")[0] == 200
+    assert post(address, "taste/add", kind="like", topic="pacing", text="Slow cuts")[
+        1
+    ] == {"id": "t1"}
+    saved = kept_comment(trip)
+    _, _, body = ask(address, "/api/taste")
+    shown = json.loads(body)
+    assert [row["id"] for row in shown["taste"]] == ["t1"]
+    assert "pacing" in shown["topics"] and "habit" in shown["kinds"]
+    assert shown["kept"] == [
+        {
+            "id": saved.id,
+            "text": "slow down",
+            "start": 0.5,
+            "end": None,
+            "done": False,
+            "tastes": ["t1"],
+        }
+    ]
+    edit = {"id": "t1", "text": "Slower cuts", "kind": "habit", "topic": "story"}
+    assert post(address, "taste/edit", **edit)[0] == 200
+    [row] = taste_rows([])
+    assert (row["text"], row["kind"], row["topic"], row["changed_by"]) == (
+        "Slower cuts",
+        "habit",
+        "story",
+        "you-ui",
+    )
+    assert (
+        post(address, "comment/keep", folder=str(trip.root), id=saved.id, keep=False)[0]
+        == 200
+    )
+    assert comments(trip)[0].sort.keep is False and comments(trip)[0].sort.tastes == [
+        "t1"
+    ]
+    assert post(address, "taste/remove", id="t1")[1] == {}
+    assert taste_rows([]) == []
+    commands = [line.command for line in activities(trip)]
+    assert "comments --sort 1 --taste t1" in commands
+    assert post(address, "taste/remove", id="t9")[0] == 400
+
+
+def test_techniques_are_listed_with_their_example_and_a_link_is_not_followed(
+    address, trip, tmp_path
+):
+    kept = techniques.folder()
+    kept.mkdir(parents=True)
+    facts = {"length": 1.5, "shots": 2, "holes": [], "fragment": {"clips": []}}
+    for name in ("grid", "linked"):
+        techniques.Technique(
+            name=name,
+            about="cells land one by one",
+            by="claude",
+            at=datetime.now().astimezone(),
+            **facts,
+        ).save(kept / f"{name}.json")
+    (kept / "grid.mp4").write_bytes(b"example")
+    (tmp_path / "private.mp4").write_bytes(b"private")
+    (kept / "linked.mp4").symlink_to(tmp_path / "private.mp4")
+    _, _, body = ask(address, "/api/taste")
+    [grid, _] = json.loads(body)["techniques"]
+    assert (grid["name"], grid["about"], grid["shots"]) == (
+        "grid",
+        "cells land one by one",
+        2,
+    )
+    assert ask(address, "/technique/grid")[2] == b"example"
+    assert ask(address, "/technique/linked")[0] == 404
+    assert ask(address, "/technique/..%2Fgrid")[0] == 404
+    moved = tmp_path / "moved"
+    kept.rename(moved)
+    kept.symlink_to(moved)
+    assert ask(address, "/technique/grid")[0] == 404
+
+
+def test_stop_keeping_logs_the_live_note_a_merge_left(address, trip):
+    add_taste("like", "Slow cuts", "pacing")
+    add_taste("like", "Slow", "pacing")
+    kept_comment(trip)
+    add_taste("like", "Calm", "pacing", replaces=["t1", "t2"])
+    assert (
+        post(address, "comment/keep", folder=str(trip.root), id=1, keep=False)[0] == 200
+    )
+    assert comments(trip)[0].sort.tastes == ["t3"]
+    assert "comments --sort 1 --taste t3" in [x.command for x in activities(trip)]
+
+
+def test_the_taste_page_saves_an_edit_and_stops_keeping_a_comment_in_chrome(
+    address, trip, chrome
+):
+    add_taste("like", "Slow cuts", "pacing")
+    kept_comment(trip)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.get_by_role("link", name="Taste").click()
+    note = page.locator("#taste li").first
+    note.get_by_role("button", name="Edit").click()
+    note.get_by_label("Text").fill("Slower cuts")
+    note.get_by_label("Topic").select_option("story")
+    note.get_by_role("button", name="Save").click()
+    expect(page.locator("#taste h2").nth(1)).to_have_text("story")
+    assert taste_rows([])[0]["text"] == "Slower cuts"
+    page.get_by_role("button", name="Stop keeping").click()
+    expect(page.locator("#taste")).to_contain_text("Nothing is kept for this video")
+    assert comments(trip)[0].sort.keep is False
+    assert errors == []
+
+
+def test_the_taste_page_opens_with_no_folder_in_chrome(address, chrome):
+    add_taste("like", "Slow cuts", "pacing")
+    page, errors = chrome
+    page.goto(f"http://{address}/#taste")
+    expect(page.locator("#taste")).to_contain_text("Slow cuts")
+    assert page.url.endswith("#taste")
+    assert errors == []

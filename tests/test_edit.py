@@ -29,7 +29,13 @@ from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.song import Bar, Song, load_song, song_path, song_step
 from pocketmagpie.songs import known_beats
-from pocketmagpie.state import FolderSettings, State, UserError, open_folder
+from pocketmagpie.state import (
+    FolderSettings,
+    State,
+    UserError,
+    activities,
+    open_folder,
+)
 from pocketmagpie.steady import Steady
 
 BEAT = 0.5
@@ -1071,6 +1077,44 @@ def test_a_shot_can_start_where_a_moment_starts(folder):
         assert now(folder) == before
 
 
+def test_a_moment_shot_without_until_runs_to_the_moment_end(folder):
+    pmag("moments", "add", "c002", "--start", 3, "--end", 5, "--tags", "x", "Sea.")
+    built(folder, {"clips": [{"moment": "m1"}]})
+    assert now(folder).clips[0].length == pytest.approx(2)
+    built(folder, {"clips": [{"moment": "m1", "speed": 2}]})
+    assert now(folder).clips[0].length == pytest.approx(1)
+
+
+def test_a_moment_shot_that_ends_with_its_clip_stops_on_a_frame_inside_it(folder):
+    pmag("moments", "add", "c002", "--start", 8.01, "--end", 10, "--tags", "x", "Sea.")
+    built(folder, {"clips": [{"moment": "m1"}]})
+    assert now(folder).clips[0].out <= 10
+
+
+def test_a_moment_shot_after_a_shot_one_frame_long_keeps_its_whole_length(folder):
+    pmag("moments", "add", "c002", "--start", 3, "--end", 5, "--tags", "x", "Sea.")
+    built(
+        folder,
+        {"clips": [{"clip": "c001", "in": 0, "until": 1 / 30}, {"moment": "m1"}]},
+    )
+    assert now(folder).clips[1].length == pytest.approx(2)
+
+
+def test_a_moment_shot_with_a_speed_of_zero_is_refused_for_its_speed(folder):
+    pmag("moments", "add", "c002", "--start", 3, "--end", 5, "--tags", "x", "Sea.")
+    result = pmag("build", json.dumps({"clips": [{"moment": "m1", "speed": 0}]}))
+    assert result.exit_code == 1
+    assert "speed" in result.stderr
+
+
+def test_a_moment_shot_with_a_keyed_speed_needs_until(folder):
+    pmag("moments", "add", "c002", "--start", 3, "--end", 5, "--tags", "x", "Sea.")
+    keyed = [{"at": 0, "value": 1}, {"at": 1, "value": 2}]
+    result = pmag("build", json.dumps({"clips": [{"moment": "m1", "speed": keyed}]}))
+    assert result.exit_code == 1
+    assert "a moment shot with a keyed speed needs until" in result.stderr
+
+
 def test_the_fingerprint_of_a_cut_leaves_out_what_has_its_default(folder):
     plain = now(folder).fingerprinted()
     assert "grade" not in plain["settings"]
@@ -1485,3 +1529,174 @@ def test_shots_hides_a_left_out_clip_and_clip_lists_only_its_shots(folder):
     unknown = pmag("shots", "--clip", "c099")
     assert unknown.exit_code == 1
     assert "isn't a clip" in unknown.stderr
+
+
+def choose_pitch_number(folder, number):
+    path = folder.state / "project/pitches/pitches.json"
+    path.parent.mkdir(exist_ok=True)
+    kept = [{"id": number, "state": "chosen"}]
+    path.write_text(json.dumps({"pitches": kept}))
+
+
+def test_a_revision_records_the_chosen_pitch_and_the_fingerprint_ignores_it(folder):
+    first = now(folder)
+    assert first.pitch is None
+    choose_pitch_number(folder, 3)
+    swapped = edit(folder, "swap", 2, "d1")
+    assert swapped.pitch == 3
+    assert edit(folder, "undo").pitch is None
+    plain = Revision.model_validate(swapped.model_dump(by_alias=True) | {"pitch": None})
+    assert plain.fingerprinted() == swapped.fingerprinted()
+    assert "pitch" not in swapped.fingerprinted()
+    saved = json.loads((folder.state / "project/edits/a/r0001.json").read_text())
+    del saved["pitch"]
+    assert Revision.model_validate(saved).pitch is None
+    choose_pitch_number(folder, 4)
+    assert add_revision(folder, swapped, "same", swapped.clips) == swapped
+
+
+def test_fork_copies_the_cut_to_another_alternative(folder):
+    choose_pitch_number(folder, 2)
+    first = edit(folder, "swap", 2, "d1")
+    forked = edit(folder, "fork", "b")
+    assert (forked.alternative, forked.revision, forked.parent) == ("b", 1, None)
+    assert (forked.command, forked.pitch) == ("edit fork b", 2)
+    assert forked.clips == first.clips
+    assert json.loads(pmag("edit fork", "c", "--json").stdout)["alternative"] == "c"
+    choose_pitch_number(folder, 7)
+    assert edit(folder, "fork", "b").pitch == 2
+    assert edit(folder, "pick", "a").alternative == "a"
+    again = edit(folder, "fork", "b")
+    assert (again.alternative, again.revision, again.pitch) == ("b", 3, 2)
+    assert assemble_step(folder).status(needs={}).status == "ready"
+    refused = pmag("edit fork", "b")
+    assert "already on alternative b. Fix: fork to a or c" in refused.stderr
+    assert "no alternative 'z'" in pmag("edit fork", "z").stderr
+
+
+def make_draft(folder, name):
+    renders = folder.state / "renders"
+    renders.mkdir(exist_ok=True)
+    (renders / f"trip-square-{name}-draft-0123abcd.mp4").touch()
+
+
+def variant(folder, *args):
+    return pmag(
+        "variant add",
+        *args,
+        "--differs",
+        "pacing",
+        "--first-does",
+        "fast",
+        "--second-does",
+        "slow",
+    )
+
+
+def test_a_variant_compares_two_rendered_drafts_of_one_pitch(folder):
+    choose_pitch_number(folder, 1)
+    edit(folder, "swap", 1, "d1")
+    edit(folder, "fork", "b")
+    edit(folder, "pick", "a")
+    for name in ("r1", "r2", "r1b"):
+        make_draft(folder, name)
+    ran = variant(folder, "2", "1b", "--json")
+    assert ran.exit_code == 0, ran.stderr
+    added = json.loads(ran.stdout)
+    assert (added["id"], added["pitch"], added["differs"]) == (1, 1, "pacing")
+    assert [(x["alternative"], x["revision"], x["does"]) for x in added["sides"]] == [
+        ("a", 2, "fast"), ("b", 1, "slow"),
+    ]  # fmt: skip
+    assert variant(folder, "1b", "2a").exit_code == 0
+    assert activities(folder)[-1].command == (
+        "variant add 1b 2a --differs <text> --first-does --second-does"
+    )
+    assert [each["id"] for each in variants_of(folder)] == [1, 2]
+
+    for words, message in (
+        (("2", "x"), "isn't a draft"),
+        (("2", "7b"), "There is no draft 7b"),
+        (("2", "2a"), "Both sides are draft 2"),
+        (("1", "1b"), "compare two drafts of one pitch"),
+    ):
+        assert message in variant(folder, *words).stderr
+    edit(folder, "swap", 2, "c1")
+    assert "Draft 3 has no video. Fix: render it with pmag render --draft" in (
+        variant(folder, "3", "1b").stderr
+    )
+    make_draft(folder, "r3")
+    choose_pitch_number(folder, 5)
+    edit(folder, "swap", 3, "b1")
+    make_draft(folder, "r4")
+    assert "compare two drafts of one pitch" in variant(folder, "4", "3").stderr
+    assert len(variants_of(folder)) == 2
+
+
+def variants_of(folder):
+    return json.loads(pmag("variant list", "--json").stdout)["variants"]
+
+
+def test_picking_a_variant_replaces_the_pick_and_changes_no_edit(folder):
+    for name in ("r1", "r1b"):
+        make_draft(folder, name)
+    edit(folder, "fork", "b")
+    edit(folder, "pick", "a")
+    assert variant(folder, "1", "1b").exit_code == 0
+    cut = now(folder)
+    picked = json.loads(pmag("variant pick", 1, 2, "--why", "calmer", "--json").stdout)
+    assert (picked["picked"], picked["why"]) == (2, "calmer")
+    again = json.loads(pmag("variant pick", 1, 1, "--json").stdout)
+    assert (again["picked"], again["why"]) == (1, None)
+    assert now(folder) == cut
+    assert "side is 1 or 2" in pmag("variant pick", 1, 3).stderr
+    assert "no variant 9" in pmag("variant pick", 9, 1).stderr
+
+
+def test_picking_the_same_side_again_keeps_the_words_unless_new_ones_come(folder):
+    for name in ("r1", "r1b"):
+        make_draft(folder, name)
+    edit(folder, "fork", "b")
+    edit(folder, "pick", "a")
+    assert variant(folder, "1", "1b").exit_code == 0
+    pmag("variant pick", 1, 2, "--why", "calmer")
+    assert json.loads(pmag("variant pick", 1, 2, "--json").stdout)["why"] == "calmer"
+    assert json.loads(pmag("variant pick", 1, 1, "--json").stdout)["why"] is None
+    again = pmag("variant pick", 1, 1, "--why", "faster", "--json")
+    assert json.loads(again.stdout)["why"] == "faster"
+
+
+def test_the_words_of_the_owner_and_labels_never_reach_the_log(folder):
+    for name in ("r1", "r1b"):
+        make_draft(folder, name)
+    edit(folder, "fork", "b")
+    edit(folder, "pick", "a")
+    assert variant(folder, "1", "1b").exit_code == 0
+    pmag("variant pick", 1, 2, "--why", "2b")
+    pmag("variant pick", 1, 2, "--why", "variant")
+    pmag("taste add", "variant", "--kind", "like")
+    assert pmag("variant add", "1", "--differs", "1b").exit_code == 1
+    commands = [each.command for each in activities(folder)]
+    assert commands[-4:-2] == ["variant pick 1 2 --why <text>"] * 2
+    assert "variant" not in commands[-2].replace("taste", "")
+    assert "1b" not in " ".join(commands[-4:])
+    assert commands[-1] == "variant add 1 --differs <text>"
+
+
+def test_a_wrong_variant_command_gets_the_variant_usage(folder):
+    said = pmag("variant", "add", "1").stderr
+    assert "That isn't `variant [list]`" in said
+    assert "notes" not in said
+
+
+def test_words_after_a_double_dash_or_in_a_wrong_label_never_reach_the_log(folder):
+    for name in ("r1", "r1b"):
+        make_draft(folder, name)
+    edit(folder, "fork", "b")
+    edit(folder, "pick", "a")
+    assert variant(folder, "1", "1b").exit_code == 0
+    pmag("variant pick", 1, 2, "--why", "--", "3")
+    words = ["she wants it calmer", "1b", "--differs", "x"]
+    pmag("variant add", *words, "--first-does", "y", "--second-does", "z")
+    logged = activities(folder)[-2:]
+    assert " 3" not in logged[0].command
+    assert "calmer" not in logged[1].model_dump_json()
