@@ -510,6 +510,44 @@ def test_a_draft_and_a_final_belong_to_the_cut_that_made_them(address, trip):
     assert (found, cut["revision"]) == ([(draft.name, False), (final.name, False)], 7)
 
 
+def test_the_final_video_is_shown_on_the_project_and_first_in_exports(
+    address, trip, chrome, monkeypatch
+):
+    revealed = []
+    monkeypatch.setattr(server, "show_in_finder", revealed.append)
+    add_cut(trip, 1)
+    renders, exports = trip.state / "renders", trip.root / "Exports"
+    renders.mkdir()
+    exports.mkdir()
+    older = exports / "trip-square-r1-1111aaaa.mp4"
+    final = exports / "trip-square-r1-2222bbbb.mp4"
+    draft = renders / "trip-square-r1-draft-3333cccc.mp4"
+    for at, made in enumerate((older, final, draft), 1):
+        made.touch()
+        os.utime(made, (at, at))
+    render_step(trip, final=True).run(lambda: (None, [final]))
+    render_step(trip, final=False).run(lambda: (None, [draft]))
+
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    shown = page.locator("#reels .finals")
+    expect(shown).to_contain_text("Final video")
+    expect(shown.locator("li")).to_have_count(1)
+    expect(shown).to_contain_text("current cut")
+    shown.get_by_role("button", name="Reveal in Finder").click()
+    expect(page.locator("body")).not_to_have_attribute("inert", "")
+    assert revealed == [final]
+
+    add_cut(trip, 2)
+    expect(shown).not_to_contain_text("current cut")
+    page.get_by_role("link", name="Exports", exact=True).click()
+    finals = page.locator("#made .finals")
+    expect(finals.locator("li")).to_have_count(2)
+    expect(page.locator("#made li").first).to_contain_text(final.name)
+    expect(page.locator("#made summary")).to_have_text("Earlier drafts (1)")
+    assert errors == []
+
+
 def test_a_part_comment_on_an_older_revision_is_saved_with_both_and_can_be_reopened(
     address, trip
 ):
@@ -648,7 +686,7 @@ def test_claude_is_answered_in_chrome(address, trip, chrome, monkeypatch):
     page.get_by_role("button", name="Stop", exact=True).click()
     expect(page.get_by_role("status")).to_have_text("Stopped.")
 
-    page.get_by_role("link", name="Exports").click()
+    page.get_by_role("link", name="Exports", exact=True).click()
     reel = page.locator("#made section")
     expect(reel).to_have_count(1)
     reel.get_by_role("button", name="Render final…").click()
