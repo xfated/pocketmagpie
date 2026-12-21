@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal, NamedTuple
 from pydantic import AfterValidator, Field
 
 from pocketmagpie.keys import Ease, eased, eased_value
-from pocketmagpie.state import Seconds, State
+from pocketmagpie.state import Folder, Seconds, State
 from pocketmagpie.toolkit import Registry
 
 CUT = "cut"
@@ -21,6 +21,16 @@ class Pace(NamedTuple):
     to: float = 1
 
 
+class Source(NamedTuple):
+    folder: Folder
+    clip: str
+    clip_in: Seconds
+    freeze: bool
+    starts: Seconds
+    frames: int
+    skipped: int
+
+
 class Window(NamedTuple):
     width: int
     height: int
@@ -28,6 +38,7 @@ class Window(NamedTuple):
     frames: int
     cache: Path
     pace: Pace = Pace()
+    source: Source | None = None
 
 
 class Then(State):

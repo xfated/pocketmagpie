@@ -111,6 +111,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         **used_hashes(cut.sounds),
         **effects.used_hashes(cut.effects),
         **mattes.used_versions(insets.matte_names(cut.insets)),
+        **mattes.used_inputs(folder, insets.matte_names(cut.insets)),
         **used_versions(cut.clips),
         **moves.used_versions([use for each in used for use in each.moves]),
         "presets": fingerprint(found.model_dump(exclude={"proxy"})),
@@ -515,6 +516,8 @@ def _with_follow(
     path = _followed(
         inset, layer.file, width / height, inset.crops.get(name), mode, cut
     )
+    if path and inset.matte:
+        mattes.refuse_following(inset.matte.matte)
     return layer._replace(follow=path)
 
 

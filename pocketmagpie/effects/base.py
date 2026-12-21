@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple
 
 from pydantic import (
     AfterValidator,
@@ -32,6 +32,9 @@ from pocketmagpie.pictures import pictures
 from pocketmagpie.song import Beats, Time
 from pocketmagpie.state import Seconds, State, UserError
 from pocketmagpie.toolkit import Registry
+
+if TYPE_CHECKING:
+    from pocketmagpie.transitions.base import Source
 
 FINE_TIME_BASE = "settb=AVTB"
 COLOUR_PATTERN = "^(black|white|#[0-9a-fA-F]{6})$"
@@ -200,6 +203,17 @@ class Mask(State):
         return mattes.check(name, settings) if name else settings
 
 
+def _matte_of_effect(mask: Mask | None) -> Mask | None:
+    from pocketmagpie import mattes
+
+    if mask:
+        mattes.refuse_outside_an_inset(mask.matte)
+    return mask
+
+
+EffectMask = Annotated[Mask | None, AfterValidator(_matte_of_effect)]
+
+
 def effect[F: Callable[..., str]](
     *, examples: list[dict[str, Any]], version: int = 1, **extra: Any
 ) -> Callable[[F], F]:
@@ -210,7 +224,7 @@ def effect[F: Callable[..., str]](
             make.__name__,
             __base__=registered.settings,
             mask=(
-                Mask | None,
+                EffectMask,
                 Field(
                     None,
                     description="{matte, settings, invert, soft}: the effect shows only "
@@ -305,19 +319,37 @@ def soft_edge(soft: float, height: int) -> str:
     return f",gblur=sigma={sigma:.6f}" if soft else ""
 
 
-def matte_frames(
-    mask: Mask, size: tuple[int, int], fps: float, frames: int, cache: Path
+def drawn_matte(
+    mask: Mask,
+    size: tuple[int, int],
+    fps: float,
+    frames: int,
+    cache: Path,
+    source: "Source | None" = None,
 ) -> str:
     from pocketmagpie import mattes
     from pocketmagpie.transitions.base import Window
 
     found = mattes.find(mask.matte)
-    drawn = found.make(
-        Window(*size, fps, frames, cache),
+    drawn: str = found.make(
+        Window(*size, fps, frames, cache, source=source),
         **dict(found.settings.model_validate(mask.settings)),
     )
-    soft = soft_edge(mask.soft, size[1])
-    return f"{drawn}{soft},format=gray{',negate' if mask.invert else ''}"
+    return drawn
+
+
+def finished_matte(mask: Mask, height: int) -> str:
+    return (
+        f"{soft_edge(mask.soft, height)},format=gray{',negate' if mask.invert else ''}"
+    )
+
+
+def matte_frames(
+    mask: Mask, size: tuple[int, int], fps: float, frames: int, cache: Path
+) -> str:
+    return (
+        f"{drawn_matte(mask, size, fps, frames, cache)}{finished_matte(mask, size[1])}"
+    )
 
 
 def _blended(name: str, chain: str, blend: Blend, base: str) -> str:

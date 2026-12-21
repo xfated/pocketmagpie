@@ -13,7 +13,7 @@ from pocketmagpie.cutouts import (
     cache_path,
     fill_gaps,
     follow,
-    load_mattes,
+    load_saved,
     parse_point,
     pick,
     report_of,
@@ -203,12 +203,17 @@ def cut_out_the_disc(folder, monkeypatch):
     assert result.exit_code == 0, result.stderr
     found = json.loads(result.stdout)
     assert (found["frames"], found["start"], found["end"]) == (11, 0.6, 1.7)
-    mattes, fps, start = load_mattes(folder / found["path"])
+    saved = load_saved(folder / found["path"])
+    mattes, fps, start = unpacked(saved), saved.fps, saved.start
     assert (fps, start, mattes.shape[0], mattes.dtype) == (10, 0.6, 11, np.uint8)
     middles = [np.flatnonzero(each.any(0)).mean() / each.shape[1] for each in mattes]
     assert middles == pytest.approx([(270 + 20 * n) / 640 for n in range(11)], abs=0.05)
     monkeypatch.setattr("pocketmagpie.cutouts.mattes_in", lambda *_: pytest.fail("ran"))
     assert json.loads(pmag("cutouts", "c001", *where, "--json").stdout) == found
+
+
+def unpacked(saved):
+    return np.stack([saved.matte(number) for number in range(len(saved.present))])
 
 
 def bright(pictures, of, quality):
@@ -257,7 +262,7 @@ def test_a_frame_with_no_cut_out_is_left_empty_when_nothing_may_be_filled(
     pmag("set-folder", "cutouts.fill=0")
     found = json.loads(pmag("cutouts", "c001", "--of", "things", "--json").stdout)
     assert (found["empty_share"], found["filled"]) == (0.05, 0)
-    mattes, _, _ = load_mattes(pmag_in_folder / found["path"])
+    mattes = unpacked(load_saved(pmag_in_folder / found["path"]))
     assert [bool(each.any()) for each in mattes[2:5]] == [True, False, True]
 
 

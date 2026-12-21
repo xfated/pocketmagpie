@@ -15,10 +15,9 @@ from pocketmagpie.effects.text import (
     Wrap,
     still_layer,
 )
-from pocketmagpie.mattes.base import UNSAVED_DEFAULTS, matte
+from pocketmagpie.mattes.base import matte, refuse_pacing
 from pocketmagpie.transitions.base import Window
 
-PACING = ("ease", "way", "from", "to")
 Margin = Annotated[
     float,
     Field(
@@ -30,12 +29,7 @@ Margin = Annotated[
 
 
 def _fixed_shape(settings: dict[str, Any]) -> None:
-    for name in PACING:
-        if settings[name] != UNSAVED_DEFAULTS[name]:
-            raise ValueError(
-                f"The text matte is a fixed shape, so {name} would change nothing. "
-                "Fix: leave the pace out"
-            )
+    refuse_pacing(settings, "The text matte is a fixed shape")
 
 
 def _white_words(matte_settings: dict[str, Any]) -> dict[str, Any]:

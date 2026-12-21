@@ -113,7 +113,7 @@ as text are over the insets. No layout is built in: these are all just boxes.
   white, drawn in the inset's box over the inset's own time, so a `shape` circle opens the
   inset from a point and a `wipe` wipes it on. `invert` shows it where the matte is black:
   `{"clip": "c021", "in": 2.0, "from": "8b", "to": "10b", "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "matte": {"matte": "shape", "settings": {"shape": "circle", "x": 0.5, "y": 0.4}}}`.
-  The `subject` matte is not built: it waits for the cut-out tool, which is not built yet, so do not promise it.
+  The `subject` matte cuts objects out of the inset's own clip and shows the inset where they are, from the time each `lands`: a frozen `window` inset with it snaps the next shot in object by object (see the effects skill, **Snap-in**). Run `pmag cutouts` for each piece first.
 - **Block collage, clones, rectangles of the same shot:** with `"window": true` the clip is
   framed for the whole frame, as a shot is, and the inset shows only the part under its
   box, in the same place. With the shot's own clip and `in`, boxes pop in as cut-outs of the

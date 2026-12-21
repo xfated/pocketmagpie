@@ -1,13 +1,16 @@
 from collections.abc import Callable, Iterable
-from typing import Annotated, Any, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
 from pydantic import Field, create_model, model_validator
 
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.keys import EASES_LISTED, Ease, eased
-from pocketmagpie.state import State
+from pocketmagpie.state import Folder, State, UserError
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.transitions.base import Pace, Window
+
+if TYPE_CHECKING:
+    from pocketmagpie.insets import Inset
 
 MATTES = Registry("matte")
 find = MATTES.find
@@ -15,7 +18,9 @@ find = MATTES.find
 
 SCATTER_COUNT = 16
 PACE = Pace()
+PACING = ("ease", "way", "from", "to")
 UNSAVED_DEFAULTS: dict[str, Any] = {
+    "dilate": 0,
     "reverse": False,
     "sequence": [],
     "together": 1,
@@ -65,6 +70,14 @@ class Pacing(State):
         return self
 
 
+def refuse_pacing(settings: dict[str, Any], because: str) -> None:
+    for name in PACING:
+        if settings[name] != UNSAVED_DEFAULTS[name]:
+            raise ValueError(
+                f"{because}, so {name} would change nothing. Fix: leave the pace out"
+            )
+
+
 def matte[F: Callable[..., str]](
     *, examples: list[dict[str, Any]], version: int = 1, **extra: Any
 ) -> Callable[[F], F]:
@@ -97,6 +110,15 @@ def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def inset_problem(inset: "Inset", fps: float) -> str | None:
+    assert inset.matte
+    check_inset = find(inset.matte.matte).extra.get("for_inset")
+    problem: str | None = (
+        check_inset(inset.matte.settings, inset, fps) if check_inset else None
+    )
+    return problem
+
+
 def grey_frames(on: Window, lum: str) -> str:
     black = f"color=c=black:s={on.width}x{on.height}:r={on.fps:.6f}"
     return f"{black},format=gray,trim=end_frame={on.frames},geq=lum='{lum}'"
@@ -116,3 +138,34 @@ def progress(on: Window) -> str:
 
 def used_versions(names: Iterable[str]) -> dict[str, str]:
     return {f"mattes/{name}": str(find(name).version) for name in names}
+
+
+def cut_from_the_inset(name: str) -> bool:
+    return "for_inset" in find(name).extra
+
+
+def refuse_outside_an_inset(name: str) -> str:
+    if cut_from_the_inset(name):
+        raise ValueError(
+            f"{name} works only as an inset's matte, because it cuts objects out of "
+            "the inset's own clip. Fix: use it as the matte of an inset, or pick "
+            "another matte"
+        )
+    return name
+
+
+def refuse_following(name: str) -> None:
+    if cut_from_the_inset(name):
+        raise UserError(
+            f"The {name} matte is cut from the inset's own clip, which does not move "
+            "with the follow of the framing, so it would land beside the picture. "
+            'Fix: set "freeze": true on the inset, or turn framing.follow off'
+        )
+
+
+def used_inputs(folder: Folder, names: Iterable[str]) -> dict[str, str]:
+    return {
+        f"mattes/{name}/inputs": found(folder)
+        for name in names
+        if (found := find(name).extra.get("inputs"))
+    }

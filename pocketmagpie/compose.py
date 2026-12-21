@@ -3,8 +3,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from pocketmagpie import colour, moves, steady, timing
-from pocketmagpie.effects.base import FINE_TIME_BASE, enabled_on, matte_frames
+from pocketmagpie import colour, mattes, moves, steady, timing
+from pocketmagpie.cutouts import cut_out_size
+from pocketmagpie.effects.base import (
+    FINE_TIME_BASE,
+    drawn_matte,
+    enabled_on,
+    finished_matte,
+    matte_frames,
+)
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
 from pocketmagpie.keys import UNIT, Key, expression, frame_at
@@ -14,6 +21,7 @@ from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds
 from pocketmagpie.steady import Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
+from pocketmagpie.transitions.base import Source
 
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
 # Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the change to
@@ -397,21 +405,65 @@ def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> T
     return Through(shot, scene.frame, at, False, Cut(size, corner), behind)
 
 
-def _matted(on: Placed, scene: Scene, size: tuple[int, int]) -> str:
+def _matted(
+    on: Placed, scene: Scene, size: tuple[int, int], framing: Through, file: File
+) -> str:
     inset = on.layer.inset
     assert inset.matte
     skipped = on.first - on.layer.first
     own_frames = frame_at(inset.to, scene.fps) - frame_at(inset.from_, scene.fps)
-    drawn = matte_frames(
-        inset.matte,
-        size,
-        scene.fps,
-        own_frames,
-        scene.folder.state / "cache/effects",
-    )
+    if mattes.cut_from_the_inset(inset.matte.matte):
+        return _cut_out_matte(on, scene, size, framing, file, own_frames)
+    cache = scene.folder.state / "cache/effects"
+    drawn = matte_frames(inset.matte, size, scene.fps, own_frames, cache)
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
         f"setpts=N/({scene.fps}*TB)"
+    )
+
+
+def _cut_out_matte(
+    on: Placed,
+    scene: Scene,
+    size: tuple[int, int],
+    framing: Through,
+    file: File,
+    own_frames: int,
+) -> str:
+    inset = on.layer.inset
+    assert inset.matte and file.video
+    source = Source(
+        scene.folder,
+        inset.shot,
+        inset.in_,
+        inset.freeze,
+        inset.from_,
+        own_frames,
+        on.first - on.layer.first,
+    )
+    drawn = drawn_matte(
+        inset.matte,
+        cut_out_size(file.video),
+        scene.fps,
+        on.stop - on.first,
+        scene.folder.state / "cache/effects",
+        source,
+    )
+    framed = _framed_like_the_picture(file, framing, scene.frame, size)
+    finished = finished_matte(inset.matte, size[1])
+    return f"{drawn},{framed}{finished},setpts=N/({scene.fps}*TB)"
+
+
+def _framed_like_the_picture(
+    file: File, framing: Through, frame: tuple[int, int], size: tuple[int, int]
+) -> str:
+    left, top, across, down = framing.part
+    inner = inner_size(file, framing.part, framing.size)
+    whole = f"{fitted(frame, 'black', 0)}," if framing.behind_the_whole_frame else ""
+    return (
+        f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
+        f"scale={inner[0]}:{inner[1]}:flags=bilinear,{whole}{framing.cut_filter()}"
+        f"{fitted(size, 'black', 0, framing.at)},format=gray"
     )
 
 
@@ -452,7 +504,7 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     picture = f"[{number}:V:0]{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
     if inset.matte:
         picture += (
-            f"[inset{number}_picture];{_matted(on, scene, size)}"
+            f"[inset{number}_picture];{_matted(on, scene, size, framing, file)}"
             f"[inset{number}_matte];[inset{number}_picture][inset{number}_matte]alphamerge"
         )
     return (

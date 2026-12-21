@@ -18,7 +18,7 @@ from pydantic import (
     field_validator,
 )
 
-from pocketmagpie import collage, effects, insets, moves, timing, transitions
+from pocketmagpie import collage, effects, insets, mattes, moves, timing, transitions
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.assemble import (
     LETTERS,
@@ -869,6 +869,15 @@ def _inset(
     if problem := _photo_problem(each, label, file) or _refused(each, label):
         problems.append(problem)
         return None
+    if (
+        each.matte
+        and file.kind == "photo"
+        and mattes.cut_from_the_inset(each.matte.matte)
+    ):
+        return refuse(
+            f"the {each.matte.matte} matte cuts objects out of {each.clip}, which "
+            "is a photo. Fix: use a video clip, or another matte"
+        )
     each = _held(each, file)
     if each.window and (problem := _window_problem(each)):
         return refuse(problem)
@@ -937,7 +946,10 @@ def _inset(
         return refuse(f"box: {error}")
     if moved is None:
         return None
-    return made.model_copy(update={"moves": moved})
+    ready = made.model_copy(update={"moves": moved})
+    if ready.matte and (problem := mattes.inset_problem(ready, fps)):
+        return refuse(problem)
+    return ready
 
 
 def _sounds(plan: Plan, beats: Beats, problems: list[str]) -> list[Placed]:
