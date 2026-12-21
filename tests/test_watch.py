@@ -995,7 +995,7 @@ def test_results_read_only_the_kept_parts_and_never_start_the_model(
     first = clips(folder)[0]
     shots = [shot for shot in watch._known_shots(folder) if shot.file == first.id]
     settings = folder_settings(folder).watch
-    parts = watch._clip_all_parts(folder, first, shots, settings, ready_proxy)
+    parts = watch._clip_all_parts(folder, first, shots, settings, ready_proxy, "unsaved")
     watch.watch_parts(folder, parts, Fake())
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Forbidden())
     shown = pmag("watch", "--results", "c001")
@@ -1102,7 +1102,7 @@ def test_results_still_come_back_after_the_proxies_were_cleaned(folder, monkeypa
     settings = folder_settings(folder).watch
     watch.watch_parts(
         folder,
-        watch._clip_all_parts(folder, first, shots, settings, ready_proxy),
+        watch._clip_all_parts(folder, first, shots, settings, ready_proxy, "unsaved"),
         Fake(),
     )
     proxy_path(folder, first).unlink()
@@ -1242,7 +1242,7 @@ def test_event_actions_are_the_saved_events_of_the_watched_clips(folder, monkeyp
     first = clips(folder)[0]
     shots = [shot for shot in watch._known_shots(folder) if shot.file == first.id]
     settings = folder_settings(folder).watch
-    parts = watch._clip_all_parts(folder, first, shots, settings, ready_proxy)
+    parts = watch._clip_all_parts(folder, first, shots, settings, ready_proxy, "unsaved")
     watch.watch_parts(folder, parts, Fake())
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Forbidden())
     found = watch.event_actions(folder)
@@ -1342,3 +1342,43 @@ def test_the_story_is_shown_as_json_and_as_one_line_per_piece(folder, monkeypatc
         "draft  3.50-7.00 s  A person walks across a field.",
         "2 parts (2 watched now).",
     ]
+
+
+def test_a_clip_watched_whole_before_its_shots_were_found_is_not_watched_again(
+    folder, detached
+):
+    pmag("set-folder", "watch.margin=0")
+    shots = project_folder(folder) / "shots.json"
+    found = shots.read_bytes()
+    shots.unlink()
+    watch.watch_all(folder, Fake())
+    shots.write_bytes(found)
+    fake = Fake()
+    again = watch.watch_all(folder, fake)
+    assert fake.batches == []
+    assert [(each.clip, each.start) for each in again.parts] == [
+        ("c001", 0),
+        ("c002", 0),
+    ]
+    assert watch.saved_results(folder, "c001").missing == 0
+
+
+def test_a_clip_added_while_the_queue_runs_is_watched_before_it_ends(folder):
+    pmag("set", "exclude_clips=c002")
+
+    class Adds(Fake):
+        def watch(self, jobs, scratch):
+            pmag("set", "exclude_clips=null")
+            return super().watch(jobs, scratch)
+
+    found = watch.watch_all(folder, Adds())
+    assert {each.clip for each in found.parts} == {"c001", "c002"}
+    last = json.loads(queue_file(folder).read_text())
+    assert (last["total"], last["done"]) == (2, 2)
+
+
+def test_proxies_name_the_kept_clips_not_watched_yet(folder, detached):
+    pmag("set", "exclude_clips=c002")
+    assert pmag("proxies")["unwatched"] == ["c001"]
+    watch.watch_all(folder, Fake())
+    assert pmag("proxies")["unwatched"] == []

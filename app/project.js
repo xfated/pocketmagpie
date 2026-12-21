@@ -148,6 +148,12 @@ const songFacts = (song) =>
 
 const hasNotes = (clip) => Boolean(clip.note) || clip.watched.length > 0;
 
+function watchState(clip) {
+  if (clip.left_out) return "Left out";
+  if (clip.watch_failed) return "Watch failed";
+  return clip.watched.length ? null : "Not watched yet";
+}
+
 function clipsBody(clips) {
   const choices = { all: "All", noted: "With notes", bare: "Without notes" };
   const kept = clips.filter((clip) => clipFilter === "all" || hasNotes(clip) === (clipFilter === "noted"));
@@ -167,6 +173,7 @@ function clipTile(clip) {
     clip.proxy && "Copy ready",
     clip.note && "Note",
     clip.watched.length > 0 && `Watched ${clip.watched.length}`,
+    watchState(clip),
     clip.moments.length > 0 && `Moments ${clip.moments.length}`,
   ];
   return el(
@@ -288,7 +295,7 @@ function inspect(title, children) {
   const dialog = $("inspect");
   dialog.replaceChildren(
     el("div", { className: "heading" }, title, el("form", { method: "dialog" }, el("button", {}, "Close"))),
-    ...children,
+    ...children.filter(Boolean),
   );
   dialog.showModal();
 }
@@ -310,6 +317,8 @@ function openClip(clip) {
       ? el("div", {}, el("p", {}, clip.note.text), el("p", { className: "byline quiet" }, who(clip.note.actor), when(clip.note.at)))
       : quiet("No note yet. Claude saves one with pmag notes."),
     el("h3", {}, "What the video model saw"),
+    clip.left_out && quiet("This clip is left out, so the video model doesn't watch it."),
+    clip.watch_failed && quiet(`The video model couldn't watch all of it: ${clip.watch_failed}`),
     ...(clip.watched.length ? clip.watched.map(watchedPart) : [quiet("Nothing yet. Claude asks for it with pmag watch.")]),
     el("h3", {}, "Moments"),
     clip.moments.length ? el("ul", { className: "rows" }, ...clip.moments.map(moment)) : quiet("No moments saved."),
