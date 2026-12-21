@@ -995,7 +995,9 @@ def test_results_read_only_the_kept_parts_and_never_start_the_model(
     first = clips(folder)[0]
     shots = [shot for shot in watch._known_shots(folder) if shot.file == first.id]
     settings = folder_settings(folder).watch
-    parts = watch._clip_all_parts(folder, first, shots, settings, ready_proxy, "unsaved")
+    parts = watch._clip_all_parts(
+        folder, first, shots, settings, ready_proxy, "unsaved"
+    )
     watch.watch_parts(folder, parts, Fake())
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Forbidden())
     shown = pmag("watch", "--results", "c001")
@@ -1242,7 +1244,9 @@ def test_event_actions_are_the_saved_events_of_the_watched_clips(folder, monkeyp
     first = clips(folder)[0]
     shots = [shot for shot in watch._known_shots(folder) if shot.file == first.id]
     settings = folder_settings(folder).watch
-    parts = watch._clip_all_parts(folder, first, shots, settings, ready_proxy, "unsaved")
+    parts = watch._clip_all_parts(
+        folder, first, shots, settings, ready_proxy, "unsaved"
+    )
     watch.watch_parts(folder, parts, Fake())
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Forbidden())
     found = watch.event_actions(folder)
@@ -1382,3 +1386,18 @@ def test_proxies_name_the_kept_clips_not_watched_yet(folder, detached):
     assert pmag("proxies")["unwatched"] == ["c001"]
     watch.watch_all(folder, Fake())
     assert pmag("proxies")["unwatched"] == []
+
+
+def test_a_clip_the_queue_failed_on_is_not_listed_as_unwatched(folder, detached):
+    watch.watch_all(folder, Fake(lambda job: "?"))
+    assert watch.unwatched_clips(folder) == []
+
+
+def test_shot_parts_that_are_all_saved_stay_the_parts_of_the_clip(folder, detached):
+    pmag("set-folder", "watch.margin=0")
+    watch.watch_all(folder, Fake())
+    watch.watch_parts(folder, watch.clip_parts(folder, "c001", 0, None), Fake())
+    assert spans(watch.saved_results(folder, "c001").parts) == [
+        ("c001", 0.4, 1.2),
+        ("c001", 2, 3),
+    ]

@@ -258,20 +258,20 @@ def clip_parts(
     proxy_of: ProxyOf = ready_proxy,
 ) -> list[Part]:
     file = clip_file(folder, clip)
-    return _checked_parts(_range_parts(folder, file, start, end, proxy_of))
+    return _checked_parts(_range_parts(folder, file, clip, start, end, proxy_of))
 
 
 def _range_parts(
     folder: Folder,
     file: File,
+    clip: str,
     start: Seconds,
     end: Seconds | None,
     proxy_of: ProxyOf,
 ) -> list[Part]:
-    assert file.clip
     video = clip_video(file)
     settings = folder_settings(folder).watch
-    first, last = clamp_range(start, end, video.duration, "nothing to watch", file.clip)
+    first, last = clamp_range(start, end, video.duration, "nothing to watch", clip)
     windows = _window(file, first, last, settings)
     return _clip_parts(folder, file, windows, settings, proxy_of)
 
@@ -699,8 +699,8 @@ def _merged_windows(
     ]
 
 
-def _any_saved(folder: Folder, parts: list[Part], source: str) -> bool:
-    return any(_cache_path(folder, part, source).exists() for part in parts)
+def _saved(folder: Folder, part: Part, source: str) -> bool:
+    return _cache_path(folder, part, source).exists()
 
 
 def _clip_all_parts(
@@ -711,11 +711,18 @@ def _clip_all_parts(
     proxy_of: ProxyOf,
     source: str,
 ) -> list[Part]:
-    whole = _range_parts(folder, file, 0, None, proxy_of)
+    assert file.clip
+    whole = _range_parts(folder, file, file.clip, 0, None, proxy_of)
     windows = _merged_windows(file, shots, settings)
-    if not shots or len(windows) > MAX_PARTS or _any_saved(folder, whole, source):
+    parts = _clip_parts(folder, file, windows, settings, proxy_of)
+    watched_whole = any(_saved(folder, part, source) for part in whole)
+    if (
+        not shots
+        or len(windows) > MAX_PARTS
+        or (watched_whole and not all(_saved(folder, part, source) for part in parts))
+    ):
         return _checked_parts(whole)
-    return _clip_parts(folder, file, windows, settings, proxy_of)
+    return parts
 
 
 def _known_shots(folder: Folder) -> list[Shot]:
@@ -919,23 +926,33 @@ def _unwatched(
         return True
 
 
-def unwatched_clips(folder: Folder) -> list[str]:
+class SavedView(NamedTuple):
+    shots: list[Shot]
+    settings: WatchSettings
+    source: str
+
+
+def _saved_view(folder: Folder) -> SavedView:
     settings = folder_settings(folder).watch
-    shots = _known_shots(folder)
     source = _source(eyes.chosen_watcher(), settings, CLIP_VIEWING)
+    return SavedView(_known_shots(folder), settings, source)
+
+
+def unwatched_clips(folder: Folder) -> list[str]:
+    try:
+        view = _saved_view(folder)
+    except UserError:
+        return []
+    failed = failed_clips(folder)
     return [
         file.clip
         for file in kept_clips(folder)
-        if file.clip and _unwatched(folder, file, shots, settings, source)
+        if file.clip and file.clip not in failed and _unwatched(folder, file, *view)
     ]
 
 
 def saved_results(folder: Folder, clip: str) -> KeptResults:
-    settings = folder_settings(folder).watch
-    source = _source(eyes.chosen_watcher(), settings, CLIP_VIEWING)
-    return _kept_results(
-        folder, clip_file(folder, clip), _known_shots(folder), settings, source
-    )
+    return _kept_results(folder, clip_file(folder, clip), *_saved_view(folder))
 
 
 def event_actions(folder: Folder) -> list[Action]:
@@ -1003,14 +1020,12 @@ def _shortenings() -> list[tuple[int, bool]]:
 
 def saved_summary(folder: Folder) -> Summary:
     reasons = failed_clips(folder)
-    settings = folder_settings(folder).watch
-    shots = _known_shots(folder)
-    source = _source(eyes.chosen_watcher(), settings, CLIP_VIEWING)
+    view = _saved_view(folder)
     found: dict[str, KeptResults] = {}
     for file in clips(folder):
         assert file.clip
         try:
-            found[file.clip] = _kept_results(folder, file, shots, settings, source)
+            found[file.clip] = _kept_results(folder, file, *view)
         except UserError as error:
             found[file.clip] = KeptResults([], 0)
             reasons[file.clip] = str(error)

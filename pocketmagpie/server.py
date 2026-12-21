@@ -1027,7 +1027,7 @@ def _clip_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
             "clip": file.clip,
             "kind": file.kind,
             "left_out": file.clip in left_out,
-            "watch_failed": failed.get(str(file.clip)),
+            "watch_failed": failed.get(file.clip or ""),
             "length": file.video and round(file.video.duration, 2),
             "proxy": proxy_path(folder, file).is_file(),
             "note": notes[file.id].model_dump(

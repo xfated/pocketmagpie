@@ -875,10 +875,7 @@ def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
     for warning in result.warnings:
         say(f"  {warning}")
     if unwatched:
-        say(
-            f"{len(unwatched)} clips aren't watched yet. "
-            f"Fix: {watching.START_COMMAND}"
-        )
+        say(f"{len(unwatched)} clips aren't watched yet. Fix: {watching.START_COMMAND}")
 
 
 Place = StrEnum("Place", CLEANABLE)  # type: ignore[misc]
