@@ -4,13 +4,13 @@ from pathlib import Path
 
 import cv2
 import pytest
-from helpers import look_at_every_clip, make_trip
+from helpers import blue_strip_photo, look_at_every_clip, make_trip
 from typer.testing import CliRunner
 
 from pocketmagpie import sheets
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies, proxy_fps
-from pocketmagpie.scan import File, Library, Video, library
+from pocketmagpie.scan import File, Library, Video, library, scan
 from pocketmagpie.state import activities, open_folder
 
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
@@ -402,7 +402,13 @@ def test_a_shot_keeps_what_its_own_sound_is_and_show_says_it(folder):
         "The train going past, the song lowered under it",
         None,
     ]
-    assert (
-        "2  c002 0-1 s  B. y\n   Its own sound: The train"
-        in run("pitch", "show", 1).stdout
-    )
+    assert "Its own sound: The train going past" in run("pitch", "show", 1).stdout
+
+
+def test_a_photo_shot_cannot_keep_a_sound(folder):
+    blue_strip_photo(folder.root / "photo.jpg")
+    scan(folder)
+    shots = pitch()["storyboard"]
+    shots[1] |= {"clip": "c003", "sound": "Waves"}
+    result = add(pitch(storyboard=shots))
+    assert "shot 2: c003 is a photo, so it has no sound" in result.stderr

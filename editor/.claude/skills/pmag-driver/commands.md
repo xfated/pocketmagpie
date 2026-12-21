@@ -315,10 +315,10 @@ Make one picture of stills of a clip or of the draft, each with its time. With -
 
 ### pmag sound-timeline
 
-Hear one clip: its loudness in each second, and when each kind of sound is in it, with how sure the classifier is. The kinds are people (laughter, cheering, applause, speech, chatter, shouting, singing, clinks, footsteps), music, places and things (train, traffic, aircraft, boat, siren, water, rain, fire, fireworks, bells), nature (wind, birds, insects, animals) and wind_noise, wind blowing on the microphone. With --all, hear every clip with a sound track and say which kinds each one has, for how many seconds. Each clip is heard once. For the words that were said, use `pmag captions`.
+Hear a clip: its loudness in each second, and when each kind of sound is in it, with how sure the classifier is. The kinds are people (laughter, cheering, applause, speech, chatter, shouting, singing, clinks, footsteps), music, places and things (train, traffic, aircraft, boat, siren, water, rain, fire, fireworks, bells), nature (wind, birds, insects, animals) and wind_noise, wind blowing on the microphone. With --all, hear every clip with a sound track and say which kinds each one has, for how many seconds. Each clip is heard once. For the words that were said, use `pmag captions`.
 
 - `<clip>` (str): Such as c014. Left out: give --all.
-- `--all` (bool): Every clip that is not left out: how long each kind of sound is heard in it, and how sure the classifier is.
+- `--all` (bool): Every clip that is not left out.
 - `--start` (float range): Seconds into the clip.
 - `--end` (float range): Stop here, not at the end.
 - `--min-confidence` (float range): How sure the classifier must be. Left out: the setting sound_min_confidence.

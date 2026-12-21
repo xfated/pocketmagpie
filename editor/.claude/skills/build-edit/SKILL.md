@@ -48,8 +48,8 @@ The values here are made up. Only the keys are fixed.
   For wind and traffic rumble, start at 120, and ask the user how it sounds. Where
   `pmag sound-timeline` hears `wind_noise`, wind is blowing on the microphone: start with
   `low_cut` and `clean`, and if the user still hears a roar, leave that shot's sound out.
-  `wind` alone, such as leaves in the wind, can be worth keeping, but `wind` in the same
-  seconds as `wind_noise` is the microphone too.
+  `wind` alone can be worth keeping. `wind` in the same seconds as `wind_noise` is the
+  microphone.
 - `mix` is `{"song_volume": ..., "duck": {...}}`. `song_volume` is the song's level in dB
   (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by hand
   for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release"}` and lowers

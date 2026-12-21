@@ -64,7 +64,7 @@ footage and the user's comments, and the pitch says why.
 - Real sound makes a video feel like being there: laughter or a line of speech, and just as
   much a train going past or chatter at a table. It often beats any effect. Make room for
   it in the song: lower the song under it, or let it play in a gap or after the song
-  stops. Wind on the microphone is noise, not texture (build-edit).
+  stops.
 - A sound effect should sell a cut or a movement, not fill space. Align a whoosh to its
   peak so that the peak lands on the cut.
 - Energy comes from contrast: a burst of very short shots, then a hold. Every big picture

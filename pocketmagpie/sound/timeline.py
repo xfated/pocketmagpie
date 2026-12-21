@@ -78,28 +78,31 @@ GROUPS: dict[Label, tuple[str, ...]] = {
     "aircraft": ("aircraft", "airplane", "helicopter"),
     "boat": (
         *("boat_water_vehicle", "motorboat_speedboat", "rowboat_canoe_kayak"),
-        "sailing",
+        *("sailing", "foghorn"),
     ),
     "siren": (
         *("siren", "police_siren", "ambulance_siren", "fire_engine_siren"),
-        "emergency_vehicle",
+        *("civil_defense_siren", "emergency_vehicle"),
     ),
     "wind": ("wind", "wind_rustling_leaves"),
     "wind_noise": ("wind_noise_microphone",),
     "water": (
         *("water", "stream_burbling", "waterfall", "ocean", "sea_waves"),
-        "liquid_splashing",
+        *("liquid_splashing", "gurgling", "liquid_trickle_dribble"),
     ),
     "rain": ("rain", "raindrop", "thunder", "thunderstorm"),
     "birds": (
         *("bird", "bird_chirp_tweet", "bird_vocalization", "bird_squawk"),
         *("bird_flapping", "crow_caw", "pigeon_dove_coo", "owl_hoot", "rooster_crow"),
-        *("chicken_cluck", "duck_quack", "goose_honk"),
+        *("chicken", "chicken_cluck", "fowl", "turkey_gobble", "duck_quack"),
+        "goose_honk",
     ),
-    "insects": ("insect", "cricket_chirp", "bee_buzz"),
+    "insects": ("insect", "cricket_chirp", "bee_buzz", "fly_buzz", "mosquito_buzz"),
     "animals": (
-        *("dog", "dog_bark", "cat", "cat_meow", "horse_neigh", "horse_clip_clop"),
-        *("cow_moo", "sheep_bleat", "frog", "frog_croak"),
+        *("dog", "dog_bark", "dog_bow_wow", "dog_howl", "dog_growl", "dog_whimper"),
+        *("cat", "cat_meow", "cat_purr", "horse_neigh", "horse_clip_clop", "cow_moo"),
+        *("sheep_bleat", "pig_oink", "frog", "frog_croak", "lion_roar", "coyote_howl"),
+        *("elk_bugle", "whale_vocalization", "snake_hiss", "snake_rattle"),
     ),
     "fire": ("fire", "fire_crackle"),
     "fireworks": ("fireworks", "firecracker"),
@@ -366,7 +369,7 @@ def _listen(
         )
         quiet = loudness(wav, Path(scratch), duration)
         windows = classifier.classify(wav)
-    if not windows:
+    if not windows and duration >= WINDOW_SECONDS:
         raise UserError(
             f"{classifier.name} heard nothing in a clip that has sound. "
             "Fix: run it again, or choose another sound_classifier."
@@ -458,19 +461,16 @@ def every_clip(
     chosen = classifier or chosen_classifier()
     found = []
     for file in kept_clips(folder):
-        if file.kind != "video":
+        if file.kind == "photo":
             continue
-        assert file.clip and file.video
         sound, _ = heard(folder, file, chosen)
-        if sound.loudness:
-            length = file.video.duration
-            found.append(
-                ClipSounds(
-                    clip=file.clip,
-                    length=round(length, 3),
-                    sounds=_kept(
-                        events(sound.scores, min_confidence, 0, length, length)
-                    ),
-                )
+        if not sound.loudness:
+            continue
+        length = moving_video(file).duration
+        heard_events = events(sound.scores, min_confidence, 0, length, length)
+        found.append(
+            ClipSounds(
+                clip=str(file.clip), length=round(length, 3), sounds=_kept(heard_events)
             )
+        )
     return found

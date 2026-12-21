@@ -28,8 +28,7 @@ description: Two or three ideas for the video that really differ, honest about t
   a creative reel and wherever they fit in the others. A reference the user liked feeds
   them too.
   Motifs the user liked before (in taste) are the first ones you propose.
-- Natural sound: which shots keep their own sound and how the song makes room for it (craft),
-  in the shot's `sound`. Take it from the brief, the notes, the moments tagged `sound` and
+- Natural sound: which shots keep their own sound, in the shot's `sound` (craft). Take it from the brief, the notes, the moments tagged `sound` and
   `pmag sound-timeline --all --json`. Consider it in every pitch, and say why when a pitch
   keeps none.
 - Length and formats.
@@ -70,7 +69,7 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 
 - `start`, `end` and `still` are seconds in the clip. Left out, `still` is the middle.
 - `sound` is the clip's own sound the shot keeps and how it sits with the song. Left out,
-  the shot is silent under the song.
+  the shot is silent under the song. A photo has no sound.
 - `tools` are names from `pmag effects` and `pmag transitions`. Anything else is a need:
   put it in `needs` with the numbers of the shots that need it, from 1.
 - A motif's `tools` are names from `pmag effects` and `pmag transitions`, its `sound` is a

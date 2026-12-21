@@ -53,8 +53,7 @@ those moments, not for everything.
 4. Hear every clip once with `pmag sound-timeline --all --json`, even clips with a note:
    the video model's notes describe the picture, not the sound. It lists the kinds of
    sound in each clip and for how many seconds. The first run hears each clip, which can
-   take a while on many clips. A train going past or chatter at a table can be worth as
-   much as a good picture. For a clip with a kind worth keeping,
+   take a while on many clips. For a clip with a kind worth keeping,
    `pmag sound-timeline <clip> --json` gives the times. Look at stills around them
    (`pmag frames` with `--count` as in the hard rule) and save the moment with the kind
    among its tags, such as `--tags train,sound`. Off a Mac, `pmag sound-timeline` gives an
@@ -130,6 +129,7 @@ command.
   verdict. It scores sharpness and steadiness, not expression: a blurry laugh can be the
   best shot of the party.
 - `peak` is how sure the classifier is, not how good the moment is. It can miss quiet
-  laughs and take a loud room for cheering, so check the stills before you save a moment. How sure it must be is a first guess that has
-  not been measured yet. A sudden jump in `loudness` with no event is worth a look too. For the words, use
+  laughs and take a loud room for cheering, so check the stills before you save a moment. How sure
+  it must be is a first guess that has not been measured yet. A
+  sudden jump in `loudness` with no event is worth a look too. For the words, use
   `pmag captions` after the cut.

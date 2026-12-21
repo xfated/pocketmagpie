@@ -2482,8 +2482,7 @@ def sound_timeline_(
         bool,
         typer.Option(
             "--all",
-            help="Every clip that is not left out: how long each kind of sound is "
-            "heard in it, and how sure the classifier is.",
+            help="Every clip that is not left out.",
         ),
     ] = False,
     start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
@@ -2501,7 +2500,7 @@ def sound_timeline_(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Hear one clip: its loudness in each second, and when each kind of sound is in it,
+    """Hear a clip: its loudness in each second, and when each kind of sound is in it,
     with how sure the classifier is. The kinds are people (laughter, cheering, applause,
     speech, chatter, shouting, singing, clinks, footsteps), music, places and things
     (train, traffic, aircraft, boat, siren, water, rain, fire, fireworks, bells), nature
@@ -2539,13 +2538,14 @@ def _say_every_clip(found: list[ClipSounds], as_json: bool) -> None:
     if as_json:
         _print_json({"clips": [each.model_dump(mode="json") for each in found]})
         return
+    if not found:
+        say("No clip has a sound track.")
+        return
     for each in found:
         heard = ", ".join(
             f"{kept.label} {kept.seconds:g} s ({kept.peak:.2f})" for kept in each.sounds
         )
         say(f"{each.clip}  {heard or 'no kind of sound at this confidence'}")
-    if not found:
-        say("No clip has a sound track.")
 
 
 @luts.callback()

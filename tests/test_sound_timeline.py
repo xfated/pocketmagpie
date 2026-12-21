@@ -160,6 +160,26 @@ def test_a_classifier_that_hears_nothing_in_a_clip_with_sound_is_not_cached(fold
     assert not list((folder.state / "cache/sounds").glob("*.json"))
 
 
+def test_a_clip_shorter_than_a_window_may_be_heard_as_nothing(folder):
+    class Deaf(Fake):
+        def classify(self, wav):
+            return []
+
+    ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=d=0.5",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=d=0.5",
+        folder.root / "d.mp4",
+    )
+    scan(folder)
+    assert sound_timeline(folder, "c003", 0, None, 0.5, Deaf()).events == []
+
+
 def test_changing_the_groups_or_silence_level_hears_the_clip_again(folder, monkeypatch):
     fake = Fake()
     sound_timeline(folder, "c002", 0, None, 0.5, fake)

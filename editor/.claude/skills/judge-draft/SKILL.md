@@ -41,7 +41,7 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   has a picture change, and a hold follows each burst. Read these from the edit and the
   draft's stills.
 - Every shot the chosen pitch gave a `sound` has it in the edit, with the song lowered
-  (`mix`). You can't listen: ask the user how it sounds.
+  (`mix`), unless the user agreed to drop it. You can't listen: ask the user how it sounds.
 - No shot repeats by mistake.
 - Transitions have no frozen, black or missing frames.
 - The subject stays in frame in each format.
