@@ -190,15 +190,17 @@ you clicked, and says what it changed.
   <img src="docs/screenshots/review-light.png" alt="The Review screen: a landscape draft, its clips in order, and the song's high and low energy parts" />
 </picture>
 
-### Home: what's done, and what needs you
+### Project: what's done, and what needs you
 
 Each step of the project, from playable copies to the final video, with its state. While
-a chat with Claude runs, Home says so, with the last command Claude ran and when, and the
-next step points to the chat.
+a chat with Claude runs, Project says so, with the last command Claude ran and when, and the
+next step points to the chat. Below the steps are your brief, the song, your clips,
+reference videos, pitches, drafts and the sheets of stills Claude looked at. With no folder
+open, Project lists your recent folders; **Choose folder…** at the top opens another.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.png" />
-  <img src="docs/screenshots/home-light.png" alt="The Home screen: the steps of The ridge project" />
+  <img src="docs/screenshots/home-light.png" alt="The Project screen: the steps of The ridge project" />
 </picture>
 
 ### Exports: your finished videos
@@ -209,6 +211,12 @@ Drafts and finals of every format, with a button to play each one or show it in 
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/exports-dark.png" />
   <img src="docs/screenshots/exports-light.png" alt="The Exports screen: drafts of the reels vertical and square formats" />
 </picture>
+
+### Taste: what you like, in every folder
+
+The notes Claude keeps on what you like and dislike, grouped by topic such as pacing, shots
+or sound. They apply to every folder. Add, change or delete a note here. Taste also lists
+the techniques you asked Claude to save from a draft, and the comments kept for this video.
 
 <details>
 <summary>Details and Activity</summary>
@@ -407,14 +415,14 @@ but only to `~/Downloads`.
 | `pmag active` | Show the folder and the settings in use |
 | `pmag status` | Show each step and the next command to run |
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
-| `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`. |
+| `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`, and say where one may be posted with `pmag songs set` |
 | `pmag export [zip]` | Write your settings, taste, songs, sounds, pictures, LUTs, techniques and Claude chats to one zip. `--project` adds the open folder's notes and edits |
 | `pmag import <zip>` | Add what a zip holds. Files that differ stay as they are unless `--replace`, which keeps a backup. `--dry-run` shows the plan |
 | `pmag app` | Open the app in Chrome |
 | `pmag` | Ask for a folder, then open the shell: the folder's state and a line for commands |
 | `pmag chat` | Edit with Claude |
 | `pmag set key=value` | Change settings, such as `vibe=calm length=20` |
-| `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `speed`, `crop`, `pin`, `undo`, `redo` |
+| `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `grade`, `speed`, `crop`, `pin`, `unpin`, `fork`, `pick`, `undo`, `redo`, `restore` |
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag sizes` | Show the size and framing of each video |
 | `pmag fonts [<find>]` | List the installed fonts that text can use |
@@ -446,8 +454,8 @@ stuck. `pmag why <step>` explains what changed. If you're still stuck,
 ## Status
 
 PocketMagpie is in active development. Today you can make, edit, review and export reels
-from the command line, the app and `pmag chat` with Claude. Coming next: text and titles,
-colour grading.
+from the command line, the app and `pmag chat` with Claude, with text, colour grading,
+transitions, moves, insets and sound effects.
 
 ## Contributing
 
