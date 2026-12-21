@@ -203,6 +203,17 @@ class Mask(State):
         return mattes.check(name, settings) if name else settings
 
 
+def _matte_of_effect(mask: Mask | None) -> Mask | None:
+    from pocketmagpie import mattes
+
+    if mask:
+        mattes.refuse_outside_an_inset(mask.matte)
+    return mask
+
+
+EffectMask = Annotated[Mask | None, AfterValidator(_matte_of_effect)]
+
+
 def effect[F: Callable[..., str]](
     *, examples: list[dict[str, Any]], version: int = 1, **extra: Any
 ) -> Callable[[F], F]:
@@ -213,7 +224,7 @@ def effect[F: Callable[..., str]](
             make.__name__,
             __base__=registered.settings,
             mask=(
-                Mask | None,
+                EffectMask,
                 Field(
                     None,
                     description="{matte, settings, invert, soft}: the effect shows only "

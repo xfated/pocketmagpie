@@ -4,7 +4,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from enum import StrEnum
 from math import ceil
 from pathlib import Path
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal
 
 import cv2
 import numpy as np
@@ -14,7 +14,7 @@ from pocketmagpie.analyse import CHUNK_SECONDS, SUBJECT_EDGE
 from pocketmagpie.framing import Box, cg_image
 from pocketmagpie.presets import fit
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
-from pocketmagpie.scan import Video, moving_video
+from pocketmagpie.scan import moving_video
 from pocketmagpie.state import (
     CutoutsSettings,
     Folder,
@@ -365,8 +365,8 @@ def cache_path(
         proxy.name,
         stat.st_size,
         stat.st_mtime_ns,
-        start,
-        end,
+        round(float(start), 6),
+        round(float(end), 6),
         of.value,
         at,
         settings.quality,
@@ -416,25 +416,66 @@ def load_mattes(path: Path) -> tuple[NDArray[np.uint8], float, Seconds]:
         return mattes, float(saved["fps"]), float(saved["start"])
 
 
-class _Request(NamedTuple):
-    video: Video
-    start: Seconds
-    end: Seconds
-    proxy: Path
-    rate: float
-    first: int
-    total: int
-    path: Path
+def cutouts_command(
+    clip: str, start: Seconds, end: Seconds, of: Of, at: Point | None
+) -> str:
+    where = f" --at {at[0]},{at[1]}" if at else ""
+    return (
+        f"pmag cutouts {clip} --start {_plain(start)} --end {_plain(end)} "
+        f"--of {of.value}{where}"
+    )
 
 
-def _request(
+def _plain(seconds: Seconds) -> str:
+    return f"{seconds:.6f}".rstrip("0").rstrip(".")
+
+
+def saved_cutouts(
+    folder: Folder,
+    clip: str,
+    start: Seconds,
+    end: Seconds,
+    of: Of,
+    at: Point | None,
+) -> Path:
+    files = {file.clip: file for file in clips(folder)}
+    if clip not in files:
+        raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(files)}")
+    file = files[clip]
+    start, end = clamp_range(
+        start, end, moving_video(file).duration, "no cut-out", clip
+    )
+    path = cache_path(
+        folder,
+        ready_proxy(folder, file),
+        start,
+        end,
+        of,
+        at,
+        folder_settings(folder).cutouts,
+    )
+    if not path.exists():
+        raise UserError(
+            f"{clip} {start:g}-{end:g} s has no saved cut-out. Fix: on a Mac, run "
+            f"{cutouts_command(clip, round(start, 6), round(end, 6), of, at)}, "
+            "then render again"
+        )
+    with np.load(path) as saved:
+        if "no_subject" in saved:
+            raise NoSubject(str(saved["no_subject"]))
+    return path
+
+
+def clip_cutouts(
     folder: Folder,
     clip: str,
     start: Seconds,
     end: Seconds | None,
     of: Of,
     at: Point | None,
-) -> _Request:
+) -> CutoutsReport:
+    if sys.platform != "darwin":
+        raise UserError("Cut-outs need a Mac (Apple Vision).")
     files = {file.clip: file for file in clips(folder)}
     if clip not in files:
         raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(files)}")
@@ -451,62 +492,13 @@ def _request(
             "Fix: change --start or --end."
         )
     path = cache_path(folder, proxy, start, end, of, at, settings)
-    return _Request(video, start, end, proxy, rate, first, total, path)
-
-
-def _saved_report(path: Path) -> CutoutsReport:
-    with np.load(path) as saved:
-        if "no_subject" in saved:
-            raise NoSubject(str(saved["no_subject"]))
-        return CutoutsReport.model_validate_json(str(saved["report"]))
-
-
-def cutouts_command(
-    clip: str, start: Seconds, end: Seconds, of: Of, at: Point | None
-) -> str:
-    where = f" --at {at[0]:g},{at[1]:g}" if at else ""
-    return f"pmag cutouts {clip} --start {start:g} --end {end:g} --of {of.value}{where}"
-
-
-def cached_cutouts(
-    folder: Folder,
-    clip: str,
-    start: Seconds,
-    end: Seconds,
-    of: Of,
-    at: Point | None,
-) -> Path:
-    wanted = _request(folder, clip, start, end, of, at)
-    if wanted.path.exists():
-        _saved_report(wanted.path)
-    elif sys.platform == "darwin":
-        clip_cutouts(folder, clip, start, end, of, at)
-    else:
-        raise UserError(
-            f"Cut-outs need a Mac (Apple Vision), and {clip} {start:g}-{end:g} s "
-            f"has none saved here. Fix: on a Mac, run "
-            f"{cutouts_command(clip, start, end, of, at)}"
-        )
-    return wanted.path
-
-
-def clip_cutouts(
-    folder: Folder,
-    clip: str,
-    start: Seconds,
-    end: Seconds | None,
-    of: Of,
-    at: Point | None,
-) -> CutoutsReport:
-    if sys.platform != "darwin":
-        raise UserError("Cut-outs need a Mac (Apple Vision).")
-    wanted = _request(folder, clip, start, end, of, at)
-    if wanted.path.exists():
-        return _saved_report(wanted.path)
-    settings = folder_settings(folder).cutouts
-    video = wanted.video
+    if path.exists():
+        with np.load(path) as saved:
+            if "no_subject" in saved:
+                raise NoSubject(str(saved["no_subject"]))
+            return CutoutsReport.model_validate_json(str(saved["report"]))
     size = fit(video.width, video.height, SUBJECT_EDGE)
-    pictures = pictures_of(wanted.proxy, size, wanted.first, wanted.total, wanted.rate)
+    pictures = pictures_of(proxy, size, first, total, rate)
     found = follow(
         mattes_in(pictures, of, settings.quality), at, settings.follow, settings.fill
     )
@@ -518,15 +510,15 @@ def clip_cutouts(
             filled,
             shape,
             count,
-            wanted.rate,
+            rate,
             clip=clip,
-            start=round(wanted.first / wanted.rate, 6),
-            end=wanted.end,
+            start=round(first / rate, 6),
+            end=end,
             of=of,
-            path=str(wanted.path.relative_to(folder.root)),
+            path=str(path.relative_to(folder.root)),
         )
     except NoSubject as refusal:
-        save_no_subject(wanted.path, str(refusal))
+        save_no_subject(path, str(refusal))
         raise
-    save(wanted.path, filled, shape, report)
+    save(path, filled, shape, report)
     return report

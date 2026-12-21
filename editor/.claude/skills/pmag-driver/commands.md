@@ -1504,7 +1504,7 @@ Real objects cut out of the inset's own clip, which snap in one by one: a piece 
 - `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
 - `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
 - `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
-- `pieces` (required): {"description": "The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`. Their cut-outs are read from `pmag cutouts <clip> --start <in> --end <in+0.1> --at x,y` for a frozen inset, so run that per piece first and check it.", "items": {"$ref": "#/$defs/Piece"}, "maxItems": 24, "minItems": 1, "title": "Pieces", "type": "array"}
+- `pieces` (required): {"description": "The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.", "items": {"$ref": "#/$defs/Piece"}, "maxItems": 24, "minItems": 1, "title": "Pieces", "type": "array"}
 - `dilate`: {"default": 0, "description": "Grows every cut-out's edge, a part of the picture's height. 0 is as cut.", "maximum": 1, "minimum": 0, "title": "Dilate", "type": "number"}
 
 Examples:

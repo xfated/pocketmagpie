@@ -2,9 +2,13 @@ from pocketmagpie import toolkit
 from pocketmagpie.mattes.base import (
     MATTES,
     check,
+    cut_from_the_inset,
     find,
     inset_problem,
     matte,
+    refuse_following,
+    refuse_outside_an_inset,
+    used_inputs,
     used_versions,
 )
 from pocketmagpie.transitions.base import Window
@@ -15,8 +19,12 @@ __all__ = [
     "MATTES",
     "Window",
     "check",
+    "cut_from_the_inset",
     "find",
     "inset_problem",
     "matte",
+    "refuse_following",
+    "refuse_outside_an_inset",
+    "used_inputs",
     "used_versions",
 ]

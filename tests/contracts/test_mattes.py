@@ -10,8 +10,7 @@ from pocketmagpie.mattes.base import progress
 from pocketmagpie.transitions.base import Window
 
 NAMES = list(mattes.MATTES)
-NEEDS_AN_INSET = {"subject"}
-NOT_OPENING = {"text"} | NEEDS_AN_INSET
+NOT_OPENING = {"text", "subject"}
 EXAMPLES = [
     (name, n)
     for name in NAMES
@@ -46,7 +45,7 @@ def white_share(frames):
     return (frames > 127).mean(axis=(1, 2))
 
 
-@pytest.mark.parametrize("name", [each for each in NAMES if each not in NEEDS_AN_INSET])
+@pytest.mark.parametrize("name", [each for each in NAMES if each not in NOT_OPENING])
 def test_closing_a_matte_runs_its_opening_backwards(name, library):
     example = mattes.MATTES[name].examples[0]
     opening = drawn(name, library, **example)

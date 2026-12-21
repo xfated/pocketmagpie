@@ -27,7 +27,6 @@ class Source(NamedTuple):
     clip_in: Seconds
     freeze: bool
     starts: Seconds
-    size: tuple[int, int]
 
 
 class Window(NamedTuple):

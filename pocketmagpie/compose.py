@@ -400,44 +400,42 @@ def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> T
     return Through(shot, scene.frame, at, False, Cut(size, corner), behind)
 
 
-def _matted(on: Placed, scene: Scene, size: tuple[int, int], framing: Through) -> str:
+def _matted(
+    on: Placed, scene: Scene, size: tuple[int, int], framing: Through, file: File
+) -> str:
     inset = on.layer.inset
     assert inset.matte
     skipped = on.first - on.layer.first
     own_frames = frame_at(inset.to, scene.fps) - frame_at(inset.from_, scene.fps)
-    in_source = bool(mattes.find(inset.matte.matte).extra.get("in_source"))
-    file = on.layer.file
-    assert file.video
-    drawn_size = (
-        fit(file.video.width, file.video.height, SUBJECT_EDGE) if in_source else size
-    )
-    source = Source(
-        scene.folder, inset.shot, inset.in_, inset.freeze, inset.from_, drawn_size
-    )
-    drawn = matte_frames(
-        inset.matte,
-        drawn_size,
-        scene.fps,
-        own_frames,
-        scene.folder.state / "cache/effects",
-        source if in_source else None,
-    )
-    if in_source:
-        drawn += f",{_framed_like_the_picture(file, framing, size)}"
+    cache = scene.folder.state / "cache/effects"
+    if mattes.cut_from_the_inset(inset.matte.matte):
+        source = Source(scene.folder, inset.shot, inset.in_, inset.freeze, inset.from_)
+        drawn = matte_frames(
+            inset.matte, _cut_out_size(file), scene.fps, own_frames, cache, source
+        )
+        drawn += f",{_framed_like_the_picture(file, framing, scene.frame, size)}"
+    else:
+        drawn = matte_frames(inset.matte, size, scene.fps, own_frames, cache)
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
         f"setpts=N/({scene.fps}*TB)"
     )
 
 
+def _cut_out_size(file: File) -> tuple[int, int]:
+    assert file.video
+    return fit(file.video.width, file.video.height, SUBJECT_EDGE)
+
+
 def _framed_like_the_picture(
-    file: File, framing: Through, size: tuple[int, int]
+    file: File, framing: Through, frame: tuple[int, int], size: tuple[int, int]
 ) -> str:
     left, top, across, down = framing.part
     inner = inner_size(file, framing.part, framing.size)
+    whole = f"{fitted(frame, 'black', 0)}," if framing.behind_the_whole_frame else ""
     return (
         f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
-        f"scale={inner[0]}:{inner[1]}:flags=bilinear,{framing.cut_filter()}"
+        f"scale={inner[0]}:{inner[1]}:flags=bilinear,{whole}{framing.cut_filter()}"
         f"{fitted(size, 'black', 0, framing.at)},format=gray"
     )
 
@@ -479,7 +477,7 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     picture = f"[{number}:V:0]{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
     if inset.matte:
         picture += (
-            f"[inset{number}_picture];{_matted(on, scene, size, framing)}"
+            f"[inset{number}_picture];{_matted(on, scene, size, framing, file)}"
             f"[inset{number}_matte];[inset{number}_picture][inset{number}_matte]alphamerge"
         )
     return (

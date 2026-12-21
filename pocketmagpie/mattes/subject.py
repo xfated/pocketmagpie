@@ -8,22 +8,25 @@ from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie import colour
-from pocketmagpie.cutouts import Of, cached_cutouts, load_mattes
+from pocketmagpie.cutouts import FORMAT_VERSION, Of, load_mattes, saved_cutouts
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import frame_at
-from pocketmagpie.mattes.base import matte, refuse_pacing
+from pocketmagpie.mattes.base import find, matte, outside_an_inset, refuse_pacing
 from pocketmagpie.state import (
+    Folder,
     Seconds,
     State,
     UserError,
+    file_hash,
+    fingerprint,
+    folder_settings,
     refuse_links,
     short_fingerprint,
 )
 from pocketmagpie.tools import encode_gray_frames
 from pocketmagpie.transitions.base import Source, Window
 
-VERSION = 1
 MOST_PIECES = 24
 FROZEN_LOOK_SECONDS = 0.1
 
@@ -45,9 +48,13 @@ class Piece(State):
 
 class Cutouts(NamedTuple):
     path: Path
-    mattes: NDArray[np.uint8]
+    frames: NDArray[np.uint8]
     fps: float
     start: Seconds
+
+    @property
+    def first_present(self) -> int:
+        return int(self.frames.any(axis=(1, 2)).argmax())
 
 
 def _fixed_pieces(settings: dict[str, Any]) -> None:
@@ -62,22 +69,24 @@ def _inset_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | 
                 f"the inset's end ({inset.to:g} s). Fix: land it earlier, or end "
                 "the inset later"
             )
-    if inset.freeze:
-        return None
-    unsupported = {
-        f"speed {inset.speed}": inset.speed != 1,
-        "reverse": inset.reverse,
-        "moves": bool(inset.moves),
-        "steady": inset.steady is not None,
-        "a following track": bool(inset.track),
-    }
-    for reason, applies in unsupported.items():
+    playing = not inset.freeze
+    unsupported = [
+        (bool(inset.moves), "moves"),
+        (playing and inset.speed != 1, f"speed {inset.speed}"),
+        (playing and inset.reverse, "reverse"),
+        (playing and inset.steady is not None, "steady"),
+    ]
+    for applies, reason in unsupported:
         if applies:
+            freezing = (
+                ' or set "freeze": true to hold one frame of the clip'
+                if playing and reason != "moves"
+                else ""
+            )
             return (
-                "subject needs an inset that plays at speed 1, forwards, with no "
-                f"moves, steady or following track, but this one has {reason}. "
-                'Fix: set "freeze": true to hold one frame of the clip, or leave '
-                f"out {reason}"
+                "subject needs an inset with no moves and, unless it is frozen, at "
+                f"speed 1, forwards, without steady, but this one has {reason}. "
+                f"Fix: leave out {reason}{freezing}"
             )
     return None
 
@@ -95,20 +104,23 @@ def _clip_range(on: Window, source: Source, lands: Seconds) -> tuple[Seconds, Se
 
 def _cutouts(on: Window, source: Source, pieces: list[Piece]) -> list[Cutouts]:
     found = []
+    refusals = []
     for number, each in enumerate(pieces, 1):
         start, end = _clip_range(on, source, each.lands)
         try:
-            path = cached_cutouts(
+            path = saved_cutouts(
                 source.folder, source.clip, start, end, each.of, each.at
             )
             found.append(Cutouts(path, *load_mattes(path)))
         except UserError as refusal:
-            raise UserError(f"Piece {number}: {refusal}") from None
+            refusals.append(f"Piece {number}: {refusal}")
+    if refusals:
+        raise UserError("\n".join(refusals))
     return found
 
 
 def _drawn(cut: Cutouts, number: int, size: tuple[int, int]) -> NDArray[np.uint8]:
-    drawn = cut.mattes[number]
+    drawn = cut.frames[number]
     if drawn.shape != (size[1], size[0]):
         drawn = cv2.resize(drawn, size, interpolation=cv2.INTER_NEAREST)
     return np.asarray(drawn, np.uint8)
@@ -116,10 +128,10 @@ def _drawn(cut: Cutouts, number: int, size: tuple[int, int]) -> NDArray[np.uint8
 
 def _cut_out_number(on: Window, source: Source, cut: Cutouts, frame: int) -> int:
     if source.freeze:
-        return 0
+        return cut.first_present
     into = max(0, frame / on.fps - source.starts)
     number = round((source.clip_in + into - cut.start) * cut.fps)
-    return min(max(0, number), len(cut.mattes) - 1)
+    return min(max(0, number), len(cut.frames) - 1)
 
 
 def _frames(
@@ -149,8 +161,8 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
     cuts = _cutouts(on, source, pieces)
     made = short_fingerprint(
         [
-            VERSION,
-            [cut.path.name for cut in cuts],
+            find("subject").version,
+            [file_hash(cut.path) for cut in cuts],
             [each.model_dump(mode="json") for each in pieces],
             dilate,
             (on.width, on.height, on.fps, on.frames),
@@ -168,9 +180,14 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
     return output
 
 
+def _cutout_inputs(folder: Folder) -> str:
+    return fingerprint([FORMAT_VERSION, folder_settings(folder).cutouts.model_dump()])
+
+
 @matte(
     settled=_fixed_pieces,
     for_inset=_inset_problem,
+    inputs=_cutout_inputs,
     in_source=True,
     examples=[
         {"pieces": [{"at": [0.3, 0.5], "lands": 1}]},
@@ -190,7 +207,7 @@ def subject(
         Field(
             min_length=1,
             max_length=MOST_PIECES,
-            description="The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`. Their cut-outs are read from `pmag cutouts <clip> --start <in> --end <in+0.1> --at x,y` for a frozen inset, so run that per piece first and check it.",
+            description="The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.",
         ),
     ],
     dilate: Annotated[
@@ -203,10 +220,7 @@ def subject(
 ) -> str:
     """Real objects cut out of the inset's own clip, which snap in one by one: a piece shows the inset where its object is, from the time it lands. White where the landed objects are, black elsewhere. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused. A frozen inset (freeze) holds one frame so that nothing has to move with the objects."""
     if on.source is None:
-        raise UserError(
-            "subject works only as an inset's matte, because it cuts objects out of the "
-            "inset's clip. Fix: use it as the matte of an inset, or pick another matte"
-        )
+        raise UserError(outside_an_inset("subject"))
     written = _written(on, on.source, pieces, dilate)
     return (
         f"{colour.movie_filter(written)},format=gray,"
