@@ -154,7 +154,7 @@ def still_filters(picture: str, filters: str) -> list[str]:
 
 
 def main_picture(path: Path) -> str:
-    # From ffmpeg 7.1, ffmpeg joins a HEIF grid with a filtergraph of its own, whose
+    # From ffmpeg 8.1, ffmpeg joins a HEIF grid with a filtergraph of its own, whose
     # output [0:g:<group>] can't take -vf. The first video stream is a tile or the
     # thumbnail, so the picture is the group or stream that ffmpeg marks as the default.
     if still_format(path) != "mov":

@@ -118,21 +118,21 @@ def write_heic(
     path.write_bytes(ftyp + meta(mdat_start) + _box(b"mdat", *stored.values()))
 
 
-def _reads_heic_grids() -> bool:
+def _joins_heic_grids() -> bool:
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder, "grid.heic")
         try:
             write_heic(path, "color=gray:s=128x64:d=1", 2, 1)
         except subprocess.CalledProcessError:
             return False
-        ffprobe = required_tools("ffprobe")["ffprobe"]
+        ffmpeg = required_tools("ffmpeg")["ffmpeg"]
         shown = subprocess.run(
-            [ffprobe, "-v", "error", "-show_stream_groups", path],
-            check=False, capture_output=True, text=True,
+            [ffmpeg, "-v", "error", "-i", path, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+            check=False, capture_output=True,
         )  # fmt: skip
-    return "Tile Grid" in shown.stdout
+    return len(shown.stdout) == 128 * 64
 
 
 needs_heic_grids = pytest.mark.skipif(
-    not _reads_heic_grids(), reason="ffmpeg reads HEIF tile grids from version 7.1"
+    not _joins_heic_grids(), reason="ffmpeg joins HEIF tile grids from version 8.1"
 )

@@ -53,9 +53,12 @@ def problems() -> Iterator[str]:
 
 def ffmpeg_problems(ffmpeg: str) -> Iterator[str]:
     # Builds from source have versions like "N-1234-gabcdef" and are not judged.
-    version = re.match(r"ffmpeg version (\d+)", ffmpeg_output(ffmpeg, "-version"))
-    if version and int(version[1]) < 7:
-        yield f"ffmpeg {version[1]} is too old; 7 or later is needed. Fix: {FIX_FFMPEG}"
+    shown = ffmpeg_output(ffmpeg, "-version")
+    version = re.match(r"ffmpeg version (\d+)\.(\d+)", shown)
+    # Before 8.1, ffmpeg reads one tile of an iPhone HEIC instead of the whole picture.
+    if version and (int(version[1]), int(version[2])) < (8, 1):
+        old = f"{version[1]}.{version[2]}"
+        yield f"ffmpeg {old} is too old; 8.1 or later is needed. Fix: {FIX_FFMPEG}"
     for kind, needed in (("filters", FILTERS), ("encoders", ENCODERS)):
         missing = needed - set(ffmpeg_output(ffmpeg, f"-{kind}").split())
         if missing:
