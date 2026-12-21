@@ -1109,6 +1109,45 @@ def test_each_pitch_has_a_track_of_drafts_to_compare_in_chrome(address, trip, ch
     assert errors == []
 
 
+def test_a_revised_pitch_shows_its_version_and_what_it_is_behind_on_in_chrome(
+    address, trip, chrome
+):
+    keep_pitches(trip, 1, 2, 3)
+    revise_pitch_one(trip)
+    add_taste("like", "Slow cuts", "pacing")
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#pitches")
+    cards = page.locator("#ideas .track-pitch .pitch")
+    expect(cards).to_have_count(2)
+    revised = cards.nth(1)
+    expect(revised).to_contain_text("Version 2 · Slower")
+    expect(revised).to_contain_text("Since this version: 1 taste note")
+    revised.get_by_text("Earlier versions (1)").click()
+    expect(revised).to_contain_text("Pitch 1: Pitch 1")
+    expect(cards.nth(0)).not_to_contain_text("Version")
+    assert errors == []
+
+
+def test_the_taste_screen_keeps_what_is_being_typed_while_it_refreshes_in_chrome(
+    address, trip, chrome
+):
+    add_taste("like", "Slow cuts", "pacing")
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#taste")
+    expect(page.locator("#taste")).to_contain_text("Slow cuts")
+    page.get_by_role("button", name="Edit").click()
+    editing = page.locator("#taste li").get_by_label("Text")
+    editing.fill("Slower cuts")
+    add_taste("like", "Calm music", "sound")
+    page.wait_for_timeout(2500)
+    expect(editing).to_have_value("Slower cuts")
+    page.get_by_role("button", name="Cancel").click()
+    expect(page.locator("#taste")).to_contain_text("Calm music", timeout=5000)
+    assert errors == []
+
+
 def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
     for name in ("landscape.mp4", "late_start.mp4"):
         shutil.copy(SYNTHETIC / name, folder.root)
