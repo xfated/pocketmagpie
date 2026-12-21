@@ -192,10 +192,9 @@ you clicked, and says what it changed.
 
 ### Home: what's done, and what needs you
 
-Each step of the project, from playable copies to the final video, with its state. When
-Claude asks for a sound download, it shows up here first. While a chat with Claude runs,
-Home says so, with the last command Claude ran and when, and the next step points to the
-chat.
+Each step of the project, from playable copies to the final video, with its state. While
+a chat with Claude runs, Home says so, with the last command Claude ran and when, and the
+next step points to the chat.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.png" />
@@ -305,7 +304,7 @@ In its editing session, Claude works under firm rules:
 
 - It runs only `pmag` commands, can't change files or use the internet, and looks only at
   the sheets of stills that `pmag` makes.
-- Before a final render it tells you which cut it renders.
+- A final render names the cut it rendered, by its revision.
 - Notes, comments and the brief never say where your clips were filmed.
 - It always says no when any tool offers to send usage data.
 

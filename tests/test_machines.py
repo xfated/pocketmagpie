@@ -14,7 +14,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.machines import Approval, Job, Record
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.scan import Library
-from pocketmagpie.state import activities, locked, open_folder
+from pocketmagpie.state import activities, is_locked, locked, open_folder
 
 NOW = datetime.now().astimezone()
 
@@ -50,6 +50,7 @@ def folder(tmp_path, monkeypatch):
 
     def make(folder, revision, name, check, *, final):
         check()
+        assert is_locked(folder.state / "project/stamps/edit.lock") == final
         path = folder.root / "made"
         path.write_text(path.read_text() + "f" if final else "d")
         return path, []
@@ -96,7 +97,6 @@ def test_claude_renders_a_final_without_asking_and_names_the_revision(folder):
     assert "revision 1" in first.stdout
     cut(folder, 2)
     assert "revision 2" in pmag("render", "--final", claude=True).stdout
-    assert json.loads(pmag("status", "--json").stdout)["approvals"] == []
 
 
 def test_an_old_request_to_render_a_final_is_not_listed(folder):
