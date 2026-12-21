@@ -96,6 +96,8 @@ def with_edge(config: Any, processor: Any, edge: int) -> None:
             each.mask_size = {"height": edge // 4, "width": edge // 4}
 
 
+# The session keeps every frame's outputs, so memory grew with the range: keep only what the
+# model still reads.
 def forget(session: Any, number: int, lookback: int) -> None:
     session.processed_frames.pop(number)
     stored = session.output_dict_per_obj[0]

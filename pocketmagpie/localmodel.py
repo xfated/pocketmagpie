@@ -93,7 +93,7 @@ def run_engine(
 
 
 def fetch_pinned(
-    load_list: Callable[[], ModelList],
+    listed: ModelList,
     folder: Path,
     engine: Path,
     what: str,
@@ -104,7 +104,6 @@ def fetch_pinned(
         raise UserError(
             f"The {what} runs only on a Mac with Apple silicon, so it isn't fetched here."
         )
-    listed = load_list()
     if not listed.pinned:
         raise UserError(
             f"The {what} isn't pinned yet, so it can't be fetched. "

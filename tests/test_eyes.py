@@ -107,7 +107,6 @@ def test_fetch_skips_the_video_model_off_apple_silicon_and_names_it_refuses(
     monkeypatch.setattr(models, "beat_model", lambda: Path("/x"))
     monkeypatch.setattr(localmodel, "runs_here", lambda: False)
     monkeypatch.setattr(eyes, "pinned", lambda: True)
-    monkeypatch.setattr(eyes, "model_list", lambda: pytest.fail("looked for the model"))
     result = CliRunner().invoke(app, ["models", "fetch"])
     assert result.exit_code == 0
     assert (

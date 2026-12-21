@@ -137,5 +137,5 @@ def pinned() -> bool:
 
 def fetch_model(settings: Config, run: Callable[..., None] = run_program) -> None:
     localmodel.fetch_pinned(
-        model_list, model_path(settings), ENGINE, MODEL_NAME, FETCH_COMMAND, run
+        model_list(), model_path(settings), ENGINE, MODEL_NAME, FETCH_COMMAND, run
     )
