@@ -333,3 +333,13 @@ def test_the_kit_says_to_read_health_before_heavy_work_and_not_to_poll():
     assert "Don't poll in a loop" in kit_text("CLAUDE.md")
     readers = " ".join(kit_text(".claude/skills/study-clips/SKILL.md").split())
     assert "never more than one while the video model runs" in readers
+
+
+def test_the_kit_hears_every_clip_and_pitches_and_builds_with_its_own_sound():
+    assert "pmag sound-timeline --all --json" in kit_text(
+        ".claude/skills/study-clips/SKILL.md"
+    )
+    assert "Put it in the shot's `sound`" in kit_text(".claude/skills/pitch/SKILL.md")
+    build = kit_text(".claude/skills/build-edit/SKILL.md")
+    assert "the pitch has a `sound`" in build
+    assert "`wind_noise`" in build

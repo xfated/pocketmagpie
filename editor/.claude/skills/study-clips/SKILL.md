@@ -50,11 +50,20 @@ those moments, not for everything.
    `pmag models fetch watch`, and go on with steps 3 to 7.
 3. `pmag contact-sheet --top 20` shows the best moments of every clip on one sheet. It is the
    cheapest look with pictures.
-4. For a clip with sound and without a note, `pmag sound-timeline <clip> --json` first. Its
-   `events` say where laughter, cheering, applause, music and speech are, and `loudness`
-   where it gets loud. Look at stills only around those times:
-   `pmag frames <clip> --start <s> --end <s>` with `--count` as in the hard rule, then save the moment with
-   `pmag moments add`. On a computer that is not a Mac it gives an error: go on with frames.
+4. Hear every clip once with `pmag sound-timeline --all --json`, whether it has a note or
+   not: the video model's notes describe the picture, not the sound. For each clip it gives
+   the kinds of sound heard and for how many seconds: people (laughter, cheering, applause,
+   speech, chatter, shouting, singing, clinks, footsteps), music, places and things (train,
+   traffic, aircraft, boat, siren, water, rain, fire, fireworks, bells), nature (wind,
+   birds, insects, animals), and `wind_noise`, wind blowing on the microphone. A clip's own
+   sound makes a video feel like being there, so a train going past or chatter at a table
+   can be worth as much as a good picture. For a clip with a kind worth keeping,
+   `pmag sound-timeline <clip> --json` gives its `events` with times, and `loudness` where
+   it gets loud. Look at stills only around those times:
+   `pmag frames <clip> --start <s> --end <s>` with `--count` as in the hard rule, then save
+   the moment with `pmag moments add`, with the kind of sound among its tags, such as
+   `--tags train,sound`. On a computer that is not a Mac it gives an error: go on with
+   frames.
 5. For a clip without a note, `pmag frames <clip> --json`, read the sheet, then
    `pmag notes set <clip> "<note>"`.
 6. A long clip can hold several scenes. `pmag scenes <clip> --json` lists them, each with its
@@ -95,7 +104,8 @@ One paragraph, at most 1,500 characters:
   conversion.
 - The camera: still, handheld, panning, from a vehicle. Say how sure you are.
 - The parts to avoid, with why.
-- Speech or sound worth keeping.
+- Sound worth keeping, with its times: speech, laughter, a train going past, chatter, waves,
+  wind in the trees. Say where wind blows on the microphone (`wind_noise`): that is noise.
 
 No place, landmark, street or sign that tells where it is, even when you can read it.
 
@@ -126,7 +136,7 @@ command.
   verdict. It scores sharpness and steadiness, not expression: a blurry laugh can be the
   best shot of the party.
 - `peak` is how sure the classifier is, not how good the moment is. It can miss quiet
-  laughs and take a loud room for cheering, so check the stills before you save a moment. How sure
-  it must be is a first guess that has not been measured yet. A
-  sudden jump in `loudness` with no event is worth a look too. For the words, use
+  laughs, take a loud room for cheering and take wind on the microphone for traffic, so
+  check the stills before you save a moment. How sure it must be is a first guess that has
+  not been measured yet. A sudden jump in `loudness` with no event is worth a look too. For the words, use
   `pmag captions` after the cut.
