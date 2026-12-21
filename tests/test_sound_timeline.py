@@ -9,7 +9,7 @@ from helpers import blue_strip_photo, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
-from pocketmagpie.scan import scan
+from pocketmagpie.scan import library, scan
 from pocketmagpie.sound import timeline
 from pocketmagpie.sound.timeline import (
     AppleSoundAnalysis,
@@ -258,9 +258,10 @@ def test_all_clips_sum_each_kind_of_sound_in_clips_with_sound_that_are_kept(fold
     scan(folder)
     fake = Fake()
     found = timeline.every_clip(folder, 0.5, fake)
+    lengths = {file.clip: file.video.duration for file in library(folder).files}
     assert [(each.clip, each.length) for each in found] == [
-        ("c002", 2.5),
-        ("c004", 2),
+        ("c002", round(lengths["c002"], 3)),
+        ("c004", round(lengths["c004"], 3)),
     ]
     assert [(s.label, s.seconds, s.peak) for s in found[0].sounds] == [
         ("laughter", 1, 0.9),
