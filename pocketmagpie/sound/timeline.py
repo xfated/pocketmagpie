@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, Protocol
 
 from pocketmagpie import colour
+from pocketmagpie.proxies import kept_clips
 from pocketmagpie.scan import File, library, moving_video, original
 from pocketmagpie.sound.tracks import Track, best_track, probe_sound
 from pocketmagpie.state import (
@@ -24,7 +25,33 @@ from pocketmagpie.state import (
 from pocketmagpie.tools import run_tool
 
 type Lufs = float
-type Label = Literal["laughter", "cheering", "applause", "music", "speech"]
+type Label = Literal[
+    "laughter",
+    "cheering",
+    "applause",
+    "music",
+    "speech",
+    "chatter",
+    "shouting",
+    "singing",
+    "clinks",
+    "footsteps",
+    "train",
+    "traffic",
+    "aircraft",
+    "boat",
+    "siren",
+    "wind",
+    "wind_noise",
+    "water",
+    "rain",
+    "birds",
+    "insects",
+    "animals",
+    "fire",
+    "fireworks",
+    "bells",
+]
 
 GROUPS: dict[Label, tuple[str, ...]] = {
     "laughter": (
@@ -35,6 +62,47 @@ GROUPS: dict[Label, tuple[str, ...]] = {
     "applause": ("applause", "clapping"),
     "music": ("music",),
     "speech": ("speech",),
+    "chatter": ("chatter", "babble", "crowd"),
+    "shouting": ("shout", "yell", "screaming", "children_shouting"),
+    "singing": ("singing", "choir_singing"),
+    "clinks": ("glass_clink", "cutlery_silverware", "dishes_pots_pans"),
+    "footsteps": ("person_walking", "person_running", "person_shuffling"),
+    "train": (
+        *("rail_transport", "train", "railroad_car", "subway_metro"),
+        *("train_horn", "train_whistle", "train_wheels_squealing"),
+    ),
+    "traffic": (
+        *("traffic_noise", "car_passing_by", "engine", "engine_idling"),
+        *("engine_accelerating_revving", "bus", "truck", "motorcycle", "car_horn"),
+    ),
+    "aircraft": ("aircraft", "airplane", "helicopter"),
+    "boat": (
+        *("boat_water_vehicle", "motorboat_speedboat", "rowboat_canoe_kayak"),
+        "sailing",
+    ),
+    "siren": (
+        *("siren", "police_siren", "ambulance_siren", "fire_engine_siren"),
+        "emergency_vehicle",
+    ),
+    "wind": ("wind", "wind_rustling_leaves"),
+    "wind_noise": ("wind_noise_microphone",),
+    "water": (
+        *("water", "stream_burbling", "waterfall", "ocean", "sea_waves"),
+        "liquid_splashing",
+    ),
+    "rain": ("rain", "raindrop", "thunder", "thunderstorm"),
+    "birds": (
+        *("bird", "bird_chirp_tweet", "bird_vocalization", "bird_squawk"),
+        *("bird_flapping", "crow_caw", "pigeon_dove_coo", "owl_hoot", "rooster_crow"),
+    ),
+    "insects": ("insect", "cricket_chirp", "bee_buzz", "frog_croak"),
+    "animals": (
+        *("dog", "dog_bark", "cat", "cat_meow", "horse_neigh", "horse_clip_clop"),
+        *("cow_moo", "sheep_bleat", "chicken_cluck", "duck_quack", "goose_honk"),
+    ),
+    "fire": ("fire", "fire_crackle"),
+    "fireworks": ("fireworks", "firecracker"),
+    "bells": ("bell", "church_bell", "wind_chime", "chime"),
 }
 WINDOW_SECONDS = 1.0
 OVERLAP = 0.5
@@ -79,6 +147,19 @@ class Timeline(State):
     heard: bool
     loudness: list[Lufs | None]
     events: list[Event]
+
+
+class Kept(State):
+    label: Label
+    seconds: Seconds
+    peak: float
+
+
+class ClipSounds(State):
+    clip: str
+    length: Seconds
+    has_sound: bool
+    sounds: list[Kept]
 
 
 class SoundClassifier(Protocol):
@@ -352,3 +433,42 @@ def sound_timeline(
         loudness=found.loudness[first : math.ceil(end - 1e-6)],
         events=events(found.scores, min_confidence, start, end, length),
     )
+
+
+def _kept(found: list[Event]) -> list[Kept]:
+    spans: dict[Label, list[Event]] = {}
+    for each in found:
+        spans.setdefault(each.label, []).append(each)
+    kept = [
+        Kept(
+            label=label,
+            seconds=round(sum(e.end - e.start for e in group), 3),
+            peak=max(e.peak for e in group),
+        )
+        for label, group in spans.items()
+    ]
+    return sorted(kept, key=lambda each: (-each.seconds, each.label))
+
+
+def every_clip(
+    folder: Folder,
+    min_confidence: float,
+    classifier: SoundClassifier | None = None,
+) -> list[ClipSounds]:
+    chosen = classifier or chosen_classifier()
+    found = []
+    for file in kept_clips(folder):
+        if file.kind == "photo":
+            continue
+        assert file.clip and file.video
+        length = file.video.duration
+        sound, _ = heard(folder, file, chosen)
+        found.append(
+            ClipSounds(
+                clip=file.clip,
+                length=round(length, 3),
+                has_sound=bool(sound.loudness),
+                sounds=_kept(events(sound.scores, min_confidence, 0, length, length)),
+            )
+        )
+    return found

@@ -45,6 +45,12 @@ class StoryShot(State):
     text: str | None = Field(
         None, max_length=200, description="Words on screen, if any."
     )
+    sound: str | None = Field(
+        None,
+        max_length=200,
+        description="The clip's own sound this shot keeps, such as a train going past, "
+        "and how it sits with the song. Left out: the shot is silent under the song.",
+    )
     tools: list[str] = Field(
         [], description="Names from pmag effects and pmag transitions."
     )

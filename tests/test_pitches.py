@@ -390,3 +390,19 @@ def test_naming_a_moment_whose_clip_is_gone_is_an_error(unlooked_folder):
     result = run("moments", "check", "m1")
     assert result.exit_code == 1
     assert "The clip of m1 is gone" in result.stderr
+
+
+def test_a_shot_keeps_what_its_own_sound_is_and_show_says_it(folder):
+    shots = pitch()["storyboard"]
+    shots[1]["sound"] = "The train going past, the song lowered under it"
+    added(pitch(storyboard=shots))
+    kept = json.loads(run("pitch", "show", 1, "--json").stdout)
+    assert [shot["sound"] for shot in kept["storyboard"]] == [
+        None,
+        "The train going past, the song lowered under it",
+        None,
+    ]
+    assert (
+        "2  c002 0-1 s  B. y\n   Its own sound: The train"
+        in run("pitch", "show", 1).stdout
+    )

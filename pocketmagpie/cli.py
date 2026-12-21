@@ -115,7 +115,7 @@ from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.onsets import reel_hits
-from pocketmagpie.sound.timeline import sound_timeline
+from pocketmagpie.sound.timeline import ClipSounds, every_clip, sound_timeline
 from pocketmagpie.state import (
     CLEANABLE,
     Brief,
@@ -2475,7 +2475,17 @@ def frames(
 
 @app.command("sound-timeline")
 def sound_timeline_(
-    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    clip: Annotated[
+        str | None, typer.Argument(help="Such as c014. Left out: give --all.")
+    ] = None,
+    every: Annotated[
+        bool,
+        typer.Option(
+            "--all",
+            help="Every clip that is not left out: how long each kind of sound is "
+            "heard in it, and how sure the classifier is.",
+        ),
+    ] = False,
     start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
     end: Annotated[
         float | None, typer.Option(min=0, help="Stop here, not at the end.")
@@ -2491,12 +2501,22 @@ def sound_timeline_(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Hear one clip: its loudness in each second, and when it has laughter, cheering,
-    applause, music or speech, each with how sure the classifier is.
+    """Hear one clip: its loudness in each second, and when each kind of sound is in it,
+    with how sure the classifier is. The kinds are people (laughter, cheering, applause,
+    speech, chatter, shouting, singing, clinks, footsteps), music, places and things
+    (train, traffic, aircraft, boat, siren, water, rain, fire, fireworks, bells), nature
+    (wind, birds, insects, animals) and wind_noise, wind blowing on the microphone.
 
+    With --all, hear every clip and say which kinds each one has, for how many seconds.
     Each clip is heard once. For the words that were said, use `pmag captions`.
     """
+    if (clip is None) == (not every):
+        raise typer.BadParameter("give a clip or --all, not both")
     sure = config().sound_min_confidence if min_confidence is None else min_confidence
+    if every:
+        _say_every_clip(every_clip(announced_folder(), sure), as_json)
+        return
+    assert clip is not None
     found = sound_timeline(announced_folder(), clip, start, end, sure)
     if as_json:
         _print_json(found.model_dump(mode="json"))
@@ -2509,6 +2529,19 @@ def sound_timeline_(
     levels = " ".join("-" if x is None else f"{x:g}" for x in found.loudness)
     say(f"Loudness (LUFS per second from {int(found.start)} s): {levels}")
     say(f"{len(found.events)} events.")
+
+
+def _say_every_clip(found: list[ClipSounds], as_json: bool) -> None:
+    if as_json:
+        _print_json({"clips": [each.model_dump(mode="json") for each in found]})
+        return
+    for each in found:
+        heard = ", ".join(
+            f"{kept.label} {kept.seconds:g} s ({kept.peak:.2f})" for kept in each.sounds
+        )
+        if not each.has_sound:
+            heard = "no sound track"
+        say(f"{each.clip}  {heard or 'no kind of sound at this confidence'}")
 
 
 @luts.callback()
@@ -3578,8 +3611,9 @@ def add_a_pitch(
     from_reference (which parts follow the reference video, if there is one), left_out,
     unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques
     that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the
-    storyboard is {clip, start, end, still, see, why, text, tools}: start, end and still
-    are seconds in the clip, and tools are names from pmag effects and pmag
+    storyboard is {clip, start, end, still, see, why, text, sound, tools}: start, end
+    and still are seconds in the clip, sound is the clip's own sound the shot keeps and
+    how it sits with the song, and tools are names from pmag effects and pmag
     transitions. What no tool does goes in needs, as {what, shots}, with the numbers of
     the shots, from 1, that need it. A pitch is never edited: a changed idea is a new
     pitch. A JSON that starts with `-` goes after `--`.
@@ -3619,6 +3653,8 @@ def show_a_pitch(
         say(
             f"{place}  {shot.clip} {shot.start:g}-{shot.end:g} s  {shot.see}. {shot.why}"
         )
+        if shot.sound:
+            say(f"   Its own sound: {shot.sound}")
     for need in found.needs:
         shots = ", ".join(map(str, need.shots)) or "all"
         say(f"Needs: {need.what} (shots: {shots})")

@@ -315,9 +315,10 @@ Make one picture of stills of a clip or of the draft, each with its time. With -
 
 ### pmag sound-timeline
 
-Hear one clip: its loudness in each second, and when it has laughter, cheering, applause, music or speech, each with how sure the classifier is. Each clip is heard once. For the words that were said, use `pmag captions`.
+Hear one clip: its loudness in each second, and when each kind of sound is in it, with how sure the classifier is. The kinds are people (laughter, cheering, applause, speech, chatter, shouting, singing, clinks, footsteps), music, places and things (train, traffic, aircraft, boat, siren, water, rain, fire, fireworks, bells), nature (wind, birds, insects, animals) and wind_noise, wind blowing on the microphone. With --all, hear every clip and say which kinds each one has, for how many seconds. Each clip is heard once. For the words that were said, use `pmag captions`.
 
-- `<clip>` (str, required): Such as c014.
+- `<clip>` (str): Such as c014. Left out: give --all.
+- `--all` (bool): Every clip that is not left out: how long each kind of sound is heard in it, and how sure the classifier is.
 - `--start` (float range): Seconds into the clip.
 - `--end` (float range): Stop here, not at the end.
 - `--min-confidence` (float range): How sure the classifier must be. Left out: the setting sound_min_confidence.
@@ -710,7 +711,7 @@ Show every kept pitch, oldest first, with its state.
 
 ### pmag pitch add
 
-Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, text, tools}: start, end and still are seconds in the clip, and tools are names from pmag effects and pmag transitions. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. A pitch is never edited: a changed idea is a new pitch. A JSON that starts with `-` goes after `--`.
+Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, text, sound, tools}: start, end and still are seconds in the clip, sound is the clip's own sound the shot keeps and how it sits with the song, and tools are names from pmag effects and pmag transitions. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. A pitch is never edited: a changed idea is a new pitch. A JSON that starts with `-` goes after `--`.
 
 - `<text>` (str, required): The pitch, as JSON.
 - `--json` (bool): Print a short JSON result.

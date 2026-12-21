@@ -2,6 +2,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 from helpers import make_trip, pmag
@@ -207,3 +208,59 @@ def test_an_unknown_classifier_setting_names_the_choices(folder):
     Config(active_folder=folder.root, sound_classifier="nope").save(config_path())
     with pytest.raises(UserError, match="apple_sound_analysis"):
         sound_timeline(folder, "c002", 0, None, 0.5)
+
+
+# Apple's SNClassifierIdentifierVersion1 knownClassifications, as two macOS 27 dumps list them.
+APPLE_CLASSES = set(
+    (Path(__file__).parent / "apple_sound_classes.txt").read_text().split()
+)
+
+
+def test_every_group_names_only_classes_that_apple_has():
+    named = {name for names in timeline.GROUPS.values() for name in names}
+    assert named - APPLE_CLASSES == set()
+
+
+def test_all_clips_sum_each_kind_of_sound_and_skip_left_out_clips(folder):
+    fake = Fake()
+    found = timeline.every_clip(folder, 0.5, fake)
+    assert [(each.clip, each.has_sound) for each in found] == [
+        ("c001", False),
+        ("c002", True),
+    ]
+    assert found[0].sounds == []
+    assert [(s.label, s.seconds, s.peak) for s in found[1].sounds] == [
+        ("laughter", 1, 0.9),
+        ("music", 1, 0.6),
+    ]
+    pmag("set", "exclude_clips=c002")
+    assert [each.clip for each in timeline.every_clip(folder, 0.5, fake)] == ["c001"]
+    assert fake.calls == 1
+
+
+def test_kinds_are_summed_over_their_spans_longest_first():
+    found = timeline._kept(
+        [
+            timeline.Event(label="wind", start=0, end=1, peak=0.6),
+            timeline.Event(label="train", start=1, end=3, peak=0.7),
+            timeline.Event(label="wind", start=4, end=5.5, peak=0.8),
+        ]
+    )
+    assert [(s.label, s.seconds, s.peak) for s in found] == [
+        ("wind", 2.5, 0.8),
+        ("train", 2, 0.7),
+    ]
+
+
+def test_cli_hears_every_clip_with_all_and_wants_a_clip_or_all(folder, monkeypatch):
+    monkeypatch.setitem(timeline.CLASSIFIERS, "fake", lambda: Fake())
+    Config(active_folder=folder.root, sound_classifier="fake").save(config_path())
+    shown = pmag("sound-timeline", "--all")
+    assert [each["clip"] for each in shown["clips"]] == ["c001", "c002"]
+    assert set(shown["clips"][1]) == {"clip", "length", "has_sound", "sounds"}
+    plain = CliRunner().invoke(app, ["sound-timeline", "--all"]).stdout
+    assert "c001  no sound track" in plain
+    assert "c002  laughter 1 s (0.90), music 1 s (0.60)" in plain
+    for args in (["c002", "--all"], []):
+        result = CliRunner().invoke(app, ["sound-timeline", *args])
+        assert "give a clip or --all, not both" in result.stderr
