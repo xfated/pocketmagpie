@@ -33,6 +33,9 @@ JOB: Moves = {
     "done": {"stale"},
 }
 EXPIRES = timedelta(hours=24)
+# Never exported or imported: an approval given on one Mac must not let Claude
+# on another run a command without a new yes.
+APPROVALS_FILE = "approvals.jsonl"
 
 
 class NeedsApproval(UserError):
@@ -76,7 +79,7 @@ class Job(Record):
 
 
 def approvals(folder: Folder) -> list[Approval]:
-    lines = Approval.load_lines(folder.state / "approvals.jsonl")
+    lines = Approval.load_lines(folder.state / APPROVALS_FILE)
     return [
         request.move(APPROVAL, "expired")
         if request.state == "pending" and _now() - request.asked >= EXPIRES
@@ -100,7 +103,7 @@ def asked_text(request: Approval) -> str:
 def _approved(
     folder: Folder, *, command: str, revision: int, inputs: str, detail: str
 ) -> Approval:
-    path = folder.state / "approvals.jsonl"
+    path = folder.state / APPROVALS_FILE
     with locked(folder.state / "stamps/approvals.lock"):
         for request in approvals(folder):
             if (request.command, request.inputs) != (command, inputs):
@@ -152,7 +155,7 @@ def mark_used(folder: Folder, request: Approval) -> None:
     with locked(folder.state / "stamps/approvals.lock"):
         for current in approvals(folder):
             if current.id == request.id and current.state == "approved":
-                current.move(APPROVAL, "used").write(folder.state / "approvals.jsonl")
+                current.move(APPROVAL, "used").write(folder.state / APPROVALS_FILE)
                 return
     raise NeedsApproval(
         f"The user took back request {request.id}. Fix: ask what to change."
@@ -173,7 +176,7 @@ def answer(folder: Folder, id: str, *, approve: bool) -> Approval:
                         "if it still runs, stop it with Ctrl+C there"
                     )
                 request = request.move(APPROVAL, "approved" if approve else "declined")
-                return request.write(folder.state / "approvals.jsonl")
+                return request.write(folder.state / APPROVALS_FILE)
     raise UserError(f"There is no request {id!r}. Fix: see pmag status")
 
 

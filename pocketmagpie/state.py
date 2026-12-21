@@ -188,7 +188,7 @@ def note_change(path: Path) -> None:
         log.changed[name] = datetime.now().astimezone()
 
 
-def _write_atomically(
+def write_atomically(
     path: Path,
     write: Callable[[IO[bytes]], object],
     below: Path | None = None,
@@ -213,11 +213,42 @@ def _write_atomically(
             raise
 
 
+class Appeared(UserError):
+    pass
+
+
+def write_new(
+    path: Path,
+    write: Callable[[IO[bytes]], object],
+    below: Path | None = None,
+    mode: int = 0o600,
+) -> None:
+    refuse_links(path, below)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    # Written in place: a hard link from a partial file fails on exFAT/FAT drives and many SMB shares.
+    try:
+        descriptor = os.open(path, flags, mode)
+    except FileExistsError:
+        raise Appeared(f"{path} already exists. Fix: move it away.") from None
+    made = os.fstat(descriptor)
+    try:
+        with os.fdopen(descriptor, "wb") as file:
+            write(file)
+            file.flush()
+            os.fsync(file.fileno())
+    except BaseException:
+        with suppress(OSError):
+            if os.path.samestat(os.lstat(path), made):
+                os.unlink(path)
+        raise
+
+
 def replace_file(path: Path, content: bytes) -> None:
     """In one move, so that no reader sees half of it and no link is followed."""
     refuse_devices(path)
     changed = not path.exists() or path.read_bytes() != content
-    _write_atomically(path, lambda file: file.write(content))
+    write_atomically(path, lambda file: file.write(content))
     if changed and path.parent.name not in (
         "stamps",
         "features",
@@ -232,12 +263,12 @@ def replace_file_below(path: Path, content: bytes, below: Path) -> None:
     """Like `replace_file` for a shared file: only links inside `below` are refused."""
     if path.is_symlink():
         raise UserError(f"{path} is a link. Fix: remove the link.")
-    _write_atomically(path, lambda file: file.write(content), below, 0o644)
+    write_atomically(path, lambda file: file.write(content), below, 0o644)
 
 
 def add_own_file(source: Path, target: Path) -> None:
     with source.open("rb") as read:
-        _write_atomically(target, lambda file: shutil.copyfileobj(read, file))
+        write_atomically(target, lambda file: shutil.copyfileobj(read, file))
 
 
 # Refused unread so a wrong file can't fill memory. Real ones are tens of MB at most.
@@ -270,7 +301,10 @@ class State(BaseModel):
             ) from None
 
     def save(self, path: Path) -> None:
-        replace_file(path, self.model_dump_json(indent=2).encode() + b"\n")
+        replace_file(path, self.file_bytes())
+
+    def file_bytes(self) -> bytes:
+        return self.model_dump_json(indent=2).encode() + b"\n"
 
     def append(self, path: Path) -> None:
         """Add this as one line. Nothing is written to a file outside the folder."""
@@ -322,11 +356,33 @@ class Config(State):
     watch_model: Path | None = None
     freesound_key: str | None = None
 
-    def save(self, path: Path) -> None:
+    def file_bytes(self) -> bytes:
         # Defaults stay out of the file, so that an older build still loads it.
-        replace_file(
-            path, self.model_dump_json(indent=2, exclude_defaults=True).encode() + b"\n"
-        )
+        return self.model_dump_json(indent=2, exclude_defaults=True).encode() + b"\n"
+
+
+PORTABLE_SETTINGS = (
+    "presets",
+    "vibes",
+    "captions_language",
+    "captions_transcriber",
+    "captions_queue",
+    "sound_classifier",
+    "sound_min_confidence",
+    "watcher",
+)
+# Paths of this Mac and programs pmag runs, and the Freesound key: never written to an export
+# or taken from one, so that a zip can't point pmag at another program.
+MACHINE_SETTINGS = (
+    "active_folder",
+    "recent_folders",
+    "whisper_model",
+    "graphics_launcher",
+    "graphics_node",
+    "graphics_browser",
+    "watch_model",
+    "freesound_key",
+)
 
 
 REQUEST_LENGTH = 1000

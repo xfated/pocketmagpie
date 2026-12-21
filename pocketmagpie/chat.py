@@ -94,7 +94,7 @@ def _installed_before(target: Path) -> set[Path]:
     return {name for name in named if not name.is_absolute() and ".." not in name.parts}
 
 
-def _loaded_by_claude_code(name: Path) -> bool:
+def loaded_by_claude_code(name: Path) -> bool:
     # Claude Code loads skills, agents, settings, MCP servers and instructions from these
     # at any depth in the next session, and a Mac's disk ignores case in their names.
     parts = [part.casefold() for part in name.parts]
@@ -108,7 +108,7 @@ def _loaded_by_claude_code(name: Path) -> bool:
 
 def _strays(target: Path, wanted: set[Path]) -> set[Path]:
     found = {file.relative_to(target) for file in target.rglob("*") if file.is_file()}
-    return {name for name in found if _loaded_by_claude_code(name)} - wanted
+    return {name for name in found if loaded_by_claude_code(name)} - wanted
 
 
 def _changed(target: Path, wanted: dict[Path, bytes]) -> list[Path]:
