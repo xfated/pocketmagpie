@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import stat
+import tempfile
 import time
 import unicodedata
 import zipfile
@@ -19,6 +20,7 @@ from typing import IO, Literal
 from pydantic import AwareDatetime, Field, ValidationError
 
 from pocketmagpie.chat import installed_kit, loaded_by_claude_code, running_chat
+from pocketmagpie.machines import APPROVALS_FILE
 from pocketmagpie.project import project_name
 from pocketmagpie.state import (
     CLEANABLE,
@@ -50,7 +52,7 @@ NEVER_EXPORTED = (
     "app-start.json",
     "chat.json",
 )
-PROJECT_NEVER_EXPORTED = ("activity.jsonl",)
+PROJECT_NEVER_EXPORTED = ("activity.jsonl", APPROVALS_FILE)
 CHAT_SUFFIX = ".jsonl"
 STATE_FOLDER = ".pocketmagpie"
 DEFLATED_SUFFIXES = {".json", ".jsonl", ".txt", ".md", ".cube", ".srt", ".lrc"}
@@ -80,7 +82,6 @@ class Exported:
     zip: Path
     files: int
     bytes: int
-    parts: list[str]
     skipped_links: list[str]
 
 
@@ -120,22 +121,22 @@ def portable_config(settings: Config) -> bytes:
     return kept.encode() + b"\n"
 
 
+def skipped(name: str, *, top: bool, skip_tops: tuple[str, ...]) -> bool:
+    return (
+        (top and name in skip_tops)
+        or is_scratch(name)
+        or loaded_by_claude_code(Path(name))
+    )
+
+
 def walked(root: Path, skip_tops: tuple[str, ...]) -> tuple[dict[str, Path], list[str]]:
     found: dict[str, Path] = {}
     links: list[str] = []
-
-    def skipped(name: str, top: bool) -> bool:
-        return (
-            (top and name in skip_tops)
-            or is_scratch(name)
-            or loaded_by_claude_code(Path(name))
-        )
-
     for parent, folders, files in root.walk():
         top = parent == root
         for name in [*folders, *files]:
             path = parent / name
-            if skipped(name, top):
+            if skipped(name, top=top, skip_tops=skip_tops):
                 continue
             relative = path.relative_to(root).as_posix()
             if path.is_symlink():
@@ -145,7 +146,8 @@ def walked(root: Path, skip_tops: tuple[str, ...]) -> tuple[dict[str, Path], lis
         folders[:] = [
             name
             for name in folders
-            if not (parent / name).is_symlink() and not skipped(name, top)
+            if not (parent / name).is_symlink()
+            and not skipped(name, top=top, skip_tops=skip_tops)
         ]
     return found, links
 
@@ -202,10 +204,7 @@ def export_all(target: Path | None, *, project: bool, everything: bool) -> Expor
     sources, links = chosen("home", home_root(), (*NEVER_EXPORTED, "config.json"))
     if config_path().exists():
         sources[CONFIG_NAME] = portable_config(config())
-    parts = ["home"]
     chats, chat_links = chosen("chat", chat_folder(), (), CHAT_SUFFIX)
-    if chats:
-        parts.append("chat")
     sources |= chats
     links += chat_links
     project_label: str | None = None
@@ -215,14 +214,12 @@ def export_all(target: Path | None, *, project: bool, everything: bool) -> Expor
         files, project_links = chosen("project", folder.state, skip)
         sources |= files
         links += project_links
-        parts.append("project")
         project_label = project_name(folder)
     entries = write_zip(target, sources, everything, project_label)
     return Exported(
         zip=target,
         files=len(entries),
         bytes=sum(entry.bytes for entry in entries.values()),
-        parts=parts,
         skipped_links=links,
     )
 
@@ -230,27 +227,34 @@ def export_all(target: Path | None, *, project: bool, everything: bool) -> Expor
 def write_zip(
     target: Path, sources: dict[str, Source], everything: bool, project: str | None
 ) -> dict[str, Entry]:
+    refuse_link(target)
+    refuse_link(target.parent)
     target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_name(f".partial-{target.name}")
-    try:
-        with zipfile.ZipFile(partial, "w") as archive:
-            entries = {
-                name: add_member(archive, name, source)
-                for name, source in sorted(sources.items())
-            }
-            manifest = Manifest(
-                format=1,
-                made=datetime.now().astimezone(),
-                pmag=package_version("pocketmagpie"),
-                everything=everything,
-                project=project,
-                files=entries,
-            )
-            archive.writestr(MANIFEST_NAME, manifest.model_dump_json(indent=2))
-        os.replace(partial, target)
-    except BaseException:
-        partial.unlink(missing_ok=True)
-        raise
+    with tempfile.NamedTemporaryFile(
+        dir=target.parent, prefix=".partial-", delete=False
+    ) as partial:
+        try:
+            with zipfile.ZipFile(partial, "w") as archive:
+                entries = {
+                    name: add_member(archive, name, source)
+                    for name, source in sorted(sources.items())
+                }
+                manifest = Manifest(
+                    format=1,
+                    made=datetime.now().astimezone(),
+                    pmag=package_version("pocketmagpie"),
+                    everything=everything,
+                    project=project,
+                    files=entries,
+                )
+                archive.writestr(MANIFEST_NAME, manifest.model_dump_json(indent=2))
+            os.link(partial.name, target)
+        except FileExistsError:
+            raise UserError(
+                f"{tilde(target)} already exists. Fix: choose another name, or move it away."
+            ) from None
+        finally:
+            os.unlink(partial.name)
     return entries
 
 
@@ -317,6 +321,10 @@ def checked_names(archive: zipfile.ZipFile, manifest: Manifest) -> None:
     if members != set(manifest.files):
         odd = min(members ^ set(manifest.files))
         raise refuse_zip(f"The zip and its manifest disagree about {odd!r}")
+    if manifest.project is None and any(
+        name.startswith("project/") for name in members
+    ):
+        raise refuse_zip("The zip has project files and names no project")
     disk = {as_the_disk_sees(name) for name in members}
     for name in disk:
         if any(str(folder) in disk for folder in PurePosixPath(name).parents):
@@ -449,8 +457,22 @@ def locks_of(manifest: Manifest, with_project: bool) -> list[Path]:
     return sorted(locks)
 
 
+def stopped_for_a_changed_file(
+    target: Path, written: list[str], backup: Path | None
+) -> UserError:
+    return UserError(
+        f"{tilde(target)} appeared or changed after it was judged, so it was kept. "
+        f"The import stopped. Already written: {', '.join(written) or 'nothing'}."
+        f"{backed_up(backup)} Fix: run pmag import again."
+    )
+
+
+def backed_up(backup: Path | None) -> str:
+    return f" The old files are in {tilde(backup)}." if backup else ""
+
+
 def write_member(
-    archive: zipfile.ZipFile, name: str, entry: Entry, target: Path
+    archive: zipfile.ZipFile, name: str, entry: Entry, target: Path, *, new: bool
 ) -> None:
     if name == CONFIG_NAME:
         merged = config().model_copy(
@@ -465,6 +487,7 @@ def write_member(
         target,
         lambda file: verified_copy(archive, name, entry, file),
         root_of(name),
+        keep_existing=new,
     )
 
 
@@ -494,8 +517,10 @@ def import_all(
         result.added = [name for name, kind in statuses.items() if kind == "new"]
         result.same = list(statuses.values()).count("same")
         changed = [name for name, kind in statuses.items() if kind == "differs"]
+        seen: dict[str, str] = {}
         if replace:
             result.replaced = changed
+            seen = {name: file_sha256(targets[name]) for name in changed}
         else:
             result.differs = changed
         writing = [*result.added, *result.replaced]
@@ -516,14 +541,23 @@ def import_all(
         written: list[str] = []
         try:
             for name in writing:
-                if name in result.replaced:
-                    add_own_file(targets[name], backup / name)
-                write_member(archive, name, manifest.files[name], targets[name])
+                target = targets[name]
+                new = name in result.added
+                if new and (target.exists() or target.is_symlink()):
+                    raise stopped_for_a_changed_file(target, written, result.backup)
+                if not new:
+                    if file_sha256(target) != seen[name]:
+                        raise stopped_for_a_changed_file(target, written, result.backup)
+                    add_own_file(target, backup / name)
+                write_member(archive, name, manifest.files[name], target, new=new)
                 written.append(name)
+        except FileExistsError:
+            raise stopped_for_a_changed_file(target, written, result.backup) from None
         except OSError as error:
             raise UserError(
                 f"Writing stopped: {error.strerror or error}. "
-                f"Already written: {', '.join(written) or 'nothing'}. "
-                "Fix: free some space, then run pmag import again."
+                f"Already written: {', '.join(written) or 'nothing'}."
+                f"{backed_up(result.backup)} "
+                "Fix: deal with that, then run pmag import again."
             ) from error
         return result

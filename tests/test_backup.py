@@ -207,6 +207,11 @@ def wrong_sha(manifest, members, _write):
     manifest["files"]["home/taste.json"]["sha256"] = "0" * 64
 
 
+def project_files_without_a_project(manifest, members, write):
+    add_member("project/notes.json")(manifest, members, write)
+    manifest["project"] = None
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -221,6 +226,8 @@ def wrong_sha(manifest, members, _write):
         rename("home/taste.json", "home/CLAUDE.md"),
         rename("home/taste.json", "home"),
         add_member("project/activity.jsonl"),
+        add_member("project/approvals.jsonl"),
+        project_files_without_a_project,
         add_member("chat/memory/MEMORY.md"),
         rename("home/taste.json", "chat/work-1.jsonl"),
         rename("home/taste.json", "home/pictures/.pocketmagpie/x"),
@@ -237,6 +244,8 @@ def wrong_sha(manifest, members, _write):
         "instructions",
         "bare-home",
         "activity-log",
+        "approvals",
+        "project-files-without-a-project",
         "chat-memory",
         "scratch-in-chat",
         "state-folder-name",
@@ -294,6 +303,25 @@ def test_a_failed_write_names_the_files_already_written(tmp_path, monkeypatch):
     monkeypatch.setattr(backup, "write_atomically", failing)
     error = run("import", zip_path, code=1)
     assert "Fix:" in error and str(calls[0].name) in error
+    assert "No space left on device" in error and "free some space" not in error
+
+
+def test_a_failed_write_after_a_replacement_names_the_backup(tmp_path, monkeypatch):
+    fill_home()
+    zip_path = export(tmp_path)
+    put(home() / "taste.json", "mine")
+    real = backup.write_atomically
+    calls = []
+
+    def failing(*args, **kwargs):
+        calls.append(args[0])
+        if len(calls) == 1:
+            raise OSError(5, "Input/output error")
+        real(*args, **kwargs)
+
+    monkeypatch.setattr(backup, "write_atomically", failing)
+    error = run("import", zip_path, "--replace", code=1)
+    assert "import-" in error and "Input/output error" in error
 
 
 def test_the_backup_copies_count_towards_the_free_space(tmp_path, monkeypatch):
@@ -324,6 +352,7 @@ def make_project(tmp_path) -> Path:
     put(folder / ".pocketmagpie/proxies/c1.mp4", b"small")
     put(folder / ".pocketmagpie/stamps/a.json", "{}")
     put(folder / ".pocketmagpie/activity.jsonl", "{}\n")
+    put(folder / ".pocketmagpie/approvals.jsonl", "{}\n")
     config_path().parent.mkdir(parents=True, exist_ok=True)
     Config(active_folder=folder).save(config_path())
     return folder
@@ -341,6 +370,7 @@ def test_project_round_trip_and_the_small_copies(tmp_path, flags, has_proxies):
     assert {"project/notes.json", "project/stamps/a.json"} <= found
     assert ("project/proxies/c1.mp4" in found) == has_proxies
     assert "project/activity.jsonl" not in found
+    assert "project/approvals.jsonl" not in found
     assert json.loads(zipfile.ZipFile(zip_path).read(MANIFEST))["project"] == "trip"
 
     (folder / ".pocketmagpie/notes.json").unlink()
@@ -463,3 +493,78 @@ def test_every_setting_is_portable_or_machine():
     fields = set(Config.model_fields)
     assert fields == set(PORTABLE_SETTINGS) | set(MACHINE_SETTINGS)
     assert not set(PORTABLE_SETTINGS) & set(MACHINE_SETTINGS)
+
+
+def test_export_never_writes_through_a_link_at_the_target(tmp_path):
+    fill_home()
+    victim = tmp_path / "victim.txt"
+    target = tmp_path / "out.zip"
+    target.symlink_to(victim)
+    run("export", target, code=1)
+    assert not victim.exists()
+
+
+def test_export_never_writes_into_a_folder_that_is_a_link(tmp_path):
+    fill_home()
+    real = tmp_path / "real"
+    real.mkdir()
+    (tmp_path / "linked").symlink_to(real)
+    assert "link" in run("export", tmp_path / "linked/out.zip", code=1)
+    assert not list(real.iterdir())
+
+
+def test_export_ignores_a_planted_partial_link(tmp_path):
+    fill_home()
+    victim = put(tmp_path / "victim.txt", "keep")
+    (tmp_path / ".partial-out.zip").symlink_to(victim)
+    target = export(tmp_path)
+    assert victim.read_text() == "keep"
+    assert MANIFEST in names(target)
+
+
+def test_export_keeps_a_zip_that_appears_while_it_is_written(tmp_path, monkeypatch):
+    fill_home()
+    target = tmp_path / "out.zip"
+    real = backup.add_member
+
+    def other_writer(*args, **kwargs):
+        target.write_bytes(b"theirs")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(backup, "add_member", other_writer)
+    assert "exists" in run("export", target, code=1)
+    assert target.read_bytes() == b"theirs"
+    assert not list(tmp_path.glob(".partial-*"))
+
+
+def test_import_keeps_a_file_that_appears_after_planning(tmp_path, monkeypatch):
+    fill_home()
+    zip_path = export(tmp_path)
+    wipe_home()
+    real = backup.refuse_full_disks
+
+    def other_writer(needs):
+        real(needs)
+        put(home() / "taste.json", "theirs")
+
+    monkeypatch.setattr(backup, "refuse_full_disks", other_writer)
+    error = run("import", zip_path, code=1)
+    assert "taste.json" in error and "kept" in error and "stopped" in error
+    assert (home() / "taste.json").read_text() == "theirs"
+    assert not list(home().glob(".partial-*"))
+
+
+def test_replace_keeps_a_file_that_changed_after_planning(tmp_path, monkeypatch):
+    fill_home()
+    zip_path = export(tmp_path)
+    put(home() / "taste.json", "mine")
+    real = backup.refuse_full_disks
+
+    def other_writer(needs):
+        real(needs)
+        put(home() / "taste.json", "changed meanwhile")
+
+    monkeypatch.setattr(backup, "refuse_full_disks", other_writer)
+    error = run("import", zip_path, "--replace", code=1)
+    assert "taste.json" in error and "kept" in error
+    assert (home() / "taste.json").read_text() == "changed meanwhile"

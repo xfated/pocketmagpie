@@ -193,6 +193,8 @@ def write_atomically(
     write: Callable[[IO[bytes]], object],
     below: Path | None = None,
     mode: int | None = None,
+    *,
+    keep_existing: bool = False,
 ) -> None:
     refuse_links(path, below)
     refuse_devices(path)
@@ -206,7 +208,11 @@ def write_atomically(
                 os.fchmod(file.fileno(), mode)
             file.flush()
             os.fsync(file.fileno())
-            os.replace(file.name, path)
+            if keep_existing:
+                os.link(file.name, path)
+                os.unlink(file.name)
+            else:
+                os.replace(file.name, path)
         except BaseException:
             with suppress(OSError):
                 os.unlink(file.name)
