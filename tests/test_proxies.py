@@ -232,7 +232,7 @@ def test_an_iphone_heic_gets_its_whole_picture_upright(folder, tiles):
     width = 64 * columns
     strip = f"color=gray:s={width}x64:d=1,drawbox=w={width // 4}:h=64:color=blue:t=fill"
     path = folder.root / "photo.heic"
-    write_heic(path, strip, columns, rows, irot=3)
+    write_heic(path, strip, columns, rows, quarter_turns_left=3)
     run_tool("exiftool", "-overwrite_original", "-Orientation#=6", path)
     scan(folder)
     make_proxies(folder)

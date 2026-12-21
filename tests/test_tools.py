@@ -357,7 +357,7 @@ def test_printed_by_gives_what_a_program_prints_and_nothing_when_it_fails():
         (b"", "ffmpeg failed: no reason"),
         (b"Bad input\n", "ffmpeg failed: Bad input"),
         (
-            b"Cause\nmore\nError opening output files",
+            b"[vost#0:0 @ 0x5561a0] Cause\nmore\nError opening output files",
             "ffmpeg failed: Cause; Error opening output files",
         ),
     ],

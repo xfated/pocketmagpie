@@ -212,7 +212,7 @@ def test_a_picture_is_stored_as_one_rgba_png_frame_inside_its_folder(
 def test_an_iphone_heic_is_stored_whole_and_upright(tmp_path):
     source, target = tmp_path / "photo.heic", tmp_path / "pictures" / "photo.png"
     strip = "color=gray:s=128x64:d=1,drawbox=w=32:h=64:color=blue:t=fill"
-    write_heic(source, strip, 2, 1, irot=3)
+    write_heic(source, strip, 2, 1, quarter_turns_left=3)
     pictures.store_as_png(source, target)
     stored = cv2.imread(str(target))
     blue = stored[..., 0].astype(int) - stored[..., 2] > 100

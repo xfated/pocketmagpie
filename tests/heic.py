@@ -1,6 +1,5 @@
-"""HEIC files laid out like an iPhone's, which no ffmpeg can write: the picture is a grid
-of HEVC tiles, a small picture is stored before it, and it is turned by an `irot` box.
-The boxes are those of ISO/IEC 23008-12."""
+"""ffmpeg can't write HEIC grids like an iPhone's, so their boxes (ISO/IEC 23008-12)
+are written here."""
 
 import struct
 import subprocess
@@ -85,14 +84,10 @@ def _locations(stored: dict[int, bytes], start: int, grid: bytes) -> bytes:
 
 
 def write_heic(
-    path: Path, picture: str, columns: int, rows: int, irot: int = 0
+    path: Path, lavfi_source: str, columns: int, rows: int, quarter_turns_left: int = 0
 ) -> None:
-    """`picture` is a lavfi source of columns × rows tiles of 64 pixels. With one tile there
-    is no grid. `irot` counts quarter turns anticlockwise."""
-    small, tiles = (
-        _encoded("color=red:s=64x64:d=1", 1, 1),
-        _encoded(picture, columns, rows),
-    )
+    small = _encoded("color=red:s=64x64:d=1", 1, 1)
+    tiles = _encoded(lavfi_source, columns, rows)
     stored = dict(enumerate(_pictures(small) + _pictures(tiles), start=SMALL))
     tile_ids = list(stored)[1:]
     gridded = len(tile_ids) > 1
@@ -101,7 +96,7 @@ def write_heic(
     grid = struct.pack(">BBBBHH", 0, 0, rows - 1, columns - 1, width, height) if gridded else b""  # fmt: skip
     associated = {SMALL: [SMALL_HVCC, TILE_SIZE]} | {t: [TILE_HVCC, TILE_SIZE] for t in tile_ids}  # fmt: skip
     associated[primary] = [*associated.get(primary, [PICTURE_SIZE]), TURN]
-    turn = _box(b"irot", bytes([irot]))
+    turn = _box(b"irot", bytes([quarter_turns_left]))
     sizes = _size(TILE, TILE), _size(width, height)
     found = _box(b"ipco", _hvcc(small), _hvcc(tiles), *sizes, turn)
     tiled = struct.pack(">HH", GRID, len(tile_ids))
