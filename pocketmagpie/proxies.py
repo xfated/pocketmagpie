@@ -19,7 +19,13 @@ from pocketmagpie.state import (
     is_locked,
     refuse_links,
 )
-from pocketmagpie.tools import ORIENTATION_FILTERS, run_tool, still_input
+from pocketmagpie.tools import (
+    ORIENTATION_FILTERS,
+    main_picture,
+    run_tool,
+    still_filters,
+    still_input,
+)
 
 THUMBNAIL_PIXELS = 480
 BT709_LIMITED = "range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
@@ -195,20 +201,21 @@ def _save_picture(raw: bytes, width: int, height: int, path: Path) -> Path:
     return path
 
 
-def _photo_options(folder: Folder, file: File, turn: str) -> list[str]:
+def _photo_filters(folder: Folder, file: File, turn: str) -> str:
     assert file.video
-    preset = presets(folder).photo
-    width, height = fit(file.video.width, file.video.height, preset.long_edge)
+    width, height = fit(
+        file.video.width, file.video.height, presets(folder).photo.long_edge
+    )
     # With ffmpeg 8's zscale here, a turned JPEG's still had a black band down one side.
-    filters = (
+    return (
         f"{turn}sidedata=mode=delete:type=DISPLAYMATRIX,"
         f"scale={width}:{height}:flags=lanczos:out_color_matrix=bt709:out_range=tv,"
         f"setparams={BT709_LIMITED},setsar=1,format=yuv420p"
     )
-    return [
-        *("-frames:v", "1", "-r", "1", "-an", "-vf", filters, "-c:v", "libx264"),
-        *("-crf", str(preset.crf)),
-    ]
+
+
+def _photo_encoder(folder: Folder) -> list[str]:
+    return ["-c:v", "libx264", "-crf", str(presets(folder).photo.crf)]
 
 
 def _turn(source: Path) -> str:
@@ -220,7 +227,11 @@ def _turn(source: Path) -> str:
 def proxy_options(folder: Folder, file: File) -> list[str]:
     assert file.video
     if file.kind == "photo":
-        return _photo_options(folder, file, "")
+        # In the form that named photo proxies before HEIC grids were read, so that
+        # these proxies, and what was worked out from them, are kept.
+        filters = _photo_filters(folder, file, "")
+        one_frame = ["-frames:v", "1", "-r", "1", "-an", "-vf", filters]
+        return [*one_frame, *_photo_encoder(folder)]
     preset = presets(folder).proxy
     fps = proxy_fps(folder, file)
     width, height = proxy_size(folder, file)
@@ -241,8 +252,13 @@ def _make(folder: Folder, file: File) -> None:
     output.parent.mkdir(exist_ok=True)
     source = original(folder, file)
     if file.kind == "photo":
-        reading = ["-noautorotate", "-display_rotation", "0", *still_input(source)]
-        options = _photo_options(folder, file, _turn(source))
+        picture = main_picture(source)
+        # Without a specifier, -noautorotate leaves a HEIF grid turned by its irot box.
+        reading = [f"-noautorotate:{picture}", "-display_rotation", "0"]
+        reading += still_input(source)
+        filters = _photo_filters(folder, file, _turn(source))
+        options = [*still_filters(picture, filters), "-frames:v", "1", "-r", "1", "-an"]
+        options += _photo_encoder(folder)
     else:
         reading, options = decoder(), proxy_options(folder, file)
     run_tool(

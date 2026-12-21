@@ -44,6 +44,7 @@ stop: ContextVar[threading.Event | None] = ContextVar("stop", default=None)
 # PATH may be the standard build, which has no zscale.
 FFMPEG_FULL_BIN = "/opt/homebrew/opt/ffmpeg-full/bin"
 NTSC_DENOMINATOR = 1001
+FFMPEG_LOG_PREFIX = r"^\[[^]\n]* @ 0x[0-9a-f]+\] "
 
 
 # ffmpeg 6.1 turns only JPEGs by their EXIF orientation, so every photo is turned here.
@@ -148,6 +149,28 @@ def _heif_size(path: Path) -> tuple[int, int]:
     return int(facts[0]["ImageWidth"]), int(facts[0]["ImageHeight"])
 
 
+def still_filters(picture: str, filters: str) -> list[str]:
+    return ["-filter_complex", f"[0:{picture}]{filters}[picture]", "-map", "[picture]"]
+
+
+def main_picture(path: Path) -> str:
+    # From ffmpeg 8.1, ffmpeg joins a HEIF grid with a filtergraph of its own, whose
+    # output [0:g:<group>] can't take -vf. The first video stream is a tile or the
+    # thumbnail, so the picture is the group or stream that ffmpeg marks as the default.
+    if still_format(path) != "mov":
+        return "v:0"
+    show = "stream_group=index:stream_group_disposition=default"
+    show += ":stream=index:stream_disposition=default"
+    shown = json.loads(run_tool("ffprobe", "-show_entries", show, "-of", "json", path))
+    for group in shown["stream_groups"]:
+        if group["disposition"]["default"]:
+            return f"g:{group['index']}"
+    for stream in shown["streams"]:
+        if stream["disposition"]["default"]:
+            return str(stream["index"])
+    return "v:0"
+
+
 def _not_a_still(path: Path) -> ToolError:
     return ToolError(
         f"{path.name} can't be read as one still picture. "
@@ -220,8 +243,11 @@ def _ffmpeg() -> str:
 
 
 def _failed(name: str, errors: bytes) -> ToolError:
-    lines = errors.decode(errors="replace").strip().splitlines()
-    return ToolError(f"{name} failed: {lines[-1] if lines else 'no reason'}")
+    printed = errors.decode(errors="replace").strip()
+    lines = re.sub(FFMPEG_LOG_PREFIX, "", printed, flags=re.MULTILINE).splitlines()
+    # ffmpeg's last line is often only "Error opening output files", and the cause is first.
+    reason = "; ".join(dict.fromkeys([lines[0], lines[-1]])) if lines else "no reason"
+    return ToolError(f"{name} failed: {reason}")
 
 
 def _feed(process: subprocess.Popen[bytes], frames: Iterable[bytes]) -> None:
