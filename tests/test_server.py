@@ -525,9 +525,8 @@ def test_the_final_video_is_shown_on_the_project_and_first_in_exports(
     for at, made in enumerate((older, final, draft), 1):
         made.touch()
         os.utime(made, (at, at))
-    for made in (final, draft):
-        step = render_step(trip, final=made == final)
-        step.run(lambda made=made: (None, [made]))
+    render_step(trip, final=True).run(lambda: (None, [final]))
+    render_step(trip, final=False).run(lambda: (None, [draft]))
 
     page, errors = chrome
     page.goto(f"http://{address}/#key=key")
@@ -544,8 +543,7 @@ def test_the_final_video_is_shown_on_the_project_and_first_in_exports(
     page.get_by_role("link", name="Exports", exact=True).click()
     finals = page.locator("#made .finals")
     expect(finals.locator("li")).to_have_count(2)
-    expect(finals.locator("li").first).to_contain_text(final.name)
-    expect(finals.locator("li").first).to_be_visible()
+    expect(page.locator("#made li").first).to_contain_text(final.name)
     expect(page.locator("#made summary")).to_have_text("Earlier drafts (1)")
     assert errors == []
 

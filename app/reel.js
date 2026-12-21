@@ -60,25 +60,33 @@ export const videoList = (videos) => el("ul", { className: "videos" }, ...videos
 
 function videoRow({ name, format, revision, final, current, at }) {
   const reveal = () => askAndWait("/api/reveal", { name });
-  const cut = final ? (current ? ", current cut" : ", earlier cut") : "";
   return el(
     "li",
     {},
     el("span", { className: `who ${final ? "final" : ""}` }, final ? "Final" : "Draft"),
     el("b", {}, named(format)),
-    el("span", { className: "quiet" }, `revision ${revision}, ${day(at.slice(0, 10))}, ${time(at)}${cut}`),
+    el("span", { className: "quiet" }, `revision ${revision}, ${day(at.slice(0, 10))}, ${time(at)}${cutNote(final, current)}`),
     el("span", { className: "path", title: name }, name),
     el("button", { onclick: () => play(`/made/${encodeURIComponent(name)}`), ariaLabel: `Play ${name}` }, "Play"),
     el("button", { onclick: reveal }, "Reveal in Finder"),
   );
 }
 
-export const finalList = (title, finals) =>
-  el("div", { className: "finals" }, el("h3", {}, title), videoList(finals));
+const cutNote = (final, current) => (final ? (current ? ", current cut" : ", earlier cut") : "");
 
-export function newestFinals(videos) {
-  const formats = new Set();
-  return videos.filter(({ final, format }) => final && !formats.has(format) && formats.add(format));
+export function finalList(finals) {
+  if (!finals.length) return null;
+  const title = finals.length > 1 ? "Final videos" : "Final video";
+  return el("div", { className: "finals" }, el("h3", {}, title), videoList(finals));
+}
+
+export function newestFinalOfEachFormat(newestFirst) {
+  const shown = new Set();
+  return newestFirst.filter(({ final, format }) => {
+    if (!final || shown.has(format)) return false;
+    shown.add(format);
+    return true;
+  });
 }
 
 export function play(source) {

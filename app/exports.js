@@ -17,9 +17,8 @@ export async function refresh() {
 function reelCard(project) {
   const { name, cut, clips, videos, jobs } = project;
   const finals = videos.filter(({ final }) => final);
-  const drafts = videos.filter(({ final }) => !final);
-  const now = drafts.filter(({ current }) => current);
-  const old = drafts.filter(({ current }) => !current);
+  const now = videos.filter(({ final, current }) => !final && current);
+  const old = videos.filter(({ final, current }) => !final && !current);
   const failed = jobs.filter(({ state }) => state === "failed");
   return [
     el(
@@ -32,8 +31,8 @@ function reelCard(project) {
     ...failed.map((job) =>
       el("p", { className: "failed" }, `The last ${job.step} failed: ${why(job.reason)}`),
     ),
-    finals.length && finalList("Final videos", finals),
-    el("h3", {}, "Drafts"),
+    finalList(finals),
+    finals.length && el("h3", {}, "Drafts"),
     now.length ? videoList(now) : el("p", { className: "quiet" }, "No draft of the current cut yet."),
     old.length && el("details", {}, el("summary", {}, `Earlier drafts (${old.length})`), videoList(old)),
   ];
