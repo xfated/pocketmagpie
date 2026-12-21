@@ -571,3 +571,11 @@ def test_a_removed_taste_note_makes_a_pitch_behind(folder):
     assert listing()["pitches"][0]["behind"]["taste"] == ["t1"]
     revised(1)
     assert listing()["pitches"][0]["behind"]["taste"] == []
+
+
+def test_a_taste_note_merged_away_makes_a_pitch_behind(folder):
+    add_taste("like", "slow", "pacing")
+    add_taste("like", "calm", "pacing")
+    added(pitch())
+    add_taste("like", "slow", "pacing", replaces=["t2"])
+    assert listing()["pitches"][0]["behind"]["taste"] == ["t2"]

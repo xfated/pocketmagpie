@@ -178,6 +178,7 @@ def add_taste(
             remaining.append(made)
             saved.next_number = number + 1
         _point_replaced(saved, gone, made.id)
+        saved.removed |= dict.fromkeys(gone, datetime.now().astimezone())
         saved.tastes = remaining
         saved.save(_path())
     others = [

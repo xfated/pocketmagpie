@@ -1,4 +1,5 @@
 import math
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -59,28 +60,36 @@ def _covered(look: Look, gap: Seconds) -> tuple[Seconds, Seconds] | None:
     return look.first - reach, math.inf if look.reaches_end else look.last + reach
 
 
-def checked(
-    folder: Folder,
-    file_id: str,
-    start: Seconds,
-    end: Seconds,
-    as_of: datetime | None = None,
-) -> bool:
+def checker(
+    folder: Folder, as_of: datetime | None = None
+) -> Callable[[str, Seconds, Seconds], bool]:
     gap = folder_settings(folder).checks.gap
-    close = sorted(
-        covered
+    looks = [
+        look
         for look in _saved_looks(folder)
-        if look.file == file_id
-        and (as_of is None or look.at is None or look.at <= as_of)
-        and (covered := _covered(look, gap))
-    )
-    spans: list[list[Seconds]] = []
-    for first, last in close:
-        if spans and first <= spans[-1][1]:
-            spans[-1][1] = max(spans[-1][1], last)
-        else:
-            spans.append([first, last])
-    return any(
-        first - STILL_ROUNDING_SECONDS <= start and end <= last + STILL_ROUNDING_SECONDS
-        for first, last in spans
-    )
+        if as_of is None or look.at is None or look.at <= as_of
+    ]
+
+    def is_checked(file_id: str, start: Seconds, end: Seconds) -> bool:
+        close = sorted(
+            covered
+            for look in looks
+            if look.file == file_id and (covered := _covered(look, gap))
+        )
+        spans: list[list[Seconds]] = []
+        for first, last in close:
+            if spans and first <= spans[-1][1]:
+                spans[-1][1] = max(spans[-1][1], last)
+            else:
+                spans.append([first, last])
+        return any(
+            first - STILL_ROUNDING_SECONDS <= start
+            and end <= last + STILL_ROUNDING_SECONDS
+            for first, last in spans
+        )
+
+    return is_checked
+
+
+def checked(folder: Folder, file_id: str, start: Seconds, end: Seconds) -> bool:
+    return checker(folder)(file_id, start, end)
