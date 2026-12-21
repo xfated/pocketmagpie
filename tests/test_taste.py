@@ -3,7 +3,7 @@ import json
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
-from pocketmagpie.taste import MAX_TASTES, add_taste
+from pocketmagpie.taste import MAX_TASTES, add_taste, taste_rows
 
 
 def pmag(*args):
@@ -18,35 +18,87 @@ def listed(*args):
 
 def test_taste_is_kept_without_a_folder_listed_filtered_and_removed():
     assert listed() == []
-    first = pmag("taste", "add", "--kind", "like", "Slow, warm cuts", "--json")
-    assert json.loads(first.stdout) == {"id": "t1", "kind": "like"}
-    assert pmag("taste", "add", "--kind", "dislike", "Glitch", "--json").exit_code == 0
-    again = pmag("taste", "add", "--kind", "like", "slow, warm CUTS", "--json")
-    assert json.loads(again.stdout)["id"] == "t1"
-    assert pmag("taste", "add", "--kind", "habit", "--", "-x").exit_code == 0
-    assert [row["id"] for row in listed()] == ["t1", "t2", "t3"]
-    assert listed("--kind", "dislike") == [
-        {"id": "t2", "kind": "dislike", "by": "you-terminal", "text": "Glitch"}
-    ]
-    assert (
-        pmag("taste").stdout.splitlines()[0]
-        == "t1  like  by you-terminal  Slow, warm cuts"
+    first = pmag(
+        "taste",
+        "add",
+        "--topic",
+        "other",
+        "--kind",
+        "like",
+        "Slow, warm cuts",
+        "--json",
     )
+    assert json.loads(first.stdout) == {
+        "id": "t1",
+        "kind": "like",
+        "topic": "other",
+        "replaced": [],
+        "same_topic": [],
+    }
+    assert (
+        pmag(
+            "taste", "add", "--topic", "other", "--kind", "dislike", "Glitch", "--json"
+        ).exit_code
+        == 0
+    )
+    again = pmag(
+        "taste",
+        "add",
+        "--topic",
+        "other",
+        "--kind",
+        "like",
+        "slow, warm CUTS",
+        "--json",
+    )
+    assert json.loads(again.stdout)["id"] == "t1"
+    assert (
+        pmag(
+            "taste", "add", "--topic", "other", "--kind", "habit", "--", "-x"
+        ).exit_code
+        == 0
+    )
+    assert [row["id"] for row in listed()] == ["t1", "t2", "t3"]
+    [glitch] = listed("--kind", "dislike")
+    assert (glitch["id"], glitch["by"], glitch["text"]) == (
+        "t2",
+        "you-terminal",
+        "Glitch",
+    )
+    assert pmag("taste").stdout.splitlines()[:2] == [
+        "other",
+        "  t1  like  by you-terminal  Slow, warm cuts",
+    ]
     assert json.loads(pmag("taste", "remove", "t2", "--json").stdout) == {
         "removed": ["t2"]
     }
     assert [row["id"] for row in listed()] == ["t1", "t3"]
     assert (
-        pmag("taste", "add", "--kind", "like", "More").stdout.strip()
-        == "Kept t4 (like)."
+        pmag(
+            "taste", "add", "--topic", "other", "--kind", "like", "More"
+        ).stdout.splitlines()[0]
+        == "Kept t4 (like, other)."
     )
 
 
 def test_taste_refuses_a_bad_kind_a_place_a_long_note_and_an_unknown_id():
-    assert pmag("taste", "add", "--kind", "love", "x").exit_code == 1
-    assert pmag("taste", "add", "--kind", "like", "x" * 301).exit_code == 1
     assert (
-        pmag("taste", "add", "--kind", "like", "Shot at 35.6762, 139.6503").exit_code
+        pmag("taste", "add", "--topic", "other", "--kind", "love", "x").exit_code == 1
+    )
+    assert (
+        pmag("taste", "add", "--topic", "other", "--kind", "like", "x" * 301).exit_code
+        == 1
+    )
+    assert (
+        pmag(
+            "taste",
+            "add",
+            "--topic",
+            "other",
+            "--kind",
+            "like",
+            "Shot at 35.6762, 139.6503",
+        ).exit_code
         == 1
     )
     assert pmag("taste", "remove", "t9").exit_code == 1
@@ -60,22 +112,36 @@ def test_taste_list_refuses_a_bad_kind():
 def test_taste_never_reuses_an_id_when_the_counter_is_behind():
     from pocketmagpie.state import config_path
 
-    assert pmag("taste", "add", "--kind", "like", "One").exit_code == 0
-    assert pmag("taste", "add", "--kind", "like", "Two").exit_code == 0
+    assert (
+        pmag("taste", "add", "--topic", "other", "--kind", "like", "One").exit_code == 0
+    )
+    assert (
+        pmag("taste", "add", "--topic", "other", "--kind", "like", "Two").exit_code == 0
+    )
     path = config_path().with_name("taste.json")
     saved = json.loads(path.read_text())
     saved["next_number"] = 1
     path.write_text(json.dumps(saved))
-    made = pmag("taste", "add", "--kind", "like", "Three", "--json")
+    made = pmag("taste", "add", "--topic", "other", "--kind", "like", "Three", "--json")
     assert json.loads(made.stdout)["id"] == "t3"
 
 
 def test_taste_keeps_at_most_one_hundred_notes():
     for number in range(MAX_TASTES - 1):
-        add_taste("like", f"Note {number}")
-    assert pmag("taste", "add", "--kind", "like", "The last one").exit_code == 0
-    assert pmag("taste", "add", "--kind", "like", "One too many").exit_code == 1
-    assert len(listed()) == MAX_TASTES == 100
+        add_taste("like", f"Note {number}", "other")
+    assert (
+        pmag(
+            "taste", "add", "--topic", "other", "--kind", "like", "The last one"
+        ).exit_code
+        == 0
+    )
+    assert (
+        pmag(
+            "taste", "add", "--topic", "other", "--kind", "like", "One too many"
+        ).exit_code
+        == 1
+    )
+    assert len(taste_rows([])) == MAX_TASTES == 100
 
 
 def test_the_log_keeps_taste_ids_and_hides_the_text(tmp_path):
@@ -85,19 +151,19 @@ def test_the_log_keeps_taste_ids_and_hides_the_text(tmp_path):
     folder = open_folder(tmp_path / "Trip")
     pmag("open", str(folder.root))
     for text in ("Secretword", "Other"):
-        pmag("taste", "add", "--kind", "like", text)
+        pmag("taste", "add", "--topic", "other", "--kind", "like", text)
     pmag("taste", "remove", "t1", "t2")
-    commands = [a.command for a in activities(folder) if "taste" in a.command]
+    commands = [a.command for a in activities(folder) if a.command.startswith("taste")]
     assert "taste remove t1 t2" in commands
     assert not any("Secretword" in command for command in commands)
 
 
 def test_a_kind_without_notes_is_not_an_empty_list():
     assert "No taste notes yet" in pmag("taste").stdout
-    pmag("taste", "add", "--kind", "like", "Slow, warm cuts")
+    pmag("taste", "add", "--topic", "other", "--kind", "like", "Slow, warm cuts")
     result = pmag("taste", "list", "--kind", "dislike")
     assert result.exit_code == 0
-    assert "No taste note is of that kind. Fix: pmag taste" in result.stdout
+    assert "No taste note is of that kind or topic. Fix: pmag taste" in result.stdout
     assert "yet" not in result.stdout
     assert result.stdout.count("\n") == 1
     assert json.loads(pmag("taste", "--kind", "dislike", "--json").stdout) == {
@@ -107,5 +173,187 @@ def test_a_kind_without_notes_is_not_an_empty_list():
 
 def test_a_note_says_who_wrote_it(monkeypatch):
     monkeypatch.setenv("PMAG_ACTOR", "claude")
-    pmag("taste", "add", "--kind", "habit", "Cuts on the beat")
+    pmag("taste", "add", "--topic", "other", "--kind", "habit", "Cuts on the beat")
     assert [row["by"] for row in listed()] == ["claude"]
+
+
+def add(text, kind="like", topic="pacing", *more):
+    result = pmag(
+        "taste", "add", text, "--kind", kind, "--topic", topic, *more, "--json"
+    )
+    assert result.exit_code == 0, result.output
+    return json.loads(result.stdout)
+
+
+def test_a_note_has_a_topic_and_a_source_and_old_notes_load_as_other():
+    from pocketmagpie.state import config_path
+
+    path = config_path().with_name("taste.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "next_number": 2,
+                "tastes": [
+                    {
+                        "id": "t1",
+                        "kind": "like",
+                        "text": "Old",
+                        "actor": "claude",
+                        "at": "2026-01-01T00:00:00+00:00",
+                    }
+                ],
+            }
+        )
+    )
+    add("Slow cuts", "like", "pacing", "--source", "comment 4")
+    add("Big titles", "dislike", "text")
+    assert [row["topic"] for row in listed()] == ["pacing", "text", "other"]
+    assert [row["id"] for row in listed("--topic", "text")] == ["t3"]
+    assert listed("--topic", "pacing")[0]["source"] == "comment 4"
+    assert pmag("taste").stdout.splitlines()[:2] == [
+        "pacing",
+        "  t2  like  by you-terminal  from comment 4  Slow cuts",
+    ]
+    refused = pmag("taste", "add", "x", "--kind", "like", "--topic", "moods")
+    assert refused.exit_code == 1 and "Fix: pick one with --topic" in refused.output
+    assert (
+        pmag(
+            "taste",
+            "add",
+            "x",
+            "--kind",
+            "like",
+            "--topic",
+            "story",
+            "--source",
+            "At 35.6762, 139.6503",
+        ).exit_code
+        == 1
+    )
+
+
+def test_the_same_text_as_the_other_kind_is_refused_and_as_the_same_kind_is_returned():
+    add("Fast cuts", "like", "pacing")
+    assert add("fast CUTS", "like", "pacing")["id"] == "t1"
+    refused = pmag(
+        "taste", "add", "fast cuts", "--kind", "dislike", "--topic", "pacing"
+    )
+    assert refused.exit_code == 1
+    assert "t1 already says the opposite (like)" in refused.output
+    assert "pmag taste edit t1 --kind dislike" in refused.output
+    assert len(listed()) == 1
+
+
+def test_a_replacing_note_takes_the_place_of_the_old_ones(tmp_path):
+    from pocketmagpie.taste import current_taste
+
+    add("Cuts every second", "like", "pacing")
+    add("Cuts on the beat", "like", "pacing")
+    add("Long holds", "like", "pacing")
+    made = add(
+        "Cut on the beat, hold long",
+        "like",
+        "pacing",
+        "--replaces",
+        "t1",
+        "--replaces",
+        "t2",
+    )
+    assert made["id"] == "t4" and made["replaced"] == ["t1", "t2"]
+    assert [row["id"] for row in made["same_topic"]] == ["t3"]
+    assert [row["id"] for row in listed()] == ["t3", "t4"]
+    assert current_taste("t1") == "t4" and current_taste("t3") == "t3"
+    plain = pmag(
+        "taste",
+        "add",
+        "More",
+        "--kind",
+        "like",
+        "--topic",
+        "pacing",
+        "--replaces",
+        "t3",
+    )
+    assert "Replaced t3." in plain.stdout
+    assert (
+        pmag(
+            "taste",
+            "add",
+            "Z",
+            "--kind",
+            "like",
+            "--topic",
+            "pacing",
+            "--replaces",
+            "t9",
+        ).exit_code
+        == 1
+    )
+    pmag("taste", "remove", "t4")
+    assert current_taste("t1") is None
+
+
+def test_a_note_is_edited_in_place(monkeypatch):
+    add("Slow cuts", "like", "pacing")
+    add("Other", "like", "look")
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    changed = json.loads(
+        pmag(
+            "taste",
+            "edit",
+            "t1",
+            "Slower cuts",
+            "--kind",
+            "habit",
+            "--topic",
+            "story",
+            "--source",
+            "said in the chat",
+            "--json",
+        ).stdout
+    )
+    assert (changed["id"], changed["text"], changed["kind"], changed["topic"]) == (
+        "t1",
+        "Slower cuts",
+        "habit",
+        "story",
+    )
+    assert (changed["source"], changed["changed_by"], changed["by"]) == (
+        "said in the chat",
+        "claude",
+        "you-terminal",
+    )
+    assert "changed_at" in changed
+    assert pmag("taste", "edit", "t1").exit_code == 1
+    assert "Nothing to change" in pmag("taste", "edit", "t1").output
+    assert pmag("taste", "edit", "t9", "x").exit_code == 1
+    clash = pmag("taste", "edit", "t1", "other", "--kind", "like")
+    assert (
+        clash.exit_code == 1 and "t2" in clash.output and "--replaces" in clash.output
+    )
+    assert pmag("taste", "edit", "t1", "Changed").stdout.strip() == "Changed t1."
+
+
+def test_taste_text_and_source_never_reach_the_activity_log(tmp_path):
+    from pocketmagpie.state import activities, open_folder
+
+    (tmp_path / "Trip").mkdir()
+    folder = open_folder(tmp_path / "Trip")
+    pmag("open", str(folder.root))
+    add("Secretword", "like", "pacing", "--source", "Hiddensource")
+    pmag(
+        "taste",
+        "edit",
+        "t1",
+        "Newsecret",
+        "--source",
+        "Othersource",
+        "--topic",
+        "story",
+    )
+    pmag("taste", "add", "B", "--kind", "like", "--topic", "story", "--replaces", "t1")
+    commands = [a.command for a in activities(folder) if a.command.startswith("taste")]
+    assert len(commands) == 3
+    private = ("Secretword", "Newsecret", "Hiddensource", "Othersource")
+    assert not any(word in command for command in commands for word in private)

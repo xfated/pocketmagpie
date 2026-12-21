@@ -12,7 +12,7 @@ skill says how, and the other skills cover each part of the work.
   the user chose.
 - Change the project only with `pmag build`, `pmag edit`, `pmag set`, `pmag set-folder`,
   `pmag save-vibe`, `pmag brief set`, `pmag notes set`, `pmag moments add`,
-  `pmag moments remove`, `pmag taste add`, `pmag taste remove`, `pmag pitch add`,
+  `pmag moments remove`, `pmag taste add`, `pmag taste edit`, `pmag taste remove`, `pmag pitch add`,
   `pmag pitch choose`, `pmag pitch back`, `pmag comment` and `pmag comments --done`.
   After each change, say in one line what changed. Choose or send back a pitch only on
   the user's words.

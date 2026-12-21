@@ -679,17 +679,32 @@ What the owner likes and dislikes, kept for every folder.
 
 ### pmag taste list
 
-Show the kept taste notes, oldest first. They apply to every folder. Read them before pitching.
+Show the kept taste notes, grouped by topic, oldest first. They apply to every folder. Read them before pitching.
 
 - `--kind` (list[str]): Only this kind: like, dislike, habit.
+- `--topic` (list[str]): Only this topic: story, pacing, shots, text, sound, look, effects, other.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag taste add
 
-Keep a note on what the owner likes, for every folder. Keep what carries over between videos, never a place, and say it once. A text that starts with `-` goes after `--`.
+Keep a note on what the owner likes, for every folder. Keep what carries over between videos, never a place, one idea per note. Read the notes on its topic first: if one says the same, don't add it, and if the owner changed their mind or two notes belong together, use --replaces instead of adding another. A text that starts with `-` goes after `--`.
 
 - `<text>` (str, required): One sentence of 1 to 300 characters.
 - `--kind` (str, required): like or dislike: what the owner said. habit: what their changes show.
+- `--topic` (str, required): What it is about: story, pacing, shots, text, sound, look, effects, other.
+- `--source` (str): Where it came from, such as 'comment 4'. Never a place.
+- `--replaces` (list[str]): A note this one takes the place of, such as t3. Repeat.
+- `--json` (bool): Print a short JSON result.
+
+### pmag taste edit
+
+Change a taste note in place, and keep its id. Use it to say a note better or file it under another topic. Only on the owner's words.
+
+- `<id>` (str, required): Such as t3.
+- `<text>` (str): The new sentence of 1 to 300 characters.
+- `--kind` (str): The new kind: like, dislike, habit.
+- `--topic` (str): The new topic: story, pacing, shots, text, sound, look, effects, other.
+- `--source` (str): The new source.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag taste remove
