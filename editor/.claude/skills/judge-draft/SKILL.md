@@ -19,7 +19,7 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
      either is within a frame;
    - `cut_short`: each shot that ends before a saved moment or a timed event of its clip
      has played out, with the action, its `start` and `end` in the clip, where the shot
-     `ends` and how much is `missing`. Events from the notes are hints: when one has
+     `ends` and `missing`, the seconds of the reel the rest would take. Events from the notes are hints: when one has
      `sure: false`, check it on frames before you act on it;
    - the open comments, and `kept_comments`: the done ones that the user's sort says must
      hold in every draft;

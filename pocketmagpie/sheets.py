@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
-from pocketmagpie import effects
+from pocketmagpie import effects, timing
 from pocketmagpie.analyse import clip_features, load_shots
 from pocketmagpie.assemble import Clip, Revision, footage_span, load_revision
 from pocketmagpie.chat import share_sheet
@@ -536,6 +536,11 @@ def _runs(clips: list[Clip]) -> list[tuple[Seconds, int, Clip]]:
     return runs
 
 
+def _unseen(shot: Clip, action: Action) -> Seconds:
+    speed = timing.speed_at(shot.speed, shot.length)
+    return round((action.end - shot.out) / speed, 3)
+
+
 def cut_short(
     cut: Revision, actions: Sequence[Action], margin: Seconds
 ) -> list[CutShort]:
@@ -550,7 +555,7 @@ def cut_short(
             sure=action.sure,
             start=action.start,
             end=action.end,
-            missing=round(action.end - last.out, 3),
+            missing=_unseen(last, action),
         )
         for began, number, last in _runs(cut.clips)
         if not last.reverse
@@ -558,7 +563,7 @@ def cut_short(
         if action.file == last.file
         and began < action.end
         and action.start < last.out
-        and action.end - last.out > margin
+        and _unseen(last, action) > margin
     ]
 
 

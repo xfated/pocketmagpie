@@ -1004,8 +1004,8 @@ class CheckSettings(State):
     cut_short: Seconds = Field(
         default=0.3,
         ge=0,
-        description="How many seconds of a moment or timed event a shot may leave "
-        "out at its end before the draft check names it. Not measured on real clips "
+        description="How many seconds of the reel a moment or timed event may still need "
+        "when its shot ends, before the draft check names it. Not measured on real clips "
         "yet.",
     )
 

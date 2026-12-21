@@ -819,7 +819,14 @@ def event_actions(folder: Folder) -> list[Action]:
         except UserError:
             continue
         found += [
-            Action(file.id, event.start, event.end, event.what, "notes", event.sure)
+            Action(
+                file=file.id,
+                start=event.start,
+                end=event.end,
+                what=event.what,
+                source="notes",
+                sure=event.sure,
+            )
             for result in kept.parts
             if result.notes
             for event in result.notes.events

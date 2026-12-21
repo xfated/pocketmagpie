@@ -1085,6 +1085,15 @@ def test_a_moment_shot_that_ends_with_its_clip_stops_on_a_frame_inside_it(folder
     assert now(folder).clips[0].out <= 10
 
 
+def test_a_moment_shot_after_a_shot_one_frame_long_keeps_its_whole_length(folder):
+    pmag("moments", "add", "c002", "--start", 3, "--end", 5, "--tags", "x", "Sea.")
+    built(
+        folder,
+        {"clips": [{"clip": "c001", "in": 0, "until": 1 / 30}, {"moment": "m1"}]},
+    )
+    assert now(folder).clips[1].length == pytest.approx(2)
+
+
 def test_a_moment_shot_with_a_keyed_speed_needs_until(folder):
     pmag("moments", "add", "c002", "--start", 3, "--end", 5, "--tags", "x", "Sea.")
     keyed = [{"at": 0, "value": 1}, {"at": 1, "value": 2}]

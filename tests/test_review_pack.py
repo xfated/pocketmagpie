@@ -307,6 +307,13 @@ def test_a_shot_that_ends_mid_action_is_named_with_what_is_missing():
     assert (found.what, found.source, found.sure) == ("Pours.", "m1", True)
 
 
+def test_what_is_missing_is_counted_in_seconds_of_the_reel():
+    cut = played((1, 2, {"speed": 4}))
+    assert cut_short(cut, [action(1.5, 2.8)], 0.3) == []
+    (found,) = cut_short(cut, [action(1.5, 4)], 0.3)
+    assert found.missing == 0.5
+
+
 def test_an_action_that_ends_within_the_margin_is_not_named():
     assert cut_short(played((1, 2, {})), [action(1.5, 2.3)], 0.3) == []
 

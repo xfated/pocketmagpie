@@ -167,6 +167,13 @@ class Action(NamedTuple):
 
 def moment_actions(folder: Folder) -> list[Action]:
     return [
-        Action(moment.file, moment.start, moment.end, moment.text, moment.id, True)
+        Action(
+            file=moment.file,
+            start=moment.start,
+            end=moment.end,
+            what=moment.text,
+            source=moment.id,
+            sure=True,
+        )
         for moment in _moments(folder).moments
     ]
