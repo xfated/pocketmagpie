@@ -239,6 +239,11 @@ def sort_comment(
         return comment
 
 
+def live_tastes(ids: list[str]) -> list[str]:
+    live = (current_taste(each) for each in ids)
+    return list(dict.fromkeys(each for each in live if each))
+
+
 def keep_comment(folder: Folder, number: int, keep: bool) -> Comment:
     with _changed(folder) as found:
         comment = _find(found, number)
@@ -248,6 +253,7 @@ def keep_comment(folder: Folder, number: int, keep: bool) -> Comment:
             )
         else:
             comment.sort.keep = keep
+            comment.sort.tastes = live_tastes(comment.sort.tastes)
         return comment
 
 
@@ -296,6 +302,5 @@ def describe(folder: Folder, comment: Comment) -> dict[str, Any]:
     ]
     shown = comment.model_dump(mode="json") | {"clips": found}
     if comment.sort:
-        live = (current_taste(each) for each in comment.sort.tastes)
-        shown["sort"]["tastes"] = list(dict.fromkeys(t for t in live if t))
+        shown["sort"]["tastes"] = live_tastes(comment.sort.tastes)
     return shown

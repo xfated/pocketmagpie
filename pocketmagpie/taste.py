@@ -1,4 +1,5 @@
 import re
+from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from datetime import datetime
 from pathlib import Path
@@ -57,32 +58,34 @@ def _lock() -> AbstractContextManager[None]:
     return locked(_path().with_suffix(".lock"))
 
 
-def _checked_kinds(kinds: list[str]) -> list[Kind]:
-    checked: list[Kind] = []
-    for kind in kinds:
-        for known in KINDS:
-            if kind == known:
-                checked.append(known)
-                break
-        else:
-            raise UserError(
-                f"Taste is one of {', '.join(KINDS)}. Fix: pick one with --kind"
-            )
+def _checked_choices[Choice: str](
+    values: Sequence[str], known: tuple[Choice, ...], message: str
+) -> list[Choice]:
+    checked: list[Choice] = []
+    for value in values:
+        match = next((each for each in known if each == value), None)
+        if match is None:
+            raise UserError(message)
+        checked.append(match)
     return checked
 
 
-def _checked_topics(topics: list[str]) -> list[Topic]:
-    checked: list[Topic] = []
-    for topic in topics:
-        for known in TOPICS:
-            if topic == known:
-                checked.append(known)
-                break
-        else:
-            raise UserError(
-                f"Taste topic is one of {', '.join(TOPICS)}. Fix: pick one with --topic"
-            )
-    return checked
+def _checked_kinds(kinds: Sequence[str]) -> list[Kind]:
+    message = f"Taste is one of {', '.join(KINDS)}. Fix: pick one with --kind"
+    return _checked_choices(kinds, KINDS, message)
+
+
+def _checked_topics(topics: Sequence[str]) -> list[Topic]:
+    message = f"Taste topic is one of {', '.join(TOPICS)}. Fix: pick one with --topic"
+    return _checked_choices(topics, TOPICS, message)
+
+
+def _one_kind(kind: str) -> Kind:
+    return _checked_kinds([kind])[0]
+
+
+def _one_topic(topic: str) -> Topic:
+    return _checked_topics([topic])[0]
 
 
 def _checked_source(source: str | None) -> str | None:
@@ -108,20 +111,28 @@ def _next_number(saved: Tastes) -> int:
     return max([saved.next_number - 1, *numbers]) + 1
 
 
-def _with_text(saved: Tastes, text: str, leaving: set[str]) -> list[Taste]:
-    return [
-        each
-        for each in saved.tastes
-        if each.id not in leaving and each.text.casefold() == text.casefold()
-    ]
+def _other_with_text(saved: Tastes, text: str, leaving: set[str]) -> Taste | None:
+    return next(
+        (
+            each
+            for each in saved.tastes
+            if each.id not in leaving and each.text.casefold() == text.casefold()
+        ),
+        None,
+    )
 
 
-def _opposite(same: Taste) -> UserError:
-    other = "dislike" if same.kind == "like" else "like"
+def _opposite(same: Taste, kind: Kind) -> UserError:
     return UserError(
         f"{same.id} already says the opposite ({same.kind}). Fix: pmag taste edit "
-        f"{same.id} --kind {other}, or add with --replaces {same.id}"
+        f"{same.id} --kind {kind}, or add with --replaces {same.id}"
     )
+
+
+def _point_replaced(saved: Tastes, gone: list[str], new_id: str) -> None:
+    saved.replaced = {
+        old: new_id if new in gone else new for old, new in saved.replaced.items()
+    } | {id: new_id for id in gone}
 
 
 def add_taste(
@@ -129,44 +140,44 @@ def add_taste(
     text: str,
     topic: str,
     source: str | None = None,
-    replaces: tuple[str, ...] | list[str] = (),
+    replaces: Sequence[str] = (),
 ) -> Added:
-    [checked_kind] = _checked_kinds([kind])
-    [checked_topic] = _checked_topics([topic])
+    checked_kind = _one_kind(kind)
+    checked_topic = _one_topic(topic)
     kept = checked_text(text, TASTE_LENGTH, "A taste note", minimum=1)
     checked_source = _checked_source(source)
-    leaving = set(replaces)
+    gone = list(dict.fromkeys(replaces))
     with _lock():
         saved = _saved()
-        for id in leaving:
+        for id in gone:
             _found(saved, id)
-        for same in _with_text(saved, kept, leaving):
-            if same.kind != checked_kind:
-                raise _opposite(same)
+        same = _other_with_text(saved, kept, set(gone))
+        if same and same.kind != checked_kind:
+            raise _opposite(same, checked_kind)
+        if same and not gone:
             return Added(same, [], [])
-        remaining = [each for each in saved.tastes if each.id not in leaving]
-        if len(remaining) >= MAX_TASTES:
-            raise UserError(
-                f"Taste keeps {MAX_TASTES} notes. Fix: remove old ones with "
-                "pmag taste remove"
+        remaining = [each for each in saved.tastes if each.id not in gone]
+        made = same
+        if made is None:
+            if len(remaining) >= MAX_TASTES:
+                raise UserError(
+                    f"Taste keeps {MAX_TASTES} notes. Fix: remove old ones with "
+                    "pmag taste remove"
+                )
+            number = _next_number(saved)
+            made = Taste(
+                id=f"t{number}",
+                kind=checked_kind,
+                text=kept,
+                actor=actor(),
+                at=datetime.now().astimezone(),
+                topic=checked_topic,
+                source=checked_source,
             )
-        number = _next_number(saved)
-        made = Taste(
-            id=f"t{number}",
-            kind=checked_kind,
-            text=kept,
-            actor=actor(),
-            at=datetime.now().astimezone(),
-            topic=checked_topic,
-            source=checked_source,
-        )
-        gone = list(dict.fromkeys(replaces))
-        saved.replaced = {
-            old: made.id if new in leaving else new
-            for old, new in saved.replaced.items()
-        } | {id: made.id for id in gone}
-        saved.tastes = [*remaining, made]
-        saved.next_number = number + 1
+            remaining.append(made)
+            saved.next_number = number + 1
+        _point_replaced(saved, gone, made.id)
+        saved.tastes = remaining
         saved.save(_path())
     others = [
         each for each in saved.tastes if each.topic == made.topic and each is not made
@@ -186,19 +197,19 @@ def edit_taste(
         raise UserError(
             "Nothing to change. Fix: give new text, --kind, --topic or --source"
         )
-    checked_kind = None if kind is None else _checked_kinds([kind])[0]
-    checked_topic = None if topic is None else _checked_topics([topic])[0]
-    kept = (
-        None
-        if text is None
-        else checked_text(text, TASTE_LENGTH, "A taste note", minimum=1)
-    )
+    checked_kind = None if kind is None else _one_kind(kind)
+    checked_topic = None if topic is None else _one_topic(topic)
     checked_source = _checked_source(source)
     with _lock():
         saved = _saved()
         note = _found(saved, id)
-        new_text = kept or note.text
-        for same in _with_text(saved, new_text, {id}):
+        new_text = (
+            note.text
+            if text is None
+            else checked_text(text, TASTE_LENGTH, "A taste note", minimum=1)
+        )
+        changes_text = new_text.casefold() != note.text.casefold()
+        if changes_text and (same := _other_with_text(saved, new_text, {id})):
             raise UserError(
                 f"{same.id} already says that. Fix: pmag taste remove {id}, "
                 f"or pmag taste add --replaces {id} --replaces {same.id}"
@@ -225,7 +236,7 @@ def current_taste(id: str) -> str | None:
     return id
 
 
-def _row(each: Taste) -> dict[str, Any]:
+def taste_row(each: Taste) -> dict[str, Any]:
     row: dict[str, Any] = {
         "id": each.id,
         "kind": each.kind,
@@ -242,7 +253,7 @@ def _row(each: Taste) -> dict[str, Any]:
 
 
 def taste_rows(
-    kinds: list[str], topics: list[str] | None = None
+    kinds: Sequence[str], topics: Sequence[str] | None = None
 ) -> list[dict[str, Any]]:
     _checked_kinds(kinds)
     topics = topics or []
@@ -253,7 +264,7 @@ def taste_rows(
         if (not kinds or each.kind in kinds) and (not topics or each.topic in topics)
     ]
     notes.sort(key=lambda each: TOPICS.index(each.topic))
-    return [_row(each) for each in notes]
+    return [taste_row(each) for each in notes]
 
 
 def remove_tastes(ids: list[str]) -> list[str]:

@@ -1194,19 +1194,7 @@ audio {
   padding-top: var(--space-2);
 }
 
-.taste {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.taste li + li {
-  border-top: 1px solid var(--line);
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
-}
-
-.taste input {
+#taste input {
   flex: 1;
   min-width: 12rem;
 }

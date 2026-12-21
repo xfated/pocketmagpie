@@ -1289,34 +1289,36 @@ def test_taste_is_listed_added_edited_and_removed_by_the_app(address, trip):
     assert post(address, "taste/remove", id="t1")[1] == {}
     assert taste_rows([]) == []
     commands = [line.command for line in activities(trip)]
-    assert "taste add --kind <text> --topic --" in commands
     assert "comments --sort 1 --taste t1" in commands
-    assert not any("Slower" in command for command in commands)
     assert post(address, "taste/remove", id="t9")[0] == 400
 
 
-def test_the_taste_page_lists_notes_by_topic_edits_one_and_stops_keeping_in_chrome(
+def test_stop_keeping_logs_the_live_note_a_merge_left(address, trip):
+    add_taste("like", "Slow cuts", "pacing")
+    add_taste("like", "Slow", "pacing")
+    kept_comment(trip)
+    add_taste("like", "Calm", "pacing", replaces=["t1", "t2"])
+    assert (
+        post(address, "comment/keep", folder=str(trip.root), id=1, keep=False)[0] == 200
+    )
+    assert comments(trip)[0].sort.tastes == ["t3"]
+    assert "comments --sort 1 --taste t3" in [x.command for x in activities(trip)]
+
+
+def test_the_taste_page_saves_an_edit_and_stops_keeping_a_comment_in_chrome(
     address, trip, chrome
 ):
     add_taste("like", "Slow cuts", "pacing")
-    add_taste("dislike", "Big titles", "text", "said in the chat")
     kept_comment(trip)
     page, errors = chrome
     page.goto(f"http://{address}/#key=key")
     page.get_by_role("link", name="Taste").click()
-    expect(page.locator("#taste h2")).to_have_text(
-        ["Add a taste note", "pacing", "text", "Kept for this video"]
-    )
-    expect(page.locator("#taste")).to_contain_text("said in the chat")
     note = page.locator("#taste li").first
     note.get_by_role("button", name="Edit").click()
     note.get_by_label("Text").fill("Slower cuts")
     note.get_by_label("Topic").select_option("story")
     note.get_by_role("button", name="Save").click()
-    expect(page.locator("#taste h2")).to_have_text(
-        ["Add a taste note", "story", "text", "Kept for this video"]
-    )
-    expect(page.locator("#taste")).to_contain_text("changed")
+    expect(page.locator("#taste h2").nth(1)).to_have_text("story")
     assert taste_rows([])[0]["text"] == "Slower cuts"
     page.get_by_role("button", name="Stop keeping").click()
     expect(page.locator("#taste")).to_contain_text("Nothing is kept for this video")

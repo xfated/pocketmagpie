@@ -40,16 +40,10 @@ There is no fixed style. What the user likes is kept in two places:
 
 ## Keeping it coherent
 
-The notes are one list that stays short and does not argue with itself.
-
-- Always give `--topic` (story, pacing, shots, text, sound, look, effects or other) and
-  `--source`, such as "said in the chat" or "comment 4".
-- Before adding, read the topic: `pmag taste --topic <topic> --json`. `add` also lists the
-  notes on the topic, so check them.
-- One note per idea. If a note already says the same, don't add it, or edit it to say it
-  better with `pmag taste edit <id> "<text>"`.
-- If the user changed their mind, add the new note with `--replaces <id>`. To merge two
-  notes, `--replaces <a> --replaces <b>`.
-- If two notes conflict and it is unclear which one holds, ask the user in one line.
-- Edit or remove a note only on the user's words.
-- The user can review and change the notes on the Taste page of the app.
+- Give every note a `--topic` and a `--source`, such as "said in the chat" or "comment 4".
+- Read the topic first with `pmag taste --topic <topic> --json`, so that a note is never
+  added twice or against another.
+- If a note already says it, `pmag taste edit <id>` it to say it better.
+- If the user changed their mind, or two notes belong together, add with `--replaces <id>`.
+- If it is unclear which of two notes holds, ask the user in one line.
+- Edit or remove a note only on the user's words. They can review them on the Taste page.

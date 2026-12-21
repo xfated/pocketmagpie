@@ -146,6 +146,7 @@ from pocketmagpie.taste import (
     add_taste,
     edit_taste,
     remove_tastes,
+    taste_row,
     taste_rows,
 )
 from pocketmagpie.toolkit import Registry
@@ -209,14 +210,13 @@ _KNOWN = {
     "--taste",
 }
 
+_CHOICES: dict[str, set[str]] = {"--kind": set(KINDS), "--topic": set(TOPICS)}
 _PRIVATE = {"notes", "brief", "moments", "taste", "pitch", "comment", "comments"}
 _PRIVATE |= {"request-tool"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
 _NUMBERED |= {"--x", "--y", "--sort"}
 _TAKES_TEXT = {
     "--note",
-    "--kind",
-    "--topic",
     "--source",
     "--replaces",
     "--why",
@@ -252,6 +252,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
     for before, previous, arg in zip(["", "", *args], ["", *args], args):
         if (
             (arg in _KNOWN and previous not in _TAKES_TEXT)
+            or arg in _CHOICES.get(previous, set())
             or re.fullmatch(r"[cmt]\d+", arg)
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
             or (
@@ -293,8 +294,8 @@ def _usage(group: str) -> str:
     if group == "taste":
         return (
             "That isn't `taste [list]`, `taste add <text> --kind like --topic pacing`, "
-            "`taste edit <id> [text]` or `taste remove <id>`. Fix: quote the text, and put -- before text "
-            "that starts with -"
+            "`taste edit <id> [text]` or `taste remove <id>`. Fix: quote the text, "
+            "and put -- before text that starts with -"
         )
     if group == "brief":
         return (
@@ -3572,8 +3573,7 @@ def add_taste_note(
     A text that starts with `-` goes after `--`.
     """
     made, replaced, same = add_taste(kind, text, topic, source, replaces or [])
-    rows = taste_rows([], [made.topic])
-    others = [row for row in rows if row["id"] in {each.id for each in same}]
+    others = [taste_row(each) for each in same]
     if as_json:
         _print_json(
             {
@@ -3613,7 +3613,7 @@ def edit_taste_note(
     """
     made = edit_taste(id, text=text, kind=kind, topic=topic, source=source)
     if as_json:
-        _print_json(next(row for row in taste_rows([]) if row["id"] == made.id))
+        _print_json(taste_row(made))
     else:
         say(f"Changed {made.id}.")
 

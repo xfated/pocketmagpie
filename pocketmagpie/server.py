@@ -38,7 +38,13 @@ from pocketmagpie.assemble import (
     reel_starts,
 )
 from pocketmagpie.cli import logged
-from pocketmagpie.comments import add_comment, comments, keep_comment, reopen_comment
+from pocketmagpie.comments import (
+    add_comment,
+    comments,
+    keep_comment,
+    live_tastes,
+    reopen_comment,
+)
 from pocketmagpie.machines import answer as answer_request
 from pocketmagpie.notes import brief
 from pocketmagpie.pitches import choose_pitch, pitches, send_back, still_time
@@ -80,7 +86,6 @@ from pocketmagpie.taste import (
     KINDS,
     TOPICS,
     add_taste,
-    current_taste,
     edit_taste,
     remove_tastes,
     taste_rows,
@@ -669,7 +674,7 @@ class Keep(InFolder):
 def _keep(asked: Keep) -> dict[str, Any]:
     folder = asked.open()
     found = next((each for each in comments(folder) if each.id == asked.id), None)
-    taught = [] if not found or not found.sort else found.sort.tastes
+    taught = live_tastes(found.sort.tastes) if found and found.sort else []
     words = ["comments", "--sort", str(asked.id), *(["--keep"] if asked.keep else [])]
     words += [part for each in taught for part in ("--taste", each)]
     with recorded(logged(words)):
@@ -685,20 +690,23 @@ def _kept_comments(folder: Folder) -> list[dict[str, Any]]:
             "start": each.start,
             "end": each.end,
             "done": each.done is not None,
-            "tastes": [live for live in map(current_taste, each.sort.tastes) if live],
+            "tastes": live_tastes(each.sort.tastes),
         }
         for each in comments(folder)
         if each.sort and each.sort.keep
     ]
 
 
-def _taste(request: Request) -> Response:
-    kept: list[dict[str, Any]] = []
+def _kept_or_none() -> list[dict[str, Any]]:
     try:
-        kept = _kept_comments(active_folder())
+        return _kept_comments(active_folder())
     except (UserError, OSError, ValidationError):
-        pass
+        return []
+
+
+def _taste(request: Request) -> Response:
     rows = taste_rows([])
+    kept = _kept_or_none()
     return JSONResponse({"taste": rows, "kinds": KINDS, "topics": TOPICS, "kept": kept})
 
 

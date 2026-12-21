@@ -1,27 +1,35 @@
-import { $, ask, el, seconds, shownFolder, who } from "./common.js";
+import { $, ask, day, draw, el, seconds, shownFolder, who } from "./common.js";
 
 const NOTE_LENGTH = 300;
 
 export async function refresh() {
-  return draw(!$("taste").querySelector("form:focus-within"));
-}
-
-async function draw(replace) {
   const found = await ask("/api/taste");
   if (!found) return false;
-  if (!replace) return true;
   const { taste, kinds, topics, kept } = found;
-  const used = topics.filter((topic) => taste.some((note) => note.topic === topic));
-  $("taste").replaceChildren(
-    adding(kinds, topics),
-    ...used.map((topic) => group(topic, taste, kinds, topics)),
-    keptCard(kept),
-  );
+  draw($("taste"), found, () => {
+    const used = topics.filter((topic) => taste.some((note) => note.topic === topic));
+    return [
+      adding(kinds, topics),
+      ...used.map((topic) =>
+        el(
+          "section",
+          { className: "card" },
+          el("h2", {}, topic),
+          el(
+            "ul",
+            { className: "rows" },
+            ...taste.filter((note) => note.topic === topic).map((note) => noteRow(note, kinds, topics)),
+          ),
+        ),
+      ),
+      keptCard(kept),
+    ];
+  });
   return true;
 }
 
 async function change(path, details) {
-  if (await ask(path, details)) draw(true);
+  if (await ask(path, details)) refresh();
 }
 
 const choice = (label, options, value) => {
@@ -30,51 +38,59 @@ const choice = (label, options, value) => {
   return select;
 };
 
-function fields(note, kinds, topics) {
+function noteForm(note, kinds, topics, button, send, ...more) {
   const text = el("input", {
     ariaLabel: "Text",
     maxLength: NOTE_LENGTH,
     autocomplete: "off",
     required: true,
     value: note.text,
+    placeholder: "One idea, such as: slow cuts on calm scenes",
   });
-  return { text, kind: choice("Kind", kinds, note.kind), topic: choice("Topic", topics, note.topic) };
+  const kind = choice("Kind", kinds, note.kind);
+  const topic = choice("Topic", topics, note.topic);
+  const submit = (event) => {
+    event.preventDefault();
+    send({ text: text.value, kind: kind.value, topic: topic.value });
+  };
+  return el(
+    "form",
+    { className: "work", onsubmit: submit },
+    text,
+    kind,
+    topic,
+    el("button", { className: "main" }, button),
+    ...more,
+  );
 }
 
 function adding(kinds, topics) {
-  const { text, kind, topic } = fields({ text: "", kind: kinds[0], topic: "other" }, kinds, topics);
-  text.placeholder = "One idea, such as: slow cuts on calm scenes";
-  const submit = (event) => {
-    event.preventDefault();
-    change("/api/taste/add", { text: text.value, kind: kind.value, topic: topic.value });
-  };
+  const blank = { text: "", kind: kinds[0], topic: "other" };
   return el(
     "section",
     { className: "card" },
     el("h2", {}, "Add a taste note"),
-    el("form", { className: "work", onsubmit: submit }, text, kind, topic, el("button", { className: "main" }, "Add")),
-  );
-}
-
-function group(topic, taste, kinds, topics) {
-  const notes = taste.filter((note) => note.topic === topic);
-  return el(
-    "section",
-    { className: "card" },
-    el("h2", {}, topic),
-    el("ul", { className: "taste" }, ...notes.map((note) => noteRow(note, kinds, topics))),
+    noteForm(blank, kinds, topics, "Add", (fields) => change("/api/taste/add", fields)),
   );
 }
 
 function noteRow(note, kinds, topics) {
   const row = el("li", {});
   const show = () => row.replaceChildren(...shown(note, edit));
-  const edit = () => row.replaceChildren(editing(note, kinds, topics, show));
+  const edit = () =>
+    row.replaceChildren(
+      noteForm(
+        note,
+        kinds,
+        topics,
+        "Save",
+        (fields) => change("/api/taste/edit", { id: note.id, ...fields }),
+        el("button", { type: "button", onclick: show }, "Cancel"),
+      ),
+    );
   show();
   return row;
 }
-
-const day = (at) => new Date(at).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" });
 
 function shown(note, edit) {
   const remove = () => change("/api/taste/remove", { id: note.id });
@@ -82,7 +98,7 @@ function shown(note, edit) {
     el(
       "div",
       { className: "work" },
-      el("span", { className: `kind ${note.kind}` }, note.kind),
+      el("span", { className: "kind" }, note.kind),
       el("span", {}, note.text),
       el("button", { onclick: edit }, "Edit"),
       el("button", { onclick: remove }, "Delete"),
@@ -91,31 +107,14 @@ function shown(note, edit) {
       "div",
       { className: "quiet" },
       who(note.by),
-      ` · ${[note.source, day(note.at), note.changed_at && "changed"].filter(Boolean).join(" · ")}`,
+      ` · ${[note.source, day(note.at.slice(0, 10)), note.changed_at && "changed"].filter(Boolean).join(" · ")}`,
     ),
   ];
 }
 
-function editing(note, kinds, topics, cancel) {
-  const { text, kind, topic } = fields(note, kinds, topics);
-  const save = (event) => {
-    event.preventDefault();
-    change("/api/taste/edit", { id: note.id, text: text.value, kind: kind.value, topic: topic.value });
-  };
-  return el(
-    "form",
-    { className: "work", onsubmit: save },
-    text,
-    kind,
-    topic,
-    el("button", { className: "main" }, "Save"),
-    el("button", { type: "button", onclick: cancel }, "Cancel"),
-  );
-}
-
 function keptCard(kept) {
   const body = kept.length
-    ? el("ul", { className: "taste" }, ...kept.map(keptRow))
+    ? el("ul", { className: "rows" }, ...kept.map(keptRow))
     : el("p", { className: "quiet" }, "Nothing is kept for this video, or no folder is open.");
   return el("section", { className: "card" }, el("h2", {}, "Kept for this video"), body);
 }
