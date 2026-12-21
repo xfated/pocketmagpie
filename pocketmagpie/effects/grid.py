@@ -17,6 +17,7 @@ from pocketmagpie.keys import UNIT, Key, Keyed, expression
 
 MINIMUM_HALF_LINE = 0.5
 LINE = Keyed(0, 0.2)
+NO_LINE = "1e9"
 DrawFrom = Literal["start", "end", "middle"]
 DrawOrder = Literal["together", "columns-first", "rows-first"]
 
@@ -65,6 +66,12 @@ def grid(
             description="Distance of the outer lines from the frame's edges, as a part of its height."
         ),
     ] = 0,
+    outer: Annotated[
+        bool,
+        Field(
+            description="Draw the outer lines. false keeps only the lines between cells, which end at the grid's edge."
+        ),
+    ] = True,
     draw: Annotated[
         KeyedFraction,
         Field(description="How much of the lines is drawn: 0 none, 1 all."),
@@ -86,16 +93,19 @@ def grid(
     left = top = inset * on.height
     across, down = on.width - 2 * left, on.height - 2 * top
     half = _half_line(line, on)
+    distance = _distance if outer else _inner_distance
     drawn = expression(draw, on.fps, UNIT, variable="T")
     down_share, across_share = _shares(f"({drawn})", draw_order)
     a, b = f"(X-{left:.6f})", f"(Y-{top:.6f})"
     vertical = (
         f"between({a},-{half},{_added(across, half)})*{_span(b, down_share, down, half, draw_from)}"
-        f"*lt({_distance(a, across / columns)},{half})*gt({down_share},0)"
+        f"*lt({distance(a, across / columns, columns)},{half})*gt({down_share},0)"
+        f"{_inside(b, down, outer)}"
     )
     horizontal = (
         f"between({b},-{half},{_added(down, half)})*{_span(a, across_share, across, half, draw_from)}"
-        f"*lt({_distance(b, down / rows)},{half})*gt({across_share},0)"
+        f"*lt({distance(b, down / rows, rows)},{half})*gt({across_share},0)"
+        f"{_inside(a, across, outer)}"
     )
     visible = expression(opacity, on.fps, UNIT, variable="T")
     covered = f"max({vertical},{horizontal})*gt({drawn},0)*({visible})"
@@ -106,8 +116,19 @@ def grid(
     return f"format=gbrp,geq={mixed}:{enabled_on(covered_frames(on), on.fps)}"
 
 
-def _distance(along: str, cell: float) -> str:
+def _distance(along: str, cell: float, cells: int) -> str:
     return f"min(mod({along},{cell:.9f}),{cell:.9f}-mod({along},{cell:.9f}))"
+
+
+def _inner_distance(along: str, cell: float, cells: int) -> str:
+    if cells == 1:
+        return NO_LINE
+    nearest_inner = f"clip(round({along}/{cell:.9f}),1,{cells - 1})"
+    return f"abs({along}-{nearest_inner}*{cell:.9f})"
+
+
+def _inside(along: str, length: float, outer: bool) -> str:
+    return "" if outer else f"*between({along},0,{length:.6f})"
 
 
 def _shares(drawn: str, draw_order: DrawOrder) -> tuple[str, str]:
