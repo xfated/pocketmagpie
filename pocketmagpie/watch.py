@@ -32,6 +32,7 @@ from pocketmagpie.state import (
     UserError,
     WatchSettings,
     clamp_range,
+    file_sha256,
     folder_settings,
     is_locked,
     locked,
@@ -40,6 +41,7 @@ from pocketmagpie.state import (
 from pocketmagpie.tools import run_tool
 
 PROMPT_VERSION = 3
+STORY_PROMPT_VERSION = 1
 MAX_PARTS = 100
 MAX_AWKWARD = 5
 MAX_EVENTS = 8
@@ -89,10 +91,26 @@ All times are the seconds shown in the video, between 0 and {length:.1f}. """
 )
 
 
+STORY_PROMPT = (
+    """You are watching {length:.1f} seconds of an edited video. Answer with one JSON object and nothing else, with exactly these keys:
+"what_happens": one or two sentences that tell what happens, as a viewer would retell it to a friend,
+"who": the people, animals or things that matter, in a few words,
+"mood": two or three words,
+"events": a list in time order of at most {max_events} objects {{"start": second, "end": second, "what": text, "sure": true or false}}, one for each thing that happens. Say in plain words who does what to whom or to what. Name only what can be seen. If you cannot see clearly what an object is or what a hand does, write "something" and set "sure" to false rather than guess.
+Cuts and changes of shot are on purpose: do not describe the editing, only what happens.
+All times are the seconds shown in the video, between 0 and {length:.1f}. """
+    + NEVER_PLACES
+)
+
+
 def clip_prompt(length: Seconds) -> str:
     return CLIP_PROMPT.format(
         length=length, max_events=MAX_EVENTS, max_awkward=MAX_AWKWARD
     )
+
+
+def story_prompt(length: Seconds) -> str:
+    return STORY_PROMPT.format(length=length, max_events=MAX_EVENTS)
 
 
 class Reading(State):
@@ -119,6 +137,13 @@ class ClipNotes(Reading):
     awkward: list[Awkward] = Field(default_factory=list)
 
 
+class StoryNotes(Reading):
+    what_happens: str
+    who: str
+    mood: str
+    events: list[Event] = Field(default_factory=list)
+
+
 OMIT_NONE: Any = Field(default=None, exclude_if=lambda value: value is None)
 OMIT_ZERO: Any = Field(default=0, exclude_if=lambda value: value == 0)
 OMIT_EMPTY: Any = Field(default_factory=list, exclude_if=lambda value: not value)
@@ -131,7 +156,7 @@ class ClipResult(State):
     watched: bool
     failed: str | None = OMIT_NONE
     dropped: int = 0
-    notes: ClipNotes | None = OMIT_NONE
+    notes: ClipNotes | StoryNotes | None = OMIT_NONE
 
 
 class Held(State):
@@ -240,6 +265,20 @@ def clip_parts(
     return _checked_parts(_clip_parts(folder, file, windows, settings, proxy_of))
 
 
+def draft_parts(folder: Folder, start: Seconds, end: Seconds | None) -> list[Part]:
+    draft = newest_draft(folder)
+    settings = folder_settings(folder).watch
+    first, last = clamp_range(start, end, draft.length, "nothing to watch", "The draft")
+    size = fit(draft.size.width, draft.size.height, settings.long_edge)
+    key = "draft-" + file_sha256(draft.video)[:16]
+    return _checked_parts(
+        [
+            Part(key, draft.video, "draft", a, b, size)
+            for a, b in pieces(first, last, settings.max_seconds)
+        ]
+    )
+
+
 def check_draft(folder: Folder, start: Seconds, end: Seconds | None) -> DraftResult:
     draft = newest_draft(folder)
     first, last = clamp_range(start, end, draft.length, "nothing to watch", "The draft")
@@ -282,21 +321,6 @@ def _held(printed: str, first: Seconds, last: Seconds) -> list[Held]:
         if each.kind == "black"
         or not any(b.at <= each.at and each.until <= b.until for b in black)
     ]
-
-
-def _source(watcher: Watcher, settings: WatchSettings) -> str:
-    return short_fingerprint(
-        [
-            watcher.name,
-            watcher.version,
-            watcher.model.name,
-            eyes.model_fingerprint(),
-            settings.fps,
-            settings.long_edge,
-            settings.max_seconds,
-            PROMPT_VERSION,
-        ]
-    )
 
 
 def _cache_path(folder: Folder, part: Part, source: str) -> Path:
@@ -349,13 +373,18 @@ def _inside(time: Seconds | None, part: Part) -> Seconds | None:
     return round(part.start + min(max(time, 0), part.length), 3)
 
 
-def _clean_notes(notes: ClipNotes, part: Part, cleaner: Cleaner) -> ClipNotes:
-    events = []
-    for event in notes.events:
+def _clean_events(events: list[Event], part: Part, cleaner: Cleaner) -> list[Event]:
+    cleaned = []
+    for event in events:
         start, end = _inside(event.start, part), _inside(event.end, part)
         what = cleaner.text(event.what) if event.what else None
         if start is not None and end is not None and start < end and what:
-            events.append(Event(start=start, end=end, what=what, sure=event.sure))
+            cleaned.append(Event(start=start, end=end, what=what, sure=event.sure))
+    return cleaned[:MAX_EVENTS]
+
+
+def _clean_clip_notes(notes: Any, part: Part, cleaner: Cleaner) -> ClipNotes:
+    notes = ClipNotes.model_validate(notes)
     awkward = []
     for each in notes.awkward:
         at = _inside(each.at, part)
@@ -366,15 +395,49 @@ def _clean_notes(notes: ClipNotes, part: Part, cleaner: Cleaner) -> ClipNotes:
         action_arc=cleaner.text(notes.action_arc),
         camera=cleaner.text(notes.camera),
         mood=cleaner.text(notes.mood),
-        events=events[:MAX_EVENTS],
+        events=_clean_events(notes.events, part, cleaner),
         awkward=awkward[:MAX_AWKWARD],
     )
 
 
-def read_reply(text: str, part: Part) -> ClipResult:
+def _clean_story_notes(notes: Any, part: Part, cleaner: Cleaner) -> StoryNotes:
+    notes = StoryNotes.model_validate(notes)
+    return StoryNotes(
+        what_happens=cleaner.text(notes.what_happens),
+        who=cleaner.text(notes.who),
+        mood=cleaner.text(notes.mood),
+        events=_clean_events(notes.events, part, cleaner),
+    )
+
+
+class Viewing(NamedTuple):
+    prompt: Callable[[Seconds], str]
+    version: int
+    clean: Callable[[Any, Part, Cleaner], ClipNotes | StoryNotes]
+
+
+CLIP_VIEWING = Viewing(clip_prompt, PROMPT_VERSION, _clean_clip_notes)
+STORY_VIEWING = Viewing(story_prompt, STORY_PROMPT_VERSION, _clean_story_notes)
+
+
+def _source(watcher: Watcher, settings: WatchSettings, viewing: Viewing) -> str:
+    return short_fingerprint(
+        [
+            watcher.name,
+            watcher.version,
+            watcher.model.name,
+            eyes.model_fingerprint(),
+            settings.fps,
+            settings.long_edge,
+            settings.max_seconds,
+            viewing.version,
+        ]
+    )
+
+
+def read_reply(text: str, part: Part, viewing: Viewing = CLIP_VIEWING) -> ClipResult:
     cleaner = Cleaner()
-    notes = ClipNotes.model_validate(_json_object(text))
-    notes = _clean_notes(notes, part, cleaner)
+    notes = viewing.clean(_json_object(text), part, cleaner)
     return ClipResult(
         clip=part.clip,
         start=part.start,
@@ -398,19 +461,24 @@ def _failed(part: Part, reason: str) -> ClipResult:
     )
 
 
-def _read(part: Part, text: str) -> ClipResult | str:
+def _read(part: Part, text: str, viewing: Viewing) -> ClipResult | str:
     try:
-        return read_reply(text, part)
+        return read_reply(text, part, viewing)
     except (ValueError, ValidationError) as error:
         return _failure(error)
 
 
 def _ask(
-    parts: dict[Path, Part], jobs: dict[Path, Job], watcher: Watcher, scratch: Path
+    parts: dict[Path, Part],
+    jobs: dict[Path, Job],
+    watcher: Watcher,
+    scratch: Path,
+    viewing: Viewing,
 ) -> dict[Path, ClipResult | str]:
     texts = watcher.watch(list(jobs.values()), scratch)
     return {
-        path: _read(parts[path], text) for path, text in zip(jobs, texts, strict=True)
+        path: _read(parts[path], text, viewing)
+        for path, text in zip(jobs, texts, strict=True)
     }
 
 
@@ -419,6 +487,7 @@ def _watch_new(
     todo: dict[Path, Part],
     watcher: Watcher,
     settings: WatchSettings,
+    viewing: Viewing,
 ) -> dict[Path, ClipResult]:
     watcher.check_ready()
     work = folder.state / "cache/watch"
@@ -429,12 +498,12 @@ def _watch_new(
             path: Job(
                 _small_copy(folder, part, settings, scratch, number),
                 settings.fps,
-                clip_prompt(part.length),
+                viewing.prompt(part.length),
                 CLIP_MAX_TOKENS,
             )
             for number, (path, part) in enumerate(todo.items())
         }
-        replies = _ask(todo, jobs, watcher, scratch)
+        replies = _ask(todo, jobs, watcher, scratch, viewing)
         retry = {
             path: jobs[path]._replace(
                 prompt=jobs[path].prompt + RETRY_PROMPT, temperature=RETRY_TEMPERATURE
@@ -443,7 +512,7 @@ def _watch_new(
             if isinstance(reply, str)
         }
         if retry:
-            replies |= _ask(todo, retry, watcher, scratch)
+            replies |= _ask(todo, retry, watcher, scratch, viewing)
     return {
         path: reply if not isinstance(reply, str) else _failed(todo[path], reply)
         for path, reply in replies.items()
@@ -462,16 +531,19 @@ def _kept(part: Part, path: Path) -> ClipResult:
 
 
 def watch_parts(
-    folder: Folder, parts: list[Part], watcher: Watcher | None = None
+    folder: Folder,
+    parts: list[Part],
+    watcher: Watcher | None = None,
+    viewing: Viewing = CLIP_VIEWING,
 ) -> list[ClipResult]:
     watcher = watcher or eyes.chosen_watcher(folder_settings(folder).health)
     settings = folder_settings(folder).watch
-    source = _source(watcher, settings)
+    source = _source(watcher, settings, viewing)
     paths = [_cache_path(folder, part, source) for part in parts]
     todo = {
         path: part for path, part in zip(paths, parts, strict=True) if not path.exists()
     }
-    fresh = _watch_new(folder, todo, watcher, settings) if todo else {}
+    fresh = _watch_new(folder, todo, watcher, settings, viewing) if todo else {}
     for path, result in fresh.items():
         if not result.failed:
             result.save(path)
@@ -485,7 +557,9 @@ def summary(result: ClipResult) -> str:
     line = f"{result.clip}  {result.start:.2f}-{result.end:.2f} s  "
     if result.failed:
         return line + f"failed: {result.failed}"
-    if result.notes:
+    if isinstance(result.notes, StoryNotes):
+        line += result.notes.what_happens
+    elif result.notes:
         notes = result.notes
         line += f"{len(notes.events)} events, {len(notes.awkward)} awkward: "
         line += notes.action_arc
@@ -804,7 +878,7 @@ def _kept_results(
 
 def saved_results(folder: Folder, clip: str) -> KeptResults:
     settings = folder_settings(folder).watch
-    source = _source(eyes.chosen_watcher(), settings)
+    source = _source(eyes.chosen_watcher(), settings, CLIP_VIEWING)
     return _kept_results(
         folder, clip_file(folder, clip), _known_shots(folder), settings, source
     )
@@ -836,7 +910,7 @@ def event_actions(folder: Folder) -> list[Action]:
 
 
 def _part_note(result: ClipResult, characters: int) -> str:
-    arc = result.notes.action_arc if result.notes else ""
+    arc = result.notes.action_arc if isinstance(result.notes, ClipNotes) else ""
     return f"{result.start:g}-{result.end:g} {arc}"[:characters]
 
 
@@ -877,7 +951,7 @@ def saved_summary(folder: Folder) -> Summary:
     reasons = dict((_saved_queue(folder) or NO_QUEUE).failed)
     settings = folder_settings(folder).watch
     shots = _known_shots(folder)
-    source = _source(eyes.chosen_watcher(), settings)
+    source = _source(eyes.chosen_watcher(), settings, CLIP_VIEWING)
     found: dict[str, KeptResults] = {}
     for file in clips(folder):
         assert file.clip

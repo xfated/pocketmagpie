@@ -369,8 +369,9 @@ def test_another_model_or_prompt_watches_the_part_again(folder, monkeypatch):
     other = Fake()
     other.model = Path("/models/another")
     assert watch_clip(folder, "c001", 0, 1, other)[0].watched
-    monkeypatch.setattr(watch, "PROMPT_VERSION", watch.PROMPT_VERSION + 1)
-    assert watch_clip(folder, "c001", 0, 1, Fake())[0].watched
+    newer = watch.CLIP_VIEWING._replace(version=watch.PROMPT_VERSION + 1)
+    parts = watch.clip_parts(folder, "c001", 0, 1)
+    assert watch.watch_parts(folder, parts, Fake(), newer)[0].watched
     monkeypatch.setattr(eyes, "model_fingerprint", lambda: "changed")
     assert watch_clip(folder, "c001", 0, 1, Fake())[0].watched
 
@@ -1155,6 +1156,8 @@ REFUSED_OPTIONS = [
     ["--results", "--draft"],
     ["--results", "--progress"],
     ["--results", "--wait", "5"],
+    ["--story"],
+    ["--draft", "--top", "2"],
 ]
 
 
@@ -1253,3 +1256,89 @@ def test_event_actions_are_the_saved_events_of_the_watched_clips(folder, monkeyp
     assert {each.file for each in found} == {first.id}
     assert {each.source for each in found} == {"notes"}
     assert len(found) == len(set(found))
+
+
+def story_reply(**more):
+    found = {
+        "what_happens": "A person walks across a field.",
+        "who": "one walker",
+        "mood": "calm",
+        "events": [{"start": 0.5, "end": 1.5, "what": "Walks.", "sure": True}],
+    }
+    return json.dumps(found | more)
+
+
+def story_draft(folder, monkeypatch, length=13):
+    build_two_shots(folder, monkeypatch)
+    draft = newest_draft(folder)
+    moving = f"testsrc=size=64x64:rate=10:duration={length}"
+    ffmpeg("-y", "-f", "lavfi", "-i", moving, "-pix_fmt", "yuv420p", draft.video)
+    monkeypatch.setattr(watch, "newest_draft", lambda _: draft._replace(length=length))
+    return draft
+
+
+def test_the_story_is_watched_in_pieces_of_the_draft_with_the_story_prompt(
+    folder, monkeypatch
+):
+    story_draft(folder, monkeypatch)
+    fake = Fake(
+        lambda job: story_reply(
+            who="Stands at 51.5074, -0.1278.",
+            events=[{"start": 1, "end": 2, "what": "Walks.", "sure": True}],
+        )
+    )
+    found = watch.watch_parts(
+        folder, watch.draft_parts(folder, 0, None), fake, watch.STORY_VIEWING
+    )
+    assert [(each.clip, each.start, each.end) for each in found] == [
+        ("draft", 0, 4.333),
+        ("draft", 4.333, 8.667),
+        ("draft", 8.667, 13),
+    ]
+    assert all(each.end - each.start <= 6 for each in found)
+    [batch] = fake.batches
+    for (job, _, _), each in zip(batch, found):
+        assert job.prompt == watch.story_prompt(each.end - each.start)
+    second = found[1].notes
+    assert second.what_happens == "A person walks across a field."
+    assert second.who == ""
+    assert [(each.start, each.end) for each in second.events] == [(5.333, 6.333)]
+    assert found[1].dropped == 1
+
+
+def test_a_story_is_kept_for_the_same_draft_and_watched_again_for_a_changed_one(
+    folder, monkeypatch
+):
+    draft = story_draft(folder, monkeypatch, length=5)
+    fake = Fake(lambda job: story_reply())
+    watch.watch_parts(
+        folder, watch.draft_parts(folder, 0, None), fake, watch.STORY_VIEWING
+    )
+    again = watch.watch_parts(
+        folder, watch.draft_parts(folder, 0, None), fake, watch.STORY_VIEWING
+    )
+    assert [each.watched for each in again] == [False]
+    assert isinstance(again[0].notes, watch.StoryNotes)
+    draft.video.write_bytes(draft.video.read_bytes() + b"x")
+    changed = watch.watch_parts(
+        folder, watch.draft_parts(folder, 0, None), fake, watch.STORY_VIEWING
+    )
+    assert [each.watched for each in changed] == [True]
+
+
+def test_the_story_is_shown_as_json_and_as_one_line_per_piece(folder, monkeypatch):
+    story_draft(folder, monkeypatch, length=7)
+    monkeypatch.setitem(
+        eyes.WATCHERS, "fake", lambda settings, limits: Fake(lambda job: story_reply())
+    )
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    shown = pmag("watch", "--draft", "--story", "--start", 1, "--end", 4)
+    [part] = shown["parts"]
+    assert set(part["notes"]) == {"what_happens", "who", "mood", "events"}
+    assert (part["clip"], part["start"], part["end"]) == ("draft", 1, 4)
+    plain = CliRunner().invoke(app, ["watch", "--draft", "--story", "--end", "7"])
+    assert plain.stdout.splitlines()[1:] == [
+        "draft  0.00-3.50 s  A person walks across a field.",
+        "draft  3.50-7.00 s  A person walks across a field.",
+        "2 parts (2 watched now).",
+    ]
