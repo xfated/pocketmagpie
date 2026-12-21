@@ -1,4 +1,4 @@
-import { $, ask, draftLabel, draw, el, named, shownFolder } from "./common.js";
+import { $, ask, count, draftLabel, draw, el, named, shownFolder } from "./common.js";
 
 const typed = new Map();
 const pieces = new Map();
@@ -132,7 +132,8 @@ function variantColumn({ id, differs, sides, picked, why }) {
 const BADGES = { open: "Open", chosen: "Chosen", sent_back: "Sent back" };
 
 function column(pitch) {
-  const { id, title, idea, shape, length, formats, song, look, mixes, storyboard, state, answer } = pitch;
+  const { id, title, idea, shape, length, formats, song, look, mixes, storyboard, state, answer, earlier, changes } = pitch;
+  const revised = earlier.length > 0;
   const line = [shape, `${length} s`, formats.map(named).join(", ")].join(" · ");
   return el(
     "section",
@@ -143,6 +144,7 @@ function column(pitch) {
       el("h2", {}, `Pitch ${id}: ${title}`),
       el("span", { className: state === "chosen" ? "who final" : "who" }, BADGES[state]),
     ),
+    revised && el("p", { className: "quiet" }, `Version ${earlier.length + 1} · ${changes}`),
     el("p", {}, idea),
     el("p", { className: "quiet" }, line),
     song && el("p", {}, `Song: ${song}`),
@@ -154,10 +156,32 @@ function column(pitch) {
       el("summary", {}, `Storyboard (${storyboard.length} shots)`),
       el("ol", { className: "storyboard" }, ...storyboard.map(shot)),
     ),
+    revised && earlierVersions(earlier),
     ...notes(pitch),
+    behindLine(pitch.behind),
     answer && el("p", { className: "quiet" }, `Your words: ${answer}`),
     buttons(pitch),
   );
+}
+
+function earlierVersions(earlier) {
+  return el(
+    "details",
+    {},
+    el("summary", {}, `Earlier versions (${earlier.length})`),
+    el("ul", {}, ...earlier.map(({ id, title, changes }) => el("li", {}, `Pitch ${id}: ${title}${changes ? ` — ${changes}` : ""}`))),
+  );
+}
+
+const BEHIND = [
+  ["taste", "taste note"],
+  ["comments", "comment"],
+  ["moments", "moment"],
+];
+
+function behindLine(behind) {
+  const parts = BEHIND.filter(([key]) => behind?.[key].length).map(([key, noun]) => count(behind[key].length, noun));
+  return parts.length > 0 && el("p", { className: "quiet" }, `Since this version: ${parts.join(", ")}`);
 }
 
 const join = (numbers) =>

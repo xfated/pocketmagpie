@@ -38,6 +38,7 @@ class Tastes(State):
     next_number: int = 1
     tastes: list[Taste] = Field(default_factory=list)
     replaced: dict[str, str] = Field(default_factory=dict)
+    removed: dict[str, AwareDatetime] = Field(default_factory=dict)
 
 
 class Added(NamedTuple):
@@ -177,6 +178,7 @@ def add_taste(
             remaining.append(made)
             saved.next_number = number + 1
         _point_replaced(saved, gone, made.id)
+        saved.removed |= dict.fromkeys(gone, datetime.now().astimezone())
         saved.tastes = remaining
         saved.save(_path())
     others = [
@@ -236,6 +238,14 @@ def current_taste(id: str) -> str | None:
     return id
 
 
+def changed_since(when: datetime) -> list[str]:
+    saved = _saved()
+    return [
+        *(each.id for each in saved.tastes if (each.changed_at or each.at) > when),
+        *(id for id, at in saved.removed.items() if at > when),
+    ]
+
+
 def taste_row(each: Taste) -> dict[str, Any]:
     row: dict[str, Any] = {
         "id": each.id,
@@ -273,6 +283,7 @@ def remove_tastes(ids: list[str]) -> list[str]:
         for id in ids:
             _found(saved, id)
         saved.tastes = [each for each in saved.tastes if each.id not in ids]
+        saved.removed |= dict.fromkeys(ids, datetime.now().astimezone())
         saved.replaced = {
             old: new for old, new in saved.replaced.items() if new not in ids
         }

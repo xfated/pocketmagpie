@@ -72,7 +72,9 @@ from pocketmagpie.pictures import pictures as pictures_library
 from pocketmagpie.pitches import (
     add_pitch,
     choose_pitch,
+    list_line,
     pitch_rows,
+    revise_pitch,
     send_back,
     show_pitch,
 )
@@ -177,7 +179,9 @@ _KNOWN = {
     "show",
     "choose",
     "back",
+    "revise",
     "--why",
+    "--changes",
     "request-tool",
     "--skill",
     "set",
@@ -235,6 +239,7 @@ _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"
 _NUMBERED |= {"--x", "--y", "--sort"}
 _TAKES_TEXT = {
     "--note",
+    "--changes",
     "--differs",
     "--first-does",
     "--second-does",
@@ -291,13 +296,13 @@ def _logged(args: list[str], commands: list[str]) -> str:
             or (
                 re.fullmatch(r"\d+", arg)
                 and before == "pitch"
-                and previous in {"show", "choose", "back"}
+                and previous in {"show", "choose", "back", "revise"}
             )
         ):
             kept.append(arg)
         elif previous == "--format":
             kept.append("<name>")
-        elif "<text>" not in kept:
+        elif "<text>" not in kept or previous == "--changes":
             kept.append("<text>")
     joined = shlex.join(kept).replace("'<name>'", "<name>")
     return joined.replace("'<text>'", "<text>")
@@ -3899,17 +3904,15 @@ def remove_taste_notes(
 
 @pitches.command("list")
 def list_pitches(as_json: Json = False) -> None:
-    """Show every kept pitch, oldest first, with its state."""
-    rows = kept_pitches(announced_folder())
+    """Show the newest version of every pitch, oldest first, with its state."""
+    folder = announced_folder()
+    shown = pitch_rows(folder, kept_pitches(folder))
     if as_json:
-        _print_json(pitch_rows(rows))
+        _print_json(shown)
         return
-    for each in rows:
-        label = str(each.id)
-        if each.state != "open":
-            label += f" ({each.state.replace('_', ' ')})"
-        say(f"{label} {each.title}, {each.length:g} s, {len(each.storyboard)} shots")
-    if not rows:
+    for each in shown["pitches"]:
+        say(list_line(each))
+    if not shown["pitches"]:
         say("No pitches yet. Fix: pmag pitch add")
 
 
@@ -3928,8 +3931,8 @@ def add_a_pitch(
     storyboard is {clip, start, end, still, see, why, text, tools}: start, end and still
     are seconds in the clip, and tools are names from pmag effects and pmag
     transitions. What no tool does goes in needs, as {what, shots}, with the numbers of
-    the shots, from 1, that need it. A pitch is never edited: a changed idea is a new
-    pitch. A JSON that starts with `-` goes after `--`.
+    the shots, from 1, that need it. A refined idea is `pmag pitch revise`; a different or
+    mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
     """
     made, sheet = add_pitch(announced_folder(), text)
     if as_json:
@@ -3948,6 +3951,37 @@ def add_a_pitch(
         f"Pitch {made.id}: {len(made.storyboard)} shots, {needs} need"
         f"{'' if needs == 1 else 's'}."
     )
+    say(sheet)
+
+
+@pitches.command("revise")
+def revise_a_pitch(
+    id_: Annotated[int, typer.Argument(help="The pitch to refine.")],
+    text: Annotated[str, typer.Argument(help="The whole pitch, as JSON.")],
+    changes: Annotated[
+        str, typer.Option("--changes", help="What changed, in one line.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Keep a new version of a pitch, with the whole pitch as JSON as in `pmag pitch add`.
+
+    The newest version stands for the pitch, a chosen pitch stays chosen, and the
+    earlier versions stay as history. A JSON that starts with `-` goes after `--`.
+    """
+    made, sheet = revise_pitch(announced_folder(), id_, text, changes)
+    if as_json:
+        _print_json(
+            {
+                "id": made.id,
+                "revises": made.revises,
+                "file": str(sheet),
+                "shots": len(made.storyboard),
+                "needs": [need.model_dump() for need in made.needs],
+                "state": made.state,
+            }
+        )
+        return
+    say(f"Pitch {made.id} revises pitch {id_}: {len(made.storyboard)} shots.")
     say(sheet)
 
 

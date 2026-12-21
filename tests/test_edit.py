@@ -1,5 +1,6 @@
 import json
 import shutil
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
@@ -25,6 +26,7 @@ from pocketmagpie.effects.base import KeyedColour
 from pocketmagpie.framing import Crop, Subject, main_subject
 from pocketmagpie.insets import Inset, InsetBox
 from pocketmagpie.keys import frame_at
+from pocketmagpie.pitches import Pitch, Pitches, StoryShot
 from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.song import Bar, Song, load_song, song_path, song_step
@@ -1534,8 +1536,20 @@ def test_shots_hides_a_left_out_clip_and_clip_lists_only_its_shots(folder):
 def choose_pitch_number(folder, number):
     path = folder.state / "project/pitches/pitches.json"
     path.parent.mkdir(exist_ok=True)
-    kept = [{"id": number, "state": "chosen"}]
-    path.write_text(json.dumps({"pitches": kept}))
+    shot = StoryShot(clip="c001", start=0, end=1, see="Waves", why="Opens")
+    chosen = Pitch(
+        id=number,
+        title="Tide",
+        idea="Waves.",
+        shape="slow",
+        length=10,
+        formats=["square"],
+        storyboard=[shot],
+        actor="claude",
+        at=datetime.now(UTC),
+        state="chosen",
+    )
+    Pitches(pitches=[chosen]).save(path)
 
 
 def test_a_revision_records_the_chosen_pitch_and_the_fingerprint_ignores_it(folder):

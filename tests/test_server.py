@@ -7,6 +7,7 @@ import threading
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import ANY
 
 import pytest
 from helpers import cut as save_cut
@@ -49,6 +50,7 @@ from pocketmagpie.state import (
     FolderSettings,
     Moment,
     Moments,
+    UserError,
     active_folder,
     activities,
     open_folder,
@@ -1018,6 +1020,60 @@ def test_drafts_are_grouped_in_one_track_per_pitch_and_a_variant_is_picked(
     assert post(address, "variant/pick", **details | {"side": 3})[0] == 400
 
 
+def revise_pitch_one(trip):
+    path = trip.state / "project/pitches/pitches.json"
+    kept = Pitches.load(path)
+    kept.pitches[0].state = "revised"
+    kept.pitches[2].revises = 1
+    kept.pitches[2].changes = "Slower"
+    kept.save(path)
+
+
+def revised_drafts(trip, pitch_of_each):
+    keep_pitches(trip, 1, 2, 3)
+    revise_pitch_one(trip)
+    add_cut(trip, 1)
+    first = load_revision(trip)
+    renders = trip.state / "renders"
+    renders.mkdir()
+    for number, pitch in pitch_of_each:
+        head = Head(alternative="a", revision=number)
+        new = first.model_copy(update={**head.model_dump(), "pitch": pitch})
+        new.save(trip.state / f"project/edits/a/r{number:04}.json")
+        (renders / f"trip-square-r{number}-draft-0123abcd.mp4").write_bytes(b"0123")
+
+
+def test_cards_are_the_newest_versions_and_drafts_sit_on_their_track(address, trip):
+    revised_drafts(trip, ((2, 1), (3, 3), (4, 1)))
+    add_variant(trip, "pacing", "2", "fast", "3", "slow")
+    shown = json.loads(ask(address, "/api/pitches")[2])
+    assert [card["id"] for card in shown["pitches"]] == [2, 3]
+    assert shown["pitches"][1]["earlier"] == [
+        {"id": 1, "title": "Pitch 1", "changes": "", "at": ANY}
+    ]
+    assert shown["pitches"][1]["behind"] == {"taste": [], "comments": [], "moments": []}
+    assert shown["pitches"][0]["earlier"] == []
+    [track] = shown["tracks"]
+    assert track["pitch"] == 3
+    assert [d["name"] for d in track["drafts"]] == ["trip-square-r4-draft-0123abcd.mp4"]
+    [compared] = track["variants"]
+    assert compared["pitch"] == 3
+
+
+def test_the_home_lists_only_the_newest_versions_of_the_pitches(address, trip):
+    keep_pitches(trip, 1, 2, 3)
+    revise_pitch_one(trip)
+    home = json.loads(ask(address, "/api/project")[2])
+    assert [each["id"] for each in home["pitches"]] == [2, 3]
+
+
+def test_drafts_under_a_pitch_and_its_revision_are_compared_as_one_pitch(trip):
+    revised_drafts(trip, ((2, 1), (3, 3), (4, 2)))
+    assert add_variant(trip, "pacing", "2", "fast", "3", "slow").pitch == 3
+    with pytest.raises(UserError, match="same pitch"):
+        add_variant(trip, "pacing", "2", "fast", "4", "slow")
+
+
 def test_each_pitch_has_a_track_of_drafts_to_compare_in_chrome(address, trip, chrome):
     draft_tracks(trip)
     page, errors = chrome
@@ -1049,6 +1105,45 @@ def test_each_pitch_has_a_track_of_drafts_to_compare_in_chrome(address, trip, ch
     page.goto(f"http://{address}/#pitches")
     shown.get_by_role("link", name="Review").last.click()
     expect(page.locator("#review-which select")).to_have_value(name)
+    assert errors == []
+
+
+def test_a_revised_pitch_shows_its_version_and_what_it_is_behind_on_in_chrome(
+    address, trip, chrome
+):
+    keep_pitches(trip, 1, 2, 3)
+    revise_pitch_one(trip)
+    add_taste("like", "Slow cuts", "pacing")
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#pitches")
+    cards = page.locator("#ideas .track-pitch .pitch")
+    expect(cards).to_have_count(2)
+    revised = cards.nth(1)
+    expect(revised).to_contain_text("Version 2 · Slower")
+    expect(revised).to_contain_text("Since this version: 1 taste note")
+    revised.get_by_text("Earlier versions (1)").click()
+    expect(revised).to_contain_text("Pitch 1: Pitch 1")
+    expect(cards.nth(0)).not_to_contain_text("Version")
+    assert errors == []
+
+
+def test_the_taste_screen_keeps_what_is_being_typed_while_it_refreshes_in_chrome(
+    address, trip, chrome
+):
+    add_taste("like", "Slow cuts", "pacing")
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#taste")
+    expect(page.locator("#taste")).to_contain_text("Slow cuts")
+    page.get_by_role("button", name="Edit").click()
+    editing = page.locator("#taste li").get_by_label("Text")
+    editing.fill("Slower cuts")
+    add_taste("like", "Calm music", "sound")
+    page.wait_for_timeout(2500)
+    expect(editing).to_have_value("Slower cuts")
+    page.get_by_role("button", name="Cancel").click()
+    expect(page.locator("#taste")).to_contain_text("Calm music", timeout=5000)
     assert errors == []
 
 

@@ -739,15 +739,24 @@ Ideas for the video, each with a storyboard.
 
 ### pmag pitch list
 
-Show every kept pitch, oldest first, with its state.
+Show the newest version of every pitch, oldest first, with its state.
 
 - `--json` (bool): Print a short JSON result.
 
 ### pmag pitch add
 
-Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, text, tools}: start, end and still are seconds in the clip, and tools are names from pmag effects and pmag transitions. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. A pitch is never edited: a changed idea is a new pitch. A JSON that starts with `-` goes after `--`.
+Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, text, tools}: start, end and still are seconds in the clip, and tools are names from pmag effects and pmag transitions. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. A refined idea is `pmag pitch revise`; a different or mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
 
 - `<text>` (str, required): The pitch, as JSON.
+- `--json` (bool): Print a short JSON result.
+
+### pmag pitch revise
+
+Keep a new version of a pitch, with the whole pitch as JSON as in `pmag pitch add`. The newest version stands for the pitch, a chosen pitch stays chosen, and the earlier versions stay as history. A JSON that starts with `-` goes after `--`.
+
+- `<id>` (int, required): The pitch to refine.
+- `<text>` (str, required): The whole pitch, as JSON.
+- `--changes` (str, required): What changed, in one line.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag pitch show

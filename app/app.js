@@ -14,7 +14,7 @@ const SCREENS = {
   review: { refresh: review.refresh, live: true },
   exports: { refresh: exports.refresh, live: true },
   details: { refresh: details.refresh },
-  taste: { refresh: taste.refresh, anyFolder: true },
+  taste: { refresh: taste.refresh, live: true, anyFolder: true },
   activity: { refresh: activity.refresh, live: true },
 };
 let turn = 0;

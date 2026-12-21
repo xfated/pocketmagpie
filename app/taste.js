@@ -2,9 +2,20 @@ import { $, ask, day, draw, el, seconds, shownFolder, who } from "./common.js";
 
 const NOTE_LENGTH = 300;
 
-export async function refresh() {
+export const refresh = () => load(false);
+
+function beingEdited() {
+  const page = $("taste");
+  const field = document.activeElement;
+  const focused = page.contains(field) && field.matches("input, select");
+  const adding = page.querySelector("section form input")?.value;
+  return focused || Boolean(adding) || page.querySelector("li form") !== null;
+}
+
+async function load(force) {
   const found = await ask("/api/taste");
   if (!found) return false;
+  if (!force && beingEdited()) return true;
   const { taste, kinds, topics, kept, techniques } = found;
   draw($("taste"), found, () => {
     const used = topics.filter((topic) => taste.some((note) => note.topic === topic));
@@ -30,7 +41,7 @@ export async function refresh() {
 }
 
 async function change(path, details) {
-  if (await ask(path, details)) refresh();
+  if (await ask(path, details)) load(true);
 }
 
 const choice = (label, options, value) => {

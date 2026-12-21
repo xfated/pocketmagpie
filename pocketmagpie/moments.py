@@ -2,7 +2,7 @@ import re
 from datetime import datetime
 from typing import Any, NamedTuple
 
-from pocketmagpie.looks import checked
+from pocketmagpie.looks import checked, checker
 from pocketmagpie.notes import brief, checked_text, clip_file
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import moving_video
@@ -123,6 +123,16 @@ def moment_rows(
             "checked": checked(folder, moment.file, moment.start, moment.end),
         }
         for moment in found
+    ]
+
+
+def checked_since(folder: Folder, when: datetime) -> list[str]:
+    now, then = checker(folder), checker(folder, when)
+    return [
+        moment.id
+        for moment in _moments(folder).moments
+        if now(moment.file, moment.start, moment.end)
+        and (moment.at > when or not then(moment.file, moment.start, moment.end))
     ]
 
 
