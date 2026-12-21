@@ -148,6 +148,33 @@ def _heif_size(path: Path) -> tuple[int, int]:
     return int(facts[0]["ImageWidth"]), int(facts[0]["ImageHeight"])
 
 
+def still_filters(picture: str, filters: str) -> list[str]:
+    return ["-filter_complex", f"[{picture}]{filters}[picture]", "-map", "[picture]"]
+
+
+def main_picture(path: Path) -> str:
+    # From ffmpeg 7.1, a HEIF grid is joined by a filtergraph that ffmpeg makes, whose
+    # output is named [0:g:<group>] and can't take -vf. The first video stream is a tile
+    # or the thumbnail, so the picture is the one ffmpeg marks as the default.
+    if still_format(path) != "mov":
+        return "0:v:0"
+    show = "stream_group=index,type:stream_group_disposition=default"
+    show += ":stream=index:stream_disposition=default"
+    shown = json.loads(
+        run_tool(
+            "ffprobe", *still_input(path), "-show_entries", show, "-of", "json", path,
+            allow_stills=True,
+        )
+    )  # fmt: skip
+    for group in shown.get("stream_groups", []):
+        if group["type"] == "Tile Grid" and group["disposition"]["default"]:
+            return f"0:g:{group['index']}"
+    for stream in shown["streams"]:
+        if stream["disposition"]["default"]:
+            return f"0:{stream['index']}"
+    return "0:v:0"
+
+
 def _not_a_still(path: Path) -> ToolError:
     return ToolError(
         f"{path.name} can't be read as one still picture. "
@@ -221,7 +248,9 @@ def _ffmpeg() -> str:
 
 def _failed(name: str, errors: bytes) -> ToolError:
     lines = errors.decode(errors="replace").strip().splitlines()
-    return ToolError(f"{name} failed: {lines[-1] if lines else 'no reason'}")
+    # ffmpeg's last line is often only "Error opening output files", and the cause is first.
+    reason = "; ".join(dict.fromkeys([lines[0], lines[-1]])) if lines else "no reason"
+    return ToolError(f"{name} failed: {reason}")
 
 
 def _feed(process: subprocess.Popen[bytes], frames: Iterable[bytes]) -> None:

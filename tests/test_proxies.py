@@ -5,6 +5,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from heic import needs_heic_grids, write_heic
 from helpers import blue_strip_photo, rotated_jpeg
 from typer.testing import CliRunner
 
@@ -222,6 +223,28 @@ def test_a_photo_in_any_format_is_turned_by_its_orientation(folder, suffix):
     )  # fmt: skip
     assert "rotation" not in shown.decode().lower()
     assert "displaymatrix" not in shown.decode().lower().replace(" ", "")
+
+
+@needs_heic_grids
+@pytest.mark.parametrize("tiles", [(2, 1), (1, 1)])
+def test_an_iphone_heic_gets_its_whole_picture_upright(folder, tiles):
+    columns, rows = tiles
+    width = 64 * columns
+    strip = f"color=gray:s={width}x64:d=1,drawbox=w={width // 4}:h=64:color=blue:t=fill"
+    path = folder.root / "photo.heic"
+    write_heic(path, strip, columns, rows, irot=3)
+    run_tool("exiftool", "-overwrite_original", "-Orientation#=6", path)
+    scan(folder)
+    make_proxies(folder)
+    [photo] = clips(folder)
+    raw = run_tool(
+        "ffmpeg", *("-i", proxy_path(folder, photo), "-frames:v", "1"),
+        *("-pix_fmt", "rgb24", "-f", "rawvideo"),
+    )  # fmt: skip
+    picture = np.frombuffer(raw, np.uint8).reshape(width, 64, 3).astype(int)
+    blue = picture[..., 2] - picture[..., 0] > 100
+    assert blue[: width // 4 - 4].all()
+    assert not blue[width // 4 + 4 :].any()
 
 
 def test_presets_can_be_changed_for_every_folder_or_for_one(folder):

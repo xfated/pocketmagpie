@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import cv2
 import pytest
+from heic import needs_heic_grids, write_heic
 from helpers import a_video_file
 
 from pocketmagpie import pictures, proxies, tools
@@ -200,12 +201,24 @@ def test_a_picture_is_stored_as_one_rgba_png_frame_inside_its_folder(
         "png_pipe",
         "-i",
         source,
+        *("-filter_complex", "[0:v:0]format=rgba[picture]", "-map", "[picture]"),
         "-frames:v",
         "1",
-        "-vf",
-        "format=rgba",
     )
     assert more == {"output": target, "folder": target.parent, "allow_stills": True}
+
+
+@needs_heic_grids
+def test_an_iphone_heic_is_stored_whole_and_upright(tmp_path):
+    source, target = tmp_path / "photo.heic", tmp_path / "pictures" / "photo.png"
+    strip = "color=gray:s=128x64:d=1,drawbox=w=32:h=64:color=blue:t=fill"
+    write_heic(source, strip, 2, 1, irot=3)
+    pictures.store_as_png(source, target)
+    stored = cv2.imread(str(target))
+    blue = stored[..., 0].astype(int) - stored[..., 2] > 100
+    assert stored.shape[:2] == (128, 64)
+    assert blue[:28].all()
+    assert not blue[36:].any()
 
 
 def test_a_picture_that_is_too_large_is_not_stored(tmp_path, monkeypatch):

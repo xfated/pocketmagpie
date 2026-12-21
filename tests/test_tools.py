@@ -349,3 +349,18 @@ def test_printed_by_gives_what_a_program_prints_and_nothing_when_it_fails():
     assert printed_by(sys.executable, "-c", "print('hi')") == "hi\n"
     assert printed_by(sys.executable, "-c", "print('hi'); raise SystemExit(1)") is None
     assert printed_by("/nonexistent/program") is None
+
+
+@pytest.mark.parametrize(
+    ("printed", "shown"),
+    [
+        (b"", "ffmpeg failed: no reason"),
+        (b"Bad input\n", "ffmpeg failed: Bad input"),
+        (
+            b"Cause\nmore\nError opening output files",
+            "ffmpeg failed: Cause; Error opening output files",
+        ),
+    ],
+)
+def test_a_failed_tool_shows_its_first_and_last_line(printed, shown):
+    assert str(tools._failed("ffmpeg", printed)) == shown
