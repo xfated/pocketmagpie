@@ -18,8 +18,8 @@ import typer
 from pydantic import ValidationError
 from typer.core import TyperGroup
 
-from pocketmagpie import captions as speech
 from pocketmagpie import (
+    backup,
     chat,
     colour,
     edit,
@@ -33,6 +33,7 @@ from pocketmagpie import (
     recommend,
     transitions,
 )
+from pocketmagpie import captions as speech
 from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots
@@ -131,6 +132,7 @@ from pocketmagpie.state import (
     open_folder,
     printable,
     recorded,
+    refuse_claude,
     refuse_claude_import,
     refuse_unknown_clip,
     replace_file_below,
@@ -2894,6 +2896,105 @@ def remove_a_song(
             "Fix: delete it from ~/.pocketmagpie/songs yourself."
         )
     say("Projects that used it keep their copy but lose its proposed cuts and lyrics.")
+
+
+@app.command("export")
+def export_everything(
+    zip_file: Annotated[
+        Path | None,
+        typer.Argument(
+            metavar="[ZIP]",
+            help="Where to write it. Default: ~/Downloads/pocketmagpie-<date>.zip. Only a person can name it.",
+        ),
+    ] = None,
+    project: Annotated[
+        bool, typer.Option("--project", help="Add the open folder's notes and edits.")
+    ] = False,
+    everything: Annotated[
+        bool,
+        typer.Option(
+            "--everything", help="Add models, and the project's proxies and caches."
+        ),
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Write your settings, taste, libraries, saved techniques and editor chats to one zip, to keep or to move to another Mac. Models and small copies stay out unless --everything. This Mac's paths and the Freesound key are never written."""
+    if zip_file is not None:
+        refuse_claude(
+            "Claude can export only to the default place. "
+            f"Fix: {ask_user_to('export <zip>')}, or run pmag export without a name."
+        )
+    made = backup.export_all(zip_file, project=project, everything=everything)
+    if as_json:
+        _print_json(
+            {
+                "zip": tilde(made.zip),
+                "files": made.files,
+                "bytes": made.bytes,
+                "parts": made.parts,
+                "skipped_links": made.skipped_links,
+            }
+        )
+        return
+    say(f"Wrote {tilde(made.zip)}: {made.files} files, {made.bytes // 10**6} MB.")
+    if made.skipped_links:
+        say(f"Left out, a link: {', '.join(made.skipped_links)}.")
+
+
+@app.command("import")
+def import_everything(
+    zip_file: Annotated[
+        Path, typer.Argument(metavar="ZIP", help="A zip from pmag export.")
+    ],
+    project: Annotated[
+        bool,
+        typer.Option(
+            "--project", help="Also add the zip's project files to the open folder."
+        ),
+    ] = False,
+    replace: Annotated[
+        bool,
+        typer.Option(
+            "--replace",
+            help="Replace files that differ. The old ones are copied to ~/.pocketmagpie/backups first.",
+        ),
+    ] = False,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """Add what a pmag export zip holds to this Mac. A file that is already here and differs stays as it is, unless --replace. Only a person can do this."""
+    refuse_claude(f"Only a person can import. Fix: {ask_user_to('import <zip>')}.")
+    found = backup.import_all(
+        zip_file, with_project=project, replace=replace, dry_run=dry_run
+    )
+    if as_json:
+        _print_json(
+            {
+                "added": found.added,
+                "same": found.same,
+                "differs": found.differs,
+                "replaced": found.replaced,
+                "backup": found.backup and tilde(found.backup),
+                "left_out": found.left_out,
+            }
+        )
+        return
+    verb = "Would add" if dry_run else "Added"
+    say(f"{verb} {len(found.added)} files. {found.same} are already here.")
+    if found.differs:
+        say(
+            f"Kept as they are, they differ: {', '.join(found.differs)}. Add --replace to use the zip's."
+        )
+    if found.replaced:
+        say(
+            f"{'Would replace' if dry_run else 'Replaced'}: {', '.join(found.replaced)}."
+        )
+    if found.backup:
+        say(f"The old files are in {tilde(found.backup)}.")
+    if found.left_out:
+        say(
+            f"Left out: {len(found.left_out)} project files. Add --project to bring them."
+        )
 
 
 @sounds.command("add")
