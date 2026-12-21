@@ -3824,6 +3824,7 @@ def _check_watch_options(
     *,
     top: int | None,
     draft: bool,
+    story: bool,
     ranged: bool,
     all_: bool,
     background: bool,
@@ -3845,6 +3846,8 @@ def _check_watch_options(
         raise typer.BadParameter("--background needs --all")
     if wait and not progress:
         raise typer.BadParameter("--wait needs --progress")
+    if story and not draft:
+        raise typer.BadParameter("--story needs --draft")
     if clip is None and not draft and ranged:
         raise typer.BadParameter("--start and --end need a clip or --draft")
     return all_ and not (others or background or results or progress or wait)
@@ -3895,6 +3898,18 @@ def _watch_everything(folder: Folder, as_json: bool) -> None:
     )
     if found.failed:
         say(f"{len(found.failed)} clips failed: {', '.join(found.failed)}.")
+
+
+def _show_story(folder: Folder, start: float, end: float | None, as_json: bool) -> None:
+    parts = watching.draft_parts(folder, start, end)
+    with exiting_on_hangup():
+        found = watching.watch_parts(folder, parts, viewing=watching.STORY_VIEWING)
+    if as_json:
+        _print_json({"parts": [each.model_dump(mode="json") for each in found]})
+        return
+    for each in found:
+        say(watching.summary(each))
+    say(f"{len(found)} parts ({sum(each.watched for each in found)} watched now).")
 
 
 def _show_summary(folder: Folder, as_json: bool) -> None:
@@ -3960,6 +3975,14 @@ def watch_(
             help="Find black and frozen pictures in the newest draft. No model is used.",
         ),
     ] = False,
+    story: Annotated[
+        bool,
+        typer.Option(
+            "--story",
+            help="With --draft: let the video model watch the newest draft cold and "
+            "tell what happens. Left out: no model is used.",
+        ),
+    ] = False,
     start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
     end: Annotated[
         float | None, typer.Option(min=0, help="Stop here, not at the end.")
@@ -4015,13 +4038,16 @@ def watch_(
     awkward moments, in seconds of the clip. Each part is watched once, and the notes are
     kept. Its times and camera words are not measured: check them on frames. For the
     draft, code lists the stretches of half a second or more that are black or frozen,
-    in seconds of the reel.
+    in seconds of the reel. With --story the model also watches the newest draft cold,
+    in pieces, without the pitch or the brief, and tells only what happens, who is in it
+    and the mood, in seconds of the reel. Compare that with what the pitch promised.
     """
     ranged = bool(start) or end is not None
     all_alone = _check_watch_options(
         clip,
         top=top,
         draft=draft,
+        story=story,
         ranged=ranged,
         all_=all_,
         background=background,
@@ -4044,6 +4070,9 @@ def watch_(
         return
     if all_:
         _watch_everything(folder, as_json)
+        return
+    if draft and story:
+        _show_story(folder, start, end, as_json)
         return
     if draft:
         checked = watching.check_draft(folder, start, end)

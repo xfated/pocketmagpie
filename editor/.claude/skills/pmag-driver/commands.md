@@ -362,11 +362,12 @@ List the comments on the drafts, the open ones first. Each has the clips that it
 
 ### pmag watch
 
-Let a small video model on this Mac watch short, small copies of the best parts of clips and write what it saw as text, or check the draft for black and frozen pictures. For a clip it gives the action, the camera, the mood, the best in and out and the awkward moments, in seconds of the clip. Each part is watched once, and the notes are kept. Its times and camera words are not measured: check them on frames. For the draft, code lists the stretches of half a second or more that are black or frozen, in seconds of the reel.
+Let a small video model on this Mac watch short, small copies of the best parts of clips and write what it saw as text, or check the draft for black and frozen pictures. For a clip it gives the action, the camera, the mood, the best in and out and the awkward moments, in seconds of the clip. Each part is watched once, and the notes are kept. Its times and camera words are not measured: check them on frames. For the draft, code lists the stretches of half a second or more that are black or frozen, in seconds of the reel. With --story the model also watches the newest draft cold, in pieces, without the pitch or the brief, and tells only what happens, who is in it and the mood, in seconds of the reel. Compare that with what the pitch promised.
 
 - `<clip>` (str): Such as c014. Left out with --top or --draft.
 - `--top` (int range): Watch the best windows of the shots. Left out: the setting watch.top.
 - `--draft` (bool): Find black and frozen pictures in the newest draft. No model is used.
+- `--story` (bool): With --draft: let the video model watch the newest draft cold and tell what happens. Left out: no model is used.
 - `--start` (float range): Seconds into the clip.
 - `--end` (float range): Stop here, not at the end.
 - `--all` (bool): Watch every clip, one at a time, using the parts of its shots. Parts that were watched are not watched again.

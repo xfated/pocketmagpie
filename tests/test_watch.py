@@ -369,7 +369,10 @@ def test_another_model_or_prompt_watches_the_part_again(folder, monkeypatch):
     other = Fake()
     other.model = Path("/models/another")
     assert watch_clip(folder, "c001", 0, 1, other)[0].watched
-    monkeypatch.setattr(watch, "PROMPT_VERSION", watch.PROMPT_VERSION + 1)
+    clip_viewing = watch.CLIP_VIEWING
+    monkeypatch.setattr(
+        watch, "CLIP_VIEWING", clip_viewing._replace(version=clip_viewing.version + 1)
+    )
     assert watch_clip(folder, "c001", 0, 1, Fake())[0].watched
     monkeypatch.setattr(eyes, "model_fingerprint", lambda: "changed")
     assert watch_clip(folder, "c001", 0, 1, Fake())[0].watched
@@ -1155,6 +1158,9 @@ REFUSED_OPTIONS = [
     ["--results", "--draft"],
     ["--results", "--progress"],
     ["--results", "--wait", "5"],
+    ["--story"],
+    ["c001", "--story"],
+    ["--top", "2", "--story"],
 ]
 
 
@@ -1231,3 +1237,111 @@ def test_a_run_ended_at_critical_pauses_the_queue_and_then_goes_on(folder, monke
     assert found.failed == {}
     assert {each.clip for each in found.parts} == {"c001", "c002"}
     assert "waiting" not in json.loads(queue_file(folder).read_text())
+
+
+def story_reply(**more):
+    found = {
+        "what_happens": "A person walks across a field.",
+        "who": "one walker",
+        "mood": "calm",
+        "events": [{"start": 0.5, "end": 1.5, "what": "Walks.", "sure": True}],
+    }
+    return json.dumps(found | more)
+
+
+def story_draft(folder, monkeypatch, length=13):
+    build_two_shots(folder, monkeypatch)
+    draft = newest_draft(folder)
+    moving = f"testsrc=size=64x64:rate=10:duration={length}"
+    ffmpeg("-y", "-f", "lavfi", "-i", moving, "-pix_fmt", "yuv420p", draft.video)
+    monkeypatch.setattr(watch, "newest_draft", lambda _: draft._replace(length=length))
+    return draft
+
+
+def story_parts(folder, start=0, end=None):
+    return watch.draft_parts(folder, start, end)
+
+
+def test_the_story_is_watched_in_pieces_of_the_draft_with_the_story_prompt(
+    folder, monkeypatch
+):
+    story_draft(folder, monkeypatch)
+    fake = Fake(
+        lambda job: story_reply(
+            who="Stands at 51.5074, -0.1278.",
+            events=[{"start": 1, "end": 2, "what": "Walks.", "sure": True}],
+        )
+    )
+    found = watch.watch_parts(folder, story_parts(folder), fake, watch.STORY_VIEWING)
+    assert [(each.clip, each.start, each.end) for each in found] == [
+        ("draft", 0, 4.333),
+        ("draft", 4.333, 8.667),
+        ("draft", 8.667, 13),
+    ]
+    assert all(each.end - each.start <= 6 for each in found)
+    [batch] = fake.batches
+    for (job, _, _), each in zip(batch, found):
+        assert job.prompt == watch.story_prompt(each.end - each.start)
+        assert job.prompt != watch.clip_prompt(each.end - each.start)
+    prompt = batch[0][0].prompt
+    assert "on purpose" in prompt
+    assert watch.NEVER_PLACES in prompt
+    second = found[1].notes
+    assert second.what_happens == "A person walks across a field."
+    assert second.who == ""
+    assert [(each.start, each.end) for each in second.events] == [(5.333, 6.333)]
+    assert found[1].dropped == 1
+
+
+def test_a_story_is_kept_for_the_same_draft_and_watched_again_for_a_changed_one(
+    folder, monkeypatch
+):
+    draft = story_draft(folder, monkeypatch, length=5)
+    fake = Fake(lambda job: story_reply())
+    watch.watch_parts(folder, story_parts(folder), fake, watch.STORY_VIEWING)
+    again = watch.watch_parts(folder, story_parts(folder), fake, watch.STORY_VIEWING)
+    assert [each.watched for each in again] == [False]
+    assert isinstance(again[0].notes, watch.StoryNotes)
+    draft.video.write_bytes(draft.video.read_bytes() + b"x")
+    changed = watch.watch_parts(folder, story_parts(folder), fake, watch.STORY_VIEWING)
+    assert [each.watched for each in changed] == [True]
+
+
+def test_the_story_is_shown_as_json_and_as_one_line_per_piece(folder, monkeypatch):
+    story_draft(folder, monkeypatch, length=7)
+    monkeypatch.setitem(
+        eyes.WATCHERS, "fake", lambda settings, limits: Fake(lambda job: story_reply())
+    )
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    shown = pmag("watch", "--draft", "--story", "--start", 1, "--end", 4)
+    [part] = shown["parts"]
+    assert set(part["notes"]) == {"what_happens", "who", "mood", "events"}
+    assert (part["clip"], part["start"], part["end"]) == ("draft", 1, 4)
+    plain = CliRunner().invoke(app, ["watch", "--draft", "--story", "--end", "7"])
+    assert plain.stdout.splitlines()[1:] == [
+        "draft  0.00-3.50 s  A person walks across a field.",
+        "draft  3.50-7.00 s  A person walks across a field.",
+        "2 parts (2 watched now).",
+    ]
+
+
+def test_the_clip_cache_fingerprint_is_the_one_from_before_the_story_pass(
+    folder, monkeypatch
+):
+    monkeypatch.setattr(eyes, "model_fingerprint", lambda: "m")
+    settings = state.folder_settings(folder).watch
+    fake = Fake()
+    before = state.short_fingerprint(
+        [
+            fake.name,
+            fake.version,
+            fake.model.name,
+            "m",
+            settings.fps,
+            settings.long_edge,
+            settings.max_seconds,
+            3,
+        ]
+    )
+    assert watch._source(fake, settings, watch.CLIP_VIEWING) == before
+    assert watch._source(fake, settings, watch.STORY_VIEWING) != before
