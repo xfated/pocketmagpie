@@ -194,10 +194,10 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
     health.wait_for_room("rendering", folder_settings(folder).health)
     load_revision(folder)
     step = render_step(folder, final=final)
-    approved = None
+    started = None
 
     def check() -> None:
-        if approved and fingerprint(step.inputs()) != approved:
+        if started and fingerprint(step.inputs()) != started:
             raise UserError(
                 "Something changed during the render, such as a preset, so it stopped. "
                 "Fix: start again"
@@ -231,8 +231,8 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
         with job(step):
             return step.run(work)
     with locked(step.stamps / "edit.lock"), locked(step.lock):
-        approved = fingerprint(step.inputs())
-        if confirmed is not None and approved != confirmed:
+        started = fingerprint(step.inputs())
+        if confirmed is not None and started != confirmed:
             raise UserError(
                 "The cut changed after you saw it, so nothing was rendered. Fix: look "
                 "at it again."
