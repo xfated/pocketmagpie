@@ -29,6 +29,7 @@ from pocketmagpie.assemble import (
     add_revision,
     assemble_step,
     centre,
+    chosen_pitch,
     follow_from,
     last_revision,
     load_revision,
@@ -74,7 +75,7 @@ from pocketmagpie.sound import (
 )
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.sound.library import sounds
-from pocketmagpie.state import Folder, Seconds, State, UserError, locked
+from pocketmagpie.state import Folder, Seconds, State, UserError, actor, locked
 from pocketmagpie.steady import Steady
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
 from pocketmagpie.windows import plan as plan_windows
@@ -1619,16 +1620,46 @@ def restore(folder: Folder, revision: int, alternative: str | None = None) -> Re
     return _go(folder, command, known, alternative)
 
 
+def _known_letter(letter: str) -> None:
+    if letter not in LETTERS:
+        raise UserError(
+            f"There is no alternative {letter!r}. Choose from: {', '.join(LETTERS)}"
+        )
+
+
+def fork(folder: Folder, letter: str) -> Revision:
+    _known_letter(letter)
+    with locked(assemble_step(folder).lock):
+        here = load_revision(folder)
+        if letter == here.alternative:
+            others = " or ".join(x for x in LETTERS if x != letter)
+            raise UserError(
+                f"The cut is already on alternative {letter}. Fix: fork to {others}"
+            )
+        new = here.model_copy(
+            update={
+                "alternative": letter,
+                "revision": max(revision_numbers(folder, letter), default=0) + 1,
+                "parent": None,
+                "command": f"edit fork {letter}",
+                "actor": actor(),
+                "pitch": chosen_pitch(folder),
+            }
+        )
+        note_edit(folder, new, new.command)
+        new.save(revision_path(folder, new))
+        move_head(folder, new)
+        return new
+
+
 def _go(
     folder: Folder,
     command: str,
     find: Callable[[Revision], int | None],
     alternative: str | None = None,
 ) -> Revision:
-    if alternative and alternative not in LETTERS:
-        raise UserError(
-            f"There is no alternative {alternative!r}. Choose from: {', '.join(LETTERS)}"
-        )
+    if alternative:
+        _known_letter(alternative)
     with locked(assemble_step(folder).lock):
         here = load_revision(folder)
         number = find(here)

@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterator
 from datetime import datetime
 from functools import partial
@@ -130,9 +131,11 @@ class Revision(Head):
     collages: list[Collage] = Field(default_factory=list)
     sounds: list[Placed] = Field(default_factory=list)
     mix: Mix = Field(default_factory=Mix)
+    pitch: int | None = None
 
     def fingerprinted(self) -> dict[str, Any]:
         found = self.model_dump()
+        del found["pitch"]
         if not found["sounds"]:
             del found["sounds"]
         if not found["insets"]:
@@ -178,6 +181,14 @@ class Revision(Head):
 def begin(in_: float, video: Video) -> float:
     # Early enough to find a frame, even when the clip has only a few per second.
     return max(0, min(in_, video.duration - 1.5 / video.fps))
+
+
+def chosen_pitch(folder: Folder) -> int | None:
+    path = project_folder(folder) / "pitches/pitches.json"
+    if not path.exists():
+        return None
+    kept = json.loads(path.read_bytes()).get("pitches", [])
+    return next((each["id"] for each in kept if each.get("state") == "chosen"), None)
 
 
 def _edits(folder: Folder) -> Path:
@@ -335,6 +346,7 @@ def add_revision(
         collages=collages,
         sounds=sounds,
         mix=mix,
+        pitch=chosen_pitch(folder),
     )
     note_edit(folder, new, command)
     new.save(revision_path(folder, new))

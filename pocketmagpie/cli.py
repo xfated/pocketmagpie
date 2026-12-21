@@ -143,6 +143,8 @@ from pocketmagpie.state import active_folder as chosen_folder
 from pocketmagpie.taste import KINDS, add_taste, remove_tastes, taste_rows
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import exiting_on_hangup, open_page
+from pocketmagpie.variants import Variant, add_variant, pick_variant
+from pocketmagpie.variants import variants as kept_variants
 
 ROOT = Path(__file__).parents[1]
 REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
@@ -474,6 +476,11 @@ pitches = typer.Typer(
     cls=ListByDefault, help="Ideas for the video, each with a storyboard."
 )
 app.add_typer(pitches, name="pitch")
+variant_group = typer.Typer(
+    cls=ListByDefault,
+    help="Two drafts of one pitch that differ in one thing, for the owner to pick from.",
+)
+app.add_typer(variant_group, name="variant")
 references = typer.Typer(
     cls=ListByDefault,
     help="Videos the user likes, to learn a style from. Only the user adds one.",
@@ -1764,6 +1771,12 @@ def edit_pick(alternative: str, as_json: Json = False) -> None:
         alternative,
         did=f"Switched to alternative {alternative}.",
     )
+
+
+@edits.command("fork")
+def edit_fork(letter: str, as_json: Json = False) -> None:
+    """Copy the cut to another alternative, to change one thing there and compare."""
+    _edited(as_json, edit.fork, letter, did=f"Copied the cut to alternative {letter}.")
 
 
 @edits.command("undo")
@@ -3649,6 +3662,70 @@ def send_a_pitch_back(
         _print_json({"id": made.id, "state": made.state})
     else:
         say(f"Pitch {made.id} is sent back.")
+
+
+def _variant_json(made: Variant) -> dict[str, Any]:
+    return made.model_dump(mode="json")
+
+
+@variant_group.command("list")
+def list_variants(as_json: Json = False) -> None:
+    """Show every variant, oldest first, with the side that the owner picked."""
+    rows = kept_variants(announced_folder())
+    if as_json:
+        _print_json({"variants": [_variant_json(each) for each in rows]})
+        return
+    for each in rows:
+        picked = "not picked" if each.picked is None else f"side {each.picked} picked"
+        say(f"{each.id} {each.differs}: {picked}")
+    if not rows:
+        say("No variants yet. Fix: pmag variant add")
+
+
+@variant_group.command("add")
+def add_a_variant(
+    first: Annotated[
+        str, typer.Argument(help="A draft: 5 is revision 5 of a, 2b is 2 of b.")
+    ],
+    second: Annotated[str, typer.Argument(help="The other draft, of the same pitch.")],
+    differs: Annotated[
+        str, typer.Option(help="The one thing that differs, such as pacing.")
+    ],
+    first_does: Annotated[
+        str, typer.Option("--first", help="What the first draft does.")
+    ],
+    second_does: Annotated[
+        str, typer.Option("--second", help="What the second draft does.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Offer two rendered drafts of one pitch that differ in one thing, to be picked from.
+
+    Both drafts need a draft video from pmag render --draft. The owner picks one in the
+    app, under Pitches.
+    """
+    made = add_variant(
+        announced_folder(), differs, first, first_does, second, second_does
+    )
+    if as_json:
+        _print_json(_variant_json(made))
+    else:
+        say(f"Variant {made.id} is ready to pick from in the app.")
+
+
+@variant_group.command("pick")
+def pick_a_variant(
+    id_: Annotated[int, typer.Argument(help="The variant.")],
+    side: Annotated[int, typer.Argument(help="1 or 2.")],
+    why: Annotated[str | None, typer.Option("--why", help="The owner's words.")] = None,
+    as_json: Json = False,
+) -> None:
+    """Record the side that the owner picked, with their words. The edit doesn't change."""
+    made = pick_variant(announced_folder(), id_, side, why)
+    if as_json:
+        _print_json(_variant_json(made))
+    else:
+        say(f"Side {side} of variant {made.id} is picked.")
 
 
 @app.command("comment")
