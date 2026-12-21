@@ -100,7 +100,7 @@ from pocketmagpie.taste import (
 )
 from pocketmagpie.tools import choose_folder, show_in_finder
 from pocketmagpie.variants import pick_variant, variants
-from pocketmagpie.watch import ClipResult
+from pocketmagpie.watch import ClipResult, failed_clips
 
 PAGES = Path(__file__).parents[1] / "app"
 
@@ -1019,11 +1019,15 @@ def _clip_facts(folder: Folder, sheets: list[str]) -> list[dict[str, Any]]:
     notes = _loaded(folder.state / "notes.json", Notes).notes
     moments = _loaded(folder.state / "moments.json", Moments).moments
     watched = _watched(folder)
+    left_out = project_settings(folder).exclude_clips
+    failed = failed_clips(folder)
     return [
         {
             "id": file.id,
             "clip": file.clip,
             "kind": file.kind,
+            "left_out": file.clip in left_out,
+            "watch_failed": failed.get(file.clip or ""),
             "length": file.video and round(file.video.duration, 2),
             "proxy": proxy_path(folder, file).is_file(),
             "note": notes[file.id].model_dump(

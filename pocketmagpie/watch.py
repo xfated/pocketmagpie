@@ -656,6 +656,10 @@ def _saved_queue(folder: Folder) -> Queue | None:
         return None
 
 
+def failed_clips(folder: Folder) -> dict[str, str]:
+    return dict((_saved_queue(folder) or NO_QUEUE).failed)
+
+
 def _queue_running(folder: Folder) -> bool:
     return is_locked(_lock_path(folder))
 
@@ -684,18 +688,34 @@ def _merged_windows(
     ]
 
 
+def _saved(folder: Folder, part: Part, source: str) -> bool:
+    return _cache_path(folder, part, source).exists()
+
+
 def _clip_all_parts(
     folder: Folder,
     file: File,
     shots: list[Shot],
     settings: WatchSettings,
     proxy_of: ProxyOf,
+    source: str,
 ) -> list[Part]:
-    assert file.clip
+    length = clip_video(file).duration
+    whole = _clip_parts(
+        folder, file, _window(file, 0, length, settings), settings, proxy_of
+    )
     windows = _merged_windows(file, shots, settings)
-    if not shots or len(windows) > MAX_PARTS:
-        return clip_parts(folder, file.clip, 0, None, proxy_of)
-    return _clip_parts(folder, file, windows, settings, proxy_of)
+    parts = _clip_parts(folder, file, windows, settings, proxy_of)
+    watched_whole = len(whole) <= MAX_PARTS and any(
+        _saved(folder, part, source) for part in whole
+    )
+    if (
+        not shots
+        or len(windows) > MAX_PARTS
+        or (watched_whole and not all(_saved(folder, part, source) for part in parts))
+    ):
+        return _checked_parts(whole)
+    return parts
 
 
 def _known_shots(folder: Folder) -> list[Shot]:
@@ -737,7 +757,8 @@ def _watch_clip(
     watcher: Watcher,
 ) -> list[ClipResult]:
     own = [shot for shot in shots if shot.file == file.id]
-    parts = _clip_all_parts(folder, file, own, settings, ready_proxy)
+    source = _source(watcher, settings, CLIP_VIEWING)
+    parts = _clip_all_parts(folder, file, own, settings, ready_proxy, source)
     return watch_parts(folder, parts, watcher)
 
 
@@ -773,15 +794,28 @@ def _watch_each(
     return results
 
 
+def _with_proxy(folder: Folder) -> list[File]:
+    return [file for file in kept_clips(folder) if proxy_path(folder, file).exists()]
+
+
+def _added_clips(folder: Folder, files: list[File]) -> list[File]:
+    known = {file.id for file in files}
+    return [file for file in _with_proxy(folder) if file.id not in known]
+
+
 def watch_all(folder: Folder, watcher: Watcher | None = None) -> Everything:
     with locked(_lock_path(folder), QUEUE_LOCK_PATIENCE_SECONDS, ALREADY_RUNNING):
-        files = kept_clips(folder)
+        files = _with_proxy(folder)
         queue = Queue(started=_now(), total=len(files))
         queue.save(_queue_path(folder))
         try:
             watcher = watcher or eyes.chosen_watcher(folder_settings(folder).health)
             watcher.check_ready()
             results = _watch_each(folder, watcher, queue, files)
+            while added := _added_clips(folder, files):
+                files += added
+                queue.total += len(added)
+                results += _watch_each(folder, watcher, queue, added)
         except UserError as error:
             queue.error, queue.current = str(error), None
             queue.save(_queue_path(folder))
@@ -802,9 +836,11 @@ def start_queue(folder: Folder, watcher: Watcher | None = None) -> Started:
     if _queue_running(folder):
         return Started(started=False, total=(_saved_queue(folder) or NO_QUEUE).total)
     (watcher or eyes.chosen_watcher(folder_settings(folder).health)).check_ready()
-    total = len(kept_clips(folder))
-    if not total:
+    if not kept_clips(folder):
         raise UserError("There are no clips to watch. Fix: pmag scan")
+    total = len(_with_proxy(folder))
+    if not total:
+        raise UserError("No clip has a proxy to watch yet. Fix: pmag proxies")
     process = tools.Detached(
         [
             *(sys.executable, "-m", "pocketmagpie", "watch", "--all"),
@@ -871,17 +907,49 @@ def _kept_results(
     folder: Folder, file: File, shots: list[Shot], settings: WatchSettings, source: str
 ) -> KeptResults:
     own = [shot for shot in shots if shot.file == file.id]
-    parts = _clip_all_parts(folder, file, own, settings, proxy_path)
+    parts = _clip_all_parts(folder, file, own, settings, proxy_path, source)
     kept = _kept_parts(folder, parts, source)
     return KeptResults(kept, len(parts) - len(kept))
 
 
-def saved_results(folder: Folder, clip: str) -> KeptResults:
+def _unwatched(
+    folder: Folder, file: File, shots: list[Shot], settings: WatchSettings, source: str
+) -> bool:
+    own = [shot for shot in shots if shot.file == file.id]
+    try:
+        parts = _clip_all_parts(folder, file, own, settings, proxy_path, source)
+    except UserError:
+        return True
+    return not all(_saved(folder, part, source) for part in parts)
+
+
+class SavedView(NamedTuple):
+    shots: list[Shot]
+    settings: WatchSettings
+    source: str
+
+
+def _saved_view(folder: Folder) -> SavedView:
     settings = folder_settings(folder).watch
     source = _source(eyes.chosen_watcher(), settings, CLIP_VIEWING)
-    return _kept_results(
-        folder, clip_file(folder, clip), _known_shots(folder), settings, source
-    )
+    return SavedView(_known_shots(folder), settings, source)
+
+
+def unwatched_clips(folder: Folder) -> list[str]:
+    try:
+        view = _saved_view(folder)
+    except UserError:
+        return []
+    failed = failed_clips(folder)
+    return [
+        file.clip
+        for file in _with_proxy(folder)
+        if file.clip and file.clip not in failed and _unwatched(folder, file, *view)
+    ]
+
+
+def saved_results(folder: Folder, clip: str) -> KeptResults:
+    return _kept_results(folder, clip_file(folder, clip), *_saved_view(folder))
 
 
 def event_actions(folder: Folder) -> list[Action]:
@@ -948,15 +1016,13 @@ def _shortenings() -> list[tuple[int, bool]]:
 
 
 def saved_summary(folder: Folder) -> Summary:
-    reasons = dict((_saved_queue(folder) or NO_QUEUE).failed)
-    settings = folder_settings(folder).watch
-    shots = _known_shots(folder)
-    source = _source(eyes.chosen_watcher(), settings, CLIP_VIEWING)
+    reasons = failed_clips(folder)
+    view = _saved_view(folder)
     found: dict[str, KeptResults] = {}
     for file in clips(folder):
         assert file.clip
         try:
-            found[file.clip] = _kept_results(folder, file, shots, settings, source)
+            found[file.clip] = _kept_results(folder, file, *view)
         except UserError as error:
             found[file.clip] = KeptResults([], 0)
             reasons[file.clip] = str(error)

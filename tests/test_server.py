@@ -1543,3 +1543,17 @@ def test_the_taste_page_opens_with_no_folder_in_chrome(address, chrome):
     expect(page.locator("#taste")).to_contain_text("Slow cuts")
     assert page.url.endswith("#taste")
     assert errors == []
+
+
+def test_a_clip_says_it_is_left_out_or_why_its_watch_failed(address, kept):
+    set_settings(kept, {"exclude_clips": ["c002"]}, "set exclude_clips=c002")
+    watch_queue = {
+        "started": None,
+        "total": 2,
+        "done": 2,
+        "failed": {"c001": "No JSON."},
+    }
+    (kept.state / "watch-queue.json").write_text(json.dumps(watch_queue))
+    first, second = project(address)["clips"]
+    assert (first["left_out"], first["watch_failed"]) == (False, "No JSON.")
+    assert (second["left_out"], second["watch_failed"]) == (True, None)

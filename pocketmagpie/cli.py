@@ -852,18 +852,30 @@ def scan(dry_run: DryRun = False, as_json: Json = False) -> None:
 
 @app.command()
 def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
-    """Make a small copy of each clip, which the other steps work with."""
+    """Make a small copy of each clip, which the other steps work with.
+
+    `unwatched` names the kept clips that the video model hasn't watched yet.
+    """
     if dry_run:
         return _print_steps_to_run(["proxies"], as_json)
-    result = make_proxies(announced_folder())
+    folder = announced_folder()
+    result = make_proxies(folder)
+    unwatched = watching.unwatched_clips(folder)
     if as_json:
         _print_json(
-            {"ready": result.ready, "made": result.made, "warnings": result.warnings}
+            {
+                "ready": result.ready,
+                "made": result.made,
+                "warnings": result.warnings,
+                "unwatched": unwatched,
+            }
         )
         return
     say(f"{result.ready} proxies ({result.made} new)")
     for warning in result.warnings:
         say(f"  {warning}")
+    if unwatched:
+        say(f"{len(unwatched)} clips aren't watched yet. Fix: {watching.START_COMMAND}")
 
 
 Place = StrEnum("Place", CLEANABLE)  # type: ignore[misc]

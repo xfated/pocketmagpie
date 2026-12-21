@@ -43,7 +43,7 @@ Index the files in the folder, and find the ones that moved.
 
 ### pmag proxies
 
-Make a small copy of each clip, which the other steps work with.
+Make a small copy of each clip, which the other steps work with. `unwatched` names the kept clips that the video model hasn't watched yet.
 
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
