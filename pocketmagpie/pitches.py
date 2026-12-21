@@ -377,7 +377,7 @@ def newest_of(pitch: int | None, newest: dict[int, int]) -> int | None:
 
 def earlier_versions(kept: list[Pitch], number: int) -> list[Pitch]:
     by_id = {each.id: each for each in kept}
-    found = []
+    found: list[Pitch] = []
     previous = by_id[number].revises
     while previous is not None:
         found.insert(0, by_id[previous])

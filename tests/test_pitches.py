@@ -1,6 +1,6 @@
 import json
 import shutil
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import cv2
@@ -10,9 +10,13 @@ from typer.testing import CliRunner
 
 from pocketmagpie import sheets, techniques
 from pocketmagpie.cli import app
+from pocketmagpie.comments import Comment, Comments, Sort, sorted_since
+from pocketmagpie.moments import checked_since
+from pocketmagpie.pitches import newest_of
 from pocketmagpie.proxies import make_proxies, proxy_fps
 from pocketmagpie.scan import File, Library, Video, library
-from pocketmagpie.state import activities, open_folder
+from pocketmagpie.state import Moments, activities, open_folder
+from pocketmagpie.taste import add_taste, changed_since, taste_rows
 
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
 
@@ -424,6 +428,7 @@ def test_a_revision_is_a_new_version_and_the_old_one_stays_as_history(folder):
     assert (made["id"], made["revises"], made["state"], made["shots"]) == (
         2, 1, "open", 3,
     )  # fmt: skip
+    assert Path(made["file"]).name == "pitch-2.jpg"
     assert Path(made["file"]).exists()
     kept = json.loads(run("pitch", "show", 1, "--json").stdout)
     assert kept["state"] == "revised"
@@ -453,9 +458,10 @@ def test_a_revised_or_sent_back_pitch_cannot_be_revised(folder):
 
 def test_a_revision_needs_words_on_what_changed(folder):
     added(pitch())
-    assert revised(1, "").exit_code == 1
+    empty = revised(1, "")
+    assert (empty.exit_code, "What changed" in empty.stderr) == (1, True)
     assert revised(1, "x" * 601).exit_code == 1
-    assert revised(1, "x" * 600).exit_code == 0
+    assert revised(1, "x").exit_code == 0
 
 
 def test_a_revision_is_checked_like_a_new_pitch(folder):
@@ -502,8 +508,6 @@ def test_older_pitch_files_without_versions_still_load(folder):
 
 
 def test_a_pitch_is_behind_by_what_came_after_its_version(folder):
-    from pocketmagpie.comments import Comment, Comments, Sort
-    from pocketmagpie.taste import add_taste
 
     add_taste("like", "before", "pacing")
     run("moments", "add", "c001", "--start", 0, "--end", 1, "--tags", "a", "old")
@@ -512,6 +516,7 @@ def test_a_pitch_is_behind_by_what_came_after_its_version(folder):
         "taste": [], "comments": [], "moments": [],
     }  # fmt: skip
     add_taste("like", "slower", "pacing")
+    add_taste("like", "calmer", "sound")
     run("moments", "add", "c001", "--start", 1, "--end", 2, "--tags", "a", "new")
     at = datetime.now(UTC)
     sort = Sort(at=at, actor="kai", keep=True, tastes=[])
@@ -522,8 +527,9 @@ def test_a_pitch_is_behind_by_what_came_after_its_version(folder):
     comments = [comment, sorted_comment]
     Comments(comments=comments).save(folder.state / "project/comments.json")
     assert listing()["pitches"][0]["behind"] == {
-        "taste": ["t2"], "comments": [2], "moments": ["m2"],
+        "taste": ["t2", "t3"], "comments": [2], "moments": ["m2"],
     }  # fmt: skip
+    assert "behind: 2 taste notes, 1 comment, 1 moment" in run("pitch").stdout
     revised(1)
     assert listing()["pitches"][0]["behind"] == {
         "taste": [], "comments": [], "moments": [],
@@ -534,3 +540,34 @@ def test_a_pitch_sent_back_has_nothing_to_catch_up_on(folder):
     added(pitch())
     run("pitch", "back", 1)
     assert listing()["pitches"][0]["behind"] is None
+
+
+def test_a_change_at_the_very_moment_of_a_version_is_not_behind(folder):
+
+    add_taste("like", "slow", "pacing")
+    run("moments", "add", "c001", "--start", 0, "--end", 1, "--tags", "a", "one")
+    moment = json.loads(run("moments", "--json").stdout)["moments"][0]
+    at = datetime.fromisoformat(taste_rows([])[0]["at"])
+    assert changed_since(at) == []
+    kept = Moments.load(folder.state / "moments.json").moments[0]
+    assert checked_since(folder, kept.at) == []
+    assert checked_since(folder, kept.at - timedelta(seconds=1)) == [moment["id"]]
+    sort = Sort(at=at, actor="kai", keep=True, tastes=[])
+    sorted_comment = Comment(
+        id=1,
+        at=at,
+        actor="kai",
+        start=0,
+        text="x",
+        alternative="a",
+        revision=1,
+        sort=sort,
+    )
+    Comments(comments=[sorted_comment]).save(folder.state / "project/comments.json")
+    assert sorted_since(folder, at) == []
+
+
+def test_a_pitch_number_with_no_newer_version_stands_for_itself():
+    assert newest_of(5, {}) == 5
+    assert newest_of(5, {5: 7}) == 7
+    assert newest_of(None, {5: 7}) is None
