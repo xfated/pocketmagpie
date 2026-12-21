@@ -158,16 +158,11 @@ def main_picture(path: Path) -> str:
     # or the thumbnail, so the picture is the one ffmpeg marks as the default.
     if still_format(path) != "mov":
         return "0:v:0"
-    show = "stream_group=index,type:stream_group_disposition=default"
+    show = "stream_group=index:stream_group_disposition=default"
     show += ":stream=index:stream_disposition=default"
-    shown = json.loads(
-        run_tool(
-            "ffprobe", *still_input(path), "-show_entries", show, "-of", "json", path,
-            allow_stills=True,
-        )
-    )  # fmt: skip
-    for group in shown.get("stream_groups", []):
-        if group["type"] == "Tile Grid" and group["disposition"]["default"]:
+    shown = json.loads(run_tool("ffprobe", "-show_entries", show, "-of", "json", path))
+    for group in shown["stream_groups"]:
+        if group["disposition"]["default"]:
             return f"0:g:{group['index']}"
     for stream in shown["streams"]:
         if stream["disposition"]["default"]:
