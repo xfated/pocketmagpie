@@ -36,10 +36,11 @@ def software_draft(monkeypatch):
 
 
 @pytest.fixture(scope="module")
-def edited(shared_template):
+def edited(shared_template, tmp_path_factory):
     def build(root):
-        make_trip(root, 192)
         with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+            make_trip(root, 192)
             patch.setattr("pocketmagpie.presets.HARDWARE", False)
             patch.setattr("pocketmagpie.song.find_beats", lambda samples: BEATS)
             folder = open_folder(root)
