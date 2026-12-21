@@ -1,6 +1,6 @@
 import { $, ask, askAndWait, count, draw, el, openRecent, say, shownFolder, time, why } from "./common.js";
 import { refresh as refreshProject } from "./project.js";
-import { confirmCut, copies, version, work } from "./reel.js";
+import { confirmCut, copies, finalList, newestFinals, version, work } from "./reel.js";
 
 const STEPS = {
   proxies: "Playable copies",
@@ -83,7 +83,8 @@ function nextStep(next, claude) {
 const SHORT = new Set(["warn", "critical"]);
 
 function projectCard(project, health) {
-  const { name, steps, jobs, clips } = project;
+  const { name, steps, jobs, clips, videos } = project;
+  const finals = newestFinals(videos);
   const strip = Object.entries(STEPS).map(([name, text]) =>
     el(
       "li",
@@ -100,6 +101,7 @@ function projectCard(project, health) {
       el("span", { className: "quiet" }, count(clips.total, "clip")),
     ),
     el("ol", { className: "steps" }, ...strip),
+    finals.length && finalList(finals.length > 1 ? "Final videos" : "Final video", finals),
     el("p", { className: SHORT.has(health.pressure) ? "failed" : "quiet" }, health.line),
     ...(clips.working ? [work(project)] : [...problems(steps, jobs), copies(project)]),
   ];

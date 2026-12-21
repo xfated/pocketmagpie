@@ -1,4 +1,4 @@
-import { $, ask, count, el, named, say, shownFolder, time } from "./common.js";
+import { $, ask, askAndWait, count, day, el, named, say, shownFolder, time } from "./common.js";
 
 export function work({ jobs, clips, ours }) {
   const job = jobs.find(({ state }) => state === "running");
@@ -54,6 +54,31 @@ export function exportFinal(project) {
       "minutes. You can't edit this project until it is done.",
     { "Render final": () => renderCut(project.cut.inputs) },
   );
+}
+
+export const videoList = (videos) => el("ul", { className: "videos" }, ...videos.map(videoRow));
+
+function videoRow({ name, format, revision, final, current, at }) {
+  const reveal = () => askAndWait("/api/reveal", { name });
+  const cut = final ? (current ? ", current cut" : ", earlier cut") : "";
+  return el(
+    "li",
+    {},
+    el("span", { className: `who ${final ? "final" : ""}` }, final ? "Final" : "Draft"),
+    el("b", {}, named(format)),
+    el("span", { className: "quiet" }, `revision ${revision}, ${day(at.slice(0, 10))}, ${time(at)}${cut}`),
+    el("span", { className: "path", title: name }, name),
+    el("button", { onclick: () => play(`/made/${encodeURIComponent(name)}`), ariaLabel: `Play ${name}` }, "Play"),
+    el("button", { onclick: reveal }, "Reveal in Finder"),
+  );
+}
+
+export const finalList = (title, finals) =>
+  el("div", { className: "finals" }, el("h3", {}, title), videoList(finals));
+
+export function newestFinals(videos) {
+  const formats = new Set();
+  return videos.filter(({ final, format }) => final && !formats.has(format) && formats.add(format));
 }
 
 export function play(source) {
