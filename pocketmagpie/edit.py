@@ -1,4 +1,5 @@
 import json
+import math
 import re
 import shlex
 from collections.abc import Callable, Iterable
@@ -1036,7 +1037,7 @@ def _with_moment(
     sources: dict[str, tuple[str, Seconds, Seconds]],
     label: str,
     problems: list[str],
-    last: float,
+    ended: tuple[Seconds, float],
 ) -> Any:
     if not isinstance(each, dict) or "moment" not in each:
         return each
@@ -1054,15 +1055,21 @@ def _with_moment(
         problems.append(f"{label}: there is no {what}. Fix: pmag moments list")
         return None
     clip, start, end = sources[id]
-    until = {}
+    placed = {**rest, "clip": clip, "in": start}
     speed = rest.get("speed", 1)
-    if "until" not in rest:
-        if isinstance(speed, list):
-            problems.append(f"{label}: a moment shot with a keyed speed needs until")
-            return None
-        if isinstance(speed, int | float) and not isinstance(speed, bool) and speed > 0:
-            until = {"until": round(last + (end - start) / speed, 6)}
-    return {**rest, **until, "clip": clip, "in": start}
+    if "until" in rest:
+        return placed
+    if isinstance(speed, list):
+        problems.append(f"{label}: a moment shot with a keyed speed needs until")
+        return None
+    if isinstance(speed, int | float) and not isinstance(speed, bool) and speed > 0:
+        placed["until"] = _moment_end(ended, end - start, speed)
+    return placed
+
+
+def _moment_end(ended: tuple[Seconds, float], length: Seconds, speed: float) -> Seconds:
+    last, fps = ended
+    return math.floor((last + timing.reel_time(speed, length)) * fps + 1e-6) / fps
 
 
 def _clips(
@@ -1085,7 +1092,7 @@ def _clips(
     for number, each in enumerate(plan.clips or [], 1):
         label = f"Shot {number}"
         before, earlier = earlier, None
-        each = _with_moment(each, sources, label, problems, last)
+        each = _with_moment(each, sources, label, problems, (last, fps))
         if each is None:
             continue
         try:

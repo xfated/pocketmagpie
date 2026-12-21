@@ -318,6 +318,11 @@ def test_a_run_of_shots_in_one_clip_is_judged_where_the_run_ends():
     assert (found.shot, found.missing) == (2, 0.8)
 
 
+def test_a_freeze_inside_a_run_does_not_end_it():
+    cut = played((1, 2, {}), (2, 2.5, {"freeze": True}), (2, 3, {}))
+    assert cut_short(cut, [action(1.5, 2.8)], 0.3) == []
+
+
 def test_a_reversed_shot_is_not_judged():
     cut = played((1, 2, {"reverse": True}))
     assert cut_short(cut, [action(1.5, 2.8)], 0.3) == []

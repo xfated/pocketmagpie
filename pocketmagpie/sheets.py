@@ -519,43 +519,47 @@ def cuts_on_beats(
 def _continues(before: Clip, after: Clip) -> bool:
     return (
         before.file == after.file
-        and not (before.reverse or before.freeze or after.reverse or after.freeze)
+        and not (before.reverse or after.reverse)
         and abs(after.in_ - before.out) <= 1e-3
     )
+
+
+def _runs(clips: list[Clip]) -> list[tuple[Seconds, int, Clip]]:
+    runs: list[tuple[Seconds, int, Clip]] = []
+    for number, clip in enumerate(clips, 1):
+        if clip.freeze:
+            continue
+        if runs and _continues(runs[-1][2], clip):
+            runs[-1] = (runs[-1][0], number, clip)
+        else:
+            runs.append((clip.in_, number, clip))
+    return runs
 
 
 def cut_short(
     cut: Revision, actions: Sequence[Action], margin: Seconds
 ) -> list[CutShort]:
-    found: list[CutShort] = []
-    run_in = 0.0
-    for number, clip in enumerate(cut.clips):
-        if number == 0 or not _continues(cut.clips[number - 1], clip):
-            run_in = clip.in_
-        following = cut.clips[number + 1 :][:1]
-        if (following and _continues(clip, following[0])) or (
-            clip.reverse or clip.freeze
-        ):
-            continue
-        found += [
-            CutShort(
-                shot=number + 1,
-                clip=clip.shot,
-                ends=clip.out,
-                what=action.what,
-                source=action.source,
-                sure=action.sure,
-                start=action.start,
-                end=action.end,
-                missing=round(action.end - clip.out, 3),
-            )
-            for action in sorted(actions, key=lambda each: each.start)
-            if action.file == clip.file
-            and action.end > run_in
-            and action.start < clip.out
-            and action.end - clip.out > margin
-        ]
-    return found
+    in_order = sorted(actions, key=lambda each: each.start)
+    return [
+        CutShort(
+            shot=number,
+            clip=last.shot,
+            ends=last.out,
+            what=action.what,
+            source=action.source,
+            sure=action.sure,
+            start=action.start,
+            end=action.end,
+            missing=round(action.end - last.out, 3),
+        )
+        for began, number, last in _runs(cut.clips)
+        if not last.reverse
+        for action in in_order
+        if action.file == last.file
+        and began < action.end
+        and action.start < last.out
+        and action.end - last.out > margin
+    ]
 
 
 def _hits_in_reel(folder: Folder, song_start: Seconds) -> list[Seconds]:

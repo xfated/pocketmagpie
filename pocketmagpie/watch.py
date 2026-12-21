@@ -810,30 +810,21 @@ def saved_results(folder: Folder, clip: str) -> KeptResults:
     )
 
 
-def _file_actions(file: File, kept: KeptResults) -> list[Action]:
-    return [
-        Action(file.id, event.start, event.end, event.what, "notes", event.sure)
-        for result in kept.parts
-        if result.notes
-        for event in result.notes.events
-        if event.start is not None and event.end is not None and event.what
-    ]
-
-
 def event_actions(folder: Folder) -> list[Action]:
-    settings = folder_settings(folder).watch
-    shots = _known_shots(folder)
-    try:
-        source = _source(eyes.chosen_watcher(), settings)
-    except UserError:
-        return []
     found: list[Action] = []
     for file in clips(folder):
+        assert file.clip
         try:
-            kept = _kept_results(folder, file, shots, settings, source)
+            kept = saved_results(folder, file.clip)
         except UserError:
             continue
-        found += _file_actions(file, kept)
+        found += [
+            Action(file.id, event.start, event.end, event.what, "notes", event.sure)
+            for result in kept.parts
+            if result.notes
+            for event in result.notes.events
+            if event.start is not None and event.end is not None and event.what
+        ]
     return list(dict.fromkeys(found))
 
 

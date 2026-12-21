@@ -17,6 +17,10 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
      seconds, so negative means the step came earlier, and `off_hit`: the nearest song hit
      minus the cut (null when the song has no hits). In a fast burst a cut is fine when
      either is within a frame;
+   - `cut_short`: each shot that ends before a saved moment or a timed event of its clip
+     has played out, with the action, its `start` and `end` in the clip, where the shot
+     `ends` and how much is `missing`. Events from the notes are hints: when one has
+     `sure: false`, check it on frames before you act on it;
    - the open comments, and `kept_comments`: the done ones that the user's sort says must
      hold in every draft;
    - two sheets to read: every shot once, and the moments that matter (the opening, each
@@ -40,6 +44,9 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   repeated within four bars, every heavy transition has a sound near its cut and every sound
   has a picture change, and a hold follows each burst. Read these from the edit and the
   draft's stills.
+- Every `cut_short` entry: let the shot run to the action's end, or end it before the
+  action starts. Leave one only for a reason you can tell the user, such as their ask for
+  pace.
 - No shot repeats by mistake.
 - Transitions have no frozen, black or missing frames.
 - The subject stays in frame in each format.
