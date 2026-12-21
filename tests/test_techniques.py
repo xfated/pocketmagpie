@@ -1,0 +1,175 @@
+import json
+import shutil
+import subprocess
+
+import pytest
+from helpers import CLICKS, cut, make_trip, pmag
+from typer.testing import CliRunner
+
+from pocketmagpie import techniques
+from pocketmagpie.assemble import load_revision, revision_path
+from pocketmagpie.cli import app
+from pocketmagpie.effects import Use
+from pocketmagpie.scan import library
+from pocketmagpie.sound import Placed
+from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.tools import find_tool
+from pocketmagpie.transitions import Then
+
+SMALL = {
+    "draft": {"long_edge": 512},
+    "formats": {"reels_vertical": {"long_edge": 256, "max_upscale": 1.58}},
+}
+FADE = {"way": "out", "colour": "black", "ease": "linear", "amount": 1.0}
+BEATS = ([0.5, 1, 1.5, 2, 2.5], [0.5])
+DOUBLE_SPEED = ([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5], [0.5])
+
+
+def fade(start, end):
+    return Use(effect="fade", **{"from": start}, to=end, settings=FADE)
+
+
+@pytest.fixture(autouse=True)
+def software_draft(monkeypatch):
+    monkeypatch.setattr("pocketmagpie.presets.HARDWARE", False)
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: BEATS)
+
+
+@pytest.fixture(scope="module")
+def edited(shared_template, tmp_path_factory):
+    def build(root):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+            make_trip(root, 192)
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            patch.setattr("pocketmagpie.song.find_beats", lambda samples: BEATS)
+            folder = open_folder(root)
+            FolderSettings(presets=SMALL).save(folder.state / "folder.json")
+            cut(folder, {"look": {"preset": None}, "length": 2.1})
+            pmag("proxies")
+            pmag("song", CLICKS)
+            pmag("sounds", "make", "tick", "--name", "tick")
+            laid = load_revision(folder)
+            laid.effects = [fade(0, 0.3), fade(1.0, 2.1), fade(1.5, 2.1)]
+            laid.sounds = [Placed(sound="tick", at=0.25), Placed(sound="tick", at=1.5)]
+            laid.clips[1].then = Then(transition="mix", length=0.2)
+            laid.save(revision_path(folder, laid))
+            pmag("render")
+
+    return shared_template("techniques", build)
+
+
+@pytest.fixture
+def folder(edited, tmp_path):
+    found = open_folder(shutil.copytree(edited, tmp_path / "Trip"))
+    pmag("sounds", "make", "tick", "--name", "tick")
+    return found
+
+
+def run(*args, actor="claude"):
+    return CliRunner(env={"PMAG_ACTOR": actor}).invoke(app, [*map(str, args)])
+
+
+def probe(path):
+    command = [find_tool("ffprobe"), "-v", "error", "-show_streams", "-show_format"]
+    out = subprocess.run(
+        [*command, "-of", "json", path], check=True, capture_output=True
+    )
+    return json.loads(out.stdout)
+
+
+def test_saving_shots_keeps_their_edit_from_zero_without_clips_and_an_example(folder):
+    made = pmag("technique", "save", "slow_mix", "--shots", "2-3", "--about", "a mix")
+    assert made["length"] == 1.6
+    assert made["shots"] == 2
+    assert made["seconds_per_beat"] == 0.5
+    [second, third] = made["fragment"]["clips"]
+    assert (second["clip"], second["in"], second["until"]) == ("?1", 0, 1.0)
+    assert second["then"]["transition"] == "mix"
+    assert (third["clip"], third["until"]) == ("?2", 1.6)
+    assert made["holes"] == ["?1: shot 1", "?2: shot 2"]
+    effects = made["fragment"]["effects"]
+    assert [(e["from"], e["to"]) for e in effects] == [(0.5, 1.6), (1.0, 1.6)]
+    assert [s["at"] for s in made["fragment"]["sounds"]] == [1.0]
+    assert made["left_out"] == []
+    probed = probe(techniques.folder() / "slow_mix.mp4")
+    video = next(s for s in probed["streams"] if s["codec_type"] == "video")
+    assert max(video["width"], video["height"]) == techniques.EXAMPLE_LONG_EDGE
+    assert float(probed["format"]["duration"]) == pytest.approx(1.6, abs=0.1)
+    assert "tags" not in probed["format"] or "location" not in probed["format"]["tags"]
+    assert (techniques.folder() / "slow_mix.jpg").stat().st_size > 0
+    shown = pmag("technique", "show", "slow_mix")
+    assert shown["fragment"] == made["fragment"]
+    assert shown["sheet"].endswith("slow_mix.jpg")
+    assert [each["name"] for each in pmag("technique")["techniques"]] == ["slow_mix"]
+
+
+def test_what_starts_before_or_runs_after_the_shots_is_left_out_and_listed(folder):
+    last = pmag("technique", "save", "last", "--shots", "3")
+    assert [e["from"] for e in last["fragment"]["effects"]] == [0]
+    assert last["left_out"] == ["effect 2 fade: it starts before the technique"]
+    middle = pmag("technique", "save", "middle", "--shots", "2")
+    assert "effects" not in middle["fragment"]
+    assert middle["left_out"] == ["effect 2 fade: it runs on after the technique"]
+    pmag("technique", "save", "first", "--shots", "1")
+    placed = pmag("technique", "place", "first", "--at", "1")
+    assert [(e["from"], e["to"]) for e in placed["fragment"]["effects"]] == [(1, 1.3)]
+
+
+def test_a_taken_name_or_shots_outside_the_edit_are_refused(folder):
+    pmag("technique", "save", "once", "--shots", "1")
+    assert run("technique", "save", "once", "--shots", "2").exit_code == 1
+    assert run("technique", "save", "other", "--shots", "3-4").exit_code == 1
+    assert run("technique", "save", "Bad-Name", "--shots", "1").exit_code == 1
+    assert run("technique", "place", "once", "--at", "nan").exit_code == 1
+
+
+def test_placing_moves_it_to_a_beat_stretches_it_to_the_song_and_fills_clips(
+    folder, monkeypatch
+):
+    pmag("technique", "save", "slow_mix", "--shots", "2-3")
+    placed = pmag("technique", "place", "slow_mix", "--at", "1b", "--clips", "c001")
+    assert placed["stretch"] == 1
+    [second, third] = placed["fragment"]["clips"]
+    assert (second["clip"], second["until"], third["clip"]) == ("c001", 2.0, "?2")
+    assert placed["holes"] == ["?2: shot 2"]
+    assert placed["fragment"]["sounds"][0]["at"] == 2.0
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: DOUBLE_SPEED)
+    pmag("song", CLICKS)
+    faster = pmag("technique", "place", "slow_mix", "--at", "2")
+    assert faster["stretch"] == 0.5
+    assert [c["until"] for c in faster["fragment"]["clips"]] == [2.5, 2.8]
+    assert faster["fragment"]["clips"][0]["then"]["length"] == 0.1
+    kept = pmag("technique", "place", "slow_mix", "--at", "2", "--no-stretch")
+    assert [c["until"] for c in kept["fragment"]["clips"]] == [3.0, 3.6]
+
+
+def test_a_placed_technique_builds(folder):
+    pmag("technique", "save", "slow_mix", "--shots", "2-3")
+    placed = pmag(
+        "technique", "place", "slow_mix", "--at", "0.5", "--clips", "c002,c001"
+    )
+    lengths = {file.id: file.video.duration for file in library(folder).files}
+    shots = {"shots": [], "lengths": lengths}
+    (folder.state / "project/shots.json").write_text(json.dumps(shots))
+    plan = pmag("build")
+    second, third = placed["fragment"]["clips"]
+    plan["clips"] = [plan["clips"][0], second, third | {"in": 1.0}]
+    plan["effects"] = placed["fragment"]["effects"]
+    plan["sounds"] = placed["fragment"]["sounds"]
+    built = pmag("build", json.dumps(plan))
+    assert built["cuts"] == [0.5, 1.5, 2.1]
+
+
+def test_removing_a_technique_deletes_its_files_and_leaves_a_link_s_target(
+    folder, tmp_path
+):
+    pmag("technique", "save", "once", "--shots", "1")
+    outside = tmp_path / "outside.jpg"
+    outside.write_bytes(b"kept")
+    (techniques.folder() / "once.jpg").unlink()
+    (techniques.folder() / "once.jpg").symlink_to(outside)
+    assert run("technique", "remove", "once").exit_code == 0
+    assert list(techniques.folder().iterdir()) == []
+    assert outside.read_bytes() == b"kept"
+    assert run("technique", "remove", "once").exit_code == 1

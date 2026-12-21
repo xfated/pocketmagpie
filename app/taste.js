@@ -5,7 +5,7 @@ const NOTE_LENGTH = 300;
 export async function refresh() {
   const found = await ask("/api/taste");
   if (!found) return false;
-  const { taste, kinds, topics, kept } = found;
+  const { taste, kinds, topics, kept, techniques } = found;
   draw($("taste"), found, () => {
     const used = topics.filter((topic) => taste.some((note) => note.topic === topic));
     return [
@@ -22,6 +22,7 @@ export async function refresh() {
           ),
         ),
       ),
+      techniquesCard(techniques),
       keptCard(kept),
     ];
   });
@@ -133,5 +134,28 @@ function keptRow({ id, text, start, end, done, tastes }) {
       el("button", { onclick: stop }, "Stop keeping"),
     ),
     el("div", { className: "quiet" }, tastes.length ? `${span} · taught ${tastes.join(", ")}` : span),
+  );
+}
+
+function techniquesCard(techniques) {
+  const body = techniques.length
+    ? el("ul", { className: "rows" }, ...techniques.map(techniqueRow))
+    : el("p", { className: "quiet" }, "No techniques yet. Ask Claude to save a part of a draft you like, by name.");
+  return el("section", { className: "card" }, el("h2", {}, "Techniques"), body);
+}
+
+function techniqueRow({ name, about, shots, length, by, at }) {
+  return el(
+    "li",
+    {},
+    el("div", { className: "work" }, el("span", { className: "kind" }, name), el("span", {}, about)),
+    el("video", {
+      src: `/technique/${encodeURIComponent(name)}`,
+      controls: true,
+      preload: "metadata",
+      playsInline: true,
+      className: "example",
+    }),
+    el("div", { className: "quiet" }, who(by), ` · ${shots} shots · ${seconds(length)} · ${day(at.slice(0, 10))}`),
   );
 }

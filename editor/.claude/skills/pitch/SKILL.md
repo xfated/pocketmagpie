@@ -27,7 +27,9 @@ description: Two or three ideas for the video that really differ, honest about t
   yourself, from what the clips and the song allow (from `pmag fits`), in every pitch of
   a creative reel and wherever they fit in the others. A reference the user liked feeds
   them too.
-  Motifs the user liked before (in taste) are the first ones you propose.
+  Motifs the user liked before (in taste) are the first ones you propose, and so are the
+  techniques they saved (`pmag technique list --json`): a motif that is one names it in
+  `technique`.
 - Length and formats.
 - Anything it needs that no tool does yet.
 - A storyboard: one line per shot, in order.
@@ -68,7 +70,7 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   put it in `needs` with the numbers of the shots that need it, from 1.
 - A motif's `tools` are names from `pmag effects` and `pmag transitions`, its `sound` is a
   kind from `pmag sounds make` or a sound of the library, and `budget` is how many times the
-  video may use it.
+  video may use it. `technique` is a name from `pmag technique list`; leave it out otherwise.
 - `mixes` names the pitches that this one mixes. A pitch is never changed: a corrected or
   mixed idea is a new pitch.
 - Read the `file` it gives once, and check that each still shows what its line says. If one

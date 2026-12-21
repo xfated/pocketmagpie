@@ -843,6 +843,49 @@ Make a draft of this folder's footage from the recipe of a video, with its song,
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
+### pmag technique
+
+Parts of an edit kept by name with a short example, to use again in any folder. Kept in ~/.pocketmagpie/techniques.
+
+### pmag technique list
+
+List the saved techniques by name, with what each is for.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag technique save
+
+Keep shots of the current edit as a technique for every folder: their transitions, moves, effects, insets, collages and sounds, timed from the start of the first shot, without their clips. A small example cut from the draft and a sheet of its frames go with it. Renders the draft first if it is out of date. An effect, inset or collage that starts before the first shot or runs on after the last is left out and listed. The last shot's transition, into the shot after it, is kept.
+
+- `<name>` (str, required): 1 to 40 lowercase letters, digits and _, such as black_grid_cells.
+- `--shots` (str, required): The shots of the current edit it covers: 3, or 3-5.
+- `--about` (str): What it is and when it works, in one line.
+- `--json` (bool): Print a short JSON result.
+
+### pmag technique show
+
+Show a technique: its fragment of the edit, the clips it needs, and its example clip and sheet of frames. Look at the sheet once; the fragment says the rest.
+
+- `<name>` (str, required): A technique from pmag technique list.
+- `--json` (bool): Print a short JSON result.
+
+### pmag technique place
+
+Print a technique as a fragment of what pmag build takes, with reel times from --at, to put into the edit by hand: its shots go into clips where the shot before it ends at --at, and its effects, insets, collages and sounds join theirs. Give each shot an in. Changes nothing.
+
+- `<name>` (str, required): A technique from pmag technique list.
+- `--at` (str, required): Where it starts in this reel: seconds, or a beat such as 16b.
+- `--clips` (str): Clip names for ?1, ?2... in order, separated by commas.
+- `--stretch, --no-stretch` (bool, default True): Stretch its times to this song's beat. --no-stretch keeps its seconds.
+- `--json` (bool): Print a short JSON result.
+
+### pmag technique remove
+
+Delete a saved technique, its example and its sheet. Do it only when the user asks.
+
+- `<name>` (str, required): A technique from pmag technique list.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag edit
 
 Change the cut. Each is a revision.
