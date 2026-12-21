@@ -27,11 +27,13 @@ from pocketmagpie import (
     effects,
     eyes,
     health,
+    localmodel,
     mattes,
     moves,
     pipeline,
     recipe_apply,
     recommend,
+    sam,
     techniques,
     transitions,
 )
@@ -100,6 +102,7 @@ from pocketmagpie.reference import (
 )
 from pocketmagpie.render import Rendered, planned_sizes
 from pocketmagpie.render import render as render_reel
+from pocketmagpie.sam import Guess
 from pocketmagpie.scan import scan as scan_files
 from pocketmagpie.scan import scanned_videos
 from pocketmagpie.sheets import (
@@ -2605,6 +2608,14 @@ def cutouts_(
             "as two parts of the frame from 0 to 1: x,y such as 0.5,0.4."
         ),
     ] = None,
+    guess: Annotated[
+        Guess,
+        typer.Option(
+            help="With --of things, --at and cutouts.engine sam, which of the model's "
+            "three guesses of what is at the point to keep: best (its own top score) "
+            "or largest (the one that covers most of the picture)."
+        ),
+    ] = Guess.best,
     as_json: Json = False,
 ) -> None:
     """Cut a subject out of a clip, frame by frame, for effects that need a matte.
@@ -2616,21 +2627,32 @@ def cutouts_(
     0 to 1, counting only frames that were found, not filled), cover (the median part
     of the frame the cut-out fills), box (left, top, width and height of every
     cut-out together, as parts of the frame) and path, the file that keeps the mattes.
-    Ask for it when one subject clearly stands out; busy scenery gives nothing and the
-    command refuses. Judge it by empty_share (over 0.3 is a poor cut-out: the subject
+    Ask for it when one subject clearly stands out. People are cut out by Apple Vision
+    and need a Mac. Things (trees, cars, other scenery) need --at: they are cut out and
+    followed by the SAM 2.1 model (Apache 2.0), which needs Apple silicon and
+    `pmag models fetch cutouts`; without --at, or with cutouts.engine vision, Apple
+    Vision picks the biggest thing and misses busy scenery, and the command refuses
+    when it finds nothing. With the model a point can give only a part of the thing:
+    try --guess largest or another point. Sky between bare branches stays in the
+    cut-out. A thing that is covered or leaves the picture has empty frames (never
+    filled), and one that a crowd covers is lost and may drift onto people at
+    cutouts.detail fast: check it on pmag frames or use careful. Judge it by empty_share (over 0.3 is a poor cut-out: the subject
     was lost or swapped) and by jump (a median under 0.8 or a p10 under 0.5 means the
     matte flickers; jump is never under cutouts.follow), and check it on pmag frames.
-    With --of things the biggest thing is followed, or the one at --at, and people
-    standing close together become one thing. --at is refused when the point is not on
-    a subject on the first frame that has one. A subject lost for more than
-    cutouts.fill frames is picked again on the next frame with a cut-out at --at, or
-    the biggest one without --at. The limits are the settings cutouts.quality (fast,
-    balanced or accurate, for people), cutouts.follow and cutouts.fill (pmag
-    set-folder); follow and fill are placeholders and are not measured yet. A repeat
-    with the same settings reads the saved cut-outs. Needs a Mac (Apple Vision).
+    With Apple Vision and --of things the biggest thing is followed, or the one at
+    --at, and people standing close together become one thing. --at is refused when
+    the point is not on a subject on the first frame that has one. A subject lost for
+    more than cutouts.fill frames is picked again on the next frame with a cut-out at
+    --at, or the biggest one without --at. The settings (pmag set-folder) are
+    cutouts.engine (sam or vision), cutouts.detail (fast follows at 512 px, careful at
+    1024 px: on an M1, 5 s of 30 fps took 33 s and about 3.3 minutes; careful is for
+    small or partly hidden things), cutouts.quality (fast, balanced or accurate, for
+    people), cutouts.follow and cutouts.fill (Vision only; follow and fill are
+    placeholders and are not measured yet). A repeat with the same settings reads the
+    saved cut-outs. Needs a Mac (Apple Vision, or Apple silicon for the model).
     """
     point = parse_point(at) if at else None
-    made = clip_cutouts(announced_folder(), clip, start, end, of, point)
+    made = clip_cutouts(announced_folder(), clip, start, end, of, point, guess)
     if as_json:
         _print_json(made.model_dump())
         return
@@ -4236,7 +4258,7 @@ def comments_(
         say("No comments.")
 
 
-FETCHABLE = ("beat", "watch", "whisper")
+FETCHABLE = ("beat", "cutouts", "watch", "whisper")
 
 
 @models.command()
@@ -4260,13 +4282,18 @@ def fetch(
     if what == "whisper" or (what is None and config().whisper_model is None):
         speech.fetch_model(config())
         say("The captions model is ready.")
-    if what is None and not eyes.runs_here():
+    if what is None and not localmodel.runs_here():
         say("Skipped the video model: it needs a Mac with Apple silicon.")
     elif what == "watch" or (what is None and eyes.pinned()):
         eyes.fetch_model(config())
         say("The video model is ready.")
     elif what is None:
         say("Skipped the video model: it isn't pinned yet.")
+    if what is None and not localmodel.runs_here():
+        say("Skipped the cut-out model: it needs a Mac with Apple silicon.")
+    elif what in (None, "cutouts"):
+        sam.fetch_model()
+        say("The cut-out model is ready.")
 
 
 def _check_watch_options(

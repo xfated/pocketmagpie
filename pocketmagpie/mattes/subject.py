@@ -25,6 +25,7 @@ from pocketmagpie.effects.base import Fraction
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import frame_at
 from pocketmagpie.mattes.base import find, matte, refuse_pacing
+from pocketmagpie.sam import Guess
 from pocketmagpie.state import (
     Folder,
     Seconds,
@@ -54,6 +55,11 @@ class Piece(State):
         default=Of.things,
         exclude_if=lambda of: of == Of.things,
         description="people: a person. things: any object, such as a tree or a car.",
+    )
+    guess: Guess = Field(
+        default=Guess.best,
+        exclude_if=lambda guess: guess == Guess.best,
+        description="Only for things with cutouts.engine sam: which of the model's guesses of what is at `at` to keep. best: its top score. largest: the one that covers most of the picture, for a point that gives only a part. The same --guess as `pmag cutouts`.",
     )
 
 
@@ -122,7 +128,9 @@ def _saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
         start, end = _clip_range(on, source, each.lands, rate)
         try:
             found.append(
-                saved_cutouts(source.folder, source.clip, start, end, each.of, each.at)
+                saved_cutouts(
+                    source.folder, source.clip, start, end, each.of, each.at, each.guess
+                )
             )
         except UserError as refusal:
             refusals.append(f"Piece {number}: {refusal}")
