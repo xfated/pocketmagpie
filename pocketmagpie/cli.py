@@ -3834,7 +3834,7 @@ def _check_watch_options(
 ) -> bool:
     picks = top is not None or draft or ranged
     others = clip is not None or picks
-    if clip is not None and (draft or top is not None):
+    if sum([clip is not None, draft, top is not None]) > 1:
         raise typer.BadParameter("give a clip, or --top, or --draft")
     if results and (picks or all_ or background or progress or wait):
         raise typer.BadParameter("--results goes with a clip and --json only")
@@ -3979,8 +3979,8 @@ def watch_(
         bool,
         typer.Option(
             "--story",
-            help="With --draft: let the video model watch the newest draft cold and "
-            "tell what happens. Left out: no model is used.",
+            help="With --draft: let the video model watch the newest draft cold, "
+            "instead of finding black and frozen pictures, and tell what happens.",
         ),
     ] = False,
     start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
@@ -4038,8 +4038,8 @@ def watch_(
     awkward moments, in seconds of the clip. Each part is watched once, and the notes are
     kept. Its times and camera words are not measured: check them on frames. For the
     draft, code lists the stretches of half a second or more that are black or frozen,
-    in seconds of the reel. With --story the model also watches the newest draft cold,
-    in pieces, without the pitch or the brief, and tells only what happens, who is in it
+    in seconds of the reel. With --story the model instead watches the newest draft cold,
+    in parts, without the pitch or the brief, and tells only what happens, who is in it
     and the mood, in seconds of the reel. Compare that with what the pitch promised.
     """
     ranged = bool(start) or end is not None

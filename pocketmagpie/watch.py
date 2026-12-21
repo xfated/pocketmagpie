@@ -434,9 +434,9 @@ def _source(watcher: Watcher, settings: WatchSettings, viewing: Viewing) -> str:
     )
 
 
-def read_reply(text: str, part: Part, viewing: Viewing | None = None) -> ClipResult:
+def read_reply(text: str, part: Part, viewing: Viewing = CLIP_VIEWING) -> ClipResult:
     cleaner = Cleaner()
-    notes = (viewing or CLIP_VIEWING).clean(_json_object(text), part, cleaner)
+    notes = viewing.clean(_json_object(text), part, cleaner)
     return ClipResult(
         clip=part.clip,
         start=part.start,
@@ -533,9 +533,8 @@ def watch_parts(
     folder: Folder,
     parts: list[Part],
     watcher: Watcher | None = None,
-    viewing: Viewing | None = None,
+    viewing: Viewing = CLIP_VIEWING,
 ) -> list[ClipResult]:
-    viewing = viewing or CLIP_VIEWING
     watcher = watcher or eyes.chosen_watcher(folder_settings(folder).health)
     settings = folder_settings(folder).watch
     source = _source(watcher, settings, viewing)

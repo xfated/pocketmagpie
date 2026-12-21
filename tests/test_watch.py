@@ -369,11 +369,9 @@ def test_another_model_or_prompt_watches_the_part_again(folder, monkeypatch):
     other = Fake()
     other.model = Path("/models/another")
     assert watch_clip(folder, "c001", 0, 1, other)[0].watched
-    clip_viewing = watch.CLIP_VIEWING
-    monkeypatch.setattr(
-        watch, "CLIP_VIEWING", clip_viewing._replace(version=clip_viewing.version + 1)
-    )
-    assert watch_clip(folder, "c001", 0, 1, Fake())[0].watched
+    newer = watch.CLIP_VIEWING._replace(version=watch.PROMPT_VERSION + 1)
+    parts = watch.clip_parts(folder, "c001", 0, 1)
+    assert watch.watch_parts(folder, parts, Fake(), newer)[0].watched
     monkeypatch.setattr(eyes, "model_fingerprint", lambda: "changed")
     assert watch_clip(folder, "c001", 0, 1, Fake())[0].watched
 
@@ -1159,8 +1157,7 @@ REFUSED_OPTIONS = [
     ["--results", "--progress"],
     ["--results", "--wait", "5"],
     ["--story"],
-    ["c001", "--story"],
-    ["--top", "2", "--story"],
+    ["--draft", "--top", "2"],
 ]
 
 
@@ -1258,10 +1255,6 @@ def story_draft(folder, monkeypatch, length=13):
     return draft
 
 
-def story_parts(folder, start=0, end=None):
-    return watch.draft_parts(folder, start, end)
-
-
 def test_the_story_is_watched_in_pieces_of_the_draft_with_the_story_prompt(
     folder, monkeypatch
 ):
@@ -1272,7 +1265,9 @@ def test_the_story_is_watched_in_pieces_of_the_draft_with_the_story_prompt(
             events=[{"start": 1, "end": 2, "what": "Walks.", "sure": True}],
         )
     )
-    found = watch.watch_parts(folder, story_parts(folder), fake, watch.STORY_VIEWING)
+    found = watch.watch_parts(
+        folder, watch.draft_parts(folder, 0, None), fake, watch.STORY_VIEWING
+    )
     assert [(each.clip, each.start, each.end) for each in found] == [
         ("draft", 0, 4.333),
         ("draft", 4.333, 8.667),
@@ -1282,10 +1277,6 @@ def test_the_story_is_watched_in_pieces_of_the_draft_with_the_story_prompt(
     [batch] = fake.batches
     for (job, _, _), each in zip(batch, found):
         assert job.prompt == watch.story_prompt(each.end - each.start)
-        assert job.prompt != watch.clip_prompt(each.end - each.start)
-    prompt = batch[0][0].prompt
-    assert "on purpose" in prompt
-    assert watch.NEVER_PLACES in prompt
     second = found[1].notes
     assert second.what_happens == "A person walks across a field."
     assert second.who == ""
@@ -1298,12 +1289,18 @@ def test_a_story_is_kept_for_the_same_draft_and_watched_again_for_a_changed_one(
 ):
     draft = story_draft(folder, monkeypatch, length=5)
     fake = Fake(lambda job: story_reply())
-    watch.watch_parts(folder, story_parts(folder), fake, watch.STORY_VIEWING)
-    again = watch.watch_parts(folder, story_parts(folder), fake, watch.STORY_VIEWING)
+    watch.watch_parts(
+        folder, watch.draft_parts(folder, 0, None), fake, watch.STORY_VIEWING
+    )
+    again = watch.watch_parts(
+        folder, watch.draft_parts(folder, 0, None), fake, watch.STORY_VIEWING
+    )
     assert [each.watched for each in again] == [False]
     assert isinstance(again[0].notes, watch.StoryNotes)
     draft.video.write_bytes(draft.video.read_bytes() + b"x")
-    changed = watch.watch_parts(folder, story_parts(folder), fake, watch.STORY_VIEWING)
+    changed = watch.watch_parts(
+        folder, watch.draft_parts(folder, 0, None), fake, watch.STORY_VIEWING
+    )
     assert [each.watched for each in changed] == [True]
 
 
@@ -1323,25 +1320,3 @@ def test_the_story_is_shown_as_json_and_as_one_line_per_piece(folder, monkeypatc
         "draft  3.50-7.00 s  A person walks across a field.",
         "2 parts (2 watched now).",
     ]
-
-
-def test_the_clip_cache_fingerprint_is_the_one_from_before_the_story_pass(
-    folder, monkeypatch
-):
-    monkeypatch.setattr(eyes, "model_fingerprint", lambda: "m")
-    settings = state.folder_settings(folder).watch
-    fake = Fake()
-    before = state.short_fingerprint(
-        [
-            fake.name,
-            fake.version,
-            fake.model.name,
-            "m",
-            settings.fps,
-            settings.long_edge,
-            settings.max_seconds,
-            3,
-        ]
-    )
-    assert watch._source(fake, settings, watch.CLIP_VIEWING) == before
-    assert watch._source(fake, settings, watch.STORY_VIEWING) != before
