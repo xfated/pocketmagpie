@@ -11,12 +11,12 @@ from typer.testing import CliRunner
 from pocketmagpie import sheets, techniques
 from pocketmagpie.cli import app
 from pocketmagpie.comments import Comment, Comments, Sort, sorted_since
+from pocketmagpie.looks import Look, record_looks
 from pocketmagpie.moments import checked_since
-from pocketmagpie.pitches import newest_of
 from pocketmagpie.proxies import make_proxies, proxy_fps
 from pocketmagpie.scan import File, Library, Video, library
 from pocketmagpie.state import Moments, activities, open_folder
-from pocketmagpie.taste import add_taste, changed_since, taste_rows
+from pocketmagpie.taste import add_taste, changed_since, remove_tastes, taste_rows
 
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
 
@@ -444,14 +444,17 @@ def test_a_chosen_pitch_stays_chosen_when_it_is_revised(folder):
     assert run("pitch", "show", 1, "--json").stdout.count('"revised"') == 1
 
 
-def test_a_revised_or_sent_back_pitch_cannot_be_revised(folder):
+def test_a_revised_or_sent_back_pitch_cannot_be_revised_chosen_or_sent_back(folder):
     added(pitch())
     added(pitch(title="Two"))
     revised(1)
     run("pitch", "back", 2)
-    old = revised(1)
-    assert old.exit_code == 1
-    assert "Pitch 1 was revised as pitch 3. Fix: pmag pitch revise 3" in old.stderr
+    for command in ("revise", "choose", "back"):
+        old = revised(1) if command == "revise" else run("pitch", command, 1)
+        assert old.exit_code == 1
+        assert (
+            f"Pitch 1 was revised as pitch 3. Fix: pmag pitch {command} 3" in old.stderr
+        )
     back = revised(2)
     assert "Pitch 2 was sent back. Fix: pmag pitch add a new one" in back.stderr
 
@@ -469,15 +472,6 @@ def test_a_revision_is_checked_like_a_new_pitch(folder):
     result = revised(1, mixes=[9])
     assert (result.exit_code, "there is no pitch 9" in result.stderr) == (1, True)
     assert listing()["pitches"][0]["id"] == 1
-
-
-def test_a_revised_pitch_cannot_be_chosen_or_sent_back(folder):
-    added(pitch())
-    revised(1)
-    for command in ("choose", "back"):
-        result = run("pitch", command, 1)
-        assert result.exit_code == 1
-        assert f"revised as pitch 2. Fix: pmag pitch {command} 2" in result.stderr
 
 
 def test_the_list_shows_only_the_newest_versions_with_the_earlier_ones(folder):
@@ -508,7 +502,6 @@ def test_older_pitch_files_without_versions_still_load(folder):
 
 
 def test_a_pitch_is_behind_by_what_came_after_its_version(folder):
-
     add_taste("like", "before", "pacing")
     run("moments", "add", "c001", "--start", 0, "--end", 1, "--tags", "a", "old")
     added(pitch())
@@ -543,7 +536,6 @@ def test_a_pitch_sent_back_has_nothing_to_catch_up_on(folder):
 
 
 def test_a_change_at_the_very_moment_of_a_version_is_not_behind(folder):
-
     add_taste("like", "slow", "pacing")
     run("moments", "add", "c001", "--start", 0, "--end", 1, "--tags", "a", "one")
     moment = json.loads(run("moments", "--json").stdout)["moments"][0]
@@ -552,22 +544,30 @@ def test_a_change_at_the_very_moment_of_a_version_is_not_behind(folder):
     kept = Moments.load(folder.state / "moments.json").moments[0]
     assert checked_since(folder, kept.at) == []
     assert checked_since(folder, kept.at - timedelta(seconds=1)) == [moment["id"]]
-    sort = Sort(at=at, actor="kai", keep=True, tastes=[])
     sorted_comment = Comment(
-        id=1,
-        at=at,
-        actor="kai",
-        start=0,
-        text="x",
-        alternative="a",
-        revision=1,
-        sort=sort,
-    )
+        id=1, at=at, actor="kai", start=0, text="x", alternative="a", revision=1,
+        sort=Sort(at=at, actor="kai", keep=True, tastes=[]),
+    )  # fmt: skip
     Comments(comments=[sorted_comment]).save(folder.state / "project/comments.json")
     assert sorted_since(folder, at) == []
 
 
-def test_a_pitch_number_with_no_newer_version_stands_for_itself():
-    assert newest_of(5, {}) == 5
-    assert newest_of(5, {5: 7}) == 7
-    assert newest_of(None, {5: 7}) is None
+def test_a_moment_saved_before_a_pitch_and_checked_after_it_is_behind(unlooked_folder):
+    run("moments", "add", "c001", "--start", 0, "--end", 1, "--tags", "a", "early")
+    pitched_at = datetime.now(UTC)
+    assert checked_since(unlooked_folder, pitched_at) == []
+    file = library(unlooked_folder).files[0]
+    look = Look(file=file.id, first=0, last=1, spacing=0.1, at=datetime.now(UTC))
+    record_looks(unlooked_folder, [look])
+    assert checked_since(unlooked_folder, pitched_at) == ["m1"]
+    assert checked_since(unlooked_folder, datetime.now(UTC)) == []
+
+
+def test_a_removed_taste_note_makes_a_pitch_behind(folder):
+    add_taste("like", "slow", "pacing")
+    added(pitch())
+    assert listing()["pitches"][0]["behind"]["taste"] == []
+    remove_tastes(["t1"])
+    assert listing()["pitches"][0]["behind"]["taste"] == ["t1"]
+    revised(1)
+    assert listing()["pitches"][0]["behind"]["taste"] == []

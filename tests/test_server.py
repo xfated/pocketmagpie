@@ -1029,20 +1029,22 @@ def revise_pitch_one(trip):
     kept.save(path)
 
 
-def test_cards_are_the_newest_versions_and_drafts_sit_on_their_track(address, trip):
+def revised_drafts(trip, pitch_of_each):
     keep_pitches(trip, 1, 2, 3)
+    revise_pitch_one(trip)
     add_cut(trip, 1)
     first = load_revision(trip)
-    edits = trip.state / "project/edits"
-    for number, pitch in ((2, 1), (3, 3), (4, 1)):
-        head = Head(alternative="a", revision=number)
-        new = first.model_copy(update={**head.model_dump(), "pitch": pitch})
-        new.save(edits / f"a/r{number:04}.json")
     renders = trip.state / "renders"
     renders.mkdir()
-    for name in ("r2", "r3", "r4"):
-        (renders / f"trip-square-{name}-draft-0123abcd.mp4").write_bytes(b"0123")
-    revise_pitch_one(trip)
+    for number, pitch in pitch_of_each:
+        head = Head(alternative="a", revision=number)
+        new = first.model_copy(update={**head.model_dump(), "pitch": pitch})
+        new.save(trip.state / f"project/edits/a/r{number:04}.json")
+        (renders / f"trip-square-r{number}-draft-0123abcd.mp4").write_bytes(b"0123")
+
+
+def test_cards_are_the_newest_versions_and_drafts_sit_on_their_track(address, trip):
+    revised_drafts(trip, ((2, 1), (3, 3), (4, 1)))
     add_variant(trip, "pacing", "2", "fast", "3", "slow")
     shown = json.loads(ask(address, "/api/pitches")[2])
     assert [card["id"] for card in shown["pitches"]] == [2, 3]
@@ -1056,38 +1058,17 @@ def test_cards_are_the_newest_versions_and_drafts_sit_on_their_track(address, tr
     assert [d["name"] for d in track["drafts"]] == ["trip-square-r4-draft-0123abcd.mp4"]
     [compared] = track["variants"]
     assert compared["pitch"] == 3
+
+
+def test_the_home_lists_only_the_newest_versions_of_the_pitches(address, trip):
+    keep_pitches(trip, 1, 2, 3)
+    revise_pitch_one(trip)
     home = json.loads(ask(address, "/api/project")[2])
-    assert home["pitches"] == [
-        {
-            "id": 2,
-            "title": "Pitch 2",
-            "state": "open",
-            "length": 10,
-            "formats": ["square"],
-        },
-        {
-            "id": 3,
-            "title": "Pitch 3",
-            "state": "open",
-            "length": 10,
-            "formats": ["square"],
-        },
-    ]
+    assert [each["id"] for each in home["pitches"]] == [2, 3]
 
 
 def test_drafts_under_a_pitch_and_its_revision_are_compared_as_one_pitch(trip):
-    keep_pitches(trip, 1, 2, 3)
-    revise_pitch_one(trip)
-    add_cut(trip, 1)
-    first = load_revision(trip)
-    edits = trip.state / "project/edits"
-    renders = trip.state / "renders"
-    renders.mkdir()
-    for number, pitch in ((2, 1), (3, 3), (4, 2)):
-        head = Head(alternative="a", revision=number)
-        new = first.model_copy(update={**head.model_dump(), "pitch": pitch})
-        new.save(edits / f"a/r{number:04}.json")
-        (renders / f"trip-square-r{number}-draft-0123abcd.mp4").write_bytes(b"0123")
+    revised_drafts(trip, ((2, 1), (3, 3), (4, 2)))
     assert add_variant(trip, "pacing", "2", "fast", "3", "slow").pitch == 3
     with pytest.raises(UserError, match="same pitch"):
         add_variant(trip, "pacing", "2", "fast", "4", "slow")

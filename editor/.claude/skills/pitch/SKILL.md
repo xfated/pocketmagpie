@@ -113,21 +113,21 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 
 ## Keeping every pitch up to date
 
-The user may switch to another pitch at any time, so no pitch is left behind while the
-chosen one is refined.
+The user may switch to another pitch at any time, so keep every pitch current, the chosen one
+too, while you refine.
 
-- After each round of comments (fix-comments), and after you keep taste notes or check new
-  moments, run `pmag pitch --json`. Each open or chosen pitch has `behind`: the taste notes
-  changed, the comments sorted and the checked moments saved since its newest version.
-- Revise every pitch that is behind with `pmag pitch revise`, so that it follows the new
-  taste notes, the kept comments and what the comments taught about the footage: swap a shot
-  they ruled out, change the pacing, the motifs or the look. A new checked moment goes in
-  only where it serves that pitch's idea.
-- Keep each pitch's own idea: the pitches still differ in structure, mood or pacing.
-- Revise the chosen pitch too, so that it says what the edit now is.
-- It costs only text and the storyboard sheet: render nothing and make no new frame
-  sheets. Read the new sheet only when a shot is new.
-- Nothing to change for a pitch: leave it. `behind` stays, and the next round looks again.
+- After each round of comments (fix-comments), and after you keep or remove taste notes or
+  check new moments, run `pmag pitch --json`. Each open or chosen pitch has `behind`: the
+  taste notes changed or removed, the comments sorted and the moments newly checked since its
+  newest version.
+- Revise every pitch that is behind, the chosen one too, with `pmag pitch revise`, so that it
+  follows the new taste notes, the kept comments and what the comments taught about the
+  footage: swap a shot they ruled out, change the pacing, the motifs or the look. A new
+  checked moment goes in only where it serves that pitch's idea. Keep each pitch's own idea:
+  the pitches still differ in structure, mood or pacing.
+- It costs only text and the storyboard sheet: render nothing and make no new frame sheets.
+  Read the new sheet only when a shot is new. A pitch with nothing to change is left alone:
+  `behind` stays, and the next round looks again.
 - `--changes` says what changed in the user's terms, such as "Slower cuts, from your pacing
   note; the shaky pier shot is gone". Then tell the user in one line, such as "Pitches 2 and
   3 now follow your slower pacing note."

@@ -71,8 +71,8 @@ from pocketmagpie.pictures import list_pictures
 from pocketmagpie.pictures import pictures as pictures_library
 from pocketmagpie.pitches import (
     add_pitch,
-    behind_words,
     choose_pitch,
+    list_line,
     pitch_rows,
     revise_pitch,
     send_back,
@@ -179,7 +179,9 @@ _KNOWN = {
     "show",
     "choose",
     "back",
+    "revise",
     "--why",
+    "--changes",
     "request-tool",
     "--skill",
     "set",
@@ -237,6 +239,7 @@ _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"
 _NUMBERED |= {"--x", "--y", "--sort"}
 _TAKES_TEXT = {
     "--note",
+    "--changes",
     "--differs",
     "--first-does",
     "--second-does",
@@ -293,13 +296,13 @@ def _logged(args: list[str], commands: list[str]) -> str:
             or (
                 re.fullmatch(r"\d+", arg)
                 and before == "pitch"
-                and previous in {"show", "choose", "back"}
+                and previous in {"show", "choose", "back", "revise"}
             )
         ):
             kept.append(arg)
         elif previous == "--format":
             kept.append("<name>")
-        elif "<text>" not in kept:
+        elif "<text>" not in kept or previous == "--changes":
             kept.append("<text>")
     joined = shlex.join(kept).replace("'<name>'", "<name>")
     return joined.replace("'<text>'", "<text>")
@@ -3908,14 +3911,7 @@ def list_pitches(as_json: Json = False) -> None:
         _print_json(shown)
         return
     for each in shown["pitches"]:
-        notes = [each["state"].replace("_", " ")] if each["state"] != "open" else []
-        if each["earlier"]:
-            notes.append(f"v{len(each['earlier']) + 1}")
-        label = f"{each['id']} ({', '.join(notes)})" if notes else str(each["id"])
-        line = f"{label} {each['title']}, {each['length']:g} s, {each['shots']} shots"
-        if each["behind"] and (words := behind_words(each["behind"])):
-            line += f", behind: {words}"
-        say(line)
+        say(list_line(each))
     if not shown["pitches"]:
         say("No pitches yet. Fix: pmag pitch add")
 

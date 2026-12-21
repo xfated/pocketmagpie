@@ -243,10 +243,12 @@ def test_a_brief_that_breaks_a_rule_is_refused_and_nothing_is_saved(
 def test_pitch_ids_are_logged_and_free_text_is_not(folder):
     pmag("pitch", "show", "3", "--json")
     pmag("pitch", "back", "3", "--why", "41 24")
+    pmag("pitch", "revise", "3", '{"title": "41"}', "--changes", "Slower 24")
     pmag("notes", "set", "c001", "--", "7")
     assert [a.command for a in activities(folder)] == [
         "pitch show 3 --json",
         "pitch back 3 --why <text>",
+        "pitch revise 3 <text> --changes <text>",
         "notes set c001 -- <text>",
     ]
 

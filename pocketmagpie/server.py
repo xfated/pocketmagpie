@@ -52,7 +52,6 @@ from pocketmagpie.pitches import (
     behind,
     choose_pitch,
     earlier_versions,
-    newest_of,
     newest_versions,
     pitches,
     send_back,
@@ -386,9 +385,7 @@ def _pitch_cards(folder: Folder) -> dict[str, Any]:
         cards.append(card)
     return {
         "pitches": cards,
-        "tracks": _tracks(
-            folder, [card["id"] for card in cards], newest_versions(kept)
-        ),
+        "tracks": _tracks(folder, [card["id"] for card in cards]),
     }
 
 
@@ -419,12 +416,11 @@ def _shown_draft(video: Made) -> dict[str, Any]:
     return video.model_dump(mode="json", exclude={"current"})
 
 
-def _tracks(
-    folder: Folder, ids: list[int], newest_pitch: dict[int, int]
-) -> list[dict[str, Any]]:
+def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
     drafts = _unfinished(folder)
+    newest_pitch = newest_versions(pitches(folder))
     pitch_of = {
-        key: newest_of(pitch, newest_pitch)
+        key: newest_pitch.get(pitch, pitch)
         for key, pitch in _pitch_of_each(folder, drafts).items()
     }
     newest = {(video.alternative, video.revision): video for video in reversed(drafts)}
@@ -448,7 +444,9 @@ def _tracks(
             and (video.alternative, video.revision) not in inside
         ]
         side_by_side = [
-            each for each in compared if newest_of(each["pitch"], newest_pitch) == pitch
+            each
+            for each in compared
+            if newest_pitch.get(each["pitch"], each["pitch"]) == pitch
         ]
         if mine or side_by_side:
             tracks.append({"pitch": pitch, "drafts": mine, "variants": side_by_side})

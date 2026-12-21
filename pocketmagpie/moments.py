@@ -130,7 +130,11 @@ def checked_since(folder: Folder, when: datetime) -> list[str]:
     return [
         moment.id
         for moment in _moments(folder).moments
-        if moment.at > when and checked(folder, moment.file, moment.start, moment.end)
+        if checked(folder, moment.file, moment.start, moment.end)
+        and (
+            moment.at > when
+            or not checked(folder, moment.file, moment.start, moment.end, when)
+        )
     ]
 
 

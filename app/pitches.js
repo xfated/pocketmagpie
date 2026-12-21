@@ -133,6 +133,7 @@ const BADGES = { open: "Open", chosen: "Chosen", sent_back: "Sent back" };
 
 function column(pitch) {
   const { id, title, idea, shape, length, formats, song, look, mixes, storyboard, state, answer, earlier, changes } = pitch;
+  const revised = earlier.length > 0;
   const line = [shape, `${length} s`, formats.map(named).join(", ")].join(" · ");
   return el(
     "section",
@@ -143,7 +144,7 @@ function column(pitch) {
       el("h2", {}, `Pitch ${id}: ${title}`),
       el("span", { className: state === "chosen" ? "who final" : "who" }, BADGES[state]),
     ),
-    earlier.length > 0 && el("p", { className: "quiet" }, `Version ${earlier.length + 1} · ${changes}`),
+    revised && el("p", { className: "quiet" }, `Version ${earlier.length + 1} · ${changes}`),
     el("p", {}, idea),
     el("p", { className: "quiet" }, line),
     song && el("p", {}, `Song: ${song}`),
@@ -155,7 +156,7 @@ function column(pitch) {
       el("summary", {}, `Storyboard (${storyboard.length} shots)`),
       el("ol", { className: "storyboard" }, ...storyboard.map(shot)),
     ),
-    earlier.length > 0 && earlierVersions(earlier),
+    revised && earlierVersions(earlier),
     ...notes(pitch),
     behindLine(pitch.behind),
     answer && el("p", { className: "quiet" }, `Your words: ${answer}`),
@@ -172,14 +173,14 @@ function earlierVersions(earlier) {
   );
 }
 
+const BEHIND = [
+  ["taste", "taste note"],
+  ["comments", "comment"],
+  ["moments", "moment"],
+];
+
 function behindLine(behind) {
-  const parts = behind
-    ? [
-        behind.taste.length && count(behind.taste.length, "taste note"),
-        behind.comments.length && count(behind.comments.length, "comment"),
-        behind.moments.length && count(behind.moments.length, "moment"),
-      ].filter(Boolean)
-    : [];
+  const parts = BEHIND.filter(([key]) => behind?.[key].length).map(([key, noun]) => count(behind[key].length, noun));
   return parts.length > 0 && el("p", { className: "quiet" }, `Since this version: ${parts.join(", ")}`);
 }
 

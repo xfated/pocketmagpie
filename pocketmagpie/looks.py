@@ -1,7 +1,8 @@
 import math
+from datetime import datetime
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from pocketmagpie.state import Folder, Seconds, State, folder_settings, locked
 
@@ -15,6 +16,7 @@ class Look(State):
     spacing: Seconds
     frame_seconds: Seconds = 0
     reaches_end: bool = False
+    at: AwareDatetime | None = None
 
 
 class Looks(State):
@@ -41,6 +43,7 @@ def look_at(
         spacing=spacing,
         frame_seconds=frame_seconds,
         reaches_end=reaches_end,
+        at=datetime.now().astimezone(),
     )
 
 
@@ -56,12 +59,20 @@ def _covered(look: Look, gap: Seconds) -> tuple[Seconds, Seconds] | None:
     return look.first - reach, math.inf if look.reaches_end else look.last + reach
 
 
-def checked(folder: Folder, file_id: str, start: Seconds, end: Seconds) -> bool:
+def checked(
+    folder: Folder,
+    file_id: str,
+    start: Seconds,
+    end: Seconds,
+    as_of: datetime | None = None,
+) -> bool:
     gap = folder_settings(folder).checks.gap
     close = sorted(
         covered
         for look in _saved_looks(folder)
-        if look.file == file_id and (covered := _covered(look, gap))
+        if look.file == file_id
+        and (as_of is None or look.at is None or look.at <= as_of)
+        and (covered := _covered(look, gap))
     )
     spans: list[list[Seconds]] = []
     for first, last in close:

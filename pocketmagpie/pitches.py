@@ -307,13 +307,20 @@ def _captions(draft: PitchDraft) -> list[tuple[str, Seconds, str]]:
     ]
 
 
-def _kept_new(
+def add_pitch(
     folder: Folder, text: str, revising: int | None = None, changes: str = ""
 ) -> tuple[Pitch, Path]:
     draft = _parse(text)
     _check(folder, draft, {each.id for each in pitches(folder)})
     with _changed(folder) as kept:
-        old = None if revising is None else _revisable(kept, revising)
+        state: PitchState = "open"
+        if revising is not None:
+            old = _live(kept, revising, "revise")
+            if old.state == "sent_back":
+                raise UserError(
+                    f"Pitch {revising} was sent back. Fix: pmag pitch add a new one"
+                )
+            state, old.state = old.state, "revised"
         number = max((each.id for each in kept), default=0) + 1
         sheet = storyboard_sheet(folder, _captions(draft), _sheet_path(folder, number))
         made = Pitch(
@@ -321,32 +328,19 @@ def _kept_new(
             id=number,
             actor=actor(),
             at=datetime.now().astimezone(),
-            state="open" if old is None else old.state,
+            state=state,
             revises=revising,
             changes=changes,
         )
-        if old is not None:
-            old.state = "revised"
         kept.append(made)
     return made, sheet
-
-
-def add_pitch(folder: Folder, text: str) -> tuple[Pitch, Path]:
-    return _kept_new(folder, text)
 
 
 def revise_pitch(
     folder: Folder, number: int, text: str, changes: str
 ) -> tuple[Pitch, Path]:
     said = checked_text(changes, LONGEST_TEXT, "What changed", minimum=1)
-    return _kept_new(folder, text, number, said)
-
-
-def _revisable(kept: list[Pitch], number: int) -> Pitch:
-    found = _live(kept, number, "revise")
-    if found.state == "sent_back":
-        raise UserError(f"Pitch {number} was sent back. Fix: pmag pitch add a new one")
-    return found
+    return add_pitch(folder, text, number, said)
 
 
 def _live(kept: list[Pitch], number: int, command: str) -> Pitch:
@@ -360,19 +354,15 @@ def _live(kept: list[Pitch], number: int, command: str) -> Pitch:
     return found
 
 
-def newest_versions(kept: list[Pitch]) -> dict[int, int]:
+def newest_versions(kept: list[Pitch]) -> dict[int | None, int | None]:
     revised_as = {each.revises: each.id for each in kept if each.revises is not None}
-    newest = {}
+    newest: dict[int | None, int | None] = {}
     for each in kept:
         latest = each.id
         while latest in revised_as:
             latest = revised_as[latest]
         newest[each.id] = latest
     return newest
-
-
-def newest_of(pitch: int | None, newest: dict[int, int]) -> int | None:
-    return None if pitch is None else newest.get(pitch, pitch)
 
 
 def earlier_versions(kept: list[Pitch], number: int) -> list[Pitch]:
@@ -468,3 +458,14 @@ def behind_words(found: Behind) -> str:
     return ", ".join(
         f"{count} {noun}{'' if count == 1 else 's'}" for count, noun in counts if count
     )
+
+
+def list_line(each: dict[str, Any]) -> str:
+    notes = [each["state"].replace("_", " ")] if each["state"] != "open" else []
+    if each["earlier"]:
+        notes.append(f"v{len(each['earlier']) + 1}")
+    label = f"{each['id']} ({', '.join(notes)})" if notes else str(each["id"])
+    line = f"{label} {each['title']}, {each['length']:g} s, {each['shots']} shots"
+    if each["behind"] and (words := behind_words(each["behind"])):
+        line += f", behind: {words}"
+    return line
