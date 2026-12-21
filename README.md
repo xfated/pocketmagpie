@@ -388,6 +388,26 @@ there, the note waits for Enter before the shell comes back. If tmux can't split
 (too narrow, or tmux before 3.1), Claude runs in the same terminal. If you detach from tmux
 while Claude runs, `pmag chat` takes you back to it.
 
+## Move to another Mac
+
+Everything you made or kept in PocketMagpie, such as your taste, songs, sounds, pictures, LUTs,
+saved techniques and the chats with Claude, lives in `~/.pocketmagpie`. To take it with you:
+
+1. On the old Mac, run `pmag export`. It writes `~/Downloads/pocketmagpie-<date>.zip`.
+   Add `--project` to include the notes and edits of the open folder.
+2. Copy the zip to the new Mac, install PocketMagpie there, and run `pmag import <zip>`.
+   Add `--project` after `pmag open <folder>` to bring the project's files, if the new Mac has
+   the same footage.
+
+Import only adds. A file that is already there and differs stays as it is, and the answer lists
+it. Run again with `--replace` to use the zip's file: the old one is first copied to
+`~/.pocketmagpie/backups`. `--dry-run` shows what would happen and changes nothing.
+
+Models and the small copies of a project (`proxies`, `cache`, `renders`) stay out of the zip
+unless you add `--everything`. The paths of this Mac, the programs it uses and your Freesound
+key are never written, and the new Mac keeps its own. Only you can import: Claude can export,
+but only to `~/Downloads`.
+
 ## Command cheat sheet
 
 | Command | What it does |
@@ -397,6 +417,8 @@ while Claude runs, `pmag chat` takes you back to it.
 | `pmag status` | Show each step and the next command to run |
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
 | `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`. |
+| `pmag export [zip]` | Write your settings, taste, songs, sounds, pictures, LUTs, techniques and Claude chats to one zip. `--project` adds the open folder's notes and edits |
+| `pmag import <zip>` | Add what a zip holds. Files that differ stay as they are unless `--replace`, which keeps a backup. `--dry-run` shows the plan |
 | `pmag app` | Open the app in Chrome |
 | `pmag` | Ask for a folder, then open the shell: the folder's state and a line for commands |
 | `pmag chat` | Edit with Claude |

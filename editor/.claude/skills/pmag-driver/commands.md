@@ -323,6 +323,25 @@ Hear one clip: its loudness in each second, and when it has laughter, cheering, 
 - `--min-confidence` (float range): How sure the classifier must be. Left out: the setting sound_min_confidence.
 - `--json` (bool): Print a short JSON result.
 
+### pmag export
+
+Write your settings, taste, libraries, saved techniques and editor chats to one zip, to keep or to move to another Mac. Models and small copies stay out unless --everything. This Mac's paths and the Freesound key are never written.
+
+- `<zip-file>` (path): Where to write it. Default: ~/Downloads/pocketmagpie-<date>.zip. Only a person can name it.
+- `--project` (bool): Add the open folder's notes and edits.
+- `--everything` (bool): Add models, and the project's proxies and caches.
+- `--json` (bool): Print a short JSON result.
+
+### pmag import
+
+Add what a pmag export zip holds to this Mac. A file that is already here and differs stays as it is, unless --replace. Only a person can do this.
+
+- `<zip-file>` (path, required): A zip from pmag export.
+- `--project` (bool): Also add the zip's project files to the open folder.
+- `--replace` (bool): Replace files that differ. The old ones are copied to ~/.pocketmagpie/backups first.
+- `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag recommend
 
 Find kept songs and sounds that match some words, by their tags, role, description, what was heard, lyrics and name. Each item says whether it may be posted: `posting` is cleared, reference only or unknown. A tag or role made only of short words, such as lo-fi, matches when the words name it whole. A song whose lyrics match also gives `lines`: up to three matched lines with their times. `not_heard`, `no_lyrics` and `not_described` name what to `listen` to, run `songs lyrics` on and `describe`.
