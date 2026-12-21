@@ -3,17 +3,20 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from pocketmagpie import colour, moves, steady, timing
+from pocketmagpie import colour, mattes, moves, steady, timing
+from pocketmagpie.analyse import SUBJECT_EDGE
 from pocketmagpie.effects.base import FINE_TIME_BASE, enabled_on, matte_frames
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
 from pocketmagpie.keys import UNIT, Key, expression, frame_at
+from pocketmagpie.presets import fit
 from pocketmagpie.project import Framing, Look
 from pocketmagpie.proxies import reads_original
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds
 from pocketmagpie.steady import Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
+from pocketmagpie.transitions.base import Source
 
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
 # Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the change to
@@ -397,21 +400,45 @@ def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> T
     return Through(shot, scene.frame, at, False, Cut(size, corner), behind)
 
 
-def _matted(on: Placed, scene: Scene, size: tuple[int, int]) -> str:
+def _matted(on: Placed, scene: Scene, size: tuple[int, int], framing: Through) -> str:
     inset = on.layer.inset
     assert inset.matte
     skipped = on.first - on.layer.first
     own_frames = frame_at(inset.to, scene.fps) - frame_at(inset.from_, scene.fps)
+    in_source = bool(mattes.find(inset.matte.matte).extra.get("in_source"))
+    file = on.layer.file
+    assert file.video
+    drawn_size = (
+        fit(file.video.width, file.video.height, SUBJECT_EDGE) if in_source else size
+    )
+    source = Source(
+        scene.folder, inset.shot, inset.in_, inset.freeze, inset.from_, drawn_size
+    )
     drawn = matte_frames(
         inset.matte,
-        size,
+        drawn_size,
         scene.fps,
         own_frames,
         scene.folder.state / "cache/effects",
+        source if in_source else None,
     )
+    if in_source:
+        drawn += f",{_framed_like_the_picture(file, framing, size)}"
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
         f"setpts=N/({scene.fps}*TB)"
+    )
+
+
+def _framed_like_the_picture(
+    file: File, framing: Through, size: tuple[int, int]
+) -> str:
+    left, top, across, down = framing.part
+    inner = inner_size(file, framing.part, framing.size)
+    return (
+        f"crop=iw*{across:.6f}:ih*{down:.6f}:iw*{left:.6f}:ih*{top:.6f},"
+        f"scale={inner[0]}:{inner[1]}:flags=bilinear,{framing.cut_filter()}"
+        f"{fitted(size, 'black', 0, framing.at)},format=gray"
     )
 
 
@@ -452,7 +479,7 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     picture = f"[{number}:V:0]{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
     if inset.matte:
         picture += (
-            f"[inset{number}_picture];{_matted(on, scene, size)}"
+            f"[inset{number}_picture];{_matted(on, scene, size, framing)}"
             f"[inset{number}_matte];[inset{number}_picture][inset{number}_matte]alphamerge"
         )
     return (

@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple
 
 from pydantic import (
     AfterValidator,
@@ -32,6 +32,9 @@ from pocketmagpie.pictures import pictures
 from pocketmagpie.song import Beats, Time
 from pocketmagpie.state import Seconds, State, UserError
 from pocketmagpie.toolkit import Registry
+
+if TYPE_CHECKING:
+    from pocketmagpie.transitions.base import Source
 
 FINE_TIME_BASE = "settb=AVTB"
 COLOUR_PATTERN = "^(black|white|#[0-9a-fA-F]{6})$"
@@ -306,14 +309,19 @@ def soft_edge(soft: float, height: int) -> str:
 
 
 def matte_frames(
-    mask: Mask, size: tuple[int, int], fps: float, frames: int, cache: Path
+    mask: Mask,
+    size: tuple[int, int],
+    fps: float,
+    frames: int,
+    cache: Path,
+    source: "Source | None" = None,
 ) -> str:
     from pocketmagpie import mattes
     from pocketmagpie.transitions.base import Window
 
     found = mattes.find(mask.matte)
     drawn = found.make(
-        Window(*size, fps, frames, cache),
+        Window(*size, fps, frames, cache, source=source),
         **dict(found.settings.model_validate(mask.settings)),
     )
     soft = soft_edge(mask.soft, size[1])

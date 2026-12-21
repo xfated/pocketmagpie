@@ -1,5 +1,6 @@
 import json
 import shutil
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,10 +12,18 @@ from typer.testing import CliRunner
 from pocketmagpie import render
 from pocketmagpie.assemble import _seconds, load_revision
 from pocketmagpie.cli import app
+from pocketmagpie.cutouts import (
+    CutoutsReport,
+    Of,
+    cache_path,
+    frame_range,
+    save,
+    save_no_subject,
+)
 from pocketmagpie.project import Framing
-from pocketmagpie.proxies import make_proxies
+from pocketmagpie.proxies import clips, make_proxies, proxy_fps, ready_proxy
 from pocketmagpie.scan import scan
-from pocketmagpie.state import FolderSettings, fingerprint, open_folder
+from pocketmagpie.state import FolderSettings, fingerprint, folder_settings, open_folder
 from pocketmagpie.tools import run_tool
 
 COLOURS = {"a_red": "red", "b_blue": "blue", "c_green": "green"}
@@ -705,3 +714,205 @@ def test_an_inset_that_fits_shows_the_colour_behind_it(folder):
     frames = draft_frames()
     assert seen(frames, 12, 0.5, 0.5) == "green"
     assert seen(frames, 12, 0.5, 0.5 - 0.2) == "blue"
+
+
+CUT_OUT_SHAPE = (240, 320)
+FIRST_PIECE, SECOND_PIECE = (0.25, 0.35), (0.75, 0.65)
+
+
+def rectangle(left, top, right, bottom):
+    height, width = CUT_OUT_SHAPE
+    area = np.zeros(CUT_OUT_SHAPE, bool)
+    area[
+        int(top * height) : int(bottom * height), int(left * width) : int(right * width)
+    ] = True
+    return area
+
+
+def first_piece_area(number=0):
+    return rectangle(0.1, 0.2, 0.4, 0.5)
+
+
+def second_piece_area(number=0):
+    return rectangle(0.6, 0.5, 0.9, 0.8)
+
+
+def cached_cutout(folder, clip, start, end, at, area):
+    file = next(each for each in clips(folder) if each.clip == clip)
+    start, end = float(start), float(end)
+    proxy, rate = ready_proxy(folder, file), proxy_fps(folder, file)
+    total = frame_range(start, end, rate)[1]
+    report = CutoutsReport(
+        clip=clip,
+        start=start,
+        end=end,
+        of=Of.things,
+        frames=total,
+        fps=rate,
+        empty_share=0,
+        filled=0,
+        jump=None,
+        cover=0.1,
+        box=(0, 0, 1, 1),
+        path="x",
+    )
+    path = cache_path(
+        folder, proxy, start, end, Of.things, at, folder_settings(folder).cutouts
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    save(
+        path,
+        [np.packbits(area(number)) for number in range(total)],
+        CUT_OUT_SHAPE,
+        report,
+    )
+    return path
+
+
+def snapping(*pieces, frozen=True, **more):
+    inset = {
+        "clip": GREEN,
+        "in": 0,
+        "from": 0.2,
+        "to": 0.8,
+        "freeze": frozen,
+        "window": True,
+        "box": box(0.5, 0.5, 1, 1),
+        "matte": {"matte": "subject", "settings": {"pieces": list(pieces)}},
+    }
+    return shots(inset | more)
+
+
+def piece(at, lands, **more):
+    return {"at": list(at), "lands": lands} | more
+
+
+def in_fitted_clip(x, y):
+    return x, 0.5 + (y - 0.5) * 135 / 320
+
+
+def test_a_frozen_window_shows_each_piece_of_the_next_shot_from_the_beat_it_lands(
+    folder,
+):
+    pmag("set", "framing.default_mode=fit")
+    cached_cutout(folder, GREEN, 0, 0.1, FIRST_PIECE, first_piece_area)
+    cached_cutout(folder, GREEN, 0, 0.1, SECOND_PIECE, second_piece_area)
+    pmag(
+        "build",
+        json.dumps(
+            snapping(piece(FIRST_PIECE, 0.4), piece(SECOND_PIECE, 0.6, of="things"))
+        ),
+    )
+    frames = draft_frames()
+    one, two = in_fitted_clip(0.25, 0.35), in_fitted_clip(0.75, 0.65)
+    outside = in_fitted_clip(0.5, 0.2)
+    assert [seen(frames, 8, *at) for at in (one, two, outside)] == ["red"] * 3
+    assert [seen(frames, 14, *at) for at in (one, two, outside)] == [
+        "green",
+        "red",
+        "red",
+    ]
+    assert [seen(frames, 20, *at) for at in (one, two, outside)] == [
+        "green",
+        "green",
+        "blue",
+    ]
+
+
+def test_a_piece_lands_where_the_framed_part_of_the_clip_is(folder):
+    right_half_of_the_part = rectangle(0.5, 0, 0.711, 1)
+    left_of_the_part = rectangle(0, 0, 0.2, 1)
+    cached_cutout(folder, GREEN, 0, 0.1, FIRST_PIECE, lambda _: right_half_of_the_part)
+    cached_cutout(folder, GREEN, 0, 0.1, SECOND_PIECE, lambda _: left_of_the_part)
+    pmag(
+        "build",
+        json.dumps(snapping(piece(FIRST_PIECE, 0.3), piece(SECOND_PIECE, 0.3))),
+    )
+    frames = draft_frames()
+    assert [seen(frames, 10, x, 0.5) for x in (0.1, 0.3, 0.7, 0.9)] == [
+        "red",
+        "red",
+        "green",
+        "green",
+    ]
+
+
+def test_a_playing_window_follows_a_cut_out_that_moves(folder):
+    def sliding(number):
+        left = 0.1 + 0.02 * number
+        return rectangle(left, 0.2, left + 0.2, 0.8)
+
+    pmag("set", "framing.default_mode=fit")
+    cached_cutout(folder, GREEN, 0, 0.6, FIRST_PIECE, sliding)
+    pmag("build", json.dumps(snapping(piece(FIRST_PIECE, 0.2), frozen=False)))
+    frames = draft_frames()
+    at = in_fitted_clip
+    assert [seen(frames, 7, *at(x, 0.5)) for x in (0.2, 0.6)] == ["green", "red"]
+    assert [seen(frames, 22, *at(x, 0.5)) for x in (0.2, 0.6)] == ["blue", "green"]
+
+
+def build_refusal(plan):
+    result = CliRunner().invoke(app, ["build", json.dumps(plan)])
+    assert result.exit_code != 0
+    return result.output + result.stderr
+
+
+@pytest.mark.parametrize(
+    ("plan", "says"),
+    [
+        (
+            snapping(piece(FIRST_PIECE, 0.8)),
+            "lands at 0.8 s, which is not before the inset's end",
+        ),
+        (
+            snapping(piece(FIRST_PIECE, 0.3), frozen=False, speed=2),
+            "subject needs an inset that plays at speed 1",
+        ),
+    ],
+)
+def test_a_subject_matte_that_cannot_follow_its_inset_is_refused_with_its_fix(
+    folder, plan, says
+):
+    refusal = build_refusal(plan)
+    assert says in refusal
+    assert "Fix:" in refusal
+
+
+def test_a_subject_matte_is_refused_where_there_is_no_clip_to_cut_out():
+    from pocketmagpie.effects.base import Mask, matte_frames
+    from pocketmagpie.state import UserError
+
+    mask = Mask(
+        matte="subject", settings={"pieces": [{"at": [0.5, 0.5], "lands": 0.2}]}
+    )
+    with pytest.raises(UserError, match="subject works only as an inset's matte"):
+        matte_frames(mask, (180, 320), 30, 10, Path("unused"))
+
+
+def test_a_point_on_nothing_is_refused_with_its_piece_number(folder):
+    cached_cutout(folder, GREEN, 0, 0.1, FIRST_PIECE, first_piece_area)
+    path = cached_cutout(folder, GREEN, 0, 0.1, SECOND_PIECE, second_piece_area)
+    save_no_subject(path, "No clear subject in c003 0-0.1 s. Fix: try another range.")
+    pmag(
+        "build", json.dumps(snapping(piece(FIRST_PIECE, 0.3), piece(SECOND_PIECE, 0.4)))
+    )
+    result = CliRunner().invoke(app, ["render", "--draft"])
+    assert result.exit_code != 0
+    assert "Piece 2: No clear subject in c003" in result.output + result.stderr
+
+
+def test_a_piece_with_nothing_cached_off_a_mac_names_the_command_to_run(
+    folder, monkeypatch
+):
+    monkeypatch.setattr(sys, "platform", "linux")
+    pmag("build", json.dumps(snapping(piece(FIRST_PIECE, 0.3))))
+    result = CliRunner().invoke(app, ["render", "--draft"])
+    shown = result.output + result.stderr
+    assert result.exit_code != 0
+    assert "Cut-outs need a Mac" in shown
+    assert "pmag cutouts c003 --start 0 --end 0.1 --of things --at 0.25,0.35" in shown
+
+
+def test_a_subject_matte_puts_its_version_in_the_render_stamp(folder):
+    pmag("build", json.dumps(snapping(piece(FIRST_PIECE, 0.3))))
+    assert "mattes/subject" in render.render_step(folder, final=False).inputs()

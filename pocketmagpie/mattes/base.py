@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import Field, create_model, model_validator
 
 from pocketmagpie.effects.base import Fraction
+from pocketmagpie.insets import Inset
 from pocketmagpie.keys import EASES_LISTED, Ease, eased
 from pocketmagpie.state import State
 from pocketmagpie.toolkit import Registry
@@ -15,7 +16,9 @@ find = MATTES.find
 
 SCATTER_COUNT = 16
 PACE = Pace()
+PACING = ("ease", "way", "from", "to")
 UNSAVED_DEFAULTS: dict[str, Any] = {
+    "dilate": 0,
     "reverse": False,
     "sequence": [],
     "together": 1,
@@ -65,6 +68,14 @@ class Pacing(State):
         return self
 
 
+def refuse_pacing(settings: dict[str, Any], because: str) -> None:
+    for name in PACING:
+        if settings[name] != UNSAVED_DEFAULTS[name]:
+            raise ValueError(
+                f"{because}, so {name} would change nothing. Fix: leave the pace out"
+            )
+
+
 def matte[F: Callable[..., str]](
     *, examples: list[dict[str, Any]], version: int = 1, **extra: Any
 ) -> Callable[[F], F]:
@@ -95,6 +106,15 @@ def check(name: str, settings: dict[str, Any]) -> dict[str, Any]:
         for key, value in valid.items()
         if key not in UNSAVED_DEFAULTS or UNSAVED_DEFAULTS[key] != value
     }
+
+
+def inset_problem(inset: Inset, fps: float) -> str | None:
+    assert inset.matte
+    check_inset = find(inset.matte.matte).extra.get("for_inset")
+    problem: str | None = (
+        check_inset(inset.matte.settings, inset, fps) if check_inset else None
+    )
+    return problem
 
 
 def grey_frames(on: Window, lum: str) -> str:
