@@ -29,7 +29,13 @@ from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.song import Bar, Song, load_song, song_path, song_step
 from pocketmagpie.songs import known_beats
-from pocketmagpie.state import FolderSettings, State, UserError, open_folder
+from pocketmagpie.state import (
+    FolderSettings,
+    State,
+    UserError,
+    activities,
+    open_folder,
+)
 from pocketmagpie.steady import Steady
 
 BEAT = 0.5
@@ -1562,6 +1568,9 @@ def test_a_variant_compares_two_rendered_drafts_of_one_pitch(folder):
         ("a", 2, "fast"), ("b", 1, "slow"),
     ]  # fmt: skip
     assert variant(folder, "1b", "2a").exit_code == 0
+    assert activities(folder)[-1].command == (
+        "variant add 1b 2a --differs <text> --first --second"
+    )
     assert [each["id"] for each in variants_of(folder)] == [1, 2]
 
     for words, message in (

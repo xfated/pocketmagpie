@@ -36,6 +36,7 @@ from pocketmagpie.assemble import (
     last_revision,
     load_revision,
     reel_starts,
+    revision_path,
 )
 from pocketmagpie.cli import logged
 from pocketmagpie.comments import add_comment, comments, reopen_comment
@@ -77,6 +78,7 @@ from pocketmagpie.state import (
     storage,
 )
 from pocketmagpie.tools import choose_folder, show_in_finder
+from pocketmagpie.variants import pick_variant, variants
 from pocketmagpie.watch import ClipResult
 
 PAGES = Path(__file__).parents[1] / "app"
@@ -176,6 +178,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/pitches", _pitches),
             _post("/api/pitch/choose", Choose, _choose_pitch),
             _post("/api/pitch/back", SendBack, _send_back),
+            _post("/api/variant/pick", PickVariant, _pick_variant),
             Route("/api/details", _details),
             Route("/api/activity", _activity),
             Route("/api/project", _project),
@@ -345,7 +348,63 @@ def _pitch_cards(folder: Folder) -> dict[str, Any]:
             made["file"] = files.get(shot.clip)
             made["at"] = still_time(shot)
         cards.append(card)
-    return {"pitches": cards}
+    return {"pitches": cards, "tracks": _tracks(folder, [each.id for each in kept])}
+
+
+def _revision_pitch(folder: Folder, alternative: str, revision: int) -> int | None:
+    head = Head.model_validate({"alternative": alternative, "revision": revision})
+    try:
+        return Revision.load(revision_path(folder, head)).pitch
+    except (UserError, OSError, ValidationError):
+        return None
+
+
+def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
+    found = pipeline.current_cut(folder)
+    videos = rendered(folder, found and found[1]).values()
+    drafts = [video for video in videos if not video.final]
+    pitch_of = {
+        (video.alternative, video.revision): _revision_pitch(
+            folder, video.alternative, video.revision
+        )
+        for video in drafts
+    }
+
+    def newest(alternative: str, revision: int) -> str | None:
+        return next(
+            (
+                video.name
+                for video in drafts
+                if (video.alternative, video.revision) == (alternative, revision)
+            ),
+            None,
+        )
+
+    kept = variants(folder)
+    shown = [
+        {
+            **each.model_dump(mode="json"),
+            "sides": [
+                {
+                    **side.model_dump(mode="json"),
+                    "name": newest(side.alternative, side.revision),
+                }
+                for side in each.sides
+            ],
+        }
+        for each in kept
+    ]
+    tracks = []
+    for pitch in [*ids, None]:
+        mine = [
+            {**video.model_dump(mode="json"), "pitch": pitch}
+            for video in reversed(drafts)
+            if pitch_of[(video.alternative, video.revision)] == pitch
+        ]
+        compared = [each for each in shown if each["pitch"] == pitch]
+        if mine or compared:
+            tracks.append({"pitch": pitch, "drafts": mine, "variants": compared})
+    return tracks
 
 
 def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
@@ -455,6 +514,22 @@ def _send_back(asked: SendBack) -> dict[str, Any]:
     words = ["pitch", "back", str(asked.id), *(["--why", why] if why else [])]
     with recorded(logged(words)):
         send_back(folder, asked.id, why)
+    return {}
+
+
+class PickVariant(InFolder):
+    id: int
+    side: int
+    why: str
+
+
+def _pick_variant(asked: PickVariant) -> dict[str, Any]:
+    folder = asked.open()
+    why = asked.why.strip() or None
+    side = str(asked.side)
+    words = ["variant", "pick", str(asked.id), side, *(["--why", why] if why else [])]
+    with recorded(logged(words)):
+        pick_variant(folder, asked.id, asked.side, why)
     return {}
 
 

@@ -32,7 +32,7 @@ from pocketmagpie.health import Health
 from pocketmagpie.machines import Approval
 from pocketmagpie.notes import set_note
 from pocketmagpie.pipeline import set_settings
-from pocketmagpie.pitches import pitches
+from pocketmagpie.pitches import Pitch, Pitches, StoryShot, pitches
 from pocketmagpie.project import (
     ProjectSettings,
     change_settings,
@@ -55,6 +55,7 @@ from pocketmagpie.state import (
     recorded,
 )
 from pocketmagpie.tools import ToolError
+from pocketmagpie.variants import add_variant
 from pocketmagpie.watch import ClipNotes, ClipResult, Event
 
 SYNTHETIC = Path(__file__).parent / "synthetic"
@@ -945,6 +946,102 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     assert errors == []
 
 
+def keep_pitches(folder, *numbers):
+    shot = StoryShot(clip="c001", start=0, end=1, see="Waves", why="Opens")
+    facts = {"idea": "Idea.", "shape": "slow", "length": 10, "formats": ["square"]}
+    kept = [
+        Pitch(
+            id=number,
+            title=f"Pitch {number}",
+            actor="claude",
+            at=datetime.now(UTC),
+            storyboard=[shot],
+            **facts,
+        )
+        for number in numbers
+    ]
+    path = folder.state / "project/pitches/pitches.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Pitches(pitches=kept).save(path)
+
+
+def draft_tracks(trip):
+    keep_pitches(trip, 1, 2)
+    add_cut(trip, 1)
+    first = load_revision(trip)
+    edits = trip.state / "project/edits"
+    for letter, number, pitch in (("a", 2, 2), ("b", 1, 2), ("a", 3, None)):
+        head = Head(alternative=letter, revision=number)
+        new = first.model_copy(update={**head.model_dump(), "pitch": pitch})
+        new.save(edits / f"{letter}/r{number:04}.json")
+    renders = trip.state / "renders"
+    renders.mkdir()
+    for at, name in enumerate(("r1", "r2", "r1b", "r3")):
+        path = renders / f"trip-square-{name}-draft-0123abcd.mp4"
+        path.write_bytes(b"0123456789")
+        os.utime(path, (at, at))
+    add_variant(trip, "pacing", "2", "fast", "1b", "slow")
+
+
+def test_drafts_are_grouped_in_one_track_per_pitch_and_a_variant_is_picked(
+    address, trip
+):
+    draft_tracks(trip)
+
+    def tracks():
+        return json.loads(ask(address, "/api/pitches")[2])["tracks"]
+
+    shown = tracks()
+    assert [track["pitch"] for track in shown] == [2, None]
+    [two, loose] = shown
+    assert [(d["revision"], d["alternative"]) for d in two["drafts"]] == [
+        (2, "a"), (1, "b")
+    ]  # fmt: skip
+    assert [d["name"] for d in loose["drafts"]] == [
+        "trip-square-r1-draft-0123abcd.mp4",
+        "trip-square-r3-draft-0123abcd.mp4",
+    ]
+    [compared] = two["variants"]
+    assert [side["name"] for side in compared["sides"]] == [
+        "trip-square-r2-draft-0123abcd.mp4",
+        "trip-square-r1b-draft-0123abcd.mp4",
+    ]
+
+    details = {"folder": str(trip.root), "id": 1, "side": 2, "why": "Calmer"}
+    assert post(address, "variant/pick", **details) == (200, {})
+    picked = tracks()[0]["variants"][0]
+    assert (picked["picked"], picked["why"]) == (2, "Calmer")
+    assert activities(trip)[-1].command == "variant pick 1 2 --why <text>"
+    assert post(address, "variant/pick", **details | {"side": 3})[0] == 400
+
+
+def test_each_pitch_has_a_track_of_drafts_to_compare_in_chrome(address, trip, chrome):
+    draft_tracks(trip)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.goto(f"http://{address}/#pitches")
+    tracks = page.locator("#ideas .track")
+    expect(tracks).to_have_count(3)
+    expect(tracks.nth(2)).to_contain_text("Drafts before a pitch")
+    expect(tracks.nth(0).locator(".strip > .draft")).to_have_count(0)
+    expect(tracks.nth(1).locator(".strip video")).to_have_count(4)
+    expect(tracks.nth(1).locator(".strip > .draft")).to_have_count(2)
+    expect(tracks.nth(1).locator(".draft").first).to_contain_text("Revision 2, square")
+    expect(tracks.nth(1).locator(".draft").last).to_contain_text("Revision 1b, square")
+
+    words = tracks.nth(1).get_by_label("Your words (optional)").last
+    words.fill("Calmer")
+    tracks.nth(1).get_by_role("button", name="Pick this").nth(1).click()
+    expect(tracks.nth(1).locator(".variant")).to_contain_text("Picked")
+    expect(tracks.nth(1).locator(".variant")).to_contain_text("Your words: Calmer")
+    assert activities(trip)[-1].command == "variant pick 1 2 --why <text>"
+
+    tracks.nth(2).get_by_role("link", name="Review").last.click()
+    name = "trip-square-r3-draft-0123abcd.mp4"
+    expect(page.locator("#review-which select")).to_have_value(name)
+    assert errors == []
+
+
 def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
     for name in ("landscape.mp4", "late_start.mp4"):
         shutil.copy(SYNTHETIC / name, folder.root)
@@ -983,7 +1080,7 @@ def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
     page, errors = chrome
     page.goto(f"http://{address}/#key=key")
     page.goto(f"http://{address}/#pitches")
-    columns = page.locator("#ideas .columns > section")
+    columns = page.locator("#ideas .track-pitch > section")
     expect(columns).to_have_count(2)
     expect(columns.first).to_contain_text("Pitch 1: Tide")
     expect(page.locator("#ideas img")).to_have_count(4)
@@ -1021,7 +1118,7 @@ def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
 
     page.get_by_text("Sent back (1)").click()
     page.locator("#ideas > details").get_by_role("button", name="Choose").click()
-    expect(page.locator("#ideas > .columns > section")).to_have_count(3)
+    expect(columns).to_have_count(3)
     assert [each.state for each in pitches(folder)] == ["chosen", "open", "open"]
 
     (folder.state / "library.json").write_text("{")

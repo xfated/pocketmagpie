@@ -10,8 +10,29 @@ let remarks = [];
 let drafts = [];
 let newest = null;
 
+let linked = null;
+
+function decoded(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return "";
+  }
+}
+
+function linkedDraft() {
+  const name = decoded(location.hash.slice(1).split("/")[1] ?? "");
+  if (name === linked) return;
+  linked = name;
+  if (name) wanted = name;
+}
+
+export const draftLabel = ({ revision, alternative, format, at }) =>
+  `Revision ${revision}${alternative === "a" ? "" : alternative}, ${format.replaceAll("_", " ")}, ${time(at)}`;
+
 export async function refresh() {
   const asked = location.hash;
+  linkedDraft();
   const query = new URLSearchParams(wanted && { video: wanted });
   const found = await ask(`/api/review?${query}`);
   if (!found) return false;
@@ -51,13 +72,7 @@ function which({ drafts, shown, newest }) {
   const earlier = el(
     "select",
     { ariaLabel: "Draft" },
-    ...drafts.map(({ name, revision, alternative, format, at }) =>
-      el(
-        "option",
-        { value: name },
-        `Revision ${revision}${alternative === "a" ? "" : alternative}, ${format.replaceAll("_", " ")}, ${time(at)}`,
-      ),
-    ),
+    ...drafts.map((draft) => el("option", { value: draft.name }, draftLabel(draft))),
   );
   earlier.value = shown;
   earlier.addEventListener("change", () => {

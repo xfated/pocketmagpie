@@ -155,6 +155,11 @@ _KNOWN = {
     "taste",
     "--kind",
     "pitch",
+    "variant",
+    "pick",
+    "--differs",
+    "--first",
+    "--second",
     "show",
     "choose",
     "back",
@@ -201,12 +206,16 @@ _KNOWN = {
 }
 
 _PRIVATE = {"notes", "brief", "moments", "taste", "pitch", "comment", "comments"}
+_PRIVATE |= {"variant"}
 _PRIVATE |= {"request-tool"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
 _NUMBERED |= {"--x", "--y", "--sort"}
 _TAKES_TEXT = {
     "--note",
     "--kind",
+    "--differs",
+    "--first",
+    "--second",
     "--why",
     "--tags",
     "--tag",
@@ -241,6 +250,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
         if (
             (arg in _KNOWN and previous not in _TAKES_TEXT)
             or re.fullmatch(r"[cmt]\d+", arg)
+            or ("variant" in args and re.fullmatch(r"\d+[abc]?", arg))
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
             or (
                 re.fullmatch(r"\d+", arg)
