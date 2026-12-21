@@ -539,7 +539,7 @@ def test_the_final_video_is_shown_on_the_project_and_first_in_exports(
     assert revealed == [final]
 
     add_cut(trip, 2)
-    expect(shown).to_contain_text("earlier cut")
+    expect(shown).not_to_contain_text("current cut")
     page.get_by_role("link", name="Exports", exact=True).click()
     finals = page.locator("#made .finals")
     expect(finals.locator("li")).to_have_count(2)

@@ -60,19 +60,18 @@ export const videoList = (videos) => el("ul", { className: "videos" }, ...videos
 
 function videoRow({ name, format, revision, final, current, at }) {
   const reveal = () => askAndWait("/api/reveal", { name });
+  const madeFrom = final && current ? ", current cut" : "";
   return el(
     "li",
     {},
     el("span", { className: `who ${final ? "final" : ""}` }, final ? "Final" : "Draft"),
     el("b", {}, named(format)),
-    el("span", { className: "quiet" }, `revision ${revision}, ${day(at.slice(0, 10))}, ${time(at)}${cutNote(final, current)}`),
+    el("span", { className: "quiet" }, `revision ${revision}, ${day(at.slice(0, 10))}, ${time(at)}${madeFrom}`),
     el("span", { className: "path", title: name }, name),
     el("button", { onclick: () => play(`/made/${encodeURIComponent(name)}`), ariaLabel: `Play ${name}` }, "Play"),
     el("button", { onclick: reveal }, "Reveal in Finder"),
   );
 }
-
-const cutNote = (final, current) => (final ? (current ? ", current cut" : ", earlier cut") : "");
 
 export function finalList(finals) {
   if (!finals.length) return null;
