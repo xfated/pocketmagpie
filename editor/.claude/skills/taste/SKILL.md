@@ -26,7 +26,8 @@ There is no fixed style. What the user likes is kept in two places:
   `pmag taste add --kind like --topic pacing --source "said in the chat" "slow, warm cuts on faces"`
   (or `--kind dislike`).
 - When the user likes a motif, in a pitch, a draft or a comment, keep it with
-  `pmag taste add --kind like --topic sound "<motif and its sound, where it returns>"`.
+  `pmag taste add --kind like --topic sound --source "<where they liked it>" "<motif and its
+  sound, where it returns>"`.
 - Sort every comment on a draft as the fix-comments skill says: what it says about videos
   in general becomes a taste note, and what is about one shot or caption stays with the video.
 - Notice what the user changes in your drafts. Say once what you think it shows, and when
