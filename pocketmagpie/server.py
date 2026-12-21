@@ -792,13 +792,15 @@ def _taste(request: Request) -> Response:
     )
 
 
+TECHNIQUE_FACTS = {"name", "about", "shots", "length", "by", "at"}
+
+
 def _technique_rows() -> list[dict[str, Any]]:
     try:
         found = techniques.every()
     except UserError:
         return []
-    shown = {"name", "about", "shots", "length", "by", "at"}
-    return [each.model_dump(mode="json", include=shown) for each in found]
+    return [each.model_dump(mode="json", include=TECHNIQUE_FACTS) for each in found]
 
 
 class NewTaste(State):
@@ -1092,10 +1094,8 @@ def _reference(request: Request) -> Response:
 
 
 def _technique_example(request: Request) -> Response:
-    name = request.path_params["name"]
-    path = techniques.folder() / f"{name}.mp4"
-    # A link could lead to any file on this Mac.
-    if not techniques.exists(name) or path.is_symlink() or not path.is_file():
+    path = techniques.kept_file(request.path_params["name"], ".mp4")
+    if path is None:
         raise HTTPException(404)
     return FileResponse(path, media_type="video/mp4")
 

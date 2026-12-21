@@ -81,7 +81,7 @@ def test_saving_shots_keeps_their_edit_from_zero_without_clips_and_an_example(fo
     made = pmag("technique", "save", "slow_mix", "--shots", "2-3", "--about", "a mix")
     assert made["length"] == 1.6
     assert made["shots"] == 2
-    assert made["beat"] == 0.5
+    assert made["seconds_per_beat"] == 0.5
     [second, third] = made["fragment"]["clips"]
     assert (second["clip"], second["in"], second["until"]) == ("?1", 0, 1.0)
     assert second["then"]["transition"] == "mix"
@@ -103,10 +103,16 @@ def test_saving_shots_keeps_their_edit_from_zero_without_clips_and_an_example(fo
     assert [each["name"] for each in pmag("technique")["techniques"]] == ["slow_mix"]
 
 
-def test_what_starts_before_the_shots_is_left_out_and_listed(folder):
-    made = pmag("technique", "save", "last", "--shots", "3")
-    assert [e["from"] for e in made["fragment"]["effects"]] == [0]
-    assert made["left_out"] == ["effect 2 fade: it starts before the technique"]
+def test_what_starts_before_or_runs_after_the_shots_is_left_out_and_listed(folder):
+    last = pmag("technique", "save", "last", "--shots", "3")
+    assert [e["from"] for e in last["fragment"]["effects"]] == [0]
+    assert last["left_out"] == ["effect 2 fade: it starts before the technique"]
+    middle = pmag("technique", "save", "middle", "--shots", "2")
+    assert "effects" not in middle["fragment"]
+    assert middle["left_out"] == ["effect 2 fade: it runs on after the technique"]
+    pmag("technique", "save", "first", "--shots", "1")
+    placed = pmag("technique", "place", "first", "--at", "1")
+    assert [(e["from"], e["to"]) for e in placed["fragment"]["effects"]] == [(1, 1.3)]
 
 
 def test_a_taken_name_or_shots_outside_the_edit_are_refused(folder):

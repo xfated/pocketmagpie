@@ -285,14 +285,14 @@ class Built(State):
     warnings: list[str] = Field(default_factory=list)
 
 
-def show(folder: Folder, *, beat_names: bool = True) -> dict[str, Any]:
+def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
     cut = load_revision(folder)
     names = {file.id: file.clip for file in library(folder).files}
     start = cut.settings.song.start
     fps = presets(folder).defaults.fps
     beats = (
         Beats.of(load_song(folder), start, fps, cut.settings.song.steps_per_beat)
-        if beat_names
+        if not as_seconds
         else None
     )
     spans = reel_spans(cut, fps)

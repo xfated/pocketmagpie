@@ -11,6 +11,7 @@ from pocketmagpie.assemble import load_revision
 from pocketmagpie.library import MOST_NAME_LENGTH, name_rule
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import presets
+from pocketmagpie.sheets import newest_draft, stills_sheet
 from pocketmagpie.song import Beats, beat_of, load_song
 from pocketmagpie.state import (
     Folder,
@@ -39,7 +40,7 @@ class Technique(State):
     name: str
     about: str = ""
     length: Seconds
-    beat: Seconds | None = Field(
+    seconds_per_beat: Seconds | None = Field(
         default=None,
         description="Seconds per beat of the song it was cut from. Left out: no song.",
     )
@@ -52,7 +53,6 @@ class Technique(State):
         description="Part of what pmag build takes, with reel times from 0 at its start."
     )
     left_out: list[str] = Field(default_factory=list)
-    example: bool
     by: str
     at: AwareDatetime
 
@@ -119,17 +119,19 @@ def every() -> list[Technique]:
     return [Technique.load(_file(name, ".json")) for name in names()]
 
 
+def kept_file(name: str, suffix: str) -> Path | None:
+    path = _file(name, suffix)
+    # A link could lead to any file on this Mac.
+    if folder().is_symlink() or path.is_symlink() or not path.is_file():
+        return None
+    return path if exists(name) else None
+
+
 def shown(name: str) -> Shown:
-    found = find(name)
-    example, sheet = _file(name, ".mp4"), _file(name, ".jpg")
-    return Shown(
-        found,
-        example if example.is_file() else None,
-        sheet if sheet.is_file() else None,
-    )
+    return Shown(find(name), kept_file(name, ".mp4"), kept_file(name, ".jpg"))
 
 
-def shot_range(text: str, count: int) -> tuple[int, int]:
+def _shot_range(text: str, count: int) -> tuple[int, int]:
     found = SHOTS.fullmatch(text.strip())
     first, last = (int(found[1]), int(found[2] or found[1])) if found else (0, 0)
     if not 1 <= first <= last <= count:
@@ -183,23 +185,29 @@ def _without_clip(part: dict[str, Any], hole: str) -> dict[str, Any]:
 
 
 def _shots(clips: list[dict[str, Any]], holes: _Holes) -> list[dict[str, Any]]:
-    kept = []
-    for number, shot in enumerate(clips, 1):
-        place = f"shot {number}"
-        if shot["in"] == "follow" and number > 1:
-            hole = holes.hole(clips[number - 2]["clip"], place)
-            kept.append(shot | {"clip": hole})
-        else:
-            kept.append(_without_clip(shot, holes.hole(shot["clip"], place)))
-    return kept
+    return [
+        _without_clip(shot, holes.hole(shot["clip"], f"shot {number}"))
+        for number, shot in enumerate(clips, 1)
+    ]
 
 
-def _cells(collage: dict[str, Any], number: int, holes: _Holes) -> dict[str, Any]:
+def _inset(inset: dict[str, Any], number: int, holes: _Holes) -> dict[str, Any]:
+    return _without_clip(inset, holes.hole(inset["clip"], f"inset {number}"))
+
+
+def _collage(collage: dict[str, Any], number: int, holes: _Holes) -> dict[str, Any]:
     cells = [
         _without_clip(cell, holes.hole(cell["clip"], f"collage {number} cell {place}"))
         for place, cell in enumerate(collage["cells"], 1)
     ]
     return collage | {"cells": cells}
+
+
+OVERLAYS: dict[str, Callable[[dict[str, Any], int, _Holes], dict[str, Any]]] = {
+    "effects": lambda effect, _, __: effect,
+    "insets": _inset,
+    "collages": _collage,
+}
 
 
 class _Span(NamedTuple):
@@ -209,56 +217,51 @@ class _Span(NamedTuple):
     def holds(self, time: float) -> bool:
         return self.start - SAME_TIME <= time < self.end - SAME_TIME
 
-    def ends(self, item: dict[str, Any]) -> dict[str, Any]:
-        return item | {"to": min(item["to"], self.end)}
+
+class _Cut(NamedTuple):
+    fragment: dict[str, Any]
+    holes: list[str]
+    left_out: list[str]
+    span: _Span
 
 
 def _overlays(
-    kind: str,
-    found: list[dict[str, Any]],
-    span: _Span,
-    left_out: list[str],
+    kind: str, found: list[dict[str, Any]], span: _Span, left_out: list[str]
 ) -> list[dict[str, Any]]:
     kept = []
     for number, item in enumerate(found, 1):
         start = item.get("from", 0)
-        if span.holds(start):
-            kept.append(span.ends(item))
-        elif start < span.start and item["to"] > span.start + SAME_TIME:
-            name = item.get("effect", "")
-            left_out.append(
-                f"{kind} {number}{f' {name}' if name else ''}: it starts before the "
-                "technique"
-            )
+        what = f"{kind[:-1]} {number}{f' {item["effect"]}' if 'effect' in item else ''}"
+        if not span.holds(start):
+            if start < span.start and item["to"] > span.start + SAME_TIME:
+                left_out.append(f"{what}: it starts before the technique")
+        elif item["to"] > span.end + SAME_TIME:
+            left_out.append(f"{what}: it runs on after the technique")
+        else:
+            kept.append(item | {"from": start})
     return kept
 
 
-def cut_out(
-    plan: dict[str, Any], first: int, last: int
-) -> tuple[dict[str, Any], list[str], list[str], _Span]:
+def _cut_out(plan: dict[str, Any], first: int, last: int) -> _Cut:
     clips = plan["clips"]
     starts = [0.0] + [shot["until"] for shot in clips[:-1]]
     span = _Span(starts[first - 1], clips[last - 1]["until"])
     holes, left_out = _Holes(), list[str]()
     fragment: dict[str, Any] = {"clips": _shots(clips[first - 1 : last], holes)}
-    for kind in ("effects", "insets", "collages"):
-        kept = _overlays(kind[:-1], plan.get(kind, []), span, left_out)
-        if kind == "insets":
-            kept = [
-                _without_clip(each, holes.hole(each["clip"], f"inset {number}"))
+    for kind, without_clips in OVERLAYS.items():
+        kept = _overlays(kind, plan.get(kind, []), span, left_out)
+        if kept:
+            fragment[kind] = [
+                without_clips(each, number, holes)
                 for number, each in enumerate(kept, 1)
             ]
-        if kind == "collages":
-            kept = [_cells(each, number, holes) for number, each in enumerate(kept, 1)]
-        if kept:
-            fragment[kind] = kept
     if sounds := [each for each in plan.get("sounds", []) if span.holds(each["at"])]:
         fragment["sounds"] = sounds
     from_zero = _moved(fragment, lambda time: round(max(0.0, time - span.start), 6))
-    return from_zero, holes.described(), left_out, span
+    return _Cut(from_zero, holes.described(), left_out, span)
 
 
-def song_beat(folder_: Folder) -> Seconds | None:
+def _song_beat(folder_: Folder) -> Seconds | None:
     try:
         song = load_song(folder_)
     except UserError:
@@ -275,8 +278,6 @@ def _example_size(width: int, height: int) -> tuple[int, int]:
 
 
 def _cut_example(folder_: Folder, span: _Span, target: Path) -> tuple[int, int]:
-    from pocketmagpie.sheets import newest_draft
-
     video, size, _, _ = newest_draft(folder_)
     width, height = _example_size(size.width, size.height)
     run_tool(
@@ -310,8 +311,6 @@ def _cut_example(folder_: Folder, span: _Span, target: Path) -> tuple[int, int]:
 
 
 def _example_sheet(example: Path, size: tuple[int, int], length: Seconds) -> bytes:
-    from pocketmagpie.sheets import stills_sheet
-
     times = [(n + 0.5) * length / EXAMPLE_STILLS for n in range(EXAMPLE_STILLS)]
     return stills_sheet(example, size, times)
 
@@ -320,9 +319,9 @@ def save(folder_: Folder, name: str, shots: str, about: str) -> Technique:
     check_name(name)
     about = checked_text(about, ABOUT_LENGTH, "About")
     cut = load_revision(folder_)
-    first, last = shot_range(shots, len(cut.clips))
-    fragment, holes, left_out, span = cut_out(
-        edit.show(folder_, beat_names=False), first, last
+    first, last = _shot_range(shots, len(cut.clips))
+    fragment, holes, left_out, span = _cut_out(
+        edit.show(folder_, as_seconds=True), first, last
     )
     _refuse_linked()
     folder().mkdir(parents=True, exist_ok=True)
@@ -340,12 +339,11 @@ def save(folder_: Folder, name: str, shots: str, about: str) -> Technique:
             name=name,
             about=about,
             length=round(span.end - span.start, 6),
-            beat=song_beat(folder_),
+            seconds_per_beat=_song_beat(folder_),
             shots=last - first + 1,
             holes=holes,
             fragment=fragment,
             left_out=left_out,
-            example=True,
             by=actor(),
             at=datetime.now().astimezone(),
         )
@@ -391,17 +389,13 @@ def _filled(fragment: Any, clips: list[str]) -> Any:
     return fill(fragment)
 
 
-def _stretched_thens(fragment: dict[str, Any], stretch: float) -> dict[str, Any]:
-    shots = [
-        shot
-        | {
-            "then": shot["then"]
-            | {"length": round(shot["then"]["length"] * stretch, 6)}
-        }
-        if "length" in shot.get("then", {})
-        else shot
-        for shot in fragment["clips"]
-    ]
+def _stretched_thens(fragment: dict[str, Any], ratio: float) -> dict[str, Any]:
+    shots = []
+    for shot in fragment["clips"]:
+        then = shot.get("then", {})
+        if "length" in then:
+            then = then | {"length": round(then["length"] * ratio, 6)}
+        shots.append(shot | {"then": then})
     return fragment | {"clips": shots}
 
 
@@ -410,8 +404,12 @@ def place(
 ) -> Placed:
     found = find(name)
     start = _start(folder_, at)
-    beat = song_beat(folder_)
-    ratio = beat / found.beat if stretch and beat and found.beat else 1.0
+    beat = _song_beat(folder_)
+    ratio = (
+        beat / found.seconds_per_beat
+        if stretch and beat and found.seconds_per_beat
+        else 1.0
+    )
     moved = _moved(found.fragment, lambda time: round(start + time * ratio, 6))
     if ratio != 1.0:
         moved = _stretched_thens(moved, ratio)

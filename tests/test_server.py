@@ -1409,7 +1409,6 @@ def test_techniques_are_listed_with_their_example_and_a_link_is_not_followed(
         techniques.Technique(
             name=name,
             about="cells land one by one",
-            example=True,
             by="claude",
             at=datetime.now().astimezone(),
             **facts,
@@ -1427,6 +1426,10 @@ def test_techniques_are_listed_with_their_example_and_a_link_is_not_followed(
     assert ask(address, "/technique/grid")[2] == b"example"
     assert ask(address, "/technique/linked")[0] == 404
     assert ask(address, "/technique/..%2Fgrid")[0] == 404
+    moved = tmp_path / "moved"
+    kept.rename(moved)
+    kept.symlink_to(moved)
+    assert ask(address, "/technique/grid")[0] == 404
 
 
 def test_stop_keeping_logs_the_live_note_a_merge_left(address, trip):

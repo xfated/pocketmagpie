@@ -2168,7 +2168,7 @@ def show_technique(
 ) -> None:
     """Show a technique: its fragment of the edit, the clips it needs, and its example clip and sheet of frames. Look at the sheet once; the fragment says the rest."""
     found, example, sheet = techniques.shown(name)
-    shared = sheet and str(chat.share_sheet(announced_folder(), sheet))
+    shared = str(chat.share_sheet(announced_folder(), sheet)) if sheet else None
     if as_json:
         _print_json(
             found.model_dump(mode="json")

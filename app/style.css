@@ -1138,7 +1138,7 @@ audio {
 }
 
 .references video,
-video.example {
+.example {
   background: var(--video-back);
   border-radius: var(--radius-s);
   max-width: 20rem;
