@@ -258,22 +258,11 @@ def clip_parts(
     proxy_of: ProxyOf = ready_proxy,
 ) -> list[Part]:
     file = clip_file(folder, clip)
-    return _checked_parts(_range_parts(folder, file, clip, start, end, proxy_of))
-
-
-def _range_parts(
-    folder: Folder,
-    file: File,
-    clip: str,
-    start: Seconds,
-    end: Seconds | None,
-    proxy_of: ProxyOf,
-) -> list[Part]:
     video = clip_video(file)
     settings = folder_settings(folder).watch
     first, last = clamp_range(start, end, video.duration, "nothing to watch", clip)
     windows = _window(file, first, last, settings)
-    return _clip_parts(folder, file, windows, settings, proxy_of)
+    return _checked_parts(_clip_parts(folder, file, windows, settings, proxy_of))
 
 
 def draft_parts(folder: Folder, start: Seconds, end: Seconds | None) -> list[Part]:
@@ -711,11 +700,15 @@ def _clip_all_parts(
     proxy_of: ProxyOf,
     source: str,
 ) -> list[Part]:
-    assert file.clip
-    whole = _range_parts(folder, file, file.clip, 0, None, proxy_of)
+    length = clip_video(file).duration
+    whole = _clip_parts(
+        folder, file, _window(file, 0, length, settings), settings, proxy_of
+    )
     windows = _merged_windows(file, shots, settings)
     parts = _clip_parts(folder, file, windows, settings, proxy_of)
-    watched_whole = any(_saved(folder, part, source) for part in whole)
+    watched_whole = len(whole) <= MAX_PARTS and any(
+        _saved(folder, part, source) for part in whole
+    )
     if (
         not shots
         or len(windows) > MAX_PARTS
@@ -801,18 +794,18 @@ def _watch_each(
     return results
 
 
+def _with_proxy(folder: Folder) -> list[File]:
+    return [file for file in kept_clips(folder) if proxy_path(folder, file).exists()]
+
+
 def _added_clips(folder: Folder, files: list[File]) -> list[File]:
     known = {file.id for file in files}
-    return [
-        file
-        for file in kept_clips(folder)
-        if file.id not in known and proxy_path(folder, file).exists()
-    ]
+    return [file for file in _with_proxy(folder) if file.id not in known]
 
 
 def watch_all(folder: Folder, watcher: Watcher | None = None) -> Everything:
     with locked(_lock_path(folder), QUEUE_LOCK_PATIENCE_SECONDS, ALREADY_RUNNING):
-        files = kept_clips(folder)
+        files = _with_proxy(folder)
         queue = Queue(started=_now(), total=len(files))
         queue.save(_queue_path(folder))
         try:
@@ -843,9 +836,11 @@ def start_queue(folder: Folder, watcher: Watcher | None = None) -> Started:
     if _queue_running(folder):
         return Started(started=False, total=(_saved_queue(folder) or NO_QUEUE).total)
     (watcher or eyes.chosen_watcher(folder_settings(folder).health)).check_ready()
-    total = len(kept_clips(folder))
-    if not total:
+    if not kept_clips(folder):
         raise UserError("There are no clips to watch. Fix: pmag scan")
+    total = len(_with_proxy(folder))
+    if not total:
+        raise UserError("No clip has a proxy to watch yet. Fix: pmag proxies")
     process = tools.Detached(
         [
             *(sys.executable, "-m", "pocketmagpie", "watch", "--all"),
@@ -920,10 +915,12 @@ def _kept_results(
 def _unwatched(
     folder: Folder, file: File, shots: list[Shot], settings: WatchSettings, source: str
 ) -> bool:
+    own = [shot for shot in shots if shot.file == file.id]
     try:
-        return _kept_results(folder, file, shots, settings, source).missing > 0
+        parts = _clip_all_parts(folder, file, own, settings, proxy_path, source)
     except UserError:
         return True
+    return not all(_saved(folder, part, source) for part in parts)
 
 
 class SavedView(NamedTuple):

@@ -319,7 +319,7 @@ function openClip(clip) {
     el("h3", {}, "What the video model saw"),
     ...(clip.left_out ? [quiet("This clip is left out, so the video model doesn't watch it.")] : []),
     ...(clip.watch_failed ? [quiet(`The video model couldn't watch all of it: ${clip.watch_failed}`)] : []),
-    ...(clip.watched.length ? clip.watched.map(watchedPart) : [quiet("Nothing yet. Claude asks for it with pmag watch.")]),
+    ...(clip.watched.length || clip.left_out ? clip.watched.map(watchedPart) : [quiet("Nothing yet. Claude asks for it with pmag watch.")]),
     el("h3", {}, "Moments"),
     clip.moments.length ? el("ul", { className: "rows" }, ...clip.moments.map(moment)) : quiet("No moments saved."),
     clip.scenes && el("h3", {}, "Scenes"),

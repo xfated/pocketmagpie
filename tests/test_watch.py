@@ -1401,3 +1401,17 @@ def test_shot_parts_that_are_all_saved_stay_the_parts_of_the_clip(folder, detach
         ("c001", 0.4, 1.2),
         ("c001", 2, 3),
     ]
+
+
+def test_the_queue_waits_for_a_clips_proxy_instead_of_failing_it(folder):
+    second = clips(folder)[1]
+    proxy_path(folder, second).unlink()
+    found = watch.watch_all(folder, Fake())
+    assert ({each.clip for each in found.parts}, found.failed) == ({"c001"}, {})
+
+
+def test_the_queue_does_not_start_before_the_proxies(folder, detached):
+    for file in clips(folder):
+        proxy_path(folder, file).unlink()
+    with pytest.raises(UserError, match="pmag proxies"):
+        watch.start_queue(folder)
