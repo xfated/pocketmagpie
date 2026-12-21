@@ -1,13 +1,16 @@
+import hashlib
 import json
 import re
 import shutil
 import stat
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
 
+from pocketmagpie import backup
 from pocketmagpie.chat import installed_kit
 from pocketmagpie.cli import app
 from pocketmagpie.state import (
@@ -52,7 +55,9 @@ def fill_home() -> None:
     put(home() / "editor/.claude/settings.json", "{}")
     put(home() / "songs.lock", "")
     put(home() / "app.log", "log")
+    put(home() / "notes/CLAUDE.md", "instructions")
     put(chat_folder() / "abc.jsonl", '{"chat": 1}\n')
+    put(chat_folder() / "memory/MEMORY.md", "memory")
     Config(
         active_folder=Path("/somewhere"),
         freesound_key="secret",
@@ -111,23 +116,22 @@ def test_round_trip_into_a_fresh_home(tmp_path):
     assert set(saved) == {"vibes"}
 
     before = tree(home())
-    chats = tree(chat_folder())
     wipe_home()
     result = run("import", zip_path)
     assert "home/songs/tune.flac" in result["added"]
     after = tree(home())
     for name in ("songs/tune.flac", "taste.json", "pictures/deep/er/logo.png"):
         assert after[name] == before[name]
-    assert tree(chat_folder()) == chats
-    assert not any(name.startswith(("models", "editor")) for name in after)
+    assert tree(chat_folder()) == {"abc.jsonl": b'{"chat": 1}\n'}
     imported = Config.load(config_path())
     assert imported.vibes == {"calm": {"cut": 2}}
     assert imported.freesound_key is None and imported.active_folder is None
 
 
-def test_everything_adds_models(tmp_path):
-    fill_home()
-    assert "home/models/beats/weights.bin" in names(export(tmp_path, "--everything"))
+def test_everything_adds_the_projects_small_copies(tmp_path):
+    make_project(tmp_path)
+    found = names(export(tmp_path, "--project", "--everything"))
+    assert "project/proxies/c1.mp4" in found
 
 
 def test_a_differing_file_is_kept_and_replace_backs_it_up(tmp_path):
@@ -188,6 +192,22 @@ def add_link(manifest, members, write):
     manifest["files"]["home/songs/link"] = {"bytes": 11, "sha256": "0" * 64}
 
 
+def add_member(name, content=b"x"):
+    def change(manifest, members, _write):
+        members[name] = content
+        manifest["files"][name] = {
+            "bytes": len(content),
+            "sha256": hashlib.sha256(content).hexdigest(),
+        }
+
+    return change
+
+
+def config_in_capitals(manifest, members, _write):
+    members["home/Config.json"] = members.pop("home/config.json")
+    manifest["files"]["home/Config.json"] = manifest["files"].pop("home/config.json")
+
+
 def not_in_manifest(manifest, members, _write):
     members["home/extra.txt"] = b"x"
 
@@ -206,6 +226,14 @@ def wrong_sha(manifest, members, _write):
         add_link,
         not_in_manifest,
         wrong_sha,
+        config_in_capitals,
+        add_member("home/taste.json/y"),
+        rename("home/taste.json", "home/CLAUDE.md"),
+        add_member("home/.claude/settings.json"),
+        add_member("chat/memory/MEMORY.md"),
+        rename("home/taste.json", "home/models/beats/weights.bin"),
+        rename("home/taste.json", "chat/work-1.jsonl"),
+        rename("home/taste.json", "home/pictures/.pocketmagpie/x"),
     ],
     ids=[
         "dotdot",
@@ -215,6 +243,14 @@ def wrong_sha(manifest, members, _write):
         "link",
         "not-in-manifest",
         "wrong-sha",
+        "config-in-capitals",
+        "member-inside-a-member",
+        "instructions",
+        "claude-settings",
+        "chat-memory",
+        "models",
+        "scratch-in-chat",
+        "state-folder-name",
     ],
 )
 def test_a_bad_zip_is_refused_and_nothing_is_written(tmp_path, change):
@@ -223,6 +259,74 @@ def test_a_bad_zip_is_refused_and_nothing_is_written(tmp_path, change):
     error = run("import", bad, code=1)
     assert "Fix:" in error
     assert not home().exists() and not (Path.home() / ".claude").exists()
+
+
+@pytest.mark.parametrize("on_disk", ["link", "file"])
+def test_a_link_or_file_in_the_middle_of_a_path_is_refused_before_writing(
+    tmp_path, on_disk
+):
+    bad = tampered(tmp_path, rename("home/taste.json", "home/sounds/a.json"))
+    wipe_home()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    home().mkdir(parents=True)
+    if on_disk == "link":
+        (home() / "sounds").symlink_to(outside)
+    else:
+        put(home() / "sounds", "a file")
+    assert "Fix:" in run("import", bad, code=1)
+    assert not list(outside.iterdir()) and not (home() / "config.json").exists()
+
+
+def test_a_state_folder_name_cannot_lead_out_through_a_link(tmp_path):
+    bad = tampered(tmp_path, rename("home/taste.json", "home/sounds/.pocketmagpie/x"))
+    wipe_home()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    home().mkdir(parents=True)
+    (home() / "sounds").symlink_to(outside)
+    assert "Fix:" in run("import", bad, code=1)
+    assert not list(outside.iterdir())
+
+
+def test_a_failed_write_names_the_files_already_written(tmp_path, monkeypatch):
+    fill_home()
+    zip_path = export(tmp_path)
+    wipe_home()
+    real = backup.write_atomically
+    calls = []
+
+    def failing(*args, **kwargs):
+        calls.append(args[0])
+        if len(calls) == 3:
+            raise OSError(28, "No space left on device")
+        real(*args, **kwargs)
+
+    monkeypatch.setattr(backup, "write_atomically", failing)
+    error = run("import", zip_path, code=1)
+    assert "Fix:" in error and str(calls[0].name) in error
+
+
+def test_the_backup_copies_count_towards_the_free_space(tmp_path, monkeypatch):
+    fill_home()
+    zip_path = export(tmp_path)
+    put(home() / "taste.json", "mine")
+    new = len('{"taste": 1}')
+    monkeypatch.setattr(
+        backup.shutil, "disk_usage", lambda _path: SimpleNamespace(free=new + 3)
+    )
+    assert "free" in run("import", zip_path, "--replace", code=1)
+    assert (home() / "taste.json").read_text() == "mine"
+
+
+def test_project_files_of_another_folder_are_refused(tmp_path):
+    make_project(tmp_path)
+    zip_path = export(tmp_path, "--project")
+    other = tmp_path / "Other"
+    other.mkdir()
+    open_folder(other)
+    error = run("import", zip_path, "--project", code=1)
+    assert "trip" in error and "pmag open" in error
 
 
 def make_project(tmp_path) -> Path:
@@ -244,11 +348,10 @@ def test_project_round_trip_leaves_proxies_out(tmp_path):
 
     (folder / ".pocketmagpie/notes.json").unlink()
     without = run("import", zip_path)
-    assert "project/notes.json" in without["left_out"]
+    assert "project/notes.json" in without["project_files_left_out"]
     assert not (folder / ".pocketmagpie/notes.json").exists()
     run("import", zip_path, "--project")
     assert (folder / ".pocketmagpie/notes.json").read_text() == "notes"
-    open_folder(folder)
 
 
 def test_dry_run_writes_nothing(tmp_path):

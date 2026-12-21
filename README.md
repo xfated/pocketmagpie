@@ -391,7 +391,8 @@ while Claude runs, `pmag chat` takes you back to it.
 ## Move to another Mac
 
 Everything you made or kept in PocketMagpie, such as your taste, songs, sounds, pictures, LUTs,
-saved techniques and the chats with Claude, lives in `~/.pocketmagpie`. To take it with you:
+saved techniques, live in `~/.pocketmagpie`. The chats with Claude are kept by Claude Code in
+`~/.claude/projects`. To take it all with you:
 
 1. On the old Mac, run `pmag export`. It writes `~/Downloads/pocketmagpie-<date>.zip`.
    Add `--project` to include the notes and edits of the open folder.
@@ -403,8 +404,9 @@ Import only adds. A file that is already there and differs stays as it is, and t
 it. Run again with `--replace` to use the zip's file: the old one is first copied to
 `~/.pocketmagpie/backups`. `--dry-run` shows what would happen and changes nothing.
 
-Models and the small copies of a project (`proxies`, `cache`, `renders`) stay out of the zip
-unless you add `--everything`. The paths of this Mac, the programs it uses and your Freesound
+The small copies of a project (`proxies`, `cache`, `renders`) stay out of the zip unless you
+add `--everything` with `--project`. Models never go in: `pmag models fetch` downloads them
+again and checks them. The paths of this Mac, the programs it uses and your Freesound
 key are never written, and the new Mac keeps its own. Only you can import: Claude can export,
 but only to `~/Downloads`.
 

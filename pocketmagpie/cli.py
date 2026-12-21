@@ -2913,12 +2913,12 @@ def export_everything(
     everything: Annotated[
         bool,
         typer.Option(
-            "--everything", help="Add models, and the project's proxies and caches."
+            "--everything", help="Add the project's proxies, caches and renders."
         ),
     ] = False,
     as_json: Json = False,
 ) -> None:
-    """Write your settings, taste, libraries, saved techniques and editor chats to one zip, to keep or to move to another Mac. Models and small copies stay out unless --everything. This Mac's paths and the Freesound key are never written."""
+    """Write your settings, taste, libraries, saved techniques and editor chats to one zip, to keep or to move to another Mac. The project's small copies (proxies, caches, renders) stay out unless --everything. Models stay out: pmag models fetch gets them again. This Mac's paths and the Freesound key are never written."""
     if zip_file is not None:
         refuse_claude(
             "Claude can export only to the default place. "
@@ -2975,7 +2975,7 @@ def import_everything(
                 "differs": found.differs,
                 "replaced": found.replaced,
                 "backup": found.backup and tilde(found.backup),
-                "left_out": found.left_out,
+                "project_files_left_out": found.project_files_left_out,
             }
         )
         return
@@ -2991,9 +2991,9 @@ def import_everything(
         )
     if found.backup:
         say(f"The old files are in {tilde(found.backup)}.")
-    if found.left_out:
+    if found.project_files_left_out:
         say(
-            f"Left out: {len(found.left_out)} project files. Add --project to bring them."
+            f"Left out: {len(found.project_files_left_out)} project files. Add --project to bring them."
         )
 
 

@@ -7,16 +7,17 @@ import stat
 import time
 import unicodedata
 import zipfile
+from collections import defaultdict
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime
 from importlib.metadata import version as package_version
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import IO, Literal
 
 from pydantic import AwareDatetime, Field, ValidationError
 
-from pocketmagpie.chat import installed_kit
+from pocketmagpie.chat import installed_kit, loaded_by_claude_code
 from pocketmagpie.project import project_name
 from pocketmagpie.state import (
     CLEANABLE,
@@ -41,8 +42,16 @@ from pocketmagpie.state import (
 MANIFEST_NAME = "pocketmagpie-export.json"
 CONFIG_NAME = "home/config.json"
 PARTS = ("home", "chat", "project")
-NEVER_EXPORTED = ("editor", "backups", "app.log", "app-start.json", "chat.json")
-OPTIONAL_HOME = "models"
+NEVER_EXPORTED = (
+    "editor",
+    "backups",
+    "models",
+    "app.log",
+    "app-start.json",
+    "chat.json",
+)
+CHAT_SUFFIX = ".jsonl"
+STATE_FOLDER = ".pocketmagpie"
 DEFLATED_SUFFIXES = {".json", ".jsonl", ".txt", ".md", ".cube", ".srt", ".lrc"}
 CHUNK_BYTES = 1 << 20
 FILE_MODE = 0o644
@@ -80,11 +89,11 @@ class Imported:
     differs: list[str] = field(default_factory=list)
     replaced: list[str] = field(default_factory=list)
     backup: Path | None = None
-    left_out: list[str] = field(default_factory=list)
+    project_files_left_out: list[str] = field(default_factory=list)
 
 
 def home_root() -> Path:
-    return Path.home() / ".pocketmagpie"
+    return config_path().parent
 
 
 def chat_folder() -> Path:
@@ -112,11 +121,19 @@ def portable_config(settings: Config) -> bytes:
 def walked(root: Path, skip_tops: tuple[str, ...]) -> tuple[dict[str, Path], list[str]]:
     found: dict[str, Path] = {}
     links: list[str] = []
+
+    def skipped(name: str, top: bool) -> bool:
+        return (
+            (top and name in skip_tops)
+            or is_scratch(name)
+            or loaded_by_claude_code(Path(name))
+        )
+
     for parent, folders, files in root.walk():
         top = parent == root
         for name in [*folders, *files]:
             path = parent / name
-            if (top and name in skip_tops) or is_scratch(name):
+            if skipped(name, top):
                 continue
             relative = path.relative_to(root).as_posix()
             if path.is_symlink():
@@ -126,35 +143,31 @@ def walked(root: Path, skip_tops: tuple[str, ...]) -> tuple[dict[str, Path], lis
         folders[:] = [
             name
             for name in folders
-            if not (parent / name).is_symlink()
-            and not is_scratch(name)
-            and not (top and name in skip_tops)
+            if not (parent / name).is_symlink() and not skipped(name, top)
         ]
     return found, links
 
 
-def chosen_home_files(everything: bool) -> tuple[dict[str, Source], list[str]]:
-    skip = (*NEVER_EXPORTED, "config.json", *(() if everything else (OPTIONAL_HOME,)))
-    found, links = walked(home_root(), skip)
-    sources: dict[str, Source] = {f"home/{name}": path for name, path in found.items()}
-    if config_path().exists():
-        sources[CONFIG_NAME] = portable_config(config())
-    return sources, [f"home/{name}" for name in links]
-
-
 def chosen(
-    part: str, root: Path, skip_tops: tuple[str, ...]
+    part: str, root: Path, skip_tops: tuple[str, ...], suffix: str = ""
 ) -> tuple[dict[str, Source], list[str]]:
     found, links = walked(root, skip_tops) if root.is_dir() else ({}, [])
     return (
-        {f"{part}/{name}": path for name, path in found.items()},
+        {
+            f"{part}/{name}": path
+            for name, path in found.items()
+            if name.endswith(suffix)
+        },
         [f"{part}/{name}" for name in links],
     )
 
 
+def stamp() -> str:
+    return datetime.now().strftime("%Y-%m-%d-%H%M%S")
+
+
 def default_zip() -> Path:
-    stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
-    return Path.home() / "Downloads" / f"pocketmagpie-{stamp}.zip"
+    return Path.home() / "Downloads" / f"pocketmagpie-{stamp()}.zip"
 
 
 def add_member(archive: zipfile.ZipFile, name: str, source: Source) -> Entry:
@@ -183,9 +196,11 @@ def export_all(target: Path | None, *, project: bool, everything: bool) -> Expor
         raise UserError(
             f"{tilde(target)} already exists. Fix: choose another name, or move it away."
         )
-    sources, links = chosen_home_files(everything)
+    sources, links = chosen("home", home_root(), (*NEVER_EXPORTED, "config.json"))
+    if config_path().exists():
+        sources[CONFIG_NAME] = portable_config(config())
     parts = ["home"]
-    chats, chat_links = chosen("chat", chat_folder(), ())
+    chats, chat_links = chosen("chat", chat_folder(), (), CHAT_SUFFIX)
     if chats:
         parts.append("chat")
     sources |= chats
@@ -270,11 +285,23 @@ def refuse_unsafe_name(name: str) -> None:
         or any(part in ("", ".", "..") for part in parts)
     )
     seen = [as_the_disk_sees(part) for part in parts]
-    never_written = seen[0] == "home" and (
-        seen[1] in NEVER_EXPORTED or any(map(is_scratch, seen[1:]))
+    never_written = (
+        (seen[0] == "home" and seen[1] in NEVER_EXPORTED)
+        or (seen[0] == "chat" and not seen[-1].endswith(CHAT_SUFFIX))
+        or (seen == ["home", "config.json"] and name != CONFIG_NAME)
+        or any(map(is_scratch, seen[1:]))
+        or STATE_FOLDER in seen[1:]
+        or loaded_by_claude_code(Path(*seen))
     )
     if unsafe or never_written:
         raise refuse_zip(f"The zip has a name pmag never writes: {name!r}")
+
+
+def refuse_clashes(names: list[str]) -> None:
+    disk = {as_the_disk_sees(name) for name in names}
+    for name in disk:
+        if any(str(folder) in disk for folder in PurePosixPath(name).parents):
+            raise refuse_zip(f"The zip has {name!r} as both a file and a folder")
 
 
 def checked_names(archive: zipfile.ZipFile, manifest: Manifest) -> None:
@@ -293,6 +320,7 @@ def checked_names(archive: zipfile.ZipFile, manifest: Manifest) -> None:
     if members != set(manifest.files):
         odd = min(members ^ set(manifest.files))
         raise refuse_zip(f"The zip and its manifest disagree about {odd!r}")
+    refuse_clashes(list(members))
 
 
 def verified_copy(
@@ -315,15 +343,6 @@ def verified_copy(
 def verified(archive: zipfile.ZipFile, manifest: Manifest) -> None:
     for name, entry in manifest.files.items():
         verified_copy(archive, name, entry, None)
-
-
-def target_of(name: str, with_project: bool) -> Path | None:
-    part, _, rest = name.partition("/")
-    if part == "home":
-        return home_root() / rest
-    if part == "chat":
-        return chat_folder() / rest
-    return active_folder().state / rest if with_project else None
 
 
 def root_of(name: str) -> Path:
@@ -359,6 +378,15 @@ def status_of(
     return "same" if same else "differs"
 
 
+def refuse_other_project(manifest: Manifest) -> None:
+    here = project_name(active_folder())
+    if manifest.project not in (None, here):
+        raise UserError(
+            f"The zip's project is {manifest.project!r} and the open folder is {here!r}. "
+            f"Fix: open the folder of {manifest.project!r} with pmag open, then import again."
+        )
+
+
 def refuse_held_project() -> None:
     state = active_folder().state
     if any(is_locked(path) for path in state.rglob("*.lock")):
@@ -367,13 +395,40 @@ def refuse_held_project() -> None:
         )
 
 
-def refuse_full_disk(need: int) -> None:
-    free = shutil.disk_usage(Path.home()).free
-    if need > free:
-        raise UserError(
-            f"The zip needs {need // 10**6} MB and {free // 10**6} MB are free. "
-            "Fix: free some space."
-        )
+def nearest_existing(path: Path) -> Path:
+    while not path.exists():
+        path = path.parent
+    return path
+
+
+def refuse_full_disks(needs: list[tuple[Path, int]]) -> None:
+    needed: defaultdict[int, int] = defaultdict(int)
+    places: dict[int, Path] = {}
+    for root, size in needs:
+        place = nearest_existing(root)
+        disk = place.stat().st_dev
+        places[disk] = place
+        needed[disk] += size
+    for disk, need in needed.items():
+        free = shutil.disk_usage(places[disk]).free
+        if need > free:
+            raise UserError(
+                f"The zip needs {need // 10**6} MB and {free // 10**6} MB are free. "
+                "Fix: free some space."
+            )
+
+
+def refuse_links_between(root: Path, target: Path) -> None:
+    folder = target.parent
+    while folder != root:
+        if folder.is_symlink():
+            raise UserError(f"{tilde(folder)} is a link. Fix: remove the link.")
+        if folder.exists() and not folder.is_dir():
+            raise UserError(
+                f"{tilde(folder)} is a file, and the zip needs a folder there. "
+                "Fix: move the file away."
+            )
+        folder = folder.parent
 
 
 def planned(
@@ -383,12 +438,14 @@ def planned(
     targets: dict[str, Path] = {}
     left_out: list[str] = []
     for name, entry in manifest.files.items():
-        target = target_of(name, with_project)
-        if target is None:
+        if name.startswith("project/") and not with_project:
             left_out.append(name)
             continue
-        if (root := root_of(name)).is_symlink():
+        root = root_of(name)
+        if root.is_symlink():
             raise UserError(f"{tilde(root)} is a link. Fix: remove the link.")
+        target = root / name.partition("/")[2]
+        refuse_links_between(root, target)
         targets[name] = target
         statuses[name] = status_of(archive, name, entry, target)
     if any(name.startswith("project/") for name in targets):
@@ -411,7 +468,7 @@ def write_member(
                 for key in PORTABLE_SETTINGS
             }
         )
-        merged.save(config_path())
+        merged.save(target)
         return
     write_atomically(
         target,
@@ -433,10 +490,12 @@ def import_all(
     with archive:
         refuse_repeats(archive)
         manifest = read_manifest(archive)
+        if with_project:
+            refuse_other_project(manifest)
         checked_names(archive, manifest)
         verified(archive, manifest)
         statuses, targets, left_out = planned(archive, manifest, with_project)
-        result = Imported(left_out=left_out)
+        result = Imported(project_files_left_out=left_out)
         result.added = [name for name, kind in statuses.items() if kind == "new"]
         result.same = list(statuses.values()).count("same")
         changed = [name for name, kind in statuses.items() if kind == "differs"]
@@ -445,18 +504,29 @@ def import_all(
         else:
             result.differs = changed
         writing = [*result.added, *result.replaced]
-        refuse_full_disk(sum(manifest.files[name].bytes for name in writing))
+        refuse_full_disks(
+            [(root_of(name), manifest.files[name].bytes) for name in writing]
+            + [(home_root(), targets[name].stat().st_size) for name in result.replaced]
+        )
         if dry_run or not writing:
             return result
-        stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
-        backup = home_root() / "backups" / f"import-{stamp}"
+        backup = home_root() / "backups" / f"import-{stamp()}"
+        if result.replaced:
+            result.backup = backup
+        written: list[str] = []
         with ExitStack() as stack:
             for lock in sorted({lock for name in writing if (lock := lock_of(name))}):
                 stack.enter_context(locked(lock))
-            for name in writing:
-                if name in result.replaced:
-                    existing = config_path() if name == CONFIG_NAME else targets[name]
-                    add_own_file(existing, backup / name)
-                    result.backup = backup
-                write_member(archive, name, manifest.files[name], targets[name])
+            try:
+                for name in writing:
+                    if name in result.replaced:
+                        add_own_file(targets[name], backup / name)
+                    write_member(archive, name, manifest.files[name], targets[name])
+                    written.append(name)
+            except OSError as error:
+                raise UserError(
+                    f"Writing stopped: {error.strerror or error}. "
+                    f"Already written: {', '.join(written) or 'nothing'}. "
+                    "Fix: free some space, then run pmag import again."
+                ) from error
         return result
