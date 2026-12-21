@@ -1236,6 +1236,28 @@ def test_a_run_ended_at_critical_pauses_the_queue_and_then_goes_on(folder, monke
     assert "waiting" not in json.loads(queue_file(folder).read_text())
 
 
+def test_event_actions_are_the_saved_events_of_the_watched_clips(folder, monkeypatch):
+    pmag("set-folder", "watch.margin=0")
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    first = clips(folder)[0]
+    shots = [shot for shot in watch._known_shots(folder) if shot.file == first.id]
+    settings = folder_settings(folder).watch
+    parts = watch._clip_all_parts(folder, first, shots, settings, ready_proxy)
+    watch.watch_parts(folder, parts, Fake())
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Forbidden())
+    found = watch.event_actions(folder)
+    saved = {
+        (event.start, event.end, event.what, event.sure)
+        for result in watch.saved_results(folder, first.clip).parts
+        for event in result.notes.events
+    }
+    assert found
+    assert {(each.start, each.end, each.what, each.sure) for each in found} == saved
+    assert {each.file for each in found} == {first.id}
+    assert {each.source for each in found} == {"notes"}
+    assert len(found) == len(set(found))
+
+
 def story_reply(**more):
     found = {
         "what_happens": "A person walks across a field.",

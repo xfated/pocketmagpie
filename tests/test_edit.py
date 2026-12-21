@@ -1071,6 +1071,44 @@ def test_a_shot_can_start_where_a_moment_starts(folder):
         assert now(folder) == before
 
 
+def test_a_moment_shot_without_until_runs_to_the_moment_end(folder):
+    pmag("moments", "add", "c002", "--start", 3, "--end", 5, "--tags", "x", "Sea.")
+    built(folder, {"clips": [{"moment": "m1"}]})
+    assert now(folder).clips[0].length == pytest.approx(2)
+    built(folder, {"clips": [{"moment": "m1", "speed": 2}]})
+    assert now(folder).clips[0].length == pytest.approx(1)
+
+
+def test_a_moment_shot_that_ends_with_its_clip_stops_on_a_frame_inside_it(folder):
+    pmag("moments", "add", "c002", "--start", 8.01, "--end", 10, "--tags", "x", "Sea.")
+    built(folder, {"clips": [{"moment": "m1"}]})
+    assert now(folder).clips[0].out <= 10
+
+
+def test_a_moment_shot_after_a_shot_one_frame_long_keeps_its_whole_length(folder):
+    pmag("moments", "add", "c002", "--start", 3, "--end", 5, "--tags", "x", "Sea.")
+    built(
+        folder,
+        {"clips": [{"clip": "c001", "in": 0, "until": 1 / 30}, {"moment": "m1"}]},
+    )
+    assert now(folder).clips[1].length == pytest.approx(2)
+
+
+def test_a_moment_shot_with_a_speed_of_zero_is_refused_for_its_speed(folder):
+    pmag("moments", "add", "c002", "--start", 3, "--end", 5, "--tags", "x", "Sea.")
+    result = pmag("build", json.dumps({"clips": [{"moment": "m1", "speed": 0}]}))
+    assert result.exit_code == 1
+    assert "speed" in result.stderr
+
+
+def test_a_moment_shot_with_a_keyed_speed_needs_until(folder):
+    pmag("moments", "add", "c002", "--start", 3, "--end", 5, "--tags", "x", "Sea.")
+    keyed = [{"at": 0, "value": 1}, {"at": 1, "value": 2}]
+    result = pmag("build", json.dumps({"clips": [{"moment": "m1", "speed": keyed}]}))
+    assert result.exit_code == 1
+    assert "a moment shot with a keyed speed needs until" in result.stderr
+
+
 def test_the_fingerprint_of_a_cut_leaves_out_what_has_its_default(folder):
     plain = now(folder).fingerprinted()
     assert "grade" not in plain["settings"]

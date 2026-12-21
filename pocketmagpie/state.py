@@ -1001,6 +1001,13 @@ class CheckSettings(State):
         description="The most time between stills for a part of a clip to count as "
         "checked.",
     )
+    cut_short: Seconds = Field(
+        default=0.3,
+        ge=0,
+        description="How many seconds of the reel a moment or timed event may still need "
+        "when its shot ends, before the draft check names it. Not measured on real clips "
+        "yet.",
+    )
 
 
 class HealthSettings(State):
