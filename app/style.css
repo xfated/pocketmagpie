@@ -969,7 +969,6 @@ td:last-child,
 
 .track-pitch {
   flex: 0 0 22rem;
-  width: 22rem;
 }
 
 .strip {
@@ -989,12 +988,10 @@ td:last-child,
 
 .strip > .card {
   flex: 0 0 18rem;
-  width: 18rem;
 }
 
 .strip > .variant {
   flex-basis: 36rem;
-  width: 36rem;
 }
 
 .strip video {
@@ -1017,10 +1014,6 @@ td:last-child,
 .half {
   flex: 1;
   min-width: 0;
-}
-
-.pitch {
-  width: 100%;
 }
 
 .pitch.chosen {

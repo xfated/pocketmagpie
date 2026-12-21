@@ -970,13 +970,15 @@ def draft_tracks(trip):
     add_cut(trip, 1)
     first = load_revision(trip)
     edits = trip.state / "project/edits"
-    for letter, number, pitch in (("a", 2, 2), ("b", 1, 2), ("a", 3, None)):
+    for letter, number, pitch in (
+        ("a", 2, 2), ("b", 1, 2), ("a", 3, None), ("a", 4, 2)
+    ):  # fmt: skip
         head = Head(alternative=letter, revision=number)
         new = first.model_copy(update={**head.model_dump(), "pitch": pitch})
         new.save(edits / f"{letter}/r{number:04}.json")
     renders = trip.state / "renders"
     renders.mkdir()
-    for at, name in enumerate(("r1", "r2", "r1b", "r3")):
+    for at, name in enumerate(("r1", "r2", "r1b", "r3", "r4", "r1d")):
         path = renders / f"trip-square-{name}-draft-0123abcd.mp4"
         path.write_bytes(b"0123456789")
         os.utime(path, (at, at))
@@ -994,15 +996,15 @@ def test_drafts_are_grouped_in_one_track_per_pitch_and_a_variant_is_picked(
     shown = tracks()
     assert [track["pitch"] for track in shown] == [2, None]
     [two, loose] = shown
-    assert [(d["revision"], d["alternative"]) for d in two["drafts"]] == [
-        (2, "a"), (1, "b")
-    ]  # fmt: skip
+    assert [d["name"] for d in two["drafts"]] == ["trip-square-r4-draft-0123abcd.mp4"]
+    assert all("pitch" not in d for d in two["drafts"])
     assert [d["name"] for d in loose["drafts"]] == [
         "trip-square-r1-draft-0123abcd.mp4",
         "trip-square-r3-draft-0123abcd.mp4",
+        "trip-square-r1d-draft-0123abcd.mp4",
     ]
     [compared] = two["variants"]
-    assert [side["name"] for side in compared["sides"]] == [
+    assert [side["draft"]["name"] for side in compared["sides"]] == [
         "trip-square-r2-draft-0123abcd.mp4",
         "trip-square-r1b-draft-0123abcd.mp4",
     ]
@@ -1022,22 +1024,29 @@ def test_each_pitch_has_a_track_of_drafts_to_compare_in_chrome(address, trip, ch
     page.goto(f"http://{address}/#pitches")
     tracks = page.locator("#ideas .track")
     expect(tracks).to_have_count(3)
-    expect(tracks.nth(2)).to_contain_text("Drafts before a pitch")
-    expect(tracks.nth(0).locator(".strip > .draft")).to_have_count(0)
-    expect(tracks.nth(1).locator(".strip video")).to_have_count(4)
-    expect(tracks.nth(1).locator(".strip > .draft")).to_have_count(2)
-    expect(tracks.nth(1).locator(".draft").first).to_contain_text("Revision 2, square")
-    expect(tracks.nth(1).locator(".draft").last).to_contain_text("Revision 1b, square")
+    expect(tracks.nth(2)).to_contain_text("Drafts with no pitch")
+    expect(tracks.nth(0).locator(".strip > .card")).to_have_count(0)
+    expect(tracks.nth(1).locator(".strip > .draft")).to_have_count(1)
+    shown = tracks.nth(1).locator(".strip > .variant")
+    expect(shown.locator(".half").first).to_contain_text("Revision 2, square")
+    expect(shown.locator(".half").last).to_contain_text("Revision 1b, square")
+    pitch = tracks.nth(1).locator(".track-pitch")
+    before = pitch.bounding_box()
+    tracks.nth(1).locator(".strip").evaluate("each => each.scrollLeft = 9999")
+    assert pitch.bounding_box() == before
 
-    words = tracks.nth(1).get_by_label("Your words (optional)").last
-    words.fill("Calmer")
-    tracks.nth(1).get_by_role("button", name="Pick this").nth(1).click()
-    expect(tracks.nth(1).locator(".variant")).to_contain_text("Picked")
-    expect(tracks.nth(1).locator(".variant")).to_contain_text("Your words: Calmer")
-    assert activities(trip)[-1].command == "variant pick 1 2 --why <text>"
+    shown.get_by_label("Your words (optional)").fill("Calmer")
+    shown.get_by_role("button", name="Pick this").nth(1).click()
+    expect(shown).to_contain_text("Picked")
+    expect(shown).to_contain_text("Your words: Calmer")
 
-    tracks.nth(2).get_by_role("link", name="Review").last.click()
-    name = "trip-square-r3-draft-0123abcd.mp4"
+    name = "trip-square-r1b-draft-0123abcd.mp4"
+    shown.get_by_role("link", name="Review").last.click()
+    expect(page.locator("#review-which select")).to_have_value(name)
+    page.get_by_label("Draft").select_option(index=1)
+    expect(page.locator("#draft")).to_have_attribute("src", re.compile("-r4-draft-"))
+    page.goto(f"http://{address}/#pitches")
+    shown.get_by_role("link", name="Review").last.click()
     expect(page.locator("#review-which select")).to_have_value(name)
     assert errors == []
 

@@ -1,5 +1,4 @@
-import { $, ask, draw, el, named, shownFolder } from "./common.js";
-import { draftLabel } from "./review.js";
+import { $, ask, draftLabel, draw, el, named, shownFolder } from "./common.js";
 
 const typed = new Map();
 const pieces = new Map();
@@ -8,9 +7,9 @@ let layout = null;
 export async function refresh() {
   const found = await ask("/api/pitches");
   if (!found) return false;
-  const writing = document.activeElement?.dataset.pitch;
+  const writing = document.activeElement?.dataset.words;
   show(found);
-  if (writing) $("ideas").querySelector(`input[data-pitch="${writing}"]`)?.focus();
+  if (writing) $("ideas").querySelector(`input[data-words="${writing}"]`)?.focus();
   return true;
 }
 
@@ -34,11 +33,18 @@ function show({ error, pitches, tracks }) {
   ]);
   const shown = error ? [] : pitches;
   const back = shown.filter(({ state }) => state === "sent_back");
-  const row = (pitch) => track(pitch, (tracks ?? []).find((each) => each.pitch === pitch.id));
-  arrange(layout.open, shown.filter(({ state }) => state !== "sent_back").map(row));
+  const groups = [
+    [layout.open, shown.filter(({ state }) => state !== "sent_back")],
+    [layout.back.lastChild, back],
+  ];
+  for (const [place, group] of groups) {
+    arrange(
+      place,
+      group.map((pitch) => track(pitch, (tracks ?? []).find((each) => each.pitch === pitch.id))),
+    );
+  }
   layout.back.hidden = !back.length;
   layout.back.firstChild.textContent = `Sent back (${back.length})`;
-  arrange(layout.back.lastChild, back.map(row));
   arrange(layout.loose, loose && !error ? [track(null, loose)] : []);
 }
 
@@ -61,7 +67,7 @@ function track(pitch, found) {
   );
   const [side, strip] = row.children;
   if (pitch) draw(side, pitch, () => [column(pitch)]);
-  else draw(side, null, () => [el("h2", {}, "Drafts before a pitch")]);
+  else draw(side, null, () => [el("h2", {}, "Drafts with no pitch")]);
   const { drafts = [], variants = [] } = found ?? {};
   const columns = [
     ...drafts.map((each) => ({ ...each, kind: "draft" })),
@@ -69,7 +75,9 @@ function track(pitch, found) {
   ].sort((a, b) => new Date(a.at) - new Date(b.at));
   const nodes = columns.map((each) => {
     const node = kept(`${key}:${each.kind}:${each.name ?? each.id}`, () => el("article", { className: `card ${each.kind}` }));
-    draw(node, each, () => (each.kind === "draft" ? draftColumn(each) : variantColumn(each)));
+    const { kind, name, revision, alternative, format, at, id, differs, sides, picked, why } = each;
+    const shown = kind === "draft" ? { name, revision, alternative, format, at } : { id, differs, sides, picked, why };
+    draw(node, shown, () => (kind === "draft" ? draftColumn(shown) : variantColumn(shown)));
     return node;
   });
   if (!nodes.length) {
@@ -79,17 +87,14 @@ function track(pitch, found) {
   return row;
 }
 
-const made = (name) => `/made/${encodeURIComponent(name)}`;
+const movie = (name) => el("video", { src: `/made/${encodeURIComponent(name)}`, controls: true, preload: "metadata" });
 
-const movie = (name) => el("video", { src: made(name), controls: true, preload: "metadata" });
+const labelled = (draft) => [
+  el("p", { className: "quiet" }, draftLabel(draft)),
+  el("a", { href: `#review/${encodeURIComponent(draft.name)}` }, "Review"),
+];
 
-function draftColumn({ name, ...draft }) {
-  return [
-    movie(name),
-    el("p", { className: "quiet" }, draftLabel(draft)),
-    el("a", { href: `#review/${encodeURIComponent(name)}` }, "Review"),
-  ];
-}
+const draftColumn = (draft) => [movie(draft.name), ...labelled(draft)];
 
 function variantColumn({ id, differs, sides, picked, why }) {
   const words = el("input", {
@@ -100,18 +105,19 @@ function variantColumn({ id, differs, sides, picked, why }) {
     value: typed.get(`v${id}`) ?? why ?? "",
     oninput: () => typed.set(`v${id}`, words.value),
   });
-  words.dataset.pitch = `v${id}`;
+  words.dataset.words = `v${id}`;
   const pick = async (side) => {
     const body = { folder: shownFolder(), id, side, why: words.value };
     if (!(await ask("/api/variant/pick", body))) return;
     typed.delete(`v${id}`);
     refresh();
   };
-  const half = ({ name, does }, n) =>
+  const half = ({ draft, does }, n) =>
     el(
       "div",
       { className: "half" },
-      name ? movie(name) : el("p", { className: "quiet" }, "This draft's video was cleaned away."),
+      draft ? movie(draft.name) : el("p", { className: "quiet" }, "This draft's video was cleaned away."),
+      ...(draft ? labelled(draft) : []),
       el("p", {}, does),
       picked === n + 1
         ? el("span", { className: "who final" }, "Picked")
@@ -206,7 +212,7 @@ function buttons({ id, state }) {
     value: typed.get(id) ?? "",
     oninput: () => typed.set(id, words.value),
   });
-  words.dataset.pitch = id;
+  words.dataset.words = id;
   const send = (event) => {
     event.preventDefault();
     act("/api/pitch/back", { why: words.value });

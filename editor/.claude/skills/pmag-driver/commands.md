@@ -754,8 +754,8 @@ Offer two rendered drafts of one pitch that differ in one thing, to be picked fr
 - `<first>` (str, required): A draft: 5 is revision 5 of a, 2b is 2 of b.
 - `<second>` (str, required): The other draft, of the same pitch.
 - `--differs` (str, required): The one thing that differs, such as pacing.
-- `--first` (str, required): What the first draft does.
-- `--second` (str, required): What the second draft does.
+- `--first-does` (str, required): What the first draft does.
+- `--second-does` (str, required): What the second draft does.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag variant pick
@@ -943,7 +943,7 @@ Switch to another alternative.
 
 Copy the cut to another alternative, to change one thing there and compare.
 
-- `<letter>` (str, required)
+- `<letter>` (str, required): The alternative to copy to: a, b or c.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit undo

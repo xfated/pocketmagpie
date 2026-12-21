@@ -1519,15 +1519,17 @@ def test_a_revision_records_the_chosen_pitch_and_the_fingerprint_ignores_it(fold
 
 def test_fork_copies_the_cut_to_another_alternative(folder):
     choose_pitch_number(folder, 2)
-    first = now(folder)
+    first = edit(folder, "swap", 2, "d1")
     forked = edit(folder, "fork", "b")
     assert (forked.alternative, forked.revision, forked.parent) == ("b", 1, None)
     assert (forked.command, forked.pitch) == ("edit fork b", 2)
     assert forked.clips == first.clips
     assert json.loads(pmag("edit fork", "c", "--json").stdout)["alternative"] == "c"
+    choose_pitch_number(folder, 7)
+    assert edit(folder, "fork", "b").pitch == 2
     assert edit(folder, "pick", "a").alternative == "a"
     again = edit(folder, "fork", "b")
-    assert (again.alternative, again.revision) == ("b", 2)
+    assert (again.alternative, again.revision, again.pitch) == ("b", 3, 2)
     assert assemble_step(folder).status(needs={}).status == "ready"
     refused = pmag("edit fork", "b")
     assert "already on alternative b. Fix: fork to a or c" in refused.stderr
@@ -1546,9 +1548,9 @@ def variant(folder, *args):
         *args,
         "--differs",
         "pacing",
-        "--first",
+        "--first-does",
         "fast",
-        "--second",
+        "--second-does",
         "slow",
     )
 
@@ -1569,7 +1571,7 @@ def test_a_variant_compares_two_rendered_drafts_of_one_pitch(folder):
     ]  # fmt: skip
     assert variant(folder, "1b", "2a").exit_code == 0
     assert activities(folder)[-1].command == (
-        "variant add 1b 2a --differs <text> --first --second"
+        "variant add 1b 2a --differs <text> --first-does --second-does"
     )
     assert [each["id"] for each in variants_of(folder)] == [1, 2]
 
@@ -1610,3 +1612,39 @@ def test_picking_a_variant_replaces_the_pick_and_changes_no_edit(folder):
     assert now(folder) == cut
     assert "side is 1 or 2" in pmag("variant pick", 1, 3).stderr
     assert "no variant 9" in pmag("variant pick", 9, 1).stderr
+
+
+def test_picking_the_same_side_again_keeps_the_words_unless_new_ones_come(folder):
+    for name in ("r1", "r1b"):
+        make_draft(folder, name)
+    edit(folder, "fork", "b")
+    edit(folder, "pick", "a")
+    assert variant(folder, "1", "1b").exit_code == 0
+    pmag("variant pick", 1, 2, "--why", "calmer")
+    assert json.loads(pmag("variant pick", 1, 2, "--json").stdout)["why"] == "calmer"
+    assert json.loads(pmag("variant pick", 1, 1, "--json").stdout)["why"] is None
+    again = pmag("variant pick", 1, 1, "--why", "faster", "--json")
+    assert json.loads(again.stdout)["why"] == "faster"
+
+
+def test_the_words_of_the_owner_and_labels_never_reach_the_log(folder):
+    for name in ("r1", "r1b"):
+        make_draft(folder, name)
+    edit(folder, "fork", "b")
+    edit(folder, "pick", "a")
+    assert variant(folder, "1", "1b").exit_code == 0
+    pmag("variant pick", 1, 2, "--why", "2b")
+    pmag("variant pick", 1, 2, "--why", "variant")
+    pmag("taste add", "variant", "--kind", "like")
+    assert pmag("variant add", "1", "--differs", "1b").exit_code == 1
+    commands = [each.command for each in activities(folder)]
+    assert commands[-4:-2] == ["variant pick 1 2 --why <text>"] * 2
+    assert "variant" not in commands[-2].replace("taste", "")
+    assert "1b" not in " ".join(commands[-4:])
+    assert commands[-1] == "variant add 1 --differs <text>"
+
+
+def test_a_wrong_variant_command_gets_the_variant_usage(folder):
+    said = pmag("variant", "add", "1").stderr
+    assert "That isn't `variant [list]`" in said
+    assert "notes" not in said

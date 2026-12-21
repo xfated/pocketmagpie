@@ -1,4 +1,4 @@
-import { $, ask, draw, el, seconds, shownFolder, time } from "./common.js";
+import { $, ask, draftLabel, draw, el, seconds, shownFolder } from "./common.js";
 import { exportFinal, work } from "./reel.js";
 
 const video = $("draft");
@@ -10,8 +10,6 @@ let remarks = [];
 let drafts = [];
 let newest = null;
 
-let linked = null;
-
 function decoded(text) {
   try {
     return decodeURIComponent(text);
@@ -21,22 +19,20 @@ function decoded(text) {
 }
 
 function linkedDraft() {
-  const name = decoded(location.hash.slice(1).split("/")[1] ?? "");
-  if (name === linked) return;
-  linked = name;
-  if (name) wanted = name;
+  const [screen, name] = location.hash.slice(1).split("/");
+  if (screen === "review" && name) wanted = decoded(name) || wanted;
 }
 
-export const draftLabel = ({ revision, alternative, format, at }) =>
-  `Revision ${revision}${alternative === "a" ? "" : alternative}, ${format.replaceAll("_", " ")}, ${time(at)}`;
+window.addEventListener("hashchange", linkedDraft);
+linkedDraft();
 
 export async function refresh() {
   const asked = location.hash;
-  linkedDraft();
   const query = new URLSearchParams(wanted && { video: wanted });
   const found = await ask(`/api/review?${query}`);
   if (!found) return false;
   if (location.hash !== asked) return true;
+  if (wanted === found.newest) wanted = null;
   draw($("review-which"), [found.drafts, found.shown, found.newest], () => which(found));
   now = found.timeline ?? null;
   $("cut").hidden = !now;

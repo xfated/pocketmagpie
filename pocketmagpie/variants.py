@@ -16,7 +16,7 @@ from pocketmagpie.state import Folder, State, UserError, actor, locked
 
 LONGEST_DIFFERS = 60
 LONGEST_DOES = 200
-DRAFT = re.compile(r"(\d+)([abc]?)")
+DRAFT_LABEL = re.compile(r"(\d+)([abc]?)")
 
 
 class Side(State):
@@ -57,37 +57,22 @@ def _changed(folder: Folder) -> Iterator[list[Variant]]:
         Variants(variants=kept).save(_path(folder))
 
 
-def _head(label: str) -> Head:
-    found = DRAFT.fullmatch(label)
+def _draft(folder: Folder, label: str) -> Revision:
+    found = DRAFT_LABEL.fullmatch(label)
     if not found:
         raise UserError(
             f"{label!r} isn't a draft. Fix: name it as the app does, such as 5 "
             "for revision 5 of a, or 2b for revision 2 of b"
         )
-    return Head.model_validate(
+    head = Head.model_validate(
         {"alternative": found[2] or "a", "revision": int(found[1])}
     )
-
-
-def _revision(folder: Folder, label: str) -> tuple[Head, Revision]:
-    head = _head(label)
     if not revision_path(folder, head).exists():
         raise UserError(
             f"There is no draft {label}. Fix: use the number of a draft in the app, "
             "such as 5 or 2b"
         )
-    return head, Revision.load(revision_path(folder, head))
-
-
-def _has_draft(folder: Folder, head: Head, label: str) -> None:
-    drafts = (video for video in rendered(folder, None).values() if not video.final)
-    if not any(
-        (video.revision, video.alternative) == (head.revision, head.alternative)
-        for video in drafts
-    ):
-        raise UserError(
-            f"Draft {label} has no video. Fix: render it with pmag render --draft"
-        )
+    return Revision.load(revision_path(folder, head))
 
 
 def add_variant(
@@ -99,25 +84,36 @@ def add_variant(
     second_does: str,
 ) -> Variant:
     differs = checked_text(differs, LONGEST_DIFFERS, "What differs", minimum=1)
-    does = [
-        checked_text(text, LONGEST_DOES, "What a side does", minimum=1)
-        for text in (first_does, second_does)
-    ]
-    found = [_revision(folder, label) for label in (first, second)]
-    if found[0][0] == found[1][0]:
+    labels = (first, second)
+    drafts = [_draft(folder, label) for label in labels]
+    if (drafts[0].alternative, drafts[0].revision) == (
+        drafts[1].alternative,
+        drafts[1].revision,
+    ):
         raise UserError(f"Both sides are draft {first}. Fix: name two different drafts")
-    for (head, _), label in zip(found, (first, second), strict=True):
-        _has_draft(folder, head, label)
-    pitch = found[0][1].pitch
-    if pitch != found[1][1].pitch:
+    drafted = {
+        (video.alternative, video.revision)
+        for video in rendered(folder, None).values()
+        if not video.final
+    }
+    sides = []
+    for label, draft, text in zip(
+        labels, drafts, (first_does, second_does), strict=True
+    ):
+        if (draft.alternative, draft.revision) not in drafted:
+            raise UserError(
+                f"Draft {label} has no video. Fix: render it with pmag render --draft"
+            )
+        does = checked_text(text, LONGEST_DOES, "What a side does", minimum=1)
+        sides.append(
+            Side(alternative=draft.alternative, revision=draft.revision, does=does)
+        )
+    pitch = drafts[0].pitch
+    if pitch != drafts[1].pitch:
         raise UserError(
             "Variants compare two drafts of one pitch. Fix: name two drafts made "
             "while the same pitch was chosen"
         )
-    sides = [
-        Side(alternative=head.alternative, revision=head.revision, does=text)
-        for (head, _), text in zip(found, does, strict=True)
-    ]
     with _changed(folder) as kept:
         made = Variant(
             id=max((each.id for each in kept), default=0) + 1,
@@ -131,7 +127,7 @@ def add_variant(
     return made
 
 
-def pick_variant(folder: Folder, id: int, side: int, why: str | None) -> Variant:
+def pick_variant(folder: Folder, id_: int, side: int, why: str | None) -> Variant:
     if side not in (1, 2):
         raise UserError("The side is 1 or 2. Fix: pick 1 or 2")
     picked: Literal[1, 2] = 1 if side == 1 else 2
@@ -139,8 +135,10 @@ def pick_variant(folder: Folder, id: int, side: int, why: str | None) -> Variant
         None if why is None else checked_text(why, LONGEST_TEXT, "The words", minimum=1)
     )
     with _changed(folder) as kept:
-        found = next((each for each in kept if each.id == id), None)
+        found = next((each for each in kept if each.id == id_), None)
         if found is None:
-            raise UserError(f"There is no variant {id}. Fix: pmag variant list")
-        found.picked, found.why = picked, words
+            raise UserError(f"There is no variant {id_}. Fix: pmag variant list")
+        if words is not None or found.picked != picked:
+            found.why = words
+        found.picked = picked
     return found

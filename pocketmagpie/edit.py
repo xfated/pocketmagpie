@@ -29,7 +29,6 @@ from pocketmagpie.assemble import (
     add_revision,
     assemble_step,
     centre,
-    chosen_pitch,
     follow_from,
     last_revision,
     load_revision,
@@ -1643,7 +1642,6 @@ def fork(folder: Folder, letter: str) -> Revision:
                 "parent": None,
                 "command": f"edit fork {letter}",
                 "actor": actor(),
-                "pitch": chosen_pitch(folder),
             }
         )
         note_edit(folder, new, new.command)
