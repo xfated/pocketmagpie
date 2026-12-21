@@ -374,6 +374,10 @@ def _pitch_of_each(
     return pitch_of
 
 
+def _shown_draft(video: Made) -> dict[str, Any]:
+    return video.model_dump(mode="json", exclude={"current"})
+
+
 def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
     drafts = _unfinished(folder)
     pitch_of = _pitch_of_each(folder, drafts)
@@ -382,7 +386,7 @@ def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
     for each in compared:
         for side in each["sides"]:
             draft = newest.get((side["alternative"], side["revision"]))
-            side["draft"] = draft and draft.model_dump(mode="json")
+            side["draft"] = draft and _shown_draft(draft)
     inside = {
         (side["alternative"], side["revision"])
         for each in compared
@@ -392,7 +396,7 @@ def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
     tracks = []
     for pitch in [*ids, None]:
         mine = [
-            video.model_dump(mode="json")
+            _shown_draft(video)
             for video in reversed(drafts)
             if pitch_of[(video.alternative, video.revision)] == pitch
             and (video.alternative, video.revision) not in inside

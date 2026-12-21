@@ -61,7 +61,7 @@ def _draft(folder: Folder, label: str) -> Revision:
     found = DRAFT_LABEL.fullmatch(label)
     if not found:
         raise UserError(
-            f"{label!r} isn't a draft. Fix: name it as the app does, such as 5 "
+            "That isn't a draft. Fix: name it as the app does, such as 5 "
             "for revision 5 of a, or 2b for revision 2 of b"
         )
     head = Head.model_validate(
@@ -138,7 +138,8 @@ def pick_variant(folder: Folder, id_: int, side: int, why: str | None) -> Varian
         found = next((each for each in kept if each.id == id_), None)
         if found is None:
             raise UserError(f"There is no variant {id_}. Fix: pmag variant list")
-        if words is not None or found.picked != picked:
+        keeps_old_words = words is None and found.picked == picked
+        if not keeps_old_words:
             found.why = words
         found.picked = picked
     return found

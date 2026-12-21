@@ -1648,3 +1648,17 @@ def test_a_wrong_variant_command_gets_the_variant_usage(folder):
     said = pmag("variant", "add", "1").stderr
     assert "That isn't `variant [list]`" in said
     assert "notes" not in said
+
+
+def test_words_after_a_double_dash_or_in_a_wrong_label_never_reach_the_log(folder):
+    for name in ("r1", "r1b"):
+        make_draft(folder, name)
+    edit(folder, "fork", "b")
+    edit(folder, "pick", "a")
+    assert variant(folder, "1", "1b").exit_code == 0
+    pmag("variant pick", 1, 2, "--why", "--", "3")
+    words = ["she wants it calmer", "1b", "--differs", "x"]
+    pmag("variant add", *words, "--first-does", "y", "--second-does", "z")
+    logged = activities(folder)[-2:]
+    assert " 3" not in logged[0].command
+    assert "calmer" not in logged[1].model_dump_json()

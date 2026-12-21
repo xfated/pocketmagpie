@@ -262,7 +262,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
     if not _redacts(args, commands):
         return shlex.join(args)
     kept: list[str] = []
-    variant = args[:1] == ["variant"]
+    variant = args[:1] == ["variant"] and "--" not in args
     for before, previous, arg in zip(["", "", *args], ["", *args], args):
         if (
             (arg in _KNOWN and previous not in _TAKES_TEXT)

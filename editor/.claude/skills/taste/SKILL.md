@@ -46,7 +46,8 @@ a variant is one column with both videos side by side.
 1. `pmag edit fork b` copies the cut to alternative b. Change the one thing there, such as
    the pacing with `pmag edit pace`, and run `pmag render --draft`. If the cut is on b
    already, fork to the other letter.
-2. `pmag edit pick a`, then `pmag render --draft` for the other side.
+2. `pmag edit pick <the letter the cut was on before the fork>`, then
+   `pmag render --draft` for the other side.
 3. `pmag variant add <draft> <draft> --differs "<the one thing>"
    --first-does "<what it does>" --second-does "<what it does>"`. A draft is named as the
    app names it: `5` is revision 5 of a, and `2b` is revision 2 of b. Both need a draft

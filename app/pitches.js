@@ -75,9 +75,7 @@ function track(pitch, found) {
   ].sort((a, b) => new Date(a.at) - new Date(b.at));
   const nodes = columns.map((each) => {
     const node = kept(`${key}:${each.kind}:${each.name ?? each.id}`, () => el("article", { className: `card ${each.kind}` }));
-    const { kind, name, revision, alternative, format, at, id, differs, sides, picked, why } = each;
-    const shown = kind === "draft" ? { name, revision, alternative, format, at } : { id, differs, sides, picked, why };
-    draw(node, shown, () => (kind === "draft" ? draftColumn(shown) : variantColumn(shown)));
+    draw(node, each, () => (each.kind === "draft" ? draftColumn(each) : variantColumn(each)));
     return node;
   });
   if (!nodes.length) {
