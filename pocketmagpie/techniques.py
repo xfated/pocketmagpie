@@ -18,9 +18,7 @@ from pocketmagpie.state import (
     State,
     UserError,
     actor,
-    ask_user_to,
     locked,
-    refuse_claude,
     replace_file,
     tilde,
 )
@@ -196,9 +194,7 @@ def _shots(clips: list[dict[str, Any]], holes: _Holes) -> list[dict[str, Any]]:
     return kept
 
 
-def _cells(
-    collage: dict[str, Any], number: int, holes: _Holes
-) -> dict[str, Any]:
+def _cells(collage: dict[str, Any], number: int, holes: _Holes) -> dict[str, Any]:
     cells = [
         _without_clip(cell, holes.hole(cell["clip"], f"collage {number} cell {place}"))
         for place, cell in enumerate(collage["cells"], 1)
@@ -237,13 +233,13 @@ def _overlays(
     return kept
 
 
-def cut_out(plan: dict[str, Any], first: int, last: int) -> tuple[
-    dict[str, Any], list[str], list[str], _Span
-]:
+def cut_out(
+    plan: dict[str, Any], first: int, last: int
+) -> tuple[dict[str, Any], list[str], list[str], _Span]:
     clips = plan["clips"]
     starts = [0.0] + [shot["until"] for shot in clips[:-1]]
     span = _Span(starts[first - 1], clips[last - 1]["until"])
-    holes, left_out = _Holes(), []
+    holes, left_out = _Holes(), list[str]()
     fragment: dict[str, Any] = {"clips": _shots(clips[first - 1 : last], holes)}
     for kind in ("effects", "insets", "collages"):
         kept = _overlays(kind[:-1], plan.get(kind, []), span, left_out)
@@ -397,7 +393,11 @@ def _filled(fragment: Any, clips: list[str]) -> Any:
 
 def _stretched_thens(fragment: dict[str, Any], stretch: float) -> dict[str, Any]:
     shots = [
-        shot | {"then": shot["then"] | {"length": round(shot["then"]["length"] * stretch, 6)}}
+        shot
+        | {
+            "then": shot["then"]
+            | {"length": round(shot["then"]["length"] * stretch, 6)}
+        }
         if "length" in shot.get("then", {})
         else shot
         for shot in fragment["clips"]
@@ -420,11 +420,6 @@ def place(
 
 
 def remove(name: str) -> list[str]:
-    check_name(name)
-    refuse_claude(
-        "Only the user removes a technique, because every project shares them. "
-        f"Fix: {ask_user_to(f'technique remove {name}')}."
-    )
     find(name)
     removed = []
     with locked(_lock()):

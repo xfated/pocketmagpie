@@ -26,7 +26,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from pocketmagpie import chat, colour, health, pipeline, proxies, tools
+from pocketmagpie import chat, colour, health, pipeline, proxies, techniques, tools
 from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     HISTORY,
@@ -203,6 +203,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/project", _project),
             Route("/song", _song),
             Route("/reference/{name}", _reference),
+            Route("/technique/{name}", _technique_example),
             Route("/sheet/{name}", _sheet),
             Route("/thumbnail/{id}", _thumbnail),
             Route("/still/{id}", _still),
@@ -780,7 +781,24 @@ def _kept_or_none() -> list[dict[str, Any]]:
 def _taste(request: Request) -> Response:
     rows = taste_rows([])
     kept = _kept_or_none()
-    return JSONResponse({"taste": rows, "kinds": KINDS, "topics": TOPICS, "kept": kept})
+    return JSONResponse(
+        {
+            "taste": rows,
+            "kinds": KINDS,
+            "topics": TOPICS,
+            "kept": kept,
+            "techniques": _technique_rows(),
+        }
+    )
+
+
+def _technique_rows() -> list[dict[str, Any]]:
+    try:
+        found = techniques.every()
+    except UserError:
+        return []
+    shown = {"name", "about", "shots", "length", "by", "at"}
+    return [each.model_dump(mode="json", include=shown) for each in found]
 
 
 class NewTaste(State):
@@ -1071,6 +1089,15 @@ def _reference(request: Request) -> Response:
     if not is_reference_name(name) or not path.is_file():
         raise HTTPException(404)
     return _send(folder, path)
+
+
+def _technique_example(request: Request) -> Response:
+    name = request.path_params["name"]
+    path = techniques.folder() / f"{name}.mp4"
+    # A link could lead to any file on this Mac.
+    if not techniques.exists(name) or path.is_symlink() or not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path, media_type="video/mp4")
 
 
 def _sheet(request: Request) -> Response:

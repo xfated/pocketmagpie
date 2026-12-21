@@ -71,7 +71,9 @@ def run(*args, actor="claude"):
 
 def probe(path):
     command = [find_tool("ffprobe"), "-v", "error", "-show_streams", "-show_format"]
-    out = subprocess.run([*command, "-of", "json", path], check=True, capture_output=True)
+    out = subprocess.run(
+        [*command, "-of", "json", path], check=True, capture_output=True
+    )
     return json.loads(out.stdout)
 
 
@@ -136,7 +138,9 @@ def test_placing_moves_it_to_a_beat_stretches_it_to_the_song_and_fills_clips(
 
 def test_a_placed_technique_builds(folder):
     pmag("technique", "save", "slow_mix", "--shots", "2-3")
-    placed = pmag("technique", "place", "slow_mix", "--at", "0.5", "--clips", "c002,c001")
+    placed = pmag(
+        "technique", "place", "slow_mix", "--at", "0.5", "--clips", "c002,c001"
+    )
     lengths = {file.id: file.video.duration for file in library(folder).files}
     shots = {"shots": [], "lengths": lengths}
     (folder.state / "project/shots.json").write_text(json.dumps(shots))
@@ -149,10 +153,15 @@ def test_a_placed_technique_builds(folder):
     assert built["cuts"] == [0.5, 1.5, 2.1]
 
 
-def test_only_the_user_removes_a_technique(folder):
+def test_removing_a_technique_deletes_its_files_and_leaves_a_link_s_target(
+    folder, tmp_path
+):
     pmag("technique", "save", "once", "--shots", "1")
-    refused = run("technique", "remove", "once")
-    assert refused.exit_code == 1
-    assert "Only the user" in refused.stderr
-    assert run("technique", "remove", "once", actor="you-terminal").exit_code == 0
+    outside = tmp_path / "outside.jpg"
+    outside.write_bytes(b"kept")
+    (techniques.folder() / "once.jpg").unlink()
+    (techniques.folder() / "once.jpg").symlink_to(outside)
+    assert run("technique", "remove", "once").exit_code == 0
     assert list(techniques.folder().iterdir()) == []
+    assert outside.read_bytes() == b"kept"
+    assert run("technique", "remove", "once").exit_code == 1

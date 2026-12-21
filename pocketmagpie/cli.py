@@ -2187,7 +2187,10 @@ def show_technique(
 def place_technique(
     name: Annotated[str, typer.Argument(help="A technique from pmag technique list.")],
     at: Annotated[
-        str, typer.Option(help="Where it starts in this reel: seconds, or a beat such as 16b.")
+        str,
+        typer.Option(
+            help="Where it starts in this reel: seconds, or a beat such as 16b."
+        ),
     ],
     clips: Annotated[
         str,
@@ -2224,7 +2227,7 @@ def remove_technique(
     name: Annotated[str, typer.Argument(help="A technique from pmag technique list.")],
     as_json: Json = False,
 ) -> None:
-    """Delete a saved technique, its example and its sheet. Only a person can do this."""
+    """Delete a saved technique, its example and its sheet. Do it only when the user asks."""
     removed = techniques.remove(name)
     if as_json:
         _print_json({"removed": name, "files": removed})

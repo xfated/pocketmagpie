@@ -14,7 +14,7 @@ from helpers import look_at_every_clip, make_trip
 from playwright.sync_api import expect, sync_playwright
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, edit, health, server, tools
+from pocketmagpie import chat, edit, health, server, techniques, tools
 from pocketmagpie.analyse import Shots, analyse
 from pocketmagpie.assemble import (
     HISTORY,
@@ -1397,6 +1397,36 @@ def test_taste_is_listed_added_edited_and_removed_by_the_app(address, trip):
     commands = [line.command for line in activities(trip)]
     assert "comments --sort 1 --taste t1" in commands
     assert post(address, "taste/remove", id="t9")[0] == 400
+
+
+def test_techniques_are_listed_with_their_example_and_a_link_is_not_followed(
+    address, trip, tmp_path
+):
+    kept = techniques.folder()
+    kept.mkdir(parents=True)
+    facts = {"length": 1.5, "shots": 2, "holes": [], "fragment": {"clips": []}}
+    for name in ("grid", "linked"):
+        techniques.Technique(
+            name=name,
+            about="cells land one by one",
+            example=True,
+            by="claude",
+            at=datetime.now().astimezone(),
+            **facts,
+        ).save(kept / f"{name}.json")
+    (kept / "grid.mp4").write_bytes(b"example")
+    (tmp_path / "private.mp4").write_bytes(b"private")
+    (kept / "linked.mp4").symlink_to(tmp_path / "private.mp4")
+    _, _, body = ask(address, "/api/taste")
+    [grid, _] = json.loads(body)["techniques"]
+    assert (grid["name"], grid["about"], grid["shots"]) == (
+        "grid",
+        "cells land one by one",
+        2,
+    )
+    assert ask(address, "/technique/grid")[2] == b"example"
+    assert ask(address, "/technique/linked")[0] == 404
+    assert ask(address, "/technique/..%2Fgrid")[0] == 404
 
 
 def test_stop_keeping_logs_the_live_note_a_merge_left(address, trip):

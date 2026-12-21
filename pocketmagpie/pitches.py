@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import AwareDatetime, Field, ValidationError
 
-from pocketmagpie import effects, transitions
+from pocketmagpie import effects, techniques, transitions
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.looks import checked
 from pocketmagpie.notes import checked_text
@@ -68,6 +68,11 @@ class Motif(State):
     )
     returns: str = Field(
         "", max_length=200, description="Where in the video it comes back."
+    )
+    technique: str | None = Field(
+        None,
+        exclude_if=lambda name: name is None,
+        description="A saved technique it uses, from pmag technique list. Left out: none.",
     )
     budget: int | None = Field(
         None,
@@ -243,6 +248,11 @@ def _motif_problems(draft: PitchDraft) -> Iterator[str]:
                     f"motif {number}: there is no tool{_named(tool)}. Fix: use one from "
                     "pmag effects or pmag transitions"
                 )
+        if motif.technique is not None and not techniques.exists(motif.technique):
+            yield (
+                f"motif {number}: there is no technique{_named(motif.technique)}. Fix: "
+                "use one from pmag technique list"
+            )
 
 
 def _need_problems(draft: PitchDraft) -> Iterator[str]:
