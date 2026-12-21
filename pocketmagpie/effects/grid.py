@@ -65,6 +65,12 @@ def grid(
             description="Distance of the outer lines from the frame's edges, as a part of its height."
         ),
     ] = 0,
+    outer: Annotated[
+        bool,
+        Field(
+            description="Draw the outer edge. false keeps only the lines between cells, which still reach the edge."
+        ),
+    ] = True,
     draw: Annotated[
         KeyedFraction,
         Field(description="How much of the lines is drawn: 0 none, 1 all."),
@@ -92,10 +98,12 @@ def grid(
     vertical = (
         f"between({a},-{half},{_added(across, half)})*{_span(b, down_share, down, half, draw_from)}"
         f"*lt({_distance(a, across / columns)},{half})*gt({down_share},0)"
+        f"{_between_edges(a, across, half, outer)}"
     )
     horizontal = (
         f"between({b},-{half},{_added(down, half)})*{_span(a, across_share, across, half, draw_from)}"
         f"*lt({_distance(b, down / rows)},{half})*gt({across_share},0)"
+        f"{_between_edges(b, down, half, outer)}"
     )
     visible = expression(opacity, on.fps, UNIT, variable="T")
     covered = f"max({vertical},{horizontal})*gt({drawn},0)*({visible})"
@@ -108,6 +116,10 @@ def grid(
 
 def _distance(along: str, cell: float) -> str:
     return f"min(mod({along},{cell:.9f}),{cell:.9f}-mod({along},{cell:.9f}))"
+
+
+def _between_edges(along: str, length: float, half: str, outer: bool) -> str:
+    return "" if outer else f"*gte({along},{half})*lte({along},{length:.6f}-{half})"
 
 
 def _shares(drawn: str, draw_order: DrawOrder) -> tuple[str, str]:

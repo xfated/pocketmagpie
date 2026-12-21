@@ -97,3 +97,11 @@ def test_one_kind_of_line_draws_in_the_first_half_and_the_other_in_the_second(
 
 def test_an_older_edit_with_a_very_thin_line_still_loads():
     assert frame(line=0.0003).shape[0] > 0
+
+
+def test_without_the_outer_edge_only_the_lines_between_cells_are_drawn():
+    lit = frame(inset=0.2, outer=False)
+    assert lit[EDGE // 2, EDGE // 5] < 5
+    assert lit[EDGE // 5, EDGE // 2] < 5
+    assert lit[EDGE // 2, EDGE * 2 // 5] > 200
+    assert lit[EDGE * 2 // 5, EDGE // 5 + 2] > 200
