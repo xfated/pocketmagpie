@@ -1324,3 +1324,12 @@ def test_the_taste_page_saves_an_edit_and_stops_keeping_a_comment_in_chrome(
     expect(page.locator("#taste")).to_contain_text("Nothing is kept for this video")
     assert comments(trip)[0].sort.keep is False
     assert errors == []
+
+
+def test_the_taste_page_opens_with_no_folder_in_chrome(address, chrome):
+    add_taste("like", "Slow cuts", "pacing")
+    page, errors = chrome
+    page.goto(f"http://{address}/#taste")
+    expect(page.locator("#taste")).to_contain_text("Slow cuts")
+    assert page.url.endswith("#taste")
+    assert errors == []
