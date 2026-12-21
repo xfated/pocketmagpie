@@ -158,7 +158,6 @@ class Kept(State):
 class ClipSounds(State):
     clip: str
     length: Seconds
-    has_sound: bool
     sounds: list[Kept]
 
 
@@ -458,17 +457,19 @@ def every_clip(
     chosen = classifier or chosen_classifier()
     found = []
     for file in kept_clips(folder):
-        if file.kind == "photo":
+        if file.kind != "video":
             continue
         assert file.clip and file.video
-        length = file.video.duration
         sound, _ = heard(folder, file, chosen)
-        found.append(
-            ClipSounds(
-                clip=file.clip,
-                length=round(length, 3),
-                has_sound=bool(sound.loudness),
-                sounds=_kept(events(sound.scores, min_confidence, 0, length, length)),
+        if sound.loudness:
+            length = file.video.duration
+            found.append(
+                ClipSounds(
+                    clip=file.clip,
+                    length=round(length, 3),
+                    sounds=_kept(
+                        events(sound.scores, min_confidence, 0, length, length)
+                    ),
+                )
             )
-        )
     return found

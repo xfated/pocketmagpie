@@ -5,10 +5,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import make_trip, pmag
+from helpers import blue_strip_photo, ffmpeg, make_trip, pmag
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
+from pocketmagpie.scan import scan
 from pocketmagpie.sound import timeline
 from pocketmagpie.sound.timeline import (
     AppleSoundAnalysis,
@@ -221,21 +222,33 @@ def test_every_group_names_only_classes_that_apple_has():
     assert named - APPLE_CLASSES == set()
 
 
-def test_all_clips_sum_each_kind_of_sound_and_skip_left_out_clips(folder):
+def test_all_clips_sum_each_kind_of_sound_in_clips_with_sound_that_are_kept(folder):
+    blue_strip_photo(folder.root / "a.jpg")
+    ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=d=2",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=d=2",
+        folder.root / "d.mp4",
+    )
+    scan(folder)
     fake = Fake()
     found = timeline.every_clip(folder, 0.5, fake)
-    assert [(each.clip, each.has_sound) for each in found] == [
-        ("c001", False),
-        ("c002", True),
+    assert [(each.clip, each.length) for each in found] == [
+        ("c002", 2.5),
+        ("c004", 2),
     ]
-    assert found[0].sounds == []
-    assert [(s.label, s.seconds, s.peak) for s in found[1].sounds] == [
+    assert [(s.label, s.seconds, s.peak) for s in found[0].sounds] == [
         ("laughter", 1, 0.9),
         ("music", 1, 0.6),
     ]
     pmag("set", "exclude_clips=c002")
-    assert [each.clip for each in timeline.every_clip(folder, 0.5, fake)] == ["c001"]
-    assert fake.calls == 1
+    assert [each.clip for each in timeline.every_clip(folder, 0.5, fake)] == ["c004"]
+    assert fake.calls == 2
 
 
 def test_kinds_are_summed_over_their_spans_longest_first():
@@ -256,11 +269,13 @@ def test_cli_hears_every_clip_with_all_and_wants_a_clip_or_all(folder, monkeypat
     monkeypatch.setitem(timeline.CLASSIFIERS, "fake", lambda: Fake())
     Config(active_folder=folder.root, sound_classifier="fake").save(config_path())
     shown = pmag("sound-timeline", "--all")
-    assert [each["clip"] for each in shown["clips"]] == ["c001", "c002"]
-    assert set(shown["clips"][1]) == {"clip", "length", "has_sound", "sounds"}
+    assert [each["clip"] for each in shown["clips"]] == ["c002"]
+    assert set(shown["clips"][0]) == {"clip", "length", "sounds"}
     plain = CliRunner().invoke(app, ["sound-timeline", "--all"]).stdout
-    assert "c001  no sound track" in plain
-    assert "c002  laughter 1 s (0.90), music 1 s (0.60)" in plain
+    assert plain.endswith("\nc002  laughter 1 s (0.90), music 1 s (0.60)\n")
+    pmag("set", "exclude_clips=c002")
+    quiet = CliRunner().invoke(app, ["sound-timeline", "--all"]).stdout
+    assert quiet.endswith("\nNo clip has a sound track.\n")
     for args in (["c002", "--all"], []):
         result = CliRunner().invoke(app, ["sound-timeline", *args])
         assert "give a clip or --all, not both" in result.stderr

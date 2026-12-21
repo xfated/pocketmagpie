@@ -2507,7 +2507,8 @@ def sound_timeline_(
     (train, traffic, aircraft, boat, siren, water, rain, fire, fireworks, bells), nature
     (wind, birds, insects, animals) and wind_noise, wind blowing on the microphone.
 
-    With --all, hear every clip and say which kinds each one has, for how many seconds.
+    With --all, hear every clip with a sound track and say which kinds each one has,
+    for how many seconds.
     Each clip is heard once. For the words that were said, use `pmag captions`.
     """
     if (clip is None) == (not every):
@@ -2539,9 +2540,9 @@ def _say_every_clip(found: list[ClipSounds], as_json: bool) -> None:
         heard = ", ".join(
             f"{kept.label} {kept.seconds:g} s ({kept.peak:.2f})" for kept in each.sounds
         )
-        if not each.has_sound:
-            heard = "no sound track"
         say(f"{each.clip}  {heard or 'no kind of sound at this confidence'}")
+    if not found:
+        say("No clip has a sound track.")
 
 
 @luts.callback()
