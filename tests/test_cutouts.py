@@ -7,10 +7,12 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
+from pocketmagpie import sam
 from pocketmagpie.cli import app
 from pocketmagpie.cutouts import (
     Of,
     cache_path,
+    cutouts_command,
     fill_gaps,
     follow,
     load_saved,
@@ -19,6 +21,7 @@ from pocketmagpie.cutouts import (
     report_of,
     unpack,
 )
+from pocketmagpie.sam import Guess
 from pocketmagpie.scan import scan
 from pocketmagpie.state import CutoutsSettings, UserError, open_folder
 from tests.helpers import ffmpeg
@@ -138,34 +141,58 @@ def test_the_jump_is_measured_between_frames_that_were_found_not_filled():
     assert report([seen, None, seen], [seen] * 3, 1).jump is None
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"quality": "fast"},
-        {"follow": 0.5},
-        {"fill": 2},
-    ],
-)
-def test_every_setting_the_range_and_the_choice_make_another_cache_file(
-    tmp_path, change
-):
+def cache_in(tmp_path):
     folder = open_folder(tmp_path)
     proxy = tmp_path / "p.mp4"
     proxy.write_bytes(b"x")
-    settings = CutoutsSettings()
 
-    def where(start=0, end=2, of=Of.things, at=None, by=settings):
-        return cache_path(folder, proxy, start, end, of, at, by)
+    def where(start=0, end=2, of=Of.things, at=None, by=None, guess=Guess.best):
+        settings = by or CutoutsSettings()
+        return cache_path(folder, proxy, start, end, of, at, settings, guess)
 
-    assert where() == where()
+    return where, proxy
+
+
+VISION_CHANGES = [{"quality": "fast"}, {"follow": 0.5}, {"fill": 2}]
+
+
+@pytest.mark.parametrize("change", VISION_CHANGES)
+def test_every_setting_the_range_and_the_choice_make_another_vision_cache_file(
+    tmp_path, change
+):
+    where, proxy = cache_in(tmp_path)
     assert where() != where(by=CutoutsSettings(**change))
     assert where() != where(start=1)
     assert where() != where(end=3)
     assert where() != where(of=Of.people)
-    assert where() != where(at=(0.5, 0.5))
+    assert where() != where(at=(0.5, 0.5), by=CutoutsSettings(engine="vision"))
     before = where()
     proxy.write_bytes(b"xy")
     assert where() != before
+
+
+@pytest.mark.parametrize("change", VISION_CHANGES)
+def test_the_vision_settings_do_not_throw_sam_cut_outs_away(tmp_path, change):
+    where, _ = cache_in(tmp_path)
+    assert where(at=(0.5, 0.5)) == where(at=(0.5, 0.5), by=CutoutsSettings(**change))
+
+
+def test_the_model_detail_and_guess_make_another_cache_file_only_where_they_are_used(
+    tmp_path,
+):
+    where, _ = cache_in(tmp_path)
+    point = (0.5, 0.5)
+    assert where(at=point) != where(at=point, by=CutoutsSettings(detail="careful"))
+    assert where(at=point) != where(at=point, guess=Guess.largest)
+    assert where(at=point) != where(at=point, by=CutoutsSettings(engine="vision"))
+    assert where() == where(by=CutoutsSettings(detail="careful"), guess=Guess.largest)
+
+
+def test_a_guess_is_in_the_command_that_makes_the_cut_out_only_when_it_is_not_best():
+    best = cutouts_command("c001", 1, 2, Of.things, (0.3, 0.5), Guess.best)
+    assert best == "pmag cutouts c001 --start 1 --end 2 --of things --at 0.3,0.5"
+    largest = cutouts_command("c001", 1, 2, Of.things, (0.3, 0.5), Guess.largest)
+    assert largest == f"{best} --guess largest"
 
 
 def test_cutouts_off_a_mac_say_so(pmag_in_folder, monkeypatch):
@@ -244,6 +271,7 @@ def test_a_clip_is_cut_out_on_every_frame_and_the_second_run_reads_the_saved_fil
     shorter = ["cutouts", "c001", "--of", "things", "--start", 0.55, "--end", 1.5]
     assert json.loads(pmag(*shorter, "--json").stdout)["frames"] == 9
     assert asked == [(Of.things, "balanced")]
+    pmag("set-folder", "cutouts.engine=vision")
     refused = pmag(*shorter, "--at", "0.95,0.05")
     assert "Nothing is at 0.95,0.05" in refused.stderr
     assert json.loads(pmag(*shorter, "--at", "0.4,0.5", "--json").stdout)["frames"] == 9
@@ -283,6 +311,85 @@ def test_a_range_with_no_clear_subject_is_refused_again_without_asking_vision(
     assert "No clear subject in c001 0-0.3 s. Fix:" in first.stderr
     assert again.stderr == first.stderr
     assert asked == [Of.things]
+
+
+def sam_cuts(monkeypatch, empty=()):
+    asked = []
+
+    def cut_out(frames, count, at, guess, detail, scratch, limits):
+        pictures = np.load(frames, mmap_mode="r")
+        asked.append((pictures.shape, count, at, guess, detail, frames.parent))
+        return [
+            None if n in empty else np.packbits(pictures[n][..., 0] > 200)
+            for n in range(count)
+        ]
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sam, "check_ready", lambda: None)
+    monkeypatch.setattr(sam, "cut_out", cut_out)
+    monkeypatch.setattr(
+        "pocketmagpie.cutouts.mattes_in", lambda *_: pytest.fail("asked Vision")
+    )
+    return asked
+
+
+def test_a_thing_at_a_point_is_cut_out_by_the_model_and_empty_frames_stay_empty(
+    pmag_in_folder, monkeypatch
+):
+    asked = sam_cuts(monkeypatch, empty={3})
+    disc_clip(pmag_in_folder)
+    pmag("set-folder", "cutouts.detail=careful")
+    where = ["cutouts", "c001", "--of", "things", "--at", "0.4,0.5", "--end", 1]
+    found = json.loads(pmag(*where, "--guess", "largest", "--json").stdout)
+    assert (found["frames"], found["empty_share"], found["filled"]) == (10, 0.1, 0)
+    [(shape, count, at, guess, detail, scratch)] = asked
+    assert (shape[0], count, at) == (10, 10, (0.4, 0.5))
+    assert (guess, detail) == (Guess.largest, "careful")
+    assert not scratch.exists()
+    mattes = unpacked(load_saved(pmag_in_folder / found["path"]))
+    assert [bool(each.any()) for each in mattes[2:5]] == [True, False, True]
+    again = json.loads(pmag(*where, "--guess", "largest", "--json").stdout)
+    assert (again, len(asked)) == (found, 1)
+    pmag(*where, "--json")
+    assert len(asked) == 2
+
+
+def test_a_range_the_model_finds_nothing_in_is_refused_like_one_vision_finds_nothing_in(
+    pmag_in_folder, monkeypatch
+):
+    asked = sam_cuts(monkeypatch, empty={0, 1, 2, 3, 4})
+    disc_clip(pmag_in_folder)
+    where = ["cutouts", "c001", "--of", "things", "--at", "0.4,0.5", "--end", 0.5]
+    first = pmag(*where)
+    assert (
+        "No clear subject in c001 0-0.5 s. Fix: try another --at, --guess largest"
+        in first.stderr
+    )
+    assert pmag(*where).stderr == first.stderr
+    assert len(asked) == 1
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--of", "people", "--at", "0.4,0.5"],
+        ["--of", "things"],
+    ],
+)
+def test_a_guess_the_model_would_not_use_is_refused(
+    pmag_in_folder, monkeypatch, arguments
+):
+    sam_cuts(monkeypatch)
+    disc_clip(pmag_in_folder)
+    refused = pmag("cutouts", "c001", *arguments, "--guess", "largest")
+    assert refused.exit_code != 0
+    assert "--guess largest" in refused.stderr
+    assert "cutouts.engine sam" in refused.stderr
+    pmag("set-folder", "cutouts.engine=vision")
+    both = ["--of", "things", "--at", "0.4,0.5"]
+    assert (
+        "--guess largest" in pmag("cutouts", "c001", *both, "--guess", "largest").stderr
+    )
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Apple Vision")

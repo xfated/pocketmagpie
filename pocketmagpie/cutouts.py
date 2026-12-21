@@ -1,5 +1,6 @@
 import io
 import sys
+import tempfile
 from collections.abc import Iterable, Iterator, Sequence
 from enum import StrEnum
 from math import ceil, floor
@@ -10,10 +11,12 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from pocketmagpie import sam
 from pocketmagpie.analyse import CHUNK_SECONDS, SUBJECT_EDGE
 from pocketmagpie.framing import Box, cg_image
 from pocketmagpie.presets import fit
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
+from pocketmagpie.sam import Guess
 from pocketmagpie.scan import File, Video, moving_video
 from pocketmagpie.state import (
     CutoutsSettings,
@@ -31,6 +34,8 @@ from pocketmagpie.state import (
 from pocketmagpie.tools import run_tool
 
 FORMAT_VERSION = 1
+NO_SUBJECT_FIX = "try the other --of, or another range."
+NO_SAM_SUBJECT_FIX = "try another --at, --guess largest, or another range."
 HALF = 127
 TIME_EPSILON = 1e-6
 TIME_DIGITS = 6
@@ -201,6 +206,7 @@ def report_of(
     end: Seconds,
     of: Of,
     path: str,
+    fix: str = NO_SUBJECT_FIX,
 ) -> CutoutsReport:
     covers: list[float] = []
     union = np.zeros(shape, bool)
@@ -210,10 +216,7 @@ def report_of(
             covers.append(np.count_nonzero(matte) / matte.size)
             union |= matte
     if not covers:
-        raise NoSubject(
-            f"No clear subject in {clip} {start:g}-{end:g} s. "
-            "Fix: try the other --of, or another range."
-        )
+        raise NoSubject(f"No clear subject in {clip} {start:g}-{end:g} s. Fix: {fix}")
     return CutoutsReport(
         clip=clip,
         start=start,
@@ -375,6 +378,18 @@ def pictures_of(
             return
 
 
+def sam_point(of: Of, at: Point | None, settings: CutoutsSettings) -> Point | None:
+    return at if of is Of.things and settings.engine == "sam" else None
+
+
+def _engine_key(
+    of: Of, at: Point | None, settings: CutoutsSettings, guess: Guess
+) -> list[str | float | int | None]:
+    if sam_point(of, at, settings) is None:
+        return ["vision", settings.quality, settings.follow, settings.fill]
+    return ["sam", sam.model_list().revision, settings.detail, guess.value]
+
+
 def cache_path(
     folder: Folder,
     proxy: Path,
@@ -383,6 +398,7 @@ def cache_path(
     of: Of,
     at: Point | None,
     settings: CutoutsSettings,
+    guess: Guess,
 ) -> Path:
     stat = proxy.stat()
     wanted = [
@@ -394,9 +410,7 @@ def cache_path(
         rounded(end),
         of.value,
         at,
-        settings.quality,
-        settings.follow,
-        settings.fill,
+        _engine_key(of, at, settings, guess),
     ]
     return folder.state / "cache/masks" / f"{short_fingerprint(wanted, 24)}.npz"
 
@@ -455,12 +469,18 @@ def load_saved(path: Path) -> SavedCutouts:
 
 
 def cutouts_command(
-    clip: str, start: Seconds, end: Seconds, of: Of, at: Point | None
+    clip: str,
+    start: Seconds,
+    end: Seconds,
+    of: Of,
+    at: Point | None,
+    guess: Guess,
 ) -> str:
     where = f" --at {at[0]},{at[1]}" if at else ""
+    chosen = "" if guess is Guess.best else f" --guess {guess.value}"
     return (
         f"pmag cutouts {clip} --start {_plain(rounded(start))} "
-        f"--end {_plain(rounded(end))} --of {of.value}{where}"
+        f"--end {_plain(rounded(end))} --of {of.value}{where}{chosen}"
     )
 
 
@@ -499,6 +519,7 @@ def _located(
     end: Seconds | None,
     of: Of,
     at: Point | None,
+    guess: Guess,
     shorter_fix: str,
 ) -> Located:
     file = _clip_file(folder, clip)
@@ -514,8 +535,20 @@ def _located(
         )
     proxy = ready_proxy(folder, file)
     settings = folder_settings(folder).cutouts
-    path = cache_path(folder, proxy, start, end, of, at, settings)
+    _refuse_unused_guess(of, at, settings, guess)
+    path = cache_path(folder, proxy, start, end, of, at, settings, guess)
     return Located(video, start, end, proxy, rate, path)
+
+
+def _refuse_unused_guess(
+    of: Of, at: Point | None, settings: CutoutsSettings, guess: Guess
+) -> None:
+    if guess is not Guess.best and sam_point(of, at, settings) is None:
+        raise UserError(
+            f"--guess {guess.value} chooses between the guesses of the SAM model, so it "
+            "needs --of things, --at and cutouts.engine sam. Fix: leave --guess out, "
+            f"or give those (pmag set-folder cutouts.engine=sam)"
+        )
 
 
 def _saved_report(path: Path) -> CutoutsReport:
@@ -532,6 +565,7 @@ def saved_cutouts(
     end: Seconds,
     of: Of,
     at: Point | None,
+    guess: Guess,
 ) -> Path:
     found = _located(
         folder,
@@ -540,16 +574,50 @@ def saved_cutouts(
         end,
         of,
         at,
+        guess,
         "land the piece earlier, move `in` earlier, or end the inset earlier",
     )
     if not found.path.exists():
         raise UserError(
             f"{clip} {found.start:g}-{found.end:g} s has no saved cut-out. Fix: on a "
-            f"Mac, run {cutouts_command(clip, found.start, found.end, of, at)}, "
+            f"Mac, run {cutouts_command(clip, found.start, found.end, of, at, guess)}, "
             "then render again"
         )
     _saved_report(found.path)
     return found.path
+
+
+def _write_pictures(
+    pictures: Iterable[NDArray[np.uint8]], path: Path, total: int, size: tuple[int, int]
+) -> int:
+    width, height = size
+    written = np.lib.format.open_memmap(
+        path, "w+", np.uint8, (total, height, width, CHANNELS["rgb24"])
+    )
+    count = 0
+    for count, each in enumerate(pictures, 1):
+        written[count - 1] = each
+    written.flush()
+    return count
+
+
+def _sam_mattes(
+    folder: Folder,
+    pictures: Iterable[NDArray[np.uint8]],
+    size: tuple[int, int],
+    total: int,
+    at: Point,
+    guess: Guess,
+    settings: CutoutsSettings,
+) -> list[Packed | None]:
+    with tempfile.TemporaryDirectory(prefix="pmag-cut-") as made:
+        scratch = Path(made)
+        frames = scratch / "frames.npy"
+        count = _write_pictures(pictures, frames, total, size)
+        if not count:
+            return []
+        limits = folder_settings(folder).health
+        return sam.cut_out(frames, count, at, guess, settings.detail, scratch, limits)
 
 
 def clip_cutouts(
@@ -559,20 +627,32 @@ def clip_cutouts(
     end: Seconds | None,
     of: Of,
     at: Point | None,
+    guess: Guess = Guess.best,
 ) -> CutoutsReport:
     if sys.platform != "darwin":
         raise UserError("Cut-outs need a Mac (Apple Vision).")
-    found = _located(folder, clip, start, end, of, at, "change --start or --end.")
+    found = _located(
+        folder, clip, start, end, of, at, guess, "change --start or --end."
+    )
     if found.path.exists():
         return _saved_report(found.path)
     settings = folder_settings(folder).cutouts
     first, total = frame_range(found.start, found.end, found.rate)
     size = cut_out_size(found.video)
     pictures = pictures_of(found.proxy, size, first, total, found.rate)
-    kept = follow(
-        mattes_in(pictures, of, settings.quality), at, settings.follow, settings.fill
-    )
-    filled, count = fill_gaps(kept, settings.fill)
+    point = sam_point(of, at, settings)
+    if point is not None:
+        sam.check_ready()
+        kept = _sam_mattes(folder, pictures, size, total, point, guess, settings)
+        filled, count = kept, 0
+    else:
+        kept = follow(
+            mattes_in(pictures, of, settings.quality),
+            at,
+            settings.follow,
+            settings.fill,
+        )
+        filled, count = fill_gaps(kept, settings.fill)
     shape = (size[1], size[0])
     try:
         report = report_of(
@@ -586,6 +666,7 @@ def clip_cutouts(
             end=found.end,
             of=of,
             path=str(found.path.relative_to(folder.root)),
+            fix=NO_SUBJECT_FIX if point is None else NO_SAM_SUBJECT_FIX,
         )
     except NoSubject as refusal:
         save_no_subject(found.path, str(refusal))

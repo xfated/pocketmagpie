@@ -891,6 +891,20 @@ class MotionSettings(State):
 
 
 class CutoutsSettings(State):
+    engine: Literal["sam", "vision"] = Field(
+        default="sam",
+        description="What cuts out a thing at --at: sam (the SAM 2.1 model, which "
+        "also finds trees and cars; needs Apple silicon and `pmag models fetch "
+        "cutouts`) or vision (Apple Vision, which misses scenery). People are always "
+        "cut out by Apple Vision.",
+    )
+    detail: Literal["fast", "careful"] = Field(
+        default="fast",
+        description="With sam, the picture size the thing is followed at: fast 512 "
+        "px, careful 1024 px (the first frame is always 1024 px). Measured on an M1: "
+        "5 s of 30 fps took 33 s fast and about 3.3 minutes careful. Careful is for "
+        "small or partly hidden things.",
+    )
     quality: Literal["fast", "balanced", "accurate"] = Field(
         default="balanced",
         description="How carefully a person is cut out. Better takes longer a frame.",
@@ -1080,7 +1094,7 @@ class HealthSettings(State):
     )
     stop_at_critical: bool = Field(
         default=True,
-        description="End the video model's run when the Mac reports critical memory "
+        description="End a local model's run (the video model or the cut-out model) when the Mac reports critical memory "
         "pressure. Not measured on a Mac yet.",
     )
     swap_limit_gb: float | None = Field(

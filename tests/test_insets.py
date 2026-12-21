@@ -26,6 +26,7 @@ from pocketmagpie.effects.base import Mask, drawn_matte
 from pocketmagpie.mattes.subject import _clip_range
 from pocketmagpie.project import Framing
 from pocketmagpie.proxies import clips, make_proxies, proxy_fps, ready_proxy
+from pocketmagpie.sam import Guess
 from pocketmagpie.scan import scan
 from pocketmagpie.state import (
     FolderSettings,
@@ -776,7 +777,7 @@ def cached_cutout(
         path="x",
     )
     path = cache_path(
-        folder, proxy, start, end, of, at, folder_settings(folder).cutouts
+        folder, proxy, start, end, of, at, folder_settings(folder).cutouts, Guess.best
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     shown = [area(number) if callable(area) else area for number in range(total)]
@@ -988,7 +989,11 @@ def test_a_point_on_nothing_is_refused_with_its_piece_number(folder):
 
 
 def test_every_piece_with_nothing_saved_is_named_with_the_command_to_run(folder):
-    plan = snapping(piece(FIRST_PIECE, 0.3), piece(SECOND_PIECE, 0.4, of="people"))
+    plan = snapping(
+        piece(FIRST_PIECE, 0.3),
+        piece(SECOND_PIECE, 0.4, of="people"),
+        piece(FIRST_PIECE, 0.5, guess="largest"),
+    )
     pmag("build", json.dumps(plan))
     shown = render_refusal()
     assert "Piece 1: c003 0-0.033333 s has no saved cut-out" in shown
@@ -996,6 +1001,7 @@ def test_every_piece_with_nothing_saved_is_named_with_the_command_to_run(folder)
         "pmag cutouts c003 --start 0 --end 0.033333 --of things --at 0.25,0.35" in shown
     )
     assert "--of people --at 0.75,0.65" in shown
+    assert "--of things --at 0.25,0.35 --guess largest" in shown
 
 
 def test_the_printed_command_has_the_numbers_that_make_the_key_the_matte_reads(folder):
@@ -1141,7 +1147,7 @@ def test_a_subject_matte_on_a_photo_inset_is_refused_at_build(folder):
 
 def test_a_range_with_no_proxy_frame_is_refused_with_a_fix_and_not_a_command(folder):
     with pytest.raises(UserError, match="shorter than one frame") as refusal:
-        saved_cutouts(folder, GREEN, 2.99, 3.0, Of.things, None)
+        saved_cutouts(folder, GREEN, 2.99, 3.0, Of.things, None, Guess.best)
     assert "Fix: land the piece earlier, move `in` earlier" in str(refusal.value)
     assert "pmag cutouts" not in str(refusal.value)
 

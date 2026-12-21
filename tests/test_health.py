@@ -33,6 +33,7 @@ COMMANDS = (
     "104 /Users/kai/.venv/bin/python /Users/kai/engines/watch_mlx.py watch\n"
     "105 /usr/bin/code /Users/kai/pocketmagpie\n"
     "106 /Users/kai/.venv/bin/pmag status\n"
+    "107 /Users/kai/.venv/bin/python /Users/kai/engines/sam_torch.py cut\n"
 )
 PROGRAMS = (
     "  101 8000000  95.2 /Users/kai/.venv/bin/python\n"
@@ -41,6 +42,7 @@ PROGRAMS = (
     "  104 3000000   2.0 /Users/kai/.venv/bin/python\n"
     "  105 9000000   2.0 /usr/bin/code\n"
     "  106  100000   2.0 /Users/kai/.venv/bin/python\n"
+    "  107 1500000   3.0 /Users/kai/.venv/bin/python\n"
 )
 LINUX_FILES = {
     "/proc/meminfo": "MemTotal: 16000000 kB\nMemFree: 1000000 kB\n"
@@ -106,6 +108,7 @@ def test_heavy_lists_only_pmag_and_the_engines_heaviest_first():
     assert found.heavy == [
         Heavy(name="python", rss_gb=7.6, cpu=95.2),
         Heavy(name="python", rss_gb=2.9, cpu=2.0),
+        Heavy(name="python", rss_gb=1.4, cpu=3.0),
         Heavy(name="ffmpeg", rss_gb=0.5, cpu=10.0),
         Heavy(name="python", rss_gb=0.1, cpu=2.0),
     ]

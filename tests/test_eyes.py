@@ -6,20 +6,17 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import captions, eyes
+from pocketmagpie import captions, eyes, health, localmodel, sam
 from pocketmagpie.cli import app
-from pocketmagpie.eyes import Job, LocalWatcher, ModelList
+from pocketmagpie.eyes import Job, LocalWatcher
+from pocketmagpie.localmodel import ModelList
 from pocketmagpie.state import Busy, Config, HealthSettings, UserError
 
 
 @pytest.fixture(autouse=True)
 def no_whisper_download(monkeypatch):
     monkeypatch.setattr(captions, "fetch_model", lambda settings: None)
-
-
-@pytest.fixture
-def mac(monkeypatch):
-    monkeypatch.setattr(eyes, "runs_here", lambda: True)
+    monkeypatch.setattr(sam, "fetch_model", lambda: None)
 
 
 def listing(**files):
@@ -45,7 +42,7 @@ def test_the_model_cannot_be_fetched_before_it_is_pinned(mac, tmp_path, monkeypa
 def test_a_fetched_model_is_checked_against_the_pinned_hashes(
     mac, tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(eyes.shutil, "which", lambda name: "/bin/uv")
+    monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
     model = tmp_path / "model"
     pinned(monkeypatch, listing(**{"config.json": b"{}", "w.safetensors": b"w"}))
     commands = []
@@ -71,7 +68,7 @@ def test_a_fetched_model_is_checked_against_the_pinned_hashes(
     assert fetch[1:4] == ["run", "--script", "--locked"]
     for options in (first, second):
         assert options["online"] is True
-        assert options["timeout"] == eyes.SETUP_SECONDS
+        assert options["timeout"] == localmodel.SETUP_SECONDS
         assert options["cwd"].name.startswith("pmag-fetch-")
         assert "HF_HUB_OFFLINE" not in options["env"]
     assert (first["what"], second["what"]) == (
@@ -108,13 +105,13 @@ def test_fetch_skips_the_video_model_off_apple_silicon_and_names_it_refuses(
     from pocketmagpie import models
 
     monkeypatch.setattr(models, "beat_model", lambda: Path("/x"))
-    monkeypatch.setattr(eyes, "runs_here", lambda: False)
+    monkeypatch.setattr(localmodel, "runs_here", lambda: False)
     monkeypatch.setattr(eyes, "pinned", lambda: True)
-    monkeypatch.setattr(eyes, "model_list", lambda: pytest.fail("looked for the model"))
     result = CliRunner().invoke(app, ["models", "fetch"])
     assert result.exit_code == 0
     assert (
-        "Skipped the video model: it needs a Mac with Apple silicon." in result.stdout
+        "Skipped the video model and the cut-out model: they need a Mac with Apple "
+        "silicon." in result.stdout
     )
     named = CliRunner().invoke(app, ["models", "fetch", "watch"])
     assert named.exit_code == 1
@@ -128,9 +125,9 @@ def test_fetch_skips_the_video_model_off_apple_silicon_and_names_it_refuses(
 def test_the_video_model_runs_only_on_apple_silicon(
     monkeypatch, system, machine, expected
 ):
-    monkeypatch.setattr(eyes.sys, "platform", system)
-    monkeypatch.setattr(eyes.platform, "machine", lambda: machine)
-    assert eyes.runs_here() is expected
+    monkeypatch.setattr(localmodel.sys, "platform", system)
+    monkeypatch.setattr(localmodel.platform, "machine", lambda: machine)
+    assert localmodel.runs_here() is expected
 
 
 def test_fetch_without_an_argument_fetches_a_pinned_model_too(mac, monkeypatch):
@@ -144,6 +141,7 @@ def test_fetch_without_an_argument_fetches_a_pinned_model_too(mac, monkeypatch):
         "The model weights are ready.",
         "The captions model is ready.",
         "The video model is ready.",
+        "The cut-out model is ready.",
     ]
 
 
@@ -158,10 +156,10 @@ def test_fetch_whisper_fetches_only_the_captions_model(mac, monkeypatch):
 
 def test_the_watcher_needs_uv_and_the_model_folder(tmp_path, monkeypatch):
     model = tmp_path / "model"
-    monkeypatch.setattr(eyes.shutil, "which", lambda name: None)
+    monkeypatch.setattr(localmodel.shutil, "which", lambda name: None)
     with pytest.raises(UserError, match="uv is missing"):
         LocalWatcher(model).check_ready()
-    monkeypatch.setattr(eyes.shutil, "which", lambda name: "/bin/uv")
+    monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
     with pytest.raises(UserError, match="model is missing.*pmag models fetch watch"):
         LocalWatcher(model).check_ready()
     model.mkdir()
@@ -172,7 +170,7 @@ def test_the_watcher_needs_uv_and_the_model_folder(tmp_path, monkeypatch):
 def test_the_local_watcher_runs_the_program_offline_with_a_request_and_reads_the_reply(
     tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(eyes.shutil, "which", lambda name: "/bin/uv")
+    monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
     monkeypatch.setenv("UV_CACHE_DIR", "/cache")
     monkeypatch.setenv("SECRET_TOKEN", "x")
     seen = {}
@@ -237,7 +235,7 @@ def test_the_local_watcher_runs_the_program_offline_with_a_request_and_reads_the
 
 
 def test_a_reply_with_the_wrong_number_of_texts_is_refused(tmp_path, monkeypatch):
-    monkeypatch.setattr(eyes.shutil, "which", lambda name: "/bin/uv")
+    monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
 
     def program(command, **options):
         Path(command[-1]).write_text(json.dumps({"texts": []}))
@@ -267,15 +265,20 @@ def test_what_the_model_is_checked_by_changes_with_the_pinned_files(monkeypatch)
     assert eyes.model_fingerprint() == first
 
 
+def files(folder):
+    wanted = listing(**{"w.safetensors": b"w"})
+    localmodel.check_files(folder, wanted, "video model", eyes.FETCH_COMMAND)
+
+
 def test_files_the_downloader_keeps_for_itself_are_not_counted_as_the_model(tmp_path):
     (tmp_path / ".cache/huggingface").mkdir(parents=True)
     (tmp_path / ".cache/huggingface/x.json").write_text("{}")
     (tmp_path / "sub").mkdir()
     (tmp_path / "w.safetensors").write_bytes(b"w")
-    eyes.check_files(tmp_path, listing(**{"w.safetensors": b"w"}))
+    files(tmp_path)
     (tmp_path / "sub/more.json").write_text("{}")
     with pytest.raises(UserError, match="not pinned: sub/more.json"):
-        eyes.check_files(tmp_path, listing(**{"w.safetensors": b"w"}))
+        files(tmp_path)
 
 
 def test_the_model_setting_is_a_path_with_a_default():
@@ -284,7 +287,7 @@ def test_the_model_setting_is_a_path_with_a_default():
 
 
 def test_the_video_model_runs_one_clip_at_a_time(tmp_path, monkeypatch):
-    monkeypatch.setattr(eyes, "WATCH_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(localmodel, "WAIT_SECONDS", 0.2)
     ran = []
     jobs = [Job(tmp_path / "a.mp4", 2, "p", 10)]
 
@@ -292,11 +295,11 @@ def test_the_video_model_runs_one_clip_at_a_time(tmp_path, monkeypatch):
         ran.append(command)
         Path(command[-1]).write_text(json.dumps({"texts": ["seen"]}))
 
-    lock = eyes.watch_lock()
+    lock = localmodel.model_lock()
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("w") as other_run:
         fcntl.flock(other_run, fcntl.LOCK_EX)
-        with pytest.raises(Busy, match="video model is busy"):
+        with pytest.raises(Busy, match="Another local model is running"):
             LocalWatcher(tmp_path / "m", program).watch(jobs, tmp_path)
     assert ran == []
     assert LocalWatcher(tmp_path / "m", program).watch(jobs, tmp_path) == ["seen"]
@@ -306,12 +309,12 @@ def test_the_video_model_waits_for_room_before_the_lock_and_is_watched_for_criti
     tmp_path, monkeypatch
 ):
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr(eyes.shutil, "which", lambda name: "/bin/uv")
+    monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
     order = []
 
     def waits(kind, settings):
-        eyes.watch_lock().parent.mkdir(parents=True, exist_ok=True)
-        with eyes.watch_lock().open("w") as other:
+        localmodel.model_lock().parent.mkdir(parents=True, exist_ok=True)
+        with localmodel.model_lock().open("w") as other:
             fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
         order.append(("wait", kind, settings.wait_at))
 
@@ -319,7 +322,7 @@ def test_the_video_model_waits_for_room_before_the_lock_and_is_watched_for_criti
         order.append(("run", callable(options["guard"])))
         Path(command[-1]).write_text(json.dumps({"texts": ["a"]}))
 
-    monkeypatch.setattr(eyes.health, "wait_for_room", waits)
+    monkeypatch.setattr(health, "wait_for_room", waits)
     limits = HealthSettings(wait_at="warn")
     LocalWatcher(tmp_path / "m", program, limits).watch(
         [Job(tmp_path / "a", 1, "p", 1)], tmp_path

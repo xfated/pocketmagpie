@@ -18,6 +18,7 @@ are covered by the automatic checks below.
 | pyobjc (Vision, Quartz, AppKit, SoundAnalysis, CoreMedia) | Apple's face, person and sound detection, and the installed fonts | Ronald Oussoren | MIT | System interface |
 | HyperFrames 0.10.46 | Draws text as a transparent layer, behind `pmag`; run as a separate program through its pinned launcher, with Node 22.19 or newer. Not installed by `uv` | HeyGen | Apache 2.0 | Drawing text in a browser engine |
 | mlx-vlm 0.8.4 | Runs the local video model that watches clips, in `pocketmagpie/engines/watch_mlx.py`. A separate program with its own lock file, not installed by `uv sync`; it runs only on a Mac with Apple silicon, and with no network | Prince Canuma | MIT | Machine learning |
+| SAM 2.1 (Hiera small weights), torch 2.15.0, torchvision 0.29.2, transformers 5.27.1 | Cut out and follow things such as trees and cars with `pmag cutouts --at`, in `pocketmagpie/engines/sam_torch.py`. A separate program with its own lock file, not installed by `uv sync`; it runs only on a Mac with Apple silicon, and with no network. The weights are `.safetensors` files, never the repo's pickled `.pt` files | Meta (SAM 2.1), PyTorch Foundation (torch, torchvision), Hugging Face (transformers) | Apache 2.0 (SAM 2.1, transformers), BSD 3-Clause (torch, torchvision) | Machine learning |
 | **Development** | | | | |
 | pytest, pytest-timeout, pytest-xdist | Tests, on every core | pytest-dev | MIT | Standard tool |
 | mutmut | Finding rules that no test protects | Anders Hovmöller | BSD | Large |
@@ -39,6 +40,10 @@ mlx-vlm and what it brings in are locked in `pocketmagpie/engines/watch_mlx.py.l
 `pmag` runs with `uv run --script --locked --offline`. Its model weights are downloaded only
 by `pmag models fetch watch`, at the revision and file hashes in `watch_models.json`.
 
+The SAM 2.1 program is the same: its packages are locked in
+`pocketmagpie/engines/sam_torch.py.lock`, and its weights are downloaded only by
+`pmag models fetch cutouts`, at the revision and file hashes in `sam_models.json`.
+
 ## Automatic checks
 
 - `uv.lock` fixes every version and file hash. Actions are fixed to a commit.
@@ -48,8 +53,8 @@ by `pmag models fetch watch`, at the revision and file hashes in `watch_models.j
 - CI fails on a package with a known vulnerability. It also runs weekly.
 - Tests fail on any deprecation warning.
 
-To update the video model's packages: set `exclude-newer` in the script's header to a date at least 7 days ago, run
-`uv lock --script pocketmagpie/engines/watch_mlx.py`, and commit the lock file. A security
+To update the packages of the video model or of the cut-out model: set `exclude-newer` in the script's header to a date at least 7 days ago, run
+`uv lock --script pocketmagpie/engines/watch_mlx.py` (or `sam_torch.py`), and commit the lock file. A security
 fix less than 7 days old follows step 3 below, with `exclude-newer-package` in the same
 header.
 
