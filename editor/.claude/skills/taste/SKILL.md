@@ -48,3 +48,27 @@ There is no fixed style. What the user likes is kept in two places:
 - If the user changed their mind, or two notes belong together, add with `--replaces <id>`.
 - If it is unclear which of two notes holds, ask the user in one line.
 - Edit or remove a note only on the user's words. They can review them on the Taste page.
+
+## Two variants, when a choice is uncertain
+
+When a choice is uncertain and the taste notes don't settle it, make two drafts that differ
+in one thing and let the user pick in the Pitches screen. Each pitch has a track there, and
+a variant is one column with both videos side by side.
+
+1. `pmag edit fork b` copies the cut to alternative b. Change the one thing there, such as
+   the pacing with `pmag edit pace`, and run `pmag render --draft`. If the cut is on b
+   already, fork to the other letter.
+2. `pmag edit pick <the letter the cut was on before the fork>`, then
+   `pmag render --draft` for the other side.
+3. `pmag variant add <draft> <draft> --differs "<the one thing>"
+   --first-does "<what it does>" --second-does "<what it does>"`. A draft is named as the
+   app names it: `5` is revision 5 of a, and `2b` is revision 2 of b. Both need a draft
+   video, and both must have been made under the same pitch (or none).
+4. Ask the user to pick in the Pitches screen. Don't pick for them: run
+   `pmag variant pick <id> <1|2>` only on the user's words in the chat.
+
+After a pick, `pmag variant list --json` shows which side it was and the user's words. Go
+to that draft with `pmag edit restore <revision> --alternative <letter>`. If the pick or
+the words say something about videos in general, keep it as a taste note as above, with
+`--source "variant <id>"`, and tell the user in one line, such as "I noted that you like
+slower pacing."

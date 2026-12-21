@@ -753,6 +753,36 @@ Mark the pitch as sent back, with the owner's words.
 - `--why` (str): The owner's words.
 - `--json` (bool): Print a short JSON result.
 
+### pmag variant
+
+Two drafts of one pitch that differ in one thing, for the owner to pick from.
+
+### pmag variant list
+
+Show every variant, oldest first, with the side that the owner picked.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag variant add
+
+Offer two rendered drafts of one pitch that differ in one thing, to be picked from. Both drafts need a draft video from pmag render --draft. The owner picks one in the app, under Pitches.
+
+- `<first>` (str, required): A draft: 5 is revision 5 of a, 2b is 2 of b.
+- `<second>` (str, required): The other draft, of the same pitch.
+- `--differs` (str, required): The one thing that differs, such as pacing.
+- `--first-does` (str, required): What the first draft does.
+- `--second-does` (str, required): What the second draft does.
+- `--json` (bool): Print a short JSON result.
+
+### pmag variant pick
+
+Record the side that the owner picked, with their words. The edit doesn't change.
+
+- `<id>` (int, required): The variant.
+- `<side>` (int, required): 1 or 2.
+- `--why` (str): The owner's words.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag reference
 
 Videos the user likes, to learn a style from. Only the user adds one.
@@ -923,6 +953,13 @@ Let a clip go.
 Switch to another alternative.
 
 - `<alternative>` (str, required)
+- `--json` (bool): Print a short JSON result.
+
+### pmag edit fork
+
+Copy the cut to another alternative, to change one thing there and compare.
+
+- `<letter>` (str, required): The alternative to copy to: a, b or c.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit undo

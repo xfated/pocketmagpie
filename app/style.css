@@ -955,16 +955,65 @@ td:last-child,
 }
 
 /* Pitches */
-.columns {
+.tracks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.track {
   align-items: flex-start;
   display: flex;
   gap: var(--space-4);
-  overflow-x: auto;
 }
 
-.pitch {
+.track-pitch {
   flex: 0 0 22rem;
-  width: 22rem;
+}
+
+.strip {
+  align-items: flex-start;
+  display: flex;
+  flex: 1;
+  gap: var(--space-4);
+  min-width: 0;
+  overflow-x: auto;
+  padding-bottom: var(--space-2);
+}
+
+.track .card {
+  box-sizing: border-box;
+  margin-bottom: 0;
+}
+
+.strip > .card {
+  flex: 0 0 18rem;
+}
+
+.strip > .variant {
+  flex-basis: 36rem;
+}
+
+.strip video {
+  background: var(--video-back);
+  border-radius: var(--radius-s);
+  display: block;
+  max-height: 24rem;
+  width: 100%;
+}
+
+.variant h3 {
+  margin-top: 0;
+}
+
+.halves {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.half {
+  flex: 1;
+  min-width: 0;
 }
 
 .pitch.chosen {

@@ -9,6 +9,7 @@ import socket
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterable
+from contextlib import suppress
 from pathlib import Path
 from types import FrameType
 from typing import Annotated, Any
@@ -91,6 +92,7 @@ from pocketmagpie.taste import (
     taste_rows,
 )
 from pocketmagpie.tools import choose_folder, show_in_finder
+from pocketmagpie.variants import pick_variant, variants
 from pocketmagpie.watch import ClipResult
 
 PAGES = Path(__file__).parents[1] / "app"
@@ -195,6 +197,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/pitches", _pitches),
             _post("/api/pitch/choose", Choose, _choose_pitch),
             _post("/api/pitch/back", SendBack, _send_back),
+            _post("/api/variant/pick", PickVariant, _pick_variant),
             Route("/api/details", _details),
             Route("/api/activity", _activity),
             Route("/api/project", _project),
@@ -364,13 +367,67 @@ def _pitch_cards(folder: Folder) -> dict[str, Any]:
             made["file"] = files.get(shot.clip)
             made["at"] = still_time(shot)
         cards.append(card)
-    return {"pitches": cards}
+    return {"pitches": cards, "tracks": _tracks(folder, [each.id for each in kept])}
+
+
+def _unfinished(folder: Folder) -> list[Made]:
+    found = pipeline.current_cut(folder)
+    videos = rendered(folder, found and found[1]).values()
+    return [video for video in videos if not video.final]
+
+
+def _pitch_of_each(
+    folder: Folder, drafts: list[Made]
+) -> dict[tuple[str, int], int | None]:
+    pitch_of: dict[tuple[str, int], int | None] = {}
+    for video in drafts:
+        key = (video.alternative, video.revision)
+        if key in pitch_of:
+            continue
+        pitch_of[key] = None
+        with suppress(UserError, OSError, ValidationError):
+            head = Head.model_validate(
+                video.model_dump(include={"alternative", "revision"})
+            )
+            pitch_of[key] = load_revision(folder, head).pitch
+    return pitch_of
+
+
+def _shown_draft(video: Made) -> dict[str, Any]:
+    return video.model_dump(mode="json", exclude={"current"})
+
+
+def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
+    drafts = _unfinished(folder)
+    pitch_of = _pitch_of_each(folder, drafts)
+    newest = {(video.alternative, video.revision): video for video in reversed(drafts)}
+    compared = [each.model_dump(mode="json") for each in variants(folder)]
+    for each in compared:
+        for side in each["sides"]:
+            draft = newest.get((side["alternative"], side["revision"]))
+            side["draft"] = draft and _shown_draft(draft)
+    inside = {
+        (side["alternative"], side["revision"])
+        for each in compared
+        for side in each["sides"]
+        if side["draft"]
+    }
+    tracks = []
+    for pitch in [*ids, None]:
+        mine = [
+            _shown_draft(video)
+            for video in reversed(drafts)
+            if pitch_of[(video.alternative, video.revision)] == pitch
+            and (video.alternative, video.revision) not in inside
+        ]
+        side_by_side = [each for each in compared if each["pitch"] == pitch]
+        if mine or side_by_side:
+            tracks.append({"pitch": pitch, "drafts": mine, "variants": side_by_side})
+    return tracks
 
 
 def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
-    found = pipeline.current_cut(folder)
-    videos = rendered(folder, found and found[1]).values()
-    drafts = [v for v in videos if not v.final]
+    drafts = _unfinished(folder)
     newest = next((v for v in drafts if v.current), drafts[0] if drafts else None)
     shown = next((v for v in drafts if v.name == wanted), newest)
     jobs = pipeline.status(folder).jobs
@@ -474,6 +531,22 @@ def _send_back(asked: SendBack) -> dict[str, Any]:
     words = ["pitch", "back", str(asked.id), *(["--why", why] if why else [])]
     with recorded(logged(words)):
         send_back(folder, asked.id, why)
+    return {}
+
+
+class PickVariant(InFolder):
+    id: int
+    side: int
+    why: str
+
+
+def _pick_variant(asked: PickVariant) -> dict[str, Any]:
+    folder = asked.open()
+    why = asked.why.strip() or None
+    words = ["variant", "pick", str(asked.id), str(asked.side)]
+    words += ["--why", why] if why else []
+    with recorded(logged(words)):
+        pick_variant(folder, asked.id, asked.side, why)
     return {}
 
 

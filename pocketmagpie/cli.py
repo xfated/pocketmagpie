@@ -151,6 +151,8 @@ from pocketmagpie.taste import (
 )
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import exiting_on_hangup, open_page
+from pocketmagpie.variants import add_variant, pick_variant
+from pocketmagpie.variants import variants as kept_variants
 
 ROOT = Path(__file__).parents[1]
 REFERENCE = KIT / ".claude/skills/pmag-driver/commands.md"
@@ -165,6 +167,9 @@ _KNOWN = {
     "--replaces",
     "--kind",
     "pitch",
+    "--differs",
+    "--first-does",
+    "--second-does",
     "show",
     "choose",
     "back",
@@ -211,12 +216,24 @@ _KNOWN = {
 }
 
 _CHOICES: dict[str, set[str]] = {"--kind": set(KINDS), "--topic": set(TOPICS)}
-_PRIVATE = {"notes", "brief", "moments", "taste", "pitch", "comment", "comments"}
+_PRIVATE = {
+    "notes",
+    "brief",
+    "moments",
+    "taste",
+    "pitch",
+    "variant",
+    "comment",
+    "comments",
+}
 _PRIVATE |= {"request-tool"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
 _NUMBERED |= {"--x", "--y", "--sort"}
 _TAKES_TEXT = {
     "--note",
+    "--differs",
+    "--first-does",
+    "--second-does",
     "--source",
     "--replaces",
     "--why",
@@ -245,15 +262,27 @@ def _redacts(args: list[str], commands: list[str]) -> bool:
     return bool(_PRIVATE & set(args)) or _first_word(args) not in commands
 
 
+def _variant_word(arg: str, previous: str) -> bool:
+    if previous in _TAKES_TEXT:
+        return False
+    return (
+        (arg == "variant" and previous == "")
+        or (arg == "pick" and previous == "variant")
+        or re.fullmatch(r"\d+[abc]?", arg) is not None
+    )
+
+
 def _logged(args: list[str], commands: list[str]) -> str:
     if not _redacts(args, commands):
         return shlex.join(args)
     kept: list[str] = []
+    variant = args[:1] == ["variant"] and "--" not in args
     for before, previous, arg in zip(["", "", *args], ["", *args], args):
         if (
             (arg in _KNOWN and previous not in _TAKES_TEXT)
             or arg in _CHOICES.get(previous, set())
             or re.fullmatch(r"[cmt]\d+", arg)
+            or (variant and _variant_word(arg, previous))
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
             or (
                 re.fullmatch(r"\d+", arg)
@@ -306,6 +335,12 @@ def _usage(group: str) -> str:
         return (
             "That isn't `comment <text> --at <seconds>` or `comments`. "
             "Fix: quote the text, and put -- before text that starts with -"
+        )
+    if group == "variant":
+        return (
+            "That isn't `variant [list]`, `variant add <draft> <draft> --differs "
+            "<text> --first-does <text> --second-does <text>` or `variant pick <id> "
+            "<1|2>`. Fix: quote the text, and put -- before text that starts with -"
         )
     if group == "pitch":
         return "That isn't a pitch command. Fix: pmag pitch --help, and quote the JSON"
@@ -489,6 +524,11 @@ pitches = typer.Typer(
     cls=ListByDefault, help="Ideas for the video, each with a storyboard."
 )
 app.add_typer(pitches, name="pitch")
+variant_group = typer.Typer(
+    cls=ListByDefault,
+    help="Two drafts of one pitch that differ in one thing, for the owner to pick from.",
+)
+app.add_typer(variant_group, name="variant")
 references = typer.Typer(
     cls=ListByDefault,
     help="Videos the user likes, to learn a style from. Only the user adds one.",
@@ -1780,6 +1820,17 @@ def edit_pick(alternative: str, as_json: Json = False) -> None:
         alternative,
         did=f"Switched to alternative {alternative}.",
     )
+
+
+@edits.command("fork")
+def edit_fork(
+    letter: Annotated[
+        str, typer.Argument(help="The alternative to copy to: a, b or c.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Copy the cut to another alternative, to change one thing there and compare."""
+    _edited(as_json, edit.fork, letter, did=f"Copied the cut to alternative {letter}.")
 
 
 @edits.command("undo")
@@ -3735,6 +3786,62 @@ def send_a_pitch_back(
         _print_json({"id": made.id, "state": made.state})
     else:
         say(f"Pitch {made.id} is sent back.")
+
+
+@variant_group.command("list")
+def list_variants(as_json: Json = False) -> None:
+    """Show every variant, oldest first, with the side that the owner picked."""
+    rows = kept_variants(announced_folder())
+    if as_json:
+        _print_json({"variants": [each.model_dump(mode="json") for each in rows]})
+        return
+    for each in rows:
+        picked = "not picked" if each.picked is None else f"side {each.picked} picked"
+        say(f"{each.id} {each.differs}: {picked}")
+    if not rows:
+        say("No variants yet. Fix: pmag variant add --help")
+
+
+@variant_group.command("add")
+def add_a_variant(
+    first: Annotated[
+        str, typer.Argument(help="A draft: 5 is revision 5 of a, 2b is 2 of b.")
+    ],
+    second: Annotated[str, typer.Argument(help="The other draft, of the same pitch.")],
+    differs: Annotated[
+        str, typer.Option(help="The one thing that differs, such as pacing.")
+    ],
+    first_does: Annotated[str, typer.Option(help="What the first draft does.")],
+    second_does: Annotated[str, typer.Option(help="What the second draft does.")],
+    as_json: Json = False,
+) -> None:
+    """Offer two rendered drafts of one pitch that differ in one thing, to be picked from.
+
+    Both drafts need a draft video from pmag render --draft. The owner picks one in the
+    app, under Pitches.
+    """
+    made = add_variant(
+        announced_folder(), differs, first, first_does, second, second_does
+    )
+    if as_json:
+        _print_json(made.model_dump(mode="json"))
+    else:
+        say(f"Variant {made.id} is ready to pick from in the app.")
+
+
+@variant_group.command("pick")
+def pick_a_variant(
+    id_: Annotated[int, typer.Argument(help="The variant.")],
+    side: Annotated[int, typer.Argument(help="1 or 2.")],
+    why: Annotated[str | None, typer.Option("--why", help="The owner's words.")] = None,
+    as_json: Json = False,
+) -> None:
+    """Record the side that the owner picked, with their words. The edit doesn't change."""
+    made = pick_variant(announced_folder(), id_, side, why)
+    if as_json:
+        _print_json(made.model_dump(mode="json"))
+    else:
+        say(f"Side {side} of variant {made.id} is picked.")
 
 
 @app.command("comment")

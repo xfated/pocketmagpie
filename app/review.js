@@ -1,4 +1,4 @@
-import { $, ask, draw, el, seconds, shownFolder, time } from "./common.js";
+import { $, ask, draftLabel, draw, el, seconds, shownFolder } from "./common.js";
 import { exportFinal, work } from "./reel.js";
 
 const video = $("draft");
@@ -10,12 +10,29 @@ let remarks = [];
 let drafts = [];
 let newest = null;
 
+function decoded(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return "";
+  }
+}
+
+function linkedDraft() {
+  const [screen, name] = location.hash.slice(1).split("/");
+  if (screen === "review" && name) wanted = decoded(name) || wanted;
+}
+
+window.addEventListener("hashchange", linkedDraft);
+linkedDraft();
+
 export async function refresh() {
   const asked = location.hash;
   const query = new URLSearchParams(wanted && { video: wanted });
   const found = await ask(`/api/review?${query}`);
   if (!found) return false;
   if (location.hash !== asked) return true;
+  if (wanted === found.newest) wanted = null;
   draw($("review-which"), [found.drafts, found.shown, found.newest], () => which(found));
   now = found.timeline ?? null;
   $("cut").hidden = !now;
@@ -51,13 +68,7 @@ function which({ drafts, shown, newest }) {
   const earlier = el(
     "select",
     { ariaLabel: "Draft" },
-    ...drafts.map(({ name, revision, alternative, format, at }) =>
-      el(
-        "option",
-        { value: name },
-        `Revision ${revision}${alternative === "a" ? "" : alternative}, ${format.replaceAll("_", " ")}, ${time(at)}`,
-      ),
-    ),
+    ...drafts.map((draft) => el("option", { value: draft.name }, draftLabel(draft))),
   );
   earlier.value = shown;
   earlier.addEventListener("change", () => {
