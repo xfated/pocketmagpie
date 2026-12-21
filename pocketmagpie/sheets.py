@@ -524,16 +524,16 @@ def _continues(before: Clip, after: Clip) -> bool:
     )
 
 
-def _runs(clips: list[Clip]) -> list[tuple[Seconds, int, Clip]]:
-    runs: list[tuple[Seconds, int, Clip]] = []
+def _run_ends(clips: list[Clip]) -> list[tuple[int, Clip]]:
+    ends: list[tuple[int, Clip]] = []
     for number, clip in enumerate(clips, 1):
         if clip.freeze:
             continue
-        if runs and _continues(runs[-1][2], clip):
-            runs[-1] = (runs[-1][0], number, clip)
+        if ends and _continues(ends[-1][1], clip):
+            ends[-1] = (number, clip)
         else:
-            runs.append((clip.in_, number, clip))
-    return runs
+            ends.append((number, clip))
+    return ends
 
 
 def _unseen(shot: Clip, action: Action) -> Seconds:
@@ -557,11 +557,10 @@ def cut_short(
             end=action.end,
             missing=_unseen(last, action),
         )
-        for began, number, last in _runs(cut.clips)
+        for number, last in _run_ends(cut.clips)
         if not last.reverse
         for action in in_order
         if action.file == last.file
-        and began < action.end
         and action.start < last.out
         and _unseen(last, action) > margin
     ]

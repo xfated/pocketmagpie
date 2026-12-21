@@ -1243,7 +1243,13 @@ def test_event_actions_are_the_saved_events_of_the_watched_clips(folder, monkeyp
     watch.watch_parts(folder, parts, Fake())
     monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Forbidden())
     found = watch.event_actions(folder)
+    saved = {
+        (event.start, event.end, event.what, event.sure)
+        for result in watch.saved_results(folder, first.clip).parts
+        for event in result.notes.events
+    }
     assert found
+    assert {(each.start, each.end, each.what, each.sure) for each in found} == saved
     assert {each.file for each in found} == {first.id}
     assert {each.source for each in found} == {"notes"}
     assert len(found) == len(set(found))

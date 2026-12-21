@@ -1094,6 +1094,13 @@ def test_a_moment_shot_after_a_shot_one_frame_long_keeps_its_whole_length(folder
     assert now(folder).clips[1].length == pytest.approx(2)
 
 
+def test_a_moment_shot_with_a_speed_of_zero_is_refused_for_its_speed(folder):
+    pmag("moments", "add", "c002", "--start", 3, "--end", 5, "--tags", "x", "Sea.")
+    result = pmag("build", json.dumps({"clips": [{"moment": "m1", "speed": 0}]}))
+    assert result.exit_code == 1
+    assert "speed" in result.stderr
+
+
 def test_a_moment_shot_with_a_keyed_speed_needs_until(folder):
     pmag("moments", "add", "c002", "--start", 3, "--end", 5, "--tags", "x", "Sea.")
     keyed = [{"at": 0, "value": 1}, {"at": 1, "value": 2}]

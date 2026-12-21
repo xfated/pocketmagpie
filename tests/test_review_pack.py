@@ -289,10 +289,12 @@ def test_off_hit_is_the_nearest_song_hit_minus_the_cut():
 
 def played(*shots):
     cut = reel([1] * len(shots), [CUT] * len(shots))
-    for clip, (start, end, more) in zip(cut.clips, shots, strict=True):
-        clip.in_, clip.out = start, end
-        for name, value in more.items():
-            setattr(clip, name, value)
+    cut.clips = [
+        Clip.model_validate(
+            clip.model_dump(by_alias=True) | {"in": start, "out": end} | more
+        )
+        for clip, (start, end, more) in zip(cut.clips, shots, strict=True)
+    ]
     return cut
 
 
@@ -307,11 +309,32 @@ def test_a_shot_that_ends_mid_action_is_named_with_what_is_missing():
     assert (found.what, found.source, found.sure) == ("Pours.", "m1", True)
 
 
-def test_what_is_missing_is_counted_in_seconds_of_the_reel():
-    cut = played((1, 2, {"speed": 4}))
+@pytest.mark.parametrize(
+    "speed",
+    [4, [{"at": 0, "value": 1}, {"at": 0.1, "value": 4}]],
+    ids=["plain", "keyed"],
+)
+def test_what_is_missing_is_counted_in_seconds_of_the_reel(speed):
+    cut = played((1, 2, {"speed": speed}))
     assert cut_short(cut, [action(1.5, 2.8)], 0.3) == []
     (found,) = cut_short(cut, [action(1.5, 4)], 0.3)
     assert found.missing == 0.5
+
+
+def test_actions_are_listed_in_the_order_they_start():
+    found = cut_short(played((1, 2, {})), [action(1.6, 3), action(1.2, 3)], 0.3)
+    assert [each.start for each in found] == [1.2, 1.6]
+
+
+@pytest.mark.parametrize(
+    "after",
+    [(2, 3, {"file": "g"}), (2, 3, {"reverse": True}), (2.5, 3, {})],
+    ids=["other-clip", "reversed", "a-gap"],
+)
+def test_a_shot_that_isnt_carried_on_is_judged_where_it_ends(after):
+    cut = played((1, 2, {}), after)
+    (found,) = cut_short(cut, [action(1.5, 2.8)], 0.3)
+    assert found.shot == 1
 
 
 def test_an_action_that_ends_within_the_margin_is_not_named():
@@ -343,4 +366,5 @@ def test_the_pack_lists_a_moment_that_the_cut_leaves_unfinished(folder, monkeypa
     pack = pmag("review-pack")
     (found,) = pack["cut_short"]
     assert (found["shot"], found["clip"], found["source"]) == (1, "c001", "m1")
+    assert found["sure"] is True
     assert found["missing"] == pytest.approx(0.4)
