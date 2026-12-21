@@ -23,6 +23,7 @@ from pocketmagpie.cutouts import (
     saved_cutouts,
 )
 from pocketmagpie.effects.base import Mask, drawn_matte
+from pocketmagpie.mattes.subject import _clip_range
 from pocketmagpie.project import Framing
 from pocketmagpie.proxies import clips, make_proxies, proxy_fps, ready_proxy
 from pocketmagpie.scan import scan
@@ -35,7 +36,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.timing import FollowPoint
 from pocketmagpie.tools import run_tool
-from pocketmagpie.transitions.base import Source
+from pocketmagpie.transitions.base import Source, Window
 
 COLOURS = {"a_red": "red", "b_blue": "blue", "c_green": "green"}
 FPS = 30
@@ -1156,3 +1157,29 @@ def test_a_written_matte_is_returned_without_reading_the_cut_outs_again(
         "pocketmagpie.mattes.subject.load_saved", lambda _: pytest.fail("loaded")
     )
     assert drawn_matte(mask, (320, 240), FPS, 10, folder.state, source) == written
+
+
+def clip_range_of(monkeypatch, *, duration, clip_fps, reel_fps, clip_in, rate):
+    monkeypatch.setattr(
+        "pocketmagpie.mattes.subject.clip_video",
+        lambda folder, clip: SimpleNamespace(duration=duration, fps=clip_fps),
+    )
+    on = Window(320, 240, reel_fps, 10, Path("unused"))
+    source = Source(None, GREEN, clip_in, True, 0, 10, 0)
+    return _clip_range(on, source, 0, rate)
+
+
+def test_a_frozen_matte_uses_the_clip_frame_the_frozen_picture_holds(monkeypatch):
+    start, end = clip_range_of(
+        monkeypatch, duration=5, clip_fps=60, reel_fps=24, clip_in=2.0, rate=60
+    )
+    assert (start, end) == (rounded(121 / 60), rounded(122 / 60))
+
+
+def test_a_frozen_matte_near_the_clip_end_uses_the_last_frame_the_picture_holds(
+    monkeypatch,
+):
+    start, end = clip_range_of(
+        monkeypatch, duration=5, clip_fps=24, reel_fps=30, clip_in=5.0, rate=24
+    )
+    assert (start, end) == (rounded(119 / 24), rounded(120 / 24))

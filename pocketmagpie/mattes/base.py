@@ -144,16 +144,13 @@ def cut_from_the_inset(name: str) -> bool:
     return "for_inset" in find(name).extra
 
 
-def outside_an_inset(name: str) -> str:
-    return (
-        f"{name} works only as an inset's matte, because it cuts objects out of the "
-        "inset's own clip. Fix: use it as the matte of an inset, or pick another matte"
-    )
-
-
 def refuse_outside_an_inset(name: str) -> str:
     if cut_from_the_inset(name):
-        raise ValueError(outside_an_inset(name))
+        raise ValueError(
+            f"{name} works only as an inset's matte, because it cuts objects out of "
+            "the inset's own clip. Fix: use it as the matte of an inset, or pick "
+            "another matte"
+        )
     return name
 
 
@@ -167,9 +164,8 @@ def refuse_following(name: str) -> None:
 
 
 def used_inputs(folder: Folder, names: Iterable[str]) -> dict[str, str]:
-    reading = {
-        name: found(folder)
+    return {
+        f"mattes/{name}/inputs": found(folder)
         for name in names
         if (found := find(name).extra.get("inputs"))
     }
-    return {f"mattes/{name}/inputs": value for name, value in reading.items()}

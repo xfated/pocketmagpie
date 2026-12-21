@@ -412,9 +412,9 @@ def _matted(
     assert inset.matte
     skipped = on.first - on.layer.first
     own_frames = frame_at(inset.to, scene.fps) - frame_at(inset.from_, scene.fps)
-    cache = scene.folder.state / "cache/effects"
     if mattes.cut_from_the_inset(inset.matte.matte):
         return _cut_out_matte(on, scene, size, framing, file, own_frames)
+    cache = scene.folder.state / "cache/effects"
     drawn = matte_frames(inset.matte, size, scene.fps, own_frames, cache)
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"

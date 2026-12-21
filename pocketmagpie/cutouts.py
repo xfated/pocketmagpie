@@ -436,10 +436,6 @@ class SavedCutouts(NamedTuple):
     fps: float
     start: Seconds
 
-    @property
-    def first_present(self) -> int:
-        return int(self.present.argmax())
-
     def matte(self, number: int) -> NDArray[np.uint8]:
         if not self.present[number]:
             return np.zeros(self.shape, np.uint8)
@@ -473,13 +469,16 @@ def _plain(seconds: Seconds) -> str:
 
 
 class Located(NamedTuple):
-    file: File
     video: Video
     start: Seconds
     end: Seconds
     proxy: Path
     rate: float
     path: Path
+
+
+def clip_video(folder: Folder, clip: str) -> Video:
+    return moving_video(_clip_file(folder, clip))
 
 
 def proxy_rate(folder: Folder, clip: str) -> float:
@@ -516,7 +515,7 @@ def _located(
     proxy = ready_proxy(folder, file)
     settings = folder_settings(folder).cutouts
     path = cache_path(folder, proxy, start, end, of, at, settings)
-    return Located(file, video, start, end, proxy, rate, path)
+    return Located(video, start, end, proxy, rate, path)
 
 
 def _saved_report(path: Path) -> CutoutsReport:

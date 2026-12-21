@@ -13,7 +13,7 @@ from pocketmagpie.cutouts import (
     FORMAT_VERSION,
     Of,
     SavedCutouts,
-    first_frame_from,
+    clip_video,
     frame_at_or_before,
     load_saved,
     picture_frame,
@@ -93,17 +93,25 @@ def _inset_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | 
     return None
 
 
+def _seek(source: Source) -> Seconds:
+    # assemble imports the mattes package, so importing it at the top is circular.
+    from pocketmagpie.assemble import begin
+
+    return begin(source.clip_in, clip_video(source.folder, source.clip))
+
+
 def _clip_range(
     on: Window, source: Source, lands: Seconds, rate: float
 ) -> tuple[Seconds, Seconds]:
+    seek = _seek(source)
     if source.freeze:
-        first = first_frame_from(source.clip_in, rate)
+        first = picture_frame(0, seek, rate, on.fps)
         return rounded(first / rate), rounded((first + 1) / rate)
     begins = frame_at(source.starts, on.fps)
     landing = max(frame_at(lands, on.fps), begins)
-    landing_in_clip = source.clip_in + (landing - begins) / on.fps
+    landing_in_clip = seek + (landing - begins) / on.fps
     start = frame_at_or_before(landing_in_clip, rate) / rate
-    return rounded(start), rounded(source.clip_in + source.frames / on.fps)
+    return rounded(start), rounded(seek + source.frames / on.fps)
 
 
 def _saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
@@ -134,7 +142,7 @@ def _drawn(shown: NDArray[np.uint8], size: tuple[int, int]) -> NDArray[np.uint8]
 def _cut_out_number(on: Window, source: Source, cut: SavedCutouts, slot: int) -> int:
     if source.freeze:
         return 0
-    seek = source.clip_in + source.skipped / on.fps
+    seek = _seek(source) + source.skipped / on.fps
     shown = picture_frame(slot, seek, cut.fps, on.fps)
     number = shown - round(cut.start * cut.fps)
     return min(max(0, number), len(cut.present) - 1)
