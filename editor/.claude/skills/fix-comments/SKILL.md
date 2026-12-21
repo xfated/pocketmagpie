@@ -62,3 +62,5 @@ description: Turn the user's comments on a draft into changes, and say what chan
 - When no tool can do what a comment asks, say so, and offer `pmag request-tool`.
 - A change can be taken back with `pmag edit undo`.
 - After all the comments, render one draft and judge it, then report.
+- Then keep the other pitches current: revise each pitch that is behind, as the pitch skill
+  says in "Keeping every pitch up to date". No render is needed for that.

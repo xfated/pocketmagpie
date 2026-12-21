@@ -71,10 +71,12 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 - A motif's `tools` are names from `pmag effects` and `pmag transitions`, its `sound` is a
   kind from `pmag sounds make` or a sound of the library, and `budget` is how many times the
   video may use it. `technique` is a name from `pmag technique list`; leave it out otherwise.
-- `mixes` names the pitches that this one mixes. A pitch is never changed: a corrected or
-  mixed idea is a new pitch.
+- `mixes` names the pitches that this one mixes. A different or mixed idea is a new pitch.
+  The same idea, corrected or refined, is a new version: `pmag pitch revise <id> '<json>'
+  --changes "<what changed, in one line>"` takes the whole pitch again. The newest version
+  stands for the pitch, a chosen pitch stays chosen, and the earlier ones stay as history.
 - Read the `file` it gives once, and check that each still shows what its line says. If one
-  doesn't, add the corrected pitch and `pmag pitch back <id> --why "replaced by <new id>"`.
+  doesn't, revise the pitch with the corrected shot.
 
 ## The storyboard
 
@@ -108,3 +110,25 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   for each, then pitch again. The user may also do this on the app's Pitches screen: before
   asking, run `pmag pitch --json`. Its `chosen` field is their choice, and a sent-back
   pitch's `answer` holds their words.
+
+## Keeping every pitch up to date
+
+The user may switch to another pitch at any time, so no pitch is left behind while the
+chosen one is refined.
+
+- After each round of comments (fix-comments), and after you keep taste notes or check new
+  moments, run `pmag pitch --json`. Each open or chosen pitch has `behind`: the taste notes
+  changed, the comments sorted and the checked moments saved since its newest version.
+- Revise every pitch that is behind with `pmag pitch revise`, so that it follows the new
+  taste notes, the kept comments and what the comments taught about the footage: swap a shot
+  they ruled out, change the pacing, the motifs or the look. A new checked moment goes in
+  only where it serves that pitch's idea.
+- Keep each pitch's own idea: the pitches still differ in structure, mood or pacing.
+- Revise the chosen pitch too, so that it says what the edit now is.
+- It costs only text and the storyboard sheet: render nothing and make no new frame
+  sheets. Read the new sheet only when a shot is new.
+- Nothing to change for a pitch: leave it. `behind` stays, and the next round looks again.
+- `--changes` says what changed in the user's terms, such as "Slower cuts, from your pacing
+  note; the shaky pier shot is gone". Then tell the user in one line, such as "Pitches 2 and
+  3 now follow your slower pacing note."
+- When the user switches, `pmag pitch choose <newest id>` and build from that version.

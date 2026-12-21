@@ -41,6 +41,8 @@ There is no fixed style. What the user likes is kept in two places:
   only what the user said or agreed to.
 - If a note is wrong or out of date, remove it with `pmag taste remove <id>`, only on the
   user's words.
+- A new or changed note leaves the pitches behind it. At the end of the round, bring them
+  up to date as the pitch skill says in "Keeping every pitch up to date".
 
 ## Keeping it coherent
 
