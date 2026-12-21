@@ -280,9 +280,6 @@ def build_project(browser: Browser, folder: Path, song: Path) -> Path:
     pmag("render", actor="claude")
     pmag("render", "--final")
     [reel] = (folder / "Exports").glob("*.mp4")
-    pmag("edit", "look", "muted_film", "--strength", "0.7", actor="claude")
-    pmag("render", actor="claude")
-    pmag("render", "--final", actor="claude", exit_code=4)
     return reel
 
 

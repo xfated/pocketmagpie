@@ -194,8 +194,7 @@ def test_a_final_is_not_exported_if_a_preset_changes(folder, monkeypatch):
     pmag("song", CLICKS)
 
     def final():
-        env = {"PMAG_ACTOR": "claude"}
-        return CliRunner().invoke(app, ["render", "--final"], env=env).stderr
+        return CliRunner().invoke(app, ["render", "--final"]).stderr
 
     def change(*args):
         """While the final is made, after the size was read."""

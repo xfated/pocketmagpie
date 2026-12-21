@@ -340,7 +340,6 @@ def status(folder: Folder) -> Status:
     commands = {f"pmag {name}": step for name, step in steps.items()}
     found = dict(steps)
     asked = approvals(folder)
-    useful = [each for each in asked if each.state in ("approved", "pending")]
     jobs = []
     for name, step in _steps(folder).items():
         found[name] = step.status({need: found[need] for need in NEEDS[name]})
@@ -361,7 +360,7 @@ def status(folder: Folder) -> Status:
         folder=str(folder.root),
         steps=steps,
         project=project,
-        approvals=useful,
+        approvals=[each for each in asked if each.state in ("approved", "pending")],
         jobs=jobs,
         next=next(waiting, None),
         clips_without_notes=_clips_without_notes(folder),

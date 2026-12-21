@@ -604,7 +604,7 @@ def test_proxies_are_made_and_can_be_stopped(address, trip, monkeypatch):
     assert [line["result"] for line in shown][::-1][-2:] == ["stopped", "ok"]
 
 
-def test_claude_is_answered_in_chrome(address, trip, chrome, monkeypatch):
+def test_chrome_can_only_look_until_it_has_the_key(address, trip, chrome, monkeypatch):
     add_cut(trip, 1)
 
     def make(*_):

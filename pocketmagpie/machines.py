@@ -141,17 +141,6 @@ def check_approval(
     )
 
 
-def use_approval(
-    folder: Folder, *, command: str, revision: int, inputs: str, detail: str = ""
-) -> None:
-    mark_used(
-        folder,
-        _approved(
-            folder, command=command, revision=revision, inputs=inputs, detail=detail
-        ),
-    )
-
-
 def mark_used(folder: Folder, request: Approval) -> None:
     with locked(folder.state / "stamps/approvals.lock"):
         for current in approvals(folder):
@@ -173,7 +162,7 @@ def answer(folder: Folder, id: str, *, approve: bool) -> Approval:
             if request.id == id:
                 if request.state == "used":
                     raise UserError(
-                        f"{id} was used already, because its render has started. Fix: "
+                        f"{id} was used already, because its download has started. Fix: "
                         "if it still runs, stop it with Ctrl+C there"
                     )
                 request = request.move(APPROVAL, "approved" if approve else "declined")
