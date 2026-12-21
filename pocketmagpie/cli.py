@@ -140,7 +140,15 @@ from pocketmagpie.state import (
     tool_requests,
 )
 from pocketmagpie.state import active_folder as chosen_folder
-from pocketmagpie.taste import KINDS, add_taste, remove_tastes, taste_rows
+from pocketmagpie.taste import (
+    KINDS,
+    TOPICS,
+    add_taste,
+    edit_taste,
+    remove_tastes,
+    taste_row,
+    taste_rows,
+)
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import exiting_on_hangup, open_page
 from pocketmagpie.variants import add_variant, pick_variant
@@ -153,6 +161,10 @@ _KNOWN = {
     "brief",
     "moments",
     "taste",
+    "edit",
+    "--topic",
+    "--source",
+    "--replaces",
     "--kind",
     "pitch",
     "--differs",
@@ -203,6 +215,7 @@ _KNOWN = {
     "--taste",
 }
 
+_CHOICES: dict[str, set[str]] = {"--kind": set(KINDS), "--topic": set(TOPICS)}
 _PRIVATE = {
     "notes",
     "brief",
@@ -218,10 +231,11 @@ _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"
 _NUMBERED |= {"--x", "--y", "--sort"}
 _TAKES_TEXT = {
     "--note",
-    "--kind",
     "--differs",
     "--first-does",
     "--second-does",
+    "--source",
+    "--replaces",
     "--why",
     "--tags",
     "--tag",
@@ -266,6 +280,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
     for before, previous, arg in zip(["", "", *args], ["", *args], args):
         if (
             (arg in _KNOWN and previous not in _TAKES_TEXT)
+            or arg in _CHOICES.get(previous, set())
             or re.fullmatch(r"[cmt]\d+", arg)
             or (variant and _variant_word(arg, previous))
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
@@ -307,9 +322,9 @@ def _usage(group: str) -> str:
         )
     if group == "taste":
         return (
-            "That isn't `taste [list]`, `taste add <text> --kind like` or "
-            "`taste remove <id>`. Fix: quote the text, and put -- before text "
-            "that starts with -"
+            "That isn't `taste [list]`, `taste add <text> --kind like --topic pacing`, "
+            "`taste edit <id> [text]` or `taste remove <id>`. Fix: quote the text, "
+            "and put -- before text that starts with -"
         )
     if group == "brief":
         return (
@@ -3544,24 +3559,41 @@ def list_tastes(
         list[str] | None,
         typer.Option(help=f"Only this kind: {', '.join(KINDS)}."),
     ] = None,
+    topic: Annotated[
+        list[str] | None,
+        typer.Option(help=f"Only this topic: {', '.join(TOPICS)}."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
-    """Show the kept taste notes, oldest first.
+    """Show the kept taste notes, grouped by topic, oldest first.
 
     They apply to every folder. Read them before pitching.
     """
-    rows = taste_rows(kind or [])
+    rows = taste_rows(kind or [], topic or [])
     if as_json:
         _print_json({"taste": rows})
         return
+    shown = ""
     for row in rows:
-        say(f"{row['id']}  {row['kind']}  by {row['by']}  {row['text']}")
+        if row["topic"] != shown:
+            shown = row["topic"]
+            say(shown)
+        source = f"from {row['source']}  " if row["source"] else ""
+        say(f"  {row['id']}  {row['kind']}  by {row['by']}  {source}{row['text']}")
     if rows:
         return
-    if kind and taste_rows([]):
-        say("No taste note is of that kind. Fix: pmag taste, to list them all")
+    if (kind or topic) and taste_rows([]):
+        say("No taste note is of that kind or topic. Fix: pmag taste, to list them all")
     else:
-        say("No taste notes yet. Fix: pmag taste add <text> --kind like")
+        say("No taste notes yet. Fix: pmag taste add <text> --kind like --topic pacing")
+
+
+def _also_on_topic(topic: str, same: list[dict[str, Any]]) -> str:
+    notes = "; ".join(f'{row["id"]} {row["kind"]} "{row["text"]}"' for row in same)
+    return (
+        f"Also on {topic}: {notes}. If one says the same or the opposite, fix: "
+        "pmag taste edit <id>, or pmag taste add --replaces <id>."
+    )
 
 
 @tastes.command("add")
@@ -3573,18 +3605,68 @@ def add_taste_note(
             help="like or dislike: what the owner said. habit: what their changes show."
         ),
     ],
+    topic: Annotated[str, typer.Option(help=f"What it is about: {', '.join(TOPICS)}.")],
+    source: Annotated[
+        str | None,
+        typer.Option(help="Where it came from, such as 'comment 4'. Never a place."),
+    ] = None,
+    replaces: Annotated[
+        list[str] | None,
+        typer.Option(help="A note this one takes the place of, such as t3. Repeat."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """Keep a note on what the owner likes, for every folder.
 
-    Keep what carries over between videos, never a place, and say it once. A text that
-    starts with `-` goes after `--`.
+    Keep what carries over between videos, never a place, one idea per note. Read the
+    notes on its topic first: if one says the same, don't add it, and if the owner changed
+    their mind or two notes belong together, use --replaces instead of adding another.
+    A text that starts with `-` goes after `--`.
     """
-    made = add_taste(kind, text)
+    made, replaced, same = add_taste(kind, text, topic, source, replaces or [])
+    others = [taste_row(each) for each in same]
     if as_json:
-        _print_json({"id": made.id, "kind": made.kind})
+        _print_json(
+            {
+                "id": made.id,
+                "kind": made.kind,
+                "topic": made.topic,
+                "replaced": replaced,
+                "same_topic": others,
+            }
+        )
+        return
+    say(f"Kept {made.id} ({made.kind}, {made.topic}).")
+    if replaced:
+        say(f"Replaced {', '.join(replaced)}.")
+    if others:
+        say(_also_on_topic(made.topic, others))
+
+
+@tastes.command("edit")
+def edit_taste_note(
+    id: Annotated[str, typer.Argument(help="Such as t3.")],
+    text: Annotated[
+        str | None, typer.Argument(help="The new sentence of 1 to 300 characters.")
+    ] = None,
+    kind: Annotated[
+        str | None, typer.Option(help=f"The new kind: {', '.join(KINDS)}.")
+    ] = None,
+    topic: Annotated[
+        str | None, typer.Option(help=f"The new topic: {', '.join(TOPICS)}.")
+    ] = None,
+    source: Annotated[str | None, typer.Option(help="The new source.")] = None,
+    as_json: Json = False,
+) -> None:
+    """Change a taste note in place, and keep its id.
+
+    Use it to say a note better or file it under another topic. Only on the owner's words.
+    """
+    made = edit_taste(id, text=text, kind=kind, topic=topic, source=source)
+    if as_json:
+        _print_json(taste_row(made))
     else:
-        say(f"Kept {made.id} ({made.kind}).")
+        say(f"Changed {made.id}.")
 
 
 @tastes.command("remove")
@@ -3931,6 +4013,7 @@ def _check_watch_options(
     *,
     top: int | None,
     draft: bool,
+    story: bool,
     ranged: bool,
     all_: bool,
     background: bool,
@@ -3940,7 +4023,7 @@ def _check_watch_options(
 ) -> bool:
     picks = top is not None or draft or ranged
     others = clip is not None or picks
-    if clip is not None and (draft or top is not None):
+    if sum([clip is not None, draft, top is not None]) > 1:
         raise typer.BadParameter("give a clip, or --top, or --draft")
     if results and (picks or all_ or background or progress or wait):
         raise typer.BadParameter("--results goes with a clip and --json only")
@@ -3952,6 +4035,8 @@ def _check_watch_options(
         raise typer.BadParameter("--background needs --all")
     if wait and not progress:
         raise typer.BadParameter("--wait needs --progress")
+    if story and not draft:
+        raise typer.BadParameter("--story needs --draft")
     if clip is None and not draft and ranged:
         raise typer.BadParameter("--start and --end need a clip or --draft")
     return all_ and not (others or background or results or progress or wait)
@@ -4002,6 +4087,18 @@ def _watch_everything(folder: Folder, as_json: bool) -> None:
     )
     if found.failed:
         say(f"{len(found.failed)} clips failed: {', '.join(found.failed)}.")
+
+
+def _show_story(folder: Folder, start: float, end: float | None, as_json: bool) -> None:
+    parts = watching.draft_parts(folder, start, end)
+    with exiting_on_hangup():
+        found = watching.watch_parts(folder, parts, viewing=watching.STORY_VIEWING)
+    if as_json:
+        _print_json({"parts": [each.model_dump(mode="json") for each in found]})
+        return
+    for each in found:
+        say(watching.summary(each))
+    say(f"{len(found)} parts ({sum(each.watched for each in found)} watched now).")
 
 
 def _show_summary(folder: Folder, as_json: bool) -> None:
@@ -4067,6 +4164,14 @@ def watch_(
             help="Find black and frozen pictures in the newest draft. No model is used.",
         ),
     ] = False,
+    story: Annotated[
+        bool,
+        typer.Option(
+            "--story",
+            help="With --draft: let the video model watch the newest draft cold, "
+            "instead of finding black and frozen pictures, and tell what happens.",
+        ),
+    ] = False,
     start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
     end: Annotated[
         float | None, typer.Option(min=0, help="Stop here, not at the end.")
@@ -4122,13 +4227,16 @@ def watch_(
     awkward moments, in seconds of the clip. Each part is watched once, and the notes are
     kept. Its times and camera words are not measured: check them on frames. For the
     draft, code lists the stretches of half a second or more that are black or frozen,
-    in seconds of the reel.
+    in seconds of the reel. With --story the model instead watches the newest draft cold,
+    in parts, without the pitch or the brief, and tells only what happens, who is in it
+    and the mood, in seconds of the reel. Compare that with what the pitch promised.
     """
     ranged = bool(start) or end is not None
     all_alone = _check_watch_options(
         clip,
         top=top,
         draft=draft,
+        story=story,
         ranged=ranged,
         all_=all_,
         background=background,
@@ -4151,6 +4259,9 @@ def watch_(
         return
     if all_:
         _watch_everything(folder, as_json)
+        return
+    if draft and story:
+        _show_story(folder, start, end, as_json)
         return
     if draft:
         checked = watching.check_draft(folder, start, end)

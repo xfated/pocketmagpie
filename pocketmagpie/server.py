@@ -39,7 +39,13 @@ from pocketmagpie.assemble import (
     reel_starts,
 )
 from pocketmagpie.cli import logged
-from pocketmagpie.comments import add_comment, comments, reopen_comment
+from pocketmagpie.comments import (
+    add_comment,
+    comments,
+    keep_comment,
+    live_tastes,
+    reopen_comment,
+)
 from pocketmagpie.machines import answer as answer_request
 from pocketmagpie.notes import brief
 from pocketmagpie.pitches import choose_pitch, pitches, send_back, still_time
@@ -76,6 +82,14 @@ from pocketmagpie.state import (
     open_folder,
     recorded,
     storage,
+)
+from pocketmagpie.taste import (
+    KINDS,
+    TOPICS,
+    add_taste,
+    edit_taste,
+    remove_tastes,
+    taste_rows,
 )
 from pocketmagpie.tools import choose_folder, show_in_finder
 from pocketmagpie.variants import pick_variant, variants
@@ -175,6 +189,11 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/review", _review),
             _post("/api/comment", NewComment, _comment),
             _post("/api/reopen", Reopen, _reopen),
+            Route("/api/taste", _taste),
+            _post("/api/taste/add", NewTaste, _add_taste),
+            _post("/api/taste/edit", EditedTaste, _edit_taste),
+            _post("/api/taste/remove", RemovedTaste, _remove_taste),
+            _post("/api/comment/keep", Keep, _keep),
             Route("/api/pitches", _pitches),
             _post("/api/pitch/choose", Choose, _choose_pitch),
             _post("/api/pitch/back", SendBack, _send_back),
@@ -717,6 +736,96 @@ def _reopen(asked: Reopen) -> dict[str, Any]:
     folder = asked.open()
     with recorded(logged(["comments", "--reopen", str(asked.id)])):
         reopen_comment(folder, asked.id)
+    return {}
+
+
+class Keep(InFolder):
+    id: int
+    keep: bool
+
+
+def _keep(asked: Keep) -> dict[str, Any]:
+    folder = asked.open()
+    found = next((each for each in comments(folder) if each.id == asked.id), None)
+    taught = live_tastes(found.sort.tastes) if found and found.sort else []
+    words = ["comments", "--sort", str(asked.id), *(["--keep"] if asked.keep else [])]
+    words += [part for each in taught for part in ("--taste", each)]
+    with recorded(logged(words)):
+        keep_comment(folder, asked.id, asked.keep)
+    return {}
+
+
+def _kept_comments(folder: Folder) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": each.id,
+            "text": each.text,
+            "start": each.start,
+            "end": each.end,
+            "done": each.done is not None,
+            "tastes": live_tastes(each.sort.tastes),
+        }
+        for each in comments(folder)
+        if each.sort and each.sort.keep
+    ]
+
+
+def _kept_or_none() -> list[dict[str, Any]]:
+    try:
+        return _kept_comments(active_folder())
+    except (UserError, OSError, ValidationError):
+        return []
+
+
+def _taste(request: Request) -> Response:
+    rows = taste_rows([])
+    kept = _kept_or_none()
+    return JSONResponse({"taste": rows, "kinds": KINDS, "topics": TOPICS, "kept": kept})
+
+
+class NewTaste(State):
+    kind: str
+    topic: str
+    text: str
+
+
+def _add_taste(asked: NewTaste) -> dict[str, Any]:
+    words = [
+        "taste",
+        "add",
+        "--kind",
+        asked.kind,
+        "--topic",
+        asked.topic,
+        "--",
+        asked.text,
+    ]
+    with recorded(logged(words)):
+        made = add_taste(asked.kind, asked.text, asked.topic).made
+    return {"id": made.id}
+
+
+class EditedTaste(State):
+    id: str
+    text: str
+    kind: str
+    topic: str
+
+
+def _edit_taste(asked: EditedTaste) -> dict[str, Any]:
+    words = ["taste", "edit", asked.id, "--kind", asked.kind, "--topic", asked.topic]
+    with recorded(logged([*words, "--", asked.text])):
+        edit_taste(asked.id, text=asked.text, kind=asked.kind, topic=asked.topic)
+    return {}
+
+
+class RemovedTaste(State):
+    id: str
+
+
+def _remove_taste(asked: RemovedTaste) -> dict[str, Any]:
+    with recorded(logged(["taste", "remove", asked.id])):
+        remove_tastes([asked.id])
     return {}
 
 

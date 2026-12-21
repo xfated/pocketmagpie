@@ -23,9 +23,11 @@ There is no fixed style. What the user likes is kept in two places:
   `pmag save-vibe <name>`, so that every folder can start from it.
 - When the user says what they like or dislike, keep it at once, in their words and about
   the style, never a place:
-  `pmag taste add --kind like "slow, warm cuts on faces"` (or `--kind dislike`).
+  `pmag taste add --kind like --topic pacing --source "said in the chat" "slow, warm cuts on faces"`
+  (or `--kind dislike`).
 - When the user likes a motif, in a pitch, a draft or a comment, keep it with
-  `pmag taste add --kind like "<motif and its sound, where it returns>"`.
+  `pmag taste add --kind like --topic sound --source "<where they liked it>" "<motif and its
+  sound, where it returns>"`.
 - Sort every comment on a draft as the fix-comments skill says: what it says about videos
   in general becomes a taste note, and what is about one shot or caption stays with the video.
 - Notice what the user changes in your drafts. Say once what you think it shows, and when
@@ -36,6 +38,16 @@ There is no fixed style. What the user likes is kept in two places:
   only what the user said or agreed to.
 - If a note is wrong or out of date, remove it with `pmag taste remove <id>`, only on the
   user's words.
+
+## Keeping it coherent
+
+- Give every note a `--topic` and a `--source`, such as "said in the chat" or "comment 4".
+- Read the topic first with `pmag taste --topic <topic> --json`, so that a note is never
+  added twice or against another.
+- If a note already says it, `pmag taste edit <id>` it to say it better.
+- If the user changed their mind, or two notes belong together, add with `--replaces <id>`.
+- If it is unclear which of two notes holds, ask the user in one line.
+- Edit or remove a note only on the user's words. They can review them on the Taste page.
 
 ## Two variants, when a choice is uncertain
 
@@ -57,5 +69,6 @@ a variant is one column with both videos side by side.
 
 After a pick, `pmag variant list --json` shows which side it was and the user's words. Go
 to that draft with `pmag edit restore <revision> --alternative <letter>`. If the pick or
-the words say something about videos in general, keep it as a taste note as above, and tell
-the user in one line, such as "I noted that you like slower pacing."
+the words say something about videos in general, keep it as a taste note as above, with
+`--source "variant <id>"`, and tell the user in one line, such as "I noted that you like
+slower pacing."

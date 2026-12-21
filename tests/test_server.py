@@ -27,7 +27,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, Tone
-from pocketmagpie.comments import comments, finish_comment
+from pocketmagpie.comments import add_comment, comments, finish_comment, sort_comment
 from pocketmagpie.health import Health
 from pocketmagpie.machines import Approval
 from pocketmagpie.notes import set_note
@@ -54,6 +54,7 @@ from pocketmagpie.state import (
     open_folder,
     recorded,
 )
+from pocketmagpie.taste import add_taste, taste_rows
 from pocketmagpie.tools import ToolError
 from pocketmagpie.variants import add_variant
 from pocketmagpie.watch import ClipNotes, ClipResult, Event
@@ -1346,3 +1347,95 @@ def test_status_gives_the_memory_line_and_its_pressure(address, folder, monkeypa
         "pressure": "warn",
         "line": "Mac: memory warn, swap 9.1 GB",
     }
+
+
+def kept_comment(trip, text="slow down"):
+    add_cut(trip, 1)
+    saved = add_comment(trip, text, 0.5)
+    sort_comment(trip, saved.id, keep=True, tastes=["t1"])
+    return saved
+
+
+def test_taste_is_listed_added_edited_and_removed_by_the_app(address, trip):
+    assert ask(address, "/api/taste")[0] == 200
+    assert post(address, "taste/add", kind="like", topic="pacing", text="Slow cuts")[
+        1
+    ] == {"id": "t1"}
+    saved = kept_comment(trip)
+    _, _, body = ask(address, "/api/taste")
+    shown = json.loads(body)
+    assert [row["id"] for row in shown["taste"]] == ["t1"]
+    assert "pacing" in shown["topics"] and "habit" in shown["kinds"]
+    assert shown["kept"] == [
+        {
+            "id": saved.id,
+            "text": "slow down",
+            "start": 0.5,
+            "end": None,
+            "done": False,
+            "tastes": ["t1"],
+        }
+    ]
+    edit = {"id": "t1", "text": "Slower cuts", "kind": "habit", "topic": "story"}
+    assert post(address, "taste/edit", **edit)[0] == 200
+    [row] = taste_rows([])
+    assert (row["text"], row["kind"], row["topic"], row["changed_by"]) == (
+        "Slower cuts",
+        "habit",
+        "story",
+        "you-ui",
+    )
+    assert (
+        post(address, "comment/keep", folder=str(trip.root), id=saved.id, keep=False)[0]
+        == 200
+    )
+    assert comments(trip)[0].sort.keep is False and comments(trip)[0].sort.tastes == [
+        "t1"
+    ]
+    assert post(address, "taste/remove", id="t1")[1] == {}
+    assert taste_rows([]) == []
+    commands = [line.command for line in activities(trip)]
+    assert "comments --sort 1 --taste t1" in commands
+    assert post(address, "taste/remove", id="t9")[0] == 400
+
+
+def test_stop_keeping_logs_the_live_note_a_merge_left(address, trip):
+    add_taste("like", "Slow cuts", "pacing")
+    add_taste("like", "Slow", "pacing")
+    kept_comment(trip)
+    add_taste("like", "Calm", "pacing", replaces=["t1", "t2"])
+    assert (
+        post(address, "comment/keep", folder=str(trip.root), id=1, keep=False)[0] == 200
+    )
+    assert comments(trip)[0].sort.tastes == ["t3"]
+    assert "comments --sort 1 --taste t3" in [x.command for x in activities(trip)]
+
+
+def test_the_taste_page_saves_an_edit_and_stops_keeping_a_comment_in_chrome(
+    address, trip, chrome
+):
+    add_taste("like", "Slow cuts", "pacing")
+    kept_comment(trip)
+    page, errors = chrome
+    page.goto(f"http://{address}/#key=key")
+    page.get_by_role("link", name="Taste").click()
+    note = page.locator("#taste li").first
+    note.get_by_role("button", name="Edit").click()
+    note.get_by_label("Text").fill("Slower cuts")
+    note.get_by_label("Topic").select_option("story")
+    note.get_by_role("button", name="Save").click()
+    expect(page.locator("#taste h2").nth(1)).to_have_text("story")
+    assert taste_rows([])[0]["text"] == "Slower cuts"
+    page.get_by_role("button", name="Stop keeping").click()
+    expect(page.locator("#taste")).to_contain_text("Nothing is kept for this video")
+    assert comments(trip)[0].sort.keep is False
+    assert errors == []
+
+
+def test_the_taste_page_opens_with_no_folder_in_chrome(address, chrome):
+    add_taste("like", "Slow cuts", "pacing")
+    page, errors = chrome
+    page.goto(f"http://{address}/#taste")
+    expect(page.locator("#taste")).to_contain_text("Slow cuts")
+    assert page.url.endswith("#taste")
+    assert errors == []

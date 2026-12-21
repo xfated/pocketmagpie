@@ -362,11 +362,12 @@ List the comments on the drafts, the open ones first. Each has the clips that it
 
 ### pmag watch
 
-Let a small video model on this Mac watch short, small copies of the best parts of clips and write what it saw as text, or check the draft for black and frozen pictures. For a clip it gives the action, the camera, the mood, the best in and out and the awkward moments, in seconds of the clip. Each part is watched once, and the notes are kept. Its times and camera words are not measured: check them on frames. For the draft, code lists the stretches of half a second or more that are black or frozen, in seconds of the reel.
+Let a small video model on this Mac watch short, small copies of the best parts of clips and write what it saw as text, or check the draft for black and frozen pictures. For a clip it gives the action, the camera, the mood, the best in and out and the awkward moments, in seconds of the clip. Each part is watched once, and the notes are kept. Its times and camera words are not measured: check them on frames. For the draft, code lists the stretches of half a second or more that are black or frozen, in seconds of the reel. With --story the model instead watches the newest draft cold, in parts, without the pitch or the brief, and tells only what happens, who is in it and the mood, in seconds of the reel. Compare that with what the pitch promised.
 
 - `<clip>` (str): Such as c014. Left out with --top or --draft.
 - `--top` (int range): Watch the best windows of the shots. Left out: the setting watch.top.
 - `--draft` (bool): Find black and frozen pictures in the newest draft. No model is used.
+- `--story` (bool): With --draft: let the video model watch the newest draft cold, instead of finding black and frozen pictures, and tell what happens.
 - `--start` (float range): Seconds into the clip.
 - `--end` (float range): Stop here, not at the end.
 - `--all` (bool): Watch every clip, one at a time, using the parts of its shots. Parts that were watched are not watched again.
@@ -678,17 +679,32 @@ What the owner likes and dislikes, kept for every folder.
 
 ### pmag taste list
 
-Show the kept taste notes, oldest first. They apply to every folder. Read them before pitching.
+Show the kept taste notes, grouped by topic, oldest first. They apply to every folder. Read them before pitching.
 
 - `--kind` (list[str]): Only this kind: like, dislike, habit.
+- `--topic` (list[str]): Only this topic: story, pacing, shots, text, sound, look, effects, other.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag taste add
 
-Keep a note on what the owner likes, for every folder. Keep what carries over between videos, never a place, and say it once. A text that starts with `-` goes after `--`.
+Keep a note on what the owner likes, for every folder. Keep what carries over between videos, never a place, one idea per note. Read the notes on its topic first: if one says the same, don't add it, and if the owner changed their mind or two notes belong together, use --replaces instead of adding another. A text that starts with `-` goes after `--`.
 
 - `<text>` (str, required): One sentence of 1 to 300 characters.
 - `--kind` (str, required): like or dislike: what the owner said. habit: what their changes show.
+- `--topic` (str, required): What it is about: story, pacing, shots, text, sound, look, effects, other.
+- `--source` (str): Where it came from, such as 'comment 4'. Never a place.
+- `--replaces` (list[str]): A note this one takes the place of, such as t3. Repeat.
+- `--json` (bool): Print a short JSON result.
+
+### pmag taste edit
+
+Change a taste note in place, and keep its id. Use it to say a note better or file it under another topic. Only on the owner's words.
+
+- `<id>` (str, required): Such as t3.
+- `<text>` (str): The new sentence of 1 to 300 characters.
+- `--kind` (str): The new kind: like, dislike, habit.
+- `--topic` (str): The new topic: story, pacing, shots, text, sound, look, effects, other.
+- `--source` (str): The new source.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag taste remove

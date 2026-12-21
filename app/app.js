@@ -6,6 +6,7 @@ import * as folders from "./folders.js";
 import * as home from "./home.js";
 import * as pitches from "./pitches.js";
 import * as review from "./review.js";
+import * as taste from "./taste.js";
 
 const SCREENS = {
   home: { refresh: home.refresh, live: true },
@@ -13,6 +14,7 @@ const SCREENS = {
   review: { refresh: review.refresh, live: true },
   exports: { refresh: exports.refresh, live: true },
   details: { refresh: details.refresh },
+  taste: { refresh: taste.refresh, anyFolder: true },
   activity: { refresh: activity.refresh, live: true },
 };
 let turn = 0;
@@ -35,7 +37,7 @@ async function refresh() {
       $("folder").textContent = path;
       folders.remember(folder, open);
     }
-    if (folder && !folder.folder && current() !== "home") {
+    if (folder && !folder.folder && current() !== "home" && !SCREENS[current()].anyFolder) {
       location.hash = "#home";
       return;
     }
