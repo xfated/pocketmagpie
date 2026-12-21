@@ -82,8 +82,6 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 
 ## What only the user does
 
-- `pmag render --final` gives you a request id (see CLAUDE.md). Once `pmag status` shows it
-  approved, run `pmag render --final` again: approving doesn't render.
 - Adding LUTs, sounds, pictures and reference videos reads files you can't see. Ask the
   user to run `pmag luts add <file> --kind <look or conversion>`, `pmag sounds add <file>`,
   `pmag pictures add <file>` or `pmag reference add <file>`, by typing the same command with a leading `/` in
@@ -96,8 +94,7 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `"align": "peak"` peaks on its `at` instead of starting there. The facts of a long sound
   come from its first 30 seconds.
 - `pmag sounds find <words> --json` looks for sounds that may be used (only the words are
-  sent). `pmag sounds get <id> --name <name>` downloads one, and needs the user's yes like
-  `render --final`: it gives a request id, the user types `/approve <id>` in the `pmag` pane or runs `pmag approve <id>`, then run it
+  sent). `pmag sounds get <id> --name <name>` downloads one, and needs the user's yes: it gives a request id, the user types `/approve <id>` in the `pmag` pane or runs `pmag approve <id>`, then run it
   again. A sound with a `credit` needs that line in the caption.
 - `pmag sounds extract <reference> --start <s> --end <s> --name <name>` cuts a moment from
   a reference's own sound. It is reference only: never for a posted video. Use its `closest`

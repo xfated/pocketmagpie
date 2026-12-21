@@ -202,16 +202,6 @@ points to the chat.
   <img src="docs/screenshots/home-light.png" alt="The Home screen: a request from Claude, and the steps of The ridge project" />
 </picture>
 
-### Approvals: Claude asks, you decide
-
-When Claude wants to make the final video, it asks first. You see exactly which cut it
-wants to render, with every shot, and approve it once, or decline.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/approve-dark.png" />
-  <img src="docs/screenshots/approve-light.png" alt="The approval dialog: the cut, formats, look and vibe, a thumbnail of every shot, and Approve once" />
-</picture>
-
 ### Exports: your finished videos
 
 Drafts and finals of every format, with a button to play each one or show it in Finder.
@@ -315,7 +305,8 @@ In its editing session, Claude works under firm rules:
 
 - It runs only `pmag` commands, can't change files or use the internet, and looks only at
   the sheets of stills that `pmag` makes.
-- A final render waits for your approval, in the app or with `pmag approve <id>`.
+- Before a final render it tells you which cut it renders. Downloading a sound with
+  `pmag sounds get` waits for your approval, in the chat with `/approve <id>`.
 - Notes, comments and the brief never say where your clips were filmed.
 - It always says no when any tool offers to send usage data.
 
@@ -337,8 +328,8 @@ Claude Code: without Claude Code, or with no terminal to ask in and no open fold
 stops before anything starts and says what to do. The kit folder keeps only its own Claude
 files: a file of yours there that Claude Code would load, such as `CLAUDE.local.md`, is removed, and `pmag chat` names it.
 `pmag app` opens Chrome, or your default browser when Chrome can't open. If no browser opens,
-it keeps running and prints the link to open yourself. That page can watch but not comment
-or approve; start the app again once a browser can open for that.
+it keeps running and prints the link to open yourself. That page can watch but not comment;
+start the app again once a browser can open for that.
 At the start Claude asks which model should study your clips, and it may hand them to helpers
 on that model. They have the same limits.
 

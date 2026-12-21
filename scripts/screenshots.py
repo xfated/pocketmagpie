@@ -321,11 +321,6 @@ def screenshot_tabs(page: Page, address: str, scheme: str) -> None:
         if tab == "review":
             page.evaluate(SEEK, 1.6)
         page.screenshot(path=OUT / f"{tab}-{scheme}.png", full_page=tab == "review")
-        if tab == "home":
-            page.get_by_role("button", name="Look and decide…").click()
-            page.wait_for_timeout(SETTLE_MS)
-            page.screenshot(path=OUT / f"approve-{scheme}.png")
-            page.keyboard.press("Escape")
 
 
 def screenshot_app(address: str) -> None:

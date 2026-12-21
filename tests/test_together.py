@@ -4,7 +4,6 @@ import multiprocessing
 import os
 import signal
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
@@ -12,12 +11,11 @@ import pytest
 from helpers import look_at_every_clip
 from typer.testing import CliRunner
 
-from pocketmagpie import machines, project, server, state
 from pocketmagpie import pitches as pitch_module
+from pocketmagpie import project, server, state
 from pocketmagpie.assemble import Clip, add_revision
 from pocketmagpie.cli import app
 from pocketmagpie.comments import add_comment, comments, finish_comment
-from pocketmagpie.machines import Approval, NeedsApproval, check_approval, mark_used
 from pocketmagpie.pitches import add_pitch, pitches
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import File, Library, Video
@@ -129,19 +127,6 @@ def hold(path, seconds):
     return let_go
 
 
-def slow_approvals(seconds, reading=None):
-    real = machines.approvals
-
-    def slow(folder):
-        found = real(folder)
-        if reading:
-            reading.set()
-        time.sleep(seconds)
-        return found
-
-    machines.approvals = slow
-
-
 def activity_lines(folder):
     lines = (folder.state / "activity.jsonl").read_text().splitlines()
     assert len(Activity.load_lines(folder.state / "activity.jsonl")) == len(lines)
@@ -226,70 +211,6 @@ def test_pitches_chosen_in_the_app_and_added_by_claude_are_all_kept(folder, addr
     assert len(activity_lines(folder)) == 3 + EACH
 
 
-def ask_for_final(folder, inputs):
-    with pytest.raises(NeedsApproval):
-        check_approval(folder, command="render --final", revision=1, inputs=inputs)
-
-
-def test_an_approval_answered_in_the_app_and_a_final_asked_for_by_claude_are_both_kept(
-    folder, address
-):
-    for number in range(EACH):
-        ask_for_final(folder, f"seed {number}")
-    seeded = [each.id for each in Approval.load_lines(folder.state / "approvals.jsonl")]
-    together = FORK.Barrier(3)
-
-    def ask_at_the_same_time(n):
-        slow_approvals(0.05)
-        together.wait(10)
-        ask_for_final(folder, f"claude {n // 3}")
-
-    claude = claude_does(ask_at_the_same_time, count=3, command="render --final")
-    where = {"folder": str(folder.root)}
-
-    def approve(id):
-        return post(address, "approvals", **where, id=id, approve=True)
-
-    with claude as release, ThreadPoolExecutor(3) as pool:
-        answers = pool.map(approve, seeded)
-        release()
-        assert [status for status, _ in answers] == [200] * EACH
-    latest = {}
-    for each in Approval.load_lines(folder.state / "approvals.jsonl"):
-        latest[each.id] = each
-    assert [latest[id].state for id in seeded] == ["approved"] * EACH
-    others = [each for id, each in latest.items() if id not in seeded]
-    assert sorted(each.inputs for each in others) == [f"claude {n}" for n in range(4)]
-    assert {each.state for each in others} == {"pending"}
-    assert len(activity_lines(folder)) == 2 * EACH
-
-
-def test_a_decline_in_the_app_cannot_follow_claude_using_an_approval(folder, address):
-    ask_for_final(folder, "one")
-    request = Approval.load_lines(folder.state / "approvals.jsonl")[0]
-    where = {"folder": str(folder.root)}
-    assert post(address, "approvals", **where, id=request.id, approve=True)[0] == 200
-    reading = FORK.Event()
-
-    def use():
-        os.environ["PMAG_ACTOR"] = "claude"
-        approved = check_approval(
-            folder, command="render --final", revision=1, inputs="one"
-        )
-        slow_approvals(0.5, reading)
-        with recorded("render --final"):
-            mark_used(folder, approved)
-
-    process = FORK.Process(target=use, daemon=True)
-    process.start()
-    assert reading.wait(10)
-    status, body = post(address, "approvals", **where, id=request.id, approve=False)
-    process.join(10)
-    assert process.exitcode == 0
-    last = Approval.load_lines(folder.state / "approvals.jsonl")[-1]
-    assert (status, "used already" in body["error"], last.state) == (400, True, "used")
-
-
 def saved_files(folder):
     return {
         path.name: path.read_bytes() for path in project_folder(folder).glob("*/*.json")
@@ -301,7 +222,6 @@ BUSY_ROUTES = [
     ("reopen", {"id": 1}, "project/stamps/comments.lock"),
     ("pitch/choose", {"id": 1}, "project/stamps/pitches.lock"),
     ("pitch/back", {"id": 1, "why": "no"}, "project/stamps/pitches.lock"),
-    ("approvals", {"id": "aaaaaa", "approve": True}, "stamps/approvals.lock"),
     ("render", {"confirmed": "x"}, "project/stamps/edit.lock"),
 ]
 

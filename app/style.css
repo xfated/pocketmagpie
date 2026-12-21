@@ -233,8 +233,7 @@ header,
 .tools,
 .heading,
 .heading form,
-.work,
-.request {
+.work {
   align-items: baseline;
   display: flex;
   flex-wrap: wrap;
@@ -358,12 +357,6 @@ summary {
 
 details[open] > summary {
   margin-bottom: var(--space-3);
-}
-
-.request {
-  align-items: center;
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  justify-content: space-between;
 }
 
 #next > p {

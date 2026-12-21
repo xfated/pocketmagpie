@@ -42,7 +42,7 @@ from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import frame_at
 from pocketmagpie.layers import text as text_layer
-from pocketmagpie.machines import job, use_approval
+from pocketmagpie.machines import job
 from pocketmagpie.presets import (
     MAX_EDGE,
     MIN_EDGE,
@@ -71,7 +71,6 @@ from pocketmagpie.state import (
     State,
     Step,
     UserError,
-    actor,
     file_hash,
     fingerprint,
     folder_settings,
@@ -95,6 +94,7 @@ REVERSED_PIECE_FRAMES = 64
 
 class Rendered(State):
     files: list[str]
+    revision: int
     warnings: list[str]
     credits: list[str] = Field(default_factory=list)
 
@@ -220,27 +220,19 @@ def render(folder: Folder, *, final: bool, confirmed: str | None = None) -> Rend
         return (
             Rendered(
                 files=[str(path) for path in paths],
+                revision=cut.revision,
                 warnings=warnings + song_warnings(folder) + sound_warnings,
                 credits=credits,
             ),
             paths,
         )
 
-    asks = actor() == "claude"
-    if not final or not (asks or confirmed is not None):
+    if not final:
         with job(step):
             return step.run(work)
-    # Nothing that was approved or confirmed may change before it is rendered.
     with locked(step.stamps / "edit.lock"), locked(step.lock):
         approved = fingerprint(step.inputs())
-        if asks:
-            use_approval(
-                folder,
-                command="render --final",
-                revision=load_revision(folder).revision,
-                inputs=approved,
-            )
-        elif approved != confirmed:
+        if confirmed is not None and approved != confirmed:
             raise UserError(
                 "The cut changed after you saw it, so nothing was rendered. Fix: look "
                 "at it again."
