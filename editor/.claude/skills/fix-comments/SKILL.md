@@ -27,8 +27,8 @@ description: Turn the user's comments on a draft into changes, and say what chan
      11 s". Otherwise it is a one-off.
    - About how the user likes videos in general (pacing, how long shots hold, fonts,
      effects, length), such as "cuts too fast, I can't focus on a scene": keep it with
-     `pmag taste add --kind like|dislike "<their point, about the style>"` and add
-     `--taste <id>`. A comment can be both.
+     `pmag taste add --kind like|dislike --topic <topic> --source "comment <n>"
+     "<their point, about the style>"` and add `--taste <id>`. A comment can be both.
    - Unsure whether it is general: keep it for this video and ask once in the chat.
    - A lesson that a skill of this kit should teach every session, not only this user's
      taste (such as "let an action finish before the cut" for craft): ask the user once

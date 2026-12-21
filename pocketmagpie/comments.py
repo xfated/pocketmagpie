@@ -21,7 +21,7 @@ from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.scan import library
 from pocketmagpie.state import Folder, State, UserError, actor, locked, replace_file
-from pocketmagpie.taste import taste_rows
+from pocketmagpie.taste import current_taste, taste_rows
 from pocketmagpie.timing import clip_time
 
 COMMENT_LENGTH = 1000
@@ -239,6 +239,24 @@ def sort_comment(
         return comment
 
 
+def live_tastes(ids: list[str]) -> list[str]:
+    live = (current_taste(each) for each in ids)
+    return list(dict.fromkeys(each for each in live if each))
+
+
+def keep_comment(folder: Folder, number: int, keep: bool) -> Comment:
+    with _changed(folder) as found:
+        comment = _find(found, number)
+        if comment.sort is None:
+            comment.sort = Sort(
+                at=datetime.now().astimezone(), actor=actor(), keep=keep, tastes=[]
+            )
+        else:
+            comment.sort.keep = keep
+            comment.sort.tastes = live_tastes(comment.sort.tastes)
+        return comment
+
+
 CLIP_EDGE_SECONDS = 1e-3
 
 
@@ -282,4 +300,7 @@ def describe(folder: Folder, comment: Comment) -> dict[str, Any]:
         }
         for clip, first in _clips_under(clips, comment.start, end)
     ]
-    return comment.model_dump(mode="json") | {"clips": found}
+    shown = comment.model_dump(mode="json") | {"clips": found}
+    if comment.sort:
+        shown["sort"]["tastes"] = live_tastes(comment.sort.tastes)
+    return shown

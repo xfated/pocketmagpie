@@ -342,7 +342,10 @@ def test_an_unknown_actor_is_refused_not_trusted(monkeypatch):
             "No shots found. Fix: pmag scan, pmag proxies, then pmag analyse",
         ),
         (["notes"], "No clips yet. Fix: pmag scan"),
-        (["taste"], "No taste notes yet. Fix: pmag taste add <text> --kind like"),
+        (
+            ["taste"],
+            "No taste notes yet. Fix: pmag taste add <text> --kind like --topic pacing",
+        ),
     ],
 )
 def test_an_empty_analyse_notes_or_taste_says_so(pmag, opened, command, said):

@@ -1193,3 +1193,15 @@ audio {
   margin-top: var(--space-2);
   padding-top: var(--space-2);
 }
+
+#taste input {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.kind {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  font-size: 0.8em;
+  padding: 0 var(--space-2);
+}

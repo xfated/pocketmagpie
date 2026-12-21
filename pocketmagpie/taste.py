@@ -1,8 +1,9 @@
 import re
+from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, Literal, NamedTuple, get_args
 
 from pydantic import AwareDatetime, Field
 
@@ -16,17 +17,33 @@ Kind = Literal["like", "dislike", "habit"]
 KINDS: tuple[Kind, ...] = get_args(Kind)
 
 
+Topic = Literal["story", "pacing", "shots", "text", "sound", "look", "effects", "other"]
+TOPICS: tuple[Topic, ...] = get_args(Topic)
+SOURCE_LENGTH = 120
+
+
 class Taste(State):
     id: str
     kind: Kind
     text: str
     actor: str
     at: AwareDatetime
+    topic: Topic = "other"
+    source: str | None = None
+    changed_at: AwareDatetime | None = None
+    changed_by: str | None = None
 
 
 class Tastes(State):
     next_number: int = 1
     tastes: list[Taste] = Field(default_factory=list)
+    replaced: dict[str, str] = Field(default_factory=dict)
+
+
+class Added(NamedTuple):
+    made: Taste
+    replaced: list[str]
+    same_topic: list[Taste]
 
 
 def _path() -> Path:
@@ -41,18 +58,52 @@ def _lock() -> AbstractContextManager[None]:
     return locked(_path().with_suffix(".lock"))
 
 
-def _checked_kinds(kinds: list[str]) -> list[Kind]:
-    checked: list[Kind] = []
-    for kind in kinds:
-        for known in KINDS:
-            if kind == known:
-                checked.append(known)
-                break
-        else:
-            raise UserError(
-                f"Taste is one of {', '.join(KINDS)}. Fix: pick one with --kind"
-            )
+def _checked_choices[Choice: str](
+    values: Sequence[str], known: tuple[Choice, ...], message: str
+) -> list[Choice]:
+    checked: list[Choice] = []
+    for value in values:
+        match = next((each for each in known if each == value), None)
+        if match is None:
+            raise UserError(message)
+        checked.append(match)
     return checked
+
+
+def _checked_kinds(kinds: Sequence[str]) -> list[Kind]:
+    message = f"Taste is one of {', '.join(KINDS)}. Fix: pick one with --kind"
+    return _checked_choices(kinds, KINDS, message)
+
+
+def _checked_topics(topics: Sequence[str]) -> list[Topic]:
+    message = f"Taste topic is one of {', '.join(TOPICS)}. Fix: pick one with --topic"
+    return _checked_choices(topics, TOPICS, message)
+
+
+def _one_kind(kind: str) -> Kind:
+    return _checked_kinds([kind])[0]
+
+
+def _one_topic(topic: str) -> Topic:
+    return _checked_topics([topic])[0]
+
+
+def _checked_source(source: str | None) -> str | None:
+    if source is None:
+        return None
+    return checked_text(source, SOURCE_LENGTH, "A source", minimum=1)
+
+
+def _unknown(id: str) -> UserError:
+    what = f"taste note {id}" if re.fullmatch(r"t\d+", id) else "such note"
+    return UserError(f"There is no {what}. Fix: pmag taste list")
+
+
+def _found(saved: Tastes, id: str) -> Taste:
+    for each in saved.tastes:
+        if each.id == id:
+            return each
+    raise _unknown(id)
 
 
 def _next_number(saved: Tastes) -> int:
@@ -60,55 +111,170 @@ def _next_number(saved: Tastes) -> int:
     return max([saved.next_number - 1, *numbers]) + 1
 
 
-def add_taste(kind: str, text: str) -> Taste:
-    [checked_kind] = _checked_kinds([kind])
-    kept = checked_text(text, TASTE_LENGTH, "A taste note", minimum=1)
-    with _lock():
-        saved = _saved()
-        same = [
+def _other_with_text(saved: Tastes, text: str, leaving: set[str]) -> Taste | None:
+    return next(
+        (
             each
             for each in saved.tastes
-            if each.kind == checked_kind and each.text.casefold() == kept.casefold()
-        ]
-        if same:
-            return same[0]
-        if len(saved.tastes) >= MAX_TASTES:
-            raise UserError(
-                f"Taste keeps {MAX_TASTES} notes. Fix: remove old ones with "
-                "pmag taste remove"
+            if each.id not in leaving and each.text.casefold() == text.casefold()
+        ),
+        None,
+    )
+
+
+def _opposite(same: Taste, kind: Kind) -> UserError:
+    return UserError(
+        f"{same.id} already says the opposite ({same.kind}). Fix: pmag taste edit "
+        f"{same.id} --kind {kind}, or add with --replaces {same.id}"
+    )
+
+
+def _point_replaced(saved: Tastes, gone: list[str], new_id: str) -> None:
+    saved.replaced = {
+        old: new_id if new in gone else new for old, new in saved.replaced.items()
+    } | {id: new_id for id in gone}
+
+
+def add_taste(
+    kind: str,
+    text: str,
+    topic: str,
+    source: str | None = None,
+    replaces: Sequence[str] = (),
+) -> Added:
+    checked_kind = _one_kind(kind)
+    checked_topic = _one_topic(topic)
+    kept = checked_text(text, TASTE_LENGTH, "A taste note", minimum=1)
+    checked_source = _checked_source(source)
+    gone = list(dict.fromkeys(replaces))
+    with _lock():
+        saved = _saved()
+        for id in gone:
+            _found(saved, id)
+        same = _other_with_text(saved, kept, set(gone))
+        if same and same.kind != checked_kind:
+            raise _opposite(same, checked_kind)
+        if same and not gone:
+            return Added(same, [], [])
+        remaining = [each for each in saved.tastes if each.id not in gone]
+        made = same
+        if made is None:
+            if len(remaining) >= MAX_TASTES:
+                raise UserError(
+                    f"Taste keeps {MAX_TASTES} notes. Fix: remove old ones with "
+                    "pmag taste remove"
+                )
+            number = _next_number(saved)
+            made = Taste(
+                id=f"t{number}",
+                kind=checked_kind,
+                text=kept,
+                actor=actor(),
+                at=datetime.now().astimezone(),
+                topic=checked_topic,
+                source=checked_source,
             )
-        number = _next_number(saved)
-        made = Taste(
-            id=f"t{number}",
-            kind=checked_kind,
-            text=kept,
-            actor=actor(),
-            at=datetime.now().astimezone(),
-        )
-        saved.tastes.append(made)
-        saved.next_number = number + 1
+            remaining.append(made)
+            saved.next_number = number + 1
+        _point_replaced(saved, gone, made.id)
+        saved.tastes = remaining
         saved.save(_path())
-    return made
-
-
-def taste_rows(kinds: list[str]) -> list[dict[str, Any]]:
-    _checked_kinds(kinds)
-    wanted = set(kinds)
-    return [
-        {"id": each.id, "kind": each.kind, "by": each.actor, "text": each.text}
-        for each in _saved().tastes
-        if not wanted or each.kind in wanted
+    others = [
+        each for each in saved.tastes if each.topic == made.topic and each is not made
     ]
+    return Added(made, gone, others)
+
+
+def edit_taste(
+    id: str,
+    *,
+    text: str | None = None,
+    kind: str | None = None,
+    topic: str | None = None,
+    source: str | None = None,
+) -> Taste:
+    if text is None and kind is None and topic is None and source is None:
+        raise UserError(
+            "Nothing to change. Fix: give new text, --kind, --topic or --source"
+        )
+    checked_kind = None if kind is None else _one_kind(kind)
+    checked_topic = None if topic is None else _one_topic(topic)
+    checked_source = _checked_source(source)
+    with _lock():
+        saved = _saved()
+        note = _found(saved, id)
+        new_text = (
+            note.text
+            if text is None
+            else checked_text(text, TASTE_LENGTH, "A taste note", minimum=1)
+        )
+        changes_text = new_text.casefold() != note.text.casefold()
+        if changes_text and (same := _other_with_text(saved, new_text, {id})):
+            raise UserError(
+                f"{same.id} already says that. Fix: pmag taste remove {id}, "
+                f"or pmag taste add --replaces {id} --replaces {same.id}"
+            )
+        note.text = new_text
+        note.kind = checked_kind or note.kind
+        note.topic = checked_topic or note.topic
+        note.source = note.source if checked_source is None else checked_source
+        note.changed_at = datetime.now().astimezone()
+        note.changed_by = actor()
+        saved.save(_path())
+    return note
+
+
+def current_taste(id: str) -> str | None:
+    saved = _saved()
+    live = {each.id for each in saved.tastes}
+    seen: set[str] = set()
+    while id not in live:
+        if id in seen or id not in saved.replaced:
+            return None
+        seen.add(id)
+        id = saved.replaced[id]
+    return id
+
+
+def taste_row(each: Taste) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "id": each.id,
+        "kind": each.kind,
+        "topic": each.topic,
+        "by": each.actor,
+        "text": each.text,
+        "source": each.source,
+        "at": each.at.isoformat(),
+    }
+    if each.changed_at:
+        row["changed_at"] = each.changed_at.isoformat()
+        row["changed_by"] = each.changed_by
+    return row
+
+
+def taste_rows(
+    kinds: Sequence[str], topics: Sequence[str] | None = None
+) -> list[dict[str, Any]]:
+    _checked_kinds(kinds)
+    topics = topics or []
+    _checked_topics(topics)
+    notes = [
+        each
+        for each in _saved().tastes
+        if (not kinds or each.kind in kinds) and (not topics or each.topic in topics)
+    ]
+    notes.sort(key=lambda each: TOPICS.index(each.topic))
+    return [taste_row(each) for each in notes]
 
 
 def remove_tastes(ids: list[str]) -> list[str]:
     with _lock():
         saved = _saved()
-        known = {each.id for each in saved.tastes}
         for id in ids:
-            if id not in known:
-                what = f"taste note {id}" if re.fullmatch(r"t\d+", id) else "such note"
-                raise UserError(f"There is no {what}. Fix: pmag taste list")
+            _found(saved, id)
         saved.tastes = [each for each in saved.tastes if each.id not in ids]
+        saved.replaced = {
+            old: new for old, new in saved.replaced.items() if new not in ids
+        }
         saved.save(_path())
     return list(dict.fromkeys(ids))
