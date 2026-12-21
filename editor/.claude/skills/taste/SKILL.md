@@ -36,3 +36,22 @@ There is no fixed style. What the user likes is kept in two places:
   only what the user said or agreed to.
 - If a note is wrong or out of date, remove it with `pmag taste remove <id>`, only on the
   user's words.
+
+## Two variants, when a choice is uncertain
+
+When a choice is uncertain and the taste notes don't settle it, make two drafts that differ
+in one thing and let the user pick in the Pitches screen. Each pitch has a track there, and
+a variant is one column with both videos side by side.
+
+1. `pmag edit fork b` copies the cut to alternative b. Change the one thing there, such as
+   the pacing with `pmag edit pace`, and run `pmag render --draft`.
+2. `pmag edit pick a`, then `pmag render --draft` for the other side.
+3. `pmag variant add <draft> <draft> --differs "<the one thing>" --first "<what it does>"
+   --second "<what it does>"`. A draft is named as the app names it: `5` is revision 5 of
+   a, and `2b` is revision 2 of b. Both need a draft video and the same chosen pitch.
+4. Ask the user to pick in the Pitches screen. Don't pick for them: run
+   `pmag variant pick <id> <1|2>` only on the user's words in the chat.
+
+After a pick, `pmag variant list --json` shows which side it was and the user's words. Go to that draft with `pmag edit restore <revision> --alternative <letter>`. If
+the pick or the words say something about videos in general, keep it as a taste note as above,
+and say so in one line.
