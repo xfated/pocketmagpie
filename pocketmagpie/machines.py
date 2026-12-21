@@ -36,6 +36,7 @@ EXPIRES = timedelta(hours=24)
 # Never exported or imported: an approval given on one Mac must not let Claude
 # on another run a command without a new yes.
 APPROVALS_FILE = "approvals.jsonl"
+RETIRED_COMMAND = "render --final"
 
 
 class NeedsApproval(UserError):
@@ -85,6 +86,7 @@ def approvals(folder: Folder) -> list[Approval]:
         if request.state == "pending" and _now() - request.asked >= EXPIRES
         else request
         for request in {line.id: line for line in lines}.values()
+        if request.command != RETIRED_COMMAND
     ]
 
 
@@ -96,8 +98,7 @@ def current_revision(folder: Folder) -> int:
 
 
 def asked_text(request: Approval) -> str:
-    final = request.command == "render --final"
-    return request.command if final else f"{request.command} {request.inputs}"
+    return f"{request.command} {request.inputs}"
 
 
 def _approved(
@@ -140,17 +141,6 @@ def check_approval(
     )
 
 
-def use_approval(
-    folder: Folder, *, command: str, revision: int, inputs: str, detail: str = ""
-) -> None:
-    mark_used(
-        folder,
-        _approved(
-            folder, command=command, revision=revision, inputs=inputs, detail=detail
-        ),
-    )
-
-
 def mark_used(folder: Folder, request: Approval) -> None:
     with locked(folder.state / "stamps/approvals.lock"):
         for current in approvals(folder):
@@ -172,7 +162,7 @@ def answer(folder: Folder, id: str, *, approve: bool) -> Approval:
             if request.id == id:
                 if request.state == "used":
                     raise UserError(
-                        f"{id} was used already, because its render has started. Fix: "
+                        f"{id} was used already, because its download has started. Fix: "
                         "if it still runs, stop it with Ctrl+C there"
                     )
                 request = request.move(APPROVAL, "approved" if approve else "declined")

@@ -253,7 +253,7 @@ def make_reel(
         f"{path} can't be read: {why}" for path, why in scanned.unreadable.items()
     ]
     warnings = unread + colours + draft.warnings
-    return Rendered(files=draft.files, warnings=warnings)
+    return Rendered(files=draft.files, revision=draft.revision, warnings=warnings)
 
 
 def _steps(folder: Folder) -> dict[str, Step]:
@@ -340,8 +340,6 @@ def status(folder: Folder) -> Status:
     commands = {f"pmag {name}": step for name, step in steps.items()}
     found = dict(steps)
     asked = approvals(folder)
-    requests = [each for each in asked if each.state == "pending"]
-    useful = [each for each in asked if each.state == "approved"]
     jobs = []
     for name, step in _steps(folder).items():
         found[name] = step.status({need: found[need] for need in NEEDS[name]})
@@ -349,12 +347,6 @@ def status(folder: Folder) -> Status:
             if job.state == "done" and _changed(step):
                 job = job.move(JOB, "stale")
             jobs.append(job)
-    cut = current_cut(folder) if requests else None
-    useful += [
-        each
-        for each in requests
-        if each.command != "render --final" or (cut and each.inputs == cut[1])
-    ]
     project = {name: found[name] for name in NEEDS}
     for name, state in project.items():
         new_song = name == "song" and state.status == "missing"
@@ -368,7 +360,7 @@ def status(folder: Folder) -> Status:
         folder=str(folder.root),
         steps=steps,
         project=project,
-        approvals=useful,
+        approvals=[each for each in asked if each.state in ("approved", "pending")],
         jobs=jobs,
         next=next(waiting, None),
         clips_without_notes=_clips_without_notes(folder),

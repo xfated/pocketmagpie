@@ -239,7 +239,7 @@ def start_app(
 def no_browser_note(url: str) -> str:
     return (
         f"Couldn't open a browser. Open {url} yourself to watch. "
-        "To comment or approve, start the app again once Chrome can open."
+        "To comment, start the app again once Chrome can open."
     )
 
 

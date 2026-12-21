@@ -30,7 +30,6 @@ from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, Tone
 from pocketmagpie.comments import add_comment, comments, finish_comment, sort_comment
 from pocketmagpie.health import Health
-from pocketmagpie.machines import Approval
 from pocketmagpie.notes import set_note
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.pitches import Pitch, Pitches, StoryShot, pitches
@@ -354,27 +353,8 @@ def add_cut(folder, revision):
     head.save(edits / "head.json")
 
 
-def request(folder):
-    env = {"PMAG_ACTOR": "claude"}
-    command = ["render", "--final"]
-    assert CliRunner().invoke(app, command, env=env).exit_code == 4
-
-
 def status(address):
     return json.loads(ask(address, "/api/status")[2])
-
-
-def test_the_app_is_only_sent_requests_to_render_a_final_video(address, trip):
-    asked = datetime.now().astimezone()
-    Approval(
-        id="aaaaaa",
-        state="approved",
-        asked=asked,
-        command="sounds get",
-        revision=0,
-        inputs="openverse:x",
-    ).write(trip.state / "approvals.jsonl")
-    assert status(address)["approvals"] == []
 
 
 def test_status_says_claude_is_working_with_its_last_command_of_this_chat(
@@ -399,12 +379,11 @@ def test_status_says_claude_is_working_with_its_last_command_of_this_chat(
     assert datetime.fromisoformat(last["at"]) == activities(trip)[-2].at
 
 
-def test_a_request_shows_the_cut_that_it_is_for(address, trip):
+def test_status_shows_the_cut(address, trip):
     add_cut(trip, 1)
-    request(trip)
-    [asked] = status(address)["approvals"]
-    assert asked["inputs"] == asked["cut"].pop("inputs")
-    assert asked["cut"] == {
+    shown = status(address)["project"]["cut"]
+    assert shown.pop("inputs")
+    assert shown == {
         "alternative": "a",
         "revision": 1,
         "length": 3,
@@ -413,19 +392,6 @@ def test_a_request_shows_the_cut_that_it_is_for(address, trip):
         "vibe": "calm",
         "shots": [{"file": "f_1", "clip": "c001", "at": 1.25}],
     }
-    add_cut(trip, 2)
-    assert status(address)["approvals"] == []
-    details = {"id": asked["id"], "approve": False}
-    other = str(trip.root.parent)
-    assert post(address, "approvals", folder=other, **details)[0] == 400
-    root = str(trip.root)
-    assert post(address, "approvals", folder=root, **details)[0] == 200
-    last = Approval.load_lines(trip.state / "approvals.jsonl")[-1]
-    assert (last.state, last.actor) == ("declined", "you-ui")
-    assert CliRunner().invoke(app, ["render"]).exit_code == 1
-    jobs = [job["state"] for job in status(address)["project"]["jobs"]]
-    assert jobs == ["failed"]
-    assert activities(trip)[-2].command == f"approve {asked['id']} --decline"
 
 
 def test_only_videos_that_a_render_made_are_shown(address, trip, monkeypatch):
@@ -434,7 +400,7 @@ def test_only_videos_that_a_render_made_are_shown(address, trip, monkeypatch):
 
     def render(folder, **how):
         made.append(how)
-        return Rendered(files=[], warnings=[])
+        return Rendered(files=[], revision=1, warnings=[])
 
     revealed = []
     monkeypatch.setattr(server, "render", render)
@@ -638,7 +604,7 @@ def test_proxies_are_made_and_can_be_stopped(address, trip, monkeypatch):
     assert [line["result"] for line in shown][::-1][-2:] == ["stopped", "ok"]
 
 
-def test_claude_is_answered_in_chrome(address, trip, chrome, monkeypatch):
+def test_chrome_can_only_look_until_it_has_the_key(address, trip, chrome, monkeypatch):
     add_cut(trip, 1)
 
     def make(*_):
@@ -654,39 +620,13 @@ def test_claude_is_answered_in_chrome(address, trip, chrome, monkeypatch):
     page.goto(f"http://{address}/#key=key")
     page.reload()
     assert page.url == f"http://{address}/"
-    request(trip)
-    page.get_by_role("button", name="Look and decide…").click()
-    dialog = page.locator("#decide")
-    expect(dialog).to_contain_text("alternative a, revision 1, 1 shot, 3.0 s")
-    expect(dialog).to_contain_text("square")
-    add_cut(trip, 2)
-    request(trip)
-    expect(page.locator("#requests")).to_contain_text("revision 2")
-    still = dialog.locator("video")
-    expect(still).to_have_attribute("src", "/video/f_1#t=1.25")
-    dialog.get_by_role("button", name="Approve once").click()
-    expect(page.get_by_role("status")).to_contain_text("Approved.")
-    assert "--decline" not in activities(trip)[-1].command
-    lines = Approval.load_lines(trip.state / "approvals.jsonl")
-    assert [line.revision for line in lines if line.state == "approved"] == [1]
-
-    allowed = page.locator("#requests section", has_text="(revision 1)")
-    allowed.get_by_role("button", name="Take back").click()
-    expect(allowed).to_have_count(0)
-    lines = Approval.load_lines(trip.state / "approvals.jsonl")
-    assert (lines[-1].revision, lines[-1].state) == (1, "declined")
-
-    page.get_by_role("button", name="Look and decide…").click()
-    dialog.get_by_role("button", name="Decline").click()
-    expect(page.get_by_role("status")).to_contain_text("Declined.")
-    lines = Approval.load_lines(trip.state / "approvals.jsonl")
-    assert (lines[-1].revision, lines[-1].state) == (2, "declined")
-
     page.get_by_role("button", name="Make playable copies").first.click()
     page.get_by_role("button", name="Stop", exact=True).click()
     expect(page.get_by_role("status")).to_have_text("Stopped.")
 
     page.get_by_role("link", name="Exports", exact=True).click()
+    add_cut(trip, 2)
+    dialog = page.locator("#decide")
     reel = page.locator("#made section")
     expect(reel).to_have_count(1)
     reel.get_by_role("button", name="Render final…").click()
@@ -702,9 +642,7 @@ def test_claude_is_answered_in_chrome(address, trip, chrome, monkeypatch):
 
     page.get_by_role("link", name="Activity").click()
     commands = page.locator("#commands tr", has_text="You, here")
-    expect(commands).to_contain_text(
-        ["--final", "proxies", "--decline", "--decline", "pmag approve"]
-    )
+    expect(commands).to_contain_text(["--final", "proxies"])
     assert errors == []
 
 

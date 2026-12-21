@@ -2249,6 +2249,7 @@ def _print_videos(result: Rendered, as_json: bool) -> None:
         return
     for line in [*result.warnings, *result.files]:
         say(line)
+    say(f"Cut: revision {result.revision}")
     if result.credits:
         say(f"Credit in the caption: {'; '.join(result.credits)}")
 

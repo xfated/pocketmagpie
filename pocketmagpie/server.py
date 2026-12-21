@@ -46,7 +46,6 @@ from pocketmagpie.comments import (
     live_tastes,
     reopen_comment,
 )
-from pocketmagpie.machines import answer as answer_request
 from pocketmagpie.notes import brief
 from pocketmagpie.pitches import (
     behind,
@@ -171,7 +170,7 @@ def _app(address: str, key: str) -> Starlette:
             error = f"Refused. Open the app at http://{address}"
             return _with_safety_headers(JSONResponse({"error": error}, 403))
         # A program on this Mac can send any header. It must not act as the user, for
-        # example to approve what Claude asked for.
+        # example to render a final or comment as the user.
         given = headers.get("pmag-key", "")
         if request.method not in ("GET", "HEAD") and not secrets.compare_digest(
             given.encode(), key.encode()
@@ -189,7 +188,6 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/folder/choose", _choose_folder, methods=["POST"]),
             _post("/api/folder/open", Open, _open_folder),
             Route("/api/status", _status),
-            _post("/api/approvals", Answer, _answer),
             _post("/api/proxies", InFolder, _make_proxies),
             _post("/api/render", Render, _render),
             _post("/api/reveal", VideoName, _reveal),
@@ -311,11 +309,6 @@ def _status(request: Request) -> Response:
             "project": project_status,
             "health": _health(folder),
             "claude": _claude_working(folder),
-            "approvals": [
-                {**asked.model_dump(mode="json"), "cut": project_status["cut"]}
-                for asked in found.approvals
-                if asked.command == "render --final"
-            ],
         }
     )
 
@@ -575,18 +568,6 @@ def _pick_variant(asked: PickVariant) -> dict[str, Any]:
     with recorded(logged(words)):
         pick_variant(folder, asked.id, asked.side, why)
     return {}
-
-
-class Answer(InFolder):
-    id: str
-    approve: bool
-
-
-def _answer(asked: Answer) -> dict[str, Any]:
-    decline = [] if asked.approve else ["--decline"]
-    with recorded(shlex.join(["approve", asked.id, *decline])):
-        found = answer_request(asked.open(), asked.id, approve=asked.approve)
-    return found.model_dump(mode="json")
 
 
 _stops: dict[Path, threading.Event] = {}

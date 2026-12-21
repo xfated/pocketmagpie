@@ -3,6 +3,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta
 from itertools import product
+from unittest.mock import patch
 
 import pytest
 from typer.testing import CliRunner
@@ -13,7 +14,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.machines import Approval, Job, Record
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.scan import Library
-from pocketmagpie.state import activities, locked, open_folder
+from pocketmagpie.state import activities, is_locked, locked, open_folder
 
 NOW = datetime.now().astimezone()
 
@@ -49,6 +50,7 @@ def folder(tmp_path, monkeypatch):
 
     def make(folder, revision, name, check, *, final):
         check()
+        assert is_locked(folder.state / "project/stamps/edit.lock") == final
         path = folder.root / "made"
         path.write_text(path.read_text() + "f" if final else "d")
         return path, []
@@ -71,40 +73,63 @@ def pmag(*args, claude=False):
     return CliRunner().invoke(app, [*args], env=env)
 
 
-def ask():
-    result = pmag("render", "--final", claude=True)
-    waiting = json.loads(pmag("status", "--json").stdout)["approvals"]
-    asked = [request["id"] for request in waiting if request["state"] == "pending"]
-    return result.exit_code, asked[0] if asked else None
+def use(folder, sound="1"):
+    with patch.dict(os.environ, {"PMAG_ACTOR": "claude"}):
+        request = machines.check_approval(
+            folder,
+            command="sounds get",
+            revision=machines.current_revision(folder),
+            inputs=f"openverse:{sound}",
+        )
+        machines.mark_used(folder, request)
 
 
-def test_claude_renders_a_final_once_for_each_approval(folder):
+def ask(folder, sound="1"):
+    with pytest.raises(machines.NeedsApproval):
+        use(folder, sound)
+    return machines.approvals(folder)[-1].id
+
+
+def test_claude_renders_a_final_without_asking_and_names_the_revision(folder):
     made = folder.root / "made"
-    assert pmag("render", claude=True).exit_code == 0
-    made.write_text("")
-    code, request = ask()
-    assert (code, ask()) == (4, (4, request))
+    first = pmag("render", "--final", claude=True)
+    assert (first.exit_code, made.read_text()) == (0, "f")
+    assert "revision 1" in first.stdout
+    cut(folder, 2)
+    assert "revision 2" in pmag("render", "--final", claude=True).stdout
+
+
+def test_an_old_request_to_render_a_final_is_not_listed(folder):
+    old = Approval(
+        id="old",
+        state="approved",
+        asked=NOW,
+        command="render --final",
+        revision=1,
+        inputs="x",
+    )
+    old.append(folder.state / "approvals.jsonl")
+    assert machines.approvals(folder) == []
+    assert json.loads(pmag("status", "--json").stdout)["approvals"] == []
+
+
+def test_a_sound_download_is_approved_once_or_declined(folder):
+    request = ask(folder)
+    assert ask(folder) == request
     assert f"pmag approve {request}" in pmag("status").stdout
 
     refused = pmag("approve", request, claude=True)
-    assert (refused.exit_code, ask()) == (4, (4, request))
-    assert activities(folder)[-3].result.startswith("Claude can't answer requests")
+    assert (refused.exit_code, ask(folder)) == (4, request)
+    assert activities(folder)[-1].result.startswith("Claude can't answer requests")
     assert f"type /approve {request} in the pmag pane beside the chat" in refused.stderr
 
     approved = json.loads(pmag("approve", request, "--json").stdout)
     assert (approved["state"], approved["actor"]) == ("approved", "you-terminal")
-    cut(folder, 2)
-    code, other = ask()
-    assert code == 4
     waiting = json.loads(pmag("status", "--json", claude=True).stdout)["approvals"]
-    assert [(each["state"], each["revision"]) for each in waiting] == [
-        ("approved", 1),
-        ("pending", 2),
+    assert [(each["state"], each["inputs"]) for each in waiting] == [
+        ("approved", "openverse:1")
     ]
-    assert made.read_text() == ""
-    cut(folder, 1)
-    assert pmag("render", "--final", claude=True).exit_code == 0
-    assert made.read_text() == "f"
+    use(folder)
     lines = Approval.load_lines(folder.state / "approvals.jsonl")
     states = [(line.state, line.actor) for line in lines if line.id == request]
     assert states == [
@@ -112,65 +137,47 @@ def test_claude_renders_a_final_once_for_each_approval(folder):
         ("approved", "you-terminal"),
         ("used", "claude"),
     ]
-    code, again = ask()
-    assert (code, made.read_text(), again != request) == (4, "f", True)
+    again = ask(folder)
+    assert again != request
     assert pmag("approve", request).exit_code == 1
 
     assert pmag("approve", again, "--decline").exit_code == 0
-    assert "declined" in pmag("render", "--final", claude=True).stderr
+    assert ask(folder) == again
     assert "no request 'x'" in pmag("approve", "x").stderr
-    assert pmag("render", "--final").exit_code == 0
-    pmag("approve", other)
-    cut(folder, 2)
-    assert ask()[0] == 0
 
 
 def test_an_approval_can_be_taken_back_until_it_is_used(folder):
-    _, request = ask()
+    request = ask(folder)
     pmag("approve", request)
     assert f"pmag approve {request} --decline" in pmag("status").stdout
     assert pmag("approve", request, "--decline", claude=True).exit_code == 4
     assert pmag("approve", request, "--decline").exit_code == 0
-    refused = pmag("render", "--final", claude=True)
-    assert (refused.exit_code, "declined" in refused.stderr) == (4, True)
-    assert (folder.root / "made").read_text() == ""
+    with pytest.raises(machines.NeedsApproval, match="declined"):
+        use(folder)
 
-    cut(folder, 2)
-    _, other = ask()
+    other = ask(folder, "2")
     pmag("approve", other)
     log = folder.state / "approvals.jsonl"
     approved = Approval.load_lines(log)[-1]
-    facts = approved.model_dump(include={"command", "revision", "inputs"})
     with ThreadPoolExecutor() as pool:
         with locked(folder.state / "stamps/approvals.lock"):
             back = pool.submit(machines.answer, folder, other, approve=False)
-            use = pool.submit(machines.use_approval, folder, **facts)
-            assert not wait([back, use], timeout=0.2).done
-        assert sum(each.exception() is None for each in (back, use)) == 1
+            taken = pool.submit(use, folder, "2")
+            assert not wait([back, taken], timeout=0.2).done
+        assert sum(each.exception() is None for each in (back, taken)) == 1
 
     Approval(**approved.model_dump() | {"state": "used"}).append(log)
-    assert "has started" in pmag("approve", other, "--decline").stderr
+    assert "download has started" in pmag("approve", other, "--decline").stderr
 
 
-def test_requests_expire_and_failed_renders_use_the_approval_up(folder, monkeypatch):
-    _, request = ask()
+def test_requests_expire(folder):
+    request = ask(folder)
     path = folder.state / "approvals.jsonl"
     old = Approval.load_lines(path)[0]
     day = {"asked": NOW - timedelta(hours=24)}
     path.write_text(old.model_copy(update=day).model_dump_json() + "\n")
     assert "expired" in pmag("approve", request).stderr
-    code, newer = ask()
-    assert (code, newer != request) == (4, True)
-    pmag("approve", newer)
-
-    def fail(*args, **options):
-        assert machines.is_locked(folder.state / "project/stamps/edit.lock")
-        raise OSError("full")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(render, "render_cut", fail)
-        assert ask()[0] == 1
-    assert ask()[0] == 4
+    assert ask(folder) != request
 
 
 def test_claude_cannot_start_the_app(folder, monkeypatch):
