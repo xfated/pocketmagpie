@@ -1415,3 +1415,8 @@ def test_the_queue_does_not_start_before_the_proxies(folder, detached):
         proxy_path(folder, file).unlink()
     with pytest.raises(UserError, match="pmag proxies"):
         watch.start_queue(folder)
+
+
+def test_a_clip_without_a_proxy_is_not_listed_as_unwatched(folder, detached):
+    proxy_path(folder, clips(folder)[1]).unlink()
+    assert watch.unwatched_clips(folder) == ["c001"]

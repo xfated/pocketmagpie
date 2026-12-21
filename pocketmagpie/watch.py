@@ -943,7 +943,7 @@ def unwatched_clips(folder: Folder) -> list[str]:
     failed = failed_clips(folder)
     return [
         file.clip
-        for file in kept_clips(folder)
+        for file in _with_proxy(folder)
         if file.clip and file.clip not in failed and _unwatched(folder, file, *view)
     ]
 
