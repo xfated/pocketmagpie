@@ -1,6 +1,6 @@
 import re
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from pocketmagpie.looks import checked
 from pocketmagpie.notes import brief, checked_text, clip_file
@@ -147,10 +147,26 @@ def remove_moments(folder: Folder, ids: list[str]) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
-def moment_sources(folder: Folder) -> dict[str, tuple[str, Seconds]]:
+def moment_sources(folder: Folder) -> dict[str, tuple[str, Seconds, Seconds]]:
     order = {file.id: file.clip for file in clips(folder) if file.clip}
     return {
-        moment.id: (order[moment.file], moment.start)
+        moment.id: (order[moment.file], moment.start, moment.end)
         for moment in _moments(folder).moments
         if moment.file in order
     }
+
+
+class Action(NamedTuple):
+    file: str
+    start: Seconds
+    end: Seconds
+    what: str
+    source: str
+    sure: bool
+
+
+def moment_actions(folder: Folder) -> list[Action]:
+    return [
+        Action(moment.file, moment.start, moment.end, moment.text, moment.id, True)
+        for moment in _moments(folder).moments
+    ]

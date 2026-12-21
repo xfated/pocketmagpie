@@ -19,7 +19,7 @@ from pocketmagpie.edit import show
 from pocketmagpie.effects import Use
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
-from pocketmagpie.moments import moment_rows, require_moments
+from pocketmagpie.moments import Action, moment_actions, moment_rows, require_moments
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
@@ -428,6 +428,18 @@ class CutOnBeat(State):
     off_hit: Seconds | None
 
 
+class CutShort(State):
+    shot: int
+    clip: str
+    ends: Seconds
+    what: str
+    source: str
+    sure: bool
+    start: Seconds
+    end: Seconds
+    missing: Seconds
+
+
 class ReviewPack(State):
     revision: str
     length: Seconds
@@ -438,6 +450,7 @@ class ReviewPack(State):
     song_start: float | None
     shots: list[dict[str, Any]]
     cuts: list[CutOnBeat]
+    cut_short: list[CutShort]
     effects: list[dict[str, Any]]
     insets: list[dict[str, Any]]
     mix: dict[str, Any]
@@ -503,13 +516,55 @@ def cuts_on_beats(
     return found
 
 
+def _continues(before: Clip, after: Clip) -> bool:
+    return (
+        before.file == after.file
+        and not (before.reverse or before.freeze or after.reverse or after.freeze)
+        and abs(after.in_ - before.out) <= 1e-3
+    )
+
+
+def cut_short(
+    cut: Revision, actions: Sequence[Action], margin: Seconds
+) -> list[CutShort]:
+    found: list[CutShort] = []
+    run_in = 0.0
+    for number, clip in enumerate(cut.clips):
+        if number == 0 or not _continues(cut.clips[number - 1], clip):
+            run_in = clip.in_
+        following = cut.clips[number + 1 :][:1]
+        if (following and _continues(clip, following[0])) or (
+            clip.reverse or clip.freeze
+        ):
+            continue
+        found += [
+            CutShort(
+                shot=number + 1,
+                clip=clip.shot,
+                ends=clip.out,
+                what=action.what,
+                source=action.source,
+                sure=action.sure,
+                start=action.start,
+                end=action.end,
+                missing=round(action.end - clip.out, 3),
+            )
+            for action in sorted(actions, key=lambda each: each.start)
+            if action.file == clip.file
+            and action.end > run_in
+            and action.start < clip.out
+            and action.end - clip.out > margin
+        ]
+    return found
+
+
 def _hits_in_reel(folder: Folder, song_start: Seconds) -> list[Seconds]:
     if not song_path(folder).exists():
         return []
     return [each.at for each in reel_onsets(folder, song_start)]
 
 
-def review_pack(folder: Folder) -> ReviewPack:
+def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     rendered = render(folder, final=False)
     cut = load_revision(folder)
     size, fps = _draft_format(folder)
@@ -547,6 +602,11 @@ def review_pack(folder: Folder) -> ReviewPack:
             ),
             fps,
             _hits_in_reel(folder, cut.settings.song.start),
+        ),
+        cut_short=cut_short(
+            cut,
+            [*moment_actions(folder), *events],
+            folder_settings(folder).checks.cut_short,
         ),
         effects=edit.get("effects", []),
         insets=edit.get("insets", []),

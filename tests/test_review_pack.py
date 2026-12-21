@@ -10,12 +10,14 @@ from pocketmagpie import cli, sheets
 from pocketmagpie.assemble import Clip, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.insets import Inset
+from pocketmagpie.moments import Action
 from pocketmagpie.presets import presets
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.sheets import (
     MAX_STILLS,
     MomentsSheet,
     ReviewPack,
+    cut_short,
     cuts_on_beats,
     moment_frames,
     spread_frames,
@@ -184,6 +186,7 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
         song_start=0,
         shots=[shot] * 40,
         cuts=[],
+        cut_short=[],
         insets=[],
         mix={},
         effects=[{"effect": "text", "settings": {"words": "Hello there"}}],
@@ -282,3 +285,50 @@ def test_off_hit_is_the_nearest_song_hit_minus_the_cut():
     beats = Beats([0, 0.5, 1.0, 1.5], FPS, 2)
     [first, second] = cuts_on_beats(cut, beats, FPS, [0.1, 0.6, 1.05])
     assert (first.off_hit, second.off_hit) == (0.1, 0.05)
+
+
+def played(*shots):
+    cut = reel([1] * len(shots), [CUT] * len(shots))
+    for clip, (start, end, more) in zip(cut.clips, shots, strict=True):
+        clip.in_, clip.out = start, end
+        for name, value in more.items():
+            setattr(clip, name, value)
+    return cut
+
+
+def action(start, end):
+    return Action("f", start, end, "Pours.", "m1", True)
+
+
+def test_a_shot_that_ends_mid_action_is_named_with_what_is_missing():
+    cut = played((1, 2, {}))
+    (found,) = cut_short(cut, [action(1.5, 2.8)], 0.3)
+    assert (found.shot, found.clip, found.ends, found.missing) == (1, "s1", 2, 0.8)
+    assert (found.what, found.source, found.sure) == ("Pours.", "m1", True)
+
+
+def test_an_action_that_ends_within_the_margin_is_not_named():
+    assert cut_short(played((1, 2, {})), [action(1.5, 2.3)], 0.3) == []
+
+
+def test_a_run_of_shots_in_one_clip_is_judged_where_the_run_ends():
+    cut = played((1, 2, {}), (2, 3, {}))
+    assert cut_short(cut, [action(1.5, 2.8)], 0.3) == []
+    (found,) = cut_short(cut, [action(1.5, 3.8)], 0.3)
+    assert (found.shot, found.missing) == (2, 0.8)
+
+
+def test_a_reversed_shot_is_not_judged():
+    cut = played((1, 2, {"reverse": True}))
+    assert cut_short(cut, [action(1.5, 2.8)], 0.3) == []
+
+
+def test_the_pack_lists_a_moment_that_the_cut_leaves_unfinished(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    pmag(
+        "moments", "add", "c001", "--start", 1.2, "--end", 1.9, "--tags", "x", "Pours."
+    )
+    pack = pmag("review-pack")
+    (found,) = pack["cut_short"]
+    assert (found["shot"], found["clip"], found["source"]) == (1, "c001", "m1")
+    assert found["missing"] == pytest.approx(0.4)

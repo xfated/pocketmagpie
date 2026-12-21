@@ -17,6 +17,7 @@ from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
 from pocketmagpie import eyes, health, tools
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.eyes import Job, Watcher
+from pocketmagpie.moments import Action
 from pocketmagpie.notes import clip_file, place_rule
 from pocketmagpie.presets import fit, h264
 from pocketmagpie.project import project_folder
@@ -807,6 +808,33 @@ def saved_results(folder: Folder, clip: str) -> KeptResults:
     return _kept_results(
         folder, clip_file(folder, clip), _known_shots(folder), settings, source
     )
+
+
+def _file_actions(file: File, kept: KeptResults) -> list[Action]:
+    return [
+        Action(file.id, event.start, event.end, event.what, "notes", event.sure)
+        for result in kept.parts
+        if result.notes
+        for event in result.notes.events
+        if event.start is not None and event.end is not None and event.what
+    ]
+
+
+def event_actions(folder: Folder) -> list[Action]:
+    settings = folder_settings(folder).watch
+    shots = _known_shots(folder)
+    try:
+        source = _source(eyes.chosen_watcher(), settings)
+    except UserError:
+        return []
+    found: list[Action] = []
+    for file in clips(folder):
+        try:
+            kept = _kept_results(folder, file, shots, settings, source)
+        except UserError:
+            continue
+        found += _file_actions(file, kept)
+    return list(dict.fromkeys(found))
 
 
 def _part_note(result: ClipResult, characters: int) -> str:

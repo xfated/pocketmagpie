@@ -1033,9 +1033,10 @@ def _then(
 
 def _with_moment(
     each: Any,
-    sources: dict[str, tuple[str, Seconds]],
+    sources: dict[str, tuple[str, Seconds, Seconds]],
     label: str,
     problems: list[str],
+    last: float,
 ) -> Any:
     if not isinstance(each, dict) or "moment" not in each:
         return each
@@ -1052,8 +1053,16 @@ def _with_moment(
         )
         problems.append(f"{label}: there is no {what}. Fix: pmag moments list")
         return None
-    clip, start = sources[id]
-    return {**rest, "clip": clip, "in": start}
+    clip, start, end = sources[id]
+    until = {}
+    speed = rest.get("speed", 1)
+    if "until" not in rest:
+        if isinstance(speed, list):
+            problems.append(f"{label}: a moment shot with a keyed speed needs until")
+            return None
+        if isinstance(speed, int | float) and not isinstance(speed, bool) and speed > 0:
+            until = {"until": round(last + (end - start) / speed, 6)}
+    return {**rest, **until, "clip": clip, "in": start}
 
 
 def _clips(
@@ -1076,7 +1085,7 @@ def _clips(
     for number, each in enumerate(plan.clips or [], 1):
         label = f"Shot {number}"
         before, earlier = earlier, None
-        each = _with_moment(each, sources, label, problems)
+        each = _with_moment(each, sources, label, problems, last)
         if each is None:
             continue
         try:

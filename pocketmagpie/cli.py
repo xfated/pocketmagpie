@@ -1262,8 +1262,9 @@ def build(
     ended, in the same clip. A clip's `moves` are `[{move, settings}]` from `pmag moves`,
     drawn in order inside the shot's picture: keys are times in the reel inside the shot.
     Build warns with times where a move shows past the edge of the picture.
-    A clip can be `{"moment": "m3", "until": ...}` in place of `clip` and `in`: it
-    starts where that moment starts, from `pmag moments`.
+    A clip can be `{"moment": "m3"}` in place of `clip` and `in`: it starts where
+    that moment starts, from `pmag moments`. Leave `until` out and the shot runs to
+    the moment's end (at the shot's speed); a keyed speed needs `until`.
     `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and
     `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to
     `in`, with its sound backwards too. A freeze in the middle of a moving shot is three
@@ -2122,8 +2123,11 @@ def review_pack_(as_json: Json = False) -> None:
     """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments.
 
     A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full.
+
+    cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds. A shot that the next shot continues from the same clip is judged where that run ends. Each entry gives the shot, where it ends in the clip, the action (what, source, start, end) and how much is missing. Fix the cut, or have a reason to leave it.
     """
-    pack = make_review_pack(announced_folder())
+    folder = announced_folder()
+    pack = make_review_pack(folder, watching.event_actions(folder))
     if as_json:
         _print_json(pack.model_dump(mode="json"))
         return
