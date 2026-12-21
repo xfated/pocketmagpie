@@ -765,6 +765,11 @@ def _frame(
     )
 
 
+def stills_sheet(video: Path, size: tuple[int, int], times: list[float]) -> bytes:
+    columns, box = _grid(len(times), *size)
+    return _jpg(_sheet([(video, time, f"{time:.2f}s") for time in times], columns, box))
+
+
 def _jpg(picture: Picture) -> bytes:
     """Only the pixels, so that no location goes with them."""
     return cv2.imencode(".jpg", picture)[1].tobytes()

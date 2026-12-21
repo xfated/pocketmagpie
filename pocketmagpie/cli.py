@@ -31,6 +31,7 @@ from pocketmagpie import (
     pipeline,
     recipe_apply,
     recommend,
+    techniques,
     transitions,
 )
 from pocketmagpie import songs as song_library
@@ -226,7 +227,7 @@ _PRIVATE = {
     "comment",
     "comments",
 }
-_PRIVATE |= {"request-tool"}
+_PRIVATE |= {"request-tool", "technique"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
 _NUMBERED |= {"--x", "--y", "--sort"}
 _TAKES_TEXT = {
@@ -538,6 +539,12 @@ recipe = typer.Typer(
     cls=ListByDefault, help="How each video was made, kept beside it as a recipe."
 )
 app.add_typer(recipe, name="recipe")
+technique = typer.Typer(
+    cls=ListByDefault,
+    help="Parts of an edit kept by name with a short example, to use again in any "
+    "folder. Kept in ~/.pocketmagpie/techniques.",
+)
+app.add_typer(technique, name="technique")
 edits = typer.Typer(no_args_is_help=True, help="Change the cut. Each is a revision.")
 app.add_typer(edits, name="edit")
 
@@ -2109,6 +2116,120 @@ def apply_the_recipe(
         say("Shot ids in these lines are from the folder the recipe was made in.")
     for line in result.files:
         say(line)
+
+
+@technique.command("list")
+def list_techniques(as_json: Json = False) -> None:
+    """List the saved techniques by name, with what each is for."""
+    found = techniques.every()
+    if as_json:
+        _print_json({"techniques": [each.model_dump(mode="json") for each in found]})
+        return
+    for each in found:
+        say(f"{each.name}: {each.shots} shots, {each.length:.1f} s. {each.about}")
+    if not found:
+        say("No techniques yet. Fix: pmag technique save <name> --shots 3-5")
+
+
+@technique.command("save")
+def save_technique(
+    name: Annotated[
+        str,
+        typer.Argument(
+            help="1 to 40 lowercase letters, digits and _, such as black_grid_cells."
+        ),
+    ],
+    shots: Annotated[
+        str, typer.Option(help="The shots of the current edit it covers: 3, or 3-5.")
+    ],
+    about: Annotated[
+        str, typer.Option(help="What it is and when it works, in one line.")
+    ] = "",
+    as_json: Json = False,
+) -> None:
+    """Keep shots of the current edit as a technique for every folder: their transitions, moves, effects, insets, collages and sounds, timed from the start of the first shot, without their clips. A small example cut from the draft and a sheet of its frames go with it. Renders the draft first if it is out of date.
+
+    An effect, inset or collage that starts before the first shot is left out and listed. The last shot's transition, into the shot after it, is kept.
+    """
+    made = techniques.save(announced_folder(), name, shots, about)
+    if as_json:
+        _print_json(made.model_dump(mode="json"))
+        return
+    say(f"Saved technique {name}: {made.shots} shots, {made.length:.1f} s.")
+    for line in made.left_out:
+        say(f"Left out: {line}")
+    say(f"To use it: pmag technique place {name} --at <time>")
+
+
+@technique.command("show")
+def show_technique(
+    name: Annotated[str, typer.Argument(help="A technique from pmag technique list.")],
+    as_json: Json = False,
+) -> None:
+    """Show a technique: its fragment of the edit, the clips it needs, and its example clip and sheet of frames. Look at the sheet once; the fragment says the rest."""
+    found, example, sheet = techniques.shown(name)
+    shared = sheet and str(chat.share_sheet(announced_folder(), sheet))
+    if as_json:
+        _print_json(
+            found.model_dump(mode="json")
+            | {"example_file": example and str(example), "sheet": shared}
+        )
+        return
+    say(f"{found.name}: {found.shots} shots, {found.length:.1f} s. {found.about}")
+    for line in found.holes:
+        say(f"Clip {line}")
+    say(json.dumps(found.fragment))
+    if shared:
+        say(f"Sheet: {shared}")
+
+
+@technique.command("place")
+def place_technique(
+    name: Annotated[str, typer.Argument(help="A technique from pmag technique list.")],
+    at: Annotated[
+        str, typer.Option(help="Where it starts in this reel: seconds, or a beat such as 16b.")
+    ],
+    clips: Annotated[
+        str,
+        typer.Option(help="Clip names for ?1, ?2... in order, separated by commas."),
+    ] = "",
+    stretch: Annotated[
+        bool,
+        typer.Option(
+            help="Stretch its times to this song's beat. --no-stretch keeps its seconds."
+        ),
+    ] = True,
+    as_json: Json = False,
+) -> None:
+    """Print a technique as a fragment of what pmag build takes, with reel times from --at, to put into the edit by hand: its shots go into clips where the shot before it ends at --at, and its effects, insets, collages and sounds join theirs. Give each shot an in. Changes nothing."""
+    names = [each.strip() for each in clips.split(",") if each.strip()]
+    found = techniques.place(announced_folder(), name, at, names, stretch)
+    if as_json:
+        _print_json(
+            {
+                "technique": name,
+                "stretch": found.stretch,
+                "fragment": found.fragment,
+                "holes": found.holes,
+            }
+        )
+        return
+    say(json.dumps(found.fragment))
+    for line in found.holes:
+        say(f"Still to fill: {line}")
+
+
+@technique.command("remove")
+def remove_technique(
+    name: Annotated[str, typer.Argument(help="A technique from pmag technique list.")],
+    as_json: Json = False,
+) -> None:
+    """Delete a saved technique, its example and its sheet. Only a person can do this."""
+    removed = techniques.remove(name)
+    if as_json:
+        _print_json({"removed": name, "files": removed})
+        return
+    say(f"Removed technique {name}.")
 
 
 def _print_videos(result: Rendered, as_json: bool) -> None:

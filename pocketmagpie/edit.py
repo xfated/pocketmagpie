@@ -285,12 +285,16 @@ class Built(State):
     warnings: list[str] = Field(default_factory=list)
 
 
-def show(folder: Folder) -> dict[str, Any]:
+def show(folder: Folder, *, beat_names: bool = True) -> dict[str, Any]:
     cut = load_revision(folder)
     names = {file.id: file.clip for file in library(folder).files}
     start = cut.settings.song.start
     fps = presets(folder).defaults.fps
-    beats = Beats.of(load_song(folder), start, fps, cut.settings.song.steps_per_beat)
+    beats = (
+        Beats.of(load_song(folder), start, fps, cut.settings.song.steps_per_beat)
+        if beat_names
+        else None
+    )
     spans = reel_spans(cut, fps)
     total = reel_length(cut)
     parts = []
@@ -411,7 +415,7 @@ def reel_time_parts(cut: Revision, fps: float) -> ReelParts:
 
 
 def _printed_collage(
-    shown: collage.Collage, names: dict[str, str | None], beats: Beats
+    shown: collage.Collage, names: dict[str, str | None], beats: Beats | None
 ) -> dict[str, Any]:
     given = collage.Gathered.model_validate(
         {
@@ -447,7 +451,7 @@ def _printed_inset(
     names: dict[str, str | None],
     total: float,
     fps: float,
-    beats: Beats,
+    beats: Beats | None,
 ) -> dict[str, Any]:
     to = min(inset.to, round(total, 6))
     out = inset.in_ + insets.footage(inset.speed, to - inset.from_, freeze=inset.freeze)
