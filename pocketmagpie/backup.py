@@ -5,6 +5,7 @@ import re
 import shutil
 import stat
 import time
+import unicodedata
 import zipfile
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -94,6 +95,11 @@ def chat_folder() -> Path:
 
 def is_scratch(name: str) -> bool:
     return name.endswith(".lock") or name.startswith(SCRATCH_PREFIXES)
+
+
+def as_the_disk_sees(name: str) -> str:
+    # A Mac's disk ignores case and Unicode form in names, so "Editor" is the editor folder.
+    return unicodedata.normalize("NFC", name).casefold()
 
 
 def portable_config(settings: Config) -> bytes:
@@ -235,7 +241,7 @@ def refuse_zip(why: str) -> UserError:
 
 
 def refuse_repeats(archive: zipfile.ZipFile) -> None:
-    names = [info.filename for info in archive.infolist()]
+    names = [as_the_disk_sees(info.filename) for info in archive.infolist()]
     if len(names) != len(set(names)):
         raise refuse_zip("The zip names one file twice")
 
@@ -263,8 +269,9 @@ def refuse_unsafe_name(name: str) -> None:
         or parts[0] not in PARTS
         or any(part in ("", ".", "..") for part in parts)
     )
-    never_written = parts[0] == "home" and (
-        parts[1] in NEVER_EXPORTED or any(map(is_scratch, parts[1:]))
+    seen = [as_the_disk_sees(part) for part in parts]
+    never_written = seen[0] == "home" and (
+        seen[1] in NEVER_EXPORTED or any(map(is_scratch, seen[1:]))
     )
     if unsafe or never_written:
         raise refuse_zip(f"The zip has a name pmag never writes: {name!r}")

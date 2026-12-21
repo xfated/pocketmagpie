@@ -202,11 +202,20 @@ def wrong_sha(manifest, members, _write):
         rename("home/taste.json", "home/../x"),
         rename("home/taste.json", "/abs"),
         rename("home/taste.json", "home/editor/.claude/settings.json"),
+        rename("home/taste.json", "home/Editor/.claude/settings.json"),
         add_link,
         not_in_manifest,
         wrong_sha,
     ],
-    ids=["dotdot", "absolute", "editor", "link", "not-in-manifest", "wrong-sha"],
+    ids=[
+        "dotdot",
+        "absolute",
+        "editor",
+        "editor-in-capitals",
+        "link",
+        "not-in-manifest",
+        "wrong-sha",
+    ],
 )
 def test_a_bad_zip_is_refused_and_nothing_is_written(tmp_path, change):
     bad = tampered(tmp_path, change)
