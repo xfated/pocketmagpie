@@ -108,7 +108,7 @@ def printed_by(program: str, *args: str | Path, timeout: float = 20) -> str | No
 class ToolError(UserError): ...
 
 
-class Stalled(ToolError): ...
+class Stalled(UserError): ...
 
 
 def _limits(allow_stills: bool) -> list[str]:
@@ -337,8 +337,8 @@ def _run(
     return printed
 
 
-# A waiting ffmpeg wakes a few times a second, so its processor time isn't quite still.
-WORKING_CPU_SECONDS = 1
+# A stuck ffmpeg 6.1 with three inputs still used 0.4% of a processor.
+LEAST_WORKING_CPU_SHARE = 0.01
 
 
 def _while_working(
@@ -351,7 +351,8 @@ def _while_working(
             return process.communicate(unsent, stall_seconds)
         except subprocess.TimeoutExpired:
             used = _cpu_seconds(process.pid)
-            if used - used_before < WORKING_CPU_SECONDS:
+            idle = used - used_before < LEAST_WORKING_CPU_SHARE * stall_seconds
+            if idle and process.poll() is None:
                 raise Stalled(
                     f"ffmpeg was stopped: it did no work for {stall_seconds:.0f} s. "
                     "Fix: quit other heavy apps, then try again"
@@ -361,7 +362,11 @@ def _while_working(
 
 
 def _cpu_seconds(pid: int) -> float:
-    shown = _run("ps", ["/bin/ps", "-o", "time=", "-p", str(pid)], LOOK_UP_SECONDS)
+    command = ["/bin/ps", "-o", "time=", "-p", str(pid)]
+    try:
+        shown = _run("ps", command, LOOK_UP_SECONDS)
+    except ToolError:
+        return 0
     seconds = 0.0
     for part in shown.decode().split(":"):
         seconds = seconds * 60 + float(part)

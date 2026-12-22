@@ -79,7 +79,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
-from pocketmagpie.tools import Stalled, ToolError, required_tools, run_tool
+from pocketmagpie.tools import ToolError, required_tools, run_tool
 from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
@@ -396,8 +396,6 @@ def render_cut(
                 timeout=60 + 10 * length,
                 while_working=True,
             )
-        except Stalled:
-            raise
         except ToolError as error:
             raise ToolError(
                 f"The shots couldn't be joined. Fix: delete {segments[0].parent} and "
@@ -1230,8 +1228,6 @@ def _play(
         seeking += [*decoder(), "-ss", start, "-i", path]
     try:
         make(*seeking, *options)
-    except Stalled:
-        raise
     except ToolError:
         # The last picture can stay for seconds, as in a recording of a screen. A
         # jump into that finds no frame, so play each file from its start.

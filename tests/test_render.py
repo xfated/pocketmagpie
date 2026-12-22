@@ -39,7 +39,7 @@ from pocketmagpie.sheets import CAPTION_PIXELS, GAP_PIXELS, GRADE_COLUMNS, SHEET
 from pocketmagpie.sound import mix
 from pocketmagpie.state import FolderSettings, UserError, is_locked, open_folder
 from pocketmagpie.timing import FollowPoint, Playback
-from pocketmagpie.tools import Stalled, ToolError, find_tool, run_tool
+from pocketmagpie.tools import Stalled, find_tool, run_tool
 
 SQUARE = (0, 0.21875, 1, 0.5625)  # Of a vertical clip.
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
@@ -1165,9 +1165,8 @@ def test_shots_and_joining_may_be_slow_and_a_stalled_join_keeps_the_shots(
 
     monkeypatch.setattr(render, "run_tool", stuck_at_the_join)
     cut = load_revision(folder)
-    with pytest.raises(ToolError) as caught:
+    with pytest.raises(Stalled):
         render.render_cut(folder, cut, "reels_vertical", final=False)
-    assert str(caught.value) == "stuck"
     assert len(calls) == 3
     assert all(options.get("while_working") for options in calls)
 
