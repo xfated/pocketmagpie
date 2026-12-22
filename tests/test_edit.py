@@ -1057,6 +1057,14 @@ def test_build_warns_with_times_where_a_move_shows_past_the_edge(folder):
     )
 
 
+def test_build_warns_once_of_a_shake_that_crosses_the_edge_many_times(folder):
+    closer = {"move": "frame", "settings": {"zoom": 1.05}}
+    shaky = {"move": "shake", "settings": {"amount": 0.03}}
+    shot = {"clip": "c001", "in": 0, "until": 3, "moves": [closer, shaky]}
+    [warning] = built(folder, {"clips": [shot]}, "--dry-run")["warnings"]
+    assert " times from " in warning
+
+
 def test_a_shot_without_moves_has_the_fingerprint_it_had_before(folder):
     assert "moves" not in now(folder).fingerprinted()["clips"][0]
 

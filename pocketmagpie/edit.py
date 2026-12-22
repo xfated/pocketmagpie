@@ -1030,12 +1030,16 @@ def moves_past_the_picture(
             style = found.formats[name]
             mode = style.mode or settings.framing.default_mode
             shape = _drawn_shape(style, files[clip.file], clip, name, mode)
-            for first, last in moves.edges(clip.moves, shape, fps, frames):
-                warnings.append(
-                    f"Shot {number}: a move shows past the edge of the picture in "
-                    f"{name} from {began + first:.2f} to {began + last:.2f} s. Fix: "
-                    "zoom in more there"
-                )
+            spans = moves.edges(clip.moves, shape, fps, frames)
+            if not spans:
+                continue
+            (first, _), (_, last) = spans[0], spans[-1]
+            times = f" {len(spans)} times" if len(spans) > 1 else ""
+            warnings.append(
+                f"Shot {number}: a move shows past the edge of the picture in "
+                f"{name}{times} from {began + first:.2f} to {began + last:.2f} s. Fix: "
+                "zoom in more there"
+            )
     return warnings
 
 
