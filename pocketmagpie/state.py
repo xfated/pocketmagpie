@@ -16,7 +16,7 @@ from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import IO, Annotated, Any, Literal, Self
 
 from click.exceptions import Exit as ClickExit
@@ -37,6 +37,7 @@ PHOTO = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".dng", ".tif", ".tiff", ".w
 RAW_PHOTO = {".dng"}
 AUDIO = {".mp3", ".m4a", ".wav", ".aac", ".flac", ".aif", ".aiff", ".ogg", ".opus"}
 ROUNDED_TIME_SECONDS = 1e-3
+SCREENS = PurePosixPath("Exports/Screens")
 
 
 class UserError(Exception):
@@ -573,13 +574,11 @@ class Folder:
 
         found, links = [], []
         for parent, folders, files in self.root.walk(on_error=stop):
-            folders[:] = [
-                name
-                for name in folders
-                if not name.startswith(".")
-                # The same folder as Exports on a normal Mac disk.
-                and not (parent == self.root and name.lower() == "exports")
-            ]
+            folders[:] = [name for name in folders if not name.startswith(".")]
+            # The same folder as Exports on a normal Mac disk.
+            if parent.parent == self.root and parent.name.lower() == "exports":
+                folders[:] = [n for n in folders if n.lower() == SCREENS.name.lower()]
+                continue
             for name in files:
                 path = parent / name
                 if name.startswith(".") or path.suffix.lower() not in (

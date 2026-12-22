@@ -84,6 +84,10 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - In `pmag edit` commands, a clip is its place in the reel, from 1. Names such as `c014` are
   clips of the folder.
 - `pmag set` shows the settings and vibes. `pmag sizes --json` shows the size of each video.
+- `pmag screens draw <name> '<json>'` draws a made-up chat, folder of clips or timeline as a
+  clip of its own (`--help` for the settings), to show how something is done. Call it an
+  illustration when it could be taken for a recording. It is a clip like any other, so keep
+  it out of reels that are not about it. `pmag screens list` names them.
 - `pmag recipe list` and `pmag recipe show <video>` say how a video was made.
   `pmag recipe diff <a> <b>` shows what differs between two. `pmag recipe rebuild <video>`
   renders it again into `.pocketmagpie/renders/rebuilt` and compares, and refuses when an
