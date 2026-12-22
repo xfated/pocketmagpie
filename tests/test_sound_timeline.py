@@ -5,7 +5,16 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import blue_strip_photo, every_page, ffmpeg, make_trip, pmag
+from helpers import (
+    PLAIN_HERTZ,
+    blue_strip_photo,
+    every_page,
+    ffmpeg,
+    loudest_hertz,
+    make_trip,
+    pmag,
+    spatial_clip,
+)
 from typer.testing import CliRunner
 
 from pocketmagpie import cli, watch
@@ -21,6 +30,7 @@ from pocketmagpie.sound.timeline import (
     per_second,
     sound_timeline,
 )
+from pocketmagpie.sound.tracks import Track, best_track
 from pocketmagpie.state import Config, UserError, config_path, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -389,3 +399,29 @@ def test_every_clip_and_one_clip_say_what_was_seen(folder, monkeypatch):
     monkeypatch.setitem(timeline.CLASSIFIERS, "fake", lambda: Fake())
     plain = CliRunner().invoke(app, ["sound-timeline", "--all"]).stdout
     assert plain.endswith("\nc002  laughter 1 s (0.90, seen); not seen: music\n")
+
+
+def test_a_named_track_that_ffmpeg_cannot_decode_is_passed_over():
+    spatial = {"codec_name": "apple_apac", "channels": 4}
+    plain = {"codec_name": "aac", "channels": 2, "sample_fmt": "fltp"}
+    streams = [
+        spatial | {"sample_rate": "48000", "disposition": {"default": 1}},
+        plain | {"sample_rate": "44100", "disposition": {"default": 0}},
+    ]
+    assert best_track({"streams": streams}) == Track(1, 2, 44100)
+
+
+def test_the_classifier_hears_the_track_beside_spatial_audio(tmp_path):
+    spatial_clip(tmp_path / "s.mov")
+    folder = open_folder(tmp_path)
+    scan(folder)
+    [file] = library(folder).files
+    heard = []
+
+    class Pitch(Fake):
+        def classify(self, wav):
+            heard.append(loudest_hertz(wav))
+            return super().classify(wav)
+
+    sound_timeline(folder, file.clip, 0, None, 0.5, Pitch())
+    assert heard == [pytest.approx(PLAIN_HERTZ, abs=2)]
