@@ -4,10 +4,12 @@ from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
+from test_song import kicks
 from typer.testing import CliRunner
 
 from pocketmagpie import assemble as assembler
 from pocketmagpie import edit as edit_module
+from pocketmagpie import song as songlib
 from pocketmagpie.analyse import Scores, Shot, Shots
 from pocketmagpie.assemble import (
     TOLERANCE,
@@ -997,6 +999,10 @@ def test_what_build_printed_after_a_keyed_shot_builds_again(folder, last):
     assert again.exit_code == 0, again.stderr
 
 
+def past_the_edge(warnings):
+    return [each for each in warnings if "past the edge" in each]
+
+
 def test_moves_are_kept_from_the_shot_in_seconds_from_its_start(folder):
     push = {"zoom": [{"at": 2, "value": 1}, {"at": "6b", "value": 1.4}]}
     plan = {
@@ -1010,7 +1016,7 @@ def test_moves_are_kept_from_the_shot_in_seconds_from_its_start(folder):
             },
         ]
     }
-    assert built(folder, plan)["warnings"] == []
+    assert past_the_edge(built(folder, plan)["warnings"]) == []
     saved = now(folder).clips[1].moves[0]
     assert [key["at"] for key in saved.settings["zoom"]] == [0, 1]
     assert saved.settings["rotation"] == 0
@@ -1061,7 +1067,7 @@ def test_build_warns_once_of_a_shake_that_crosses_the_edge_many_times(folder):
     closer = {"move": "frame", "settings": {"zoom": 1.05}}
     shaky = {"move": "shake", "settings": {"amount": 0.03}}
     shot = {"clip": "c001", "in": 0, "until": 3, "moves": [closer, shaky]}
-    [warning] = built(folder, {"clips": [shot]}, "--dry-run")["warnings"]
+    [warning] = past_the_edge(built(folder, {"clips": [shot]}, "--dry-run")["warnings"])
     assert " times from " in warning
 
 
@@ -1803,3 +1809,35 @@ def test_build_warns_of_the_settings_a_shot_would_lose(folder):
     assert built(folder, moved, "--dry-run")["warnings"] == []
     [one] = built(folder, {"clips": [cropped, second, third]})["warnings"]
     assert one.startswith("Shot 3 loses its grade. ") and "pmag edit undo" in one
+
+
+def test_only_pmag_song_with_a_file_moves_the_beats_of_a_saved_analysis(
+    folder, monkeypatch
+):
+    hits = [0.02 + 0.5 * number for number in range(16)]
+    late = [round(hit + 0.042, 3) for hit in hits]
+    monkeypatch.setattr(songlib, "find_beats", lambda samples: (late, late[::4]))
+    track = kicks(folder.root / "kicks.wav", hits, 8.5)
+
+    def song(*args):
+        return json.loads(pmag("song", *args, "--json").stdout)
+
+    with monkeypatch.context() as as_analysed_before_beats_were_moved:
+        as_analysed_before_beats_were_moved.setattr(
+            songlib, "lag_on_hits", lambda beats, samples: 0
+        )
+        assert song(str(track))["warnings"] == []
+    built(folder, {"clips": [{"clip": "c001", "in": 0, "until": "3b"}]})
+    edit = printed(folder)
+
+    built(folder, edit)
+
+    assert printed(folder) == edit
+    assert song("--downbeat-offset", "1")["warnings"] == []
+    assert load_song(folder).beats == late
+
+    [warning] = song(str(track))["warnings"]
+
+    assert warning.startswith("The beats moved by -4")
+    assert "build it again" in warning
+    assert load_song(folder).beats == pytest.approx(hits, abs=0.01)

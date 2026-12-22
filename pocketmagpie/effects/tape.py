@@ -178,7 +178,8 @@ class _TapePlanes:
         {"bleed": 0.6, "wobble": 0.5, "lines": 0.5, "noise": 0.5, "tracking": 0.5},
         {"bleed": 0.3, "wobble": 0.1, "lines": 0.15, "noise": 0.15},
         {"tracking": [{"at": 0, "value": 1}, {"at": 0.3, "value": 0}], "seed": 4},
-    ]
+    ],
+    by_reel_frame=True,
 )
 def tape(
     on: Canvas,

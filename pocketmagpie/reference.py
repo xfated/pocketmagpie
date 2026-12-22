@@ -23,7 +23,14 @@ from pocketmagpie.presets import fit, h264, presets
 from pocketmagpie.scan import Video, read_video
 from pocketmagpie.scenes import colour_histogram
 from pocketmagpie.sheets import reference_sheet
-from pocketmagpie.song import RATE, Band, find_beats, tempo_of
+from pocketmagpie.song import (
+    RATE,
+    Band,
+    find_beats,
+    lag_on_hits,
+    later_by,
+    tempo_of,
+)
 from pocketmagpie.sound.onsets import Onset, find_onsets
 from pocketmagpie.sound.timeline import Lufs, loudness
 from pocketmagpie.sound.tracks import best_track, probe_sound
@@ -921,8 +928,9 @@ class Parts:
         return kept.times if kept else None
 
     def _find_beats(self) -> Beats:
-        beats, _ = find_beats(self._samples())
-        return Beats(times=[round(b, 3) for b in beats])
+        samples = self._samples()
+        beats, _ = find_beats(samples)
+        return Beats(times=later_by(lag_on_hits(beats, samples), beats))
 
     def _samples(self) -> NDArray[np.float32]:
         if self._decoded is None:

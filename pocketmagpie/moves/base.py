@@ -106,6 +106,15 @@ def _even(edge: float) -> int:
     return max(EVEN, round(edge / EVEN) * EVEN)
 
 
+def largest_zoom(uses: Sequence[Use], shape: tuple[float, float], fps: float) -> float:
+    views = _views(uses, Canvas(round(shape[0]), round(shape[1]), fps, 0, 0))
+    return _combined_zoom(views)
+
+
+def _combined_zoom(views: list[View]) -> float:
+    return max(1.0, math.prod(view.largest_zoom for view in views))
+
+
 def stage(
     uses: Sequence[Use],
     crop: tuple[float, float],
@@ -114,8 +123,7 @@ def stage(
     first: int,
 ) -> tuple[tuple[int, int], str]:
     views = _views(uses, Canvas(round(crop[0]), round(crop[1]), fps, first, 0))
-    largest = max(1.0, math.prod(view.largest_zoom for view in views))
-    wide = min(crop[0], inner[0] * largest)
+    wide = min(crop[0], inner[0] * _combined_zoom(views))
     size = (_even(wide), _even(wide * inner[1] / inner[0]))
     return size, _perspective(views, size)
 

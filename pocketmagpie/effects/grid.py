@@ -41,7 +41,8 @@ DrawOrder = Literal["together", "columns-first", "rows-first"]
             "draw_from": "middle",
             "draw_order": "columns-first",
         },
-    ]
+    ],
+    draws=True,
 )
 def grid(
     on: Canvas,

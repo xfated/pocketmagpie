@@ -242,7 +242,8 @@ def poses_of(
             "motion_fps": 12,
             "colour": "#ffd400",
         },
-    ]
+    ],
+    draws=True,
 )
 def path(
     on: Canvas,
