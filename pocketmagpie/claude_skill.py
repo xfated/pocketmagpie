@@ -13,10 +13,6 @@ OWN_LINES = {f"name: {NAME}", "metadata: {made-by: pmag}"}
 Change = Literal["add", "update"]
 
 
-def skill_text() -> str:
-    return TEXT.read_text()
-
-
 def installed_skill() -> Path:
     # Claude Code keeps personal skills here, or under CLAUDE_CONFIG_DIR when it is set.
     home = os.environ.get("CLAUDE_CONFIG_DIR")
@@ -39,6 +35,11 @@ def _not_ours(path: Path) -> UserError:
 def _own_content(file: Path) -> bytes | None:
     """Refuses a link and anything a person made, so that neither is written or deleted."""
     folder = file.parent
+    for path in (folder.parent.parent, folder.parent):
+        if (path.exists() or path.is_symlink()) and not path.is_dir():
+            raise UserError(
+                f"{tilde(path)} isn't a folder that can be reached. Fix: move it away."
+            )
     for path in (folder, file):
         if path.is_symlink():
             raise UserError(f"{tilde(path)} is a link. Fix: remove the link.")

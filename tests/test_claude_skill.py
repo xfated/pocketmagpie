@@ -70,6 +70,16 @@ def test_an_older_or_edited_copy_of_its_own_is_replaced_and_said_first(pmag):
     assert skill_file().read_bytes() == ours
 
 
+def test_a_link_that_leads_nowhere_in_place_of_the_skills_folder_is_named(pmag):
+    skills = skill_file().parent.parent
+    skills.parent.mkdir()
+    skills.symlink_to("not-there")
+    for args in ([], ["--dry-run"], ["--remove"]):
+        refused = pmag("claude-skill", *args)
+        assert refused.exit_code == 1 and "~/.claude/skills isn't" in refused.stderr
+    assert skills.is_symlink()
+
+
 def test_remove_keeps_a_folder_that_holds_other_files(pmag):
     pmag("claude-skill")
     other = skill_file().with_name("notes.txt")
@@ -106,7 +116,7 @@ def a_file_instead_of_the_folder(tmp_path):
 
 def a_linked_file(tmp_path):
     target = tmp_path / "target.md"
-    target.write_text(cli.claude_skill.skill_text())
+    target.write_text(cli.claude_skill.TEXT.read_text())
     skill_file().parent.mkdir(parents=True)
     skill_file().symlink_to(target)
     return target
@@ -115,7 +125,7 @@ def a_linked_file(tmp_path):
 def a_linked_folder(tmp_path):
     target = tmp_path / "target"
     target.mkdir()
-    (target / "SKILL.md").write_text(cli.claude_skill.skill_text())
+    (target / "SKILL.md").write_text(cli.claude_skill.TEXT.read_text())
     skill_file().parent.parent.mkdir(parents=True)
     skill_file().parent.symlink_to(target)
     return target / "SKILL.md"
@@ -164,6 +174,6 @@ def test_the_added_skill_has_frontmatter_claude_code_reads(pmag):
 
 def test_every_command_the_skill_names_exists():
     known = set(re.findall(r"^### pmag (.+)$", cli.command_reference(), re.MULTILINE))
-    text = cli.claude_skill.skill_text()
+    text = cli.claude_skill.TEXT.read_text()
     assert "pmag docs --skill grade-folder" in text
     assert not unknown(text, known)

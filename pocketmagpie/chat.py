@@ -80,6 +80,12 @@ def kit_skills() -> list[str]:
     )
 
 
+def refuse_unknown_skill(name: str) -> None:
+    known = kit_skills()
+    if name not in known:
+        raise UserError(f"That isn't a kit skill. Fix: one of {', '.join(known)}")
+
+
 def installed_kit() -> Path:
     return Path.home() / ".pocketmagpie/editor"
 

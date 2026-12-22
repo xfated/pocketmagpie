@@ -1793,8 +1793,7 @@ def command_reference() -> str:
 
 
 def _print_skill(name: str, as_json: bool) -> None:
-    if name not in (known := chat.kit_skills()):
-        raise UserError(f"That isn't a kit skill. Fix: one of {', '.join(known)}")
+    chat.refuse_unknown_skill(name)
     text = (KIT / ".claude/skills" / name / "SKILL.md").read_text()
     _print_every_row({"skill": name, "text": text}) if as_json else say(text)
 
@@ -2247,11 +2246,8 @@ def claude_skill_(
         change = claude_skill.add_skill(dry_run=dry_run)
         changed = change is not None
         verb = change or "keep"
-        done = (
-            f"Would {verb}"
-            if dry_run
-            else {"add": "Added", "update": "Updated"}.get(verb, "Kept")
-        )
+        past = {"add": "Added", "update": "Updated", "keep": "Kept"}
+        done = f"Would {verb}" if dry_run else past[verb]
         said = f"{done} {file}."
         if not dry_run:
             said += (
