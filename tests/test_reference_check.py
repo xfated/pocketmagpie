@@ -1,18 +1,18 @@
 import json
+import subprocess
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
 import test_transitions
 from helpers import pmag
 
-from pocketmagpie import reference
+from pocketmagpie import reference, sheets
 from pocketmagpie.assemble import Clip, Revision
 from pocketmagpie.cli import _print_json
-from pocketmagpie.effects import find
-from pocketmagpie.effects.base import Use
-from pocketmagpie.effects.text import words_and_arrivals
-from pocketmagpie.insets import Inset
-from pocketmagpie.reference import OnScreenText, SameSong, references_folder
+from pocketmagpie.project import ProjectSettings
+from pocketmagpie.reference import OnScreenText, SameSong, SeenText, references_folder
 from pocketmagpie.reference_check import (
     PaceSide,
     ReferenceCheck,
@@ -21,45 +21,19 @@ from pocketmagpie.reference_check import (
     WordCheck,
     WordOff,
     compare_words,
-    draft_words,
     pace_side_by_side,
-    reference_words,
+    shown_words,
 )
+from pocketmagpie.state import open_folder
 from pocketmagpie.to_fix import reference_words_entry
+from pocketmagpie.tools import find_tool
 
 trip = test_transitions.trip
 folder = test_transitions.folder
 two_shots = test_transitions.two_shots
 pytestmark = pytest.mark.usefixtures("drawn")
 
-TEXT = {"font": "DejaVu Sans", "size": 0.1, "colour": "white"}
 PLACE = {"x": 0.5, "y": 0.5, "height": 0.1}
-
-
-def arrivals(words: str, **settings):
-    valid = find("text").settings.model_validate(TEXT | settings | {"words": words})
-    return [(word, pytest.approx(at)) for word, at in words_and_arrivals(dict(valid))]
-
-
-@pytest.mark.parametrize(
-    ("settings", "found"),
-    [
-        ({"piece": "word", "gap": 0.5, "delay": 0.1}, [0.1, 0.6, 1.1]),
-        ({"piece": "word", "times": [0, 0.3, 0.9]}, [0, 0.3, 0.9]),
-        ({"piece": "word", "gap": 0.5, "order": "backward"}, [1.0, 0.5, 0]),
-        ({"piece": "line", "gap": 0.5}, [0, 0, 0.5]),
-        ({"piece": "letter", "gap": 0.1}, [0, 0.4, 0.7]),
-        ({"piece": "all", "delay": 0.2}, [0.2, 0.2, 0.2]),
-    ],
-)
-def test_each_word_of_a_text_arrives_with_its_piece(settings, found):
-    words = arrivals("WHEN YOU\nOLD", **settings)
-    assert words == list(zip(["WHEN", "YOU", "OLD"], found, strict=True))
-
-
-def test_pieces_in_a_random_order_arrive_as_the_page_draws_them():
-    words = arrivals("A B C D E", piece="word", gap=1, order="random", seed=3)
-    assert [at for _, at in words] == [3, 2, 0, 4, 1]
 
 
 def span(start: float, end: float, text: str, reel: float | None, y: float = 0.5):
@@ -77,7 +51,7 @@ def test_a_line_that_builds_up_is_read_word_by_word_at_its_reel_time():
         span(8, 9, "PAST THE REEL", 7),
         span(9, 10, reference.HIDDEN_PLACE, 5),
     ]
-    found = reference_words(texts, 6)
+    found = shown_words(texts, 6)
     assert [(each.word, each.at) for each in found] == [
         ("WHEN", 0),
         ("YOU", 1),
@@ -86,79 +60,64 @@ def test_a_line_that_builds_up_is_read_word_by_word_at_its_reel_time():
     ]
 
 
-def a_clip(length: float, then: dict | None = None) -> Clip:
-    return Clip(
-        slot=1,
-        shot="s",
-        file="f",
-        in_=0,
-        out=length,
-        why="",
-        then=then or {"transition": "cut"},
-    )
-
-
-def a_revision(clips=(), effects=(), insets=()) -> Revision:
-    return Revision.model_construct(
-        clips=list(clips), effects=list(effects), insets=list(insets)
-    )
-
-
-def test_the_draft_shows_the_words_of_its_texts_and_text_cut_outs_in_the_reel():
-    def text(start: float, words: str, y: float) -> Use:
-        settings = TEXT | {"words": words, "y": y}
-        return Use.model_validate(
-            {"effect": "text", "from": start, "to": 9, "settings": settings}
-        )
-
-    inset = Inset.model_validate(
-        {
-            "shot": "s",
-            "file": "f",
-            "in": 0,
-            "out": 1,
-            "from": 0.5,
-            "to": 1.5,
-            "box": {"width": 1, "height": 1},
-            "matte": {
-                "matte": "text",
-                "settings": {"words": "BIG", "font": "DejaVu Sans", "size": 0.3},
-            },
-        }
-    )
-    cut = a_revision(
-        effects=[text(1, "BELOW", 0.8), text(1, "ABOVE", 0.2), text(7, "LATE", 0.5)],
-        insets=[inset],
-    )
-    assert [(each.word, each.at) for each in draft_words(cut, 6)] == [
-        ("BIG", 0.5),
-        ("ABOVE", 1),
-        ("BELOW", 1),
+def test_a_word_stays_up_until_no_text_carries_it_on():
+    texts = [span(1, 2, "WHEN", 0), span(2, 3, "WHEN YOU", 1), span(4, 5, "WHEN", 3)]
+    assert [(each.word, each.at, each.until) for each in shown_words(texts, 9)] == [
+        ("WHEN", 0, 2),
+        ("YOU", 1, 2),
+        ("WHEN", 3, 4),
     ]
 
 
-def words(*pairs):
-    return [ShownWord(word, at, 0.5, 0.5) for word, at in pairs]
+def a_clip(length: float) -> Clip:
+    clip = {"slot": 1, "shot": "s", "file": "f", "why": "", "in": 0, "out": length}
+    return Clip.model_validate(clip | {"then": {"transition": "cut"}})
 
 
-def test_words_are_paired_in_order_and_only_those_off_their_time_are_named():
-    theirs = words(("NA,", 1), ("OLDER", 2), ("NA", 3), ("GONE", 4))
-    ours = words(("na", 1.05), ("OLDER", 2.43), ("NA", 3.3), ("NEW", 5))
-    found = compare_words(theirs, ours, 0.1)
-    assert found.matched == 3
-    assert [tuple(each) for each in (dict(each).values() for each in found.off)] == [
-        ("OLDER", 2, 2.43, 0.43),
-        ("NA", 3, 3.3, 0.3),
+def words(*rows):
+    return [ShownWord(word, at, until, 0.5, y, 0.1) for word, at, until, y in rows]
+
+
+def test_words_are_paired_in_order_and_those_off_their_start_or_end_are_named():
+    theirs = words(
+        ("NA,", 1, 1.5, 0.2),
+        ("OLDER", 2, 2.5, 0.2),
+        ("NA", 3, 3.5, 0.4),
+        ("GONE", 4, 4.5, 0.2),
+        ("LAST", 5, 7, 0.2),
+    )
+    ours = words(
+        ("na", 1.03, 1.53, 0.6),
+        ("OLDER", 2.43, 2.5, 0.7),
+        ("NA", 3, 3.8, 0.8),
+        ("LAST", 5, 6, 0.7),
+        ("NEW", 5.5, 6, 0.1),
+    )
+    found = compare_words(theirs, ours, 0.05, 6)
+    assert found.matched == 4
+    assert [tuple(dict(each).values()) for each in found.off] == [
+        ("OLDER", 2, 2.43, 0.43, 0),
+        ("NA", 3, 3, 0, 0.3),
     ]
     assert (found.left_out, found.added) == (["GONE"], ["NEW"])
+    assert found.place is not None
+    assert (found.place.reference.y, found.place.draft.y) == (0.2, 0.7)
+
+
+def test_a_word_the_reference_keeps_past_the_reel_is_not_judged_on_its_end():
+    theirs = words(("ONE", 1, 9, 0.5))
+    [found] = compare_words(theirs, words(("ONE", 1.2, 4, 0.5)), 0.05, 6).off
+    assert (found.off, found.until) == (0.2, None)
 
 
 def a_check(off: list[tuple[str, float]], matched: int = 9) -> ReferenceCheck:
-    named = [WordOff(word=w, reference=1, draft=1 + by, off=by) for w, by in off]
+    named = [
+        WordOff(word=w, reference=1, draft=1 + by, off=by, until=None) for w, by in off
+    ]
     return ReferenceCheck(
         name="kai_reel",
         same_song=True,
-        words=WordCheck(matched=matched, off=named, left_out=[], added=[]),
+        words=WordCheck(matched=matched, off=named, left_out=[], added=[], place=None),
         pace=[],
         transitions=Transitions(reference={}, draft={}),
     )
@@ -171,6 +130,17 @@ def test_the_words_off_their_times_are_one_entry_with_the_largest_first():
         "reference_words at 0.57 s: 2 of 9 words shown off the times of kai_reel: "
         "OLDER -0.43 s, WHEN +0.24 s"
     )
+
+
+def test_an_entry_says_when_it_is_the_end_of_a_word_that_is_off():
+    check = a_check([("WHEN", 0.1)])
+    assert check.words is not None
+    late = WordOff(word="FLAG", reference=2, draft=2, off=0, until=-0.5)
+    check.words.off.append(late)
+    entry = reference_words_entry(check)
+    assert entry is not None
+    assert entry.detail.endswith(": FLAG ends -0.5 s, WHEN +0.1 s")
+    assert entry.at == 2
 
 
 def test_an_entry_names_as_many_words_as_fit():
@@ -200,39 +170,133 @@ def test_the_pace_of_both_is_counted_in_the_same_parts_of_the_reel():
     ]
 
 
-def test_the_review_pack_compares_the_draft_with_the_reference_of_the_brief(
-    folder, monkeypatch
-):
+def draft_with_a_reference(folder, monkeypatch):
     two_shots(folder, monkeypatch, {"transition": "mix", "length": 0.2})
     kept = references_folder(folder) / "kai_reel.mp4"
     kept.parent.mkdir(parents=True)
     kept.write_bytes((Path(__file__).parent / "synthetic/two_scenes.mp4").read_bytes())
+    theirs = [span(0, 0.6, "HELLO", None), span(2, 3, "THERE", None)]
+    ours = [span(0.5, 1, "Hello", None), span(0.8, 1, "friend", None)]
+    monkeypatch.setattr(
+        reference.Parts,
+        "text",
+        lambda self, video, every: list(theirs if self.path == kept else ours),
+    )
+    return kept
+
+
+def test_the_review_pack_compares_the_draft_with_the_reference_of_the_brief(
+    folder, monkeypatch
+):
+    kept = draft_with_a_reference(folder, monkeypatch)
     assert pmag("review-pack")["reference"] is None
     pmag("brief", "set", "--reference", "kai_reel")
-    texts = [span(0, 1, "HELLO", None), span(2, 3, "THERE", None)]
-    monkeypatch.setattr(reference.Parts, "text", lambda self, video, every: list(texts))
     place = SameSong(at=0, start=0, end=6, reel=0)
     monkeypatch.setattr(reference.Parts, "song", lambda self, folder, at: place)
-    edit = pmag("build")
-    words = TEXT | {"words": "Hello there", "piece": "word", "times": [0, 0.3]}
-    effect = {"effect": "text", "from": 0.5, "to": 1.0, "settings": words}
-    pmag("build", json.dumps({"clips": edit["clips"], "effects": [effect]}))
 
-    pack = pmag("review-pack")
+    found = pmag("review-pack")["reference"]
 
-    found = pack["reference"]
     assert (found["name"], found["same_song"]) == ("kai_reel", True)
     assert found["words"]["matched"] == 1
     assert [each["word"] for each in found["words"]["off"]] == ["HELLO"]
     assert found["words"]["left_out"] == []
-    assert found["words"]["added"] == ["there"]
-    assert found["transitions"] == {
-        "reference": {"cut": 1},
-        "draft": {"mix": 1},
-    }
+    assert found["words"]["added"] == ["friend"]
+    assert found["transitions"] == {"reference": {"cut": 1}, "draft": {"mix": 1}}
     assert [part["reference"]["cuts"] for part in found["pace"]] == [0]
+    assert [Path(sheet).is_file() for sheet in found["sheets"]] == [True]
     kept.unlink()
     assert pmag("review-pack")["reference"] is None
+
+
+def test_the_draft_alone_is_compared_from_the_reel_second_that_is_given(
+    folder, monkeypatch
+):
+    draft_with_a_reference(folder, monkeypatch)
+
+    unplaced = pmag("reference", "kai_reel", "--draft")
+    assert unplaced["words"] is None and "--from" in unplaced["missing"]["words"]
+
+    found = pmag("reference", "kai_reel", "--draft", "--from", "0.2")
+
+    assert found["same_song"] is False
+    [late] = found["words"]["off"]
+    assert (late["word"], late["off"], late["until"]) == ("HELLO", 0.3, 0.2)
+
+
+WORDS_OF_COLOURS = {0: "WHEN", 1: "OLDER", 2: "FLAG"}
+
+
+def colour_reader(picture):
+    lit = [channel for channel, level in enumerate(picture.mean((0, 1))) if level > 128]
+    return [SeenText(WORDS_OF_COLOURS[each], 0.5, 0.5, 0.1) for each in lit]
+
+
+def a_video_of_words(path: Path, shown: list[tuple[int, int, int]]) -> None:
+    pictures = np.zeros((90, 96, 54, 3), np.uint8)
+    for channel, first, stop in shown:
+        pictures[first:stop, :, :, channel] = 255
+    path.parent.mkdir(parents=True, exist_ok=True)
+    command = [find_tool("ffmpeg"), "-f", "rawvideo", "-pix_fmt", "rgb24"]
+    command += ["-s", "54x96", "-r", "30", "-i", "-", "-pix_fmt", "yuv420p", path]
+    subprocess.run(command, input=pictures.tobytes(), check=True, capture_output=True)
+
+
+@pytest.fixture
+def two_videos(tmp_path, monkeypatch):
+    monkeypatch.setattr(reference, "can_read_text", lambda: True)
+    monkeypatch.setattr(reference, "recognise_text", colour_reader)
+    folder = open_folder(tmp_path)
+    theirs = references_folder(folder) / "kai_reel.mp4"
+    a_video_of_words(theirs, [(0, 15, 30), (1, 30, 45), (2, 60, 75)])
+    ours = tmp_path / "draft.mp4"
+    a_video_of_words(ours, [(0, 24, 39), (1, 39, 54), (2, 69, 87)])
+    return folder, ours
+
+
+def compared(folder, draft: Path):
+    cut = Revision.model_construct(clips=[a_clip(3)], settings=ProjectSettings())
+    return sheets._against_reference(folder, cut, draft, 30, 3.0, "kai_reel", 0)
+
+
+def test_the_words_of_a_rendered_draft_are_timed_as_those_of_the_reference(two_videos):
+    found = compared(*two_videos)
+
+    assert found.words is not None
+    assert [
+        (w.word, w.reference, w.draft, w.off, w.until) for w in found.words.off
+    ] == [
+        ("WHEN", 0.5, 0.8, 0.3, 0.3),
+        ("OLDER", 1.0, 1.3, 0.3, 0.3),
+        ("FLAG", 2.0, 2.3, 0.3, 0.4),
+    ]
+
+
+def lit_channels(picture) -> list[bool]:
+    return (picture.mean((0, 1)) > 128).tolist()
+
+
+def test_a_sheet_shows_the_reference_left_of_the_draft_at_the_same_reel_time(
+    two_videos,
+):
+    [file] = compared(*two_videos).sheets
+
+    sheet = cv2.imread(file)[..., ::-1]
+    cell = sheet.shape[1] // 6
+    row = [
+        lit_channels(sheet[sheets.CAPTION_PIXELS + 40 :][:40, left + 40 :][:, :40])
+        for left in range(0, 4 * cell, cell)
+    ]
+    red, nothing = [True, False, False], [False, False, False]
+    assert row == [red, nothing, red, nothing]
+
+
+def test_pairs_that_fit_on_no_sheet_are_counted(two_videos, monkeypatch):
+    monkeypatch.setattr(sheets, "MAX_STILLS", 2)
+    monkeypatch.setattr(sheets, "PAIR_SHEETS", 2)
+
+    found = compared(*two_videos)
+
+    assert (len(found.sheets), found.pairs_left_out) == (2, 4)
 
 
 def test_a_long_review_pack_is_cut_elsewhere_before_its_comparison(capsys):

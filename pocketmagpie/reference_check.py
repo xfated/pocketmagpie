@@ -2,13 +2,13 @@ from collections import Counter
 from collections.abc import Iterator, Sequence
 from difflib import SequenceMatcher
 from itertools import pairwise
-from typing import Any, NamedTuple
+from pathlib import Path
+from statistics import median
+from typing import NamedTuple
 
-from pocketmagpie import effects
+from pydantic import Field
+
 from pocketmagpie.assemble import Revision
-from pocketmagpie.effects.text import words_and_arrivals
-from pocketmagpie.keys import Key
-from pocketmagpie.notes import brief
 from pocketmagpie.reference import (
     HIDDEN_PLACE,
     OnScreenText,
@@ -20,7 +20,8 @@ from pocketmagpie.reference import (
     text_key,
     with_reel_times,
 )
-from pocketmagpie.state import Folder, Seconds, State, UserError, folder_settings
+from pocketmagpie.scan import Video, read_video
+from pocketmagpie.state import Folder, Seconds, State, folder_settings
 from pocketmagpie.to_fix import kind_of
 from pocketmagpie.windows import shot_frames
 
@@ -33,6 +34,18 @@ class WordOff(State):
     reference: Seconds
     draft: Seconds
     off: Seconds
+    until: Seconds | None
+
+
+class Place(State):
+    x: float
+    y: float
+    height: float
+
+
+class Places(State):
+    reference: Place
+    draft: Place
 
 
 class WordCheck(State):
@@ -40,6 +53,7 @@ class WordCheck(State):
     off: list[WordOff]
     left_out: list[str]
     added: list[str]
+    place: Places | None
 
 
 class PaceSide(State):
@@ -65,57 +79,116 @@ class ReferenceCheck(State):
     words: WordCheck | None
     pace: list[PaceCompared]
     transitions: Transitions
+    missing: dict[str, str] = Field(default_factory=dict)
+    sheets: list[str] = Field(default_factory=list)
+    pairs_left_out: int = 0
 
 
 class ShownWord(NamedTuple):
     word: str
     at: Seconds
-    y: float
+    until: Seconds
     x: float
+    y: float
+    height: float
+
+
+class Moment(NamedTuple):
+    reel: Seconds
+    word: str
+
+
+class Compared(NamedTuple):
+    check: ReferenceCheck
+    reference: Path
+    video: Video
+    later: Seconds
+    moments: list[Moment]
 
 
 def check_reference(
-    folder: Folder, cut: Revision, fps: float, length: Seconds
-) -> ReferenceCheck | None:
-    name = brief(folder).reference
-    if not name:
-        return None
-    try:
-        path, video = reference_path(folder, name)
-    except UserError:
-        return None
+    folder: Folder,
+    name: str,
+    cut: Revision,
+    draft: Path,
+    fps: float,
+    length: Seconds,
+    starts_at: Seconds | None,
+) -> Compared:
+    path, video = reference_path(folder, name)
     settings = folder_settings(folder)
     parts = Parts(folder, path)
     song = parts.song(folder, cut.settings.song.reel_start)
-    texts = parts.text(video, settings.reference.text_every) if song else None
+    later = starts_at if starts_at is not None else song.reel if song else 0
     shots = parts.shots(video, settings.reference)
+    missing: dict[str, str] = {}
+    theirs: list[ShownWord] = []
     words = None
-    if texts is not None:
-        words = compare_words(
-            reference_words(with_reel_times(texts, song), length),
-            draft_words(cut, length),
-            settings.checks.reference_words,
+    if song is None and starts_at is None:
+        missing["words"] = (
+            f"{parts.missing['song']} Fix: give the reel second where the reference "
+            f"starts, with pmag reference {name} --draft --from <seconds>"
         )
+    else:
+        every = settings.reference.text_every
+        read = parts.text(video, every)
+        ours = None if read is None else _draft_texts(folder, draft, every, missing)
+        if read is None:
+            missing["words"] = parts.missing["text"]
+        elif ours is not None:
+            placed = (
+                with_reel_times(read, song)
+                if starts_at is None
+                else _moved(read, starts_at)
+            )
+            theirs = shown_words(placed, length)
+            words = compare_words(
+                theirs,
+                shown_words(ours, length),
+                settings.checks.reference_words,
+                length,
+            )
     draft_shots = _draft_shots(cut, fps)
-    later = song.reel if song else 0
-    return ReferenceCheck(
+    moved = [ShotSpan(s.start + later, s.end + later, s.length) for s in shots]
+    check = ReferenceCheck(
         name=name,
         same_song=song is not None,
         words=words,
         pace=pace_side_by_side(
-            [ShotSpan(s.start + later, s.end + later, s.length) for s in shots],
-            draft_shots,
-            length,
-            settings.reference.pace_seconds,
+            moved, draft_shots, length, settings.reference.pace_seconds
         ),
         transitions=Transitions(
             reference=_kinds_of_the_reference(shots),
             draft=dict(Counter(kind_of(clip.then) for clip in cut.clips[:-1])),
         ),
+        missing=missing,
     )
+    moments = _word_moments(theirs, length) or _shot_moments(moved, length)
+    return Compared(check, path, video, later, moments)
 
 
-def reference_words(texts: Sequence[OnScreenText], length: Seconds) -> list[ShownWord]:
+def _draft_texts(
+    folder: Folder, draft: Path, every: Seconds, missing: dict[str, str]
+) -> list[OnScreenText] | None:
+    video = read_video(draft)
+    assert video
+    parts = Parts(folder, draft)
+    read = parts.text(video, every)
+    if read is None:
+        missing["words"] = parts.missing["text"]
+        return None
+    return _moved(read, 0)
+
+
+def _moved(texts: Sequence[OnScreenText], later: Seconds) -> list[OnScreenText]:
+    return [
+        each.model_copy(update={"reel": reel if reel >= 0 else None})
+        for each in texts
+        for reel in [round(each.start + later, 3)]
+    ]
+
+
+def shown_words(texts: Sequence[OnScreenText], length: Seconds) -> list[ShownWord]:
     found = []
     spans = sorted(
         (each for each in texts if each.text != HIDDEN_PLACE),
@@ -124,7 +197,17 @@ def reference_words(texts: Sequence[OnScreenText], length: Seconds) -> list[Show
     for span in spans:
         for word in _new_words(span, spans):
             if span.reel is not None and span.reel < length:
-                found.append(ShownWord(word, span.reel, span.y, span.x))
+                until = _carried_until(word, span, spans) + span.reel - span.start
+                found.append(
+                    ShownWord(
+                        word,
+                        span.reel,
+                        round(until, 3),
+                        span.x,
+                        span.y,
+                        span.height,
+                    )
+                )
     return found
 
 
@@ -142,50 +225,24 @@ def _new_words(span: OnScreenText, spans: Sequence[OnScreenText]) -> Iterator[st
             yield word
 
 
-def draft_words(cut: Revision, length: Seconds) -> list[ShownWord]:
-    found = [
-        ShownWord(word, round(start + after, 3), y, x)
-        for start, settings in _texts_of_the_draft(cut)
-        for x, y in [(_first(settings["x"]), _first(settings["y"]))]
-        for word, after in words_and_arrivals(settings)
-    ]
-    return sorted(
-        (each for each in found if each.at < length),
-        key=lambda each: (each.at, each.y, each.x),
-    )
-
-
-def _texts_of_the_draft(cut: Revision) -> Iterator[tuple[Seconds, dict[str, Any]]]:
-    text = effects.find("text").settings
-    for use in cut.effects:
-        if use.effect == "text":
-            yield use.from_, dict(text.model_validate(use.settings))
-    for inset in cut.insets:
-        if inset.matte and inset.matte.matte == "text":
-            words = inset.matte.settings["words"]
-            yield (
-                inset.from_,
-                {
-                    "words": words,
-                    "piece": "all",
-                    "number": None,
-                    "order": "forward",
-                    "seed": 0,
-                    "times": None,
-                    "gap": 0,
-                    "delay": 0,
-                    "x": inset.matte.settings.get("x", 0.5),
-                    "y": inset.matte.settings.get("y", 0.5),
-                },
-            )
-
-
-def _first(position: float | list[Key]) -> float:
-    return position[0].value if isinstance(position, list) else position
+# A line that builds up is read as a new text with each word, so the earlier words
+# stay up in the texts that follow.
+def _carried_until(
+    word: str, span: OnScreenText, spans: Sequence[OnScreenText]
+) -> Seconds:
+    key, end = text_key(word), span.end
+    for other in spans:
+        touches = other.start <= end + TOUCHING_SECONDS and other.end > end
+        if touches and key in map(text_key, other.text.split()):
+            end = other.end
+    return end
 
 
 def compare_words(
-    theirs: Sequence[ShownWord], ours: Sequence[ShownWord], allowed: Seconds
+    theirs: Sequence[ShownWord],
+    ours: Sequence[ShownWord],
+    allowed: Seconds,
+    length: Seconds,
 ) -> WordCheck:
     pairs = SequenceMatcher(
         None,
@@ -196,23 +253,58 @@ def compare_words(
     matched = [
         (theirs[a + n], ours[b + n]) for a, b, size in pairs for n in range(size)
     ]
-    off = [
-        WordOff(
-            word=their.word,
-            reference=their.at,
-            draft=our.at,
-            off=round(our.at - their.at, 3),
-        )
-        for their, our in matched
-    ]
+    off = [_word_off(their, our, length) for their, our in matched]
     paired_theirs = {a + n for a, _, size in pairs for n in range(size)}
     paired_ours = {b + n for _, b, size in pairs for n in range(size)}
     return WordCheck(
         matched=len(matched),
-        off=[each for each in off if abs(each.off) > allowed],
+        off=[
+            each
+            for each in off
+            if abs(each.off) > allowed
+            or (each.until is not None and abs(each.until) > allowed)
+        ],
         left_out=[w.word for n, w in enumerate(theirs) if n not in paired_theirs],
         added=[w.word for n, w in enumerate(ours) if n not in paired_ours],
+        place=Places(
+            reference=_median_place([their for their, _ in matched]),
+            draft=_median_place([our for _, our in matched]),
+        )
+        if matched
+        else None,
     )
+
+
+def _word_off(theirs: ShownWord, ours: ShownWord, length: Seconds) -> WordOff:
+    judged = theirs.until <= length
+    return WordOff(
+        word=theirs.word,
+        reference=theirs.at,
+        draft=ours.at,
+        off=round(ours.at - theirs.at, 3),
+        until=round(ours.until - theirs.until, 3) if judged else None,
+    )
+
+
+def _median_place(words: Sequence[ShownWord]) -> Place:
+    return Place(
+        x=round(median(each.x for each in words), 3),
+        y=round(median(each.y for each in words), 3),
+        height=round(median(each.height for each in words), 3),
+    )
+
+
+def _word_moments(words: Sequence[ShownWord], length: Seconds) -> list[Moment]:
+    return sorted(
+        Moment(reel, each.word)
+        for each in words
+        for reel in (each.at, (each.at + min(each.until, length)) / 2)
+    )
+
+
+def _shot_moments(shots: Sequence[ShotSpan], length: Seconds) -> list[Moment]:
+    middles = ((shot.start + shot.end) / 2 for shot in shots)
+    return [Moment(reel, "") for reel in middles if 0 <= reel < length]
 
 
 def pace_side_by_side(

@@ -19,7 +19,7 @@ from pocketmagpie.windows import Joined, plan, shot_frames
 
 if TYPE_CHECKING:
     from pocketmagpie.moments import UnusedMoment
-    from pocketmagpie.reference_check import ReferenceCheck
+    from pocketmagpie.reference_check import ReferenceCheck, WordOff
     from pocketmagpie.sheets import CutShort, SongPart
     from pocketmagpie.vet import Vetted
 
@@ -191,17 +191,25 @@ def _vetted_bad(vetted: Sequence[Vetted]) -> Iterator[ToFix]:
 def reference_words_entry(check: ReferenceCheck | None) -> ToFix | None:
     if not check or not check.words or check.words.matched < 2 or not check.words.off:
         return None
-    off = sorted(check.words.off, key=lambda each: -abs(each.off))
+    off = sorted(check.words.off, key=lambda each: -abs(_worst_of(each)[1]))
     head = (
         f"{len(off)} of {check.words.matched} words shown off the times of {check.name}"
     )
-    named = [f"{each.word} {each.off:+g} s" for each in off]
+    named = [
+        f"{each.word}{ends} {by:+g} s" for each in off for ends, by in [_worst_of(each)]
+    ]
     kept = len(named)
     while kept > 1 and _json_characters(f"{head}: {', '.join(named[:kept])}") > (
         DETAIL_JSON_CHARACTERS
     ):
         kept -= 1
     return _entry("reference_words", f"{head}: {', '.join(named[:kept])}", off[0].draft)
+
+
+def _worst_of(word: WordOff) -> tuple[str, Seconds]:
+    if word.until is not None and abs(word.until) > abs(word.off):
+        return " ends", word.until
+    return "", word.off
 
 
 def _over_a_frame(fps: float) -> Seconds:

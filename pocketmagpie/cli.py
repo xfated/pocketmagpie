@@ -135,6 +135,7 @@ from pocketmagpie.reference import (
     read_reference,
     reference_path,
 )
+from pocketmagpie.reference_check import ReferenceCheck
 from pocketmagpie.render import Rendered, planned_sizes
 from pocketmagpie.render import render as render_reel
 from pocketmagpie.sam import Guess
@@ -146,6 +147,7 @@ from pocketmagpie.sheets import (
     check_sheet,
     clip_grade_sheet,
     comment_view,
+    compare_draft,
     cutout_sheet,
     draft_sheet,
     frame_sheet,
@@ -3054,7 +3056,7 @@ def review_pack_(as_json: Json = False) -> None:
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
-    reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It has name, same_song (the reference's sound is the project's song), words, pace and transitions. words is null when it isn't the same song or the text can't be read (on a Mac only). Else matched counts the words that both show, paired in order; off lists those shown more than `checks.reference_words` from the reference's time, each with word, reference and draft (reel seconds) and off (draft minus reference); left_out lists words the reference shows inside the reel and the draft doesn't, and added the other way round. A word of the reference is read when its line first shows it; a word of the draft comes from a text effect or a text cut-out inset. pace gives for each part of reference.pace_seconds of the reel the cuts and average_shot of both; with the same song the reference's shots are at their reel times, else both count from 0. transitions counts each kind in both, cuts too.
+    reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the pace, the transitions and side-by-side sheets. Look at the sheets before you say the words are in time.
 
     to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. what is one of: warning (a render warning, or a move that shows past the edge of the picture, listed once); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen). A list of more than 20 ends with more, which counts the rest.
     """
@@ -3067,6 +3069,8 @@ def review_pack_(as_json: Json = False) -> None:
     say(pack.shots_sheet)
     say(pack.moments_sheet.file)
     say(pack.video)
+    for sheet in pack.reference.sheets if pack.reference else []:
+        say(sheet)
     for warning in dict.fromkeys(pack.warnings):
         say(f"warning: {warning}")
     for entry in pack.to_fix:
@@ -4234,6 +4238,22 @@ def show_references(
     name: Annotated[
         str | None, typer.Argument(help="A reference to read. Left out: list them.")
     ] = None,
+    as_draft: Annotated[
+        bool,
+        typer.Option(
+            "--draft",
+            help="Compare the current draft with the reference, rendering it first if "
+            "it has changed.",
+        ),
+    ] = False,
+    starts_at: Annotated[
+        float | None,
+        typer.Option(
+            "--from",
+            help="With --draft: the reel second where the reference starts, for when "
+            "the song can't be matched.",
+        ),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """List the reference videos, or read one to learn its style.
@@ -4267,8 +4287,40 @@ def show_references(
     transition. Use what you learn to shape the brief: never copy a reference's
     footage or text. Use its song only when the owner asks for it (pmag song
     --reference).
+
+    With --draft the answer is not a reading: it compares the current draft with the
+    reference. The text of both videos is read the same way, the draft's from its
+    rendered picture, so a fade or a mask shows in the times. It has name, same_song
+    (the reference's sound is the project's song), words, pace, transitions, missing,
+    sheets and pairs_left_out. The two are lined up by the song, or by --from; with
+    neither, both start at 0 and words is null. words is also null when text can't be
+    read (it needs a Mac), and missing.words says why. Else matched counts the words
+    that both show, paired in order. off lists those that start or end more than
+    `checks.reference_words` from the reference's, each with word, reference and draft
+    (reel seconds where it first shows), off (draft minus reference) and until (the
+    same for where it stops showing; null when the reference shows it past the reel's
+    end). left_out lists words the reference shows inside the reel and the draft
+    doesn't, or the draft's word could not be read; added the other way round, which
+    takes in text in the footage. place has x, y and height of the matched words in
+    each video, as medians. pace gives for each part of reference.pace_seconds of the
+    reel the cuts and average_shot of both, and transitions counts each kind in both,
+    cuts too. sheets are pictures of pairs, the reference left and the draft right at
+    the same reel time: where each word of the reference first shows and in the middle
+    of its time, or without words the middle of each shot of the reference.
+    pairs_left_out counts the pairs that fit on no sheet. A text shown for less than
+    reference.text_every can be missed.
     """
+    if starts_at is not None and not as_draft:
+        message = "--from goes with --draft. Fix: add --draft"
+        raise Misuse(message, message)
+    if as_draft and name is None:
+        message = "--draft goes with a reference. Fix: pmag reference <name> --draft"
+        raise Misuse(message, message)
     folder = announced_folder()
+    if as_draft:
+        assert name
+        _print_comparison(compare_draft(folder, name, starts_at), as_json)
+        return
     if name is not None:
         _print_reading(read_reference(folder, name), as_json)
         return
@@ -4282,6 +4334,22 @@ def show_references(
         )
     if not rows:
         say(f"No references yet. Fix: {ask_user_to('reference add <file>')}.")
+
+
+def _print_comparison(found: ReferenceCheck, as_json: bool) -> None:
+    if as_json:
+        _print_json(found.model_dump(mode="json"), limit=PAGE_LIMIT)
+        return
+    for why in found.missing.values():
+        say(why)
+    for word in found.words.off if found.words else []:
+        until = "" if word.until is None else f", ends {word.until:+g} s"
+        say(
+            f"{word.word}: reference {word.reference:g} s, draft {word.draft:g} s "
+            f"({word.off:+g} s{until})"
+        )
+    for sheet in found.sheets:
+        say(sheet)
 
 
 def _print_reading(found: Reading, as_json: bool) -> None:

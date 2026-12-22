@@ -1058,7 +1058,7 @@ class Parts:
         return kept.segments if kept else None
 
     def text(self, video: Video, every: Seconds) -> list[OnScreenText] | None:
-        if sys.platform != "darwin":
+        if not can_read_text():
             self.missing["text"] = "Reading text needs a Mac (Apple Vision)."
             return None
         kept = self._kept(
@@ -1102,6 +1102,10 @@ class Parts:
             lambda: Shots(shots=find_shots(self.path, video, settings)[0]),
         )
         return kept.shots if kept else []
+
+
+def can_read_text() -> bool:
+    return sys.platform == "darwin"
 
 
 def read_texts(

@@ -1176,11 +1176,10 @@ class CheckSettings(State):
         "check names them. Editors commonly advise two or three styles at most.",
     )
     reference_words: Seconds = Field(
-        default=0.1,
+        default=0.05,
         ge=0,
-        description="How far a word of the draft may show from its time in the "
-        "reference, in the same song, before the draft check names it. Not measured on "
-        "real edits yet.",
+        description="How far a word of the draft may start or end from its times in "
+        "the reference before the draft check names it. Not measured on real edits yet.",
     )
 
 
