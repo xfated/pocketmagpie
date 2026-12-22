@@ -30,6 +30,7 @@ from pocketmagpie.state import (
 
 MAX_SHOTS = MAX_STILLS
 LONGEST_TEXT = 600
+LONGEST_LEFT_OUT = 1500
 MAX_MOTIFS = 5
 
 
@@ -99,7 +100,7 @@ class Need(State):
 class PitchDraft(State):
     title: str = Field(min_length=1, max_length=80)
     idea: str = Field(min_length=1, max_length=LONGEST_TEXT)
-    shape: str = Field(min_length=1, max_length=200)
+    shape: str = Field(min_length=1, max_length=LONGEST_TEXT)
     length: Seconds = Field(gt=0)
     formats: list[str] = Field(min_length=1)
     song: str | None = Field(None, max_length=200, description="The part of the song.")
@@ -110,7 +111,7 @@ class PitchDraft(State):
         description="Which parts follow the reference video: its pacing, "
         "structure, look, text or transitions.",
     )
-    left_out: str = Field("", max_length=LONGEST_TEXT)
+    left_out: str = Field("", max_length=LONGEST_LEFT_OUT)
     unsure: str = Field("", max_length=LONGEST_TEXT)
     motifs: list[Motif] = Field(
         [],

@@ -201,7 +201,7 @@ class UnusedMoment(State):
 
 class Footage(State):
     clips_used: int
-    clips: int
+    usable_clips: int
     unused_moments: list[UnusedMoment]
 
 
@@ -225,7 +225,7 @@ def unused_footage(
     used = list(spans)
     return Footage(
         clips_used=len({file for file, _, _ in used if file in usable}),
-        clips=len(usable),
+        usable_clips=len(usable),
         unused_moments=[
             UnusedMoment(
                 id=moment.id,
@@ -254,5 +254,5 @@ def footage(folder: Folder, spans: Iterable[UsedSpan]) -> Footage:
 
 def footage_line(found: Footage) -> str:
     unused = ", ".join(moment.id for moment in found.unused_moments) or "none"
-    clips_used = f"Uses {found.clips_used} of {found.clips} clips"
+    clips_used = f"Uses {found.clips_used} of {found.usable_clips} clips"
     return f"{clips_used}. Unused checked moments: {unused}"

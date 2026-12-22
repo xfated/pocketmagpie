@@ -44,13 +44,13 @@ from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import (
     Folder,
     Seconds,
+    SongChangesSettings,
     State,
     Step,
     UserError,
     actor,
     file_hash,
     folder_settings,
-    short_fingerprint,
 )
 from pocketmagpie.steady import Steady
 from pocketmagpie.timing import Playback, Speed
@@ -259,13 +259,6 @@ def output_fps(folder: Folder, settings: ProjectSettings) -> float:
     return max(known, default=found.defaults.fps)
 
 
-def _beat_times(folder: Folder) -> str:
-    try:
-        return short_fingerprint(load_song(folder).beats)
-    except UserError:
-        return "missing"
-
-
 def assemble_step(folder: Folder) -> Step:
     place = project_folder(folder)
 
@@ -279,9 +272,10 @@ def assemble_step(folder: Folder) -> Step:
         }
         settings = project_settings(folder)
         fps = f"{presets(folder).defaults.fps} {output_fps(folder, settings)}"
-        changes = str(folder_settings(folder).song_changes)
-        extra = {"fps": fps, "song_changes": changes, "beats": _beat_times(folder)}
-        return found | _setting_inputs(settings) | extra
+        changes = folder_settings(folder).song_changes
+        if changes != SongChangesSettings():
+            found["song_changes"] = str(changes)
+        return found | _setting_inputs(settings) | {"fps": fps}
 
     return Step("assemble", place / "stamps", inputs)
 
@@ -460,7 +454,8 @@ def assemble(
             if clip.pinned and footage_span(clip)[1] <= lengths.get(clip.file, 0) + 1e-6
         ]
         fps = presets(folder).defaults.fps
-        _analyse_if_needed(folder)
+        if song_step(folder).status(needs={}).status != "ready":
+            analyse_song(folder, partial(known_beats, folder))
         song = load_song(folder)
         shots = [s for s in found.shots if s.file in here]
         usable = [lengths[s.file] for s in _usable(shots, lengths, settings)]
@@ -502,14 +497,7 @@ def assemble(
             made.append(revision_path(folder, new))
         return new, made
 
-    if song_path(folder).exists():
-        _analyse_if_needed(folder)
     return assemble_step(folder).run(work)
-
-
-def _analyse_if_needed(folder: Folder) -> None:
-    if song_step(folder).status(needs={}).status != "ready":
-        analyse_song(folder, partial(known_beats, folder))
 
 
 def cut_points(
@@ -532,9 +520,15 @@ def cut_points(
             f"of a {settings.length:g} s reel for it. Fix: pmag set "
             "song.delay=<shorter>, or a longer length="
         )
+    bar_starts = {bar.start for bar in song.bars}
     starts = [
-        (max(start, heard_from), band, changed and start >= heard_from)
-        for start, band, changed in _starts(song, settings.pacing, changes)
+        (
+            max(start, heard_from),
+            band,
+            start >= heard_from
+            and (start in changes or (start in bar_starts and _near(start, changes))),
+        )
+        for start, band in _starts(song, settings.pacing, changes)
         if start < last - SHORTEST_SECONDS
     ]
     places = _apart(starts)
@@ -584,37 +578,35 @@ def _apart(starts: list[tuple[float, Band, bool]]) -> list[tuple[float, Band]]:
     return places
 
 
+def _near(start: Seconds, changes: Sequence[Seconds]) -> bool:
+    return any(abs(change - start) < 0.1 for change in changes)
+
+
 def _starts(
     song: Song, pacing: Pacing, changes: Sequence[Seconds]
-) -> Iterator[tuple[float, Band, bool]]:
+) -> Iterator[tuple[float, Band]]:
     for band, run in groupby(song.bars, key=lambda bar: bar.band):
         number, unit = getattr(pacing, band).split()
         every = int(number)
         place = 0
         for bar in run:
-            on_bar_line = any(abs(change - bar.start) < 0.1 for change in changes)
-            if on_bar_line:
+            if _near(bar.start, changes):
                 place = 0
-            inside = {
-                change: True
-                for change in changes
-                if bar.start + 0.1 <= change < bar.end - 0.1
-            }
+            inside = {c for c in changes if bar.start + 0.1 <= c < bar.end - 0.1}
             if unit.startswith("beat"):
-                yield bar.start, band, on_bar_line
+                yield bar.start, band
                 # The first beat of the bar can be a little off its start.
                 beats = [b for b in song.beats if bar.start + 0.1 <= b < bar.end]
-                for beat in beats[every - 1 :: every]:
-                    if (
-                        bar.start + SHORTEST_SECONDS
-                        <= beat
-                        <= bar.end - SHORTEST_SECONDS
-                    ):
-                        inside.setdefault(beat, False)
+                inside.update(
+                    beat
+                    for beat in beats[every - 1 :: every]
+                    if bar.start + SHORTEST_SECONDS
+                    <= beat
+                    <= bar.end - SHORTEST_SECONDS
+                )
             elif place % every == 0:
-                yield bar.start, band, on_bar_line
-            for start, changed in sorted(inside.items()):
-                yield start, band, changed
+                yield bar.start, band
+            yield from ((start, band) for start in sorted(inside))
             place += 1
 
 

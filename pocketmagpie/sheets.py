@@ -11,18 +11,25 @@ from pydantic import Field
 
 from pocketmagpie import effects, timing
 from pocketmagpie.analyse import clip_features, load_shots
-from pocketmagpie.assemble import Clip, Revision, footage_span, load_revision
+from pocketmagpie.assemble import (
+    Clip,
+    Revision,
+    footage_span,
+    load_revision,
+    reel_starts,
+)
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.collage import Cell
 from pocketmagpie.colour import Grade
 from pocketmagpie.comments import Comment, comments, describe
-from pocketmagpie.edit import show
+from pocketmagpie.edit import show, starts_before_the_end
 from pocketmagpie.effects import Use
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
 from pocketmagpie.moments import (
     Action,
-    Footage,
+    UnusedMoment,
+    UsedSpan,
     footage,
     moment_actions,
     moment_rows,
@@ -40,8 +47,8 @@ from pocketmagpie.render import (
 )
 from pocketmagpie.scan import File, moving_video
 from pocketmagpie.scenes import Scene, clip_scenes
-from pocketmagpie.song import Beats, beat_of, load_song, song_path
-from pocketmagpie.song_changes import ReelChange, reel_changes
+from pocketmagpie.song import Beats, load_song, song_path
+from pocketmagpie.song_changes import ReelChange, reel_changes, step_of
 from pocketmagpie.sound.onsets import reel_onsets
 from pocketmagpie.state import (
     Folder,
@@ -473,7 +480,9 @@ class ReviewPack(State):
     cuts: list[CutOnBeat]
     cut_short: list[CutShort]
     song_parts: list[SongPart]
-    footage: Footage
+    clips_used: int
+    usable_clips: int
+    unused_moments: list[UnusedMoment]
     effects: list[dict[str, Any]]
     insets: list[dict[str, Any]]
     mix: dict[str, Any]
@@ -515,10 +524,10 @@ def _on_frame(time: float, fps: float) -> float:
     return round(time * fps) / fps
 
 
-def _nearest_hit(hits: Sequence[Seconds], time: Seconds) -> Seconds | None:
-    if not hits:
+def _nearest_off(marks: Sequence[Seconds], time: Seconds) -> Seconds | None:
+    if not marks:
         return None
-    return round(min(hits, key=lambda hit: abs(hit - time)) - time, 3)
+    return round(min(marks, key=lambda mark: abs(mark - time)) - time, 3)
 
 
 def cuts_on_beats(
@@ -537,7 +546,7 @@ def cuts_on_beats(
                 at=round(_on_frame(end, fps), 3),
                 beat=beats.name(end),
                 off_by=round(nearest / beats.fps - on_grid, 3),
-                off_hit=_nearest_hit(hits, on_grid),
+                off_hit=_nearest_off(hits, on_grid),
             )
         )
     return found
@@ -611,7 +620,13 @@ def _started_on_screen(
     effects_used = [(use.from_, use.effect) for use in cut.effects]
     insets = [(each.from_, f"inset {n}") for n, each in enumerate(cut.insets, 1)]
     collages = [(each.from_, f"collage {n}") for n, each in enumerate(cut.collages, 1)]
-    return [*transitions, *effects_used, *insets, *collages]
+    total = _reel_length(cut, fps)
+    overlays = [
+        (start, name)
+        for start, name in (*effects_used, *insets, *collages)
+        if starts_before_the_end(start, total, fps)
+    ]
+    return [*transitions, *overlays]
 
 
 def song_parts(
@@ -619,21 +634,21 @@ def song_parts(
     changes: Sequence[ReelChange],
     beat: Seconds,
     fps: float,
-    lengths: dict[str, Seconds] | None = None,
+    lengths: dict[str, Seconds],
 ) -> list[SongPart]:
     length = _reel_length(cut, fps)
     inside = [(each.reel, each) for each in changes if each.reel is not None]
     edges = [(0.0, None), *((at, each) for at, each in inside if 0 < at < length)]
     ends = [*(at for at, _ in edges[1:]), length]
-    starts = list(accumulate((clip.length for clip in cut.clips), initial=0.0))[:-1]
-    cuts = [_on_frame(start, fps) for start in starts[1:]]
-    on_screen = _started_on_screen(cut, fps, lengths or {})
+    starts = reel_starts(cut.clips)
+    cuts = [_on_frame(at, fps) for _, at in starts[1:]]
+    on_screen = _started_on_screen(cut, fps, lengths)
     a_frame = 1 / fps
     parts = []
     for (start, change), end in zip(edges, ends, strict=True):
         shown = [
             round(clip.length, 3)
-            for clip, at in zip(cut.clips, starts, strict=True)
+            for clip, at in starts
             if start - a_frame < _on_frame(at, fps)
             and (end == length or _on_frame(at, fps) <= end - a_frame)
         ]
@@ -647,7 +662,7 @@ def song_parts(
                 start=start,
                 end=end,
                 change=change,
-                cut=_nearest_hit(cuts, start) if change else None,
+                cut=_nearest_off(cuts, start) if change else None,
                 on_screen=list(dict.fromkeys(near)),
                 shots=len(shown),
                 shortest=min(shown, default=None),
@@ -661,14 +676,23 @@ def _song_parts(
     folder: Folder, cut: Revision, fps: float, lengths: dict[str, Seconds]
 ) -> list[SongPart]:
     heard = reel_changes(folder) if song_path(folder).exists() else []
-    beat = beat_of(load_song(folder).beats) if heard else 0
+    beat = step_of(load_song(folder).beats) if heard else 0
     return song_parts(cut, heard, beat, fps, lengths)
 
 
-def _shown_footage(folder: Folder, cut: Revision) -> Footage:
-    cells = [cell for collage in cut.collages for cell in collage.cells]
-    shown: list[Clip | Inset | Cell] = [*cut.clips, *cut.insets, *cells]
-    return footage(folder, [(each.file, *footage_span(each)) for each in shown])
+def used_spans(cut: Revision, fps: float) -> list[UsedSpan]:
+    total = _reel_length(cut, fps)
+    insets = [
+        inset for inset in cut.insets if starts_before_the_end(inset.from_, total, fps)
+    ]
+    cells = [
+        cell
+        for collage in cut.collages
+        if starts_before_the_end(collage.from_, total, fps)
+        for cell in collage.cells
+    ]
+    shown: list[Clip | Inset | Cell] = [*cut.clips, *insets, *cells]
+    return [(each.file, *footage_span(each)) for each in shown]
 
 
 def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
@@ -687,6 +711,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         "review",
     )
     edit = show(folder)
+    used = footage(folder, used_spans(cut, fps))
     beat_fps = presets(folder).defaults.fps
     return ReviewPack(
         revision=f"{cut.revision}{cut.alternative}",
@@ -714,7 +739,9 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             folder_settings(folder).checks.cut_short,
         ),
         song_parts=_song_parts(folder, cut, fps, footage_lengths),
-        footage=_shown_footage(folder, cut),
+        clips_used=used.clips_used,
+        usable_clips=used.usable_clips,
+        unused_moments=used.unused_moments,
         effects=edit.get("effects", []),
         insets=edit.get("insets", []),
         mix=edit.get("mix", {}),

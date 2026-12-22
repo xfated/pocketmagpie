@@ -1,18 +1,22 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 import test_transitions
 from helpers import pmag
+from test_song_changes import tones, write_wav
 from typer.testing import CliRunner
 
-from pocketmagpie import cli, sheets
-from pocketmagpie.assemble import Clip, Revision
+from pocketmagpie import cli, sheets, song
+from pocketmagpie.assemble import Clip, Revision, assemble_step
 from pocketmagpie.cli import app
+from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.insets import Inset
-from pocketmagpie.moments import Action, Footage
+from pocketmagpie.moments import Action
 from pocketmagpie.presets import presets
 from pocketmagpie.project import ProjectSettings
+from pocketmagpie.scan import library
 from pocketmagpie.sheets import (
     MAX_STILLS,
     MomentsSheet,
@@ -22,6 +26,7 @@ from pocketmagpie.sheets import (
     moment_frames,
     song_parts,
     spread_frames,
+    used_spans,
 )
 from pocketmagpie.song import Beats
 from pocketmagpie.song_changes import ReelChange
@@ -195,7 +200,9 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
         cuts=[],
         cut_short=[],
         song_parts=[],
-        footage=Footage(clips_used=0, clips=0, unused_moments=[]),
+        clips_used=0,
+        usable_clips=0,
+        unused_moments=[],
         insets=[],
         mix={},
         effects=[{"effect": "text", "settings": {"words": "Hello there"}}],
@@ -231,7 +238,11 @@ def test_the_pack_has_the_insets_and_the_mix(folder, monkeypatch):
     pack = pmag("review-pack")
     [whole] = pack["song_parts"]
     assert (whole["start"], whole["change"], whole["shots"]) == (0, None, 2)
-    assert pack["footage"] == {"clips_used": 2, "clips": 2, "unused_moments": []}
+    assert (pack["clips_used"], pack["usable_clips"], pack["unused_moments"]) == (
+        2,
+        2,
+        [],
+    )
     assert [each["from"] for each in pack["insets"]] == [0.2]
     assert pack["insets"][0]["freeze"] is True
     assert pack["mix"] == json.loads(CliRunner().invoke(app, ["build"]).stdout)["mix"]
@@ -262,7 +273,7 @@ def test_the_reel_is_split_at_its_changes_with_the_pace_of_each_part():
 
 def test_a_part_with_a_shot_running_through_it_has_no_shots_of_its_own():
     changes = [change(1), change(3)]
-    [_, middle, last] = song_parts(reel([4.0], [CUT]), changes, 0.5, FPS)
+    [_, middle, last] = song_parts(reel([4.0], [CUT]), changes, 0.5, FPS, {})
     assert (middle.shots, middle.shortest, middle.longest, middle.cut) == (
         0,
         None,
@@ -270,6 +281,71 @@ def test_a_part_with_a_shot_running_through_it_has_no_shots_of_its_own():
         None,
     )
     assert last.shots == 0
+
+
+def collage(start, file):
+    cell = Cell.model_validate(
+        {
+            "shot": "s",
+            "file": file,
+            "in": 1,
+            "out": 2,
+            "column": 1,
+            "row": 1,
+            "lands": 0,
+        }
+    )
+    return Collage.model_validate(
+        {"from": start, "to": start + 1, "columns": 1, "rows": 1, "cells": [cell]}
+    )
+
+
+def test_insets_and_collages_are_on_screen_and_used_only_before_the_reel_ends():
+    insets = [inset(1, 2, file="g"), inset(2, 3, file="i")]
+    cut = reel([2.0], [CUT], effects=[effect("flash", 2, 2.1)], insets=insets)
+    cut.collages = [collage(1.2, "h"), collage(2.5, "j")]
+
+    [_, late] = song_parts(cut, [change(1.5)], 0.5, FPS, {})
+
+    assert late.on_screen == ["inset 1", "collage 1"]
+    [_, at_the_end] = song_parts(cut, [change(1.9)], 0.6, FPS, {})
+    assert at_the_end.on_screen == []
+    assert {file for file, _, _ in used_spans(cut, FPS)} == {"f", "g", "h"}
+
+
+def test_an_assembled_reel_cuts_on_a_change_and_its_pack_shows_it(folder, monkeypatch):
+    beats = [0.5 * number for number in range(20)]
+    monkeypatch.setattr(song, "find_beats", lambda samples: (beats, beats[::4]))
+    chords = [
+        tones(220, 277.2, 329.6, seconds=5),
+        tones(233.1, 293.7, 349.2, seconds=5),
+    ]
+    write_wav(folder.root / "two chords.wav", np.concatenate(chords))
+    pmag("song", folder.root / "two chords.wav")
+    lengths = {file.id: file.video.duration for file in library(folder).files}
+    scores = dict.fromkeys(("steadiness", "sharpness", "exposure", "motion"), 0.5)
+    shots = [
+        {"id": f"s-{id}", "file": id, "in": 0, "out": end, "scores": scores, "total": 1}
+        for id, end in lengths.items()
+    ]
+    path = folder.state / "project/shots.json"
+    path.write_text(json.dumps({"shots": shots, "lengths": lengths}))
+    pmag("set", "song.start=3", "song.delay=0.5", "length=4", "pacing.mid=2 bars")
+    pmag("set", "pacing.low=2 bars", "pacing.high=2 bars", "look.preset=null")
+
+    pmag("assemble")
+    pack = pmag("review-pack")
+
+    assert 2.5 in [each["at"] for each in pack["cuts"]]
+    [_, after] = pack["song_parts"]
+    assert (after["start"], after["cut"], after["change"]["at"]) == (2.5, 0, 5)
+    step = assemble_step(folder)
+    assert "song_changes" not in step.stamp().inputs
+    assert step.status(needs={}).status == "ready"
+
+    pmag("set-folder", "song_changes.least_db=100")
+    assert assemble_step(folder).status(needs={}).status == "stale"
+    assert pmag("song")["changes"] == []
 
 
 def test_a_cut_is_judged_on_the_frame_it_lands_on_and_off_by_is_beat_minus_cut():

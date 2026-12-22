@@ -5,16 +5,17 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie.presets import presets
-from pocketmagpie.project import project_settings
+from pocketmagpie.project import SongSettings, project_settings
 from pocketmagpie.song import (
     RATE,
     Beats,
     Samples,
+    beat_of,
     decode_song,
     load_song,
     song_path,
 )
-from pocketmagpie.song_match import NOTES, SILENT_RMS, beat_notes
+from pocketmagpie.song_match import SILENT_RMS, hear
 from pocketmagpie.sound.onsets import BANDS
 from pocketmagpie.state import (
     Folder,
@@ -31,6 +32,9 @@ RANGE_DB = 50
 # Chosen on one real song, Vibe Ace from librosa 0.6.3.
 NOTES_DB = 10
 FEWEST_BEATS = 4
+BEAT_WITHOUT_BEATS_SECONDS = 0.5
+GAP_BEATS = 2
+SHORTEST_NO_BEATS_SECONDS = 4
 
 
 class Change(State):
@@ -47,27 +51,48 @@ class Changes(State):
     changes: list[Change]
 
 
+def step_of(beats: Sequence[Seconds]) -> Seconds:
+    return beat_of(beats) if len(beats) > 1 else BEAT_WITHOUT_BEATS_SECONDS
+
+
+def _gaps(beats: Sequence[Seconds], end: Seconds) -> list[tuple[Seconds, Seconds]]:
+    longest = GAP_BEATS * step_of(beats)
+    return [(a, b) for a, b in pairwise([0, *beats, end]) if b - a > longest]
+
+
+def _steps(beats: Sequence[Seconds], end: Seconds) -> list[Seconds]:
+    beat = step_of(beats)
+    found = set(beats)
+    for first, last in _gaps(beats, end):
+        filled = np.linspace(first, last, round((last - first) / beat) + 1)
+        inner = (round(float(step), 3) for step in filled[1:-1])
+        found.update([first, *inner, last])
+    return sorted(found)
+
+
 def find_changes(
     samples: Samples, beats: Sequence[Seconds], reach: int, least_db: float
 ) -> list[Change]:
-    count = len(beats) - 1
+    steps = _steps(beats, round(len(samples) / RATE, 3))
+    count = len(steps) - 1
     if count < 2 * FEWEST_BEATS:
         return []
     parts = [
         samples[round(start * RATE) : round(end * RATE)]
-        for start, end in pairwise(beats)
+        for start, end in pairwise(steps)
     ]
     decibels = _band_decibels(np.stack([_band_power(part) for part in parts]))
-    notes = np.stack([_notes(part) for part in parts])
+    notes = hear(samples, steps, []).notes.astype(np.float64)
     places = np.arange(FEWEST_BEATS, count - FEWEST_BEATS + 1)
-    differences = _after_minus_before(decibels, places, reach)
+    before, after = _sides(decibels, places, reach)
+    differences = after - before
     octaves = differences[:, : len(OCTAVE_EDGES_HZ) - 1]
     notes_apart = _cosine_distance(notes, places, reach)
     strength = np.sqrt((octaves**2).mean(axis=1)) + NOTES_DB * notes_apart
     level, low, mid, high = differences[:, octaves.shape[1] :].T
     return [
         Change(
-            at=beats[places[index]],
+            at=steps[places[index]],
             strength=round(float(strength[index]), 1),
             level=round(float(level[index]), 1),
             low=round(float(low[index]), 1),
@@ -98,12 +123,6 @@ def _band_decibels(power: NDArray[np.float64]) -> NDArray[np.float64]:
     return np.asarray(10 * np.log10(np.maximum(power, floor)))
 
 
-def _notes(part: Samples) -> NDArray[np.float64]:
-    if not len(part) or np.mean(np.square(part, dtype=np.float64)) <= SILENT_RMS**2:
-        return np.zeros(NOTES)
-    return beat_notes(part)
-
-
 def _means(
     values: NDArray[np.float64], starts: NDArray[np.int_], ends: NDArray[np.int_]
 ) -> NDArray[np.float64]:
@@ -117,13 +136,6 @@ def _sides(
     before = _means(values, np.maximum(places - reach, 0), places)
     after = _means(values, places, np.minimum(places + reach, len(values)))
     return before, after
-
-
-def _after_minus_before(
-    values: NDArray[np.float64], places: NDArray[np.int_], reach: int
-) -> NDArray[np.float64]:
-    before, after = _sides(values, places, reach)
-    return after - before
 
 
 def _cosine_distance(
@@ -154,7 +166,7 @@ def song_changes(folder: Folder) -> list[Change]:
     beats = load_song(folder).beats
     settings = folder_settings(folder).song_changes
     key = short_fingerprint(
-        [file_hash(path), beats, settings.reach, settings.least_db, "changes1"]
+        [file_hash(path), beats, settings.reach, settings.least_db, "changes2"]
     )
     kept = folder.state / "cache/changes" / f"{key}.json"
     if kept.exists():
@@ -165,16 +177,19 @@ def song_changes(folder: Folder) -> list[Change]:
     return changes
 
 
-class ReelChange(State):
-    at: Seconds
+class ReelChange(Change):
     reel: Seconds | None
     beat: str | None
-    strength: float
-    level: float
-    low: float
-    mid: float
-    high: float
-    notes: float
+
+
+class NoBeats(State):
+    start: Seconds
+    end: Seconds
+    reel: Seconds | None
+
+
+def _reel_time(at: Seconds, settings: SongSettings) -> Seconds | None:
+    return round(at - settings.reel_start, 3) if at >= settings.start else None
 
 
 def reel_changes(folder: Folder) -> list[ReelChange]:
@@ -183,9 +198,17 @@ def reel_changes(folder: Folder) -> list[ReelChange]:
     beats = Beats.of(load_song(folder), settings, presets(folder).defaults.fps)
     found = []
     for change in changes:
-        reel, beat = None, None
-        if change.at >= settings.start:
-            reel = round(change.at - settings.reel_start, 3)
-            beat = beats.name(reel) if beats.times else None
+        reel = _reel_time(change.at, settings)
+        beat = beats.name(reel) if reel is not None and beats.times else None
         found.append(ReelChange(**change.model_dump(), reel=reel, beat=beat))
     return found
+
+
+def no_beats(folder: Folder) -> list[NoBeats]:
+    settings = project_settings(folder).song
+    song = load_song(folder)
+    return [
+        NoBeats(start=start, end=end, reel=_reel_time(start, settings))
+        for start, end in _gaps(song.beats, song.duration)
+        if end - start >= SHORTEST_NO_BEATS_SECONDS
+    ]

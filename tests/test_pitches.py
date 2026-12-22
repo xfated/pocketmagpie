@@ -11,8 +11,9 @@ from typer.testing import CliRunner
 from pocketmagpie import sheets, techniques
 from pocketmagpie.cli import app
 from pocketmagpie.comments import Comment, Comments, Sort, sorted_since
-from pocketmagpie.looks import Look, record_looks
-from pocketmagpie.moments import checked_since
+from pocketmagpie.looks import Look, Looks, record_looks
+from pocketmagpie.moments import checked_since, footage
+from pocketmagpie.project import change_settings
 from pocketmagpie.proxies import make_proxies, proxy_fps
 from pocketmagpie.scan import File, Library, Video, library
 from pocketmagpie.state import Moments, activities, open_folder
@@ -174,16 +175,30 @@ def test_a_pitch_says_which_clips_and_checked_moments_it_leaves_out(folder):
         when = ["--start", start, "--end", end, "--tags", "sea"]
         assert run("moments", "add", clip, *when, "Wave").exit_code == 0
     made = added(pitch())
-    assert made["footage"] == {
-        "clips_used": 2,
-        "clips": 2,
-        "unused_moments": [
-            {"id": "m2", "clip": "c001", "start": 1.5, "end": 2, "text": "Wave"},
-        ],
-    }
+    assert (made["clips_used"], made["usable_clips"]) == (2, 2)
+    assert made["unused_moments"] == [
+        {"id": "m2", "clip": "c001", "start": 1.5, "end": 2, "text": "Wave"}
+    ]
     one_clip = pitch(storyboard=pitch()["storyboard"][:1])
     revised = run("pitch", "revise", 1, json.dumps(one_clip), "--changes", "Less")
     assert "Uses 1 of 2 clips. Unused checked moments: m2, m3" in revised.stdout
+
+
+def test_a_freeze_uses_footage_but_left_out_clips_and_unchecked_moments_are_not_listed(
+    listed_folder,
+):
+    for clip, start in (("c001", 0.5), ("c001", 5), ("c002", 0.5)):
+        when = ["--start", start, "--end", start + 1, "--tags", "sea"]
+        assert run("moments", "add", clip, *when, "Wave").exit_code == 0
+    seen_to_three = Look(file="a", first=0, last=3, spacing=0.1)
+    Looks(looks=[seen_to_three]).save(listed_folder.state / "looks.json")
+
+    found = footage(listed_folder, [("a", 1, 1)])
+    assert (found.clips_used, found.usable_clips, found.unused_moments) == (1, 2, [])
+
+    change_settings(listed_folder, {"exclude_clips": ["c001"]})
+    found = footage(listed_folder, [("a", 1, 1)])
+    assert (found.clips_used, found.usable_clips, found.unused_moments) == (0, 1, [])
 
 
 def test_several_pitches_are_kept_and_one_is_chosen_at_a_time(folder):
@@ -211,7 +226,9 @@ def test_several_pitches_are_kept_and_one_is_chosen_at_a_time(folder):
     assert add(pitch(mixes=[9])).exit_code == 1
     for result in (add(pitch(mixes=[9])), run("pitch", "choose", 9)):
         assert "Fix: pmag pitch" in result.stderr
-    assert "1  c001 0.5-1.5 s" in run("pitch", "show", 1).stdout
+    shown = run("pitch", "show", 1).stdout
+    assert "1  c001 0.5-1.5 s" in shown
+    assert "(link: the same water)" in shown
     assert "2 (chosen) Two, 30 s, 3 shots" in run("pitch").stdout
 
 

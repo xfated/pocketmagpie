@@ -3,8 +3,10 @@ import wave
 import numpy as np
 import pytest
 from helpers import pmag
+from typer.testing import CliRunner
 
-from pocketmagpie import song, song_changes
+from pocketmagpie import song, song_changes, songs
+from pocketmagpie.cli import app
 from pocketmagpie.project import change_settings, project_folder
 from pocketmagpie.song import RATE, Song
 from pocketmagpie.song_changes import find_changes
@@ -89,6 +91,20 @@ def test_the_song_lists_its_changes_in_song_and_reel_time(folder):
     change_settings(folder, {"song": {"start": 17}})
     [change] = pmag("song")["changes"]
     assert (change["at"], change["reel"], change["beat"]) == (16, None, None)
+
+
+def test_a_change_is_found_where_no_beats_were(folder, monkeypatch):
+    late = BEATS[48:]
+    monkeypatch.setattr(song, "find_beats", lambda samples: (late, late[::4]))
+    monkeypatch.setattr(songs, "known_beats", lambda folder: None)
+
+    found = pmag("song")
+
+    [change] = found["changes"]
+    assert (change["at"], change["reel"], change["beat"]) == (16, 16, None)
+    assert found["no_beats"] == [{"start": 0, "end": 24, "reel": 0}]
+    said = CliRunner().invoke(app, ["song"]).stdout
+    assert "No beats from 0 to 24 s (reel 0 s)" in said
 
 
 def test_changes_are_kept_until_the_beats_change(folder, monkeypatch):
