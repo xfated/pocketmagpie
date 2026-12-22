@@ -38,6 +38,38 @@ ONSET_BED_SAMPLES = round(0.05 * RATE)
 ONSET_ENVELOPE_SAMPLES = round(0.003 * RATE)
 ONSET_BAND_MARGIN = 4096
 ONSET_PEAK_HOPS = 4
+# numpy's FFT of a whole song took 10 s and 1 GB when its length had a large prime factor.
+FAST_BLOCK_SAMPLES = 65536
+# Chosen on made songs: in its own band a single dry drum or piano note is mostly no louder a
+# moment after it starts, but claps of several bursts are up to 3.9 dB louder; the middle sung
+# note is 2 dB louder.
+HIT_MOST_GROWTH_DB = 1
+HIT_START_SECONDS = 0.04
+HIT_LATER_STARTS = (0.04, 0.06, 0.08)
+HIT_LATER_SECONDS = 0.02
+# Measured on made snares, hats and pianos on a sung note: the onset's strongest band is often
+# the voice's, so a jump in any band counts. 6, 10 and 15 dB kept nearly the same hits.
+HIT_BAND_JUMP_DB = 10
+# Measured on made songs, against the sound above the bass: a sung note's faint overtones
+# above 4 kHz start like a drum, and this limit drops most of those. Against the whole sound
+# it also dropped soft hats over a loud bass.
+HIT_BAND_MOST_BELOW_DB = 20
+BAND_JUMP_AFTER_SECONDS = 0.02
+# Measured on made patterns: a longer window hears the last hit of fast 16ths still ringing.
+BAND_JUMP_BEFORE_SECONDS = 0.04
+# Measured on made claps of several bursts and doubled drums: outside the middle band, where
+# quickly sung notes do the same, their first 10 ms mostly come within 4 dB of the loudest
+# point of their first 100 ms.
+HIT_ATTACK_SECONDS = 0.01
+HIT_BODY_SECONDS = 0.1
+HIT_MOST_BELOW_PEAK_DB = 4
+# Chosen on made songs: a bass drum fading in over 30 ms out of silence grows like a sung
+# note but lifts the whole sound far more than 15 dB, and no made sung note lifts it 11 dB.
+HIT_CLEAR_JUMP_DB = 15
+JUMP_AFTER_SECONDS = 0.05
+JUMP_BEFORE_SECONDS = 0.115
+# Measured on made snares: an onset in the low band can be found 14 ms after the strike.
+JUMP_MARGIN_SECONDS = 0.02
 
 BANDS: dict[Band, tuple[float, float]] = {
     "low": (0, 250),
@@ -175,7 +207,79 @@ class Hits(State):
 def loud_hits(samples: NDArray[np.float32], least_db: float) -> list[Onset]:
     onsets = find_onsets(samples)
     least = median(each.strength for each in onsets) + least_db if onsets else 0
-    return [each for each in onsets if each.strength >= least]
+    return _struck(samples, [each for each in onsets if each.strength >= least])
+
+
+def _struck(samples: NDArray[np.float32], onsets: list[Onset]) -> list[Onset]:
+    if not onsets:
+        return []
+    bands = {band: _song_in_band(samples, band) for band in BANDS}
+    above_bass = samples - bands["low"]
+    return [
+        each
+        for each in onsets
+        if any(
+            _is_struck(heard, band, each.at) and _is_audible(heard, above_bass, each.at)
+            for band, heard in bands.items()
+        )
+        or _jump_db(samples, each.at, JUMP_AFTER_SECONDS, JUMP_BEFORE_SECONDS)
+        >= HIT_CLEAR_JUMP_DB
+    ]
+
+
+def _song_in_band(samples: NDArray[np.float32], band: Band) -> NDArray[np.float32]:
+    blocks = math.ceil((len(samples) + ONSET_BAND_MARGIN) / FAST_BLOCK_SAMPLES)
+    padded = _zero_filled(samples, 0, blocks * FAST_BLOCK_SAMPLES)
+    return _in_band(padded, band)[: len(samples)]
+
+
+def _is_audible(
+    heard: NDArray[np.float32], above_bass: NDArray[np.float32], at: Seconds
+) -> bool:
+    end = at + BAND_JUMP_AFTER_SECONDS
+    below = _level_db(above_bass, at, end) - _level_db(heard, at, end)
+    return below <= HIT_BAND_MOST_BELOW_DB
+
+
+def _is_struck(heard: NDArray[np.float32], band: Band, at: Seconds) -> bool:
+    jump = _jump_db(heard, at, BAND_JUMP_AFTER_SECONDS, BAND_JUMP_BEFORE_SECONDS)
+    return jump >= HIT_BAND_JUMP_DB and (
+        _growth_db(heard, at) <= HIT_MOST_GROWTH_DB
+        or (band != "mid" and _peaks_at_once(heard, at))
+    )
+
+
+def _peaks_at_once(heard: NDArray[np.float32], at: Seconds) -> bool:
+    body = _envelope(_between(heard, at, at + HIT_BODY_SECONDS))
+    attack = body[: round(HIT_ATTACK_SECONDS * RATE)]
+    return bool(attack.max() >= body.max() * 10 ** (-HIT_MOST_BELOW_PEAK_DB / 20))
+
+
+def _growth_db(samples: NDArray[np.float32], at: Seconds) -> float:
+    later = max(
+        _level_db(samples, at + start, at + start + HIT_LATER_SECONDS)
+        for start in HIT_LATER_STARTS
+    )
+    return later - _level_db(samples, at, at + HIT_START_SECONDS)
+
+
+def _jump_db(
+    samples: NDArray[np.float32], at: Seconds, after: Seconds, before: Seconds
+) -> float:
+    quiet = _level_db(samples, at - before, at - JUMP_MARGIN_SECONDS)
+    return _level_db(samples, at, at + after) - quiet
+
+
+def _between(
+    samples: NDArray[np.float32], start: Seconds, end: Seconds
+) -> NDArray[np.float32]:
+    return samples[max(0, round(start * RATE)) : max(0, round(end * RATE))]
+
+
+def _level_db(samples: NDArray[np.float32], start: Seconds, end: Seconds) -> float:
+    part = _between(samples, start, end)
+    power = float(np.mean(part**2)) if len(part) else 0.0
+    return 10 * math.log10(power + 1e-9)
 
 
 def song_hits(folder: Folder) -> list[Onset]:
@@ -183,7 +287,7 @@ def song_hits(folder: Folder) -> list[Onset]:
     if not path.exists():
         raise UserError("No song yet. Fix: pmag song <file>")
     least_db = folder_settings(folder).hits.least_db
-    key = short_fingerprint([file_hash(path), least_db, "hits1"])
+    key = short_fingerprint([file_hash(path), least_db, "hits2"])
     kept = folder.state / "cache/hits" / f"{key}.json"
     if kept.exists():
         return Hits.load(kept).hits
