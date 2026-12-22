@@ -1371,13 +1371,11 @@ def _play(
     except ToolError:
         # The last picture can stay for seconds, as in a recording of a screen. A
         # jump into that finds no frame, so play each file from its start.
-        slowed = [
-            float(start) / speed
-            for _, start, speed in sources
-            if not isinstance(speed, list)
-        ]
-        if len(slowed) < len(sources):
-            raise
+        slowed = []
+        for _, start, speed in sources:
+            if isinstance(speed, list):
+                raise
+            slowed.append(float(start) / speed)
         playing = [argument for path, _, _ in sources for argument in ("-i", path)]
         trimmed = [_trimmed(option, slowed) for option in options]
         make(*playing, *_with_long_filters_in_files(folder, trimmed))
