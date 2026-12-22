@@ -1,6 +1,6 @@
 import math
-from collections.abc import Iterable, Sequence
-from itertools import accumulate, pairwise
+from collections.abc import Iterable, Mapping, Sequence
+from itertools import accumulate, groupby, pairwise
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -15,7 +15,7 @@ from pocketmagpie.assemble import Clip, Revision, footage_span, load_revision
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.colour import Grade
 from pocketmagpie.comments import Comment, comments, describe
-from pocketmagpie.cutouts import HALF, CutoutsReport, load_saved, overlap
+from pocketmagpie.cutouts import HALF, CutoutsReport, exact_box, load_saved
 from pocketmagpie.edit import show
 from pocketmagpie.effects import Use
 from pocketmagpie.framing import Box
@@ -703,18 +703,35 @@ Crop = tuple[int, int, int, int]
 
 
 def frames_to_show(mattes: Iterable[Matte]) -> list[int]:
-    changes: list[tuple[float, int]] = []
-    before: Matte | None = None
-    count = 0
-    for count, matte in enumerate(mattes, 1):
-        if before is not None and (before.any() or matte.any()):
-            changes.append((overlap(before, matte), count - 2))
-        before = matte
-    wanted = {0, count - 1}
-    for alike, first in sorted(changes)[:CUTOUT_CHANGES]:
-        if alike < 1:
-            wanted |= {first, first + 1}
-    return _spread(sorted(wanted), min(CUTOUT_FRAMES, count))
+    areas = [int(np.count_nonzero(matte)) for matte in mattes]
+    wanted = {0, len(areas) - 1}
+    for first in [*_biggest_area_changes(areas), *_longest_empty_edge(areas)]:
+        wanted |= {first, first + 1}
+    return _spread(sorted(wanted), min(CUTOUT_FRAMES, len(areas)))
+
+
+def _biggest_area_changes(areas: list[int]) -> list[int]:
+    changes = [
+        (abs(after - before) / max(before, after), number)
+        for number, (before, after) in enumerate(pairwise(areas))
+        if before and after and before != after
+    ]
+    changes.sort(key=lambda change: (-change[0], change[1]))
+    return [number for _, number in changes[:CUTOUT_CHANGES]]
+
+
+def _longest_empty_edge(areas: list[int]) -> list[int]:
+    runs = [
+        list(run)
+        for empty, run in groupby(range(len(areas)), lambda n: not areas[n])
+        if empty
+    ]
+    if not runs:
+        return []
+    longest = max(runs, key=len)
+    if longest[0]:
+        return [longest[0] - 1]
+    return [longest[-1]] if longest[-1] + 1 < len(areas) else []
 
 
 def _spread(wanted: list[int], total: int) -> list[int]:
@@ -733,28 +750,31 @@ def _spread(wanted: list[int], total: int) -> list[int]:
     return sorted(between | set(wanted))
 
 
-def crop_around(box: Box, width: int, height: int) -> Crop:
+def crop_size(boxes: Iterable[Box], width: int, height: int) -> tuple[int, int]:
+    wide, high = (max(sides) for sides in zip(*(box[2:] for box in boxes), strict=True))
+    across, down = _doubled(wide, width), _doubled(high, height)
+    across = max(across, min(down // CUTOUT_LONGEST_SIDE, width))
+    down = max(down, min(across // CUTOUT_LONGEST_SIDE, height))
+    return across, down
+
+
+def _doubled(share: float, pixels: int) -> int:
+    return min(pixels, math.ceil(2 * share * pixels - 1e-6))
+
+
+def crop_around(box: Box, size: tuple[int, int], width: int, height: int) -> Crop:
     left, top, wide, high = box
-    start_x, stop_x = _doubled(left, wide, width)
-    start_y, stop_y = _doubled(top, high, height)
-    across, down = stop_x - start_x, stop_y - start_y
-    start_x, stop_x = _widened(start_x, stop_x, down // CUTOUT_LONGEST_SIDE, width)
-    start_y, stop_y = _widened(start_y, stop_y, across // CUTOUT_LONGEST_SIDE, height)
-    return start_x, start_y, stop_x, stop_y
+    start_x = _centred(left + wide / 2, size[0], width)
+    start_y = _centred(top + high / 2, size[1], height)
+    return start_x, start_y, start_x + size[0], start_y + size[1]
 
 
-def _doubled(start: float, length: float, pixels: int) -> tuple[int, int]:
-    first = max(0.0, (start - length / 2) * pixels)
-    last = min(float(pixels), (start + length * 1.5) * pixels)
-    return math.floor(first + 1e-6), math.ceil(last - 1e-6)
+def _centred(middle: float, length: int, limit: int) -> int:
+    return min(max(0, round(middle * limit - length / 2)), limit - length)
 
 
-def _widened(start: int, stop: int, least: int, limit: int) -> tuple[int, int]:
-    least = min(least, limit)
-    if stop - start >= least:
-        return start, stop
-    start = min(max(0, (start + stop - least) // 2), limit - least)
-    return start, start + least
+def nearest_box(boxes: Mapping[int, Box], number: int) -> Box:
+    return boxes[min(boxes, key=lambda found: abs(found - number))]
 
 
 def cutout_sheet(folder: Folder, report: CutoutsReport) -> Path:
@@ -762,8 +782,12 @@ def cutout_sheet(folder: Folder, report: CutoutsReport) -> Path:
     proxy = ready_proxy(folder, _clip_file(folder, report.clip))
     height, width = saved.shape
     shown = frames_to_show(saved.matte(n) > 0 for n in range(len(saved.present)))
-    crop = crop_around(report.box, width, height)
-    columns, pane = _pane_grid(len(shown), crop)
+    mattes = (saved.matte(number) > 0 for number in range(len(saved.present)))
+    boxes = {
+        number: exact_box(matte) for number, matte in enumerate(mattes) if matte.any()
+    }
+    size = crop_size(boxes.values(), width, height)
+    columns, pane = _pane_grid(len(shown), size)
     cells = []
     for place, number in enumerate(shown, 1):
         frame = round(saved.start * saved.fps) + number
@@ -775,6 +799,7 @@ def cutout_sheet(folder: Folder, report: CutoutsReport) -> Path:
         )
         empty = "" if saved.present[number] else "  empty"
         caption = f"{place}  {saved.start + number / saved.fps:.2f}s{empty}"
+        crop = crop_around(nearest_box(boxes, number), size, width, height)
         cells.append((caption, _pair(picture, saved.matte(number), crop, pane)))
     path = project_folder(folder) / "sheets" / f"cutouts-{Path(report.path).stem}.jpg"
     box = (2 * pane[0] + GAP_PIXELS, pane[1])
@@ -782,8 +807,8 @@ def cutout_sheet(folder: Folder, report: CutoutsReport) -> Path:
     return share_sheet(folder, path)
 
 
-def _pane_grid(count: int, crop: Crop) -> tuple[int, tuple[int, int]]:
-    shape = (crop[3] - crop[1]) / (crop[2] - crop[0])
+def _pane_grid(count: int, size: tuple[int, int]) -> tuple[int, tuple[int, int]]:
+    shape = size[1] / size[0]
 
     def pane_width(columns: int) -> int:
         return (SHEET_PIXELS // columns - 2 * GAP_PIXELS) // 2

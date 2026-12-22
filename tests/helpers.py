@@ -33,6 +33,18 @@ def ffmpeg(*args):
     subprocess.run([find_tool("ffmpeg"), "-v", "error", *map(str, args)], check=True)
 
 
+def disc_clip(folder):
+    centre = "hypot(X-(150+20*N)\\,Y-180)"
+    paint = ":".join(
+        f"{c}='if(lt({centre}\\,70)\\,{inside}\\,60)'"
+        for c, inside in zip("rgb", (255, 40, 20), strict=True)
+    )
+    source = f"color=c=0x3c3c3c:s=640x360:r=10:d=2,format=gbrp,geq={paint}"
+    ffmpeg("-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", folder / "d.mp4")
+    scan(open_folder(folder))
+    pmag("proxies")
+
+
 SOUND_HEAD_START_SECONDS = 0.5
 
 

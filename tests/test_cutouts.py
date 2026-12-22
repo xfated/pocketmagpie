@@ -25,7 +25,7 @@ from pocketmagpie.cutouts import (
 from pocketmagpie.sam import Guess
 from pocketmagpie.scan import scan
 from pocketmagpie.state import CutoutsSettings, UserError, open_folder
-from tests.helpers import ffmpeg
+from tests.helpers import disc_clip, ffmpeg
 
 SHAPE = (23, 37)
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
@@ -164,6 +164,12 @@ def test_the_steadying_reach_makes_another_cache_file_for_both_engines(tmp_path)
         assert where(at=at) != where(at=at, by=CutoutsSettings(steady=0))
 
 
+def test_steadying_reaches_at_most_a_quarter_second_each_way():
+    assert CutoutsSettings(steady=0.25).steady == 0.25
+    with pytest.raises(ValueError, match="less than or equal to 0.25"):
+        CutoutsSettings(steady=0.26)
+
+
 @pytest.mark.parametrize("change", VISION_CHANGES)
 def test_every_setting_the_range_and_the_choice_make_another_vision_cache_file(
     tmp_path, change
@@ -226,18 +232,6 @@ def pmag_in_folder(tmp_path):
     (tmp_path / "Trip").mkdir()
     open_folder(tmp_path / "Trip")
     return tmp_path / "Trip"
-
-
-def disc_clip(folder):
-    centre = "hypot(X-(150+20*N)\\,Y-180)"
-    paint = ":".join(
-        f"{c}='if(lt({centre}\\,70)\\,{inside}\\,60)'"
-        for c, inside in zip("rgb", (255, 40, 20), strict=True)
-    )
-    source = f"color=c=0x3c3c3c:s=640x360:r=10:d=2,format=gbrp,geq={paint}"
-    ffmpeg("-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", folder / "d.mp4")
-    scan(open_folder(folder))
-    pmag("proxies")
 
 
 def cut_out_the_disc(folder, monkeypatch):
@@ -332,14 +326,14 @@ def test_a_range_with_no_clear_subject_is_refused_again_without_asking_vision(
     assert asked == [Of.things]
 
 
-def sam_cuts(monkeypatch, empty=(), labelled=None):
+def sam_cuts(monkeypatch, empty=()):
     asked = []
-    asked_labels = [] if labelled is None else labelled
 
     def cut_out(frames, count, points, labels, guess, detail, scratch, limits):
         pictures = np.load(frames, mmap_mode="r")
-        asked.append((pictures.shape, count, points, guess, detail, frames.parent))
-        asked_labels.append(labels)
+        asked.append(
+            (pictures.shape, count, points, labels, guess, detail, frames.parent)
+        )
         return [
             None if n in empty else np.packbits(pictures[n][..., 0] > 200)
             for n in range(count)
@@ -363,7 +357,7 @@ def test_a_thing_at_a_point_is_cut_out_by_the_model_and_empty_frames_stay_empty(
     where = ["cutouts", "c001", "--of", "things", "--at", "0.4,0.5", "--end", 1]
     found = json.loads(pmag(*where, "--guess", "largest", "--json").stdout)
     assert (found["frames"], found["empty_share"], found["filled"]) == (10, 0.1, 0)
-    [(shape, count, points, guess, detail, scratch)] = asked
+    [(shape, count, points, _, guess, detail, scratch)] = asked
     assert (shape[0], count, points) == (10, 10, ((0.4, 0.5),))
     assert (guess, detail) == (Guess.largest, "careful")
     assert not scratch.exists()
@@ -393,15 +387,14 @@ def test_a_range_the_model_finds_nothing_in_is_refused_like_one_vision_finds_not
 def test_more_points_reach_the_model_as_what_belongs_and_what_does_not(
     pmag_in_folder, monkeypatch
 ):
-    labels = []
-    asked = sam_cuts(monkeypatch, labelled=labels)
+    asked = sam_cuts(monkeypatch)
     disc_clip(pmag_in_folder)
     where = ["cutouts", "c001", "--of", "things", "--at", "0.4,0.5", "--end", 0.5]
     more = ["--without", "0.9,0.1", "--also", "0.4,0.6", "--also", "0.4,0.4"]
     result = pmag(*where, *more, "--json")
     assert result.exit_code == 0, result.stderr
     assert asked[0][2] == ((0.4, 0.5), (0.4, 0.6), (0.4, 0.4), (0.9, 0.1))
-    assert labels == [(1, 1, 1, 0)]
+    assert asked[0][3] == (1, 1, 1, 0)
     pmag(*where)
     assert len(asked) == 2
 
@@ -435,7 +428,7 @@ def holed(pictures, of, quality):
         yield [matte]
 
 
-@pytest.mark.parametrize(("steady", "restored"), [(0.3, True), (0, False)])
+@pytest.mark.parametrize(("steady", "restored"), [(0.25, True), (0, False)])
 def test_what_is_missing_on_the_first_frames_comes_back_by_steadying(
     pmag_in_folder, monkeypatch, steady, restored
 ):
