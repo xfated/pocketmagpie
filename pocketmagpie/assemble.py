@@ -51,6 +51,7 @@ from pocketmagpie.state import (
     actor,
     file_hash,
     folder_settings,
+    frame_at,
 )
 from pocketmagpie.steady import Steady
 from pocketmagpie.timing import Playback, Speed
@@ -540,7 +541,7 @@ def cut_points(
 
     def on_frame(time: float) -> float:
         return round(
-            reel_start + min(frames, round((time - reel_start) * fps)) / fps, 6
+            reel_start + min(frames, frame_at(time - reel_start, fps)) / fps, 6
         )
 
     return [

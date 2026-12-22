@@ -72,6 +72,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
   and times are hints. A part told wrongly on clear frames is the model's mistake; a part that
   shows another moment than the pitch's, or cuts it off, is the edit's. A story the model
   can't tell is no fault of the draft.
+- Every shot the chosen pitch gave a `sound` has it in the edit, with the song lowered
+  (`mix`), unless the user agreed to drop it. You can't listen: ask the user how it sounds.
 - No shot repeats by mistake.
 - Transitions have no frozen, black or missing frames.
 - The subject stays in frame in each format.

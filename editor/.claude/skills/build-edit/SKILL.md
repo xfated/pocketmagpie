@@ -53,11 +53,18 @@ The values here are made up. Only the keys are fixed.
   so the action plays out. Give `until` only to end on a beat after the moment ends, or
   when the user asks for a shorter shot. A keyed `speed` needs `until`.
 - `why` says why the shot is there. The app shows it, and it helps the next change.
-- `sound` is the level in dB of the clip's own sound. Left out, the clip is silent.
+- `sound` is the level in dB of the clip's own sound. Left out, the clip is silent. Only the
+  part of the clip that the shot uses plays. Give it to every shot whose storyboard shot in
+  the pitch has a `sound`, and lower the song under it (`mix` below). A shot with keyed
+  `speed` can't have `sound`: give it a steady speed.
 - `clean` (1 to 40, with `sound`) is the dB of noise taken out of the clip's own sound
   before its level. You cannot listen, so ask the user how a draft sounds.
 - `low_cut` (40 to 300 Hz, with `sound`) cuts the clip's own sound below that frequency.
-  For wind and traffic rumble, start at 120, and ask the user how it sounds.
+  For wind and traffic rumble, start at 120, and ask the user how it sounds. Where
+  `pmag sound-timeline` hears `wind_noise`, wind is blowing on the microphone: start with
+  `low_cut` and `clean`, and if the user still hears a roar, leave that shot's sound out.
+  `wind` alone can be worth keeping. `wind` in the same seconds as `wind_noise` is the
+  microphone.
 - `mix` is `{"song_volume": ..., "duck": {...}}`. `song_volume` is the song's level in dB
   (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by hand
   for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release"}` and lowers

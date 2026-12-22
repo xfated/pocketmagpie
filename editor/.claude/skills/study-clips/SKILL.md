@@ -53,11 +53,20 @@ those moments, not for everything.
    new clips by itself. `pmag proxies` leaves out the clips the last queue failed on.
 3. `pmag contact-sheet --top 20` shows the best moments of every clip on one sheet. It is the
    cheapest look with pictures.
-4. For a clip with sound and without a note, `pmag sound-timeline <clip> --json` first. Its
-   `events` say where laughter, cheering, applause, music and speech are, and `loudness`
-   where it gets loud. Look at stills only around those times:
-   `pmag frames <clip> --start <s> --end <s>` with `--count` as in the hard rule, then save the moment with
-   `pmag moments add`. On a computer that is not a Mac it gives an error: go on with frames.
+4. Hear every clip once with `pmag sound-timeline --all --json`, even clips with a note:
+   the video model's notes describe the picture, not the sound. It lists the kinds of
+   sound in each clip and for how many seconds. The first run hears each clip, which can
+   take a while on many clips. Run it after the video model has watched the clips (step
+   2): each kind is checked against what it saw. The classifier often mistakes the
+   car you ride in for a train or rain, and feet on gravel for traffic or fireworks, so
+   use a sound when `seen` is true, or null once you have checked it on stills. Kinds in
+   `unseen` were heard where nothing that makes them was seen: never use them. If nothing
+   is seen, check that step 2's queue has finished: it also watches again clips watched
+   before this check. For a clip with a kind worth keeping,
+   `pmag sound-timeline <clip> --json` gives the spans with their `seen`. Look at stills around them
+   (`pmag frames` with `--count` as in the hard rule) and save the moment with the kind
+   among its tags, such as `--tags train,sound`. Off a Mac, `pmag sound-timeline` gives an
+   error: go on with frames.
 5. For a clip without a note, `pmag frames <clip> --json`, read the sheet, then
    `pmag notes set <clip> "<note>"`.
 6. A long clip can hold several scenes. `pmag scenes <clip> --json` lists them, each with its
@@ -98,7 +107,7 @@ One paragraph, at most 1,500 characters:
   conversion.
 - The camera: still, handheld, panning, from a vehicle. Say how sure you are.
 - The parts to avoid, with why.
-- Speech or sound worth keeping.
+- Sound worth keeping, with its times. `wind_noise` is noise, not sound to keep.
 
 No place, landmark, street or sign that tells where it is, even when you can read it.
 

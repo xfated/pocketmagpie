@@ -45,7 +45,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.effects.base import UNION_TAGS, Mask
 from pocketmagpie.framing import Crop, Mode, fits_whole, view
-from pocketmagpie.keys import Key, Keyed, frame_at
+from pocketmagpie.keys import Key, Keyed
 from pocketmagpie.moments import moment_sources
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import Format, Presets, check_formats, presets
@@ -75,7 +75,15 @@ from pocketmagpie.sound import (
 )
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.sound.library import sounds
-from pocketmagpie.state import Folder, Seconds, State, UserError, actor, locked
+from pocketmagpie.state import (
+    Folder,
+    Seconds,
+    State,
+    UserError,
+    actor,
+    frame_at,
+    locked,
+)
 from pocketmagpie.steady import Steady
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
 from pocketmagpie.windows import plan as plan_windows
@@ -348,7 +356,7 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
 
 
 def starts_before_the_end(start: float, total: float, fps: float) -> bool:
-    return round(start * fps) < round(total * fps)
+    return frame_at(start, fps) < frame_at(total, fps)
 
 
 def printed_effect(use: effects.Use, to: float, beats: Beats | None) -> dict[str, Any]:
@@ -380,13 +388,13 @@ def reel_length(cut: Revision) -> Seconds:
 
 def reel_spans(cut: Revision, fps: float) -> list[tuple[float, float]]:
     return [
-        (round(round(start * fps) / fps, 6), round(start + clip.length, 6))
+        (round(frame_at(start, fps) / fps, 6), round(start + clip.length, 6))
         for clip, start in reel_starts(cut.clips)
     ]
 
 
 def frames_of(spans: list[tuple[float, float]], fps: float) -> list[tuple[int, int]]:
-    return [(round(began * fps), round(until * fps)) for began, until in spans]
+    return [(frame_at(began, fps), frame_at(until, fps)) for began, until in spans]
 
 
 def reel_time_parts(cut: Revision, fps: float) -> ReelParts:
@@ -989,7 +997,7 @@ def _edges(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
     for (number, clip), began in zip(enumerate(clips, 1), (0.0, *cuts), strict=False):
         if not clip.moves or clip.file not in files:
             continue
-        frames = round(clip.length * fps)
+        frames = frame_at(began + clip.length, fps) - frame_at(began, fps)
         for name in (name for name in names if name in found.formats):
             style = found.formats[name]
             mode = style.mode or settings.framing.default_mode
@@ -1013,7 +1021,7 @@ def _mix(plan: Plan, beats: Beats, problems: list[str]) -> Mix | None:
 
 def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
     fps = output_fps(folder, project_settings(folder))
-    edges = [round(cut * fps) for cut in (0.0, *cuts)]
+    edges = [frame_at(cut, fps) for cut in (0.0, *cuts)]
     counts = [b - a for a, b in pairwise(edges)]
     lengths = load_shots(folder).lengths
     _, refused = plan_windows(clips, counts, fps, lengths)
@@ -1086,7 +1094,7 @@ def _with_moment(
 
 
 def _moment_end(last: Seconds, fps: float, length: Seconds) -> Seconds:
-    frames = round(last * fps) + math.floor(length * fps + 1e-6)
+    frames = frame_at(last, fps) + math.floor(length * fps + 1e-6)
     return round(frames / fps, 6)
 
 
@@ -1118,7 +1126,7 @@ def _clips(
         except ValidationError as error:
             problems += _wrong(error, [label])
             continue
-        cut = round(round(part.until * fps) / fps, 6)
+        cut = round(frame_at(part.until, fps) / fps, 6)
         length = cut - last
         then = _then(part.then, label, output, problems)
         moved = _moves(part.moves, label, (last, cut), beats, problems)

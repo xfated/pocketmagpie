@@ -32,6 +32,7 @@ from pocketmagpie.state import (
     add_own_file,
     ask_user_to,
     file_hash,
+    frame_at,
     locked,
     note_change,
     refuse_claude,
@@ -113,14 +114,14 @@ class Beats:
     @cached_property
     def step_frames(self) -> list[int]:
         return [
-            round(self.time(step / self.steps) * self.fps)
+            frame_at(self.time(step / self.steps), self.fps)
             for step in range(self.steps * (len(self.times) - 1) + 1)
         ]
 
     def steps_at(self, times: Sequence[float]) -> list[Fraction | None]:
         found: list[Fraction | None] = []
         for time in times:
-            frame = round(time * self.fps)
+            frame = frame_at(time, self.fps)
             index = bisect_left(self.step_frames, frame)
             on_step = index < len(self.step_frames) and self.step_frames[index] == frame
             found.append(Fraction(index, self.steps) if on_step else None)

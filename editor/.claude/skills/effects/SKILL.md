@@ -52,14 +52,15 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
 ## Sound kinds
 
 `pmag sounds kinds --json` lists every kind with what it is for, its own length, its longest
-and whether it loops. A kind that loops is a bed: make it once and place it back to back.
+and whether it loops. A kind that loops is a bed: make it once and place it back to back. It
+also lists the recordings (`recordings`).
 
 | Group | For | Kinds |
 |---|---|---|
 | motion and hits | a change in the picture: a cut, a landing, a small detail | `whoosh`, `swish`, `riser`, `reverse_swell`, `hit`, `thump`, `boom`, `whoomp`, `tick`, `click`, `pop`, `shutter`, `sparkle`, `ting`, `glitch` |
 | cinematic | trailer weight: builds, big arrivals, falls, tension | `impact`, `braam`, `sub_drop`, `downer`, `drone`, `tonal_riser`, `reverse_cymbal`, `ping`, `sting`, `heartbeat`, `whip`, `ringing` |
 | vlog and retro | jokes, on-screen text and prices, rewinds, old film and tape looks | `beep`, `scratch`, `tape_stop`, `rewind`, `typing`, `cash_register`, `buzzer`, `static`, `projector`, `vinyl`, `clock`, `shimmer` |
-| nature and people | the sound of the place, water, weather, birds and insects, fire, a crowd's applause | `rain`, `thunder`, `waves`, `wind`, `crickets`, `drip`, `applause`, `birds`, `stream`, `waterfall`, `campfire`, `cicadas`, `underwater` |
+| nature and people | the sound of the place, water, weather, birds and insects, a crowd's applause | `rain`, `thunder`, `waves`, `wind`, `crickets`, `drip`, `applause`, `birds`, `stream`, `waterfall`, `underwater` |
 
 - Stack sounds for a big moment, as trailer editors do: a build that ends on the cut, a hit
   on it for the attack and a `sub_drop` under it for weight. Give each a job and turn the
@@ -73,9 +74,14 @@ and whether it loops. A kind that loops is a bed: make it once and place it back
   depend on it.
 - `beep` and `buzzer` are steady full tones, far louder than the other kinds at the same
   `volume`: start near -14.
-- `birds` is for a quiet background. When birds are heard up close or alone, a recording is
-  better: `pmag sounds find birdsong forest`. Gulls, owls, frogs and other single animals:
-  recordings only.
+- For places, weather, water, fire, birds and insects, prefer a recording: `pmag sounds find
+  campfire`, then `pmag sounds get recorded:fireplace --name fire`. There are recordings of
+  birds, a stream, a fireplace, crickets, wind, a boat and a coffee shop;
+  search online for waves, rain, storms and cicadas. Use a made kind when offline or when no download
+  is wanted; a fire has none. A recording does not loop with no seam as a made bed does.
+- Search shows only sounds that need no credit. Leave it so: `--licence any` brings sounds
+  that need a credit in every post, so only use it when the user asks for it.
+- Gulls, owls, frogs and other single animals: recordings only, from `pmag sounds find`.
 - Made sounds are synthesised. For real voices, cheering, laughing, animals, engines or
   city streets use a recording: `pmag sounds find crowd cheering`, `pmag sounds find city
   street ambience`, `pmag sounds find dog bark`, `pmag sounds find motorbike engine`.
