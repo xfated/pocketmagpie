@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from helpers import (
     PLAIN_HERTZ,
+    SPATIAL_HERTZ,
     build_two_shots,
     cut,
     ffmpeg,
@@ -29,6 +30,7 @@ from pocketmagpie.render import render_step
 from pocketmagpie.scan import library as scanned
 from pocketmagpie.scan import scan
 from pocketmagpie.sound import Placed, library, loudness, mix
+from pocketmagpie.sound.tracks import probe_sound
 from pocketmagpie.state import UserError, file_hash, fingerprint, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -199,6 +201,39 @@ def test_a_sound_is_added_only_when_ffmpeg_reads_it_as_sound(home, tmp_path):
     assert (row["name"], row["length"]) == ("good_hit", pytest.approx(0.2, abs=0.02))
     with pytest.raises(UserError, match="no sound called x"):
         library.sounds.check("x")
+
+
+def add_to_sounds(path):
+    return CliRunner().invoke(app, ["sounds", "add", str(path), "--json"])
+
+
+def listed_sounds():
+    listed = json.loads(CliRunner().invoke(app, ["sounds", "--json"]).stdout)
+    return [row["name"] for row in listed["sounds"]]
+
+
+def test_a_sound_with_spatial_audio_first_keeps_only_the_track_that_plays(
+    home, tmp_path
+):
+    spatial_clip(tmp_path / "memo.m4a", picture=False)
+    assert add_to_sounds(tmp_path / "memo.m4a").exit_code == 0
+    assert listed_sounds() == ["memo"]
+    kept = home / ".pocketmagpie/sounds/memo.m4a"
+    assert len(probe_sound(kept)["streams"]) == 1
+    assert loudest_hertz(kept) == pytest.approx(PLAIN_HERTZ, abs=2)
+
+
+def test_a_sound_with_only_spatial_audio_is_refused_and_leaves_nothing(home, tmp_path):
+    spatial_clip(tmp_path / "memo.m4a", (SPATIAL_HERTZ,), picture=False)
+    refused = add_to_sounds(tmp_path / "memo.m4a")
+    assert "memo.m4a has no sound that can be used. Fix:" in refused.stderr
+    assert list((home / ".pocketmagpie/sounds").iterdir()) == []
+
+
+def test_a_sound_with_one_track_is_kept_byte_for_byte(home, tmp_path):
+    source = tone(tmp_path / "blip.m4a")
+    assert add_to_sounds(source).exit_code == 0
+    assert (home / ".pocketmagpie/sounds/blip.m4a").read_bytes() == source.read_bytes()
 
 
 def beep_file(path, at=2, seconds=6):
