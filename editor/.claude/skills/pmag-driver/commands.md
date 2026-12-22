@@ -197,9 +197,10 @@ Open the shell: the state of the folder and a line for commands. Only a person c
 
 ### pmag app
 
-Start the app and open it in Chrome. It runs until you press Ctrl+C.
+Start the app and open it in Chrome. It runs until you press Ctrl+C. When it already runs, open its page again.
 
 - `--port` (int range, default 4747)
+- `--restart` (bool): Stop the app that runs on the port, then start it.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag render
