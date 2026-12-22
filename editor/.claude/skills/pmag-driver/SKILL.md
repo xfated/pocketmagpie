@@ -55,6 +55,7 @@ model or notes, so ask none of the questions above.
 | What this user likes | taste |
 | Story, shots, cutting, pacing and the modes | craft |
 | Flashes, zooms, whips, tile changes and the sounds that sell them | effects |
+| A tutorial, an app demo or a how-it's-made, or a screen recording | tutorial |
 
 For a new video: brief, study-clips, pitch, build-edit, judge-draft, then fix-comments.
 
@@ -85,9 +86,8 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   clips of the folder.
 - `pmag set` shows the settings and vibes. `pmag sizes --json` shows the size of each video.
 - `pmag screens draw <name> '<json>'` draws a made-up chat, folder of clips or timeline as a
-  clip of its own (`--help` for the settings), to show how something is done. Call it an
-  illustration when it could be taken for a recording. It is a clip like any other, so keep
-  it out of reels that are not about it. `pmag screens list` names them.
+  clip of its own (`--help` for the settings), to show how something is done (see the
+  tutorial skill). It is a clip like any other, so keep it out of reels that are not about it. `pmag screens list` names them.
 - `pmag recipe list` and `pmag recipe show <video>` say how a video was made.
   `pmag recipe diff <a> <b>` shows what differs between two. `pmag recipe rebuild <video>`
   renders it again into `.pocketmagpie/renders/rebuilt` and compares, and refuses when an
