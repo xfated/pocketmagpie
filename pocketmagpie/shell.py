@@ -861,10 +861,10 @@ class ShellApp(App[str | None]):
                 app = chat.start_app(
                     self.port, self.note_from_thread, "pmag shell", APP_RESTART
                 )
-                if app and self.exiting:
-                    app.stop()
-                elif app:
+                if app:
                     self.background = app
+                    if self.exiting:
+                        app.stop()
         if answering:
             self.launching = False
             self.reopen_page()

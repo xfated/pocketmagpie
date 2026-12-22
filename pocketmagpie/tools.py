@@ -370,6 +370,8 @@ BROWSER_OPEN_SECONDS = 10
 
 
 def _browsers() -> list[Any]:
+    if sys.platform != "darwin":
+        return []
     import AppKit
 
     chrome = (
@@ -406,8 +408,6 @@ def _opened_by(url: str, browser: Any) -> bool:
 
 def open_page(url: str) -> bool:
     """The address holds the key, so it goes to the browser as no program's argument."""
-    if sys.platform != "darwin":
-        return False
     return any(_opened_by(url, browser) for browser in _browsers())
 
 

@@ -9,6 +9,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
@@ -2500,7 +2501,7 @@ class Crashing:
 @pytest.fixture
 def crashes(monkeypatch):
     clock = [1000.0]
-    monkeypatch.setattr(shell.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(shell, "time", SimpleNamespace(monotonic=lambda: clock[0]))
 
     def run(*outcomes):
         fake = Crashing(outcomes, clock)
