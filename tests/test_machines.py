@@ -494,6 +494,7 @@ def test_cancel_names_no_finished_render_when_a_waiting_one_was_cancelled(
     folder, monkeypatch
 ):
     stamps = folder.state / "project/stamps"
+    obeyed = stamps / "render-cancelled"
     inside = threading.Event()
 
     def waiting_render():
@@ -502,7 +503,7 @@ def test_cancel_names_no_finished_render_when_a_waiting_one_was_cancelled(
             tools.stop.get().wait(10)
             raise KeyboardInterrupt
 
-    started, _ = rendering_with(monkeypatch, lambda: wait_for(stamps / "render-cancel"))
+    started, _ = rendering_with(monkeypatch, lambda: wait_for(obeyed))
     with ThreadPoolExecutor() as pool:
         waiting = pool.submit(waiting_render)
         assert inside.wait(5)
@@ -516,20 +517,25 @@ def test_cancel_names_no_finished_render_when_a_waiting_one_was_cancelled(
 
 def test_two_cancels_at_once_both_say_the_waiting_render_was_cancelled(folder):
     stamps = folder.state / "project/stamps"
-    inside = threading.Event()
+    asked = stamps / "render-cancel"
+    inside, both_asked = threading.Event(), threading.Event()
 
     def waiting_render():
         with cancellable(stamps):
             inside.set()
             tools.stop.get().wait(10)
-            time.sleep(0.2)
+            both_asked.wait(10)
             raise KeyboardInterrupt
 
     with ThreadPoolExecutor() as pool:
         pool.submit(waiting_render)
         assert inside.wait(5)
         first = pool.submit(machines.cancel_render, stamps)
-        time.sleep(0.03)
+        wait_for(asked)
+        first_token = asked.read_bytes()
         second = pool.submit(machines.cancel_render, stamps)
+        while asked.read_bytes() == first_token:
+            time.sleep(0.01)
+        both_asked.set()
         assert first.result(5).cancelled
         assert second.result(5).cancelled
