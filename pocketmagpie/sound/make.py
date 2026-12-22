@@ -7,6 +7,7 @@ import numpy as np
 from pocketmagpie.sound import cinematic, nature, retro
 from pocketmagpie.sound.synth import (
     RATE,
+    SEED_HELP,
     SHORTEST_SECONDS,
     TWO_PI,
     Kind,
@@ -24,6 +25,7 @@ __all__ = [
     "KINDS",
     "LOUDEST_PEAK",
     "RATE",
+    "SEED_HELP",
     "SHORTEST_SECONDS",
     "Kind",
     "Settings",
@@ -273,36 +275,31 @@ WEATHER_KINDS: dict[str, Kind] = {
 }
 
 
-def _grouped(groups: dict[str, dict[str, Kind]]) -> dict[str, Kind]:
-    return {
-        name: kind._replace(group=group)
-        for group, kinds in groups.items()
-        for name, kind in kinds.items()
-    }
-
-
-KINDS = _grouped(
-    {
-        "motion and hits": MOTION_KINDS,
-        "cinematic": cinematic.KINDS,
-        "vlog and retro": retro.KINDS,
-        "nature and people": WEATHER_KINDS | nature.KINDS,
-    }
-)
+GROUPS: dict[str, dict[str, Kind]] = {
+    "motion and hits": MOTION_KINDS,
+    "cinematic": cinematic.KINDS,
+    "vlog and retro": retro.KINDS,
+    "nature and people": WEATHER_KINDS | nature.KINDS,
+}
+KINDS = {name: kind for kinds in GROUPS.values() for name, kind in kinds.items()}
 FADE_SECONDS = 0.004
 LOUDEST_PEAK = 0.8
 
 
+def _facts(kind: Kind) -> dict[str, object]:
+    return {
+        "about": kind.about,
+        "length": kind.length,
+        "longest": kind.longest,
+        "loops": kind.loops,
+    }
+
+
 def kinds_by_group() -> dict[str, dict[str, dict[str, object]]]:
-    groups: dict[str, dict[str, dict[str, object]]] = {}
-    for name, kind in KINDS.items():
-        groups.setdefault(kind.group, {})[name] = {
-            "about": kind.about,
-            "length": kind.length,
-            "longest": kind.longest,
-            "loops": kind.loops,
-        }
-    return groups
+    return {
+        group: {name: _facts(kind) for name, kind in kinds.items()}
+        for group, kinds in GROUPS.items()
+    }
 
 
 def render(kind: str, settings: Settings) -> np.ndarray:
@@ -318,7 +315,7 @@ def render(kind: str, settings: Settings) -> np.ndarray:
             f"Fix: choose --length up to {found.longest}"
             + (", or place it back to back" if found.loops else "")
         )
-    time = np.arange(int(length * RATE)) / RATE
+    time = np.arange(round(length * RATE)) / RATE
     made = found.make(time, settings, np.random.default_rng(settings.seed))
     if not found.loops:
         fade = max(min(int(FADE_SECONDS * RATE), len(made) // 2), 1)

@@ -18,6 +18,7 @@ from pocketmagpie.sound.synth import (
     seconds_of,
     spectrum_shaped,
     steady,
+    stretch_beyond,
     times,
     tone,
     whole_cycles_hz,
@@ -27,9 +28,11 @@ BEEP_HZ = 1000
 SCRATCH_PLACES = (0, 0.15, 0.35, 0.55, 0.75, 0.88, 1)
 SCRATCH_SPEEDS = (0.15, 1.0, 0.0, -0.85, 0.0, 0.5, 0.0)
 KEY_GAP_SECONDS = (0.11, 0.17)
+KEYLESS_END_SECONDS = 0.1
 CASH_REGISTER_SECONDS = 1.2
 CLAW_TICKS_PER_SECOND = (18, 24)
 CRACKLES_PER_SECOND = 12
+SHIMMER_SECONDS = 1.8
 SHIMMER_SEMITONES = (0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31)
 
 
@@ -103,19 +106,19 @@ def _typing(
 ) -> np.ndarray:
     made = np.zeros(len(time))
     at = 0.0
-    while at < seconds_of(time):
+    while at == 0 or at < seconds_of(time) - KEYLESS_END_SECONDS:
         place(made, _keystroke(settings, rng), at, rng.uniform(0.6, 1.0))
         at += rng.uniform(*KEY_GAP_SECONDS)
     return made
 
 
-def _till_bell(hz: float, rng: np.random.Generator) -> np.ndarray:
-    time = times(1.0)
+def _till_bell(hz: float, stretch: float, rng: np.random.Generator) -> np.ndarray:
+    time = times(stretch)
     partials = ((1.0, 1.0), (2.0, 0.3), (2.76, 0.45), (5.4, 0.2))
     rung = sum(
         level
         * np.sin(TWO_PI * hz * ratio * rng.uniform(0.999, 1.001) * time)
-        * np.exp(-time * 4 * ratio**0.5)
+        * np.exp(-time * 4 / stretch * ratio**0.5)
         for ratio, level in partials
     )
     return np.asarray(rung * ramp_in(time, 0.001), dtype=float)
@@ -126,12 +129,13 @@ def _cash_register(
 ) -> np.ndarray:
     bright = settings.brightness
     pace = min(seconds_of(time) / CASH_REGISTER_SECONDS, 1)
+    stretch = stretch_beyond(time, CASH_REGISTER_SECONDS)
     made = np.zeros(len(time))
     for at in (0.0, 0.08):
         place(made, _click(0.04, 2000 + 6000 * bright, rng, 150), at * pace, 0.3)
     bell_hz = 2000 * (0.75 + 0.5 * bright)
-    place(made, _till_bell(bell_hz, rng), 0.18 * pace, 0.7)
-    place(made, _till_bell(bell_hz * 1.335, rng), 0.3 * pace)
+    place(made, _till_bell(bell_hz, stretch, rng), 0.18 * pace, 0.7)
+    place(made, _till_bell(bell_hz * 1.335, stretch, rng), 0.3 * pace)
     return made
 
 
@@ -193,10 +197,7 @@ def _scattered(
     drops = np.zeros(count)
     loudness = np.minimum(rng.exponential(1.0, hits), 3) * rng.choice((-1, 1), hits)
     np.add.at(drops, rng.integers(0, count, hits), loudness)
-    ring = np.zeros(count)
-    fits = min(len(shape), count)
-    ring[:fits] = shape[:fits]
-    return spectrum_shaped(drops, np.fft.rfft(ring))
+    return spectrum_shaped(drops, np.fft.rfft(shape, count))
 
 
 def _vinyl(
@@ -240,12 +241,13 @@ def _shimmer(
 ) -> np.ndarray:
     length = seconds_of(time)
     base_hz = 1500 * (0.7 + 0.6 * settings.brightness)
-    ring = times(0.8)
+    stretch = stretch_beyond(time, SHIMMER_SECONDS)
+    ring = times(0.8 * stretch)
     made = np.zeros(len(time))
     for number, step in enumerate(SHIMMER_SEMITONES):
         hz = base_hz * 2 ** (step / 12) * rng.uniform(0.995, 1.005)
         bell = tone(hz, ring) + 0.3 * tone(min(hz * 2.76, 19000), ring)
-        bell *= ramp_in(ring, 0.002) * np.exp(-ring * 7)
+        bell *= ramp_in(ring, 0.002) * np.exp(-ring * 7 / stretch)
         along = (number + rng.uniform(0, 0.6)) / len(SHIMMER_SEMITONES)
         place(made, bell, along * length * 0.55, rng.uniform(0.5, 1.0))
     return made
@@ -257,7 +259,9 @@ KINDS: dict[str, Kind] = {
     "tape_stop": Kind(1, _tape_stop, "Music slowing to a halt: a freeze frame.", 4),
     "rewind": Kind(1.2, _rewind, "Chattering tape: jump back in time.", 6),
     "typing": Kind(2.5, _typing, "Keys being typed: text appearing on screen.", 30),
-    "cash_register": Kind(1.2, _cash_register, "Cha-ching: a price or a bargain.", 3),
+    "cash_register": Kind(
+        CASH_REGISTER_SECONDS, _cash_register, "Cha-ching: a price or a bargain.", 3
+    ),
     "buzzer": Kind(0.7, _buzzer, "A wrong answer buzzer: a fail.", 3),
     "static": Kind(
         0.5, _static, "Broken signal noise: a cut as bad reception.", 30, True
@@ -267,7 +271,14 @@ KINDS: dict[str, Kind] = {
     ),
     "vinyl": Kind(10, _vinyl, "Record crackle: warmth under a memory.", 120, True),
     "clock": Kind(
-        4, _clock, "A ticking clock: time passing or running out.", 120, True
+        4,
+        _clock,
+        "A ticking clock: time passing or running out. One tick a second at an even "
+        "whole number of seconds.",
+        120,
+        True,
     ),
-    "shimmer": Kind(1.8, _shimmer, "A run of little bells going up: magic.", 6),
+    "shimmer": Kind(
+        SHIMMER_SECONDS, _shimmer, "A run of little bells going up: magic.", 6
+    ),
 }

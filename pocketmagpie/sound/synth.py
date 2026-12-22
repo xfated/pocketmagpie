@@ -15,6 +15,12 @@ SILENT_BELOW = 1e-9
 REVERB_DECAY_60_DB = 6.9
 
 
+SEED_HELP = (
+    "Another seed, another take. The same for steady tones: beep, buzzer, sub_drop, "
+    "tape_stop, sparkle, ting."
+)
+
+
 class Settings(State):
     length: Seconds | None = Field(
         default=None,
@@ -26,7 +32,11 @@ class Settings(State):
         float, Field(ge=0, le=1, description="0 is dark and low, 1 is bright and high.")
     ] = 0.5
     seed: Annotated[
-        int, Field(ge=0, description="Another seed, another take of the noise.")
+        int,
+        Field(
+            ge=0,
+            description=SEED_HELP,
+        ),
     ] = 0
 
 
@@ -39,7 +49,6 @@ class Kind(NamedTuple):
     about: str
     longest: Seconds = SHORT_KIND_LONGEST_SECONDS
     loops: bool = False
-    group: str = ""
 
 
 def noise(count: int, rng: np.random.Generator) -> np.ndarray:
@@ -95,6 +104,17 @@ def noise_band(
     count: int, rng: np.random.Generator, low_hz: float, high_hz: float
 ) -> np.ndarray:
     return steady(band(noise(count, rng), low_hz, high_hz))
+
+
+def phone_harmonics(low: np.ndarray, drive: float) -> np.ndarray:
+    """Phone speakers play little under about 150 Hz: overtones of a low sound above that
+    are what is heard of it there."""
+    peak = max(float(np.abs(low).max()), SILENT_BELOW)
+    return band(np.tanh(drive * low / peak), 180, 1200) * peak
+
+
+def stretch_beyond(time: np.ndarray, usual_seconds: Seconds) -> float:
+    return max(seconds_of(time) / usual_seconds, 1.0)
 
 
 def seconds_of(time: np.ndarray) -> Seconds:

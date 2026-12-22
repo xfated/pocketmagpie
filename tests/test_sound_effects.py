@@ -26,6 +26,7 @@ STEP = 0.01
 LOW_HZ = 300
 SEAM_SAMPLES = 60
 SWELL_SAMPLES = MADE_RATE // 4
+PHONE_LOWEST_HZ = 150
 
 
 @pytest.fixture
@@ -124,7 +125,11 @@ def peak_time(path, at, align, lead):
     use = Placed(sound="w", at=at, align=align)
     chain = ",".join(
         mix.effect_voice(
-            use, 1.0 - max(lead - at, 0), max(lead - at, 0), max(at - lead, 0)
+            use,
+            MADE_RATE,
+            1.0 - max(lead - at, 0),
+            max(lead - at, 0),
+            max(at - lead, 0),
         )
     )
     raw = run_tool(
@@ -262,7 +267,7 @@ def loudest_share(samples):
 def test_every_kind_is_sound_at_its_shortest_and_default_lengths(kind):
     for length in (SHORTEST_SECONDS, KINDS[kind].length):
         samples = render(kind, Settings(length=length))
-        assert len(samples) == int(length * MADE_RATE)
+        assert len(samples) == round(length * MADE_RATE)
         assert np.isfinite(samples).all()
         assert 0 < np.abs(samples).max() <= LOUDEST_PEAK + 1e-9
 
@@ -300,14 +305,93 @@ def test_a_beat_keeps_its_time_across_the_seam(kind, per_beat):
         assert len(onsets_seconds(samples)) % 2 == 0
 
 
-@pytest.mark.parametrize("kind", ["tonal_riser", "reverse_cymbal", "riser"])
+@pytest.mark.parametrize("kind", ["reverse_cymbal", "riser"])
 def test_a_build_is_loudest_at_its_end(kind):
     assert loudest_share(render(kind, Settings())) > 0.85
 
 
-@pytest.mark.parametrize("kind", ["impact", "ping", "braam"])
-def test_a_hit_is_loud_early(kind):
-    assert loudest_share(render(kind, Settings())) < 0.2
+def measured_peaks(kind, length, folder):
+    path = folder / "peak.wav"
+    for seed in range(20):
+        path.write_bytes(wav_bytes(render(kind, Settings(length=length, seed=seed))))
+        yield measure(path).peak
+
+
+@pytest.mark.parametrize("length", [3, 5, 10])
+def test_a_tonal_riser_is_loudest_on_its_last_moment(length, tmp_path):
+    assert min(measured_peaks("tonal_riser", length, tmp_path)) >= length - 0.06
+
+
+@pytest.mark.parametrize(
+    ("kind", "length", "latest"),
+    [("braam", 3, 0.25), ("braam", 8, 0.25), ("sting", 2, 0.3), ("ping", 3, 0.05)],
+)
+def test_an_attack_is_the_loudest_moment(kind, length, latest, tmp_path):
+    assert max(measured_peaks(kind, length, tmp_path)) <= latest
+
+
+def test_an_impact_is_loud_early():
+    assert loudest_share(render("impact", Settings())) < 0.04
+
+
+@pytest.mark.parametrize(
+    ("kind", "least"),
+    [("impact", 0.15), ("sub_drop", 0.1), ("heartbeat", 0.12), ("drone", 0.12)],
+)
+def test_a_low_sound_is_heard_on_a_phone_speaker(kind, least):
+    samples = render(kind, Settings())
+    power = np.abs(np.fft.rfft(samples)) ** 2
+    heard = np.fft.rfftfreq(len(samples), 1 / MADE_RATE) > PHONE_LOWEST_HZ
+    assert power[heard].sum() > least * power.sum()
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_waves_loop_keeps_its_level_across_the_seam(seed):
+    samples = render("waves", Settings(seed=seed))
+    before, after = samples[-SWELL_SAMPLES:], samples[:SWELL_SAMPLES]
+    assert rms(before) == pytest.approx(rms(after), rel=0.25)
+
+
+def test_applause_thins_out():
+    quarters = np.array_split(render("applause", Settings()), 4)
+    assert rms(quarters[3]) < 0.6 * rms(quarters[1])
+
+
+def test_a_shimmer_rises():
+    fifths = np.array_split(render("shimmer", Settings()), 5)
+    assert centroid_hz(fifths[2]) > centroid_hz(fifths[0])
+
+
+STEADY_KINDS = {"beep", "buzzer", "sub_drop", "tape_stop", "sparkle", "ting"}
+
+
+@pytest.mark.parametrize("kind", [name for name in KINDS if name not in STEADY_KINDS])
+def test_another_seed_is_another_take(kind):
+    first, other = (render(kind, Settings(seed=seed)) for seed in (0, 1))
+    assert not np.array_equal(first, other)
+
+
+@pytest.mark.parametrize("at", [1.0, 3.37])
+def test_two_beds_placed_back_to_back_have_no_gap_and_no_doubling(at, tmp_path):
+    bed_seconds, level = 20, 0.25
+    bed = tmp_path / "bed.wav"
+    bed.write_bytes(wav_bytes(np.full(bed_seconds * MADE_RATE, level)))
+    voices = mix.Voices(
+        [
+            mix.Voice(
+                ["-i", bed],
+                mix.effect_voice(Placed(sound="bed", at=start), MADE_RATE, bed_seconds),
+                "bed",
+            )
+            for start in (at, at + bed_seconds)
+        ]
+    )
+    length = at + 2 * bed_seconds + 1
+    mixed = ["-map", voices.output(0), *voices.filters(length, 0), "-ac", "1"]
+    raw = run_tool("ffmpeg", *voices.inputs, *mixed, "-f", "f32le")
+    seam = round((at + bed_seconds) * MADE_RATE)
+    around = np.frombuffer(raw, np.float32)[seam - MADE_RATE : seam + MADE_RATE]
+    assert np.ptp(around) < 0.01
 
 
 def test_a_whip_is_loudest_on_its_crack():

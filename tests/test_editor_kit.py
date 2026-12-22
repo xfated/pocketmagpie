@@ -169,11 +169,12 @@ def test_the_motion_graphics_recipes_are_effects_that_build_reads(library):
         effects.check(added.effect, added.settings, within=(added.from_, added.to, 30))
 
 
-def test_the_effects_recipes_are_ones_that_build_reads(library):
+@pytest.mark.parametrize("beat_seconds", [BEAT_SECONDS, 0.75])
+def test_the_effects_recipes_are_ones_that_build_reads(library, beat_seconds):
     text = (SKILLS / "effects/SKILL.md").read_text()
     section = text.split("## Recipes")[1].split("\n## ")[0]
     recipes = [json.loads(found) for found in re.findall(r"`(\{.+?\})`\n", section)]
-    beats = Beats([BEAT_SECONDS * number for number in range(80)], fps=30, steps=2)
+    beats = Beats([beat_seconds * number for number in range(80)], fps=30, steps=2)
     assert len(recipes) >= 18
     for recipe in recipes:
         kinds = {"then", "effects", "sounds", "clips", "mix", "insets", "collages"}
@@ -185,6 +186,7 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
             )
         for use in recipe.get("effects", []):
             added = Added.model_validate(use, context=beats)
+            assert added.to > added.from_
             effects.check(
                 added.effect, added.settings, within=(added.from_, added.to, 30)
             )

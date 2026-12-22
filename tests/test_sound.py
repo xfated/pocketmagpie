@@ -248,7 +248,7 @@ def test_a_late_sound_is_trimmed_at_the_start_and_an_early_one_is_delayed(
     assert mix.play(0.5, 44100, 1)[-3:] == [
         "atrim=duration=0.980000",
         "asetpts=PTS-STARTPTS",
-        "adelay=delays=20.000:all=1",
+        "adelay=delays=882S:all=1",
     ]
 
 

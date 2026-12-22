@@ -3,7 +3,6 @@ import numpy as np
 from pocketmagpie.sound.synth import (
     Kind,
     Settings,
-    band,
     frequencies,
     noise,
     noise_band,
@@ -21,6 +20,7 @@ from pocketmagpie.sound.synth import (
 WAVE_EVERY_SECONDS = 7.5
 CLAPS_PER_SECOND = 90
 CLAP_VOICES = 16
+CLAP_AIR = 0.15
 
 
 def _wave_envelopes(
@@ -52,7 +52,7 @@ def _waves(
     water = noise_band(count, rng, 70, 500 + 2500 * bright)
     fizz = noise_band(count, rng, 1500 + 1500 * bright, 5000 + 10000 * bright)
     return np.asarray(
-        water * swelling + (0.2 + 0.4 * bright) * fizz * foaming, dtype=float
+        water * swelling + (0.6 + 1.2 * bright) * fizz * foaming, dtype=float
     )
 
 
@@ -113,9 +113,10 @@ def _drip(time: np.ndarray, settings: Settings, rng: np.random.Generator) -> np.
 def _clap(settings: Settings, rng: np.random.Generator) -> np.ndarray:
     time = times(0.03)
     centre_hz = (700 + 1500 * settings.brightness) * rng.uniform(0.6, 1.6)
-    snap = band(noise(len(time), rng), centre_hz * 0.7, centre_hz * 1.8)
+    snap = noise_band(len(time), rng, centre_hz * 0.7, centre_hz * 1.8)
+    air = noise_band(len(time), rng, 6000, 12000)
     slap = ramp_in(time, 0.001) * np.exp(-time * rng.uniform(180, 320))
-    return np.asarray(steady(snap) * slap, dtype=float)
+    return np.asarray((snap + CLAP_AIR * air) * slap, dtype=float)
 
 
 def _crowd_level(time: np.ndarray, length: float) -> np.ndarray:
@@ -144,6 +145,6 @@ KINDS: dict[str, Kind] = {
     "waves": Kind(16, _waves, "Surf breaking on a beach: under a sea shot.", 120, True),
     "wind": Kind(12, _wind, "Gusting wind: hills, open places.", 120, True),
     "crickets": Kind(8, _crickets, "Night insects: an evening outdoors.", 120, True),
-    "drip": Kind(0.5, _drip, "A water drop: a tiny detail.", 3),
+    "drip": Kind(0.5, _drip, "A water drop: a tiny detail.", 0.5),
     "applause": Kind(4, _applause, "A crowd clapping, thinning out: a win.", 30),
 }
