@@ -5,7 +5,7 @@ from itertools import pairwise
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import chat, effects, transitions
+from pocketmagpie import chat, effects, transitions, zones
 from pocketmagpie.assemble import Clip
 from pocketmagpie.cli import ROOT, app, edits
 from pocketmagpie.collage import Gathered
@@ -14,6 +14,7 @@ from pocketmagpie.insets import InsetBox
 from pocketmagpie.keys import check_within
 from pocketmagpie.pitches import PitchDraft
 from pocketmagpie.song import Beats
+from pocketmagpie.sound import make
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.transitions.base import Then
 from pocketmagpie.windows import plan
@@ -168,11 +169,12 @@ def test_the_motion_graphics_recipes_are_effects_that_build_reads(library):
         effects.check(added.effect, added.settings, within=(added.from_, added.to, 30))
 
 
-def test_the_effects_recipes_are_ones_that_build_reads(library):
+@pytest.mark.parametrize("beat_seconds", [BEAT_SECONDS, 0.75])
+def test_the_effects_recipes_are_ones_that_build_reads(library, beat_seconds):
     text = (SKILLS / "effects/SKILL.md").read_text()
     section = text.split("## Recipes")[1].split("\n## ")[0]
     recipes = [json.loads(found) for found in re.findall(r"`(\{.+?\})`\n", section)]
-    beats = Beats([BEAT_SECONDS * number for number in range(80)], fps=30, steps=2)
+    beats = Beats([beat_seconds * number for number in range(80)], fps=30, steps=2)
     assert len(recipes) >= 18
     for recipe in recipes:
         kinds = {"then", "effects", "sounds", "clips", "mix", "insets", "collages"}
@@ -184,6 +186,7 @@ def test_the_effects_recipes_are_ones_that_build_reads(library):
             )
         for use in recipe.get("effects", []):
             added = Added.model_validate(use, context=beats)
+            assert added.to > added.from_
             effects.check(
                 added.effect, added.settings, within=(added.from_, added.to, 30)
             )
@@ -205,6 +208,12 @@ def test_the_grading_recipes_are_zones_that_an_edit_takes():
     assert len(recipes) >= 5
     for recipe in recipes:
         zones.ZONES.validate_json(recipe)
+
+
+def test_the_effects_skill_names_every_sound_kind():
+    text = (SKILLS / "effects/SKILL.md").read_text()
+    section = text.split("## Sound kinds")[1].split("\n## ")[0]
+    assert set(make.KINDS) - set(re.findall(r"`(\w+)`", section)) == set()
 
 
 def test_the_recipes_with_shots_have_the_footage_their_transitions_need():

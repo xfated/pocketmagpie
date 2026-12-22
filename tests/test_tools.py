@@ -1,8 +1,11 @@
+import itertools
+import os
 import shutil
 import socket
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -11,6 +14,7 @@ from helpers import script
 from pocketmagpie import tools
 from pocketmagpie.state import UserError
 from pocketmagpie.tools import (
+    Stalled,
     ToolError,
     ffmpeg_filters,
     find_tool,
@@ -111,6 +115,86 @@ def test_a_failed_or_slow_run_leaves_nothing_behind(tmp_path):
             output = tmp_path / "a.mp4"
             run_tool("ffmpeg", *args, output=output, folder=tmp_path, timeout=limit)
     assert not list(tmp_path.iterdir())
+
+
+def ffmpeg_that_waits_then_saves_its_input(tmp_path, monkeypatch, cpu_readings):
+    fake = tmp_path / "ffmpeg"
+    fake.write_text(f"""#!{sys.executable}
+import pathlib, sys, time
+time.sleep(1)
+pathlib.Path(sys.argv[-1]).write_bytes(sys.stdin.buffer.read())
+""")
+    fake.chmod(0o755)
+    monkeypatch.setattr("pocketmagpie.tools.find_tool", lambda name: str(fake))
+    monkeypatch.setattr(tools, "_cpu_seconds", lambda pid: next(cpu_readings))
+    folder = tmp_path / "out"
+    folder.mkdir()
+    return folder
+
+
+def test_a_run_that_keeps_working_may_take_longer_than_the_limit(tmp_path, monkeypatch):
+    readings = itertools.count(0.01, 0.01)
+    folder = ffmpeg_that_waits_then_saves_its_input(tmp_path, monkeypatch, readings)
+    output = folder / "a.mp4"
+    joined = [tmp_path / "shot.mp4"]
+    run_tool(
+        "ffmpeg",
+        join=joined,
+        output=output,
+        folder=folder,
+        timeout=0.2,
+        while_working=True,
+    )
+    assert output.read_text() == f"file 'file:{joined[0]}'\n"
+
+
+def test_a_run_that_stops_working_is_stopped_and_leaves_nothing(tmp_path, monkeypatch):
+    readings = itertools.count(5, 0.001)
+    folder = ffmpeg_that_waits_then_saves_its_input(tmp_path, monkeypatch, readings)
+    message = "did no work for 0 s. Fix: quit other heavy apps"
+    with pytest.raises(Stalled, match=message):
+        output = folder / "a.mp4"
+        run_tool(
+            "ffmpeg", output=output, folder=folder, timeout=0.2, while_working=True
+        )
+    assert not list(folder.iterdir())
+
+
+def test_a_run_that_ends_while_its_processor_time_is_read_keeps_its_output(
+    tmp_path, monkeypatch
+):
+    def ended_meanwhile():
+        time.sleep(1.5)
+        yield 0
+
+    folder = ffmpeg_that_waits_then_saves_its_input(
+        tmp_path, monkeypatch, ended_meanwhile()
+    )
+    output = folder / "a.mp4"
+    run_tool("ffmpeg", output=output, folder=folder, timeout=0.5, while_working=True)
+    assert output.exists()
+
+
+def test_a_process_that_is_gone_used_no_processor_time():
+    gone = subprocess.Popen(["/bin/sh", "-c", "exit"])
+    gone.wait()
+    assert tools._cpu_seconds(gone.pid) == 0
+
+
+def test_the_processor_time_of_a_process_can_be_read():
+    read = tools._cpu_seconds(os.getpid())
+    assert read == pytest.approx(time.process_time(), abs=1.5)
+
+
+@pytest.mark.parametrize(
+    ("printed", "seconds"),
+    [(b"   0:01.23\n", 1.23), (b"00:01:02\n", 62), (b"75:01.50\n", 4501.5)],
+)
+def test_processor_time_is_read_as_macos_and_linux_print_it(
+    monkeypatch, printed, seconds
+):
+    monkeypatch.setattr(tools, "_run", lambda *args: printed)
+    assert tools._cpu_seconds(1) == pytest.approx(seconds)
 
 
 def test_a_tool_that_starts_slowly_gets_the_whole_list(tmp_path, monkeypatch):
