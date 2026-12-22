@@ -202,15 +202,10 @@ def _in_range(value: Values, ends: tuple[float, float], soft: float) -> Values:
     return found
 
 
-def _hue_degrees(rgb: Values, high: Values, chroma: Values) -> Values:
-    red, green, blue = rgb[..., 0], rgb[..., 1], rgb[..., 2]
-    spread = np.where(chroma > 0, chroma, 1)
-    sixth = np.select(
-        [high == red, high == green],
-        [(green - blue) / spread, (blue - red) / spread + 2],
-        (red - green) / spread + 4,
-    )
-    return np.asarray(60 * sixth % 360)
+def _hue_and_saturation(rgb: Values) -> tuple[Values, Values]:
+    flat = rgb.astype(np.float32).reshape(-1, 1, 3)
+    hsv = cv2.cvtColor(flat, cv2.COLOR_RGB2HSV).reshape(rgb.shape).astype(np.float64)
+    return hsv[..., 0], hsv[..., 1]
 
 
 def _near_hue(hue: Values, ends: tuple[float, float], soft: float) -> Values:
@@ -222,17 +217,17 @@ def _near_hue(hue: Values, ends: tuple[float, float], soft: float) -> Values:
 
 
 def picked(rgb: Values, key: Tones) -> Values:
-    high, chroma = rgb.max(axis=-1), np.ptp(rgb, axis=-1)
+    hue, saturation = _hue_and_saturation(rgb)
     found = np.ones(rgb.shape[:-1])
     if key.light:
         found *= _in_range(rgb @ LUMA, key.light, key.soft)
     if key.saturation:
-        saturation = chroma / np.where(high > 0, high, 1)
         found *= _in_range(saturation, key.saturation, key.soft)
     if key.hue:
+        chroma = np.ptp(rgb, axis=-1)
         coloured = (chroma - GREY_CHROMA) / (COLOURED_CHROMA - GREY_CHROMA)
         found *= np.clip(coloured, 0, 1)
-        found *= _near_hue(_hue_degrees(rgb, high, chroma), key.hue, key.soft)
+        found *= _near_hue(hue, key.hue, key.soft)
     return found
 
 
