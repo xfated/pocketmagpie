@@ -30,7 +30,7 @@ from pocketmagpie.state import (
 
 MAX_SHOTS = MAX_STILLS
 LONGEST_TEXT = 600
-LONGEST_LEFT_OUT = 1500
+LONGEST_LEFT_OUT = 1000
 MAX_MOTIFS = 5
 
 
@@ -208,10 +208,11 @@ def _words(value: Any) -> Iterator[str]:
 
 
 def _word_problems(draft: PitchDraft) -> Iterator[str]:
-    for text in _words(draft.model_dump()):
-        if text:
+    for name, value in draft.model_dump().items():
+        limit = LONGEST_LEFT_OUT if name == "left_out" else LONGEST_TEXT
+        for text in filter(None, _words(value)):
             try:
-                checked_text(text, LONGEST_TEXT, "A text in a pitch")
+                checked_text(text, limit, f"The {name} of a pitch")
             except UserError as error:
                 yield str(error)
 

@@ -16,10 +16,9 @@ from pocketmagpie.assemble import (
     Revision,
     footage_span,
     load_revision,
-    reel_starts,
 )
 from pocketmagpie.chat import share_sheet
-from pocketmagpie.collage import Cell
+from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade
 from pocketmagpie.comments import Comment, comments, describe
 from pocketmagpie.edit import show, starts_before_the_end
@@ -48,7 +47,7 @@ from pocketmagpie.render import (
 from pocketmagpie.scan import File, moving_video
 from pocketmagpie.scenes import Scene, clip_scenes
 from pocketmagpie.song import Beats, load_song, song_path
-from pocketmagpie.song_changes import ReelChange, reel_changes, step_of
+from pocketmagpie.song_changes import ReelChange, beat_length, reel_changes
 from pocketmagpie.sound.onsets import reel_onsets
 from pocketmagpie.state import (
     Folder,
@@ -608,6 +607,17 @@ def _hits_in_reel(folder: Folder, song: SongSettings) -> list[Seconds]:
     return [each.at for each in reel_onsets(folder, song)]
 
 
+def _on_the_reel[Placing: (Use, Inset, Collage)](
+    items: Sequence[Placing], cut: Revision, fps: float
+) -> list[tuple[int, Placing]]:
+    total = _reel_length(cut, fps)
+    return [
+        (number, each)
+        for number, each in enumerate(items, 1)
+        if starts_before_the_end(each.from_, total, fps)
+    ]
+
+
 def _started_on_screen(
     cut: Revision, fps: float, lengths: dict[str, Seconds]
 ) -> list[tuple[Seconds, str]]:
@@ -617,16 +627,16 @@ def _started_on_screen(
         (borders[number + 1] / fps, cut.clips[number].then.transition)
         for number in joined
     ]
-    effects_used = [(use.from_, use.effect) for use in cut.effects]
-    insets = [(each.from_, f"inset {n}") for n, each in enumerate(cut.insets, 1)]
-    collages = [(each.from_, f"collage {n}") for n, each in enumerate(cut.collages, 1)]
-    total = _reel_length(cut, fps)
-    overlays = [
-        (start, name)
-        for start, name in (*effects_used, *insets, *collages)
-        if starts_before_the_end(start, total, fps)
+    effects_used = [
+        (use.from_, use.effect) for _, use in _on_the_reel(cut.effects, cut, fps)
     ]
-    return [*transitions, *overlays]
+    insets = [
+        (each.from_, f"inset {n}") for n, each in _on_the_reel(cut.insets, cut, fps)
+    ]
+    collages = [
+        (each.from_, f"collage {n}") for n, each in _on_the_reel(cut.collages, cut, fps)
+    ]
+    return [*transitions, *effects_used, *insets, *collages]
 
 
 def song_parts(
@@ -640,17 +650,17 @@ def song_parts(
     inside = [(each.reel, each) for each in changes if each.reel is not None]
     edges = [(0.0, None), *((at, each) for at, each in inside if 0 < at < length)]
     ends = [*(at for at, _ in edges[1:]), length]
-    starts = reel_starts(cut.clips)
-    cuts = [_on_frame(at, fps) for _, at in starts[1:]]
+    _, borders = _shot_frames(cut, fps)
+    starts = [border / fps for border in borders[:-1]]
+    cuts = starts[1:]
     on_screen = _started_on_screen(cut, fps, lengths)
     a_frame = 1 / fps
     parts = []
     for (start, change), end in zip(edges, ends, strict=True):
         shown = [
             round(clip.length, 3)
-            for clip, at in starts
-            if start - a_frame < _on_frame(at, fps)
-            and (end == length or _on_frame(at, fps) <= end - a_frame)
+            for clip, at in zip(cut.clips, starts, strict=True)
+            if start - a_frame < at and (end == length or at <= end - a_frame)
         ]
         near = [
             name
@@ -676,19 +686,15 @@ def _song_parts(
     folder: Folder, cut: Revision, fps: float, lengths: dict[str, Seconds]
 ) -> list[SongPart]:
     heard = reel_changes(folder) if song_path(folder).exists() else []
-    beat = step_of(load_song(folder).beats) if heard else 0
+    beat = beat_length(load_song(folder).beats) if heard else 0
     return song_parts(cut, heard, beat, fps, lengths)
 
 
 def used_spans(cut: Revision, fps: float) -> list[UsedSpan]:
-    total = _reel_length(cut, fps)
-    insets = [
-        inset for inset in cut.insets if starts_before_the_end(inset.from_, total, fps)
-    ]
+    insets = [inset for _, inset in _on_the_reel(cut.insets, cut, fps)]
     cells = [
         cell
-        for collage in cut.collages
-        if starts_before_the_end(collage.from_, total, fps)
+        for _, collage in _on_the_reel(cut.collages, cut, fps)
         for cell in collage.cells
     ]
     shown: list[Clip | Inset | Cell] = [*cut.clips, *insets, *cells]

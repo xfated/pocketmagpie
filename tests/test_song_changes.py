@@ -64,6 +64,12 @@ def test_a_silent_song_has_no_change():
     assert found(np.zeros(32 * RATE, np.float32)) == []
 
 
+def test_beats_too_far_apart_to_be_a_pulse_are_filled_with_even_steps():
+    samples = np.concatenate([tones(220, 277.2, 329.6), tones(233.1, 293.7, 349.2)])
+    [change] = find_changes(samples, [2.0, 28.0], 16, 4)
+    assert abs(change.at - HALF_SECONDS) < 0.5
+
+
 def write_wav(path, samples):
     with wave.open(str(path), "wb") as file:
         file.setparams((1, 2, RATE, 0, "NONE", "NONE"))
@@ -94,7 +100,7 @@ def test_the_song_lists_its_changes_in_song_and_reel_time(folder):
 
 
 def test_a_change_is_found_where_no_beats_were(folder, monkeypatch):
-    late = BEATS[48:]
+    late = BEATS[48:52] + BEATS[58:]
     monkeypatch.setattr(song, "find_beats", lambda samples: (late, late[::4]))
     monkeypatch.setattr(songs, "known_beats", lambda folder: None)
 
@@ -105,6 +111,12 @@ def test_a_change_is_found_where_no_beats_were(folder, monkeypatch):
     assert found["no_beats"] == [{"start": 0, "end": 24, "reel": 0}]
     said = CliRunner().invoke(app, ["song"]).stdout
     assert "No beats from 0 to 24 s (reel 0 s)" in said
+
+    change_settings(folder, {"song": {"start": 10, "delay": 2}})
+    assert pmag("song")["no_beats"] == [{"start": 0, "end": 24, "reel": 2}]
+
+    change_settings(folder, {"song": {"start": 24}})
+    assert pmag("song")["no_beats"] == [{"start": 0, "end": 24, "reel": None}]
 
 
 def test_changes_are_kept_until_the_beats_change(folder, monkeypatch):

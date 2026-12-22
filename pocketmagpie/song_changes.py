@@ -33,6 +33,7 @@ RANGE_DB = 50
 NOTES_DB = 10
 FEWEST_BEATS = 4
 BEAT_WITHOUT_BEATS_SECONDS = 0.5
+LONGEST_BEAT_SECONDS = 2
 GAP_BEATS = 2
 SHORTEST_NO_BEATS_SECONDS = 4
 
@@ -51,17 +52,18 @@ class Changes(State):
     changes: list[Change]
 
 
-def step_of(beats: Sequence[Seconds]) -> Seconds:
-    return beat_of(beats) if len(beats) > 1 else BEAT_WITHOUT_BEATS_SECONDS
+def beat_length(beats: Sequence[Seconds]) -> Seconds:
+    found = beat_of(beats) if len(beats) > 1 else BEAT_WITHOUT_BEATS_SECONDS
+    return found if found <= LONGEST_BEAT_SECONDS else BEAT_WITHOUT_BEATS_SECONDS
 
 
 def _gaps(beats: Sequence[Seconds], end: Seconds) -> list[tuple[Seconds, Seconds]]:
-    longest = GAP_BEATS * step_of(beats)
+    longest = GAP_BEATS * beat_length(beats)
     return [(a, b) for a, b in pairwise([0, *beats, end]) if b - a > longest]
 
 
 def _steps(beats: Sequence[Seconds], end: Seconds) -> list[Seconds]:
-    beat = step_of(beats)
+    beat = beat_length(beats)
     found = set(beats)
     for first, last in _gaps(beats, end):
         filled = np.linspace(first, last, round((last - first) / beat) + 1)
@@ -166,7 +168,7 @@ def song_changes(folder: Folder) -> list[Change]:
     beats = load_song(folder).beats
     settings = folder_settings(folder).song_changes
     key = short_fingerprint(
-        [file_hash(path), beats, settings.reach, settings.least_db, "changes2"]
+        [file_hash(path), beats, settings.reach, settings.least_db, "changes3"]
     )
     kept = folder.state / "cache/changes" / f"{key}.json"
     if kept.exists():
@@ -208,7 +210,13 @@ def no_beats(folder: Folder) -> list[NoBeats]:
     settings = project_settings(folder).song
     song = load_song(folder)
     return [
-        NoBeats(start=start, end=end, reel=_reel_time(start, settings))
+        NoBeats(
+            start=start,
+            end=end,
+            reel=_reel_time(max(start, settings.start), settings)
+            if end > settings.start
+            else None,
+        )
         for start, end in _gaps(song.beats, song.duration)
         if end - start >= SHORTEST_NO_BEATS_SECONDS
     ]

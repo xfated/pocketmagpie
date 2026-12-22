@@ -520,14 +520,8 @@ def cut_points(
             f"of a {settings.length:g} s reel for it. Fix: pmag set "
             "song.delay=<shorter>, or a longer length="
         )
-    bar_starts = {bar.start for bar in song.bars}
     starts = [
-        (
-            max(start, heard_from),
-            band,
-            start >= heard_from
-            and (start in changes or (start in bar_starts and _near(start, changes))),
-        )
+        (max(start, heard_from), band, start >= heard_from and _near(start, changes))
         for start, band in _starts(song, settings.pacing, changes)
         if start < last - SHORTEST_SECONDS
     ]

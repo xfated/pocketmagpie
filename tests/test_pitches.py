@@ -196,9 +196,25 @@ def test_a_freeze_uses_footage_but_left_out_clips_and_unchecked_moments_are_not_
     found = footage(listed_folder, [("a", 1, 1)])
     assert (found.clips_used, found.usable_clips, found.unused_moments) == (1, 2, [])
 
+    when = ["--start", 2, "--end", 2.5, "--tags", "sea"]
+    assert run("moments", "add", "c001", *when, "Wave").exit_code == 0
+    assert [each.id for each in footage(listed_folder, []).unused_moments] == [
+        "m1",
+        "m4",
+    ]
+
     change_settings(listed_folder, {"exclude_clips": ["c001"]})
     found = footage(listed_folder, [("a", 1, 1)])
     assert (found.clips_used, found.usable_clips, found.unused_moments) == (0, 1, [])
+    assert footage(listed_folder, []).unused_moments == []
+
+
+def test_what_a_pitch_leaves_out_may_be_longer_than_its_other_texts(folder):
+    long = ("left " * 180).strip()
+    added(pitch(left_out=long))
+    assert json.loads(run("pitch", "show", 1, "--json").stdout)["left_out"] == long
+    refused = add(pitch(left_out="two\nlines"))
+    assert "The left_out of a pitch" in refused.stderr
 
 
 def test_several_pitches_are_kept_and_one_is_chosen_at_a_time(folder):

@@ -146,6 +146,7 @@ from pocketmagpie.state import (
     Brief,
     Config,
     Folder,
+    Seconds,
     StepStatus,
     UserError,
     actor,
@@ -1046,7 +1047,9 @@ def song(
 
     `changes` lists where the music changes as it is heard, such as drums entering or a new chord, which the bar bands can miss. Each has at (song seconds), reel (reel seconds, null before song.start), beat (the name an edit takes, or null), strength (dB: how different the beats before and after are), level, low, mid and high (dB after minus before, of the whole sound and of each band) and notes (0 for the same notes, up to 2). The song_changes.* settings (pmag set-folder) were tried on one real song only: judge by ear.
 
-    `no_beats` lists stretches of at least 4 s where no beats were found, each with start and end (song seconds) and reel (the reel seconds of start, null before song.start). Place cuts there by `changes` and lyric words. A change there is found on even steps, so its at is good to about half a beat.
+    `lyrics` lists the saved lines of the kept song (null if there are none), each with start and end (song seconds), at (reel seconds) and beat; only a line heard in the reel has its words.
+
+    `no_beats` lists stretches of at least 4 s where no beats were found, each with start and end (song seconds) and reel (the reel seconds of the later of start and song.start, null when the stretch ends at or before song.start). Place cuts there by `changes` and lyric words. A change there is found on even steps, so its at is good to about half a beat.
     """
     if sum(map(bool, (file, kept, reference))) > 1:
         raise typer.BadParameter("give only one of a file, --kept or --reference")
@@ -1076,6 +1079,7 @@ def song(
     found = analyse_song(folder, partial(song_library.known_beats, folder))
     bands = " ".join(bar.band for bar in found.bars)
     kept_as = song_library.placed_facts(folder)
+    lyrics = kept_as.pop("lyrics") if kept_as else None
     heard = reel_changes(folder)
     unbeaten = no_beats(folder)
     if as_json:
@@ -1083,7 +1087,8 @@ def song(
         shown = {"duration": found.duration, **counts, "bands": bands}
         listed = [change.model_dump() for change in heard]
         gaps = [stretch.model_dump() for stretch in unbeaten]
-        _print_json(shown | {"kept": kept_as, "changes": listed, "no_beats": gaps})
+        timed = {"changes": listed, "no_beats": gaps}
+        _print_json(shown | {"kept": kept_as, "lyrics": lyrics} | timed)
         return
     say(f"{found.duration:.1f} s, {len(found.beats)} beats, bars: {bands}")
     _say_changes(heard)
@@ -1096,16 +1101,17 @@ def song(
             f"To use it again: pmag song --kept {kept_as['name']}"
         )
         _say_proposals(kept_as)
-        _say_lyrics(kept_as)
+        _say_lyrics(lyrics or [])
+
+
+def _reel_place(reel: Seconds | None) -> str:
+    return "before the song start" if reel is None else f"reel {reel:g} s"
 
 
 def _say_changes(changes: list[ReelChange]) -> None:
     for each in changes:
-        where = (
-            "before the song start"
-            if each.reel is None
-            else f"reel {each.reel:g} s" + (f", {each.beat}" if each.beat else "")
-        )
+        beat = f", {each.beat}" if each.beat else ""
+        where = _reel_place(each.reel) + beat
         say(
             f"Change at {each.at:g} s ({where}): {each.strength:g} dB, level "
             f"{each.level:+g}, low {each.low:+g}, mid {each.mid:+g}, high "
@@ -1115,9 +1121,7 @@ def _say_changes(changes: list[ReelChange]) -> None:
 
 def _say_no_beats(stretches: list[NoBeats]) -> None:
     for each in stretches:
-        where = (
-            "before the song start" if each.reel is None else f"reel {each.reel:g} s"
-        )
+        where = _reel_place(each.reel)
         say(f"No beats from {each.start:g} to {each.end:g} s ({where})")
 
 
@@ -1133,8 +1137,7 @@ def _read_span(text: str) -> Span:
 MOST_LYRIC_LINES_SHOWN = 20
 
 
-def _say_lyrics(kept_as: dict[str, Any]) -> None:
-    lines = kept_as["lyrics"] or []
+def _say_lyrics(lines: list[dict[str, Any]]) -> None:
     for line in lines[:MOST_LYRIC_LINES_SHOWN]:
         where = (
             "before the song start"
