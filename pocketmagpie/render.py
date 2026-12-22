@@ -620,6 +620,10 @@ def _plan(
         if (file := files[c.file]).video
     ]
     width, height, upscale = frame_size(style, shown)
+    if shown:
+        upscale = min(
+            upscale, _upscale_as_placed((width, height), name, mode, cut, files)
+        )
     return PlannedSize(
         format=name, width=width, height=height, mode=mode, upscale=upscale
     )
@@ -663,7 +667,7 @@ def frame_options(
         clip.gamma,
         grading=graded.grading,
         zoned=graded.zoned,
-        surround=surround.unframed() if show_mask else surround,
+        surround=compose.PLAIN if show_mask else surround,
     )
     return _with_long_filters_in_files(folder, options)
 
@@ -692,7 +696,25 @@ def frame_size(style: Format, shown: list[tuple[File, Box]]) -> tuple[int, int, 
     return width, height, upscale
 
 
-def _upscale(width: int, height: int, shown: list[tuple[File, Box]]) -> float:
+def _upscale_as_placed(
+    size: tuple[int, int],
+    name: str,
+    mode: Mode,
+    cut: Revision,
+    files: dict[str, File],
+) -> float:
+    largest = 0.0
+    for clip in cut.clips:
+        file, crop = files[clip.file], clip.crops.get(name)
+        if not file.video:
+            continue
+        part = view(file.video, size[0] / size[1], clip.subject, crop, mode)
+        room = compose.surround_for(crop, mode, cut.settings.framing).room(size)
+        largest = max(largest, _upscale(*room, [(file, part)]))
+    return largest
+
+
+def _upscale(width: float, height: float, shown: list[tuple[File, Box]]) -> float:
     upscale = 0.0
     for file, part in shown:
         across, down = compose.pixels(file, part)
@@ -1017,8 +1039,7 @@ class Shoot:
             self.folder.state / "cache/grades", colour.Grade(), self.cut.settings.grade
         )
         framing = self.cut.settings.framing
-        behind = compose.behind_for(crop, "fill", framing)
-        surround = compose.Surround(behind, framing.behind_blur)
+        surround = compose.box_surround(crop, "fill", framing)
         filters, _ = compose.prepare(
             self.folder,
             file,

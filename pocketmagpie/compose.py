@@ -163,15 +163,16 @@ class Surround(NamedTuple):
     def room(self, size: tuple[int, int]) -> tuple[float, float]:
         return size[0] * self.scale, size[1] * self.scale
 
-    def unframed(self) -> "Surround":
-        return Surround(self.behind, self.blur)
-
 
 PLAIN = Surround()
 
 
+def box_surround(crop: Crop | None, mode: Mode, framing: Framing) -> Surround:
+    return Surround(behind_for(crop, mode, framing), framing.behind_blur)
+
+
 def surround_for(crop: Crop | None, mode: Mode, framing: Framing) -> Surround:
-    around = Surround(behind_for(crop, mode, framing), framing.behind_blur)
+    around = box_surround(crop, mode, framing)
     if not fits_whole(crop, mode):
         return around
     return around._replace(
@@ -189,16 +190,17 @@ def corner_mask(
     if not surround.edged:
         return ""
     width, height = picture
-    soft_edge = surround.soft * frame_height
-    inwards = max(1.0, soft_edge) / 2 if soft_edge else 0.0
-    corner = surround.round * (min(width, height) - 2 * inwards) / 2
+    shorter = min(width, height)
+    soft_edge = max(1.0, min(surround.soft * frame_height, shorter / 2))
+    inwards = soft_edge / 2 if surround.soft else 0.0
+    corner = surround.round * (shorter - 2 * inwards) / 2
     window = Window(
         inwards,
         inwards,
         width - inwards,
         height - inwards,
         corner,
-        max(1.0, soft_edge),
+        soft_edge,
         opacity=1,
     )
     made = cached_layer(
@@ -212,11 +214,11 @@ def corner_mask(
     return f"{colour.movie_filter(made)},{looped_still(fps)},format=gray"
 
 
-def _cut_to(picture: str, mask: str, label: str) -> str:
+def _cut_to(mask: str, label: str) -> str:
     if not mask:
-        return picture
+        return "null"
     return (
-        f"{picture}[{label}whole];{mask}[{label}corners];"
+        f"null[{label}whole];{mask}[{label}corners];"
         f"[{label}whole][{label}corners]alphamerge=shortest=1"
     )
 
@@ -260,7 +262,7 @@ def fitted(
         backdrop = _blurred_copy(size, surround.blur)
     else:
         backdrop = f"scale={size[0]}:{size[1]},{flat_colour(behind)}"
-    picture = _cut_to("null", mask, label)
+    picture = _cut_to(mask, label)
     return f"{RGB},{_over(picture, backdrop, label, 'gbrp')},{HOLD_LAST}"
 
 
@@ -538,8 +540,7 @@ def _framing(
     assert file.video
     if not inset.window:
         shown = view(file.video, size[0] / size[1], inset.subject, crop, "fill")
-        behind = behind_for(crop, "fill", scene.framing)
-        around = Surround(behind, scene.framing.behind_blur)
+        around = box_surround(crop, "fill", scene.framing)
         return Through(shown, size, EVEN_MIDDLE, False, surround=around)
     return _through_box(inset, file, scene, crop)
 

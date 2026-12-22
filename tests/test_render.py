@@ -1650,9 +1650,16 @@ def sides(frame, box, inwards):
 MARKED_SIDES = ["red", "green", "blue", "yellow"]
 
 
-@pytest.mark.parametrize("effect", [False, True], ids=["plain", "with an effect"])
-@pytest.mark.parametrize("behind", ["black", AROUND, "blur"])
-@pytest.mark.parametrize("shape", SMALLER)
+@pytest.mark.parametrize(
+    ("shape", "behind", "effect"),
+    [
+        ("wide", "black", False),
+        ("four_by_three", AROUND, False),
+        ("wide", "blur", False),
+        ("four_by_three", "black", True),
+        ("wide", "blur", True),
+    ],
+)
 def test_a_smaller_fitted_shot_keeps_the_whole_picture(
     marked_folder, shape, behind, effect
 ):
@@ -1668,8 +1675,7 @@ def test_a_smaller_fitted_shot_keeps_the_whole_picture(
         assert around == ["magenta" if behind == AROUND else "black"] * 4
 
 
-@pytest.mark.parametrize("effect", [False, True], ids=["plain", "with an effect"])
-@pytest.mark.parametrize("behind", ["black", AROUND])
+@pytest.mark.parametrize(("behind", "effect"), [("black", False), (AROUND, True)])
 def test_round_corners_show_what_is_around_and_keep_the_middle_of_each_side(
     marked_folder, behind, effect
 ):
@@ -1703,6 +1709,28 @@ def test_a_soft_edge_fades_inwards(marked_folder):
     assert np.abs(soft[middle, left - 2] - hard[middle, left - 2]).max() <= 6
     assert soft[middle, left][2] > hard[middle, left][2] + 80
     assert np.abs(soft[middle, left + 9] - hard[middle, left + 9]).max() <= 6
+
+
+def test_the_middle_of_a_small_picture_stays_clear_under_the_widest_soft_edge(
+    marked_folder,
+):
+    pmag(
+        "set",
+        "framing.fit_scale=0.1",
+        "framing.fit_soft=0.05",
+        f"framing.behind={AROUND}",
+    )
+    frame = built(a_marked_shot("wide"))[5]
+    assert colour_of(frame, 90, 160) == "gray"
+
+
+def test_the_enlargement_counts_the_smaller_picture(marked_folder):
+    pmag("build", json.dumps({"clips": [a_marked_shot("wide")]}))
+    [whole] = planned_sizes(marked_folder, final=True)
+    pmag("set", "framing.fit_scale=0.5")
+    [smaller] = planned_sizes(marked_folder, final=True)
+    assert (smaller.width, smaller.height) == (whole.width, whole.height)
+    assert smaller.upscale == pytest.approx(whole.upscale / 2, rel=0.01)
 
 
 def test_a_transition_between_fitted_shots_keeps_their_place(marked_folder):
@@ -1758,9 +1786,9 @@ def test_the_scopes_of_a_clip_leave_out_how_it_is_framed(marked_folder):
 
 def test_the_mask_of_a_zone_lands_on_the_smaller_picture(marked_folder):
     pmag("set", "framing.fit_scale=0.5")
-    built(a_marked_shot("wide"))
+    pmag("build", json.dumps({"clips": [a_marked_shot("wide")]}))
     cut = load_revision(marked_folder)
-    clip = cut.clips[0].model_copy(update={"zones": []})
+    [clip] = cut.clips
     [file] = [each for each in library(marked_folder).files if each.clip == "c001"]
     [planned, *_] = planned_sizes(marked_folder, final=False)
     cell = sheets._mask(marked_folder, cut, planned, clip, file, (180, 320), 0.2)

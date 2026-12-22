@@ -1265,12 +1265,12 @@ def test_a_crop_with_a_behind_changes_the_fingerprint(folder):
     assert cut.fingerprinted()["clips"][0]["crops"]["square"]["behind"] == "blur"
 
 
-@pytest.mark.parametrize("setting", ["fit_scale=0.9", "fit_round=0.2", "fit_soft=0.01"])
-def test_a_project_frame_changes_the_fingerprint_and_the_inputs(folder, setting):
-    pmag("set", f"framing.{setting}")
-    name = setting.split("=")[0]
-    assert name in now(folder).fingerprinted()["settings"]["framing"]
-    assert name in assemble_step(folder).inputs()["settings.framing"]
+def test_a_project_frame_changes_the_fingerprint_and_the_inputs(folder):
+    chosen = {"fit_scale": 0.9, "fit_round": 0.2, "fit_soft": 0.01}
+    pmag("set", *(f"framing.{name}={value}" for name, value in chosen.items()))
+    assert chosen.items() <= now(folder).fingerprinted()["settings"]["framing"].items()
+    inputs = assemble_step(folder).inputs()["settings.framing"]
+    assert all(name in inputs for name in chosen)
 
 
 def test_a_project_behind_changes_the_fingerprint_and_the_inputs(folder):
