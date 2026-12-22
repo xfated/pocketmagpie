@@ -78,10 +78,15 @@ def test_hits_are_the_kicks_as_loud_as_the_median_and_are_kept_for_next_time(
     assert song_hits(folder) == heard
 
 
-def made_sound(pitch, seconds, fade_in, fade_out):
+def add(samples, sound, at):
+    first = round(at * RATE)
+    samples[first : first + len(sound)] += sound
+
+
+def faded_tone(pitch, seconds, fade_in, decay):
     time = np.arange(round(seconds * RATE)) / RATE
     level = np.minimum(time / fade_in, 1) * np.exp(
-        -np.maximum(time - fade_in, 0) / fade_out
+        -np.maximum(time - fade_in, 0) / decay
     )
     return (
         np.minimum((seconds - time) / 0.05, 1)
@@ -95,16 +100,12 @@ def test_swelling_notes_are_no_hits_but_soft_drums_and_a_slow_bass_drum_are():
     bed = np.arange(8 * RATE) / RATE
     samples[: 8 * RATE] += 0.05 * np.sin(2 * np.pi * 330 * bed)
 
-    def put(sound, at):
-        first = round(at * RATE)
-        samples[first : first + len(sound)] += sound
-
     drums, notes, slow_drum = [1, 2, 3], [4.5, 5.5, 6.5], 10
     for at in drums:
-        put(0.2 * made_sound(60, 0.3, 0.002, 0.08), at)
+        add(samples, 0.2 * faded_tone(60, 0.3, 0.002, 0.08), at)
     for at in notes:
-        put(0.2 * made_sound(200, 0.6, 0.09, 10), at)
-    put(0.6 * made_sound(35, 0.6, 0.03, 0.2), slow_drum)
+        add(samples, 0.2 * faded_tone(200, 0.6, 0.09, 10), at)
+    add(samples, 0.6 * faded_tone(35, 0.6, 0.03, 0.2), slow_drum)
 
     heard = loud_hits(samples.astype(np.float32), -100)
 
@@ -114,15 +115,16 @@ def test_swelling_notes_are_no_hits_but_soft_drums_and_a_slow_bass_drum_are():
     assert any(abs(each.at - slow_drum) < 0.05 for each in heard)
 
 
-def noise(seconds, fade_out, seed):
+def noise(seconds, decay, seed):
     time = np.arange(round(seconds * RATE)) / RATE
-    fade = np.minimum(time / 0.001, 1) * np.exp(-time / fade_out)
+    fade = np.minimum(time / 0.001, 1) * np.exp(-time / decay)
     return np.random.default_rng(seed).normal(size=len(time)) * fade
 
 
-def sung_note(pitch, seconds):
+def sung_note(pitch, vibrato):
+    seconds = 0.6
     time = np.arange(round(seconds * RATE)) / RATE
-    phase = 2 * np.pi * pitch * (time + 0.004 * np.sin(2 * np.pi * 5.5 * time))
+    phase = 2 * np.pi * pitch * (time + vibrato * np.sin(2 * np.pi * 5.5 * time))
     level = np.minimum(time / 0.05, 1) * np.minimum((seconds - time) / 0.08, 1)
     tone = sum(np.sin(part * phase) / part**1.2 for part in range(1, 14))
     return 0.25 * level * (1 + 0.15 * np.sin(2 * np.pi * 4 * time)) * tone
@@ -131,8 +133,8 @@ def sung_note(pitch, seconds):
 def clap_of_bursts():
     clap = np.zeros(round(0.4 * RATE))
     bursts = [(0.003, 0.35), (0.003, 0.35), (0.003, 0.35), (0.05, 0.2)]
-    for number, (fade_out, loudness) in enumerate(bursts):
-        sound = loudness * noise(0.3, fade_out, number)
+    for number, (decay, loudness) in enumerate(bursts):
+        sound = loudness * noise(0.3, decay, number)
         first = round(number * 0.011 * RATE)
         clap[first : first + len(sound)] += sound[: len(clap) - first]
     return np.diff(clap, prepend=0)
@@ -144,13 +146,13 @@ def hit_times(pad, *sounds):
     for pitch in (110, 165, 220, 277, 330, 440):
         samples += pad * np.sin(2 * np.pi * pitch * time + pitch)
     for sound, at in sounds:
-        first = round(at * RATE)
-        samples[first : first + len(sound)] += sound
+        add(samples, sound, at)
     return [each.at for each in loud_hits(samples.astype(np.float32), -100)]
 
 
-def test_a_snare_on_a_sung_note_is_a_hit_and_the_note_alone_is_not():
-    note, snare = (sung_note(200, 0.6), 1), (0.2 * noise(0.25, 0.05, 2), 1.03)
+@pytest.mark.parametrize(("pitch", "vibrato"), [(240, 0.0009), (315, 0), (330, 0.0009)])
+def test_a_snare_on_a_sung_note_is_a_hit_and_the_note_alone_is_not(pitch, vibrato):
+    note, snare = (sung_note(pitch, vibrato), 1), (0.2 * noise(0.25, 0.05, 2), 1.03)
 
     assert not any(abs(at - 1) < 0.1 for at in hit_times(0.03, note))
     assert any(abs(at - 1.02) < 0.03 for at in hit_times(0.03, note, snare))

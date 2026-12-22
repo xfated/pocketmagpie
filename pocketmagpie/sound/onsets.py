@@ -38,6 +38,8 @@ ONSET_BED_SAMPLES = round(0.05 * RATE)
 ONSET_ENVELOPE_SAMPLES = round(0.003 * RATE)
 ONSET_BAND_MARGIN = 4096
 ONSET_PEAK_HOPS = 4
+# numpy's FFT of a whole song took 10 s and 1 GB when its length had a large prime factor.
+FAST_BLOCK_SAMPLES = 65536
 # Chosen on made songs: in its own band a single dry drum or piano note is mostly no louder a
 # moment after it starts, but claps of several bursts are up to 3.9 dB louder; the middle sung
 # note is 2 dB louder.
@@ -48,6 +50,9 @@ HIT_LATER_SECONDS = 0.02
 # Measured on made snares, hats and pianos on a sung note: the onset's strongest band is often
 # the voice's, so a jump in any band counts. 6, 10 and 15 dB kept nearly the same hits.
 HIT_BAND_JUMP_DB = 10
+# Measured on made sung notes: their faint overtones above 4 kHz start like a drum, and a
+# limit of 20 dB drops most of those and keeps soft hats.
+HIT_BAND_MOST_BELOW_DB = 20
 BAND_JUMP_AFTER_SECONDS = 0.02
 BAND_JUMP_BEFORE_SECONDS = 0.05
 # Measured on made claps of several bursts and doubled drums: outside the middle band, where
@@ -203,14 +208,33 @@ def loud_hits(samples: NDArray[np.float32], least_db: float) -> list[Onset]:
 
 
 def _struck(samples: NDArray[np.float32], onsets: list[Onset]) -> list[Onset]:
-    bands = {band: _in_band(samples, band) for band in BANDS}
+    if not onsets:
+        return []
+    bands = {band: _song_in_band(samples, band) for band in BANDS}
     return [
         each
         for each in onsets
-        if any(_is_struck(heard, band, each.at) for band, heard in bands.items())
+        if any(
+            _is_struck(heard, band, each.at) and _is_audible(heard, samples, each.at)
+            for band, heard in bands.items()
+        )
         or _jump_db(samples, each.at, JUMP_AFTER_SECONDS, JUMP_BEFORE_SECONDS)
         >= HIT_CLEAR_JUMP_DB
     ]
+
+
+def _song_in_band(samples: NDArray[np.float32], band: Band) -> NDArray[np.float32]:
+    blocks = math.ceil((len(samples) + ONSET_BAND_MARGIN) / FAST_BLOCK_SAMPLES)
+    padded = _zero_filled(samples, 0, blocks * FAST_BLOCK_SAMPLES)
+    return _in_band(padded, band)[: len(samples)]
+
+
+def _is_audible(
+    heard: NDArray[np.float32], samples: NDArray[np.float32], at: Seconds
+) -> bool:
+    end = at + BAND_JUMP_AFTER_SECONDS
+    below = _level_db(samples, at, end) - _level_db(heard, at, end)
+    return below <= HIT_BAND_MOST_BELOW_DB
 
 
 def _is_struck(heard: NDArray[np.float32], band: Band, at: Seconds) -> bool:
