@@ -1,4 +1,6 @@
 import asyncio
+import itertools
+import math
 import os
 import re
 import shlex
@@ -15,14 +17,20 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import ClassVar, Literal, NamedTuple
 
+from rich.cells import cell_len
 from rich.console import Console
+from rich.segment import Segment
+from rich.style import Style
 from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.events import Key, Resize
-from textual.geometry import Size
+from textual.events import Key, MouseDown, MouseEvent, MouseMove, Resize
+from textual.geometry import Size, clamp
 from textual.message import Message
+from textual.screen import Screen
+from textual.strip import Strip
+from textual.widget import Widget
 from textual.widgets import Input, RichLog, Static
 from textual.worker import get_current_worker
 
@@ -111,6 +119,8 @@ PANEL_FRAME_COLUMNS = 4
 PANEL_FRAME_ROWS = 2
 MAX_SUGGESTIONS = 8
 MAX_OUTPUT_LINES = 5000
+# Textual's timer can take up to twice this long.
+STILL_DRAG_ENDS_SECONDS = 0.5
 RUN_ENV = {"PMAG_ACTOR": TERMINAL_ACTOR, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
 SESSION_PREFIX = "pocketmagpie"
 SPECIAL_CHARACTERS = re.compile(r"[^\w@%+=:,./~-]")
@@ -584,6 +594,165 @@ class WaitingOutput:
             return taken
 
 
+class Row(NamedTuple):
+    line: int | None = None
+    source: str = ""
+    text: str = ""
+
+
+def _row(strip: Strip) -> Row:
+    for segment in strip:
+        meta = segment.style.meta if segment.style else {}
+        if "line" in meta:
+            return Row(meta["line"], meta["source"], strip.text)
+    return Row()
+
+
+def _spaces_dropped_at_the_wrap(above: Row, below: Row) -> str:
+    found = re.search(
+        rf"{re.escape(above.text)}(\s*){re.escape(below.text)}", below.source
+    )
+    return found[1] if found else ""
+
+
+def _characters_in_cells(text: str, first: int, last: float) -> str:
+    kept, inside, at = "", False, 0
+    for character in text:
+        width = cell_len(character)
+        if width:
+            inside = at <= last and at + width > first
+        kept += character if inside else ""
+        at += width
+    return kept
+
+
+class Cell(NamedTuple):
+    row: int
+    column: int
+
+
+class Dragged(NamedTuple):
+    start: Cell
+    end: Cell
+
+    def columns_in(self, row: int) -> tuple[int, float] | None:
+        start, end = sorted(self)
+        if not start.row <= row <= end.row:
+            return None
+        return (
+            start.column if row == start.row else 0,
+            end.column if row == end.row else math.inf,
+        )
+
+
+class Output(RichLog):
+    # Textual's own selection copies too much when a drag ends on the scrollbar or
+    # outside the output, and drops the last character when it ends in another widget.
+    ALLOW_SELECT = False
+
+    def __init__(self) -> None:
+        super().__init__(
+            id="output",
+            wrap=True,
+            markup=False,
+            highlight=False,
+            max_lines=MAX_OUTPUT_LINES,
+            min_width=0,
+        )
+        self.line_numbers = itertools.count()
+        self.pressed: Cell | None = None
+        self.dragged: Dragged | None = None
+
+    def write_text(self, text: str) -> None:
+        for each in text.split("\n"):
+            line = Text(each)
+            line.expand_tabs()
+            meta = {"line": next(self.line_numbers), "source": line.plain}
+            line.stylize(Style(meta=meta))
+            self.write(line)
+
+    @property
+    def top_row(self) -> int:
+        return self._start_line + self.scroll_offset.y
+
+    def cell_under(self, event: MouseEvent) -> Cell:
+        bottom = self.scrollable_content_region.height - 1
+        return Cell(
+            self.top_row + clamp(event.y, 0, bottom),
+            self.scroll_offset.x + event.x,
+        )
+
+    def on_mount(self) -> None:
+        # tmux doesn't report a release over another pane, such as Claude's.
+        self.ends_when_still = self.set_interval(
+            STILL_DRAG_ENDS_SECONDS, self.end_drag, pause=True
+        )
+
+    def on_mouse_down(self, event: MouseDown) -> None:
+        self.pressed = self.cell_under(event)
+        self.auto_scroll = False
+        self.capture_mouse()
+
+    def on_mouse_move(self, event: MouseMove) -> None:
+        here = self.cell_under(event)
+        # Some terminals also report moves within one cell, so a click can come with one.
+        slipped = here == self.pressed and not self.dragged
+        if not self.pressed or slipped:
+            return
+        self.dragged = Dragged(self.pressed, here)
+        self.ends_when_still.reset()
+        self.refresh()
+
+    def on_mouse_up(self) -> None:
+        self.end_drag()
+
+    def end_drag(self) -> None:
+        self.ends_when_still.pause()
+        self.release_mouse()
+        self.auto_scroll = True
+        if self.dragged:
+            self.app.copy_to_clipboard(self.text_in(self.dragged))
+        self.pressed = self.dragged = None
+        self.refresh()
+
+    def render_line(self, y: int) -> Strip:
+        strip = super().render_line(y)
+        columns = self.dragged and self.dragged.columns_in(self.top_row + y)
+        if not columns:
+            return strip
+        first, last = (column - self.scroll_offset.x for column in columns)
+        return self.highlighted(strip, first, last + 1)
+
+    def highlighted(self, strip: Strip, start: float, stop: float) -> Strip:
+        width = strip.cell_length
+        cuts = [int(clamp(at, 0, width)) for at in (start, stop)]
+        before, selected, after = strip.divide([*cuts, width])
+        style = self.screen.get_component_rich_style("screen--selection")
+        marked = Strip(Segment.apply_style(selected, post_style=style))
+        return Strip.join([before, marked, after])
+
+    def text_in(self, dragged: Dragged) -> str:
+        copied: list[str] = []
+        above = Row()
+        for number, strip in enumerate(self.lines, self._start_line):
+            columns = dragged.columns_in(number)
+            if columns is None:
+                continue
+            row = _row(strip)
+            part = _characters_in_cells(row.text, *columns)
+            if row.line is not None and row.line == above.line:
+                copied[-1] += _spaces_dropped_at_the_wrap(above, row) + part
+            else:
+                copied.append(part)
+            above = row
+        return "\n".join(copied)
+
+
+class ShellScreen(Screen[None]):
+    def _select_all_in_widget(self, widget: Widget) -> None:
+        """Textual calls this on a double click, which would copy the whole panel."""
+
+
 class CommandLine(Input):
     BINDINGS: ClassVar = [
         Binding("tab", "app.complete", show=False),
@@ -638,15 +807,12 @@ class ShellApp(App[str | None]):
         self.said_read_only = False
         self.parts = Panel([], [])
 
+    def get_default_screen(self) -> ShellScreen:
+        return ShellScreen(id="_default")
+
     def compose(self) -> ComposeResult:
         yield Static(id="panel")
-        yield RichLog(
-            id="output",
-            wrap=True,
-            markup=False,
-            highlight=False,
-            max_lines=MAX_OUTPUT_LINES,
-        )
+        yield Output()
         yield Static(id="hints")
         yield CommandLine(id="line", placeholder=IDLE_PLACEHOLDER)
         yield Static(
@@ -755,7 +921,26 @@ class ShellApp(App[str | None]):
 
     def write(self, line: str, verbatim: bool = False) -> None:
         shown = line if verbatim else in_shell(line, self.commands)
-        self.query_one("#output", RichLog).write(Text(printable(shown)))
+        self.query_one(Output).write_text(printable(shown))
+
+    def on_text_selected(self) -> None:
+        text = self.screen.get_selected_text()
+        # A later release, such as after dragging the scrollbar, would copy it again.
+        self.screen.clear_selection()
+        self.copy_to_clipboard(text or "")
+
+    def copy_to_clipboard(self, text: str) -> None:
+        if not text:
+            return
+        # Textual's own copy is an escape code that macOS Terminal ignores and tmux
+        # drops by default.
+        super().copy_to_clipboard(text)
+        try:
+            tools.copy_to_mac_clipboard(text)
+        except UserError as error:
+            self.write(str(error), verbatim=True)
+        else:
+            self.notify("Copied.", timeout=2)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         value = event.value

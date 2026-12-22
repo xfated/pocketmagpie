@@ -95,6 +95,8 @@ Other things you can ask for:
 
 - "Colour grade all the photos and videos in this folder." ([more](#grade-a-whole-folder))
 - "Make it feel like a video I love." Claude tells you how to add that video.
+- "Get creative." Claude names the edit most people would make, then looks for something only
+  your clips have. It lasts for that video.
 - "Give me a square version too."
 - "Slow the jump down and put a whoosh on it."
 
@@ -413,7 +415,9 @@ error to `~/.pocketmagpie/shell.log` and opens again; if it crashes within 10 se
 opening, it stays closed so that it can't loop.
 `pmag app` does not run inside the shell; use `/app`. `/clear` clears the output and
 `/quit` leaves. While a command is running, `/quit` and `/ai` are refused until it
-finishes. Ctrl+C stops the running command, and Ctrl+Q stops it and quits.
+finishes. Ctrl+C stops the running command, and Ctrl+Q stops it and quits. To copy text, such as an
+error, drag over it with the mouse; it is on the clipboard as soon as you let go. Holding still for
+about a second ends the drag and copies too.
 
 Tab also completes folders and files: after `/open ~/Mo`, Tab gives `/open ~/Movies/`, and
 when several names fit it fills the shared start and lists them under the line. After an

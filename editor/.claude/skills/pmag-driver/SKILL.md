@@ -44,6 +44,7 @@ model or notes, so ask none of the questions above.
 | -- | -- |
 | Understand what the user needs | brief |
 | A finished video from one request, without stops | one-pass |
+| The user says "get creative", or that an idea or draft is too safe | get-creative |
 | Learn what each clip offers | study-clips |
 | Study many clips | study-clips |
 | Ideas for the video | pitch |
