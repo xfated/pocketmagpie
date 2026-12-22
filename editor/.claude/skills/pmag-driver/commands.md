@@ -134,9 +134,16 @@ Make exactly the edit that is given. Without one, print the current edit. Its ke
 
 ### pmag fonts
 
-List the fonts installed on this Mac that text can use.
+List the fonts that text can use: the font set by kind, then those installed on this Mac.
 
-- `<find>` (str): Only names with this in them.
+- `<find>` (str): Only fonts with this in the name, or in a set font's kind, mood, language or the paid font it is near to.
+- `--json` (bool): Print a short JSON result.
+
+### pmag fetch-fonts
+
+Download the font set once, from Google Fonts: free to use in videos, checked, and kept in ~/.pocketmagpie/fonts without installing anything on this Mac. About 20 MB; fonts over 1.4 MB, mostly Chinese, Japanese and Korean, are left out unless you give their name or language.
+
+- `<find>` (str): Only fonts that match this, as in pmag fonts. Large ones only by name or language.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag effects
@@ -1847,12 +1854,12 @@ Examples:
 Words over the video, whole or as lines, words or letters that arrive and leave one by one.
 
 - `words` (required): {"description": "Use \\n for a new line.", "maxLength": 500, "minLength": 1, "title": "Words", "type": "string"}
-- `font` (required): {"description": "Installed on this Mac: pmag fonts.", "title": "Font", "type": "string"}
+- `font` (required): {"description": "From the font set or installed on this Mac: pmag fonts.", "title": "Font", "type": "string"}
 - `size` (required): {"description": "Part of the video's height.", "exclusiveMinimum": 0, "maximum": 1, "title": "Size", "type": "number"}
 - `colour` (required): {"description": "black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `colour_to`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "A second colour: the fill runs from colour to this one across each piece (across each letter with a curve, and across the whole text with piece all). A keyed colour is the first stop. An outline is drawn over the fill, so it covers the fill's inner half: keep it thin.", "title": "Colour To"}
 - `gradient_angle`: {"default": 180, "description": "CSS degrees of the gradient: 180 runs from colour at the top to colour_to at the bottom, 90 from the left to the right.", "maximum": 360, "minimum": -360, "title": "Gradient Angle", "type": "number"}
-- `fonts`: {"default": [], "description": "Other installed fonts (pmag fonts): the text swaps through font and then these, one every font_every seconds, from the effect's start.", "items": {"type": "string"}, "maxItems": 12, "title": "Fonts", "type": "array"}
+- `fonts`: {"default": [], "description": "Other fonts (pmag fonts): the text swaps through font and then these, one every font_every seconds, from the effect's start.", "items": {"type": "string"}, "maxItems": 12, "title": "Fonts", "type": "array"}
 - `font_every`: {"default": 0.1, "description": "Seconds each font stays, with fonts.", "exclusiveMinimum": 0, "maximum": 10, "title": "Font Every", "type": "number"}
 - `x`: {"default": 0.5, "description": "Middle of the text, part of the width.", "keyed": true, "maximum": 2, "minimum": -2, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "Middle of the text, part of the height.", "keyed": true, "maximum": 2, "minimum": -2, "title": "Y", "type": "number"}
@@ -2288,7 +2295,7 @@ The shape of words, white where the letters are: a knockout. It is a fixed shape
 - `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
 - `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
 - `words` (required): {"description": "Use \\n for a new line.", "maxLength": 500, "minLength": 1, "title": "Words", "type": "string"}
-- `font` (required): {"description": "Installed on this Mac: pmag fonts.", "title": "Font", "type": "string"}
+- `font` (required): {"description": "From the font set or installed on this Mac: pmag fonts.", "title": "Font", "type": "string"}
 - `size` (required): {"description": "Part of the video's height.", "exclusiveMinimum": 0, "maximum": 1, "title": "Size", "type": "number"}
 - `x`: {"default": 0.5, "description": "Middle of the text, part of the width.", "maximum": 2, "minimum": -2, "title": "X", "type": "number"}
 - `y`: {"default": 0.5, "description": "Middle of the text, part of the height.", "maximum": 2, "minimum": -2, "title": "Y", "type": "number"}

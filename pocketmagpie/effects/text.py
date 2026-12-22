@@ -77,9 +77,9 @@ def _page_frame(time: Seconds, fps: float) -> int:
     return math.floor(time * fps + 0.5)
 
 
-def _installed(name: str) -> str:
+def _drawable(name: str) -> str:
     try:
-        drawing.installed_font(name)
+        drawing.font_face_source(name)
     except UserError as error:
         raise ValueError(str(error)) from None
     return name
@@ -92,8 +92,8 @@ Words = Annotated[
 ]
 Font = Annotated[
     str,
-    Field(description="Installed on this Mac: pmag fonts."),
-    AfterValidator(_installed),
+    Field(description="From the font set or installed on this Mac: pmag fonts."),
+    AfterValidator(_drawable),
 ]
 Size = Annotated[float, Field(gt=0, le=1, description="Part of the video's height.")]
 Wrap = Annotated[
@@ -492,10 +492,10 @@ def text(
         ),
     ] = 180,
     fonts: Annotated[
-        tuple[Annotated[str, AfterValidator(_installed)], ...],
+        tuple[Annotated[str, AfterValidator(_drawable)], ...],
         Field(
             max_length=MOST_FONTS,
-            description="Other installed fonts (pmag fonts): the text swaps through "
+            description="Other fonts (pmag fonts): the text swaps through "
             "font and then these, one every font_every seconds, from the effect's start.",
         ),
     ] = (),

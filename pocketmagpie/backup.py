@@ -49,6 +49,7 @@ NEVER_EXPORTED = (
     "editor",
     "backups",
     "models",
+    "fonts",
     "samples",
     "app.log",
     "shell.log",

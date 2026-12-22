@@ -84,6 +84,7 @@ anything that is wrong. Run that check yourself at any time with `just doctor`.
 | Google Chrome | Shows the app |
 | Git hooks | Check every commit for errors and forbidden files |
 | Beat model | Finds the beats in a song. Downloaded once, then works offline |
+| Font set | Fonts for text, from Google Fonts (about 20 MB). Downloaded once into `~/.pocketmagpie/fonts`, not installed on your Mac |
 
 For captions, download the Whisper model `ggml-large-v3-turbo-q5_0.bin` yourself and put it
 in `~/.pocketmagpie/models/whisper/`. ffmpeg-full brings about 100 Homebrew libraries and updates shared ones, which can break
@@ -92,6 +93,12 @@ older Homebrew tools that rely on them.
 To draw maps from place names, run `pmag maps fetch` once. It downloads the public-domain
 [Natural Earth](https://www.naturalearthdata.com/) map data (about 80 MB) and keeps a 28 MB
 copy in `~/.pocketmagpie/maps`.
+
+`just setup` runs `pmag fetch-fonts`, which downloads the font set. Fonts over 1.4 MB, mostly
+Chinese, Japanese and Korean ones, are left out; get them by name or language, such as
+`pmag fetch-fonts japanese`. A font of the set is always drawn from this download, also when
+your Mac has one with the same name. All are under the SIL Open Font License or Apache 2.0, so they are
+free to use in videos you post.
 
 The small video model that watches your clips runs only on a Mac with Apple
 silicon. Run `pmag models fetch watch` once to download it. `just setup` skips it until its
@@ -318,8 +325,8 @@ two clips side by side, or one above the other (`insets` in `pmag build`), and o
 freeze while the other plays. Draw a map with the `map`
 effect: countries, states, towns and lakes, with routes, pins and zooms, but no streets. It
 uses only the places you name, never the location in your clips; `pmag maps find` looks one
-up. Add words to the picture with the `text` effect: any installed font
-(`pmag fonts`), any size and colour, and optionally an outline, a shadow, a curve, and words
+up. Add words to the picture with the `text` effect: a font from the font set, cursive ones
+included, or one installed on your Mac (`pmag fonts`), any size and colour, and optionally an outline, a shadow, a curve, and words
 or letters that arrive one by one. Every look is a setting and no style is applied unless you
 choose it: `pmag effects text` lists every setting.
 
@@ -454,8 +461,8 @@ it. Run again with `--replace` to use the zip's file: the old one is first copie
 `~/.pocketmagpie/backups`. `--dry-run` shows what would happen and changes nothing.
 
 The small copies of a project (`proxies`, `cache`, `renders`) stay out of the zip unless you
-add `--everything`, which needs `--project`. Models and map data never go in: `pmag models fetch` and
-`pmag maps fetch` download them again and check them. The paths of this Mac, the programs it uses and your Freesound
+add `--everything`, which needs `--project`. Models and fonts never go in: `pmag models fetch` and
+`pmag fetch-fonts` download them again and check them. The paths of this Mac, the programs it uses and your Freesound
 key are never written, and the new Mac keeps its own. Only you can import: Claude can export,
 but only to `~/Downloads`.
 
@@ -484,7 +491,8 @@ but only to `~/Downloads`.
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |
-| `pmag fonts [<find>]` | List the installed fonts that text can use |
+| `pmag fonts [<find>]` | List the fonts that text can use: the font set by kind, mood, language or paid name, and the installed ones |
+| `pmag fetch-fonts [<find>]` | Download the font set once, or the fonts that match |
 | `pmag contact-sheet` | One picture of the best moments, numbered |
 | `pmag why <step>` | Explain why a step is out of date |
 | `pmag tool-requests` | List the tools that were asked for, and whether each was sent |

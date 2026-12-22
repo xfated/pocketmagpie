@@ -44,6 +44,7 @@ from pocketmagpie import (
     transitions,
 )
 from pocketmagpie import captions as speech
+from pocketmagpie import fonts as font_set
 from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
@@ -1687,18 +1688,98 @@ def _list_tools(
     _print_listing(shown, lines, as_json)
 
 
+def _set_entry(family: str, facts: font_set.Family) -> dict[str, Any]:
+    every = font_set.styles({family: facts})
+    entry = {
+        "family": family,
+        "kind": facts.kind,
+        "moods": facts.moods,
+        "use": facts.use,
+        "fonts": list(every),
+        "thick": [name for name, style in every.items() if style.thick],
+        "not_fetched": font_set.not_fetched(family),
+        "pairs": facts.pairs,
+        "nearest_to": facts.nearest_to,
+        "languages": [each for each in facts.languages if each != "English"],
+    }
+    return {key: value for key, value in entry.items() if value}
+
+
+def _set_line(family: str, facts: font_set.Family) -> str:
+    line = f"  {family} ({', '.join(facts.styles)}): {', '.join(facts.moods)}"
+    if facts.nearest_to:
+        line += f"; like {', '.join(facts.nearest_to)}"
+    return f"{line} [not fetched]" if font_set.not_fetched(family) else line
+
+
+def _by_kind(found: dict[str, font_set.Family]) -> dict[str, list[str]]:
+    kinds: dict[str, list[str]] = {}
+    for family, facts in found.items():
+        kinds.setdefault(facts.kind, []).append(family)
+    return kinds
+
+
+def _set_shown(found: dict[str, font_set.Family]) -> dict[str, Any]:
+    entries = [_set_entry(*each) for each in found.items()]
+    if len(json.dumps(entries)) <= LIMIT * 3 // 4:
+        return {"set": entries}
+    moods = sorted({mood for facts in found.values() for mood in facts.moods})
+    return {"families": _by_kind(found), "narrow_by_mood": moods}
+
+
 def _font_listing(find: str) -> tuple[dict[str, Any], list[str]]:
-    names = text_layer.font_names(find)
-    return {"fonts": names}, names or ["No font has that in its name."]
+    found = font_set.matching(find)
+    installed = text_layer.font_names(find)
+    lines = []
+    for kind, families in _by_kind(found).items():
+        lines += [kind, *(_set_line(each, found[each]) for each in families)]
+    if installed:
+        lines += ["installed on this Mac", *(f"  {name}" for name in installed)]
+    shown = {**_set_shown(found), "fonts": installed}
+    return shown, lines or ["No font matches that."]
 
 
 @app.command()
 def fonts(
-    find: Annotated[str, typer.Argument(help="Only names with this in them.")] = "",
+    find: Annotated[
+        str,
+        typer.Argument(
+            help="Only fonts with this in the name, or in a set font's kind, mood, "
+            "language or the paid font it is near to."
+        ),
+    ] = "",
     as_json: Json = False,
 ) -> None:
-    """List the fonts installed on this Mac that text can use."""
+    """List the fonts that text can use: the font set by kind, then those installed on this Mac."""
     _print_listing(*_font_listing(find), as_json)
+
+
+@app.command("fetch-fonts")
+def fetch_fonts(
+    find: Annotated[
+        str,
+        typer.Argument(
+            help="Only fonts that match this, as in pmag fonts. Large ones only by "
+            "name or language."
+        ),
+    ] = "",
+    as_json: Json = False,
+) -> None:
+    """Download the font set once, from Google Fonts: free to use in videos, checked, and kept in ~/.pocketmagpie/fonts without installing anything on this Mac. About 20 MB; fonts over 1.4 MB, mostly Chinese, Japanese and Korean, are left out unless you give their name or language."""
+    fetched, left_out = font_set.fetch(find)
+    where = tilde(font_set.folder())
+    lines = [
+        f"Fetched {len(fetched)} fonts to {where}."
+        if fetched
+        else f"Nothing to fetch: they are in {where}."
+    ]
+    if left_out:
+        lines.append(
+            f"Left out, being large: {', '.join(left_out)}. "
+            f"Fetch with: {font_set.FETCH_COMMAND} <name or language>"
+        )
+    shown = {"fetched": fetched, "left_out": left_out, "folder": where}
+    _print_listing(shown, lines, as_json)
 
 
 @app.command("effects")

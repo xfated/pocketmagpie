@@ -19,9 +19,9 @@ from typing import IO, Any, Literal, NamedTuple
 import cv2
 import numpy as np
 
-from pocketmagpie.download import download
+from pocketmagpie.download import download_pinned
 from pocketmagpie.made_up_land import features
-from pocketmagpie.state import UserError, file_sha256, refuse_devices, refuse_own_link
+from pocketmagpie.state import UserError, refuse_devices, refuse_own_link
 
 RELEASE = "v5.1.2"
 URL = (
@@ -517,13 +517,7 @@ def data_path() -> Path:
 
 def _download(name: str, sha256: str, size: int, folder: Path) -> Path:
     target = folder / f"{name}.geojson"
-    download(f"{URL}/{name}.geojson", target, longest=size)
-    if file_sha256(target) != sha256:
-        raise UserError(
-            f"The downloaded {name} is not the pinned file, so nothing was kept. "
-            f"Fix: run {FETCH_COMMAND} again, and if it keeps happening, ask the "
-            "builder to check the pin"
-        )
+    download_pinned(f"{URL}/{name}.geojson", target, sha256, size, FETCH_COMMAND)
     return target
 
 
