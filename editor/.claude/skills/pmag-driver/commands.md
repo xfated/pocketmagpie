@@ -1130,9 +1130,10 @@ Keep a clip when the reel is cut again.
 
 ### pmag edit unpin
 
-Let a clip go.
+Let a clip go, or with --all every clip.
 
-- `<clip>` (int, required): The number of the clip in the reel.
+- `<clip>` (int): The number of the clip in the reel.
+- `--all` (bool): Let every clip go, in one revision.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit pick
