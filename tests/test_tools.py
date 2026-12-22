@@ -18,6 +18,7 @@ from pocketmagpie.tools import (
     Stalled,
     ToolError,
     ffmpeg_filters,
+    ffmpeg_reads_options_from_files,
     find_tool,
     node_version,
     printed_by,
@@ -581,3 +582,39 @@ def test_a_tool_is_killed_when_the_command_ends_just_after_it_started(monkeypatc
     finally:
         stop.reset(token)
     assert time.monotonic() - began < 4
+
+
+@pytest.mark.parametrize(
+    ("first_line", "reads_from_files"),
+    [
+        ("ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023", False),
+        ("ffmpeg version 7.0.2 Copyright (c) 2000-2024", True),
+        ("ffmpeg version n8.0.1 Copyright (c) 2000-2025", True),
+        ("ffmpeg version 9.1 Copyright (c) 2000-2026", True),
+        ("ffmpeg version N-118000-gabcdef Copyright (c) 2000-2025", True),
+        (None, True),
+    ],
+)
+def test_the_version_of_ffmpeg_chooses_how_it_reads_options_from_files(
+    first_line, reads_from_files, tmp_path, monkeypatch
+):
+    printed = first_line and f"{first_line}\nbuilt with gcc 6.1\n"
+    monkeypatch.setattr(tools, "_ffmpeg", lambda: str(tmp_path / "ffmpeg"))
+    monkeypatch.setattr(tools, "printed_by", lambda *args: printed)
+    assert ffmpeg_reads_options_from_files() is reads_from_files
+
+
+def test_each_ffmpeg_is_asked_for_its_version_once(tmp_path, monkeypatch):
+    asked = []
+
+    def version(program, *args):
+        asked.append(program)
+        return f"ffmpeg version {6 if program.endswith('old') else 8}.0"
+
+    monkeypatch.setattr(tools, "printed_by", version)
+    answers = []
+    for name in ("old", "old", "new"):
+        monkeypatch.setattr(tools, "_ffmpeg", lambda name=name: str(tmp_path / name))
+        answers.append(ffmpeg_reads_options_from_files())
+    assert answers == [False, False, True]
+    assert asked == [str(tmp_path / "old"), str(tmp_path / "new")]
