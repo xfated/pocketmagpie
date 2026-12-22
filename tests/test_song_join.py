@@ -9,7 +9,15 @@ from typer.testing import CliRunner
 from pocketmagpie import song
 from pocketmagpie.cli import app
 from pocketmagpie.scan import scan
-from pocketmagpie.song_join import beat_line, line_near
+from pocketmagpie.song_join import (
+    AskedPart,
+    Piece,
+    SourceSong,
+    _fade_pieces,
+    beat_line,
+    line_near,
+    stretch_to,
+)
 from pocketmagpie.songs import KeptSong, joined_rights
 from pocketmagpie.state import UserError, open_folder
 from pocketmagpie.tools import run_tool
@@ -148,11 +156,30 @@ def test_match_keeps_to_the_parts_asked_for(tmp_path):
     assert place["alike"] < 0.6
 
 
+def test_match_says_how_much_louder_it_gets(tmp_path):
+    samples = track(SECTION_A + SECTION_A)
+    half = beat_number(len(samples) / song.RATE) // 2
+    samples[int((FIRST_BEAT + half * 0.5) * song.RATE) :] *= 0.5
+    add(tmp_path, "fades", samples)
+    enter = FIRST_BEAT + half * 0.5
+    found = pmag(
+        *("match", "fades", "--beats", 4, "--most", 1),
+        *("--leave", f"{enter - 0.1}-{enter + 0.1}", "--enter", "0-0.3"),
+    )
+    assert found["places"][0]["level_db"] == pytest.approx(0, abs=0.5)
+    back = pmag(
+        *("match", "fades", "--beats", 4, "--most", 1),
+        *("--leave", "2-2.4", "--enter", f"{enter - 0.1}-{enter + 0.1}"),
+    )
+    assert back["places"][0]["level_db"] == pytest.approx(-6, abs=0.5)
+
+
 def test_match_finds_the_key_and_tempo_of_another_song(tmp_path):
     add(tmp_path, "one", track(SECTION_A + SECTION_B))
     add(tmp_path, "two", track(SECTION_A + SECTION_B, tempo=110, semitones=2))
     found = pmag("match", "one", "two", "--beats", 4, "--semitones", -2)
     assert found["key"]["semitones"] == -2
+    assert 0.9 < found["key"]["alike"] <= 1
     assert found["tempo_change"] == pytest.approx(120 / 110 * 100 - 100, abs=1)
     best = found["places"][0]
     assert beat_number(best["leave"]) == beat_number(best["enter"], 110)
@@ -235,6 +262,37 @@ def test_a_fade_with_no_sound_to_run_on_is_short(tmp_path):
     made = pmag("join", "one", "two", "--fade-beats", 4)
     assert duration("one_join") == pytest.approx(made["length"], abs=0.02)
     assert made["length"] == pytest.approx(8.19, abs=0.02)
+
+
+def piece(name, start, end, length=10, stretch=1):
+    source = SourceSong(Path(name), name, length, [], None)
+    return Piece(AskedPart(name, start, end, 0), source, start, end, stretch)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "seconds", "curve"),
+    [
+        (piece("one", 0, 5), piece("two", 5, 10), 2, "qsin"),
+        (piece("one", 0, 5), piece("one", 7, 10), 2, "tri"),
+        (piece("one", 0, 9.5), piece("two", 5, 10), 1, "qsin"),
+        (piece("one", 0, 9, stretch=1.25), piece("two", 5, 10), 1.6, "qsin"),
+        (piece("one", 0, 5), piece("two", 1, 10, stretch=1.25), 1.6, "qsin"),
+        (piece("one", 0, 10), piece("two", 0, 10), 0.01, "qsin"),
+    ],
+)
+def test_a_fade_is_as_long_as_the_sound_past_the_join_allows(
+    before, after, seconds, curve
+):
+    [fade] = _fade_pieces([before, after], 2)
+    assert (fade.samples, fade.curve) == (round(seconds * 48000), curve)
+
+
+@pytest.mark.parametrize(
+    ("wanted", "beat", "stretch"),
+    [(0.5, 0.6, 1.2), (0.5, 0.45, 0.9), (0.5, 0.9, 0.9), (0.5, 0.3, 1.2)],
+)
+def test_half_and_double_time_count_as_the_same_tempo(wanted, beat, stretch):
+    assert stretch_to(wanted, beat) == pytest.approx(stretch)
 
 
 def record(**said):
