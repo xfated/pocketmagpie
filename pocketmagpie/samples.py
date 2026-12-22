@@ -29,6 +29,8 @@ ENCODE = [
     *("-c:v", "libx264", "-crf", "18", "-preset", "veryfast"),
     *("-pix_fmt", "yuv420p", "-movflags", "+faststart"),
 ]
+# ffmpeg 8 makes full-range video when a drawn grey picture was mixed in.
+LIMITED_RANGE = "scale=out_range=tv,format=yuv420p"
 
 
 def folder() -> Path:
@@ -137,7 +139,7 @@ def _effect_graph(name: str, example: dict[str, Any], cache: Path) -> str:
     )
     return (
         f"{_sunset(EFFECT_FRAMES)},fps={FPS},"
-        f"{timed(0, [effects.filters(use, on)])},format=yuv420p[v]"
+        f"{timed(0, [effects.filters(use, on)])},{LIMITED_RANGE}[v]"
     )
 
 
@@ -153,7 +155,7 @@ def _transition_graph(name: str, example: dict[str, Any], cache: Path) -> str:
             f"[next_head]trim=end_frame={WINDOW_FRAMES},setpts=PTS-STARTPTS[b]",
             f"[next_rest]trim=start_frame={WINDOW_FRAMES},setpts=PTS-STARTPTS[after]",
             f"{middle},fps={FPS}[window]",
-            "[before][window][after]concat=n=3:v=1:a=0,format=yuv420p[v]",
+            f"[before][window][after]concat=n=3:v=1:a=0,{LIMITED_RANGE}[v]",
         ]
     )
 
