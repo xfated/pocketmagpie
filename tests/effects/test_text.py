@@ -883,3 +883,498 @@ def test_a_virama_cluster_chrome_splits_still_gives_every_letter_a_time(chrome, 
     shown = "(all) => all.map((a) => +getComputedStyle(a).opacity)"
     assert page.eval_on_selector_all(".inner", shown) == [1, 1]
     page.close()
+
+
+def ink(page):
+    rows, columns = np.nonzero(decoded(page)[..., 3] > 40)
+    if not len(rows):
+        return None
+    return int(columns.min()), int(rows.min()), int(columns.max()), int(rows.max())
+
+
+def clips(page, selector="#text"):
+    return page.eval_on_selector_all(
+        selector, "(all) => all.map((a) => getComputedStyle(a).clipPath)"
+    )
+
+
+def test_the_defaults_add_no_plate_clip_hold_or_hollow_letters(chrome, drawn):
+    page = opened(chrome, words="ab cd", piece="word", in_time=0.2, out_time=0.2)
+    seek(page, 0.1)
+    assert page.query_selector("#behind") is None
+    assert clips(page, ".word") == ["none", "none"]
+    assert page.eval_on_selector(
+        "#text",
+        "(t) => [t.style.webkitTextFillColor, t.style.whiteSpace,"
+        " t.style.fontVariantNumeric]",
+    ) == ["", "", ""]
+    page.close()
+
+
+REVEALED = {"words": "HH", "size": 0.2, "in_time": 1, "fade": False, "ease": "linear"}
+REVEAL_ROOM = 0.1 * 0.2 * 640
+
+
+def box_and_ink(chrome, time, **settings):
+    page = opened(chrome, **settings)
+    seek(page, time)
+    found = box_of(page), ink(page)
+    page.close()
+    return found
+
+
+def beyond_edge(box, drawn_box, edge):
+    n = ["left", "top", "right", "bottom"].index(edge)
+    return (drawn_box[n] - box[n]) * (-1 if n < 2 else 1)
+
+
+@pytest.mark.parametrize(
+    ("way", "edge", "opposite"),
+    [
+        ("up", "bottom", "top"),
+        ("down", "top", "bottom"),
+        ("left", "right", "left"),
+        ("right", "left", "right"),
+    ],
+)
+def test_a_reveal_brings_the_words_out_from_behind_the_edge_they_come_from(
+    chrome, drawn, way, edge, opposite
+):
+    settings = {**REVEALED, "reveal_in": way}
+    box, at_rest = box_and_ink(chrome, 1.2, **settings)
+    _, nothing = box_and_ink(chrome, 0, **settings)
+    _, half = box_and_ink(chrome, 0.5, **settings)
+    assert nothing is None
+    assert beyond_edge(box, half, edge) <= REVEAL_ROOM + 1
+    assert beyond_edge(box, half, opposite) < beyond_edge(box, at_rest, opposite) - 20
+
+
+@pytest.mark.parametrize(
+    ("way", "edge", "opposite"),
+    [("up", "top", "bottom"), ("left", "left", "right")],
+)
+def test_a_reveal_out_puts_the_words_behind_the_edge_they_move_to(
+    chrome, drawn, way, edge, opposite
+):
+    settings = {**REVEALED, "in_time": 0, "out_time": 1, "reveal_out": way}
+    box, at_rest = box_and_ink(chrome, 0.2, **settings)
+    _, half = box_and_ink(chrome, LAST_FRAME - 0.5, **settings)
+    assert beyond_edge(box, half, edge) <= REVEAL_ROOM + 1
+    assert beyond_edge(box, half, opposite) < beyond_edge(box, at_rest, opposite) - 20
+
+
+def test_a_reveal_leaves_no_clip_at_rest_and_clips_each_piece_by_itself(chrome, drawn):
+    page = opened(
+        chrome, words="a b", piece="word", gap=0.5, in_time=0.3, reveal_in="up"
+    )
+    seek(page, 0.4)
+    first, second = clips(page, ".word")
+    assert first == "none" and second.startswith("inset(")
+    seek(page, 1.2)
+    assert clips(page, ".word") == ["none", "none"]
+    page.close()
+
+
+def test_a_reveal_starts_with_no_ink_from_descenders_outline_or_shadow(chrome, drawn):
+    page = opened(
+        chrome,
+        words="gjy",
+        reveal_in="down",
+        in_time=1,
+        fade=False,
+        outline=0.2,
+        shadow=1,
+        shadow_y=0.05,
+        shadow_blur=0.02,
+    )
+    seek(page, 0)
+    assert ink(page) is None
+    page.close()
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"reveal_in": "up", "in_time": 0.1, "curve": 90}, "curve"),
+        ({"reveal_in": "up"}, "in_time"),
+        ({"reveal_out": "left"}, "out_time"),
+        ({"fill": False}, "outline"),
+        ({"fill": False, "outline": 0.05, "colour_to": "black"}, "colour_to"),
+        ({"delay": 0.1, "times": [0]}, "delay"),
+        ({"plate": "black", "curve": 90}, "curve"),
+        ({"number": 3}, r"\{number\}"),
+        ({"words": "{number}", "number": 3, "piece": "letter"}, "letter"),
+        ({"words": "{number}", "number": 3, "curve": 90}, "curve"),
+    ],
+)
+def test_settings_that_do_not_go_together_are_refused(tmp_path, drawn, change, message):
+    with pytest.raises(UserError, match=message):
+        make(canvas(tmp_path, start=0, end=60), **change)
+    assert drawn == []
+
+
+def test_the_time_check_counts_delay_once_and_twice_with_an_out_time(tmp_path, drawn):
+    on = canvas(tmp_path, start=0, end=31)
+    make(on, delay=1)
+    with pytest.raises(UserError, match=r"need 1\.10 s.*has 1\.00 s"):
+        make(on, delay=0.5, out_time=0.1)
+    with pytest.raises(UserError, match=r"need 1\.10 s"):
+        make(on, delay=0.9, in_time=0.2)
+
+
+def test_the_plate_must_have_time_to_wipe_on_and_off(tmp_path, drawn):
+    on = canvas(tmp_path, start=0, end=31)
+    make(on, plate="black", plate_in=0.5, plate_out=0.5)
+    with pytest.raises(UserError, match="plate_in"):
+        make(on, plate="black", plate_in=0.6, plate_out=0.5)
+
+
+def test_delay_holds_the_words_back_and_takes_them_away_early(chrome, drawn):
+    page = opened(chrome, words="a b", piece="word", delay=0.5, out_time=0.1)
+    for time, shown in [
+        (14 / FPS, [0, 0]),
+        (15 / FPS, [1, 1]),
+        (LAST_FRAME - 0.5 - 4 / FPS, [1, 1]),
+        (LAST_FRAME - 0.5, [0, 0]),
+    ]:
+        seek(page, time)
+        assert opacities(page) == shown
+    page.close()
+
+
+def keys(*pairs):
+    return [{"at": START + frame / FPS, "value": value} for frame, value in pairs]
+
+
+def test_keyed_spacing_spreads_the_text_about_its_centre_without_wrapping(
+    chrome, drawn
+):
+    page = opened(
+        chrome,
+        words="HHH HH",
+        size=0.05,
+        wrap=0.3,
+        spacing=keys((0, 0), (30, 1.0)),
+    )
+    found = []
+    for time in [0, 0.5, 1]:
+        seek(page, time)
+        found.append(ink(page))
+    page.close()
+    widths = [right - left for left, _, right, _ in found]
+    assert widths[0] + 30 < widths[1] < widths[2] - 30
+    assert len({bottom - top for _, top, _, bottom in found}) == 1
+    for left, _, right, _ in found:
+        assert (left + right) / 2 == pytest.approx(180, abs=3)
+
+
+@pytest.mark.parametrize(("name", "values"), [("spacing", (0, 1)), ("number", (0, 10))])
+def test_spacing_and_number_keys_must_be_inside_the_effect(drawn, name, values):
+    given = [{"at": 1, "value": values[0]}, {"at": 9, "value": values[1]}]
+    with pytest.raises(ValueError, match=f"{name}: key 2"):
+        effects.check("text", {**WORDS, name: given}, within=(0, 2, FPS))
+
+
+def test_hollow_letters_are_only_a_line_as_wide_as_outline(chrome, drawn):
+    page = opened(
+        chrome,
+        words="I",
+        size=0.5,
+        fill=False,
+        outline=0.05,
+        outline_colour="#00ff00",
+        shadow=1,
+        shadow_y=0,
+        shadow_blur=0,
+    )
+    seek(page, 0)
+    left, top, right, bottom = (int(n) for n in box_of(page))
+    row = decoded(page)[(top + bottom) // 2, left - 10 : right + 10]
+    page.close()
+    solid = np.flatnonzero(row[:, 3] > 128)
+    first, second = np.split(solid, np.flatnonzero(np.diff(solid) > 1) + 1)
+    assert len(first) == pytest.approx(16, abs=2) and len(second) == len(first)
+    assert row[(first[-1] + second[0]) // 2, 3] == 0
+    assert row[first[len(first) // 2], 1] > 200
+
+
+def rects(page, selector):
+    return page.eval_on_selector_all(
+        selector,
+        "(all) => all.filter((a) => getComputedStyle(a).display !== 'none').map((a) => {"
+        " const r = a.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })",
+    )
+
+
+def union(found):
+    lefts, tops, rights, bottoms = zip(*found, strict=True)
+    return [min(lefts), min(tops), max(rights), max(bottoms)]
+
+
+def grown(box, across, down):
+    left, top, right, bottom = box
+    return [left - across, top - down, right + across, bottom + down]
+
+
+FONT_PIXELS = 0.1 * 640
+PAD_X, PAD_Y = 0.4 * FONT_PIXELS, 0.2 * FONT_PIXELS
+PLATED = {"words": "Hi there", "size": 0.1, "plate": "#0000ff"}
+
+
+def plates(chrome, time=0, **settings):
+    page = opened(chrome, **{**PLATED, **settings})
+    seek(page, time)
+    found = rects(page, ".plate"), rects(page, ".word")
+    page.close()
+    return found
+
+
+def test_a_plate_fits_the_words_with_the_padding(chrome, drawn):
+    [plate], words = plates(chrome)
+    assert plate == pytest.approx(grown(union(words), PAD_X, PAD_Y), abs=1.5)
+
+
+def test_a_plate_for_all_lines_fits_the_widest_of_them(chrome, drawn):
+    [plate], words = plates(chrome, words="Hi\nthere you")
+    assert plate == pytest.approx(grown(union(words), PAD_X, PAD_Y), abs=1.5)
+
+
+def test_a_plate_for_each_line_fits_its_own_line(chrome, drawn):
+    [first, second], words = plates(chrome, words="Hi\n\nthere you", plate_for="line")
+    assert first == pytest.approx(grown(words[0], PAD_X, PAD_Y), abs=1.5)
+    assert second == pytest.approx(grown(union(words[1:]), PAD_X, PAD_Y), abs=1.5)
+
+
+def test_a_plate_leaves_out_the_space_after_the_last_letter(chrome, drawn):
+    [plate], words = plates(chrome, words="HHHH", spacing=0.5, plate_x=0)
+    left, _, right, _ = union(words)
+    assert (plate[0], plate[2]) == pytest.approx(
+        (left, right - 0.5 * FONT_PIXELS), abs=1.5
+    )
+
+
+def test_a_plate_turns_and_moves_with_the_place_of_the_text(chrome, drawn):
+    [plate], words = plates(chrome, angle=90, x=0.4, y=0.6)
+    assert plate == pytest.approx(grown(union(words), PAD_Y, PAD_X), abs=1.5)
+
+
+def test_a_plate_stays_still_while_its_pieces_arrive(chrome, drawn):
+    settings = {"piece": "word", "from_y": 0.2, "in_time": 1, "from_scale": 3}
+    [early], _ = plates(chrome, 0.1, **settings)
+    [late], words = plates(chrome, 1.5, **settings)
+    assert early == late
+    assert late == pytest.approx(grown(union(words), PAD_X, PAD_Y), abs=1.5)
+
+
+def test_a_plate_fits_the_piece_shown_alone(chrome, drawn):
+    settings = {"piece": "word", "times": [0.5, 1], "one_at_a_time": True}
+    assert plates(chrome, 0.1, **settings)[0] == []
+    for time in [0.7, 1.2]:
+        [plate], words = plates(chrome, time, **settings)
+        assert plate == pytest.approx(grown(union(words), PAD_X, PAD_Y), abs=1.5)
+
+
+def test_a_plate_is_behind_the_words_as_see_through_as_asked_with_round_corners(
+    chrome, drawn
+):
+    page = opened(
+        chrome,
+        words="I",
+        size=0.3,
+        colour="#ff0000",
+        plate="#0000ff",
+        plate_opacity=0.5,
+        plate_corner=0.3,
+    )
+    seek(page, 0)
+    [(left, top, right, bottom)] = rects(page, ".plate")
+    picture = decoded(page)
+    page.close()
+    assert picture[int(top) + 2, int(left) + 2, 3] == 0
+    assert picture[int(top) + 3, int(left + right) // 2, 3] == pytest.approx(128, abs=3)
+    letter = picture[int(top + bottom) // 2, int(left + right) // 2]
+    assert letter[2] > 200 and letter[3] == 255
+
+
+def test_a_part_high_plate_is_drawn_from_its_bottom(chrome, drawn):
+    [whole], _ = plates(chrome)
+    [part], _ = plates(chrome, plate_height=0.4)
+    left, top, right, bottom = whole
+    assert part == pytest.approx(
+        [left, bottom - 0.4 * (bottom - top), right, bottom], abs=1
+    )
+
+
+@pytest.mark.parametrize(
+    ("side", "drawn_part"),
+    [
+        ("left", (0, 0, 0.5, 1)),
+        ("right", (0.5, 0, 1, 1)),
+        ("top", (0, 0, 1, 0.5)),
+        ("bottom", (0, 0.5, 1, 1)),
+        ("middle", (0.25, 0, 0.75, 1)),
+    ],
+)
+def test_a_plate_wipes_on_from_its_side_and_leaves_the_same_way(
+    chrome, drawn, side, drawn_part
+):
+    page = opened(
+        chrome,
+        **PLATED,
+        delay=1.9,
+        plate_from=side,
+        plate_in=0.6,
+        plate_out=0.6,
+        ease="linear",
+    )
+    seek(page, 0.9)
+    [(left, top, right, bottom)] = rects(page, ".plate")
+    wide, high = right - left, bottom - top
+    expected = [
+        left + drawn_part[0] * wide,
+        top + drawn_part[1] * high,
+        left + drawn_part[2] * wide,
+        top + drawn_part[3] * high,
+    ]
+    for time in [0.3, LAST_FRAME - 0.3]:
+        seek(page, time)
+        found = np.array(ink(page)) + (0, 0, 1, 1)
+        assert found == pytest.approx(expected, abs=2)
+    seek(page, 0)
+    assert (
+        page.eval_on_selector(
+            ".plate", "(p) => p.checkVisibility({visibilityProperty: true})"
+        )
+        is False
+    )
+    page.close()
+
+
+def test_a_gradient_shadow_is_not_under_the_plate(chrome, drawn):
+    page = opened(
+        chrome,
+        words="I",
+        size=0.3,
+        colour_to="#ff0000",
+        plate="#0000ff",
+        shadow=1,
+        shadow_colour="#00ff00",
+        shadow_y=0.1,
+        shadow_blur=0,
+    )
+    seek(page, 0)
+    [(left, _, _, bottom)] = rects(page, ".plate")
+    picture = decoded(page)
+    page.close()
+    assert picture[int(bottom) + 10, int(left) + 3, 3] == 0
+
+
+def test_a_plate_grows_with_the_number_and_the_spacing(chrome, drawn):
+    for settings in [
+        {"words": "{number} km", "number": keys((0, 1), (30, 100000))},
+        {"spacing": keys((0, 0), (30, 0.5))},
+    ]:
+        page = opened(chrome, **{**PLATED, "size": 0.05, **settings})
+        widths = []
+        for time in [0, 1]:
+            seek(page, time)
+            [plate] = rects(page, ".plate")
+            widths.append(plate[2] - plate[0])
+            assert (plate[0] + plate[2]) / 2 == pytest.approx(180, abs=2)
+        assert widths[1] > widths[0] + 30
+        page.close()
+
+
+def numbers(number, frames=1, **settings):
+    checked = dict(
+        effects.EFFECTS["text"].settings.model_validate(
+            {**WORDS, "words": "{number}", "number": number, **settings}
+        )
+    )
+    on = effects.Canvas(360, 640, FPS, 0, frames / FPS, Path(), 0, frames, "text")
+    return text_effect.layer_settings(checked, on)["numbers"]
+
+
+@pytest.mark.parametrize(
+    ("number", "settings", "shown"),
+    [
+        (7, {}, "7"),
+        (2.5, {}, "3"),
+        (-2.5, {}, "-3"),
+        (-0.4, {}, "0"),
+        (-0.04, {"decimals": 1}, "0.0"),
+        (1.005, {"decimals": 2}, "1.01"),
+        (1234567.891, {"decimals": 1, "thousands": ","}, "1,234,567.9"),
+        (1234567, {"thousands": "."}, "1.234.567"),
+        (-1234, {"thousands": " "}, "-1\u00a0234"),
+        (999, {"thousands": ","}, "999"),
+        (7, {"digits": 3}, "007"),
+        (-7, {"digits": 3}, "-007"),
+        (5, {"number_as": "clock"}, "0:05"),
+        (754.4, {"number_as": "clock"}, "12:34"),
+        (59.96, {"number_as": "clock", "decimals": 1}, "1:00.0"),
+        (3725.25, {"number_as": "clock", "decimals": 2}, "1:02:05.25"),
+        (65, {"number_as": "clock", "digits": 2}, "01:05"),
+        (-65, {"number_as": "clock"}, "-1:05"),
+    ],
+)
+def test_a_number_is_written_as_asked(drawn, number, settings, shown):
+    assert numbers(number, **settings) == [shown]
+
+
+def test_a_keyed_number_has_one_string_for_each_frame(drawn):
+    counted = numbers([{"at": 0, "value": 0}, {"at": 4 / FPS, "value": 8}], frames=6)
+    assert counted == ["0", "2", "4", "6", "8", "8"]
+
+
+def test_the_page_counts_in_the_place_of_number_as_one_word_of_even_digits(
+    chrome, drawn
+):
+    page = opened(
+        chrome,
+        words="+{number}km <b>",
+        number=keys((0, 1000), (30, 2000)),
+        thousands=" ",
+    )
+    words = "(all) => all.map((a) => a.textContent)"
+    seek(page, 0)
+    assert page.eval_on_selector_all(".word", words) == ["+1\u00a0000km", "<b>"]
+    seek(page, 1)
+    assert page.eval_on_selector_all(".word", words) == ["+2\u00a0000km", "<b>"]
+    assert (
+        page.eval_on_selector("#text", "(t) => getComputedStyle(t).fontVariantNumeric")
+        == "tabular-nums"
+    )
+    page.close()
+
+
+@pytest.mark.parametrize(
+    ("motion_fps", "expected"),
+    [
+        (0, [7, 8, 9, 10, 11, 12, 13, 14]),
+        (10, [7, 7, 7, 10, 10, 10, 13, 14]),
+        (12, [7, 7, 7, 10, 10, 12, 12, 14]),
+        (60, [7, 8, 9, 10, 11, 12, 13, 14]),
+    ],
+)
+def test_held_frames_are_counted_from_the_start_and_end_on_the_last(
+    tmp_path, motion_fps, expected
+):
+    assert effects.held_frames(canvas(tmp_path, end=15), motion_fps) == expected
+
+
+def test_motion_fps_holds_each_drawing(chrome, drawn):
+    page = opened(
+        chrome,
+        x=keys((0, 0.2), (59, 0.8)),
+        number=keys((0, 0), (59, 59)),
+        words="{number}",
+        motion_fps=10,
+    )
+    found = []
+    for frame in [0, 1, 2, 3, 58, 59]:
+        seek(page, frame / FPS)
+        found.append((box_of(page)[0], page.inner_text("#text")))
+    page.close()
+    assert found[0] == found[1] == found[2] != found[3]
+    assert [shown for _, shown in found] == ["0", "0", "0", "3", "57", "59"]

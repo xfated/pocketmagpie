@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +19,7 @@ from pydantic_core import CoreSchema
 
 from pocketmagpie import colour as colours
 from pocketmagpie.keys import (
+    FLOAT_NOISE,
     UNIT,
     Ease,
     Key,
@@ -419,6 +421,20 @@ def frames_between(start: Seconds, end: Seconds, fps: float) -> range:
 
 def covered_frames(on: Canvas) -> range:
     return frames_between(on.start, on.end, on.fps)
+
+
+def held_frames(on: Canvas, motion_fps: float) -> list[int]:
+    covered = covered_frames(on)
+    if not motion_fps or not covered:
+        return list(covered)
+    steps = (
+        math.floor(n * motion_fps / on.fps + FLOAT_NOISE) for n in range(len(covered))
+    )
+    held = [
+        covered.start + math.ceil(step * on.fps / motion_fps - FLOAT_NOISE)
+        for step in steps
+    ]
+    return [*held[:-1], covered[-1]]
 
 
 def touches(on: Canvas) -> bool:

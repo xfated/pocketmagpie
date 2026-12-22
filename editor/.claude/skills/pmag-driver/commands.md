@@ -1297,7 +1297,7 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "title": "Align", "type": "string"}
 - `angle`: {"default": 0, "description": "Degrees, clockwise.", "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
 - `curve`: {"default": 0, "description": "Degrees of a circle that each line spans: 0 is straight, positive bows the middle up like an arch.", "maximum": 360, "minimum": -360, "title": "Curve", "type": "number"}
-- `spacing`: {"default": 0, "description": "Between letters, part of size.", "maximum": 2, "minimum": -0.5, "title": "Spacing", "type": "number"}
+- `spacing`: {"default": 0, "description": "Between letters, part of size. While keyed, lines break only at \\n and the text stays centred as it spreads.", "keyed": true, "maximum": 2, "minimum": -0.5, "title": "Spacing", "type": "number"}
 - `outline`: {"default": 0, "description": "Width, part of size.", "maximum": 0.3, "minimum": 0, "title": "Outline", "type": "number"}
 - `outline_colour`: {"default": "black", "description": "Of the outline.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Outline Colour", "type": "string"}
 - `shadow`: {"default": 0, "description": "Strength: 0 is none, 1 is solid.", "maximum": 1, "minimum": 0, "title": "Shadow", "type": "number"}
@@ -1325,6 +1325,26 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `from_blur`: {"default": 0, "description": "Arrive from this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "From Blur", "type": "number"}
 - `to_blur`: {"default": 0, "description": "Leave to this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "To Blur", "type": "number"}
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"enum": ["none", "power1", "power2", "power3", "power4"], "type": "string"}], "default": "cubic-out", "description": "How a piece arrives: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. It leaves with the mirror. The old none and power1 to power4 still work.", "title": "Ease"}
+- `reveal_in`: {"default": "none", "description": "The way a piece moves as it comes out from behind the edge of its own box over in_time: up rises from below. fade false gives the clean masked look.", "enum": ["none", "up", "down", "left", "right"], "title": "Reveal In", "type": "string"}
+- `reveal_out`: {"default": "none", "description": "The way a piece moves as it goes behind the edge of its own box over out_time. fade false gives the clean masked look.", "enum": ["none", "up", "down", "left", "right"], "title": "Reveal Out", "type": "string"}
+- `fill`: {"default": true, "description": "false draws only the outline, outline wide in total, and the video shows through the letters.", "title": "Fill", "type": "boolean"}
+- `delay`: {"default": 0, "description": "Seconds after the effect starts before the first piece. With out_time the words are gone this long before the effect ends.", "maximum": 60, "minimum": 0, "title": "Delay", "type": "number"}
+- `plate`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "A box of this colour behind the words that fits them. It moves and turns with x, y and angle, not with the pieces.", "title": "Plate"}
+- `plate_for`: {"default": "all", "description": "One plate, or one for each \\n line.", "enum": ["all", "line"], "title": "Plate For", "type": "string"}
+- `plate_opacity`: {"default": 1, "description": "1 is solid.", "maximum": 1, "minimum": 0, "title": "Plate Opacity", "type": "number"}
+- `plate_x`: {"default": 0.4, "description": "Room left and right of the words, part of size.", "maximum": 2, "minimum": 0, "title": "Plate X", "type": "number"}
+- `plate_y`: {"default": 0.2, "description": "Room above and below the words, part of size.", "maximum": 2, "minimum": 0, "title": "Plate Y", "type": "number"}
+- `plate_corner`: {"default": 0, "description": "Radius of the corners, part of size.", "maximum": 2, "minimum": 0, "title": "Plate Corner", "type": "number"}
+- `plate_height`: {"default": 1, "description": "The part of the plate that is drawn, from its bottom: 0.4 is a highlighter, 0.08 an underline.", "maximum": 1, "minimum": 0.01, "title": "Plate Height", "type": "number"}
+- `plate_in`: {"default": 0, "description": "Seconds the plate takes to wipe on, with ease.", "maximum": 60, "minimum": 0, "title": "Plate In", "type": "number"}
+- `plate_out`: {"default": 0, "description": "Seconds the plate takes to wipe off at the effect's end.", "maximum": 60, "minimum": 0, "title": "Plate Out", "type": "number"}
+- `plate_from`: {"default": "left", "description": "Where the plate wipes on from: it leaves the same way it came. middle grows to the left and the right.", "enum": ["left", "right", "top", "bottom", "middle"], "title": "Plate From", "type": "string"}
+- `number`: {"default": null, "description": "Written in the place of {number} in the words.", "keyed": true, "maximum": 999999999999, "minimum": -999999999999, "title": "Number", "type": "number"}
+- `decimals`: {"default": 0, "description": "Of the number, rounded half up.", "maximum": 3, "minimum": 0, "title": "Decimals", "type": "integer"}
+- `thousands`: {"default": "", "description": "Between each three digits of the number.", "enum": ["", ",", ".", " "], "title": "Thousands", "type": "string"}
+- `digits`: {"default": 1, "description": "At least this many, padded with zeros.", "maximum": 12, "minimum": 1, "title": "Digits", "type": "integer"}
+- `number_as`: {"default": "plain", "description": "clock shows seconds as m:ss, or h:mm:ss from an hour.", "enum": ["plain", "clock"], "title": "Number As", "type": "string"}
+- `motion_fps`: {"default": 0, "description": "0 draws every frame. 1 to 60 holds each drawing for a stepped look, counted from the effect's start.", "ge": 0, "le": 60, "title": "Motion Fps", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
 
