@@ -97,7 +97,7 @@ def _flowed(puddle: Puddle, at: float, furthest: float) -> float:
     return puddle.flow_share * furthest * math.pow(along, FLOWS_FASTER)
 
 
-def _feeds(fed: Puddle, seed: int, furthest: float) -> list[Puddle]:
+def _feeds(fed: Puddle, seed: int, length: Seconds, furthest: float) -> list[Puddle]:
     chance = np.random.default_rng([seed, 3])
     turn = fed.turn
     found = []
@@ -105,7 +105,8 @@ def _feeds(fed: Puddle, seed: int, furthest: float) -> list[Puddle]:
         later = (number + 0.6 * chance.random()) / FEEDS
         lands = FEEDS_FROM + (FEEDS_UNTIL - FEEDS_FROM) * later
         turn += math.pi * (3 - math.sqrt(5)) + chance.uniform(-0.5, 0.5)
-        away = FEEDS_AT_THE_EDGE * (fed.radius + _flowed(fed, lands, furthest))
+        spread = fed.radius * _splashed((lands - fed.lands_at) * length)
+        away = FEEDS_AT_THE_EDGE * (spread + _flowed(fed, lands, furthest))
         size = fed.radius * chance.uniform(SMALLEST_FEED, LARGEST_FEED)
         x, y = fed.x + away * math.cos(turn), fed.y + away * math.sin(turn)
         found.append(Puddle(x, y, size, lands, turn, OTHERS_FLOW))
@@ -255,7 +256,7 @@ def drops(
     puddles = _puddles(first, count, size, seed, wide)
     corner = math.hypot(max(x, 1 - x) * wide, max(y, 1 - y))
     furthest = corner + UNEVEN_GLASS + RIM
-    puddles += _feeds(puddles[0], seed, furthest)
+    puddles += _feeds(puddles[0], seed, length, furthest)
     falling = [Drop(each.x, each.y, LARGE_DROP, each.lands_at) for each in puddles]
     falling += _drizzle(drizzle, seed, wide)
 

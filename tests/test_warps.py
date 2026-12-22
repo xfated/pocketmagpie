@@ -64,7 +64,17 @@ def test_drops_never_make_a_cluster_of_holes(tmp_path, seed):
     assert max(puddles_seen(frame) for frame in frames) in (2, 3)
 
 
-@pytest.mark.parametrize("settings", [{}, {"count": 8, "size": 0.3}])
+@pytest.mark.parametrize("seed", range(4))
+def test_a_single_puddle_stays_one_in_a_short_window(tmp_path, seed):
+    settings = {"count": 1, "size": 0.3, "seed": seed}
+    frames = shown(tmp_path, "drops", frames=9, **settings)
+    assert max(puddles_seen(frame) for frame in frames) == 1
+
+
+CORNER = {"count": 1, "x": 0, "y": 0, "size": 0.03}
+
+
+@pytest.mark.parametrize("settings", [{}, {"count": 8, "size": 0.3}, CORNER])
 def test_puddles_fill_the_frame_and_hardly_draw_back(tmp_path, settings):
     opened = [is_next(each).mean() for each in shown(tmp_path, "drops", **settings)]
     assert opened[0] == 0
@@ -74,12 +84,25 @@ def test_puddles_fill_the_frame_and_hardly_draw_back(tmp_path, settings):
 
 def test_drizzle_ripples_without_opening_the_next_shot(tmp_path):
     calm, wet = (
-        shown(tmp_path, "drops", STRIPES, STRIPES, drizzle=many, bend=1)[4]
+        shown(tmp_path, "drops", STRIPES, STRIPES, drizzle=many, bend=1, shine=0)[4]
         for many in (0, 100)
     )
     assert np.abs(wet - calm).max() > 8
     alone = shown(tmp_path, "drops", count=1, drizzle=100, shine=0, frames=48)[12]
     assert puddles_seen(alone) <= 1
+
+
+def test_light_shines_on_the_rims_of_the_puddles(tmp_path):
+    dull, lit = (
+        shown(tmp_path, "drops", drizzle=0, bend=0, shine=shine)[8] for shine in (0, 1)
+    )
+    assert (lit - dull)[..., 1].max() > 60
+
+
+def test_the_puddles_settle_on_the_plain_next_shot(tmp_path):
+    still = shown(tmp_path, "drops", RED, STRIPES, bend=1, shine=1)[-1]
+    plain = shown(tmp_path, "mix", STRIPES, STRIPES)[-1]
+    assert np.abs(still - plain).max() <= 4
 
 
 @pytest.mark.parametrize("bent_shots", [("before", "next"), ("before",), ("next",)])
