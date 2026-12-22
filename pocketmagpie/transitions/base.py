@@ -94,6 +94,27 @@ def off_the_frame(angle: float) -> tuple[float, float]:
     return across / longest, down / longest
 
 
+# A curve ends just short of 1, and overlay and crop cut down to whole pixels.
+CURVE_STEPS = 10000
+
+
+def frame_by_time(fps: float) -> str:
+    # overlay counts n from 1 on the window's first frame and crop from 0, so both
+    # use the time.
+    return f"round(t*{fps:.6f})"
+
+
+def eased_to_the_end(ease: Ease, progress: str) -> str:
+    shaped = eased(ease, progress)
+    if isinstance(ease, list):
+        return f"min(1,max(0,round({shaped}*{CURVE_STEPS})/{CURVE_STEPS}))"
+    return shaped
+
+
+def in_whole_frames(fps: float) -> str:
+    return f"settb=1/{fps:.6f},setpts=N"
+
+
 def cut_frame(frames: int) -> int:
     return frames // 2
 
@@ -115,7 +136,7 @@ def _part_way_at_the_cut(ease: Ease | None) -> Ease | None:
 CutEase = Annotated[Ease | None, AfterValidator(_part_way_at_the_cut)]
 
 
-def _reached(ease: Ease, progress: float) -> float:
+def clamped_ease(ease: Ease, progress: float) -> float:
     return min(1, max(0, eased_value(ease, progress)))
 
 
@@ -123,9 +144,9 @@ def _eased_travel(ease: Ease, frame: str, on: Window, *, arriving: bool) -> str 
     here, last = cut_frame(on.frames), on.frames - 1
     shaped = eased(ease, f"min(({frame}+{here * arriving})/{last},1)")
     if arriving:
-        shaped, beside_cut = f"(1-{shaped})", 1 - _reached(ease, here / last)
+        shaped, beside_cut = f"(1-{shaped})", 1 - clamped_ease(ease, here / last)
     else:
-        beside_cut = _reached(ease, (here - 1) / last)
+        beside_cut = clamped_ease(ease, (here - 1) / last)
     if beside_cut < MOVES_LITTLE:
         return None
     return f"min(1,max(0,{shaped}*{1 / beside_cut:.6f}))"

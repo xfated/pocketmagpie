@@ -75,7 +75,7 @@ def test_it_is_off_and_adds_nothing(renders):
     folder = open_folder(renders)
     pmag("signoff", "--no-end-card")
     inputs = render_inputs(folder, load_revision(folder))
-    without = presets(folder).model_dump(exclude={"proxy", "signoff"})
+    without = presets(folder).model_dump(exclude={"proxy", "graded_copy", "signoff"})
     assert "signoff" not in inputs
     assert inputs["presets"] == fingerprint(without)
 

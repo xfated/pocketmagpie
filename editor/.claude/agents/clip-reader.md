@@ -10,7 +10,8 @@ names. Run `pmag brief --json` once, to read the people and the moments it asks 
 
 For each clip:
 
-1. Run `pmag notes list --json` once. If the clip already has a note, skip it.
+1. Run `pmag notes list --json` once, with every further `--page` when the answer has
+   `pages`. If the clip already has a `note`, skip it.
 2. Run `pmag watch <clip> --json` first: the notes of a small video model, as text. Its
    times and actions are hints: it can name the wrong object or person and be seconds off.
    Never save a moment from its text alone. Then run `pmag frames <clip> --json` (in

@@ -1128,7 +1128,7 @@ SHEET_GROUPS = (
     ("scenes", re.compile(r".+-scenes[.]jpg")),
     ("comment", re.compile(r"comment-.+")),
     ("reference", re.compile(r"reference-.+")),
-    ("grade", re.compile(r"grade-.+")),
+    ("grade", re.compile(r"(grade|files?)-.+")),
     ("storyboard", re.compile(r"pitch-.+")),
     ("contact", re.compile(r"(top|draft)[.]jpg")),
 )

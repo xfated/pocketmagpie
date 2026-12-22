@@ -2,9 +2,9 @@ import json
 import math
 import re
 import shlex
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
-from itertools import accumulate, pairwise
+from itertools import accumulate, combinations, pairwise
 from pathlib import Path
 from statistics import median
 from typing import Annotated, Any, Literal, NamedTuple, Self
@@ -280,6 +280,14 @@ class Laid(State):
         "and with cells the whole inset does at each landing. Drawn over fill. "
         "Refused with an inverted subject matte, unless it has cells.",
     )
+    paint: insets.Paint | None = Field(
+        default=None,
+        description="{kind, tier, subject, canvas, line, sketch, brush, loose, relief, "
+        "hold, seed}: the inset's picture is drawn by hand over the inset's time, the "
+        "subject first and the background last, over the shot or on a plain canvas; {} "
+        "takes the defaults. Needs freeze, or a photo. Not with matte, fill, flash or "
+        "moves.",
+    )
     grade: Grade = Field(
         default_factory=Grade,
         description="As on a clip, for the inset's own picture; the reel's grade comes "
@@ -543,6 +551,7 @@ def _printed_inset(
         "blend": inset.blend,
         "fill": inset.fill,
         "flash": inset.flash,
+        "paint": inset.paint,
         "grade": inset.grade,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
@@ -706,7 +715,8 @@ def _plan(
         return plan, heard, Beats.of(song, heard, fps)
     except ValidationError as error:
         raise UserError(
-            "; ".join(_wrong(error, [])) + ". Fix: change those fields of the edit"
+            "; ".join(wrong_fields(error, []))
+            + ". Fix: change those fields of the edit"
         ) from None
     except (ValueError, TypeError):
         raise UserError(
@@ -715,7 +725,7 @@ def _plan(
         ) from None
 
 
-def _wrong(error: ValidationError, place: list[Any]) -> list[str]:
+def wrong_fields(error: ValidationError, place: list[Any]) -> list[str]:
     found = []
     for each in error.errors():
         where = ": ".join(
@@ -734,7 +744,7 @@ def _effects(
         try:
             each = Added.model_validate(given, context=beats)
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
             continue
         first = 0 if each.from_ is None else frame_at(each.from_, beats.fps)
         last = frame_at(length if each.to is None else each.to, beats.fps)
@@ -755,7 +765,7 @@ def _effects(
                     within=(times["from"], times["to"], beats.fps),
                 )
             except ValidationError as error:
-                problems += _wrong(error, [label, each.effect])
+                problems += wrong_fields(error, [label, each.effect])
                 continue
             except ValueError as error:
                 problems.append(f"{label}: {each.effect}: {error}")
@@ -782,7 +792,7 @@ def _insets(
         try:
             each = Laid.model_validate(given, context=beats)
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
             continue
         if made := _inset(each, label, where, found, problems):
             found.append(made)
@@ -808,7 +818,7 @@ def _collages(
         try:
             each = collage.Gathered.model_validate(given, context=beats)
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
             continue
         made, wrong = collage.gathered(each, footage)
         problems += [f"{label}: {text}" for text in wrong]
@@ -939,6 +949,41 @@ def _unseen_flash(each: Laid) -> str | None:
     )
 
 
+def _on_one_line(points: Sequence[tuple[float, float]]) -> bool:
+    (x, y), *others = points
+    return all(
+        abs((a - x) * (d - y) - (b - y) * (c - x)) < 1e-6
+        for (a, b), (c, d) in combinations(others, 2)
+    )
+
+
+def _paint_problem(each: Laid, paint: insets.Paint) -> str | None:
+    if not each.freeze:
+        return (
+            "paint needs a picture that holds still. "
+            'Fix: set "freeze": true to paint the frame at in'
+        )
+    for name in ("matte", "fill", "flash", "moves"):
+        if getattr(each, name):
+            return f"{name} is not allowed with paint. Fix: leave out {name}, or paint"
+    if paint.sketch and paint.kind != "oil":
+        return (
+            f"sketch is only for oil, and {paint.kind} has its own lines. "
+            "Fix: leave out sketch"
+        )
+    if paint.subject and _on_one_line(paint.subject):
+        return (
+            "the subject's points are all on one line. "
+            "Fix: put points on every side of the subject, or leave out subject"
+        )
+    if paint.hold >= each.to - each.from_:
+        return (
+            "the finished picture would be held for the inset's whole time. "
+            "Fix: a shorter hold, or a longer inset"
+        )
+    return None
+
+
 def _window_problem(each: Laid) -> str | None:
     box = each.box
     for name in ("x", "y", "scale"):
@@ -998,6 +1043,8 @@ def _inset(
         return refuse(problem)
     if not 0 <= first < last:
         return refuse("to must be after from")
+    if each.paint and (problem := _paint_problem(each, each.paint)):
+        return refuse(problem)
     if last > frame_at(where.reel_seconds, fps):
         return refuse(f"the reel ends at {where.reel_seconds:.2f} s")
     start_time, end_time = round(first / fps, 6), round(last / fps, 6)
@@ -1055,6 +1102,7 @@ def _inset(
             "blend": each.blend,
             "fill": each.fill,
             "flash": each.flash,
+            "paint": each.paint,
             "grade": each.grade,
             "crops": each.crops,
         }
@@ -1080,7 +1128,7 @@ def _sounds(plan: Plan, beats: Beats, problems: list[str]) -> list[Placed]:
             sounds.check(each.sound)
             found.append(each.to_placed())
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
         except UserError as error:
             problems.append(f"{label}: {error}")
     return found
@@ -1203,7 +1251,7 @@ def _mix(plan: Plan, beats: Beats, problems: list[str]) -> Mix | None:
     try:
         return Mix.model_validate(plan.mix, context=beats)
     except ValidationError as error:
-        problems += _wrong(error, ["mix"])
+        problems += wrong_fields(error, ["mix"])
         return None
 
 
@@ -1272,7 +1320,7 @@ def _then(
         problems.append(f"{label}: {error}")
         return None
     except ValidationError as error:
-        problems += _wrong(error, [label, name])
+        problems += wrong_fields(error, [label, name])
         return None
     overlapping = transitions.needs_overlap(name)
     length = given.length or transitions.default_length(name)
@@ -1356,7 +1404,7 @@ def _clips(
         try:
             part = Part.model_validate(each, context=beats)
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
             continue
         cut = round(frame_at(part.until, fps) / fps, 6)
         length = cut - last
@@ -1456,7 +1504,7 @@ def _moves(
                 each.move, each.settings, beats=beats, within=(*span, beats.fps)
             )
         except ValidationError as error:
-            problems += _wrong(error, [place, each.move])
+            problems += wrong_fields(error, [place, each.move])
             return None
         except ValueError as error:
             problems.append(f"{place}: {each.move}: {error}")
@@ -1883,7 +1931,7 @@ def _parsed_making_of(text: str, beats: Beats) -> MakingOf | None:
     try:
         return MakingOf.model_validate(given, context=beats)
     except ValidationError as error:
-        said = "\n".join(_wrong(error, ["making_of"]))
+        said = "\n".join(wrong_fields(error, ["making_of"]))
         raise UserError(f"{said}\n{fix}") from None
 
 
@@ -1891,7 +1939,7 @@ def _parsed_zones(text: str) -> list[Zone]:
     try:
         return ZONES.validate_json(text)
     except ValidationError as error:
-        said = "\n".join(_wrong(error, ["zones"]))
+        said = "\n".join(wrong_fields(error, ["zones"]))
         raise UserError(
             f"{said}\nFix: give a JSON list of zones, see pmag edit zones --help"
         ) from None

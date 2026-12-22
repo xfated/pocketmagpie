@@ -136,6 +136,13 @@ class Audio(State):
     loudness_lufs: float = Field(ge=-40, le=-5)
 
 
+class GradedCopy(State):
+    bits_per_pixel: float = Field(
+        gt=0, le=2, description="For each pixel of each frame of a video copy."
+    )
+    jpeg_quality: int = Field(ge=1, le=100)
+
+
 class Defaults(State):
     formats: list[str] = Field(min_length=1)
     fps: float = Field(ge=10, le=240)
@@ -167,6 +174,7 @@ class Presets(State):
     formats: dict[Annotated[str, Field(pattern=FORMAT_NAME)], Format]
     audio: Audio
     defaults: Defaults
+    graded_copy: GradedCopy = Field(alias="copy")
     signoff: Signoff
 
 

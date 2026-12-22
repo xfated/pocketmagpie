@@ -122,7 +122,7 @@ def _fractal(
     return total
 
 
-def _fade(t: np.ndarray) -> np.ndarray:
+def fade(t: np.ndarray) -> np.ndarray:
     faded: np.ndarray = t * t * t * (t * (t * 6 - 15) + 10)
     return faded
 
@@ -140,7 +140,7 @@ def _gradient_noise(
         dot: np.ndarray = across[at] * (right_of - dx) + down[at] * (below - dy)
         return dot
 
-    mix_x, mix_y = _fade(right_of), _fade(below)
+    mix_x, mix_y = fade(right_of), fade(below)
     upper = corner(0, 0) + mix_x * (corner(1, 0) - corner(0, 0))
     lower = corner(0, 1) + mix_x * (corner(1, 1) - corner(0, 1))
     noise: np.ndarray = upper + mix_y * (lower - upper)

@@ -5,6 +5,9 @@ description: Grade like a colourist - fix white balance, match the clips, light 
 
 # Grading
 
+This is for the shots of an edit. For graded copies of the photos and videos of a folder
+themselves, start with grade-folder.
+
 You are the colourist. Look, say what is off and what the eye should go to, then grade it.
 Work in this order.
 
@@ -68,7 +71,8 @@ A zone is a grade for a part of one shot. `pmag edit zones <n> '<json list>'` se
 of a clip (`[]` removes them), and a clip in `pmag build` takes the same list as `zones`.
 Each has a `grade` with the controls above, a `name`, and says where it works by one or more
 of these. With several, it works where all of them agree. `"invert": true` grades everything
-else instead.
+else instead: outside all of them together, so for one colour outside a shape, draw that outside
+as the shape.
 
 - `key`: by colour. `light` [low, high], `saturation` [low, high], `hue` [from, to] in
   degrees (0 red, 30 orange, 60 yellow, 120 green, 210 sky, 240 blue; it may wrap), and

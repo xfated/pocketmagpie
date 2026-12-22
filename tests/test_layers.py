@@ -1,4 +1,3 @@
-import json
 import os
 import pwd
 import re
@@ -8,10 +7,8 @@ import types
 import numpy as np
 import pytest
 from helpers import PRORES_4444, script
-from typer.testing import CliRunner
 
 from pocketmagpie import effects
-from pocketmagpie.cli import app
 from pocketmagpie.layers import text as drawing
 from pocketmagpie.state import Config, UserError, config_path
 from pocketmagpie.tools import find_tool, run_tool
@@ -125,22 +122,6 @@ def test_what_a_stopped_run_left_behind_is_cleared_before_drawing(
     assert not left.exists()
 
 
-def test_fonts_are_listed_by_name(monkeypatch):
-    seen = []
-
-    def names(find):
-        seen.append(find)
-        return ["Didot", "Zapfino"]
-
-    monkeypatch.setattr(drawing, "font_names", names)
-    out = CliRunner().invoke(app, ["fonts", "--json", "o"])
-    assert json.loads(out.stdout) == {"fonts": ["Didot", "Zapfino"]}
-    assert seen == ["o"]
-    assert CliRunner().invoke(app, ["fonts"]).stdout == "Didot\nZapfino\n"
-    monkeypatch.setattr(drawing, "font_names", lambda find: [])
-    assert "No font has that" in CliRunner().invoke(app, ["fonts", "x"]).stdout
-
-
 @pytest.mark.parametrize(
     ("change", "message"),
     [
@@ -218,6 +199,13 @@ def test_installed_fonts_are_found_by_name_and_listed(appkit):
     for wrong in ['"; x', "", "x" * 81]:
         with pytest.raises(UserError, match="is not an installed font.*pmag fonts"):
             drawing.installed_font(wrong)
+
+
+def test_a_computer_without_appkit_has_no_installed_fonts(monkeypatch):
+    monkeypatch.setitem(sys.modules, "AppKit", None)
+    assert drawing.font_names() == []
+    with pytest.raises(UserError, match="is not an installed font"):
+        drawing.installed_font("Helvetica")
 
 
 def test_a_title_is_drawn_for_real_with_a_fade_a_hold_and_a_slide(

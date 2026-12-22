@@ -11,6 +11,7 @@ from pocketmagpie.assemble import Clip
 from pocketmagpie.cli import ROOT, app, edits
 from pocketmagpie.collage import Gathered
 from pocketmagpie.edit import Added, Heard, Laid, Part, Plan
+from pocketmagpie.file_grades import FileGrade
 from pocketmagpie.insets import InsetBox
 from pocketmagpie.keys import check_within
 from pocketmagpie.making_of import MakingOf
@@ -388,3 +389,12 @@ def test_the_kit_asks_once_about_the_sign_off_and_never_turns_it_on_unasked():
     assert "deliver the video first, then ask" in driver
     assert "`answered` is false" in kit_text(".claude/skills/one-pass/SKILL.md")
     assert "`pmag signoff --json` says `answered` is false" in kit_text("CLAUDE.md")
+
+
+def test_the_folder_grading_example_is_one_that_grades_set_reads():
+    text = (SKILLS / "grade-folder/SKILL.md").read_text()
+    [example] = re.findall(r"pmag grades set '(\{.+?\})' --json", text)
+    entries = json.loads(example)
+    assert {} in entries.values()
+    for entry in entries.values():
+        FileGrade.model_validate(entry)

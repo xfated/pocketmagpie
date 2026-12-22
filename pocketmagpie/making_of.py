@@ -265,6 +265,8 @@ def uses(
 
 
 def draws_text(cut: "Revision") -> bool:
-    if any(use.effect == "text" for use in cut.effects):
-        return True
+    return any(use.effect == "text" for use in cut.effects) or draws_labels(cut)
+
+
+def draws_labels(cut: "Revision") -> bool:
     return any(clip.making_of and clip.making_of.labels for clip in cut.clips)
