@@ -2819,13 +2819,13 @@ def cutouts_(
     0 to 1, counting only frames that were found, not filled), cover (the median part
     of the frame the cut-out fills), box (left, top, width and height of every
     cut-out together, as parts of the frame) and path, the file that keeps the mattes.
-    Judge it by empty_share (over 0.3 is a poor cut-out: the subject was lost or
-    swapped) and jump (a median under 0.8 or a p10 under 0.5 means the matte flickers),
-    and look at sheet, a picture of up to 8 frames (the first, the last, both sides of
-    the two biggest changes, the rest spread evenly), each cropped around the cut-outs:
-    the picture with the matte's outline, and the cut-out on magenta. No effect or
-    command that draws from a cut-out takes it until it is judged with pmag
-    check-cutout under its id; check is that verdict, or null.
+    Judge it by looking at sheet, a picture of up to 8 frames (the first, the last,
+    both sides of the two biggest changes in the cut-out's size and of an edge of its
+    longest empty run, the rest spread evenly), each cropped to the same size around
+    that frame's cut-out: the picture with the matte's outline, and the cut-out on
+    magenta. empty_share (over 0.3) and jump (a median under 0.8 or a p10 under 0.5)
+    are only hints. No effect or command that draws from a cut-out takes it until it
+    is judged with pmag check-cutout under its id; check is that verdict, or null.
 
     People are cut out by Apple Vision. Things at --at, such as trees and cars, are cut
     out and followed by the SAM 2.1 model, which needs Apple silicon and
@@ -2836,8 +2836,8 @@ def cutouts_(
 
     Without --at, or with cutouts.engine vision, Apple Vision follows the biggest thing,
     or the one at --at, which is refused when the point is not on a subject on the
-    first frame that has one. With it jump is never under cutouts.follow, and a subject
-    lost for more than cutouts.fill frames is picked again.
+    first frame that has one. A subject lost for more than cutouts.fill frames is
+    picked again.
 
     With SAM, --also x,y adds a point of the first frame that belongs to the thing
     too, and --without x,y one that does not; both repeat. They repair a cut-out that
@@ -2849,7 +2849,8 @@ def cutouts_(
 
     Settings (pmag set-folder): cutouts.engine, cutouts.detail, cutouts.quality (for
     people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured
-    yet) and cutouts.steady (a placeholder too). A repeat with the same settings reads the saved cut-outs. Needs a Mac.
+    yet) and cutouts.steady (a placeholder too). A repeat with the same settings reads
+    the saved cut-outs. Needs a Mac.
     """
     target = _target(of, at, guess, also, without)
     folder = announced_folder()
@@ -2873,13 +2874,10 @@ def cutouts_(
     say(f"Cover {made.cover:g}  saved in {made.path}")
     say(str(sheet))
     if check:
-        say(f"Judged {_verdict(check.good)}: {check.seen}")
+        verdict = Verdict.good if check.good else Verdict.bad
+        say(f"Judged {verdict.value}: {check.seen}")
     else:
         say(f"Not checked yet. Look at the sheet, then: {check_command(cutout)}")
-
-
-def _verdict(good: bool) -> str:
-    return "good" if good else "bad"
 
 
 def _target(

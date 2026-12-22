@@ -1000,13 +1000,28 @@ def test_a_piece_whose_cut_out_is_not_judged_good_is_not_drawn(folder, good, say
     assert says in refusal
 
 
-def test_a_cut_out_judged_again_changes_the_cut_out_inputs_in_the_render_stamp(folder):
+def test_a_verdict_leaves_the_render_stamp_alone_and_the_next_render_reads_it(folder):
     path = cached_cutout(folder, FIRST_PIECE, area_of(*FIRST_AREA))
     pmag("build", json.dumps(snapping(piece(FIRST_PIECE, 0.3))))
+    pmag("render", "--draft")
     before = render.render_step(folder, final=False).inputs()
     pmag("check-cutout", path.stem, "bad", "--subject", "the box", "--seen", "half")
-    after = render.render_step(folder, final=False).inputs()
-    assert after["mattes/subject/inputs"] != before["mattes/subject/inputs"]
+    assert render.render_step(folder, final=False).inputs() == before
+    assert "was judged bad: half" in render_refusal()
+
+
+def test_pieces_that_land_together_snap_in_as_one(folder):
+    pmag("set", "framing.default_mode=fit")
+    cached_cutout(folder, FIRST_PIECE, area_of(*FIRST_AREA), of=Of.people)
+    cached_cutout(folder, SECOND_PIECE, area_of(*SECOND_AREA))
+    plan = snapping(
+        piece(FIRST_PIECE, LANDS_FIRST, of="people"), piece(SECOND_PIECE, LANDS_FIRST)
+    )
+    pmag("build", json.dumps(plan))
+    frames = draft_frames()
+    both = (in_fitted_clip(0.25, 0.35), in_fitted_clip(0.75, 0.65))
+    assert shown_at(frames, BEFORE_ANY_PIECE, *both) == ["red"] * 2
+    assert shown_at(frames, AFTER_THE_FIRST, *both) == ["green"] * 2
 
 
 def test_the_printed_command_has_the_numbers_that_make_the_key_the_matte_reads(folder):

@@ -9,7 +9,6 @@ from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie import colour
-from pocketmagpie.cutout_checks import verdicts
 from pocketmagpie.cutouts import (
     FORMAT_VERSION,
     Of,
@@ -235,7 +234,7 @@ def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> 
 
 def _cutout_inputs(folder: Folder) -> str:
     settings = folder_settings(folder).cutouts.model_dump()
-    return fingerprint([FORMAT_VERSION, settings, verdicts(folder)])
+    return fingerprint([FORMAT_VERSION, settings])
 
 
 @matte(
@@ -260,7 +259,7 @@ def subject(
         Field(
             min_length=1,
             max_length=MOST_PIECES,
-            description="The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.",
+            description="The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`; pieces with the same `lands` snap in as one. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.",
         ),
     ],
     dilate: Annotated[

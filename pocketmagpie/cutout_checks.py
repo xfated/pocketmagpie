@@ -37,10 +37,6 @@ def check_of(folder: Folder, cutout: str) -> CutoutCheck | None:
     return _checks(folder).checks.get(cutout)
 
 
-def verdicts(folder: Folder) -> dict[str, bool]:
-    return {cutout: each.good for cutout, each in _checks(folder).checks.items()}
-
-
 def check_command(cutout: str) -> str:
     return f'pmag check-cutout {cutout} good|bad --subject "..." --seen "..."'
 
@@ -85,7 +81,8 @@ def require_good(
         )
     if not check.good:
         raise UserError(
-            f"The cut-out of {named} was judged bad: {check.seen}. Fix: make it better "
-            "(another --at, --also, --without, --guess largest, a later start or an "
-            "earlier end, cutouts.detail=careful) and check it again, or leave it out."
+            f"The cut-out of {named} was judged bad: {check.seen}. Fix: make a better "
+            "one (another point, --also, --without, --guess largest, or --of people or "
+            "things instead; or another moment of the clip), put the same choice in the "
+            "piece or in object-keys, and check it, or leave it out."
         )

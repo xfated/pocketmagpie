@@ -47,6 +47,7 @@ def test_a_cut_out_judged_bad_is_refused_with_what_was_seen_and_the_repairs(fold
     shown = refusal_of(folder, cutout)
     assert "was judged bad: the left hand is missing." in shown
     assert "--also" in shown
+    assert "in the piece or in object-keys" in shown
 
 
 def test_a_cut_out_judged_good_passes_and_a_later_verdict_replaces_it(folder):
