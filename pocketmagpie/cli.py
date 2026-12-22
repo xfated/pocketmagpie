@@ -724,24 +724,29 @@ def _print_every_row(result: dict[str, Any]) -> None:
     say(_compact(result))
 
 
-def _print_page(result: dict[str, Any], rows: str, page: int) -> None:
-    around = {"page": 999, "pages": 999} | result | {rows: []}
-    pages = _split_into_pages(result[rows], PAGE_LIMIT - len(_compact(around)))
+def _print_page(result: dict[str, Any], page: int, *lists: str) -> None:
+    empty: dict[str, list[Any]] = {name: [] for name in lists}
+    around = {"page": 999, "pages": 999} | result | empty
+    rows = [(name, row) for name in lists for row in result[name]]
+    pages = _split_into_pages(rows, PAGE_LIMIT - len(_compact(around)))
     if page > len(pages):
         raise UserError(f"The last page is {len(pages)}. Fix: --page {len(pages)}")
     numbered = {"page": page, "pages": len(pages)} if len(pages) > 1 else {}
-    _print_every_row(numbered | result | {rows: pages[page - 1]})
+    shown = {name: [row for of, row in pages[page - 1] if of == name] for name in lists}
+    _print_every_row(numbered | result | shown)
 
 
-def _split_into_pages(rows: list[Any], room: int) -> list[list[Any]]:
-    pages: list[list[Any]] = [[]]
+def _split_into_pages(
+    rows: list[tuple[str, Any]], room: int
+) -> list[list[tuple[str, Any]]]:
+    pages: list[list[tuple[str, Any]]] = [[]]
     used = 0
-    for row in rows:
+    for name, row in rows:
         size = len(_compact(row)) + 1
         if pages[-1] and used + size > room:
             pages.append([])
             used = 0
-        pages[-1].append(row)
+        pages[-1].append((name, row))
         used += size
     return pages
 
@@ -1541,7 +1546,7 @@ def build(
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill,
-    flash, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
+    flash, paint, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity}: x and y are the centre and width and height
     are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
@@ -1552,7 +1557,21 @@ def build(
     (black, white or #rrggbb) shows that flat colour in place of the picture, so with a
     `matte` it is a silhouette. `flash` {colour, seconds} starts the inset as a flat
     colour (white, 0.04 s; {} takes both) before it shows as itself; with a `subject`
-    matte each piece flashes from when it lands.
+    matte each piece flashes from when it lands. `paint` {kind, tier,
+    subject, canvas, line, sketch, brush, loose, relief, hold, seed} draws a frozen
+    inset's picture by hand over its time, the subject first and the background last,
+    over the shot or on a plain `canvas` colour ({} takes the defaults); it is refused
+    with matte, fill, flash or moves. kind: oil (default), marker, pencil,
+    charcoal, or outline for the subject's clean lines alone. tier: quick draws
+    only the subject, roughly, in 0.5 to 1 s; medium adds what is round it, in 1 to
+    2.5 s; full (default) draws it all, in 2.5 s or more. subject: [[x, y], ...], a
+    rough outline of 3 or more points round the main subject, in parts of the box; left
+    out, what stands out near the middle. line: the colour of the lines, for oil of the
+    sketch. For oil:
+    sketch, the part of the time a pencil draws first, 0 to 0.8, default 0; brush, the
+    widest brush, 0.02 to 0.2 of the box's height, default 0.055; relief, how thick the
+    paint looks, 0 to 1, default 1. loose: how much a hand is seen, 0 to 1, default
+    0.6. hold: seconds the finished picture stays, default 0.1. seed: another hand.
     `grade` is a clip's grade for the inset alone.
     At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
@@ -3022,6 +3041,7 @@ def fits_(
     clip: Annotated[
         str | None, typer.Option(help="Only what this clip, such as c014, allows.")
     ] = None,
+    page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """List what the clips allow, as facts and never as a style choice.
@@ -3057,11 +3077,12 @@ def fits_(
     fits.* and hits.* settings (pmag set-folder), placeholders not measured yet: check
     on pmag frames before relying on them. For the hits one by one, see pmag hits.
     --clip limits the stills to that clip, and the pairs and places to those with a
-    shot of it.
+    shot of it. The pages of a long answer split the stills, then the crossings, and
+    each gives the rest whole.
     """
     made = clip_fits(announced_folder(), clip)
     if as_json:
-        _print_json(made.model_dump())
+        _print_page(made.model_dump(), page, "stills", "crossings")
         return
     for each in made.stills:
         say(f"Still {each.clip}  {each.start:g}-{each.end:g} s{_still_facts(each)}")
@@ -3869,7 +3890,7 @@ def sound_timeline_(
 def _say_every_clip(found: list[ClipSounds], as_json: bool, page: int) -> None:
     if as_json:
         rows = [each.model_dump(mode="json") for each in found]
-        _print_page({"clips": rows}, "clips", page)
+        _print_page({"clips": rows}, page, "clips")
         return
     if not found:
         say("No clip has a sound track.")
@@ -4992,7 +5013,7 @@ def list_notes(
     folder = announced_folder()
     rows = clip_notes(folder, missing=missing)
     if as_json:
-        _print_page({"clips": [_without_empty(row) for row in rows]}, "clips", page)
+        _print_page({"clips": [_without_empty(row) for row in rows]}, page, "clips")
     else:
         for row in rows:
             say(f"{row['clip']}  {row['length']:g} s  {row['note'] or '-'}")
@@ -5071,7 +5092,7 @@ def list_moments(
         if movement:
             row["movement"] = movement.model_dump(exclude_none=True)
     if as_json:
-        _print_page({"moments": [_without_empty(row) for row in rows]}, "moments", page)
+        _print_page({"moments": [_without_empty(row) for row in rows]}, page, "moments")
         return
     for row in rows:
         tags = ", ".join(row["tags"])
@@ -5402,7 +5423,7 @@ def show_a_pitch(
     found, sheet = show_pitch(announced_folder(), id_)
     if as_json:
         shown = found.model_dump(mode="json") | {"file": str(sheet)}
-        _print_page(shown, "storyboard", page)
+        _print_page(shown, page, "storyboard")
         return
     say(sheet)
     for place, shot in enumerate(found.storyboard, 1):
@@ -5772,7 +5793,7 @@ def _show_story(folder: Folder, start: float, end: float | None, as_json: bool) 
 def _show_summary(folder: Folder, as_json: bool, page: int) -> None:
     summary = watching.saved_summary(folder)
     if as_json:
-        _print_page(summary.model_dump(mode="json"), "clips", page)
+        _print_page(summary.model_dump(mode="json"), page, "clips")
         return
     for one in summary.clips:
         line = f"{one.clip}  {one.parts} parts, {one.failed} failed"

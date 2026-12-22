@@ -22,6 +22,8 @@ from pocketmagpie.effects.base import (
     layer_over_shot,
     shown_frames,
 )
+from pocketmagpie.effects.glass import LIGHT
+from pocketmagpie.effects.glass import over_shot as glass_over_shot
 from pocketmagpie.keys import (
     EASES_LISTED,
     TURN,
@@ -176,7 +178,15 @@ def _refuse_clashing_number(settings: dict[str, Any]) -> None:
         raise UserError("number can't follow a curve. Fix: leave curve at 0")
 
 
+def _refuse_clashing_glass(settings: dict[str, Any]) -> None:
+    if settings["glass"] and settings["plate"] is not None:
+        raise UserError(
+            "A plate would hide the shot behind the glass. Fix: plate or glass, not both"
+        )
+
+
 def _refuse_clashing_settings(settings: dict[str, Any]) -> None:
+    _refuse_clashing_glass(settings)
     _refuse_clashing_reveal(settings)
     _refuse_clashing_hollow(settings)
     _refuse_clashing_number(settings)
@@ -375,9 +385,19 @@ def _on_covered_frames(
     return [at(frame) for frame in covered_frames(on)]
 
 
+def _for_the_page(settings: dict[str, Any]) -> dict[str, Any]:
+    page = {
+        name: value for name, value in settings.items() if not name.startswith("glass")
+    }
+    if settings["glass"]:
+        page["shadow"] = 0
+    return page
+
+
 def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
     covered = covered_frames(on)
-    made = {name: value for name, value in settings.items() if name != "number"}
+    made = _for_the_page(settings)
+    del made["number"]
     keyed = {
         "x": POSITION,
         "y": POSITION,
@@ -406,7 +426,7 @@ def still_layer(
     frames: int,
     cache: Path,
 ) -> Path:
-    page = _with_page_ease(settings)
+    page = _with_page_ease(_for_the_page(settings))
     return drawing.layer(page, size, fps, frames, cache)
 
 
@@ -789,6 +809,80 @@ def text(
         Field(description="clock shows seconds as m:ss, or h:mm:ss from an hour."),
     ] = "plain",
     motion_fps: MotionFps = 0,
+    glass: Annotated[
+        bool,
+        Field(
+            description="The letters are glass: the shot shows through them, bent "
+            "at their rounded edges, with light on them. Any shadow falls round "
+            "them only. Not with plate."
+        ),
+    ] = False,
+    glass_frost: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=0.3,
+            description="How soft the shot looks through the glass, part of size: "
+            "0 is sharp, 0.022 is soft.",
+        ),
+    ] = 0.004,
+    glass_bend: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=1,
+            description="The largest shift of the shot, part of size, where the glass "
+            "edge is steepest.",
+        ),
+    ] = 0.5,
+    glass_fringe: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=0.3,
+            description="Coloured fringe at the edges: how much less red and more "
+            "blue shift than green, as a share of the bend.",
+        ),
+    ] = 0.09,
+    glass_edge: Annotated[
+        float,
+        Field(ge=0.01, le=0.3, description="Width of the rounded edge, part of size."),
+    ] = 0.125,
+    glass_shine: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=1,
+            description="Strength of the light on the edges, and of the shade between.",
+        ),
+    ] = 1,
+    glass_light: Annotated[
+        float | list[Key],
+        LIGHT,
+        Field(
+            description="Degrees, clockwise from the right, that the light comes "
+            "from: -90 is above. The edge facing it and the one opposite catch it. "
+            "Keys move the shine round the letters."
+        ),
+    ] = -150,
+    glass_saturation: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=2,
+            description="Strength of the colours seen through the glass: 1 leaves "
+            "them as they are, 0 is grey.",
+        ),
+    ] = 1.18,
+    glass_tint: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=1,
+            description="How much of the text's own colours (colour, colour_to, "
+            "outline) lies on the glass.",
+        ),
+    ] = 0.05,
 ) -> str:
     """Words over the video, whole or as lines, words or letters that arrive and leave one by one."""
     settings = {**locals()}
@@ -807,4 +901,6 @@ def text(
         len(covered),
         on.cache,
     )
+    if glass:
+        return glass_over_shot(on, made, settings)
     return layer_over_shot(on, made, "text")

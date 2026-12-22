@@ -151,7 +151,9 @@ subject and is never stretched. Insets are over the shots and transitions, and e
 as text are over the insets. `grade` grades an inset alone, as on a clip; it does not take
 the grade of a shot of the same clip, so repeat it where the two must match. `fill` paints an
 inset one flat colour, for a silhouette with a matte. `flash` `{}` starts an inset as a white shape for 0.04 s before it shows as itself
-(`colour` and `seconds` change it). No layout is built in: these are all just boxes.
+(`colour` and `seconds` change it). `paint` `{}`
+draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effects skill,
+**Sketch, then pop**). No layout is built in: these are all just boxes.
 
 - **Side by side:** two insets with `"box": {"x": 0.25, "y": 0.5, "width": 0.5, "height": 1}` and `"box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}`.
 - **Top and bottom:** `"box": {"x": 0.5, "y": 0.25, "width": 1, "height": 0.5}` and the same with `"y": 0.75`.
@@ -238,6 +240,7 @@ The times must fit inside the effect's length, or the render says how long it ne
 - A highlighter wiped on behind each line once the words are read: `{"plate": "#ffd400", "plate_for": "line", "plate_height": 0.4, "plate_delay": 1, "plate_in": 0.5}`; break the lines with `\n`
 - A counter (the number goes where the words say {number}; give `at` as reel times inside the effect): `{"words": "{number} km", "number": [{"at": 2.0, "value": 0}, {"at": 4.0, "value": 12.4, "ease": "cubic-out"}], "decimals": 1}`
 - An arched title with an outline: `{"curve": 90, "outline": 0.03, "spacing": 0.1}`
+- Liquid Glass letters that the shot shows through: `{"glass": true}`, and over busy footage softer: `{"glass": true, "glass_frost": 0.022, "glass_tint": 0.16}`; choose the font as for any text; `colour`, `colour_to` and `outline` show only as strongly as `glass_tint`; pick a thick, rounded font and a large size
 - A caption near the bottom: `{"y": 0.85, "size": 0.04, "shadow": 0.6, "in_time": 0.2, "out_time": 0.2}`
 
 ## Motion graphics

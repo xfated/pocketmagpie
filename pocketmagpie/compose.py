@@ -1,5 +1,5 @@
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
@@ -76,6 +76,7 @@ class Scene:
     mode: Mode
     framing: Framing
     over: Sequence[Placed] = ()
+    painted: Callable[[Layer, str, tuple[int, int]], Path] | None = None
 
 
 def placed(layers: Sequence[Layer], first: int, frames: int) -> list[Placed]:
@@ -693,6 +694,13 @@ def _framed_like_the_picture(
     )
 
 
+def _part_of_movie(made: Path, skipped: int, frames: int, fps: float) -> str:
+    return (
+        f"{colour.movie_filter(made)},format=gbrap,"
+        f"trim=start_frame={skipped}:end_frame={skipped + frames},setpts=N/({fps}*TB)"
+    )
+
+
 # setpts truncates to the stream time base (1/fps), which moves every inset frame one
 # frame early, so the shift is made in the fine time base.
 def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
@@ -721,7 +729,7 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
         stabilising=layer.stabilising,
     )
     offset = on.first / scene.fps
-    label = f"inset{number}_"
+    label = "painted_" if inset.paint else f"inset{number}_"
     if framing.behind_the_whole_frame:
         mask = corner_mask(
             framing.surround, inner, scene.frame[1], scene.fps, scene.folder.state
@@ -732,7 +740,13 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     else:
         placing = fitted(size, framing.surround, framing.at, label)
     blanked = "colorchannelmixer=rr=0:gg=0:bb=0," if framing.blank else ""
-    picture = f"[{number}:V:0]{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
+    drawn = f"{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
+    if inset.paint:
+        assert scene.painted
+        made = scene.painted(layer, drawn, size)
+        picture = _part_of_movie(made, skipped, frames, scene.fps)
+    else:
+        picture = f"[{number}:V:0]{drawn}"
     if inset.fill:
         picture += f",{flat_colour(inset.fill)}"
     if inset.flash:
