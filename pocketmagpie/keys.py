@@ -1,4 +1,4 @@
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from itertools import pairwise
@@ -126,15 +126,40 @@ def check_within(
     what: str = "effect's time",
 ) -> None:
     first, last = frame_at(start, fps), frame_at(end, fps)
-    for name, keys in settings.items():
-        if not _are_keys(keys):
-            continue
+    for name, keys in _keys_in(settings):
         for number, key in enumerate(keys, 1):
             if not first <= frame_at(key["at"], fps) <= last:
                 raise ValueError(
                     f"{name}: key {number} (at {key['at']:g}) is outside the "
                     f"{what}, {start:g} to {end:g}"
                 )
+    for name, at in _times_of_items(settings):
+        if not first <= frame_at(at, fps) <= last:
+            raise ValueError(
+                f"{name} {at:g} is outside the {what}, {start:g} to {end:g}"
+            )
+
+
+def _times_of_items(settings: dict[str, Any]) -> Iterator[tuple[str, Seconds]]:
+    for name, value in settings.items():
+        if not _are_keys(value):
+            continue
+        for number, each in enumerate(value, 1):
+            if isinstance(each.get("from"), int | float):
+                yield f"{name} {number}: from", each["from"]
+
+
+def _keys_in(
+    settings: dict[str, Any], place: str = ""
+) -> Iterator[tuple[str, list[dict[str, Any]]]]:
+    for name, value in settings.items():
+        if not _are_keys(value):
+            continue
+        if all("at" in each for each in value):
+            yield place + name, value
+            continue
+        for number, each in enumerate(value, 1):
+            yield from _keys_in(each, f"{place}{name} {number}: ")
 
 
 def _bezier_y(curve: list[float], x: float) -> float:

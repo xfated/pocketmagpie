@@ -1,12 +1,18 @@
 import pytest
 
 from contracts import checks
-from pocketmagpie import effects
+from pocketmagpie import effects, maps
 
 NAMES = list(effects.EFFECTS)
 EXAMPLES = [
     (name, n) for name in NAMES for n in range(len(effects.EFFECTS[name].examples))
 ]
+
+
+@pytest.fixture(autouse=True)
+def land_without_a_download():
+    with maps.made_up_land():
+        yield
 
 
 @pytest.mark.parametrize("name", NAMES)

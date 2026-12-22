@@ -455,7 +455,7 @@ def test_a_broken_reply_is_explained(tmp_path, monkeypatch):
         raise http.client.BadStatusLine("garbage")
 
     monkeypatch.setattr(captions, "DEFAULT_MODEL", tmp_path / "model.bin")
-    monkeypatch.setattr(captions.urllib.request, "urlopen", broken)
+    monkeypatch.setattr("urllib.request.urlopen", broken)
     with pytest.raises(UserError, match="could not be downloaded"):
         captions.fetch_model(Config(whisper_model=None))
 

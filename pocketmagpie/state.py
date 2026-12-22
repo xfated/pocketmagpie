@@ -181,6 +181,13 @@ def refuse_links(path: Path, below: Path | None = None) -> None:
             break
 
 
+def refuse_own_link(path: Path) -> None:
+    """Refuse to read, replace or delete a file through a link, wherever it leads."""
+    refuse_links(path)
+    if path.is_symlink():
+        raise UserError(f"{path} is a link. Fix: remove the link.")
+
+
 def refuse_devices(path: Path) -> None:
     """Refuse a link to a device such as /dev/zero, which never ends."""
     if path.exists() and not path.is_file():

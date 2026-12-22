@@ -8,7 +8,7 @@ import numpy as np
 
 from pocketmagpie.layers import (
     SUBPIXEL_BITS,
-    cached_gray_layer,
+    cached_layer,
     drawn_once_while_held,
     reached,
 )
@@ -469,7 +469,7 @@ def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
 def layer(
     form: Form, poses: list[Pose], size: tuple[int, int], fps: float, cache: Path
 ) -> Path:
-    return cached_gray_layer(
+    return cached_layer(
         "path",
         [form, poses, size, fps, VERSION],
         drawn_once_while_held(poses, lambda pose: alpha(form, pose, size)),

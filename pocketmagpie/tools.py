@@ -291,12 +291,16 @@ def _feed(process: subprocess.Popen[bytes], frames: Iterable[bytes]) -> None:
         raise
 
 
-def encode_gray_frames(
-    frames: Iterable[bytes], size: tuple[int, int], fps: float, output: Path
+def encode_frames(
+    frames: Iterable[bytes],
+    size: tuple[int, int],
+    fps: float,
+    output: Path,
+    pixels: str = "gray",
 ) -> None:
     width, height = size
     command: list[str | Path] = [_ffmpeg(), "-v", "error", "-n", "-f", "rawvideo"]
-    command += ["-pix_fmt", "gray", "-s", f"{width}x{height}"]
+    command += ["-pix_fmt", pixels, "-s", f"{width}x{height}"]
     command += ["-framerate", str(frame_rate(fps)), "-i", "pipe:0", "-c:v", "ffv1"]
     command += ["-abort_on", "empty_output_stream"]
     with tempfile.TemporaryDirectory(prefix=".partial-", dir=output.parent) as new:

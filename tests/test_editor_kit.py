@@ -2,6 +2,7 @@ import json
 import re
 from itertools import pairwise
 
+import map_data
 import pytest
 from typer.testing import CliRunner
 
@@ -171,7 +172,10 @@ def test_the_motion_graphics_recipes_are_effects_that_build_reads(library):
 
 
 @pytest.mark.parametrize("beat_seconds", [BEAT_SECONDS, 0.75])
-def test_the_effects_recipes_are_ones_that_build_reads(library, beat_seconds):
+def test_the_effects_recipes_are_ones_that_build_reads(
+    library, monkeypatch, beat_seconds
+):
+    map_data.install(monkeypatch)
     text = (SKILLS / "effects/SKILL.md").read_text()
     section = text.split("## Recipes")[1].split("\n## ")[0]
     recipes = [json.loads(found) for found in re.findall(r"`(\{.+?\})`\n", section)]
