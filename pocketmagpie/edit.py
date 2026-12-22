@@ -2,7 +2,7 @@ import json
 import math
 import re
 import shlex
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
@@ -31,6 +31,7 @@ from pocketmagpie.assemble import (
     assemble_step,
     centre,
     follow_from,
+    footage_span,
     last_revision,
     load_revision,
     move_head,
@@ -564,7 +565,10 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             sounds=len(placed if placed is not None else old.sounds if old else []),
             cuts=cuts,
             bars=bars,
-            warnings=_edges(folder, clips, cuts),
+            warnings=[
+                *_edges(folder, clips, cuts),
+                *_lost_settings(old.clips if old else [], clips),
+            ],
             collages=len(kept),
             cells=_cell_facts(folder, kept),
         )
@@ -1009,6 +1013,55 @@ def _edges(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
                     "zoom in more there"
                 )
     return warnings
+
+
+KEPT_ONLY_IF_GIVEN = ("grade", "crops", "steady", "clean", "low_cut")
+
+
+def _lost_settings(old: list[Clip], new: list[Clip]) -> list[str]:
+    numbers: list[int] = []
+    lost: set[str] = set()
+    for number, clip in enumerate(new, 1):
+        names = {
+            name
+            for earlier in old
+            if _show_the_same_footage(earlier, clip)
+            for name in KEPT_ONLY_IF_GIVEN
+            if not _is_default(earlier, name) and _is_default(clip, name)
+        }
+        if names:
+            numbers.append(number)
+            lost |= names
+    if not numbers:
+        return []
+    named = _and_joined([name for name in KEPT_ONLY_IF_GIVEN if name in lost])
+    shots = (
+        f"Shot {numbers[0]} loses its"
+        if len(numbers) == 1
+        else f"Shots {_and_joined(numbers)} lose their"
+    )
+    given = "it" if len(lost) == 1 else "them"
+    fix = f"Fix: give {given} in the edit; `pmag build` prints the current one."
+    return [f"{shots} {named}. {fix}"]
+
+
+def _show_the_same_footage(first: Clip, second: Clip) -> bool:
+    if first.file != second.file:
+        return False
+    (start, end), (other_start, other_end) = footage_span(first), footage_span(second)
+    if start == end or other_start == other_end:
+        return max(start, other_start) <= min(end, other_end)
+    return max(start, other_start) < min(end, other_end)
+
+
+def _is_default(clip: Clip, name: str) -> bool:
+    default = Clip.model_fields[name].get_default(call_default_factory=True)
+    return bool(getattr(clip, name) == default)
+
+
+def _and_joined(items: Sequence[object]) -> str:
+    *most, last = map(str, items)
+    return f"{', '.join(most)} and {last}" if most else last
 
 
 def _mix(plan: Plan, beats: Beats, problems: list[str]) -> Mix | None:

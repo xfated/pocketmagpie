@@ -508,7 +508,10 @@ def moment_frames(cut: Revision, fps: float, footage: dict[str, Seconds]) -> lis
     wanted = [0, total - 1]
     kept, _ = plan(cut.clips, counts, fps, footage)
     for number, joined in kept.items():
-        wanted.append(borders[number + 1] - joined.before + joined.frames // 2)
+        first = borders[number + 1] - joined.before
+        wanted.append(first + joined.frames // 2)
+        if cut.clips[number].then.transition == "dip":
+            wanted += [max(first - 1, 0), min(first + joined.frames, total - 1)]
     placed: list[Use | Inset] = [*cut.effects, *cut.insets]
     for use in placed:
         shown = effects.frames_between(use.from_, min(use.to, total / fps), fps)

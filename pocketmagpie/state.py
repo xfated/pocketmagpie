@@ -1130,12 +1130,12 @@ class CheckSettings(State):
         "yet.",
     )
     even_pace: float = Field(
-        default=0.15,
+        default=0.25,
         ge=0,
         le=1,
         description="The draft check names an even pace when the average shot lengths "
         "of the song's parts differ by less than this part of the longest average. "
-        "Not measured.",
+        "The first real run, on one song, felt flat at 0.17 and right at 0.42.",
     )
     transition_kinds: int = Field(
         default=3,

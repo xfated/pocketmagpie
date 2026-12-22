@@ -6,6 +6,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
 from pocketmagpie.looks import Look, record_looks
+from pocketmagpie.moments import moment_actions
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.state import activities, open_folder
 
@@ -240,3 +241,11 @@ def test_a_moment_is_listed_as_checked_once_close_stills_cover_it(folder):
     assert "(not checked)" not in text
     add("c002", 1, 2, "toast", "Again")
     assert "c002  1-2 s (not checked)" in pmag("moments", "list").stdout
+
+
+def test_scenery_has_no_ending_that_a_shot_can_cut_short(folder):
+    add("c001", 1, 4, "View", "The valley")
+    add("c002", 1, 4, "toast", "Glasses clink")
+    assert [action.source for action in moment_actions(folder)] == ["m2"]
+    shown = CliRunner().invoke(app, ["moments", "add", "--help"]).stdout
+    assert "`view`" in shown

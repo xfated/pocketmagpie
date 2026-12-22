@@ -1743,3 +1743,24 @@ def test_words_after_a_double_dash_or_in_a_wrong_label_never_reach_the_log(folde
     logged = activities(folder)[-2:]
     assert " 3" not in logged[0].command
     assert "calmer" not in logged[1].model_dump_json()
+
+
+def test_build_warns_of_the_settings_a_shot_would_lose(folder):
+    graded = {"grade": {"exposure": 0.3}}
+    first = {"clip": "c001", "in": 0, "until": 2}
+    second = {"clip": "c002", "in": 0, "until": 4}
+    third = {"clip": "c003", "in": 0, "until": 6}
+    cropped = first | graded | {"crops": {"square": {"x": 0.4}}}
+    kept = {"clips": [cropped, second, third | graded]}
+    built(folder, kept)
+    assert built(folder, kept)["warnings"] == []
+
+    [both] = built(folder, {"clips": [first, second, third]}, "--dry-run")["warnings"]
+    assert both == (
+        "Shots 1 and 3 lose their grade and crops. Fix: give them in the edit; "
+        "`pmag build` prints the current one."
+    )
+    moved = {"clips": [cropped, second, third | {"in": 5}]}
+    assert built(folder, moved, "--dry-run")["warnings"] == []
+    [one] = built(folder, {"clips": [cropped, second, third]})["warnings"]
+    assert one.startswith("Shot 3 loses its grade. Fix: give it in the edit;")

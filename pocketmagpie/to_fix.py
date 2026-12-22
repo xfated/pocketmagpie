@@ -137,6 +137,10 @@ def _comment(cut: Revision, comment: dict[str, Any]) -> ToFix:
     )
 
 
+def _over_a_frame(fps: float) -> Seconds:
+    return 1 / fps + ROUNDED_TIME_SECONDS
+
+
 def _missed_changes(
     parts: Sequence[SongPart],
     borders: list[int],
@@ -144,7 +148,7 @@ def _missed_changes(
     beat: Seconds,
     fps: float,
 ) -> Iterator[ToFix]:
-    a_frame = 1 / fps + ROUNDED_TIME_SECONDS
+    a_frame = _over_a_frame(fps)
     last_beat_starts = borders[-1] / fps - beat - ROUNDED_TIME_SECONDS
     in_transition = [
         range(first, first + window.frames)
@@ -178,12 +182,13 @@ def _even_pace(parts: Sequence[SongPart], least_difference: float) -> Iterator[T
         yield _entry(
             "even_pace",
             f"The {len(averages)} parts of the song with two shots or more average "
-            f"{shortest:g} to {longest:g} s a shot.",
+            f"{shortest:g} to {longest:g} s a shot; they must be "
+            f"{least_difference * longest:.2g} s apart.",
         )
 
 
 def _repeated(clips: list[Clip], starts: list[Seconds], fps: float) -> Iterator[ToFix]:
-    most_ignored = 1 / fps + ROUNDED_TIME_SECONDS
+    most_ignored = _over_a_frame(fps)
     earlier: list[tuple[int, Clip]] = []
     for number, clip in enumerate(clips, 1):
         if clip.freeze or clip.reverse:

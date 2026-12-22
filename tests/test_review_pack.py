@@ -181,6 +181,12 @@ def test_moments_are_on_frames_inside_the_reel(cut, found):
     assert moment_frames(cut, FPS, {"f": 100}) == found
 
 
+def test_a_dip_is_shown_before_in_and_after_its_blank_middle():
+    dip = {"transition": "dip", "length": 0.2}
+    cut = reel([0.5, 0.5], [dip, CUT])
+    assert moment_frames(cut, FPS, {"f": 100}) == [0, 11, 15, 18, 29]
+
+
 def test_a_frozen_inset_over_two_shots_adds_its_middle_as_a_moment():
     cut = reel([0.5, 0.5], [CUT, CUT], insets=[inset(0.2, 0.8, freeze=True)])
     assert moment_frames(cut, FPS, {"f": 100}) == [0, 15, 29]
@@ -443,10 +449,6 @@ def action(start, end):
     return Action("f", start, end, "Pours.", "m1", True)
 
 
-def shots(*each):
-    return played(*((start, start + length, more) for start, length, more in each))
-
-
 def separate_files(*thens):
     cut = reel([1.0] * len(thens), list(thens))
     cut.clips = [
@@ -513,7 +515,6 @@ TWO_FILES = separate_files(CUT, CUT)
             {"song_parts": [part(0, 1.0, changes=False), part(1, 0.5, cut=0.03)]},
             [],
         ),
-        (TWO_FILES, {"warnings": ["Soft."]}, [("warning", None, [])]),
         (
             TWO_FILES,
             {"song_parts": [part(1.5, 1, 1, cut=-0.5), part(0.5, 1, 1)]},
@@ -537,18 +538,23 @@ TWO_FILES = separate_files(CUT, CUT)
         ),
         (
             TWO_FILES,
-            {"song_parts": [part(0, 1.0, cut=0), part(1, 0.85, cut=0)]},
+            {"song_parts": [part(0, 1.0, cut=0), part(1, 0.75, cut=0)]},
             [],
+        ),
+        (
+            TWO_FILES,
+            {"song_parts": [part(0, 1.0, cut=0), part(1, 0.8, cut=0)]},
+            [("even_pace", None, [])],
         ),
         (TWO_FILES, {"cut_short": [short(1)]}, [("cut_short", 1.0, [1])]),
         (
-            shots((1, 1, {}), (1.5, 1, {}), (3, 1, {})),
+            played((1, 2, {}), (1.5, 2.5, {}), (3, 4, {})),
             {},
             [("repeated", 1.0, [1, 2])],
         ),
-        (shots((1, 1, {}), (2, 1, {})), {}, []),
-        (shots((1, 1, {}), (1, 1, {"freeze": True})), {}, []),
-        (shots((1, 1, {}), (1, 1, {"reverse": True})), {}, []),
+        (played((1, 2, {}), (2, 3, {})), {}, []),
+        (played((1, 2, {}), (1, 2, {"freeze": True})), {}, []),
+        (played((1, 2, {}), (1, 2, {"reverse": True})), {}, []),
         (
             TWO_FILES,
             {
@@ -594,16 +600,11 @@ TWO_FILES = separate_files(CUT, CUT)
         ),
         (
             TWO_FILES,
-            {"open_comments": [comment(4, "Slow.")]},
-            [("comment", 1.2, [2])],
-        ),
-        (
-            TWO_FILES,
             {"warnings": ["Soft."], "open_comments": [comment(4, "Slow.")]},
             [("comment", 1.2, [2]), ("warning", None, [])],
         ),
         (
-            shots((1, 1, {}), (1, 1, {}), (1, 1, {})),
+            played((1, 2, {}), (1, 2, {}), (1, 2, {})),
             {},
             [("repeated", 1.0, [1, 2]), ("repeated", 2.0, [1, 2, 3])],
         ),
@@ -640,7 +641,7 @@ TWO_FILES = separate_files(CUT, CUT)
             },
             [("song_change", 1.2, [2])],
         ),
-        (shots((1, 1, {}), (2 - 1 / FPS, 1, {})), {}, []),
+        (played((1, 2, {}), (2 - 1 / FPS, 3 - 1 / FPS, {})), {}, []),
         (
             TWO_FILES,
             {"warnings": ["Soft.", "Soft."]},
@@ -649,11 +650,11 @@ TWO_FILES = separate_files(CUT, CUT)
     ],
     ids=[
         "clean",
-        "warning",
         "song_change",
         "song_change-with-an-effect",
         "even_pace",
         "uneven-pace",
+        "nearly-even-pace",
         "cut_short",
         "repeated",
         "carried-on",
@@ -665,7 +666,6 @@ TWO_FILES = separate_files(CUT, CUT)
         "uneven-length",
         "uneven-angle",
         "uneven-wipe",
-        "comment",
         "comments-first",
         "one-entry-per-later-shot",
         "comment-on-another-cut",
@@ -676,30 +676,35 @@ TWO_FILES = separate_files(CUT, CUT)
     ],
 )
 def test_what_still_fails_is_listed(cut, facts, found):
-    facts = {"warnings": [], "song_parts": [], "cut_short": []} | facts
-    facts = {"unused_moments": [], "open_comments": [], "beat": 0.25} | facts
+    entries = listed(cut, **facts)
+    assert [(each.what, each.at, each.shots) for each in entries] == found
+
+
+def listed(cut, **facts):
+    nothing = {"warnings": [], "song_parts": [], "cut_short": []}
+    nothing |= {"unused_moments": [], "open_comments": [], "beat": 0.25}
     lengths = {file: 100 for file in ("f", "f0", "f1", "f2", "f3", "f4")}
-    listed = to_fix(cut, FPS, lengths, CheckSettings(), **facts)
-    assert [(each.what, each.at, each.shots) for each in listed] == found
+    return to_fix(cut, FPS, lengths, CheckSettings(), **(nothing | facts))
+
+
+def test_an_even_pace_says_how_far_apart_the_averages_must_be():
+    [entry] = listed(
+        TWO_FILES,
+        song_parts=[part(0, 2.0, changes=False), part(1, 1.8, changes=False)],
+    )
+    assert entry.detail.endswith("they must be 0.5 s apart.")
 
 
 def test_a_long_list_of_what_fails_ends_with_the_count_of_the_rest():
-    listed = to_fix(
+    entries = listed(
         TWO_FILES,
-        FPS,
-        {},
-        CheckSettings(),
-        beat=0.25,
         warnings=[f"{number} " + "w" * 500 for number in range(25)],
-        song_parts=[],
-        cut_short=[],
-        unused_moments=[],
         open_comments=[comment(1, "Slow.")],
     )
-    assert len(listed) == 20
-    assert listed[0].detail == "Comment 1: Slow."
-    assert len(json.dumps(listed[1].detail)) == 162
-    assert (listed[-1].what, listed[-1].detail) == (
+    assert len(entries) == 20
+    assert entries[0].detail == "Comment 1: Slow."
+    assert len(json.dumps(entries[1].detail)) == 162
+    assert (entries[-1].what, entries[-1].detail) == (
         "more",
         "7 more entries are not listed.",
     )
@@ -707,35 +712,13 @@ def test_a_long_list_of_what_fails_ends_with_the_count_of_the_rest():
 
 @pytest.mark.parametrize("text", ["w" * 500, "あ" * 500, "🎬" * 500, '"' * 500])
 def test_a_detail_is_cut_by_what_it_takes_as_json(text):
-    [entry] = to_fix(
-        TWO_FILES,
-        FPS,
-        {},
-        CheckSettings(),
-        beat=0.25,
-        warnings=[],
-        song_parts=[],
-        cut_short=[],
-        unused_moments=[],
-        open_comments=[comment(1, text)],
-    )
+    [entry] = listed(TWO_FILES, open_comments=[comment(1, text)])
     assert 150 < len(json.dumps(entry.detail)) <= 162
     assert entry.detail.endswith("…")
 
 
 def test_a_comment_on_another_cut_says_which():
-    [entry] = to_fix(
-        TWO_FILES,
-        FPS,
-        {},
-        CheckSettings(),
-        beat=0.25,
-        warnings=[],
-        song_parts=[],
-        cut_short=[],
-        unused_moments=[],
-        open_comments=[comment(4, "Slow.", revision=3)],
-    )
+    [entry] = listed(TWO_FILES, open_comments=[comment(4, "Slow.", revision=3)])
     assert entry.detail == "Comment 4 on revision 3a: Slow."
 
 

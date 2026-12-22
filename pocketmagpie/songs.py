@@ -29,8 +29,8 @@ from pocketmagpie.song import (
     load_song,
     load_source,
     place_song,
-    refuse_claude_outside,
     song_facts,
+    song_source,
     to_flac,
 )
 from pocketmagpie.song_cuts import (
@@ -626,8 +626,7 @@ def take_cut(
 
 
 def take(folder: Folder, source: Path, name: str | None) -> Kept:
-    refuse_claude_outside(folder, source)
-    kept = keep(source, name)
+    kept = keep(song_source(folder, source), name)
     place_kept(folder, kept.path, kept.name)
     return kept
 

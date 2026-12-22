@@ -2478,11 +2478,13 @@ def contact_sheet(
 def review_pack_(as_json: Json = False) -> None:
     """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments.
 
+    moments_sheet shows the first and last frame and the middle of each transition, effect and inset, and for a dip also the frames just before and after it.
+
     song_parts is the reel split where the song changes (see changes of pmag song). Each part has start and end, the change that starts it (null for the first), cut (the nearest cut minus the change, in seconds; null for the first part or with no cuts), on_screen (the transitions, effects, insets and collages that start within a beat of the change; a transition counts where it cuts), and shots, shortest, longest and average (seconds) of the shots that start in it: a shot that runs on through a part counts where it starts. clips_used of usable_clips says how many of the usable clips the draft uses, and unused_moments lists the checked moments that no shot, inset or collage shows. An effect, inset or collage that starts at or after the end of the reel counts in neither.
 
     A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full.
 
-    cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. Fix the cut, or have a reason to leave it.
+    cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged, and nor are moments tagged `view`, which are scenery. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. Fix the cut, or have a reason to leave it.
 
     to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first. what is one of: warning (a render warning, listed once); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it). A list of more than 20 ends with more, which counts the rest.
     """
@@ -4021,8 +4023,10 @@ def _print_brief(found: Brief, as_json: bool) -> None:
         for field, value in found.model_dump(exclude={"actor", "at"}).items():
             if isinstance(value, bool):
                 shown = "yes" if value else "no"
+            elif isinstance(value, list):
+                shown = ", ".join(value)
             else:
-                shown = ", ".join(value) if isinstance(value, list) else value
+                shown = value
             say(f"{field.replace('_', ' ')}  {shown or '(empty)'}")
 
 
@@ -4203,8 +4207,9 @@ def add_clip_moment(
 ) -> None:
     """Keep a moment of a clip: its time, tags and what happens.
 
-    Tags are your own words, from the brief. People are named as in the brief. A text
-    that starts with `-` goes after `--`.
+    Tags are your own words, from the brief. The tag `view` is for scenery, which has no
+    ending: such a moment is never named as cut short. People are named as in the
+    brief. A text that starts with `-` goes after `--`.
     """
     made = add_moment(announced_folder(), clip, start, end, tags, people, text)
     if as_json:

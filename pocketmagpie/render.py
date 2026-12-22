@@ -8,7 +8,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
-from itertools import accumulate
+from itertools import pairwise
 from pathlib import Path
 from typing import NamedTuple
 
@@ -290,7 +290,7 @@ def render_cut(
         )
     bitrate = style.bitrate_mbps if final else found.draft.bitrate_mbps
 
-    counts, _ = shot_frames(cut.clips, style.fps)
+    counts, borders = shot_frames(cut.clips, style.fps)
     cache = folder.state / "cache/effects"
     total_frames = sum(counts)
     for number, use in enumerate(cut.effects, 1):
@@ -315,11 +315,7 @@ def render_cut(
             cut.insets, files, style.fps, total_frames, warnings
         )
     ]
-    before = list(accumulate(counts[:-1], initial=0))
-    spans = [
-        (done / style.fps, (done + frames) / style.fps)
-        for done, frames in zip(before, counts, strict=True)
-    ]
+    spans = [(first / style.fps, end / style.fps) for first, end in pairwise(borders)]
     length = sum(counts) / style.fps
     reel = mix.Reel(folder, song, files, spans, length, style.fps)
     voices = mix.voices(cut, reel, warnings)
@@ -360,13 +356,13 @@ def render_cut(
         tail = windows[number].before if number in windows else 0
         shown = counts[number] - skip - tail
         in_pieces = clip.reverse or _reversed_inset_over(
-            layers, before[number] + skip, shown
+            layers, borders[number] + skip, shown
         )
         for done, frames in _pieces_of_shot(shown, in_pieces):
-            first = before[number] + skip + done
+            first = borders[number] + skip + done
             segments.append(shoot.shot(number, first, frames, skip + done))
         if number in windows:
-            first = before[number] + counts[number] - tail
+            first = borders[number] + counts[number] - tail
             segments.append(
                 shoot.window(number, windows[number], first, counts[number])
             )
