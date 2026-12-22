@@ -2,16 +2,22 @@ from typing import Annotated
 
 from pydantic import Field
 
-from pocketmagpie.effects.base import Canvas, Moving, effect, enabled_on, shown_frames
+from pocketmagpie.effects.base import (
+    LARGEST_PIXELIZE_BLOCK,
+    Canvas,
+    Moving,
+    effect,
+    enabled_on,
+    shown_frames,
+)
 from pocketmagpie.keys import Keyed, first_value, on_frames, sendcmd_script
 
+# pixelize takes at most LARGEST_PIXELIZE_BLOCK: a 3840-row final has at most 0.26.
 SIZE = Keyed(0.002, 0.26)
-# ffmpeg's pixelize takes blocks of at most 1024 pixels: a 3840-row final has at most 0.26.
-LARGEST_BLOCK = 1024
 
 
 def _block(size: float, height: int) -> int:
-    return min(LARGEST_BLOCK, max(1, round(size * height)))
+    return min(LARGEST_PIXELIZE_BLOCK, max(1, round(size * height)))
 
 
 @effect(

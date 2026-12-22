@@ -15,6 +15,7 @@ from pocketmagpie.transitions.cut import first_then_next
         {"x": 0.3, "y": 0.6, "depth": 6, "blur": 1},
         {"way": "out", "depth": 2.5, "ease": [0.3, 0, 0.2, 1], "fill": "white"},
     ],
+    length=0.4,
     version=2,
 )
 def zoom(

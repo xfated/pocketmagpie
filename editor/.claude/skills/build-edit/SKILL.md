@@ -10,7 +10,7 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 Read the chosen pitch with `pmag pitch show <id> --json`. Set its part of the song and its
 length, `pmag set song.start=<s> length=<s>` (and `song.delay`), because beats, reel times and
 lyric words count from there. If pinned clips of an older edit block that, `pmag edit unpin
-<number>` them first. Then read the song's `changes` with `pmag song --json`.
+--all` first. Then read the song's `changes` with `pmag song --json`.
 
 Place the changes first: a cut on each one's `beat`, or on its `reel` seconds
 when `beat` is null, unless the pitch holds a shot through it. Then fill the parts between. A
@@ -88,9 +88,10 @@ The values here are made up. Only the keys are fixed.
   or with things passing close by: there it can add shake.
 - `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
   everything around it. Use the grade skill for both.
-- `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
-  need spare footage on both sides of the cut (`burn` needs none), and `build` says how much
-  is missing. The last shot can only cut or dip.
+- `then` is how the shot goes into the next one. Left out, it is a cut, and a `length` left
+  out is the transition's default. `mix` and `reveal` need spare footage on both sides of the
+  cut (`burn` needs none), and `build` says how much is missing. The last shot can only cut
+  or dip.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
   `keyed` can move over time with keys.
@@ -132,7 +133,9 @@ and, as on a shot, `speed`, `freeze`, `crops` and `moves`. `box` is `x` and `y` 
 `width` and `height` (parts of the frame, so its shape is fixed), `scale` and `opacity`. `x`,
 `y`, `scale` and `opacity` can be keys in reel times. The clip fills the box around its
 subject and is never stretched. Insets are over the shots and transitions, and effects such
-as text are over the insets. No layout is built in: these are all just boxes.
+as text are over the insets. `fill` paints an inset one flat colour, for a silhouette with a
+matte. `flash` `{}` starts an inset as a white shape for 0.04 s before it shows as itself
+(`colour` and `seconds` change it). No layout is built in: these are all just boxes.
 
 - **Side by side:** two insets with `"box": {"x": 0.25, "y": 0.5, "width": 0.5, "height": 1}` and `"box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}`.
 - **Top and bottom:** `"box": {"x": 0.5, "y": 0.25, "width": 1, "height": 0.5}` and the same with `"y": 0.75`.
@@ -163,7 +166,8 @@ as text are over the insets. No layout is built in: these are all just boxes.
   sound backwards too.
 - For more clips at once, use `collages`: a grid of `columns` × `rows` cells, each a clip
   filled around its subject, landing one by one or in groups (`order`, `together`,
-  `spacing`, or a cell's own `lands`). A collage is silent and holds at most 48 cells.
+  `spacing`, or a cell's own `lands`). Behind the cells it is black: `"background": null` shows
+  the shot there until they land. A collage is silent and holds at most 48 cells.
   `pmag build --json` answers with `cells[].boxes`, each cell's box per format, so a `flat`
   flash or a `tone` can cover one cell or, with the area's box, the whole grid.
   Send only `collages` to keep the rest, and `"collages": []` to remove them.

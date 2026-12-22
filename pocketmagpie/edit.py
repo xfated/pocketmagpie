@@ -31,6 +31,7 @@ from pocketmagpie.assemble import (
     assemble_step,
     centre,
     follow_from,
+    footage_span,
     last_revision,
     load_revision,
     move_head,
@@ -43,7 +44,7 @@ from pocketmagpie.assemble import (
     slowest,
 )
 from pocketmagpie.colour import Grade, look_path
-from pocketmagpie.effects.base import UNION_TAGS, Blend, Mask
+from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
 from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed
 from pocketmagpie.moments import moment_sources
@@ -76,11 +77,13 @@ from pocketmagpie.sound import (
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import (
+    ROUNDED_TIME_SECONDS,
     Folder,
     Seconds,
     State,
     UserError,
     actor,
+    and_joined,
     frame_at,
     locked,
 )
@@ -216,11 +219,12 @@ class Laid(State):
     )
     matte: Mask | None = Field(
         default=None,
-        description="{matte, settings, invert, soft}: the inset shows only where a matte "
-        "from `pmag transitions` is white, drawn in the inset's box over the inset's own "
-        "time, so a wipe matte wipes it on and a shape matte makes an iris. invert "
-        "shows it where the matte is black, and soft blurs the matte's edge (a part of "
-        "the box's height). Left out: the whole box is shown.",
+        description="{matte, settings, invert, soft, cells}: the inset shows only where "
+        "a matte from `pmag transitions` is white, drawn in the inset's box over the "
+        "inset's own time, so a wipe matte wipes it on and a shape matte makes an iris. "
+        "invert shows it where the matte is black, soft blurs the matte's edge (a part "
+        "of the box's height), and cells ({columns, rows, share, hold}) rounds it to "
+        "the cells of a grid over the box. Left out: the whole box is shown.",
     )
     window: bool = Field(
         default=False,
@@ -238,6 +242,20 @@ class Laid(State):
         description="How the inset's picture joins what is under it, within its box, "
         "matte and opacity, by the names of an effect's blend. screen keeps the light "
         "of a clip filmed on black, multiply the dark of one on white.",
+    )
+    fill: Colour | None = Field(
+        default=None,
+        description="black, white or #rrggbb: the inset shows this flat colour in place "
+        "of its picture, with the same box, matte and opacity, so a matte gives a "
+        "silhouette and opacity keys make it flicker. Left out: the picture is shown.",
+    )
+    flash: insets.Flash | None = Field(
+        default=None,
+        description="{colour, seconds}: the inset starts as a flat colour (white) for "
+        "this long (0.04 s, at most 1) and then shows as itself; {} takes both "
+        "defaults. With a subject matte each piece flashes from when it lands, "
+        "and with cells the whole inset does at each landing. Drawn over fill. "
+        "Refused with an inverted subject matte, unless it has cells.",
     )
     out: float | None = Field(
         default=None,
@@ -493,6 +511,8 @@ def _printed_inset(
         "matte": inset.matte,
         "window": inset.window,
         "blend": inset.blend,
+        "fill": inset.fill,
+        "flash": inset.flash,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -590,7 +610,11 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             sounds=len(placed if placed is not None else old.sounds if old else []),
             cuts=cuts,
             bars=bars,
-            warnings=[*warnings, *_edges(folder, clips, cuts)],
+            warnings=[
+                *warnings,
+                *moves_past_the_picture(folder, clips, cuts),
+                *_lost_settings(old.clips if old else [], clips, dry_run),
+            ],
             collages=len(kept),
             cells=_cell_facts(folder, kept),
         )
@@ -861,6 +885,18 @@ def _refused(each: Laid, label: str) -> str | None:
     return _steady_problem(each, label)
 
 
+def _unseen_flash(each: Laid) -> str | None:
+    matte = each.matte
+    if not (each.flash and matte and matte.invert) or matte.cells:
+        return None
+    if not mattes.cut_from_the_inset(matte.matte):
+        return None
+    return (
+        f"the flash would never show, because invert hides what the {matte.matte} "
+        "matte cuts out. Fix: leave out flash, or invert"
+    )
+
+
 def _window_problem(each: Laid) -> str | None:
     box = each.box
     for name in ("x", "y", "scale"):
@@ -913,6 +949,8 @@ def _inset(
             f"the {each.matte.matte} matte cuts objects out of {each.clip}, which "
             "is a photo. Fix: use a video clip, or another matte"
         )
+    if problem := _unseen_flash(each):
+        return refuse(problem)
     each = _held(each, file)
     if each.window and (problem := _window_problem(each)):
         return refuse(problem)
@@ -973,6 +1011,8 @@ def _inset(
             "matte": each.matte,
             "window": each.window,
             "blend": each.blend,
+            "fill": each.fill,
+            "flash": each.flash,
             "crops": each.crops,
         }
     )
@@ -1014,7 +1054,9 @@ def _drawn_shape(
     return file.video.width * wide, file.video.height * high
 
 
-def _edges(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
+def moves_past_the_picture(
+    folder: Folder, clips: list[Clip], cuts: list[float]
+) -> list[str]:
     found = presets(folder)
     settings = project_settings(folder)
     names = settings.formats or found.defaults.formats
@@ -1029,13 +1071,80 @@ def _edges(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
             style = found.formats[name]
             mode = style.mode or settings.framing.default_mode
             shape = _drawn_shape(style, files[clip.file], clip, name, mode)
-            for first, last in moves.edges(clip.moves, shape, fps, frames):
-                warnings.append(
-                    f"Shot {number}: a move shows past the edge of the picture in "
-                    f"{name} from {began + first:.2f} to {began + last:.2f} s. Fix: "
-                    "zoom in more there"
-                )
+            spans = moves.edges(clip.moves, shape, fps, frames)
+            if not spans:
+                continue
+            (first, _), (_, last) = spans[0], spans[-1]
+            times = f" {len(spans)} times" if len(spans) > 1 else ""
+            warnings.append(
+                f"Shot {number}: a move shows past the edge of the picture in "
+                f"{name}{times} from {began + first:.2f} to {began + last:.2f} s. Fix: "
+                "zoom in more there"
+            )
     return warnings
+
+
+KEPT_ONLY_IF_GIVEN = ("grade", "zones", "crops", "steady", "clean", "low_cut")
+
+
+def _lost_settings(old: list[Clip], new: list[Clip], dry_run: bool) -> list[str]:
+    numbers: list[int] = []
+    lost: set[str] = set()
+    for number, clip in enumerate(new, 1):
+        earlier = _nearest_earlier(old, clip, number)
+        if earlier is None:
+            continue
+        names = {
+            name
+            for name in KEPT_ONLY_IF_GIVEN
+            if not _is_default(earlier, name) and _is_default(clip, name)
+        }
+        if names:
+            numbers.append(number)
+            lost |= names
+    if not numbers:
+        return []
+    named = and_joined([name for name in KEPT_ONLY_IF_GIVEN if name in lost])
+    shots = (
+        f"Shot {numbers[0]} loses its"
+        if len(numbers) == 1
+        else f"Shots {and_joined(numbers)} lose their"
+    )
+    given = "it" if len(lost) == 1 else "them"
+    before = "" if dry_run else "`pmag edit undo`, then "
+    fix = f"Fix, if this isn't meant: {before}`pmag build` prints the edit that has {given}."
+    return [f"{shots} {named}. {fix}"]
+
+
+def _nearest_earlier(old: list[Clip], clip: Clip, number: int) -> Clip | None:
+    start, end = footage_span(clip)
+
+    def distance(placed: tuple[int, Clip]) -> tuple[float, int]:
+        place, earlier = placed
+        other_start, other_end = footage_span(earlier)
+        apart = abs(start - other_start) + abs(end - other_end)
+        return round(apart, 3), abs(place - number)
+
+    overlapping = [
+        (place, earlier)
+        for place, earlier in enumerate(old, 1)
+        if _show_the_same_footage(earlier, clip)
+    ]
+    return min(overlapping, key=distance)[1] if overlapping else None
+
+
+def _show_the_same_footage(first: Clip, second: Clip) -> bool:
+    if first.file != second.file:
+        return False
+    (start, end), (other_start, other_end) = footage_span(first), footage_span(second)
+    if start == end or other_start == other_end:
+        return max(start, other_start) <= min(end, other_end)
+    return min(end, other_end) - max(start, other_start) > ROUNDED_TIME_SECONDS
+
+
+def _is_default(clip: Clip, name: str) -> bool:
+    default = Clip.model_fields[name].get_default(call_default_factory=True)
+    return bool(getattr(clip, name) == default)
 
 
 def _mix(plan: Plan, beats: Beats, problems: list[str]) -> Mix | None:
@@ -1089,18 +1198,17 @@ def _then(
         problems += _wrong(error, [label, name])
         return None
     overlapping = transitions.needs_overlap(name)
+    length = given.length or transitions.default_length(name)
     if name == transitions.CUT and given.length is not None:
         problems.append(f"{label}: cut has no length")
-    elif name != transitions.CUT and given.length is None:
-        problems.append(f"{label}: {name} needs a length")
-    elif (
-        given.length is not None and round(given.length * fps) < SHORTEST_WINDOW_FRAMES
-    ):
+    elif length is not None and round(length * fps) < SHORTEST_WINDOW_FRAMES:
         problems.append(f"{label}: length must be at least 2 frames")
     elif not overlapping and given.align != "centre":
         problems.append(f"{label}: align is only for transitions that need both shots")
     else:
-        return transitions.Then(**{**dict(given), "settings": settings})
+        return transitions.Then(
+            **{**dict(given), "settings": settings, "length": length}
+        )
     return None
 
 
@@ -1678,6 +1786,13 @@ def pin(folder: Folder, number: int, pinned: bool = True) -> Revision:
 
     command = f"edit {'pin' if pinned else 'unpin'} {number}"
     return _edit(folder, command, change)
+
+
+def unpin_all(folder: Folder) -> Revision:
+    def change(clips: list[Clip]) -> list[Clip]:
+        return [clip.model_copy(update={"pinned": False}) for clip in clips]
+
+    return _edit(folder, "edit unpin --all", change)
 
 
 def pace(folder: Folder, band: str, value: str) -> Revision:

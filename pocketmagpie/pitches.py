@@ -176,7 +176,9 @@ def _changed(folder: Folder) -> Iterator[list[Pitch]]:
 
 
 FIELDS = {
-    name for model in (StoryShot, Need, PitchDraft) for name in model.model_fields
+    name
+    for model in (StoryShot, Motif, Need, PitchDraft)
+    for name in model.model_fields
 }
 
 

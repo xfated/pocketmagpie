@@ -87,6 +87,7 @@ def _still(on: Window, table: str, rows: int, label: str) -> str:
 @transition(
     examples=[{}, {"angle": 0, "size": 0.5}, {"cover": 0.5, "seed": 3}],
     needs_overlap=False,
+    length=0.8,
 )
 def burn(
     on: Window,
@@ -156,6 +157,7 @@ def burn(
         f"{_coloured(colour)},gblur=sigma={GLOW * ROWS:.3f},"
         f"scale={on.width}:{on.height}:flags=bilinear"
     )
+    in_whole_frames = f"settb=1/{on.fps:.6f},setpts=N"
     return ";".join(
         [
             f"{first_then_next(on)},{FINE_TIME_BASE},setpts=N/({on.fps:.6f}*TB)[burn_shots]",
@@ -163,6 +165,6 @@ def burn(
             _still(on, colours.movie_filter(drift), ROWS + DRIFT_ROWS, "burn_tall"),
             f"[burn_tall]crop=w={columns}:h={ROWS}:x=0:{moving}[burn_drift]",
             f"[burn_heat][burn_drift]blend=all_expr='{field}',{glow}[burn_light]",
-            "[burn_shots][burn_light]blend=all_mode=screen:shortest=1",
+            f"[burn_shots][burn_light]blend=all_mode=screen:shortest=1,{in_whole_frames}",
         ]
     )

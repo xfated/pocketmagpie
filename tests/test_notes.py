@@ -173,6 +173,7 @@ def test_the_brief_is_empty_until_set_and_set_changes_only_the_fields_given(fold
         "avoid": "",
         "reference": "",
         "from_reference": "",
+        "one_pass": False,
         "at": None,
     }
     assert "No brief yet" in pmag("brief").stdout
@@ -238,6 +239,17 @@ def test_a_brief_that_breaks_a_rule_is_refused_and_nothing_is_saved(
     for a in activities(folder):
         assert "Cliffs" not in a.command + a.result
     assert not (folder.state / "brief.json").exists()
+
+
+def test_the_permission_for_one_pass_is_kept_until_it_is_taken_back(folder):
+    assert brief_json("set", "--one-pass")["one_pass"] is True
+    assert brief_json("set", "--mood", "warm")["one_pass"] is True
+    assert "one pass  yes" in pmag("brief").stdout
+    assert brief_json("set", "--no-one-pass")["one_pass"] is False
+    assert "one pass  no" in pmag("brief").stdout
+    commands = [a.command for a in activities(folder)]
+    assert "brief set --one-pass --json" in commands
+    assert "brief set --no-one-pass --json" in commands
 
 
 def test_pitch_ids_are_logged_and_free_text_is_not(folder):

@@ -44,7 +44,8 @@ class MatteUse(State):
             "matte": {"matte": "shape", "settings": {"shape": "box"}},
             "soft": 0.1,
         },
-    ]
+    ],
+    length=0.4,
 )
 def reveal(
     on: Window,

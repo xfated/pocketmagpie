@@ -8,7 +8,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
-from itertools import accumulate, pairwise
+from itertools import pairwise
 from pathlib import Path
 from typing import NamedTuple
 
@@ -97,6 +97,7 @@ from pocketmagpie.windows import (
     last_shot_problem,
     object_problems,
     plan,
+    shot_frames,
     used_versions,
     window_frames,
 )
@@ -318,10 +319,7 @@ def render_cut(
         )
     bitrate = style.bitrate_mbps if final else found.draft.bitrate_mbps
 
-    ends = accumulate((clip.length for clip in cut.clips), initial=0.0)
-    counts = [
-        frame_at(b, style.fps) - frame_at(a, style.fps) for a, b in pairwise(ends)
-    ]
+    counts, borders = shot_frames(cut.clips, style.fps)
     cache = folder.state / "cache/effects"
     total_frames = sum(counts)
     for number, use in enumerate(cut.effects, 1):
@@ -346,11 +344,7 @@ def render_cut(
             cut.insets, files, style.fps, total_frames, warnings
         )
     ]
-    before = list(accumulate(counts[:-1], initial=0))
-    spans = [
-        (done / style.fps, (done + frames) / style.fps)
-        for done, frames in zip(before, counts, strict=True)
-    ]
+    spans = [(first / style.fps, end / style.fps) for first, end in pairwise(borders)]
     length = sum(counts) / style.fps
     reel = mix.Reel(folder, song, files, spans, length, style.fps)
     voices = mix.voices(cut, reel, warnings)
@@ -393,13 +387,13 @@ def render_cut(
         tail = windows[number].before if number in windows else 0
         shown = counts[number] - skip - tail
         in_pieces = clip.reverse or _reversed_inset_over(
-            layers, before[number] + skip, shown
+            layers, borders[number] + skip, shown
         )
         for done, frames in _pieces_of_shot(shown, in_pieces):
-            first = before[number] + skip + done
+            first = borders[number] + skip + done
             segments.append(shoot.shot(number, first, frames, skip + done))
         if number in windows:
-            first = before[number] + counts[number] - tail
+            first = borders[number] + counts[number] - tail
             segments.append(
                 shoot.window(number, windows[number], first, counts[number])
             )
@@ -1261,16 +1255,14 @@ class Shoot:
         inset_chains = stages[: len(over)]
         overlays = stages[len(over) :]
         tail = f",{timed(first, under)}" if under else ""
-        # fps drops the last frame of a concat, as it is told no time where that frame ends
-        ending = "" if overlap else "tpad=stop=1:stop_mode=clone,"
         if over:
             last = [
-                f"{graph},{ending}fps={fps}:start_time=0[window]",
+                f"{graph},fps={fps}:start_time=0[window]",
                 *overlays,
                 f"[{label}]null{tail},{OUT}[v]",
             ]
         else:
-            last = [f"{graph},{ending}fps={fps}:start_time=0{tail},{OUT}[v]"]
+            last = [f"{graph},fps={fps}:start_time=0{tail},{OUT}[v]"]
         whole_graph = ";".join([*chains, *inset_chains, *last])
         options = [
             *("-filter_complex", whole_graph),
@@ -1293,12 +1285,18 @@ def _dip_out(last: Clip, frames: int, total: int, fps: float) -> list[effects.Us
     if then.transition != "dip" or then.length is None:
         return []
     covered = min(window_frames(then.length, fps), frames)
-    colour = then.settings["colour"]
-    [hold] = hold_frames(then.settings.get("hold", 0), fps, covered)
-    fade = {"way": "out", "colour": colour}
-    parts = [("fade", total - covered, total - hold, fade)]
-    if hold:
-        parts.append(("flat", total - hold, total, {"colour": colour}))
+    dip = transitions.find("dip").settings.model_validate(then.settings).model_dump()
+    [hold] = hold_frames(dip["hold"], fps, covered)
+    fade = {"way": "out", "colour": dip["colour"]}
+    if "ease" in dip:
+        fade["ease"] = dip["ease"]
+    fading = covered - hold
+    if (fade_out := dip.get("fade_out")) is not None:
+        rising = round((fading - 1) * fade_out)
+        fading = rising + 1 if rising else 0
+    parts = [("fade", total - hold - fading, total - hold, fade)] if fading else []
+    if hold or not fading:
+        parts.append(("flat", total - max(hold, 1), total, {"colour": dip["colour"]}))
     return [
         effects.Use.model_validate(
             {

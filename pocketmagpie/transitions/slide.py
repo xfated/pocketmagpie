@@ -3,19 +3,22 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import Fraction
-from pocketmagpie.keys import NAMED_EASES
+from pocketmagpie.keys import EASES_LISTED, Ease, eased
 from pocketmagpie.layers.radial import smeared, straight_move_positions
 from pocketmagpie.transitions.base import Window, off_the_frame, transition
 
-type NamedEase = Literal["linear", "cubic-in", "cubic-out", "cubic-in-out"]
+# A curve ends just short of 1, and overlay and crop cut down to whole pixels.
+CURVE_STEPS = 10000
 
 
 @transition(
     examples=[
         {},
         {"angle": 90, "way": "out", "blur": 0.6, "ease": "cubic-in-out"},
+        {"ease": [0.2, 0.9, 0.3, 1]},
     ],
     version=2,
+    length=0.35,
 )
 def slide(
     on: Window,
@@ -40,7 +43,8 @@ def slide(
         ),
     ] = 0,
     ease: Annotated[
-        NamedEase, Field(description="How the move speeds up and slows down.")
+        Ease,
+        Field(description=f"How the move speeds up and slows down: {EASES_LISTED}"),
     ] = "cubic-out",
 ) -> str:
     """One shot slides over the other, which stays still. Place it with align."""
@@ -81,12 +85,14 @@ def _shifts(blur: float) -> list[float]:
     return [blur * position for position in straight_move_positions(blur)]
 
 
-def _travelled(on: Window, ease: NamedEase, shift: float, way: str) -> str:
+def _travelled(on: Window, ease: Ease, shift: float, way: str) -> str:
     steps = max(on.frames - 1, 1)
     # overlay counts n from 1 on the window's first frame and crop from 0, so both
     # use the time.
     frame = f"round(t*{on.fps:.6f})"
     smear = f"{shift:.6f}*min(1,min({frame},{steps}-{frame}))"
     progress = f"min(1,max(0,{frame}/{steps}+{smear}))"
-    eased = NAMED_EASES[ease][1].format(p=progress)
-    return f"({eased})" if way == "out" else f"(({eased})-1)"
+    shaped = eased(ease, progress)
+    if isinstance(ease, list):
+        shaped = f"min(1,max(0,round({shaped}*{CURVE_STEPS})/{CURVE_STEPS}))"
+    return f"({shaped})" if way == "out" else f"(({shaped})-1)"

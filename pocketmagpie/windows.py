@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 from pocketmagpie import effects, mattes, timing, transitions
 from pocketmagpie.assemble import Clip
-from pocketmagpie.state import Seconds
+from pocketmagpie.state import Seconds, frame_at
 from pocketmagpie.transitions import CUT, Then, cut_frame, needs_overlap
 
 SPARE_TOLERANCE_SECONDS = 1e-4
@@ -24,6 +24,12 @@ class Joined(NamedTuple):
 
 def window_frames(length: Seconds, fps: float) -> int:
     return max(SHORTEST_WINDOW_FRAMES, round(length * fps))
+
+
+def shot_frames(clips: list[Clip], fps: float) -> tuple[list[int], list[int]]:
+    ends = accumulate((clip.length for clip in clips), initial=0.0)
+    borders = [frame_at(end, fps) for end in ends]
+    return [after - before for before, after in pairwise(borders)], borders
 
 
 def _joined(then: Then, length: Seconds, fps: float) -> Joined:

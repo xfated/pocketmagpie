@@ -3,17 +3,15 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import LUMA_AS_GREY, Fraction
-from pocketmagpie.keys import EASES_LISTED, UNIT, Ease, Key, eased, expression
+from pocketmagpie.keys import EASES_LISTED, Ease, eased
 from pocketmagpie.layers.threshold import opened_through
-from pocketmagpie.transitions.base import Window, transition
+from pocketmagpie.transitions.base import Window, eased_weights, transition
 
 First = Literal["all", "light", "dark"]
 SOFT = 0.3
 
 
-@transition(
-    examples=[{}, {"ease": "cubic-in-out"}, {"first": "light"}],
-)
+@transition(examples=[{}, {"ease": "cubic-in-out"}, {"first": "light"}], length=0.5)
 def mix(
     on: Window,
     ease: Annotated[
@@ -42,7 +40,8 @@ def mix(
     if first != "all":
         return _by_luma(on, ease, first, soft)
     if ease != "linear":
-        return f"{_weights(on, ease)}[m];[a][b][m]maskedmerge"
+        weights = eased_weights(on, ease, 0, on.frames - 1, on.frames)
+        return f"{weights}[m];[a][b][m]maskedmerge"
     # blend truncates to 8 bits, so +0.5 rounds instead.
     # blend counts its frames from 1, so the time is used.
     progress = f"T*{on.fps:.6f}/{on.frames - 1}"
@@ -65,17 +64,4 @@ def _by_luma(on: Window, ease: Ease, first: First, soft: float) -> str:
     return (
         f"[a]split[{on.label}_under][{on.label}_seen];{matte},format=gbrp[m];"
         f"[{on.label}_under][b][m]maskedmerge"
-    )
-
-
-def _weights(on: Window, ease: Ease) -> str:
-    one_pixel = f"color=c=black:s=1x1:r={on.fps:.6f},format=gray"
-    keys = [
-        Key(at=0, value=0),
-        Key(at=on.frames - 1, value=1, ease=ease),
-    ]
-    weight = expression(keys, on.fps, UNIT, variable="N", exact=True)
-    return (
-        f"{one_pixel},trim=end_frame={on.frames},geq=lum='255*{weight}+0.5',"
-        f"scale={on.width}:{on.height}:flags=neighbor,format=gbrp"
     )

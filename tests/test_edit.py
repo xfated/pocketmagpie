@@ -531,10 +531,23 @@ def test_pinned_clips_stay_when_the_reel_is_cut_again(folder):
     assert lengths(now(folder)) == [2, 2, 2, 2, 1, 1, 1, 1]
 
 
+def test_unpin_all_lets_every_clip_go_in_one_revision(folder):
+    edit(folder, "pin", 1)
+    before = edit(folder, "pin", 3)
+    result = pmag("edit unpin", "--all", "--json")
+    assert result.exit_code == 0, result.stderr
+    assert json.loads(result.stdout)["revision"] == before.revision + 1
+    assert not any(clip.pinned for clip in now(folder).clips)
+    assert "not both" in pmag("edit unpin", 1, "--all").stderr
+    assert "--all" in pmag("edit unpin").stderr
+    assert now(folder).revision == before.revision + 1
+
+
 def test_pinned_clips_that_outlast_the_song_are_refused(folder):
     for number in range(1, 7):
         edit(folder, "pin", number)
-    assert "pmag edit unpin" in pmag("set", "song.start=6").stderr
+    refused = pmag("set", "song.start=6").stderr
+    assert "pmag edit unpin <number>" in refused and "pmag edit unpin --all" in refused
     assert now(folder).revision == 7
     assert assemble_step(folder).status(needs={}).status == "ready"
     edit(folder, "unpin", 1)
@@ -1042,6 +1055,14 @@ def test_build_warns_with_times_where_a_move_shows_past_the_edge(folder):
     assert " from 1." in warning and warning.endswith(
         " to 3.00 s. Fix: zoom in more there"
     )
+
+
+def test_build_warns_once_of_a_shake_that_crosses_the_edge_many_times(folder):
+    closer = {"move": "frame", "settings": {"zoom": 1.05}}
+    shaky = {"move": "shake", "settings": {"amount": 0.03}}
+    shot = {"clip": "c001", "in": 0, "until": 3, "moves": [closer, shaky]}
+    [warning] = built(folder, {"clips": [shot]}, "--dry-run")["warnings"]
+    assert " times from " in warning
 
 
 def test_a_shot_without_moves_has_the_fingerprint_it_had_before(folder):
@@ -1743,3 +1764,42 @@ def test_words_after_a_double_dash_or_in_a_wrong_label_never_reach_the_log(folde
     logged = activities(folder)[-2:]
     assert " 3" not in logged[0].command
     assert "calmer" not in logged[1].model_dump_json()
+
+
+def test_build_compares_a_plain_repeat_with_its_own_earlier_shot(folder):
+    first = {"clip": "c001", "in": 0, "until": 2}
+    other = {"clip": "c002", "in": 0, "until": 4}
+    repeat = {"clip": "c001", "in": 0, "until": 6}
+    plan = {"clips": [first | {"grade": {"exposure": 0.3}}, other, repeat]}
+    built(folder, plan)
+    assert built(folder, plan)["warnings"] == []
+
+
+def test_a_shot_that_carries_on_from_a_graded_one_loses_nothing(folder):
+    graded = {"clip": "c001", "in": 0.0004, "until": 2, "grade": {"exposure": 0.3}}
+    built(folder, {"clips": [graded]})
+    ends = now(folder).clips[0].out
+    assert 0 < ends - round(ends, 3) < 0.001
+    carried_on = {"clip": "c001", "in": round(ends, 3), "until": 4}
+    assert built(folder, {"clips": [graded, carried_on]})["warnings"] == []
+
+
+def test_build_warns_of_the_settings_a_shot_would_lose(folder):
+    graded = {"grade": {"exposure": 0.3}}
+    first = {"clip": "c001", "in": 0, "until": 2}
+    second = {"clip": "c002", "in": 0, "until": 4}
+    third = {"clip": "c003", "in": 0, "until": 6}
+    cropped = first | graded | {"crops": {"square": {"x": 0.4}}}
+    kept = {"clips": [cropped, second, third | graded]}
+    built(folder, kept)
+    assert built(folder, kept)["warnings"] == []
+
+    [both] = built(folder, {"clips": [first, second, third]}, "--dry-run")["warnings"]
+    assert both == (
+        "Shots 1 and 3 lose their grade and crops. Fix, if this isn't meant: "
+        "`pmag build` prints the edit that has them."
+    )
+    moved = {"clips": [cropped, second, third | {"in": 5}]}
+    assert built(folder, moved, "--dry-run")["warnings"] == []
+    [one] = built(folder, {"clips": [cropped, second, third]})["warnings"]
+    assert one.startswith("Shot 3 loses its grade. ") and "pmag edit undo" in one

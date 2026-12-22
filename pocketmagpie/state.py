@@ -11,7 +11,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -36,6 +36,7 @@ PHOTO = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".dng", ".tif", ".tiff", ".w
 # A DNG goes through the TIFF reader, which may decode a preview or the raw data.
 RAW_PHOTO = {".dng"}
 AUDIO = {".mp3", ".m4a", ".wav", ".aac", ".flac", ".aif", ".aiff", ".ogg", ".opus"}
+ROUNDED_TIME_SECONDS = 1e-3
 
 
 class UserError(Exception):
@@ -49,6 +50,11 @@ class Busy(UserError):
 def _few(names: list[str]) -> str:
     more = f" and {len(names) - 5:,} more" if len(names) > 5 else ""
     return ", ".join(names[:5]) + more
+
+
+def and_joined(items: Sequence[object]) -> str:
+    *most, last = map(str, items)
+    return f"{', '.join(most)} and {last}" if most else last
 
 
 SIGNAL_EXIT_CODES = range(129, 160)
@@ -529,6 +535,7 @@ class Brief(State):
     avoid: str = ""
     reference: str = ""
     from_reference: str = ""
+    one_pass: bool = False
     actor: str | None = None
     at: AwareDatetime | None = None
 
@@ -1147,6 +1154,20 @@ class CheckSettings(State):
         description="How many seconds of the reel a moment or timed event may still need "
         "when its shot ends, before the draft check names it. Not measured on real clips "
         "yet.",
+    )
+    even_pace: float = Field(
+        default=0.25,
+        ge=0,
+        le=1,
+        description="The draft check names an even pace when the average shot lengths "
+        "of the song's parts differ by less than this part of the longest average. "
+        "The first real run, on one song, felt flat at 0.17 and right at 0.42.",
+    )
+    transition_kinds: int = Field(
+        default=3,
+        ge=0,
+        description="The most kinds of transition, not counting cuts, before the draft "
+        "check names them. Editors commonly advise two or three styles at most.",
     )
 
 
