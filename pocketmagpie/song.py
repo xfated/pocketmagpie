@@ -24,6 +24,7 @@ from pocketmagpie.project import SongSettings, project_folder, project_settings
 from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import (
     Folder,
+    HitsSettings,
     Seconds,
     State,
     Step,
@@ -47,6 +48,13 @@ BeatTimes = tuple[list[Seconds], list[Seconds]]
 RATE = 22050  # Samples per second that beat_this expects.
 PEAKS_PER_SECOND = 50
 LONGEST_SECONDS = 60 * 60
+# Chosen on one real song whose beats were 42 ms late against its hits.
+SONG_VERSION = 2
+FARTHEST_HIT_OF_A_BEAT: Seconds = 0.08
+FEWEST_BEATS_WITH_A_HIT = 8
+LEAST_SHARE_WITH_A_HIT = 0.25
+MOST_SPREAD_OF_A_LAG: Seconds = 0.015
+LEAST_LAG_WORTH_MOVING: Seconds = 0.015
 
 
 class Bar(State):
@@ -61,6 +69,7 @@ class Song(State):
     beats: list[float]
     downbeats: list[float]
     bars: list[Bar] = Field(min_length=1)
+    beats_moved: Seconds = 0
 
 
 class SongSource(State):
@@ -194,6 +203,7 @@ def song_step(folder: Folder) -> Step:
         return {
             "audio/song.flac": file_hash(path) if path.exists() else "missing",
             "song.downbeat_offset": str(offset),
+            "version": str(SONG_VERSION),
         }
 
     return Step("song", project_folder(folder) / "stamps", inputs)
@@ -300,13 +310,42 @@ def analyse_song(
         samples = decode_song(path)
         beats, downbeats = (known and known()) or find_beats(samples)
         offset = project_settings(folder).song.downbeat_offset
+        moved = lag_of_beats(beats, _hit_times(samples))
+        beats, downbeats = later_by(moved, beats), later_by(moved, downbeats)
         song = measure(samples, beats, shift(beats, downbeats, offset))
+        song.beats_moved = moved
         made = [project_folder(folder) / n for n in ("beats.json", "waveform.json")]
         song.save(made[0])
         waveform(samples).save(made[1])
         return song, made
 
     return song_step(folder).run(work)
+
+
+def _hit_times(samples: Samples) -> list[Seconds]:
+    from pocketmagpie.sound.onsets import loud_hits
+
+    return [each.at for each in loud_hits(samples, HitsSettings().least_db)]
+
+
+def lag_of_beats(beats: Sequence[Seconds], hits: Sequence[Seconds]) -> Seconds:
+    if not hits:
+        return 0
+    times = np.asarray(hits)
+    nearest = [float(times[np.argmin(np.abs(times - beat))] - beat) for beat in beats]
+    near = [lag for lag in nearest if abs(lag) <= FARTHEST_HIT_OF_A_BEAT]
+    least = max(FEWEST_BEATS_WITH_A_HIT, LEAST_SHARE_WITH_A_HIT * len(beats))
+    if len(near) < least:
+        return 0
+    lag = median(near)
+    spread = median(abs(each - lag) for each in near)
+    if spread > MOST_SPREAD_OF_A_LAG or abs(lag) < LEAST_LAG_WORTH_MOVING:
+        return 0
+    return round(lag, 3)
+
+
+def later_by(seconds: Seconds, times: list[Seconds]) -> list[Seconds]:
+    return [max(0.0, round(time + seconds, 3)) for time in times]
 
 
 def find_beats(samples: Samples) -> BeatTimes:

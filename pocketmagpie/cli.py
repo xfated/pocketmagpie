@@ -1072,7 +1072,7 @@ def song(
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
-    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it.
+    """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it. `beats_moved` is how many seconds all the beats were moved onto the song's own hits, because they sat late or early (0 when they were not).
 
     `changes` lists where the music changes as it is heard, such as drums entering or a new chord, which the bar bands can miss. Each has at (song seconds), reel (reel seconds, null before song.start), beat (the name an edit takes, or null), strength (dB: how different the beats before and after are), level, low, mid and high (dB after minus before, of the whole sound and of each band) and notes (0 for the same notes, up to 2). The song_changes.* settings (pmag set-folder) were tried on one real song only: judge by ear.
 
@@ -1114,6 +1114,7 @@ def song(
     if as_json:
         counts = {"beats": len(found.beats), "bars": len(found.bars)}
         shown = {"duration": found.duration, **counts, "bands": bands}
+        shown["beats_moved"] = found.beats_moved
         listed = [change.model_dump() for change in heard]
         gaps = [stretch.model_dump() for stretch in unbeaten]
         timed = {"changes": listed, "no_beats": gaps}
@@ -1121,6 +1122,8 @@ def song(
         _print_json(shown | {"kept": kept_as, "lyrics": in_reel_first} | timed)
         return
     say(f"{found.duration:.1f} s, {len(found.beats)} beats, bars: {bands}")
+    if found.beats_moved:
+        say(f"Beats moved {found.beats_moved * 1000:+.0f} ms onto the song's hits.")
     _say_changes(heard)
     _say_no_beats(unbeaten)
     if kept_as:
