@@ -1168,8 +1168,9 @@ class Shoot:
             ]
         else:
             last = [f"{graph},fps={fps}:start_time=0{tail},{OUT}[v]"]
+        whole_graph = ";".join([*chains, *inset_chains, *last])
         options = [
-            *("-filter_complex", ";".join([*chains, *inset_chains, *last])),
+            *_filter_option(self.folder, whole_graph, whole=True),
             *("-map", "[v]", "-an"),
             *self._encode(),
             *("-frames:v", str(frames)),

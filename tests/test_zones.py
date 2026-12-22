@@ -445,16 +445,38 @@ def test_a_zone_holds_on_a_steadied_shot(project, monkeypatch):
     assert_grades_the_marker(project, monkeypatch, shot)
 
 
-def test_a_zone_holds_through_the_mix_to_the_next_shot(project, monkeypatch):
+def build_mix(folder, monkeypatch):
     then = {"transition": "mix", "length": 0.4}
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
-    song_and_lengths(project)
-    pan, patch = (file_of(project, n).clip for n in ("pan.mp4", "patch.mp4"))
+    song_and_lengths(folder)
+    pan, patch = (file_of(folder, n).clip for n in ("pan.mp4", "patch.mp4"))
     plan = [
         {"clip": pan, "in": 0, "until": 0.6, "then": then},
         {"clip": patch, "in": 0.5, "until": 1.2},
     ]
     pmag("build", json.dumps({"clips": plan}))
+
+
+def test_a_graph_too_long_for_one_argument_goes_in_a_file_for_a_transition_too(
+    project, monkeypatch
+):
+    build_mix(project, monkeypatch)
+    given = []
+    make = render._make_segment
+
+    def watched(folder, made, sources, options, timeout):
+        given.append(options)
+        return make(folder, made, sources, options, timeout)
+
+    monkeypatch.setattr(render, "_make_segment", watched)
+    monkeypatch.setattr(render, "LONGEST_INLINE_FILTERS", 100)
+    rendered_frames(project, "landscape_1080")
+    assert any("-filter_complex_script" in options for options in given)
+    assert not any("-filter_complex" in options for options in given)
+
+
+def test_a_zone_holds_through_the_mix_to_the_next_shot(project, monkeypatch):
+    build_mix(project, monkeypatch)
     plain = rendered_frames(project, "landscape_1080")
     pmag("edit", "zones", 1, json.dumps([{"grade": GREYED, "shape": a_shape()}]))
     zoned = rendered_frames(project, "landscape_1080")
