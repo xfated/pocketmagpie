@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
 from pocketmagpie.scan import library, scan
-from pocketmagpie.sound import timeline
+from pocketmagpie.sound import sight, timeline
 from pocketmagpie.sound.timeline import (
     AppleSoundAnalysis,
     Window,
@@ -257,7 +257,7 @@ def test_all_clips_sum_each_kind_of_sound_in_clips_with_sound_that_are_kept(fold
     )
     scan(folder)
     fake = Fake()
-    found = timeline.every_clip(folder, 0.5, fake)
+    found = sight.every_clip(folder, 0.5, fake)
     lengths = {file.clip: file.video.duration for file in library(folder).files}
     assert [(each.clip, each.length) for each in found] == [
         ("c002", round(lengths["c002"], 3)),
@@ -268,12 +268,12 @@ def test_all_clips_sum_each_kind_of_sound_in_clips_with_sound_that_are_kept(fold
         ("music", 1, 0.6),
     ]
     pmag("set", "exclude_clips=c002")
-    assert [each.clip for each in timeline.every_clip(folder, 0.5, fake)] == ["c004"]
+    assert [each.clip for each in sight.every_clip(folder, 0.5, fake)] == ["c004"]
     assert fake.calls == 2
 
 
 def test_kinds_are_summed_over_their_spans_longest_first():
-    found = timeline._kept(
+    found = sight._kept(
         [
             timeline.Event(label="wind", start=0, end=1, peak=0.6),
             timeline.Event(label="train", start=1, end=3, peak=0.7),
@@ -291,9 +291,11 @@ def test_cli_hears_every_clip_with_all_and_wants_a_clip_or_all(folder, monkeypat
     Config(active_folder=folder.root, sound_classifier="fake").save(config_path())
     shown = pmag("sound-timeline", "--all")
     assert [each["clip"] for each in shown["clips"]] == ["c002"]
-    assert set(shown["clips"][0]) == {"clip", "length", "sounds"}
+    assert set(shown["clips"][0]) == {"clip", "length", "sounds", "unseen"}
     plain = CliRunner().invoke(app, ["sound-timeline", "--all"]).stdout
-    assert plain.endswith("\nc002  laughter 1 s (0.90), music 1 s (0.60)\n")
+    assert plain.endswith(
+        "\nc002  laughter 1 s (0.90, unchecked), music 1 s (0.60, unchecked)\n"
+    )
     pmag("set", "exclude_clips=c002")
     quiet = CliRunner().invoke(app, ["sound-timeline", "--all"]).stdout
     assert quiet.endswith("\nNo clip has a sound track.\n")
@@ -304,3 +306,53 @@ def test_cli_hears_every_clip_with_all_and_wants_a_clip_or_all(folder, monkeypat
     ):
         result = CliRunner().invoke(app, ["sound-timeline", *args])
         assert problem in result.stderr
+
+
+def heard_at(label, start, end):
+    return timeline.Event(label=label, start=start, end=end, peak=0.9)
+
+
+def test_a_sound_is_seen_only_where_the_video_model_saw_its_source_or_the_camera_in_it():
+    looked = [
+        sight.Sight(0, 6, {"a car, bus or truck"}),
+        sight.Sight(6, 12, {"on foot", "a stream, river, waves or fountain"}),
+    ]
+    assert [
+        sight.seen(heard_at(label, start, end), looked)
+        for label, start, end in [
+            ("train", 1, 3),
+            ("traffic", 1, 3),
+            ("footsteps", 7, 8),
+            ("water", 5, 7),
+            ("rain", 7, 9),
+            ("wind_noise", 1, 2),
+            ("birds", 13, 14),
+        ]
+    ] == [False, True, True, True, False, None, None]
+
+
+def test_kinds_never_seen_leave_the_sounds_and_are_named_unseen():
+    found = [
+        heard_at("train", 0, 2).model_copy(update={"seen": False}),
+        heard_at("traffic", 0, 2).model_copy(update={"seen": True}),
+        heard_at("traffic", 4, 5).model_copy(update={"seen": False}),
+        heard_at("birds", 6, 7),
+    ]
+    assert [(k.label, k.seconds, k.seen) for k in sight._kept(found)] == [
+        ("traffic", 2, True),
+        ("birds", 1, None),
+    ]
+    assert sight._unseen(found) == ["train"]
+
+
+def test_every_clip_and_one_clip_say_what_was_seen(folder, monkeypatch):
+    looked = [sight.Sight(0, 3, {"people laughing"})]
+    monkeypatch.setattr(sight, "sights", lambda folder, clip: looked)
+    [clip] = sight.every_clip(folder, 0.5, Fake())
+    assert [(k.label, k.seen) for k in clip.sounds] == [("laughter", True)]
+    assert clip.unseen == ["music"]
+    found = sight.seen_timeline(folder, "c002", 0, None, 0.5, Fake())
+    assert [(e.label, e.seen) for e in found.events] == [
+        ("laughter", True),
+        ("music", False),
+    ]

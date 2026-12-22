@@ -40,7 +40,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import run_tool
 
-PROMPT_VERSION = 3
+PROMPT_VERSION = 4
 STORY_PROMPT_VERSION = 1
 MAX_PARTS = 100
 MAX_AWKWARD = 5
@@ -79,13 +79,54 @@ NEVER_PLACES = (
     "landmark, street, shop or sign, never read out any written text that says where "
     "this is, and never give coordinates."
 )
+SOUND_SOURCES = (
+    "people talking",
+    "people laughing",
+    "people singing",
+    "people cheering or clapping",
+    "a crowd",
+    "people walking",
+    "glasses or dishes",
+    "a train",
+    "cars or road traffic",
+    "a plane or helicopter",
+    "a boat",
+    "an emergency vehicle",
+    "wind moving trees or grass",
+    "a stream, river, waves or fountain",
+    "rain",
+    "birds",
+    "insects",
+    "other animals",
+    "fire",
+    "fireworks",
+    "bells",
+    "music being played",
+)
+CAMERA_PLACES = (
+    "a car, bus or truck",
+    "a train",
+    "a plane",
+    "a boat",
+    "on foot",
+    "standing still",
+    "other",
+)
+
+
+def _choices(names: tuple[str, ...]) -> str:
+    return "; ".join(names)
+
+
 CLIP_PROMPT = (
     """You are watching {length:.1f} seconds of a video clip. Answer with one JSON object and nothing else, with exactly these keys:
 "action_arc": one or two sentences on what happens from the start to the end,
 "camera": how the camera moves (such as static, pan left, push in, handheld),
 "mood": two or three words,
 "events": a list in time order of at most {max_events} objects {{"start": second, "end": second, "what": text, "sure": true or false}}, one for each thing that happens. Say in plain words who does what to whom or to what. Name only what can be seen. If you cannot see clearly what an object is or what a hand does, write "something" and set "sure" to false rather than guess,
-"awkward": a list of at most {max_awkward} objects {{"at": second, "why": short reason}} for moments that would be awkward to cut on or show, such as a jolt, a blur or a person walking out.
+"awkward": a list of at most {max_awkward} objects {{"at": second, "why": short reason}} for moments that would be awkward to cut on or show, such as a jolt, a blur or a person walking out,
+"camera_in": where the camera is, exactly one of: {places},
+"sound_sources": the things in view that make a sound, as a list of names chosen only from: {sources}. Leave out what you cannot see.
 All times are the seconds shown in the video, between 0 and {length:.1f}. """
     + NEVER_PLACES
 )
@@ -105,7 +146,11 @@ All times are the seconds shown in the video, between 0 and {length:.1f}. """
 
 def clip_prompt(length: Seconds) -> str:
     return CLIP_PROMPT.format(
-        length=length, max_events=MAX_EVENTS, max_awkward=MAX_AWKWARD
+        length=length,
+        max_events=MAX_EVENTS,
+        max_awkward=MAX_AWKWARD,
+        places=_choices(CAMERA_PLACES),
+        sources=_choices(SOUND_SOURCES),
     )
 
 
@@ -135,6 +180,8 @@ class ClipNotes(Reading):
     mood: str
     events: list[Event] = Field(default_factory=list)
     awkward: list[Awkward] = Field(default_factory=list)
+    camera_in: str = ""
+    sound_sources: list[str] = Field(default_factory=list)
 
 
 class StoryNotes(Reading):
@@ -397,6 +444,8 @@ def _clean_clip_notes(notes: Any, part: Part, cleaner: Cleaner) -> ClipNotes:
         mood=cleaner.text(notes.mood),
         events=_clean_events(notes.events, part, cleaner),
         awkward=awkward[:MAX_AWKWARD],
+        camera_in=notes.camera_in if notes.camera_in in CAMERA_PLACES else "",
+        sound_sources=[name for name in SOUND_SOURCES if name in notes.sound_sources],
     )
 
 

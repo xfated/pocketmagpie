@@ -1420,3 +1420,18 @@ def test_the_queue_does_not_start_before_the_proxies(folder, detached):
 def test_a_clip_without_a_proxy_is_not_listed_as_unwatched(folder, detached):
     proxy_path(folder, clips(folder)[1]).unlink()
     assert watch.unwatched_clips(folder) == ["c001"]
+
+
+def test_only_known_camera_places_and_sound_sources_are_kept(folder):
+    reply = notes_reply(
+        camera_in="a car, bus or truck",
+        sound_sources=["a train", "a dragon", "birds"],
+    )
+    [found] = watch_clip(folder, "c001", 0, 1, Fake(lambda job: reply))
+    assert (found.notes.camera_in, found.notes.sound_sources) == (
+        "a car, bus or truck",
+        ["a train", "birds"],
+    )
+    odd = notes_reply(camera_in="a spaceship")
+    [found] = watch_clip(folder, "c001", 1, 2, Fake(lambda job: odd))
+    assert found.notes.camera_in == ""

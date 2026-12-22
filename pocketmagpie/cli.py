@@ -133,7 +133,7 @@ from pocketmagpie.sound import extract, library, online
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound.cleanup import Cleanup
 from pocketmagpie.sound.onsets import reel_hits
-from pocketmagpie.sound.timeline import ClipSounds, every_clip, sound_timeline
+from pocketmagpie.sound.sight import ClipSounds, every_clip, seen_timeline
 from pocketmagpie.state import (
     CLEANABLE,
     Brief,
@@ -2818,8 +2818,13 @@ def sound_timeline_(
     (train, traffic, aircraft, boat, siren, water, rain, fire, fireworks, bells), nature
     (wind, birds, insects, animals) and wind_noise, wind blowing on the microphone.
 
+    Each sound is checked against what the video model saw in the same part of the clip
+    (pmag watch): `seen` is true when it saw a thing that makes it, or the camera in it
+    (a car for traffic, on foot for footsteps), false when it saw none, and null when that
+    part isn't watched yet or the sound isn't a thing to see (wind_noise).
+
     With --all, hear every clip with a sound track and say which kinds each one has,
-    for how many seconds.
+    for how many seconds. Kinds never seen are left out of `sounds` and named in `unseen`.
     Each clip is heard once. For the words that were said, use `pmag captions`.
     """
     sure = config().sound_min_confidence if min_confidence is None else min_confidence
@@ -2832,7 +2837,7 @@ def sound_timeline_(
         return
     if clip is None:
         raise typer.BadParameter("give a clip, such as c014, or --all")
-    found = sound_timeline(announced_folder(), clip, start, end, sure)
+    found = seen_timeline(announced_folder(), clip, start, end, sure)
     if as_json:
         _print_json(found.model_dump(mode="json"))
         return
@@ -2855,9 +2860,12 @@ def _say_every_clip(found: list[ClipSounds], as_json: bool) -> None:
         return
     for each in found:
         heard = ", ".join(
-            f"{kept.label} {kept.seconds:g} s ({kept.peak:.2f})" for kept in each.sounds
+            f"{kept.label} {kept.seconds:g} s ({kept.peak:.2f}, "
+            f"{'seen' if kept.seen else 'unchecked'})"
+            for kept in each.sounds
         )
-        say(f"{each.clip}  {heard or 'no kind of sound at this confidence'}")
+        unseen = f"; not seen: {', '.join(each.unseen)}" if each.unseen else ""
+        say(f"{each.clip}  {heard or 'no kind of sound at this confidence'}{unseen}")
 
 
 @luts.callback()

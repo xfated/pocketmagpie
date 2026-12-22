@@ -1,0 +1,163 @@
+from typing import NamedTuple
+
+from pydantic import Field
+
+from pocketmagpie import watch
+from pocketmagpie.proxies import kept_clips
+from pocketmagpie.sound.timeline import (
+    Event,
+    Label,
+    SoundClassifier,
+    Timeline,
+    chosen_classifier,
+    events,
+    heard,
+    sound_timeline,
+)
+from pocketmagpie.state import Folder, Seconds, State, UserError
+
+SEEN_AS: dict[Label, tuple[str, ...]] = {
+    "laughter": ("people laughing",),
+    "cheering": ("people cheering or clapping", "a crowd"),
+    "applause": ("people cheering or clapping",),
+    "music": ("music being played",),
+    "speech": ("people talking",),
+    "chatter": ("people talking", "a crowd"),
+    "shouting": ("people talking", "people cheering or clapping", "a crowd"),
+    "singing": ("people singing",),
+    "clinks": ("glasses or dishes",),
+    "footsteps": ("people walking", "on foot"),
+    "train": ("a train",),
+    "traffic": ("cars or road traffic", "a car, bus or truck"),
+    "aircraft": ("a plane or helicopter", "a plane"),
+    "boat": ("a boat",),
+    "siren": ("an emergency vehicle",),
+    "wind": ("wind moving trees or grass",),
+    "wind_noise": (),
+    "water": ("a stream, river, waves or fountain",),
+    "rain": ("rain",),
+    "birds": ("birds",),
+    "insects": ("insects",),
+    "animals": ("other animals",),
+    "fire": ("fire",),
+    "fireworks": ("fireworks",),
+    "bells": ("bells",),
+}
+
+
+class Kept(State):
+    label: Label
+    seconds: Seconds
+    peak: float
+    seen: bool | None
+
+
+class ClipSounds(State):
+    clip: str
+    length: Seconds
+    sounds: list[Kept]
+    unseen: list[Label] = Field(
+        description="Kinds heard where the video model saw nothing that makes them, "
+        "such as a train heard from inside a car: left out of sounds."
+    )
+
+
+class Sight(NamedTuple):
+    start: Seconds
+    end: Seconds
+    things: set[str]
+
+
+def sights(folder: Folder, clip: str) -> list[Sight]:
+    try:
+        watched = watch.saved_results(folder, clip).parts
+    except UserError:
+        return []
+    return [
+        Sight(each.start, each.end, {each.notes.camera_in, *each.notes.sound_sources})
+        for each in watched
+        if isinstance(each.notes, watch.ClipNotes)
+    ]
+
+
+def seen(event: Event, found: list[Sight]) -> bool | None:
+    names = set(SEEN_AS[event.label])
+    around = [
+        each.things
+        for each in found
+        if each.start < event.end and event.start < each.end
+    ]
+    if not names or not around:
+        return None
+    return any(things & names for things in around)
+
+
+def _with_sight(found: list[Event], looked: list[Sight]) -> list[Event]:
+    return [each.model_copy(update={"seen": seen(each, looked)}) for each in found]
+
+
+def _kept(found: list[Event]) -> list[Kept]:
+    spans: dict[Label, list[Event]] = {}
+    for each in found:
+        if each.seen is not False:
+            spans.setdefault(each.label, []).append(each)
+    kept = [
+        Kept(
+            label=label,
+            seconds=round(sum(e.end - e.start for e in group), 3),
+            peak=max(e.peak for e in group),
+            seen=True if any(e.seen for e in group) else None,
+        )
+        for label, group in spans.items()
+    ]
+    return sorted(kept, key=lambda each: (-each.seconds, each.label))
+
+
+def _unseen(found: list[Event]) -> list[Label]:
+    labels = {each.label for each in found}
+    kept = {each.label for each in found if each.seen is not False}
+    return sorted(labels - kept)
+
+
+def every_clip(
+    folder: Folder,
+    min_confidence: float,
+    classifier: SoundClassifier | None = None,
+) -> list[ClipSounds]:
+    chosen = classifier or chosen_classifier()
+    found = []
+    for file in kept_clips(folder):
+        if file.kind == "photo":
+            continue
+        sound, _ = heard(folder, file, chosen)
+        if not sound.loudness:
+            continue
+        length = sound.length
+        clip = str(file.clip)
+        heard_events = _with_sight(
+            events(sound.scores, min_confidence, 0, length, length),
+            sights(folder, clip),
+        )
+        found.append(
+            ClipSounds(
+                clip=clip,
+                length=round(length, 3),
+                sounds=_kept(heard_events),
+                unseen=_unseen(heard_events),
+            )
+        )
+    return found
+
+
+def seen_timeline(
+    folder: Folder,
+    clip: str,
+    start: Seconds,
+    end: Seconds | None,
+    min_confidence: float,
+    classifier: SoundClassifier | None = None,
+) -> Timeline:
+    found = sound_timeline(folder, clip, start, end, min_confidence, classifier)
+    return found.model_copy(
+        update={"events": _with_sight(found.events, sights(folder, clip))}
+    )

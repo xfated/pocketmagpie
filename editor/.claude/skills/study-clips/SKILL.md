@@ -56,7 +56,13 @@ those moments, not for everything.
 4. Hear every clip once with `pmag sound-timeline --all --json`, even clips with a note:
    the video model's notes describe the picture, not the sound. It lists the kinds of
    sound in each clip and for how many seconds. The first run hears each clip, which can
-   take a while on many clips. For a clip with a kind worth keeping,
+   take a while on many clips. Run it after the video model has watched the clips (step
+   2): each kind is checked against what it saw. The classifier often mistakes the
+   car you ride in for a train or rain, and feet on gravel for traffic or fireworks, so
+   use only kinds with `seen` true. A kind with `seen` null was not checked: check it on
+   stills before you use it. Kinds in `unseen` were heard where nothing that makes them
+   was seen: never use them. Music or singing that isn't seen is background, not a
+   moment. For a clip with a kind worth keeping,
    `pmag sound-timeline <clip> --json` gives the times. Look at stills around them
    (`pmag frames` with `--count` as in the hard rule) and save the moment with the kind
    among its tags, such as `--tags train,sound`. Off a Mac, `pmag sound-timeline` gives an

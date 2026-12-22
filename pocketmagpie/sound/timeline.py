@@ -8,8 +8,9 @@ from functools import cache
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, Protocol
 
+from pydantic import Field
+
 from pocketmagpie import colour
-from pocketmagpie.proxies import kept_clips
 from pocketmagpie.scan import File, library, moving_video, original
 from pocketmagpie.sound.tracks import Track, best_track, probe_sound
 from pocketmagpie.state import (
@@ -138,6 +139,11 @@ class Event(State):
     start: Seconds
     end: Seconds
     peak: float
+    seen: bool | None = Field(
+        None,
+        description="Whether the video model saw a thing that makes this sound in the "
+        "same part of the clip. null: not watched yet, or not a thing to see.",
+    )
 
 
 class Timeline(State):
@@ -151,18 +157,6 @@ class Timeline(State):
     heard: bool
     loudness: list[Lufs | None]
     events: list[Event]
-
-
-class Kept(State):
-    label: Label
-    seconds: Seconds
-    peak: float
-
-
-class ClipSounds(State):
-    clip: str
-    length: Seconds
-    sounds: list[Kept]
 
 
 class SoundClassifier(Protocol):
@@ -436,41 +430,3 @@ def sound_timeline(
         loudness=found.loudness[first : math.ceil(end - 1e-6)],
         events=events(found.scores, min_confidence, start, end, length),
     )
-
-
-def _kept(found: list[Event]) -> list[Kept]:
-    spans: dict[Label, list[Event]] = {}
-    for each in found:
-        spans.setdefault(each.label, []).append(each)
-    kept = [
-        Kept(
-            label=label,
-            seconds=round(sum(e.end - e.start for e in group), 3),
-            peak=max(e.peak for e in group),
-        )
-        for label, group in spans.items()
-    ]
-    return sorted(kept, key=lambda each: (-each.seconds, each.label))
-
-
-def every_clip(
-    folder: Folder,
-    min_confidence: float,
-    classifier: SoundClassifier | None = None,
-) -> list[ClipSounds]:
-    chosen = classifier or chosen_classifier()
-    found = []
-    for file in kept_clips(folder):
-        if file.kind == "photo":
-            continue
-        sound, _ = heard(folder, file, chosen)
-        if not sound.loudness:
-            continue
-        length = sound.length
-        heard_events = events(sound.scores, min_confidence, 0, length, length)
-        found.append(
-            ClipSounds(
-                clip=str(file.clip), length=round(length, 3), sounds=_kept(heard_events)
-            )
-        )
-    return found
