@@ -1285,21 +1285,30 @@ def grade_sheet(folder: Folder, cut: Revision | None = None) -> GradeSheet:
     path = project_folder(folder) / "sheets" / name
     if path.exists() and not any(clip.zones for clip in cut.clips):
         return GradeSheet(file=str(share_sheet(folder, path)), warnings=[])
-    drawable, warnings = _without_missing_cut_outs(folder, cut)
-    replace_file(path, _jpg(_graded_cells(folder, drawable)))
-    return GradeSheet(file=str(share_sheet(folder, path)), warnings=warnings)
+    names = [f"Clip {number}" for number in range(1, len(cut.clips) + 1)]
+    drawable, warnings = without_missing_cut_outs(folder, cut, names)
+    return GradeSheet(
+        file=write_sheet(folder, name, _graded_cells(folder, drawable)),
+        warnings=warnings,
+    )
 
 
-def _without_missing_cut_outs(
-    folder: Folder, cut: Revision
+def write_sheet(folder: Folder, name: str, picture: Picture) -> str:
+    path = project_folder(folder) / "sheets" / name
+    replace_file(path, _jpg(picture))
+    return str(share_sheet(folder, path))
+
+
+def without_missing_cut_outs(
+    folder: Folder, cut: Revision, names: Sequence[str]
 ) -> tuple[Revision, list[str]]:
     files = {file.id: file for file in clips(folder)}
     drawable, warnings = [], []
-    for number in range(1, len(cut.clips) + 1):
+    for number, name in enumerate(names, 1):
         clip, file = clip_and_file(cut.clips, files, number)
         filmed = Filmed.of(folder, file, clip)
         if refusals := missing_cut_outs(filmed, clip.zones):
-            warnings += [f"Clip {number}: {refusal}" for refusal in refusals]
+            warnings += [f"{name}: {refusal}" for refusal in refusals]
             kept = [zone for zone in clip.zones if not zone.object]
             clip = clip.model_copy(update={"zones": kept})
         drawable.append(clip)
@@ -1307,9 +1316,21 @@ def _without_missing_cut_outs(
 
 
 def _graded_cells(folder: Folder, cut: Revision) -> Picture:
-    files = {file.id: file for file in clips(folder)}
     [planned, *_] = planned_sizes(folder, final=False)
+    numbers = [str(number) for number in range(1, len(cut.clips) + 1)]
     columns = min(GRADE_COLUMNS, len(cut.clips))
+    return graded_cells(folder, cut, planned, numbers, columns)
+
+
+def graded_cells(
+    folder: Folder,
+    cut: Revision,
+    planned: PlannedSize,
+    labels: Sequence[str],
+    columns: int,
+    rows: Sequence[str] = ("before", "after"),
+) -> Picture:
+    files = {file.id: file for file in clips(folder)}
     width = SHEET_PIXELS // columns - GAP_PIXELS
     size = width, round(width * planned.height / planned.width / 2) * 2
     plain = cut.model_copy(
@@ -1318,20 +1339,43 @@ def _graded_cells(folder: Folder, cut: Revision) -> Picture:
             "clips": [ungraded(clip) for clip in cut.clips],
         }
     )
+    versions = {"before": plain, "after": cut}
     blank = "", np.zeros((size[1], size[0], 3), np.uint8)
     cells: list[tuple[str, Picture]] = []
     for first in range(0, len(cut.clips), columns):
-        for label, shown in (("before", plain), ("after", cut)):
-            row = enumerate(shown.clips[first : first + columns], first + 1)
+        for row in rows:
+            shown = versions[row]
             pictures = [
                 (
-                    f"{number} {label}",
+                    f"{label} {row}",
                     clip_frame(folder, shown, planned, clip, files[clip.file], size),
                 )
-                for number, clip in row
+                for label, clip in zip(
+                    labels[first : first + columns],
+                    shown.clips[first : first + columns],
+                    strict=True,
+                )
             ]
             cells += [*pictures, *[blank] * (columns - len(pictures))]
     return _cells(cells, columns, size)
+
+
+def side_by_side(
+    folder: Folder, cut: Revision, planned: PlannedSize, label: str
+) -> Picture:
+    [clip] = cut.clips
+    [file] = [each for each in clips(folder) if each.id == clip.file]
+    width = SHEET_PIXELS // 2 - GAP_PIXELS
+    size = width, round(width * planned.height / planned.width / 2) * 2
+    versions = {
+        "before": (ungraded_reel(cut), ungraded(clip)),
+        "after": (cut, clip),
+    }
+    cells = [
+        (f"{label} {name}", clip_frame(folder, shown, planned, of, file, size))
+        for name, (shown, of) in versions.items()
+    ]
+    return _cells(cells, 2, size)
 
 
 def ungraded(clip: Clip) -> Clip:
@@ -1353,11 +1397,24 @@ class ClipGradeSheet(State):
 
 def clip_grade_sheet(folder: Folder, number: int, count: int) -> ClipGradeSheet:
     cut = load_revision(folder)
+    [planned, *_] = planned_sizes(folder, final=False)
+    name = f"grade-{cut.alternative}-{cut.revision}-clip{number}-{count}.jpg"
+    return clip_sheet(folder, cut, planned, number, name, count, columns=count)
+
+
+def clip_sheet(
+    folder: Folder,
+    cut: Revision,
+    planned: PlannedSize,
+    number: int,
+    name: str,
+    count: int,
+    columns: int,
+) -> ClipGradeSheet:
     files = {file.id: file for file in clips(folder)}
     clip, file = clip_and_file(cut.clips, files, number)
     assert file.video
-    [planned, *_] = planned_sizes(folder, final=False)
-    width = SHEET_PIXELS // count - GAP_PIXELS
+    width = SHEET_PIXELS // columns - GAP_PIXELS
     size = width, round(width * planned.height / planned.width / 2) * 2
     times = times_across(clip, begin(clip.in_, file.video), count)
     plain = ungraded_reel(cut)
@@ -1392,13 +1449,8 @@ def clip_grade_sheet(folder: Folder, number: int, count: int) -> ClipGradeSheet:
             )
         )
     cells += row("after", cut, clip)
-    path = (
-        project_folder(folder)
-        / "sheets"
-        / f"grade-{cut.alternative}-{cut.revision}-clip{number}-{count}.jpg"
-    )
-    replace_file(path, _jpg(_cells(cells, count, size)))
-    return ClipGradeSheet(file=str(share_sheet(folder, path)), times=times, zones=seen)
+    made = write_sheet(folder, name, _cells(cells, columns, size))
+    return ClipGradeSheet(file=made, times=times, zones=seen)
 
 
 def times_across(clip: Clip, start: Seconds, count: int) -> list[Seconds]:

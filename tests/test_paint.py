@@ -204,6 +204,10 @@ def test_paint_is_saved_only_when_given_and_prints_what_was_set(folder):
         ({"fill": "white"}, "fill is not allowed with paint"),
         ({"flash": {}}, "flash is not allowed with paint"),
         ({"paint": {"kind": "ink", "sketch": 0.2}}, "sketch is only for oil"),
+        (
+            {"paint": {"subject": [[0.2, 0.2], [0.5, 0.5], [0.8, 0.8]]}},
+            "all on one line",
+        ),
         ({"paint": {"hold": 0.6}}, "held for the inset's whole time"),
     ],
 )

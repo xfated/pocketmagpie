@@ -1,9 +1,12 @@
 ---
 name: grade
-description: Grade like a colourist - fix white balance, match the clips, light a part of a shot with masks, give the reel its look, and judge on stills. Use when a shot is too blue, too orange, flat, dull or mismatched, when indoor light is harsh or glaring, when a landscape is flat and could be relit, when light or the subject should stand out, or when the pitch names a look.
+description: Grade like a colourist - fix white balance, match the clips, light a part of a shot with masks, give the reel its look, and judge on stills. Use when a shot is too blue, too orange, flat, dull or mismatched, when indoor light is harsh or glaring, when a landscape is flat and could be relit, when light or the subject should stand out, when the pitch names a look, or when the user wants to show the grade building up or its mask outlines.
 ---
 
 # Grading
+
+This is for the shots of an edit. For graded copies of the photos and videos of a folder
+themselves, start with grade-folder.
 
 You are the colourist. Look, say what is off and what the eye should go to, then grade it.
 Work in this order.
@@ -68,7 +71,8 @@ A zone is a grade for a part of one shot. `pmag edit zones <n> '<json list>'` se
 of a clip (`[]` removes them), and a clip in `pmag build` takes the same list as `zones`.
 Each has a `grade` with the controls above, a `name`, and says where it works by one or more
 of these. With several, it works where all of them agree. `"invert": true` grades everything
-else instead.
+else instead: outside all of them together, so for one colour outside a shape, draw that outside
+as the shape.
 
 - `key`: by colour. `light` [low, high], `saturation` [low, high], `hue` [from, to] in
   degrees (0 red, 30 orange, 60 yellow, 120 green, 210 sky, 240 blue; it may wrap), and
@@ -165,3 +169,30 @@ An example, for sun through mist from the top right over a dark wood and a river
 - Tell the user what you saw and did, shot by shot, in a line each: "the road shot was
   blue from the shade, so I warmed it and kept the sky cool".
 - Each look you try costs a draft and a sheet, so ask the user before trying many.
+
+## 7. Show how it was made, only when asked
+
+Do this when the user wants to see the grade build up, the masks or a "making of". It is never
+part of a normal grade. Finish and judge the grade first, then
+`pmag edit making-of <n> '<json>'` shows it on that clip; `null` takes it off. Three options,
+each off until you ask for it, work alone or together:
+
+- `steps`: the ungraded shot, then the clip's grade, then its zones one at a time.
+- `outlines`: a thin line round each zone's shape or object just before it lands.
+- `labels`: words for each step, taken from the `name` of each zone. Name the zones for the
+  viewer: "sun in the mist", not "zone 2".
+
+Give what the user named and no more: "build up the grade" is `{"steps": true}`, "show the
+masks" is `{"steps": true, "outlines": {}}`, and a tutorial is `{"steps": true, "outlines": {}, "labels": {}}`.
+A custom one, with thicker yellow lines, on beats: `{"steps": true, "outlines": {"line": 0.004, "colour": "#ffd60a"}, "start": "2 beats", "every": "1 beat"}`.
+
+- A key alone has no outline. Give such a zone a loose shape when its outline should show.
+  A shot with `moves` or `steady` can't have outlines.
+- The last step lands at `start` + zones × `every` seconds, both 0.7 by default. Leave about
+  `every` more of the shot after it, so that it is seen. With a song, use whole beats, on a shot that starts on a beat.
+- **Hold, then play** is the clearest: put the clip in the reel twice, with the same `in`,
+  `grade` and `zones`. The first has `"freeze": true` and the making-of, the second plays the
+  finished shot. For a moving build-up, use one long, calm shot.
+- One or two shots make the point. On every shot of a reel it gets slow.
+- Judge it on `pmag frames --draft`, with one frame inside each step: a step that changes
+  nothing you can see is a zone to make stronger or to take out.

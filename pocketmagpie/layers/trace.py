@@ -13,12 +13,13 @@ from pocketmagpie.layers import cached_layer, drawn_once_while_held
 from pocketmagpie.layers import path as drawing
 from pocketmagpie.layers.path import Course, Form, Pose
 
-VERSION = 1
+VERSION = 2
 # Fine enough for cut-outs, which are 640 pixels on their long edge, and the same for
 # every frame size, so that drafts and finals trace the same outline.
 GRID_LINES = 1280
 HIDDEN_WITHIN_HEIGHTS = 0.01
 SHOWN_BEYOND_HEIGHTS = 0.015
+RUN_OFF_HEIGHTS = 0.01
 SHORTEST_BIT_HEIGHTS = 0.02
 SMALLEST_PIECE_SHARE = 0.02
 FOLLOWED_WITHIN_HEIGHTS = 0.1
@@ -61,6 +62,16 @@ class View(NamedTuple):
 def view_of(region: Box, size: tuple[int, int]) -> View:
     corner = np.array(region[:2])
     return View(np.maximum(corner, 0), np.minimum(corner + region[2:], size))
+
+
+def view_past_the_border(region: Box, size: tuple[int, int]) -> View:
+    low, high = view_of(region, size)
+    to_the_edge = HIDDEN_WITHIN_HEIGHTS * size[1]
+    off_the_frame = to_the_edge + RUN_OFF_HEIGHTS * size[1]
+    return View(
+        low - np.where(low <= 0, off_the_frame, to_the_edge),
+        high + np.where(high >= size, off_the_frame, to_the_edge),
+    )
 
 
 class Shape(NamedTuple):
@@ -138,7 +149,8 @@ def shape_of(
         return None
     scale = np.array(region[2:]) / grid
     corner = np.array(region[:2])
-    pad = math.ceil((abs(offset) + 3 * traced.smooth) * GRID_LINES) + 4
+    reach = abs(offset) + 3 * traced.smooth + RUN_OFF_HEIGHTS
+    pad = math.ceil(reach * GRID_LINES) + 4
     contours, hierarchy = cv2.findContours(
         _offset_area(_carried_past_the_border(mask, pad), offset).astype(np.uint8),
         cv2.RETR_CCOMP,
@@ -367,6 +379,7 @@ def layer(
     matte: Callable[[int], NDArray[np.uint8] | None],
     made_from: object,
     region: Box,
+    runs_off: bool,
     traced: Traced,
     form: Form,
     steps: list[Step],
@@ -375,7 +388,7 @@ def layer(
     cache: Path,
 ) -> Path:
     height = size[1]
-    view = view_of(region, size)
+    view = (view_past_the_border if runs_off else view_of)(region, size)
     follower = Follower(traced.begin, view, height, form.wobble_length)
 
     def draw(step: Step) -> np.ndarray:
@@ -391,7 +404,7 @@ def layer(
 
     return cached_layer(
         "trace",
-        [made_from, traced, form, steps, size, fps, VERSION, drawing.VERSION],
+        [made_from, runs_off, traced, form, steps, size, fps, VERSION, drawing.VERSION],
         drawn_once_while_held(steps, draw),
         size,
         fps,

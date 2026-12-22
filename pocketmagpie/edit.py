@@ -2,9 +2,9 @@ import json
 import math
 import re
 import shlex
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
-from itertools import accumulate, pairwise
+from itertools import accumulate, combinations, pairwise
 from pathlib import Path
 from statistics import median
 from typing import Annotated, Any, Literal, NamedTuple, Self
@@ -14,11 +14,19 @@ from pydantic import (
     BeforeValidator,
     Field,
     ValidationError,
-    ValidationInfo,
     field_validator,
 )
 
-from pocketmagpie import collage, effects, insets, mattes, moves, timing, transitions
+from pocketmagpie import (
+    collage,
+    effects,
+    insets,
+    making_of,
+    mattes,
+    moves,
+    timing,
+    transitions,
+)
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.assemble import (
     LETTERS,
@@ -49,6 +57,7 @@ from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
 from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed
+from pocketmagpie.making_of import MakingOf
 from pocketmagpie.moments import moment_sources
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import Format, Presets, check_formats, presets
@@ -63,11 +72,13 @@ from pocketmagpie.proxies import kept_clips as videos
 from pocketmagpie.render import soft_zooms
 from pocketmagpie.scan import File, library
 from pocketmagpie.song import (
+    LONGEST_TIME_SECONDS,
     Beats,
     Song,
     Time,
     analyse_song,
     load_song,
+    read_length,
     song_step,
 )
 from pocketmagpie.songs import known_beats
@@ -108,25 +119,10 @@ LowCut = Annotated[float, Field(ge=40, le=300, strict=True)]
 
 SLOWEST_SPEED = 0.01
 FASTEST_SPEED = 100
-LONGEST_TIME_SECONDS = 86400  # Must match `le=86400` of `Time` in song.py.
-
-
-def _read_length(value: Any, info: ValidationInfo) -> Any:
-    if isinstance(value, bool):
-        raise ValueError("must be seconds or beats such as '2 beats'")  # noqa: TRY004
-    if not isinstance(value, str):
-        return value
-    found = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?) beats?", value)
-    if not found or not info.context:
-        raise ValueError("must be seconds or beats such as '2 beats'")
-    times = info.context.times
-    if len(times) < 2:
-        raise ValueError("the song has only one beat, so use seconds")
-    return round(float(found[1]) * median(b - a for a, b in pairwise(times)), 6)
 
 
 Length = Annotated[
-    float, Field(gt=0, le=LONGEST_TIME_SECONDS), BeforeValidator(_read_length)
+    float, Field(gt=0, le=LONGEST_TIME_SECONDS), BeforeValidator(read_length)
 ]
 
 
@@ -165,6 +161,10 @@ class Part(State):
     zones: Zones = Field(
         default_factory=list,
         description="Grades for parts of the shot, as in pmag edit zones.",
+    )
+    making_of: MakingOf | None = Field(
+        default=None,
+        description="Shows the grade being built, as in pmag edit making-of.",
     )
     sound: Level | None = Field(
         default=None,
@@ -388,6 +388,7 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
                     "crops": clip.crops,
                     "grade": clip.grade,
                     "zones": clip.zones,
+                    "making_of": clip.making_of,
                     "sound": clip.sound,
                     "moves": [_shown(use, began, fps) for use in clip.moves],
                     "clean": clip.clean,
@@ -714,7 +715,8 @@ def _plan(
         return plan, heard, Beats.of(song, heard, fps)
     except ValidationError as error:
         raise UserError(
-            "; ".join(_wrong(error, [])) + ". Fix: change those fields of the edit"
+            "; ".join(wrong_fields(error, []))
+            + ". Fix: change those fields of the edit"
         ) from None
     except (ValueError, TypeError):
         raise UserError(
@@ -723,7 +725,7 @@ def _plan(
         ) from None
 
 
-def _wrong(error: ValidationError, place: list[Any]) -> list[str]:
+def wrong_fields(error: ValidationError, place: list[Any]) -> list[str]:
     found = []
     for each in error.errors():
         where = ": ".join(
@@ -742,7 +744,7 @@ def _effects(
         try:
             each = Added.model_validate(given, context=beats)
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
             continue
         first = 0 if each.from_ is None else frame_at(each.from_, beats.fps)
         last = frame_at(length if each.to is None else each.to, beats.fps)
@@ -763,7 +765,7 @@ def _effects(
                     within=(times["from"], times["to"], beats.fps),
                 )
             except ValidationError as error:
-                problems += _wrong(error, [label, each.effect])
+                problems += wrong_fields(error, [label, each.effect])
                 continue
             except ValueError as error:
                 problems.append(f"{label}: {each.effect}: {error}")
@@ -790,7 +792,7 @@ def _insets(
         try:
             each = Laid.model_validate(given, context=beats)
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
             continue
         if made := _inset(each, label, where, found, problems):
             found.append(made)
@@ -816,7 +818,7 @@ def _collages(
         try:
             each = collage.Gathered.model_validate(given, context=beats)
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
             continue
         made, wrong = collage.gathered(each, footage)
         problems += [f"{label}: {text}" for text in wrong]
@@ -947,6 +949,14 @@ def _unseen_flash(each: Laid) -> str | None:
     )
 
 
+def _on_one_line(points: Sequence[tuple[float, float]]) -> bool:
+    (x, y), *others = points
+    return all(
+        abs((a - x) * (d - y) - (b - y) * (c - x)) < 1e-6
+        for (a, b), (c, d) in combinations(others, 2)
+    )
+
+
 def _paint_problem(each: Laid, paint: insets.Paint) -> str | None:
     if not each.freeze:
         return (
@@ -960,6 +970,11 @@ def _paint_problem(each: Laid, paint: insets.Paint) -> str | None:
         return (
             f"sketch is only for oil, and {paint.kind} has its own lines. "
             "Fix: leave out sketch"
+        )
+    if paint.subject and _on_one_line(paint.subject):
+        return (
+            "the subject's points are all on one line. "
+            "Fix: put points on every side of the subject, or leave out subject"
         )
     if paint.hold >= each.to - each.from_:
         return (
@@ -1113,7 +1128,7 @@ def _sounds(plan: Plan, beats: Beats, problems: list[str]) -> list[Placed]:
             sounds.check(each.sound)
             found.append(each.to_placed())
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
         except UserError as error:
             problems.append(f"{label}: {error}")
     return found
@@ -1163,6 +1178,7 @@ def moves_past_the_picture(
 KEPT_ONLY_IF_GIVEN = (
     "grade",
     "zones",
+    "making_of",
     "crops",
     "steady",
     "clean",
@@ -1235,7 +1251,7 @@ def _mix(plan: Plan, beats: Beats, problems: list[str]) -> Mix | None:
     try:
         return Mix.model_validate(plan.mix, context=beats)
     except ValidationError as error:
-        problems += _wrong(error, ["mix"])
+        problems += wrong_fields(error, ["mix"])
         return None
 
 
@@ -1304,7 +1320,7 @@ def _then(
         problems.append(f"{label}: {error}")
         return None
     except ValidationError as error:
-        problems += _wrong(error, [label, name])
+        problems += wrong_fields(error, [label, name])
         return None
     overlapping = transitions.needs_overlap(name)
     length = given.length or transitions.default_length(name)
@@ -1388,7 +1404,7 @@ def _clips(
         try:
             part = Part.model_validate(each, context=beats)
         except ValidationError as error:
-            problems += _wrong(error, [label])
+            problems += wrong_fields(error, [label])
             continue
         cut = round(frame_at(part.until, fps) / fps, 6)
         length = cut - last
@@ -1409,6 +1425,8 @@ def _clips(
             pass
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
+        elif refused := making_of.refusal(part, last, length, fps):
+            problems.append(f"{label}: making_of: {refused}")
         elif problem := _photo_problem(part, label, file) or _part_problem(
             (part := _held(part, file)), label, last, cut, before
         ):
@@ -1454,6 +1472,7 @@ def _clips(
                         crops=part.crops,
                         grade=part.grade,
                         zones=part.zones,
+                        making_of=part.making_of,
                         sound=part.sound,
                         clean=part.clean,
                         low_cut=part.low_cut,
@@ -1485,7 +1504,7 @@ def _moves(
                 each.move, each.settings, beats=beats, within=(*span, beats.fps)
             )
         except ValidationError as error:
-            problems += _wrong(error, [place, each.move])
+            problems += wrong_fields(error, [place, each.move])
             return None
         except ValueError as error:
             problems.append(f"{place}: {each.move}: {error}")
@@ -1563,7 +1582,22 @@ def _edit(
                 "Settings that need other clips changed since this cut. "
                 "Fix: pmag assemble"
             )
-        return add_revision(folder, old, command, change([*old.clips]))
+        clips = change([*old.clips])
+        _refuse_unshowable_making_of(old.clips, clips, presets(folder).defaults.fps)
+        return add_revision(folder, old, command, clips)
+
+
+def _refuse_unshowable_making_of(
+    before: list[Clip], clips: list[Clip], fps: float
+) -> None:
+    for number, (clip, starts) in enumerate(reel_starts(clips), 1):
+        if clip in before:
+            continue
+        if refused := making_of.refusal(clip, starts, clip.length, fps):
+            raise UserError(
+                f"Clip {number}: making-of: {refused}, or take it off with "
+                f"pmag edit making-of {number} null"
+            )
 
 
 def clip_numbered(clips: list[Clip], number: int) -> Clip:
@@ -1649,6 +1683,7 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "crops": {},
             "grade": Grade(),
             "zones": [],
+            "making_of": None,
             "steady": None,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
@@ -1872,11 +1907,39 @@ def zones(folder: Folder, number: int, text: str) -> Revision:
     return _edit(folder, f"edit zones {number} {shlex.quote(given)}", change)
 
 
+def set_making_of(folder: Folder, number: int, text: str) -> Revision:
+    song, fps = load_song(folder), presets(folder).defaults.fps
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        old = clip_numbered(clips, number)
+        beats = Beats.of(song, load_revision(folder).settings.song, fps)
+        made = _parsed_making_of(text, beats)
+        clips[number - 1] = old.model_copy(update={"making_of": made, "pinned": True})
+        return clips
+
+    return _edit(folder, f"edit making-of {number} {shlex.quote(text)}", change)
+
+
+def _parsed_making_of(text: str, beats: Beats) -> MakingOf | None:
+    fix = "Fix: give a JSON object or null, see pmag edit making-of --help"
+    try:
+        given = json.loads(text)
+    except ValueError:
+        raise UserError(f"making-of: that isn't JSON. {fix}") from None
+    if given is None:
+        return None
+    try:
+        return MakingOf.model_validate(given, context=beats)
+    except ValidationError as error:
+        said = "\n".join(wrong_fields(error, ["making_of"]))
+        raise UserError(f"{said}\n{fix}") from None
+
+
 def _parsed_zones(text: str) -> list[Zone]:
     try:
         return ZONES.validate_json(text)
     except ValidationError as error:
-        said = "\n".join(_wrong(error, ["zones"]))
+        said = "\n".join(wrong_fields(error, ["zones"]))
         raise UserError(
             f"{said}\nFix: give a JSON list of zones, see pmag edit zones --help"
         ) from None
