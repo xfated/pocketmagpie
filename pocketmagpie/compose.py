@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from pocketmagpie import colour, mattes, moves, steady, timing
-from pocketmagpie.cutouts import cut_out_size, enlarged_filter
+from pocketmagpie.cutouts import cut_out_size
 from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
     Blend,
@@ -537,7 +537,7 @@ def _cut_out_matte(
         scene.folder.state / "cache/effects",
         source,
     )
-    framed = enlarged_filter(_framed_like_the_picture(file, framing, scene.frame, size))
+    framed = _framed_like_the_picture(file, framing, scene.frame, size)
     finished = finished_matte(mask, size, scene.fps)
     warmed_up = f",trim=start_frame={lead}" if lead else ""
     return f"{drawn},{framed}{finished}{warmed_up},setpts=N/({scene.fps}*TB)"

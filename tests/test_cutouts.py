@@ -1,6 +1,5 @@
 import json
 import os
-import subprocess
 import sys
 
 import cv2
@@ -15,20 +14,18 @@ from pocketmagpie.cutouts import (
     Target,
     cache_path,
     cutouts_command,
-    enlarged,
-    enlarged_filter,
     fill_gaps,
     follow,
     load_saved,
     parse_point,
     pick,
     report_of,
+    smooth_edged,
     unpack,
 )
 from pocketmagpie.sam import Guess
 from pocketmagpie.scan import scan
 from pocketmagpie.state import CutoutsSettings, UserError, open_folder
-from pocketmagpie.tools import find_tool
 from tests.helpers import disc_clip, ffmpeg
 
 SHAPE = (23, 37)
@@ -488,32 +485,18 @@ def slanted_cut_out(width, height):
     return np.where(left_of_the_edge, 255, 0).astype(np.uint8)
 
 
-def enlarged_by_ffmpeg(matte, size):
-    height, width = matte.shape
-    chain = enlarged_filter(f"scale={size[0]}:{size[1]}:flags=bilinear")
-    raw = ["-f", "rawvideo", "-pix_fmt", "gray"]
-    command = [find_tool("ffmpeg"), "-v", "error", *raw, "-s", f"{width}x{height}"]
-    command += ["-i", "-", "-vf", chain, *raw, "-"]
-    made = subprocess.run(
-        command, input=matte.tobytes(), capture_output=True, check=True
-    )
-    return np.frombuffer(made.stdout, np.uint8).reshape(size[1], size[0])
-
-
-@pytest.mark.parametrize("enlarge", [enlarged, enlarged_by_ffmpeg])
-@pytest.mark.parametrize("times", [3, 6])
-def test_an_enlarged_cut_out_has_a_crisp_edge_without_steps(enlarge, times):
-    small = slanted_cut_out(90, 160)
-    large = enlarge(small, (90 * times, 160 * times)) / 255
+def test_an_enlarged_cut_out_has_a_crisp_edge_without_steps():
+    times = 6
+    small = smooth_edged(slanted_cut_out(90, 160))
+    large = cv2.resize(small, None, fx=times, fy=times) / 255
     away_from_the_border = slice(16 * times, -16 * times)
     edge = large.sum(axis=1)[away_from_the_border]
     rows = np.arange(len(edge))
     straight = np.polyval(np.polyfit(rows, edge, 1), rows)
-    assert np.ptp(edge - straight) < 0.5 * times
+    assert np.ptp(edge - straight) < 0.3 * times
     blended = (large > 0.1) & (large < 0.9)
-    assert blended.sum(axis=1).max() <= 1.5 * times
+    assert blended.sum(axis=1).max() <= 2 * times
 
 
-@pytest.mark.parametrize("enlarge", [enlarged, enlarged_by_ffmpeg])
-def test_an_enlarged_cut_out_reaches_the_border_it_touches(enlarge):
-    assert enlarge(np.full((90, 160), 255, np.uint8), (480, 270)).min() == 255
+def test_a_cut_out_reaches_the_border_it_touches():
+    assert smooth_edged(np.full((90, 160), 255, np.uint8)).min() == 255

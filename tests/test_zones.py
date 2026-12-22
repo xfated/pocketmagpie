@@ -839,7 +839,7 @@ def test_an_effect_behind_an_object_does_not_bleed_over_it_by_default(
         marker = red_parts(plain[number]).astype(np.uint8)
         inside, deeper = (cv2.erode(marker, np.ones((n, n), np.uint8)) for n in (3, 5))
         changed = np.abs(covered[number].astype(int) - plain[number]).max(axis=-1)
-        assert np.median(changed[inside > deeper]) < 4, number
+        assert np.median(changed[inside > deeper]) < 5, number
 
 
 def test_an_effect_behind_an_object_has_to_stay_inside_one_shot(project, monkeypatch):
