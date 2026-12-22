@@ -3,7 +3,12 @@ from typing import Annotated
 from pydantic import Field
 
 from pocketmagpie.effects.base import Fraction
-from pocketmagpie.transitions.base import Window, in_whole_frames, transition
+from pocketmagpie.transitions.base import (
+    Window,
+    eased_over,
+    in_whole_frames,
+    transition,
+)
 
 # ffmpeg gives the three colours different values when it goes from grey straight to float.
 GREY = "format=gray,format=gbrp,format=gbrpf32le"
@@ -14,12 +19,6 @@ LEAST_CONTRAST, MOST_CONTRAST = 0.55, 1.5
 LIT_BY = 0.68
 MELTS_FROM = 0.5
 MELT_SPREAD = 0.7
-
-
-# `blend` counts its frames from 1.
-def _eased_over(first: float, last: float, on: Window) -> str:
-    along = f"clip(((N-1)/{max(on.frames - 1, 1)}-{first})/{last - first:.6f},0,1)"
-    return f"({along}*{along}*(3-2*{along}))"
 
 
 # ffmpeg's `scale` cuts float colours off at 0 and 1; `zscale` keeps them.
@@ -54,9 +53,9 @@ def pass_light(
     ] = 0.9,
 ) -> str:
     """The light and colour of the shot slowly turn into those of the next one, height by height, then the next shot melts in, its bright parts first."""
-    lit = f"{amount}*{_eased_over(0, LIT_BY, on)}"
+    lit = f"{amount}*{eased_over(0, LIT_BY, on)}"
     ratio = f"clip(B/A,{LEAST_CONTRAST},{MOST_CONTRAST})"
-    melted = _eased_over(MELTS_FROM, 1, on)
+    melted = eased_over(MELTS_FROM, 1, on)
     share = f"clip({melted}*{1 + MELT_SPREAD}-(1-A)*{MELT_SPREAD},0,1)"
     small = f"scale={MEASURED_WIDTH}:-2:flags=area"
     return ";".join(

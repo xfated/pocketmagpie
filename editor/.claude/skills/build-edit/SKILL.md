@@ -107,7 +107,7 @@ The values here are made up. Only the keys are fixed.
   out is the transition's default. `mix` and `reveal` need spare footage on both sides of the
   cut (`burn` needs none), and `build` says how much is missing. The last shot can only cut
   or dip.
-  `silk`, `planet`, `tide`, `outlines`, `pass_light`, `dive` and the rising peak recipe suit only some pairs of shots: read
+  `silk`, `planet`, `tide`, `outlines`, `pass_light`, `dive`, `wall` and the rising peak recipe suit only some pairs of shots: read
   "Transitions that need the right two shots" in the effects skill before you use one.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked

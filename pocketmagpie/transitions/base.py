@@ -39,6 +39,11 @@ class Source(NamedTuple):
     flash: int | None = None
 
 
+class Finished(NamedTuple):
+    video: Path
+    frames: int
+
+
 class Window(NamedTuple):
     width: int
     height: int
@@ -48,6 +53,7 @@ class Window(NamedTuple):
     pace: Pace = Pace()
     source: Source | None = None
     label: str = "matte"
+    shots_up_to_here: tuple[Finished, ...] = ()
 
 
 class Then(State):
@@ -67,6 +73,7 @@ def transition[F: Callable[..., str]](
     version: int = 1,
     needs_overlap: bool = True,
     length: Seconds | None = None,
+    shots_needed: int = 1,
 ) -> Callable[[F], F]:
     def add(make: F) -> F:
         return TRANSITIONS.register(
@@ -74,6 +81,7 @@ def transition[F: Callable[..., str]](
             version=version,
             needs_overlap=needs_overlap,
             length=length,
+            shots_needed=shots_needed,
         )(make)
 
     return add
@@ -86,6 +94,10 @@ def default_length(name: str) -> Seconds | None:
 
 def needs_overlap(name: str) -> bool:
     return bool(find(name).extra["needs_overlap"])
+
+
+def shots_needed(name: str) -> int:
+    return int(find(name).extra["shots_needed"])
 
 
 def off_the_frame(angle: float) -> tuple[float, float]:
@@ -109,6 +121,12 @@ def eased_to_the_end(ease: Ease, progress: str) -> str:
     if isinstance(ease, list):
         return f"min(1,max(0,round({shaped}*{CURVE_STEPS})/{CURVE_STEPS}))"
     return shaped
+
+
+# `blend` counts its frames from 1.
+def eased_over(first: float, last: float, on: Window) -> str:
+    along = f"clip(((N-1)/{max(on.frames - 1, 1)}-{first})/{last - first:.6f},0,1)"
+    return f"({along}*{along}*(3-2*{along}))"
 
 
 def in_whole_frames(fps: float) -> str:

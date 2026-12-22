@@ -145,8 +145,23 @@ def _effect_graph(name: str, example: dict[str, Any], cache: Path) -> str:
     )
 
 
+def _shots_before(cache: Path) -> tuple[transitions.Finished, ...]:
+    drawn = [_ripples(1), f"{_sunset(1)},hue=h=90", f"{_ripples(1)},hue=h=180"]
+    shots = []
+    for number, picture in enumerate([*drawn, _sunset(SHOT_FRAMES)]):
+        made = cache / f"shot{number}.mp4"
+        chain = ("-filter_complex", f"{picture},{LIMITED_RANGE}[v]", "-map", "[v]")
+        run_tool("ffmpeg", *chain, *ENCODE, output=made, folder=cache)
+        frames = SHOT_FRAMES if number == len(drawn) else 1
+        shots.append(transitions.Finished(made, frames))
+    return tuple(shots)
+
+
 def _transition_graph(name: str, example: dict[str, Any], cache: Path) -> str:
-    on = transitions.Window(WIDTH, HEIGHT, FPS, WINDOW_FRAMES, cache)
+    shown = _shots_before(cache) if transitions.shots_needed(name) > 1 else ()
+    on = transitions.Window(
+        WIDTH, HEIGHT, FPS, WINDOW_FRAMES, cache, shots_up_to_here=shown
+    )
     middle = transitions.graph(transitions.Then(transition=name, settings=example), on)
     return ";".join(
         [

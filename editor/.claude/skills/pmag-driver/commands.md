@@ -2275,6 +2275,20 @@ Examples:
 - `{"waves": 1, "murk": 1, "water": "#204030"}`
 - `{"waves": 0, "murk": 0}`
 
+### wall
+
+The shot shrinks into its place on a wall of pictures, one from each earlier shot of the reel, and the wall takes the colours of the next shot and becomes it. Place it with align.
+
+`length` left out: 2.8 s.
+
+- `across`: {"default": 12, "description": "How many pictures wide and high the wall is. More makes smaller pictures.", "maximum": 20, "minimum": 6, "title": "Across", "type": "integer"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
+
+Examples:
+
+- `{}`
+- `{"across": 8, "seed": 3}`
+
 ### zoom
 
 Zooms into a point with radial blur, and the next shot comes out of the same point, or out of it with way out. Place it with align.

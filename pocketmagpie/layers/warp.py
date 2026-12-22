@@ -42,7 +42,7 @@ def _levels_per_pixel(on: Window) -> int:
     return DEEPEST // (2 * OVERSAMPLED * max(on.width, on.height))
 
 
-def _pointing(look: Look, on: Window) -> tuple[Plane, Plane]:
+def pointing(look: Look, on: Window) -> tuple[Plane, Plane]:
     beside = on.width if look.shot == "next" else 0
     levels = _levels_per_pixel(on)
 
@@ -80,8 +80,8 @@ def _levels(picture: Picture, grid: Grid, on: Window) -> Sequence[Plane]:
     before, after = _untouched(picture, grid)
     left_by_after = np.maximum(1 - after, 1 / DEEPEST)
     return [
-        *_pointing(picture.under, on),
-        *_pointing(picture.over, on),
+        *pointing(picture.under, on),
+        *pointing(picture.over, on),
         *(
             each * DEEPEST
             for each in (
@@ -95,13 +95,30 @@ def _levels(picture: Picture, grid: Grid, on: Window) -> Sequence[Plane]:
     ]
 
 
-def _wanted(on: Window) -> list[Wanted]:
+def directions(on: Window, *looks: str) -> list[Wanted]:
     pixels = f"lut=c0='val/{_levels_per_pixel(on)}'"
     return [
+        Wanted(f"{look}_{axis}", OVERSAMPLED, pixels) for look in looks for axis in "xy"
+    ]
+
+
+def remapped(on: Window, *looks: str) -> list[str]:
+    large = f"scale={on.width * OVERSAMPLED}:{on.height * OVERSAMPLED}:flags=bicubic"
+    both = "".join(f"[both_{look}]" for look in looks)
+    return [
+        f"[a_to_warp]{large}[a_large]",
+        f"[b_to_warp]{large}[b_large]",
+        f"[a_large][b_large]hstack,split={len(looks)}{both}",
         *(
-            Wanted(each, OVERSAMPLED, pixels)
-            for each in ("under_x", "under_y", "over_x", "over_y")
+            f"[both_{look}][{look}_x][{look}_y]remap=format=color[{look}]"
+            for look in looks
         ),
+    ]
+
+
+def _wanted(on: Window) -> list[Wanted]:
+    return [
+        *directions(on, "under", "over"),
         Wanted("share", OVERSAMPLED),
         *(Wanted(each) for each in ("shade", "shine", "kept_a", "kept_b")),
     ]
@@ -121,13 +138,9 @@ def warped(
     draw: Draw,
     shade_colour: str = "#000000",
 ) -> str:
-    large = f"scale={on.width * OVERSAMPLED}:{on.height * OVERSAMPLED}:flags=bicubic"
     chains = [
         f"[a]{in_step(on)},split=2[a_to_warp][a_plain]",
         f"[b]{in_step(on)},split=2[b_to_warp][b_plain]",
-        f"[a_to_warp]{large}[a_large]",
-        f"[b_to_warp]{large}[b_large]",
-        "[a_large][b_large]hstack,split=2[both_under][both_over]",
         *planes(
             on,
             name,
@@ -135,10 +148,7 @@ def warped(
             _wanted(on),
             lambda grid, frame: _levels(draw(grid, frame), grid, on),
         ),
-        *(
-            f"[both_{look}][{look}_x][{look}_y]remap=format=color[{look}]"
-            for look in ("under", "over")
-        ),
+        *remapped(on, "under", "over"),
         f"[under][over][share]maskedmerge,scale={on.width}:{on.height}:flags=area[drawn]",
         "[drawn][a_plain][kept_a]maskedmerge[with_a]",
         "[with_a][b_plain][kept_b]maskedmerge[plain]",

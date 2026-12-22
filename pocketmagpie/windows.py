@@ -6,7 +6,7 @@ from typing import NamedTuple
 from pocketmagpie import effects, mattes, timing, transitions
 from pocketmagpie.assemble import Clip
 from pocketmagpie.state import Seconds, frame_at
-from pocketmagpie.transitions import CUT, Then, cut_frame, needs_overlap
+from pocketmagpie.transitions import CUT, Then, cut_frame, needs_overlap, shots_needed
 
 SPARE_TOLERANCE_SECONDS = 1e-4
 LAST_SHOT_TRANSITIONS = (CUT, "dip")
@@ -102,7 +102,12 @@ def plan(
             continue
         joined = _joined(then, then.length, fps)
         label = f"Shot {clip.slot}: {then.transition} of {then.length:g} s"
-        if counts[border] - used < joined.before or counts[border + 1] < joined.after:
+        if border + 1 < (needed := shots_needed(then.transition)):
+            problems.append(
+                f"{label} needs at least {needed} shots up to its cut. "
+                "Fix: use it later in the reel"
+            )
+        elif counts[border] - used < joined.before or counts[border + 1] < joined.after:
             problems.append(
                 f"{label} doesn't fit between the cuts of shots {clip.slot} and "
                 f"{after.slot}. Fix: use a shorter length or another align"
