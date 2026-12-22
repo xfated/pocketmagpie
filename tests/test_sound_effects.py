@@ -576,3 +576,39 @@ def test_the_rate_of_a_file_with_replaygain_tags_is_read(tmp_path):
         "-metadata", "REPLAYGAIN_TRACK_GAIN=-6.0 dB", tagged,
     )  # fmt: skip
     assert mix.sound_rate(tagged) == 44100
+
+
+def test_birds_call_in_phrases_with_silence_between_and_more_than_one_pitch():
+    samples = render("birds", Settings())
+    window = MADE_RATE // 20
+    spectra = np.abs(
+        np.fft.rfft(samples[: len(samples) // window * window].reshape(-1, window))
+    )
+    hz = np.fft.rfftfreq(window, 1 / MADE_RATE)
+    calls = spectra[:, (hz > 2000) & (hz < 8000)]
+    loudness = np.sqrt((calls**2).sum(axis=1))
+    sounding = loudness > 0.1 * loudness.max()
+    assert 0.2 < sounding.mean() < 0.85
+    assert np.std(hz[hz > 2000][calls[sounding].argmax(axis=1)]) > 400
+
+
+def crest(samples):
+    window = MADE_RATE // 200
+    envelope = np.sqrt(
+        (samples[: len(samples) // window * window].reshape(-1, window) ** 2).mean(1)
+    )
+    return np.quantile(envelope, 0.99) / np.median(envelope)
+
+
+def test_a_stream_is_made_of_short_events_and_a_waterfall_is_not():
+    stream, fall = (render(kind, Settings()) for kind in ("stream", "waterfall"))
+    assert crest(stream) > 2 * crest(fall)
+
+
+def test_cicadas_pulse_between_ninety_and_a_hundred_and_eighty_a_second():
+    envelope = np.abs(render("cicadas", Settings()))
+    power = np.abs(np.fft.rfft(envelope - envelope.mean())) ** 2
+    hz = np.fft.rfftfreq(len(envelope), 1 / MADE_RATE)
+    fast = (hz > 40) & (hz < 1000)
+    assert 90 <= hz[fast][power[fast].argmax()] <= 180
+    assert power[fast].max() > 50 * power[fast].mean()
