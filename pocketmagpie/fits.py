@@ -59,6 +59,7 @@ from pocketmagpie.state import (
 
 FULL_RANGE = 255
 MOST_FRAMES_APART = 2
+MOST_OF_THE_PICTURE = 0.5
 CANNY_BAND = 0.33
 CANNY_FLOOR = 25
 NEEDS_A_MAC = (
@@ -88,6 +89,7 @@ CROSSING_SETTINGS = {
     "crossing_gap",
     "crossing_jump",
     "crossing_travel",
+    "crossing_calm",
 }
 
 
@@ -384,11 +386,17 @@ def _crossings_in(
     if len(frames) < 2:
         return []
     moving = _moving(frames, settings)
+    calm = moving.mean(axis=(1, 2)) <= settings.crossing_calm
     found = [
         crossing
         for along, sides in ((2, ACROSS), (1, DOWN))
         for crossing in _passes(
-            np.moveaxis(moving, along, 1), sides, clip, start, settings
+            _heights(np.moveaxis(moving, along, 1)),
+            calm,
+            sides,
+            clip,
+            start,
+            settings,
         )
     ]
     return sorted(found, key=lambda each: each.start)
@@ -420,35 +428,10 @@ def _exposure_offsets(
     differences: NDArray[np.float32], level: float, least: float
 ) -> NDArray[np.float32]:
     guesses = np.median(differences, axis=(1, 2)).astype(np.float32)
-    shares = _moving_shares(differences, guesses, level)
-    busiest = int(shares.argmax())
-    stillest_before = int(shares[: busiest + 1].argmin())
-    stillest_after = busiest + int(shares[busiest:].argmin())
-    one, other = (
-        _offsets_from(anchor, differences, guesses, level, least)
-        for anchor in (stillest_before, stillest_after)
+    moving_share = (np.abs(differences - guesses[:, None, None]) > level).mean(
+        axis=(1, 2)
     )
-    other_is_stiller = _moving_shares(differences, other, level) < _moving_shares(
-        differences, one, level
-    )
-    return np.where(other_is_stiller, other, one)
-
-
-def _moving_shares(
-    differences: NDArray[np.float32], offsets: NDArray[np.float32], level: float
-) -> NDArray[np.float64]:
-    moving = np.abs(differences - offsets[:, None, None]) > level
-    shares: NDArray[np.float64] = moving.mean(axis=(1, 2))
-    return shares
-
-
-def _offsets_from(
-    anchor: int,
-    differences: NDArray[np.float32],
-    guesses: NDArray[np.float32],
-    level: float,
-    least: float,
-) -> NDArray[np.float32]:
+    anchor = int(moving_share.argmin())
     offsets = guesses.copy()
     for walk in (range(anchor + 1, len(differences)), range(anchor - 1, -1, -1)):
         offset = float(guesses[anchor])
@@ -463,9 +446,11 @@ def _follow_offset(
 ) -> float:
     agree = np.abs(picture - previous) <= level
     if agree.mean() < least:
-        previous = _nearest_peak(picture, previous, level, least)
-        agree = np.abs(picture - previous) <= level
-    return float(np.median(picture[agree])) if agree.mean() >= least else previous
+        peak = _nearest_peak(picture, previous, level, least)
+        agree = np.abs(picture - peak) <= level
+        if agree.mean() < MOST_OF_THE_PICTURE:
+            return previous
+    return float(np.median(picture[agree]))
 
 
 def _nearest_peak(
@@ -493,14 +478,13 @@ def _heights(moving: NDArray[np.bool_]) -> NDArray[np.float32]:
 
 
 def _passes(
-    moving: NDArray[np.bool_],
+    heights: NDArray[np.float32],
+    calm: NDArray[np.bool_],
     sides: tuple[Side, Side],
     clip: str,
     start: Seconds,
     settings: FitsSettings,
 ) -> list[Crossing]:
-    heights = _heights(moving)
-    seen = moving.any(axis=2)
     positions = heights.shape[1]
     reaches = (heights >= settings.crossing_cover).astype(np.uint8)
     gap = round(positions * settings.crossing_gap)
@@ -520,7 +504,7 @@ def _passes(
         inside = objects == label
         area = np.where(inside, heights, 0).sum(axis=1)
         for span in _spans(inside, sides, settings.crossing_travel):
-            if not _comes_from_outside(seen, span, sides, settings.crossing_jump):
+            if not _calm_around(span, calm):
                 continue
             rows = slice(span.first, span.last + 1)
             found.append(
@@ -535,6 +519,11 @@ def _passes(
                 )
             )
     return found
+
+
+def _calm_around(span: Span, calm: NDArray[np.bool_]) -> bool:
+    before, after = max(span.first - 1, 0), min(span.last + 1, len(calm) - 1)
+    return bool(calm[before] and calm[after])
 
 
 def _linked(labels: NDArray[np.int32], count: int, jump: int) -> NDArray[np.int32]:
@@ -565,19 +554,6 @@ def _ends_of(inside: NDArray[np.bool_]) -> Ends:
 def _extent(row: NDArray[np.bool_]) -> tuple[int, int]:
     columns = np.flatnonzero(row)
     return int(columns[0]), int(columns[-1])
-
-
-def _comes_from_outside(
-    seen: NDArray[np.bool_], span: Span, sides: tuple[Side, Side], jump: float
-) -> bool:
-    ends = ((span.first, span.entry), (span.last, span.exit))
-    return all(_reach(seen[frame], side == sides[0]) <= jump for frame, side in ends)
-
-
-def _reach(row: NDArray[np.bool_], from_start: bool) -> float:
-    parts = runs(row)
-    far = parts[0][1] + 1 if from_start else len(row) - parts[-1][0]
-    return far / len(row)
 
 
 def _spans(

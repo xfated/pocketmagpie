@@ -547,12 +547,13 @@ def _unseen(shot: Clip, action: Action) -> Seconds:
 
 
 def _people_in(action: Action, subjects: SavedSubjects) -> bool | None:
-    if action.named:
+    if action.names_people:
         return True
     seconds = subjects.get(action.file)
     if sys.platform != "darwin" or not seconds:
         return None
-    during = seconds[math.floor(action.start) : math.ceil(action.end)]
+    first = min(math.floor(action.start), len(seconds) - 1)
+    during = seconds[first : math.ceil(action.end)]
     return any(subject.kind == "person" for second in during for subject in second)
 
 
@@ -589,6 +590,13 @@ def _hits_in_reel(folder: Folder, song: SongSettings) -> list[Seconds]:
     if not song_path(folder).exists():
         return []
     return [each.at for each in reel_onsets(folder, song)]
+
+
+def _saved_subjects(folder: Folder) -> SavedSubjects:
+    try:
+        return load_shots(folder).subjects
+    except UserError:
+        return {}
 
 
 def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
@@ -630,7 +638,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             cut,
             [*moment_actions(folder), *events],
             folder_settings(folder).checks.cut_short,
-            load_shots(folder).subjects,
+            _saved_subjects(folder),
         ),
         effects=edit.get("effects", []),
         insets=edit.get("insets", []),

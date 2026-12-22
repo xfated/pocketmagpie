@@ -13,7 +13,7 @@ from pocketmagpie.framing import Subject
 from pocketmagpie.insets import Inset
 from pocketmagpie.moments import Action
 from pocketmagpie.presets import presets
-from pocketmagpie.project import ProjectSettings
+from pocketmagpie.project import ProjectSettings, project_folder
 from pocketmagpie.sheets import (
     MAX_STILLS,
     MomentsSheet,
@@ -368,15 +368,15 @@ PERSON = Subject(kind="person", box=(0.4, 0.2, 0.2, 0.6))
 THING = Subject(kind="object", box=(0.4, 0.2, 0.2, 0.6))
 
 
-def people_in(monkeypatch, subjects, named=False, platform="darwin"):
+def people_in(monkeypatch, subjects, names_people=False, platform="darwin"):
     monkeypatch.setattr(sheets.sys, "platform", platform)
-    unfinished = action(1.5, 2.8)._replace(named=named)
+    unfinished = action(1.5, 2.8)._replace(names_people=names_people)
     (found,) = cut_short(played((1, 2, {})), [unfinished], 0.3, subjects)
     return found.people
 
 
 def test_a_cut_short_moment_that_names_people_has_people(monkeypatch):
-    assert people_in(monkeypatch, {}, named=True, platform="linux") is True
+    assert people_in(monkeypatch, {}, names_people=True, platform="linux") is True
 
 
 @pytest.mark.parametrize("second", [1, 2])
@@ -389,6 +389,15 @@ def test_a_person_seen_in_any_second_of_the_action_counts(monkeypatch, second):
 def test_a_person_seen_only_outside_the_action_does_not_count(monkeypatch):
     seconds = [[PERSON], [THING], [], [PERSON]]
     assert people_in(monkeypatch, {"f": seconds}) is False
+
+
+def test_an_action_in_the_last_part_second_is_judged_on_the_last_saved_second(
+    monkeypatch,
+):
+    monkeypatch.setattr(sheets.sys, "platform", "darwin")
+    cut = played((1, 2, {}))
+    (found,) = cut_short(cut, [action(1.5, 2.8)], 0.3, {"f": [[PERSON]]})
+    assert found.people is True
 
 
 def test_people_is_unknown_off_a_mac(monkeypatch):
@@ -420,3 +429,14 @@ def test_the_pack_lists_a_moment_that_the_cut_leaves_unfinished(folder, monkeypa
     assert found["sure"] is True
     assert found["people"] is None
     assert found["missing"] == pytest.approx(0.4)
+
+
+def test_the_pack_works_without_shots_and_cannot_tell_people(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    pmag(
+        "moments", "add", "c001", "--start", 1.2, "--end", 1.9, "--tags", "x", "Pours."
+    )
+    (project_folder(folder) / "shots.json").unlink(missing_ok=True)
+    monkeypatch.setattr(sheets.sys, "platform", "darwin")
+    (found,) = pmag("review-pack")["cut_short"]
+    assert found["people"] is None
