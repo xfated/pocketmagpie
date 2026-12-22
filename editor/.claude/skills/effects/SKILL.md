@@ -17,10 +17,8 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   trip". An effect with no job is noise.
 - Pace changes sell energy: a burst of very short shots, then a long hold. Follow every
   burst with a hold.
-- Every big picture change gets a sound, and every sound goes with a picture change. Make
-  the sounds with `pmag sounds make` (see **Sound kinds**) and read
-  `pmag sounds list --json` for each one's `peak`. Put `"align": "peak"` on a whoosh, a
-  riser or a whoomp so that its peak lands on the cut.
+- Put sounds only where they belong (see **When a sound belongs**). Put `"align": "peak"` on
+  a whoosh, a riser, a whoomp or any kit sound; the engine then lands its `peak` on `at`.
 - Prefer cleared sounds (`cleared` in `pmag sounds list --json`). Render warns about a
   sound that is reference only (not cleared). To match the sound of a reference, cut it with
   `pmag sounds extract`, then use the cleared sound from its `closest` list, or make one
@@ -56,6 +54,47 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
 - Cost: `mix`, `reveal`, `zoom` and `push` need spare footage on both sides of the cut and
   take longer to render than a cut. Try them on a draft first.
 
+## When a sound belongs
+
+Decide this for the whole reel before you look for any sound.
+
+1. Read the brief, the mood and what the shots keep of their own sound. A calm, tender or
+   sad reel, a voice that tells the story, or a song that carries it, often needs no added
+   effect. None is a good answer: say so in one line and why.
+2. Go through the edit and list only the moments that ask for a sound: a move or change the
+   viewer notices, text or a graphic that arrives, a thing seen to happen whose own sound is
+   missing or weak. If the clip's own sound is good, keep that and add nothing.
+3. Choose the few that matter most. Leave plain cuts silent, and don't put the same sound on
+   every change. Two or three well-placed sounds usually beat ten.
+4. For each, name the moment, the job and how strong it should be. A sound with no job, or
+   one that only fills a gap, goes.
+5. Tell the user which moments got a sound and which you left silent on purpose. You can't
+   hear them, so ask how they sound.
+
+## The kit
+
+`pmag sounds kit` holds 320 effects by Wyzowl that need no credit. Prefer it to a made kind
+for a single effect. Use a made kind for an exact length or a loop, and a recording for nature
+and places.
+
+- `pmag sounds kit --json` lists the groups. `needs` says what must happen in the picture. If
+  nothing in the shot answers it, take nothing from that group. Many groups are for text and
+  graphics on screen or for a thing that is seen, not for scenery.
+- `pmag sounds kit --group <group> --json` lists the sounds of a group, and
+  `pmag sounds kit <what happens> --json` searches all of them. Choosing the group by its
+  `needs` is surer: the first row of a search is only the best match of words. Read `about`,
+  `fits`, `avoid` and `mood`, and drop a sound when `avoid` describes this moment. If none
+  fits, use none. When `matches` is more than the rows you got, add `--count`.
+- Match the strength (soft, medium, hard) to the size of the change and the mood, and
+  `move_seconds` to the length of the move.
+- `pmag sounds get <id> --name <name>` fetches it. Only the first one asks the user: it
+  downloads the whole kit (24 MB). Get only what the edit uses.
+- Give every kit sound `"align": "peak"` and make `at` the moment that `place` names. The
+  engine starts the sound earlier by its `peak`, so never subtract that yourself. `peak` is
+  the moment meant to meet the picture, not always the loudest one, and is 0 for a sound
+  that starts with the action.
+- Their levels are already set by role, so start at `volume` 0, lower under a voice.
+
 ## Sound kinds
 
 `pmag sounds kinds --json` lists every kind with what it is for, its own length, its longest
@@ -85,7 +124,7 @@ also lists the recordings (`recordings`).
   campfire`, then `pmag sounds get recorded:fireplace --name fire`. There are recordings of
   birds, a stream, a fireplace, crickets, wind, a boat, a coffee shop, rain, rain with
   thunder, thunder and waves; search online for cicadas. The made `rain` sounds
-  like static, so use it, like any made kind, only when offline or when no download is wanted.
+  like static, so use it only when offline or when no download is wanted.
   A recording does not loop with no seam as a made bed does, and a part cut from a longer
   one starts and ends abruptly: give it `fade_in` and `fade_out`.
 - Search shows only sounds that need no credit. Leave it so: `--licence any` brings sounds
@@ -145,10 +184,12 @@ sounds, and a short example clip the user can watch on the Taste page.
 
 Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of `effects`,
 `sounds`, `clips` or `insets`, or the song's `mix`. Put it where it belongs in the whole edit.
+Where a recipe has **Look for** points, check them in the frames of the draft.
 
 - **Flash cut**, a white dip on a downbeat with a hit: `{"then": {"transition": "dip", "length": 0.2, "settings": {"colour": "white"}}, "sounds": [{"sound": "hit", "at": "8b", "volume": -6}]}`
 - **Zoom-through** into a point and out of it in the next shot, with a swell that peaks on the cut: `{"then": {"transition": "zoom", "length": 0.6, "settings": {"x": 0.5, "y": 0.45, "depth": 4, "blur": 0.8}}, "sounds": [{"sound": "whoomp", "at": "16b", "align": "peak", "volume": -6}]}`
 - **White flash cut**, the picture jumps to white on the cut and the next shot comes out of it fast: `{"then": {"transition": "dip", "length": 0.2, "settings": {"colour": "white", "fade_out": 0, "ease": "cubic-out"}}, "sounds": [{"sound": "hit", "at": "8b", "volume": -6}]}`
+  **Look for:** white that starts on the cut, not before it, and is gone within about three frames; no washed-out frames after that.
 - **Flash hold**, the screen goes white and stays a beat before the next shot (`hold` is part of the length): `{"then": {"transition": "dip", "length": 0.5, "settings": {"colour": "white", "hold": 0.2}}, "sounds": [{"sound": "hit", "at": "8b", "volume": -6}]}`
 - **Pull-out**, the mirror of a zoom-through: the shot shrinks away from a point and the next one lands from far, growing to fill the frame, at one speed through the cut (`ease` takes the key eases): `{"then": {"transition": "zoom", "length": 0.6, "settings": {"way": "out", "ease": "linear"}}, "sounds": [{"sound": "whoosh", "at": "16b", "align": "peak", "volume": -8}]}`
 - **Whip**, a push with heavy blur between two shots with a whoosh peaking on the cut and moving with the picture (`angle` 0 moves it to the right, so `pan` runs left to right; with `angle` 180 swap the two): `{"then": {"transition": "push", "length": 0.35, "settings": {"angle": 0, "blur": 0.8}}, "sounds": [{"sound": "whoosh", "at": "24b", "align": "peak", "volume": -8, "pan": [-0.5, 0.5]}]}`
@@ -207,20 +248,32 @@ Each recipe is a fragment of what `pmag build` takes: a shot's `then`, a list of
 - **Block reveal**, rectangles of the next shot popping in at their own places on 8th notes (take the times from `pmag song`), each with a hit, then a cut to that clip at 2.0 s. Each is a `window` inset of the next clip, so it shows that clip's own picture in its place; give each `in` the next clip's time at its `from`: `{"insets": [{"clip": "c022", "in": 1.0, "from": 45.0, "to": 46.0, "window": true, "box": {"x": 0.25, "y": 0.3, "width": 0.5, "height": 0.4}}, {"clip": "c022", "in": 1.25, "from": 45.25, "to": 46.0, "window": true, "box": {"x": 0.7, "y": 0.65, "width": 0.6, "height": 0.5}}, {"clip": "c022", "in": 1.5, "from": 45.5, "to": 46.0, "window": true, "box": {"x": 0.3, "y": 0.8, "width": 0.4, "height": 0.4}}], "sounds": [{"sound": "hit", "at": 45.0, "volume": -8}, {"sound": "hit", "at": 45.25, "volume": -8}, {"sound": "hit", "at": 45.5, "volume": -8}]}`
 - **Window tiles**, one part of the next shot turning over tile by tile inside this one, with a tick: a `window` inset with a `tiles` matte: `{"insets": [{"clip": "c022", "in": 0.0, "from": 30.0, "to": 31.0, "window": true, "box": {"x": 0.5, "y": 0.5, "width": 0.6, "height": 0.6}, "matte": {"matte": "tiles", "settings": {"columns": 4, "rows": 4, "order": "random", "seed": 5, "stagger": 0.8}}}], "sounds": [{"sound": "tick", "at": 30.0}, {"sound": "tick", "at": 30.25}, {"sound": "tick", "at": 30.5}]}`
 - **Snap-in**, the next shot frozen over this one while objects of it snap in one by one on the beat, then a cut to that clip at the same clip time. It is a `window` inset of the next clip with a `subject` matte; each piece has a point `at` on an object, the reel time it `lands`, `of`: `things` (default) or `people`, and `guess` as in `pmag cutouts`. Build, then render: run the `pmag cutouts` commands the render prints, on a Mac, judge each one's sheet with `pmag check-cutout` (see **Cut-outs**), and render again. Then look at `pmag frames --draft` where each piece lands: a good cut-out can still land on a face of the shot before, or slice across a person; move the landing or choose another piece. A piece takes `also` and `without` lists of points, as the command does. `freeze: true` holds one frame of the clip. On 120 or 240 fps slow-motion clips a cut-out can be a few ms off in finals; `dilate` hides it. Three pieces landing on beats at 20.0, 20.5 and 21.0, with the next clip at 22.0 (`in` 3.0): `{"insets": [{"clip": "c022", "in": 3.0, "freeze": true, "from": 20.0, "to": 22.0, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "window": true, "matte": {"matte": "subject", "settings": {"pieces": [{"at": [0.22, 0.55], "lands": 20.0}, {"at": [0.61, 0.48], "lands": 20.5}, {"at": [0.83, 0.6], "lands": 21.0}]}}}], "sounds": [{"sound": "pop", "at": 20.0}, {"sound": "pop", "at": 20.5}, {"sound": "pop", "at": 21.0}]}`
+  **Look for:** each piece whole, with no slice missing and no strip of its background; no piece over a face; no jump at the cut to the clip.
 - **Flash, then snap**, an object of the next shot appears as a white shape for a moment and then as itself, before the cut to that clip. One frozen inset with `"flash": {}`: each piece of its `subject` matte is flat from the time it `lands` (0.04 s, white; `colour` and `seconds` change them), and here the inset ends 0.25 s after it starts: `{"insets": [{"clip": "c022", "in": 3.0, "from": 20.0, "to": 20.25, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "window": true, "freeze": true, "flash": {}, "matte": {"matte": "subject", "settings": {"pieces": [{"at": [0.22, 0.55], "lands": 20.0}]}}}], "sounds": [{"sound": "pop", "at": 20.0}]}`
+  **Look for:** one or two white frames per piece, then the same outline filled with its picture; a white shape you can't recognise means a poor cut-out.
 - **Silhouette flicker**, the white shape blinks before the person is there: `opacity` keys with `hold` on the filled inset, then the picture: `{"insets": [{"clip": "c022", "in": 3.0, "from": 20.0, "to": 20.4, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1, "opacity": [{"at": 20.0, "value": 1}, {"at": 20.07, "value": 0, "ease": "hold"}, {"at": 20.13, "value": 1, "ease": "hold"}, {"at": 20.2, "value": 0.35, "ease": "hold"}, {"at": 20.27, "value": 0, "ease": "hold"}, {"at": 20.33, "value": 1, "ease": "hold"}]}, "window": true, "freeze": true, "fill": "white", "matte": {"matte": "subject", "settings": {"pieces": [{"at": [0.22, 0.55], "lands": 20.0}]}}}, {"clip": "c022", "in": 3.0, "from": 20.4, "to": 21.0, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "window": true, "freeze": true, "matte": {"matte": "subject", "settings": {"pieces": [{"at": [0.22, 0.55], "lands": 20.4}]}}}], "sounds": [{"sound": "click", "at": 20.0}, {"sound": "click", "at": 20.13}, {"sound": "click", "at": 20.33}]}`
+  **Look for:** a shape you can name from its outline alone, and the picture landing exactly where the white shape was.
 - **Snap-in in groups**, pieces with the same `lands` land together, so ten lanterns can come as three, two and five, and then the whole shot (up to 24 pieces). Here two, then one: `{"insets": [{"clip": "c022", "in": 3.0, "from": 20.0, "to": 21.0, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "window": true, "freeze": true, "matte": {"matte": "subject", "settings": {"pieces": [{"at": [0.22, 0.3], "lands": 20.0}, {"at": [0.4, 0.25], "lands": 20.0}, {"at": [0.8, 0.35], "lands": 20.5}]}}}], "sounds": [{"sound": "pop", "at": 20.0}, {"sound": "pop", "at": 20.5}]}`
+  **Look for:** the right number of pieces after each landing, none cut in half and none that already came in with an earlier group.
 - **Object on a colour, with blocks**, only the object stays, on a flat colour, while blocks of the real scene come and go. Without blocks, use **Cut-out on a colour**: an effect would cover the blocks, which are insets. The shot under it is the same clip with `freeze` and the same `in` (c022 at 3.0 here). Over it is a filled inset whose `subject` matte is inverted, then the blocks as frozen windows of the same clip. At most three insets show at once, so at most two blocks can overlap: `{"insets": [{"clip": "c022", "in": 3.0, "from": 20.0, "to": 21.0, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "window": true, "freeze": true, "fill": "#e5000f", "matte": {"matte": "subject", "settings": {"pieces": [{"at": [0.22, 0.55], "lands": 20.0}]}, "invert": true}}, {"clip": "c022", "in": 3.0, "freeze": true, "from": 20.25, "to": 20.5, "window": true, "box": {"x": 0.3, "y": 0.3, "width": 0.4, "height": 0.2}}, {"clip": "c022", "in": 3.0, "freeze": true, "from": 20.5, "to": 20.75, "window": true, "box": {"x": 0.7, "y": 0.7, "width": 0.5, "height": 0.25}}], "sounds": [{"sound": "hit", "at": 20.0}, {"sound": "tick", "at": 20.25}, {"sound": "tick", "at": 20.5}]}`
+  **Look for:** the colour flat right up to the object and over any bars, with no rim of the scene round it; blocks that line up with the scene and don't hide the object.
 - **Grid cells that follow**, under grid lines, only the cells that a moving person of the next shot touches show that shot, and they change as the person moves; then a cut to that clip at the clip time the inset reached (here `in` 5.0 at 22.0). `cells` rounds the matte to the grid, so the cut-out's edge need not be perfect. A lower `share` lights a cell at a lighter touch. A lit cell holds for 0.3 s after the person last touched it, so the edges stay calm; `hold` changes that (0 to 2 s, 0 turns it off). Use the same columns and rows for the lines, and cells that are about square: `{"insets": [{"clip": "c022", "in": 3.0, "from": 20.0, "to": 22.0, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "window": true, "matte": {"matte": "subject", "settings": {"pieces": [{"at": [0.5, 0.5], "lands": 20.0, "of": "people"}]}, "cells": {"columns": 9, "rows": 16, "share": 0.12}}}], "effects": [{"effect": "grid", "from": 20.0, "to": 23.0, "settings": {"columns": 9, "rows": 16, "line": 0.001, "colour": "black", "opacity": 0.6}}]}`
+  **Look for:** no part of the person outside the lit cells, no cell that blinks on and off, no lit cell far from the person, and lines that run along the cells' edges.
 - **Strip tiles in bursts**, small tiles that open in thin strips, a quarter of them at a time: `strips` splits each tile into level strips that each open at its own time, `together` is how many tiles make a burst, and at `stagger` 0.6 each strip takes about 0.07 s of the 0.6 s (a higher `stagger` makes them too fast to see; `strip_share` is how much of a tile's opening one strip takes): `{"then": {"transition": "reveal", "length": 0.6, "settings": {"matte": {"matte": "tiles", "settings": {"columns": 9, "rows": 16, "strips": 4, "together": 36, "stagger": 0.6, "seed": 3}}}}, "sounds": [{"sound": "glitch", "at": 20.0, "volume": -8}]}`
+  **Look for:** bursts you can tell apart in frames next to each other, and no thin line of the old shot left on the last frame.
 - **Through an opening**, the next place shows inside an eye, a window or a clock face, and the view flies in through it. The shot's `frame` move centres the opening (`x`, `y`) and zooms in; the next clip is an inset in a soft circle over the opening, and its `scale` grows by the same factor with the same ease (here 0.17 × 8 / 1.3). End on a scale of 1 or a little more, then cut to that clip at the time the inset reached: `{"clips": [{"clip": "c010", "in": 0.0, "until": 2.0, "moves": [{"move": "frame", "settings": {"x": 0.5, "y": 0.6, "zoom": [{"at": 1.4, "value": 1.3}, {"at": 2.0, "value": 8, "ease": "cubic-in"}]}}]}, {"clip": "c022", "in": 1.0, "until": 4.0}], "insets": [{"clip": "c022", "in": 0.4, "from": 1.4, "to": 2.0, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1, "scale": [{"at": 1.4, "value": 0.17}, {"at": 2.0, "value": 1.046, "ease": "cubic-in"}]}, "matte": {"matte": "shape", "settings": {"shape": "circle", "from": 0.49, "to": 1, "ease": "cubic-in"}, "soft": 0.03}}], "sounds": [{"sound": "whoomp", "at": 2.0, "align": "peak", "volume": -6}]}`
+  **Look for:** the next shot staying inside the opening as it grows, no hard ring round it, and the same picture on both sides of the cut.
 - **Title behind a person**, big words that stand between the people and the scene. Every effect takes an `object`: a point `at` on it, `of`, `guess`, `also`, `without` and `soft` (the width of the edge). The effect shows only on the object, or with `invert` everywhere but on it. Pick a shot with room above the subject, make the words wide and heavy, and let the subject cover part of a letter or two, never so much that a word can't be read. The effect stays inside one shot, outside its transitions. Build, then render: it prints the `pmag cutouts` command; judge the sheet (see **Cut-outs**), render again, and look at `pmag frames --draft` for a halo round hair or a flicker: `{"effects": [{"effect": "text", "from": 4.0, "to": 6.5, "settings": {"words": "KYOTO", "font": "Helvetica", "size": 0.3, "colour": "white", "y": 0.4, "object": {"at": [0.5, 0.6], "of": "people", "invert": true}}}]}`
+  **Look for:** no letter over any part of the subject, zoomed in, on every frame; no letter colour bleeding onto its edge, no rim of the old background; the word still readable.
 - **Cut-out on a colour**, the subject alone on a flat colour for a few beats: `{"effects": [{"effect": "flat", "from": 8.0, "to": 9.0, "settings": {"colour": "#ffd400", "object": {"at": [0.5, 0.6], "of": "people", "invert": true}}}]}`
+  **Look for:** no rim of the scene round the subject, and no hole of colour inside it.
 - **Silhouette flash**, the subject as a white shape for an instant before it is seen: `{"effects": [{"effect": "flat", "from": 8.0, "to": 8.13, "settings": {"colour": "white", "object": {"at": [0.5, 0.6], "of": "people"}}}]}`
+  **Look for:** a shape you can name from its outline, with no frame of the plain shot before it.
 - **Glint on an object**, a soft bar of light that crosses only the object (`blend: add` makes it light): `{"effects": [{"effect": "shape", "from": 6.0, "to": 6.6, "settings": {"shape": "box", "colour": "white", "width": 0.4, "height": 2, "rotation": 20, "softness": 0.15, "opacity": 0.6, "x": [{"at": 6.0, "value": -0.3}, {"at": 6.6, "value": 1.3, "ease": "cubic-out"}], "blend": "add", "object": {"at": [0.5, 0.6]}}}]}`
+  **Look for:** light that stops at the object's edge and doesn't spill onto what is behind it.
 - **Falling sticker**, a picture from `pmag pictures` that drops in from the top and overshoots a little (the curve on `y`), then swings to rest, with a pop as it lands. Any picture works; stickers cut from footage are not built: `{"effects": [{"effect": "overlay", "from": 17.5, "to": 19.0, "settings": {"picture": "logo", "width": 0.2, "x": 0.7, "y": [{"at": 17.5, "value": 0}, {"at": 18.0, "value": 0.35, "ease": [0.3, 1.4, 0.6, 1]}], "rotation": [{"at": 18.0, "value": 0}, {"at": 18.3, "value": 12, "ease": "cubic-out"}, {"at": 18.6, "value": -8, "ease": "cubic-in-out"}, {"at": 19.0, "value": 0, "ease": "cubic-in-out"}]}}], "sounds": [{"sound": "pop", "at": 18.0, "volume": -6}]}`
 - **Rainy night**, the shot darkened and drained of colour with rain falling over it, a quiet rain bed under the song and a thunder that peaks on a big moment. Use real recordings: `pmag sounds get recorded:rain --name rain` (12 s) and `pmag sounds get recorded:thunderstorm --name thunder`. To make the rain run longer, start each placement 1 s before the last one ends and fade both over that second. `density`, `opacity`, `angle` and `speed` shape the rain; the thunder's crack is 4.3 s into the recording, so its `at` is that long before the big moment, here 18.0: `{"effects": [{"effect": "tone", "from": 0.0, "to": 30.0, "settings": {"exposure": -0.8, "saturation": -0.4, "contrast": 0.2}}, {"effect": "rain", "from": 0.0, "to": 30.0, "settings": {"density": 0.6, "opacity": 0.45, "colour": "#cfe0ff", "angle": 10}}], "sounds": [{"sound": "rain", "at": 0.0, "volume": -14, "fade_in": 2, "fade_out": 1}, {"sound": "rain", "at": 10.9, "volume": -14, "fade_in": 1, "fade_out": 1}, {"sound": "rain", "at": 21.8, "length": 8.2, "volume": -14, "fade_in": 1, "fade_out": 3}, {"sound": "thunder", "at": 13.7, "length": 16, "volume": -6, "fade_in": 1, "fade_out": 4}]}`
-- **Old film**, the shot in black and white with brightness flicker, dust, scratches and grain over all of it (`strength`, `dust` and `scratches` each run from 0 to 1 and can be keyed to build up): `{"effects": [{"effect": "tone", "from": 0.0, "to": 30.0, "settings": {"saturation": -1, "contrast": 0.2}}, {"effect": "flicker", "from": 0.0, "to": 30.0, "settings": {"strength": 0.4, "dust": 0.5, "scratches": 0.4, "seed": 1}}, {"effect": "grain", "from": 0.0, "to": 30.0, "settings": {"amount": 0.5, "size": 0.004}}]}`
+- **Old film**, the shot in black and white with a smooth brightness flicker, dust, scratches and grain over all of it (`strength`, `dust` and `scratches` each run from 0 to 1 and can be keyed to build up): `{"effects": [{"effect": "tone", "from": 0.0, "to": 30.0, "settings": {"saturation": -1, "contrast": 0.2}}, {"effect": "flicker", "from": 0.0, "to": 30.0, "settings": {"strength": 0.6, "dust": 0.5, "scratches": 0.5, "seed": 1}}, {"effect": "grain", "from": 0.0, "to": 30.0, "settings": {"amount": 0.5, "size": 0.004}}]}`
 - **Trailer hit**, a pitched build that ends on the cut, then a deep hit with a bass fall under it and a white frame: `{"effects": [{"effect": "flat", "from": 8.0, "to": 8.07, "settings": {"colour": "white"}}], "sounds": [{"sound": "tonal_riser", "at": 8.0, "align": "peak", "volume": -10}, {"sound": "impact", "at": 8.0, "volume": -4}, {"sound": "sub_drop", "at": 8.0, "volume": -8}]}`
 - **Beach bed**, surf and wind under the song for as long as the sea is on screen, each made once and looping with no seam (`length` cuts it to the shot): `{"sounds": [{"sound": "waves", "at": 0.0, "length": 12, "volume": -18, "fade_in": 1.5, "fade_out": 2}, {"sound": "wind", "at": 0.0, "length": 12, "volume": -24, "fade_in": 1.5, "fade_out": 2}]}`
 

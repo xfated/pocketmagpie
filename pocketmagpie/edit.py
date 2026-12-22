@@ -245,7 +245,8 @@ class Laid(State):
         description="{colour, seconds}: the inset starts as a flat colour (white) for "
         "this long (0.04 s, at most 1) and then shows as itself; {} takes both "
         "defaults. With a subject matte each piece flashes from when it lands, "
-        "and with cells the whole inset does at each landing. Drawn over fill. Refused with an inverted subject matte.",
+        "and with cells the whole inset does at each landing. Drawn over fill. "
+        "Refused with an inverted subject matte, unless it has cells.",
     )
     out: float | None = Field(
         default=None,

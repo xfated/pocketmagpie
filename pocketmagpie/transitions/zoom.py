@@ -3,8 +3,8 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.effects.base import Colour, Fraction
-from pocketmagpie.keys import EASES_LISTED, UNIT, expression
-from pocketmagpie.layers.radial import radial_zoom
+from pocketmagpie.keys import EASES_LISTED
+from pocketmagpie.layers.radial import Aim, aim_at, radial_zoom
 from pocketmagpie.transitions.base import CutEase, Window, transition, travelled
 from pocketmagpie.transitions.cut import first_then_next
 
@@ -16,6 +16,7 @@ from pocketmagpie.transitions.cut import first_then_next
         {"way": "out", "depth": 2.5, "ease": [0.3, 0, 0.2, 1], "fill": "white"},
     ],
     length=0.4,
+    version=2,
 )
 def zoom(
     on: Window,
@@ -63,19 +64,21 @@ def zoom(
     ] = "black",
 ) -> str:
     """Zooms into a point with radial blur, and the next shot comes out of the same point, or out of it with way out. Place it with align."""
-    # scale's n does not start at 0 in ffmpeg 8, so the frame is counted from the time.
-    frame = f"(t*{on.fps:.6f})"
 
     def drawn(label: str, arriving: bool) -> str:
-        moved = travelled(ease, frame, on, arriving=arriving)
+        def aimed(seconds: str) -> Aim:
+            # scale's n does not start at 0 in ffmpeg 8, so the frame is counted from the time.
+            moved = travelled(ease, f"({seconds}*{on.fps:.6f})", on, arriving=arriving)
+            zoom = f"(1+({depth - 1:.6f})*{moved})"
+            return aim_at(seconds, zoom, x, y, blur, on.fps)
+
         return radial_zoom(
             label=label,
-            zoom=f"(1+({depth - 1:.6f})*{moved})",
+            motion=aimed,
             width=on.width,
             height=on.height,
-            x=f"({expression(x, on.fps, UNIT)})",
-            y=f"({expression(y, on.fps, UNIT)})",
-            spread=f"({expression(blur, on.fps, UNIT)})",
+            fps=on.fps,
+            blur=blur,
             way=way,
             fill=fill,
         )

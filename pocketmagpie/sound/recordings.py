@@ -236,17 +236,25 @@ def by_identifier(identifier: str) -> Recording:
     )
 
 
-def take_out(received: Path, recording: Recording, target: Path) -> None:
-    if file_sha256(received) != recording.download.sha256:
+def check_download(received: Path, wanted: Download) -> None:
+    if file_sha256(received) != wanted.sha256:
         raise UserError(
-            "The downloaded recording has the wrong checksum, so nothing was kept. "
+            "The download has the wrong checksum, so nothing was kept. "
             "Fix: try again; if it happens again, choose another sound"
         )
-    if recording.download.member is None:
-        received.rename(target)
-        return
-    with tarfile.open(received, "r:gz") as tar:
-        member = tar.extractfile(recording.download.member)
+
+
+def copy_member(archive: Path, name: str, target: Path) -> None:
+    with tarfile.open(archive, "r:gz") as tar:
+        member = tar.extractfile(name)
         assert member is not None
         with member, target.open("wb") as out:
             shutil.copyfileobj(member, out)
+
+
+def take_out(received: Path, recording: Recording, target: Path) -> None:
+    check_download(received, recording.download)
+    if recording.download.member is None:
+        received.rename(target)
+        return
+    copy_member(received, recording.download.member, target)

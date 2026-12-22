@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import machines
 from pocketmagpie.cli import app
-from pocketmagpie.sound import extract, library, online, recordings
+from pocketmagpie.sound import extract, kit, library, online, recordings
 from pocketmagpie.sound.facts import RATE, decode
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import UserError, config, config_path, open_folder
@@ -31,6 +31,11 @@ def folder(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     (tmp_path / "Trip").mkdir()
     return open_folder(tmp_path / "Trip")
+
+
+@pytest.fixture(autouse=True)
+def no_kit_sounds_in_a_search(monkeypatch):
+    monkeypatch.setattr(kit, "named", lambda words: [])
 
 
 def with_key(key=KEY):
@@ -360,8 +365,8 @@ def test_a_yes_used_during_the_download_leaves_no_sound(folder, served, monkeypa
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     store = online.get_sound
 
-    def store_then_lose_the_yes(row, name, role):
-        made = store(row, name, role)
+    def store_then_lose_the_yes(row, name, role, **more):
+        made = store(row, name, role, **more)
         request = machines.check_approval(
             folder,
             command="sounds get",

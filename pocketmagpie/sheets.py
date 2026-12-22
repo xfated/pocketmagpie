@@ -592,7 +592,7 @@ def _people_in(action: Action, subjects: SavedSubjects) -> bool | None:
     seconds = subjects.get(action.file)
     if sys.platform != "darwin" or not seconds:
         return None
-    during = seconds_during(seconds, action.start, action.end)
+    during = seconds_during(list(seconds), action.start, action.end)
     return any(subject.kind == "person" for second in during for subject in second)
 
 
