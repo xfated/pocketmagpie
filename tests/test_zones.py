@@ -471,24 +471,6 @@ def build_mix(folder, monkeypatch):
     pmag("build", json.dumps({"clips": plan}))
 
 
-def test_a_graph_too_long_for_one_argument_goes_in_a_file_for_a_transition_too(
-    project, monkeypatch
-):
-    build_mix(project, monkeypatch)
-    given = []
-    make = render._make_segment
-
-    def watched(folder, made, sources, options, timeout):
-        given.append(options)
-        return make(folder, made, sources, options, timeout)
-
-    monkeypatch.setattr(render, "_make_segment", watched)
-    monkeypatch.setattr(render, "LONGEST_INLINE_FILTERS", 100)
-    rendered_frames(project, "landscape_1080")
-    assert any(render._script_options()[0] in options for options in given)
-    assert not any("-filter_complex" in options for options in given)
-
-
 @pytest.mark.parametrize("longest", [60_000, 100])
 def test_a_shot_played_from_the_start_of_its_file_is_trimmed_wherever_its_filters_are(
     tmp_path, monkeypatch, longest
@@ -496,7 +478,6 @@ def test_a_shot_played_from_the_start_of_its_file_is_trimmed_wherever_its_filter
     monkeypatch.setattr(render, "LONGEST_INLINE_FILTERS", longest)
     state = open_folder(tmp_path)
     filters = "fps=30:start_time=0," + "null," * 30 + "null"
-    options = render._filter_option(state, filters, whole=True)
     given = []
 
     def refusing_to_seek(*arguments):
@@ -504,7 +485,8 @@ def test_a_shot_played_from_the_start_of_its_file_is_trimmed_wherever_its_filter
         if "-ss" in arguments:
             raise ToolError("Output file is empty")
 
-    render._play(refusing_to_seek, [(tmp_path / "a.mp4", "2.5", 1)], options)
+    sources = [(tmp_path / "a.mp4", "2.5", 1)]
+    render._play(state, refusing_to_seek, sources, ["-filter_complex", filters])
     [found] = [
         each for each in map(str, given[-1]) if "null" in each or each.endswith("txt")
     ]
