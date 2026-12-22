@@ -16,12 +16,13 @@ from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
 from pocketmagpie.keys import UNIT, Key, expression, frame_at
 from pocketmagpie.project import Framing, Look
-from pocketmagpie.proxies import reads_original
+from pocketmagpie.proxies import proxy_size, reads_original
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds
 from pocketmagpie.steady import Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.transitions.base import Source
+from pocketmagpie.zones import Zoned
 
 OUT = "zscale=m=709:r=limited,setsar=1,format=yuv420p"
 # Effects work on RGB, with `t` as the time in the reel. Without `zscale`, the change to
@@ -234,6 +235,7 @@ def prepare(
     *,
     grading: str,
     stabilising: Stabilising | None = None,
+    zoned: Zoned | None = None,
 ) -> tuple[str, list[int]]:
     first = span[0]
     timed = played(playback, stabilising.span if stabilising else span, fps)
@@ -248,7 +250,8 @@ def prepare(
     if playback.follow:
         x, y = follow_corner(playback.follow, follow_first(span, playback.reverse), fps)
         corner = f"'{x}':'{y}'"
-    filters = f"{timed}crop=iw*{across:.6f}:ih*{down:.6f}:{corner},"
+    cropping = f"crop=iw*{across:.6f}:ih*{down:.6f}:{corner},"
+    filters = f"{timed}{cropping}"
     moved = (
         moves.stage(shot_moves, (wide, high), inner, fps, first) if shot_moves else None
     )
@@ -257,6 +260,17 @@ def prepare(
     if gamma:
         filters += colour.curves(gamma)
     filters += grading
+    if zoned:
+        if stabilising:
+            direct = reads_original(file, final)
+            whole = (
+                (file.video.width, file.video.height)
+                if direct
+                else proxy_size(folder, file)
+            )
+            scaled = f"scale={whole[0]}:{whole[1]}:flags=bilinear,"
+            cropping = stabilised(stabilising, first, scaled) + cropping
+        filters += zoned.filters(cropping, working, fps)
     if look.preset and look.strength:
         lut = colour.lut_filter(colour.look_path(look.preset))
         filters += (

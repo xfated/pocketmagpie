@@ -27,16 +27,19 @@ from pocketmagpie import (
     steady,
     timing,
     transitions,
+    zones,
 )
 from pocketmagpie.assemble import (
     TOLERANCE,
     Clip,
     Revision,
     begin,
+    footage_span,
     load_revision,
     slowest,
 )
 from pocketmagpie.compose import OUT, RGB, box_pixels
+from pocketmagpie.cutouts import cutout_inputs, picture_frame
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
@@ -68,6 +71,7 @@ from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
     Folder,
+    Seconds,
     State,
     Step,
     UserError,
@@ -124,7 +128,16 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
             ]
         ),
         **({"collage": str(collage.VERSION)} if cells else {}),
+        **_zone_inputs(folder, cut.clips),
     }
+
+
+def _zone_inputs(folder: Folder, shown: list[Clip]) -> dict[str, str]:
+    used = [zone for clip in shown for zone in clip.zones]
+    found = {"zones": str(zones.ZONES_VERSION)} if used else {}
+    if any(zone.object for zone in used):
+        found["zones/inputs"] = cutout_inputs(folder)
+    return found
 
 
 def render_step(folder: Folder, *, final: bool) -> Step:
@@ -584,23 +597,38 @@ def frame_options(
     clip: Clip,
     file: File,
     size: tuple[int, int],
+    at: Seconds | None = None,
+    show_mask: bool = False,
 ) -> list[str]:
     assert file.video
     width, height = size
     crop = clip.crops.get(planned.format)
     part = view(file.video, width / height, clip.subject, crop, planned.mode)
+    fps = presets(folder).formats[planned.format].fps
+    cache = folder.state / "cache/grades"
+    zoned = None
+    reel = cut.settings.grade
+    if clip.zones:
+        filmed = zones.Filmed.of(folder, file, clip)
+        seen = sum(footage_span(clip)) / 2 if at is None else at
+        frame = min(picture_frame(0, seen, filmed.rate, fps), filmed.last_frame)
+        stages = zones.stages(filmed, clip.zones, [frame], fps, show_mask)
+        after = "" if show_mask else colour.grade_filter(cache, colour.Grade(), reel)
+        zoned = zones.Zoned(stages, after)
+        reel = colour.Grade()
     return _filters(
         folder,
         file,
         part,
         size,
-        presets(folder).formats[planned.format].fps,
+        fps,
         cut.settings.look,
         False,
         Playback(1),
         (0, 0),
         clip.gamma,
-        grading=_clip_grading(folder, clip, cut),
+        grading=colour.grade_filter(cache, clip.grade, reel),
+        zoned=zoned,
         behind=compose.behind_for(crop, planned.mode, cut.settings.framing),
         blur=cut.settings.framing.behind_blur,
     )
@@ -663,10 +691,42 @@ def _inset_matte_versions(over: Sequence[compose.Placed]) -> dict[str, str]:
     return mattes.used_versions(insets.matte_names(on.layer.inset for on in over))
 
 
-def _clip_grading(folder: Folder, clip: Clip, cut: Revision) -> str:
-    return colour.grade_filter(
-        folder.state / "cache/grades", clip.grade, cut.settings.grade
+class Graded(NamedTuple):
+    grading: str
+    zoned: zones.Zoned | None
+
+
+def _clip_grading(
+    folder: Folder,
+    clip: Clip,
+    file: File,
+    cut: Revision,
+    fps: float,
+    playback: Playback,
+    span: tuple[int, int],
+    stabilising: Stabilising | None = None,
+    label: str = "",
+) -> Graded:
+    cache = folder.state / "cache/grades"
+    if not clip.zones:
+        return Graded(colour.grade_filter(cache, clip.grade, cut.settings.grade), None)
+    assert file.video
+    footage = clip.out - clip.in_
+    chain_span = stabilising.span if stabilising else span
+    offset = compose.seek(playback, span, fps, footage, stabilising)
+    filmed = zones.Filmed.of(folder, file, clip)
+    seek = max(0.0, begin(clip.in_, file.video) + offset)
+    frames = zones.clip_frames(seek, playback, chain_span, fps, filmed.rate)
+    reel = colour.grade_filter(cache, colour.Grade(), cut.settings.grade)
+    return Graded(
+        colour.grade_filter(cache, clip.grade, colour.Grade()),
+        zones.Zoned(zones.stages(filmed, clip.zones, frames, fps), reel, label),
     )
+
+
+def _zone_versions(*shown: Clip) -> dict[str, int | str]:
+    used = any(clip.zones for clip in shown)
+    return {"zones": zones.ZONES_VERSION} if used else {}
 
 
 def _timed(before: int, under: list[str]) -> str:
@@ -693,6 +753,7 @@ def _filters(
     stabilising: Stabilising | None = None,
     behind: str = "black",
     blur: float = BEHIND_BLUR,
+    zoned: zones.Zoned | None = None,
 ) -> list[str]:
     filters, _ = compose.prepare(
         folder,
@@ -708,6 +769,7 @@ def _filters(
         shot_moves,
         grading=grading,
         stabilising=stabilising,
+        zoned=zoned,
     )
     if scene and scene.over:
         stages, label = compose.stack("base", scene, 1, before)
@@ -945,7 +1007,18 @@ class Shoot:
         stabilising = self._stabilising_of(number)
         under, versions = self._under(first, frames)
         over = compose.placed(self.layers, first, frames)
-        versions |= _inset_matte_versions(over)
+        versions |= _inset_matte_versions(over) | _zone_versions(clip)
+        playback = self._playback(clip, file)
+        graded = _clip_grading(
+            self.folder,
+            clip,
+            file,
+            self.cut,
+            self.style.fps,
+            playback,
+            (skip, frames),
+            stabilising,
+        )
         options = [
             *_filters(
                 self.folder,
@@ -955,13 +1028,14 @@ class Shoot:
                 self.style.fps,
                 self.cut.settings.look,
                 self.final,
-                self._playback(clip, file),
+                playback,
                 (skip, frames),
                 clip.gamma,
                 first,
                 under,
                 clip.moves,
-                grading=_clip_grading(self.folder, clip, self.cut),
+                grading=graded.grading,
+                zoned=graded.zoned,
                 scene=self._scene(over),
                 stabilising=stabilising,
                 behind=self._behind(clip),
@@ -1033,6 +1107,18 @@ class Shoot:
                 each.playback, span, fps, each.out - each.in_, stabilising
             )
             sources.append(compose.Fed(each.in_, file, seek, each.speed, stabilising))
+            playback = self._playback(each, file)
+            graded = _clip_grading(
+                self.folder,
+                each,
+                file,
+                self.cut,
+                fps,
+                playback,
+                span,
+                stabilising,
+                label,
+            )
             head, _ = compose.prepare(
                 self.folder,
                 file,
@@ -1041,12 +1127,13 @@ class Shoot:
                 fps,
                 self.cut.settings.look,
                 self.final,
-                self._playback(each, file),
+                playback,
                 span,
                 each.gamma,
                 each.moves,
-                grading=_clip_grading(self.folder, each, self.cut),
+                grading=graded.grading,
                 stabilising=stabilising,
+                zoned=graded.zoned,
             )
             fill = compose.fitted(
                 self.size,
@@ -1086,7 +1173,7 @@ class Shoot:
             self.folder,
             sources,
             options,
-            {**versions, **used_versions([clip])},
+            versions | used_versions([clip]) | _zone_versions(clip, after),
             self.final,
             60 + 10 * frames,
         )
