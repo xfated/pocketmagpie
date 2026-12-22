@@ -212,7 +212,7 @@ def zone_in_shot(
         return _cropped(found, part) if found.any() else None
 
     made_from = [*window.made_from, *_placed(shot, part, region, frame, fps)]
-    return ObjectInShot(made_from, region, matte)
+    return ObjectInShot(made_from, region, matte, zone.object is None)
 
 
 def _outlined_zone(shot: Shot, number: int) -> Zone:

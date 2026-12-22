@@ -179,6 +179,7 @@ def trace(
         found.matte,
         found.made_from,
         found.region,
+        found.runs_off_the_frame,
         tracing.Traced(smooth, holes, begin),
         form,
         steps,

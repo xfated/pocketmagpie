@@ -177,6 +177,7 @@ class ObjectInShot(NamedTuple):
     made_from: object
     region: "Box"
     matte: Callable[[int], "NDArray[np.uint8] | None"]
+    runs_off_the_frame: bool = False
 
 
 class Canvas(NamedTuple):
