@@ -522,7 +522,7 @@ Look for sounds that may be used. Recordings of places, water, weather, fire, bi
 
 ### pmag sounds get
 
-Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). A recorded: id downloads an 18 MB archive from Ubuntu and keeps the one recording, raised to an even loudness. Freesound gives a preview quality file.
+Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). A recorded: id downloads up to 43 MB from Ubuntu or the US National Park Service and keeps the one recording, brought to an even loudness. Freesound gives a preview quality file.
 
 - `<identifier>` (str, required): An id from pmag sounds find.
 - `--name` (str, required): Letters, digits and _.
