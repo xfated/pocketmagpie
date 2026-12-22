@@ -1,17 +1,21 @@
+import fcntl
 import json
 import os
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta
 from itertools import product
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import machines, render
+from pocketmagpie import health, machines, pipeline, render, tools
 from pocketmagpie.assemble import Head, Revision
 from pocketmagpie.cli import app
-from pocketmagpie.machines import Approval, Job, Record
+from pocketmagpie.machines import Approval, Job, Record, cancellable
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.scan import Library
 from pocketmagpie.state import activities, is_locked, locked, open_folder
@@ -227,3 +231,153 @@ def test_the_state_of_a_render(folder, monkeypatch):
     Job(id="z", state="queued", step="final", at=past).append(log)
     assert states()[1] == ("final", "failed")
     assert "interrupted" in pmag("status").stdout
+
+
+def sleeping(seconds):
+    tools._run("sleep", ["/bin/sleep", str(seconds)], 120)
+
+
+def rendering_with(monkeypatch, work):
+    started = threading.Event()
+    make = render.render_cut
+
+    def render_cut(*args, **kwargs):
+        started.set()
+        work()
+        return make(*args, **kwargs)
+
+    monkeypatch.setattr(render, "render_cut", render_cut)
+    return started, make
+
+
+def cancel(*args):
+    return pmag("render", "--cancel", *args, "--json", claude=True)
+
+
+def jobs(folder):
+    lines = Job.load_lines(folder.state / "project/jobs.jsonl")
+    return list({line.id: line.state for line in lines}.values())
+
+
+@pytest.mark.parametrize("final", [False, True])
+def test_cancel_ends_a_running_render_and_the_next_one_works(
+    folder, monkeypatch, final
+):
+    render.render(folder, final=False)
+    started, make = rendering_with(monkeypatch, lambda: sleeping(60))
+    with ThreadPoolExecutor() as pool:
+        running = pool.submit(render.render, folder, final=final)
+        assert started.wait(5)
+        found = cancel()
+        step = "final" if final else "draft"
+        assert json.loads(found.stdout) == {"cancelled": True, "step": step}
+        assert running.done() or running.exception(5)
+        with pytest.raises(machines.UserError, match="was cancelled. Fix: pmag render"):
+            running.result()
+    assert jobs(folder) == ["done", "cancelled"]
+    assert (folder.root / "made").read_text() == "d"
+
+    def next_render(*args, **kwargs):
+        sleeping(0.5)
+        return make(*args, **kwargs)
+
+    monkeypatch.setattr(render, "render_cut", next_render)
+    render.render(folder, final=True)
+    assert (folder.root / "made").read_text() == "df"
+
+
+def test_cancel_ends_a_running_render_and_one_that_waits_for_it(folder, monkeypatch):
+    started, _ = rendering_with(monkeypatch, lambda: sleeping(60))
+    with ThreadPoolExecutor() as pool:
+        running = pool.submit(render.render, folder, final=True)
+        assert started.wait(5)
+        waiting = pool.submit(render.render, folder, final=False)
+        end = time.monotonic() + 5
+        while jobs(folder) != ["running", "queued"]:
+            assert time.monotonic() < end
+            time.sleep(0.01)
+        found = machines.cancel_render(folder.state / "project/stamps")
+        assert found == (True, "final", "The final render was cancelled.")
+        for each in (running, waiting):
+            with pytest.raises(machines.UserError, match="was cancelled"):
+                each.result(0.5)
+    assert jobs(folder) == ["cancelled", "cancelled"]
+
+
+def test_cancel_ends_a_render_that_waits_for_memory(folder, monkeypatch):
+    waiting = threading.Event()
+
+    def light():
+        waiting.set()
+        return health.Light("critical", 0.0)
+
+    monkeypatch.setattr(health, "light", light)
+    with ThreadPoolExecutor() as pool:
+        running = pool.submit(render.render, folder, final=False)
+        assert waiting.wait(5)
+        found = machines.cancel_render(folder.state / "project/stamps")
+        assert found == (True, None, "The render was cancelled.")
+        with pytest.raises(machines.UserError, match="was cancelled"):
+            running.result(1)
+
+
+def test_cancel_says_when_nothing_renders(folder):
+    render.render(folder, final=False)
+    assert json.loads(cancel().stdout) == {"cancelled": False, "step": None}
+    assert "Nothing is rendering." in pmag("render", "--cancel").stdout
+
+
+def test_cancel_says_when_the_render_ended_first(folder, monkeypatch):
+    asked = folder.state / "project/stamps/render-cancel"
+
+    def until_asked():
+        while not asked.exists():
+            time.sleep(0.01)
+
+    started, _ = rendering_with(monkeypatch, until_asked)
+    with ThreadPoolExecutor() as pool:
+        running = pool.submit(render.render, folder, final=False)
+        assert started.wait(5)
+        found = machines.cancel_render(folder.state / "project/stamps")
+        assert running.result(5).revision == 1
+    words = "The draft render ended by itself before it could be cancelled."
+    assert found == (False, "draft", words)
+
+
+def test_cancel_gives_up_on_a_render_that_does_not_end(folder, monkeypatch):
+    monkeypatch.setattr(machines, "CANCEL_WAIT_SECONDS", 0.2)
+    release = threading.Event()
+    started, _ = rendering_with(monkeypatch, lambda: release.wait(10))
+    with ThreadPoolExecutor() as pool:
+        running = pool.submit(render.render, folder, final=False)
+        assert started.wait(5)
+        found = cancel()
+        release.set()
+        running.result(5)
+    assert found.exit_code == 3
+    assert "still ending. Fix: see pmag status" in found.stderr
+
+
+@pytest.mark.parametrize("other", ["--final", "--dry-run"])
+def test_cancel_takes_no_other_render_option(folder, other):
+    refused = cancel(other)
+    assert refused.exit_code == 1
+    assert "--cancel goes without" in refused.stderr
+
+
+def test_a_ctrl_c_or_the_apps_stop_passes_on_and_leaves_no_stop_behind(folder):
+    with pytest.raises(KeyboardInterrupt), cancellable(folder.state / "stamps"):
+        raise KeyboardInterrupt
+    assert tools.stop.get() is None
+
+
+def test_a_rebuild_of_a_recipe_can_be_cancelled(folder, monkeypatch):
+    active = folder.state / "project/stamps/render-active.lock"
+
+    def make(*args, **kwargs):
+        assert is_locked(active, fcntl.LOCK_EX)
+        return folder.root / "made", []
+
+    monkeypatch.setattr(pipeline, "render_cut", make)
+    recipe = SimpleNamespace(video=SimpleNamespace(final=False, format="wide"))
+    pipeline._render_again(folder, recipe, None)

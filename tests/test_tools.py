@@ -1,8 +1,10 @@
+import os
 import shutil
 import socket
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -364,3 +366,29 @@ def test_printed_by_gives_what_a_program_prints_and_nothing_when_it_fails():
 )
 def test_a_failed_tool_shows_its_first_and_last_line(printed, shown):
     assert str(tools._failed("ffmpeg", printed)) == shown
+
+
+def test_a_program_and_what_it_started_are_stopped_on_the_event(tmp_path):
+    program = script(tmp_path / "p", "sleep 30 &\necho $! > child\nwait")
+    stopped = threading.Event()
+    token = stop.set(stopped)
+    threading.Timer(0.5, stopped.set).start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            run_program(
+                [program],
+                env={},
+                cwd=tmp_path,
+                timeout=10,
+                what="text layer",
+                failure="could not be drawn",
+                online=True,
+            )
+    finally:
+        stop.reset(token)
+    child = int((tmp_path / "child").read_text())
+    end = time.monotonic() + 5
+    with pytest.raises(ProcessLookupError):
+        while time.monotonic() < end:
+            os.kill(child, 0)
+            time.sleep(0.05)

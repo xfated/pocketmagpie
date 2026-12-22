@@ -31,6 +31,9 @@ Every command is in [commands.md](commands.md). Read only the part you need.
    out of date says why with `pmag why <step>`. When `pmag proxies` names clips in
    `unwatched`, start the video model on them (study-clips, step 2).
 5. Before a heavy step, read `pmag health --json`; if `room` is false, wait and say why.
+6. When the user says stop, or a newer revision makes a render that you started pointless,
+   run `pmag render --cancel --json`, then render again if it is still wanted. Don't cancel a
+   render that the user started unless they ask.
 
 ## Which skill
 

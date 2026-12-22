@@ -60,9 +60,11 @@ from pocketmagpie.fits import Crossing, Still, clip_fits
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.lyrics import LYRICS_ON, lyrics_of_song
 from pocketmagpie.machines import (
+    Cancel,
     NeedsApproval,
     answer,
     asked_text,
+    cancel_render,
     check_approval,
     current_revision,
     mark_used,
@@ -82,7 +84,12 @@ from pocketmagpie.pitches import (
 )
 from pocketmagpie.pitches import pitches as kept_pitches
 from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
-from pocketmagpie.project import change_settings, clean, project_settings
+from pocketmagpie.project import (
+    change_settings,
+    clean,
+    project_folder,
+    project_settings,
+)
 from pocketmagpie.proxies import clips, make_proxies
 from pocketmagpie.recipes import (
     difference_lines,
@@ -2019,11 +2026,22 @@ def render(
     final: Annotated[
         bool, typer.Option("--final/--draft", help="Full quality, into Exports.")
     ] = False,
+    cancel: Annotated[
+        bool,
+        typer.Option("--cancel", help="Stop the render that is running or waiting."),
+    ] = False,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
     """Make the video of the reel: a quick draft, or the final one."""
+    if cancel and (final or dry_run):
+        message = (
+            "--cancel goes without --final and --dry-run. Fix: pmag render --cancel"
+        )
+        raise Misuse(message, message)
     folder = announced_folder()
+    if cancel:
+        return _print_cancel(cancel_render(project_folder(folder) / "stamps"), as_json)
     if dry_run:
         kind = "final" if final else "draft"
         return _print_steps_to_run([kind], as_json)
@@ -2262,6 +2280,13 @@ def remove_technique(
         _print_json({"removed": name, "files": removed})
         return
     say(f"Removed technique {name}.")
+
+
+def _print_cancel(found: Cancel, as_json: bool) -> None:
+    if as_json:
+        _print_json({"cancelled": found.cancelled, "step": found.step})
+        return
+    say(found.words)
 
 
 def _print_videos(result: Rendered, as_json: bool) -> None:

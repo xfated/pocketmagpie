@@ -462,9 +462,11 @@ def run_program(
         process = subprocess.Popen(
             command, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT
         )
-        started = time.monotonic()
+        started, stopped = time.monotonic(), stop.get()
         try:
             while process.poll() is None:
+                if stopped and stopped.is_set():
+                    raise KeyboardInterrupt
                 if not online and (remote := _remote(process.pid, exempt_launcher)):
                     raise UserError(
                         f"The {what} opened a connection to {', '.join(remote)}, so "
@@ -507,10 +509,14 @@ def _below(root: int) -> dict[int, str]:
 
 
 def _stop(process: subprocess.Popen[bytes]) -> None:
+    # A stop that is already asked for would end ps too, and leave the program running.
+    token = stop.set(None)
     try:
         below = _below(process.pid)
     except ToolError:
         below = {}
+    finally:
+        stop.reset(token)
     process.kill()
     for pid in below:
         try:

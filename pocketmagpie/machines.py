@@ -1,15 +1,20 @@
+import fcntl
 import secrets
+import threading
+import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Self
+from typing import NamedTuple, Self
 
 from pydantic import AwareDatetime, Field
 
+from pocketmagpie import tools
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.state import (
     PATIENCE,
+    Busy,
     Folder,
     State,
     Step,
@@ -19,6 +24,8 @@ from pocketmagpie.state import (
     is_locked,
     locked,
     one_line,
+    refuse_devices,
+    replace_file,
 )
 
 Moves = Mapping[str, set[str]]
@@ -37,6 +44,10 @@ EXPIRES = timedelta(hours=24)
 # on another run a command without a new yes.
 APPROVALS_FILE = "approvals.jsonl"
 RETIRED_COMMAND = "render --final"
+CANCEL_LOOK_SECONDS = 0.2
+CANCEL_WAIT_SECONDS = 30.0
+RENDER_CANCELLED = "The render was cancelled. Fix: pmag render to start again"
+NOTHING_RENDERS = "Nothing is rendering."
 
 
 class NeedsApproval(UserError):
@@ -210,3 +221,78 @@ def last_job(step: Step) -> Job | None:
         waited = (_now() - last.at).total_seconds()
         alive = last.state != "queued" or waited < PATIENCE * 2
     return last if alive else last.move(JOB, "failed", "interrupted")
+
+
+def _render_files(stamps: Path) -> tuple[Path, Path]:
+    return stamps / "render-active.lock", stamps / "render-cancel"
+
+
+def _token(path: Path) -> bytes:
+    refuse_devices(path)
+    return path.read_bytes() if path.exists() else b""
+
+
+@contextmanager
+def cancellable(stamps: Path) -> Iterator[None]:
+    active, request = _render_files(stamps)
+    # Read before the lock is taken: a cancel that sees the lock then changes it.
+    before = _token(request)
+    with locked(active, kind=fcntl.LOCK_SH):
+        stop = tools.stop.get() or threading.Event()
+        reset = tools.stop.set(stop)
+        cancelled, ended = threading.Event(), threading.Event()
+
+        def look() -> None:
+            while not ended.wait(CANCEL_LOOK_SECONDS):
+                if _token(request) != before:
+                    cancelled.set()
+                    stop.set()
+                    return
+
+        looking = threading.Thread(target=look, daemon=True)
+        looking.start()
+        try:
+            yield
+        except KeyboardInterrupt:
+            if cancelled.is_set():
+                raise UserError(RENDER_CANCELLED) from None
+            raise
+        finally:
+            ended.set()
+            looking.join()
+            tools.stop.reset(reset)
+
+
+class Cancel(NamedTuple):
+    cancelled: bool
+    step: str | None
+    words: str
+
+
+def _live_render(stamps: Path) -> Job | None:
+    found = [last_job(Step(name, stamps, dict)) for name in ("final", "draft")]
+    live = [each for each in found if each and each.state in ("running", "queued")]
+    return min(live, key=lambda each: each.state != "running", default=None)
+
+
+def cancel_render(stamps: Path) -> Cancel:
+    active, request = _render_files(stamps)
+    if not is_locked(active, fcntl.LOCK_EX):
+        return Cancel(False, None, NOTHING_RENDERS)
+    live = _live_render(stamps)
+    replace_file(request, secrets.token_hex(8).encode())
+    end = time.monotonic() + CANCEL_WAIT_SECONDS
+    while is_locked(active, fcntl.LOCK_EX):
+        if time.monotonic() > end:
+            raise Busy(
+                "The render was told to stop but is still ending. Fix: see pmag status"
+            )
+        time.sleep(0.05)
+    if not live:
+        return Cancel(True, None, "The render was cancelled.")
+    lines = Job.load_lines(stamps.parent / "jobs.jsonl")
+    last = [line for line in lines if line.id == live.id][-1]
+    if last.state in ("done", "failed"):
+        words = f"The {live.step} render ended by itself before it could be cancelled."
+        return Cancel(False, live.step, words)
+    return Cancel(True, live.step, f"The {live.step} render was cancelled.")

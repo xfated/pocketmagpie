@@ -207,6 +207,7 @@ Start the app and open it in Chrome. It runs until you press Ctrl+C.
 Make the video of the reel: a quick draft, or the final one.
 
 - `--final, --draft` (bool): Full quality, into Exports.
+- `--cancel` (bool): Stop the render that is running or waiting.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 

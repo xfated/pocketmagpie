@@ -46,6 +46,7 @@ from pocketmagpie.comments import (
     live_tastes,
     reopen_comment,
 )
+from pocketmagpie.machines import cancel_render
 from pocketmagpie.notes import brief
 from pocketmagpie.pitches import (
     behind,
@@ -863,10 +864,14 @@ def _remove_taste(asked: RemovedTaste) -> dict[str, Any]:
 
 def _stop(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
-    stop = _stops.get(project_folder(folder))
-    if not stop:
-        raise UserError("The app isn't working on this. In a terminal, press Ctrl+C.")
-    stop.set()
+    project = project_folder(folder)
+    if stop := _stops.get(project):
+        stop.set()
+        return {}
+    with recorded("render --cancel"):
+        found = cancel_render(project / "stamps")
+        if not found.cancelled:
+            raise UserError(found.words)
     return {}
 
 
