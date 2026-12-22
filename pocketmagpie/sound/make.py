@@ -9,7 +9,11 @@ from pydantic import Field
 from pocketmagpie.state import Seconds, State, UserError
 
 RATE = 44100
-SHORTEST_SECONDS, LONGEST_SECONDS = 0.02, 5
+SHORTEST_SECONDS = 0.02
+SHORT_KIND_LONGEST_SECONDS, RAIN_LONGEST_SECONDS, THUNDER_LONGEST_SECONDS = 5, 120, 15
+LONGEST_SECONDS = max(
+    SHORT_KIND_LONGEST_SECONDS, RAIN_LONGEST_SECONDS, THUNDER_LONGEST_SECONDS
+)
 NOISE_LOWEST_HZ, NOISE_HIGHEST_HZ = 200.0, 12000.0
 TWO_PI = 2 * np.pi
 
@@ -19,7 +23,7 @@ class Settings(State):
         default=None,
         ge=SHORTEST_SECONDS,
         le=LONGEST_SECONDS,
-        description="Seconds. Each kind has its own length if left out.",
+        description="Seconds. Each kind has its own length if left out, and its own longest.",
     )
     brightness: Annotated[
         float, Field(ge=0, le=1, description="0 is dark and low, 1 is bright and high.")
@@ -33,6 +37,8 @@ class Kind(NamedTuple):
     length: Seconds
     make: Callable[[np.ndarray, Settings, np.random.Generator], np.ndarray]
     about: str
+    longest: Seconds = SHORT_KIND_LONGEST_SECONDS
+    loops: bool = False
 
 
 def _noise(count: int, rng: np.random.Generator) -> np.ndarray:
@@ -172,6 +178,100 @@ def _glitch(
     return np.round(wave_ * 4) / 4 * (1 - np.linspace(0, 1, len(time)))
 
 
+RAIN_DULL_HZ, RAIN_BRIGHT_HZ, RAIN_LOW_CUT_HZ = 1500.0, 9000.0, 250.0
+RAIN_TICKS_PER_SECOND = 400
+RAIN_TICK_SECONDS = 0.004
+RAIN_LOUDEST_TICK = 3
+RAIN_PEAK_LIMIT = 3
+RAIN_SWELL_SECONDS = 7
+RAIN_SWELL_DEPTH = 0.2
+THUNDER_RUMBLE_HZ = 110.0
+THUNDER_RUMBLE_DELAY_SECONDS = 0.12
+THUNDER_CRACK_LEVEL = 0.6
+
+
+def _spectrum_shaped(noise: np.ndarray, gain: np.ndarray) -> np.ndarray:
+    return np.asarray(np.fft.irfft(np.fft.rfft(noise) * gain, len(noise)), dtype=float)
+
+
+def _steady(signal: np.ndarray) -> np.ndarray:
+    return signal / max(float(signal.std()), 1e-9)
+
+
+def _rain_gain(count: int, brightness: float) -> np.ndarray:
+    hz = np.fft.rfftfreq(count, 1 / RATE)
+    top = RAIN_DULL_HZ + (RAIN_BRIGHT_HZ - RAIN_DULL_HZ) * brightness
+    return np.asarray(
+        (hz / (hz + RAIN_LOW_CUT_HZ)) ** 2 / np.sqrt(1 + (hz / top) ** 4), dtype=float
+    )
+
+
+def _rain_ticks(count: int, rng: np.random.Generator, brightness: float) -> np.ndarray:
+    rate = RAIN_TICKS_PER_SECOND * (0.3 + 0.7 * brightness)
+    drops = np.zeros(count)
+    spots = rng.integers(0, count, int(rate * count / RATE))
+    np.add.at(
+        drops, spots, np.minimum(rng.exponential(1.0, len(spots)), RAIN_LOUDEST_TICK)
+    )
+    burst = np.zeros(count)
+    length = min(int(RAIN_TICK_SECONDS * RATE), count)
+    burst[:length] = np.diff(_noise(length + 1, rng)) * np.exp(
+        -np.arange(length) / (length / 5)
+    )
+    return _spectrum_shaped(drops, np.fft.rfft(burst))
+
+
+def _rain(time: np.ndarray, settings: Settings, rng: np.random.Generator) -> np.ndarray:
+    count = len(time)
+    gain = _rain_gain(count, settings.brightness)
+    hiss = _steady(_spectrum_shaped(_noise(count, rng), gain))
+    ticks = _steady(
+        _spectrum_shaped(_rain_ticks(count, rng, settings.brightness), gain)
+    )
+    mixed = hiss + (0.3 + 1.2 * settings.brightness) * ticks
+    length = count / RATE
+    cycles = max(1, round(length / RAIN_SWELL_SECONDS))
+    phase = rng.uniform(0, TWO_PI)
+    swell = 1 + RAIN_SWELL_DEPTH * np.sin(TWO_PI * cycles * time / length + phase)
+    limit = RAIN_PEAK_LIMIT
+    return np.asarray(limit * np.tanh(mixed * swell / limit), dtype=float)
+
+
+def _thunder(
+    time: np.ndarray, settings: Settings, rng: np.random.Generator
+) -> np.ndarray:
+    count, length = len(time), len(time) / RATE
+    hz = np.fft.rfftfreq(count, 1 / RATE)
+    crack_top = 1500 + 6000 * settings.brightness
+    crack = _steady(
+        _spectrum_shaped(_noise(count, rng), 1 / np.sqrt(1 + (hz / crack_top) ** 4))
+    )
+    crack *= np.exp(-time * (12 + 12 * settings.brightness))
+    rumble = _spectrum_shaped(
+        _noise(count, rng), 1 / np.sqrt(1 + (hz / THUNDER_RUMBLE_HZ) ** 6)
+    )
+    swells = np.zeros(count)
+    for _ in range(4 + int(length // 2)):
+        start = rng.uniform(THUNDER_RUMBLE_DELAY_SECONDS, max(0.2, 0.7 * length))
+        rise = rng.uniform(0.2, 0.6)
+        fall = rng.uniform(0.8, 2.0)
+        height = rng.uniform(0.3, 1.0)
+        along = time - start
+        swells += height * np.where(
+            along < 0,
+            0,
+            np.minimum(along / rise, 1) * np.exp(-np.maximum(along - rise, 0) / fall),
+        )
+    behind = np.exp(-time / max(length / 3, 0.3))
+    rolling = _steady(rumble) * swells * behind
+    near = 0.6 + 0.8 * settings.brightness
+    return np.asarray(
+        near * THUNDER_CRACK_LEVEL * crack
+        + rolling / max(float(np.abs(rolling).max()), 1e-9),
+        dtype=float,
+    )
+
+
 KINDS: dict[str, Kind] = {
     "whoosh": Kind(
         0.6, _whoosh, "Noise that sweeps up and fades: motion across a cut."
@@ -202,6 +302,19 @@ KINDS: dict[str, Kind] = {
     "sparkle": Kind(0.9, _bell(2400, 5), "A bright bell: a glint or shine."),
     "ting": Kind(1.2, _bell(1300, 3), "A lower bell: a small shine."),
     "glitch": Kind(0.25, _glitch, "Crushed blips: a digital glitch."),
+    "rain": Kind(
+        20,
+        _rain,
+        "A bed of steady rain that loops with no seam: under a song or a shot.",
+        RAIN_LONGEST_SECONDS,
+        True,
+    ),
+    "thunder": Kind(
+        6,
+        _thunder,
+        "A crack and a low rumble that rolls and fades: a storm, a big moment.",
+        THUNDER_LONGEST_SECONDS,
+    ),
 }
 FADE_SECONDS = 0.004
 LOUDEST_PEAK = 0.8
@@ -214,11 +327,18 @@ def render(kind: str, settings: Settings) -> np.ndarray:
             f"There is no sound kind {kind}. Fix: choose from {', '.join(KINDS)}"
         )
     length = settings.length or found.length
+    if length > found.longest:
+        raise UserError(
+            f"A {kind} sound can be at most {found.longest} s, not {length:g} s. "
+            f"Fix: choose --length up to {found.longest}"
+            + (", or place it back to back" if found.loops else "")
+        )
     time = np.arange(int(length * RATE)) / RATE
     made = found.make(time, settings, np.random.default_rng(settings.seed))
-    fade = max(min(int(FADE_SECONDS * RATE), len(made) // 2), 1)
-    made[:fade] *= np.linspace(0, 1, fade)
-    made[-fade:] *= np.linspace(1, 0, fade)
+    if not found.loops:
+        fade = max(min(int(FADE_SECONDS * RATE), len(made) // 2), 1)
+        made[:fade] *= np.linspace(0, 1, fade)
+        made[-fade:] *= np.linspace(1, 0, fade)
     return made / max(float(np.abs(made).max()), 1e-9) * LOUDEST_PEAK
 
 
