@@ -157,6 +157,9 @@ pmag edit pace high "2 beats"   # cut less often in the loud parts
 pmag edit swap 3 c004_w02       # show another shot in place of clip 3
 pmag edit look warm_film --strength 0.6
 pmag edit grade --clip 2 --exposure 0.3   # brighten clip 2 (omit --clip for the whole reel)
+pmag scopes --clip 2                      # measure its light and colour, and its white balance
+pmag edit zones 2 '[{"grade": {"exposure": -0.5}, "key": {"light": [0.7, 1]}, "invert": true}]'
+                                # darken all but the light parts of clip 2
 pmag edit undo                  # changed your mind
 pmag render                     # a new draft of the latest cut
 ```
@@ -222,7 +225,9 @@ Drafts and finals of every format, with a button to play each one or show it in 
 
 The notes Claude keeps on what you like and dislike, grouped by topic such as pacing, shots
 or sound. They apply to every folder. Add, change or delete a note here. Taste also lists
-the techniques you asked Claude to save from a draft, and the comments kept for this video.
+the techniques you asked Claude to save from a draft (rename or delete each), and the comments
+kept for this video. Open "Built-in transitions" or "Built-in effects" to watch a short sample
+of each, made on first use.
 
 <details>
 <summary>Details and Activity</summary>
@@ -442,7 +447,8 @@ but only to `~/Downloads`.
 | `pmag` | Ask for a folder, then open the shell: the folder's state and a line for commands |
 | `pmag chat` | Edit with Claude |
 | `pmag set key=value` | Change settings, such as `vibe=calm length=20` |
-| `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `grade`, `speed`, `crop`, `pin`, `unpin`, `fork`, `pick`, `undo`, `redo`, `restore` |
+| `pmag scopes` | Measure the light and colour of the clips, before and after their grade, and the warmth and tint that would make a grey neutral |
+| `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `grade`, `speed`, `crop`, `zones`, `pin`, `unpin`, `fork`, `pick`, `undo`, `redo`, `restore` |
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |

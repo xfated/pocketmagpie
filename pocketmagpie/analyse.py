@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from itertools import count, pairwise
+from math import ceil
 from pathlib import Path
 from typing import NamedTuple
 
@@ -89,6 +90,11 @@ def load_shots(folder: Folder) -> Shots:
     if not path.exists():
         raise UserError("The shots are missing. Fix: pmag analyse")
     return Shots.load(path)
+
+
+def seconds_during[T](seconds: list[T], begin: Seconds, end: Seconds) -> list[T]:
+    first = min(int(begin + 1e-4), len(seconds) - 1)
+    return seconds[first : max(ceil(end - 1e-4), first + 1)]
 
 
 def analyse_step(folder: Folder) -> Step:

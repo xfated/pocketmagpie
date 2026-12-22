@@ -2,7 +2,7 @@ import json
 import math
 import re
 import shlex
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
@@ -87,6 +87,7 @@ from pocketmagpie.state import (
 from pocketmagpie.steady import Steady
 from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
 from pocketmagpie.windows import plan as plan_windows
+from pocketmagpie.zones import ZONES, Zone, Zones, late_problem
 
 Level = Annotated[
     Decibels, Field(ge=QUIETEST_DECIBELS, le=LOUDEST_DECIBELS, strict=True)
@@ -150,6 +151,10 @@ class Part(State):
     why: str = ""
     crops: dict[str, Crop] = Field(default_factory=dict)
     grade: Grade = Field(default_factory=Grade)
+    zones: Zones = Field(
+        default_factory=list,
+        description="Grades for parts of the shot, as in pmag edit zones.",
+    )
     sound: Level | None = Field(
         default=None,
         description="The level in dB of the shot's own sound. Left out: no sound.",
@@ -317,6 +322,7 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
                     "why": clip.why,
                     "crops": clip.crops,
                     "grade": clip.grade,
+                    "zones": clip.zones,
                     "sound": clip.sound,
                     "moves": [_shown(use, began, fps) for use in clip.moves],
                     "clean": clip.clean,
@@ -333,12 +339,12 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
     added = [
         printed_effect(use, min(use.to, round(total, 6)), beats)
         for use in cut.effects
-        if _starts_before_the_end(use.from_, total, fps)
+        if starts_before_the_end(use.from_, total, fps)
     ]
     laid = [
         _printed_inset(inset, names, total, fps, beats)
         for inset in cut.insets
-        if _starts_before_the_end(inset.from_, total, fps)
+        if starts_before_the_end(inset.from_, total, fps)
     ]
     heard = [printed_sound(use, beats) for use in cut.sounds]
     gathered = [_printed_collage(each, names, beats) for each in cut.collages]
@@ -355,7 +361,7 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
     return plan.model_dump(exclude_none=True)
 
 
-def _starts_before_the_end(start: float, total: float, fps: float) -> bool:
+def starts_before_the_end(start: float, total: float, fps: float) -> bool:
     return frame_at(start, fps) < frame_at(total, fps)
 
 
@@ -1137,6 +1143,10 @@ def _clips(
             problems.append(f"{label}: {_not_a_clip(folder, part.clip, files)}")
         elif unknown:
             problems.append(f"{label}: there is no format {unknown[0]!r}")
+        elif late := late_problem(
+            part.zones, file.video.duration, file.kind == "photo"
+        ):
+            problems.append(f"{label}: {late}")
         elif then is None or moved is None:
             pass
         elif length < 1 / fps - 1e-6:
@@ -1185,6 +1195,7 @@ def _clips(
                         pinned=True,
                         crops=part.crops,
                         grade=part.grade,
+                        zones=part.zones,
                         sound=part.sound,
                         clean=part.clean,
                         low_cut=part.low_cut,
@@ -1298,8 +1309,20 @@ def _edit(
 
 def clip_numbered(clips: list[Clip], number: int) -> Clip:
     if not 1 <= number <= len(clips):
-        raise UserError(f"There is no clip {number}. Choose from: 1 to {len(clips)}")
+        raise UserError(
+            f"There is no clip {number}. Choose from: 1 to {len(clips)}. Fix: give one "
+            "of those"
+        )
     return clips[number - 1]
+
+
+def clip_and_file(
+    clips: list[Clip], files: Mapping[str, File], number: int
+) -> tuple[Clip, File]:
+    clip = clip_numbered(clips, number)
+    if clip.file not in files:
+        raise UserError(f"The file of clip {number} is gone. Fix: pmag assemble")
+    return clip, files[clip.file]
 
 
 def _plain_speed(clip: Clip, number: int) -> float:
@@ -1366,6 +1389,7 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "reverse": False,
             "crops": {},
             "grade": Grade(),
+            "zones": [],
             "steady": None,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
@@ -1571,6 +1595,32 @@ def grade(
         return clips
 
     return _edit(folder, command, change)
+
+
+def zones(folder: Folder, number: int, text: str) -> Revision:
+    found = _parsed_zones(text)
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        files = {file.id: file for file in videos(folder)}
+        old, file = clip_and_file(clips, files, number)
+        assert file.video
+        if late := late_problem(found, file.video.duration, file.kind == "photo"):
+            raise UserError(f"Clip {number}: {late}")
+        clips[number - 1] = old.model_copy(update={"zones": found, "pinned": True})
+        return clips
+
+    given = ZONES.dump_json(found, exclude_defaults=True).decode()
+    return _edit(folder, f"edit zones {number} {shlex.quote(given)}", change)
+
+
+def _parsed_zones(text: str) -> list[Zone]:
+    try:
+        return ZONES.validate_json(text)
+    except ValidationError as error:
+        said = "\n".join(_wrong(error, ["zones"]))
+        raise UserError(
+            f"{said}\nFix: give a JSON list of zones, see pmag edit zones --help"
+        ) from None
 
 
 def _outlasts_song(folder: Folder, clips: list[Clip], reel_start: float) -> bool:

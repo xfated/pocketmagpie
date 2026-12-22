@@ -73,7 +73,7 @@ List the best moments that were found.
 
 ### pmag song
 
-Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it.
+Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it. `changes` lists where the music changes as it is heard, such as drums entering or a new chord, which the bar bands can miss. Each has at (song seconds), reel (reel seconds, null before song.start), beat (the name an edit takes, or null), strength (dB: how different the beats before and after are), level, low, mid and high (dB after minus before, of the whole sound and of each band) and notes (0 for the same notes, up to 2). The song_changes.* settings (pmag set-folder) were tried on one real song only: judge by ear. `lyrics` lists the saved lines of the kept song (null if there are none), each with start and end (song seconds), at (reel seconds) and beat; the lines heard in the reel (from song.start, for the project's length) come first, and only they have their words. `no_beats` lists stretches of at least 4 s where no beats were found, each with start and end (song seconds) and reel (the reel seconds of the later of start and song.start, null when the stretch ends at or before song.start). Place cuts there by `changes` and lyric words. A change there is found on even steps, so its at is good to about half a beat.
 
 - `<file>` (path): An audio file, or a video with sound.
 - `--kept` (str): A song from pmag songs, to use again.
@@ -160,6 +160,13 @@ List the transitions and mattes that an edit can use, or the settings of one.
 - `<name>` (str): Show its settings.
 - `--json` (bool): Print a short JSON result.
 
+### pmag sample
+
+Make, or find, a short example video of a built-in effect or transition on pictures drawn by the engine, and print its path.
+
+- `<name>` (str, required): An effect or transition from pmag effects or pmag transitions.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag docs
 
 Make the command reference from the commands: print it, or write the kit's.
@@ -237,11 +244,13 @@ Make one picture with a numbered thumbnail of each shot.
 - `--top` (int range, default 20): How many shots.
 - `--draft` (bool): The shots of the current draft instead.
 - `--grade` (bool): The clips of the reel instead, each without and with its grade and the grade of the reel, in rows of clips and in the shape of the first draft format.
+- `--clip` (int): With --grade: one clip of the reel, in columns of times across the shot, and rows before, one for the mask of each zone (white is graded) and after.
+- `--count` (int range, default 4): With --clip: how many times.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag review-pack
 
-Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments. A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full. cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. Fix the cut, or have a reason to leave it.
+Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments. song_parts is the reel split where the song changes (see changes of pmag song). Each part has start and end, the change that starts it (null for the first), cut (the nearest cut minus the change, in seconds; null for the first part or with no cuts), on_screen (the transitions, effects, insets and collages that start within a beat of the change; a transition counts where it cuts), and shots, shortest and longest (seconds) of the shots that start in it: a shot that runs on through a part counts where it starts. clips_used of usable_clips says how many of the usable clips the draft uses, and unused_moments lists the checked moments that no shot, inset or collage shows. An effect, inset or collage that starts at or after the end of the reel counts in neither. A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full. cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
 - `--json` (bool): Print a short JSON result.
 
@@ -279,7 +288,7 @@ List the scenes of a clip, with one picture that holds a numbered still of each.
 
 ### pmag fits
 
-List what the clips allow, as facts and never as a style choice. Needs pmag analyse first. stills: stretches where the camera is still for at least fits.still_seconds, with the main subject (a person when people are in enough of it, else an object: kind, seen, height and centre as parts of the frame; null when it is in view for too little of it, and always null off a Mac) and the median light. On a Mac each still also has cut_out, measured on the middle fits.cutout_seconds of it (start and end: run pmag cutouts with the same clip, start, end and of to get the matte, which is cached): of (people when the subject is a person, else things), matte_share (the share of frames with a matte), cover (median share of the frame), box and free, the sides (above, left, right) with at least fits.free_share of the frame beside the subject, each with share and detail (the share of edge pixels there: low is sky or a wall). busy_scenery is true when no frame has a clear subject: no cut-out effect; it is null off a Mac. crossings: a foreground object that enters across one edge of a still and leaves across the opposite one (entry, exit as left, right, top or bottom, start, end, widest: the moment it takes up the most of the frame, and cover: its largest share of the frame's height, or width for top and bottom), found from the frames, on any machine; two crossers that overlap in the frame may be missed. same_framing: pairs of shots from different clips whose edges overlap more than chance (match 0 to 1), so the layout matches by day or night. places: groups of at least fits.place_shots shots with close colours, and how many clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs; a quiet stretch that touches the first or last second is a fade and is left out), or null without a song. The song's busy lists the stretches where hits come fast: start, end (reel seconds, as in pmag hits) and hits, and level_db against the song's median. missing names what is not listed and why. The limits are the fits.* and hits.* settings (pmag set-folder), placeholders not measured yet: check on pmag frames before relying on them. For the hits one by one, see pmag hits. --clip limits the stills to that clip, and the pairs and places to those with a shot of it.
+List what the clips allow, as facts and never as a style choice. Needs pmag analyse first. stills: stretches where the camera is still for at least fits.still_seconds, with the main subject (a person when people are in enough of it, else an object: kind, seen, height and centre as parts of the frame; null when it is in view for too little of it, and always null off a Mac) and the median light. On a Mac each still also has cut_out, measured on the middle fits.cutout_seconds of it (start and end: run pmag cutouts with the same clip, start, end and of to get the matte, which is cached): of (people when the subject is a person, else things), matte_share (the share of frames with a matte), cover (median share of the frame), box and free, the sides (above, left, right) with at least fits.free_share of the frame beside the subject, each with share and detail (the share of edge pixels there: low is sky or a wall). busy_scenery is true when no frame has a clear subject: no cut-out effect; it is null off a Mac. crossings: a foreground object that enters across one edge of a still and leaves across the opposite one (entry, exit as left, right, top or bottom, start, end, widest: the moment it takes up the most of the frame, and cover: its largest share of the frame's height, or width for top and bottom), found from the frames, on any machine; two crossers that overlap in the frame may be missed. The frame must be still just before and just after (fits.crossing_calm), taking those that cross sideways (or up and down) at overlapping times as one, so one already well inside the frame when the still starts, or not out of it when it ends, isn't listed. same_framing: pairs of shots from different clips whose edges overlap more than chance (match 0 to 1), so the layout matches by day or night. places: groups of at least fits.place_shots shots with close colours, and how many clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs; a quiet stretch that touches the first or last second is a fade and is left out), or null without a song. The song's busy lists the stretches where hits come fast: start, end (reel seconds, as in pmag hits) and hits, and level_db against the song's median. missing names what is not listed and why. The limits are the fits.* and hits.* settings (pmag set-folder), placeholders not measured yet: check on pmag frames before relying on them. For the hits one by one, see pmag hits. --clip limits the stills to that clip, and the pairs and places to those with a shot of it.
 
 - `--clip` (str): Only what this clip, such as c014, allows.
 - `--json` (bool): Print a short JSON result.
@@ -292,6 +301,15 @@ List the song's hits (drum hits and other sudden sounds) in reel seconds, the ti
 - `--to` (float range): Reel seconds to stop at.
 - `--json` (bool): Print a short JSON result.
 
+### pmag scopes
+
+Measure the light and colour of the clips of the reel. It changes nothing. For each clip, the median of 3 frames across the shot, of the whole picture: shot is what the clip's grade receives (normal colours and the match to the other clips) and graded is after its grade, its zones, the reel's grade and the look; graded is null, with a warning, for a clip with an object zone that has no cut-out. light is the mean, black and white the 1st and 99th percentile, all from 0 to 1. crushed and blown are the shares of pixels that are black or clipped, saturation the mean chroma, and red and blue how far the grey parts lean from green (null without enough grey). balance gives the warmth and tint of pmag edit grade --clip that would make a grey neutral, from the near-grey pixels (greys, null if too few) and from an average of all (average); reaches is false when the controls can't go that far. Neither knows what should be grey: with --at, point gives rgb, warmth and tint for one spot of the shot. project gives the light, black, white, grey, red and blue of every analysed clip that isn't left out, in the reel or not, before any match or grade, and their median (typical), so that a shot can be brought to the look of the others; it is null before pmag analyse.
+
+- `--clip` (int): The number of the clip in the reel. Without it, all.
+- `--at` (str): With --clip: x,y, parts of the clip's whole picture, on something that should be grey.
+- `--time` (float): With --at: the second of the clip. Default the middle of the shot.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag object-keys
 
 Give x and y keys that follow an object of a shot, to make a call-out stay on it. Paste them into text, shape, overlay or path (a path with points around 0,0 and these keys as its x and y is a leader line that stays on the object). The keys are in reel seconds and in parts of the frame, with linear ease. They go from -0.5 to 1.5, so that a label leaves the frame with its object: text, shape and path take that, and overlay takes only 0 to 1. There is one list per format of the project, because formats crop differently, but one effects list serves every format: set the project to one format (pmag set formats=...) before you paste its keys and render. It writes nothing into the edit and runs no model: it reads the cut-out that pmag cutouts saved for the part of the clip the span shows, and otherwise prints the command to run. empty_share is the part of the cut-out's frames with no mask (they are filled in a straight line, and the ends hold). outside lists the reel spans where the point, after --offset, is off the frame. A shot with moves, steady or a crop that follows its subject, and a photo, are refused. Transitions and effects that move the whole picture are not followed.
@@ -300,6 +318,8 @@ Give x and y keys that follow an object of a shot, to make a call-out stay on it
 - `--at` (str): A point on the object, read off the clip at the --start of the pmag cutouts command this prints (the first frame of the cut-out with the subject): x,y as parts of the frame from 0 to 1, such as 0.5,0.4.
 - `--of` (people|things, default things): things, such as a tree or a car, or people.
 - `--guess` (best|largest, default best): As in pmag cutouts.
+- `--also` (list[str]): With SAM, one more point of the first frame that belongs to the thing: x,y. Repeat for more.
+- `--without` (list[str]): With SAM, a point of the first frame that does not belong to the thing: x,y. Repeat for more.
 - `--from` (float range): Reel seconds. Left out: the shot's start.
 - `--to` (float range): Reel seconds. Left out: the shot's end.
 - `--anchor` (middle|top|bottom|left|right, default middle): The point of the object's box that the keys follow.
@@ -320,7 +340,7 @@ Tell how the camera moves in a clip, which stills can't show. Gives segments (st
 
 ### pmag cutouts
 
-Cut a subject out of a clip, frame by frame, for effects that need a matte. Gives the clip, the range (start moves up to the first whole frame), frames, fps (the proxy's own, so frame n is at start + n / fps), empty_share (the part of the frames with no cut-out, after short gaps are filled), filled (how many frames were filled), jump (median and p10 of how much a cut-out overlaps the one before, from 0 to 1, counting only frames that were found, not filled), cover (the median part of the frame the cut-out fills), box (left, top, width and height of every cut-out together, as parts of the frame) and path, the file that keeps the mattes. Judge it by empty_share (over 0.3 is a poor cut-out: the subject was lost or swapped) and jump (a median under 0.8 or a p10 under 0.5 means the matte flickers), and check it on pmag frames. People are cut out by Apple Vision. Things at --at, such as trees and cars, are cut out and followed by the SAM 2.1 model, which needs Apple silicon and `pmag models fetch cutouts`. It never refuses a point, so look at the result: a point can give only a part of the thing (try --guess largest or another point), sky between bare branches stays in, a thing that is covered or leaves the picture has empty frames that are never filled, and one that a crowd covers is lost. Without --at, or with cutouts.engine vision, Apple Vision follows the biggest thing, or the one at --at, which is refused when the point is not on a subject on the first frame that has one. With it jump is never under cutouts.follow, and a subject lost for more than cutouts.fill frames is picked again. Settings (pmag set-folder): cutouts.engine, cutouts.detail, cutouts.quality (for people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured yet). A repeat with the same settings reads the saved cut-outs. Needs a Mac.
+Cut a subject out of a clip, frame by frame, for effects that need a matte. Gives the clip, the range (start moves up to the first whole frame), frames, fps (the proxy's own, so frame n is at start + n / fps), empty_share (the part of the frames with no cut-out, after short gaps are filled), filled (how many frames were filled), jump (median and p10 of how much a cut-out overlaps the one before, from 0 to 1, counting only frames that were found, not filled), cover (the median part of the frame the cut-out fills), box (left, top, width and height of every cut-out together, as parts of the frame) and path, the file that keeps the mattes. Judge it by looking at sheet, a picture of up to 8 frames (the first, the last, both sides of the two biggest changes in the cut-out's size and of an edge of its longest empty run, the rest spread evenly), each cropped to the same size around that frame's cut-out: the picture with the matte's outline, and the cut-out on magenta. empty_share (over 0.3) and jump (a median under 0.8 or a p10 under 0.5) are only hints. No effect or command that draws from a cut-out takes it until it is judged with pmag check-cutout under its id; check is that verdict, or null. People are cut out by Apple Vision. Things at --at, such as trees and cars, are cut out and followed by the SAM 2.1 model, which needs Apple silicon and `pmag models fetch cutouts`. It never refuses a point, so look at the result: a point can give only a part of the thing (try --guess largest or another point), sky between bare branches stays in, a thing that is covered or leaves the picture has empty frames that are never filled, and one that a crowd covers is lost. Without --at, or with cutouts.engine vision, Apple Vision follows the biggest thing, or the one at --at, which is refused when the point is not on a subject on the first frame that has one. A subject lost for more than cutouts.fill frames is picked again. With SAM, --also x,y adds a point of the first frame that belongs to the thing too, and --without x,y one that does not; both repeat. They repair a cut-out that misses a part or takes in something else. Then every pixel is voted on by the frames within cutouts.steady seconds each way, following the picture's motion, so that an edge stops flickering and a part missed on a few frames comes back. Settings (pmag set-folder): cutouts.engine, cutouts.detail, cutouts.quality (for people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured yet) and cutouts.steady (a placeholder too). A repeat with the same settings reads the saved cut-outs. Needs a Mac.
 
 - `<clip>` (str, required): Such as c014.
 - `--start` (float range): Seconds into the clip.
@@ -328,6 +348,18 @@ Cut a subject out of a clip, frame by frame, for effects that need a matte. Give
 - `--of` (people|things, default people): people cuts out every person; things the main objects.
 - `--at` (str): Follow the thing at this point of the first frame that has one, as two parts of the frame from 0 to 1: x,y such as 0.5,0.4.
 - `--guess` (best|largest, default best): With --of things, --at and cutouts.engine sam, which of the model's three guesses of what is at the point to keep: best (its own top score) or largest (the one that covers most of the picture).
+- `--also` (list[str]): With SAM, one more point of the first frame that belongs to the thing: x,y. Repeat for more.
+- `--without` (list[str]): With SAM, a point of the first frame that does not belong to the thing: x,y. Repeat for more.
+- `--json` (bool): Print a short JSON result.
+
+### pmag check-cutout
+
+Save the judgement of a cut-out, after looking at the sheet of pmag cutouts. Judge it good only when the whole subject is in every cell (head, hands, feet, things held unless another cut-out has them), with nothing extra and no flicker between cells. A cut-out that is not judged good is refused by the subject matte and pmag object-keys. The verdict belongs to this cut-out: another point, range or setting makes a new one, which needs its own look. Judging it again replaces the verdict.
+
+- `<cutout>` (str, required): The id that pmag cutouts printed.
+- `<verdict>` (good|bad, required): Whether it cuts out what it should.
+- `--subject` (str, required): What it should cut out.
+- `--seen` (str, required): What its sheet shows.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag frames
@@ -803,7 +835,7 @@ Show the newest version of every pitch, oldest first, with its state.
 
 ### pmag pitch add
 
-Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, text, sound, tools}: start, end and still are seconds in the clip, sound is the clip's own sound the shot keeps and how it sits with the song, and tools are names from pmag effects and pmag transitions. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. A refined idea is `pmag pitch revise`; a different or mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
+Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, link, text, sound, tools}: start, end and still are seconds in the clip, sound is the clip's own sound the shot keeps and how it sits with the song, and tools are names from pmag effects and pmag transitions. link says what ties the shot to the one before, and every shot but the first needs one. The answer's clips_used of usable_clips says how many of the usable clips the storyboard uses, and unused_moments lists the checked moments it leaves out. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. A refined idea is `pmag pitch revise`; a different or mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
 
 - `<text>` (str, required): The pitch, as JSON.
 - `--json` (bool): Print a short JSON result.
@@ -965,6 +997,14 @@ Print a technique as a fragment of what pmag build takes, with reel times from -
 - `--stretch, --no-stretch` (bool, default True): Stretch its times to this song's beat. --no-stretch keeps its seconds.
 - `--json` (bool): Print a short JSON result.
 
+### pmag technique rename
+
+Give a saved technique another name, with its example and its sheet. Do it only when the user asks. A pitch motif that names it keeps the old name.
+
+- `<name>` (str, required): A technique from pmag technique list.
+- `<new-name>` (str, required): 1 to 40 lowercase letters, digits and _, not used yet.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag technique remove
 
 Delete a saved technique, its example and its sheet. Do it only when the user asks.
@@ -1061,6 +1101,14 @@ Grade the colours of a clip, or of the whole reel. 0 changes nothing, and option
 - `--tint` (float): From -1 to 1. Above 0 is more magenta.
 - `--saturation` (float): From -1 to 1. -1 is black and white.
 - `--reset` (bool): Set every control to 0 first.
+- `--json` (bool): Print a short JSON result.
+
+### pmag edit zones
+
+Grade parts of a clip, at most 8. The list replaces the clip's zones, which are graded in order after its grade and before the reel's grade and the look. A zone is {name, grade, key, shape, object, invert}. grade takes the controls of pmag edit grade and is needed, with at least one of key, shape and object; where several are given, the zone is what all of them pick. invert grades everything else instead. key picks by colour: {light: [low, high], hue: [from, to], saturation: [low, high], soft}, light and saturation from 0 to 1, hue in degrees and it may wrap, such as [330, 30]. shape picks inside a polygon that follows the footage: {points: [[x, y], ...], at, soft, follow}, the points as parts of the clip's whole picture, at the second of the clip they were drawn on, follow scene (moves as the picture does), inside (as what is inside it does) or none. To take in an edge of the picture fully, put the points beyond it, such as -0.2. object picks a thing that pmag cutouts has cut out: {at: [x, y], of, guess, soft}. soft is the width of an edge. A zoned clip is pinned. Look at the masks with pmag contact-sheet --grade --clip <number>.
+
+- `<clip>` (int, required): The number of the clip in the reel.
+- `<zones>` (str, required): A JSON list of zones. [] takes them all away.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag edit pin
@@ -1656,7 +1704,7 @@ Real objects cut out of the inset's own clip, which snap in one by one: a piece 
 - `way`: {"default": "open", "description": "open: black to white. close: runs the opening backwards, white to black.", "enum": ["open", "close"], "title": "Way", "type": "string"}
 - `from`: {"default": 0, "description": "How far open the matte is when the window starts, 0 to 1. Tiles: the share of tiles already open.", "maximum": 1, "minimum": 0, "title": "From", "type": "number"}
 - `to`: {"default": 1, "description": "How far open it gets by the end of the window, then holds, 0 to 1. Tiles: the share of tiles that open.", "maximum": 1, "minimum": 0, "title": "To", "type": "number"}
-- `pieces` (required): {"description": "The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.", "items": {"$ref": "#/$defs/Piece"}, "maxItems": 24, "minItems": 1, "title": "Pieces", "type": "array"}
+- `pieces` (required): {"description": "The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`; pieces with the same `lands` snap in as one. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.", "items": {"$ref": "#/$defs/Piece"}, "maxItems": 24, "minItems": 1, "title": "Pieces", "type": "array"}
 - `dilate`: {"default": 0, "description": "Grows every cut-out's edge, a part of the picture's height. 0 is as cut.", "maximum": 1, "minimum": 0, "title": "Dilate", "type": "number"}
 
 Examples:

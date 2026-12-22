@@ -646,8 +646,9 @@ def test_fits_of_a_clip_keeps_only_what_that_clip_has(three_clips, monkeypatch):
 
 
 def fake_cutouts(monkeypatch, asked, box=(0.4, 0.3, 0.2, 0.5)):
-    def report(folder, clip, start, end, of, at):
-        asked.append((clip, start, end, of, at))
+    def report(folder, clip, start, end, target):
+        of = target.of
+        asked.append((clip, start, end, of, target.at))
         return CutoutsReport(
             clip=clip,
             start=start,
@@ -727,10 +728,10 @@ def refusing(monkeypatch, *refused):
     fake_cutouts(monkeypatch, asked)
     works = fits.clip_cutouts
 
-    def clip_cutouts(folder, clip, start, end, of, at):
-        if of in refused:
+    def clip_cutouts(folder, clip, start, end, target):
+        if target.of in refused:
             raise NoSubject("No clear subject in c001 2-4 s.")
-        return works(folder, clip, start, end, of, at)
+        return works(folder, clip, start, end, target)
 
     monkeypatch.setattr(fits, "clip_cutouts", clip_cutouts)
 
@@ -876,6 +877,80 @@ def test_an_object_leaving_by_an_edge_as_another_enters_there_are_two_crossings(
         ("left", "right"),
         ("right", "left"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("follower", "crossed"),
+    [
+        ([-68 + 8 * n for n in range(18)], ("left", "right")),
+        ([104 - 8 * n for n in range(18)], ("right", "left")),
+    ],
+    ids=["same direction", "opposite directions"],
+)
+def test_boxes_in_the_frame_together_for_a_while_are_both_found(follower, crossed):
+    leader = [-28 + 8 * n for n in range(18)]
+    frames = boxes_in_frames([leader, follower], size=20, tall=32)
+    found = _crossings_in(frames, "c001", 0, SETTINGS)
+    assert sorted((each.entry, each.exit) for each in found) == sorted(
+        [("left", "right"), crossed]
+    )
+
+
+def tiles_that_change_bottom_to_top_and_stay():
+    rng = np.random.default_rng(1)
+    grey = np.kron(rng.integers(60, 120, (3, 3)), np.ones((12, 22), int))[:36, :64]
+    colour = grey + np.kron(rng.choice([-50, 50], (3, 3)), np.ones((12, 22)))[:36, :64]
+    frames = np.repeat(grey[None], 30, 0)
+    for row, at in ((2, 6), (1, 12), (0, 18)):
+        frames[at:, row * 12 : (row + 1) * 12] = colour[row * 12 : (row + 1) * 12]
+    return frames.astype(np.uint8)
+
+
+def test_tiles_that_change_one_after_another_and_stay_are_not_a_crossing():
+    frames = tiles_that_change_bottom_to_top_and_stay()
+    assert _crossings_in(frames, "c001", 0, SETTINGS) == []
+
+
+def textured_background():
+    rng = np.random.default_rng(1)
+    return np.kron(rng.integers(40, 150, (6, 8)), np.ones((6, 8), int))
+
+
+def paint_box(frame, left, width, top=0, bottom=36):
+    frame[top:bottom, max(left, 0) : max(min(left + width, 64), 0)] = 220
+
+
+def passer_over_a_flickering_bottom_strip():
+    frames = np.repeat(textured_background()[None], 18, 0)
+    for number, frame in enumerate(frames):
+        paint_box(frame, -20 + 6 * (number - 2), 20, top=10, bottom=32)
+        if number % 3:
+            frame[-4:] += 70
+    return frames.astype(np.uint8)
+
+
+def test_a_passer_over_a_flickering_strip_along_the_bottom_edge_is_a_crossing():
+    frames = passer_over_a_flickering_bottom_strip()
+    found = _crossings_in(frames, "c001", 0, SETTINGS)
+    assert [(each.entry, each.exit) for each in found] == [("left", "right")]
+
+
+def test_a_slow_passer_wider_than_the_frame_is_one_crossing_widest_over_all_of_it():
+    frames = np.repeat(textured_background()[None], 18, 0)
+    lefts = [-90 + 14 * (number - 2) for number in range(len(frames))]
+    for frame, left in zip(frames, lefts):
+        paint_box(frame, left, 90)
+    (found,) = _crossings_in(frames.astype(np.uint8), "c001", 0, SETTINGS)
+    assert (found.entry, found.exit) == ("left", "right")
+    widest = lefts[round(found.widest * SETTINGS.crossing_fps)]
+    assert widest <= 0 and widest + 90 >= 64
+
+
+def test_a_passer_is_a_crossing_after_a_real_step_of_light():
+    positions = [-12 + 8 * n for n in range(14)]
+    frames = boxes_in_frames([positions], shift=[0] * 6 + [-40] * 8)
+    (found,) = _crossings_in(frames, "c001", 0, SETTINGS)
+    assert (found.entry, found.exit) == ("left", "right")
 
 
 def test_a_crossing_is_found_once_and_read_from_the_cache_after(folder, monkeypatch):

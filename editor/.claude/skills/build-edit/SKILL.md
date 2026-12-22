@@ -7,7 +7,16 @@ description: Turn the chosen pitch into exact shots, transitions, effects and so
 
 ## Two ways in
 
-Read the chosen pitch first with `pmag pitch show <id> --json`.
+Read the chosen pitch with `pmag pitch show <id> --json`. Set its part of the song and its
+length, `pmag set song.start=<s> length=<s>` (and `song.delay`), because beats, reel times and
+lyric words count from there. If pinned clips of an older edit block that, `pmag edit unpin
+<number>` them first. Then read the song's `changes` with `pmag song --json`.
+
+Place the changes first: a cut on each one's `beat`, or on its `reel` seconds
+when `beat` is null, unless the pitch holds a shot through it. Then fill the parts between. A
+change without `reel` comes before the part of the song you use. In a stretch that `no_beats`
+lists, there are no beats to cut on: use a change or the start of a lyric's word, never a round
+number of seconds.
 
 - **Let the app cut, then adjust.** `pmag set vibe=<vibe> length=<seconds> formats=<name>`,
   then `pmag assemble --json`. Change single clips with `pmag edit swap`, `pmag edit trim`,
@@ -77,12 +86,16 @@ The values here are made up. Only the keys are fixed.
   The values are not tuned on badly shaky footage, so judge the draft. Leave `steady` out of a
   shot that is steady already or that pans on purpose, and of one taken from a moving vehicle
   or with things passing close by: there it can add shake.
+- `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
+  everything around it. Use the grade skill for both.
 - `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
   need spare footage on both sides of the cut, and `build` says how much is missing. The last
   shot can only cut or dip.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
   `keyed` can move over time with keys.
+- `pmag sample <name>` makes a short video of what a built-in effect or transition looks like.
+  Look at it once at most.
 - `build` saves nothing when a shot is wrong, and says what to fix. Its answer lists the
   `cuts` and the `bars`.
 
@@ -130,7 +143,7 @@ as text are over the insets. No layout is built in: these are all just boxes.
   white, drawn in the inset's box over the inset's own time, so a `shape` circle opens the
   inset from a point and a `wipe` wipes it on. `invert` shows it where the matte is black:
   `{"clip": "c021", "in": 2.0, "from": "8b", "to": "10b", "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "matte": {"matte": "shape", "settings": {"shape": "circle", "x": 0.5, "y": 0.4}}}`.
-  The `subject` matte cuts objects out of the inset's own clip and shows the inset where they are, from the time each `lands`: a frozen `window` inset with it snaps the next shot in object by object (see the effects skill, **Snap-in**). Run `pmag cutouts` for each piece first.
+  The `subject` matte cuts objects out of the inset's own clip and shows the inset where they are, from the time each `lands`: a frozen `window` inset with it snaps the next shot in object by object (see the effects skill, **Snap-in**). Run `pmag cutouts` for each piece first and judge its sheet with `pmag check-cutout` (see the effects skill, **Cut-outs**).
 - **Block collage, clones, rectangles of the same shot:** with `"window": true` the clip is
   framed for the whole frame, as a shot is, and the inset shows only the part under its
   box, in the same place. With the shot's own clip and `in`, boxes pop in as cut-outs of the
