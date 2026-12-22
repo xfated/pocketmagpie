@@ -17,9 +17,13 @@ CHANNELS_APART = 5
 grain_frames = partial(look_frames, "grain")
 
 
-def neighbour_correlation(frame: np.ndarray) -> float:
+def correlation(frame: np.ndarray, apart: int = 1) -> float:
     grain = frame[..., 0] - frame[..., 0].mean()
-    return float((grain[:, 1:] * grain[:, :-1]).mean() / grain.var())
+    return float((grain[:, apart:] * grain[:, :-apart]).mean() / grain.var())
+
+
+def neighbour_correlation(frame: np.ndarray) -> float:
+    return correlation(frame)
 
 
 def test_grain_changes_every_frame():
@@ -44,6 +48,20 @@ def test_a_grain_is_the_same_part_of_the_frame_at_two_sizes():
         for edge in SIZES
     )
     assert small == pytest.approx(large, abs=SAME_WITHIN)
+
+
+def test_a_grain_is_the_same_part_of_the_shorter_side_in_portrait_and_landscape():
+    portrait = grain_frames(100, amount=0.9, size=GRAIN, frames=1, frame_height=400)[0]
+    landscape = grain_frames(400, amount=0.9, size=GRAIN, frames=1, frame_height=100)[0]
+    assert correlation(portrait) == pytest.approx(
+        correlation(landscape), abs=SAME_WITHIN
+    )
+
+
+def test_the_default_grain_is_as_fine_as_film_on_a_1080_line_frame():
+    frame = grain_frames(1080, amount=0.9, frames=1)[0]
+    assert 0.45 < correlation(frame) < 0.75
+    assert abs(correlation(frame, 3)) < 0.1
 
 
 def test_colour_grain_differs_between_channels_and_grey_grain_does_not():
