@@ -182,9 +182,12 @@ from pocketmagpie.taste import (
     TOPICS,
     add_taste,
     edit_taste,
+    newest_tastes,
     remove_tastes,
+    short_taste_row,
     taste_row,
     taste_rows,
+    topic_rows,
 )
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.tools import exiting_on_hangup, open_page
@@ -693,6 +696,11 @@ def _print_json(result: dict[str, Any]) -> None:
         )
         result = result | {name: kept, "left_out": left_out}
     say(text)
+
+
+def _print_every_row(result: dict[str, Any]) -> None:
+    line = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+    say("".join(c if c.isprintable() else json.dumps(c)[1:-1] for c in line))
 
 
 def _print_steps_to_run(
@@ -1405,8 +1413,8 @@ def captions(
     """Turn the speech in the cut's clips into text, with its time in the reel.
 
     Every clip of the cut is heard, even one whose own sound is off. Each clip is heard
-    once. The text is kept in the project, and is out of date when a clip, its times or
-    its speed change.
+    once. The text is kept in the project, and is out of date when a clip, its times,
+    its speed, its sound_before or its sound_after change.
     """
     folder = announced_folder()
     if dry_run:
@@ -1450,7 +1458,13 @@ def build(
     all times stay reel times. A clip's
     `sound` is the level in dB of its own sound, which drafts read from the original
     file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and
-    `clean` (1 to 40) is the dB of noise taken out of it. `mix` is
+    `clean` (1 to 40) is the dB of noise taken out of it.
+    A clip's `sound_before` is how long its own sound starts before its picture (a J cut)
+    and `sound_after` how long it carries on after the picture (an L cut), in step with the
+    picture; `sound_fade_in` and `sound_fade_out` fade it at the ends of what is heard.
+    All four are seconds or beats ("2 beats"), and need `sound`. Build refuses more than
+    the clip's footage or the reel has there; a later edit that leaves too little cuts
+    them short with a warning in the draft. `mix` is
     {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or
     keys in reel time, and duck is {threshold, ratio, attack, release, lead} that lowers the
     song while shots with sound are loud, from `lead` seconds (0 to 2) before. Left out, `mix` is kept as it was, and `{}`
@@ -4762,14 +4776,16 @@ def list_tastes(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Show the kept taste notes, grouped by topic, oldest first.
+    """Show the kept taste notes, newest first. The list for people is grouped by topic.
 
-    They apply to every folder. Read them before pitching.
+    They apply to every folder. Read them before pitching. Where two notes disagree, the
+    newer one holds. --json gives every note, however many there are.
     """
-    rows = taste_rows(kind or [], topic or [])
+    notes = newest_tastes(kind or [], topic or [])
     if as_json:
-        _print_json({"taste": rows})
+        _print_every_row({"taste": [short_taste_row(each) for each in notes]})
         return
+    rows = topic_rows(notes)
     shown = ""
     for row in rows:
         if row["topic"] != shown:

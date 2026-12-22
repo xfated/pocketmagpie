@@ -25,7 +25,7 @@ from pocketmagpie.chat import share_sheet
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade
 from pocketmagpie.comments import Comment, comments, describe
-from pocketmagpie.compose import inner_size
+from pocketmagpie.compose import inner_size, surround_for
 from pocketmagpie.cutouts import HALF, CutoutsReport, exact_box, load_saved
 from pocketmagpie.edit import (
     clip_and_file,
@@ -1437,7 +1437,8 @@ def _mask(
     width, height = size
     crop = clip.crops.get(planned.format)
     part = view(file.video, width / height, clip.subject, crop, planned.mode)
-    wide, high = inner_size(file, part, size)
+    room = surround_for(crop, planned.mode, cut.settings.framing).room(size)
+    wide, high = inner_size(file, part, room)
     options = frame_options(
         folder, cut, planned, clip, file, (wide, high), time, show_mask=True
     )

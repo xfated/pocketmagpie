@@ -87,6 +87,21 @@ def test_shots_that_are_alike_are_named_together(folder, monkeypatch):
     assert warning.endswith("Shots 1 and 2: enlarged 3.75x, sharp up to zoom 1.0.")
 
 
+def test_a_shot_made_smaller_in_its_frame_can_zoom_further(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    pmag("set", "framing.default_mode=fit")
+    box = {"x": 0.5, "y": 0.5, "width": 0.5, "height": 0.5}
+    inset = {"clip": "c002", "in": 0.5, "from": 0, "to": 0.4, "box": box}
+    window = inset | {"window": True, "moves": zoom(2.5)}
+    zoomed = plan(first=zoom(2.5), insets=[window])
+    whole = " ".join(soft(pmag("build", zoomed)["warnings"]))
+    assert "Shot 1: enlarged" in whole and "Inset 1: enlarged" in whole
+
+    pmag("set", "framing.fit_scale=0.3")
+
+    assert soft(pmag("build", zoomed)["warnings"]) == []
+
+
 def middle_row(video, width, height):
     raw = run_tool(
         "ffmpeg", "-i", video, "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo"
