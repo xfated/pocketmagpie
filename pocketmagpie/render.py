@@ -1068,14 +1068,16 @@ class Shoot:
         inset_chains = stages[: len(over)]
         overlays = stages[len(over) :]
         tail = f",{_timed(first, under)}" if under else ""
+        # fps drops the last frame of a concat, as it is told no time where that frame ends
+        ending = "" if overlap else "tpad=stop=1:stop_mode=clone,"
         if over:
             last = [
-                f"{graph},fps={fps}:start_time=0[window]",
+                f"{graph},{ending}fps={fps}:start_time=0[window]",
                 *overlays,
                 f"[{label}]null{tail},{OUT}[v]",
             ]
         else:
-            last = [f"{graph},fps={fps}:start_time=0{tail},{OUT}[v]"]
+            last = [f"{graph},{ending}fps={fps}:start_time=0{tail},{OUT}[v]"]
         options = [
             *("-filter_complex", ";".join([*chains, *inset_chains, *last])),
             *("-map", "[v]", "-an"),

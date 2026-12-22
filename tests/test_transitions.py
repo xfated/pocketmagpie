@@ -389,3 +389,19 @@ def test_a_reveal_that_would_not_end_on_the_next_shot_is_refused(timing):
 def test_a_reveal_may_ease_its_matte():
     use = MatteUse(matte="wipe", settings={"ease": "cubic-in"})
     assert use.settings["ease"] == "cubic-in"
+
+
+@pytest.mark.parametrize(
+    "then",
+    [
+        {"transition": "burn", "length": 0.2},
+        {"transition": "dip", "length": 2 / FPS},
+        {"transition": "dip", "length": 3 / FPS},
+    ],
+    ids=["burn", "dip of 2 frames", "dip of 3 frames"],
+)
+def test_a_window_without_overlap_renders_as_many_frames_as_a_cut(
+    folder, monkeypatch, then
+):
+    two_shots(folder, monkeypatch, then)
+    assert len(middles()) == 33
