@@ -441,7 +441,7 @@ def _copy_state(
 
 def _not_ours(relative: str) -> str:
     return (
-        f"{relative} is there and isn't the copy pmag wrote, so it is left alone. "
+        f"{relative} is there and isn't pmag's own copy, so it is left alone. "
         "Fix: move or rename it, then export again"
     )
 

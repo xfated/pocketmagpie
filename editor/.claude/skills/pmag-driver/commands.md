@@ -1096,7 +1096,7 @@ Measure the light and colour of files, as pmag scopes does for clips.
 
 ### pmag grades export
 
-Write a graded copy of each graded file into Exports/Graded. Videos become H.264 at their own size and frame rate with their sound, photos JPEG at full size. Originals are not changed. Copies carry the capture time and, for photos, the colour profile, and no location. A file at the place of a copy that pmag didn't write, or that was changed since, is left alone. Stop it with pmag render --cancel; the next run goes on.
+Write a graded copy of each graded file into Exports/Graded. Videos become H.264 at their own size and frame rate with their sound, photos JPEG at full size. Originals are not changed. Copies carry the capture time and, for photos, the colour profile, and no location. A file at the place of a copy that isn't pmag's own, or was changed since, is left alone. Stop it with pmag render --cancel; the next run goes on.
 
 - `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
 - `--dry-run` (bool): Show what it would do, and change nothing.

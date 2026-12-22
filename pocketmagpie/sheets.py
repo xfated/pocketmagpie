@@ -1288,7 +1288,7 @@ def grade_sheet(folder: Folder, cut: Revision | None = None) -> GradeSheet:
     names = [f"Clip {number}" for number in range(1, len(cut.clips) + 1)]
     drawable, warnings = without_missing_cut_outs(folder, cut, names)
     return GradeSheet(
-        file=write_sheet(folder, name, _reel_cells(folder, drawable)),
+        file=write_sheet(folder, name, _graded_cells(folder, drawable)),
         warnings=warnings,
     )
 
@@ -1315,7 +1315,7 @@ def without_missing_cut_outs(
     return cut.model_copy(update={"clips": drawable}), warnings
 
 
-def _reel_cells(folder: Folder, cut: Revision) -> Picture:
+def _graded_cells(folder: Folder, cut: Revision) -> Picture:
     [planned, *_] = planned_sizes(folder, final=False)
     numbers = [str(number) for number in range(1, len(cut.clips) + 1)]
     columns = min(GRADE_COLUMNS, len(cut.clips))

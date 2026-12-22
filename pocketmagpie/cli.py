@@ -3015,7 +3015,7 @@ def export_graded_copies(
     Videos become H.264 at their own size and frame rate with their sound, photos
     JPEG at full size. Originals are not changed. Copies carry the capture time and,
     for photos, the colour profile, and no location. A file at the place of a copy
-    that pmag didn't write, or that was changed since, is left alone. Stop it with
+    that isn't pmag's own, or was changed since, is left alone. Stop it with
     pmag render --cancel; the next run goes on.
     """
     folder = announced_folder()
