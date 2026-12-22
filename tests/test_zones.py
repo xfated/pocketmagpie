@@ -728,11 +728,12 @@ def marker_cut_out(folder):
     )
 
 
-BEHIND = {"at": [0.6, 0.5], "soft": 0}
+ON_THE_MARKER = {"at": [0.6, 0.5], "soft": 0}
+BEHIND_THE_MARKER = ON_THE_MARKER | {"invert": True}
 
 
 def white_behind_the_marker(start=0, to=1, **settings):
-    given = {"colour": "white", "behind": BEHIND} | settings
+    given = {"colour": "white", "object": BEHIND_THE_MARKER} | settings
     return {"effect": "flat", "from": start, "to": to, "settings": given}
 
 
@@ -787,7 +788,9 @@ def test_an_effect_behind_an_object_leaves_just_the_object_showing(
     assert seen > 2
 
 
-def test_behind_works_with_a_mask_a_blend_and_a_part_of_the_shot(project, monkeypatch):
+def test_an_object_works_with_a_mask_a_blend_and_a_part_of_the_shot(
+    project, monkeypatch
+):
     pan_cut(project, monkeypatch)
     plain = rendered_frames(project, "landscape_1080")
     use = white_behind_the_marker(0.2, 0.6, blend="difference", mask={"matte": "wipe"})
@@ -798,7 +801,7 @@ def test_behind_works_with_a_mask_a_blend_and_a_part_of_the_shot(project, monkey
         return np.abs(rendered_frames(project, "landscape_1080") - plain).max(axis=-1)
 
     changed = changed_by(use)
-    open_to_all = changed_by(use | {"settings": use["settings"] | {"behind": None}})
+    open_to_all = changed_by(use | {"settings": use["settings"] | {"object": None}})
     first, stop = round(0.2 * REEL_FPS), round(0.6 * REEL_FPS)
     assert changed[: first - 1].max() < 40 and changed[stop + 1 :].max() < 40
     for number in range(first + 1, stop - 1):
@@ -811,11 +814,23 @@ def test_behind_works_with_a_mask_a_blend_and_a_part_of_the_shot(project, monkey
     assert shares[0] < 0.5 < shares[1]
 
 
+def test_an_effect_on_an_object_shows_only_there(project, monkeypatch):
+    pan_cut(project, monkeypatch)
+    plain = rendered_frames(project, "landscape_1080")
+    use = white_behind_the_marker(object=ON_THE_MARKER)
+    pmag("build", json.dumps({"effects": [use]}))
+    marker_cut_out(project)
+    flashed = rendered_frames(project, "landscape_1080")
+    for number in (2, 7, 12):
+        marker, white = red_parts(plain[number]), flashed[number].min(axis=-1) > 230
+        assert (marker & white).sum() / (marker | white).sum() > 0.75, number
+
+
 def test_an_effect_behind_an_object_has_to_stay_inside_one_shot(project, monkeypatch):
     build_mix(project, monkeypatch)
     across = white_behind_the_marker(0, 0.7)
     said = fails("build", json.dumps({"effects": [across]}))
-    assert "effect 1: flat: behind needs the effect to stay inside one shot" in said
+    assert "effect 1: flat: object needs the effect to stay inside one shot" in said
     assert "keep it from 0.000 to 0.400 s (shot 1)" in said
     inside = white_behind_the_marker(0, 0.4)
     pmag("build", json.dumps({"effects": [inside]}))
@@ -824,8 +839,8 @@ def test_an_effect_behind_an_object_has_to_stay_inside_one_shot(project, monkeyp
     clips = pmag("build")["clips"]
     clips[0]["until"] = 0.4
     moved = pmag("build", json.dumps({"clips": clips}))
-    assert "behind needs the effect to stay inside one shot" in moved["warnings"][0]
-    assert "behind needs the effect to stay inside one shot" in fails("render")
+    assert "object needs the effect to stay inside one shot" in moved["warnings"][0]
+    assert "object needs the effect to stay inside one shot" in fails("render")
 
 
 def test_new_cut_out_settings_make_a_draft_with_an_effect_behind_an_object_stale(
@@ -833,7 +848,7 @@ def test_new_cut_out_settings_make_a_draft_with_an_effect_behind_an_object_stale
 ):
     pan_cut(project, monkeypatch)
     before = render.render_inputs(project, load_revision(project))
-    assert not any(name.startswith("behind") for name in before)
+    assert not any(name.startswith("effects/object") for name in before)
     pmag("build", json.dumps({"effects": [white_behind_the_marker()]}))
     without = render.render_inputs(project, load_revision(project))
     pmag("set-folder", "cutouts.steady=0")

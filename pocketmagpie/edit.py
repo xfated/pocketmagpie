@@ -88,8 +88,8 @@ from pocketmagpie.steady import Steady
 from pocketmagpie.windows import (
     SHORTEST_WINDOW_FRAMES,
     Joined,
-    behind_problems,
     last_shot_problem,
+    object_problems,
 )
 from pocketmagpie.windows import plan as plan_windows
 from pocketmagpie.zones import ZONES, Zone, Zones, late_problem
@@ -1056,10 +1056,10 @@ def _joins(folder: Folder, clips: list[Clip], cuts: list[float]) -> Joins:
 def _astray(
     folder: Folder, clips: list[Clip], cuts: list[float], uses: list[effects.Use]
 ) -> list[str]:
-    if not any(use.settings.get("behind") for use in uses):
+    if not any(use.settings.get("object") for use in uses):
         return []
     joins = _joins(folder, clips, cuts)
-    return behind_problems(uses, joins.counts, joins.windows, joins.fps)
+    return object_problems(uses, joins.counts, joins.windows, joins.fps)
 
 
 def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:

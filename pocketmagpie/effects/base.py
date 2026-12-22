@@ -182,7 +182,7 @@ BLEND_MODES = {
     "darken": BlendMode("darken", "white"),
     "difference": BlendMode("difference", "black"),
 }
-DEFAULTS = {"mask": None, "blend": "normal", "behind": None}
+DEFAULTS = {"mask": None, "blend": "normal", "object": None}
 type Blend = Literal[
     "normal",
     "add",
@@ -236,6 +236,10 @@ def _matte_of_effect(mask: Mask | None) -> Mask | None:
     return mask
 
 
+class EffectObject(SoftObject):
+    invert: bool = False
+
+
 EffectMask = Annotated[Mask | None, AfterValidator(_matte_of_effect)]
 
 
@@ -272,16 +276,17 @@ def effect[F: Callable[..., str]](
                     "use normal: the others change little, or tint the shot grey.",
                 ),
             ),
-            behind=(
-                SoftObject | None,
+            object=(
+                EffectObject | None,
                 Field(
                     None,
-                    description="{at, of, guess, also, without, soft}: the effect stays "
-                    "behind this object of the shot, so that a title stands behind a "
-                    "person. It reads the cut-out that pmag cutouts saved and "
-                    "pmag check-cutout called good; a render without one prints the "
-                    "command. The effect must start and end inside one shot, outside "
-                    "its transitions. It works with mask and blend.",
+                    description="{at, of, guess, also, without, soft, invert}: the "
+                    "effect shows only on this object of the shot, or with invert "
+                    "everywhere but on it, so that a title stands behind a person. It "
+                    "reads the cut-out that pmag cutouts saved and pmag check-cutout "
+                    "called good; a render without one prints the command. The effect "
+                    "must start and end inside one shot, outside its transitions. It "
+                    "works with mask and blend.",
                 ),
             ),
         )
@@ -291,10 +296,10 @@ def effect[F: Callable[..., str]](
             *given: Any,
             mask: Mask | None = None,
             blend: Blend = "normal",
-            behind: SoftObject | None = None,
+            object: EffectObject | None = None,
             **named: Any,
         ) -> str:
-            return _joined(on, make(on, *given, **named), mask, blend, behind)
+            return _joined(on, make(on, *given, **named), mask, blend, object)
 
         EFFECTS[make.__name__] = registered._replace(
             settings=settings, make=with_mask_and_blend
@@ -430,23 +435,24 @@ def _mask_on_reel(on: Canvas, mask: Mask) -> str:
     )
 
 
-def _around_object(on: Canvas, behind: SoftObject) -> str:
+def _object_on_reel(on: Canvas, thing: EffectObject) -> str:
     assert on.matte_of
-    return f"{on.matte_of(behind)},negate,{_shown_part(on, on.shot_first_frame)}"
+    inverted = ",negate" if thing.invert else ""
+    return f"{on.matte_of(thing)}{inverted},{_shown_part(on, on.shot_first_frame)}"
 
 
-def _shown_where(on: Canvas, mask: Mask | None, behind: SoftObject | None) -> str:
+def _shown_where(on: Canvas, mask: Mask | None, thing: EffectObject | None) -> str:
     mattes = []
     if mask:
         mattes.append(_mask_on_reel(on, mask))
-    if behind:
-        mattes.append(_around_object(on, behind))
+    if thing:
+        mattes.append(_object_on_reel(on, thing))
     if len(mattes) == 1:
         return mattes[0]
     name = on.instance
     return (
-        f"{mattes[0]}[{name}_mask];{mattes[1]}[{name}_around];"
-        f"[{name}_mask][{name}_around]blend=all_mode=multiply"
+        f"{mattes[0]}[{name}_mask];{mattes[1]}[{name}_object];"
+        f"[{name}_mask][{name}_object]blend=all_mode=multiply"
     )
 
 
@@ -470,12 +476,12 @@ def _joined(
     chain: str,
     mask: Mask | None,
     blend: Blend,
-    behind: SoftObject | None,
+    thing: EffectObject | None,
 ) -> str:
     if not touches(on):
         return chain
-    if mask or behind:
-        return _masked(on, chain, _shown_where(on, mask, behind), blend)
+    if mask or thing:
+        return _masked(on, chain, _shown_where(on, mask, thing), blend)
     if blend == "normal":
         return chain
     return _blend_only(on, chain, blend)

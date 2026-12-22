@@ -272,16 +272,16 @@ def test_laying_on_a_shorter_reel_drops_what_starts_past_the_end_and_keeps_the_e
     ]
 
 
-def test_an_effect_behind_an_object_of_the_old_clip_is_dropped():
+def test_an_effect_tied_to_an_object_of_the_old_clip_is_dropped():
     title = effect(0.2, 0.8)
     title = title.model_copy(
-        update={"settings": title.settings | {"behind": {"at": [0.5, 0.5]}}}
+        update={"settings": title.settings | {"object": {"at": [0.5, 0.5]}}}
     )
     placed = recipe_apply.lay([(0.0, 2.0)], parts(effects=[title]), 2.0, FPS)
     assert placed.effects == []
     [lost] = placed.dropped
     assert lost.what == "effect 1 fade"
-    assert lost.why.startswith("it stood behind an object of the old clip")
+    assert lost.why.startswith("it used an object of the old clip")
 
 
 def test_an_effect_that_ran_to_the_old_end_runs_to_the_new_end_even_when_it_ran_past_it():

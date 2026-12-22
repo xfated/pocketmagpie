@@ -94,8 +94,8 @@ from pocketmagpie.tools import (
 from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
-    behind_problems,
     last_shot_problem,
+    object_problems,
     plan,
     used_versions,
     window_frames,
@@ -137,7 +137,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         ),
         **({"collage": str(collage.VERSION)} if cells else {}),
         **_zone_inputs(folder, cut.clips),
-        **_behind_inputs(folder, cut.effects),
+        **_effect_object_inputs(folder, cut.effects),
     }
 
 
@@ -152,12 +152,12 @@ def _zone_inputs(folder: Folder, shown: list[Clip]) -> dict[str, str]:
     return found
 
 
-def _behind_inputs(folder: Folder, uses: list[effects.Use]) -> dict[str, str]:
-    if not any(use.settings.get("behind") for use in uses):
+def _effect_object_inputs(folder: Folder, uses: list[effects.Use]) -> dict[str, str]:
+    if not any(use.settings.get("object") for use in uses):
         return {}
     return {
-        "behind": str(zones.ZONES_VERSION),
-        "behind/inputs": cutout_inputs(folder),
+        "effects/object": str(zones.ZONES_VERSION),
+        "effects/object/inputs": cutout_inputs(folder),
     }
 
 
@@ -366,7 +366,7 @@ def render_cut(
     footage = {id: each.video.duration for id, each in files.items() if each.video}
     windows, refused = plan(cut.clips, counts, style.fps, footage)
     warnings += [f"{problem}. A cut is used instead." for problem in refused]
-    if astray := behind_problems(cut.effects, counts, windows, style.fps):
+    if astray := object_problems(cut.effects, counts, windows, style.fps):
         raise UserError("; ".join(astray))
     if problem := last_shot_problem(cut.clips[-1]):
         warnings.append(f"{problem}. A cut is used instead.")

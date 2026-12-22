@@ -51,7 +51,7 @@ def _shared_frames(one: range, other: range) -> int:
     return min(one.stop, other.stop) - max(one.start, other.start)
 
 
-def behind_problems(
+def object_problems(
     uses: Sequence[effects.Use],
     counts: Sequence[int],
     windows: Mapping[int, Joined],
@@ -60,16 +60,16 @@ def behind_problems(
     spans = spans_without_windows(counts, windows)
     problems = []
     for number, use in enumerate(uses, 1):
-        if not use.settings.get("behind"):
+        if not use.settings.get("object"):
             continue
         covered = effects.frames_between(use.from_, use.to, fps)
         nearest = max(spans, key=partial(_shared_frames, covered))
         if _shared_frames(covered, nearest) < len(covered):
             problems.append(
-                f"effect {number}: {use.effect}: behind needs the effect to stay inside "
+                f"effect {number}: {use.effect}: object needs the effect to stay inside "
                 "one shot, outside its transitions. Fix: keep it from "
                 f"{nearest.start / fps:.3f} to {nearest.stop / fps:.3f} s (shot "
-                f"{spans.index(nearest) + 1}), or leave behind out"
+                f"{spans.index(nearest) + 1}), or leave object out"
             )
     return problems
 
