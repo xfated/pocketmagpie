@@ -357,12 +357,14 @@ def matte_frames(
     return f"{drawn}{finished_matte(mask, size[1])}"
 
 
-def _blended(name: str, chain: str, blend: Blend, base: str) -> str:
+def blended(
+    name: str, chain: str, blend: Blend, base: str, enabled: str = ""
+) -> str:
     if blend == "normal":
         return f"[{name}_draw]{chain},format=gbrp"
     mode = BLEND_MODES[blend]
     backdrop = f"drawbox=x=0:y=0:w=iw:h=ih:color={mode.backdrop}:t=fill"
-    joined = f"blend=all_mode={mode.filter}:shortest=1"
+    joined = f"blend=all_mode={mode.filter}:shortest=1{enabled and f':{enabled}'}"
     if mode.pixels == "gbrp":
         return (
             f"[{name}_draw]{backdrop},{chain},format=gbrp[{name}_blend];"
@@ -377,8 +379,8 @@ def _blended(name: str, chain: str, blend: Blend, base: str) -> str:
 
 def _blend_only(on: Canvas, chain: str, blend: Blend) -> str:
     name = on.instance
-    blended = _blended(name, chain, blend, f"{name}_keep")
-    return f"split=2[{name}_keep][{name}_draw];{blended}"
+    drawn = blended(name, chain, blend, f"{name}_keep")
+    return f"split=2[{name}_keep][{name}_draw];{drawn}"
 
 
 def _masked(on: Canvas, chain: str, mask: Mask, blend: Blend) -> str:
@@ -391,7 +393,7 @@ def _masked(on: Canvas, chain: str, mask: Mask, blend: Blend) -> str:
     names = "".join(f"[{name}_{each}]" for each in ["keep", "draw", "base"][:copies])
     reel_time = on_reel_time(on, shown)
     timed = (
-        f"{_blended(name, chain, blend, f'{name}_base')},"
+        f"{blended(name, chain, blend, f'{name}_base')},"
         f"trim=start_frame={shot_start}:end_frame={shot_start + count},{reel_time}[{name}_timed]"
     )
     matte = (

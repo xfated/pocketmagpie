@@ -1364,7 +1364,7 @@ def build(
     is seconds of the reel, 0.1 to 5, and edges is zoom, follow or black. It is refused
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
-    speed, freeze, sound, clean, low_cut, steady, crops, moves}. `from` and `to` are reel
+    speed, freeze, sound, clean, low_cut, steady, crops, moves, blend}. `from` and `to` are reel
     times, `in` is a number or "follow" (where the inset before it of the same clip
     ended), and `box` is
     {x, y, width, height, scale, opacity}: x and y are the centre and width and height
@@ -1382,6 +1382,9 @@ def build(
     format's mode, and the inset shows only the part under its box, in the same place.
     It is framed and follows its subject as a shot is, but it does not copy the shot's
     `moves`. The box can't have keyed x, y or scale and must lie inside the frame.
+    An inset's `blend` is how its picture joins what is under it, within its box, matte
+    and opacity: normal (the default), add, screen, multiply, overlay, soft-light,
+    lighten, darken or difference.
     Without `insets` the ones there are stay, `[]` removes them, and the printed edit
     shows each inset's `out` in its clip.
     A collage is many clips at once in a grid, over the shots and insets and under the

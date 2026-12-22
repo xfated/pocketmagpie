@@ -7,6 +7,8 @@ from pocketmagpie import colour, mattes, moves, steady, timing
 from pocketmagpie.cutouts import cut_out_size
 from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
+    Blend,
+    blended,
     drawn_matte,
     enabled_on,
     finished_matte,
@@ -520,16 +522,33 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     )
 
 
+def _shown(on: Placed, scene: Scene, shot_first: int) -> str:
+    return enabled_on(range(on.first - shot_first, on.stop - shot_first), scene.fps)
+
+
 def _overlay(on: Placed, scene: Scene, shot_first: int) -> str:
     box = on.layer.inset.box
     time = f"(t+{shot_first / scene.fps:.6f})"
     where_x = expression(box.x, scene.fps, POSITION, variable=time)
     where_y = expression(box.y, scene.fps, POSITION, variable=time)
-    shown = enabled_on(range(on.first - shot_first, on.stop - shot_first), scene.fps)
+    shown = _shown(on, scene, shot_first)
     return (
         f"overlay=x='main_w*({where_x})-overlay_w/2':y='main_h*({where_y})-overlay_h/2'"
         f":eval=frame:format=gbrp:eof_action=pass:{shown}"
     )
+
+
+# A blend other than normal draws the inset on the colour that its mode leaves a
+# picture unchanged by, and joins that with what is under it.
+def layered(
+    under: str, number: int, overlay: str, blend: Blend, enabled: str, after: str
+) -> str:
+    if blend == "normal":
+        return f"[{under}][inset{number}]{overlay}[{after}]"
+    name = f"blend{number}"
+    on_backdrop = f"null[{name}_back];[{name}_back][inset{number}]{overlay}"
+    joined = blended(name, on_backdrop, blend, f"{name}_keep", enabled)
+    return f"[{under}]split=2[{name}_keep][{name}_draw];{joined}[{after}]"
 
 
 def stack(
@@ -545,7 +564,14 @@ def stack(
     for number, on in enumerate(over):
         after = f"stacked{number}"
         parts.append(
-            f"[{label}][inset{number}]{_overlay(on, scene, shot_first)}[{after}]"
+            layered(
+                label,
+                number,
+                _overlay(on, scene, shot_first),
+                on.layer.inset.blend,
+                _shown(on, scene, shot_first),
+                after,
+            )
         )
         label = after
     return parts, label
