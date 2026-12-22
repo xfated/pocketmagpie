@@ -2718,9 +2718,26 @@ def test_a_slow_check_for_the_app_does_not_leave_a_second_app_running_after_a_re
     assert {id(each) for each in stops} == {id(each) for each in started}
 
 
+LATE_ACTIVITY = Activity(
+    at=datetime.now().astimezone(),
+    seconds=1,
+    actor="claude",
+    command="scan",
+    changed={},
+    result="ok",
+)
+
+
 @pytest.mark.parametrize(
     ("handler", "late"),
-    [("on_note", shell.Note("late")), ("on_command_output", shell.CommandOutput(0))],
+    [
+        ("on_note", shell.Note("late")),
+        ("on_command_output", shell.CommandOutput(0)),
+        (
+            "on_refreshed",
+            shell.Refreshed(shell.Panel([], []), None, [LATE_ACTIVITY], True),
+        ),
+    ],
 )
 def test_a_message_from_a_thread_that_arrives_after_closing_began_is_dropped(
     handler, late
@@ -2728,6 +2745,26 @@ def test_a_message_from_a_thread_that_arrives_after_closing_began_is_dropped(
     async def script(pilot, shown):
         pass
 
-    shown = drive(script, PORT)
+    shown = drive(script, PORT, "beside", "%9")
     assert not shown.is_running
     getattr(shown, handler)(late)
+
+
+def test_a_background_app_that_fails_to_stop_does_not_leave_the_command_running(
+    monkeypatch,
+):
+    stopped = []
+    monkeypatch.setattr(tools, "stop_process", stopped.append)
+
+    class Unstoppable:
+        def stop(self):
+            raise UserError("ps failed")
+
+    async def script(pilot, shown):
+        shown.process = "command"
+        shown.background = Unstoppable()
+        shown.exit(None)
+
+    with pytest.raises(UserError, match="ps failed"):
+        drive(script, PORT)
+    assert stopped == ["command"]
