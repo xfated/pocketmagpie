@@ -48,6 +48,18 @@ def test_halation_is_red_round_a_white_square_and_leaves_it_white():
     assert (frame[MIDDLE, MIDDLE] == 255).all()
 
 
+@pytest.mark.parametrize("streaks", [0, 1])
+def test_outside_leaves_the_bright_part_its_own_colour(streaks):
+    snow = box(EDGE, 0.25, 0.25, 0.5, "0xd0d0d0")
+    settings = {**RED_FRINGE, "threshold": 0.4, "strength": 1, "streaks": streaks}
+    shot = glowed(snow, strength=0)
+    everywhere = glowed(snow, **settings) - shot
+    outside = glowed(snow, **settings, outside=True) - shot
+    assert everywhere[MIDDLE, MIDDLE, 0] > 10
+    assert np.abs(outside[MIDDLE, MIDDLE]).max() <= 1
+    assert outside[MIDDLE, round(EDGE * 0.25) - 3, 0] > 10
+
+
 def test_no_tint_keeps_the_colour_of_the_light():
     orange = box(EDGE, 0.375, 0.375, 0.25, "0xffa000")
     frame = glowed(orange, threshold=0.3, strength=1, size=0.1, colour="#0000ff")

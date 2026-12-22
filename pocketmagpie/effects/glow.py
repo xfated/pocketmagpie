@@ -152,6 +152,14 @@ def _streaked(
     )
 
 
+def _less_its_source(on: Canvas, spread: str) -> str:
+    name = f"{on.instance}_outside"
+    return (
+        f",split[{name}_source][{name}_in];[{name}_in]null{spread}[{name}_spread];"
+        f"[{name}_spread][{name}_source]blend=all_mode=subtract"
+    )
+
+
 @effect(
     examples=[
         {
@@ -212,6 +220,13 @@ def glow(
             description="Turn of the streaks, degrees clockwise from level.",
         ),
     ] = 0,
+    outside: Annotated[
+        bool,
+        Field(
+            description="The light falls only round the bright parts, not on them, so "
+            "snow, clouds and lamps keep their own colour."
+        ),
+    ] = False,
 ) -> str:
     """Spread light from the bright parts of the shot over what is round them, as a glow or as streaks."""
     shown = shown_frames(on)
@@ -229,8 +244,10 @@ def glow(
         strength=strength,
         commands=commands,
     )
-    if streaks:
-        light += _streaked(on, shown, plane, streaks, angle, size, commands)
-    else:
-        light += _round_glow(on, shown, plane, size, commands)
+    spread = (
+        _streaked(on, shown, plane, streaks, angle, size, commands)
+        if streaks
+        else _round_glow(on, shown, plane, size, commands)
+    )
+    light += _less_its_source(on, spread) if outside else spread
     return screened_over_shot(on, light, commands)
