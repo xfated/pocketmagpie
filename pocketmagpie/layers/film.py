@@ -8,19 +8,35 @@ import numpy as np
 
 from pocketmagpie.layers import SUBPIXEL_BITS, cached_layer, line_width, unit
 
-VERSION = 2
+VERSION = 6
 SPECKS_PER_SQUARE_HEIGHT = 60
 HAIRS_PER_SQUARE_HEIGHT = 6
-SPECK_RADIUS = (0.001, 0.005)
+SPECK_RADIUS = (0.0013, 0.0065)
 SPECK_SIZE_SKEW = 4
 BUSY_SKEW = 2
 BLOTCH_CHANCE = 0.05
-BLOTCH_RADIUS = (0.006, 0.014)
-BLOTCH_CORNERS = 7
+BLOTCH_RADIUS = (0.008, 0.018)
+BLOTCH_LIGHTNESS = 0.7
+LUMP_PLACE_PARTS = 4
+LUMP_SHAPE_PARTS = 8
+LUMP_LONGER = (1.2, 2.5)
+LUMP_BUMPS = 3
+LUMP_FADE = 1.3
+LUMP_BUMPINESS = 0.5
+EDGE_SOFTNESS = 0.0019
+HAIR_PARTS = 10
 HAIR_LENGTH = (0.015, 0.05)
-HAIR_BEND = 0.6
-LINE_WIDTH = 0.0018
-MARK_STRENGTH = (0.45, 0.95)
+HAIR_BEND = 1.0
+HAIR_CURL = 4.0
+HAIR_WOBBLE = 0.8
+HAIR_WIDTH = 0.0018
+HAIR_BLUR = 0.25
+HAIR_END_SHARE = 0.3
+HAIR_UNEVEN = 0.3
+HAIR_STEP_PIXELS = 2.0
+HAIR_SAMPLING = 4
+MARK_STRENGTH = (0.25, 0.8)
+STRENGTH_SKEW = 2
 DRAWN_PARTS = 7
 SPECK_SALT, HAIR_SALT, BLOTCH_SALT, BLOTCH_SHAPE_SALT = 1, 2, 3, 4
 BUSY_SALT, SPECK_ROUND_SALT, HAIR_ROUND_SALT, BLOTCH_ROLL_SALT = 80, 81, 82, 83
@@ -41,9 +57,6 @@ SCRATCH_ODDS = (0.25, 0.95)
 TRAMLINE_CHANCE = 0.25
 TRAMLINE_GAP = (0.004, 0.01)
 SECONDS_NOISE = 1e-9
-CIRCLE_EDGE_PIXELS = (
-    0.3  # OpenCV anti-aliased circles reach about 0.3 px past their radius
-)
 
 type Alpha = Callable[[int, float, int, tuple[int, int], float], np.ndarray]
 
@@ -53,71 +66,134 @@ def _between(low_high: tuple[float, float], share: float) -> float:
     return low + (high - low) * share
 
 
-def _marks(seed: int, count: int, frame: int, salt: int) -> np.ndarray:
+def _marks(
+    seed: int, count: int, frame: int, salt: int, parts: int = DRAWN_PARTS
+) -> np.ndarray:
     mark = np.arange(count, dtype=np.uint64)
     now = np.full(count, frame, np.uint64)
-    return np.stack(
-        [unit(seed, mark, now, salt * 16 + n) for n in range(DRAWN_PARTS)], 1
-    )
+    return np.stack([unit(seed, mark, now, salt * 16 + n) for n in range(parts)], 1)
 
 
 def _fixed(points: np.ndarray) -> np.ndarray:
     return np.rint(points * (1 << SUBPIXEL_BITS)).astype(np.int32)
 
 
-def _grey(share: float, thinness: float) -> int:
-    return round(255 * thinness * _between(MARK_STRENGTH, share))
+def _lay_on(drawn: np.ndarray, patch: np.ndarray, left: int, top: int) -> None:
+    height, width = drawn.shape
+    x0, y0 = max(0, left), max(0, top)
+    x1, y1 = min(width, left + patch.shape[1]), min(height, top + patch.shape[0])
+    if x0 < x1 and y0 < y1:
+        covered = drawn[y0:y1, x0:x1]
+        np.maximum(
+            covered, patch[y0 - top : y1 - top, x0 - left : x1 - left], out=covered
+        )
+
+
+def _grey(strength: float) -> float:
+    return 255 * _between(MARK_STRENGTH, strength**STRENGTH_SKEW)
+
+
+def _draw_lump(
+    drawn: np.ndarray,
+    centre: tuple[float, float],
+    radius: float,
+    shape: np.ndarray,
+    grey: float,
+) -> None:
+    height = drawn.shape[0]
+    edge = max(EDGE_SOFTNESS * height, LUMP_FADE * radius)
+    longer = math.sqrt(_between(LUMP_LONGER, shape[0]))
+    turn = shape[1] * math.pi
+    folds = np.arange(2, 2 + LUMP_BUMPS)
+    bumps = (
+        LUMP_BUMPINESS
+        * (shape[2:5] * 2 - 1)
+        / folds
+        * np.exp(1j * shape[5:8] * 2 * math.pi)
+    )
+    reach = radius * longer * (1 + np.abs(bumps).sum()) + edge
+    x0, y0 = math.floor(centre[0] - reach), math.floor(centre[1] - reach)
+    x1, y1 = math.ceil(centre[0] + reach) + 1, math.ceil(centre[1] + reach) + 1
+    across = (np.arange(x0, x1, dtype=np.float32) + (0.5 - centre[0]))[None, :]
+    down = (np.arange(y0, y1, dtype=np.float32) + (0.5 - centre[1]))[:, None]
+    turned = (across + 1j * down) * np.exp(-1j * turn)
+    u, v = turned.real / longer, turned.imag * longer
+    distance = np.hypot(u, v)
+    direction = (u + 1j * v) / np.maximum(distance, 1e-9)
+    outline = radius * (1 + sum((b * direction**k).real for b, k in zip(bumps, folds)))
+    ramp = np.clip((outline - distance) / edge + 0.5, 0, 1)
+    ramp *= ramp * (3 - 2 * ramp)
+    _lay_on(drawn, np.rint(grey * ramp).astype(np.uint8), x0, y0)
 
 
 def _draw_speck(drawn: np.ndarray, mark: np.ndarray) -> None:
     height, width = drawn.shape
-    x, y, radius, strength = mark[:4]
-    wanted = _between(SPECK_RADIUS, radius**SPECK_SIZE_SKEW) * height
-    pixels = max(0.0, wanted - CIRCLE_EDGE_PIXELS)
-    reach = pixels + 2 * CIRCLE_EDGE_PIXELS
-    cv2.circle(
+    radius = _between(SPECK_RADIUS, mark[2] ** SPECK_SIZE_SKEW) * height
+    _draw_lump(
         drawn,
-        tuple(_fixed(np.array([x * width, y * height]))),
-        round(pixels * (1 << SUBPIXEL_BITS)),
-        _grey(strength, min(1, wanted / reach) ** 2),
-        -1,
-        cv2.LINE_AA,
-        SUBPIXEL_BITS,
+        (mark[0] * width, mark[1] * height),
+        radius,
+        mark[LUMP_PLACE_PARTS:],
+        _grey(mark[3]),
     )
 
 
 def _draw_blotch(drawn: np.ndarray, seed: int, frame: int) -> None:
     height, width = drawn.shape
     x, y, size, strength = _marks(seed, 1, frame, BLOTCH_SALT)[0, :4]
-    corners = _marks(seed, 1, frame, BLOTCH_SHAPE_SALT)[0]
-    reach = _between(BLOTCH_RADIUS, size) * height
-    turns = 2 * math.pi * (np.arange(BLOTCH_CORNERS) + corners / 2) / BLOTCH_CORNERS
-    radii = reach * (0.5 + 0.5 * corners)
-    points = np.stack([np.cos(turns), np.sin(turns)], 1) * radii[:, None]
-    points += [x * width, y * height]
-    cv2.fillPoly(
-        drawn, [_fixed(points)], _grey(strength, 1), cv2.LINE_AA, SUBPIXEL_BITS
+    shape = _marks(seed, 1, frame, BLOTCH_SHAPE_SALT, LUMP_SHAPE_PARTS)[0]
+    radius = _between(BLOTCH_RADIUS, size) * height
+    grey = BLOTCH_LIGHTNESS * _grey(strength)
+    _draw_lump(drawn, (x * width, y * height), radius, shape, grey)
+
+
+def _hair_outline(mark: np.ndarray, height: int) -> tuple[np.ndarray, np.ndarray]:
+    turn, long, bend, _, curl, wobble, wobble_phase, width_phase = mark[2:10]
+    length = _between(HAIR_LENGTH, long) * height
+    steps = math.ceil(length / HAIR_STEP_PIXELS)
+    along = (np.arange(steps) + 0.5) / steps
+    sweep = (bend * 2 - 1) * HAIR_BEND * (1 + HAIR_CURL * curl**6)
+    heading = (
+        turn * 2 * math.pi
+        + sweep * (along - 0.5)
+        + HAIR_WOBBLE
+        * (wobble - 0.5)
+        * np.sin(2 * math.pi * (1.5 * along + wobble_phase))
     )
+    way = np.stack([np.cos(heading), np.sin(heading)], 1) * (length / steps)
+    points = np.vstack([[0.0, 0.0], np.cumsum(way, 0)])
+    ends = np.linspace(0, 1, steps + 1)
+    thin = HAIR_END_SHARE + (1 - HAIR_END_SHARE) * np.sin(math.pi * ends) ** 0.5
+    uneven = 1 + HAIR_UNEVEN * np.sin(2 * math.pi * (2 * ends + width_phase))
+    return points, HAIR_WIDTH * height * thin * uneven
 
 
 def _draw_hair(drawn: np.ndarray, mark: np.ndarray) -> None:
     height, width = drawn.shape
-    x, y, turn, long, bend, strength = mark[:6]
-    reach = _between(HAIR_LENGTH, long) * height
-    way = np.array([math.cos(turn * 2 * math.pi), math.sin(turn * 2 * math.pi)])
-    start = np.array([x * width, y * height])
-    side = (bend - 0.5) * HAIR_BEND * reach * way[::-1] * np.array([-1, 1])
-    points = np.array([start, start + way * reach / 2 + side, start + way * reach])
-    pixels, thinness = line_width(LINE_WIDTH, height)
-    cv2.polylines(
-        drawn,
-        [_fixed(points)],
-        False,
-        _grey(strength, thinness),
-        pixels,
-        cv2.LINE_AA,
-        SUBPIXEL_BITS,
+    points, widths = _hair_outline(mark, height)
+    points += [mark[0] * width, mark[1] * height]
+    edge = EDGE_SOFTNESS * height
+    pad = math.ceil(widths.max() + 3 * edge)
+    left, top = (math.floor(v) - pad for v in points.min(0))
+    right, bottom = (math.ceil(v) + pad for v in points.max(0))
+    big = np.zeros(
+        ((bottom - top) * HAIR_SAMPLING, (right - left) * HAIR_SAMPLING), np.uint8
     )
+    spots = _fixed((points - [left, top]) * HAIR_SAMPLING)
+    for before, after, wide in zip(spots[:-1], spots[1:], widths[:-1]):
+        thick, thinness = line_width(wide, HAIR_SAMPLING)
+        cv2.line(
+            big,
+            tuple(before),
+            tuple(after),
+            round(255 * thinness),
+            thick,
+            cv2.LINE_AA,
+            SUBPIXEL_BITS,
+        )
+    small = cv2.resize(big, (right - left, bottom - top), interpolation=cv2.INTER_AREA)
+    soft = cv2.GaussianBlur(small, (0, 0), edge * HAIR_BLUR)
+    _lay_on(drawn, np.rint(soft * (_grey(mark[5]) / 255)).astype(np.uint8), left, top)
 
 
 def _whole(count: float, seed: int, frame: int, salt: int) -> int:
@@ -137,9 +213,11 @@ def dust_alpha(
     hairs = _whole(
         amount * HAIRS_PER_SQUARE_HEIGHT * area * busy, seed, frame, HAIR_ROUND_SALT
     )
-    for mark in _marks(seed, specks, frame, SPECK_SALT):
+    for mark in _marks(
+        seed, specks, frame, SPECK_SALT, LUMP_PLACE_PARTS + LUMP_SHAPE_PARTS
+    ):
         _draw_speck(drawn, mark)
-    for mark in _marks(seed, hairs, frame, HAIR_SALT):
+    for mark in _marks(seed, hairs, frame, HAIR_SALT, HAIR_PARTS):
         _draw_hair(drawn, mark)
     if _frame_number(seed, frame, BLOTCH_ROLL_SALT) < BLOTCH_CHANCE * amount:
         _draw_blotch(drawn, seed, frame)
