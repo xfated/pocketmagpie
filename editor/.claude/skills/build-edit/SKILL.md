@@ -180,8 +180,8 @@ draws (such as flat, shape, text, overlay, grid, light_leak) adds to the shot: `
 `screen` to light it, such as a bright glint; `multiply` to darken it; `overlay` or
 `soft-light` for contrast or a gentle tint; `lighten` or `darken` to keep the lighter or darker
 of the two; `difference` to invert it where the drawing is bright, for a hit. On effects that
-change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: a blend changes
-little, or tints the shot grey. Masks cost render time, so try them on a draft first.
+change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror,
+pixelate, halftone) use normal: a blend changes little, or tints the shot grey. Masks cost render time, so try them on a draft first.
 
 These recipes are starting points, not styles: change the words, colours, places, sizes and
 times to fit the reel, or build something else from the same effects.

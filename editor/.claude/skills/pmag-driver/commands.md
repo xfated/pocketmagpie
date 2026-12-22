@@ -1097,13 +1097,31 @@ A setting marked `keyed` is one number, or a list of keys that move it over time
 Soften the frame.
 
 - `amount`: {"default": 0.02, "description": "Softness, as a part of the frame's height.", "keyed": true, "maximum": 0.1, "minimum": 0, "title": "Amount", "type": "number"}
+- `angle`: {"anyOf": [{"maximum": 360, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "Blur only along this line, like motion blur: degrees, clockwise from pointing right. Without it the blur is round.", "title": "Angle"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
 - `{"amount": 0.01}`
 - `{"amount": 0.05}`
+
+### colour_map
+
+Give the dark and the bright parts their own colour.
+
+- `shadows`: {"default": "#0b2a3a", "description": "Colour of the dark parts: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Shadows", "type": "string"}
+- `highlights`: {"default": "#ffb070", "description": "Colour of the bright parts: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Highlights", "type": "string"}
+- `strength`: {"default": 0.5, "description": "0 is none, 1 is full.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
+- `balance`: {"default": 0, "description": "Where the two colours cross over: above 0 gives more of the picture to the highlights' colour, below 0 to the shadows'.", "keyed": true, "maximum": 1, "minimum": -1, "title": "Balance", "type": "number"}
+- `way`: {"default": "tint", "description": "tint: a split tone that keeps the shot's colours, brightness and black. replace: a duotone that runs from shadows to highlights.", "enum": ["tint", "replace"], "title": "Way", "type": "string"}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
+
+Examples:
+
+- `{"way": "replace", "strength": 0.8}`
+- `{"shadows": "#004c6d", "highlights": "#ff8c32", "strength": 1, "balance": 0.2}`
 
 ### fade
 
@@ -1114,7 +1132,7 @@ Fade in from a colour, or out to it.
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}], "default": "linear", "description": "How the fade moves over its time: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys.", "title": "Ease"}
 - `amount`: {"default": 1, "description": "How far it fades: 1 reaches the colour, 0.5 dims to half.", "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -1133,7 +1151,7 @@ Fill the frame, or a box of it, with one flat colour: a colour scene or a bar.
 - `width`: {"default": 1, "description": "Width, as a part of the frame's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
 - `height`: {"default": 1, "description": "Height, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Height", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -1150,7 +1168,7 @@ Swap strips of the frame and split its colour, on some frames.
 - `seed`: {"default": 0, "description": "The same seed, the same glitches.", "minimum": 0, "title": "Seed", "type": "integer"}
 - `way`: {"default": "rows", "description": "Strips swapped down the frame (rows) or across it (columns).", "enum": ["rows", "columns"], "title": "Way", "type": "string"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -1166,7 +1184,7 @@ Film grain that changes every frame, the same size in a draft and a final.
 - `colour`: {"default": false, "description": "Coloured grain, not grey.", "title": "Colour", "type": "boolean"}
 - `seed`: {"default": 0, "description": "The same seed, the same grain.", "minimum": 0, "title": "Seed", "type": "integer"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -1188,13 +1206,49 @@ Thin lines of a grid over the shot, which can draw themselves on.
 - `draw_from`: {"default": "start", "description": "Where lines start: start (top and left), end (bottom and right), or middle (both ways from the centre).", "enum": ["start", "end", "middle"], "title": "Draw From", "type": "string"}
 - `draw_order`: {"default": "together", "description": "Which lines go first: together, columns-first (columns, then rows) or rows-first (rows, then columns).", "enum": ["together", "columns-first", "rows-first"], "title": "Draw Order", "type": "string"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
 - `{}`
 - `{"columns": 3, "rows": 5, "line": 0.01, "colour": "#ff3000", "opacity": 0.8, "inset": 0.05, "draw": [{"at": 0, "value": 0}, {"at": 0.3, "value": 1}]}`
 - `{"columns": 3, "rows": 3, "draw": [{"at": 0, "value": 0}, {"at": 0.6, "value": 1}], "draw_from": "middle", "draw_order": "columns-first"}`
+
+### halftone
+
+Print the shot as dots, like a newspaper or a comic.
+
+- `size`: {"default": 0.015, "description": "From one dot to the next, as a part of the frame's height.", "maximum": 0.1, "minimum": 0.004, "title": "Size", "type": "number"}
+- `angle`: {"default": 45, "description": "Degrees the rows of dots are turned.", "maximum": 360, "minimum": 0, "title": "Angle", "type": "number"}
+- `ink`: {"default": "black", "description": "Colour of the dots: black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Ink", "type": "string"}
+- `paper`: {"default": "white", "description": "Colour between the dots: black, white or #rrggbb.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Paper", "type": "string"}
+- `strength`: {"default": 1, "description": "How much of the print covers the shot.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Strength", "type": "number"}
+- `colour`: {"default": false, "description": "Keep the shot's colours, in dots of three screens on the paper; ink is then not used.", "title": "Colour", "type": "boolean"}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
+
+Examples:
+
+- `{"size": 0.04}`
+- `{"size": 0.03, "colour": true, "strength": 0.8}`
+- `{"ink": "#1a2a6c", "paper": "#f4ecd8", "angle": 15}`
+
+### lens
+
+Bend the picture like a lens, and part its colours towards the edges.
+
+- `bulge`: {"default": 0, "description": "Above 0 bulges like a fisheye, below 0 pinches the edges inwards like a pincushion; 0 is flat. The corners are never left empty.", "keyed": true, "maximum": 1, "minimum": -1, "title": "Bulge", "type": "number"}
+- `fringe`: {"default": 0, "description": "Colour fringes: how far red and blue part at the left and right edge, as a part of the frame's width. None at the centre.", "keyed": true, "maximum": 0.05, "minimum": 0, "title": "Fringe", "type": "number"}
+- `x`: {"default": 0.5, "description": "Centre, from the left edge.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Centre, from the top edge.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
+
+Examples:
+
+- `{"bulge": 0.6, "fringe": 0.02}`
+- `{"bulge": -0.6, "x": 0.3, "y": 0.4}`
+- `{"bulge": [{"at": 0, "value": 0.6}, {"at": 0.5, "value": 0}]}`
 
 ### light_leak
 
@@ -1206,12 +1260,27 @@ Add a soft glow of colour over the frame.
 - `y`: {"default": 0.5, "description": "Centre, from the top edge.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
 - `size`: {"default": 0.5, "description": "Reach of the glow, as a part of the frame's height.", "keyed": true, "maximum": 3, "minimum": 0.05, "title": "Size", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
 - `{}`
 - `{"colour": "#ff3000", "x": 0.1, "y": 0.2, "size": 0.8, "strength": 0.6}`
+
+### mirror
+
+Reflect one part of the picture over the rest.
+
+- `side`: {"default": "left", "description": "The part that is kept and reflected over the rest: left, right, top or bottom of the fold, or corners (the top-left, four ways).", "enum": ["left", "right", "top", "bottom", "corners"], "title": "Side", "type": "string"}
+- `line`: {"default": 0.5, "description": "Where the fold is, from the left or top edge. Where the reflection runs out it is reflected again.", "maximum": 0.9, "minimum": 0.1, "title": "Line", "type": "number"}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
+
+Examples:
+
+- `{"side": "left"}`
+- `{"side": "corners"}`
+- `{"side": "bottom", "line": 0.3}`
 
 ### overlay
 
@@ -1226,13 +1295,26 @@ Put a picture from `pmag pictures` over the video, in its own shape and colours.
 - `fade_out`: {"default": 0, "description": "Seconds.", "minimum": 0, "title": "Fade Out", "type": "number"}
 - `rotation`: {"default": 0, "description": "Degrees, clockwise.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
 - `{"picture": "logo"}`
 - `{"picture": "logo", "x": 0.2, "opacity": 0.5}`
 - `{"picture": "logo", "width": 0.5, "rotation": 45}`
+
+### pixelate
+
+Turn the picture into square blocks; with a mask, hide a part of it.
+
+- `size`: {"default": 0.03, "description": "One square block, as a part of the frame's height.", "keyed": true, "maximum": 0.3, "minimum": 0.002, "title": "Size", "type": "number"}
+- `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
+
+Examples:
+
+- `{"size": 0.1}`
+- `{"size": [{"at": 0, "value": 0.002}, {"at": 0.5, "value": 0.15}]}`
 
 ### rgb_split
 
@@ -1241,7 +1323,7 @@ Move the red and the blue apart.
 - `amount`: {"default": 0.01, "description": "Distance of red from blue, as a part of the frame's width.", "keyed": true, "maximum": 0.05, "minimum": 0, "title": "Amount", "type": "number"}
 - `angle`: {"default": 0, "description": "Degrees, clockwise from pointing right; red goes this way.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Angle", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -1270,7 +1352,7 @@ A box or an ellipse over the video, filled or as a line, whose place, size, turn
 - `clockwise`: {"default": true, "description": "The way the sweep goes: false is anticlockwise.", "title": "Clockwise", "type": "boolean"}
 - `softness`: {"default": 0, "description": "Width of a soft edge, part of the height.", "maximum": 0.2, "minimum": 0, "title": "Softness", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -1326,7 +1408,7 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `to_blur`: {"default": 0, "description": "Leave to this blur, part of the height.", "maximum": 0.1, "minimum": 0, "title": "To Blur", "type": "number"}
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"enum": ["none", "power1", "power2", "power3", "power4"], "type": "string"}], "default": "cubic-out", "description": "How a piece arrives: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. It leaves with the mirror. The old none and power1 to power4 still work.", "title": "Ease"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -1348,7 +1430,7 @@ Change the colour, brightness and contrast of the frame, or a box of it: black a
 - `width`: {"default": 1, "description": "Width of the part changed, as a part of the frame's width.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Width", "type": "number"}
 - `height`: {"default": 1, "description": "Height of the part changed, as a part of the frame's height.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Height", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -1368,7 +1450,7 @@ Fade the frame towards its edges, to black or to a colour.
 - `softness`: {"default": 1, "description": "How far past the size it takes to reach full darkness, in the same unit.", "keyed": true, "maximum": 1, "minimum": 0.01, "title": "Softness", "type": "number"}
 - `colour`: {"default": "black", "description": "What the edges fade to: black, white or #rrggbb, or keys of them.", "keyed": true, "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Colour", "type": "string"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
@@ -1386,7 +1468,7 @@ Punch in and blur outwards from a point, for a few frames on a hit.
 - `depth`: {"default": 1.4, "description": "How many times larger the frame is at strength 1.", "maximum": 5, "minimum": 1.05, "title": "Depth", "type": "number"}
 - `blur`: {"default": 0.6, "description": "How much the zoom smears outwards. 0 is sharp.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Blur", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, and soft blurs the matte's edge (a part of the frame's height)."}
-- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone) use normal: the others change little, or tint the shot grey."}
+- `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, shape, text, overlay, grid): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, tone, lens, colour_map, mirror, pixelate, halftone) use normal: the others change little, or tint the shot grey."}
 
 Examples:
 
