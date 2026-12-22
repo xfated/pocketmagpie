@@ -1757,10 +1757,10 @@ def test_build_warns_of_the_settings_a_shot_would_lose(folder):
 
     [both] = built(folder, {"clips": [first, second, third]}, "--dry-run")["warnings"]
     assert both == (
-        "Shots 1 and 3 lose their grade and crops. Fix: give them in the edit; "
-        "`pmag build` prints the current one."
+        "Shots 1 and 3 lose their grade and crops. Fix, if this isn't meant: "
+        "`pmag build` prints the edit that has them."
     )
     moved = {"clips": [cropped, second, third | {"in": 5}]}
     assert built(folder, moved, "--dry-run")["warnings"] == []
     [one] = built(folder, {"clips": [cropped, second, third]})["warnings"]
-    assert one.startswith("Shot 3 loses its grade. Fix: give it in the edit;")
+    assert one.startswith("Shot 3 loses its grade. ") and "pmag edit undo" in one

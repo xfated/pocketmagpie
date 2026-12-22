@@ -58,7 +58,9 @@ The values here are made up. Only the keys are fixed.
   the pitch has a `sound`, and lower the song under it (`mix` below). A shot with keyed
   `speed` can't have `sound`: give it a steady speed.
 - `clean` (1 to 40, with `sound`) is the dB of noise taken out of the clip's own sound
-  before its level. You cannot listen, so ask the user how a draft sounds.
+  before its level. You cannot listen, so ask the user how a draft sounds. On two ordinary
+  talking clips no strength made an audible difference, so use it only when the user hears
+  noise or `pmag sound-timeline` hears `wind_noise`.
 - `low_cut` (40 to 300 Hz, with `sound`) cuts the clip's own sound below that frequency.
   For wind and traffic rumble, start at 120, and ask the user how it sounds. Where
   `pmag sound-timeline` hears `wind_noise`, wind is blowing on the microphone: start with
@@ -67,11 +69,15 @@ The values here are made up. Only the keys are fixed.
   microphone.
 - `mix` is `{"song_volume": ..., "duck": {...}}`. `song_volume` is the song's level in dB
   (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by hand
-  for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release"}` and lowers
-  the song by itself while the clips' own sound is loud. It follows loudness only, so wind
+  for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release", "lead"}`
+  and lowers the song by itself while the clips' own sound is loud. It follows loudness only, so wind
   ducks the song as much as speech does: on a windy shot, lower `song_volume` with keys
-  under the speech instead. Send `"mix": {}` to clear it. No value is measured on real
-  speech yet, so choose with the user.
+  under the speech instead. Send `"mix": {}` to clear it. `lead` (0 to 2 s, default 0) starts
+  the dip up to that long before the sound, and keeps the song low across pauses shorter than
+  that. With a slow attack, a lead also makes the dip about 5 dB deeper: raise `threshold`
+  if the song gets too quiet. Attack 0.05 with release 0.5 and no lead sounded abrupt.
+  `attack` 1.5, `release` 1.5 and `lead` 0.5 sounded great under one voice, so start near
+  them. Where no line has to be heard clearly, a steady lower `song_volume` is enough.
 - `steady` smooths the shake of a handheld shot. Both settings are required. `smoothing` is
   seconds of the reel, 0.1 to 5: more removes slower sway but follows the camera less.
   `edges` is what shows where the picture was moved: `zoom` enlarges the whole shot a fixed
@@ -80,12 +86,16 @@ The values here are made up. Only the keys are fixed.
   The values are not tuned on badly shaky footage, so judge the draft. Leave `steady` out of a
   shot that is steady already or that pans on purpose, and of one taken from a moving vehicle
   or with things passing close by: there it can add shake.
+- `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
+  everything around it. Use the grade skill for both.
 - `then` is how the shot goes into the next one. Left out, it is a cut. `mix` and `reveal`
   need spare footage on both sides of the cut, and `build` says how much is missing. The last
   shot can only cut or dip.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
   `keyed` can move over time with keys.
+- After its last key a setting stays still. Something that travels has its last key at the
+  effect's `to`, unless it is meant to stop: a stop long before the end looks like a mistake.
 - `pmag sample <name>` makes a short video of what a built-in effect or transition looks like.
   Look at it once at most.
 - `build` saves nothing when a shot is wrong, and says what to fix. Its answer lists the
@@ -135,7 +145,7 @@ as text are over the insets. No layout is built in: these are all just boxes.
   white, drawn in the inset's box over the inset's own time, so a `shape` circle opens the
   inset from a point and a `wipe` wipes it on. `invert` shows it where the matte is black:
   `{"clip": "c021", "in": 2.0, "from": "8b", "to": "10b", "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "matte": {"matte": "shape", "settings": {"shape": "circle", "x": 0.5, "y": 0.4}}}`.
-  The `subject` matte cuts objects out of the inset's own clip and shows the inset where they are, from the time each `lands`: a frozen `window` inset with it snaps the next shot in object by object (see the effects skill, **Snap-in**). Run `pmag cutouts` for each piece first.
+  The `subject` matte cuts objects out of the inset's own clip and shows the inset where they are, from the time each `lands`: a frozen `window` inset with it snaps the next shot in object by object (see the effects skill, **Snap-in**). Run `pmag cutouts` for each piece first and judge its sheet with `pmag check-cutout` (see the effects skill, **Cut-outs**).
 - **Block collage, clones, rectangles of the same shot:** with `"window": true` the clip is
   framed for the whole frame, as a shot is, and the inset shows only the part under its
   box, in the same place. With the shot's own clip and `in`, boxes pop in as cut-outs of the

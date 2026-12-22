@@ -12,7 +12,7 @@ import numpy as np
 from pydantic import AwareDatetime, Field
 
 from pocketmagpie import timing
-from pocketmagpie.analyse import Shot, load_shots
+from pocketmagpie.analyse import Shot, load_shots, seconds_during
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Gamma, Grade, match, middle
 from pocketmagpie.effects import Use
@@ -56,6 +56,7 @@ from pocketmagpie.state import (
 from pocketmagpie.steady import Steady
 from pocketmagpie.timing import Playback, Speed
 from pocketmagpie.transitions import Then
+from pocketmagpie.zones import Zones
 
 HISTORY = "history.jsonl"
 SHORTEST_SECONDS = 0.25
@@ -82,6 +83,7 @@ class Clip(State):
     track: list[TrackPoint] = Field(default_factory=list)
     crops: dict[str, Crop] = Field(default_factory=dict)
     grade: Grade = Field(default_factory=Grade)
+    zones: Zones = Field(default_factory=list)
     gamma: Gamma | None = None
     sound: Decibels | None = None
     clean: Decibels | None = None
@@ -175,6 +177,8 @@ class Revision(Head):
         for clip, shown in zip(self.clips, found["clips"], strict=True):
             if clip.grade.is_neutral:
                 del shown["grade"]
+            if not clip.zones:
+                del shown["zones"]
             for name in ("freeze", "reverse"):
                 if not shown[name]:
                     del shown[name]
@@ -371,10 +375,7 @@ def add_revision(
 
 
 def _seconds[T](found: dict[str, list[T]], clip: Clip | Inset | Cell) -> list[T]:
-    seconds = found.get(clip.file, [])
-    begin, end = footage_span(clip)
-    first = min(int(begin + 1e-4), len(seconds) - 1)
-    return seconds[first : max(ceil(end - 1e-4), first + 1)]
+    return seconds_during(found.get(clip.file, []), *footage_span(clip))
 
 
 def _follow_track(

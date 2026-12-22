@@ -1,7 +1,9 @@
+from collections.abc import Mapping, Sequence
+from functools import partial
 from itertools import accumulate, pairwise
 from typing import NamedTuple
 
-from pocketmagpie import mattes, timing, transitions
+from pocketmagpie import effects, mattes, timing, transitions
 from pocketmagpie.assemble import Clip
 from pocketmagpie.state import Seconds, frame_at
 from pocketmagpie.transitions import CUT, Then, cut_frame, needs_overlap
@@ -37,6 +39,45 @@ def _joined(then: Then, length: Seconds, fps: float) -> Joined:
     return Joined(
         frames, {"centre": frames // 2, "before": frames, "after": 0}[then.align]
     )
+
+
+def spans_without_windows(
+    counts: Sequence[int], windows: Mapping[int, Joined]
+) -> list[range]:
+    edges = accumulate(counts, initial=0)
+    spans = []
+    for number, (start, stop) in enumerate(pairwise(edges)):
+        before, after = windows.get(number - 1), windows.get(number)
+        first = start + (before.after if before else 0)
+        spans.append(range(first, max(first, stop - (after.before if after else 0))))
+    return spans
+
+
+def _shared_frames(one: range, other: range) -> int:
+    return min(one.stop, other.stop) - max(one.start, other.start)
+
+
+def object_problems(
+    uses: Sequence[effects.Use],
+    counts: Sequence[int],
+    windows: Mapping[int, Joined],
+    fps: float,
+) -> list[str]:
+    spans = spans_without_windows(counts, windows)
+    problems = []
+    for number, use in enumerate(uses, 1):
+        if not use.settings.get("object"):
+            continue
+        covered = effects.frames_between(use.from_, use.to, fps)
+        nearest = max(spans, key=partial(_shared_frames, covered))
+        if _shared_frames(covered, nearest) < len(covered):
+            problems.append(
+                f"effect {number}: {use.effect}: object needs the effect to stay inside "
+                "one shot, outside its transitions. Fix: keep it from "
+                f"{nearest.start / fps:.3f} to {nearest.stop / fps:.3f} s (shot "
+                f"{spans.index(nearest) + 1}), or leave object out"
+            )
+    return problems
 
 
 def last_shot_problem(clip: Clip) -> str | None:

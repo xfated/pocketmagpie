@@ -220,24 +220,36 @@ def test_get_refuses_a_licence_that_changed_and_a_bad_id(folder, served):
     assert downloads == [] and not sounds.names()
 
 
+RISING = "aevalsrc='0.02*(1+floor(t))*sin(880*PI*t)':d=5"
+
+
+def packed(sound, member, folder):
+    archive = folder / "archive.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(sound, member)
+    return archive.read_bytes()
+
+
 @pytest.fixture
-def archive(tmp_path, monkeypatch, served):
-    packed = tmp_path / "blanket.tar.gz"
-    with tarfile.open(packed, "w:gz") as tar:
-        for name in [each.file for each in recordings.RECORDINGS]:
-            sound = tmp_path / f"{name}.ogg"
-            ffmpeg("-f", "lavfi", "-i", "sine=f=440:d=0.5", sound)
-            tar.add(sound, f"blanket-0.8.0/data/resources/sounds/{name}.ogg")
-    digest = hashlib.sha256(packed.read_bytes()).hexdigest()
-    monkeypatch.setattr(recordings, "SHA256", digest)
-    other = online._open
+def recorded(tmp_path, monkeypatch, served):
+    def serve(key, sha256=None, **changes):
+        real = recordings.by_identifier(f"recorded:{key}")
+        sound = tmp_path / "tone.ogg"
+        ffmpeg("-f", "lavfi", "-i", RISING, sound)
+        member = real.download.member
+        body = packed(sound, member, tmp_path) if member else sound.read_bytes()
+        digest = sha256 or hashlib.sha256(body).hexdigest()
+        download = real.download._replace(sha256=digest)
+        known = real._replace(download=download, **changes)
+        monkeypatch.setattr(recordings, "RECORDINGS", (known,))
+        other = online._open
+        monkeypatch.setattr(
+            online,
+            "_open",
+            lambda url: io.BytesIO(body) if url == download.address else other(url),
+        )
 
-    def opened(url):
-        if url == recordings.ADDRESS:
-            return io.BytesIO(packed.read_bytes())
-        return other(url)
-
-    monkeypatch.setattr(online, "_open", opened)
+    return serve
 
 
 def test_find_lists_a_recording_first_and_by_a_search_word(folder, asked):
@@ -261,18 +273,39 @@ def test_no_recording_needs_a_credit():
     assert {each.licence for each in recordings.RECORDINGS} <= {"cc0", "pdm"}
 
 
-def test_get_keeps_a_recording_louder_with_its_licence_and_page(folder, archive):
+def test_get_keeps_a_recording_louder_with_its_licence_and_page(folder, recorded):
+    recorded("crickets")
     got = pmag("sounds", "get", "recorded:crickets", "--name", "night")
     page = "https://soundbible.com/2083-Crickets-Chirping-At-Night.html"
     assert (got["licence"], got["credit"], got["quality"]) == ("pdm", None, "original")
     [row] = pmag("sounds", "list")["sounds"]
     assert (row["source"], row["url"]) == ("downloaded", page)
     heard = np.abs(decode(sounds.check("night"))).max()
-    assert heard == pytest.approx(0.125 * 10 ** (4.7 / 20), rel=0.05)
+    assert heard == pytest.approx(0.1 * 10 ** (4.7 / 20), rel=0.05)
 
 
-def test_an_archive_with_a_wrong_checksum_leaves_nothing(folder, archive, monkeypatch):
-    monkeypatch.setattr(recordings, "SHA256", "0" * 64)
+def test_get_keeps_only_the_good_part_of_a_long_recording(folder, recorded):
+    recorded("thunder", start=2, length=1, gain_decibels=0)
+    pmag("sounds", "get", "recorded:thunder", "--name", "thunder")
+    heard = decode(sounds.check("thunder"))
+    assert len(heard) == pytest.approx(RATE, rel=0.01)
+    assert np.abs(heard).max() == pytest.approx(0.06, rel=0.05)
+
+
+def test_get_keeps_a_raised_recording_from_clipping(folder, recorded):
+    recorded("wind", gain_decibels=30)
+    pmag("sounds", "get", "recorded:wind", "--name", "wind")
+    assert np.abs(decode(sounds.check("wind"))).max() < 0.9
+
+
+def test_get_cuts_what_is_below_a_recordings_lowest_hertz(folder, recorded):
+    recorded("rain", gain_decibels=0, lowest_hertz=1500)
+    pmag("sounds", "get", "recorded:rain", "--name", "rain")
+    assert np.abs(decode(sounds.check("rain"))).max() < 0.02
+
+
+def test_a_recording_with_a_wrong_checksum_leaves_nothing(folder, recorded):
+    recorded("birds", sha256="0" * 64)
     failed = CliRunner().invoke(
         app, ["sounds", "get", "recorded:birds", "--name", "birds"]
     )
@@ -284,19 +317,20 @@ def test_an_archive_with_a_wrong_checksum_leaves_nothing(folder, archive, monkey
 def test_kinds_lists_the_recordings():
     listed = pmag("sounds", "kinds")["recordings"]
     by_id = {row["id"]: row for row in listed}
-    assert len(by_id) == 7
+    assert len(by_id) == len(recordings.RECORDINGS)
     assert by_id["recorded:fireplace"] == {
         "id": "recorded:fireplace",
         "title": "Fireplace",
-        "length": 25.54,
+        "length": 25.55,
         "licence": "pdm",
     }
 
 
 @pytest.mark.parametrize("identifier", [f"openverse:{FIRST}", "recorded:birds"])
 def test_claude_needs_a_yes_for_each_get_and_it_works_once(
-    folder, archive, monkeypatch, identifier
+    folder, recorded, monkeypatch, identifier
 ):
+    recorded("birds")
     command = ["sounds", "get", identifier, "--name", "click"]
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     asked_first = CliRunner().invoke(app, command)

@@ -2,7 +2,7 @@ import json
 import math
 import re
 import shlex
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
@@ -86,8 +86,14 @@ from pocketmagpie.state import (
     locked,
 )
 from pocketmagpie.steady import Steady
-from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
+from pocketmagpie.windows import (
+    SHORTEST_WINDOW_FRAMES,
+    Joined,
+    last_shot_problem,
+    object_problems,
+)
 from pocketmagpie.windows import plan as plan_windows
+from pocketmagpie.zones import ZONES, Zone, Zones, late_problem
 
 Level = Annotated[
     Decibels, Field(ge=QUIETEST_DECIBELS, le=LOUDEST_DECIBELS, strict=True)
@@ -151,6 +157,10 @@ class Part(State):
     why: str = ""
     crops: dict[str, Crop] = Field(default_factory=dict)
     grade: Grade = Field(default_factory=Grade)
+    zones: Zones = Field(
+        default_factory=list,
+        description="Grades for parts of the shot, as in pmag edit zones.",
+    )
     sound: Level | None = Field(
         default=None,
         description="The level in dB of the shot's own sound. Left out: no sound.",
@@ -318,6 +328,7 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
                     "why": clip.why,
                     "crops": clip.crops,
                     "grade": clip.grade,
+                    "zones": clip.zones,
                     "sound": clip.sound,
                     "moves": [_shown(use, began, fps) for use in clip.moves],
                     "clean": clip.clean,
@@ -523,6 +534,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         length = cuts[-1] if cuts else 0
         end = length if not problems else LONGEST_TIME_SECONDS
         added = None if plan.effects is None else _effects(plan, end, beats, problems)
+        kept_effects = added if added is not None else old.effects if old else []
         laid = (
             None if plan.insets is None else _insets(folder, plan, beats, end, problems)
         )
@@ -535,6 +547,13 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         mixed = None if plan.mix is None else _mix(plan, beats, problems)
         if plan.clips is not None and not problems:
             problems += _unjoinable(folder, clips, cuts)
+        warnings: list[str] = []
+        if not problems:
+            astray = _astray(folder, clips, cuts, kept_effects)
+            if added is None:
+                warnings += astray
+            else:
+                problems += astray
         if problems:
             raise UserError("; ".join(problems))
         if length < 1:
@@ -560,14 +579,15 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             revision=None,
             clips=len(clips),
             length=length,
-            effects=len(added if added is not None else old.effects if old else []),
+            effects=len(kept_effects),
             insets=len(laid if laid is not None else old.insets if old else []),
             sounds=len(placed if placed is not None else old.sounds if old else []),
             cuts=cuts,
             bars=bars,
             warnings=[
+                *warnings,
                 *_edges(folder, clips, cuts),
-                *_lost_settings(old.clips if old else [], clips),
+                *_lost_settings(old.clips if old else [], clips, dry_run),
             ],
             collages=len(kept),
             cells=_cell_facts(folder, kept),
@@ -1015,10 +1035,10 @@ def _edges(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
     return warnings
 
 
-KEPT_ONLY_IF_GIVEN = ("grade", "crops", "steady", "clean", "low_cut")
+KEPT_ONLY_IF_GIVEN = ("grade", "zones", "crops", "steady", "clean", "low_cut")
 
 
-def _lost_settings(old: list[Clip], new: list[Clip]) -> list[str]:
+def _lost_settings(old: list[Clip], new: list[Clip], dry_run: bool) -> list[str]:
     numbers: list[int] = []
     lost: set[str] = set()
     for number, clip in enumerate(new, 1):
@@ -1041,7 +1061,8 @@ def _lost_settings(old: list[Clip], new: list[Clip]) -> list[str]:
         else f"Shots {_and_joined(numbers)} lose their"
     )
     given = "it" if len(lost) == 1 else "them"
-    fix = f"Fix: give {given} in the edit; `pmag build` prints the current one."
+    before = "" if dry_run else "`pmag edit undo`, then "
+    fix = f"Fix, if this isn't meant: {before}`pmag build` prints the edit that has {given}."
     return [f"{shots} {named}. {fix}"]
 
 
@@ -1072,12 +1093,32 @@ def _mix(plan: Plan, beats: Beats, problems: list[str]) -> Mix | None:
         return None
 
 
-def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
+class Joins(NamedTuple):
+    counts: list[int]
+    windows: dict[int, Joined]
+    refused: list[str]
+    fps: float
+
+
+def _joins(folder: Folder, clips: list[Clip], cuts: list[float]) -> Joins:
     fps = output_fps(folder, project_settings(folder))
     edges = [frame_at(cut, fps) for cut in (0.0, *cuts)]
     counts = [b - a for a, b in pairwise(edges)]
-    lengths = load_shots(folder).lengths
-    _, refused = plan_windows(clips, counts, fps, lengths)
+    windows, refused = plan_windows(clips, counts, fps, load_shots(folder).lengths)
+    return Joins(counts, windows, refused, fps)
+
+
+def _astray(
+    folder: Folder, clips: list[Clip], cuts: list[float], uses: list[effects.Use]
+) -> list[str]:
+    if not any(use.settings.get("object") for use in uses):
+        return []
+    joins = _joins(folder, clips, cuts)
+    return object_problems(uses, joins.counts, joins.windows, joins.fps)
+
+
+def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
+    refused = _joins(folder, clips, cuts).refused
     last = last_shot_problem(clips[-1]) if clips else None
     return [*refused, *([last] if last else [])]
 
@@ -1190,6 +1231,10 @@ def _clips(
             problems.append(f"{label}: {_not_a_clip(folder, part.clip, files)}")
         elif unknown:
             problems.append(f"{label}: there is no format {unknown[0]!r}")
+        elif late := late_problem(
+            part.zones, file.video.duration, file.kind == "photo"
+        ):
+            problems.append(f"{label}: {late}")
         elif then is None or moved is None:
             pass
         elif length < 1 / fps - 1e-6:
@@ -1238,6 +1283,7 @@ def _clips(
                         pinned=True,
                         crops=part.crops,
                         grade=part.grade,
+                        zones=part.zones,
                         sound=part.sound,
                         clean=part.clean,
                         low_cut=part.low_cut,
@@ -1351,8 +1397,20 @@ def _edit(
 
 def clip_numbered(clips: list[Clip], number: int) -> Clip:
     if not 1 <= number <= len(clips):
-        raise UserError(f"There is no clip {number}. Choose from: 1 to {len(clips)}")
+        raise UserError(
+            f"There is no clip {number}. Choose from: 1 to {len(clips)}. Fix: give one "
+            "of those"
+        )
     return clips[number - 1]
+
+
+def clip_and_file(
+    clips: list[Clip], files: Mapping[str, File], number: int
+) -> tuple[Clip, File]:
+    clip = clip_numbered(clips, number)
+    if clip.file not in files:
+        raise UserError(f"The file of clip {number} is gone. Fix: pmag assemble")
+    return clip, files[clip.file]
 
 
 def _plain_speed(clip: Clip, number: int) -> float:
@@ -1419,6 +1477,7 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "reverse": False,
             "crops": {},
             "grade": Grade(),
+            "zones": [],
             "steady": None,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
@@ -1624,6 +1683,32 @@ def grade(
         return clips
 
     return _edit(folder, command, change)
+
+
+def zones(folder: Folder, number: int, text: str) -> Revision:
+    found = _parsed_zones(text)
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        files = {file.id: file for file in videos(folder)}
+        old, file = clip_and_file(clips, files, number)
+        assert file.video
+        if late := late_problem(found, file.video.duration, file.kind == "photo"):
+            raise UserError(f"Clip {number}: {late}")
+        clips[number - 1] = old.model_copy(update={"zones": found, "pinned": True})
+        return clips
+
+    given = ZONES.dump_json(found, exclude_defaults=True).decode()
+    return _edit(folder, f"edit zones {number} {shlex.quote(given)}", change)
+
+
+def _parsed_zones(text: str) -> list[Zone]:
+    try:
+        return ZONES.validate_json(text)
+    except ValidationError as error:
+        said = "\n".join(_wrong(error, ["zones"]))
+        raise UserError(
+            f"{said}\nFix: give a JSON list of zones, see pmag edit zones --help"
+        ) from None
 
 
 def _outlasts_song(folder: Folder, clips: list[Clip], reel_start: float) -> bool:

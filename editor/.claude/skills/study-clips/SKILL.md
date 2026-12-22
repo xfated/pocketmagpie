@@ -117,8 +117,7 @@ Save each moment that fits the brief with
 `pmag moments add <clip> --start <s> --end <s> --tags <tags> [--people <names>] "<what happens>"`,
 such as `pmag moments add c012 --start 41 --end 45 --tags laughing,toast --people Sam "Everyone
 turns to Sam as he raises a glass"`. Tags are your own words, from the brief's list of what to
-look for, with `view` for a moment where nothing finishes, such as scenery: a cut may end it
-anywhere. Name people only as the brief's `people` names them. The note stays one paragraph on
+look for. Name people only as the brief's `people` names them. The note stays one paragraph on
 the clip as a whole. A helper that studies some clips saves its own moments, and needs no other
 command.
 

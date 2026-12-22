@@ -106,6 +106,7 @@ def to_fix(
                 [each.shot],
             )
             for each in cut_short
+            if each.people is not False
         ),
         *_repeated(cut.clips, starts, fps),
         *_unused(unused_moments),

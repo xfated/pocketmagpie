@@ -20,7 +20,6 @@ from pocketmagpie.state import (
 
 MOMENT_LENGTH = 500
 TAG_LENGTH = 40
-SCENERY_TAG = "view"
 
 
 def _moments(folder: Folder) -> Moments:
@@ -176,6 +175,7 @@ class Action(NamedTuple):
     what: str
     source: str
     sure: bool
+    names_people: bool = False
 
 
 def moment_actions(folder: Folder) -> list[Action]:
@@ -187,9 +187,9 @@ def moment_actions(folder: Folder) -> list[Action]:
             what=moment.text,
             source=moment.id,
             sure=True,
+            names_people=bool(moment.people),
         )
         for moment in _moments(folder).moments
-        if SCENERY_TAG not in moment.tags
     ]
 
 

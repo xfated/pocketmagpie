@@ -24,9 +24,11 @@ from pocketmagpie import (
     mattes,
     moves,
     recipes,
+    shape_follow,
     steady,
     timing,
     transitions,
+    zones,
 )
 from pocketmagpie.assemble import (
     TOLERANCE,
@@ -37,11 +39,13 @@ from pocketmagpie.assemble import (
     slowest,
 )
 from pocketmagpie.compose import OUT, RGB, box_pixels
+from pocketmagpie.cutouts import cutout_inputs, picture_frame
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import cancellable, job, render_holder
+from pocketmagpie.pointed import SoftObject
 from pocketmagpie.presets import (
     MAX_EDGE,
     MIN_EDGE,
@@ -67,6 +71,7 @@ from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
     Folder,
+    Seconds,
     State,
     Step,
     UserError,
@@ -76,6 +81,7 @@ from pocketmagpie.state import (
     frame_at,
     locked,
     refuse_links,
+    write_atomically,
 )
 from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
@@ -89,6 +95,7 @@ from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
     last_shot_problem,
+    object_problems,
     plan,
     shot_frames,
     used_versions,
@@ -130,6 +137,28 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
             ]
         ),
         **({"collage": str(collage.VERSION)} if cells else {}),
+        **_zone_inputs(folder, cut.clips),
+        **_effect_object_inputs(folder, cut.effects),
+    }
+
+
+def _zone_inputs(folder: Folder, shown: list[Clip]) -> dict[str, str]:
+    used = [zone for clip in shown for zone in clip.zones]
+    found = {}
+    if used:
+        found["zones"] = str(zones.ZONES_VERSION)
+        found["zones/follow"] = str(shape_follow.FOLLOW_VERSION)
+    if any(zone.object for zone in used):
+        found["zones/inputs"] = cutout_inputs(folder)
+    return found
+
+
+def _effect_object_inputs(folder: Folder, uses: list[effects.Use]) -> dict[str, str]:
+    if not any(use.settings.get("object") for use in uses):
+        return {}
+    return {
+        "effects/object": str(zones.ZONES_VERSION),
+        "effects/object/inputs": cutout_inputs(folder),
     }
 
 
@@ -331,6 +360,8 @@ def render_cut(
     footage = {id: each.video.duration for id, each in files.items() if each.video}
     windows, refused = plan(cut.clips, counts, style.fps, footage)
     warnings += [f"{problem}. A cut is used instead." for problem in refused]
+    if astray := object_problems(cut.effects, counts, windows, style.fps):
+        raise UserError("; ".join(astray))
     if problem := last_shot_problem(cut.clips[-1]):
         warnings.append(f"{problem}. A cut is used instead.")
     uses = [*cut.effects, *_dip_out(cut.clips[-1], counts[-1], total_frames, style.fps)]
@@ -593,26 +624,40 @@ def frame_options(
     clip: Clip,
     file: File,
     size: tuple[int, int],
+    at: Seconds,
+    show_mask: bool = False,
 ) -> list[str]:
     assert file.video
     width, height = size
     crop = clip.crops.get(planned.format)
     part = view(file.video, width / height, clip.subject, crop, planned.mode)
-    return _filters(
+    fps = presets(folder).formats[planned.format].fps
+    graded = _clip_grading(
+        folder,
+        clip,
+        file,
+        cut,
+        fps,
+        partial(_frame_of_still, at, fps),
+        show_mask=show_mask,
+    )
+    options = _filters(
         folder,
         file,
         part,
         size,
-        presets(folder).formats[planned.format].fps,
+        fps,
         cut.settings.look,
         False,
         Playback(1),
         (0, 0),
         clip.gamma,
-        grading=_clip_grading(folder, clip, cut),
+        grading=graded.grading,
+        zoned=graded.zoned,
         behind=compose.behind_for(crop, planned.mode, cut.settings.framing),
         blur=cut.settings.framing.behind_blur,
     )
+    return _with_long_filters_in_files(folder, options)
 
 
 def planned_sizes(folder: Folder, *, final: bool) -> list[PlannedSize]:
@@ -672,10 +717,58 @@ def _inset_matte_versions(over: Sequence[compose.Placed]) -> dict[str, str]:
     return mattes.used_versions(insets.matte_names(on.layer.inset for on in over))
 
 
-def _clip_grading(folder: Folder, clip: Clip, cut: Revision) -> str:
-    return colour.grade_filter(
-        folder.state / "cache/grades", clip.grade, cut.settings.grade
+class Graded(NamedTuple):
+    grading: str
+    zoned: zones.Zoned | None
+
+
+def _frame_of_still(seen: Seconds, fps: float, filmed: zones.Filmed) -> list[int]:
+    return [min(picture_frame(0, seen, filmed.rate, fps), filmed.last_frame)]
+
+
+def _frames_of_shot(
+    clip: Clip,
+    file: File,
+    fps: float,
+    playback: Playback,
+    span: tuple[int, int],
+    stabilising: Stabilising | None,
+    filmed: zones.Filmed,
+) -> list[int]:
+    assert file.video
+    footage = clip.out - clip.in_
+    chain_span = stabilising.span if stabilising else span
+    offset = compose.seek(playback, span, fps, footage, stabilising)
+    seek = max(0.0, begin(clip.in_, file.video) + offset)
+    return zones.clip_frames(seek, playback, chain_span, fps, filmed.rate)
+
+
+def _clip_grading(
+    folder: Folder,
+    clip: Clip,
+    file: File,
+    cut: Revision,
+    fps: float,
+    frames: Callable[[zones.Filmed], list[int]],
+    label: str = "",
+    show_mask: bool = False,
+) -> Graded:
+    cache = folder.state / "cache/grades"
+    if not clip.zones:
+        return Graded(colour.grade_filter(cache, clip.grade, cut.settings.grade), None)
+    filmed = zones.Filmed.of(folder, file, clip)
+    stages = zones.stages(filmed, clip.zones, frames(filmed), fps, show_mask)
+    reel = cut.settings.grade
+    after = "" if show_mask else colour.grade_filter(cache, colour.Grade(), reel)
+    return Graded(
+        colour.grade_filter(cache, clip.grade, colour.Grade()),
+        zones.Zoned(stages, after, label),
     )
+
+
+def _zone_versions(*shown: Clip) -> dict[str, int | str]:
+    used = any(clip.zones for clip in shown)
+    return {"zones": zones.ZONES_VERSION} if used else {}
 
 
 def timed(before: int, under: list[str]) -> str:
@@ -702,6 +795,7 @@ def _filters(
     stabilising: Stabilising | None = None,
     behind: str = "black",
     blur: float = BEHIND_BLUR,
+    zoned: zones.Zoned | None = None,
 ) -> list[str]:
     filters, _ = compose.prepare(
         folder,
@@ -717,6 +811,7 @@ def _filters(
         shot_moves,
         grading=grading,
         stabilising=stabilising,
+        zoned=zoned,
     )
     if scene and scene.over:
         stages, label = compose.stack("base", scene, 1, before)
@@ -724,30 +819,40 @@ def _filters(
         around = compose.fitted(size, behind, blur, label="base_")
         base = f"[0:V:0]{filters}{around},{RGB}[base]"
         graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
-        return ["-map", "[v]", "-an", *_filter_option(folder, graph, whole=True)]
+        return ["-map", "[v]", "-an", "-filter_complex", graph]
     if under:
         around = compose.fitted(size, behind, blur)
         filters += f"{around},{RGB},{timed(before, under)},{OUT}"
     else:
         filters += compose.converted_and_fitted(size, behind, blur)
-    return ["-map", "0:V:0", "-an", *_filter_option(folder, filters)]
+    return ["-map", "0:V:0", "-an", "-vf", filters]
 
 
-# One argument can be 128 KiB at most on Linux, and a chain of keyed speed grows with the shot.
+# One argument can be 128 KiB at most on Linux. A chain of keyed speed grows with the shot,
+# and a push on a curve ease is longer than that whatever the shot.
 LONGEST_INLINE_FILTERS = 60_000
+OPTIONS_TO_READ_FILTERS_FROM_A_FILE = {
+    "-vf": ("-/filter:v", "-filter_script:v"),
+    "-filter_complex": ("-/filter_complex", "-filter_complex_script"),
+}
 
 
-def _filter_option(folder: Folder, filters: str, *, whole: bool = False) -> list[str]:
-    if len(filters) <= LONGEST_INLINE_FILTERS:
-        return ["-filter_complex" if whole else "-vf", filters]
+def _with_long_filters_in_files(folder: Folder, options: list[str]) -> list[str]:
+    given = list(options)
+    for at, (option, filters) in enumerate(pairwise(options)):
+        spellings = OPTIONS_TO_READ_FILTERS_FROM_A_FILE.get(option)
+        if spellings and len(filters) > LONGEST_INLINE_FILTERS:
+            newer, older = spellings
+            read_as = newer if ffmpeg_reads_options_from_files() else older
+            given[at : at + 2] = read_as, str(_filters_file(folder, filters))
+    return given
+
+
+def _filters_file(folder: Folder, filters: str) -> Path:
     script = folder.state / "cache/filters" / f"{fingerprint(filters)[3:27]}.txt"
     if not script.exists():
-        refuse_links(script)
-        script.parent.mkdir(parents=True, exist_ok=True)
-        script.write_text(filters)
-    if ffmpeg_reads_options_from_files():
-        return ["-/filter_complex" if whole else "-/filter:v", str(script)]
-    return ["-filter_complex_script" if whole else "-filter_script:v", str(script)]
+        write_atomically(script, lambda file: file.write(filters.encode()))
+    return script
 
 
 def instance_names(uses: list[effects.Use]) -> list[str]:
@@ -808,7 +913,12 @@ class Shoot:
             over,
         )
 
-    def _under(self, first: int, frames: int) -> tuple[list[str], dict[str, int | str]]:
+    def _under(
+        self,
+        first: int,
+        frames: int,
+        matte_of: Callable[[SoftObject], str] | None = None,
+    ) -> tuple[list[str], dict[str, int | str]]:
         width, height = self.size
         canvases = [
             (
@@ -823,6 +933,7 @@ class Shoot:
                     first,
                     frames,
                     f"effect{number}",
+                    matte_of,
                 ),
             )
             for number, use in enumerate(self.uses)
@@ -950,13 +1061,66 @@ class Shoot:
         )
         return clip.playback._replace(follow=path)
 
+    def _object_matte(
+        self,
+        clip: Clip,
+        file: File,
+        playback: Playback,
+        span: tuple[int, int],
+        stabilising: Stabilising | None,
+        thing: SoftObject,
+    ) -> str:
+        fps = self.style.fps
+        filmed = zones.Filmed.of(self.folder, file, clip)
+        shown = _frames_of_shot(clip, file, fps, playback, span, stabilising, filmed)
+        placed_as = compose.geometry(
+            self.folder,
+            file,
+            self._part(clip, file),
+            self.size,
+            fps,
+            self.final,
+            playback,
+            span,
+            clip.moves,
+            stabilising,
+        )
+        return compose.mask_over_shot(
+            zones.window_video(filmed, None, thing, shown, fps),
+            placed_as,
+            self.size,
+            fps,
+            span[1],
+            playback.reverse,
+        )
+
     def shot(self, number: int, first: int, frames: int, skip: int) -> Path:
         clip = self.cut.clips[number]
         file = self.files[clip.file]
         stabilising = self._stabilising_of(number)
-        under, versions = self._under(first, frames)
+        playback = self._playback(clip, file)
+        matte_of = partial(
+            self._object_matte, clip, file, playback, (skip, frames), stabilising
+        )
+        under, versions = self._under(first, frames, matte_of)
         over = compose.placed(self.layers, first, frames)
-        versions |= _inset_matte_versions(over)
+        versions |= _inset_matte_versions(over) | _zone_versions(clip)
+        graded = _clip_grading(
+            self.folder,
+            clip,
+            file,
+            self.cut,
+            self.style.fps,
+            partial(
+                _frames_of_shot,
+                clip,
+                file,
+                self.style.fps,
+                playback,
+                (skip, frames),
+                stabilising,
+            ),
+        )
         options = [
             *_filters(
                 self.folder,
@@ -966,13 +1130,14 @@ class Shoot:
                 self.style.fps,
                 self.cut.settings.look,
                 self.final,
-                self._playback(clip, file),
+                playback,
                 (skip, frames),
                 clip.gamma,
                 first,
                 under,
                 clip.moves,
-                grading=_clip_grading(self.folder, clip, self.cut),
+                grading=graded.grading,
+                zoned=graded.zoned,
                 scene=self._scene(over),
                 stabilising=stabilising,
                 behind=self._behind(clip),
@@ -1044,6 +1209,16 @@ class Shoot:
                 each.playback, span, fps, each.out - each.in_, stabilising
             )
             sources.append(compose.Fed(each.in_, file, seek, each.speed, stabilising))
+            playback = self._playback(each, file)
+            graded = _clip_grading(
+                self.folder,
+                each,
+                file,
+                self.cut,
+                fps,
+                partial(_frames_of_shot, each, file, fps, playback, span, stabilising),
+                label,
+            )
             head, _ = compose.prepare(
                 self.folder,
                 file,
@@ -1052,12 +1227,13 @@ class Shoot:
                 fps,
                 self.cut.settings.look,
                 self.final,
-                self._playback(each, file),
+                playback,
                 span,
                 each.gamma,
                 each.moves,
-                grading=_clip_grading(self.folder, each, self.cut),
+                grading=graded.grading,
                 stabilising=stabilising,
+                zoned=graded.zoned,
             )
             fill = compose.fitted(
                 self.size,
@@ -1087,8 +1263,9 @@ class Shoot:
             ]
         else:
             last = [f"{graph},fps={fps}:start_time=0{tail},{OUT}[v]"]
+        whole_graph = ";".join([*chains, *inset_chains, *last])
         options = [
-            *("-filter_complex", ";".join([*chains, *inset_chains, *last])),
+            *("-filter_complex", whole_graph),
             *("-map", "[v]", "-an"),
             *self._encode(),
             *("-frames:v", str(frames)),
@@ -1097,7 +1274,7 @@ class Shoot:
             self.folder,
             sources,
             options,
-            {**versions, **used_versions([clip])},
+            versions | used_versions([clip]) | _zone_versions(clip, after),
             self.final,
             60 + 10 * frames,
         )
@@ -1174,7 +1351,7 @@ def _make_fed_segment(
     made = fingerprint(key).removeprefix("b2:")
     if not _segment_file(folder, made).exists():
         for stabilising, path, start in measured:
-            _measure(stabilising, path, start)
+            _measure(folder, stabilising, path, start)
     return _make_segment(folder, made, seeking, options, timeout)
 
 
@@ -1202,11 +1379,13 @@ def _make_segment(
         timeout=timeout,
         while_working=True,
     )
-    _play(make, sources, options)
+    _play(folder, make, sources, options)
     return output
 
 
-def _measure(stabilising: Stabilising, source: Path, start: str) -> None:
+def _measure(
+    folder: Folder, stabilising: Stabilising, source: Path, start: str
+) -> None:
     if stabilising.trace.exists():
         return
     steady.check_ready()
@@ -1217,6 +1396,7 @@ def _measure(stabilising: Stabilising, source: Path, start: str) -> None:
             *("-frames:v", str(stabilising.reading.frames), "-f", "null"),
         ]
         _play(
+            folder,
             partial(
                 run_tool,
                 "ffmpeg",
@@ -1229,6 +1409,7 @@ def _measure(stabilising: Stabilising, source: Path, start: str) -> None:
 
 
 def _play(
+    folder: Folder,
     make: Callable[..., object],
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
@@ -1237,19 +1418,18 @@ def _play(
     for path, start, _ in sources:
         seeking += [*decoder(), "-ss", start, "-i", path]
     try:
-        make(*seeking, *options)
+        make(*seeking, *_with_long_filters_in_files(folder, options))
     except ToolError:
         # The last picture can stay for seconds, as in a recording of a screen. A
         # jump into that finds no frame, so play each file from its start.
-        slowed = [float(start) / _plain(speed) for _, start, speed in sources]
+        slowed = []
+        for _, start, speed in sources:
+            if isinstance(speed, list):
+                raise
+            slowed.append(float(start) / speed)
         playing = [argument for path, _, _ in sources for argument in ("-i", path)]
-        make(*playing, *(_trimmed(option, slowed) for option in options))
-
-
-def _plain(speed: Speed) -> float:
-    if isinstance(speed, list):
-        raise ToolError("A shot with keyed speed can't be played from the file's start")
-    return speed
+        trimmed = [_trimmed(option, slowed) for option in options]
+        make(*playing, *_with_long_filters_in_files(folder, trimmed))
 
 
 def _trimmed(option: str, starts: list[float]) -> str:

@@ -157,6 +157,9 @@ pmag edit pace high "2 beats"   # cut less often in the loud parts
 pmag edit swap 3 c004_w02       # show another shot in place of clip 3
 pmag edit look warm_film --strength 0.6
 pmag edit grade --clip 2 --exposure 0.3   # brighten clip 2 (omit --clip for the whole reel)
+pmag scopes --clip 2                      # measure its light and colour, and its white balance
+pmag edit zones 2 '[{"grade": {"exposure": -0.5}, "key": {"light": [0.7, 1]}, "invert": true}]'
+                                # darken all but the light parts of clip 2
 pmag edit undo                  # changed your mind
 pmag render                     # a new draft of the latest cut
 ```
@@ -289,10 +292,11 @@ with `pmag sounds add`, or make some with `pmag sounds make whoosh --name whoosh
 licence question). `pmag sounds kinds` lists what it can make: trailer hits and builds, vlog
 and retro sounds, weather and nature. Free packs such as Kenney's Interface Sounds (CC0)
 work with `pmag sounds add`; keep any pack on your own Mac, never in the repo.
-`pmag sounds find <words>` looks for sounds you may use. Real recordings of birds, a
-stream, wind, a fire, crickets, a boat and a coffee shop come first: `pmag sounds get` fetches them from
-Ubuntu's copy of [Blanket](https://github.com/rafaelmardojai/blanket)'s sounds (an 18 MB
-download each time). Then it looks on Openverse and, with a free key in
+`pmag sounds find <words>` looks for sounds you may use. Real recordings of nature
+and places come first, such as birds, rain, thunder, waves and a coffee shop. `pmag sounds get`
+fetches them from Ubuntu's copy of [Blanket](https://github.com/rafaelmardojai/blanket)'s
+sounds or from the [US National Park Service](https://www.nps.gov/subjects/sound/gallery.htm)
+(up to 43 MB each time). After the recordings, `find` looks on Openverse and, with a free key in
 `~/.pocketmagpie/config.json` as `freesound_key`, Freesound. It shows only sounds that need no credit.
 `--licence any` adds CC BY ones, whose credit must go in your caption; `pmag render` prints it. Claude asks you to run `pmag approve` before it
 downloads one with `pmag sounds get`; the request names the sound and its licence.
@@ -444,7 +448,8 @@ but only to `~/Downloads`.
 | `pmag` | Ask for a folder, then open the shell: the folder's state and a line for commands |
 | `pmag chat` | Edit with Claude |
 | `pmag set key=value` | Change settings, such as `vibe=calm length=20` |
-| `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `grade`, `speed`, `crop`, `pin`, `unpin`, `fork`, `pick`, `undo`, `redo`, `restore` |
+| `pmag scopes` | Measure the light and colour of the clips, before and after their grade, and the warmth and tint that would make a grey neutral |
+| `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `grade`, `speed`, `crop`, `zones`, `pin`, `unpin`, `fork`, `pick`, `undo`, `redo`, `restore` |
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |

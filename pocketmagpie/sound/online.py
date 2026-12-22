@@ -308,27 +308,36 @@ def details(identifier: str) -> dict[str, Any]:
     return row
 
 
-def _receive(row: dict[str, Any], target: Path) -> str | None:
-    source = row["source"]
-    recording = recordings.by_identifier(row["id"]) if source == "recorded" else None
-    received = target.with_name("archive") if recording else target
+def _receive(address: str, place: str, target: Path) -> None:
     try:
-        download(recordings.ADDRESS if recording else row["preview"], received)
+        download(address, target)
     except NETWORK_FAILURES as error:
-        name = "Ubuntu's archive" if recording else source.capitalize()
-        raise _no_answer(name, error) from None
-    if recording is None:
-        return None
-    recordings.unpack(received, recording, target)
-    return recording.loudness_filters
+        raise _no_answer(place, error) from None
+
+
+def _decode_recording(identifier: str, scratch: Path, decoded: Path) -> None:
+    recording = recordings.by_identifier(identifier)
+    received, sound = scratch / "received", scratch / "sound"
+    _receive(recording.download.address, recording.download.place, received)
+    recordings.take_out(received, recording, sound)
+    to_wav(
+        sound,
+        decoded,
+        start=recording.start,
+        length=recording.length,
+        filters=recording.filters,
+    )
 
 
 def get_sound(row: dict[str, Any], name: str, role: str | None) -> dict[str, Any]:
     with scratch_folder("pmag-download-") as scratch:
-        received = scratch / "download"
-        filters = _receive(row, received)
         decoded = scratch / "decoded.wav"
-        to_wav(received, decoded, filters=filters)
+        if row["source"] == "recorded":
+            _decode_recording(row["id"], scratch, decoded)
+        else:
+            received = scratch / "download"
+            _receive(row["preview"], row["source"].capitalize(), received)
+            to_wav(received, decoded)
         read_sound(decoded)
         record = SoundRecord(
             role=role,

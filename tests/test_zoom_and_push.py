@@ -1,15 +1,28 @@
-import subprocess
 from pathlib import Path
 
 import numpy as np
 import pytest
-from contracts.checks import EDGE, FPS, WINDOW_FRAMES, shot_frames, transitioned
-from looks import look_frames
+from contracts.checks import (
+    EDGE,
+    FPS,
+    UNSEEN_STEP,
+    WINDOW_FRAMES,
+    along_a_down_right_angle,
+    biggest_jump,
+    shot_frames,
+    transitioned,
+    two_colour_frames,
+)
+from looks import look_frames, made_filter, rgb_frames
 from pydantic import ValidationError
 
 from pocketmagpie import transitions
-from pocketmagpie.tools import find_tool
-from pocketmagpie.transitions.base import TRANSITIONS, Window, cut_frame
+from pocketmagpie.layers.radial import STRAIGHT_MOVE_SAMPLES
+from pocketmagpie.transitions.base import (
+    TRANSITIONS,
+    Window,
+    cut_frame,
+)
 
 PUSHING = 3
 
@@ -48,19 +61,8 @@ def pushed_picture(width, height, frames, paint="", **settings):
     on = Window(width, height, FPS, frames, Path())
     tool = TRANSITIONS["push"]
     graph = tool.make(on, **dict(tool.settings.model_validate(settings)))
-    solid = f"s={width}x{height}:r={FPS}:d={frames / FPS:.6f}"
     held = "format=gbrp,tpad=stop=-1:stop_mode=clone"
-    command = [find_tool("ffmpeg"), "-v", "error"]
-    command += ["-f", "lavfi", "-i", f"color=red:{solid}"]
-    command += ["-f", "lavfi", "-i", f"color=blue:{solid}", "-filter_complex"]
-    command += [
-        f"[0:v]{held}[a];[1:v]{paint}{held}[b];{graph}",
-        "-frames:v",
-        str(frames),
-    ]
-    command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-    raw = subprocess.run(command, check=True, capture_output=True).stdout
-    return np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3).astype(int)
+    return two_colour_frames(graph, width, height, frames, chains=(held, paint + held))
 
 
 def pushed(width, height, frames, **settings):
@@ -103,6 +105,46 @@ def test_a_push_at_ninety_degrees_brings_the_next_shot_in_from_the_top():
     next_shot, _ = pushed(64, 36, 12, angle=90, blur=0)
     halfway = next_shot[6]
     assert halfway[0].all() and not halfway[-1].any()
+
+
+@pytest.mark.parametrize("angle", [0, 45, 90, 225])
+def test_a_blurred_push_shows_no_repeated_edges(angle):
+    side = 640 if angle % 90 == 0 else 320
+    picture = pushed_picture(side, side, 11, angle=angle, blur=1, ease="linear")
+    assert biggest_jump(picture[5]) <= UNSEEN_STEP
+
+
+@pytest.mark.parametrize("angle", [0, 90])
+def test_a_blurred_push_over_a_colour_shows_no_repeated_edges(angle):
+    picture = pushed_picture(
+        640, 640, 11, angle=angle, blur=1, ease="linear", fill="white"
+    )
+    assert biggest_jump(picture[4]) <= UNSEEN_STEP
+
+
+@pytest.mark.parametrize("angle", [0, 30])
+def test_the_push_smear_is_as_wide_as_blur_says_and_travels_along_the_angle(angle):
+    side = 320
+    picture = pushed_picture(side, side, 11, angle=angle, blur=0.2, ease="linear")
+    still_there = np.clip((along_a_down_right_angle(side, angle) - 0.4) / 0.2, 0, 1)
+    assert np.abs(picture[5][..., 2] - 255 * (1 - still_there)).max() <= UNSEEN_STEP
+
+
+@pytest.mark.parametrize("fill", ["shots", "white"])
+def test_only_a_blurred_push_makes_and_mixes_copies_of_the_moving_shot(fill):
+    tool = TRANSITIONS["push"]
+    on = Window(64, 36, FPS, 11, Path())
+    sharp, blurred = (
+        tool.make(
+            on, **dict(tool.settings.model_validate({"blur": blur, "fill": fill}))
+        )
+        for blur in (0, 0.5)
+    )
+    moves = 1 if fill == "shots" else 2
+    assert sharp.count("crop=") == moves
+    assert "_s0]" not in sharp and "mix=" not in sharp
+    assert blurred.count("crop=") == moves * STRAIGHT_MOVE_SAMPLES
+    assert blurred.count(f"mix=inputs={STRAIGHT_MOVE_SAMPLES}") == moves
 
 
 def rows_run_on(shade, next_shot, rows):
@@ -230,6 +272,14 @@ def test_a_zoom_out_shrinks_the_shot_before_and_grows_the_next_from_small(librar
     assert filled_columns(into[here - 1]) == filled_columns(into[here]) == 0
 
 
+@pytest.mark.parametrize("blur", [0, 0.6])
+def test_a_zoom_out_on_a_curve_ends_with_no_fill_at_the_edges(library, blur):
+    settings = {"way": "out", "ease": [0.25, 0.1, 0.25, 1], "blur": blur}
+    on_black = transitioned("zoom", library, fill="black", **settings)[-1]
+    on_white = transitioned("zoom", library, fill="white", **settings)[-1]
+    assert np.array_equal(on_black, on_white)
+
+
 def test_a_zoom_out_keeps_its_point_still(library):
     frames = transitioned("zoom", library, way="out", x=0, y=0, blur=0, fill="white")
     here = cut_frame(WINDOW_FRAMES)
@@ -251,3 +301,98 @@ def test_zoom_blur_follows_its_keys(names, others):
         fixed = look_frames("zoom_blur", 64, **settings, **dict.fromkeys(names, value))
         assert np.abs(moving[frame] - fixed[frame]).max() < 3
     assert np.abs(moving[0] - moving[29]).max() > 30
+
+
+WIDE, LOW = 540, 32
+EVEN_STEPS = 12
+BICUBIC_RINGING = 2
+DETAIL_KEPT = 0.95
+
+
+def white_from(share):
+    size = f"s={WIDE}x{LOW}:r={FPS}:d=1"
+    box = f"drawbox=x=iw*{share}:w=iw:h=ih:color=white:t=fill"
+    return f"color=black:{size},{box}"
+
+
+def grey_rows(graph, *pictures, frames=1):
+    arguments = []
+    for picture in pictures:
+        arguments += ["-f", "lavfi", "-i", picture]
+    arguments += ["-filter_complex", graph]
+    shown = rgb_frames(arguments, WIDE, LOW, frames)
+    return shown[:, LOW // 2, :, 0].astype(int)
+
+
+def test_zoom_blur_smears_a_hard_edge_without_visible_steps():
+    smear = made_filter("zoom_blur", WIDE, LOW, strength=1, blur=1, x=0)
+    row = grey_rows(f"[0:v]format=gbrp,{smear}", white_from(0.6))[0]
+    assert row[0] == 0 and row[-1] == 255
+    assert np.abs(np.diff(row)).max() <= EVEN_STEPS
+
+
+def zoomed_rows(way, frames=WINDOW_FRAMES):
+    on = Window(WIDE, LOW, FPS, frames, Path())
+    tool = TRANSITIONS["zoom"]
+    settings = tool.settings.model_validate({"way": way, "blur": 1, "x": 0})
+    held = "format=gbrp,tpad=stop=-1:stop_mode=clone"
+    graph = f"[0:v]{held}[a];[1:v]{held}[b];{tool.make(on, **dict(settings))}"
+    picture = white_from(0.25 if way == "in" else 0)
+    return grey_rows(graph, picture, picture, frames=frames)
+
+
+@pytest.mark.parametrize("way", ["in", "out"])
+def test_a_blurred_zoom_has_no_visible_steps_at_the_cut(way):
+    rows = zoomed_rows(way)
+    here = cut_frame(WINDOW_FRAMES)
+    for row in (rows[here - 1], rows[here]):
+        assert np.abs(np.diff(row)).max() <= EVEN_STEPS
+
+
+def test_a_blurred_zoom_out_fades_from_the_shot_to_the_fill():
+    row = zoomed_rows("out")[cut_frame(WINDOW_FRAMES) - 1]
+    assert (row[: int(WIDE * 0.2)] == 255).all()
+    assert (row[int(WIDE * 0.55) :] == 0).all()
+    assert np.diff(row).max() <= BICUBIC_RINGING
+
+
+def test_an_unblurred_punch_is_a_plain_scale_and_crop():
+    punched = look_frames("zoom_blur", 64, source="testsrc2", strength=1, blur=0)
+    picture = f"testsrc2=s=64x64:r={FPS}:d=1"
+    plain = "format=gbrp,scale=iw*1.4:ih*1.4,crop=64:64:12.8:12.8"
+    arguments = ["-f", "lavfi", "-i", picture, "-vf", plain]
+    assert (punched == rgb_frames(arguments, 64, 64, 3)).all()
+
+
+def fine_detail(blur):
+    edge = 256
+    pattern = "128+100*sin(X*1.3)*sin(Y*1.1)"
+    picture = f"color=black:s={edge}x{edge}:r={FPS}:d=1,format=gray,geq=lum='{pattern}'"
+    zoomed = made_filter("zoom_blur", edge, edge, strength=1, blur=blur)
+    arguments = ["-f", "lavfi", "-i", picture, "-vf", f"format=gbrp,{zoomed}"]
+    return rgb_frames(arguments, edge, edge, 1)[0, 32:-32, 32:-32, 0].std()
+
+
+def test_a_barely_blurred_zoom_keeps_the_fine_detail_of_a_sharp_one():
+    assert fine_detail(0.001) > fine_detail(0) * DETAIL_KEPT
+
+
+@pytest.mark.parametrize("point", [0, 0.5, 1])
+def test_the_smeared_copies_sit_where_the_sharp_picture_does(point):
+    settings = {"source": "testsrc2", "strength": 1, "x": point, "y": point}
+    sharp = look_frames("zoom_blur", 256, frames=1, blur=0, **settings)[0]
+    barely = look_frames("zoom_blur", 256, frames=1, blur=0.001, **settings)[0]
+    apart = [
+        np.abs(np.roll(barely, shift, axis) - sharp)[4:-4, 4:-4].mean()
+        for shift in (-1, 1)
+        for axis in (0, 1)
+    ]
+    assert np.abs(barely - sharp)[4:-4, 4:-4].mean() < min(apart) / 2
+
+
+def test_zoom_blur_keys_keep_their_time_in_a_later_shot():
+    keys = [{"at": 0, "value": 0}, {"at": 29 / 30, "value": 1}]
+    settings = {"source": "testsrc2", "frames": 1, "blur": 0.6}
+    later = look_frames("zoom_blur", 64, first=15, strength=keys, **settings)[0]
+    fixed = look_frames("zoom_blur", 64, first=15, strength=15 / 29, **settings)[0]
+    assert np.abs(later - fixed).max() < 3

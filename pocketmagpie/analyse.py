@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from itertools import count, pairwise
+from math import ceil
 from pathlib import Path
 from typing import NamedTuple
 
@@ -9,7 +10,7 @@ from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie.colour import Tone, measure_tone
-from pocketmagpie.framing import Subject, find_subjects
+from pocketmagpie.framing import Subject, can_find_subjects, find_subjects
 from pocketmagpie.motion import (
     MotionReport,
     MotionStep,
@@ -89,6 +90,11 @@ def load_shots(folder: Folder) -> Shots:
     if not path.exists():
         raise UserError("The shots are missing. Fix: pmag analyse")
     return Shots.load(path)
+
+
+def seconds_during[T](seconds: list[T], begin: Seconds, end: Seconds) -> list[T]:
+    first = min(int(begin + 1e-4), len(seconds) - 1)
+    return seconds[first : max(ceil(end - 1e-4), first + 1)]
 
 
 def analyse_step(folder: Folder) -> Step:
@@ -225,8 +231,12 @@ def _average(seconds: list[Scores]) -> Scores:
 
 
 def _features_path(folder: Folder, file: File) -> Path:
-    name = f"{proxy_path(folder, file).stem}-{MEASURING_VERSION}.json"
-    return folder.state / "cache/features" / name
+    cache = folder.state / "cache/features"
+    name = f"{proxy_path(folder, file).stem}-{MEASURING_VERSION}"
+    with_subjects = cache / f"{name}.json"
+    if can_find_subjects() or with_subjects.exists():
+        return with_subjects
+    return cache / f"{name}-no-subjects.json"
 
 
 def clip_features(folder: Folder, file: File) -> Features:
