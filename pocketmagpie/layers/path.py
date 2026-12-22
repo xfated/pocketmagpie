@@ -146,7 +146,7 @@ class Course(NamedTuple):
         return np.vstack([self.at(start), inside, self.at(stop)])
 
 
-def _course_of(points: np.ndarray) -> Course:
+def course_of(points: np.ndarray) -> Course:
     steps = np.hypot(*np.diff(points, axis=0).T)
     kept = np.concatenate([[True], steps > 0])
     return Course(points[kept], np.concatenate([[0], np.cumsum(steps[steps > 0])]))
@@ -173,21 +173,21 @@ def _quadratic_bspline_noise(position: np.ndarray, values: np.ndarray) -> np.nda
 def bends_round(form: Form, height: int) -> int:
     points = np.array(_without_repeats(form.points, closed=True)) / height
     flat = _through(points, True, form.smooth, BEND_COUNT_SPACING_HEIGHTS)
-    bends = _course_of(flat).length / (form.wobble_length / height)
+    bends = course_of(flat).length / (form.wobble_length / height)
     return max(2, round(round(bends, BEND_COUNT_DIGITS)))
 
 
-def _wobbled(course: Course, form: Form, pose: Pose, height: int) -> Course:
+def strayed(course: Course, form: Form, pose: Pose, bends: int | None) -> Course:
     bend = form.wobble_length * pose.scale
     spacing = max(FINEST_SAMPLE_PIXELS, min(SAMPLE_PIXELS, bend / SAMPLES_A_BEND))
     fine = _resampled(course, spacing)
     random = np.random.default_rng([form.seed, pose.wobble_number])
-    if form.closed:
-        cells = bends_round(form, height)
-        position = fine.along / fine.length * cells
-    else:
+    if bends is None:
         position = fine.along / bend
         cells = int(position[-1]) + 3
+    else:
+        position = fine.along / fine.length * bends
+        cells = bends if form.closed else bends + 3
     amplitude = form.wobble * min(1, pose.scale)
     offsets = amplitude * _quadratic_bspline_noise(
         position, random.uniform(-1, 1, cells)
@@ -200,14 +200,21 @@ def _wobbled(course: Course, form: Form, pose: Pose, height: int) -> Course:
     tangents = around(fine.along + reach) - around(fine.along - reach)
     sizes = np.maximum(np.hypot(*tangents.T), 1e-9)[:, None]
     normals = np.stack([-tangents[:, 1], tangents[:, 0]], axis=1) / sizes
-    return _course_of(fine.points + normals * offsets[:, None])
+    return Course(fine.points + normals * offsets[:, None], fine.along)
+
+
+def wobbled(course: Course, form: Form, pose: Pose, bends: int | None) -> Course:
+    return course_of(strayed(course, form, pose, bends).points)
 
 
 def _drawn_course(form: Form, pose: Pose, height: int) -> Course | None:
-    course = _course_of(_through(_placed(form, pose), form.closed, form.smooth))
+    course = course_of(_through(_placed(form, pose), form.closed, form.smooth))
     if course.length == 0:
         return None
-    return _wobbled(course, form, pose, height) if form.wobble else course
+    if not form.wobble:
+        return course
+    bends = bends_round(form, height) if form.closed else None
+    return wobbled(course, form, pose, bends)
 
 
 def _unit(vector: np.ndarray) -> np.ndarray:
@@ -306,7 +313,7 @@ class Brush:
         self._dot(centre, width * SUPERSAMPLING, ink)
 
     def stroke(self, points: np.ndarray, width: float, round_ends: bool) -> None:
-        points = _course_of(points).points
+        points = course_of(points).points
         if len(points) < 2:
             return
         samples, ink = _whole_samples(width)
@@ -417,19 +424,19 @@ def _stroke_the_part(
             _head(brush, kind, course, at, back, head_line, size, ink)
 
 
-def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
-    width, height = size
-    drawn = np.zeros((height, width), np.uint8)
+def shows(form: Form, pose: Pose) -> bool:
     filled = form.closing == "filled"
-    nothing_to_show = (
+    return not (
         pose.opacity <= 0
         or pose.draw_from >= pose.draw_to
         or pose.scale <= 0
         or (not filled and pose.line <= 0)
     )
-    course = None if nothing_to_show else _drawn_course(form, pose, height)
-    if course is None:
-        return drawn
+
+
+def inked(course: Course, form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
+    width, height = size
+    drawn = np.zeros((height, width), np.uint8)
     margin = max(pose.line, 1 / SUPERSAMPLING) * (form.head_in_lines + 1) + 2
     rows, columns = reached(
         (course.points.min(axis=0) - margin).tolist(),
@@ -442,13 +449,21 @@ def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
         np.array([columns.start, rows.start]),
         (columns.stop - columns.start, rows.stop - rows.start),
     )
-    if filled:
+    if form.closing == "filled":
         brush.any_polygon(course.points)
     else:
         part = (pose.draw_from * course.length, pose.draw_to * course.length)
         _stroke_the_part(brush, form, course, part, pose.line)
     drawn[rows, columns] = np.rint(brush.shrunk() * pose.opacity).astype(np.uint8)
     return drawn
+
+
+def alpha(form: Form, pose: Pose, size: tuple[int, int]) -> np.ndarray:
+    width, height = size
+    course = _drawn_course(form, pose, height) if shows(form, pose) else None
+    if course is None:
+        return np.zeros((height, width), np.uint8)
+    return inked(course, form, pose, size)
 
 
 def layer(

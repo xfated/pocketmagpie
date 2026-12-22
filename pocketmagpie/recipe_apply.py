@@ -110,7 +110,7 @@ def _lay_effects(
     dropped: list[Dropped] = []
     for number, use in enumerate(uses, 1):
         what = f"effect {number} {use.effect}"
-        if use.settings.get("object"):
+        if use.settings.get("object") or use.settings.get("around"):
             dropped.append(_dropped(what, use.from_, use.to, old_object))
         elif frame_at(use.from_, fps) >= old_end:
             dropped.append(_dropped(what, use.from_, use.to, unseen))

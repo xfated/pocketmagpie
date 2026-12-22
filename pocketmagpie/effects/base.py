@@ -31,12 +31,16 @@ from pocketmagpie.keys import (
     on_frames,
 )
 from pocketmagpie.pictures import pictures
-from pocketmagpie.pointed import SoftObject
+from pocketmagpie.pointed import PointedObject, SoftObject
 from pocketmagpie.song import Beats, Time
-from pocketmagpie.state import Seconds, State, UserError, frame_at
+from pocketmagpie.state import Folder, Seconds, State, UserError, frame_at
 from pocketmagpie.toolkit import Registry
 
 if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
+
+    from pocketmagpie.framing import Box
     from pocketmagpie.transitions.base import Source
 
 FINE_TIME_BASE = "settb=AVTB"
@@ -137,9 +141,16 @@ MotionFps = Annotated[
         le=60,
         description="Pictures a second that the motion shows, counted from the "
         "effect's start, each held until the next, for stepped motion; the last frame "
-        "always shows its own. 0 moves on every frame. Colour keys of shape and path are not held.",
+        "always shows its own. 0 moves on every frame. Colour keys of shape, path "
+        "and trace are not held.",
     ),
 ]
+
+
+class ObjectInShot(NamedTuple):
+    made_from: object
+    region: "Box"
+    matte: Callable[[int], "NDArray[np.uint8] | None"]
 
 
 class Canvas(NamedTuple):
@@ -153,6 +164,7 @@ class Canvas(NamedTuple):
     shot_frames: int
     instance: str
     matte_of: Callable[[SoftObject], str] | None = None
+    objects: Callable[[PointedObject], ObjectInShot] | None = None
 
 
 class Use(State):
@@ -271,7 +283,8 @@ def effect[F: Callable[..., str]](
                     "for contrast and a tint; lighten or darken to keep the lighter or "
                     "darker of the two; difference to invert it where the drawing is "
                     "bright. Every mode but normal shows only on effects that draw "
-                    "something new (flat, shape, path, text, overlay, grid, rain): on effects that "
+                    "something new (flat, shape, path, trace, text, overlay, grid, rain): on "
+                    "effects that "
                     "change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone) "
                     "use normal: the others change little, or tint the shot grey.",
                 ),
@@ -350,6 +363,14 @@ def used_hashes(uses: list[Use]) -> dict[str, str]:
         | matte_versions(uses)
         | pictures.hashes({name for name in named if name})
     )
+
+
+def used_inputs(folder: Folder, uses: list[Use]) -> dict[str, str]:
+    return {
+        f"effects/{name}/inputs": found(folder)
+        for name in {use.effect for use in uses}
+        if (found := find(name).extra.get("inputs"))
+    }
 
 
 # ffmpeg 6.1 refuses a gblur sigma above 1024.
