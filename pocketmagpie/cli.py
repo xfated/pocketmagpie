@@ -28,9 +28,11 @@ from pocketmagpie import (
     eyes,
     health,
     localmodel,
+    maps,
     mattes,
     moves,
     pipeline,
+    places,
     recipe_apply,
     recommend,
     sam,
@@ -72,6 +74,7 @@ from pocketmagpie.machines import (
     current_revision,
     mark_used,
 )
+from pocketmagpie.map_positions import MapPositions, map_positions
 from pocketmagpie.moments import (
     add_moment,
     footage_line,
@@ -541,6 +544,12 @@ pictures = typer.Typer(
     help="Your own pictures, such as a logo, to put over the video with `pmag build`.",
 )
 app.add_typer(pictures, name="pictures")
+maps_group = typer.Typer(
+    no_args_is_help=True,
+    help="Maps from place names the user types or confirms, never from a clip's "
+    "location.",
+)
+app.add_typer(maps_group, name="maps")
 briefs = typer.Typer(
     invoke_without_command=True,
     help="What the owner wants from this folder's video, as they confirmed it.",
@@ -3013,6 +3022,73 @@ def object_keys_(
             say(f"  {axis}: {json.dumps([each.model_dump() for each in values])}")
         for start, end in keys.outside:
             say(f"  Off the frame {start}-{end} s")
+
+
+@maps_group.command("fetch")
+def fetch_maps(as_json: Json = False) -> None:
+    """Download the map data once: Natural Earth's countries, states, towns and lakes, which are public domain, about 80 MB. It is checked, kept compact in ~/.pocketmagpie/maps, and everything after works offline."""
+    fetched = maps.fetch()
+    path = tilde(maps.data_path())
+    if as_json:
+        _print_json({"fetched": fetched, "file": path})
+        return
+    say(f"The map data is ready: {path}" if fetched else f"Already there: {path}")
+
+
+@maps_group.command("find")
+def find_places(
+    name: Annotated[str, typer.Argument(help="A country, state, province or town.")],
+    in_: Annotated[
+        str | None,
+        typer.Option("--in", help="Only places in this region or country."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Find a place in the map data by name, best first: exact, without accents, other names and else close spellings, the bigger first. Each is printed as the full name to use in a map effect."""
+    found = places.find(name, in_)
+    hint = None if found else f"No match. {places.HAND_HINT}"
+    if as_json:
+        listed = [{"name": each.full, "kind": each.kind} for each in found]
+        _print_json({"places": listed} | ({"hint": hint} if hint else {}))
+        return
+    for each in found:
+        say(f"{each.full} ({each.kind})")
+    if hint:
+        say(hint)
+
+
+def _axis_text(value: float | list[Any]) -> str:
+    if isinstance(value, list):
+        return json.dumps([each.model_dump(mode="json") for each in value])
+    return f"{value:g}"
+
+
+def _print_positions(found: MapPositions) -> None:
+    say(f"Map effect {found.effect}, {found.from_}-{found.to} s. {found.note}")
+    for name, placed in found.formats.items():
+        say(f"{name}:")
+        for each in placed:
+            say(f"  {each.place}")
+            say(f"    x: {_axis_text(each.x)}")
+            say(f"    y: {_axis_text(each.y)}")
+            for start, end in each.outside:
+                say(f"    Off the frame {start}-{end} s")
+
+
+@maps_group.command("positions")
+def positions_(
+    effect: Annotated[
+        int,
+        typer.Argument(help="The number of a map effect in the saved edit, from 1."),
+    ],
+    as_json: Json = False,
+) -> None:
+    """Tell where each place of a map effect is in the frame, to put a text, shape or path on it: x and y as parts of the frame, or keys in reel seconds when the view moves, one list per format. It writes nothing into the edit."""
+    found = map_positions(announced_folder(), effect)
+    if as_json:
+        _print_json(found.model_dump(mode="json"))
+        return
+    _print_positions(found)
 
 
 @app.command("motion")

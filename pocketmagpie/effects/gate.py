@@ -17,7 +17,7 @@ from pocketmagpie.effects.base import (
     shown_frames,
 )
 from pocketmagpie.keys import UNIT, Keyed, on_frames
-from pocketmagpie.layers import cached_gray_layer, drawn_once_while_held
+from pocketmagpie.layers import cached_layer, drawn_once_while_held
 
 RATIO = Keyed(0.2, 5)
 SCALE = Keyed(0.05, 1)
@@ -154,7 +154,7 @@ def gate(
     drawn = windows[:1] if still else windows
     frames = drawn_once_while_held(drawn, lambda window: gate_mask(window, size))
     made_from = [drawn, size, on.fps, MASK_VERSION]
-    made = cached_gray_layer("gate", made_from, frames, size, on.fps, on.cache)
+    made = cached_layer("gate", made_from, frames, size, on.fps, on.cache)
     repeats = len(windows) - 1 if still else 0
     return layer_over_shot(
         on, made, "gate", coloured_on_reel(colour, on.fps), repeats=repeats

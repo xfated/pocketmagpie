@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie.framing import Box
-from pocketmagpie.layers import cached_gray_layer, drawn_once_while_held
+from pocketmagpie.layers import cached_layer, drawn_once_while_held
 from pocketmagpie.layers import path as drawing
 from pocketmagpie.layers.path import Course, Form, Pose
 
@@ -389,7 +389,7 @@ def layer(
             return np.zeros((height, size[0]), np.uint8)
         return _drawn(follower.lines(shape), form, step.pose, size)
 
-    return cached_gray_layer(
+    return cached_layer(
         "trace",
         [made_from, traced, form, steps, size, fps, VERSION, drawing.VERSION],
         drawn_once_while_held(steps, draw),

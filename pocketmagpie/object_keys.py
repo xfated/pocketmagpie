@@ -170,7 +170,7 @@ def _smoothed(positions: Positions, reach: int) -> Positions:
     return np.asarray(means, np.float64)
 
 
-def _thinned(positions: Positions, tolerance: float) -> list[int]:
+def thinned(positions: Positions, tolerance: float) -> list[int]:
     kept = {0, len(positions) - 1}
     pieces = [(0, len(positions) - 1)]
     while pieces:
@@ -191,17 +191,19 @@ def _rendered_frames(start: Seconds, end: Seconds, fps: float) -> range:
     return range(frame_at(start, fps), frame_at(end, fps))
 
 
-def _time_in_span(frame: int, fps: float, span: Span) -> Seconds:
+def time_in_span(frame: int, fps: float, span: Span) -> Seconds:
     start, end = (rounded(edge) for edge in span)
     return min(max(rounded(frame / fps), start), end)
 
 
-def _outside(points: Positions, frames: range, fps: float, span: Span) -> list[Span]:
+def outside_spans(
+    points: Positions, frames: range, fps: float, span: Span
+) -> list[Span]:
     off = ((points < 0) | (points > 1)).any(axis=1)
     return [
         (
-            _time_in_span(frames.start + first, fps, span),
-            _time_in_span(frames.start + last + 1, fps, span),
+            time_in_span(frames.start + first, fps, span),
+            time_in_span(frames.start + last + 1, fps, span),
         )
         for first, last in runs(off)
     ]
@@ -237,18 +239,18 @@ def _keys_of_format(
     smooth = _smoothed(shown, int(tracking.smooth * fps / 2))
     shifted = (smooth + tracking.offset).round(POSITION_DIGITS)
     placed = np.clip(shifted, POSITION.low, POSITION.high)
-    kept = _thinned(placed, tracking.tolerance)
+    kept = thinned(placed, tracking.tolerance)
     x, y = (
         [
             Value(
-                at=_time_in_span(frames.start + at, fps, span),
+                at=time_in_span(frames.start + at, fps, span),
                 value=float(placed[at, axis]),
             )
             for at in kept
         ]
         for axis in (0, 1)
     )
-    return FormatKeys(x=x, y=y, outside=_outside(shifted, frames, fps, span))
+    return FormatKeys(x=x, y=y, outside=outside_spans(shifted, frames, fps, span))
 
 
 def object_keys(
