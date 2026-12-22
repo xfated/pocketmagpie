@@ -46,6 +46,7 @@ from pocketmagpie.cutouts import cutout_inputs, picture_frame
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
+from pocketmagpie.keys import Key
 from pocketmagpie.layers import paint
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import cancellable, job, render_holder
@@ -1083,6 +1084,7 @@ def _filters(
     stabilising: Stabilising | None = None,
     surround: compose.Surround = compose.PLAIN,
     zoned: zones.Zoned | None = None,
+    soft: float | list[Key] = 0,
 ) -> list[str]:
     filters, inner = compose.prepare(
         folder,
@@ -1100,6 +1102,7 @@ def _filters(
         stabilising=stabilising,
         zoned=zoned,
     )
+    filters += compose.out_of_focus(soft, inner, size[1], fps, span, "")
     mask = compose.corner_mask(surround, inner, size[1], fps, folder.state)
     if scene and scene.over:
         stages, label = compose.stack("base", scene, 1, before)
@@ -1585,6 +1588,7 @@ class Shoot:
                 scene=self._scene(over),
                 stabilising=stabilising,
                 surround=self._surround(clip),
+                soft=clip.soft,
             ),
             *self._encode(),
             *("-frames:v", str(frames)),
@@ -1687,6 +1691,7 @@ class Shoot:
                 stabilising=stabilising,
                 zoned=graded.zoned,
             )
+            head += compose.out_of_focus(each.soft, inner, height, fps, span, label)
             fill = compose.fitted(
                 self.size,
                 surround,

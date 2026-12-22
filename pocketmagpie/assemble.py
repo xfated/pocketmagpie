@@ -26,6 +26,7 @@ from pocketmagpie.framing import (
     subject_track,
 )
 from pocketmagpie.insets import Inset
+from pocketmagpie.keys import Key
 from pocketmagpie.making_of import MakingOf
 from pocketmagpie.moves import Use as Moved
 from pocketmagpie.presets import presets
@@ -77,6 +78,7 @@ class Clip(State):
     in_: float = Field(alias="in")
     out: float
     speed: Speed = 1
+    soft: float | list[Key] = Field(default=0, exclude_if=lambda soft: not soft)
     freeze: bool = False
     reverse: bool = False
     why: str

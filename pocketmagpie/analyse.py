@@ -87,8 +87,24 @@ class Shots(State):
     tones: dict[str, list[Tone]] = Field(default_factory=dict)
 
 
+def _shots_path(folder: Folder) -> Path:
+    return project_folder(folder) / "shots.json"
+
+
+def analysed(folder: Folder) -> bool:
+    return _shots_path(folder).exists()
+
+
+def footage_length(lengths: dict[str, Seconds], file: File) -> Seconds:
+    if file.id not in lengths:
+        raise UserError(
+            f"{file.clip} was added since pmag analyse last ran. Fix: pmag analyse"
+        )
+    return lengths[file.id]
+
+
 def load_shots(folder: Folder) -> Shots:
-    path = project_folder(folder) / "shots.json"
+    path = _shots_path(folder)
     if not path.exists():
         raise UserError("The shots are missing. Fix: pmag analyse")
     return Shots.load(path)
@@ -124,7 +140,7 @@ def analyse(folder: Folder) -> Shots:
             subjects={file.id: features.subjects for file, features in measured},
             tones={file.id: features.tones for file, features in measured},
         )
-        path = project_folder(folder) / "shots.json"
+        path = _shots_path(folder)
         shots.save(path)
         return shots, [path]
 

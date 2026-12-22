@@ -1,4 +1,5 @@
 import math
+from collections.abc import Sequence
 from typing import NamedTuple
 
 from pocketmagpie.effects.base import flat_colour, looped_still
@@ -27,11 +28,15 @@ def canvas(size: tuple[int, int], shape: Cast) -> tuple[int, int]:
     return size[0] + 2 * shape.margin, size[1] + 2 * shape.margin
 
 
+def reduced(size: Sequence[int], sigma: float) -> list[int]:
+    reduction = max(1, int(sigma // REDUCED_SIGMA))
+    return [max(2, round(edge / reduction / 2) * 2) for edge in size]
+
+
 def _blurred(size: tuple[int, int], sigma: float) -> str:
     if not sigma:
         return ""
-    reduction = max(1, int(sigma // REDUCED_SIGMA))
-    small = [max(2, round(edge / reduction / 2) * 2) for edge in size]
+    small = reduced(size, sigma)
     return (
         f",scale={small[0]}:{small[1]}:flags=area,"
         f"gblur=sigma={sigma * small[0] / size[0]:.3f}:steps=2,"

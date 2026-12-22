@@ -1624,6 +1624,9 @@ def build(
     A clip can be `{"moment": "m3"}` in place of `clip` and `in`: it starts where
     that moment starts, from `pmag moments`. Leave `until` out and the shot runs to
     the moment's end (at the shot's speed); a keyed speed needs `until`.
+    A clip's `soft` is how far out of focus its own picture is, a part of the frame's
+    height, 0 (the default) to 0.1: a number, or keys as for `speed`. Insets, collages,
+    effects and text over the shot stay sharp.
     `freeze: true` shows the frame at `in` for the whole shot, and refuses `speed` and
     `sound`. `reverse: true` plays the shot's part of the clip backwards, from `out` to
     `in`, with its sound backwards too. A freeze in the middle of a moving shot is three
@@ -3685,9 +3688,10 @@ def draw_screen(
 ) -> None:
     """Draw a simple made-up window as a video and add it to the folder as a clip.
 
-    It writes Exports/Screens/<name>.mp4, scans it and makes its proxy, so insets,
-    pmag typing and pmag edit typing work on it as on a recording. It never overwrites a
-    file it didn't make. A changed screen gets a new clip id: replaced names the old one.
+    It writes Exports/Screens/<name>.mp4, scans it, makes its proxy and, when the
+    project has been analysed, analyses it, so insets, pmag typing and pmag edit typing
+    work on it as on a recording. It never overwrites a file it didn't make. A changed
+    screen gets a new clip id: replaced names the old one.
 
     Every kind takes kind, width (1080), height, fps (30), seconds (left out: 1.5 s after
     the last move), title, controls (the three round buttons), font (Inter) and the

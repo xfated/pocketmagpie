@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from pocketmagpie import colour
+from pocketmagpie.analyse import footage_length
 from pocketmagpie.colour import Gamma
 from pocketmagpie.compose import RGB
 from pocketmagpie.effects.base import (
@@ -789,7 +790,7 @@ def _cell(
     if each.freeze and each.speed != 1:
         return "speed is not allowed with freeze. Fix: leave out speed"
     out = each.in_ if each.freeze else round(each.in_ + (end - landed) * each.speed, 6)
-    length = footage.lengths[file.id]
+    length = footage_length(footage.lengths, file)
     if (each.freeze and each.in_ > length) or out > length + 1e-4:
         return (
             f"{each.clip} ends at {length:.2f} s, so it can't fill {out - length:.2f} s"

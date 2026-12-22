@@ -11,6 +11,7 @@ from pydantic import Field, TypeAdapter, ValidationError
 
 from pocketmagpie import fonts as font_set
 from pocketmagpie import health
+from pocketmagpie.analyse import analyse, analysed
 from pocketmagpie.cutouts import clip_file
 from pocketmagpie.edit import wrong_fields
 from pocketmagpie.layers import text
@@ -474,6 +475,8 @@ def draw(folder: Folder, name: str, given: str) -> Drawn:
         records.save(_records_path(folder))
     scan(folder)
     make_proxies(folder)
+    if analysed(folder):
+        analyse(folder)
     clip = _clip_at(folder, path)
     if clip is None:
         raise UserError(f"{path} could not be read as a clip. Fix: pmag scan")

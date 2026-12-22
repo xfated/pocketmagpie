@@ -19,6 +19,7 @@ from pocketmagpie.effects.base import (
     looped_still,
     matte_frames,
 )
+from pocketmagpie.effects.blur import sends_and_blur
 from pocketmagpie.effects.gate import MASK_VERSION, Window, gate_mask
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
@@ -376,6 +377,38 @@ def mask_over_shot(
         wide, high = placed_as.inner
         filters += f",{placed_as.moving},scale={wide}:{high}:flags=bilinear"
     return f"{filters},{_pad(size, 'black', EVEN_MIDDLE)},format=gray"
+
+
+def out_of_focus(
+    soft: float | list[Key],
+    picture: Sequence[int],
+    frame_height: int,
+    fps: float,
+    span: tuple[int, int],
+    instance: str,
+) -> str:
+    if not soft:
+        return ""
+    first, frames = span
+    if isinstance(soft, list):
+        soft = [key.model_copy(update={"at": key.at - first / fps}) for key in soft]
+    sharpest = min(timing.values(soft)) * frame_height
+    small = shadows.reduced(picture, sharpest)
+    sent, blurred = sends_and_blur(
+        f"gblur@soft{instance}",
+        ["sigma", "sigmaV"],
+        soft,
+        frame_height * small[0] / picture[0],
+        fps,
+        range(frames),
+    )
+    if small == list(picture):
+        return f"{sent}{blurred},"
+
+    def resized(to: Sequence[int]) -> str:
+        return f"zscale=w={to[0]}:h={to[1]}:filter=bilinear"
+
+    return f"{resized(small)},{sent}{blurred},{resized(picture)},"
 
 
 def prepare(

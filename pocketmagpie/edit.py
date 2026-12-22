@@ -27,7 +27,7 @@ from pocketmagpie import (
     timing,
     transitions,
 )
-from pocketmagpie.analyse import Shot, load_shots
+from pocketmagpie.analyse import Shot, footage_length, load_shots
 from pocketmagpie.assemble import (
     LETTERS,
     SHORTEST_SECONDS,
@@ -55,6 +55,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
+from pocketmagpie.effects.blur import AMOUNT as BLUR_AMOUNT
 from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed
 from pocketmagpie.making_of import MakingOf
@@ -153,6 +154,14 @@ class Part(State):
         Annotated[float, Field(strict=True, gt=0)] | list[Key],
         Keyed(SLOWEST_SPEED, FASTEST_SPEED, plain_too=False),
     ] = 1
+    soft: Annotated[
+        float | list[Key],
+        BLUR_AMOUNT,
+        Field(
+            description="How far out of focus the shot's own picture is, as a part of "
+            "the frame's height. What is drawn over the shot stays sharp."
+        ),
+    ] = 0
     freeze: bool = Field(default=False, strict=True)
     reverse: bool = Field(default=False, strict=True)
     why: str = ""
@@ -397,6 +406,7 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
                     "in": clip.in_,
                     "until": until,
                     "speed": timing.shifted(clip.speed, began),
+                    "soft": timing.shifted(clip.soft, began),
                     "freeze": clip.freeze,
                     "reverse": clip.reverse,
                     "why": clip.why,
@@ -468,6 +478,7 @@ class ReelParts(NamedTuple):
     mix: Mix
     thens: dict[int, transitions.Then]
     moves: dict[tuple[int, int], list[dict[str, Any]]]
+    softs: dict[tuple[int, int], Any]
 
 
 def reel_length(cut: Revision) -> Seconds:
@@ -504,7 +515,19 @@ def reel_time_parts(cut: Revision, fps: float) -> ReelParts:
             for clip, frame, (began, _) in zip(cut.clips, frames, spans, strict=True)
             if clip.moves
         },
+        softs={
+            frame: _reel_keys(clip.soft, began)
+            for clip, frame, (began, _) in zip(cut.clips, frames, spans, strict=True)
+            if clip.soft
+        },
     )
+
+
+def _reel_keys(amount: float | list[Key], began: Seconds) -> Any:
+    moved = timing.shifted(amount, began)
+    if not isinstance(moved, list):
+        return moved
+    return [key.model_dump(exclude_defaults=True) for key in moved]
 
 
 def _printed_collage(
@@ -1136,7 +1159,7 @@ def _inset(
     span = round(end_time - start_time, 6)
     speed = timing.shifted(each.speed, -start_time)
     out = round(start + insets.footage(speed, span, freeze=each.freeze), 6)
-    end = where.lengths[file.id]
+    end = footage_length(where.lengths, file)
     limit = slowest(file.video, where.output_fps)
     if timing.slowest(speed) < limit / TOLERANCE:
         return refuse(f"the slowest speed of {each.clip} is {limit:.3g}")
@@ -1249,6 +1272,7 @@ KEPT_ONLY_IF_GIVEN = (
     "grade",
     "zones",
     "making_of",
+    "soft",
     "crops",
     "steady",
     "clean",
@@ -1504,7 +1528,7 @@ def _clips(
         else:
             start = part.in_ if isinstance(part.in_, float) else follow
             speed = timing.shifted(part.speed, -last)
-            end = lengths[file.id]
+            end = footage_length(lengths, file)
             out = round(start + timing.clip_time(speed, length), 6)
             limit = slowest(file.video, output)
             if timing.slowest(speed) < limit / TOLERANCE:
@@ -1535,6 +1559,7 @@ def _clips(
                         file=file.id,
                         **times,
                         speed=speed,
+                        soft=timing.shifted(part.soft, -last),
                         freeze=part.freeze,
                         reverse=part.reverse,
                         why=part.why,
@@ -1594,6 +1619,18 @@ def _needs_sound(given: Part | Laid, label: str) -> str | None:
     return None
 
 
+def _key_outside_the_shot(
+    name: str, amount: float | list[Key], label: str, start: Seconds, end: Seconds
+) -> str | None:
+    for number, key in enumerate(amount if isinstance(amount, list) else [], 1):
+        if not start - 1e-6 <= key.at <= end + 1e-6:
+            return (
+                f"{label}: {name} key {number} (at {key.at:g}) is outside the shot, "
+                f"{start:g} to {end:g}. Fix: give it a time in the shot"
+            )
+    return None
+
+
 def _part_problem(
     part: Part,
     label: str,
@@ -1613,19 +1650,15 @@ def _part_problem(
                 f"{label}: sound is not allowed with freeze, because a frozen shot is "
                 "silent. Fix: leave out sound"
             )
-    if isinstance(part.speed, list):
-        for number, key in enumerate(part.speed, 1):
-            if not start - 1e-6 <= key.at <= end + 1e-6:
-                return (
-                    f"{label}: speed key {number} (at {key.at:g}) is outside the "
-                    f"shot, {start:g} to {end:g}"
-                )
-        if part.sound is not None:
-            return (
-                f"{label}: sound is not allowed with keyed speed, because how it "
-                "should sound when the speed changes is not measured yet. Fix: "
-                "leave out sound"
-            )
+    for name, amount in (("speed", part.speed), ("soft", part.soft)):
+        if problem := _key_outside_the_shot(name, amount, label, start, end):
+            return problem
+    if isinstance(part.speed, list) and part.sound is not None:
+        return (
+            f"{label}: sound is not allowed with keyed speed, because how it "
+            "should sound when the speed changes is not measured yet. Fix: "
+            "leave out sound"
+        )
     if problem := _needs_sound(part, label):
         return problem
     if part.in_ != "follow":
@@ -1802,9 +1835,10 @@ def trim(folder: Folder, number: int, start: str | None, end: str | None) -> Rev
         old = clip_numbered(clips, number)
         _forward(old, number)
         rate = _plain_speed(old, number)
-        if moves.keyed(old.moves):
+        keyed = {"moves": moves.keyed(old.moves), "soft": isinstance(old.soft, list)}
+        if named := [name for name, has_keys in keyed.items() if has_keys]:
             raise UserError(
-                f"Clip {number} has keyed moves, which a trim would leave outside "
+                f"Clip {number} has keyed {named[0]}, which a trim would leave outside "
                 "the shot. Fix: change the shot with pmag build"
             )
         in_ = old.in_ + (seconds(start) if start else 0) * rate
