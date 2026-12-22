@@ -47,7 +47,8 @@ class Placed(State):
     align: Align = Field(
         default="start",
         description="start: the sound begins at `at`. peak: its loudest moment in "
-        f"its first {MEASURED_SECONDS} s is at `at`.",
+        f"its first {MEASURED_SECONDS} s is at `at`, or for a kit sound the moment "
+        "it is meant to meet the picture.",
     )
     pan: Pan = Field(
         default=0.0,

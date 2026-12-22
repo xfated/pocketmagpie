@@ -25,7 +25,7 @@ description: Two or three ideas for the video that really differ, honest about t
 - Pacing: for each change of the song in the reel, its time and what the picture does there,
   and how the rhythm of each part differs from the one before (`shape`, up to 600 characters).
 - The look, transitions and effects, by their names in the tools.
-- Motifs: two to five techniques that come back, each with its sound and where it returns,
+- Motifs: two to five techniques that come back, each with its sound, if one belongs, and where it returns,
   and one accent colour (`motifs` and `accent`). Read the `effects` skill and propose them
   yourself, from what the clips and the song allow (from `pmag fits`), in every pitch of
   a creative reel and wherever they fit in the others. A reference the user liked feeds
@@ -84,7 +84,7 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 - `tools` are names from `pmag effects` and `pmag transitions`. Anything else is a need:
   put it in `needs` with the numbers of the shots that need it, from 1.
 - A motif's `tools` are names from `pmag effects` and `pmag transitions`, its `sound` is a
-  kind from `pmag sounds make` or a sound of the library, and `budget` is how many times the
+  kit sound (`pmag sounds kit`), a kind from `pmag sounds make` or a sound of the library, and `budget` is how many times the
   video may use it. `technique` is a name from `pmag technique list`; leave it out otherwise.
 - `mixes` names the pitches that this one mixes. A different or mixed idea is a new pitch.
   The same idea, corrected or refined, is a new version: `pmag pitch revise <id> '<json>'

@@ -13,9 +13,8 @@ from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, original
 from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.sound.cleanup import RESTART, clean_filters, low_cut_filters
-from pocketmagpie.sound.facts import measure
 from pocketmagpie.sound.levels import SONG_LEVEL, Duck, SongLevel
-from pocketmagpie.sound.library import read_sound, sounds
+from pocketmagpie.sound.library import facts_of, read_sound, sounds
 from pocketmagpie.sound.loudness import LOUDNESS_METER, limiter, measured_loudness
 from pocketmagpie.state import Folder, Seconds, file_hash
 from pocketmagpie.timing import Speed
@@ -190,7 +189,7 @@ def effect_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
         path = sounds.check(use.sound)
         whole = read_sound(path)
         played = min(whole, use.length or whole)
-        lead = measure(path).peak if use.align == "peak" else 0
+        lead = facts_of(path).peak if use.align == "peak" else 0
         head = max(lead - use.at, 0)
         begins = max(use.at - lead, 0)
         heard = played - head

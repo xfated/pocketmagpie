@@ -101,10 +101,13 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   come from its first 30 seconds.
 - `pmag sounds find <words> --json` looks for sounds that may be used: real recordings of
   places, water, weather, fire, birds and insects first, then online ones (only the words are sent).
-  `pmag sounds get <id> --name <name>` downloads one, and needs the user's yes: it
+  `pmag sounds get <id> --name <name>` downloads one, and needs the user's yes (for a kit
+  sound only the first time, when it downloads the whole kit): it
   gives a request id, the user types `/approve <id>` in the `pmag` pane or runs
   `pmag approve <id>`, then run it again. Search shows only sounds that need no
   credit; with `--licence any`, a sound with a `credit` needs that line in the caption.
+- `pmag sounds kit <what happens> --json` chooses from 320 effects that need no credit, each
+  with what it fits and what to avoid (effects skill). Nothing is sent.
 - `pmag sounds extract <reference> --start <s> --end <s> --name <name>` cuts a moment from
   a reference's own sound. It is reference only: never for a posted video. Use its `closest`
   list or `make` to get a cleared sound that does the same job.

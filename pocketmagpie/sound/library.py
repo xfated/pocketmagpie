@@ -19,7 +19,7 @@ from pocketmagpie.library import (
 )
 from pocketmagpie.sound import LONGEST_SECONDS, SOUND_NAME, Placed
 from pocketmagpie.sound.cleanup import Cleanup
-from pocketmagpie.sound.facts import measure
+from pocketmagpie.sound.facts import SoundFacts, measure
 from pocketmagpie.sound.labels import listened
 from pocketmagpie.sound.make import Settings, render, wav_bytes
 from pocketmagpie.state import (
@@ -84,6 +84,7 @@ class SoundRecord(Described):
     end: Seconds | None = None
     cleared: bool = True
     cleanup: Cleanup | None = None
+    peak: Seconds | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -229,11 +230,17 @@ def add_sound(
     return replace(sounds, store=store).add(source, name)
 
 
+def facts_of(path: Path) -> SoundFacts:
+    facts = measure(path)
+    known = read_record(path).peak
+    return facts if known is None else facts._replace(peak=known)
+
+
 def sound_row(name: str, path: Path, length: Seconds) -> dict[str, Any]:
     record = read_record(path)
     return (
         {"name": name, "file": tilde(path), "length": round(length, 3)}
-        | measure(path)._asdict()
+        | facts_of(path)._asdict()
         | {
             "role": record.role,
             "source": record.source,

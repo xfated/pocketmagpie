@@ -97,9 +97,9 @@ body. Break the chain only on purpose, best where the song changes.
   stops.
 - A sound effect should sell a cut or a movement, not fill space. Align a whoosh to its
   peak so that the peak lands on the cut.
-- Energy comes from contrast: a burst of very short shots, then a hold. Every big picture
-  change gets a sound. For a creative reel, read the `effects` skill and propose its
-  techniques in the pitch yourself, with the sound for each.
+- Energy comes from contrast: a burst of very short shots, then a hold. For a creative
+  reel, read the `effects` skill and propose its techniques in the pitch yourself, with a
+  sound where one belongs.
 
 ## The modes
 
