@@ -40,7 +40,7 @@ def test_dots_grow_with_darkness(tmp_path):
         inked(printed(tmp_path, backdrop, size=0.02))
         for backdrop in ("white", "#c0c0c0", "#404040", "black")
     ]
-    assert shares[0] < 0.01 and shares[3] > 0.99
+    assert shares[0] == 0 and shares[3] == 1
     assert shares[1] == pytest.approx(0.25, abs=0.08)
     assert shares[2] == pytest.approx(0.75, abs=0.08)
 
@@ -61,7 +61,18 @@ def test_ink_and_paper_are_the_two_colours(tmp_path):
     assert (np.abs(flat - [240, 224, 192]).max(axis=1) <= 2).mean() > 0.3
 
 
-def test_colour_keeps_the_shots_colour_in_dots_of_their_own_angles(tmp_path):
+def test_white_is_bare_paper_and_black_solid_ink(tmp_path):
+    assert printed(tmp_path, "white", size=0.02).min() >= 250
+    assert printed(tmp_path, "black", size=0.02).max() <= 5
+
+
+def test_each_colour_of_the_print_has_its_own_screen(tmp_path):
+    frame = printed(tmp_path, size=0.04, colour=True)
+    for one, other in [(0, 1), (1, 2), (0, 2)]:
+        assert (np.abs(frame[..., one] - frame[..., other]) > 128).mean() > 0.2
+
+
+def test_colour_keeps_the_shots_colour_in_its_dots(tmp_path):
     frame = printed(tmp_path, "#c08040", size=0.04, colour=True)
     assert frame.mean(axis=(0, 1)) == pytest.approx([192, 128, 64], abs=20)
     assert (np.abs(frame[..., 0] - frame[..., 1]) > 128).mean() > 0.1

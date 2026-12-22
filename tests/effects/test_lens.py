@@ -117,6 +117,10 @@ def test_a_keyed_bulge_moves_smoothly():
         painted=square_of(0.3),
         bulge=keys,
     )
+    halfway = look_frames(
+        "lens", 256, "black", frames=1, painted=square_of(0.3), bulge=0.5
+    )[0]
+    assert np.abs(frames[15] - halfway).mean() < 0.5
     shares = [lit_share(frame) for frame in frames]
     steps = np.diff(shares)
     assert shares[0] > shares[-1] * 1.3
