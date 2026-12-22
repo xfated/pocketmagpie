@@ -3,6 +3,7 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from pocketmagpie import colour
+from pocketmagpie.effects.base import looped_still
 from pocketmagpie.effects.gate import (
     MASK_VERSION,
     RATIO,
@@ -63,6 +64,6 @@ def gate(
         on.cache,
     )
     return (
-        f"{colour.movie_filter(made)},loop=loop={on.frames - 1}:size=1,"
-        f"setpts=N/({on.fps:.6f}*TB),format=gray,trim=end_frame={on.frames}"
+        f"{colour.movie_filter(made)},{looped_still(on.fps)},"
+        f"format=gray,trim=end_frame={on.frames}"
     )

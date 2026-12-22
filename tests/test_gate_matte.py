@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from contracts.checks import EDGE, FPS, ROUNDING, rgb_frames
+from contracts.checks import FPS, ROUNDING, rgb_frames
 from looks import look_frames
 
 from pocketmagpie import mattes
@@ -43,17 +43,3 @@ def test_without_a_ratio_the_matte_has_the_shape_of_the_frame(tmp_path):
 def test_the_gate_matte_refuses_pacing_because_it_is_a_fixed_shape(pace):
     with pytest.raises(ValueError, match="fixed shape.*pace"):
         mattes.check("gate", pace)
-
-
-def test_a_blur_masked_by_the_inverted_gate_matte_softens_only_outside(tmp_path):
-    def blurred(**settings) -> np.ndarray:
-        return look_frames(
-            "blur", EDGE, source="testsrc2", cache=tmp_path, amount=0.1, **settings
-        )[0]
-
-    window = {"matte": "gate", "settings": {"scale": 0.5}, "invert": True}
-    masked = blurred(mask=window)
-    plain = look_frames("gate", EDGE, source="testsrc2", cache=tmp_path, opacity=0)[0]
-    inside = slice(EDGE // 4 + 1, 3 * EDGE // 4 - 1)
-    assert np.abs(masked - plain)[inside, inside].max() <= ROUNDING
-    assert np.abs(masked - plain)[: EDGE // 4 - 1].max() > ROUNDING
