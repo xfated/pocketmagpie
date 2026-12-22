@@ -1,0 +1,66 @@
+---
+name: one-pass
+description: How to direct a whole video alone and improve it until it holds. Use when the user gives a brief and asks for a finished video in one go, such as "one pass", "direct it yourself" or "show me when you're happy with it".
+---
+
+# One pass
+
+The user gives a brief, a vibe and a song, and sees nothing until the video is good. Their
+request is the yes to the brief and to your choice of pitch. The other skills still say how to
+do each step; this one says what changes.
+
+## 1. The brief, without a stop
+
+- Write it from their message, their taste notes and the settings, and save it with
+  `pmag brief set ... --one-pass`. Leave out what you don't know instead of asking.
+- Send one message with the brief and each thing you assumed, and go on in the same turn.
+- Ask first, and once, only when there is no song and no wish for one, or when two things they
+  said can't both be done.
+- A song that isn't there, or footage that can't be read, stops the work: say what you need.
+
+## 2. The pitch, chosen by you
+
+- Study the clips as always. When the video model is still watching, keep waiting for it as
+  study-clips says.
+- Write two pitches that really differ, compare each with the brief and every taste note, and
+  choose with `pmag pitch choose <id>`. The other one stays for the user.
+- Choose the few kinds of transition for this vibe now, each with its job, and write them as
+  motifs. The same job gets the same transition with the same settings through the whole video.
+- The vibe sets the pace. A calm vibe holds its shots and a punchy one cuts fast, and both
+  still turn with the song.
+- Say in one line which you chose and why, and go on.
+
+## 3. Build, then improve it in rounds
+
+Build and render a draft (build-edit). Then each round:
+
+1. Look and check as judge-draft says, all of it.
+2. Write a list of everything that fails: each `to_fix` entry of the review pack, and what you
+   saw yourself. `to_fix` holds only what can be counted. A list that is empty doesn't make a
+   dull video good, so also ask what the weakest five seconds are and whether the opening
+   makes someone stay.
+3. For each entry, fix it or write the reason it stays, from the brief, the pitch or a taste
+   note. "It is only small" is no reason. Something no edit can change, such as a soft
+   clip, is a reason once you have looked for another shot.
+4. Change the edit, render, and run the review pack again.
+
+Stop when one of these is true:
+
+- **It holds.** Every entry is fixed or has its reason, nothing in judge-draft's list fails,
+  and the cold story is the pitch's.
+- **It no longer gets better.** Two rounds in a row left the same entries, or a fix brought
+  back an older one. Go back to the best draft with `pmag edit restore <revision>`, and
+  render it if it has no draft.
+- **The idea is the problem**, not the edit: choose the other pitch, or write a new one, once,
+  and start this part again.
+
+There is no fixed number of rounds here. Between rounds send at most one line.
+
+## 4. Show it
+
+One message, in this order: that the draft is ready and what to look at first, what you fixed
+on the way, your choices (the idea, the transitions, what you left out), what still isn't right
+and why, and what you can't judge, such as how it sounds.
+
+Comments on it go through fix-comments, which keeps what they say about videos in general as
+taste notes. That is how the next pass starts ahead of this one.

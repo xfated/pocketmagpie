@@ -123,6 +123,7 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   `pmag transitions`. Put the rest in `needs`, and record it with `pmag request-tool` only
   once the user picks that pitch.
 - The user can choose one, mix parts of two, or send them back. Build nothing until then.
+  In one pass you choose (the one-pass skill).
   Only on the user's words: chose one, `pmag pitch choose <id>`. Mixed, add a new pitch with
   `"mixes": [ids]`, then choose it. Sent back, `pmag pitch back <id> --why "<their words>"`
   for each, then pitch again. The user may also do this on the app's Pitches screen: before

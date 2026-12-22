@@ -5,6 +5,9 @@ description: Ask until the need is clear, from an inspiration video if there is 
 
 # The brief
 
+When the user asks for a finished video in one go, use the one-pass skill: it says how the brief
+is made without a stop.
+
 Look at no footage until the user has confirmed the brief. A wrong brief wastes every sheet
 after it.
 

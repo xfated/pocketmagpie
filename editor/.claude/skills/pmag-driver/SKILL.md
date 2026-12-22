@@ -40,6 +40,7 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 | Job | Skill |
 | -- | -- |
 | Understand what the user needs | brief |
+| A finished video from one request, without stops | one-pass |
 | Learn what each clip offers | study-clips |
 | Study many clips | study-clips |
 | Ideas for the video | pitch |

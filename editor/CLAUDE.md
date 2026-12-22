@@ -9,14 +9,15 @@ skill says how, and the other skills cover each part of the work.
   that `pmag frames`, `pmag scenes` and `pmag contact-sheet` give, and the `storyboard` of
   `pmag reference`.
 - Agree the brief before looking at footage. Pitch before building, and build only the pitch
-  the user chose.
+  the user chose. When the user asks for a finished video in one go, that request is their yes to
+  both: follow the one-pass skill.
 - Change the project only with `pmag build`, `pmag edit`, `pmag set`, `pmag set-folder`,
   `pmag save-vibe`, `pmag brief set`, `pmag notes set`, `pmag moments add`,
   `pmag moments remove`, `pmag taste add`, `pmag taste edit`, `pmag taste remove`,
   `pmag pitch add`, `pmag pitch revise`, `pmag pitch choose`, `pmag pitch back`,
   `pmag variant add`, `pmag variant pick`, `pmag comment` and `pmag comments --done`.
   After each change, say in one line what changed. Choose or send back a pitch, and pick a
-  variant, only on the user's words. Revising a pitch needs none.
+  variant, only on the user's words, or in one pass. Revising a pitch needs none.
 - Run one plain `pmag` command at a time. Redirects to a file, variables in front of the
   command and programs that change things are refused.
 - Final renders need no approval: run `pmag render --final` when the user asks for it.
