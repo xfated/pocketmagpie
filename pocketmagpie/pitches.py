@@ -11,7 +11,7 @@ from pocketmagpie import effects, taste, techniques, transitions
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.comments import sorted_since
 from pocketmagpie.looks import checked
-from pocketmagpie.moments import checked_since
+from pocketmagpie.moments import Footage, checked_since, footage
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import project_folder
@@ -44,6 +44,12 @@ class StoryShot(State):
     )
     see: str = Field(min_length=1, max_length=200)
     why: str = Field(min_length=1, max_length=200)
+    link: str = Field(
+        "",
+        max_length=120,
+        description="What ties this shot to the one before: the same subject, action, "
+        "shape, direction, colour or sound. Needed on every shot but the first.",
+    )
     text: str | None = Field(
         None, max_length=200, description="Words on screen, if any."
     )
@@ -234,6 +240,22 @@ def _shot_problems(folder: Folder, draft: PitchDraft) -> Iterator[str]:
             )
 
 
+def _link_problems(draft: PitchDraft) -> Iterator[str]:
+    missing = [
+        str(number)
+        for number, shot in enumerate(draft.storyboard[1:], 2)
+        if not shot.link.strip()
+    ]
+    if missing:
+        those = f"shot {missing[0]} has"
+        if len(missing) > 1:
+            those = f"shots {', '.join(missing)} have"
+        yield (
+            f"{those} no link to the shot before. Fix: give each a link that says what "
+            "ties it to the shot before, or change the order of the shots"
+        )
+
+
 def _named(tool: str) -> str:
     return f" {tool!r}" if re.fullmatch(r"[a-z_]+", tool) else ""
 
@@ -279,6 +301,7 @@ def _mix_problems(draft: PitchDraft, known: set[int]) -> Iterator[str]:
 def _problems(folder: Folder, draft: PitchDraft, known: set[int]) -> Iterator[str]:
     yield from _word_problems(draft)
     yield from _shot_problems(folder, draft)
+    yield from _link_problems(draft)
     yield from _tool_problems(draft)
     yield from _motif_problems(draft)
     yield from _need_problems(draft)
@@ -305,6 +328,14 @@ def _captions(draft: PitchDraft) -> list[tuple[str, Seconds, str]]:
         )
         for shot in draft.storyboard
     ]
+
+
+def pitch_footage(folder: Folder, draft: PitchDraft) -> Footage:
+    files = {file.clip: file.id for file in clips(folder)}
+    return footage(
+        folder,
+        [(files[shot.clip], shot.start, shot.end) for shot in draft.storyboard],
+    )
 
 
 def add_pitch(

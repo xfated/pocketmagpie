@@ -77,9 +77,17 @@ def pitch(**changes):
             "end": 1,
             "see": "B",
             "why": "y",
+            "link": "the same water",
             "tools": ["fade"],
         },
-        {"clip": "c001", "start": 2, "end": 3, "see": "C", "why": "z"},
+        {
+            "clip": "c001",
+            "start": 2,
+            "end": 3,
+            "see": "C",
+            "why": "z",
+            "link": "the same way",
+        },
     ]
     draft = {
         "title": "Tide",
@@ -138,6 +146,44 @@ def test_a_pitch_is_kept_with_one_still_per_shot_in_order(folder):
     kept = json.loads(run("pitch", "show", 1, "--json").stdout)
     assert [shot["why"] for shot in kept["storyboard"]] == ["x", "y", "z"]
     assert kept["file"] == made["file"]
+
+
+def test_a_storyboard_says_what_ties_each_shot_to_the_one_before(folder):
+    shots = pitch()["storyboard"]
+    del shots[1]["link"]
+    shots[2]["link"] = "  "
+    result = add(pitch(storyboard=shots))
+    assert "shots 2, 3 have no link" in result.stderr
+    assert "Fix: " in result.stderr
+    assert json.loads(run("pitch", "--json").stdout)["pitches"] == []
+
+
+def test_a_pitch_saved_without_links_still_loads(folder):
+    added(pitch())
+    path = folder.state / "project/pitches/pitches.json"
+    kept = json.loads(path.read_text())
+    for shot in kept["pitches"][0]["storyboard"]:
+        del shot["link"]
+    path.write_text(json.dumps(kept))
+    shown = json.loads(run("pitch", "show", 1, "--json").stdout)
+    assert [shot["link"] for shot in shown["storyboard"]] == ["", "", ""]
+
+
+def test_a_pitch_says_which_clips_and_checked_moments_it_leaves_out(folder):
+    for clip, start, end in (("c001", 0, 0.6), ("c001", 1.5, 2), ("c002", 0.5, 1.5)):
+        when = ["--start", start, "--end", end, "--tags", "sea"]
+        assert run("moments", "add", clip, *when, "Wave").exit_code == 0
+    made = added(pitch())
+    assert made["footage"] == {
+        "clips_used": 2,
+        "clips": 2,
+        "unused_moments": [
+            {"id": "m2", "clip": "c001", "start": 1.5, "end": 2, "text": "Wave"},
+        ],
+    }
+    one_clip = pitch(storyboard=pitch()["storyboard"][:1])
+    revised = run("pitch", "revise", 1, json.dumps(one_clip), "--changes", "Less")
+    assert "Uses 1 of 2 clips. Unused checked moments: m2, m3" in revised.stdout
 
 
 def test_several_pitches_are_kept_and_one_is_chosen_at_a_time(folder):

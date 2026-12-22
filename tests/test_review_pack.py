@@ -10,7 +10,7 @@ from pocketmagpie import cli, sheets
 from pocketmagpie.assemble import Clip, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.insets import Inset
-from pocketmagpie.moments import Action
+from pocketmagpie.moments import Action, Footage
 from pocketmagpie.presets import presets
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.sheets import (
@@ -20,9 +20,11 @@ from pocketmagpie.sheets import (
     cut_short,
     cuts_on_beats,
     moment_frames,
+    song_parts,
     spread_frames,
 )
 from pocketmagpie.song import Beats
+from pocketmagpie.song_changes import ReelChange
 
 FPS = 30
 CUT = {"transition": "cut"}
@@ -192,6 +194,8 @@ def test_a_long_edit_is_cut_in_its_shots_and_keeps_its_effects(capsys):
         shots=[shot] * 40,
         cuts=[],
         cut_short=[],
+        song_parts=[],
+        footage=Footage(clips_used=0, clips=0, unused_moments=[]),
         insets=[],
         mix={},
         effects=[{"effect": "text", "settings": {"words": "Hello there"}}],
@@ -225,10 +229,47 @@ def test_the_pack_has_the_insets_and_the_mix(folder, monkeypatch):
         ),
     )
     pack = pmag("review-pack")
+    [whole] = pack["song_parts"]
+    assert (whole["start"], whole["change"], whole["shots"]) == (0, None, 2)
+    assert pack["footage"] == {"clips_used": 2, "clips": 2, "unused_moments": []}
     assert [each["from"] for each in pack["insets"]] == [0.2]
     assert pack["insets"][0]["freeze"] is True
     assert pack["mix"] == json.loads(CliRunner().invoke(app, ["build"]).stdout)["mix"]
     assert 0.5 in pack["moments_sheet"]["times"]
+
+
+def change(at):
+    levels = dict.fromkeys(("level", "low", "mid", "high", "notes"), 0)
+    return ReelChange(at=at, reel=at, beat=None, strength=9, **levels)
+
+
+def test_the_reel_is_split_at_its_changes_with_the_pace_of_each_part():
+    flash = effect("flash", 2.1, 2.3)
+    late = effect("glitch", 3.5, 3.6)
+    cut = reel([1.0, 1.0, 0.5, 2.0], [CUT, MIX, CUT, CUT], effects=[flash, late])
+
+    changes = [change(1.95), change(9)]
+    first, second = song_parts(cut, changes, 0.5, FPS, {"f": 10})
+
+    assert (first.start, first.end, first.change, first.cut) == (0, 1.95, None, None)
+    assert (first.shots, first.shortest, first.longest) == (2, 1.0, 1.0)
+    assert first.on_screen == []
+    assert (second.start, second.end, second.change.at) == (1.95, 4.5, 1.95)
+    assert second.cut == pytest.approx(0.05)
+    assert (second.shots, second.shortest, second.longest) == (2, 0.5, 2.0)
+    assert second.on_screen == ["mix", "flash"]
+
+
+def test_a_part_with_a_shot_running_through_it_has_no_shots_of_its_own():
+    changes = [change(1), change(3)]
+    [_, middle, last] = song_parts(reel([4.0], [CUT]), changes, 0.5, FPS)
+    assert (middle.shots, middle.shortest, middle.longest, middle.cut) == (
+        0,
+        None,
+        None,
+        None,
+    )
+    assert last.shots == 0
 
 
 def test_a_cut_is_judged_on_the_frame_it_lands_on_and_off_by_is_beat_minus_cut():

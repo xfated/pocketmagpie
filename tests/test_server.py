@@ -1144,6 +1144,7 @@ def test_a_pitch_is_chosen_or_sent_back_in_chrome(address, folder, chrome):
             "still": 0.5,
             "see": "People",
             "why": "Turns",
+            "link": "The sea again",
             "text": "Hello",
             "tools": ["fade"],
         },

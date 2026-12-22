@@ -1192,6 +1192,21 @@ class HitsSettings(State):
     )
 
 
+class SongChangesSettings(State):
+    reach: int = Field(
+        default=16,
+        ge=4,
+        description="How many beats before and after each beat are compared to find "
+        "where the song changes. Tried on one real song only.",
+    )
+    least_db: float = Field(
+        default=4,
+        ge=0,
+        description="How different, in dB, the two sides of a beat must be for the "
+        "song to change there. Tried on one real song only.",
+    )
+
+
 class FolderSettings(State):
     colour_profiles: dict[
         str, Annotated[str, StringConstraints(pattern=NAME_PATTERN)]
@@ -1202,6 +1217,7 @@ class FolderSettings(State):
     cutouts: CutoutsSettings = CutoutsSettings()
     fits: FitsSettings = FitsSettings()
     hits: HitsSettings = HitsSettings()
+    song_changes: SongChangesSettings = SongChangesSettings()
     watch: WatchSettings = WatchSettings()
     checks: CheckSettings = CheckSettings()
     health: HealthSettings = HealthSettings()
