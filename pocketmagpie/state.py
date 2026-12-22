@@ -2,6 +2,7 @@ import errno
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -122,8 +123,16 @@ def _result_in_words(result: object) -> object:
 
 Seconds = float
 
+# Saved times keep six decimals, so their sums can drift just past a half frame. Real times
+# in 29.97 and 23.976 fps formats sit on thousandths of a frame, so the limit is off them.
+HALF_FRAME_DRIFT_FRAMES = 0.00225
+
 TERMINAL_ACTOR = "you-terminal"
 ACTORS = ("you-ui", TERMINAL_ACTOR, "claude")
+
+
+def frame_at(seconds: Seconds, fps: float) -> int:
+    return math.ceil(seconds * fps - 0.5 - HALF_FRAME_DRIFT_FRAMES)
 
 
 def actor() -> str:

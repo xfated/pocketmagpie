@@ -25,7 +25,6 @@ from pocketmagpie.effects import Use
 from pocketmagpie.effects.base import KeyedColour
 from pocketmagpie.framing import Crop, Subject, main_subject
 from pocketmagpie.insets import Inset, InsetBox
-from pocketmagpie.keys import frame_at
 from pocketmagpie.pitches import Pitch, Pitches, StoryShot
 from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
@@ -36,6 +35,7 @@ from pocketmagpie.state import (
     State,
     UserError,
     activities,
+    frame_at,
     open_folder,
 )
 from pocketmagpie.steady import Steady

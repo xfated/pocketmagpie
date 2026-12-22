@@ -1,4 +1,4 @@
-import { $, ask, day, draw, el, seconds, shownFolder, who } from "./common.js";
+import { $, APP_STOPPED, ask, day, draw, el, named, say, seconds, shownFolder, UNEXPECTED, who } from "./common.js";
 
 const NOTE_LENGTH = 300;
 
@@ -16,7 +16,7 @@ async function load(force) {
   const found = await ask("/api/taste");
   if (!found) return false;
   if (!force && beingEdited()) return true;
-  const { taste, kinds, topics, kept, techniques } = found;
+  const { taste, kinds, topics, kept, techniques, samples } = found;
   draw($("taste"), found, () => {
     const used = topics.filter((topic) => taste.some((note) => note.topic === topic));
     return [
@@ -34,6 +34,8 @@ async function load(force) {
         ),
       ),
       techniquesCard(techniques),
+      samplesCard("transition", "Built-in transitions", samples),
+      samplesCard("effect", "Built-in effects", samples),
       keptCard(kept),
     ];
   });
@@ -41,7 +43,10 @@ async function load(force) {
 }
 
 async function change(path, details) {
-  if (await ask(path, details)) load(true);
+  if (await ask(path, details)) {
+    say("");
+    load(true);
+  }
 }
 
 const choice = (label, options, value) => {
@@ -156,10 +161,43 @@ function techniquesCard(techniques) {
 }
 
 function techniqueRow({ name, about, shots, length, by, at }) {
+  const top = el("div", { className: "work" });
+  const form = (send, ...children) => {
+    const onsubmit = (event) => {
+      event.preventDefault();
+      send();
+    };
+    top.replaceChildren(el("form", { className: "work", onsubmit }, ...children));
+  };
+  const show = () =>
+    top.replaceChildren(
+      el("span", { className: "kind" }, name),
+      el("span", {}, about),
+      el("button", { onclick: rename }, "Rename"),
+      el("button", { onclick: askToDelete }, "Delete"),
+    );
+  const rename = () => {
+    const to = el("input", { ariaLabel: "New name", value: name, autocomplete: "off", required: true });
+    form(
+      () => change("/api/technique/rename", { name, to: to.value }),
+      to,
+      el("button", { className: "main" }, "Rename"),
+      el("button", { type: "button", onclick: show }, "Cancel"),
+    );
+    to.select();
+  };
+  const askToDelete = () =>
+    form(
+      () => change("/api/technique/remove", { name }),
+      el("span", {}, `Delete ${name}? It can't be brought back.`),
+      el("button", { className: "main" }, "Delete"),
+      el("button", { type: "button", onclick: show }, "Keep it"),
+    );
+  show();
   return el(
     "li",
     {},
-    el("div", { className: "work" }, el("span", { className: "kind" }, name), el("span", {}, about)),
+    top,
     el("video", {
       src: `/technique/${encodeURIComponent(name)}`,
       controls: true,
@@ -169,4 +207,50 @@ function techniqueRow({ name, about, shots, length, by, at }) {
     }),
     el("div", { className: "quiet" }, who(by), ` · ${shots} shots · ${seconds(length)} · ${day(at.slice(0, 10))}`),
   );
+}
+
+const sampleCards = {};
+
+function samplesCard(kind, title, all) {
+  if (sampleCards[kind]) return sampleCards[kind];
+  const samples = all.filter((sample) => sample.kind === kind);
+  const slots = samples.map(() => el("p", { className: "quiet" }));
+  const tiles = samples.map(({ name, description }, n) =>
+    el("li", {}, el("strong", {}, named(name)), el("div", { className: "quiet" }, description), slots[n]),
+  );
+  let making = false;
+  const open = async () => {
+    making = true;
+    try {
+      for (const [n, { name }] of samples.entries()) {
+        if (slots[n].localName !== "p") continue;
+        slots[n].textContent = "Making the sample...";
+        slots[n] = await showSample(name, slots[n]);
+      }
+    } finally {
+      making = false;
+    }
+  };
+  const toggled = (event) => event.target.open && !making && open();
+  const list = el("ul", { className: "tiles" }, ...tiles);
+  sampleCards[kind] = el(
+    "section",
+    { className: "card" },
+    el("details", { ontoggle: toggled }, el("summary", {}, title), list),
+  );
+  return sampleCards[kind];
+}
+
+async function showSample(name, slot) {
+  const src = `/sample/${encodeURIComponent(name)}`;
+  const answer = await fetch(src).catch(() => null);
+  if (answer?.ok) {
+    await answer.body?.cancel().catch(() => {});
+    const video = el("video", { src, controls: true, loop: true, muted: true, playsInline: true, className: "example" });
+    slot.replaceWith(video);
+    return video;
+  }
+  const { error } = (await answer?.json().catch(() => null)) ?? {};
+  slot.textContent = answer ? (error ?? UNEXPECTED) : APP_STOPPED;
+  return slot;
 }

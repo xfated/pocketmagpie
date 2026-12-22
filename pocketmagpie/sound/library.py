@@ -163,7 +163,12 @@ def check_free_name(name: str) -> None:
 
 
 def to_wav(
-    source: Path, target: Path, *, start: Seconds = 0, length: Seconds | None = None
+    source: Path,
+    target: Path,
+    *,
+    start: Seconds = 0,
+    length: Seconds | None = None,
+    filters: str | None = None,
 ) -> None:
     longest = min(length or LONGEST_SECONDS, LONGEST_SECONDS)
     run_tool(
@@ -172,6 +177,7 @@ def to_wav(
         source,
         *("-ss", f"{start:.3f}", "-t", f"{longest:.3f}"),
         *("-map", "0:a:0", "-vn", "-sn", "-dn", "-c:a", "pcm_s16le"),
+        *(("-af", filters) if filters else ()),
         *("-fs", str(MOST_SOUND_BYTES)),
         output=target,
         folder=target.parent,
