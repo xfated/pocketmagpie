@@ -1441,18 +1441,19 @@ def build(
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill,
-    flash, above_effects}. `from` and `to` are reel times, `in` is a number or "follow" (where the inset before it of the same clip
-    ended), and `box` is
+    flash}. `from` and `to` are reel times, `in` is a number or "follow" (where the
+    inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity}: x and y are the centre and width and height
     are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
     and opacity can be keys in reel times. `freeze` holds the frame at `in`, and `reverse`
     plays it backwards, from its `out` to `in`, with its sound backwards too. The inset
     fills its box around the clip's subject and is over the shots and transitions, under the
-    effects; with `above_effects` true it is over the effects and collages too. `fill`
+    effects. `fill`
     (black, white or #rrggbb) shows that flat colour in place of the picture, so with a
     `matte` it is a silhouette. `flash` {colour, seconds} starts the inset as a flat
     colour (white, 0.04 s; {} takes both) before it shows as itself; with a `subject`
-    matte each piece flashes from when it lands. At most three insets can be on screen at once. An inset's `sound` is a level
+    matte each piece flashes from when it lands.
+    At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
     refused. An inset's `matte` is {matte, settings, invert, soft, cells}: it shows only where a

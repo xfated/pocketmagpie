@@ -133,8 +133,9 @@ and, as on a shot, `speed`, `freeze`, `crops` and `moves`. `box` is `x` and `y` 
 `width` and `height` (parts of the frame, so its shape is fixed), `scale` and `opacity`. `x`,
 `y`, `scale` and `opacity` can be keys in reel times. The clip fills the box around its
 subject and is never stretched. Insets are over the shots and transitions, and effects such
-as text are over the insets, except an inset with `above_effects`, which is over effects and collages. `fill`
-paints an inset one flat colour, for a silhouette with a matte. `flash` `{}` starts an inset as a white shape for 0.04 s before it shows as itself (`colour` and `seconds` change it). No layout is built in: these are all just boxes.
+as text are over the insets. `fill` paints an inset one flat colour, for a silhouette with a
+matte. `flash` `{}` starts an inset as a white shape for 0.04 s before it shows as itself
+(`colour` and `seconds` change it). No layout is built in: these are all just boxes.
 
 - **Side by side:** two insets with `"box": {"x": 0.25, "y": 0.5, "width": 0.5, "height": 1}` and `"box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}`.
 - **Top and bottom:** `"box": {"x": 0.5, "y": 0.25, "width": 1, "height": 0.5}` and the same with `"y": 0.75`.

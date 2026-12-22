@@ -145,10 +145,8 @@ def _frames(
         for each, cut in zip(pieces, cuts, strict=True):
             landing = max(frame_at(each.lands, on.fps), begins)
             if _drawn_on(first + slot, landing, source.flash):
-                oldest = slot if source.flash is None else landing - first
-                for shown in range(oldest, slot + 1):
-                    number = _cut_out_number(on, source, cut, shown)
-                    union = np.maximum(union, resized(cut.matte(number), size))
+                number = _cut_out_number(on, source, cut, slot)
+                union = np.maximum(union, resized(cut.matte(number), size))
         yield (union if grown is None else cv2.dilate(union, grown)).tobytes()
 
 
@@ -156,16 +154,12 @@ def _drawn_on(frame: int, landing: int, flash: int | None) -> bool:
     return landing <= frame and (flash is None or frame < landing + flash)
 
 
-def flashing(
-    settings: dict[str, Any], starts: Seconds, fps: float, flash: int, shown: range
-) -> bool:
+def landings(settings: dict[str, Any], starts: Seconds, fps: float) -> list[int]:
     begins = frame_at(starts, fps)
-    landings = (
+    found = {
         max(frame_at(each["lands"], fps) - begins, 0) for each in settings["pieces"]
-    )
-    return any(
-        landing < shown.stop and shown.start < landing + flash for landing in landings
-    )
+    }
+    return sorted(found)
 
 
 def _written(on: Window, source: Source, pieces: list[Piece], dilate: float) -> Path:

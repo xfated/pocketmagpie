@@ -87,7 +87,6 @@ class Inset(State):
     window: bool = False
     fill: Colour | None = Field(default=None, exclude_if=lambda fill: fill is None)
     flash: Flash | None = Field(default=None, exclude_if=lambda flash: flash is None)
-    above_effects: bool = Field(default=False, exclude_if=lambda above: not above)
 
     @property
     def playback(self) -> Playback:

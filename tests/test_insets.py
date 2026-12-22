@@ -607,15 +607,13 @@ def test_an_inset_without_matte_or_window_keeps_its_fingerprint(folder):
     assert "matte" not in saved
     assert "window" not in saved
     assert "fill" not in saved
-    assert "above_effects" not in saved
     printed = json.loads(CliRunner().invoke(app, ["build"]).stdout)["insets"][0]
     assert "matte" not in printed
     assert "window" not in printed
     assert "fill" not in printed
-    assert "above_effects" not in printed
 
 
-def test_the_printed_edit_keeps_the_fill_and_the_place_above_the_effects(folder):
+def test_the_printed_edit_keeps_the_fill(folder):
     inset = {
         "clip": GREEN,
         "in": 0,
@@ -623,12 +621,11 @@ def test_the_printed_edit_keeps_the_fill_and_the_place_above_the_effects(folder)
         "to": 0.8,
         "box": box(0.5, 0.5, 0.5, 0.5),
         "fill": "#0000ff",
-        "above_effects": True,
     }
     built = pmag("build", json.dumps(shots(inset)))
     printed = CliRunner().invoke(app, ["build"]).stdout
     [shown] = json.loads(printed)["insets"]
-    assert (shown["fill"], shown["above_effects"]) == ("#0000ff", True)
+    assert shown["fill"] == "#0000ff"
     assert pmag("build", printed)["revision"] == built["revision"]
 
 
@@ -650,21 +647,6 @@ def test_a_filled_inset_flickers_as_its_opacity_keys_say(folder):
     frames = draft_frames()
     shown = [seen(frames, n, 0.5, 0.5) for n in (7, 10, 13)]
     assert shown == ["blue", "red", "blue"]
-
-
-@pytest.mark.parametrize("then", [None, {"transition": "mix", "length": 0.4}])
-def test_only_an_inset_above_the_effects_is_not_covered_by_them(folder, then):
-    def half(x, **more):
-        span = {"from": 0.2, "to": 0.9, "box": box(x, 0.5, 0.5, 1)}
-        return {"clip": GREEN, "in": 0} | span | more
-
-    cover = {"effect": "flat", "from": 0, "to": 1.1, "settings": {}}
-    plan = shots(half(0.25, above_effects=True), half(0.75), then=then)
-    pmag("build", json.dumps(plan | {"effects": [cover]}))
-    frames = draft_frames()
-    for number in (10, 14, 16, 20):
-        assert seen(frames, number, 0.25, 0.5) == "green"
-        assert seen(frames, number, 0.75, 0.5) == "other"
 
 
 def test_a_matted_inset_puts_its_matte_version_in_the_render_stamp(folder):
@@ -892,19 +874,6 @@ def test_a_filled_subject_inset_shows_the_colour_only_where_the_piece_is(folder)
     frames = draft_frames()
     inside, outside = in_fitted_clip(0.25, 0.35), in_fitted_clip(0.5, 0.2)
     assert shown_at(frames, AFTER_THE_FIRST, inside, outside) == ["blue", "red"]
-
-
-def test_an_inset_above_the_effects_still_fades_with_the_end_of_the_reel(folder):
-    left, right = (
-        {"clip": GREEN, "in": 0, "from": 0.2, "to": 1.1, "box": box(x, 0.5, 0.5, 1)}
-        for x in (0.25, 0.75)
-    )
-    plan = shots(left | {"above_effects": True}, right)
-    plan["clips"][-1]["then"] = {"transition": "dip", "length": 0.4}
-    pmag("build", json.dumps(plan))
-    ending = draft_frames()[-12:, 160].astype(int)
-    assert np.abs(ending[:, 45] - ending[:, 135]).max() <= 3
-    assert ending[-1, 45].max() < 20
 
 
 def test_pieces_that_share_a_time_land_together_in_groups(folder):
@@ -1373,7 +1342,8 @@ def test_each_piece_flashes_as_it_lands_and_then_shows_itself(folder):
     assert {n: shown_at(frames, n, one, two, outside) for n in expected} == expected
 
 
-def test_a_cell_held_after_the_piece_left_it_flashes_too(folder):
+@pytest.mark.parametrize("cut_at", [0.5, 0.55])
+def test_a_cell_held_after_the_piece_left_it_flashes_too(folder, cut_at):
     def sliding(number):
         left = 0.05 * number
         return area_of(left, 0.2, left + 0.15, 0.8)

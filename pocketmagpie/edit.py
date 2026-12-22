@@ -239,14 +239,8 @@ class Laid(State):
         default=None,
         description="{colour, seconds}: the inset starts as a flat colour (white) for "
         "this long (0.04 s, at most 1) and then shows as itself; {} takes both "
-        "defaults. With a subject matte each piece flashes from when it lands. Drawn "
-        "over fill. Refused with an inverted subject matte.",
-    )
-    above_effects: bool = Field(
-        default=False,
-        strict=True,
-        description="true: the inset is drawn over the effects and collages, so they "
-        "don't cover or change it. Left out: it is drawn under them.",
+        "defaults. With a subject matte each piece flashes from when it lands, "
+        "and with cells the whole inset does at each landing. Drawn over fill. Refused with an inverted subject matte.",
     )
     out: float | None = Field(
         default=None,
@@ -503,7 +497,6 @@ def _printed_inset(
         "window": inset.window,
         "fill": inset.fill,
         "flash": inset.flash,
-        "above_effects": inset.above_effects,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -991,7 +984,6 @@ def _inset(
             "window": each.window,
             "fill": each.fill,
             "flash": each.flash,
-            "above_effects": each.above_effects,
             "crops": each.crops,
         }
     )

@@ -18,7 +18,7 @@ from pocketmagpie.effects.base import (
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import OPACITY, POSITION, ROUNDING_NOISE, SCALE, Inset
 from pocketmagpie.keys import UNIT, Key, expression
-from pocketmagpie.mattes.subject import flashing
+from pocketmagpie.mattes.subject import landings
 from pocketmagpie.project import Framing, Look
 from pocketmagpie.proxies import proxy_size, reads_original
 from pocketmagpie.scan import File
@@ -480,12 +480,6 @@ def _own_frames(inset: Inset, fps: float) -> int:
     return frame_at(inset.to, fps) - frame_at(inset.from_, fps)
 
 
-def _flash_matte_of(mask: Mask) -> Mask:
-    if mask.cells is None:
-        return mask
-    return mask.model_copy(update={"cells": mask.cells.model_copy(update={"hold": 0})})
-
-
 def _flashed(
     picture: str,
     on: Placed,
@@ -500,17 +494,23 @@ def _flashed(
     frames = max(1, round(inset.flash.seconds * scene.fps))
     skipped = on.first - on.layer.first
     paint = flat_colour(inset.flash.colour)
-    if not (inset.matte and mattes.cut_from_the_inset(inset.matte.matte)):
-        left = frames - skipped
-        if left <= 0:
-            return picture
-        return f"{picture},{paint}:{enabled_on(range(left), scene.fps)}"
-    shown = range(skipped, on.stop - on.layer.first)
-    if not flashing(inset.matte.settings, inset.from_, scene.fps, frames, shown):
-        return picture
-    matte = _cut_out_matte(
-        on, scene, size, framing, file, _flash_matte_of(inset.matte), frames
+    pieces = inset.matte and mattes.cut_from_the_inset(inset.matte.matte)
+    landed = (
+        landings(inset.matte.settings, inset.from_, scene.fps)
+        if inset.matte and pieces
+        else [0]
     )
+    flashes = [
+        range(max(landing - skipped, 0), landing + frames - skipped)
+        for landing in landed
+        if landing - skipped < on.stop - on.first and landing + frames > skipped
+    ]
+    if not flashes:
+        return picture
+    if not (inset.matte and pieces) or inset.matte.cells:
+        painted = [f"{paint}:{enabled_on(each, scene.fps)}" for each in flashes]
+        return ",".join([picture, *painted])
+    matte = _cut_out_matte(on, scene, size, framing, file, inset.matte, frames)
     label = f"inset{number}"
     return (
         f"{picture},split[{label}_plain][{label}_paint];"
@@ -597,21 +597,17 @@ def _overlay(on: Placed, scene: Scene, shot_first: int) -> str:
     )
 
 
-def chains(scene: Scene, first_input: int, shot_first: int) -> list[str]:
-    return [
-        f"{_chain(on, scene, first_input + number, shot_first)}[inset{number}]"
-        for number, on in enumerate(scene.over)
-    ]
-
-
-def overlaid(
-    base: str, scene: Scene, shot_first: int, *, above_effects: bool
+def stack(
+    base: str, scene: Scene, first_input: int, shot_first: int
 ) -> tuple[list[str], str]:
+    over = scene.over
     parts: list[str] = []
     label = base
-    for number, on in enumerate(scene.over):
-        if on.layer.inset.above_effects != above_effects:
-            continue
+    for number, on in enumerate(over):
+        parts.append(
+            f"{_chain(on, scene, first_input + number, shot_first)}[inset{number}]"
+        )
+    for number, on in enumerate(over):
         after = f"stacked{number}"
         parts.append(
             f"[{label}][inset{number}]{_overlay(on, scene, shot_first)}[{after}]"

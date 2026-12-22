@@ -452,6 +452,8 @@ def test_a_dip_at_the_end_passes_on_its_ease_and_fade_out():
     [fade] = closing(ease="cubic-out", fade_out=0.5)
     assert (fade.from_, fade.to) == (0.766667, 1)
     assert fade.settings["ease"] == "cubic-out"
+    [last_frame] = closing(fade_out=0)
+    assert (last_frame.from_, last_frame.to) == (0.966667, 1)
     [flat] = closing(fade_out=0, hold=0.1)
     assert (flat.effect, flat.from_, flat.to) == ("flat", 0.9, 1)
 
@@ -476,11 +478,3 @@ def test_an_eased_dip_keeps_every_frame_of_the_reel(folder, monkeypatch):
     flash = {"colour": "white", "fade_out": 0, "ease": "cubic-out"}
     two_shots(folder, monkeypatch, {"transition": "dip", "settings": flash})
     assert len(middles()) == round(1.1 * FPS)
-
-
-def test_a_last_dip_whose_colour_would_never_show_is_refused(folder, monkeypatch):
-    build_two_shots(folder, monkeypatch)
-    dip = {"transition": "dip", "settings": {"fade_out": 0}}
-    plan = {"clips": [{"clip": "c001", "in": 1, "until": 0.5, "then": dip}]}
-    result = CliRunner().invoke(app, ["build", json.dumps(plan)])
-    assert "it would never show" in result.stderr
