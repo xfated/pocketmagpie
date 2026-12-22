@@ -17,6 +17,9 @@ from pocketmagpie.keys import Keyed, on_frames
 from pocketmagpie.layers import glass as drawing
 
 LIGHT = Keyed(-720, 720)
+# The colour seen through the glass is a little stronger, as in the prototype of the look.
+SEEN_SATURATION = 1.18
+REC709_LUMA = (0.2126, 0.7152, 0.0722)
 
 
 def _lights(on: Canvas, settings: dict[str, Any]) -> list[float]:
@@ -24,11 +27,20 @@ def _lights(on: Canvas, settings: dict[str, Any]) -> list[float]:
     return [at(frame) for frame in held_frames(on, settings["motion_fps"])]
 
 
-def _layers(on: Canvas, text: Path, settings: dict[str, Any]) -> tuple[Path, Path]:
-    size, frames = (on.width, on.height), len(covered_frames(on))
+def _shape(on: Canvas, settings: dict[str, Any]) -> drawing.Shape:
     size_px = settings["size"] * on.height
-    edge_px = settings["glass_edge"] * size_px
-    shape = drawing.Shape(size_px, edge_px, settings["glass_bend"] * size_px)
+    return drawing.Shape(
+        size_px,
+        settings["glass_edge"] * size_px,
+        settings["glass_bend"] * size_px,
+        settings["glass_fringe"],
+    )
+
+
+def _layers(
+    on: Canvas, text: Path, shape: drawing.Shape, settings: dict[str, Any]
+) -> tuple[Path, Path]:
+    size, frames = (on.width, on.height), len(covered_frames(on))
     shadow = drawing.Shadow(
         settings["shadow"],
         settings["shadow_x"] * on.height,
@@ -38,7 +50,11 @@ def _layers(on: Canvas, text: Path, settings: dict[str, Any]) -> tuple[Path, Pat
         colour_channels(settings["shadow_colour"]),
     )
     paint = drawing.Paint(
-        size_px, edge_px, settings["glass_shine"], settings["glass_tint"], shadow
+        shape.size_px,
+        shape.edge_px,
+        settings["glass_shine"],
+        settings["glass_tint"],
+        shadow,
     )
     return (
         drawing.shape_layer(text, shape, size, on.fps, frames, on.cache),
@@ -68,22 +84,60 @@ def _seen_through_the_glass(on: Canvas, settings: dict[str, Any]) -> str:
     return ",".join([*filters, f"scale={width}:{height}:flags=bicubic", "format=gbrp"])
 
 
-def over_shot(on: Canvas, text: Path, settings: dict[str, Any]) -> str:
-    shape, paint = _layers(on, text, settings)
+def _stronger_colour() -> str:
+    mixes = (
+        f"{out}{source}="
+        f"{(1 - SEEN_SATURATION) * share + SEEN_SATURATION * (out == source):.6f}"
+        for out in "rgb"
+        for source, share in zip("rgb", REC709_LUMA, strict=True)
+    )
+    return f"colorchannelmixer={':'.join(mixes)}"
+
+
+def _shape_tiles(on: Canvas, layer: Path, shape: drawing.Shape) -> list[str]:
     name = f"{on.instance}_glass"
+    tiles = "".join(f"[{name}_tile{n}]" for n in range(shape.tiles))
+    return [
+        f"{_shown_of(on, layer, 'gray16le')},split={shape.tiles}{tiles}",
+        *(
+            f"[{name}_tile{n}]crop={on.width}:{on.height}:0:{n * on.height}"
+            f"[{name}_part{n}]"
+            for n in range(shape.tiles)
+        ),
+    ]
+
+
+def _bent(on: Canvas, shape: drawing.Shape) -> list[str]:
+    name = f"{on.instance}_glass"
+    if len(shape.spreads) == 1:
+        return [f"[{name}_seen][{name}_part1][{name}_part2]remap,format=gbrp"]
+    # extractplanes orders its outputs red, green, blue, however they are asked.
+    split = f"[{name}_seen]extractplanes=r+g+b[{name}_r][{name}_g][{name}_b]"
+    shifted = [
+        f"[{name}_{plane}][{name}_part{1 + 2 * n}][{name}_part{2 + 2 * n}]"
+        f"remap=format=gray[{name}_bent{plane}]"
+        for n, plane in enumerate("rgb")
+    ]
+    # gbrp holds its planes in the order green, blue, red.
+    merged = "".join(f"[{name}_bent{plane}]" for plane in "gbr")
+    return [split, *shifted, f"{merged}mergeplanes=0x001020:gbrp"]
+
+
+def over_shot(on: Canvas, text: Path, settings: dict[str, Any]) -> str:
+    shape = _shape(on, settings)
+    layer, paint = _layers(on, text, shape, settings)
+    name = f"{on.instance}_glass"
+    *planes, bent = _bent(on, shape)
     return ";".join(
         [
             f"split=2[{name}_keep][{name}_shot]",
             f"[{name}_shot]{_seen_through_the_glass(on, settings)}[{name}_seen]",
-            # extractplanes orders its outputs red, green, blue, however they are asked.
+            *_shape_tiles(on, layer, shape),
+            f"[{name}_part0]format=gray[{name}_alpha]",
+            *planes,
+            f"{bent},{_stronger_colour()}[{name}_coloured]",
             (
-                f"{_shown_of(on, shape, 'gbrp16le')},extractplanes=r+g+b"
-                f"[{name}_cover][{name}_x][{name}_y]"
-            ),
-            f"[{name}_cover]format=gray[{name}_alpha]",
-            f"[{name}_seen][{name}_x][{name}_y]remap,format=gbrp[{name}_bent]",
-            (
-                f"[{name}_bent][{name}_alpha]alphamerge,{just_before_each_frame(on)}"
+                f"[{name}_coloured][{name}_alpha]alphamerge,{just_before_each_frame(on)}"
                 f"[{name}_letters]"
             ),
             f"{_shown_of(on, paint, 'gbrap')},{just_before_each_frame(on)}[{name}_paint]",

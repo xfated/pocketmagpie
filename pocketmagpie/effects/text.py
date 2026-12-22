@@ -643,33 +643,48 @@ def text(
             ge=0,
             le=0.3,
             description="How soft the shot looks through the glass, part of size: "
-            "0 is clear, 0.035 is frosted.",
+            "0 is sharp, 0.022 is soft.",
         ),
-    ] = 0,
+    ] = 0.004,
     glass_bend: Annotated[
         float,
         Field(
             ge=0,
-            le=0.5,
-            description="How far the shot shifts where the glass edge is steepest, "
-            "part of size.",
+            le=1,
+            description="The largest shift of the shot, part of size, where the glass "
+            "edge is steepest.",
         ),
-    ] = 0.1,
+    ] = 0.5,
+    glass_fringe: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=0.3,
+            description="Coloured fringe at the edges: how much less red and more "
+            "blue shift than green, as a share of the bend.",
+        ),
+    ] = 0.09,
     glass_edge: Annotated[
         float,
         Field(ge=0.01, le=0.3, description="Width of the rounded edge, part of size."),
-    ] = 0.075,
+    ] = 0.125,
     glass_shine: Annotated[
-        float, Field(ge=0, le=1, description="Strength of the light on the edges.")
-    ] = 0.8,
+        float,
+        Field(
+            ge=0,
+            le=1,
+            description="Strength of the light on the edges, and of the shade between.",
+        ),
+    ] = 1,
     glass_light: Annotated[
         float | list[Key],
         LIGHT,
         Field(
             description="Degrees, clockwise from the right, that the light comes "
-            "from: -90 is above. Keys move the shine round the letters."
+            "from: -90 is above. The edge facing it and the one opposite catch it. "
+            "Keys move the shine round the letters."
         ),
-    ] = -125,
+    ] = -150,
     glass_tint: Annotated[
         float,
         Field(
@@ -678,7 +693,7 @@ def text(
             description="How much of the text's own colours (colour, colour_to, "
             "outline) lies on the glass.",
         ),
-    ] = 0.15,
+    ] = 0.05,
 ) -> str:
     """Words over the video, whole or as lines, words or letters that arrive and leave one by one."""
     settings = {**locals()}

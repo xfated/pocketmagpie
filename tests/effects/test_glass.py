@@ -19,6 +19,7 @@ MIDDLE = 64
 WORDS = {"words": "I", "font": "DejaVu Sans", "size": 0.5, "colour": "white"}
 BARE = {
     "glass": True,
+    "glass_frost": 0,
     "glass_bend": 0,
     "glass_shine": 0,
     "glass_tint": 0,
@@ -174,9 +175,9 @@ def edge_levels(picture):
 def test_the_light_brightens_the_edges_it_comes_to(tmp_path, letters):
     lit = BARE | {"glass_shine": 1}
     left, right = edge_levels(seen(tmp_path, **lit, glass_light=180))
-    assert left > right + 20
+    assert left > right + 4
     left, right = edge_levels(seen(tmp_path, **lit, glass_light=0))
-    assert right > left + 20
+    assert right > left + 4
 
 
 def test_keys_of_the_light_move_the_shine_round(tmp_path, letters):
@@ -185,8 +186,8 @@ def test_keys_of_the_light_move_the_shine_round(tmp_path, letters):
     out = rendered(moving, grey())
     first_left, first_right = edge_levels(out[0])
     last_left, last_right = edge_levels(out[-1])
-    assert first_left > first_right + 20
-    assert last_right > last_left + 20
+    assert first_left > first_right + 4
+    assert last_right > last_left + 4
 
 
 def test_motion_fps_holds_the_light_with_the_rest(tmp_path, letters):
@@ -222,12 +223,82 @@ def test_the_shadow_falls_outside_the_letters_only(tmp_path, letters):
     assert (shadowed[inside] == clear[inside]).all()
 
 
-def test_a_change_of_light_does_not_draw_the_text_again(tmp_path, letters, drawn):
+def test_the_fringe_parts_the_colours_at_the_edge(tmp_path, letters):
+    shot = striped(at=28)
+    bent = BARE | {"glass_bend": 0.3}
+    apart = seen(tmp_path, shot, **bent, glass_fringe=0.3)
+    together = seen(tmp_path, shot, **bent, glass_fringe=0)
+    edge = MIDDLE, slice(LETTER_LEFT, LETTER_LEFT + 12)
+    assert np.ptp(apart[edge], axis=-1).max() > 50
+    assert np.ptp(together[edge], axis=-1).max() <= 2
+    assert np.ptp(apart[MIDDLE, 46:50], axis=-1).max() <= 2
+
+
+def test_red_shifts_least_and_blue_most(tmp_path, letters):
+    ramp = grey()
+    ramp[:] = (2 * np.arange(WIDTH))[None, :, None]
+    out = seen(tmp_path, ramp, **BARE | {"glass_bend": 0.4}, glass_fringe=0.3)
+    red, green, blue = out[MIDDLE, LETTER_LEFT + 2]
+    assert red + 3 < green < blue - 3
+
+
+def test_the_lit_side_and_the_one_opposite_are_brighter_than_those_between(
+    tmp_path, letters
+):
+    out = seen(tmp_path, **BARE | {"glass_shine": 1}, glass_light=180)[..., 0]
+    left, right = edge_levels(np.dstack([out] * 3))
+    top = out[LETTER_TOP : LETTER_TOP + 6, 40:56].mean()
+    bottom = out[LETTER_BOTTOM - 6 : LETTER_BOTTOM, 40:56].mean()
+    assert min(left, right) > max(top, bottom) + 10
+
+
+def test_a_half_faded_letter_bends_less(tmp_path, letters):
+    ramp = grey()
+    ramp[:] = (2 * np.arange(WIDTH))[None, :, None]
+    edge = MIDDLE, slice(LETTER_LEFT, LETTER_LEFT + 6), 1
+
+    def moved(alpha):
+        letters(lambda *_: block(alpha=alpha))
+        out = seen(tmp_path / str(alpha), ramp, **BARE | {"glass_bend": 0.4})
+        return np.abs(out - ramp.astype(int))[edge].sum()
+
+    assert moved(128) < 0.35 * moved(255)
+
+
+def test_the_rim_of_a_soft_edged_letter_lies_where_it_is_half_covered(
+    tmp_path, letters
+):
+    def soft(*_):
+        picture = block()
+        ramp = np.linspace(0, 255, 14)[1:-1].astype(np.uint8)
+        picture[LETTER_TOP:LETTER_BOTTOM, LETTER_LEFT : LETTER_LEFT + 12, 3] = ramp
+        return picture
+
+    letters(soft)
+    lit = seen(tmp_path / "lit", **BARE | {"glass_shine": 1}, glass_light=180)
+    bare = seen(tmp_path / "bare", **BARE)
+    brightened = (lit - bare)[MIDDLE, LETTER_LEFT : LETTER_LEFT + 16, 0]
+    assert brightened.argmax() >= 5 and brightened.max() > 40
+
+
+def test_a_letter_one_pixel_thin_is_glass_without_speckle(tmp_path, letters):
+    letters(lambda *_: block(left=48, right=49))
+    out = seen(tmp_path, glass=True)
+    assert (out[:, :47] == 100).all() and (out[:, 50:] == 100).all()
+    along = out[LETTER_TOP + 8 : LETTER_BOTTOM - 8, 48]
+    assert (along != 100).any()
+    assert np.ptp(along, axis=0).max() <= 2
+
+
+def test_a_change_of_the_glass_does_not_draw_the_text_again(tmp_path, letters, drawn):
     filter_of(canvas(tmp_path), glass=True, glass_light=0)
     filter_of(canvas(tmp_path), glass=True, glass_light=90, glass_shine=0.5)
-    assert len(drawn) == 1
     assert len(list(tmp_path.glob("glass-shape-*"))) == 1
-    assert len(list(tmp_path.glob("glass-paint-*"))) == 2
+    changed = {"glass_frost": 0.02, "glass_bend": 0.2, "glass_fringe": 0}
+    filter_of(canvas(tmp_path), glass=True, glass_edge=0.2, glass_tint=0.5, **changed)
+    assert len(drawn) == 1
+    assert len(list(tmp_path.glob("glass-shape-*"))) == 2
+    assert len(list(tmp_path.glob("glass-paint-*"))) == 3
 
 
 def test_glass_looks_the_same_at_twice_the_size(tmp_path, letters):
@@ -256,7 +327,7 @@ def test_the_shot_bends_further_than_127_pixels(tmp_path, letters):
     shot = np.zeros((height, width, 3), np.uint8)
     shot[:] = (np.arange(width) // 4)[None, :, None]
     on = canvas(tmp_path, size=(width, height))
-    settings = BARE | {"size": 1, "glass_bend": 0.5, "glass_edge": 0.3}
+    settings = BARE | {"size": 1, "glass_bend": 1, "glass_edge": 0.3}
     out = rendered(filter_of(on, **settings), shot)[0]
     shift = (out[256, 42, 0] - shot[256, 42, 0]) * 4
     assert shift > 160
