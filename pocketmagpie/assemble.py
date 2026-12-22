@@ -26,6 +26,7 @@ from pocketmagpie.framing import (
     subject_track,
 )
 from pocketmagpie.insets import Inset
+from pocketmagpie.making_of import MakingOf
 from pocketmagpie.moves import Use as Moved
 from pocketmagpie.presets import presets
 from pocketmagpie.project import (
@@ -84,6 +85,7 @@ class Clip(State):
     crops: dict[str, Crop] = Field(default_factory=dict)
     grade: Grade = Field(default_factory=Grade)
     zones: Zones = Field(default_factory=list)
+    making_of: MakingOf | None = None
     gamma: Gamma | None = None
     sound: Decibels | None = None
     clean: Decibels | None = None
@@ -179,6 +181,8 @@ class Revision(Head):
                 del shown["grade"]
             if not clip.zones:
                 del shown["zones"]
+            if clip.making_of is None:
+                del shown["making_of"]
             for name in ("freeze", "reverse"):
                 if not shown[name]:
                     del shown[name]

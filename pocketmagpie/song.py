@@ -1,5 +1,6 @@
 import math
 import os
+import re
 from bisect import bisect_left
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -143,6 +144,20 @@ class Beats:
 
 def beat_name(step: Fraction) -> str:
     return f"{float(step):g}b"
+
+
+def read_length(value: Any, info: ValidationInfo) -> Any:
+    if isinstance(value, bool):
+        raise ValueError("must be seconds or beats such as '2 beats'")  # noqa: TRY004
+    if not isinstance(value, str):
+        return value
+    found = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?) beats?", value)
+    if not found or not info.context:
+        raise ValueError("must be seconds or beats such as '2 beats'")
+    times = info.context.times
+    if len(times) < 2:
+        raise ValueError("the song has only one beat, so use seconds")
+    return round(float(found[1]) * beat_of(times), 6)
 
 
 def _read_time(value: Any, info: ValidationInfo) -> Any:

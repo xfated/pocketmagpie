@@ -1156,6 +1156,14 @@ Grade parts of a clip, at most 8. The list replaces the clip's zones, which are 
 - `<zones>` (str, required): A JSON list of zones. [] takes them all away.
 - `--json` (bool): Print a short JSON result.
 
+### pmag edit making-of
+
+Show a clip's grade being built: its grade, then its zones one by one. Give {start, every, steps, fade, outlines, labels} with at least one of steps, outlines and labels, such as {"steps": true, "outlines": {}, "labels": {}}. start is the second of the shot when the grade lands (0.7; 0 is from the first frame) and every the seconds from there to each next zone (0.7), both also in beats such as "2 beats", counted in the shot's reel time, so that a cut on a beat and every of whole beats lands on beats. steps brings the grade and the zones in one at a time, each over fade seconds (0.15; 0 is at once); without it the grade is finished from the first frame. The reel's grade and the look are on throughout. outlines draws a line round each zone that has a shape or an object, {line, colour, opacity, lead}: it shows lead seconds before its zone lands and goes when the next one comes. labels names each step, {original, graded, numbered, style}: "Original", "Whole picture graded", then "Mask 1: <zone name>", style being settings of the text effect. A clip with no clip grade keeps that step all the same, so that the first label holds until start. A clip with making-of is pinned.
+
+- `<clip>` (int, required): The number of the clip in the reel.
+- `<settings>` (str, required): A JSON object. null takes it off the clip.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag edit pin
 
 Keep a clip when the reel is cut again.
@@ -1843,7 +1851,7 @@ Examples:
 
 A line along the outline of a real object of the shot, cut out with `pmag cutouts`, which stays on it frame by frame and can draw itself on, be dashed and wobble like a hand-drawn one: traced buildings, people and things, for an animated feel. It covers one shot.
 
-- `around` (required): {"$ref": "#/$defs/PointedObject", "description": "The object of the shot that the line goes round, by a point `at` on it, and what it is `of`. Its cut-out must be saved first with `pmag cutouts`; a render without it refuses and prints the command."}
+- `around` (required): {"description": "The object of the shot that the line goes round, by a point `at` on it, and what it is `of`. Its cut-out must be saved first with `pmag cutouts`; a render without it refuses and prints the command. Or {zone: 2}, the number of a zone of the shot (pmag edit zones): the line goes round what its shape or object picks, with no soft edge. A zone with a key alone has no outline.", "oneOf": [{"$ref": "#/$defs/PointedObject"}, {"$ref": "#/$defs/ZoneOutline"}], "title": "Around"}
 - `offset`: {"default": 0, "description": "How far outside the object's edge the line runs, part of the height; below 0 is inside.", "keyed": true, "maximum": 0.2, "minimum": -0.1, "title": "Offset", "type": "number"}
 - `smooth`: {"default": 0.004, "description": "Rounds off steps and small detail of the outline, part of the height.", "maximum": 0.05, "minimum": 0, "title": "Smooth", "type": "number"}
 - `holes`: {"default": false, "description": "Also go round the holes in the object.", "title": "Holes", "type": "boolean"}
