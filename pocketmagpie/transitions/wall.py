@@ -11,7 +11,7 @@ from pocketmagpie.keys import Ease, eased_value
 from pocketmagpie.layers import cached_layer
 from pocketmagpie.layers.planes import Grid, Wanted, in_step, planes, progress, smooth
 from pocketmagpie.layers.threshold import DEEPEST
-from pocketmagpie.layers.warp import Look, directions, pointing, remapped
+from pocketmagpie.layers.warp import Look, directions, pointing, remapped, unbent
 from pocketmagpie.order import Seed
 from pocketmagpie.tools import run_tool
 from pocketmagpie.transitions.base import (
@@ -207,22 +207,25 @@ def wall(
         own_x, own_y = (each * across - layout.own_place for each in (x, y))
         inside = (abs(own_x - 0.5) <= 0.5) & (abs(own_y - 0.5) <= 0.5)
         runs = 1 - float(smooth(RUNS_UNTIL, STILL_FROM, at))
+        own = Look("before", own_x * on.width, own_y * on.height)
         return [
-            *pointing(Look("before", own_x * on.width, own_y * on.height), on),
+            *pointing(own, on),
             *pointing(Look("next", x * on.width, y * on.height), on),
             inside * runs * DEEPEST,
+            unbent(own, grid) * DEEPEST,
         ]
 
-    wanted = [*directions(on, "own", "whole"), Wanted("running")]
+    wanted = [*directions(on, "own", "whole"), Wanted("running"), Wanted("kept")]
     at_size = f"scale={on.width}:{on.height}:flags=area,format=gbrp"
     colours = _weights(on, COLOURED_FROM, COLOURED_BY)
     return ";".join(
         [
-            f"[a]{in_step(on)}[a_to_warp]",
+            f"[a]{in_step(on)},split[a_to_warp][a_plain]",
             f"[b]{in_step(on)},split[b_to_warp][b_plain]",
             *planes(on, "wall", [across], wanted, draw),
             *remapped(on, "own", "whole"),
             f"[own]{at_size}[own_small]",
+            "[own_small][a_plain][kept]maskedmerge[own_sharp]",
             f"[whole]{at_size}[whole_small]",
             (
                 f"{colour.movie_filter(_saved_wall(layout, on, seed))},format=gbrp,"
@@ -233,7 +236,7 @@ def wall(
             f"{colours}[colours]",
             "[grey][whole_shown][colours]maskedmerge[tint]",
             "[hung][tint]blend=all_mode=grainmerge[coloured]",
-            "[coloured][own_small][running]maskedmerge[wall]",
+            "[coloured][own_sharp][running]maskedmerge[wall]",
             f"{_weights(on, MELTS_FROM, 1)}[melted]",
             f"[wall][b_plain][melted]maskedmerge,{in_whole_frames(on.fps)}",
         ]

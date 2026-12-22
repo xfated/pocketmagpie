@@ -54,10 +54,10 @@ def pointing(look: Look, on: Window) -> tuple[Plane, Plane]:
     return across * levels, pixel(look.y, on.height) * levels
 
 
-def _unbent(look: Look, grid: Grid) -> Plane:
+def unbent(look: Look, grid: Grid) -> Plane:
     moved = np.hypot(look.x - grid.x, look.y - grid.y)
-    unbent: Plane = np.clip(1 - moved / SHARP_WITHIN_PIXELS, 0, 1)
-    return unbent
+    share: Plane = np.clip(1 - moved / SHARP_WITHIN_PIXELS, 0, 1)
+    return share
 
 
 def _untouched(picture: Picture, grid: Grid) -> tuple[Plane, Plane]:
@@ -65,7 +65,7 @@ def _untouched(picture: Picture, grid: Grid) -> tuple[Plane, Plane]:
     shares = ((picture.under, 1 - over), (picture.over, over))
     sharp = np.ones_like(grid.x)
     for look, share in shares:
-        sharp = np.where(share > 0, np.minimum(sharp, _unbent(look, grid)), sharp)
+        sharp = np.where(share > 0, np.minimum(sharp, unbent(look, grid)), sharp)
     before, after = (
         sharp * sum(share for look, share in shares if look.shot == shot)
         for shot in ("before", "next")
