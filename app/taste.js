@@ -228,7 +228,7 @@ function samplesCard(title, samples) {
 }
 
 const sampleTile = ({ name, description }, slot) =>
-  el("li", {}, el("div", { className: "kind" }, named(name)), el("div", { className: "quiet" }, description), slot);
+  el("li", {}, el("strong", {}, named(name)), el("div", { className: "quiet" }, description), slot);
 
 async function showSample(name, slot) {
   const answer = await fetch(`/sample/${encodeURIComponent(name)}`).catch(() => null);

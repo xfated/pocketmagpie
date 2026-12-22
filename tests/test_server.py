@@ -957,12 +957,12 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     edit.pick(folder, "a")
     render(folder, final=False)
     expect(video).to_have_attribute("src", re.compile("-r1-draft-"))
-    page.get_by_label("Draft").select_option(index=0)
+    page.get_by_label("Draft", exact=True).select_option(index=0)
     expect(video).to_have_attribute("src", re.compile("-r1b-draft-"))
     edit.pick(folder, "b")
     render(folder, final=False)
     expect(older).not_to_contain_text("This draft is of an earlier cut.")
-    page.get_by_label("Draft").select_option(index=1)
+    page.get_by_label("Draft", exact=True).select_option(index=1)
     expect(video).to_have_attribute("src", re.compile("-r1-draft-"))
     expect(older).to_contain_text("This draft is of an earlier cut.")
     video.evaluate("video => (video.currentTime = video.duration - 0.2)")
@@ -973,7 +973,7 @@ def test_a_draft_plays_with_its_timeline_in_chrome(
     broken = project_folder(folder) / "edits/a/r0001.json"
     broken.write_text("{")
     expect(page.locator("#review-empty")).to_contain_text("r0001.json")
-    page.get_by_label("Draft").select_option(index=0)
+    page.get_by_label("Draft", exact=True).select_option(index=0)
     expect(video).to_have_attribute("src", re.compile("-r1b-draft-"))
     assert errors == []
 
@@ -1129,7 +1129,7 @@ def test_each_pitch_has_a_track_of_drafts_to_compare_in_chrome(address, trip, ch
     name = "trip-square-r1b-draft-0123abcd.mp4"
     shown.get_by_role("link", name="Review").last.click()
     expect(page.locator("#review-which select")).to_have_value(name)
-    page.get_by_label("Draft").select_option(index=1)
+    page.get_by_label("Draft", exact=True).select_option(index=1)
     expect(page.locator("#draft")).to_have_attribute("src", re.compile("-r4-draft-"))
     page.goto(f"http://{address}/#pitches")
     shown.get_by_role("link", name="Review").last.click()
