@@ -77,6 +77,8 @@ The values here are made up. Only the keys are fixed.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
   `keyed` can move over time with keys.
+- `pmag sample <name>` makes a short video of what a built-in effect or transition looks like.
+  Look at it once at most.
 - `build` saves nothing when a shot is wrong, and says what to fix. Its answer lists the
   `cuts` and the `bars`.
 

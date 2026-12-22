@@ -684,7 +684,7 @@ def _clip_grading(folder: Folder, clip: Clip, cut: Revision) -> str:
     )
 
 
-def _timed(before: int, under: list[str]) -> str:
+def timed(before: int, under: list[str]) -> str:
     # After `fps`, a unit of PTS is a frame, so whole numbers are exact. Seconds aren't.
     return f"setpts=PTS+{before},{','.join(under)},setpts=PTS-STARTPTS"
 
@@ -726,14 +726,14 @@ def _filters(
     )
     if scene and scene.over:
         stages, label = compose.stack("base", scene, 1, before)
-        tail = _timed(before, under) if under else "null"
+        tail = timed(before, under) if under else "null"
         around = compose.fitted(size, behind, blur, label="base_")
         base = f"[0:V:0]{filters}{around},{RGB}[base]"
         graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
         return ["-map", "[v]", "-an", *_filter_option(folder, graph, whole=True)]
     if under:
         around = compose.fitted(size, behind, blur)
-        filters += f"{around},{RGB},{_timed(before, under)},{OUT}"
+        filters += f"{around},{RGB},{timed(before, under)},{OUT}"
     else:
         filters += compose.converted_and_fitted(size, behind, blur)
     return ["-map", "0:V:0", "-an", *_filter_option(folder, filters)]
@@ -1084,7 +1084,7 @@ class Shoot:
         sources += [compose.fed(each, fps) for each in over]
         inset_chains = stages[: len(over)]
         overlays = stages[len(over) :]
-        tail = f",{_timed(first, under)}" if under else ""
+        tail = f",{timed(first, under)}" if under else ""
         if over:
             last = [
                 f"{graph},fps={fps}:start_time=0[window]",
