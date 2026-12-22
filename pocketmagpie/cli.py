@@ -40,6 +40,7 @@ from pocketmagpie import (
     sam,
     samples,
     scopes,
+    screens,
     techniques,
     transitions,
 )
@@ -570,6 +571,12 @@ maps_group = typer.Typer(
     "location.",
 )
 app.add_typer(maps_group, name="maps")
+screens_group = typer.Typer(
+    no_args_is_help=True,
+    help="Made-up screens drawn as clips, such as a chat, to show how something is "
+    "done. They are illustrations, not recordings.",
+)
+app.add_typer(screens_group, name="screens")
 briefs = typer.Typer(
     invoke_without_command=True,
     help="What the owner wants from this folder's video, as they confirmed it.",
@@ -3668,6 +3675,70 @@ def positions_(
     _print_positions(found)
 
 
+@screens_group.command("draw")
+def draw_screen(
+    name: Annotated[
+        str, typer.Argument(help="Names the file: small letters, digits and _.")
+    ],
+    spec: Annotated[str, typer.Argument(help="The screen, as JSON.")],
+    as_json: Json = False,
+) -> None:
+    """Draw a simple made-up window as a video and add it to the folder as a clip.
+
+    It writes Exports/Screens/<name>.mp4, scans it and makes its proxy, so insets,
+    pmag typing and pmag edit typing work on it as on a recording. It never overwrites a
+    file it didn't make. A changed screen gets a new clip id: replaced names the old one.
+
+    Every kind takes kind, width (1080), height, fps (30), seconds (left out: 1.5 s after
+    the last move), title, controls (the three round buttons), font (Inter) and the
+    colours background, bar, text and accent, as #rrggbb.
+
+    chat: lines of {from, text, at}. from null is you: the text is typed into the box from
+    at over typing seconds, then sent at send and shown as a bubble (bubble is its
+    colour). Others appear at at under their name. seed changes the rhythm of the keys.
+    The answer's lines say when each is typed and sent, in seconds of the clip.
+
+    folder: clips (ids, at most 60) as a grid of small pictures from the proxies that pop
+    in pop seconds apart, columns (5), scroll {from, to, rows}, names (true shows file
+    names, which can be private).
+
+    timeline: clips of {clip, in, length} as a strip whose widths are the lengths,
+    playhead {from, to} crossing it, stretch {clip, length, from, to} making the clip of
+    that number (from 1) longer while it pushes the others, and levels (0 to 1) as bars.
+
+    Example: pmag screens draw ask '{"kind": "chat", "lines": [{"text": "make a reel of
+    my trip", "at": 0.5}, {"from": "Claude", "text": "On it.", "at": 4}]}'
+    """
+    made = screens.draw(announced_folder(), name, spec)
+    if as_json:
+        _print_json(made.model_dump(mode="json", by_alias=True))
+        return
+    say(f"{made.clip}: {made.file}, {made.width}x{made.height}, {made.seconds:g} s.")
+    if made.replaced:
+        say(f"It replaces {made.replaced}. An edit that uses that clip needs this one.")
+    for line in made.lines:
+        typed = (
+            f"typed {line.typing.from_:g}-{line.typing.to:g} s, " if line.typing else ""
+        )
+        say(f"  Line {line.line}: {typed}sent {line.sent:g} s")
+
+
+@screens_group.command("list")
+def list_screens(as_json: Json = False) -> None:
+    """List the screens drawn in this folder and their clips."""
+    found = screens.listed(announced_folder())
+    if as_json:
+        _print_json({"screens": [each.model_dump(mode="json") for each in found]})
+        return
+    for each in found:
+        say(
+            f"{each.name}: {each.kind}, {each.clip or 'missing'}, {each.width}x"
+            f"{each.height}, {each.seconds:g} s"
+        )
+    if not found:
+        say("No screens yet. Fix: pmag screens draw --help")
+
+
 @app.command("typing")
 def typing_(
     clip: Annotated[str, typer.Argument(help="A clip, such as c001.")],
@@ -3693,7 +3764,7 @@ def typing_(
     found = typed_in(announced_folder(), clip, start, end)
     shown = found.model_dump(mode="json", by_alias=True)
     if as_json:
-        _print_page(shown, "typing", page)
+        _print_page(shown, page, "typing")
         return
     say(f"{found.clip}, {found.start:g}-{found.end:g} s: {len(found.typing)} bursts.")
     for burst in found.typing:

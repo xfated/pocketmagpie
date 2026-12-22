@@ -786,6 +786,24 @@ Tell where each place of a map effect is in the frame, to put a text, shape or p
 - `<effect>` (int, required): The number of a map effect in the saved edit, from 1.
 - `--json` (bool): Print a short JSON result.
 
+### pmag screens
+
+Made-up screens drawn as clips, such as a chat, to show how something is done. They are illustrations, not recordings.
+
+### pmag screens draw
+
+Draw a simple made-up window as a video and add it to the folder as a clip. It writes Exports/Screens/<name>.mp4, scans it and makes its proxy, so insets, pmag typing and pmag edit typing work on it as on a recording. It never overwrites a file it didn't make. A changed screen gets a new clip id: replaced names the old one. Every kind takes kind, width (1080), height, fps (30), seconds (left out: 1.5 s after the last move), title, controls (the three round buttons), font (Inter) and the colours background, bar, text and accent, as #rrggbb. chat: lines of {from, text, at}. from null is you: the text is typed into the box from at over typing seconds, then sent at send and shown as a bubble (bubble is its colour). Others appear at at under their name. seed changes the rhythm of the keys. The answer's lines say when each is typed and sent, in seconds of the clip. folder: clips (ids, at most 60) as a grid of small pictures from the proxies that pop in pop seconds apart, columns (5), scroll {from, to, rows}, names (true shows file names, which can be private). timeline: clips of {clip, in, length} as a strip whose widths are the lengths, playhead {from, to} crossing it, stretch {clip, length, from, to} making the clip of that number (from 1) longer while it pushes the others, and levels (0 to 1) as bars. Example: pmag screens draw ask '{"kind": "chat", "lines": [{"text": "make a reel of my trip", "at": 0.5}, {"from": "Claude", "text": "On it.", "at": 4}]}'
+
+- `<name>` (str, required): Names the file: small letters, digits and _.
+- `<spec>` (str, required): The screen, as JSON.
+- `--json` (bool): Print a short JSON result.
+
+### pmag screens list
+
+List the screens drawn in this folder and their clips.
+
+- `--json` (bool): Print a short JSON result.
+
 ### pmag brief
 
 What the owner wants from this folder's video, as they confirmed it.

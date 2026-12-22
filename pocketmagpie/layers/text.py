@@ -112,14 +112,14 @@ def _css_string(name: str) -> str:
     return re.sub(r'[\\"<>&\n]', lambda found: f"\\{ord(found[0]):x} ", name)
 
 
-def _script_safe(settings: dict[str, Any]) -> str:
+def script_safe(settings: dict[str, Any]) -> str:
     data = json.dumps(settings)
     for char, escaped in SCRIPT_ESCAPES.items():
         data = data.replace(char, escaped)
     return data
 
 
-def _filled(template: str, values: dict[str, str]) -> str:
+def filled_template(template: str, values: dict[str, str]) -> str:
     return re.sub(r"__([A-Z]+)__", lambda found: values[found[1]], template)
 
 
@@ -130,7 +130,7 @@ def font_face_source(font: str) -> str:
     return ", ".join(f'local("{_css_string(name)}")' for name in names)
 
 
-def _font_face(family: str, font: str) -> str:
+def font_face(family: str, font: str) -> str:
     source = font_face_source(font)
     return f'@font-face {{ font-family: "{family}"; src: {source}; }}'
 
@@ -139,10 +139,8 @@ def _fonts_of(settings: dict[str, Any]) -> list[str]:
     return [settings["font"], *settings["fonts"]]
 
 
-def _copy_set_fonts(settings: dict[str, Any], folder: Path) -> None:
-    for font in _fonts_of(settings):
-        if file := font_set.file_of(font):
-            shutil.copyfile(file, folder / file.name)
+def set_font_files(fonts: list[str]) -> list[Path]:
+    return [file for font in fonts if (file := font_set.file_of(font))]
 
 
 def _without_unused_tilt(settings: dict[str, Any]) -> tuple[dict[str, Any], str]:
@@ -158,7 +156,7 @@ def page(settings: dict[str, Any], width: int, height: int, fps: float, n: int) 
     settings, tilting = _without_unused_tilt(settings)
     values = {
         "FONTFACES": "\n".join(
-            _font_face(family, font)
+            font_face(family, font)
             for family, font in zip(families, fonts, strict=True)
         ),
         "WIDTH": str(width),
@@ -166,18 +164,30 @@ def page(settings: dict[str, Any], width: int, height: int, fps: float, n: int) 
         "FPS": f"{fps:.6f}",
         "DURATION": f"{n / fps:.6f}",
         "LAST": f"{(n - 1) / fps:.6f}",
-        "SETTINGS": _script_safe({**settings, "families": families}),
+        "SETTINGS": script_safe({**settings, "families": families}),
         "TILT": tilting,
     }
-    return _filled(PAGE.read_text(), values)
+    return filled_template(PAGE.read_text(), values)
 
 
 def layer(
     settings: dict[str, Any], size: tuple[int, int], fps: float, n: int, cache: Path
 ) -> Path:
     html = page(settings, *size, fps, n)
+    files = set_font_files(_fonts_of(settings))
+    return drawn_page(html, files, fps, n, cache, "text")
+
+
+def drawn_page(
+    html: str,
+    beside_the_page: list[Path],
+    fps: float,
+    n: int,
+    cache: Path,
+    name: str,
+) -> Path:
     made = short_fingerprint([html, VERSION], 24)
-    output = cache / f"text-{made}.mov"
+    output = cache / f"{name}-{made}.mov"
     if output.exists():
         return output
     refuse_links(output)
@@ -186,7 +196,8 @@ def layer(
     work.mkdir(parents=True)
     try:
         (work / "index.html").write_text(html)
-        _copy_set_fonts(settings, work)
+        for file in beside_the_page:
+            shutil.copyfile(file, work / file.name)
         _render(work, frame_rate(fps), cache / "engine")
         _check(work / "layer.mov", n)
         (work / "layer.mov").replace(output)
