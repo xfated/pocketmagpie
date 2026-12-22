@@ -353,13 +353,14 @@ def drawn_matte(
     frames: int,
     cache: Path,
     source: "Source | None" = None,
+    label: str = "matte",
 ) -> str:
     from pocketmagpie import mattes
     from pocketmagpie.transitions.base import Window
 
     found = mattes.find(mask.matte)
     drawn: str = found.make(
-        Window(*size, fps, frames, cache, source=source),
+        Window(*size, fps, frames, cache, source=source, label=label),
         **dict(found.settings.model_validate(mask.settings)),
     )
     return drawn
@@ -372,19 +373,23 @@ def finished_matte(mask: Mask, height: int) -> str:
 
 
 def matte_frames(
-    mask: Mask, size: tuple[int, int], fps: float, frames: int, cache: Path
+    mask: Mask,
+    size: tuple[int, int],
+    fps: float,
+    frames: int,
+    cache: Path,
+    label: str = "matte",
 ) -> str:
-    return (
-        f"{drawn_matte(mask, size, fps, frames, cache)}{finished_matte(mask, size[1])}"
-    )
+    drawn = drawn_matte(mask, size, fps, frames, cache, label=label)
+    return f"{drawn}{finished_matte(mask, size[1])}"
 
 
-def _blended(name: str, chain: str, blend: Blend, base: str) -> str:
+def blended(name: str, chain: str, blend: Blend, base: str, enabled: str = "") -> str:
     if blend == "normal":
         return f"[{name}_draw]{chain},format=gbrp"
     mode = BLEND_MODES[blend]
     backdrop = f"drawbox=x=0:y=0:w=iw:h=ih:color={mode.backdrop}:t=fill"
-    joined = f"blend=all_mode={mode.filter}:shortest=1"
+    joined = f"blend=all_mode={mode.filter}:shortest=1{enabled and f':{enabled}'}"
     if mode.pixels == "gbrp":
         return (
             f"[{name}_draw]{backdrop},{chain},format=gbrp[{name}_blend];"
@@ -399,8 +404,8 @@ def _blended(name: str, chain: str, blend: Blend, base: str) -> str:
 
 def _blend_only(on: Canvas, chain: str, blend: Blend) -> str:
     name = on.instance
-    blended = _blended(name, chain, blend, f"{name}_keep")
-    return f"split=2[{name}_keep][{name}_draw];{blended}"
+    drawn = blended(name, chain, blend, f"{name}_keep")
+    return f"split=2[{name}_keep][{name}_draw];{drawn}"
 
 
 def _masked(on: Canvas, chain: str, mask: Mask, blend: Blend) -> str:
@@ -413,11 +418,11 @@ def _masked(on: Canvas, chain: str, mask: Mask, blend: Blend) -> str:
     names = "".join(f"[{name}_{each}]" for each in ["keep", "draw", "base"][:copies])
     reel_time = on_reel_time(on, shown)
     timed = (
-        f"{_blended(name, chain, blend, f'{name}_base')},"
+        f"{blended(name, chain, blend, f'{name}_base')},"
         f"trim=start_frame={shot_start}:end_frame={shot_start + count},{reel_time}[{name}_timed]"
     )
     matte = (
-        f"{matte_frames(mask, (on.width, on.height), on.fps, len(covered), on.cache)},"
+        f"{matte_frames(mask, (on.width, on.height), on.fps, len(covered), on.cache, name)},"
         f"trim=start_frame={matte_start}:end_frame={matte_start + count},{reel_time}[{name}_matte]"
     )
     layer = f"[{name}_timed][{name}_matte]alphamerge,{just_before_each_frame(on)}[{name}_layer]"

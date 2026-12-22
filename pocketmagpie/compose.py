@@ -7,6 +7,8 @@ from pocketmagpie import colour, mattes, moves, steady, timing
 from pocketmagpie.cutouts import cut_out_size
 from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
+    Blend,
+    blended,
     drawn_matte,
     enabled_on,
     finished_matte,
@@ -406,7 +408,12 @@ def _through_box(inset: Inset, file: File, scene: Scene, crop: Crop | None) -> T
 
 
 def _matted(
-    on: Placed, scene: Scene, size: tuple[int, int], framing: Through, file: File
+    on: Placed,
+    scene: Scene,
+    size: tuple[int, int],
+    framing: Through,
+    file: File,
+    label: str,
 ) -> str:
     inset = on.layer.inset
     assert inset.matte
@@ -415,7 +422,7 @@ def _matted(
     if mattes.cut_from_the_inset(inset.matte.matte):
         return _cut_out_matte(on, scene, size, framing, file, own_frames)
     cache = scene.folder.state / "cache/effects"
-    drawn = matte_frames(inset.matte, size, scene.fps, own_frames, cache)
+    drawn = matte_frames(inset.matte, size, scene.fps, own_frames, cache, label)
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
         f"setpts=N/({scene.fps}*TB)"
@@ -504,7 +511,8 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     picture = f"[{number}:V:0]{head}{framing.cut_filter()}{blanked}{placing},{RGB}"
     if inset.matte:
         picture += (
-            f"[inset{number}_picture];{_matted(on, scene, size, framing, file)}"
+            f"[inset{number}_picture];"
+            f"{_matted(on, scene, size, framing, file, f'inset{number}_matte')}"
             f"[inset{number}_matte];[inset{number}_picture][inset{number}_matte]alphamerge"
         )
     return (
@@ -514,16 +522,31 @@ def _chain(on: Placed, scene: Scene, number: int, shot_first: int) -> str:
     )
 
 
+def _shown(on: Placed, scene: Scene, shot_first: int) -> str:
+    return enabled_on(range(on.first - shot_first, on.stop - shot_first), scene.fps)
+
+
 def _overlay(on: Placed, scene: Scene, shot_first: int) -> str:
     box = on.layer.inset.box
     time = f"(t+{shot_first / scene.fps:.6f})"
     where_x = expression(box.x, scene.fps, POSITION, variable=time)
     where_y = expression(box.y, scene.fps, POSITION, variable=time)
-    shown = enabled_on(range(on.first - shot_first, on.stop - shot_first), scene.fps)
+    shown = _shown(on, scene, shot_first)
     return (
         f"overlay=x='main_w*({where_x})-overlay_w/2':y='main_h*({where_y})-overlay_h/2'"
         f":eval=frame:format=gbrp:eof_action=pass:{shown}"
     )
+
+
+def layered(
+    under: str, number: int, overlay: str, blend: Blend, enabled: str, after: str
+) -> str:
+    if blend == "normal":
+        return f"[{under}][inset{number}]{overlay}[{after}]"
+    name = f"blend{number}"
+    on_backdrop = f"null[{name}_back];[{name}_back][inset{number}]{overlay}"
+    joined = blended(name, on_backdrop, blend, f"{name}_keep", enabled)
+    return f"[{under}]split=2[{name}_keep][{name}_draw];{joined}[{after}]"
 
 
 def stack(
@@ -539,7 +562,14 @@ def stack(
     for number, on in enumerate(over):
         after = f"stacked{number}"
         parts.append(
-            f"[{label}][inset{number}]{_overlay(on, scene, shot_first)}[{after}]"
+            layered(
+                label,
+                number,
+                _overlay(on, scene, shot_first),
+                on.layer.inset.blend,
+                _shown(on, scene, shot_first),
+                after,
+            )
         )
         label = after
     return parts, label
