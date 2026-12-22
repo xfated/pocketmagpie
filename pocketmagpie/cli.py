@@ -3868,7 +3868,7 @@ def list_kit(
     count: Annotated[int, typer.Option(min=1, help="Most sounds.")] = kit.DEFAULT_COUNT,
     as_json: Json = False,
 ) -> None:
-    """Choose from the 320 sound effects of Wyzowl's kit, which need no credit. Nothing is sent or downloaded. Alone it lists the groups, each with what must happen in the picture for it to fit (`needs`). With words or --group it lists sounds, best match first: what each `fits`, what to `avoid`, its `mood`, the length of move it suits (`move_seconds`), the moment that meets the picture (`peak`) and how to `place` it. `sounds get` fetches one."""
+    """Choose from the 320 sound effects of Wyzowl's kit, which need no credit. Nothing is sent or downloaded. Alone it lists the groups, each with what must happen in the picture for it to fit (`needs`). With words or --group it lists sounds, best match first: what the picture `needs`, what each `fits`, what to `avoid`, its `mood`, the length of move it suits (`move_seconds`), the moment that meets the picture (`peak`) and how to `place` it. `sounds get` fetches one."""
     if not words and group is None:
         groups = kit.index().groups
         if as_json:
@@ -3880,7 +3880,10 @@ def list_kit(
     among = kit.index().sounds if group is None else kit.in_group(group)
     found = kit.search(" ".join(words), among) if words else among
     if as_json:
-        rows = [sound._asdict() | {"id": sound.identifier} for sound in found[:count]]
+        rows = [
+            sound._asdict() | {"id": sound.identifier, "needs": sound.needs}
+            for sound in found[:count]
+        ]
         _print_json({"sounds": rows, "matches": len(found)})
         return
     for sound in found[:count]:

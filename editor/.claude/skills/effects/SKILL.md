@@ -16,9 +16,10 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   trip". An effect with no job is noise.
 - Pace changes sell energy: a burst of very short shots, then a long hold. Follow every
   burst with a hold.
-- Every big picture change gets a sound, and every sound goes with a picture change. Make
-  the sounds with `pmag sounds make` (see **Sound kinds**) and read
-  `pmag sounds list --json` for each one's `peak`. Put `"align": "peak"` on a whoosh, a
+- Every sound goes with something the viewer sees happen. A big picture change usually gets
+  one; an ordinary cut does not (see **When a sound belongs**). Take sounds from the kit or
+  make them (see **The kit** and **Sound kinds**) and read `pmag sounds list --json` for each
+  one's `peak`. Put `"align": "peak"` on a whoosh, a
   riser or a whoomp so that its peak lands on the cut.
 - Prefer cleared sounds (`cleared` in `pmag sounds list --json`). Render warns about a
   sound that is reference only (not cleared). To match the sound of a reference, cut it with
@@ -54,6 +55,44 @@ are recipes to change, not styles. Every `at`, `from`, `to` and `length` is the 
   one accent colour for flashes and lines.
 - Cost: `mix`, `reveal`, `zoom` and `push` need spare footage on both sides of the cut and
   take longer to render than a cut. Try them on a draft first.
+
+## When a sound belongs
+
+Decide this for the whole reel before you look for any sound.
+
+1. Read the brief, the mood and what the shots keep of their own sound. A calm, tender or
+   sad reel, a voice that tells the story, or a song that carries it, often needs no added
+   effect. None is a good answer: say so in one line and why.
+2. Go through the edit and list only the moments that ask for a sound: a move or change the
+   viewer notices, text or a graphic that arrives, a thing seen to happen whose own sound is
+   missing or weak. If the clip's own sound is good, keep that and add nothing.
+3. Choose the few that matter most. Leave plain cuts silent, and don't put the same sound on
+   every change. Two or three well-placed sounds usually beat ten.
+4. For each, name the moment, the job and how strong it should be. A sound with no job, or
+   one that only fills a gap, goes.
+5. Tell the user which moments got a sound and which you left silent on purpose. You can't
+   hear them, so ask how they sound.
+
+## The kit
+
+`pmag sounds kit` holds 320 effects by Wyzowl that need no credit. Prefer it to a made kind
+for a single effect. Use a made kind for an exact length or a loop, and a recording for nature
+and places.
+
+- `pmag sounds kit --json` lists the groups. `needs` says what must happen in the picture. If
+  nothing in the shot answers it, take nothing from that group. Many groups are for text and
+  graphics on screen or for a thing that is seen, not for scenery.
+- `pmag sounds kit <what happens> --json` or `--group <group>` lists sounds. Read `about`,
+  `fits`, `avoid` and `mood`: drop a sound when `avoid` describes this moment, even if its name
+  matches. The first row is only the best match of words. If none fits, use none.
+- Match the strength (soft, medium, hard) to the size of the change and the mood, and
+  `move_seconds` to the length of the move.
+- `pmag sounds get <id> --name <name>` fetches it. Only the first one asks the user: it
+  downloads the whole kit (24 MB). Get only what the edit uses.
+- Give every kit sound `"align": "peak"` and put `at` where `place` says. Its `peak` is the
+  moment meant to meet the picture, not always the loudest one, and is 0 for a sound that
+  starts with the action.
+- Their levels are already set by role, so start at `volume` 0, lower under a voice.
 
 ## Sound kinds
 

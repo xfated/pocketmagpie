@@ -54,6 +54,16 @@ class KitSound(NamedTuple):
         return f"package/sounds/{self.group}/{self.id}.flac"
 
     @property
+    def needs(self) -> str:
+        return next(
+            each["needs"] for each in index().groups if each["group"] == self.group
+        )
+
+    @property
+    def name_and_tags(self) -> str:
+        return f"{self.title} {' '.join(self.tags)}"
+
+    @property
     def description(self) -> str:
         return f"{self.about} Avoid: {'; '.join(self.avoid)}"
 
@@ -96,9 +106,13 @@ def in_group(name: str) -> list[KitSound]:
     return [each for each in index().sounds if each.group == name]
 
 
+def _says(text: str, word: str) -> bool:
+    return any(same_word(word, other) for other in words(text))
+
+
 def _score(wanted: list[str], sound: KitSound) -> int:
     weighted = {
-        TITLE_WEIGHT: f"{sound.title} {' '.join(sound.tags)}",
+        TITLE_WEIGHT: sound.name_and_tags,
         FITS_WEIGHT: " ".join(sound.fits),
         ABOUT_WEIGHT: f"{sound.about} {sound.mood}",
         AVOID_WEIGHT: " ".join(sound.avoid),
@@ -107,7 +121,7 @@ def _score(wanted: list[str], sound: KitSound) -> int:
         weight
         for weight, text in weighted.items()
         for word in wanted
-        if any(same_word(word, other) for other in words(text))
+        if _says(text, word)
     )
 
 
@@ -116,6 +130,15 @@ def search(text: str, among: list[KitSound]) -> list[KitSound]:
     scored = [(_score(wanted, each), each) for each in among]
     ranked = sorted(scored, key=lambda pair: -pair[0])
     return [each for score, each in ranked if score > 0]
+
+
+def named(text: str) -> list[KitSound]:
+    wanted = words(text)
+    return [
+        each
+        for each in index().sounds
+        if wanted and all(_says(each.name_and_tags, word) for word in wanted)
+    ]
 
 
 def keep_archive(received: Path) -> None:

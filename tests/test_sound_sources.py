@@ -35,7 +35,7 @@ def folder(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_kit_sounds_in_a_search(monkeypatch):
-    monkeypatch.setattr(kit, "search", lambda words, among: [])
+    monkeypatch.setattr(kit, "named", lambda words: [])
 
 
 def with_key(key=KEY):

@@ -77,8 +77,8 @@ def test_find_lists_kit_sounds_before_the_online_ones(folder, monkeypatch):
         raise OSError("offline")
 
     monkeypatch.setattr(online, "_open", offline)
-    [first] = pmag("sounds", "find", "whip pan", "--count", "1")["sounds"]
-    assert first["id"] == "kit:whoosh-fast-hard" and first["avoid"]
+    [first] = pmag("sounds", "find", "light shutter", "--count", "1")["sounds"]
+    assert first["id"] == "kit:mechanical-shutter-light" and first["avoid"]
 
 
 def test_an_unknown_group_names_the_groups():

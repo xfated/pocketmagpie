@@ -166,7 +166,7 @@ def _kit_row(sound: kit.KitSound) -> dict[str, Any]:
         kit.PAGE,
         sound.length,
         None,
-    ) | {"about": sound.about, "fits": sound.fits, "avoid": sound.avoid}
+    ) | {"about": sound.about, "needs": sound.needs, "avoid": sound.avoid}
 
 
 def _openverse_row(found: dict[str, Any]) -> dict[str, Any] | None:
@@ -265,7 +265,7 @@ def find(words: str, licence: str, count: int) -> dict[str, Any]:
         )
     count = min(count, MOST_COUNT)
     rows = [_recorded_row(each) for each in recordings.search(words)[:count]]
-    rows += [_kit_row(each) for each in kit.search(words, kit.index().sounds)[:count]]
+    rows += [_kit_row(each) for each in kit.named(words)[:count]]
     notes: list[str] = []
     try:
         rows += _search_openverse(words, licence, count)

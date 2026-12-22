@@ -513,16 +513,25 @@ Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Onl
 
 ### pmag sounds find
 
-Look for sounds that may be used. Recordings of places, water, weather, fire, birds and insects on PocketMagpie's own list come first (nothing is sent for them), then Openverse and, with a key, Freesound, which are sent only the words. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown.
+Look for sounds that may be used. Recordings of places, water, weather, fire, birds and insects on PocketMagpie's own list come first, then effects of the Wyzowl kit (see `sounds kit`; nothing is sent for either), then Openverse and, with a key, Freesound, which are sent only the words. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown.
 
 - `<words>` (list[str], repeatable, required): What to look for, such as whoosh or camera click.
 - `--licence` (str, default cc0): cc0: cc0 and public domain, which need no credit. any: also by, which needs a credit in every post.
 - `--count` (int range, default 10): Most sounds from each place.
 - `--json` (bool): Print a short JSON result.
 
+### pmag sounds kit
+
+Choose from the 320 sound effects of Wyzowl's kit, which need no credit. Nothing is sent or downloaded. Alone it lists the groups, each with what must happen in the picture for it to fit (`needs`). With words or --group it lists sounds, best match first: what the picture `needs`, what each `fits`, what to `avoid`, its `mood`, the length of move it suits (`move_seconds`), the moment that meets the picture (`peak`) and how to `place` it. `sounds get` fetches one.
+
+- `<words>` (list[str], repeatable): What happens in the picture, such as whip pan or title.
+- `--group` (str): Only this group, such as whooshes.
+- `--count` (int range, default 10): Most sounds.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag sounds get
 
-Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). A recorded: id downloads up to 43 MB from Ubuntu or the US National Park Service and keeps the one recording, brought to an even loudness. Freesound gives a preview quality file.
+Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the person's yes (pmag approve). A recorded: id downloads up to 43 MB from Ubuntu or the US National Park Service and keeps the one recording, brought to an even loudness. The first kit: id downloads the whole Wyzowl kit (24 MB, from the npm registry) and keeps it, so later ones need no download and no yes. Freesound gives a preview quality file.
 
 - `<identifier>` (str, required): An id from pmag sounds find.
 - `--name` (str, required): Letters, digits and _.
