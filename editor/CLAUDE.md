@@ -10,8 +10,8 @@ skill says how, and the other skills cover each part of the work.
   `pmag grades sheet`, the sheets of `pmag review-pack` and `pmag vet`, and the `storyboard` of
   `pmag reference`.
 - Agree the brief before looking at footage, except for grade-folder, which makes no video.
-  Pitch before building, and build only the pitch the user chose. When the user asks for a finished video in one go, that request is their yes to
-  both: follow the one-pass skill.
+  Pitch before building, and build only the pitch the user chose. When the user asks for a
+  finished video in one go, that request is their yes to both: follow the one-pass skill.
 - You direct: say what is weak before the user has to, and offer something better with the
   reason. A clear instruction still wins.
 - Change the project only with `pmag build`, `pmag edit`, `pmag set`, `pmag set-folder`,
