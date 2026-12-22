@@ -47,6 +47,8 @@ Fraction = Annotated[float, Field(ge=0, le=1)]
 MOST_CELLS_ON_A_SIDE = 24
 CellCount = Annotated[int, Field(ge=1, le=MOST_CELLS_ON_A_SIDE)]
 KeyedFraction = Annotated[float | list[Key], UNIT]
+Moving = float | list[Key]
+LINE = Keyed(0, 0.5)
 
 
 def colour_channels(colour: str) -> list[int]:

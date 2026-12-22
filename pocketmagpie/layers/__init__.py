@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from functools import cache
 from pathlib import Path
@@ -75,6 +76,16 @@ def line_width(share: float, height: int) -> tuple[int, float]:
     widths = _ink_widths()
     thickness = next((n for n, w in enumerate(widths, 1) if w >= wanted), WIDEST_LINE)
     return thickness, min(1.0, wanted / widths[thickness - 1])
+
+
+def reached(
+    low: Sequence[float], high: Sequence[float], size: tuple[int, int]
+) -> tuple[slice, slice]:
+    left, top = (max(0, math.floor(edge)) for edge in low)
+    right, bottom = (
+        min(side, math.ceil(edge)) for side, edge in zip(size, high, strict=True)
+    )
+    return slice(top, max(top, bottom)), slice(left, max(left, right))
 
 
 def drawn_once_while_held[P](

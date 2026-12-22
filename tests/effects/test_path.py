@@ -1,9 +1,13 @@
+import math
+
+import cv2
 import numpy as np
 import pytest
 from looks import look_frames
 from pydantic import ValidationError
 
 from pocketmagpie import effects
+from pocketmagpie.layers import path as drawing
 
 EDGE = 100
 LINE = 0.04
@@ -118,6 +122,15 @@ def test_a_filled_path_fills_the_inside_and_draws_no_line(drawn):
         ({"points": TRIANGLE, "form": "closed", "end": "arrow"}, "no ends"),
         ({"points": TRIANGLE, "form": "filled", "start": "dot"}, "no ends"),
         ({"points": [[0.5, 0.5], [0.5, 0.5]]}, "same"),
+        ({"points": [*ACROSS, ACROSS[0]], "form": "filled"}, "3 different"),
+        (
+            {"points": [[0.1, 0.1], [0.5, 0.5], [0.9, 0.9]], "form": "filled"},
+            "one line",
+        ),
+        ({"points": ACROSS, "dash": 0.0005, "gap": 0.1}, "0.001"),
+        ({"points": ACROSS, "dash": 0.1, "gap": 0.0005}, "0.001"),
+        ({"points": ACROSS, "dash": 0.1}, "together"),
+        ({"points": ACROSS, "gap": 0.1}, "together"),
     ],
 )
 def test_a_path_that_cannot_be_drawn_is_refused_with_a_fix(settings, said):
@@ -162,10 +175,13 @@ def test_wobble_strays_no_further_than_its_size(drawn):
     assert 3 < strays.max() <= 0.05 * 200 + 1
 
 
-def test_the_same_seed_draws_the_same_wobble(drawn):
-    wobbly = {"wobble": 0.05, "seed": 4}
-    assert (drawn(**wobbly) == drawn(**wobbly)).all()
-    assert (drawn(**wobbly) != drawn(**(wobbly | {"seed": 5}))).any()
+def test_the_same_seed_draws_the_same_wobble(tmp_path):
+    def wobbly(cache: str, seed: int = 4) -> np.ndarray:
+        settings = {"points": ACROSS, "line": LINE, "wobble": 0.05, "seed": seed}
+        return look_frames("path", EDGE, frames=1, cache=tmp_path / cache, **settings)
+
+    assert (wobbly("one") == wobbly("two")).all()
+    assert (wobbly("one") != wobbly("one", seed=5)).any()
 
 
 def test_wobble_every_makes_a_new_wobble(drawn):
@@ -176,19 +192,192 @@ def test_wobble_every_makes_a_new_wobble(drawn):
     assert (boiling[15] != boiling[0]).any()
 
 
-@pytest.mark.parametrize("line", [0.004, 0.013])
-def test_a_thin_line_keeps_its_ink_on_a_small_frame(drawn, line):
-    slanted = [[0.1, 0.2], [0.9, 0.7]]
-    small = drawn(slanted, edge=64, line=line)[0].sum() / 64**2
-    large = drawn(slanted, edge=640, line=line)[0].sum() / 640**2
-    assert small == pytest.approx(large, rel=0.1)
+def drawn_alpha(
+    points,
+    size: tuple[int, int],
+    line: float,
+    closing: drawing.Closing = "open",
+    smooth: bool = False,
+    end: drawing.End = "none",
+    head: float = 4,
+    dash: float = 0,
+    scale: float = 1,
+    wobble: float = 0,
+) -> np.ndarray:
+    width, height = size
+    form = drawing.Form(
+        points=tuple((x * width, y * height) for x, y in points),
+        closing=closing,
+        smooth=smooth,
+        start="none",
+        end=end,
+        head_in_lines=head,
+        dash=dash * height,
+        gap=dash * height,
+        wobble=wobble * height,
+        wobble_length=0.05 * height,
+        seed=3,
+    )
+    pose = drawing.Pose(0, 0, scale, 0, line * height, 0, 1, 1, 0)
+    return drawing.alpha(form, pose, size) / 255
 
 
-def test_rotation_turns_around_the_middle_of_the_points(drawn):
+@pytest.mark.parametrize("height", [480, 1920])
+@pytest.mark.parametrize("width", [0.0005, 0.001, 0.0015, 0.003, 0.006])
+@pytest.mark.parametrize(
+    "points", [ACROSS, [[0.1, 0.2], [0.9, 0.7]], [[0.1, 0.1], [0.9, 0.55]]]
+)
+def test_a_thin_line_has_the_ink_of_its_width(points, width, height):
+    size = (height * 9 // 16, height)
+    length = math.dist(*[(x * size[0], y * size[1]) for x, y in points])
+    pixels = width * height
+    asked = length * pixels + math.pi * pixels**2 / 4
+    assert drawn_alpha(points, size, width).sum() == pytest.approx(asked, rel=0.1)
+
+
+def test_a_dash_is_as_long_as_asked():
+    frame = drawn_alpha(ACROSS, (1000, 1000), 0.02, dash=0.002)
+    assert frame.sum() == pytest.approx(800 / 2 * 20, rel=0.05)
+
+
+def test_the_parts_of_a_long_line_that_miss_the_frame_change_nothing():
+    zigzag = [[(n % 5) / 4, (n % 7) / 6] for n in range(30)]
+    size, far = (90, 160), 6
+    for dash in (0, 0.03):
+        near = drawn_alpha(zigzag, size, 0.01, scale=far, dash=dash, smooth=True)
+        whole = drawn_alpha(
+            [[(x * far - 0.5) / 5, (y * far - 0.5) / 5] for x, y in zigzag],
+            (size[0] * 5, size[1] * 5),
+            0.002,
+            dash=dash / 5,
+            smooth=True,
+        )
+        cut = whole[320:480, 180:270]
+        assert near.sum() > 0
+        assert np.abs(near - cut).mean() < 0.01
+
+
+@pytest.mark.parametrize("scale", [0.02, 0.2])
+def test_a_small_path_wobbles_as_little_as_it_is_small(scale):
+    size = (400, 400)
+    frame = drawn_alpha(ACROSS, size, 0.005, scale=scale, wobble=0.1)
+    rows = np.flatnonzero((frame > 0.5).any(axis=1))
+    assert rows.max() - rows.min() <= 2 * 40 * scale + 3
+
+
+@pytest.mark.parametrize("length", [0.3, 0.7, 1.1])
+def test_a_closed_wobble_has_the_same_bends_at_every_size(length):
+    def bends(height: int) -> int:
+        form = drawing.Form(
+            points=tuple((x * height, y * height) for x, y in TRIANGLE),
+            closing="closed",
+            smooth=True,
+            start="none",
+            end="none",
+            head_in_lines=4,
+            dash=0,
+            gap=0,
+            wobble=0.02 * height,
+            wobble_length=length / 7 * height,
+            seed=0,
+        )
+        return drawing.bends_round(form, height)
+
+    assert len({bends(height) for height in (160, 480, 854, 1920, 4320)}) == 1
+
+
+def test_a_closed_wobble_has_no_jump_at_the_seam():
+    ring = [
+        [0.5 + 0.3 * math.cos(n * math.pi / 4), 0.5 + 0.3 * math.sin(n * math.pi / 4)]
+        for n in range(8)
+    ]
+    frame = drawn_alpha(
+        ring, (400, 400), 0.01, closing="closed", smooth=True, wobble=0.04
+    )
+    pieces, _ = cv2.connectedComponents((frame > 0.5).astype(np.uint8))
+    outlines, _ = cv2.findContours(
+        (frame > 0.5).astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE
+    )
+    assert (pieces, len(outlines)) == (2, 2)
+
+
+@pytest.mark.parametrize(
+    "points",
+    [
+        [[0.2, 0.5], [0.8, 0.5], [0.8, 0.52], [0.75, 0.52]],
+        [[0.2, 0.5], [0.8, 0.5], [0.7, 0.51]],
+        [[0.2, 0.8], [0.3, 0.3], [0.7, 0.3], [0.75, 0.6]],
+    ],
+)
+def test_the_line_enters_the_base_of_its_arrow(points):
+    size, head = (400, 400), 40
+    bare = drawn_alpha(points, size, 0.01, smooth=True)
+    with_head = drawn_alpha(points, size, 0.01, smooth=True, end="arrow", head=10)
+    tip = np.array(points[-1]) * size
+    ys, xs = np.mgrid[0:400, 0:400] + 0.5
+    from_tip = np.hypot(xs - tip[0], ys - tip[1])
+    crossing = (np.abs(from_tip - head) < 2) & (bare > 0.9)
+    entered = [
+        (x, y)
+        for x, y in zip(xs[crossing], ys[crossing], strict=True)
+        if _inside_a_head_aimed_from((x, y), tip, with_head, head)
+    ]
+    assert entered
+
+
+def _inside_a_head_aimed_from(point, tip, frame, head) -> bool:
+    towards = (tip - point) / np.hypot(*(tip - point))
+    across = np.array([-towards[1], towards[0]])
+    base = tip - towards * head
+    return all(
+        frame[int(y), int(x)] > 0.9
+        for x, y in (base + towards * 3 + across * side for side in (-14, 0, 14))
+    )
+
+
+def test_a_sharp_corner_has_a_round_joint():
+    corner = [[0.2, 0.8], [0.5, 0.2], [0.8, 0.8]]
+    frame = drawn_alpha(corner, (400, 400), 0.1)
+    assert frame[80 - 16, 200] > 0.9
+    assert frame[80 - 24, 200] == 0
+
+
+def test_a_smooth_line_through_uneven_points_makes_no_loop():
+    uneven = [[0.1, 0.5], [0.45, 0.5], [0.5, 0.45], [0.52, 0.9]]
+    frame = drawn_alpha(uneven, (400, 400), 0.005, smooth=True)
+    holes, _ = cv2.findContours(
+        (frame > 0.3).astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE
+    )
+    assert len(holes) == 1
+
+
+def test_points_shift_and_wobble_are_parts_of_a_tall_frame(tmp_path):
+    def tall(**settings) -> np.ndarray:
+        given = {"points": [[0.2, 0.25], [0.7, 0.25]], "line": 0.01} | settings
+        frame = look_frames(
+            "path", 180, "black", 1, frame_height=320, cache=tmp_path, **given
+        )[0]
+        return frame.mean(axis=2) / 255
+
+    def middle_rows(frame: np.ndarray) -> np.ndarray:
+        columns = frame[:, frame.sum(axis=0) > 1]
+        return (columns.T @ np.arange(320)) / columns.sum(axis=0) + 0.5
+
+    plain, shifted = tall(), tall(x=0.1, y=0.5)
+    assert columns_lit(plain)[[0, -1]] == pytest.approx([36, 125], abs=2)
+    assert middle_rows(plain) == pytest.approx(80, abs=1)
+    assert columns_lit(shifted)[[0, -1]] == pytest.approx([54, 143], abs=2)
+    assert middle_rows(shifted) == pytest.approx(240, abs=1)
+    strays = np.abs(middle_rows(tall(wobble=0.05, wobble_length=0.1)) - 80)
+    assert 5 < strays.max() <= 0.05 * 320 + 1
+
+
+def test_rotation_turns_clockwise_around_the_middle_of_the_points(drawn):
     points = [[0.1, 0.3], [0.5, 0.3]]
-    frame = drawn(points, rotation=90)[0]
+    frame = drawn(points, rotation=90, end="dot", head=6)[0]
     assert lit(frame, 0.3, 0.15) and lit(frame, 0.3, 0.45)
     assert not lit(frame, 0.45, 0.3)
+    assert lit(frame, 0.39, 0.5) and not lit(frame, 0.39, 0.1)
 
 
 def test_scale_grows_around_the_middle_and_keeps_the_line_width(drawn):
@@ -214,3 +403,12 @@ def test_motion_fps_holds_each_picture_and_ends_on_the_last(drawn):
     assert (held[3:6] == every[3]).all()
     assert (held[27:29] == every[27]).all()
     assert (held[29] == every[29]).all()
+
+
+def test_motion_fps_holds_the_wobble(drawn):
+    boiling = {"wobble": 0.05, "wobble_every": 1 / 30}
+    every = drawn(count=30, **boiling)
+    held = drawn(count=30, motion_fps=10, **boiling)
+    assert (every[1] != every[0]).any()
+    assert (held[:3] == every[0]).all()
+    assert (held[3:6] == every[3]).all()

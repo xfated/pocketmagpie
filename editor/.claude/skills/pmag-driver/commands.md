@@ -1266,12 +1266,12 @@ A line through any points over the video, straight, curved, closed or filled, wh
 - `end`: {"default": "none", "description": "The same as start, on the end of the drawn part.", "enum": ["none", "arrow", "dot", "bar"], "title": "End", "type": "string"}
 - `head`: {"default": 4, "description": "Size of an arrow, dot or bar, in line widths.", "maximum": 20, "minimum": 1, "title": "Head", "type": "number"}
 - `dash`: {"default": 0, "description": "Length of each dash, part of the height; 0 is a solid line. Dashes have square ends and stay in place as the line draws on.", "maximum": 1, "minimum": 0, "title": "Dash", "type": "number"}
-- `gap`: {"default": 0, "description": "Space between dashes, part of the height.", "maximum": 1, "minimum": 0, "title": "Gap", "type": "number"}
+- `gap`: {"default": 0, "description": "Space between dashes, part of the height. Set it with dash.", "maximum": 1, "minimum": 0, "title": "Gap", "type": "number"}
 - `x`: {"default": 0, "description": "Shift to the right, part of the width.", "keyed": true, "maximum": 2, "minimum": -2, "title": "X", "type": "number"}
 - `y`: {"default": 0, "description": "Shift down, part of the height.", "keyed": true, "maximum": 2, "minimum": -2, "title": "Y", "type": "number"}
 - `scale`: {"default": 1, "description": "Size around the middle of the points; 1 is as given. The line keeps its width.", "keyed": true, "maximum": 10, "minimum": 0, "title": "Scale", "type": "number"}
 - `rotation`: {"default": 0, "description": "Degrees, clockwise, around the middle of the points.", "keyed": true, "maximum": 360, "minimum": -360, "title": "Rotation", "type": "number"}
-- `wobble`: {"default": 0, "description": "How far the line strays, like a hand-drawn one, part of the height.", "maximum": 0.1, "minimum": 0, "title": "Wobble", "type": "number"}
+- `wobble`: {"default": 0, "description": "How far the line strays, like a hand-drawn one, part of the height. A scale below 1 shrinks it with the path.", "maximum": 0.1, "minimum": 0, "title": "Wobble", "type": "number"}
 - `wobble_length`: {"default": 0.05, "description": "Distance along the line between bends of the wobble, part of the height.", "maximum": 1, "minimum": 0.005, "title": "Wobble Length", "type": "number"}
 - `wobble_every`: {"default": 0, "description": "Seconds until the wobble takes a new shape; 0 keeps one.", "maximum": 10, "minimum": 0, "title": "Wobble Every", "type": "number"}
 - `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "title": "Seed", "type": "integer"}
