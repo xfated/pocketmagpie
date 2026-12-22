@@ -316,9 +316,10 @@ List the scenes of a clip, with one picture that holds a numbered still of each.
 
 ### pmag fits
 
-List what the clips allow, as facts and never as a style choice. Needs pmag analyse first. stills: stretches where the camera is still for at least fits.still_seconds, with the main subject (a person when people are in enough of it, else an object: kind, seen, height and centre as parts of the frame; null when it is in view for too little of it, and always null off a Mac) and the median light. On a Mac each still also has cut_out, measured on the middle fits.cutout_seconds of it (start and end: run pmag cutouts with the same clip, start, end and of to get the matte, which is cached): of (people when the subject is a person, else things), matte_share (the share of frames with a matte), cover (median share of the frame), box and free, the sides (above, left, right) with at least fits.free_share of the frame beside the subject, each with share and detail (the share of edge pixels there: low is sky or a wall). busy_scenery is true when no frame has a clear subject: no cut-out effect; it is null off a Mac. crossings: a foreground object that enters across one edge of a still and leaves across the opposite one (entry, exit as left, right, top or bottom, start, end, widest: the moment it takes up the most of the frame, and cover: its largest share of the frame's height, or width for top and bottom), found from the frames, on any machine; two crossers that overlap in the frame may be missed. The frame must be still just before and just after (fits.crossing_calm), taking those that cross sideways (or up and down) at overlapping times as one, so one already well inside the frame when the still starts, or not out of it when it ends, isn't listed. same_framing: pairs of shots from different clips whose edges overlap more than chance (match 0 to 1), so the layout matches by day or night. places: groups of at least fits.place_shots shots with close colours, and how many clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs; a quiet stretch that touches the first or last second is a fade and is left out), or null without a song. The song's busy lists the stretches where hits come fast: start, end (reel seconds, as in pmag hits) and hits, and level_db against the song's median. missing names what is not listed and why. The limits are the fits.* and hits.* settings (pmag set-folder), placeholders not measured yet: check on pmag frames before relying on them. For the hits one by one, see pmag hits. --clip limits the stills to that clip, and the pairs and places to those with a shot of it.
+List what the clips allow, as facts and never as a style choice. Needs pmag analyse first. stills: stretches where the camera is still for at least fits.still_seconds, with the main subject (a person when people are in enough of it, else an object: kind, seen, height and centre as parts of the frame; null when it is in view for too little of it, and always null off a Mac) and the median light. On a Mac each still also has cut_out, measured on the middle fits.cutout_seconds of it (start and end: run pmag cutouts with the same clip, start, end and of to get the matte, which is cached): of (people when the subject is a person, else things), matte_share (the share of frames with a matte), cover (median share of the frame), box and free, the sides (above, left, right) with at least fits.free_share of the frame beside the subject, each with share and detail (the share of edge pixels there: low is sky or a wall). busy_scenery is true when no frame has a clear subject: no cut-out effect; it is null off a Mac. crossings: a foreground object that enters across one edge of a still and leaves across the opposite one (entry, exit as left, right, top or bottom, start, end, widest: the moment it takes up the most of the frame, and cover: its largest share of the frame's height, or width for top and bottom), found from the frames, on any machine; two crossers that overlap in the frame may be missed. The frame must be still just before and just after (fits.crossing_calm), taking those that cross sideways (or up and down) at overlapping times as one, so one already well inside the frame when the still starts, or not out of it when it ends, isn't listed. same_framing: pairs of shots from different clips whose edges overlap more than chance (match 0 to 1), so the layout matches by day or night. places: groups of at least fits.place_shots shots with close colours, and how many clips they come from. song: tempo, beat, downbeats, loud bars and gaps (drop-outs; a quiet stretch that touches the first or last second is a fade and is left out), or null without a song. The song's busy lists the stretches where hits come fast: start, end (reel seconds, as in pmag hits) and hits, and level_db against the song's median. missing names what is not listed and why. The limits are the fits.* and hits.* settings (pmag set-folder), placeholders not measured yet: check on pmag frames before relying on them. For the hits one by one, see pmag hits. --clip limits the stills to that clip, and the pairs and places to those with a shot of it. The pages of a long answer split the stills, then the crossings, and each gives the rest whole.
 
 - `--clip` (str): Only what this clip, such as c014, allows.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag hits
@@ -1937,6 +1938,15 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `digits`: {"default": 1, "description": "At least this many, padded with zeros.", "maximum": 12, "minimum": 1, "title": "Digits", "type": "integer"}
 - `number_as`: {"default": "plain", "description": "clock shows seconds as m:ss, or h:mm:ss from an hour.", "enum": ["plain", "clock"], "title": "Number As", "type": "string"}
 - `motion_fps`: {"default": 0, "description": "Pictures a second that the motion shows, counted from the effect's start, each held until the next, for stepped motion; the last frame always shows its own. 0 moves on every frame. Colour keys of shape, path and trace are not held.", "maximum": 60, "minimum": 0, "title": "Motion Fps", "type": "integer"}
+- `glass`: {"default": false, "description": "The letters are glass: the shot shows through them, bent at their rounded edges, with light on them. Any shadow falls round them only. Not with plate.", "title": "Glass", "type": "boolean"}
+- `glass_frost`: {"default": 0.004, "description": "How soft the shot looks through the glass, part of size: 0 is sharp, 0.022 is soft.", "maximum": 0.3, "minimum": 0, "title": "Glass Frost", "type": "number"}
+- `glass_bend`: {"default": 0.5, "description": "The largest shift of the shot, part of size, where the glass edge is steepest.", "maximum": 1, "minimum": 0, "title": "Glass Bend", "type": "number"}
+- `glass_fringe`: {"default": 0.09, "description": "Coloured fringe at the edges: how much less red and more blue shift than green, as a share of the bend.", "maximum": 0.3, "minimum": 0, "title": "Glass Fringe", "type": "number"}
+- `glass_edge`: {"default": 0.125, "description": "Width of the rounded edge, part of size.", "maximum": 0.3, "minimum": 0.01, "title": "Glass Edge", "type": "number"}
+- `glass_shine`: {"default": 1, "description": "Strength of the light on the edges, and of the shade between.", "maximum": 1, "minimum": 0, "title": "Glass Shine", "type": "number"}
+- `glass_light`: {"default": -150, "description": "Degrees, clockwise from the right, that the light comes from: -90 is above. The edge facing it and the one opposite catch it. Keys move the shine round the letters.", "keyed": true, "maximum": 720, "minimum": -720, "title": "Glass Light", "type": "number"}
+- `glass_saturation`: {"default": 1.18, "description": "Strength of the colours seen through the glass: 1 leaves them as they are, 0 is grey.", "maximum": 2, "minimum": 0, "title": "Glass Saturation", "type": "number"}
+- `glass_tint`: {"default": 0.05, "description": "How much of the text's own colours (colour, colour_to, outline) lies on the glass.", "maximum": 1, "minimum": 0, "title": "Glass Tint", "type": "number"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
 - `blend`: {"$ref": "#/$defs/Blend", "default": "normal", "description": "How what the effect draws joins the shot: normal; add or screen to light it; multiply to darken it; overlay or soft-light for contrast and a tint; lighten or darken to keep the lighter or darker of the two; difference to invert it where the drawing is bright. Every mode but normal shows only on effects that draw something new (flat, paper, shape, path, trace, map, text, overlay, grid, light_leak, flare, rain, gate): on effects that change the shot (blur, glitch, rgb_split, zoom_blur, grain, flicker, tone, glow, rays, lens, colour_map, mirror, pixelate, halftone, echo, step, tape) use normal: the others change little, or tint the shot grey."}
 - `object`: {"anyOf": [{"$ref": "#/$defs/EffectObject"}, {"type": "null"}], "default": null, "description": "{at, of, guess, also, without, soft, invert}: the effect shows only on this object of the shot, or with invert everywhere but on it, so that a title stands behind a person. It reads the cut-out that pmag cutouts saved and pmag check-cutout called good; a render without one prints the command. The effect must start and end inside one shot, outside its transitions. It works with mask and blend."}
@@ -2090,6 +2100,21 @@ Examples:
 - `{"angle": 0, "size": 0.5}`
 - `{"cover": 0.5, "seed": 3}`
 
+### dive
+
+The reflection in the water of this shot becomes the next shot, upside down, and the camera goes into it and rolls over until the next shot is upright.
+
+`length` left out: 1.6 s.
+
+- `waterline`: {"default": 0.5, "description": "How far down the shot the reflection begins: where the water meets the land.", "maximum": 0.9, "minimum": 0.1, "title": "Waterline", "type": "number"}
+- `shore`: {"default": 1.0, "description": "How far down the shot the water ends, such as at stones or a bank in front. 1 is water to the bottom edge.", "maximum": 1, "minimum": 0, "title": "Shore", "type": "number"}
+- `ripples`: {"default": 0.5, "description": "How much the water moves as the camera goes in. 0 is glass.", "maximum": 1, "minimum": 0, "title": "Ripples", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"waterline": 0.6, "shore": 0.9, "ripples": 1}`
+
 ### mix
 
 Blends one shot into the next, over spare footage of both. Place it with align.
@@ -2105,6 +2130,54 @@ Examples:
 - `{}`
 - `{"ease": "cubic-in-out"}`
 - `{"first": "light"}`
+
+### outlines
+
+A wave spreads from a point and turns the shot dark, leaving only its glowing outlines. They turn into the outlines of the next shot, which then fills in with the same wave. Place it with align.
+
+`length` left out: 1.3 s.
+
+- `x`: {"default": 0.5, "description": "Where the change starts, from the left. Best on a subject.", "maximum": 1, "minimum": 0, "title": "X", "type": "number"}
+- `y`: {"default": 0.5, "description": "Where the change starts, from the top.", "maximum": 1, "minimum": 0, "title": "Y", "type": "number"}
+- `glow`: {"default": 1, "description": "How bright the glowing outlines are.", "maximum": 1, "minimum": 0, "title": "Glow", "type": "number"}
+- `detail`: {"default": 0.5, "description": "How many faint edges light up too: 0 draws only the strongest outlines, 1 also draws fine texture.", "maximum": 1, "minimum": 0, "title": "Detail", "type": "number"}
+- `colour`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "One colour for all the outlines. Left out: the shot's own colours, made stronger.", "title": "Colour"}
+
+Examples:
+
+- `{}`
+- `{"x": 0, "y": 1, "colour": "#40e0ff"}`
+- `{"detail": 1, "glow": 0.5}`
+
+### pass_light
+
+The light and colour of the shot slowly turn into those of the next one, height by height, then the next shot melts in, its bright parts first.
+
+`length` left out: 2 s.
+
+- `amount`: {"default": 0.9, "description": "How far the light of the shot moves to that of the next one before they melt together. 0 is a plain melt.", "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"amount": 0.6}`
+
+### planet
+
+The shot curls up into a tiny planet, which spins while the next shot comes round it, then unrolls flat. Best with a level horizon and open sky in both shots. Place it with align.
+
+`length` left out: 1.6 s.
+
+- `horizon`: {"default": 0.5, "description": "The ground line of the shot before, from the top edge. What is below it becomes the planet, what is above it the sky around it.", "maximum": 0.9, "minimum": 0.1, "title": "Horizon", "type": "number"}
+- `next_horizon`: {"default": 0.5, "description": "The ground line of the next shot.", "maximum": 0.9, "minimum": 0.1, "title": "Next Horizon", "type": "number"}
+- `size`: {"default": 0.32, "description": "The planet's radius, of the frame's shorter side.", "maximum": 0.48, "minimum": 0.1, "title": "Size", "type": "number"}
+- `spin`: {"default": 2, "description": "Whole turns of the planet, clockwise; a minus turns it the other way, 0 keeps it still.", "maximum": 6, "minimum": -6, "title": "Spin", "type": "integer"}
+
+Examples:
+
+- `{}`
+- `{"horizon": 0.4, "next_horizon": 0.65, "size": 0.45}`
+- `{"spin": -2, "size": 0.2}`
 
 ### push
 
@@ -2138,6 +2211,23 @@ Examples:
 
 - `{"matte": {"matte": "wipe"}}`
 - `{"matte": {"matte": "shape", "settings": {"shape": "box"}}, "soft": 0.1}`
+
+### silk
+
+One line of the shot is drawn out into long threads that hang and sway like silk, change colour, and shrink back into the next shot. Place it with align.
+
+`length` left out: 1.1 s.
+
+- `row`: {"default": 0.5, "description": "The line of the shot before that is drawn out into threads, from the top edge. Pick one with several clear colours along it.", "maximum": 1, "minimum": 0, "title": "Row", "type": "number"}
+- `next_row`: {"default": 0.5, "description": "The line of the next shot that its threads shrink back to.", "maximum": 1, "minimum": 0, "title": "Next Row", "type": "number"}
+- `sway`: {"default": 0.5, "description": "How far the threads sway. 0 keeps them straight.", "maximum": 1, "minimum": 0, "title": "Sway", "type": "number"}
+- `folds`: {"default": 0.5, "description": "How strong the light and shadow of the folds are. 0 is flat.", "maximum": 1, "minimum": 0, "title": "Folds", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"row": 0.3, "next_row": 0.7, "sway": 0}`
+- `{"folds": 1, "sway": 1}`
 
 ### slide
 
@@ -2180,6 +2270,22 @@ Examples:
 - `{}`
 - `{"pieces": 1, "angle": 90}`
 - `{"angle": 0, "y": 0.4, "turn": 0, "rim": 0.02, "ease": [0.5, 0, 0.8, 0.4]}`
+
+### tide
+
+Water rises from the bottom of the frame with the next shot under its surface, rippling and tinted, then goes calm and clear. Place it with align.
+
+`length` left out: 1.4 s.
+
+- `water`: {"default": "#0a5a78", "description": "The colour the water gives to the shot under it. It only darkens, so a pale colour hardly shows.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "title": "Water", "type": "string"}
+- `murk`: {"default": 0.25, "description": "How strongly the water colours the shot. 0 is clear.", "maximum": 1, "minimum": 0, "title": "Murk", "type": "number"}
+- `waves`: {"default": 0.5, "description": "How high the waves are and how much the water bends the shot under it. 0 is a flat, still surface.", "maximum": 1, "minimum": 0, "title": "Waves", "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"waves": 1, "murk": 1, "water": "#204030"}`
+- `{"waves": 0, "murk": 0}`
 
 ### zoom
 

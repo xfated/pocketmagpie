@@ -31,6 +31,8 @@ ENCODE = [
     *("-c:v", "libx264", "-crf", "18", "-preset", "veryfast"),
     *("-pix_fmt", "yuv420p", "-movflags", "+faststart"),
 ]
+# ffmpeg 8 makes full-range video when a drawn grey picture was mixed in.
+LIMITED_RANGE = "scale=out_range=tv,format=yuv420p"
 
 
 def folder() -> Path:

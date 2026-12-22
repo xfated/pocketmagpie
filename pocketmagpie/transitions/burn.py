@@ -5,7 +5,6 @@ from pydantic import Field
 
 from pocketmagpie import colour as colours
 from pocketmagpie.effects.base import (
-    FINE_TIME_BASE,
     Colour,
     Fraction,
     colour_channels,
@@ -18,6 +17,7 @@ from pocketmagpie.layers.noise import (
     noise_table,
     plane_width,
 )
+from pocketmagpie.layers.planes import in_step
 from pocketmagpie.order import Seed
 from pocketmagpie.state import Seconds
 from pocketmagpie.transitions.base import (
@@ -164,7 +164,7 @@ def burn(
     )
     return ";".join(
         [
-            f"{first_then_next(on)},{FINE_TIME_BASE},setpts=N/({on.fps:.6f}*TB)[burn_shots]",
+            f"{first_then_next(on)},{in_step(on)}[burn_shots]",
             _still(on, colours.movie_filter(heat), ROWS, "burn_heat"),
             _still(on, colours.movie_filter(drift), ROWS + DRIFT_ROWS, "burn_tall"),
             f"[burn_tall]crop=w={columns}:h={ROWS}:x=0:{moving}[burn_drift]",

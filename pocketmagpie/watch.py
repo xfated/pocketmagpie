@@ -10,9 +10,9 @@ from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from time import monotonic, sleep
-from typing import Any, Literal, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 
-from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BeforeValidator, ConfigDict, Field, ValidationError
 
 from pocketmagpie import eyes, health, tools
 from pocketmagpie.analyse import Shot, load_shots
@@ -40,14 +40,15 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import run_tool
 
-PROMPT_VERSION = 4
+PROMPT_VERSION = 5
 STORY_PROMPT_VERSION = 1
 MAX_PARTS = 100
 MAX_AWKWARD = 5
 MAX_EVENTS = 8
+MAX_SHAPES = 3
 MAX_TEXT_CHARACTERS = 600
 SUMMARY_CHARACTERS = 240
-CLIP_MAX_TOKENS = 900
+CLIP_MAX_TOKENS = 1050
 COPY_BITRATE_MBPS = 1
 COPY_TIMEOUT_BASE_SECONDS = 60
 COPY_TIMEOUT_SECONDS_PER_SECOND = 2
@@ -110,6 +111,11 @@ CAMERA_PLACES = (
     "standing still",
     "other",
 )
+FRAME_PLACES = tuple(
+    f"{height} {side}"
+    for height in ("upper", "middle", "lower")
+    for side in ("left", "centre", "right")
+)
 
 
 CLIP_PROMPT = (
@@ -120,7 +126,9 @@ CLIP_PROMPT = (
 "events": a list in time order of at most {max_events} objects {{"start": second, "end": second, "what": text, "sure": true or false}}, one for each thing that happens. Say in plain words who does what to whom or to what. Name only what can be seen. If you cannot see clearly what an object is or what a hand does, write "something" and set "sure" to false rather than guess,
 "awkward": a list of at most {max_awkward} objects {{"at": second, "why": short reason}} for moments that would be awkward to cut on or show, such as a jolt, a blur or a person walking out,
 "camera_in": where the camera is, exactly one of: {places},
-"sound_sources": the things in view that make a sound, as a list of names chosen only from: {sources}. Leave out what you cannot see.
+"sound_sources": the things in view that make a sound, as a list of names chosen only from: {sources}. Leave out what you cannot see,
+"shapes": a list of at most {max_shapes} objects {{"what": text, "where": place}} for the strongest still shapes and lines in the picture, such as a round clock, a tall tower, a road leading away, the skyline, the horizon or a clear reflection in water. "where" is exactly one of: {frame_places}. Leave out anything faint or small,
+"light": its colour, how bright it is and the side it comes from, in a few words.
 All times are the seconds shown in the video, between 0 and {length:.1f}. """
     + NEVER_PLACES
 )
@@ -145,6 +153,8 @@ def clip_prompt(length: Seconds) -> str:
         max_awkward=MAX_AWKWARD,
         places="; ".join(CAMERA_PLACES),
         sources="; ".join(SOUND_SOURCES),
+        max_shapes=MAX_SHAPES,
+        frame_places="; ".join(FRAME_PLACES),
     )
 
 
@@ -168,6 +178,23 @@ class Event(Reading):
     sure: bool = False
 
 
+def _text_or_nothing(answer: Any) -> str:
+    return answer if isinstance(answer, str) else ""
+
+
+def _objects(answer: Any) -> list[Any]:
+    listed = answer if isinstance(answer, list) else []
+    return [each for each in listed if isinstance(each, (dict, Reading))]
+
+
+type TextOrNothing = Annotated[str, BeforeValidator(_text_or_nothing)]
+
+
+class StillShape(Reading):
+    what: TextOrNothing = ""
+    where: TextOrNothing = ""
+
+
 class ClipNotes(Reading):
     action_arc: str
     camera: str
@@ -176,6 +203,10 @@ class ClipNotes(Reading):
     awkward: list[Awkward] = Field(default_factory=list)
     camera_in: Any = ""
     sound_sources: Any = None
+    shapes: Annotated[list[StillShape], BeforeValidator(_objects)] = Field(
+        default_factory=list
+    )
+    light: TextOrNothing = ""
 
 
 class StoryNotes(Reading):
@@ -433,12 +464,26 @@ def _chosen(names: tuple[str, ...], answers: list[Any]) -> list[str]:
     return [name for name in names if name in given]
 
 
+def _one_of(names: tuple[str, ...], answer: Any) -> str:
+    return next(iter(_chosen(names, [answer])), "")
+
+
 def _sources(answer: Any) -> list[str] | None:
     if not isinstance(answer, list):
         return None
     found = _chosen(SOUND_SOURCES, answer)
     listed = all(isinstance(each, str) and _plain(each) in found for each in answer)
     return found if listed else None
+
+
+def _clean_shapes(shapes: list[StillShape], cleaner: Cleaner) -> list[StillShape]:
+    cleaned = []
+    for shape in shapes:
+        what = cleaner.text(shape.what)
+        where = _one_of(FRAME_PLACES, _plain(shape.where).replace("center", "centre"))
+        if what and where:
+            cleaned.append(StillShape(what=what, where=where))
+    return cleaned[:MAX_SHAPES]
 
 
 def _clean_clip_notes(notes: Any, part: Part, cleaner: Cleaner) -> ClipNotes:
@@ -455,8 +500,10 @@ def _clean_clip_notes(notes: Any, part: Part, cleaner: Cleaner) -> ClipNotes:
         mood=cleaner.text(notes.mood),
         events=_clean_events(notes.events, part, cleaner),
         awkward=awkward[:MAX_AWKWARD],
-        camera_in=next(iter(_chosen(CAMERA_PLACES, [notes.camera_in])), ""),
+        camera_in=_one_of(CAMERA_PLACES, notes.camera_in),
         sound_sources=_sources(notes.sound_sources),
+        shapes=_clean_shapes(notes.shapes, cleaner),
+        light=cleaner.text(notes.light),
     )
 
 

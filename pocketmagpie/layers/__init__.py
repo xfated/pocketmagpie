@@ -72,7 +72,7 @@ def _ink_widths() -> list[float]:
 
 
 def line_width(share: float, height: int) -> tuple[int, float]:
-    """The thickness to draw and the share of full grey to draw it in, so that the ink is share * height pixels wide. OpenCV's thick anti-aliased lines are wider than their thickness and jump, so the widths are measured."""
+    """OpenCV's thick anti-aliased lines are wider than their thickness and jump, so their widths are measured."""
     wanted = share * height
     widths = _ink_widths()
     thickness = next((n for n, w in enumerate(widths, 1) if w >= wanted), WIDEST_LINE)
@@ -90,7 +90,7 @@ def reached(
 
 
 def drawn_once_while_held[P](
-    poses: Sequence[P], draw: Callable[[P], np.ndarray]
+    poses: Iterable[P], draw: Callable[[P], np.ndarray]
 ) -> Iterator[bytes]:
     before: tuple[P, bytes] | None = None
     for pose in poses:

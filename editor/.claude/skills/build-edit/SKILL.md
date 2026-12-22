@@ -107,6 +107,8 @@ The values here are made up. Only the keys are fixed.
   out is the transition's default. `mix` and `reveal` need spare footage on both sides of the
   cut (`burn` needs none), and `build` says how much is missing. The last shot can only cut
   or dip.
+  `silk`, `planet`, `tide`, `outlines`, `pass_light`, `dive` and the rising peak recipe suit only some pairs of shots: read
+  "Transitions that need the right two shots" in the effects skill before you use one.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings. A setting marked
   `keyed` can move over time with keys.
@@ -240,6 +242,7 @@ The times must fit inside the effect's length, or the render says how long it ne
 - A highlighter wiped on behind each line once the words are read: `{"plate": "#ffd400", "plate_for": "line", "plate_height": 0.4, "plate_delay": 1, "plate_in": 0.5}`; break the lines with `\n`
 - A counter (the number goes where the words say {number}; give `at` as reel times inside the effect): `{"words": "{number} km", "number": [{"at": 2.0, "value": 0}, {"at": 4.0, "value": 12.4, "ease": "cubic-out"}], "decimals": 1}`
 - An arched title with an outline: `{"curve": 90, "outline": 0.03, "spacing": 0.1}`
+- Liquid Glass letters that the shot shows through: `{"glass": true}`, and over busy footage softer: `{"glass": true, "glass_frost": 0.022, "glass_tint": 0.16}`; choose the font as for any text; `colour`, `colour_to` and `outline` show only as strongly as `glass_tint`; pick a thick, rounded font and a large size
 - A caption near the bottom: `{"y": 0.85, "size": 0.04, "shadow": 0.6, "in_time": 0.2, "out_time": 0.2}`
 
 ## Motion graphics
