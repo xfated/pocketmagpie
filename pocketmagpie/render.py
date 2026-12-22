@@ -133,7 +133,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
     files = {file.id: file for file in clips(folder)}
     song = song_path(folder)
     used: list[Clip | Inset] = [*cut.clips, *cut.insets]
-    drawn = making_of.drawn_effects(cut, presets(folder).defaults.fps)
+    drawn = _drawn_effects(cut, presets(folder).defaults.fps)
     cells = [cell for each in cut.collages for cell in each.cells]
     found = presets(folder)
     return {
@@ -160,6 +160,16 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         **_effect_object_inputs(folder, drawn),
         **_making_of_inputs(cut.clips),
     }
+
+
+def _drawn_effects(cut: Revision, fps: float) -> list[effects.Use]:
+    made = [
+        use
+        for clip, starts in reel_starts(cut.clips)
+        if clip.making_of
+        for use in making_of.uses(clip.making_of, clip.zones, starts, clip.length, fps)
+    ]
+    return [*cut.effects, *made]
 
 
 def _making_of_inputs(shown: list[Clip]) -> dict[str, str]:
@@ -391,7 +401,7 @@ def render_cut(
     footage = {id: each.video.duration for id, each in files.items() if each.video}
     windows, refused = plan(cut.clips, counts, style.fps, footage)
     warnings += [f"{problem}. A cut is used instead." for problem in refused]
-    drawn = making_of.drawn_effects(cut, style.fps)
+    drawn = _drawn_effects(cut, style.fps)
     if astray := object_problems(drawn, counts, windows, style.fps):
         raise UserError("; ".join(astray))
     if problem := last_shot_problem(cut.clips[-1]):

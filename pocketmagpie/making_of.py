@@ -1,5 +1,5 @@
 import math
-from itertools import accumulate, pairwise
+from itertools import pairwise
 from typing import TYPE_CHECKING, Annotated, Any
 
 from pydantic import BeforeValidator, Field, ValidationError
@@ -102,12 +102,12 @@ def refusal(
 ) -> str | None:
     if shot.making_of is None:
         return None
-    return _shows_nothing(shot, shot.making_of) or _lands_late(
+    return _unshowable(shot, shot.making_of) or _lands_late(
         shot.making_of, len(shot.zones), starts, length, fps
     )
 
 
-def _shows_nothing(shot: "Clip | Part", made: MakingOf) -> str | None:
+def _unshowable(shot: "Clip | Part", made: MakingOf) -> str | None:
     if not (made.steps or made.outlines or made.labels):
         return "it shows nothing. Fix: set steps, outlines or labels"
     if not shot.zones and shot.grade.is_neutral:
@@ -262,17 +262,6 @@ def uses(
         for from_, to, effect, settings in found
         if from_ < min(to, end)
     ]
-
-
-def drawn_effects(cut: "Revision", fps: float) -> list[Use]:
-    starts = accumulate((clip.length for clip in cut.clips), initial=0.0)
-    made = [
-        use
-        for clip, start in zip(cut.clips, starts, strict=False)
-        if clip.making_of
-        for use in uses(clip.making_of, clip.zones, start, clip.length, fps)
-    ]
-    return [*cut.effects, *made]
 
 
 def draws_text(cut: "Revision") -> bool:

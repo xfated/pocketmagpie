@@ -1484,12 +1484,16 @@ def _edit(
                 "Fix: pmag assemble"
             )
         clips = change([*old.clips])
-        _refuse_unshowable_making_of(clips, presets(folder).defaults.fps)
+        _refuse_unshowable_making_of(old.clips, clips, presets(folder).defaults.fps)
         return add_revision(folder, old, command, clips)
 
 
-def _refuse_unshowable_making_of(clips: list[Clip], fps: float) -> None:
+def _refuse_unshowable_making_of(
+    before: list[Clip], clips: list[Clip], fps: float
+) -> None:
     for number, (clip, starts) in enumerate(reel_starts(clips), 1):
+        if clip in before:
+            continue
         if refused := making_of.refusal(clip, starts, clip.length, fps):
             raise UserError(
                 f"Clip {number}: making-of: {refused}, or take it off with "

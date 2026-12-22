@@ -171,7 +171,7 @@ An example, for sun through mist from the top right over a dark wood and a river
 Do this when the user wants to see the grade build up, the masks or a "making of". It is never
 part of a normal grade. Finish and judge the grade first, then
 `pmag edit making-of <n> '<json>'` shows it on that clip; `null` takes it off. Three options,
-all off until you ask for them, that work alone or together:
+each off until you ask for it, work alone or together:
 
 - `steps`: the ungraded shot, then the clip's grade, then its zones one at a time.
 - `outlines`: a thin line round each zone's shape or object just before it lands.

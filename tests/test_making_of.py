@@ -273,3 +273,15 @@ def test_a_long_lead_shows_every_outline_from_the_step_before():
         ("trace", 0.2, 0.7),
         ("trace", 0.7, 1.2),
     ]
+
+
+def test_a_making_of_that_stopped_fitting_does_not_block_other_edits(
+    two_shots, monkeypatch
+):
+    pmag("edit", "grade", "--clip", 1, "--warmth", 0.2)
+    pmag("edit", "making-of", 1, json.dumps({"start": 0.1, "steps": True}))
+    monkeypatch.setattr(
+        making_of, "refusal", lambda shot, *rest: shot.making_of and "no"
+    )
+    pmag("edit", "move", 2, "--to", 1)
+    assert load_revision(two_shots).clips[1].making_of
