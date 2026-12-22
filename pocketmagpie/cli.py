@@ -3478,7 +3478,7 @@ def find_sounds(
     ] = online.DEFAULT_COUNT,
     as_json: Json = False,
 ) -> None:
-    """Look for sounds that may be used. Recordings of places, weather, fire and insects on PocketMagpie's own list come first (nothing is sent for them), then Openverse and, with a key, Freesound, which are sent only the words. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown."""
+    """Look for sounds that may be used. Recordings of places, water, weather, fire, birds and insects on PocketMagpie's own list come first (nothing is sent for them), then Openverse and, with a key, Freesound, which are sent only the words. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown."""
     found = online.find(" ".join(words), licence, count)
     if as_json:
         _print_json(found)

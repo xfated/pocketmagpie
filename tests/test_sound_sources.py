@@ -224,7 +224,7 @@ def test_get_refuses_a_licence_that_changed_and_a_bad_id(folder, served):
 def archive(tmp_path, monkeypatch, served):
     packed = tmp_path / "blanket.tar.gz"
     with tarfile.open(packed, "w:gz") as tar:
-        for name in ("birds", "summer-night"):
+        for name in [each.file for each in recordings.RECORDINGS]:
             sound = tmp_path / f"{name}.ogg"
             ffmpeg("-f", "lavfi", "-i", "sine=f=440:d=0.5", sound)
             tar.add(sound, f"blanket-0.8.0/data/resources/sounds/{name}.ogg")
@@ -244,6 +244,11 @@ def test_find_lists_a_recording_first_and_by_a_search_word(folder, asked):
     first, *others = pmag("sounds", "find", "campfire")["sounds"]
     assert (first["id"], first["source"]) == ("recorded:fireplace", "recorded")
     assert others and all(row["source"] == "openverse" for row in others)
+
+
+def test_a_recording_that_matches_only_one_of_the_words_is_left_out():
+    assert recordings.search("crowd cheering") == []
+    assert [each.key for each in recordings.search("river water")] == ["stream"]
 
 
 def test_find_still_lists_recordings_when_no_place_answers(folder, asked, monkeypatch):

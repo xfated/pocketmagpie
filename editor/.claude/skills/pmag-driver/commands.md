@@ -480,7 +480,7 @@ Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Onl
 
 ### pmag sounds find
 
-Look for sounds that may be used. Recordings of places, weather, fire and insects on PocketMagpie's own list come first (nothing is sent for them), then Openverse and, with a key, Freesound, which are sent only the words. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown.
+Look for sounds that may be used. Recordings of places, water, weather, fire, birds and insects on PocketMagpie's own list come first (nothing is sent for them), then Openverse and, with a key, Freesound, which are sent only the words. Freesound needs a free key from freesound.org/apiv2/apply: add "freesound_key": "<key>" to ~/.pocketmagpie/config.json. It is never shown.
 
 - `<words>` (list[str], repeatable, required): What to look for, such as whoosh or camera click.
 - `--licence` (str, default cc0): cc0: cc0 and public domain, which need no credit. any: also by, which needs a credit in every post.

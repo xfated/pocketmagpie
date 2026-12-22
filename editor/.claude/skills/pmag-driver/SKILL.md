@@ -99,7 +99,7 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   right, or `[from, to]`) places it. The facts of a long sound
   come from its first 30 seconds.
 - `pmag sounds find <words> --json` looks for sounds that may be used: real recordings of
-  places, weather, fire and insects first, then online ones (only the words are sent).
+  places, water, weather, fire, birds and insects first, then online ones (only the words are sent).
   `pmag sounds get <id> --name <name>` downloads one, and needs the user's yes: it
   gives a request id, the user types `/approve <id>` in the `pmag` pane or runs
   `pmag approve <id>`, then run it again. Search shows only sounds that need no

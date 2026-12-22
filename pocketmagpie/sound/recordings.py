@@ -1,11 +1,10 @@
-import hashlib
 import shutil
 import tarfile
 from pathlib import Path
 from typing import NamedTuple
 
 from pocketmagpie.sound.loudness import limiter
-from pocketmagpie.state import Seconds, UserError
+from pocketmagpie.state import Seconds, UserError, file_sha256
 
 ADDRESS = (
     "https://archive.ubuntu.com/ubuntu/pool/universe/b/blanket/"
@@ -31,11 +30,11 @@ class Recording(NamedTuple):
         return ID_PREFIX + self.key
 
     @property
-    def raised(self) -> str:
+    def loudness_filters(self) -> str:
         return f"volume={self.gain_decibels}dB,{limiter()}"
 
 
-FREESOUND = "https://freesound.org/people/"
+FREESOUND_PEOPLE = "https://freesound.org/people/"
 SOUNDBIBLE = "https://soundbible.com/"
 # Licences are from Blanket's SOUNDS_LICENSING.md and Debian's copyright file. Blanket's
 # other sounds are CC BY or CC BY-SA, which would ask for a credit in every video. Each
@@ -47,7 +46,7 @@ RECORDINGS = (
         title="Birds",
         search_words="bird birdsong chirping tweet forest morning nature",
         licence="cc0",
-        page=FREESOUND + "kvgarlic/sounds/156826/",
+        page=FREESOUND_PEOPLE + "kvgarlic/sounds/156826/",
         length=129.80,
         gain_decibels=6,
     ),
@@ -57,7 +56,7 @@ RECORDINGS = (
         title="Stream",
         search_words="water river brook creek flowing nature",
         licence="cc0",
-        page=FREESOUND + "gluckose/sounds/333987/",
+        page=FREESOUND_PEOPLE + "gluckose/sounds/333987/",
         length=145.53,
         gain_decibels=17.6,
     ),
@@ -75,7 +74,7 @@ RECORDINGS = (
         key="crickets",
         file="summer-night",
         title="Crickets at night",
-        search_words="cricket insects cicada cicadas summer evening nature",
+        search_words="cricket insects summer evening nature",
         licence="pdm",
         page=SOUNDBIBLE + "2083-Crickets-Chirping-At-Night.html",
         length=49.32,
@@ -87,7 +86,7 @@ RECORDINGS = (
         title="Wind",
         search_words="breeze gust weather nature",
         licence="cc0",
-        page=FREESOUND + "felix.blume/sounds/217506/",
+        page=FREESOUND_PEOPLE + "felix.blume/sounds/217506/",
         length=14.84,
         gain_decibels=5.6,
     ),
@@ -97,7 +96,7 @@ RECORDINGS = (
         title="Boat",
         search_words="water lapping creaking sailing sea",
         licence="cc0",
-        page=FREESOUND + "Falcet/sounds/439365/",
+        page=FREESOUND_PEOPLE + "Falcet/sounds/439365/",
         length=41.56,
         gain_decibels=8.6,
     ),
@@ -119,7 +118,7 @@ def search(words: str) -> list[Recording]:
     return [
         each
         for each in RECORDINGS
-        if wanted & set(f"{each.title} {each.search_words}".casefold().split())
+        if wanted <= set(f"{each.title} {each.search_words}".casefold().split())
     ]
 
 
@@ -134,9 +133,7 @@ def by_identifier(identifier: str) -> Recording:
 
 
 def unpack(archive: Path, recording: Recording, target: Path) -> None:
-    with archive.open("rb") as packed:
-        digest = hashlib.file_digest(packed, "sha256").hexdigest()
-    if digest != SHA256:
+    if file_sha256(archive) != SHA256:
         raise UserError(
             "The archive of recordings has the wrong checksum, so nothing was kept. "
             "Fix: try again; if it happens again, choose another sound"

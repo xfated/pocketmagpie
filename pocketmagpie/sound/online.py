@@ -309,19 +309,18 @@ def details(identifier: str) -> dict[str, Any]:
 
 
 def _receive(row: dict[str, Any], target: Path) -> str | None:
+    source = row["source"]
+    recording = recordings.by_identifier(row["id"]) if source == "recorded" else None
+    received = target.with_name("archive") if recording else target
     try:
-        if row["source"] != "recorded":
-            download(row["preview"], target)
-            return None
-        recording = recordings.by_identifier(row["id"])
-        archive = target.with_name("archive")
-        download(recordings.ADDRESS, archive)
+        download(recordings.ADDRESS if recording else row["preview"], received)
     except NETWORK_FAILURES as error:
-        source = row["source"]
-        name = "Ubuntu's archive" if source == "recorded" else source.capitalize()
+        name = "Ubuntu's archive" if recording else source.capitalize()
         raise _no_answer(name, error) from None
-    recordings.unpack(archive, recording, target)
-    return recording.raised
+    if recording is None:
+        return None
+    recordings.unpack(received, recording, target)
+    return recording.loudness_filters
 
 
 def get_sound(row: dict[str, Any], name: str, role: str | None) -> dict[str, Any]:
