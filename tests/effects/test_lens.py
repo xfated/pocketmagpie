@@ -14,7 +14,12 @@ def lens(edge=128, source="testsrc2", **settings) -> np.ndarray:
 
 def gray(width: int, height: int, **settings) -> np.ndarray:
     return look_frames(
-        "lens", width, "#c8c8c8", frames=1, frame_height=height, **settings
+        "lens",
+        width,
+        frames=1,
+        frame_height=height,
+        painted="geq=r=200:g=200:b=200",
+        **settings,
     )[0]
 
 
