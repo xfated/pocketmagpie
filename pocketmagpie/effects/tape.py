@@ -30,6 +30,8 @@ BLEED_SOFTNESS = 0.01
 BLEED_LAG = 0.009
 WOBBLE_MOST = 0.015
 TEAR_MOST = 0.035
+# displace moves a pixel 127 at most, so a 3840-row final can't shift further than this.
+LARGEST_SHIFT = 127 / 3840
 BAND_HEIGHT = 0.16
 BAND_HEIGHTS_A_SECOND = 0.3
 STREAK_GRAIN_LEVELS = 24
@@ -148,10 +150,13 @@ class _Tape:
             f"0.55*sin(2*PI*(3*{row}+{slow}))+0.3*sin(2*PI*(13*{row}+{fast}))"
             f"+0.15*(2*{jitter}-1)"
         )
-        levels = (
-            f"{NO_CHANGE}+{self.on.height}*("
+        shift = (
             f"{self.amount(wobble)}*{WOBBLE_MOST}*({waves})"
-            f"+{self.amount(tracking)}*{self.band(row)}*{TEAR_MOST}*(1.6*{tear}-0.4))"
+            f"+{self.amount(tracking)}*{self.band(row)}*{TEAR_MOST}*(1.6*{tear}-0.4)"
+        )
+        levels = (
+            f"{NO_CHANGE}+{self.on.height}"
+            f"*clip({shift},-{LARGEST_SHIFT:.9f},{LARGEST_SHIFT:.9f})"
         )
         stretched = f"scale={self.on.width}:{self.on.height}:flags=bilinear"
         return self.plane((2, SCAN_LINES), f"clip(round({levels}),0,255)", stretched)
