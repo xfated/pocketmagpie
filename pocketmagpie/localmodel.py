@@ -19,6 +19,9 @@ from pocketmagpie.state import (
 from pocketmagpie.tools import run_program
 
 SETUP_SECONDS = 1800
+# uv's cache holds only the packages that fit the Python they were downloaded for, so a
+# rebuild with no network must use the same one.
+PYTHON_VERSION = "3.12"
 # Each run loads a whole model into memory, and runs side by side made a Mac too slow to
 # use (20 Dec 2026, with 8 clip-readers), so runs wait their turn.
 WAIT_SECONDS = 600
@@ -66,6 +69,82 @@ def model_lock() -> Path:
     return Path.home() / ".pocketmagpie/models.lock"
 
 
+# `uv run --script` keeps a program's packages only in uv's cache, so `uv cache clean`, or a
+# new Python, left them missing with no network to get them.
+def packages_folder(engine: Path) -> Path:
+    return Path.home() / ".pocketmagpie/engines" / engine.stem
+
+
+def packages_python(engine: Path) -> Path:
+    return packages_folder(engine) / "bin/python"
+
+
+def installed_lock(engine: Path) -> Path:
+    return packages_folder(engine) / "installed-lock.txt"
+
+
+def lock_sha256(engine: Path) -> str:
+    return file_sha256(engine.with_name(f"{engine.name}.lock"))
+
+
+def packages_ready(engine: Path) -> bool:
+    marker = installed_lock(engine)
+    return (
+        packages_python(engine).is_file()
+        and marker.is_file()
+        and marker.read_text() == lock_sha256(engine)
+    )
+
+
+def install_packages(
+    engine: Path,
+    what: str,
+    run: Callable[..., None],
+    scratch: Path,
+    *,
+    online: bool,
+) -> None:
+    program = uv()
+    folder = packages_folder(engine)
+    offline = [] if online else ["--offline"]
+    venv = ["venv", "--clear", "--python", PYTHON_VERSION]
+    sync = ["sync", "--locked", "--active", "--script"]
+    env = environment(offline=not online) | {"VIRTUAL_ENV": str(folder)}
+    with locked(model_lock(), WAIT_SECONDS, MODEL_BUSY):
+        for command in ([*venv, folder], [*sync, engine]):
+            run(
+                [program, *command, *offline],
+                env=env,
+                cwd=scratch,
+                timeout=SETUP_SECONDS,
+                what=f"{what} setup",
+                failure="could not be installed",
+                online=online,
+            )
+        installed_lock(engine).write_text(lock_sha256(engine))
+
+
+def ensure_packages(
+    engine: Path, what: str, fetch_command: str, run: Callable[..., None]
+) -> None:
+    if packages_ready(engine):
+        return
+    with (
+        locked(model_lock(), WAIT_SECONDS, MODEL_BUSY),
+        tempfile.TemporaryDirectory(prefix="pmag-setup-") as made,
+    ):
+        if packages_ready(engine):
+            return
+        try:
+            install_packages(engine, what, run, Path(made), online=False)
+        except UserError as error:
+            raise UserError(
+                f"The parts that run the {what} are missing or out of date, and "
+                "could not be installed again without the internet. Fix: connect to "
+                f"it and run: {fetch_command}"
+            ) from error
+
+
 def run_engine(
     run: Callable[..., None],
     engine: Path,
@@ -77,12 +156,11 @@ def run_engine(
     scratch: Path,
     settings: HealthSettings,
 ) -> None:
-    command: list[str | Path] = [uv(), "run", "--script", "--locked", "--offline"]
     health.wait_for_room(f"the {what}", settings)
     with locked(model_lock(), WAIT_SECONDS, MODEL_BUSY):
         health.require_room(settings)
         run(
-            [*command, engine, *arguments],
+            [packages_python(engine), engine, *arguments],
             env=environment(offline=True),
             cwd=scratch,
             timeout=timeout,
@@ -109,7 +187,6 @@ def fetch_pinned(
             f"The {what} isn't pinned yet, so it can't be fetched. "
             "Fix: ask the builder to pin it in its models list"
         )
-    program = uv()
     with tempfile.TemporaryDirectory(prefix="pmag-fetch-") as made:
         scratch = Path(made)
         request = scratch / "request.json"
@@ -119,24 +196,15 @@ def fetch_pinned(
             "folder": str(folder),
         }
         request.write_text(json.dumps(asked))
-        common = {
-            "env": environment(offline=False),
-            "cwd": scratch,
-            "online": True,
-        }
+        install_packages(engine, what, run, scratch, online=True)
         run(
-            [program, "sync", "--locked", "--script", engine],
-            timeout=SETUP_SECONDS,
-            what=f"{what} setup",
-            failure="could not be installed",
-            **common,
-        )
-        run(
-            [program, "run", "--script", "--locked", engine, "fetch", request],
+            [packages_python(engine), engine, "fetch", request],
+            env=environment(offline=False),
+            cwd=scratch,
             timeout=SETUP_SECONDS,
             what=f"{what} download",
             failure="could not be downloaded",
-            **common,
+            online=True,
         )
     check_files(folder, listed.files, what, fetch_command)
 

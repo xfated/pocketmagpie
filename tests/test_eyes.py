@@ -51,6 +51,9 @@ def test_a_fetched_model_is_checked_against_the_pinned_hashes(
 
     def engine(command, **options):
         commands.append((command, options))
+        if "venv" in command:
+            (Path(command[-1]) / "bin").mkdir(parents=True, exist_ok=True)
+            (Path(command[-1]) / "bin/python").touch()
         if "fetch" in command:
             request = json.loads(Path(command[-1]).read_text())
             assert request == {
@@ -64,18 +67,30 @@ def test_a_fetched_model_is_checked_against_the_pinned_hashes(
 
     assert eyes.pinned()
     assert eyes.fetch_model(Config(watch_model=model), engine) is None
-    [(sync, first), (fetch, second)] = commands
-    assert sync[1:4] == ["sync", "--locked", "--script"]
-    assert fetch[1:4] == ["run", "--script", "--locked"]
-    for options in (first, second):
+    [(venv, first), (sync, second), (fetch, third)] = commands
+    folder = localmodel.packages_folder(eyes.ENGINE)
+    assert venv == [
+        "/bin/uv",
+        "venv",
+        "--clear",
+        "--python",
+        "3.12",
+        folder,
+    ]
+    assert sync == ["/bin/uv", "sync", "--locked", "--active", "--script", eyes.ENGINE]
+    assert second["env"]["VIRTUAL_ENV"] == str(folder)
+    assert fetch[:3] == [folder / "bin/python", eyes.ENGINE, "fetch"]
+    assert localmodel.packages_ready(eyes.ENGINE)
+    for options in (first, second, third):
         assert options["online"] is True
         assert options["timeout"] == localmodel.SETUP_SECONDS
         assert options["cwd"].name.startswith("pmag-fetch-")
         assert "HF_HUB_OFFLINE" not in options["env"]
-    assert (first["what"], second["what"]) == (
+    assert [first["what"], second["what"], third["what"]] == [
+        "video model setup",
         "video model setup",
         "video model download",
-    )
+    ]
 
     body["w.safetensors"] = b"changed"
     with pytest.raises(UserError, match="w.safetensors is missing or is not the one"):
@@ -156,23 +171,44 @@ def test_fetch_whisper_fetches_only_the_captions_model(mac, monkeypatch):
     assert result.stdout.splitlines() == ["The captions model is ready."]
 
 
-def test_the_watcher_needs_uv_and_the_model_folder(tmp_path, monkeypatch):
+def never_run(command, **options):
+    pytest.fail(f"started {command}")
+
+
+def test_the_watcher_needs_uv_and_the_model_folder(tmp_path, monkeypatch, installed):
     model = tmp_path / "model"
     monkeypatch.setattr(localmodel.shutil, "which", lambda name: None)
     with pytest.raises(UserError, match="uv is missing"):
-        LocalWatcher(model).check_ready()
+        LocalWatcher(model, never_run).check_ready()
     monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
     with pytest.raises(UserError, match="model is missing.*pmag models fetch watch"):
-        LocalWatcher(model).check_ready()
+        LocalWatcher(model, never_run).check_ready()
     model.mkdir()
     (model / "config.json").write_text("{}")
-    LocalWatcher(model).check_ready()
+    installed(eyes.ENGINE)
+    LocalWatcher(model, never_run).check_ready()
+
+
+def test_parts_that_cannot_be_installed_stop_the_watcher_before_any_clip(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
+    (tmp_path / "config.json").write_text("{}")
+
+    def program(command, **options):
+        assert command[0] == "/bin/uv"
+        raise UserError("not in the cache")
+
+    with pytest.raises(UserError, match="video model are missing.*models fetch watch"):
+        LocalWatcher(tmp_path, program).check_ready()
 
 
 def test_the_local_watcher_runs_the_program_offline_with_a_request_and_reads_the_reply(
     tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
+    monkeypatch.setattr(
+        localmodel.shutil, "which", lambda name: pytest.fail("looked for uv")
+    )
     monkeypatch.setenv("UV_CACHE_DIR", "/cache")
     monkeypatch.setenv("SECRET_TOKEN", "x")
     seen = {}
@@ -192,15 +228,11 @@ def test_the_local_watcher_runs_the_program_offline_with_a_request_and_reads_the
     ]
     texts = LocalWatcher(tmp_path / "m", program).watch(jobs, tmp_path)
     assert texts == ["0", "1"]
-    assert seen["command"][:5] == [
-        "/bin/uv",
-        "run",
-        "--script",
-        "--locked",
-        "--offline",
+    assert seen["command"][:3] == [
+        localmodel.packages_python(eyes.ENGINE),
+        eyes.ENGINE,
+        "watch",
     ]
-    assert seen["command"][5] == eyes.ENGINE
-    assert seen["command"][6] == "watch"
     assert seen["asked"] == {
         "model": str(tmp_path / "m"),
         "jobs": [

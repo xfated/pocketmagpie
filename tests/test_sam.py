@@ -27,14 +27,19 @@ def test_the_model_needs_apple_silicon_and_names_both_fixes(monkeypatch):
         sam.check_ready()
 
 
-def test_a_model_that_is_not_fetched_names_both_fixes(mac, uv):
+def never_run(command, **options):
+    pytest.fail(f"started {command}")
+
+
+def test_a_model_that_is_not_fetched_names_both_fixes(mac, uv, installed):
     with pytest.raises(
         UserError,
         match="missing.*pmag models fetch cutouts, or.*pmag set-folder cutouts.engine=vision",
     ):
-        sam.check_ready()
+        sam.check_ready(never_run)
     fake_model()
-    sam.check_ready()
+    installed(sam.ENGINE)
+    sam.check_ready(never_run)
 
 
 def cut(tmp_path, run, count=2, detail="fast"):
@@ -100,6 +105,8 @@ def test_the_model_is_fetched_from_its_pinned_repo_into_its_folder(mac, uv):
 
     def program(command, **options):
         commands.append(command)
+        if "venv" in command:
+            Path(command[-1]).mkdir(parents=True)
         if "fetch" in command:
             asked = json.loads(Path(command[-1]).read_text())
             assert asked["folder"] == str(sam.model_path())
@@ -108,7 +115,17 @@ def test_the_model_is_fetched_from_its_pinned_repo_into_its_folder(mac, uv):
 
     with pytest.raises(UserError, match="stop here"):
         sam.fetch_model(program)
-    assert commands[0][1:4] == ["sync", "--locked", "--script"]
+    assert commands[0][1] == "venv"
+
+
+def test_missing_parts_are_installed_before_the_first_cut_out(mac, uv):
+    fake_model()
+
+    def program(command, **options):
+        raise UserError("not in the cache")
+
+    with pytest.raises(UserError, match="cut-out model are missing.*fetch cutouts"):
+        sam.check_ready(program)
 
 
 def test_the_pinned_files_are_safe_ones_to_load():

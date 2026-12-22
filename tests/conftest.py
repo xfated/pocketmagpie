@@ -157,6 +157,19 @@ def mac(monkeypatch):
     monkeypatch.setattr(localmodel, "runs_here", lambda: True)
 
 
+@pytest.fixture
+def installed():
+    from pocketmagpie import localmodel
+
+    def install(engine):
+        python = localmodel.packages_python(engine)
+        python.parent.mkdir(parents=True, exist_ok=True)
+        python.touch()
+        localmodel.installed_lock(engine).write_text(localmodel.lock_sha256(engine))
+
+    return install
+
+
 @pytest.fixture(autouse=True)
 def own_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
