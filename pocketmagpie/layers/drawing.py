@@ -237,6 +237,23 @@ def patchwork(names: NDArray[np.int32], subject: Subject) -> Patchwork:
     return Patchwork(cut.astype(np.int32), sorted(found, key=lambda n: away[n]))
 
 
+class Turn(NamedTuple):
+    mine: NDArray[np.bool_]
+    begins: Share
+    lasts: Share
+
+
+def _in_turn(areas: Patchwork, speed: float, least: Share) -> list[Turn]:
+    work = np.array([(areas.names == name).sum() ** 0.5 for name in areas.order])
+    hand = speed * work / max(float(work.sum()), 1e-6) + least
+    return [
+        Turn(areas.names == name, begins, min(lasts, 1 - begins))
+        for name, begins, lasts in zip(
+            areas.order, shares_before(work).tolist(), hand.tolist(), strict=True
+        )
+    ]
+
+
 def swept(
     areas: Patchwork,
     starts: Share,
@@ -249,10 +266,7 @@ def swept(
     y, x = np.mgrid[0 : size[1], 0 : size[0]].astype(np.float32)
     wobble = noise(size, 90, chance) * 0.16 * width
     arrives, across = np.full(areas.names.shape, NEVER, np.float32), np.zeros_like(x)
-    work = np.array([(areas.names == name).sum() ** 0.5 for name in areas.order])
-    begun = shares_before(work)
-    for number, name in enumerate(areas.order):
-        mine = areas.names == name
+    for number, (mine, begins, lasts) in enumerate(_in_turn(areas, 1.8, 0.06)):
         slant = slants[number % len(slants)] + chance.normal(0, 0.12)
         along = (x * math.cos(slant) + y * math.sin(slant))[mine]
         beside = (y * math.cos(slant) - x * math.sin(slant) + wobble)[mine]
@@ -261,10 +275,28 @@ def swept(
         row = np.floor(rows)
         forth = np.where(row % 2 > 0, 1 - along, along)
         done = (row + forth) / (float(row.max()) + 1)
-        lasts = min(1.8 * work[number] / work.sum() + 0.06, 1 - begun[number])
-        arrives[mine] = starts + (ends - starts) * (begun[number] + lasts * done)
+        arrives[mine] = starts + (ends - starts) * (begins + lasts * done)
         across[mine] = rows - row
     return arrives, across
+
+
+def bloomed(
+    areas: Patchwork, starts: Share, ends: Share, chance: np.random.Generator
+) -> Plane:
+    size = areas.names.shape[::-1]
+    height = size[1]
+    uneven = 0.10 * noise(size, 70, chance) + 0.04 * noise(size, 18, chance)
+    arrives = np.full(areas.names.shape, NEVER, np.float32)
+    y, x = np.mgrid[0:height, 0 : size[0]].astype(np.float32) / height
+    for mine, begins, lasts in _in_turn(areas, 2.6, 0.12):
+        places = np.flatnonzero(mine)
+        row, column = divmod(int(chance.choice(places)), size[0])
+        far = np.hypot(x[mine] - column / height, y[mine] - row / height)
+        spread = far / max(float(far.max()), 1e-6) + uneven[mine]
+        low, high = float(spread.min()), float(spread.max())
+        done = (spread - low) / max(high - low, 1e-6)
+        arrives[mine] = starts + (ends - starts) * (begins + lasts * done)
+    return arrives
 
 
 def kept_near(
@@ -278,3 +310,10 @@ def kept_near(
     edge = subject.away + rough * noise(size, 60, chance)
     near = smooth_step(reach + 0.02, reach - 0.02, edge)
     return np.maximum(near, subject.mask)
+
+
+def patches_over(marked: NDArray[np.bool_], least: Share) -> NDArray[np.bool_]:
+    _, names, sizes, _ = cv2.connectedComponentsWithStats(marked.astype(np.uint8))
+    large = sizes[:, cv2.CC_STAT_AREA] >= least * marked.size
+    large[0] = False
+    return np.asarray(large[names], np.bool_)

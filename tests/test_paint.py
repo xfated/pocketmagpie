@@ -110,10 +110,33 @@ def test_a_bright_line_on_a_light_page_still_shades_the_dark_parts(painted, line
     assert inked[130:, 10:-10].mean() > inked[:50, 10:-10].mean()
 
 
-@pytest.mark.parametrize("kind", ["pencil", "marker", "outline"])
+@pytest.mark.parametrize("kind", ["pencil", "ink", "marker", "outline"])
 def test_lines_are_light_on_a_black_canvas(painted, kind):
     frame = painted(kind=kind, tier="full", canvas="#000000", subject=DISC)[-1]
     assert (frame[..., :3].min(axis=2) > 200).sum() > 100
+
+
+@pytest.fixture
+def boat_on_plain_sea(tmp_path):
+    def paint(kind):
+        picture = np.full((HEIGHT, WIDTH, 3), 235, np.uint8)
+        cv2.circle(picture, (45, 80), 8, (20, 20, 20), -1)
+        still = tmp_path / "boat.png"
+        cv2.imwrite(str(still), picture)
+        around = [(0.4, 0.45), (0.6, 0.45), (0.6, 0.55), (0.4, 0.55)]
+        made = painted_frames(
+            still, 1, 1, Paint(kind=kind, canvas="#ffffff", subject=around)
+        )
+        return np.frombuffer(b"".join(made), np.uint8).reshape(HEIGHT, WIDTH, 4)
+
+    return paint
+
+
+@pytest.mark.parametrize("kind", ["ink", "pencil", "charcoal", "watercolour"])
+def test_a_small_subject_on_a_plain_background_keeps_its_tone(boat_on_plain_sea, kind):
+    frame = boat_on_plain_sea(kind)[..., :3].astype(int)
+    assert frame[76:85, 41:50].mean() < 170
+    assert frame[:50].mean() > 215
 
 
 def test_an_outline_leaves_the_background_empty(painted):
