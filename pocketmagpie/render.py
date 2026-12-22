@@ -21,6 +21,7 @@ from pocketmagpie import (
     effects,
     health,
     insets,
+    making_of,
     mattes,
     moves,
     recipes,
@@ -36,6 +37,7 @@ from pocketmagpie.assemble import (
     Revision,
     begin,
     load_revision,
+    reel_starts,
     slowest,
 )
 from pocketmagpie.compose import OUT, RGB, box_pixels
@@ -45,7 +47,7 @@ from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import cancellable, job, render_holder
-from pocketmagpie.pointed import PointedObject, SoftObject
+from pocketmagpie.pointed import PointedObject, SoftObject, ZoneOutline
 from pocketmagpie.presets import (
     MAX_EDGE,
     MIN_EDGE,
@@ -78,6 +80,7 @@ from pocketmagpie.shot_object import (
     refuse_unfollowed,
     shot_shown_at,
     visible_part,
+    zone_in_shot,
 )
 from pocketmagpie.song import load_song, song_path
 from pocketmagpie.sound import mix
@@ -130,14 +133,15 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
     files = {file.id: file for file in clips(folder)}
     song = song_path(folder)
     used: list[Clip | Inset] = [*cut.clips, *cut.insets]
+    drawn = _drawn_effects(cut, presets(folder).defaults.fps)
     cells = [cell for each in cut.collages for cell in each.cells]
     found = presets(folder)
     return {
         "revision": fingerprint(cut.fingerprinted()),
         recipes.SONG_KEY: file_hash(song) if song.exists() else recipes.MISSING,
         **used_hashes(cut.sounds),
-        **effects.used_hashes(cut.effects),
-        **effects.used_inputs(folder, cut.effects),
+        **effects.used_hashes(drawn),
+        **effects.used_inputs(folder, drawn),
         **mattes.used_versions(insets.matte_names(cut.insets)),
         **mattes.used_inputs(folder, insets.matte_names(cut.insets)),
         **used_versions(cut.clips),
@@ -153,8 +157,24 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         ),
         **({"collage": str(collage.VERSION)} if cells else {}),
         **_zone_inputs(folder, cut.clips),
-        **_effect_object_inputs(folder, cut.effects),
+        **_effect_object_inputs(folder, drawn),
+        **_making_of_inputs(cut.clips),
     }
+
+
+def _drawn_effects(cut: Revision, fps: float) -> list[effects.Use]:
+    made = [
+        use
+        for clip, starts in reel_starts(cut.clips)
+        if clip.making_of
+        for use in making_of.uses(clip.making_of, clip.zones, starts, clip.length, fps)
+    ]
+    return [*cut.effects, *made]
+
+
+def _making_of_inputs(shown: list[Clip]) -> dict[str, str]:
+    used = any(clip.making_of for clip in shown)
+    return {"making_of": str(making_of.VERSION)} if used else {}
 
 
 def _zone_inputs(folder: Folder, shown: list[Clip]) -> dict[str, str]:
@@ -321,7 +341,7 @@ def render_cut(
     into: Path | None = None,
 ) -> tuple[Path, list[str]]:
     required_tools("ffmpeg", "ffprobe")
-    if any(use.effect == "text" for use in cut.effects):
+    if making_of.draws_text(cut):
         text_layer.tools()
     song = song_path(folder)
     start = cut.settings.song.start
@@ -381,11 +401,12 @@ def render_cut(
     footage = {id: each.video.duration for id, each in files.items() if each.video}
     windows, refused = plan(cut.clips, counts, style.fps, footage)
     warnings += [f"{problem}. A cut is used instead." for problem in refused]
-    if astray := object_problems(cut.effects, counts, windows, style.fps):
+    drawn = _drawn_effects(cut, style.fps)
+    if astray := object_problems(drawn, counts, windows, style.fps):
         raise UserError("; ".join(astray))
     if problem := last_shot_problem(cut.clips[-1]):
         warnings.append(f"{problem}. A cut is used instead.")
-    uses = [*cut.effects, *_dip_out(cut.clips[-1], counts[-1], total_frames, style.fps)]
+    uses = [*drawn, *_dip_out(cut.clips[-1], counts[-1], total_frames, style.fps)]
     readings = [_reading(n, cut.clips, counts, windows) for n in range(len(cut.clips))]
     shoot = Shoot(
         folder,
@@ -945,8 +966,11 @@ def clip_grading(
     frames: Callable[[zones.Filmed], list[int]],
     label: str = "",
     show_mask: bool = False,
+    amounts: list[list[float]] | None = None,
 ) -> Graded:
     cache = folder.state / "cache/grades"
+    if amounts and any(amount < 1 for stage in amounts for amount in stage):
+        return _partly_graded(folder, clip, file, cut, fps, frames, label, amounts)
     if not clip.zones:
         return Graded(colour.grade_filter(cache, clip.grade, cut.settings.grade), None)
     filmed = zones.Filmed.of(folder, file, clip)
@@ -957,6 +981,39 @@ def clip_grading(
         colour.grade_filter(cache, clip.grade, colour.Grade()),
         zones.Zoned(stages, after, label),
     )
+
+
+def _partly_graded(
+    folder: Folder,
+    clip: Clip,
+    file: File,
+    cut: Revision,
+    fps: float,
+    frames: Callable[[zones.Filmed], list[int]],
+    label: str,
+    amounts: list[list[float]],
+) -> Graded:
+    cache = folder.state / "cache/grades"
+    staged: list[zones.Stage | None] = []
+    if clip.zones:
+        filmed = zones.Filmed.of(folder, file, clip)
+        staged = [*zones.stages(filmed, clip.zones, frames(filmed), fps)]
+    whole = colour.grade_filter(cache, clip.grade, colour.Grade()).removesuffix(",")
+    graded = zones.Stage("", whole, None) if whole else None
+    kept = []
+    for stage, amount in zip([graded, *staged], amounts, strict=True):
+        if stage is None or not any(amount):
+            continue
+        if min(amount) < 1:
+            video = zones.amount_video(
+                folder.state / "cache/effects/zones", amount, fps
+            )
+            stage = stage._replace(amount=video)
+        kept.append(stage)
+    reel = colour.grade_filter(cache, colour.Grade(), cut.settings.grade)
+    if not kept:
+        return Graded(reel, None)
+    return Graded("", zones.Zoned(tuple(kept), reel, label))
 
 
 def _zone_versions(*shown: Clip) -> dict[str, int | str]:
@@ -1103,8 +1160,20 @@ class Shoot:
             over,
         )
 
+    def _amounts(self, number: int, span: tuple[int, int]) -> list[list[float]] | None:
+        clip, starts = reel_starts(self.cut.clips)[number]
+        return making_of.amounts(
+            clip.making_of,
+            len(clip.zones),
+            starts,
+            clip.length,
+            self.style.fps,
+            span,
+            clip.reverse,
+        )
+
     def _object_in_shot(
-        self, use: effects.Use, pointed: PointedObject
+        self, use: effects.Use, around: PointedObject | ZoneOutline
     ) -> effects.ObjectInShot:
         fps = self.style.fps
         unfollowed = "the line doesn't follow"
@@ -1114,9 +1183,11 @@ class Shoot:
         path = self._playback(shot.clip, shot.file).follow
         part = visible_part(shot, self.name, self.size, self.mode, path, unfollowed)
         surround = self._surround(shot.clip)
-        return object_in_shot(
-            self.folder, shot, pointed, part, self.size, surround, fps
-        )
+        if isinstance(around, ZoneOutline):
+            return zone_in_shot(
+                self.folder, shot, around.zone, part, self.size, surround, fps
+            )
+        return object_in_shot(self.folder, shot, around, part, self.size, surround, fps)
 
     def _under(
         self,
@@ -1321,6 +1392,7 @@ class Shoot:
                 (skip, frames),
                 stabilising,
             ),
+            amounts=self._amounts(number, (skip, frames)),
         )
         options = [
             *_filters(
@@ -1418,6 +1490,7 @@ class Shoot:
                 fps,
                 partial(frames_of_shot, each, file, fps, playback, span, stabilising),
                 label,
+                amounts=self._amounts(number + input_number, span),
             )
             surround = self._surround(each)
             head, inner = compose.prepare(

@@ -1,11 +1,13 @@
-from typing import Annotated
+from typing import Annotated, Any
 
 import cv2
 import numpy as np
-from pydantic import Field
+from pydantic import Discriminator, Field, Tag
 
 from pocketmagpie.cutouts import cutout_inputs
 from pocketmagpie.effects.base import (
+    POINTED,
+    ZONE_OUTLINE,
     Canvas,
     MotionFps,
     Moving,
@@ -34,16 +36,30 @@ from pocketmagpie.keys import Keyed, on_frames
 from pocketmagpie.layers import trace as tracing
 from pocketmagpie.layers.path import Form
 from pocketmagpie.order import Seed
-from pocketmagpie.pointed import PointedObject
+from pocketmagpie.pointed import PointedObject, ZoneOutline
 
 OFFSET = Keyed(-0.1, 0.2)
 STAND_IN_LINES = 480
 STAND_IN_HALF_WIDTH, STAND_IN_HALF_HEIGHT = 0.25, 0.2
 
 
-def _ellipse_at(on: Canvas, pointed: PointedObject) -> ObjectInShot:
+def _zone_or_object(value: Any) -> str:
+    zone = isinstance(value, ZoneOutline) or (
+        isinstance(value, dict) and "zone" in value
+    )
+    return ZONE_OUTLINE if zone else POINTED
+
+
+Around = Annotated[
+    Annotated[PointedObject, Tag(POINTED)] | Annotated[ZoneOutline, Tag(ZONE_OUTLINE)],
+    Discriminator(_zone_or_object),
+]
+
+
+def _ellipse_at(on: Canvas, around: PointedObject | ZoneOutline) -> ObjectInShot:
     width = round(STAND_IN_LINES * on.width / on.height)
-    x, y = pointed.at
+    at = around.at if isinstance(around, PointedObject) else (0.5, 0.5)
+    x, y = at
     matte = np.zeros((STAND_IN_LINES, width), np.uint8)
     centre = round(x * width), round(y * STAND_IN_LINES)
     axes = (
@@ -52,7 +68,7 @@ def _ellipse_at(on: Canvas, pointed: PointedObject) -> ObjectInShot:
     )
     cv2.ellipse(matte, centre, axes, 0, 0, 360, 255, -1)
     return ObjectInShot(
-        ["ellipse", pointed.at], (0, 0, on.width, on.height), lambda frame: matte
+        ["ellipse", at], (0, 0, on.width, on.height), lambda frame: matte
     )
 
 
@@ -76,11 +92,14 @@ def _ellipse_at(on: Canvas, pointed: PointedObject) -> ObjectInShot:
 def trace(
     on: Canvas,
     around: Annotated[
-        PointedObject,
+        Around,
         Field(
             description="The object of the shot that the line goes round, by a point "
             "`at` on it, and what it is `of`. Its cut-out must be saved first with "
-            "`pmag cutouts`; a render without it refuses and prints the command."
+            "`pmag cutouts`; a render without it refuses and prints the command. Or "
+            "{zone: 2}, the number of a zone of the shot (pmag edit zones): the line "
+            "goes round what its shape or object picks, with no soft edge. A zone "
+            "with a key alone has no outline."
         ),
     ],
     offset: Annotated[
@@ -160,6 +179,7 @@ def trace(
         found.matte,
         found.made_from,
         found.region,
+        found.runs_off_the_frame,
         tracing.Traced(smooth, holes, begin),
         form,
         steps,

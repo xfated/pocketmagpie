@@ -14,11 +14,19 @@ from pydantic import (
     BeforeValidator,
     Field,
     ValidationError,
-    ValidationInfo,
     field_validator,
 )
 
-from pocketmagpie import collage, effects, insets, mattes, moves, timing, transitions
+from pocketmagpie import (
+    collage,
+    effects,
+    insets,
+    making_of,
+    mattes,
+    moves,
+    timing,
+    transitions,
+)
 from pocketmagpie.analyse import Shot, load_shots
 from pocketmagpie.assemble import (
     LETTERS,
@@ -49,6 +57,7 @@ from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
 from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed
+from pocketmagpie.making_of import MakingOf
 from pocketmagpie.moments import moment_sources
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import Format, Presets, check_formats, presets
@@ -63,11 +72,13 @@ from pocketmagpie.proxies import kept_clips as videos
 from pocketmagpie.render import soft_zooms
 from pocketmagpie.scan import File, library
 from pocketmagpie.song import (
+    LONGEST_TIME_SECONDS,
     Beats,
     Song,
     Time,
     analyse_song,
     load_song,
+    read_length,
     song_step,
 )
 from pocketmagpie.songs import known_beats
@@ -108,25 +119,10 @@ LowCut = Annotated[float, Field(ge=40, le=300, strict=True)]
 
 SLOWEST_SPEED = 0.01
 FASTEST_SPEED = 100
-LONGEST_TIME_SECONDS = 86400  # Must match `le=86400` of `Time` in song.py.
-
-
-def _read_length(value: Any, info: ValidationInfo) -> Any:
-    if isinstance(value, bool):
-        raise ValueError("must be seconds or beats such as '2 beats'")  # noqa: TRY004
-    if not isinstance(value, str):
-        return value
-    found = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?) beats?", value)
-    if not found or not info.context:
-        raise ValueError("must be seconds or beats such as '2 beats'")
-    times = info.context.times
-    if len(times) < 2:
-        raise ValueError("the song has only one beat, so use seconds")
-    return round(float(found[1]) * median(b - a for a, b in pairwise(times)), 6)
 
 
 Length = Annotated[
-    float, Field(gt=0, le=LONGEST_TIME_SECONDS), BeforeValidator(_read_length)
+    float, Field(gt=0, le=LONGEST_TIME_SECONDS), BeforeValidator(read_length)
 ]
 
 
@@ -165,6 +161,10 @@ class Part(State):
     zones: Zones = Field(
         default_factory=list,
         description="Grades for parts of the shot, as in pmag edit zones.",
+    )
+    making_of: MakingOf | None = Field(
+        default=None,
+        description="Shows the grade being built, as in pmag edit making-of.",
     )
     sound: Level | None = Field(
         default=None,
@@ -380,6 +380,7 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
                     "crops": clip.crops,
                     "grade": clip.grade,
                     "zones": clip.zones,
+                    "making_of": clip.making_of,
                     "sound": clip.sound,
                     "moves": [_shown(use, began, fps) for use in clip.moves],
                     "clean": clip.clean,
@@ -1130,6 +1131,7 @@ def moves_past_the_picture(
 KEPT_ONLY_IF_GIVEN = (
     "grade",
     "zones",
+    "making_of",
     "crops",
     "steady",
     "clean",
@@ -1376,6 +1378,8 @@ def _clips(
             pass
         elif length < 1 / fps - 1e-6:
             problems.append(f"{label}: until must be after {last:.2f} s")
+        elif refused := making_of.refusal(part, last, length, fps):
+            problems.append(f"{label}: making_of: {refused}")
         elif problem := _photo_problem(part, label, file) or _part_problem(
             (part := _held(part, file)), label, last, cut, before
         ):
@@ -1421,6 +1425,7 @@ def _clips(
                         crops=part.crops,
                         grade=part.grade,
                         zones=part.zones,
+                        making_of=part.making_of,
                         sound=part.sound,
                         clean=part.clean,
                         low_cut=part.low_cut,
@@ -1530,7 +1535,22 @@ def _edit(
                 "Settings that need other clips changed since this cut. "
                 "Fix: pmag assemble"
             )
-        return add_revision(folder, old, command, change([*old.clips]))
+        clips = change([*old.clips])
+        _refuse_unshowable_making_of(old.clips, clips, presets(folder).defaults.fps)
+        return add_revision(folder, old, command, clips)
+
+
+def _refuse_unshowable_making_of(
+    before: list[Clip], clips: list[Clip], fps: float
+) -> None:
+    for number, (clip, starts) in enumerate(reel_starts(clips), 1):
+        if clip in before:
+            continue
+        if refused := making_of.refusal(clip, starts, clip.length, fps):
+            raise UserError(
+                f"Clip {number}: making-of: {refused}, or take it off with "
+                f"pmag edit making-of {number} null"
+            )
 
 
 def clip_numbered(clips: list[Clip], number: int) -> Clip:
@@ -1616,6 +1636,7 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "crops": {},
             "grade": Grade(),
             "zones": [],
+            "making_of": None,
             "steady": None,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
@@ -1837,6 +1858,34 @@ def zones(folder: Folder, number: int, text: str) -> Revision:
 
     given = ZONES.dump_json(found, exclude_defaults=True).decode()
     return _edit(folder, f"edit zones {number} {shlex.quote(given)}", change)
+
+
+def set_making_of(folder: Folder, number: int, text: str) -> Revision:
+    song, fps = load_song(folder), presets(folder).defaults.fps
+
+    def change(clips: list[Clip]) -> list[Clip]:
+        old = clip_numbered(clips, number)
+        beats = Beats.of(song, load_revision(folder).settings.song, fps)
+        made = _parsed_making_of(text, beats)
+        clips[number - 1] = old.model_copy(update={"making_of": made, "pinned": True})
+        return clips
+
+    return _edit(folder, f"edit making-of {number} {shlex.quote(text)}", change)
+
+
+def _parsed_making_of(text: str, beats: Beats) -> MakingOf | None:
+    fix = "Fix: give a JSON object or null, see pmag edit making-of --help"
+    try:
+        given = json.loads(text)
+    except ValueError:
+        raise UserError(f"making-of: that isn't JSON. {fix}") from None
+    if given is None:
+        return None
+    try:
+        return MakingOf.model_validate(given, context=beats)
+    except ValidationError as error:
+        said = "\n".join(_wrong(error, ["making_of"]))
+        raise UserError(f"{said}\n{fix}") from None
 
 
 def _parsed_zones(text: str) -> list[Zone]:

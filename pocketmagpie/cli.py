@@ -2046,6 +2046,34 @@ def edit_zones(
     _edited(as_json, edit.zones, clip, zones, did=did)
 
 
+@edits.command("making-of")
+def edit_making_of(
+    clip: Number,
+    settings: Annotated[
+        str, typer.Argument(help="A JSON object. null takes it off the clip.")
+    ],
+    as_json: Json = False,
+) -> None:
+    """Show a clip's grade being built: its grade, then its zones one by one. Give
+    {start, every, steps, fade, outlines, labels} with at least one of steps, outlines
+    and labels, such as {"steps": true, "outlines": {}, "labels": {}}. start is the
+    second of the shot when the grade lands (0.7; 0 is from the first frame) and every
+    the seconds from there to each next zone (0.7), both also in beats such as "2
+    beats", counted in the shot's reel time, so that a cut on a beat and every of whole
+    beats lands on beats. steps brings the grade and the zones in one at a time, each
+    over fade seconds (0.15; 0 is at once); without it the grade is finished from the
+    first frame. The reel's grade and the look are on throughout. outlines draws a line
+    round each zone that has a shape or an object, {line, colour, opacity, lead}: it
+    shows lead seconds (every at most) before its zone lands and goes when the next one
+    comes, the last after every seconds. A shot with moves or steady can't have
+    outlines. labels names each step, {original, graded, numbered, style}: "Original"
+    (only with steps), "Whole picture graded", then "Mask 1: <zone name>", style being
+    settings of the text effect. A clip with no clip grade keeps that step all the same,
+    so the first zone still lands at start + every. A clip with making-of is pinned."""
+    did = f"Set the making-of of clip {clip}."
+    _edited(as_json, edit.set_making_of, clip, settings, did=did)
+
+
 @edits.command("pin")
 def edit_pin(clip: Number, as_json: Json = False) -> None:
     """Keep a clip when the reel is cut again."""
