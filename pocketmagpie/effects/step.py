@@ -30,10 +30,10 @@ class _Steps:
         return f"floor(t*{self.fps}+0.5)"
 
     def _step(self, frame: str) -> str:
-        return f"floor(({frame})*{self.per_frame:.12f}+{FLOAT_NOISE})"
+        return f"floor(({frame})*{self.per_frame:.17g}+{FLOAT_NOISE})"
 
     def _edge(self, step: str) -> str:
-        return f"ceil(({step})/{self.per_frame:.12f}-{FLOAT_NOISE * 1000})"
+        return f"ceil(({step})/{self.per_frame:.17g}-{FLOAT_NOISE * 1000})"
 
     def outside(self) -> str:
         frame = self.frame()
