@@ -1455,7 +1455,7 @@ def build(
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill,
-    flash, blend}. `from` and `to` are reel times, `in` is a number or "follow" (where
+    flash, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity}: x and y are the centre and width and height
     are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
@@ -1467,6 +1467,7 @@ def build(
     `matte` it is a silhouette. `flash` {colour, seconds} starts the inset as a flat
     colour (white, 0.04 s; {} takes both) before it shows as itself; with a `subject`
     matte each piece flashes from when it lands.
+    `grade` is a clip's grade for the inset alone.
     At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
     and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
