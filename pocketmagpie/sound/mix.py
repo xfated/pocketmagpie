@@ -30,7 +30,7 @@ DUCK_FRAME_SAMPLES = 1024
 PLACING_RATE = 48000
 RESAMPLER_TAIL_SECONDS = 0.01
 LEVEL_RATE = 8000
-LEVEL_SECONDS = 0.03
+LEVEL_SMOOTHING_SECONDS = 0.03
 HOLD_STEPS = 10
 
 
@@ -244,39 +244,38 @@ def _ducked(duck: Duck, song: str, keys: list[str], length: Seconds) -> list[str
         f":attack={duck.attack * 1000:g}:release={duck.release * 1000:g}"
     )
     return [
-        f"{_at_least(length + RESAMPLER_TAIL_SECONDS, keys)},asplit=2[key_sound][heard]",
-        f"[key_sound]{','.join([*_loudest_ahead(duck.lead), _frames()])}[key]",
+        f"{_at_least(length, keys)},asplit=2[key_sound][heard]",
+        f"[key_sound]{','.join([*_loudest_ahead(duck.lead, length), _frames()])}[key]",
         f"{song}{_frames()}[song]",
         f"[song][key]sidechaincompress={squeeze}[ducked]",
     ]
 
 
-def _loudest_ahead(lead: Seconds) -> list[str]:
+def _loudest_ahead(lead: Seconds, length: Seconds) -> list[str]:
     if lead == 0:
         return []
-    # `atempo` and `adelay` leave gaps in the time stamps.
     return [
-        "asetpts=N/SR/TB",
-        f"aresample={LEVEL_RATE}",
-        "aformat=channel_layouts=mono",
+        f"atrim=duration={length:.6f}",
+        f"aformat=sample_rates={LEVEL_RATE}:channel_layouts=stereo",
         "areverse",
-        _loudness_level(),
+        _smooth_level(),
         *[_hold(lead / HOLD_STEPS)] * HOLD_STEPS,
         "areverse",
         f"aresample={PLACING_RATE}",
     ]
 
 
-def _loudness_level() -> str:
-    follow = 1 - math.exp(-1 / (LEVEL_SECONDS * LEVEL_RATE))
-    return f"aeval='st(0,ld(0)+{follow:.6f}*(val(0)*val(0)-ld(0)));sqrt(ld(0))'"
+def _smooth_level() -> str:
+    follow = 1 - math.exp(-1 / (LEVEL_SMOOTHING_SECONDS * LEVEL_RATE))
+    power = "pow((abs(val(0))+abs(val(1)))/2,2)"
+    return f"aeval='st(0,ld(0)+{follow:.6f}*({power}-ld(0)));sqrt(ld(0))':c=mono"
 
 
 def _hold(seconds: Seconds) -> str:
-    held, left = "ld(0)", "ld(1)"
+    held, samples_left = "ld(0)", "ld(1)"
     renew = f"st(0,val(0));st(1,{round(seconds * LEVEL_RATE)})"
-    louder_or_over = f"gte(val(0),{held})+lte({left},0)"
-    return f"aeval='if({louder_or_over},{renew},st(1,{left}-1));{held}'"
+    louder_or_over = f"gte(val(0),{held})+lte({samples_left},0)"
+    return f"aeval='if({louder_or_over},{renew},st(1,{samples_left}-1));{held}'"
 
 
 def _frames() -> str:

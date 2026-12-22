@@ -372,16 +372,17 @@ def test_the_song_is_ducked_only_while_a_shot_with_sound_plays(
 def song_level_under_a_voice(tmp_path, at, until, lead, shape="anull"):
     song, voice = tmp_path / "song.wav", tmp_path / "voice.wav"
     ffmpeg("-y", "-f", "lavfi", "-i", f"sine={SONG_HERTZ}:r={RATE}:d=5", song)
-    ffmpeg("-y", "-f", "lavfi", "-i", f"sine=3000:r={RATE}:d={until - at}", voice)
-    over = mix.Voice(["-i", voice], [shape, f"adelay={at * 1000}:all=1"], "voice")
+    tone = ["-f", "lavfi", "-i", f"sine=3000:r={RATE}:d={until - at}"]
+    ffmpeg("-y", *tone, "-af", shape, voice)
+    over = mix.Voice(["-i", voice], [f"adelay={at * 1000}:all=1"], "voice")
     duck = mix.Duck(threshold=-40, ratio=20, attack=0.2, release=0.5, lead=lead)
     under = mix.Voice(["-i", song], ["anull"], "song")
     voices = mix.Voices([under, over], duck, (over,))
     reel = tmp_path / "reel.wav"
     made = voices.filters(5, 0)
     ffmpeg("-y", *voices.inputs, *made, "-map", voices.output(0), reel)
-    full = song_level(reel, 4.5, 4.9)
-    return lambda start, end: song_level(reel, start, end) / full
+    before_any_dip = song_level(reel, 0.1, 0.3)
+    return lambda start, end: song_level(reel, start, end) / before_any_dip
 
 
 @pytest.mark.parametrize("until", [2.3, 3])
@@ -393,19 +394,42 @@ def test_a_dip_with_a_lead_starts_early_and_holds_until_the_sound_ends(until, tm
     assert level(until + 1, until + 1.2) > 0.9
 
 
-def test_a_quiet_first_word_gets_the_whole_lead(tmp_path):
-    quiet_start = "volume='if(lt(t,0.2),0.2,1)':eval=frame"
-    level = song_level_under_a_voice(tmp_path, 2, 3, 0.5, quiet_start)
-    assert level(1.75, 1.85) < 0.5
-
-
 def test_a_dip_without_a_lead_starts_with_the_sound(tmp_path):
     assert song_level_under_a_voice(tmp_path, 2, 3, lead=0)(1.8, 1.95) > 0.95
 
 
 def test_a_sound_that_starts_sooner_than_the_lead_still_dips_the_song(tmp_path):
     level = song_level_under_a_voice(tmp_path, 0.6, 1, lead=1.5)
-    assert level(0.3, 0.5) < 0.35 and level(0.7, 0.9) < 0.35
+    assert level(0.7, 0.9) < 0.35 * level(4, 4.2)
+    assert level(0.3, 0.5) < 0.35 * level(4, 4.2)
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        pytest.param("volume='if(lt(t,0.2),0.2,1)':eval=frame", id="quiet first word"),
+        pytest.param("pan=stereo|c0=c0|c1=-1*c0", id="sides in opposite phase"),
+    ],
+)
+def test_a_voice_gets_the_whole_lead(shape, tmp_path):
+    assert song_level_under_a_voice(tmp_path, 2, 3, 0.5, shape)(1.75, 1.85) < 0.5
+
+
+def test_a_word_that_starts_softly_after_a_pause_gets_the_whole_lead(tmp_path):
+    rising_after_a_pause = "volume='if(between(t,0.2,1.8),0,0.2+0.3*t)':eval=frame"
+    level = song_level_under_a_voice(tmp_path, 1.5, 4, 0.5, rising_after_a_pause)
+    assert level(2.6, 2.7) > 0.95
+    assert level(3, 3.1) < 0.5
+
+
+def test_a_click_does_not_dip_the_song_early(tmp_path):
+    click = "aeval='if(eq(n,0),0.1,0)'"
+    assert song_level_under_a_voice(tmp_path, 2, 3, 0.5, click)(1.7, 1.9) > 0.95
+
+
+def test_a_sound_past_the_end_of_the_reel_does_not_dip_the_song(tmp_path):
+    late = "volume='if(lt(t,3),0,1)':eval=frame"
+    assert song_level_under_a_voice(tmp_path, 2, 6, 1.5, late)(4.5, 4.8) > 0.95
 
 
 def test_the_song_keeps_playing_after_the_last_shot_with_sound(
