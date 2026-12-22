@@ -1710,6 +1710,7 @@ def _go(
             )
         note_edit(folder, new, command)
         old, wanted = here.settings.model_dump(), new.settings.model_dump()
+        old["song"]["delay"] = here.settings.song.delay
         wanted["song"]["delay"] = new.settings.song.delay
         change_settings(folder, _different(old, wanted))
         move_head(folder, new)

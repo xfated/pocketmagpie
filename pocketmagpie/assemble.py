@@ -496,9 +496,9 @@ def cut_points(
         )
     if last - heard_from <= SHORTEST_SECONDS:
         raise UserError(
-            f"The song comes in after {settings.song.delay:g} s, which a "
-            f"{settings.length:g} s reel doesn't reach. Fix: pmag set "
-            "song.delay=<less than the length>, or a longer length="
+            f"The song comes in after {settings.song.delay:g} s, which leaves too little "
+            f"of a {settings.length:g} s reel for it. Fix: pmag set "
+            "song.delay=<shorter>, or a longer length="
         )
     starts = [
         (max(start, heard_from), band)
@@ -533,10 +533,13 @@ def cut_points(
     ]
 
 
-def _silence(began: float, end: float, longest: float) -> list[Slot]:
-    count = ceil((end - began) / longest)
-    edges = [began + (end - began) * number / count for number in range(count)]
-    return [Slot(start=a, end=b, band="low") for a, b in pairwise([*edges, end])]
+def _silence(reel_start: float, heard_from: float, longest: float) -> list[Slot]:
+    count = ceil((heard_from - reel_start) / longest)
+    edges = [
+        reel_start + (heard_from - reel_start) * number / count
+        for number in range(count)
+    ]
+    return [Slot(start=a, end=b, band="low") for a, b in pairwise([*edges, heard_from])]
 
 
 def _starts(song: Song, pacing: Pacing) -> Iterator[tuple[float, Band]]:

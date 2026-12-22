@@ -495,15 +495,15 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
 def _heard(folder: Folder, settings: SongSettings, length: float) -> dict[str, Any]:
     song = load_song(folder)
     wave = load_waveform(folder)
-    start, began = settings.start, settings.reel_start
-    end = max(start, began + length)
+    start, reel_start = settings.start, settings.reel_start
+    end = max(start, reel_start + length)
     first, last = (round(time * wave.peaks_per_second) for time in (start, end))
     quiet = min(settings.delay, length)
     silent = round(quiet * wave.peaks_per_second)
     silence = {"band": "silence", "start": 0, "end": quiet}
 
     def inside(times: list[float]) -> list[float]:
-        return [time - began for time in times if start <= time <= end]
+        return [time - reel_start for time in times if start <= time <= end]
 
     return {
         "peaks": [0.0] * silent + wave.peaks[first:last],
@@ -514,8 +514,8 @@ def _heard(folder: Folder, settings: SongSettings, length: float) -> dict[str, A
         + [
             {
                 "band": bar.band,
-                "start": max(bar.start, start) - began,
-                "end": min(bar.end, end) - began,
+                "start": max(bar.start, start) - reel_start,
+                "end": min(bar.end, end) - reel_start,
             }
             for bar in song.bars
             if min(bar.end, end) > max(bar.start, start)
