@@ -1267,7 +1267,7 @@ Examples:
 Film grain that changes every frame, the same size in a draft and a final.
 
 - `amount`: {"default": 0.4, "description": "0 is none, 1 is strongest.", "keyed": true, "maximum": 1, "minimum": 0, "title": "Amount", "type": "number"}
-- `size`: {"default": 0.0007, "description": "One grain, as a part of the frame's shorter side, in portrait and landscape alike. The default is about one pixel on a 1080-line frame, as fine as scanned film; a larger size looks like a coarse, fast stock and a draft shows it a little finer.", "maximum": 0.01, "minimum": 0.0005, "title": "Size", "type": "number"}
+- `size`: {"default": 0.0014, "description": "One grain, as a part of the frame's shorter side. The default is as fine as scanned film; a larger size looks like a coarse, fast stock.", "maximum": 0.01, "minimum": 0.0005, "title": "Size", "type": "number"}
 - `colour`: {"default": false, "description": "Coloured grain, not grey.", "title": "Colour", "type": "boolean"}
 - `seed`: {"default": 0, "description": "The same seed, the same grain.", "minimum": 0, "title": "Seed", "type": "integer"}
 - `mask`: {"anyOf": [{"$ref": "#/$defs/Mask"}, {"type": "null"}], "default": null, "description": "{matte, settings, invert, soft, cells}: the effect shows only where a matte from `pmag transitions` is white, as the matte opens over the effect's time. invert shows it where the matte is black, soft blurs the matte's edge (a part of the frame's height), and cells ({columns, rows, share, hold}) rounds it to the cells of a grid."}
@@ -1277,7 +1277,7 @@ Film grain that changes every frame, the same size in a draft and a final.
 Examples:
 
 - `{"amount": 0.5}`
-- `{"amount": 0.8, "size": 0.0015, "colour": true, "seed": 7}`
+- `{"amount": 0.8, "size": 0.003, "colour": true, "seed": 7}`
 
 ### grid
 

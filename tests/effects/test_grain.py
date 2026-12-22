@@ -22,10 +22,6 @@ def correlation(frame: np.ndarray, apart: int = 1) -> float:
     return float((grain[:, apart:] * grain[:, :-apart]).mean() / grain.var())
 
 
-def neighbour_correlation(frame: np.ndarray) -> float:
-    return correlation(frame)
-
-
 def test_grain_changes_every_frame():
     first, second, _ = grain_frames(256, amount=0.8, size=GRAIN)
     assert np.abs(first - second).mean() > 1
@@ -44,8 +40,7 @@ def test_more_amount_is_more_grain():
 
 def test_a_grain_is_the_same_part_of_the_frame_at_two_sizes():
     small, large = (
-        neighbour_correlation(grain_frames(edge, amount=0.9, size=GRAIN)[0])
-        for edge in SIZES
+        correlation(grain_frames(edge, amount=0.9, size=GRAIN)[0]) for edge in SIZES
     )
     assert small == pytest.approx(large, abs=SAME_WITHIN)
 
@@ -62,6 +57,15 @@ def test_the_default_grain_is_as_fine_as_film_on_a_1080_line_frame():
     frame = grain_frames(1080, amount=0.9, frames=1)[0]
     assert 0.45 < correlation(frame) < 0.75
     assert abs(correlation(frame, 3)) < 0.1
+
+
+def test_grain_is_as_strong_at_every_frame_and_grain_size():
+    strengths = [
+        grain_frames(lines, amount=0.5, frames=1, **size)[0][..., 0].std()
+        for lines, size in [(540, {}), (720, {}), (1080, {}), (1080, {"size": 0.0022})]
+    ]
+    assert all(4 < strength < 9 for strength in strengths)
+    assert max(strengths) < min(strengths) * 1.05
 
 
 def test_colour_grain_differs_between_channels_and_grey_grain_does_not():
