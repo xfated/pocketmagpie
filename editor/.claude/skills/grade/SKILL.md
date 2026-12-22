@@ -1,6 +1,6 @@
 ---
 name: grade
-description: Grade like a colourist - fix white balance, match the clips, light a part of a shot with masks, give the reel its look, and judge on stills. Use when a shot is too blue, flat, dull or mismatched, when light or the subject should stand out, or when the pitch names a look.
+description: Grade like a colourist - fix white balance, match the clips, light a part of a shot with masks, give the reel its look, and judge on stills. Use when a shot is too blue, too orange, flat, dull or mismatched, when indoor light is harsh or glaring, when light or the subject should stand out, or when the pitch names a look.
 ---
 
 # Grading
@@ -18,14 +18,20 @@ Work in this order.
 - Read the `warnings` of `pmag analyse --json` first. Flat grey footage needs a conversion:
   `pmag set-folder colour_profiles.<camera>=<profile>`, where the profile is normal, hdr,
   dlog, dlog2, or one from `pmag luts list --json`.
+- **Harsh indoor light** is easy to miss, because the shot is sharp and well lit: pale walls,
+  curtains and sofas glow, faces are darker than the wall behind them, and often
+  all of it is orange. In the scopes, `light` and `white` stand well above the other shots, `blown` is not
+  0, and `balance` asks for much less warmth, often with `reaches` false. Look for it in
+  every indoor shot, and fix it without being asked (section 4).
 - For each shot, name one thing to fix and one thing to bring out. A shot that needs
   neither is left alone.
 
 ## 2. Balance
 
 `balance` in the scopes gives the `warmth` and `tint` that would make the shot neutral, as
-two estimates: `greys`, from its grey parts, and `average`, from all of it. They are
-measurements, not orders.
+two estimates: `greys`, from its grey parts (null when it has too few), and `average`, from
+all of it. They are measurements of the shot before its grade, so they don't change as you
+grade, and they are not orders.
 
 - Is something in the shot white or grey in life: snow in the sun, a road, a wall, a white
   shirt? Measure it: `pmag scopes --clip <n> --at <x,y> --time <s> --json`, and use the
@@ -35,7 +41,9 @@ measurements, not orders.
 - Leave a cast that is the point of the shot: a sunset, blue hour, neon, candles. Shade is
   bluer than sun, so never measure snow or a road in the shade.
 - `average` is wrong when one colour fills the picture, such as a forest or the sea.
-- `reaches: false` means that the controls can't take all of the cast out.
+- `reaches: false` means that the controls can't take all of the cast out. Under strong lamps
+  even white things measure so, and they disagree: go by eye from the recipe for harsh indoor
+  light in section 4.
 
 ## 3. Exposure, then match
 
@@ -79,6 +87,7 @@ The numbers and points here are examples. Take yours from the shot.
 - **A deeper sky**, with the land and clouds left alone: `[{"name": "sky", "shape": {"points": [[-0.3, -0.3], [1.3, -0.3], [1.3, 0.45], [-0.3, 0.45]], "at": 1.0, "soft": 0.1}, "key": {"hue": [185, 235], "saturation": [0.25, 1], "soft": 0.15}, "grade": {"exposure": -0.8, "saturation": 0.1}}]`
 - **Warm light, cool shade**: `[{"name": "sun", "key": {"light": [0.6, 1], "soft": 0.2}, "grade": {"warmth": 0.25}}, {"name": "shade", "key": {"light": [0, 0.3], "soft": 0.2}, "grade": {"warmth": -0.15}}]`
 - **The subject stands out**, the rest a little darker and duller: `[{"name": "off the subject", "object": {"at": [0.5, 0.55], "of": "people", "soft": 0.03}, "invert": true, "grade": {"exposure": -0.5, "saturation": -0.2}}]`
+- **Harsh indoor light**: first the clip's own grade, such as `pmag edit grade --clip <n> --exposure -0.4 --highlights -0.3 --shadows 0.1 --warmth -0.65 --tint 0.1`, which leaves some of the lamp's warmth in. Then darken what glares more than the people, and give the hottest part its warmth back, or it turns blue: `[{"name": "glare", "key": {"light": [0.72, 1], "soft": 0.35}, "grade": {"exposure": -0.9, "warmth": 0.2}}, {"name": "hot wall", "key": {"light": [0.8, 1], "soft": 0.2}, "grade": {"warmth": 0.45, "tint": 0.35}}]`. A key sees the shot after the clip's grade. Raise the low end of `light` until the faces are nearly black in the mask of the glare; some lit skin in it is fine. What was recorded as pure white has no detail to bring back, and these controls leave it white, so say that when `blown` is large.
 - **Calmer greens**, which often look too strong from a phone: `[{"name": "greens", "key": {"hue": [70, 160], "saturation": [0.2, 1]}, "grade": {"saturation": -0.3, "warmth": 0.1}}]`
 
 **Check the mask every time:** `pmag contact-sheet --grade --clip <n> --json` shows the shot
@@ -95,8 +104,8 @@ range. A zone that you can see as a zone is too strong or too hard.
 
 ## 6. Judge
 
-- After a draft, `pmag frames --draft --start <s> --end <s> --count 6` over the shots that
-  differ most: bright and dark, day and night, people and landscape.
+- After `pmag render --draft`, `pmag frames --draft --start <s> --end <s> --count 6` over the
+  shots that differ most: bright and dark, day and night, people and landscape.
 - Skin looks healthy, white things look white in their light, the sky keeps its detail.
   `crushed` and `blown` should not have grown much. The eye goes first to what you chose.
 - Compare with the ungraded shot. If the grade is what you notice, take it back by a third.

@@ -204,8 +204,8 @@ def test_the_effects_recipes_are_ones_that_build_reads(library, beat_seconds):
 
 def test_the_grading_recipes_are_zones_that_an_edit_takes():
     text = (SKILLS / "grade/SKILL.md").read_text()
-    recipes = re.findall(r"`(\[\{.+?\}\])`\n", text)
-    assert len(recipes) >= 5
+    recipes = re.findall(r"`(\[\{.+?\}\])`", text)
+    assert len(recipes) >= 6
     for recipe in recipes:
         zones.ZONES.validate_json(recipe)
 

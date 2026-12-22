@@ -488,7 +488,7 @@ def test_a_graph_too_long_for_one_argument_goes_in_a_file_for_a_transition_too(
     monkeypatch.setattr(render, "_make_segment", watched)
     monkeypatch.setattr(render, "LONGEST_INLINE_FILTERS", 100)
     rendered_frames(project, "landscape_1080")
-    assert any("-filter_complex_script" in options for options in given)
+    assert any(render._script_options()[0] in options for options in given)
     assert not any("-filter_complex" in options for options in given)
 
 
