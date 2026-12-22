@@ -396,6 +396,7 @@ def check_recipe(folder: Folder, recipe: Recipe) -> Kept:
 
 def _carried_settings(cut: Revision) -> dict[str, Any]:
     kept = cut.settings.model_dump(mode="json", by_alias=True)
+    kept["song"]["delay"] = cut.settings.song.delay
     return {name: value for name, value in kept.items() if name not in BOUND_SETTINGS}
 
 
@@ -411,7 +412,11 @@ def _applied_settings(folder: Folder, carried: dict[str, Any]) -> list[str]:
 
 
 def _without_what_build_writes(settings: dict[str, Any]) -> dict[str, Any]:
-    song = {name: value for name, value in settings["song"].items() if name != "start"}
+    song = {
+        name: value
+        for name, value in settings["song"].items()
+        if name not in ("start", "delay")
+    }
     kept = {name: value for name, value in settings.items() if name != "length"}
     return kept | {"song": song}
 

@@ -851,6 +851,34 @@ def test_build_names_every_wrong_shot_and_saves_nothing(folder):
         assert message in refused(plan)
 
 
+def test_a_delayed_song_counts_beats_from_where_it_is_heard(folder):
+    beats = [0.5 * n for n in range(32)]
+    path = folder.state / "project/beats.json"
+    tune = load_song(folder).model_copy(
+        update={"beats": beats, "downbeats": beats[::4]}
+    )
+    tune.save(path)
+    clips = [
+        {"clip": "c001", "in": 0, "until": "0b"},
+        {"clip": "c002", "in": 0.5, "until": "4b"},
+    ]
+    plan = {"song_start": 1.0, "song_delay": 2.0, "clips": clips}
+    result = built(folder, plan)
+    assert (result["cuts"], result["bars"]) == ([2, 4], [2])
+    edit_now = printed(folder)
+    assert (edit_now["song_start"], edit_now["song_delay"]) == (1, 2)
+    assert [clip["until"] for clip in edit_now["clips"]] == ["0b", "4b"]
+    assert built(folder, edit_now)["revision"] == result["revision"]
+    edit(folder, "undo")
+    assert project_settings(folder).song.delay == 0
+
+    long = {"song_start": 13, "song_delay": 2}
+    shot = {"clip": "c001", "in": 0, "until": 5}
+    built(folder, long | {"clips": [shot]}, "--dry-run")
+    refused = pmag("build", json.dumps(long | {"clips": [shot | {"until": 5.1}]}))
+    assert "but the song ends at 16.00 s" in refused.stderr
+
+
 def slow_second_file(folder):
     footage = Library.load(folder.state / "library.json")
     footage.files[1].video.fps = 60

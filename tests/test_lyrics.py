@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 from pocketmagpie import song, state
 from pocketmagpie.captions import TRANSCRIBERS, Segment
 from pocketmagpie.cli import _say_lyrics, app
+from pocketmagpie.project import SongSettings
 from pocketmagpie.scan import scan
 from pocketmagpie.song_cuts import Cut
 from pocketmagpie.songs import (
@@ -189,6 +190,14 @@ def test_the_beat_counts_reel_beats_from_the_song_start(folder, tmp_path, fake):
         (5.0, 3.0, 6),
     ]
 
+    run_pmag("set", "song.delay=1")
+    later = run_pmag("song", "--kept", "tune")["kept"]["lyrics"]
+    assert [(line["at"], line["beat"]) for line in later] == [
+        (None, None),
+        (2.0, 2),
+        (4.0, 6),
+    ]
+
 
 def test_the_projects_song_has_no_lyrics_before_they_are_saved(folder, tmp_path, fake):
     keep_song(tmp_path)
@@ -260,6 +269,8 @@ def test_nothing_is_saved_if_the_song_changed_while_transcribing(tmp_path, fake)
 
 
 def test_a_line_after_the_start_but_before_the_first_beat_is_named_so(capsys):
-    placed = _placed_line(LyricLine(start=10.2, end=11, text="hi"), 10.0, [0.5, 1.0])
+    placed = _placed_line(
+        LyricLine(start=10.2, end=11, text="hi"), SongSettings(start=10), [0.5, 1.0]
+    )
     _say_lyrics({"lyrics": [placed]})
     assert "before the first beat" in capsys.readouterr().out

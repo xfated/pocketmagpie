@@ -112,7 +112,13 @@ def song_voice(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     inputs: list[str | Path] = [
         *("-ss", f"{song.start:.6f}", "-t", f"{reel.length:.6f}", "-i", reel.song)
     ]
+    silence = []
+    if song.delay:
+        silence = [_delay(song.delay), f"atrim=duration={reel.length:.6f}"]
+    if song.delay >= reel.length:
+        warnings.append("The song is not heard: it comes in after the reel ends.")
     chain = [
+        *silence,
         *_song_level(cut.mix.song_volume, reel.fps),
         f"afade=t=out:st={reel.length - fade:.6f}:d={fade:.6f}",
     ]

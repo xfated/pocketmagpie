@@ -35,6 +35,7 @@ from pocketmagpie.pipeline import set_settings
 from pocketmagpie.pitches import Pitch, Pitches, StoryShot, pitches
 from pocketmagpie.project import (
     ProjectSettings,
+    SongSettings,
     change_settings,
     project_folder,
     project_settings,
@@ -42,7 +43,7 @@ from pocketmagpie.project import (
 from pocketmagpie.proxies import make_proxies, proxy_path
 from pocketmagpie.render import Made, Rendered, render, render_step
 from pocketmagpie.scan import File, Library, Video, library, scan
-from pocketmagpie.song import Bar, Song, analyse_song, song_step
+from pocketmagpie.song import Bar, Song, Waveform, analyse_song, song_step
 from pocketmagpie.songs import take
 from pocketmagpie.state import (
     Brief,
@@ -1558,3 +1559,24 @@ def test_a_clip_says_it_is_left_out_or_why_its_watch_failed(address, kept):
     first, second = project(address)["clips"]
     assert (first["left_out"], first["watch_failed"]) == (False, "No JSON.")
     assert (second["left_out"], second["watch_failed"]) == (True, None)
+
+
+def test_the_timeline_wave_and_beats_start_after_the_silence(folder):
+    project_folder(folder).mkdir(parents=True, exist_ok=True)
+    bar = Bar(start=0, end=16, energy=0.1, band="high")
+    Song(duration=16, beats=[2, 2.5, 3], downbeats=[2], bars=[bar]).save(
+        project_folder(folder) / "beats.json"
+    )
+    Waveform(peaks_per_second=2, peaks=[0.1 * n for n in range(32)]).save(
+        project_folder(folder) / "waveform.json"
+    )
+    heard = server._heard(folder, SongSettings(start=2, delay=1), 2)
+    assert heard["peaks"] == pytest.approx([0, 0, 0.4, 0.5])
+    assert (heard["beats"], heard["downbeats"]) == ([1, 1.5, 2], [1])
+    assert heard["bands"] == [
+        {"band": "silence", "start": 0, "end": 1},
+        {"band": "high", "start": 1, "end": 2},
+    ]
+    silent = server._heard(folder, SongSettings(start=2, delay=5), 2)
+    assert silent["peaks"] == [0, 0, 0, 0]
+    assert silent["bands"] == [{"band": "silence", "start": 0, "end": 2}]

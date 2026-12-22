@@ -21,7 +21,7 @@ from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
 from pocketmagpie.moments import Action, moment_actions, moment_rows, require_moments
 from pocketmagpie.presets import presets
-from pocketmagpie.project import project_folder
+from pocketmagpie.project import SongSettings, project_folder
 from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
 from pocketmagpie.render import (
     PlannedSize,
@@ -448,6 +448,7 @@ class ReviewPack(State):
     shots_sheet: str
     moments_sheet: MomentsSheet
     song_start: float | None
+    song_delay: float | None
     shots: list[dict[str, Any]]
     cuts: list[CutOnBeat]
     cut_short: list[CutShort]
@@ -566,10 +567,10 @@ def cut_short(
     ]
 
 
-def _hits_in_reel(folder: Folder, song_start: Seconds) -> list[Seconds]:
+def _hits_in_reel(folder: Folder, song: SongSettings) -> list[Seconds]:
     if not song_path(folder).exists():
         return []
-    return [each.at for each in reel_onsets(folder, song_start)]
+    return [each.at for each in reel_onsets(folder, song)]
 
 
 def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
@@ -599,17 +600,13 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         ),
         moments_sheet=MomentsSheet(file=file, times=times),
         song_start=edit.get("song_start"),
+        song_delay=edit.get("song_delay"),
         shots=edit["clips"],
         cuts=cuts_on_beats(
             cut,
-            Beats.of(
-                load_song(folder),
-                cut.settings.song.start,
-                beat_fps,
-                cut.settings.song.steps_per_beat,
-            ),
+            Beats.of(load_song(folder), cut.settings.song, beat_fps),
             fps,
-            _hits_in_reel(folder, cut.settings.song.start),
+            _hits_in_reel(folder, cut.settings.song),
         ),
         cut_short=cut_short(
             cut,
