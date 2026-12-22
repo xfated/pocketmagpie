@@ -12,8 +12,10 @@ Packed = NDArray[np.uint8]
 Gray = NDArray[np.uint8]
 Flow = NDArray[np.float32]
 
-# Out of 255. Chosen on five real 1.5 s pieces of footage with made-up faults, 640 px.
-PICTURE_MATCH = 20
+# Out of 255, and pixels. Chosen on five real 1 s pieces of footage and four with a moving
+# subject, with made-up faults, 640 px.
+PICTURE_MATCH = 10
+MATCH_PATCH = 9
 # OpenCV's DIS flow refuses or crashes on smaller pictures.
 SMALLEST_FLOW_EDGE = 32
 
@@ -99,7 +101,8 @@ def _voted(
             if vote is None:
                 continue
             seen = _sampled(window.picture(neighbour), at)
-            matches = cv2.absdiff(seen, window.picture(number)) < PICTURE_MATCH
+            apart = cv2.absdiff(seen, window.picture(number))
+            matches = cv2.blur(apart, (MATCH_PATCH, MATCH_PATCH)) < PICTURE_MATCH
             matches &= ((at >= 0) & (at < (width, height))).all(axis=2)
             yes += _sampled(unpack(vote, shape).astype(np.float32), at) * matches
             total += matches

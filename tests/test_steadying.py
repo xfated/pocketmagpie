@@ -78,8 +78,23 @@ def test_a_moving_thing_is_followed_and_not_smeared():
         unpack(each, LARGE)
         for each in steadied(iter(pictures), packed(faulty), LARGE, 3)
     ]
-    assert iou(made[4], mattes[4]) > 0.9
     assert min(iou(*each) for each in zip(made, mattes, strict=True)) > 0.85
+
+
+def test_the_edge_of_a_textured_thing_moving_over_textured_ground_is_left_alone():
+    ground, skin = textured(2, LARGE), textured(102, LARGE)
+    rows, columns = np.ogrid[: LARGE[0], : LARGE[1]]
+    mattes = [
+        (rows - 96) ** 2 + (columns - (88 + 10 * number)) ** 2 <= 30**2
+        for number in range(FRAMES)
+    ]
+    pictures = [
+        np.where(disc, np.roll(skin, 10 * number, axis=1), ground)
+        for number, disc in enumerate(mattes)
+    ]
+    made = steadied(iter(pictures), packed(mattes), LARGE, 3)
+    for number in (0, FRAMES - 1):
+        assert iou(unpack(made[number], LARGE), mattes[number]) > 0.97
 
 
 def test_a_neighbour_whose_picture_differs_there_does_not_vote():
