@@ -26,8 +26,8 @@ those moments, not for everything.
    clip in the background, so you don't:
    1. Read `pmag health --json`. If `room` is false, don't start the queue: tell the user in
       one line that memory is short. Otherwise run `pmag watch --all --background --json`
-      and tell the user it runs on their Mac, one clip at a time. If it says
-      `started: false`, a queue is already running.
+      and tell the user it runs on their Mac. If it says `started: false`, a queue is already
+      running. The best part of every clip is watched first, so early notes cover every clip.
    2. Ask the brief's questions first. Then wait with `pmag watch --progress --wait 100 --json`
       and repeat it until `finished` is set. Don't check `pmag health` in between: the queue
       waits for memory by itself. If it stopped with `waiting` set, that clip is waiting

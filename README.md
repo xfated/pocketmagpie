@@ -505,8 +505,9 @@ your Mac has one with the same name. All are under the SIL Open Font License or 
 free to use in videos you post.
 
 `pmag chat` has the video model watch your clips. To start that yourself, run `pmag watch --all
---background`. It works through the clips one at a time, and `pmag watch --progress` shows how
-far it is. Claude then reads what it wrote instead of watching the clips itself.
+--background`. It watches the best part of every clip first, then the rest, and `pmag watch --progress`
+shows how far it is. The folder setting `health.parts_at_once` is how many parts it watches
+at once: more is faster and needs more memory. Claude then reads what it wrote instead of watching the clips itself.
 
 The video model, renders and proxies wait while your Mac reports that memory is short,
 and stop with an error if it stays short. The video model's run also ends when the Mac
