@@ -154,6 +154,13 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   cut copy keeps its own lyrics, so run it on that copy. A model heard the lyrics on the whole mix, and it can be wrong: quote them as "heard", never as fact, and never put them on
   screen without the owner's yes: they are someone else's words.
 
+## The "made with PocketMagpie" sign-off
+
+`pmag signoff` shows whether the end card and the corner mark are on. Use it only when the user
+asks for one of them, or when it is already on. Never suggest it. `pmag signoff --end-card` and
+`--corner-mark` are for this video; add `--every-video` only when the user says all their videos.
+A new render shows it.
+
 ## A tool that doesn't exist
 
 Say so, and suggest it. If the user wants it, run

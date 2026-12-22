@@ -374,3 +374,11 @@ def test_the_kit_hears_every_clip_and_pitches_and_builds_with_its_own_sound():
     )
     assert "`sound`" in kit_text(".claude/skills/pitch/SKILL.md")
     assert "`wind_noise`" in kit_text(".claude/skills/build-edit/SKILL.md")
+
+
+def test_the_kit_uses_the_sign_off_only_when_asked_and_never_suggests_it():
+    driver = kit_text(".claude/skills/pmag-driver/SKILL.md")
+    assert "only when the user asks for one of them, or when it is already on" in driver
+    assert "Never suggest it" in driver
+    assert "`--every-video` only when the user says all their videos" in driver
+    assert "`pmag signoff`" in kit_text("CLAUDE.md")

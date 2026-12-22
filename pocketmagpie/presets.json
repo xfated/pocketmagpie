@@ -10,5 +10,6 @@
     "square": { "aspect": "1:1", "long_edge": 1080, "fps": 30, "bitrate_mbps": 10, "max_upscale": 1.5 }
   },
   "audio": { "bitrate_kbps": 256, "loudness_lufs": -14 },
-  "defaults": { "formats": ["reels_vertical"], "fps": 30 }
+  "defaults": { "formats": ["reels_vertical"], "fps": 30 },
+  "signoff": { "end_card": false, "corner_mark": false, "seconds": 2, "corner": "right" }
 }

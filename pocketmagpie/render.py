@@ -26,6 +26,7 @@ from pocketmagpie import (
     moves,
     recipes,
     shape_follow,
+    signoff,
     steady,
     timing,
     transitions,
@@ -57,6 +58,7 @@ from pocketmagpie.presets import (
     decoder,
     h264,
     presets,
+    unrendered_parts,
 )
 from pocketmagpie.project import (
     Framing,
@@ -146,7 +148,9 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         **mattes.used_inputs(folder, insets.matte_names(cut.insets)),
         **used_versions(cut.clips),
         **moves.used_versions([use for each in used for use in each.moves]),
-        "presets": fingerprint(found.model_dump(exclude={"proxy"})),
+        "presets": fingerprint(
+            found.model_dump(exclude={"proxy", *unrendered_parts(found)})
+        ),
         recipes.CLIPS_KEY: fingerprint(
             [
                 proxy_path(folder, files[clip.file]).name
@@ -156,6 +160,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
             ]
         ),
         **({"collage": str(collage.VERSION)} if cells else {}),
+        **({"signoff": str(signoff.VERSION)} if found.signoff.shown else {}),
         **_zone_inputs(folder, cut.clips),
         **_effect_object_inputs(folder, drawn),
         **_making_of_inputs(cut.clips),
@@ -422,6 +427,13 @@ def render_cut(
         uses,
         layers,
         readings,
+        (
+            signoff.CornerMark(
+                found.signoff.corner, (width, height), style.fps, total_frames, cache
+            )
+            if found.signoff.corner_mark
+            else None
+        ),
     )
     segments = []
     for number, clip in enumerate(cut.clips):
@@ -440,11 +452,20 @@ def render_cut(
                 shoot.window(number, windows[number], first, counts[number])
             )
 
+    card_frames = 0
+    if found.signoff.end_card:
+        card_frames = round(found.signoff.seconds * style.fps)
+        card = signoff.end_card_options((width, height), style.fps, card_frames, cache)
+        encoding = [*shoot._encode(), "-frames:v", str(card_frames)]
+        segments.append(_end_card(folder, segments[-1], [*card, *encoding]))
+    card_seconds = card_frames / style.fps
+
     audio = presets(folder).audio
     loudness_filter = mix.loudness(voices, length, audio.loudness_lufs) if final else ""
+    sounded = voices._replace(tail=card_seconds)
     options = [
-        *("-map", "0:v:0", "-map", voices.output(1), "-c:v", "copy"),
-        *voices.filters(length, 1, loudness_filter),
+        *("-map", "0:v:0", "-map", sounded.output(1), "-c:v", "copy"),
+        *sounded.filters(length, 1, loudness_filter),
         *("-c:a", "aac", "-b:a", f"{audio.bitrate_kbps}k", "-movflags", "+faststart"),
     ]
     song_voice, *other_voices = voices.each
@@ -476,7 +497,7 @@ def render_cut(
                 join=segments,
                 output=output,
                 folder=place,
-                timeout=60 + 10 * length,
+                timeout=60 + 10 * (length + card_seconds),
                 while_working=True,
             )
         except ToolError as error:
@@ -1132,6 +1153,7 @@ class Shoot:
     uses: list[effects.Use]
     layers: list[compose.Layer]
     readings: list[Reading]
+    corner_mark: signoff.CornerMark | None = None
 
     def _stabilising_of(self, number: int) -> Stabilising | None:
         clip = self.cut.clips[number]
@@ -1226,6 +1248,9 @@ class Shoot:
         }
         if gathered:
             versions["collage"] = collage.VERSION
+        if self.corner_mark:
+            under.append(self.corner_mark.over(first, frames))
+            versions["signoff"] = signoff.VERSION
         used = [use for use, _ in touching]
         return under, versions | effects.matte_versions(used)
 
@@ -1635,6 +1660,24 @@ def _make_fed_segment(
         for stabilising, path, start in measured:
             _measure(folder, stabilising, path, start)
     return _make_segment(folder, made, seeking, options, timeout)
+
+
+def _end_card(folder: Folder, last: Path, options: list[str]) -> Path:
+    made = fingerprint([last.name, options, signoff.VERSION]).removeprefix("b2:")
+    output = _segment_file(folder, made)
+    if output.exists():
+        return output
+    refuse_links(output)
+    run_tool(
+        "ffmpeg",
+        *("-sseof", f"-{signoff.LAST_FRAME_SEARCH_SECONDS}", "-i", last),
+        *options,
+        output=output,
+        folder=folder.state,
+        timeout=600,
+        while_working=True,
+    )
+    return output
 
 
 def _segment_file(folder: Folder, made: str) -> Path:

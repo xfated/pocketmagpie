@@ -101,6 +101,18 @@ Change the settings of the folder: camera colours, presets, how scenes and camer
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
+### pmag signoff
+
+The optional "made with PocketMagpie" end card and corner mark, both off unless you turn them on. Shows what is used, if no option is given.
+
+- `--end-card, --no-end-card` (bool): End on a short "made with PocketMagpie" card, in silence.
+- `--corner-mark, --no-corner-mark` (bool): Keep a small mark in a top corner of the reel.
+- `--seconds` (float): How long the end card lasts, 1 to 5.
+- `--corner` (str): left or right, for the mark.
+- `--every-video` (bool): For all videos, not only this folder's.
+- `--dry-run` (bool): Show what it would do, and change nothing.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag save-vibe
 
 Keep the pacing, weights, look and fade of the project as a vibe for every folder.

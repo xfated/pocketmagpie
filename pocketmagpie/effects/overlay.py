@@ -109,7 +109,22 @@ def overlay(
     ] = 0,
 ) -> str:
     """Put a picture from `pmag pictures` over the video, in its own shape and colours."""
-    path = colour.movie_filter(_cached_copy(picture, on.cache))
+    copy = _cached_copy(picture, on.cache)
+    return picture_over(on, copy, x, y, width, opacity, fade_in, fade_out, rotation)
+
+
+def picture_over(
+    on: Canvas,
+    picture: Path,
+    x: float | list[Key] = 0.5,
+    y: float | list[Key] = 0.5,
+    width: float | list[Key] = 0.25,
+    opacity: float | list[Key] = 1,
+    fade_in: float = 0,
+    fade_out: float = 0,
+    rotation: float | list[Key] = 0,
+) -> str:
+    path = colour.movie_filter(picture)
     shown = shown_frames(on)
     if not shown:
         return "null"

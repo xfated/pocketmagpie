@@ -96,7 +96,13 @@ from pocketmagpie.pitches import (
     show_pitch,
 )
 from pocketmagpie.pitches import pitches as kept_pitches
-from pocketmagpie.presets import change_folder, presets, save_vibe, vibes
+from pocketmagpie.presets import (
+    change_folder,
+    change_signoff,
+    presets,
+    save_vibe,
+    vibes,
+)
 from pocketmagpie.project import (
     change_settings,
     clean,
@@ -160,6 +166,7 @@ from pocketmagpie.state import (
     StepStatus,
     UserError,
     actor,
+    and_joined,
     ask_user_to,
     config,
     mark_built,
@@ -1331,6 +1338,64 @@ def _print_settings(settings: dict[str, Any], place: str = "") -> None:
             _print_settings(value, f"{place}{name}.")
         else:
             say(f"{place}{name} = {value}")
+
+
+@app.command("signoff")
+def signoff_(
+    end_card: Annotated[
+        bool | None,
+        typer.Option(
+            "--end-card/--no-end-card",
+            help='End on a short "made with PocketMagpie" card, in silence.',
+        ),
+    ] = None,
+    corner_mark: Annotated[
+        bool | None,
+        typer.Option(
+            "--corner-mark/--no-corner-mark",
+            help="Keep a small mark in a top corner of the reel.",
+        ),
+    ] = None,
+    seconds: Annotated[
+        float | None,
+        typer.Option("--seconds", help="How long the end card lasts, 1 to 5."),
+    ] = None,
+    corner: Annotated[
+        str | None, typer.Option("--corner", help="left or right, for the mark.")
+    ] = None,
+    every_video: Annotated[
+        bool,
+        typer.Option("--every-video", help="For all videos, not only this folder's."),
+    ] = False,
+    dry_run: DryRun = False,
+    as_json: Json = False,
+) -> None:
+    """The optional "made with PocketMagpie" end card and corner mark, both off unless
+    you turn them on. Shows what is used, if no option is given."""
+    folder = announced_folder()
+    given = {
+        "end_card": end_card,
+        "corner_mark": corner_mark,
+        "seconds": seconds,
+        "corner": corner,
+    }
+    changes = {name: value for name, value in given.items() if value is not None}
+    used = change_signoff(
+        folder, changes, every_video=every_video, save=not dry_run
+    ).model_dump()
+    kept_here = [name for name, value in changes.items() if used[name] != value]
+    if as_json:
+        _print_json({"signoff": used, "folder_overrides": kept_here})
+        return
+    if changes:
+        where = "every video" if every_video else "this video"
+        options = " ".join(f"{name}={value}" for name, value in changes.items())
+        say(f"{'Would change' if dry_run else 'Changed'} {options} for {where}.")
+    _print_settings(used, "signoff.")
+    if kept_here:
+        say(f"This folder has its own {and_joined(kept_here)}, which it keeps using.")
+    if changes and not dry_run:
+        say("A new render shows it: pmag render")
 
 
 @app.command("save-vibe")
