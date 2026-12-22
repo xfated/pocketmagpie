@@ -12,7 +12,7 @@ import numpy as np
 from pydantic import AwareDatetime, Field
 
 from pocketmagpie import timing
-from pocketmagpie.analyse import Shot, load_shots
+from pocketmagpie.analyse import Shot, load_shots, seconds_during
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Gamma, Grade, match, middle
 from pocketmagpie.effects import Use
@@ -371,10 +371,7 @@ def add_revision(
 
 
 def _seconds[T](found: dict[str, list[T]], clip: Clip | Inset | Cell) -> list[T]:
-    seconds = found.get(clip.file, [])
-    begin, end = footage_span(clip)
-    first = min(int(begin + 1e-4), len(seconds) - 1)
-    return seconds[first : max(ceil(end - 1e-4), first + 1)]
+    return seconds_during(found.get(clip.file, []), *footage_span(clip))
 
 
 def _follow_track(

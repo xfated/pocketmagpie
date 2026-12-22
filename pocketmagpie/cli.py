@@ -2495,7 +2495,7 @@ def review_pack_(as_json: Json = False) -> None:
 
     A cut's at is the time of the frame it lands on in the draft, and its beat names the step of a beat it lands on (for example 12.25b) and its off_by is the nearest step of a beat minus the cut, in seconds: negative means the step came earlier. off_hit is the nearest song hit (see pmag hits) minus the cut, null when the song has no hits. The JSON cuts a long edit; `pmag build` prints it in full.
 
-    cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. Fix the cut, or have a reason to leave it.
+    cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
@@ -2670,7 +2670,10 @@ def fits_(
     across the opposite one (entry, exit as left, right, top or bottom, start, end,
     widest: the moment it takes up the most of the frame, and cover: its largest share
     of the frame's height, or width for top and bottom), found from the frames, on any
-    machine; two crossers that overlap in the frame may be missed.
+    machine; two crossers that overlap in the frame may be missed. The frame must be
+    still just before and just after (fits.crossing_calm), taking those that cross
+    sideways (or up and down) at overlapping times as one, so one already well inside
+    the frame when the still starts, or not out of it when it ends, isn't listed.
     same_framing: pairs of shots from different clips whose edges overlap more than
     chance (match 0 to 1), so the layout matches by day or night.
     places: groups of at least fits.place_shots shots with close colours, and how many

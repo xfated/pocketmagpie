@@ -19,7 +19,9 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
      either is within a frame;
    - `cut_short`: each shot that ends before a saved moment or a timed event of its clip
      has played out, with the action, its `start` and `end` in the clip, where the shot
-     `ends`, and `missing`: the seconds of the reel the rest would take. Events from the
+     `ends`, `missing`: the seconds of the reel the rest would take, and `people`: whether
+     the moment names people or a person was seen during the action (null when that can't
+     be told). Events from the
      notes are hints: when one has `sure: false`, check it on frames before you act on it;
    - `song_parts`: the reel split where a listener hears the song change. For each part, the
      `change` that starts it, `cut` (the nearest cut minus the change, in seconds),
@@ -66,7 +68,9 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 - Each strong moment in `unused_moments` has a reason you can tell the user.
 - Every `cut_short` entry: let the shot run to the action's end, or end it before the
   action starts. Leave one only for a reason you can tell the user, such as their ask for
-  pace.
+  pace. An entry with `people: false` is usually scenery (mist, water, a tilt), which may
+  end anywhere: leave it, with no comment to the user, unless a frame shows an action that
+  hasn't finished, such as hands or an animal.
 - The cold story matches the chosen pitch: the same people, the same order, the moment it
   builds to. Where it doesn't, look at that stretch on frames first, because the model's words
   and times are hints. A part told wrongly on clear frames is the model's mistake; a part that

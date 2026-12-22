@@ -1024,7 +1024,8 @@ class FitsSettings(State):
         le=1,
         description="The least share of a frame that must keep the previous frame's "
         "brightness (within fits.crossing_level) for that brightness to be followed. "
-        "Under it, the nearest brightness that this share of the frame has is taken.",
+        "Under it, the nearest brightness that this share of the frame has is looked "
+        "for, and taken only when at least half of the frame has it.",
     )
     crossing_cover: float = Field(
         default=0.3,
@@ -1060,6 +1061,16 @@ class FitsSettings(State):
         "the top or bottom), as a share, something seen in two or more frames must "
         "travel for it to count as crossing when it is not seen at the edges: its "
         "speed carries it in and out.",
+    )
+    crossing_calm: float = Field(
+        default=0.2,
+        ge=0,
+        le=1,
+        description="The most of a frame, as a share of its pixels, that may be moving "
+        "(see fits.crossing_level) just before something crossing is first seen and "
+        "just after it is last seen, or in the first or last frame of the still shot "
+        "when it is seen there. Things crossing sideways (or up and down), in either "
+        "direction, at overlapping or touching times are judged together.",
     )
     free_share: float = Field(
         default=0.2,

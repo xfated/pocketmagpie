@@ -233,7 +233,9 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   held unless another piece cuts them out), nothing extra (another person, its shadow, ground, sky, a wall, something else in
   front of it, specks), and no flicker between neighbouring cells (an edge or a thin part
   that comes and goes). Only part of a building or mountain, or a flat or ragged lower edge,
-  is bad too. Look at the picture side too, for a part the outline leaves out. When in doubt
+  is bad too, and so is a bite where something stands in front of it: no point repairs that,
+  so take a moment or an object with nothing in front. Look at the picture side too, for a
+  part the outline leaves out. When in doubt
   it is bad: a person half cut off is worse than no effect.
 - Read every point off `pmag frames <clip> --start <the command's --start> --count 1`, never
   off the sheet, whose cells are cropped. The same goes for a piece's `at`.

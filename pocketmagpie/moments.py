@@ -175,6 +175,7 @@ class Action(NamedTuple):
     what: str
     source: str
     sure: bool
+    names_people: bool = False
 
 
 def moment_actions(folder: Folder) -> list[Action]:
@@ -186,6 +187,7 @@ def moment_actions(folder: Folder) -> list[Action]:
             what=moment.text,
             source=moment.id,
             sure=True,
+            names_people=bool(moment.people),
         )
         for moment in _moments(folder).moments
     ]
