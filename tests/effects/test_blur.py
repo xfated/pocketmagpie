@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from contracts import checks
-from looks import look_frames
+from looks import look_frames, made_filter
 
 from pocketmagpie import effects
 
@@ -62,3 +62,59 @@ def test_a_blur_before_an_overlay_leaves_the_overlay_sharp(library):
     overlay_alone = checks.run_effect(picture)[15]
     inside = (slice(26, 38), slice(26, 38))
     assert (blurred_first[inside] == overlay_alone[inside]).all()
+
+
+DOT = "drawbox=x=iw/2-2:y=ih/2-2:w=4:h=4:color=white:t=fill"
+
+
+def spread(frame: np.ndarray, degrees: float) -> tuple[float, float]:
+    light = frame[..., 0]
+    edge = light.shape[0]
+    y, x = np.mgrid[:edge, :edge] - (edge - 1) / 2
+    turn = np.radians(degrees)
+    along = x * np.cos(turn) + y * np.sin(turn)
+    across = y * np.cos(turn) - x * np.sin(turn)
+    return tuple(
+        float(np.sqrt((light * axis**2).sum() / light.sum()))
+        for axis in (along, across)
+    )
+
+
+def dot(edge: int, **settings) -> np.ndarray:
+    return look_frames("blur", edge, "black", frames=1, painted=DOT, **settings)[0]
+
+
+@pytest.mark.parametrize("angle", [0, 45, 90, 135])
+def test_an_angle_blurs_along_that_line_only(angle):
+    along, across = spread(dot(128, amount=0.03, angle=angle), angle)
+    assert along > 2.5 * across
+
+
+def test_a_blur_along_a_line_spreads_as_far_as_the_round_one():
+    stripe = "drawbox=x=iw/2-2:y=0:w=4:h=ih:color=white:t=fill"
+    line, round_ = (
+        spread(
+            look_frames(
+                "blur", 256, "black", frames=1, painted=stripe, amount=0.03, **way
+            )[0, 128:129].repeat(256, 0),
+            0,
+        )[0]
+        for way in ({"angle": 0}, {})
+    )
+    assert line == pytest.approx(round_, rel=0.15)
+
+
+def test_a_blur_without_an_angle_is_the_filter_it_was():
+    assert made_filter("blur", 100, 200, amount=0.05) == (
+        "gblur@blur=sigma=10.000000:sigmaV=10.000000:"
+        "enable='gte(t,-0.016667)*lt(t,0.983333)'"
+    )
+    assert "angle" not in effects.check("blur", {"amount": 0.05})
+    assert effects.check("blur", {"amount": 0.05, "angle": 0})["angle"] == 0
+
+
+def test_a_keyed_amount_drives_a_blur_along_a_line():
+    keys = [{"at": 0, "value": 0}, {"at": 2 / 30, "value": 0.08}]
+    frames = look_frames("blur", 64, source="testsrc2", frames=3, amount=keys, angle=30)
+    soft = [sharpness(frames[n : n + 1]) for n in range(3)]
+    assert soft[0] > soft[1] > soft[2]
