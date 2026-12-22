@@ -1,4 +1,3 @@
-import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cache
@@ -15,7 +14,7 @@ from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, core_schema
 
 from pocketmagpie.song import Time
-from pocketmagpie.state import Seconds, State
+from pocketmagpie.state import Seconds, State, frame_at
 
 FLOAT_NOISE = 1e-9
 BEZIER_PIECES = 16
@@ -43,10 +42,6 @@ class Key(State):
     at: Time
     value: float
     ease: Ease | Literal["hold"] = "linear"
-
-
-def frame_at(seconds: Seconds, fps: float) -> int:
-    return math.ceil(seconds * fps - 0.5 - FLOAT_NOISE)
 
 
 class Timed(Protocol):
