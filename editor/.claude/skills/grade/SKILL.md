@@ -114,23 +114,30 @@ room for mood. Leave a shot that is already well lit, or whose flat, bright look
    beam or glow, the face it hits, its reflection on water, the side in shade, the sky and the
    foreground away from it. Light parts go warmer and brighter, the rest darker and a little
    cooler. Give light in the air and dark edges a wide `soft`, and a ridge or a tree line a narrow one.
-4. **Look after each few zones** and take out any that you can't see the use of.
+4. **Look after each few zones** and take out any that you can't see the use of. Go far enough:
+   next to the ungraded shot it should plainly have more depth and one lit place, and still look
+   filmed that way. A clip exposure near -0.8 with zones between 0.5 and 1.5 up or down did that
+   on dull daylight shots; a third of it was hardly seen.
 
 An example, for sun through mist from the top right over a dark wood and a river, after
 `pmag edit grade --clip <n> --exposure -0.9 --contrast 0.45 --highlights -0.3 --warmth 0.15`:
 `[{"name": "sky away from the sun", "shape": {"points": [[-0.3, -0.3], [0.7, -0.3], [0.42, 0.2], [0.2, 0.36], [-0.3, 0.4]], "at": 1.0, "soft": 0.25}, "grade": {"exposure": -1.5, "warmth": -0.15}}, {"name": "sun in the mist", "shape": {"points": [[0.8, -0.1], [1.3, -0.1], [1.2, 0.3], [0.5, 0.6], [0.28, 0.52]], "at": 1.0, "soft": 0.2}, "key": {"light": [0.35, 1], "soft": 0.25}, "grade": {"exposure": 0.9, "warmth": 0.9, "tint": -0.35}}, {"name": "wood in shade", "shape": {"points": [[-0.3, -0.02], [0.16, 0.08], [0.34, 0.34], [0.36, 0.62], [-0.3, 0.66]], "at": 1.0, "soft": 0.12}, "grade": {"exposure": -0.8, "warmth": -0.35}}, {"name": "near water", "shape": {"points": [[-0.3, 0.72], [1.3, 0.72], [1.3, 1.3], [-0.3, 1.3]], "at": 1.0, "soft": 0.35}, "grade": {"exposure": -1.2, "warmth": -0.3}}]`
 
 - The `key` keeps the lift off dark trees that stand in the light, so they don't turn grey.
-- Strong warmth turns a grey sky or mist pink. Take `tint` below 0 in the same zone until it is gold.
+- Strong warmth turns a grey sky or mist pink, and darkening one can turn it mauve. Take `tint`
+  below 0 in the same zone until the cast is gone.
 - **Neighbours match.** Shots side by side get the same depth, warmth and strength, or the relit one
   looks like it came from another video. In one place, the light comes from the same side.
-  Relight the flat ones towards the best lit one, then compare them on `pmag contact-sheet --grade`.
+  Relight the flat ones towards the best lit one, which gets a light hand at most, then compare
+  them on `pmag contact-sheet --grade`.
 
 **Check the mask every time:** `pmag contact-sheet --grade --clip <n> --json` shows the shot
 at several times: before, each zone's mask (white is graded), after. The mask must hold on
 the thing in every column. `lost` above 0.1 means that the shape lost its place: draw it at
 another `at`, or use a key or an object. A hard or speckled mask needs more `soft` or a wider
-range. A zone that you can see as a zone is too strong or too hard.
+range. A blocky one comes from a `hue` key on nearly grey parts, such as mist or snow in the
+shade: raise the low end of its `saturation` to about 0.2, or add a shape. With a key that finds
+the edge, draw the shape loosely past it. A zone that you can see as a zone is too strong or too hard.
 
 ## 5. The look, last
 
@@ -144,7 +151,8 @@ range. A zone that you can see as a zone is too strong or too hard.
   shots that differ most: bright and dark, day and night, people and landscape.
 - Skin looks healthy, white things look white in their light, the sky keeps its detail.
   `crushed` and `blown` should not have grown much. The eye goes first to what you chose.
-- Compare with the ungraded shot. If the grade is what you notice, take it back by a third.
+- Compare with the ungraded shot. If the grade is what you notice, take it back by a third. A relit landscape
+  may differ this much on purpose: there, judge whether the light looks real.
 - Tell the user what you saw and did, shot by shot, in a line each: "the road shot was
   blue from the shade, so I warmed it and kept the sky cool".
 - Each look you try costs a draft and a sheet, so ask the user before trying many.
