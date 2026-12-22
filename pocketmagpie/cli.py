@@ -1,6 +1,7 @@
 """The `pmag` command."""
 
 import json
+import os
 import re
 import secrets
 import shlex
@@ -419,6 +420,12 @@ class Misuse(UserError):
     def __init__(self, logged: str, shown: str) -> None:
         super().__init__(logged)
         self.shown = shown
+
+
+def _typed_path(typed: Path) -> Path:
+    # The pmag pane runs no shell, so ~ arrives as typed. Path.expanduser raises on a
+    # file whose name starts with ~.
+    return Path(os.path.expanduser(typed)).absolute()
 
 
 def _is_folder(word: str) -> bool:
@@ -4203,7 +4210,7 @@ def add_lut(
     as_json: Json = False,
 ) -> None:
     """Check a LUT and copy it to ~/.pocketmagpie/luts. Names are never reused. Only a person can do this."""
-    made = colour.add_lut(file.absolute(), kind, name)
+    made = colour.add_lut(_typed_path(file), kind, name)
     shown = tilde(made)
     if as_json:
         _print_json({"kind": kind, "name": made.stem, "file": shown})
@@ -4303,7 +4310,7 @@ def add_a_reference(
 ) -> None:
     """Keep a small copy of a video you like, without its location, in this folder's
     .pocketmagpie. Names are never reused. Only a person can do this."""
-    made = add_reference(announced_folder(), file.absolute(), name)
+    made = add_reference(announced_folder(), _typed_path(file), name)
     if as_json:
         _print_json({"name": made})
         return
@@ -4619,7 +4626,8 @@ def export_everything(
             "Claude can export only to the default place. "
             f"Fix: {ask_user_to('export <zip>')}, or run pmag export without a name."
         )
-    made = backup.export_all(zip_file, project=project, everything=everything)
+    target = None if zip_file is None else _typed_path(zip_file)
+    made = backup.export_all(target, project=project, everything=everything)
     if as_json:
         _print_json({**asdict(made), "zip": tilde(made.zip)})
         return
@@ -4652,7 +4660,7 @@ def import_everything(
     """Add what a pmag export zip holds to this Mac. A file that is already here and differs stays as it is, unless --replace. Only a person can do this."""
     refuse_claude(f"Only a person can import. Fix: {ask_user_to('import <zip>')}.")
     found = backup.import_all(
-        zip_file, with_project=project, replace=replace, dry_run=dry_run
+        _typed_path(zip_file), with_project=project, replace=replace, dry_run=dry_run
     )
     if as_json:
         _print_json({**asdict(found), "backup": found.backup and tilde(found.backup)})
@@ -4700,7 +4708,7 @@ def add_sound(
 ) -> None:
     """Check a sound and copy it to ~/.pocketmagpie/sounds. Names are never reused. Only a person can do this."""
     made = library.add_sound(
-        file.absolute(), name, licence=licence, credit=credit, cleared=cleared
+        _typed_path(file), name, licence=licence, credit=credit, cleared=cleared
     )
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
@@ -5137,7 +5145,7 @@ def add_picture(
     as_json: Json = False,
 ) -> None:
     """Check a picture and copy it to ~/.pocketmagpie/pictures. Names are never reused. Only a person can do this."""
-    made = pictures_library.add(file.absolute(), name)
+    made = pictures_library.add(_typed_path(file), name)
     if as_json:
         _print_json({"name": made.stem, "file": tilde(made)})
         return

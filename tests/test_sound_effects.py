@@ -24,6 +24,7 @@ from pocketmagpie.sound.make import (
 )
 from pocketmagpie.sound.make import RATE as MADE_RATE
 from pocketmagpie.sound.synth import LONGEST_SECONDS, band, reverbed_round
+from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.tools import run_tool
 
 STEP = 0.01
@@ -581,7 +582,7 @@ def test_the_rate_of_a_file_with_replaygain_tags_is_read(tmp_path):
         "-f", "lavfi", "-i", "sine=r=44100:d=0.2",
         "-metadata", "REPLAYGAIN_TRACK_GAIN=-6.0 dB", tagged,
     )  # fmt: skip
-    assert mix.sound_rate(tagged) == 44100
+    assert best_track(probe_sound(tagged)).rate == 44100
 
 
 def test_birds_call_in_phrases_with_silence_between_and_more_than_one_pitch():

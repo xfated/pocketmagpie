@@ -4,7 +4,14 @@ import shutil
 from pathlib import Path
 
 import pytest
-from helpers import cut, make_trip, pmag
+from helpers import (
+    PLAIN_HERTZ,
+    cut,
+    loudest_hertz,
+    make_trip,
+    pmag,
+    spatial_clip,
+)
 
 from pocketmagpie import captions
 from pocketmagpie.assemble import Clip, load_revision
@@ -16,6 +23,7 @@ from pocketmagpie.state import (
     fingerprint,
     open_folder,
 )
+from pocketmagpie.tools import run_tool
 
 MODEL = Path("/models/ggml-test.bin")
 
@@ -207,6 +215,20 @@ SUNG = words_file(
 )
 
 
+def probe_answer(*streams):
+    return json.dumps({"streams": streams}).encode()
+
+
+ONE_TRACK = probe_answer(
+    {
+        "sample_fmt": "fltp",
+        "sample_rate": "48000",
+        "channels": 2,
+        "disposition": {"default": 1},
+    }
+)
+
+
 class Calls:
     def __init__(self, words: bytes | None):
         self.words = words
@@ -215,7 +237,7 @@ class Calls:
     def __call__(self, name, *args, **more):
         self.calls.append((name, args, more))
         if name == "ffprobe":
-            return b"0\n"
+            return ONE_TRACK
         if name == "whisper-cli" and self.words is not None:
             Path(args[args.index("-of") + 1] + ".json").write_bytes(self.words)
         return b""
@@ -361,11 +383,27 @@ def test_a_clip_without_sound_has_no_words_and_starts_no_transcription(tmp_path)
 
     def runner(name, *args, **more):
         calls.append(name)
-        return b""
+        return probe_answer()
 
     silent = whisper_cli(tmp_path, runner)
     assert silent.transcribe(tmp_path / "a.mp4", 0, 3, None, tmp_path) == []
     assert calls == ["ffprobe"]
+
+
+def test_the_words_are_heard_on_the_track_beside_spatial_audio(tmp_path):
+    source = tmp_path / "s.mov"
+    spatial_clip(source)
+    heard = []
+
+    def run(name, *args, **more):
+        if name != "whisper-cli":
+            return run_tool(name, *args, **more)
+        heard.append(loudest_hertz(args[args.index("-f") + 1]))
+        Path(args[args.index("-of") + 1] + ".json").write_bytes(SUNG)
+        return b""
+
+    whisper_cli(tmp_path, run).transcribe(source, 0, 2, None, scratch_of(tmp_path))
+    assert heard == [pytest.approx(PLAIN_HERTZ, abs=2)]
 
 
 def test_a_missing_words_file_is_an_error_not_an_empty_clip(tmp_path):

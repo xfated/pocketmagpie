@@ -5,7 +5,17 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from helpers import build_two_shots, cut, ffmpeg, make_trip, pmag, prepare_two_shots
+from helpers import (
+    PLAIN_HERTZ,
+    build_two_shots,
+    cut,
+    ffmpeg,
+    loudest_hertz,
+    make_trip,
+    pmag,
+    prepare_two_shots,
+    spatial_clip,
+)
 from typer.testing import CliRunner
 
 from pocketmagpie import edit, render
@@ -1129,3 +1139,19 @@ def test_a_sound_of_one_beat_fits_a_reel_cut_on_beats(folder, home, monkeypatch)
     built = pmag("build", json.dumps({"clips": clips}))
     assert built["cuts"][0] < beat
     assert built["cuts"][2] - built["cuts"][1] < beat
+
+
+@pytest.mark.parametrize(("others", "tail"), [(0, 0), (0, 0.5), (1, 0)])
+def test_a_clip_is_heard_on_the_track_beside_spatial_audio(tmp_path, others, tail):
+    spatial_clip(tmp_path / "s.mov")
+    folder = open_folder(tmp_path)
+    scan(folder)
+    [file] = scanned(folder).files
+    clip = mix.footage_source("Clip 1", folder, file, 0, 1, 0, None, (0, 1.5), [])
+    silence = ["-f", "lavfi", "-t", "1.5", "-i", "anullsrc"]
+    song = [mix.Voice(silence, ["anull"], "song")] * others
+    voices = mix.Voices([*song, *clip.each], tail=tail)
+    heard = tmp_path / "heard.wav"
+    graph = voices.filters(1.5 + tail, 0)
+    ffmpeg(*voices.inputs, *graph, "-map", voices.output(0), heard)
+    assert loudest_hertz(heard) == pytest.approx(PLAIN_HERTZ, abs=2)
