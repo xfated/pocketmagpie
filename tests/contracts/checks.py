@@ -42,6 +42,8 @@ SKIPPED_KEY_CHANGES = SKIPPED_SETTINGS | {
     ("flicker", "dust"),
     ("flicker", "scratches"),
 }
+# An echo has no older copy until its gap has passed, so its keys start later.
+FRAMES_BEFORE_A_CHANGE_SHOWS = {"echo": 3}
 SMALL_SHARE, LARGE_SHARE = 0.25, 0.6
 UNSEEN_STEP = 10
 # One test runs per core. Measured with -n 4 on 4 cores: the effect contracts took
@@ -56,12 +58,24 @@ SINGLE_THREAD = [
 ]
 
 
-def decode(args: list[str], script: str | None = None) -> np.ndarray:
-    command = [find_tool("ffmpeg"), "-v", "error", *SINGLE_THREAD, *args]
+def rgb_frames(
+    args: list[str],
+    width: int,
+    height: int,
+    frames: int | None = None,
+    *,
+    fed: bytes | None = None,
+) -> np.ndarray:
+    limit = [] if frames is None else ["-frames:v", str(frames)]
+    command = [find_tool("ffmpeg"), "-v", "error", *args, *limit]
     command += ["-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-    piped = None if script is None else script.encode()
-    raw = subprocess.run(command, input=piped, check=True, capture_output=True).stdout
-    return np.frombuffer(raw, np.uint8).reshape(-1, EDGE, EDGE, 3).astype(int)
+    raw = subprocess.run(command, check=True, capture_output=True, input=fed).stdout
+    return np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3)
+
+
+def decode(args: list[str], script: str | None = None) -> np.ndarray:
+    fed = None if script is None else script.encode()
+    return rgb_frames([*SINGLE_THREAD, *args], EDGE, EDGE, fed=fed).astype(int)
 
 
 def drawn(
@@ -192,7 +206,9 @@ def check_key_changes_the_picture_at_its_time(
     tool: Tool, example: dict[str, Any], cache: Path
 ) -> None:
     on = effect_canvas(cache)
-    first, last = effects.covered_frames(on)[0], effects.covered_frames(on)[-1]
+    wait = FRAMES_BEFORE_A_CHANGE_SHOWS.get(tool.settings.__name__, 0)
+    first = effects.covered_frames(on)[wait]
+    last = effects.covered_frames(on)[-1]
     names = [
         name
         for name in keyed_numbers(tool)
@@ -413,14 +429,12 @@ def two_colour_frames(
     chains: tuple[str, str] = ("format=gbrp", "format=gbrp"),
 ) -> np.ndarray:
     solid = f"s={width}x{height}:r={FPS}:d={frames / FPS:.6f}"
-    command = [find_tool("ffmpeg"), "-v", "error"]
+    command = []
     for colour in colours:
         command += ["-f", "lavfi", "-i", f"color={colour}:{solid}"]
-    command += [*graph_from_stdin(), "-frames:v", str(frames)]
-    command += ["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    command += graph_from_stdin()
     script = f"[0:v]{chains[0]}[a];[1:v]{chains[1]}[b];{graph}".encode()
-    raw = subprocess.run(command, input=script, check=True, capture_output=True).stdout
-    return np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3).astype(int)
+    return rgb_frames(command, width, height, frames, fed=script).astype(int)
 
 
 def biggest_jump(frame: np.ndarray) -> int:
