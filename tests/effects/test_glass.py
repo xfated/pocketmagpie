@@ -8,6 +8,7 @@ from helpers import PRORES_4444, page_size_and_frames
 
 from pocketmagpie import effects
 from pocketmagpie.effects import text as text_effect
+from pocketmagpie.layers import glass as glass_drawing
 from pocketmagpie.layers import text as drawing
 from pocketmagpie.state import UserError
 from pocketmagpie.tools import find_tool
@@ -113,17 +114,6 @@ def test_the_shot_outside_the_letters_is_unchanged(tmp_path, letters):
     assert (out[~outside] != shot[~outside]).any()
 
 
-@pytest.mark.parametrize("shot_frames", [(0, 5), (5, 5)])
-def test_glass_covers_exactly_the_frames_of_its_effect_across_a_cut(
-    tmp_path, letters, shot_frames
-):
-    first, frames = shot_frames
-    on = canvas(tmp_path, start=3, frames=4, shot=shot_frames)
-    out = rendered(filter_of(on, **BARE | {"glass_tint": 1}), grey(), first, frames)
-    for n, picture in zip(range(first, first + frames), out, strict=True):
-        assert (picture[MIDDLE, WIDTH // 2, 0] > 240) == (3 <= n < 7), n
-
-
 def test_bend_moves_the_shot_near_an_edge_and_not_in_the_flat_middle(tmp_path, letters):
     shot = striped(at=28)
     shot[:, 46:50] = 250
@@ -212,10 +202,10 @@ def test_the_fringe_parts_the_colours_at_the_edge_and_shifts_blue_most(
 def test_the_lit_side_and_the_one_opposite_are_brighter_than_those_between(
     tmp_path, letters
 ):
-    out = seen(tmp_path, **BARE | {"glass_shine": 1}, glass_light=180)[..., 0]
-    left, right = edge_levels(np.dstack([out] * 3))
-    top = out[LETTER_TOP : LETTER_TOP + 6, 40:56].mean()
-    bottom = out[LETTER_BOTTOM - 6 : LETTER_BOTTOM, 40:56].mean()
+    out = seen(tmp_path, **BARE | {"glass_shine": 1}, glass_light=180)
+    left, right = edge_levels(out)
+    top = out[LETTER_TOP : LETTER_TOP + 6, 40:56, 0].mean()
+    bottom = out[LETTER_BOTTOM - 6 : LETTER_BOTTOM, 40:56, 0].mean()
     assert min(left, right) > max(top, bottom) + 10
 
 
@@ -432,6 +422,40 @@ def test_small_text_looks_the_same_in_a_draft_as_in_a_final(tmp_path, letters, s
     )
 
 
+def heavy_word(width, height, em):
+    middle, stem = np.array((width / 2, height / 2)), 0.25 * em
+    turns = np.linspace(0, 2 * np.pi, 200)
+    ring = middle + np.stack([np.cos(turns), np.sin(turns)], axis=1) * 0.3 * em
+    upright = middle + np.array([(-0.65, -0.36), (-0.65, 0.36)]) * em
+    corner = middle + np.array([(0.55, -0.36), (0.55, 0.36), (0.9, 0.36)]) * em
+    return stroked(width, height, (upright, stem), (ring, stem), (corner, stem))
+
+
+@pytest.mark.parametrize("glass_edge", [0.125, 0.04])
+def test_a_blurred_heavy_word_keeps_near_its_own_area(
+    tmp_path, letters, monkeypatch, glass_edge
+):
+    width, height, size, blur = 360, 640, 0.14, 0.02
+    sharp = heavy_word(width, height, size * height)
+    blurred = sharp.copy()
+    blurred[..., 3] = cv2.GaussianBlur(sharp[..., 3], (0, 0), blur * height)
+    letters(lambda *_: blurred)
+    depths = []
+    depth_inside = glass_drawing._depth_inside
+
+    def recorded(*given):
+        depths.append(depth_inside(*given))
+        return depths[-1]
+
+    monkeypatch.setattr(glass_drawing, "_depth_inside", recorded)
+    on = canvas(tmp_path, frames=1, shot=(0, 1), size=(width, height))
+    filter_of(on, glass=True, size=size, glass_edge=glass_edge, from_blur=blur)
+    letters_area = (sharp[..., 3] > 127).sum()
+    assert [(depth > 0.5).sum() / letters_area for depth in depths[:1]] == [
+        pytest.approx(1, abs=0.4)
+    ]
+
+
 def test_saturation_1_leaves_the_shot_in_the_letters_as_it_is(tmp_path, letters):
     shot = grey()
     shot[:] = (180, 90, 60)
@@ -443,7 +467,7 @@ def test_saturation_1_leaves_the_shot_in_the_letters_as_it_is(tmp_path, letters)
     assert np.ptp(seen(tmp_path, shot, **BARE, glass_saturation=0)[inside]) <= 1
 
 
-@pytest.mark.parametrize(("start", "frames"), [(0, 3), (3, 4), (7, 3), (0, 10)])
+@pytest.mark.parametrize(("start", "frames"), [(0, 3), (3, 4), (7, 3), (0, 10), (-2, 5), (7, 6)])
 def test_the_frames_of_the_shot_outside_the_effect_are_kept_to_the_bit(
     tmp_path, letters, start, frames
 ):

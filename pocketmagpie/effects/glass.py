@@ -31,6 +31,7 @@ def _shape(on: Canvas, settings: dict[str, Any]) -> drawing.Shape:
         settings["glass_edge"] * size_px,
         settings["glass_bend"] * size_px,
         settings["glass_fringe"],
+        max(settings["from_blur"], settings["to_blur"]) * on.height,
     )
 
 
@@ -49,6 +50,7 @@ def _layers(
     paint = drawing.Paint(
         shape.size_px,
         shape.edge_px,
+        shape.blur_px,
         settings["glass_shine"],
         settings["glass_tint"],
         shadow,
@@ -108,15 +110,15 @@ def _bent(on: Canvas, shape: drawing.Shape) -> list[str]:
     return [split, *shifted, f"{merged}mergeplanes=0x001020:gbrp"]
 
 
-def _on_the_covered_part(on: Canvas, text: Path, settings: dict[str, Any]) -> list[str]:
+def _on_the_covered_part(on: Canvas, text: Path, settings: dict[str, Any]) -> str:
     shape = _shape(on, settings)
-    layer, paint = _layers(on, text, shape, settings)
+    shapes, paint = _layers(on, text, shape, settings)
     name = f"{on.instance}_glass"
     *planes, bent = _bent(on, shape)
-    return [
+    chains = [
         f"split=2[{name}_keep][{name}_shot]",
         f"[{name}_shot]{_seen_through_the_glass(on, settings)}[{name}_seen]",
-        *_shape_tiles(on, layer, shape),
+        *_shape_tiles(on, shapes, shape),
         f"[{name}_part0]format=gray[{name}_alpha]",
         *planes,
         f"{bent}{_saturated(settings['glass_saturation'])}[{name}_coloured]",
@@ -128,21 +130,22 @@ def _on_the_covered_part(on: Canvas, text: Path, settings: dict[str, Any]) -> li
         f"[{name}_keep][{name}_letters]{LAYER_MIX}[{name}_under]",
         f"[{name}_under][{name}_paint]{LAYER_MIX}",
     ]
+    return ";".join(chains)
 
 
-def _only_on_the_shown_frames(on: Canvas, chains: list[str]) -> str:
+def _only_on_the_shown_frames(on: Canvas, chain: str) -> str:
     name = f"{on.instance}_glass"
     shot = range(on.shot_first_frame, on.shot_first_frame + on.shot_frames)
     shown = shown_frames(on)
     first, stop = shown.start - shot.start, shown.stop - shot.start
-    ends = {
+    spans = {
         "before": (0, first),
         "during": (first, stop),
         "after": (stop, len(shot)),
     }
-    parts = {part: end for part, end in ends.items() if end[0] < end[1]}
+    parts = {part: span for part, span in spans.items() if span[0] < span[1]}
     if list(parts) == ["during"]:
-        return ";".join(chains)
+        return chain
     split = "".join(f"[{name}_{part}]" for part in parts)
     graph = [f"format=gbrp,split={len(parts)}{split}"]
     for part, (start, end) in parts.items():
@@ -151,8 +154,7 @@ def _only_on_the_shown_frames(on: Canvas, chains: list[str]) -> str:
         if part != "during":
             graph.append(f"{trimmed}[{name}_{part}_done]")
             continue
-        head, *rest = chains
-        graph += [f"{trimmed},{head}", *rest[:-1], f"{rest[-1]}[{name}_during_done]"]
+        graph.append(f"{trimmed},{chain}[{name}_during_done]")
     done = "".join(f"[{name}_{part}_done]" for part in parts)
     # concat leaves the frame rate unset, and xfade and the encoder read it.
     rejoined = f"concat=n={len(parts)}:v=1:a=0,{on_reel_time(on, shot)}"

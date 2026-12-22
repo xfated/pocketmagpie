@@ -39,6 +39,7 @@ class Shape(NamedTuple):
     edge_px: float
     bend_px: float
     fringe: float
+    blur_px: float
 
     @property
     def spreads(self) -> tuple[float, ...]:
@@ -62,6 +63,7 @@ class Shadow(NamedTuple):
 class Paint(NamedTuple):
     size_px: float
     edge_px: float
+    blur_px: float
     shine: float
     tint: float
     shadow: Shadow
@@ -78,8 +80,10 @@ def _square(side: int) -> NDArray[np.uint8]:
     return np.ones((side, side), np.uint8)
 
 
-def _fullest_near(alpha: NDArray[np.uint8], edge_px: float) -> NDArray[np.uint8]:
-    reach = max(1, round(edge_px / 2))
+def _fullest_near(
+    alpha: NDArray[np.uint8], edge_px: float, blur_px: float
+) -> NDArray[np.uint8]:
+    reach = max(1, round(edge_px / 2 + blur_px))
     fullest: NDArray[np.uint8] = cv2.dilate(alpha, _square(2 * reach + 1)).astype(
         np.uint8
     )
@@ -170,7 +174,7 @@ def _shape_picture(rgba: np.ndarray, shape: Shape) -> np.ndarray:
     if box is None:
         return tiles
     rows, columns = box
-    fullest = _fullest_near(alpha[box], shape.edge_px)
+    fullest = _fullest_near(alpha[box], shape.edge_px, shape.blur_px)
     surface = _surface(alpha[box], fullest, shape.size_px, shape.edge_px)
     covered = alpha[box] > LEAST_ALPHA_OF_A_NEARLY_GONE_LETTER
     opacity = np.where(covered, fullest, 0) / np.float32(255)
@@ -218,12 +222,12 @@ def _light_scale(size_px: float) -> int:
 
 
 def _over_the_covered_part(
-    light_and_dark: tuple[np.ndarray, ...], inside: np.ndarray, size: tuple[int, int]
+    dark_and_shine: tuple[np.ndarray, ...], inside: np.ndarray, size: tuple[int, int]
 ) -> list[np.ndarray]:
     covered = _averaged_down(inside.astype(np.float32), size)
     return [
         _averaged_down(each.astype(np.float32), size) / np.maximum(covered, 1e-6)
-        for each in light_and_dark
+        for each in dark_and_shine
     ]
 
 
@@ -240,7 +244,7 @@ def _lit_edges(
     alpha: NDArray[np.uint8], rgb: np.ndarray, paint: Paint, light: float
 ) -> _Coat:
     samples = _light_scale(paint.size_px)
-    fullest = _fullest_near(alpha, paint.edge_px)
+    fullest = _fullest_near(alpha, paint.edge_px, paint.blur_px)
     surface = _surface(alpha, fullest, paint.size_px, paint.edge_px, samples)
     dark, shine = _dark_and_light(surface, paint.size_px * samples, light)
     if samples > 1:
@@ -255,7 +259,7 @@ def _lit_edges(
 
 
 def _edge_coverage(alpha: np.ndarray) -> np.ndarray:
-    fullest_near = cv2.dilate(alpha, np.ones((3, 3), np.uint8))
+    fullest_near = cv2.dilate(alpha, _square(3))
     covered: np.ndarray = alpha / np.maximum(fullest_near, 1).astype(np.float32)
     return covered
 
