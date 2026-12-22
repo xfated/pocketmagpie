@@ -37,8 +37,7 @@ those moments, not for everything.
       `pmag watch --all --background --json` again. It goes on where it stopped.
       `failed` in the `--progress` answer names each clip it couldn't read, with the reason.
    3. Read `pmag watch --results --json`. It gives, for each clip, how many parts it has, how
-      many failed and one short line per part. It leaves out a failed or unwatched count of zero. When there
-      are many clips it shortens the lines and adds a `hint`. Then
+      many failed and one short line per part. It leaves out a failed or unwatched count of zero. Then
       `pmag watch --results <clip> --json` for the clips you need in full: `action_arc`,
       `camera`, `mood`, `events` (each with `start`, `end`, `what` and `sure`, in order) and
       `awkward`, in seconds of the clip. `--results` never starts the model.
@@ -120,6 +119,10 @@ turns to Sam as he raises a glass"`. Tags are your own words, from the brief's l
 look for. Name people only as the brief's `people` names them. The note stays one paragraph on
 the clip as a whole. A helper that studies some clips saves its own moments, and needs no other
 command.
+
+When the check sheet shows it, the words also say which way people and things move and look
+on screen: "she turns from left to right", "the car leaves on the left". Match cuts are found
+from these words.
 
 ## What stills can't show
 

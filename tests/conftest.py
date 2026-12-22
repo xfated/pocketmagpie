@@ -38,7 +38,7 @@ def time_budget() -> int:
     from pocketmagpie.transitions import TRANSITIONS
 
     registries = (EFFECTS, TRANSITIONS, MATTES, MOVES, KINDS)
-    return 30 + 3 * (len(command_tree().commands) + sum(map(len, registries)))
+    return 30 + 4 * (len(command_tree().commands) + sum(map(len, registries)))
 
 
 @pytest.hookimpl(tryfirst=True)

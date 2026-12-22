@@ -16,13 +16,14 @@ from pocketmagpie.motion import (
     MotionStep,
     Segment,
     boundaries_of,
+    movement_of,
     second_steps,
     segments_of,
     step_move,
-    subject_move,
+    subject_path,
     window_edges,
 )
-from pocketmagpie.scan import scan
+from pocketmagpie.scan import library, scan
 from pocketmagpie.state import MotionSettings, open_folder
 from tests.test_analyse import clip
 
@@ -163,6 +164,11 @@ def test_best_windows_record_entry_and_exit():
     assert (shot.entry, shot.exit) == ("tilt_up", "pull_out")
 
 
+def moved(seconds):
+    path = subject_path(seconds, SETTINGS)
+    return path and path.subject
+
+
 def person(left, top, width=0.2, height=0.4):
     return Subject(kind="person", box=(left, top, width, height))
 
@@ -181,18 +187,36 @@ def person(left, top, width=0.2, height=0.4):
     ],
 )
 def test_the_subject_moves_across_the_frame_or_closer(seconds, expected):
-    assert subject_move(seconds, SETTINGS) == expected
+    assert moved(seconds) == expected
 
 
 def test_the_subject_is_a_person_first_the_largest_one_and_must_be_there_half_the_time():
     thing = Subject(kind="object", box=(0.0, 0.0, 0.9, 0.9))
     small, big = person(0.1, 0.1, 0.1, 0.2), person(0.6, 0.1, 0.3, 0.5)
-    assert subject_move([[thing, small, big], [thing, big]], SETTINGS) == "still"
-    assert subject_move([[thing], [thing]], SETTINGS) == "still"
-    assert subject_move([[big], [], []], SETTINGS) is None
-    assert subject_move([[big], []], SETTINGS) == "still"
-    assert subject_move([[], []], SETTINGS) is None
-    assert subject_move([], SETTINGS) is None
+    assert moved([[thing, small, big], [thing, big]]) == "still"
+    assert moved([[thing], [thing]]) == "still"
+    assert moved([[big], [], []]) is None
+    assert moved([[big], [], [big]]) == "still"
+    assert moved([[big]]) is None
+    assert moved([[], []]) is None
+    assert moved([]) is None
+
+
+def test_the_path_follows_one_box_and_is_unknown_when_it_jumps_to_another():
+    ann, bob = person(0.1, 0.3), person(0.7, 0.3, 0.2, 0.45)
+    face = person(0.15, 0.3, 0.08, 0.1)
+    walked = [[bob, ann], [person(0.65, 0.3), person(0.1, 0.3, 0.25, 0.5)]]
+    assert subject_path(walked, SETTINGS).model_dump(exclude_none=True) == {
+        "subject": "still",
+        "from": (0.8, 0.5),
+        "to": (0.8, 0.5),
+    }
+    assert moved([[ann, face], [person(0.5, 0.3)]]) == "right"
+    assert moved([[bob], [ann, person(0.4, 0.3)]]) is None
+    assert moved([[ann], [face]]) is None
+    car = Subject(kind="object", box=(0.0, 0.4, 0.2, 0.2))
+    sign = Subject(kind="object", box=(0.8, 0.4, 0.2, 0.2))
+    assert moved([[car], [sign]]) is None
 
 
 @pytest.fixture
@@ -232,3 +256,57 @@ def test_the_motion_of_a_clip_is_measured_once_and_the_settings_decide_its_moves
     assert text[-1].startswith("Subject: ")
     assert "isn't a clip" in pmag("motion", "c099").stderr
     assert "no motion" in pmag("motion", "c001", "--start", "9").stderr
+
+
+def test_only_pictures_taken_inside_the_span_tell_the_subjects_path():
+    walks_then_turns = [[person(left, 0.3)] for left in (0.0, 0.2, 0.5, 0.2, 0.0)]
+
+    def movement(start, end):
+        return movement_of([], walks_then_turns, SETTINGS, start, end)
+
+    assert movement(1.2, 3.2).subject == "right"
+    assert movement(3, 5).subject == "left"
+    assert movement(2.1, 3.1) is None
+
+
+def listed():
+    result = pmag("moments", "list", "--json")
+    assert result.exit_code == 0, (result.stderr, result.exception)
+    return json.loads(result.stdout)["moments"]
+
+
+def forbid_media(patch):
+    for name in ("run_tool", "find_subjects"):
+        patch.setattr(analyse, name, lambda *_: pytest.fail("read media"))
+
+
+def test_moments_show_the_saved_movement_and_never_measure(folder, monkeypatch):
+    add = ["moments", "add", "c001", "--start", "0", "--end", "3", "--tags", "walk"]
+    assert pmag(*add, "Someone walks").exit_code == 0
+    pmag("proxies")
+    with monkeypatch.context() as patch:
+        forbid_media(patch)
+        assert "movement" not in listed()[0]
+    file = library(folder).files[0]
+    features = analyse.clip_features(folder, file)
+    features.subjects = [[] for _ in features.subjects]
+    features.save(analyse._features_path(folder, file))
+    assert listed()[0]["movement"] == {"camera": ["static", "static"]}
+    assert "(camera static)" in pmag("moments", "list").stdout
+    walking = [[person(n / 10, 0.3)] for n in range(len(features.subjects))]
+    features.subjects = walking
+    features.save(analyse._features_path(folder, file))
+    forbid_media(monkeypatch)
+    assert listed()[0]["movement"] == {
+        "subject": "right",
+        "from": [0.1, 0.5],
+        "to": [0.3, 0.5],
+        "camera": ["static", "static"],
+    }
+    assert "(subject right, camera static)" in pmag("moments", "list").stdout
+    assert json.loads(pmag("motion", "c001", "--end", "3", "--json").stdout)["to"] == [
+        0.3,
+        0.5,
+    ]
+    analyse._features_path(folder, file).write_text("{")
+    assert "movement" not in listed()[0]
