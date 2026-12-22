@@ -21,12 +21,12 @@ from pocketmagpie.cutouts import (
     resized,
     saved_cutouts,
 )
-from pocketmagpie.effects.base import Fraction
-from pocketmagpie.pointed import PointedObject
+from pocketmagpie.pointed import SoftObject
 from pocketmagpie.proxies import proxy_fps, ready_proxy
 from pocketmagpie.scan import File
 from pocketmagpie.state import (
     Folder,
+    Fraction,
     Seconds,
     State,
     UserError,
@@ -125,18 +125,12 @@ class Shape(State):
     )
 
 
-class Object(PointedObject):
-    soft: Fraction = Field(
-        default=0.01, description="The width of the edge, a part of the height."
-    )
-
-
 class Zone(State):
     name: str = Field(default="", max_length=40, description="For the sheet.")
     grade: Grade = Field(description="As in pmag edit grade, for this zone only.")
     key: Tones | None = Field(default=None, description="Picks by colour or light.")
     shape: Shape | None = Field(default=None, description="Picks inside a polygon.")
-    object: Object | None = Field(
+    object: SoftObject | None = Field(
         default=None, description="Picks a thing that pmag cutouts cut out."
     )
     invert: bool = Field(default=False, description="Grades everything else instead.")
@@ -267,6 +261,14 @@ def stage(cache: Path, zone: Zone, mask: Path | None, show_mask: bool = False) -
     return Stage(outside, _cube(cache, zone, 1, show_mask), mask)
 
 
+def shown_mask(mask: Path, whole_to_shown: str, size: Sequence[int], fps: float) -> str:
+    # A time base of one frame keeps PTS counting frames.
+    return (
+        f"{colour.movie_filter(mask)},settb=1/{fps},setpts=N,{whole_to_shown}"
+        f"scale={size[0]}:{size[1]}:flags=bilinear"
+    )
+
+
 class Zoned(NamedTuple):
     stages: tuple[Stage, ...]
     then: str = ""
@@ -279,13 +281,11 @@ class Zoned(NamedTuple):
                 text += f"{each.inside},"
                 continue
             name = f"{self.label}zone{number}"
-            # A time base of one frame on both sides keeps PTS counting frames.
             text += (
                 f"split[{name}a][{name}b];"
                 f"[{name}a]{each.outside or 'null'}[{name}o];"
                 f"[{name}b]{each.inside or 'null'}[{name}i];"
-                f"{colour.movie_filter(each.mask)},settb=1/{fps},setpts=N,{whole_to_shown}"
-                f"scale={size[0]}:{size[1]}:flags=bilinear,{GRAY_TO_RGB16}[{name}w];"
+                f"{shown_mask(each.mask, whole_to_shown, size, fps)},{GRAY_TO_RGB16}[{name}w];"
                 f"[{name}o][{name}i][{name}w]maskedmerge,settb=1/{fps},"
             )
         return text + self.then
@@ -366,7 +366,8 @@ def _softened(matte: Gray, sigma: float) -> Values:
 
 
 class Window(NamedTuple):
-    zone: Zone
+    shape: Shape | None
+    object: SoftObject | None
     size: tuple[int, int]
     track: shape_follow.Track | None
     cut_out: SavedCutouts | None
@@ -374,12 +375,12 @@ class Window(NamedTuple):
     def at(self, proxy_frame: int) -> Gray:
         width, height = self.size
         found = np.ones((height, width), np.float32)
-        if shape := self.zone.shape:
+        if shape := self.shape:
             points = np.array(shape.points) * self.size
             if self.track:
                 points = shape_follow.moved(points, self.track.matrix(proxy_frame))
             found *= _polygon(points, self.size, shape.soft * height / SIGMAS_PER_EDGE)
-        if (thing := self.zone.object) and self.cut_out:
+        if (thing := self.object) and self.cut_out:
             matte = self.cut_out.matte(self.cut_out.number_of(proxy_frame))
             sigma = thing.soft * height / SIGMAS_PER_EDGE
             found *= _softened(resized(matte, self.size), sigma)
@@ -442,7 +443,7 @@ def following(
     return shape_follow.follow(filmed.folder.state / "cache/zones", footage, at, inside)
 
 
-def _cut_out(filmed: Filmed, thing: Object) -> Path:
+def _cut_out(filmed: Filmed, thing: SoftObject) -> Path:
     start, end = filmed.in_, filmed.out
     if filmed.freeze:
         first = picture_frame(0, start, filmed.rate, filmed.rate)
@@ -469,17 +470,23 @@ def missing_cut_outs(filmed: Filmed, zones: Sequence[Zone]) -> list[str]:
     return refusals
 
 
-def _window_video(filmed: Filmed, zone: Zone, frames: list[int], fps: float) -> Path:
-    track = following(filmed, zone.shape, frames) if zone.shape else None
-    cut_out = _cut_out(filmed, zone.object) if zone.object else None
+def window_video(
+    filmed: Filmed,
+    shape: Shape | None,
+    thing: SoftObject | None,
+    frames: list[int],
+    fps: float,
+) -> Path:
+    track = following(filmed, shape, frames) if shape else None
+    cut_out = _cut_out(filmed, thing) if thing else None
     proxy = ready_proxy(filmed.folder, filmed.file)
     stat = proxy.stat()
     made = short_fingerprint(
         [
             ZONES_VERSION,
-            zone.shape.model_dump(mode="json") if zone.shape else None,
+            shape.model_dump(mode="json") if shape else None,
             track.model_dump(mode="json") if track else None,
-            zone.object.model_dump(mode="json") if zone.object else None,
+            thing.model_dump(mode="json") if thing else None,
             cut_out_hash(cut_out) if cut_out else None,
             proxy.name,
             stat.st_size,
@@ -493,7 +500,8 @@ def _window_video(filmed: Filmed, zone: Zone, frames: list[int], fps: float) -> 
     if output.exists():
         return output
     window = Window(
-        zone,
+        shape,
+        thing,
         filmed.size,
         track,
         load_saved(cut_out) if cut_out else None,
@@ -522,7 +530,11 @@ def stages(
     cache = filmed.folder.state / "cache/grades"
     found = []
     for number, zone in enumerate(zones, 1):
-        mask = _window_video(filmed, zone, frames, fps) if zone.windowed else None
+        mask = (
+            window_video(filmed, zone.shape, zone.object, frames, fps)
+            if zone.windowed
+            else None
+        )
         found.append(stage(cache, zone, mask, mask_of_last and number == len(zones)))
     return tuple(found)
 

@@ -581,7 +581,7 @@ def test_a_window_too_long_for_one_argument_still_renders(folder, monkeypatch):
             }
         ),
     )
-    assert len(brightness()) == 33
+    assert len(middle_brightness()) == 33
 
 
 def segments(folder):

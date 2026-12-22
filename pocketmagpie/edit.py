@@ -85,7 +85,12 @@ from pocketmagpie.state import (
     locked,
 )
 from pocketmagpie.steady import Steady
-from pocketmagpie.windows import SHORTEST_WINDOW_FRAMES, last_shot_problem
+from pocketmagpie.windows import (
+    SHORTEST_WINDOW_FRAMES,
+    Joined,
+    last_shot_problem,
+    object_problems,
+)
 from pocketmagpie.windows import plan as plan_windows
 from pocketmagpie.zones import ZONES, Zone, Zones, late_problem
 
@@ -528,6 +533,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         length = cuts[-1] if cuts else 0
         end = length if not problems else LONGEST_TIME_SECONDS
         added = None if plan.effects is None else _effects(plan, end, beats, problems)
+        kept_effects = added if added is not None else old.effects if old else []
         laid = (
             None if plan.insets is None else _insets(folder, plan, beats, end, problems)
         )
@@ -540,6 +546,13 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         mixed = None if plan.mix is None else _mix(plan, beats, problems)
         if plan.clips is not None and not problems:
             problems += _unjoinable(folder, clips, cuts)
+        warnings: list[str] = []
+        if not problems:
+            astray = _astray(folder, clips, cuts, kept_effects)
+            if added is None:
+                warnings += astray
+            else:
+                problems += astray
         if problems:
             raise UserError("; ".join(problems))
         if length < 1:
@@ -565,12 +578,12 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             revision=None,
             clips=len(clips),
             length=length,
-            effects=len(added if added is not None else old.effects if old else []),
+            effects=len(kept_effects),
             insets=len(laid if laid is not None else old.insets if old else []),
             sounds=len(placed if placed is not None else old.sounds if old else []),
             cuts=cuts,
             bars=bars,
-            warnings=_edges(folder, clips, cuts),
+            warnings=[*warnings, *_edges(folder, clips, cuts)],
             collages=len(kept),
             cells=_cell_facts(folder, kept),
         )
@@ -1025,12 +1038,32 @@ def _mix(plan: Plan, beats: Beats, problems: list[str]) -> Mix | None:
         return None
 
 
-def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
+class Joins(NamedTuple):
+    counts: list[int]
+    windows: dict[int, Joined]
+    refused: list[str]
+    fps: float
+
+
+def _joins(folder: Folder, clips: list[Clip], cuts: list[float]) -> Joins:
     fps = output_fps(folder, project_settings(folder))
     edges = [frame_at(cut, fps) for cut in (0.0, *cuts)]
     counts = [b - a for a, b in pairwise(edges)]
-    lengths = load_shots(folder).lengths
-    _, refused = plan_windows(clips, counts, fps, lengths)
+    windows, refused = plan_windows(clips, counts, fps, load_shots(folder).lengths)
+    return Joins(counts, windows, refused, fps)
+
+
+def _astray(
+    folder: Folder, clips: list[Clip], cuts: list[float], uses: list[effects.Use]
+) -> list[str]:
+    if not any(use.settings.get("object") for use in uses):
+        return []
+    joins = _joins(folder, clips, cuts)
+    return object_problems(uses, joins.counts, joins.windows, joins.fps)
+
+
+def _unjoinable(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
+    refused = _joins(folder, clips, cuts).refused
     last = last_shot_problem(clips[-1]) if clips else None
     return [*refused, *([last] if last else [])]
 

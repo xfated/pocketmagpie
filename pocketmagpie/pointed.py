@@ -1,9 +1,8 @@
 from pydantic import Field
 
 from pocketmagpie.cutouts import Of, Target
-from pocketmagpie.effects.base import Fraction
 from pocketmagpie.sam import Guess
-from pocketmagpie.state import State
+from pocketmagpie.state import Fraction, State
 
 
 class PointedObject(State):
@@ -34,3 +33,9 @@ class PointedObject(State):
     @property
     def target(self) -> Target:
         return Target(self.of, self.at, self.guess, self.also, self.without)
+
+
+class SoftObject(PointedObject):
+    soft: Fraction = Field(
+        default=0.01, description="The width of the edge, a part of the height."
+    )
