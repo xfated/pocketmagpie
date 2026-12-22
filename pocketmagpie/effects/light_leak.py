@@ -5,11 +5,8 @@ from pydantic import Field
 from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
     Canvas,
-    ColourKey,
     KeyedColour,
     KeyedFraction,
-    channel_expressions,
-    colour_channels,
     covered_frames,
     effect,
     enabled_on,
@@ -19,16 +16,11 @@ from pocketmagpie.effects.base import (
     shown_frames,
 )
 from pocketmagpie.keys import UNIT, Key, Keyed, expression
+from pocketmagpie.layers.light import channel_shares
 
 SIZE = Keyed(0.05, 3)
 PLANE_ROWS = 48
 X_VARIABLE, Y_VARIABLE, SIZE_VARIABLE, STRENGTH_VARIABLE, GLOW_VARIABLE = range(4, 9)
-
-
-def channel_shares(colour: str | list[ColourKey], fps: float) -> list[str]:
-    if isinstance(colour, list):
-        return [f"({level})/255" for level in channel_expressions(colour, fps)]
-    return [f"{level / 255:.6f}" for level in colour_channels(colour)]
 
 
 def _glow(on: Canvas, plane_width: int, settings: dict[str, float | list[Key]]) -> str:

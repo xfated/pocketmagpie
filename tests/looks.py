@@ -2,7 +2,7 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
-from contracts.checks import FPS
+from contracts.checks import FPS, ROUNDING
 
 from pocketmagpie import effects
 from pocketmagpie.tools import find_tool, run_tool
@@ -19,6 +19,7 @@ def look_frames(
     source: str | None = None,
     frame_height: int | None = None,
     cache: Path | None = None,
+    painted: str = "",
     **settings,
 ) -> np.ndarray:
     tall = frame_height or edge
@@ -30,7 +31,7 @@ def look_frames(
     command = [find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", picture]
     command += [
         "-vf",
-        f"format=gbrp,setpts=PTS+{first}/{FPS}/TB,{made}",
+        f"{painted}format=gbrp,setpts=PTS+{first}/{FPS}/TB,{made}",
         "-frames:v",
         str(frames),
     ]
@@ -48,3 +49,24 @@ def made_filter(name: str, width: int, height: int, **settings) -> str:
 def layer_frames(path: Path, size: tuple[int, int]) -> np.ndarray:
     raw = run_tool("ffmpeg", "-i", path, "-f", "rawvideo", "-pix_fmt", "gray")
     return np.frombuffer(raw, np.uint8).reshape(-1, size[1], size[0])
+
+
+def box(edge: int, left: float, top: float, side: float, colour: str = "white") -> str:
+    x, y, size = (round(edge * part) for part in (left, top, side))
+    return f"drawbox=x={x}:y={y}:w={size}:h={size}:color={colour}:t=fill,"
+
+
+def frames_match_plain_on_both_sides_of_a_step(
+    name: str, setting: str, before: object, after: object, **settings: object
+) -> None:
+    step = 3
+    hold = [
+        {"at": 0, "value": before},
+        {"at": step / FPS, "value": after, "ease": "hold"},
+    ]
+    keyed = look_frames(name, 64, frames=6, **settings | {setting: hold})
+    old = look_frames(name, 64, frames=6, **settings | {setting: before})
+    new = look_frames(name, 64, frames=6, **settings | {setting: after})
+    assert np.abs(old[step - 1] - new[step - 1]).max() > 3 * ROUNDING
+    assert np.abs(keyed[:step] - old[:step]).max() <= ROUNDING
+    assert np.abs(keyed[step:] - new[step:]).max() <= ROUNDING
