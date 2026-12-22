@@ -327,8 +327,10 @@ def test_a_sound_is_seen_only_where_the_video_model_saw_its_source_or_the_camera
             ("rain", 7, 9),
             ("wind_noise", 1, 2),
             ("birds", 13, 14),
+            ("traffic", 6, 8),
+            ("footsteps", 5, 6),
         ]
-    ] == [False, True, True, True, False, None, None]
+    ] == [False, True, True, True, False, None, None, False, False]
 
 
 def test_kinds_never_seen_leave_the_sounds_and_are_named_unseen():
@@ -356,3 +358,9 @@ def test_every_clip_and_one_clip_say_what_was_seen(folder, monkeypatch):
         ("laughter", True),
         ("music", False),
     ]
+    first = sight.seen_timeline(folder, "c002", 0, 1, 0.5, Fake())
+    assert [(e.label, e.seen) for e in first.events] == [("laughter", True)]
+    Config(active_folder=folder.root, sound_classifier="fake").save(config_path())
+    monkeypatch.setitem(timeline.CLASSIFIERS, "fake", lambda: Fake())
+    plain = CliRunner().invoke(app, ["sound-timeline", "--all"]).stdout
+    assert plain.endswith("\nc002  laughter 1 s (0.90, seen); not seen: music\n")

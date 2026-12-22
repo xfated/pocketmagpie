@@ -22,6 +22,7 @@ from pocketmagpie.project import project_folder
 from pocketmagpie.proxies import clips, make_proxies, proxy_path, ready_proxy
 from pocketmagpie.scan import library
 from pocketmagpie.sheets import newest_draft
+from pocketmagpie.sound import sight
 from pocketmagpie.state import (
     Config,
     UserError,
@@ -1435,3 +1436,21 @@ def test_only_known_camera_places_and_sound_sources_are_kept(folder):
     odd = notes_reply(camera_in="a spaceship")
     [found] = watch_clip(folder, "c001", 1, 2, Fake(lambda job: odd))
     assert found.notes.camera_in == ""
+
+
+def test_sights_are_read_from_the_saved_watch_of_a_clip(folder, monkeypatch):
+    monkeypatch.setitem(eyes.WATCHERS, "fake", lambda settings, limits: Fake())
+    Config(active_folder=folder.root, watcher="fake").save(config_path())
+    pmag("set-folder", "watch.margin=0")
+    monkeypatch.setattr(watch, "MAX_PARTS", 1)
+    reply = notes_reply(camera_in="on foot", sound_sources=["birds"])
+    watch.watch_all(folder, Fake(lambda job: reply))
+    assert sight.sights(folder, "c001") == [sight.Sight(0, 3, {"on foot", "birds"})]
+    assert sight.sights(folder, "c009") == []
+
+
+def test_the_prompt_offers_every_camera_place_and_sound_source():
+    prompt = watch.clip_prompt(3)
+    assert f"at most {watch.MAX_EVENTS} objects" in prompt
+    assert f"at most {watch.MAX_AWKWARD} objects" in prompt
+    assert all(name in prompt for name in watch.CAMERA_PLACES + watch.SOUND_SOURCES)
