@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import json
 from bisect import bisect_right
-from collections.abc import Iterator, Sequence
-from itertools import combinations
+from collections.abc import Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
@@ -15,8 +15,7 @@ if TYPE_CHECKING:
     from pocketmagpie.sheets import CutShort, SongPart
 
 MOST_ENTRIES = 20
-DETAIL_CHARACTERS = 160
-SAME_FOOTAGE_SECONDS = 1e-3
+DETAIL_JSON_CHARACTERS = 160
 ROUNDED_TIME_SECONDS = 1e-3
 UNEVEN_FRAMES = 2
 ANGLED = ("push", "slide", "wipe")
@@ -48,21 +47,32 @@ class ToFix(State):
         return f"{self.what}{where}: {self.detail}"
 
 
-class Used(NamedTuple):
+class TransitionUse(NamedTuple):
     number: int
     at: Seconds
     frames: int
-    angle: Any
+    angle: float | None
 
 
 def _entry(
     what: What, detail: str, at: Seconds | None = None, shots: Sequence[int] = ()
 ) -> ToFix:
-    detail = " ".join(detail.split())
-    if len(detail) > DETAIL_CHARACTERS:
-        detail = f"{detail[: DETAIL_CHARACTERS - 1]}…"
+    detail = _cut_to_fit(" ".join(detail.split()))
     at = None if at is None else round(at, 3)
     return ToFix(what=what, at=at, shots=list(shots), detail=detail)
+
+
+def _json_characters(text: str) -> int:
+    return len(json.dumps(text)) - len('""')
+
+
+def _cut_to_fit(detail: str) -> str:
+    if _json_characters(detail) <= DETAIL_JSON_CHARACTERS:
+        return detail
+    kept = detail[:DETAIL_JSON_CHARACTERS]
+    while _json_characters(f"{kept}…") > DETAIL_JSON_CHARACTERS:
+        kept = kept[:-1]
+    return f"{kept}…"
 
 
 def to_fix(
@@ -71,6 +81,7 @@ def to_fix(
     footage_lengths: dict[str, Seconds],
     checks: CheckSettings,
     *,
+    beat: Seconds,
     warnings: Sequence[str],
     song_parts: Sequence[SongPart],
     cut_short: Sequence[CutShort],
@@ -82,8 +93,9 @@ def to_fix(
     joined, _ = plan(cut.clips, counts, fps, footage_lengths)
     used = _transitions_used(cut.clips, joined, borders, fps)
     found = [
-        *(_entry("warning", warning) for warning in warnings),
-        *_missed_changes(song_parts, borders, fps),
+        *(_comment(cut, each) for each in open_comments),
+        *(_entry("warning", warning) for warning in dict.fromkeys(warnings)),
+        *_missed_changes(song_parts, borders, joined, beat, fps),
         *_even_pace(song_parts, checks.even_pace),
         *(
             _entry(
@@ -95,19 +107,10 @@ def to_fix(
             )
             for each in cut_short
         ),
-        *_repeated(cut.clips, starts),
+        *_repeated(cut.clips, starts, fps),
         *_unused(unused_moments),
         *_too_many_kinds(used, checks.transition_kinds),
         *_uneven(used),
-        *(
-            _entry(
-                "comment",
-                f"Comment {each['id']}: {each['text']}",
-                each["start"],
-                [clip["slot"] for clip in each["clips"]],
-            )
-            for each in open_comments
-        ),
     ]
     if len(found) <= MOST_ENTRIES:
         return found
@@ -118,21 +121,51 @@ def to_fix(
     ]
 
 
+def _comment(cut: Revision, comment: dict[str, Any]) -> ToFix:
+    head = (comment["revision"], comment["alternative"])
+    if head != (cut.revision, cut.alternative):
+        made_on = f"{comment['revision']}{comment['alternative']}"
+        return _entry(
+            "comment",
+            f"Comment {comment['id']} on revision {made_on}: {comment['text']}",
+        )
+    return _entry(
+        "comment",
+        f"Comment {comment['id']}: {comment['text']}",
+        comment["start"],
+        [clip["slot"] for clip in comment["clips"]],
+    )
+
+
 def _missed_changes(
-    parts: Sequence[SongPart], borders: list[int], fps: float
+    parts: Sequence[SongPart],
+    borders: list[int],
+    joined: dict[int, Joined],
+    beat: Seconds,
+    fps: float,
 ) -> Iterator[ToFix]:
     a_frame = 1 / fps + ROUNDED_TIME_SECONDS
+    last_beat_starts = borders[-1] / fps - beat - ROUNDED_TIME_SECONDS
+    in_transition = [
+        range(first, first + window.frames)
+        for border, window in joined.items()
+        for first in [borders[border + 1] - window.before]
+    ]
     for part in parts:
         if not part.change or part.on_screen:
             continue
+        if part.start <= a_frame or part.start >= last_beat_starts:
+            continue
+        frame = frame_at(part.start, fps)
+        if any(frame in window for window in in_transition):
+            continue
         if part.cut is None or abs(part.cut) > a_frame:
-            playing = bisect_right(borders[:-1], frame_at(part.start, fps))
             yield _entry(
                 "song_change",
                 "The song changes here, with no cut within a frame and nothing else "
                 "starting within a beat.",
                 part.start,
-                [playing],
+                [bisect_right(borders[:-1], frame)],
             )
 
 
@@ -149,25 +182,38 @@ def _even_pace(parts: Sequence[SongPart], least_difference: float) -> Iterator[T
         )
 
 
-def _repeated(clips: list[Clip], starts: list[Seconds]) -> Iterator[ToFix]:
-    forward = [
-        (number, clip)
-        for number, clip in enumerate(clips, 1)
-        if not (clip.freeze or clip.reverse)
-    ]
-    for (first, before), (second, after) in combinations(forward, 2):
-        if before.file != after.file:
+def _repeated(clips: list[Clip], starts: list[Seconds], fps: float) -> Iterator[ToFix]:
+    most_ignored = 1 / fps + ROUNDED_TIME_SECONDS
+    earlier: list[tuple[int, Clip]] = []
+    for number, clip in enumerate(clips, 1):
+        if clip.freeze or clip.reverse:
             continue
-        (start, end), (other_start, other_end) = map(footage_span, (before, after))
-        shared = min(end, other_end) - max(start, other_start)
-        if shared > SAME_FOOTAGE_SECONDS:
+        start, end = footage_span(clip)
+        shared = {}
+        for other_number, other in earlier:
+            other_start, other_end = footage_span(other)
+            both = (max(start, other_start), min(end, other_end))
+            if other.file == clip.file and both[1] - both[0] > most_ignored:
+                shared[other_number] = both
+        earlier.append((number, clip))
+        if shared:
+            shots = [*shared, number]
+            named = f"{', '.join(map(str, shots[:-1]))} and {shots[-1]}"
             yield _entry(
                 "repeated",
-                f"Shots {first} and {second} both show {shared:.2g} s of the same "
+                f"Shots {named} show {_covered(shared.values()):.2g} s of the same "
                 "footage.",
-                starts[second - 1],
-                [first, second],
+                starts[number - 1],
+                shots,
             )
+
+
+def _covered(spans: Iterable[tuple[Seconds, Seconds]]) -> Seconds:
+    total, reached = 0.0, float("-inf")
+    for start, end in sorted(spans):
+        total += max(0.0, end - max(start, reached))
+        reached = max(reached, end)
+    return total
 
 
 def _unused(moments: Sequence[UnusedMoment]) -> Iterator[ToFix]:
@@ -181,8 +227,8 @@ def _unused(moments: Sequence[UnusedMoment]) -> Iterator[ToFix]:
 
 def _transitions_used(
     clips: list[Clip], joined: dict[int, Joined], borders: list[int], fps: float
-) -> dict[str, list[Used]]:
-    used: dict[str, list[Used]] = {}
+) -> dict[str, list[TransitionUse]]:
+    used: dict[str, list[TransitionUse]] = {}
     for border, window in joined.items():
         then = clips[border].then
         kind, settings = then.transition, then.settings
@@ -193,17 +239,17 @@ def _transitions_used(
             check = mattes.check
         angle = check(kind, settings)["angle"] if kind in ANGLED else None
         used.setdefault(kind, []).append(
-            Used(
+            TransitionUse(
                 number=border + 1,
                 at=borders[border + 1] / fps,
                 frames=window.frames,
-                angle=angle % 360 if isinstance(angle, int | float) else angle,
+                angle=None if angle is None else angle % 360,
             )
         )
     return used
 
 
-def _too_many_kinds(used: dict[str, list[Used]], most: int) -> Iterator[ToFix]:
+def _too_many_kinds(used: dict[str, list[TransitionUse]], most: int) -> Iterator[ToFix]:
     if len(used) > most:
         yield _entry(
             "transitions",
@@ -212,7 +258,7 @@ def _too_many_kinds(used: dict[str, list[Used]], most: int) -> Iterator[ToFix]:
         )
 
 
-def _uneven(used: dict[str, list[Used]]) -> Iterator[ToFix]:
+def _uneven(used: dict[str, list[TransitionUse]]) -> Iterator[ToFix]:
     for kind, uses in used.items():
         frames = [each.frames for each in uses]
         differs = []

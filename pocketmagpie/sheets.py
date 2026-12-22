@@ -683,10 +683,10 @@ def song_parts(
 
 def _song_parts(
     folder: Folder, cut: Revision, fps: float, lengths: dict[str, Seconds]
-) -> list[SongPart]:
+) -> tuple[list[SongPart], Seconds]:
     heard = reel_changes(folder) if song_path(folder).exists() else []
     beat = beat_length(load_song(folder).beats) if heard else 0
-    return song_parts(cut, heard, beat, fps, lengths)
+    return song_parts(cut, heard, beat, fps, lengths), beat
 
 
 def used_spans(cut: Revision, fps: float) -> list[UsedSpan]:
@@ -720,7 +720,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     beat_fps = presets(folder).defaults.fps
     checks = folder_settings(folder).checks
     short = cut_short(cut, [*moment_actions(folder), *events], checks.cut_short)
-    parts = _song_parts(folder, cut, fps, footage_lengths)
+    parts, beat = _song_parts(folder, cut, fps, footage_lengths)
     open_comments = [
         comment_view(folder, each) for each in comments(folder) if each.done is None
     ]
@@ -734,6 +734,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             fps,
             footage_lengths,
             checks,
+            beat=beat,
             warnings=rendered.warnings,
             song_parts=parts,
             cut_short=short,

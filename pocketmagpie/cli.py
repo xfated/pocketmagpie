@@ -628,7 +628,6 @@ DryRun = Annotated[
 ]
 
 LIMIT = 8000  # Characters, about 2,000 tokens for Claude.
-CUT_LAST = ("to_fix",)
 
 
 def say(text: object = "", err: bool = False) -> None:
@@ -642,19 +641,17 @@ def _print_json(result: dict[str, Any]) -> None:
             result = result | {name: f"{value[: LIMIT // 8]}…"}
     left_out: dict[str, int] = {}
     while len(text := json.dumps(result)) > LIMIT:
-        sizes = {
-            len(json.dumps(value)): name
+        cuttable = [
+            name
             for name, value in result.items()
-            if isinstance(value, list | dict)
-            and len(value)
-            and name not in ("left_out", *CUT_LAST)
-        }
-        sizes = sizes or {
-            len(json.dumps(result[name])): name for name in CUT_LAST if result.get(name)
-        }
-        if not sizes:
+            if isinstance(value, list | dict) and value and name != "left_out"
+        ]
+        if not cuttable:
             break
-        name = sizes[max(sizes)]
+        name = max(
+            cuttable,
+            key=lambda name: (name != "to_fix", len(json.dumps(result[name]))),
+        )
         items = result[name]
         keep = len(items) * 9 // 10
         left_out[name] = left_out.get(name, 0) + len(items) - keep
@@ -2487,7 +2484,7 @@ def review_pack_(as_json: Json = False) -> None:
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. Fix the cut, or have a reason to leave it.
 
-    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. what is one of: warning (a render warning); song_change (a part of the song starts with no cut within a frame and nothing else on screen); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above); repeated (two shots show the same footage; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment). A list of more than 20 ends with more, which counts the rest.
+    to_fix lists what still fails a check. Each entry is something to fix or to have a reason for, never an error, and a brief or a pitch may want it, such as an even pace. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first. what is one of: warning (a render warning, listed once); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); cut_short (see above); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it). A list of more than 20 ends with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
@@ -2498,8 +2495,11 @@ def review_pack_(as_json: Json = False) -> None:
     say(pack.shots_sheet)
     say(pack.moments_sheet.file)
     say(pack.video)
+    for warning in dict.fromkeys(pack.warnings):
+        say(f"warning: {warning}")
     for entry in pack.to_fix:
-        say(entry.line())
+        if entry.what != "warning":
+            say(entry.line())
     say(f"Open comments: {len(pack.open_comments)}")
 
 

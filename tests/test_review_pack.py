@@ -444,15 +444,10 @@ def action(start, end):
 
 
 def shots(*each):
-    cut = played(*((start, start + length, more) for start, length, more in each))
-    cut.clips = [
-        clip.model_copy(update={"file": clip.file if more else "f"})
-        for clip, (_, _, more) in zip(cut.clips, each, strict=True)
-    ]
-    return cut
+    return played(*((start, start + length, more) for start, length, more in each))
 
 
-def apart(*thens):
+def separate_files(*thens):
     cut = reel([1.0] * len(thens), list(thens))
     cut.clips = [
         clip.model_copy(update={"file": f"f{number}"})
@@ -493,33 +488,44 @@ def short(shot):
     )
 
 
+def comment(number, text, revision=1, alternative="a"):
+    return {
+        "id": number,
+        "text": text,
+        "start": 1.2,
+        "clips": [{"slot": 2}],
+        "revision": revision,
+        "alternative": alternative,
+    }
+
+
 WIPE = {"matte": "wipe"}
 TURNED_WIPE = {"matte": "wipe", "settings": {"angle": 90}}
 BOX = {"matte": "shape", "settings": {"shape": "box"}}
-TWO_APART = apart(CUT, CUT)
+TWO_FILES = separate_files(CUT, CUT)
 
 
 @pytest.mark.parametrize(
     ("cut", "facts", "found"),
     [
         (
-            apart(then("push"), then("push", 0.26, angle=360), CUT),
+            separate_files(then("push"), then("push", 0.26, angle=360), CUT),
             {"song_parts": [part(0, 1.0, changes=False), part(1, 0.5, cut=0.03)]},
             [],
         ),
-        (TWO_APART, {"warnings": ["Soft."]}, [("warning", None, [])]),
+        (TWO_FILES, {"warnings": ["Soft."]}, [("warning", None, [])]),
         (
-            TWO_APART,
+            TWO_FILES,
             {"song_parts": [part(1.5, 1, 1, cut=-0.5), part(0.5, 1, 1)]},
             [("song_change", 1.5, [2]), ("song_change", 0.5, [1])],
         ),
         (
-            TWO_APART,
+            TWO_FILES,
             {"song_parts": [part(1.5, 1, 1, cut=-0.5, on_screen=["flash"])]},
             [],
         ),
         (
-            TWO_APART,
+            TWO_FILES,
             {
                 "song_parts": [
                     part(0, 1.0, cut=0),
@@ -530,21 +536,21 @@ TWO_APART = apart(CUT, CUT)
             [("even_pace", None, [])],
         ),
         (
-            TWO_APART,
+            TWO_FILES,
             {"song_parts": [part(0, 1.0, cut=0), part(1, 0.85, cut=0)]},
             [],
         ),
-        (TWO_APART, {"cut_short": [short(1)]}, [("cut_short", 1.0, [1])]),
+        (TWO_FILES, {"cut_short": [short(1)]}, [("cut_short", 1.0, [1])]),
         (
             shots((1, 1, {}), (1.5, 1, {}), (3, 1, {})),
             {},
             [("repeated", 1.0, [1, 2])],
         ),
         (shots((1, 1, {}), (2, 1, {})), {}, []),
-        (shots((1, 1, {}), (1, 1, {"freeze": True, "file": "f"})), {}, []),
-        (shots((1, 1, {}), (1, 1, {"reverse": True, "file": "f"})), {}, []),
+        (shots((1, 1, {}), (1, 1, {"freeze": True})), {}, []),
+        (shots((1, 1, {}), (1, 1, {"reverse": True})), {}, []),
         (
-            TWO_APART,
+            TWO_FILES,
             {
                 "unused_moments": [
                     UnusedMoment(id=id, clip="c001", start=0, end=1, text="x")
@@ -554,7 +560,7 @@ TWO_APART = apart(CUT, CUT)
             [("unused_moments", None, [])],
         ),
         (
-            apart(
+            separate_files(
                 then("mix"),
                 then("zoom"),
                 then("reveal", matte=WIPE),
@@ -565,33 +571,80 @@ TWO_APART = apart(CUT, CUT)
             [("transitions", None, [1, 2, 3, 4])],
         ),
         (
-            apart(then("mix"), then("zoom"), then("push"), CUT, CUT),
+            separate_files(then("mix"), then("zoom"), then("push"), CUT, CUT),
             {},
             [],
         ),
         (
-            apart(then("mix"), then("mix", 0.3), CUT),
+            separate_files(then("mix"), then("mix", 0.3), CUT),
             {},
             [("uneven_transition", None, [1, 2])],
         ),
         (
-            apart(then("slide"), then("slide", angle=90), CUT),
+            separate_files(then("slide"), then("slide", angle=90), CUT),
             {},
             [("uneven_transition", None, [1, 2])],
         ),
         (
-            apart(then("reveal", matte=WIPE), then("reveal", matte=TURNED_WIPE), CUT),
+            separate_files(
+                then("reveal", matte=WIPE), then("reveal", matte=TURNED_WIPE), CUT
+            ),
             {},
             [("uneven_transition", None, [1, 2])],
         ),
         (
-            TWO_APART,
+            TWO_FILES,
+            {"open_comments": [comment(4, "Slow.")]},
+            [("comment", 1.2, [2])],
+        ),
+        (
+            TWO_FILES,
+            {"warnings": ["Soft."], "open_comments": [comment(4, "Slow.")]},
+            [("comment", 1.2, [2]), ("warning", None, [])],
+        ),
+        (
+            shots((1, 1, {}), (1, 1, {}), (1, 1, {})),
+            {},
+            [("repeated", 1.0, [1, 2]), ("repeated", 2.0, [1, 2, 3])],
+        ),
+        (
+            TWO_FILES,
             {
                 "open_comments": [
-                    {"id": 4, "text": "Slow.", "start": 1.2, "clips": [{"slot": 2}]}
+                    comment(4, "Slow.", revision=3),
+                    comment(5, "Slow.", alternative="b"),
                 ]
             },
-            [("comment", 1.2, [2])],
+            [("comment", None, []), ("comment", None, [])],
+        ),
+        (
+            TWO_FILES,
+            {
+                "song_parts": [
+                    part(0.03, 1, 1, cut=0.97),
+                    part(1.5, 1, 1, cut=-0.5),
+                    part(1.4, 1, 1, cut=-0.4),
+                ],
+                "beat": 0.5,
+            },
+            [("song_change", 1.4, [2])],
+        ),
+        (
+            separate_files(then("mix", 0.4), CUT),
+            {
+                "song_parts": [
+                    part(0.8, 1, 1, cut=0.2),
+                    part(1.17, 1, 1, cut=-0.17),
+                    part(1.2, 1, 1, cut=-0.2),
+                ]
+            },
+            [("song_change", 1.2, [2])],
+        ),
+        (shots((1, 1, {}), (2 - 1 / FPS, 1, {})), {}, []),
+        (
+            TWO_FILES,
+            {"warnings": ["Soft.", "Soft."]},
+            [("warning", None, [])],
         ),
     ],
     ids=[
@@ -613,11 +666,18 @@ TWO_APART = apart(CUT, CUT)
         "uneven-angle",
         "uneven-wipe",
         "comment",
+        "comments-first",
+        "one-entry-per-later-shot",
+        "comment-on-another-cut",
+        "song_change-at-the-ends",
+        "song_change-in-a-transition",
+        "a-frame-shared",
+        "warning-twice",
     ],
 )
 def test_what_still_fails_is_listed(cut, facts, found):
     facts = {"warnings": [], "song_parts": [], "cut_short": []} | facts
-    facts = {"unused_moments": [], "open_comments": []} | facts
+    facts = {"unused_moments": [], "open_comments": [], "beat": 0.25} | facts
     lengths = {file: 100 for file in ("f", "f0", "f1", "f2", "f3", "f4")}
     listed = to_fix(cut, FPS, lengths, CheckSettings(), **facts)
     assert [(each.what, each.at, each.shots) for each in listed] == found
@@ -625,22 +685,73 @@ def test_what_still_fails_is_listed(cut, facts, found):
 
 def test_a_long_list_of_what_fails_ends_with_the_count_of_the_rest():
     listed = to_fix(
-        TWO_APART,
+        TWO_FILES,
         FPS,
         {},
         CheckSettings(),
-        warnings=["w" * 500] * 25,
+        beat=0.25,
+        warnings=[f"{number} " + "w" * 500 for number in range(25)],
         song_parts=[],
         cut_short=[],
         unused_moments=[],
-        open_comments=[],
+        open_comments=[comment(1, "Slow.")],
     )
     assert len(listed) == 20
-    assert len(listed[0].detail) == 160
+    assert listed[0].detail == "Comment 1: Slow."
+    assert len(json.dumps(listed[1].detail)) == 162
     assert (listed[-1].what, listed[-1].detail) == (
         "more",
-        "6 more entries are not listed.",
+        "7 more entries are not listed.",
     )
+
+
+@pytest.mark.parametrize("text", ["w" * 500, "あ" * 500, "🎬" * 500, '"' * 500])
+def test_a_detail_is_cut_by_what_it_takes_as_json(text):
+    [entry] = to_fix(
+        TWO_FILES,
+        FPS,
+        {},
+        CheckSettings(),
+        beat=0.25,
+        warnings=[],
+        song_parts=[],
+        cut_short=[],
+        unused_moments=[],
+        open_comments=[comment(1, text)],
+    )
+    assert 150 < len(json.dumps(entry.detail)) <= 162
+    assert entry.detail.endswith("…")
+
+
+def test_a_comment_on_another_cut_says_which():
+    [entry] = to_fix(
+        TWO_FILES,
+        FPS,
+        {},
+        CheckSettings(),
+        beat=0.25,
+        warnings=[],
+        song_parts=[],
+        cut_short=[],
+        unused_moments=[],
+        open_comments=[comment(4, "Slow.", revision=3)],
+    )
+    assert entry.detail == "Comment 4 on revision 3a: Slow."
+
+
+def test_the_text_of_the_pack_has_each_warning_in_full(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    warning = "Soft. " * 60
+    render = sheets.render
+
+    def with_warnings(*args, **kwargs):
+        rendered = render(*args, **kwargs)
+        rendered.warnings.extend([warning, warning])
+        return rendered
+
+    monkeypatch.setattr(sheets, "render", with_warnings)
+    lines = CliRunner().invoke(app, ["review-pack"]).stdout.splitlines()
+    assert [line for line in lines if "Soft." in line] == [f"warning: {warning}"]
 
 
 def test_a_shot_that_ends_mid_action_is_named_with_what_is_missing():
