@@ -11,7 +11,8 @@ from pocketmagpie.transitions.base import Window, transition
 
 # Picked by eye on 720x1280 travel footage, until it read as hanging cloth. Lengths are parts
 # of the height.
-THINNEST = 0.004
+THINNEST = 0.0005
+STRETCHED = (0.08, 0.03, 0.01)
 PULL = 2.2
 TURNS_FROM, TURNS_UNTIL = 0.36, 0.64
 UNEVEN = 0.1
@@ -24,6 +25,17 @@ def _slack(at: float) -> float:
     along = abs(2 * at - 1)
     pulled, left = math.pow(along, PULL), math.pow(1 - along, PULL)
     return max(THINNEST, pulled / (pulled + left))
+
+
+def _without_steps(on: Window) -> str:
+    slack = [_slack(progress(on, frame)) for frame in range(on.frames)]
+    blurs = []
+    for limit in STRETCHED:
+        frames = [frame for frame, left in enumerate(slack) if left < limit]
+        if frames:
+            when = f"enable='between(n,{frames[0]},{frames[-1]})'"
+            blurs.append(f",gblur=sigma=0:sigmaV={0.5 / limit:.2f}:{when}")
+    return "".join(blurs)
 
 
 @transition(
@@ -84,4 +96,5 @@ def silk(
             shine=np.maximum(lit, 0) * 0.35,
         )
 
-    return warped(on, "silk", [row, next_row, sway, folds], draw)
+    threads = warped(on, "silk", [row, next_row, sway, folds], draw)
+    return threads + _without_steps(on)
