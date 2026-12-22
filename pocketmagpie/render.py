@@ -24,6 +24,7 @@ from pocketmagpie import (
     mattes,
     moves,
     recipes,
+    shape_follow,
     steady,
     timing,
     transitions,
@@ -134,7 +135,10 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
 
 def _zone_inputs(folder: Folder, shown: list[Clip]) -> dict[str, str]:
     used = [zone for clip in shown for zone in clip.zones]
-    found = {"zones": str(zones.ZONES_VERSION)} if used else {}
+    found = {}
+    if used:
+        found["zones"] = str(zones.ZONES_VERSION)
+        found["zones/follow"] = str(shape_follow.FOLLOW_VERSION)
     if any(zone.object for zone in used):
         found["zones/inputs"] = cutout_inputs(folder)
     return found

@@ -400,34 +400,33 @@ class Filmed(NamedTuple):
         return max(0, first_frame_from(self.file.video.duration, self.rate) - 1)
 
     def frame(self, seconds: Seconds) -> int:
-        return min(max(0, round(seconds * self.rate)), self.last_frame)
+        return min(max(0, first_frame_from(seconds, self.rate)), self.last_frame)
 
 
-class Following(NamedTuple):
-    track: shape_follow.Track
-    key: str
-
-
-def following(filmed: Filmed, shape: Shape) -> Following | None:
+def following(
+    filmed: Filmed, shape: Shape, frames: Sequence[int] = ()
+) -> shape_follow.Track | None:
     if shape.follow == "none" or filmed.file.kind == "photo":
         return None
     at = filmed.frame(shape.at)
     end = filmed.in_ if filmed.freeze else filmed.out
+    wanted = [
+        at,
+        filmed.frame(filmed.in_ - FOLLOW_MARGIN),
+        filmed.frame(end + FOLLOW_MARGIN),
+        *frames,
+    ]
     footage = shape_follow.Footage(
         ready_proxy(filmed.folder, filmed.file),
         filmed.size,
         filmed.rate,
-        min(at, filmed.frame(filmed.in_ - FOLLOW_MARGIN)),
-        max(at, filmed.frame(end + FOLLOW_MARGIN)),
+        min(wanted),
+        min(max(wanted), filmed.last_frame),
     )
     inside = None
     if shape.follow == "inside":
         inside = np.array(shape.points) * filmed.size
-    cache = filmed.folder.state / "cache/zones"
-    return Following(
-        shape_follow.follow(cache, footage, at, inside),
-        shape_follow.track_key(footage, at, inside),
-    )
+    return shape_follow.follow(filmed.folder.state / "cache/zones", footage, at, inside)
 
 
 def _cut_out(filmed: Filmed, thing: Object) -> Path:
@@ -449,7 +448,7 @@ def _cut_out(filmed: Filmed, thing: Object) -> Path:
 
 
 def _window_video(filmed: Filmed, zone: Zone, frames: list[int], fps: float) -> Path:
-    followed = following(filmed, zone.shape) if zone.shape else None
+    track = following(filmed, zone.shape, frames) if zone.shape else None
     cut_out = _cut_out(filmed, zone.object) if zone.object else None
     proxy = ready_proxy(filmed.folder, filmed.file)
     stat = proxy.stat()
@@ -457,7 +456,7 @@ def _window_video(filmed: Filmed, zone: Zone, frames: list[int], fps: float) -> 
         [
             ZONES_VERSION,
             zone.shape.model_dump(mode="json") if zone.shape else None,
-            followed.key if followed else None,
+            track.model_dump(mode="json") if track else None,
             zone.object.model_dump(mode="json") if zone.object else None,
             cut_out_hash(cut_out) if cut_out else None,
             proxy.name,
@@ -474,7 +473,7 @@ def _window_video(filmed: Filmed, zone: Zone, frames: list[int], fps: float) -> 
     window = Window(
         zone,
         filmed.size,
-        followed.track if followed else None,
+        track,
         load_saved(cut_out) if cut_out else None,
     )
     refuse_links(output)
@@ -507,8 +506,8 @@ def stages(
 
 
 def lost_share(filmed: Filmed, zone: Zone) -> float | None:
-    followed = following(filmed, zone.shape) if zone.shape else None
-    return followed.track.lost_share if followed else None
+    track = following(filmed, zone.shape) if zone.shape else None
+    return track.lost_share if track else None
 
 
 def printed(zones: Sequence[Zone]) -> list[dict[str, Any]]:

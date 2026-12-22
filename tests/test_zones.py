@@ -291,14 +291,14 @@ def test_following_moves_with_the_picture_with_what_is_inside_or_not_at_all(
         shape={"points": corners(60, 70, 2 * MARKER), "at": 0, "follow": follow}
     )
     filmed = zones.Filmed(project, file, 0, 1, False)
-    followed = zones.following(filmed, zone.shape)
-    window = zones.Window(zone, filmed.size, followed and followed.track, None)
+    track = zones.following(filmed, zone.shape)
+    window = zones.Window(zone, filmed.size, track, None)
     centre = np.argwhere(window.at(25) > 127).mean(0)[1] / filmed.size[0]
     moved = 0 if follow != "inside" else 2 * 25 / WIDE
     assert centre == pytest.approx((60 + MARKER) / WIDE + moved, abs=0.01)
-    if followed:
-        assert followed.track.lost_share == 0
-        assert zones.following(filmed, zone.shape).track == followed.track
+    if track:
+        assert track.lost_share == 0
+        assert zones.following(filmed, zone.shape) == track
 
 
 def smooth_noise(high, wide, seed, low, top):
@@ -341,6 +341,21 @@ def test_following_counts_the_frames_where_it_lost_its_place(tmp_path):
     track = shape_follow.follow(tmp_path / "cache", footage, 4, None)
     assert track.lost_share == 1
     assert track.matrix(9) == pytest.approx(np.eye(3))
+
+
+def test_a_shape_is_followed_to_every_frame_asked_for_far_outside_the_shot(project):
+    filmed = zones.Filmed(project, file_of(project, "pan.mp4"), 1.6, 1.9, False)
+    zone = a_zone(shape=a_shape(48))
+    [stage] = zones.stages(filmed, [zone], [0], REEL_FPS)
+    raw = run_tool("ffmpeg", "-i", stage.mask, "-pix_fmt", "gray", "-f", "rawvideo")
+    mask = np.frombuffer(raw, np.uint8).reshape(filmed.size[::-1])
+    centre = np.argwhere(mask > 127).mean(0)[1] / filmed.size[0]
+    assert centre == pytest.approx((marker_on(0)[0] + MARKER / 2) / WIDE, abs=0.01)
+
+
+def test_the_frame_a_shape_was_drawn_on_is_the_first_at_or_after_its_time(project):
+    filmed = zones.Filmed(project, file_of(project, "pan.mp4"), 0, 1, False)
+    assert [filmed.frame(n / RATE) for n in (10, 10.4, 10.6)] == [10, 11, 11]
 
 
 @pytest.mark.parametrize(
@@ -530,7 +545,9 @@ def test_zones_are_built_edited_printed_and_cleared_by_a_swap(tmp_path, monkeypa
     assert printed == [sky]
     pmag("build", json.dumps({"clips": pmag("build")["clips"]}))
     assert load_revision(folder).clips[0].zones == [Zone.model_validate(sky)]
-    assert "zones" in render.render_inputs(folder, load_revision(folder))
+    stamped = render.render_inputs(folder, load_revision(folder))
+    assert stamped["zones"] == str(zones.ZONES_VERSION)
+    assert stamped["zones/follow"] == str(shape_follow.FOLLOW_VERSION)
     pmag("edit", "zones", 1, "[]")
     assert load_revision(folder).clips[0].zones == []
     pmag("edit", "zones", 1, json.dumps([sky]))

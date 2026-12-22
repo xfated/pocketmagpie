@@ -66,7 +66,7 @@ class Footage(NamedTuple):
 
 
 def follow(cache: Path, footage: Footage, at: int, inside: Polygon | None) -> Track:
-    path = cache / f"{track_key(footage, at, inside)}.json"
+    path = cache / f"{_track_key(footage, at, inside)}.json"
     if path.exists():
         return Track.load(path)
     found = _followed(footage, at, inside)
@@ -76,7 +76,7 @@ def follow(cache: Path, footage: Footage, at: int, inside: Polygon | None) -> Tr
     return found
 
 
-def track_key(footage: Footage, at: int, inside: Polygon | None) -> str:
+def _track_key(footage: Footage, at: int, inside: Polygon | None) -> str:
     stat = footage.proxy.stat()
     wanted = [
         FOLLOW_VERSION,
