@@ -569,7 +569,8 @@ def test_the_largest_difference_is_the_worst_frame_on_average_and_the_biggest_ga
 
 
 def test_a_video_that_is_not_bit_exact_or_draws_text_says_so(folder):
-    cut = SimpleNamespace(effects=[SimpleNamespace(effect="text")])
+    settings = {"font": "Helvetica", "fonts": []}
+    cut = SimpleNamespace(effects=[SimpleNamespace(effect="text", settings=settings)])
     where = recipes.environment().model_copy(update={"encoder": "h264_videotoolbox"})
     found = recipes.not_exact(cut, where)
     assert len(found) == 2

@@ -42,6 +42,7 @@ from pocketmagpie import (
     transitions,
 )
 from pocketmagpie import captions as speech
+from pocketmagpie import fonts as font_set
 from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots
@@ -1627,18 +1628,93 @@ def _list_tools(
     _print_listing(shown, lines, as_json)
 
 
+def _set_entry(family: str, facts: font_set.Family) -> dict[str, Any]:
+    return {
+        "family": family,
+        "kind": facts.kind,
+        "moods": facts.moods,
+        "use": facts.use,
+        "languages": facts.languages,
+        "pairs": facts.pairs,
+        "nearest_to": facts.nearest_to,
+        "fonts": [
+            {
+                "name": font_set.full_name(family, name),
+                "thick": style.thick,
+                "fetched": font_set.kept(font_set.full_name(family, name)) is not None,
+            }
+            for name, style in facts.styles.items()
+        ],
+    }
+
+
+def _set_line(family: str, facts: font_set.Family) -> str:
+    there = [
+        font_set.kept(font_set.full_name(family, name)) is not None
+        for name in facts.styles
+    ]
+    line = f"  {family} ({', '.join(facts.styles)}): {', '.join(facts.moods)}"
+    if facts.nearest_to:
+        line += f"; like {', '.join(facts.nearest_to)}"
+    return line if all(there) else f"{line} [not fetched]"
+
+
 def _font_listing(find: str) -> tuple[dict[str, Any], list[str]]:
-    names = text_layer.font_names(find)
-    return {"fonts": names}, names or ["No font has that in its name."]
+    found = font_set.matching(find)
+    installed = text_layer.font_names(find)
+    lines = []
+    for kind in dict.fromkeys(facts.kind for facts in found.values()):
+        lines.append(kind)
+        lines += [_set_line(*each) for each in found.items() if each[1].kind == kind]
+    if installed:
+        lines += ["installed on this Mac", *(f"  {name}" for name in installed)]
+    shown = {
+        "set": [_set_entry(*each) for each in found.items()],
+        "fonts": installed,
+    }
+    return shown, lines or ["No font matches that."]
 
 
 @app.command()
 def fonts(
-    find: Annotated[str, typer.Argument(help="Only names with this in them.")] = "",
+    find: Annotated[
+        str,
+        typer.Argument(
+            help="Only fonts with this in the name, or in a set font's kind, mood, "
+            "language or the paid font it is near to."
+        ),
+    ] = "",
     as_json: Json = False,
 ) -> None:
-    """List the fonts installed on this Mac that text can use."""
+    """List the fonts that text can use: the font set by kind, then those installed on this Mac."""
     _print_listing(*_font_listing(find), as_json)
+
+
+@app.command("fetch-fonts")
+def fetch_fonts(
+    find: Annotated[
+        str,
+        typer.Argument(
+            help="Only fonts that match this, as in pmag fonts, large ones too."
+        ),
+    ] = "",
+    as_json: Json = False,
+) -> None:
+    """Download the font set once, from Google Fonts: free to use in videos, checked, and kept in ~/.pocketmagpie/fonts without installing anything on this Mac. About 20 MB; fonts over 1.4 MB, mostly Chinese, Japanese and Korean, are left out unless you name them."""
+    fetched, left_out = font_set.fetch(find)
+    where = tilde(font_set.folder())
+    lines = [
+        f"Fetched {len(fetched)} fonts to {where}."
+        if fetched
+        else f"Nothing to fetch: they are in {where}."
+    ]
+    if left_out:
+        lines.append(
+            f"Left out, being large: {', '.join(left_out)}. "
+            f"Fetch with: {font_set.FETCH_COMMAND} <name or language>"
+        )
+    shown = {"fetched": fetched, "left_out": left_out, "folder": where}
+    _print_listing(shown, lines, as_json)
 
 
 @app.command("effects")

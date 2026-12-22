@@ -1,0 +1,3748 @@
+{
+ "Inter": {
+  "kind": "sans",
+  "moods": [
+   "clean",
+   "neutral",
+   "tech"
+  ],
+  "use": "captions, labels, small text",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian",
+   "Greek"
+  ],
+  "pairs": [
+   "Instrument Serif",
+   "Playfair Display Italic"
+  ],
+  "nearest_to": [
+   "Helvetica Now",
+   "SF Pro",
+   "Neue Haas Grotesk"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/inter/v21/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuLyfMZg.ttf",
+    "sha256": "1b08e7fc267a5c7e1d614100f604b83e7e8a0be241f0f288faa2b3ac93a683ba",
+    "bytes": 324820,
+    "thick": false
+   },
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/inter/v21/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuGKYMZg.ttf",
+    "sha256": "e7a1aaf7eda9f2fad4131725fa556265ec75ca7b2d756260173a040363e8d4f7",
+    "bytes": 326048,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/inter/v21/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuBWYMZg.ttf",
+    "sha256": "5b717029a2c4cfca2167e97be1157edb24151591e5ec96eb484745c392817a7a",
+    "bytes": 327260,
+    "thick": true
+   }
+  }
+ },
+ "Montserrat": {
+  "kind": "sans",
+  "moods": [
+   "clean",
+   "confident",
+   "travel"
+  ],
+  "use": "titles, spoken captions",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian"
+  ],
+  "pairs": [
+   "Cormorant Garamond Medium Italic",
+   "Allura"
+  ],
+  "nearest_to": [
+   "Gotham",
+   "Proxima Nova",
+   "The Bold Font"
+  ],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/montserrat/v31/JTUHjIg1_i6t8kCHKm4532VJOt5-QNFgpCtZ6Ew-.ttf",
+    "sha256": "637639da93fdd9178e52662cce4bd5a59a544eb60677bb6ef9f89bc472607e5d",
+    "bytes": 180036,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/montserrat/v31/JTUHjIg1_i6t8kCHKm4532VJOt5-QNFgpCuM70w-.ttf",
+    "sha256": "247f052d2f5b84a5bbe7831c3b08a71ca391ff54f1dfb9be88a3d3da569e3a38",
+    "bytes": 181028,
+    "thick": true
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/montserrat/v31/JTUHjIg1_i6t8kCHKm4532VJOt5-QNFgpCvC70w-.ttf",
+    "sha256": "9d9bb42bdc0defdf103a4f41c4ec775c4bfc77014b0e2f4ecc69be874b10d58b",
+    "bytes": 183180,
+    "thick": true
+   }
+  }
+ },
+ "Poppins": {
+  "kind": "sans",
+  "moods": [
+   "friendly",
+   "clean",
+   "lifestyle"
+  ],
+  "use": "spoken captions, titles",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Hindi"
+  ],
+  "pairs": [
+   "Playfair Display Italic",
+   "Ms Madi"
+  ],
+  "nearest_to": [
+   "Gilroy",
+   "Sofia Pro"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/poppins/v24/pxiEyp8kv8JHgFVrFJA.ttf",
+    "sha256": "cdedb1729acac414ed01744a11da7badb86adf13108e7bd3fa161b9323f7fe54",
+    "bytes": 154628,
+    "thick": false
+   },
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLEj6V1s.ttf",
+    "sha256": "dae40ca7b35fe7501bda2e4140a6860b1db47330be5d3c8ab6971fd83a70e9a5",
+    "bytes": 151516,
+    "thick": true
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLBT5V1s.ttf",
+    "sha256": "3a05787fc423c4d73c2846beebb56378092f17ac6698ed54765b6ca11fabccc0",
+    "bytes": 147708,
+    "thick": true
+   }
+  }
+ },
+ "DM Sans": {
+  "kind": "sans",
+  "moods": [
+   "clean",
+   "modern",
+   "calm"
+  ],
+  "use": "captions, small text under a serif title",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "DM Serif Display",
+   "Instrument Serif Italic"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/dmsans/v17/rP2tp2ywxg089UriI5-g4vlH9VoD8CmcqZG40F9JadbnoEwAopxhTg.ttf",
+    "sha256": "b0ae3e89a7d3ef2b1838bb4b1ceb0b17cc3435af061eee809d76aa623ff116e9",
+    "bytes": 48280,
+    "thick": false
+   },
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/dmsans/v17/rP2tp2ywxg089UriI5-g4vlH9VoD8CmcqZG40F9JadbnoEwAfJthTg.ttf",
+    "sha256": "b79a2ea7a38f33fd96a282fadb9ce97626bb0724a44d21075859f0e50239993a",
+    "bytes": 48280,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/dmsans/v17/rP2tp2ywxg089UriI5-g4vlH9VoD8CmcqZG40F9JadbnoEwAC5thTg.ttf",
+    "sha256": "77358708aa5e883ddf66987e1c19b00e4a740d31ca21e280cd89e44117ba5eb6",
+    "bytes": 48296,
+    "thick": true
+   }
+  }
+ },
+ "Manrope": {
+  "kind": "sans",
+  "moods": [
+   "modern",
+   "tech",
+   "clean"
+  ],
+  "use": "titles, captions",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian",
+   "Greek"
+  ],
+  "pairs": [
+   "Fraunces Light Italic",
+   "Newsreader Italic"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/manrope/v23/xn7_YHE41ni1AdIRqAuZuw1Bx9mbZk79FO_F.ttf",
+    "sha256": "ed335894f8d954263675f7e457bf657374d8b7be629be4dc43aef97c309ad3ae",
+    "bytes": 96200,
+    "thick": false
+   },
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/manrope/v23/xn7_YHE41ni1AdIRqAuZuw1Bx9mbZk4jE-_F.ttf",
+    "sha256": "68ed4be49ec7d32f07b42f9232dc01ca1df7a77be1d9b0731aac74db58235f34",
+    "bytes": 96348,
+    "thick": false
+   },
+   "ExtraBold": {
+    "url": "https://fonts.gstatic.com/s/manrope/v23/xn7_YHE41ni1AdIRqAuZuw1Bx9mbZk59E-_F.ttf",
+    "sha256": "a8291b05b2732801abdbbb6d06866c57431c3b990638462423e692151b5e0895",
+    "bytes": 96816,
+    "thick": true
+   }
+  }
+ },
+ "Plus Jakarta Sans": {
+  "kind": "sans",
+  "moods": [
+   "modern",
+   "fresh",
+   "lifestyle"
+  ],
+  "use": "titles, captions",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Instrument Serif Italic"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/plusjakartasans/v12/LDIbaomQNQcsA88c7O9yZ4KMCoOg4IA6-91aHEjcWuA_qU7NSg.ttf",
+    "sha256": "076831b98043f50f829b6c91db3be4a844641f1c95bccff5c886ed87c661a852",
+    "bytes": 63336,
+    "thick": false
+   },
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/plusjakartasans/v12/LDIbaomQNQcsA88c7O9yZ4KMCoOg4IA6-91aHEjcWuA_d0nNSg.ttf",
+    "sha256": "50357df108c5d297ec4ece76aeddf49561f3794f67af077cfc2c711b7a75b439",
+    "bytes": 63412,
+    "thick": false
+   },
+   "ExtraBold": {
+    "url": "https://fonts.gstatic.com/s/plusjakartasans/v12/LDIbaomQNQcsA88c7O9yZ4KMCoOg4IA6-91aHEjcWuA_KUnNSg.ttf",
+    "sha256": "d9e0ddb4a15a0054ad84b4ded3b4b9f354a0b7df426e21a1363d6933728da9d5",
+    "bytes": 63372,
+    "thick": true
+   }
+  }
+ },
+ "Outfit": {
+  "kind": "sans",
+  "moods": [
+   "modern",
+   "minimal",
+   "fashion"
+  ],
+  "use": "wide-spaced titles, dates",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Italiana",
+   "Pinyon Script"
+  ],
+  "nearest_to": [
+   "Avenir Next"
+  ],
+  "styles": {
+   "Light": {
+    "url": "https://fonts.gstatic.com/s/outfit/v15/QGYyz_MVcBeNP4NjuGObqx1XmO1I4W61C4E.ttf",
+    "sha256": "643f64e9bfc140a9352ebf1b33958d5d5e0548ddc1bf7dc439e8da3df482473a",
+    "bytes": 47816,
+    "thick": false
+   },
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/outfit/v15/QGYyz_MVcBeNP4NjuGObqx1XmO1I4QK1C4E.ttf",
+    "sha256": "9a9f465776e653cd6175661d844555e08684d432518f1d2c621bcb3006598f9c",
+    "bytes": 47800,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/outfit/v15/QGYyz_MVcBeNP4NjuGObqx1XmO1I4deyC4E.ttf",
+    "sha256": "49dcdf653a004a2575b3de649f5e4c549d774fecddf317812330edd0ad70685a",
+    "bytes": 48340,
+    "thick": true
+   }
+  }
+ },
+ "Figtree": {
+  "kind": "sans",
+  "moods": [
+   "friendly",
+   "modern",
+   "clean"
+  ],
+  "use": "captions, lower thirds",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Gloock",
+   "Fraunces Light Italic"
+  ],
+  "nearest_to": [
+   "Circular",
+   "Instagram Sans"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/figtree/v9/_Xmz-HUzqDCFdgfMsYiV_F7wfS-Bs_d_QF5e.ttf",
+    "sha256": "81f3fc9d8d4e307e5ae0dd43a03d22eb90d50b6cc72241552c460a59b6731b31",
+    "bytes": 35976,
+    "thick": false
+   },
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/figtree/v9/_Xmz-HUzqDCFdgfMsYiV_F7wfS-Bs_ehR15e.ttf",
+    "sha256": "b5d3fe714f8283b072579c9318c6cbe9e028ca51d6ba33eed0412a828ec331da",
+    "bytes": 36216,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/figtree/v9/_Xmz-HUzqDCFdgfMsYiV_F7wfS-Bs_fWR15e.ttf",
+    "sha256": "a77d37f9b02bc18bd55f965dbb2124299fa7a6207a858ea840d834b1f7633a35",
+    "bytes": 36140,
+    "thick": true
+   }
+  }
+ },
+ "TikTok Sans": {
+  "kind": "sans",
+  "moods": [
+   "social",
+   "native",
+   "energetic"
+  ],
+  "use": "captions that look native to TikTok",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian",
+   "Greek"
+  ],
+  "pairs": [
+   "Caveat Bold"
+  ],
+  "nearest_to": [
+   "TikTok's own captions"
+  ],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/tiktoksans/v8/70kbu7g-Lm8OXGnh_Ow1sUfFMmlnhbRF425wxXH-UGeud7XItbaHtxhggMrrmAvSNAHtMV6x5PpBL2J5Rgbj-Bo7OuH1pA.ttf",
+    "sha256": "58c21a3ee5c0fb0fde3ce0848af3103057872d66d67de9e46ba37d324e48dfdd",
+    "bytes": 174112,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/tiktoksans/v8/70kbu7g-Lm8OXGnh_Ow1sUfFMmlnhbRF425wxXH-UGeud7XItbaHtxhggMrrmAvSNAHtMV6x5PpBL2J5Rgbj-Bo77-b1pA.ttf",
+    "sha256": "d831cf50a691503a18102f2c4a47e4c8ff944ddebe775c1204fbb34e18b5016b",
+    "bytes": 175252,
+    "thick": true
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/tiktoksans/v8/70kbu7g-Lm8OXGnh_Ow1sUfFMmlnhbRF425wxXH-UGeud7XItbaHtxhggMrrmAvSNAHtMV6x5PpBL2J5Rgbj-Bo7oeb1pA.ttf",
+    "sha256": "0e1a90c63c8d95eccf2e7cefd03275645105104efb3d488a636be7269ff0e1c1",
+    "bytes": 175340,
+    "thick": true
+   }
+  }
+ },
+ "Instrument Sans": {
+  "kind": "sans",
+  "moods": [
+   "editorial",
+   "modern",
+   "clean"
+  ],
+  "use": "small text under Instrument Serif",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Instrument Serif",
+   "Instrument Serif Italic"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/instrumentsans/v4/pximypc9vsFDm051Uf6KVwgkfoSxQ0GsQv8ToedPibnr-yp2JGEJOH9npSTF-Qf1.ttf",
+    "sha256": "01689ad055025ff1891607b077513c9389f73360d471dcffa036e326af179b00",
+    "bytes": 48616,
+    "thick": false
+   },
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/instrumentsans/v4/pximypc9vsFDm051Uf6KVwgkfoSxQ0GsQv8ToedPibnr-yp2JGEJOH9npSQb_gf1.ttf",
+    "sha256": "5e39a358a65a72b6b74b56b384bbe17a61d8899d33cc255d49112e6522e3df0d",
+    "bytes": 48732,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/instrumentsans/v4/pximypc9vsFDm051Uf6KVwgkfoSxQ0GsQv8ToedPibnr-yp2JGEJOH9npSQi_gf1.ttf",
+    "sha256": "d25efe5b0dcf3b36607d9a0fb046932547a5dfec407ea17162ca126d63b33d42",
+    "bytes": 48552,
+    "thick": true
+   }
+  }
+ },
+ "Geist": {
+  "kind": "sans",
+  "moods": [
+   "tech",
+   "minimal",
+   "neutral"
+  ],
+  "use": "labels, dates, counters",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian"
+  ],
+  "pairs": [
+   "DM Mono",
+   "Instrument Serif Italic"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/geist/v5/gyBhhwUxId8gMGYQMKR3pzfaWI_RnOM4nQ.ttf",
+    "sha256": "ccce59465ae5c61930ada5453834f60500fbd95084d85db63e0e65fad0125455",
+    "bytes": 72916,
+    "thick": false
+   },
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/geist/v5/gyBhhwUxId8gMGYQMKR3pzfaWI_RQuQ4nQ.ttf",
+    "sha256": "7171f481b121803d007f5c6c76cd9988c0d41cce4202db9a18dff9945505d36d",
+    "bytes": 73048,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/geist/v5/gyBhhwUxId8gMGYQMKR3pzfaWI_RNeQ4nQ.ttf",
+    "sha256": "33eafb809140b258737f1163b649580d4ebc3c17231d6ec409288192747c0be8",
+    "bytes": 72916,
+    "thick": true
+   }
+  }
+ },
+ "Space Grotesk": {
+  "kind": "sans",
+  "moods": [
+   "tech",
+   "quirky",
+   "modern"
+  ],
+  "use": "titles, numbers",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Space Mono"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/spacegrotesk/v22/V8mQoQDjQSkFtoMM3T6r8E7mF71Q-gOoraIAEj7oUUsj.ttf",
+    "sha256": "ec926d5065eaca49a48f96e312bbae0bbc5733c24215cf5dfabbdccee926fef7",
+    "bytes": 69360,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/spacegrotesk/v22/V8mQoQDjQSkFtoMM3T6r8E7mF71Q-gOoraIAEj4PVksj.ttf",
+    "sha256": "3e756954468ff1cb302dae0414262e72f76a67d87bef3fa1f3226cd0fb9b2d85",
+    "bytes": 69308,
+    "thick": false
+   }
+  }
+ },
+ "Jost": {
+  "kind": "sans",
+  "moods": [
+   "minimal",
+   "vintage-modern",
+   "cinematic"
+  ],
+  "use": "wide-spaced titles, place names",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Russian"
+  ],
+  "pairs": [
+   "Bodoni Moda Italic",
+   "Pinyon Script"
+  ],
+  "nearest_to": [
+   "Futura"
+  ],
+  "styles": {
+   "Light": {
+    "url": "https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7mz9JQVG.ttf",
+    "sha256": "f6fe95f2bd642e9cbab84430f157d3dcd14173f027b0859cca911c852993dce8",
+    "bytes": 58904,
+    "thick": false
+   },
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7myRJQVG.ttf",
+    "sha256": "d6ff7726ec21576cf2fdac55080b2d43832780fa981f03f0b66d2723a7c1ea09",
+    "bytes": 58936,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/jost/v20/92zPtBhPNqw79Ij1E865zBUv7mxEIgVG.ttf",
+    "sha256": "3e49280c154002dcbab4344a77ad291d5587d4157b24b5a02341f68cccd24615",
+    "bytes": 58880,
+    "thick": true
+   }
+  }
+ },
+ "Be Vietnam Pro": {
+  "kind": "sans",
+  "moods": [
+   "clean",
+   "modern"
+  ],
+  "use": "captions, also in Vietnamese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Playfair Display Italic"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/bevietnampro/v12/QdVPSTAyLFyeg_IDWvOJmVES_Eww.ttf",
+    "sha256": "4ad53eac036092be79a34b5fa0aa32d0ebb3c7e5df4bc058764f5614fbf148a0",
+    "bytes": 120228,
+    "thick": false
+   },
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/bevietnampro/v12/QdVMSTAyLFyeg_IDWvOJmVES_HToIV8y.ttf",
+    "sha256": "cbf437bf71c8536a7aaed632dce2583ea5ec97c07efffc625c31991d1027ba3b",
+    "bytes": 123064,
+    "thick": true
+   },
+   "ExtraBold": {
+    "url": "https://fonts.gstatic.com/s/bevietnampro/v12/QdVMSTAyLFyeg_IDWvOJmVES_HSQI18y.ttf",
+    "sha256": "116124d76142998ec6b49b76b0024314d5f0ef910e8898fa75a5dc38f6f03c6a",
+    "bytes": 126024,
+    "thick": true
+   }
+  }
+ },
+ "Archivo Black": {
+  "kind": "display",
+  "moods": [
+   "bold",
+   "confident",
+   "punchy"
+  ],
+  "use": "one-line hooks, numbers",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Inter",
+   "Caveat Bold"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/archivoblack/v23/HTxqL289NzCGg4MzN6KJ7eW6OYs.ttf",
+    "sha256": "355b89d43e95edd50a58dad2029689c56027ef19cf9f2f03c9d3605e87ee182e",
+    "bytes": 87996,
+    "thick": true
+   }
+  }
+ },
+ "Bricolage Grotesque": {
+  "kind": "display",
+  "moods": [
+   "quirky",
+   "modern",
+   "creative"
+  ],
+  "use": "main titles",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "DM Sans",
+   "Caveat Bold"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/bricolagegrotesque/v10/3y9U6as8bTXq_nANBjzKo3IeZx8z6up5BeSl5jBNz_19PpbpMXuECpwUxJBOm_OJWiaaD30YfKfjZZoLvcXlyM0.ttf",
+    "sha256": "284891c74c258cff7233962e048d9470bfb9fc326b53dd0bca408789297c3409",
+    "bytes": 82304,
+    "thick": false
+   },
+   "ExtraBold": {
+    "url": "https://fonts.gstatic.com/s/bricolagegrotesque/v10/3y9U6as8bTXq_nANBjzKo3IeZx8z6up5BeSl5jBNz_19PpbpMXuECpwUxJBOm_OJWiaaD30YfKfjZZoLvZvlyM0.ttf",
+    "sha256": "50fe1039eb3ff208d027a4867d3f53bd288bba76273a718578f7b3ec0feec388",
+    "bytes": 82332,
+    "thick": true
+   }
+  }
+ },
+ "Unbounded": {
+  "kind": "display",
+  "moods": [
+   "futuristic",
+   "wide",
+   "music"
+  ],
+  "use": "short titles, one word",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian"
+  ],
+  "pairs": [
+   "Manrope",
+   "DM Mono"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/unbounded/v12/Yq6F-LOTXCb04q32xlpat-6uR42XTqtG6yrx040.ttf",
+    "sha256": "7ac0baee243b4d54ea0282ceb7e017a455f064462989620720215727e1b9129c",
+    "bytes": 347348,
+    "thick": true
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/unbounded/v12/Yq6F-LOTXCb04q32xlpat-6uR42XTqtG67H2040.ttf",
+    "sha256": "4e308d4d3fb0bef4a5507f4ba2443a65b1e865b2ffb04468997f7a154103a0b7",
+    "bytes": 395792,
+    "thick": true
+   }
+  }
+ },
+ "Syne": {
+  "kind": "display",
+  "moods": [
+   "artsy",
+   "wide",
+   "fashion"
+  ],
+  "use": "short titles, one word",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Greek"
+  ],
+  "pairs": [
+   "DM Sans",
+   "Instrument Serif Italic"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/syne/v24/8vIS7w4qzmVxsWxjBZRjr0FKM_3fvj6k.ttf",
+    "sha256": "668763da807c01fb3ec0f21e053d58cb4ec37a5cc37ab07617317c907df92a99",
+    "bytes": 52732,
+    "thick": false
+   },
+   "ExtraBold": {
+    "url": "https://fonts.gstatic.com/s/syne/v24/8vIS7w4qzmVxsWxjBZRjr0FKM_24vj6k.ttf",
+    "sha256": "f37df4c4dbb0b722d4b462aa2c5e1ad246abdb7fcdc736ae0867bc84cc66da34",
+    "bytes": 52868,
+    "thick": true
+   }
+  }
+ },
+ "Rubik": {
+  "kind": "display",
+  "moods": [
+   "bold",
+   "friendly",
+   "sporty"
+  ],
+  "use": "titles, captions, also in Arabic and Hebrew",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Russian",
+   "Hebrew",
+   "Arabic"
+  ],
+  "pairs": [
+   "Permanent Marker"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/rubik/v31/iJWZBXyIfDnIV5PNhY1KTN7Z-Yh-NYi1UA.ttf",
+    "sha256": "d73c60557ccc500ea9828bcc34437e7ea7a0d05f1c60c87be85790ebe8e62dbc",
+    "bytes": 175596,
+    "thick": true
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/rubik/v31/iJWZBXyIfDnIV5PNhY1KTN7Z-Yh-4I-1UA.ttf",
+    "sha256": "2d6393d64232ea3e0eeff79165d80df61c0859213abdd638b0ec1e81d21098dc",
+    "bytes": 175628,
+    "thick": true
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/rubik/v31/iJWZBXyIfDnIV5PNhY1KTN7Z-Yh-ro-1UA.ttf",
+    "sha256": "09a739c4c59a0d13dc22a72b8e0949f16eabc92d3de3ee0bc9cb8fb697c4e1ef",
+    "bytes": 175196,
+    "thick": true
+   }
+  }
+ },
+ "Dela Gothic One": {
+  "kind": "display",
+  "moods": [
+   "loud",
+   "playful",
+   "poster"
+  ],
+  "use": "one huge word, also in Japanese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian",
+   "Greek",
+   "Japanese"
+  ],
+  "pairs": [
+   "Inter",
+   "Zen Maru Gothic Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/delagothicone/v19/hESp6XxvMDRA-2eD0lXpDa6QkBAGRQ.ttf",
+    "sha256": "e0aafdb03049609bf3a9cffd339449198d3b5432dcb722ad59e3a0ad59ce0d2b",
+    "bytes": 2477372,
+    "thick": true
+   }
+  }
+ },
+ "Boldonse": {
+  "kind": "display",
+  "moods": [
+   "loud",
+   "poster",
+   "music"
+  ],
+  "use": "one huge word; its lines need extra room",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Geist",
+   "Instrument Serif Italic"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/boldonse/v1/ZgNQjPxGPbbJUZemjC38.ttf",
+    "sha256": "3e1f0ba80087ce5144f28b1dd82e57b9cfee3dce9cf51265018de10fc1439c62",
+    "bytes": 75152,
+    "thick": true
+   }
+  }
+ },
+ "Bowlby One": {
+  "kind": "display",
+  "moods": [
+   "chunky",
+   "loud",
+   "playful"
+  ],
+  "use": "one huge word",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "DM Sans"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/bowlbyone/v25/taiPGmVuC4y96PFeqp8smo4.ttf",
+    "sha256": "9b91a495776d563746ef4e59beb475be195ba6d4fe0275d744ba9fe18cdb8592",
+    "bytes": 58036,
+    "thick": true
+   }
+  }
+ },
+ "Funnel Display": {
+  "kind": "display",
+  "moods": [
+   "modern",
+   "tech",
+   "clean"
+  ],
+  "use": "titles, numbers",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "DM Mono",
+   "Figtree"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/funneldisplay/v3/B50bF7FGv37QNVWgE0ga--4PbZSRJXrOHcLHLoAYqGPXWA.ttf",
+    "sha256": "d820e428132e2622a7d175a74a826748bff68d113e7aec79b6f3545e86ff20f2",
+    "bytes": 32880,
+    "thick": false
+   },
+   "ExtraBold": {
+    "url": "https://fonts.gstatic.com/s/funneldisplay/v3/B50bF7FGv37QNVWgE0ga--4PbZSRJXrOHcLHLoAYGmTXWA.ttf",
+    "sha256": "f681ec330defe2d9a25c1dde3160c7d2fbf538adf12d9dec96e75d86ae1f8843",
+    "bytes": 32804,
+    "thick": true
+   }
+  }
+ },
+ "Anton": {
+  "kind": "condensed",
+  "moods": [
+   "bold",
+   "energetic",
+   "sporty"
+  ],
+  "use": "hooks, big capitals, city names",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Allura",
+   "Montserrat Medium"
+  ],
+  "nearest_to": [
+   "Druk",
+   "Impact",
+   "The Bold Font"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/anton/v27/1Ptgg87LROyAm0K0.ttf",
+    "sha256": "fd9301f2837c99df2be07cc7f0be66e9470f5354d8fcf1606027c67fcd637a53",
+    "bytes": 130324,
+    "thick": true
+   }
+  }
+ },
+ "Bebas Neue": {
+  "kind": "condensed",
+  "moods": [
+   "cinematic",
+   "sporty",
+   "confident"
+  ],
+  "use": "capitals: titles, dates, numbers",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Montserrat Medium",
+   "Pinyon Script"
+  ],
+  "nearest_to": [
+   "Knockout"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/bebasneue/v16/JTUSjIg69CK48gW7PXooxW4.ttf",
+    "sha256": "939fea723dad24504f40faadc34eeffadfbbee558754f70c3c736e13786b0ab6",
+    "bytes": 56136,
+    "thick": false
+   }
+  }
+ },
+ "Oswald": {
+  "kind": "condensed",
+  "moods": [
+   "documentary",
+   "news",
+   "confident"
+  ],
+  "use": "titles, lower thirds",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian"
+  ],
+  "pairs": [
+   "Newsreader",
+   "DM Sans"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/oswald/v57/TK3_WkUHHAIjg75cFRf3bXL8LICs18NvgUE.ttf",
+    "sha256": "edca7f2098242ead25675251ac9c35ecd2a9d001e4bcb641e07471148b6c365b",
+    "bytes": 86428,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/oswald/v57/TK3_WkUHHAIjg75cFRf3bXL8LICs1xZogUE.ttf",
+    "sha256": "a6ee8b91ec269a6f48631ba4ba1a3ab7e5039e5482dda8dc9672ee4620d7bd68",
+    "bytes": 86416,
+    "thick": true
+   }
+  }
+ },
+ "League Gothic": {
+  "kind": "condensed",
+  "moods": [
+   "cinematic",
+   "poster",
+   "classic"
+  ],
+  "use": "tall titles that fill the frame",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Instrument Serif Italic",
+   "Barlow Condensed Medium"
+  ],
+  "nearest_to": [
+   "Druk Condensed",
+   "Trade Gothic Condensed"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/leaguegothic/v13/qFdR35CBi4tvBz81xy7WG7ep-BQAY7Krj7feObpH_-am.ttf",
+    "sha256": "54b176f16fec5bdbddb66153ce5ffe1def3c35b5e3a00b807b6aca687d2dd832",
+    "bytes": 37364,
+    "thick": false
+   }
+  }
+ },
+ "Barlow Condensed": {
+  "kind": "condensed",
+  "moods": [
+   "sporty",
+   "travel",
+   "practical"
+  ],
+  "use": "dates, places, long captions in little room",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Playfair Display Black"
+  ],
+  "nearest_to": [
+   "DIN Condensed"
+  ],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/barlowcondensed/v13/HTxwL3I-JCGChYJ8VI-L6OO_au7B4-Lw_3E.ttf",
+    "sha256": "cc9fb2539cf27df48255982e896d28f544483537cdb41f9fabd741af8992d719",
+    "bytes": 81448,
+    "thick": false
+   },
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/barlowcondensed/v13/HTxwL3I-JCGChYJ8VI-L6OO_au7B4873_3E.ttf",
+    "sha256": "0d85af813fc3ed87db0c6265515689b2eef5cbaf7aab17922528dfc95a2cd73f",
+    "bytes": 86636,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/barlowcondensed/v13/HTxwL3I-JCGChYJ8VI-L6OO_au7B45L0_3E.ttf",
+    "sha256": "0ec6b3cca2df54f108f8dc239597e0eab386343a230afad8a0f445c7d21c3e77",
+    "bytes": 88228,
+    "thick": true
+   }
+  }
+ },
+ "Big Shoulders": {
+  "kind": "condensed",
+  "moods": [
+   "industrial",
+   "city",
+   "sporty"
+  ],
+  "use": "tall titles, numbers",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Barlow Condensed Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/bigshoulders/v4/qFdk35CPh40oITJ69S3GFqy5-BQAcbz7z7beObrv_PytqyTi33thrko9r-T9AA.ttf",
+    "sha256": "331e5ff5c180a58fbcb8ed0f5f97a2858292d61b48bb7e79c70554cf47435a28",
+    "bytes": 63680,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/bigshoulders/v4/qFdk35CPh40oITJ69S3GFqy5-BQAcbz7z7beObrv_PytqyTi33thrko94eT9AA.ttf",
+    "sha256": "16324a9ffea149478878c2bef18aebfa0b43a5a95d0c10ab53b4556f2632e148",
+    "bytes": 63664,
+    "thick": true
+   }
+  }
+ },
+ "Antonio": {
+  "kind": "condensed",
+  "moods": [
+   "sleek",
+   "fashion",
+   "cinematic"
+  ],
+  "use": "tall titles, wide-spaced capitals",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Cormorant Garamond Medium Italic"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Light": {
+    "url": "https://fonts.gstatic.com/s/antonio/v22/gNMbW3NwSYq_9WD34ngK5F8vR8T0PVwv8RtI.ttf",
+    "sha256": "47f6c06b4a4ba6efb9ce20baba69af72e088998011db4fa097a74e9bfb693e5b",
+    "bytes": 36780,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/antonio/v22/gNMbW3NwSYq_9WD34ngK5F8vR8T0PVyW9htI.ttf",
+    "sha256": "8c7921df02a188f253aeec2bcb3feff34911751f5a2ec3cb9a993035e6fcd35b",
+    "bytes": 36796,
+    "thick": false
+   }
+  }
+ },
+ "Six Caps": {
+  "kind": "condensed",
+  "moods": [
+   "fashion",
+   "cinematic",
+   "dramatic"
+  ],
+  "use": "very tall capitals, used huge",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Jost Light",
+   "Pinyon Script"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/sixcaps/v23/6ae_4KGrU7VR7bNmabcS.ttf",
+    "sha256": "2a7ce0e957411602a02cadf93fd47c7cfe046177c044489d400d9f4b4c34ccac",
+    "bytes": 42324,
+    "thick": false
+   }
+  }
+ },
+ "Instrument Serif": {
+  "kind": "serif",
+  "moods": [
+   "editorial",
+   "elegant",
+   "modern"
+  ],
+  "use": "titles, one italic word among sans words",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Inter",
+   "Instrument Sans"
+  ],
+  "nearest_to": [
+   "Editorial New",
+   "Canela"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/instrumentserif/v5/jizBRFtNs2ka5fXjeivQ4LroWlx-2zI.ttf",
+    "sha256": "a99e3db50076202713812ed541feeb23ffeebb61db1fa6b1cf48fe590d37ef18",
+    "bytes": 62284,
+    "thick": false
+   },
+   "Italic": {
+    "url": "https://fonts.gstatic.com/s/instrumentserif/v5/jizHRFtNs2ka5fXjeivQ4LroWlx-6zATiw.ttf",
+    "sha256": "fecf4861d5202405b8bd45c683858b6870642a026784fe0dbf88ff55dedee8a0",
+    "bytes": 64208,
+    "thick": false
+   }
+  }
+ },
+ "Playfair Display": {
+  "kind": "serif",
+  "moods": [
+   "elegant",
+   "romantic",
+   "magazine"
+  ],
+  "use": "titles, quotes",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian"
+  ],
+  "pairs": [
+   "Montserrat Medium",
+   "Inter"
+  ],
+  "nearest_to": [
+   "Didot",
+   "Ogg"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/playfairdisplay/v40/nuFvD-vYSZviVYUb_rj3ij__anPXJzDwcbmjWBN2PKdFvUDQ.ttf",
+    "sha256": "1609a54fa3ad1abc8d0037132f73700333241ea0b65672079998e352f151dea7",
+    "bytes": 123240,
+    "thick": false
+   },
+   "Italic": {
+    "url": "https://fonts.gstatic.com/s/playfairdisplay/v40/nuFRD-vYSZviVYUb_rj3ij__anPXDTnCjmHKM4nYO7KN_qiTbtY.ttf",
+    "sha256": "6021680663c58b344d8404c289c755aadc662a02189ffe4f5ca79378f9e97840",
+    "bytes": 110816,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/playfairdisplay/v40/nuFvD-vYSZviVYUb_rj3ij__anPXJzDwcbmjWBN2PKeiukDQ.ttf",
+    "sha256": "adefc53e7b3d483f1fa5e85edd82b7689ca79db25a1f6786bd7949cdcfeec601",
+    "bytes": 123536,
+    "thick": true
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/playfairdisplay/v40/nuFvD-vYSZviVYUb_rj3ij__anPXJzDwcbmjWBN2PKfsukDQ.ttf",
+    "sha256": "c549b1064828d22e398c5d9bdce9267aa130569b177c67d550daaf1e8c636288",
+    "bytes": 123532,
+    "thick": true
+   },
+   "Black Italic": {
+    "url": "https://fonts.gstatic.com/s/playfairdisplay/v40/nuFRD-vYSZviVYUb_rj3ij__anPXDTnCjmHKM4nYO7KN_gGUbtY.ttf",
+    "sha256": "742c2be300da25736b5d1cd959750f3d4ee974908d0061e922b485c56b0e4371",
+    "bytes": 110756,
+    "thick": true
+   }
+  }
+ },
+ "Cormorant Garamond": {
+  "kind": "serif",
+  "moods": [
+   "elegant",
+   "poetic",
+   "quiet"
+  ],
+  "use": "large quiet titles, quotes",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian"
+  ],
+  "pairs": [
+   "Montserrat Medium",
+   "Jost Light"
+  ],
+  "nearest_to": [
+   "Canela Light"
+  ],
+  "styles": {
+   "Light": {
+    "url": "https://fonts.gstatic.com/s/cormorantgaramond/v21/co3umX5slCNuHLi8bLeY9MK7whWMhyjypVO7abI26QOD_qE6GnM.ttf",
+    "sha256": "63e313fb9c65b6b2e177222010bbea911bfc5c79bee0fb69f8246fcc4e08c93a",
+    "bytes": 289788,
+    "thick": false
+   },
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/cormorantgaramond/v21/co3umX5slCNuHLi8bLeY9MK7whWMhyjypVO7abI26QOD_s06GnM.ttf",
+    "sha256": "1724047c8988ca5155bff667bc48fa52e97d57aabc6b42eebbf986f21a4be20b",
+    "bytes": 290496,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/cormorantgaramond/v21/co3umX5slCNuHLi8bLeY9MK7whWMhyjypVO7abI26QOD_hg9GnM.ttf",
+    "sha256": "440daf036a35abd6d2bdfa92b14ab0f150cce690fe6d767ee5cab15a1a10a87f",
+    "bytes": 289992,
+    "thick": false
+   },
+   "Light Italic": {
+    "url": "https://fonts.gstatic.com/s/cormorantgaramond/v21/co3smX5slCNuHLi8bLeY9MK7whWMhyjYrGFEsdtdc62E6zd5rDDOjw.ttf",
+    "sha256": "b13a316f34ce9c69f634b729bc733ab21512e823e6f801f1e427ac4be7364979",
+    "bytes": 292904,
+    "thick": false
+   },
+   "Medium Italic": {
+    "url": "https://fonts.gstatic.com/s/cormorantgaramond/v21/co3smX5slCNuHLi8bLeY9MK7whWMhyjYrGFEsdtdc62E6zd5wDDOjw.ttf",
+    "sha256": "14efb9443652199ade5bc6ba8637b4084acce40a58368a3808f84f55667e3e90",
+    "bytes": 293244,
+    "thick": false
+   }
+  }
+ },
+ "DM Serif Display": {
+  "kind": "serif",
+  "moods": [
+   "editorial",
+   "warm",
+   "confident"
+  ],
+  "use": "titles, food, travel",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "DM Sans"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/dmserifdisplay/v17/-nFnOHM81r4j6k0gjAW3mujVU2B2K_c.ttf",
+    "sha256": "c03775f8cc3db88cfea259b231abe13f94e6a3d3cb01c09477a2e42a1f5919e1",
+    "bytes": 70348,
+    "thick": true
+   },
+   "Italic": {
+    "url": "https://fonts.gstatic.com/s/dmserifdisplay/v17/-nFhOHM81r4j6k0gjAW3mujVU2B2G_Vx1w.ttf",
+    "sha256": "0ab2fcacedaafc0a7536453d4a763f131ba83a636706d3ec2d685cf04478a920",
+    "bytes": 68312,
+    "thick": false
+   }
+  }
+ },
+ "Fraunces": {
+  "kind": "serif",
+  "moods": [
+   "warm",
+   "cosy",
+   "editorial"
+  ],
+  "use": "titles, food, home, slow travel",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Figtree",
+   "Manrope"
+  ],
+  "nearest_to": [
+   "Recoleta",
+   "Windsor"
+  ],
+  "styles": {
+   "Light": {
+    "url": "https://fonts.gstatic.com/s/fraunces/v40/6NUh8FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0K7iN7hzFUPJH58nib1603gg7S2nfgRYIc6RujDg.ttf",
+    "sha256": "1e07336e3d6c0475d64c59f98d5a0ce22ece7c8b46473bdd24e956cea2e804d6",
+    "bytes": 71560,
+    "thick": false
+   },
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/fraunces/v40/6NUh8FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0K7iN7hzFUPJH58nib1603gg7S2nfgRYIcaRyjDg.ttf",
+    "sha256": "9a391d1ee33dbd1c14071dd57e0340708dffb4de14fd99a66c7738b18ed76d9a",
+    "bytes": 71632,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/fraunces/v40/6NUh8FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0K7iN7hzFUPJH58nib1603gg7S2nfgRYIcHhyjDg.ttf",
+    "sha256": "93efef4dae198d4a97aec88b0ff2780a9d0c5b3fbd7aee1330c6bfea13bbd83c",
+    "bytes": 71688,
+    "thick": true
+   },
+   "Light Italic": {
+    "url": "https://fonts.gstatic.com/s/fraunces/v40/6NVf8FyLNQOQZAnv9ZwNjucMHVn85Ni7emAe9lKqZTnbB-gzTK0K1ChJdt9vIVYX9G37lvd9sPEKsxx664UJf1gVTf7W.ttf",
+    "sha256": "25bae1ffe157fa448306e73c5f4928c3cbfb621d4b35a09ff1c34f4972680404",
+    "bytes": 85080,
+    "thick": false
+   },
+   "Black Italic": {
+    "url": "https://fonts.gstatic.com/s/fraunces/v40/6NVf8FyLNQOQZAnv9ZwNjucMHVn85Ni7emAe9lKqZTnbB-gzTK0K1ChJdt9vIVYX9G37lvd9sPEKsxx664UJf1jiSv7W.ttf",
+    "sha256": "d4c33feb07f455d77ccf9b670b76ced6606e89ce4b2617963a24981a2a341aa7",
+    "bytes": 85060,
+    "thick": true
+   }
+  }
+ },
+ "Bodoni Moda": {
+  "kind": "serif",
+  "moods": [
+   "fashion",
+   "luxury",
+   "dramatic"
+  ],
+  "use": "large titles; hairlines vanish when small",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Jost Light",
+   "Outfit Light"
+  ],
+  "nearest_to": [
+   "Didot",
+   "Bodoni"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/bodonimoda/v28/aFT67PxzY382XsXX63LUYL6GYFcan6NJrKp-VPjfJMShrpsGFUt8oU7awIA.ttf",
+    "sha256": "7bf8604bdeb63fe00278935c1a7e8595de56dfc053ab43581ca848ffd5ad11ba",
+    "bytes": 44752,
+    "thick": false
+   },
+   "Italic": {
+    "url": "https://fonts.gstatic.com/s/bodonimoda/v28/aFT07PxzY382XsXX63LUYJSPUqb0pL6OQqxrZLnVbvZedvJtj-V7tIaZKMN4sQ.ttf",
+    "sha256": "04e9d8c1baad0a16a87663969fd26109c4a7796436264a71492c2477e9b76ff6",
+    "bytes": 47556,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/bodonimoda/v28/aFT67PxzY382XsXX63LUYL6GYFcan6NJrKp-VPjfJMShrpsGFUt8oandwIA.ttf",
+    "sha256": "b8d14dc4cf4c0d27a502f531403f5a5638bd5ee349ec11de4bf38a25435ecfc6",
+    "bytes": 44844,
+    "thick": true
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/bodonimoda/v28/aFT67PxzY382XsXX63LUYL6GYFcan6NJrKp-VPjfJMShrpsGFUt8oefdwIA.ttf",
+    "sha256": "204f55f6802adf6f6d7c2480d8566e611fe8f25bbe5d405459027d5c4029ae8a",
+    "bytes": 44880,
+    "thick": true
+   }
+  }
+ },
+ "Gloock": {
+  "kind": "serif",
+  "moods": [
+   "bold",
+   "editorial",
+   "dramatic"
+  ],
+  "use": "short headlines",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Figtree",
+   "Ms Madi"
+  ],
+  "nearest_to": [
+   "Ogg",
+   "Noe Display"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/gloock/v8/Iurb6YFw84WUY4N5jw.ttf",
+    "sha256": "c8b0234daef1efc44aa094d2a75bf12afcd6390db6e7f3a6a119fc79abe6905c",
+    "bytes": 93584,
+    "thick": false
+   }
+  }
+ },
+ "Young Serif": {
+  "kind": "serif",
+  "moods": [
+   "warm",
+   "cosy",
+   "vintage-modern"
+  ],
+  "use": "titles, food, cafes",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "DM Sans"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/youngserif/v2/3qTpojO2nS2VtkB3KtkQZ2t6.ttf",
+    "sha256": "a0a943015fae6d41423f2f65ff27655055b1f1aca1a890b84c2b3855ae925a2b",
+    "bytes": 102084,
+    "thick": true
+   }
+  }
+ },
+ "Italiana": {
+  "kind": "serif",
+  "moods": [
+   "elegant",
+   "minimal",
+   "fashion"
+  ],
+  "use": "wide-spaced titles, names",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "Outfit Light"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/italiana/v21/QldNNTtLsx4E__B0XTmR.ttf",
+    "sha256": "9c88d08bd973f4986688acbce1ce27d5f6a94d4f2d40ed3eb486a01a60ad99f9",
+    "bytes": 26684,
+    "thick": false
+   }
+  }
+ },
+ "Cinzel": {
+  "kind": "serif",
+  "moods": [
+   "epic",
+   "cinematic",
+   "classic"
+  ],
+  "use": "capitals: film-like titles",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Cormorant Garamond Medium",
+   "Montserrat Medium"
+  ],
+  "nearest_to": [
+   "Trajan"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/cinzel/v26/8vIU7ww63mVu7gtR-kwKxNvkNOjw-tbnTYo.ttf",
+    "sha256": "a0242f6698ae0d3220a29986a09274f9d1eddb4a24da4e50faf387fd1804eb7b",
+    "bytes": 45884,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/cinzel/v26/8vIU7ww63mVu7gtR-kwKxNvkNOjw-jHgTYo.ttf",
+    "sha256": "2c6b1ff0d368efb73636700b69dbef707fa5602a06d085a4e91e5125082651f0",
+    "bytes": 46124,
+    "thick": true
+   }
+  }
+ },
+ "Newsreader": {
+  "kind": "serif",
+  "moods": [
+   "calm",
+   "literary",
+   "documentary"
+  ],
+  "use": "quotes, longer lines",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Inter",
+   "Oswald Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/newsreader/v26/cY9qfjOCX1hbuyalUrK49dLac06G1ZGsZBtoBCzBDXXD9JVF438weI_ADA.ttf",
+    "sha256": "b8f5e0a8bdd6a12c722ca5635d9da87e77ccbb2d0172112e34e00c4e55f2cd5a",
+    "bytes": 109472,
+    "thick": false
+   },
+   "Italic": {
+    "url": "https://fonts.gstatic.com/s/newsreader/v26/cY9kfjOCX1hbuyalUrK439vogqC9yFZCYg7oRZaLP4obnf7fTXglsMwoT-ZA.ttf",
+    "sha256": "a7a0a9114e29fbf6e83a339ed930d5d8ae69fe4217c34fdd95386d995929d6e8",
+    "bytes": 119892,
+    "thick": false
+   },
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/newsreader/v26/cY9qfjOCX1hbuyalUrK49dLac06G1ZGsZBtoBCzBDXXD9JVF438wpojADA.ttf",
+    "sha256": "04188d5295f4e1100ce91a96b864f15b7af5be976e9fb9cc279af737be804272",
+    "bytes": 111628,
+    "thick": false
+   }
+  }
+ },
+ "Pinyon Script": {
+  "kind": "cursive",
+  "moods": [
+   "elegant",
+   "romantic",
+   "classic"
+  ],
+  "use": "one or two words over a serif or wide sans",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Cinzel",
+   "Jost Light",
+   "Bebas Neue"
+  ],
+  "nearest_to": [
+   "Snell Roundhand"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/pinyonscript/v24/6xKpdSJbL9-e9LuoeQiDRQR8aOI.ttf",
+    "sha256": "3683830e3bb3f1a2138b6098f8663ca5ceb66b1f397a4f30639aae139e344bb8",
+    "bytes": 144584,
+    "thick": false
+   }
+  }
+ },
+ "Mrs Saint Delafield": {
+  "kind": "cursive",
+  "moods": [
+   "signature",
+   "luxury",
+   "romantic"
+  ],
+  "use": "a signature, a name, one word",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "Cinzel",
+   "Cormorant Garamond Light"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/mrssaintdelafield/v14/v6-IGZDIOVXH9xtmTZfRagunqBw5WC62cK4.ttf",
+    "sha256": "77501352ab642949a4bc3cc15c82ac38c6ad29711fbf8e916e469541943b9aae",
+    "bytes": 47392,
+    "thick": false
+   }
+  }
+ },
+ "Monsieur La Doulaise": {
+  "kind": "cursive",
+  "moods": [
+   "luxury",
+   "ornate",
+   "romantic"
+  ],
+  "use": "big capitals of a name",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "Italiana",
+   "Jost Light"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/monsieurladoulaise/v20/_Xmz-GY4rjmCbQfc-aPRaa4pqV340p7EZl5e.ttf",
+    "sha256": "205687647f160287a0cfed2a75664cf6674fc2dcc183f73a572507479c6cd2ca",
+    "bytes": 52332,
+    "thick": false
+   }
+  }
+ },
+ "Herr Von Muellerhoff": {
+  "kind": "cursive",
+  "moods": [
+   "signature",
+   "elegant",
+   "quick"
+  ],
+  "use": "a signature, a short phrase",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "Cormorant Garamond Medium",
+   "Oswald Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/herrvonmuellerhoff/v23/WBL6rFjRZkREW8WqmCWYLgCkQKXb4CAft3c6.ttf",
+    "sha256": "0b0df23a7e75e5bcd907b2bb7c242d0548f5fbb1545da2f3819cfb44ead763bc",
+    "bytes": 44688,
+    "thick": false
+   }
+  }
+ },
+ "Imperial Script": {
+  "kind": "cursive",
+  "moods": [
+   "elegant",
+   "soft",
+   "romantic"
+  ],
+  "use": "short phrases",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Playfair Display"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/imperialscript/v8/5DCPAKrpzy_H98IV2ISnZBbGrVNvPQ.ttf",
+    "sha256": "b6abc024745c722351e0f7a3148013325790863a03ce693a3f91db3a5f7327c4",
+    "bytes": 153356,
+    "thick": false
+   }
+  }
+ },
+ "Luxurious Script": {
+  "kind": "cursive",
+  "moods": [
+   "luxury",
+   "elegant",
+   "compact"
+  ],
+  "use": "short phrases",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Bodoni Moda"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/luxuriousscript/v9/ahcCv9e7yydulT32KZ0rBIoD7DzMg0o.ttf",
+    "sha256": "0055cb651809df114cdce97cc652f2569926d2da0d35ee5eb8eeab91ae4c42aa",
+    "bytes": 191040,
+    "thick": false
+   }
+  }
+ },
+ "Ballet": {
+  "kind": "cursive",
+  "moods": [
+   "ornate",
+   "romantic",
+   "dramatic"
+  ],
+  "use": "one word, used huge",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Italiana"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/ballet/v30/QGYyz_MYZA-HM4NjuGOVnUEXme1I4Xi3C4E.ttf",
+    "sha256": "549163473af24d728d820b2cd14ed4f9b50a6ffce1d3e03edc5d97a2de843ffa",
+    "bytes": 74360,
+    "thick": false
+   }
+  }
+ },
+ "Allura": {
+  "kind": "cursive",
+  "moods": [
+   "romantic",
+   "clean",
+   "elegant"
+  ],
+  "use": "short phrases that must stay readable",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Montserrat Medium",
+   "Anton"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/allura/v23/9oRPNYsQpS4zjuAPjA.ttf",
+    "sha256": "814c49d38316cfa0c3bc629ace488ea838b72996276c523b2cdceb31f88b044c",
+    "bytes": 109252,
+    "thick": false
+   }
+  }
+ },
+ "Parisienne": {
+  "kind": "cursive",
+  "moods": [
+   "romantic",
+   "cosy",
+   "travel"
+  ],
+  "use": "place names, cafes",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Jost Light",
+   "Montserrat Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/parisienne/v14/E21i_d3kivvAkxhLEVZpcy8.ttf",
+    "sha256": "c392ecb4825fe6eaf091f69927c732379dd63b794b37f64e5ecc2745a729841e",
+    "bytes": 57588,
+    "thick": false
+   }
+  }
+ },
+ "WindSong": {
+  "kind": "cursive",
+  "moods": [
+   "airy",
+   "dreamy",
+   "signature"
+  ],
+  "use": "one or two words, wide and loose",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Outfit Light",
+   "Italiana"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/windsong/v13/KR1WBsyu-P-GFEW57r95.ttf",
+    "sha256": "ba41048ffd4551a74f7a41b198e4d938734fe1e96f327af6b074db9c9ecf0b62",
+    "bytes": 150904,
+    "thick": false
+   },
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/windsong/v13/KR1RBsyu-P-GFEW57oeNNPWy.ttf",
+    "sha256": "5027b39fa081f2657ecdc0fa0176d728688238021373ff1505dcdf3218903cf6",
+    "bytes": 158228,
+    "thick": false
+   }
+  }
+ },
+ "Ms Madi": {
+  "kind": "cursive",
+  "moods": [
+   "modern",
+   "signature",
+   "soft"
+  ],
+  "use": "names, short phrases",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Gloock",
+   "Poppins"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/msmadi/v2/HTxsL2UxNnOji5E1N-A.ttf",
+    "sha256": "5a6cf5268514b50c7402f6b20c29bd1616e949e284bbd629e168b3c66efff32f",
+    "bytes": 141280,
+    "thick": false
+   }
+  }
+ },
+ "Meow Script": {
+  "kind": "cursive",
+  "moods": [
+   "modern",
+   "friendly",
+   "soft"
+  ],
+  "use": "short phrases",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Poppins"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/meowscript/v6/0FlQVPqanlaJrtr8AnJ0ESch.ttf",
+    "sha256": "d54cb89e24327e0d74376cede7b5160593bf95d9f625daf2906a329b2ee89f78",
+    "bytes": 160280,
+    "thick": false
+   }
+  }
+ },
+ "Birthstone": {
+  "kind": "cursive",
+  "moods": [
+   "modern",
+   "neat",
+   "friendly"
+  ],
+  "use": "longer phrases that must stay readable",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "DM Sans"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/birthstone/v16/8AtsGs2xO4yLRhy87sv_HLk.ttf",
+    "sha256": "4d7a2e08d7dbc476821e360b1f71ff4791e5f1a40197eac701a5a603728fa847",
+    "bytes": 129608,
+    "thick": false
+   }
+  }
+ },
+ "Sacramento": {
+  "kind": "cursive",
+  "moods": [
+   "light",
+   "casual",
+   "dreamy"
+  ],
+  "use": "short phrases in one thin line",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Montserrat Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/sacramento/v17/buEzpo6gcdjy0EiZMBUG0Co.ttf",
+    "sha256": "15597dce1d707e88a188f804fb927e526b2ad959d03e9df9c812492ceed0a4ab",
+    "bytes": 64108,
+    "thick": false
+   }
+  }
+ },
+ "Oooh Baby": {
+  "kind": "cursive",
+  "moods": [
+   "airy",
+   "personal",
+   "modern"
+  ],
+  "use": "diary lines, soft captions",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Figtree"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/ooohbaby/v4/2sDcZGJWgJTT2Jf76xQDbw.ttf",
+    "sha256": "45bdabe57427cca5817915b40ec01ca9fc9539f287c5f55e8fae2994d8bd3f05",
+    "bytes": 130172,
+    "thick": false
+   }
+  }
+ },
+ "Style Script": {
+  "kind": "cursive",
+  "moods": [
+   "retro",
+   "warm",
+   "confident"
+  ],
+  "use": "titles, food, summer",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Jost Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/stylescript/v13/vm8xdRX3SV7Z0aPa88xzW5npeA.ttf",
+    "sha256": "e77c77bfaf9f79d5a1a5d4e8d3674ee7fa98dce1deb4ee8cdf1aef70b5229408",
+    "bytes": 137424,
+    "thick": false
+   }
+  }
+ },
+ "Yellowtail": {
+  "kind": "cursive",
+  "moods": [
+   "retro",
+   "sporty",
+   "summer"
+  ],
+  "use": "titles, road trips",
+  "licence": "Apache 2.0",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Bebas Neue"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/yellowtail/v25/OZpGg_pnoDtINPfRIlLotlw.ttf",
+    "sha256": "01418091041e0e73525b18416e3f9db9d63be7f9c0443c16465743bf3a9db48b",
+    "bytes": 60864,
+    "thick": false
+   }
+  }
+ },
+ "Pacifico": {
+  "kind": "cursive",
+  "moods": [
+   "beach",
+   "retro",
+   "friendly"
+  ],
+  "use": "short summer titles",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian"
+  ],
+  "pairs": [
+   "Quicksand Bold"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/pacifico/v23/FwZY7-Qmy14u9lezJ96A.ttf",
+    "sha256": "0adbdce4f5422e632945cc29001dc19f0bbda1336626ca7ea9c921d49bcc0bf4",
+    "bytes": 251232,
+    "thick": true
+   }
+  }
+ },
+ "Caveat": {
+  "kind": "handwritten",
+  "moods": [
+   "personal",
+   "casual",
+   "vlog"
+  ],
+  "use": "notes, arrows, diary captions",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Russian"
+  ],
+  "pairs": [
+   "Archivo Black",
+   "Inter"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/caveat/v23/WnznHAc5bAfYB2QRah7pcpNvOx-pjfJ9SII.ttf",
+    "sha256": "012f33f9814bf9614973983335c3a375fe267c094e7c09a02a276cd1dcd4180a",
+    "bytes": 251024,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/caveat/v23/WnznHAc5bAfYB2QRah7pcpNvOx-pjRV6SII.ttf",
+    "sha256": "f4365d9874c1b64026aca48786cf835a5decf2c740c06de04dbb05ce8c93ff37",
+    "bytes": 251256,
+    "thick": false
+   }
+  }
+ },
+ "Reenie Beanie": {
+  "kind": "handwritten",
+  "moods": [
+   "scribbled",
+   "raw",
+   "vlog"
+  ],
+  "use": "quick notes, labels",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "Special Elite",
+   "Inter"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/reeniebeanie/v22/z7NSdR76eDkaJKZJFkkjuvWxbP0.ttf",
+    "sha256": "f1fb0e13ec7cf2cc4d66723e70e7adcf1fd81c1b7d9218f0aada5ef7a5af7372",
+    "bytes": 131552,
+    "thick": false
+   }
+  }
+ },
+ "Nanum Pen Script": {
+  "kind": "handwritten",
+  "moods": [
+   "personal",
+   "cute",
+   "vlog"
+  ],
+  "use": "notes, also in Korean",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Korean"
+  ],
+  "pairs": [
+   "Inter"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/nanumpenscript/v25/daaDSSYiLGqEal3MvdA_FOL_3FkN2z4.ttf",
+    "sha256": "df63ffbf55cda22ad9ebec0ab05946b311efc73d144c899ba3d2aabbb4c1062e",
+    "bytes": 3199592,
+    "thick": false
+   }
+  }
+ },
+ "Covered By Your Grace": {
+  "kind": "handwritten",
+  "moods": [
+   "marker",
+   "casual",
+   "energetic"
+  ],
+  "use": "labels, vlog titles",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "Barlow Condensed SemiBold"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/coveredbyyourgrace/v17/QGYwz-AZahWOJJI9kykWW9mD6opopoqXSOS0Fg.ttf",
+    "sha256": "8cda9676d87287996ee17901112e9a89a62f8f560b51d225fbdcfe7040823b81",
+    "bytes": 41124,
+    "thick": false
+   }
+  }
+ },
+ "Rock Salt": {
+  "kind": "handwritten",
+  "moods": [
+   "rough",
+   "outdoor",
+   "raw"
+  ],
+  "use": "short wide titles",
+  "licence": "Apache 2.0",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "Oswald Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/rocksalt/v24/MwQ0bhv11fWD6QsAVOZbsA.ttf",
+    "sha256": "c8256cee0caa59fc0b9542e2232ea932bed42f694dba317693702eb4be3faa5a",
+    "bytes": 118864,
+    "thick": true
+   }
+  }
+ },
+ "Homemade Apple": {
+  "kind": "handwritten",
+  "moods": [
+   "letter",
+   "personal",
+   "nostalgic"
+  ],
+  "use": "postcards, letters, names",
+  "licence": "Apache 2.0",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "Courier Prime"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/homemadeapple/v24/Qw3EZQFXECDrI2q789EKQZJob3x9.ttf",
+    "sha256": "9a97d4447953ab43ac279a8ea94a90749e809221586608b2ddd86b5159b5fa11",
+    "bytes": 108704,
+    "thick": false
+   }
+  }
+ },
+ "La Belle Aurore": {
+  "kind": "handwritten",
+  "moods": [
+   "letter",
+   "romantic",
+   "nostalgic"
+  ],
+  "use": "postcards, quotes",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "Cormorant Garamond Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/labelleaurore/v23/RrQIbot8-mNYKnGNDkWlocovHeIIGw.ttf",
+    "sha256": "704e583f8689b739b38391fb8fa618ce16879e76005237ee3514eea36515c880",
+    "bytes": 44588,
+    "thick": false
+   }
+  }
+ },
+ "Nothing You Could Do": {
+  "kind": "handwritten",
+  "moods": [
+   "airy",
+   "personal",
+   "signature"
+  ],
+  "use": "one line, names",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "Jost Light"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/nothingyoucoulddo/v21/oY1B8fbBpaP5OX3DtrRYf_Q2BPB1SnfZb0OJ.ttf",
+    "sha256": "fc2b32abec5135965815580bd7f894c8a23cfd92252ff1ec4664d37e9c516b0f",
+    "bytes": 31728,
+    "thick": false
+   }
+  }
+ },
+ "Over the Rainbow": {
+  "kind": "handwritten",
+  "moods": [
+   "personal",
+   "light",
+   "diary"
+  ],
+  "use": "diary captions",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "DM Sans"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/overtherainbow/v23/11haGoXG1k_HKhMLUWz7Mc7vvW5upvM.ttf",
+    "sha256": "e8a86903203ad34b8f6744736a47a1a2455e9cab5fa294b067cba7232d7b3530",
+    "bytes": 45484,
+    "thick": false
+   }
+  }
+ },
+ "Shadows Into Light": {
+  "kind": "handwritten",
+  "moods": [
+   "neat",
+   "friendly",
+   "light"
+  ],
+  "use": "captions in handwriting that stay readable",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "Montserrat Bold"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/shadowsintolight/v22/UqyNK9UOIntux_czAvDQx_ZcHqZXBNQDcg.ttf",
+    "sha256": "9e22fccbcbd08bb567db3c25e97eb894aa96fb090ab61ebe78fb23a65a4fc7f6",
+    "bytes": 39508,
+    "thick": false
+   }
+  }
+ },
+ "Permanent Marker": {
+  "kind": "handwritten",
+  "moods": [
+   "marker",
+   "bold",
+   "street"
+  ],
+  "use": "labels, one-line hooks",
+  "licence": "Apache 2.0",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "Rubik Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/permanentmarker/v16/Fh4uPib9Iyv2ucM6pGQMWimMp004Hao.ttf",
+    "sha256": "a73712ce4f3b32d3c7a1a657d56c6aaf50c719b7fa7fe0541905fe77f5a9906c",
+    "bytes": 73276,
+    "thick": true
+   }
+  }
+ },
+ "Gaegu": {
+  "kind": "handwritten",
+  "moods": [
+   "cute",
+   "childlike",
+   "soft"
+  ],
+  "use": "cute notes, also in Korean",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Korean"
+  ],
+  "pairs": [
+   "Nunito SemiBold"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/gaegu/v23/TuGfUVB6Up9NU6ZL.ttf",
+    "sha256": "464e9ca22a1e6717b94b875e87b529e578159daa0a9c9f7f7c298dd59e248bf0",
+    "bytes": 3164588,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/gaegu/v23/TuGSUVB6Up9NU573jvw7.ttf",
+    "sha256": "08fdf306d264225b1a40488aa32b2f95d2967c3426dc92c42e1c1fa67b50cef8",
+    "bytes": 2961176,
+    "thick": false
+   }
+  }
+ },
+ "Fredoka": {
+  "kind": "rounded",
+  "moods": [
+   "cute",
+   "friendly",
+   "playful"
+  ],
+  "use": "titles, captions, pets, kids",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Hebrew"
+  ],
+  "pairs": [
+   "Nunito SemiBold"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/fredoka/v17/X7nP4b87HvSqjb_WIi2yDCRwoQ_k7367_B-i2yQag0-mac3OwyLMFg.ttf",
+    "sha256": "69dd373c3a195748b359f4dedd3152bae62807e6815e993fbf5df7938b696b40",
+    "bytes": 48792,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/fredoka/v17/X7nP4b87HvSqjb_WIi2yDCRwoQ_k7367_B-i2yQag0-mac3OFiXMFg.ttf",
+    "sha256": "a7d1d662d6afe2bc7f9ba11dc6247eb06d9587c2210fee04d9edb83d555670c2",
+    "bytes": 48588,
+    "thick": true
+   }
+  }
+ },
+ "Nunito": {
+  "kind": "rounded",
+  "moods": [
+   "soft",
+   "friendly",
+   "clean"
+  ],
+  "use": "captions",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian"
+  ],
+  "pairs": [
+   "Fredoka Bold",
+   "Caveat Bold"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/nunito/v32/XRXI3I6Li01BKofiOc5wtlZ2di8HDGUmRTM.ttf",
+    "sha256": "1506fc96971e84d1a4ca89f0d1157a881b9ce217bbfa05d2b3c9e3c8f6723091",
+    "bytes": 125536,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/nunito/v32/XRXI3I6Li01BKofiOc5wtlZ2di8HDBImRTM.ttf",
+    "sha256": "9caa6d5464d4438c3092a05d47952099e208862cacd5f655acb64012a1a15e78",
+    "bytes": 125376,
+    "thick": true
+   }
+  }
+ },
+ "Quicksand": {
+  "kind": "rounded",
+  "moods": [
+   "soft",
+   "light",
+   "modern"
+  ],
+  "use": "captions, calm titles",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Pacifico"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/quicksand/v37/6xK-dSZaM9iE8KbpRA_LJ3z8mH9BOJvgkM0o18E.ttf",
+    "sha256": "50a6caf101a335e465f0d5e030cd5d55952013abc6e903589f550571f1792718",
+    "bytes": 73232,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/quicksand/v37/6xK-dSZaM9iE8KbpRA_LJ3z8mH9BOJvgkBgv18E.ttf",
+    "sha256": "8fb2148170b16156ad78d9d787a5d98a2c00752f91fc0fe88c9367c0809ecba3",
+    "bytes": 72916,
+    "thick": false
+   }
+  }
+ },
+ "Varela Round": {
+  "kind": "rounded",
+  "moods": [
+   "soft",
+   "clean",
+   "friendly"
+  ],
+  "use": "captions, also in Hebrew",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Hebrew"
+  ],
+  "pairs": [
+   "Fredoka Bold"
+  ],
+  "nearest_to": [
+   "Arial Rounded",
+   "VAG Rounded"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/varelaround/v21/w8gdH283Tvk__Lua32TysjIvoA.ttf",
+    "sha256": "c019bb59836fcb0293f8372468c2b574b9bfb35994d3d9f0eda33dcc390ff22e",
+    "bytes": 129520,
+    "thick": false
+   }
+  }
+ },
+ "M PLUS Rounded 1c": {
+  "kind": "rounded",
+  "moods": [
+   "soft",
+   "clean",
+   "friendly"
+  ],
+  "use": "captions, also in Japanese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian",
+   "Greek",
+   "Hebrew",
+   "Japanese"
+  ],
+  "pairs": [
+   "Zen Maru Gothic Medium"
+  ],
+  "nearest_to": [
+   "Hiragino Maru Gothic"
+  ],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/mplusrounded1c/v22/VdGBAYIAV6gnpUpoWwNkYvrugw9RuM1y55sK.ttf",
+    "sha256": "5fb38fb1d606b1942e590a00fb7c38fd9a8045e3a94c6a267d2a2a772ab6896e",
+    "bytes": 3423112,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/mplusrounded1c/v22/VdGBAYIAV6gnpUpoWwNkYvrugw9RuM0C45sK.ttf",
+    "sha256": "6dd095cb9b6b9eec73784ecd410dbad67117f723d76303300e9e11d9054e3f3d",
+    "bytes": 3625452,
+    "thick": true
+   }
+  }
+ },
+ "Baloo 2": {
+  "kind": "rounded",
+  "moods": [
+   "playful",
+   "bouncy",
+   "friendly"
+  ],
+  "use": "titles, also in Hindi",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Hindi"
+  ],
+  "pairs": [
+   "Nunito SemiBold"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "SemiBold": {
+    "url": "https://fonts.gstatic.com/s/baloo2/v23/wXK0E3kTposypRydzVT08TS3JnAmtdjEyqpv.ttf",
+    "sha256": "393259b936ba314be8a928c37a7bbfde9fc09b442b6b6de5e610f093daf5ad53",
+    "bytes": 418088,
+    "thick": false
+   },
+   "ExtraBold": {
+    "url": "https://fonts.gstatic.com/s/baloo2/v23/wXK0E3kTposypRydzVT08TS3JnAmtdiayqpv.ttf",
+    "sha256": "db932b3668b6188413fcde58993f7667371033579f131d524cfed3f83c62d7e2",
+    "bytes": 417564,
+    "thick": true
+   }
+  }
+ },
+ "Bagel Fat One": {
+  "kind": "rounded",
+  "moods": [
+   "chunky",
+   "cute",
+   "playful"
+  ],
+  "use": "one huge word, also in Korean",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Korean"
+  ],
+  "pairs": [
+   "Nunito SemiBold"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/bagelfatone/v2/hYkPPucsQOr5dy02WmQr5Zkd0B4.ttf",
+    "sha256": "48852df2799d8622d1f35eff547bff65be40f5647c157671ab5d10808a69f5a1",
+    "bytes": 1580484,
+    "thick": true
+   }
+  }
+ },
+ "DynaPuff": {
+  "kind": "rounded",
+  "moods": [
+   "puffy",
+   "cute",
+   "playful"
+  ],
+  "use": "stickers, pets, kids",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Fredoka Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/dynapuff/v9/z7N5dRvsZDIVHbYPMhZJ3HQ83UaSu4uhr7-ZFeoYkgAr1x8RSyQu6Yg.ttf",
+    "sha256": "ccd696928b0ef491c65c1440d1f3f5fde5658c6d0f697ffb4b3fa040837a690e",
+    "bytes": 87956,
+    "thick": true
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/dynapuff/v9/z7N5dRvsZDIVHbYPMhZJ3HQ83UaSu4uhr7-ZFeoYkgAr1x8RS_Ep6Yg.ttf",
+    "sha256": "b89e4f27a89bdd870b1c90118be6c2bbf4eca5eb5a2d28ced95d97434dda422e",
+    "bytes": 87860,
+    "thick": true
+   }
+  }
+ },
+ "Titan One": {
+  "kind": "rounded",
+  "moods": [
+   "chunky",
+   "cartoon",
+   "playful"
+  ],
+  "use": "game-like titles",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "Fredoka Medium"
+  ],
+  "nearest_to": [
+   "Burbank"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/titanone/v17/mFTzWbsGxbbS_J5cQcjykw.ttf",
+    "sha256": "c14c958677babb78649790ac2e998cea5cb940710aeb044e308cd79ee74a95bd",
+    "bytes": 52188,
+    "thick": true
+   }
+  }
+ },
+ "Caprasimo": {
+  "kind": "retro",
+  "moods": [
+   "seventies",
+   "warm",
+   "cosy"
+  ],
+  "use": "titles, food, music",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European"
+  ],
+  "pairs": [
+   "DM Sans",
+   "Figtree"
+  ],
+  "nearest_to": [
+   "Cooper Black"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/caprasimo/v6/esDT31JQOPuXIUGBp72klQ.ttf",
+    "sha256": "5d18d346718f3a116b7ad22488fc25dab1c26a54b32ace42b64e1edff01e8cb1",
+    "bytes": 41028,
+    "thick": true
+   }
+  }
+ },
+ "Shrikhand": {
+  "kind": "retro",
+  "moods": [
+   "seventies",
+   "bold",
+   "sunny"
+  ],
+  "use": "short titles, food, summer",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Jost Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/shrikhand/v17/a8IbNovtLWfR7T7bMJwbBA.ttf",
+    "sha256": "144688d2fc1cf9cd7ed5664871bb28f4e8a7069e4c33e14713123c5bdf347f4f",
+    "bytes": 213200,
+    "thick": true
+   }
+  }
+ },
+ "Righteous": {
+  "kind": "retro",
+  "moods": [
+   "seventies",
+   "music",
+   "neon"
+  ],
+  "use": "titles",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Outfit Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/righteous/v18/1cXxaUPXBpj2rGoU7C9mjw.ttf",
+    "sha256": "82e2ac84900128219615a1e3a986a1821409e727e2bdb67714b2dcfe4447b946",
+    "bytes": 40364,
+    "thick": true
+   }
+  }
+ },
+ "Bungee": {
+  "kind": "retro",
+  "moods": [
+   "city",
+   "signage",
+   "loud"
+  ],
+  "use": "capitals: signs, arcade titles",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Space Mono"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/bungee/v17/N0bU2SZBIuF2PU_ECg.ttf",
+    "sha256": "ff0ad5d7496a911460625f9052ea50b05e289065be71a1cb21c71896585224d2",
+    "bytes": 110456,
+    "thick": true
+   }
+  }
+ },
+ "Limelight": {
+  "kind": "retro",
+  "moods": [
+   "twenties",
+   "cinema",
+   "glamour"
+  ],
+  "use": "cinema titles",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Jost Light"
+  ],
+  "nearest_to": [
+   "Broadway"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/limelight/v21/XLYkIZL7aopJVbZJHDuYPQ.ttf",
+    "sha256": "c52d304129c1e0c8885a0302255bf449ab016abbb185dd913e4eab96c2332494",
+    "bytes": 128276,
+    "thick": true
+   }
+  }
+ },
+ "Monoton": {
+  "kind": "retro",
+  "moods": [
+   "neon",
+   "eighties",
+   "club"
+  ],
+  "use": "one word, used huge",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Outfit Light"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/monoton/v22/5h1aiZUrOngCibe4fkY.ttf",
+    "sha256": "c7ace162e95aa75817aad0963d23009190cd0a3a7cf80bf376d4de8f5200b376",
+    "bytes": 49768,
+    "thick": false
+   }
+  }
+ },
+ "Special Elite": {
+  "kind": "retro",
+  "moods": [
+   "typewriter",
+   "film",
+   "nostalgic"
+  ],
+  "use": "typed captions, old film",
+  "licence": "Apache 2.0",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Reenie Beanie",
+   "Homemade Apple"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/specialelite/v20/XLYgIZbkc4JPUL5CVArUVL0nhnc.ttf",
+    "sha256": "9f59e3a0e1c0008f2ef97b1c94e5d96c43748bbc92993570d1133454a484254c",
+    "bytes": 150524,
+    "thick": false
+   }
+  }
+ },
+ "Courier Prime": {
+  "kind": "retro",
+  "moods": [
+   "typewriter",
+   "screenplay",
+   "film"
+  ],
+  "use": "typed captions, dates",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "Homemade Apple",
+   "Playfair Display Italic"
+  ],
+  "nearest_to": [
+   "Courier"
+  ],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/courierprime/v11/u-450q2lgwslOqpF_6gQ8kELWwY.ttf",
+    "sha256": "b03b41606b4469bd908aaa83146ba19d34cbeab1ce11fac0074d0d8fe9eba6cc",
+    "bytes": 66444,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/courierprime/v11/u-4k0q2lgwslOqpF_6gQ8kELY7pMf-c.ttf",
+    "sha256": "79d4be90ecb99d03ca5474a4e688e2fb45abcd4a9c348164c3aa9166c67cd53b",
+    "bytes": 68080,
+    "thick": false
+   }
+  }
+ },
+ "Space Mono": {
+  "kind": "retro",
+  "moods": [
+   "tech",
+   "camcorder",
+   "quirky"
+  ],
+  "use": "dates, coordinates, camera labels",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Space Grotesk Bold"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/spacemono/v17/i7dPIFZifjKcF5UAWdDRUEY.ttf",
+    "sha256": "829aad32ab9525358de2a7ebc718d05a6b335e67421aad5e1e09cd1fa796af4e",
+    "bytes": 81124,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/spacemono/v17/i7dMIFZifjKcF5UAWdDRaPpZYFI.ttf",
+    "sha256": "5be2b984cdb8befc8ad1871d10f1aa8337f7d2bae3c6bf0ce720d0745ac1a8ec",
+    "bytes": 79904,
+    "thick": true
+   }
+  }
+ },
+ "DM Mono": {
+  "kind": "retro",
+  "moods": [
+   "tech",
+   "minimal",
+   "film"
+  ],
+  "use": "small dates, camera labels",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "DM Sans",
+   "Instrument Serif"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/dmmono/v16/aFTU7PB1QTsUX8KYhh0.ttf",
+    "sha256": "c97fcd822f825e9e731867b650a39ee678b609bead29385e320171b573ec0910",
+    "bytes": 44784,
+    "thick": false
+   },
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/dmmono/v16/aFTR7PB1QTsUX8KYvumzIYQ.ttf",
+    "sha256": "dd60d0861a3efd540efc3f2f85e7a7fd69a7ece7eadf44aaffa5fc5c86adda0e",
+    "bytes": 45308,
+    "thick": false
+   }
+  }
+ },
+ "VT323": {
+  "kind": "retro",
+  "moods": [
+   "camcorder",
+   "computer",
+   "nostalgic"
+  ],
+  "use": "camcorder dates, screens",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese"
+  ],
+  "pairs": [
+   "Pixelify Sans Bold"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/vt323/v18/pxiKyp0ihIEF2hsY.ttf",
+    "sha256": "954e44d25e0ccd643f4ef15e75d56d3d76590d3c2b1e42b71b13d5df740a51a6",
+    "bytes": 147320,
+    "thick": false
+   }
+  }
+ },
+ "Pixelify Sans": {
+  "kind": "retro",
+  "moods": [
+   "pixel",
+   "game",
+   "playful"
+  ],
+  "use": "game titles",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European"
+  ],
+  "pairs": [
+   "VT323"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/pixelifysans/v3/CHy2V-3HFUT7aC4iv1TxGDR9DHEserHN25py2TTb0H1Y.ttf",
+    "sha256": "14c3fa62e8b6ee421f6b9621e44a604af9f07add97ed3653356cd7d6933883d1",
+    "bytes": 49612,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/pixelifysans/v3/CHy2V-3HFUT7aC4iv1TxGDR9DHEserHN25py2TQO131Y.ttf",
+    "sha256": "c67401df48ce6be02ffdf8129cdf274c5d7b27a673e15ed0f018e465028a8363",
+    "bytes": 49396,
+    "thick": false
+   }
+  }
+ },
+ "Noto Sans SC": {
+  "kind": "sans",
+  "moods": [
+   "clean",
+   "neutral"
+  ],
+  "use": "captions and titles in simplified Chinese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Vietnamese",
+   "Russian",
+   "Simplified Chinese",
+   "Traditional Chinese",
+   "Japanese"
+  ],
+  "pairs": [
+   "Noto Serif SC Black"
+  ],
+  "nearest_to": [
+   "PingFang SC"
+  ],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/notosanssc/v41/k3kCo84MPvpLmixcA63oeAL7Iqp5IZJF9bmaG-3FnYw.ttf",
+    "sha256": "09f17deea660cdd9cc2ba1e8b90adad18eabeca73b62b3c5f76b7ec3b61b33e0",
+    "bytes": 10533840,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/notosanssc/v41/k3kCo84MPvpLmixcA63oeAL7Iqp5IZJF9bmaG3bCnYw.ttf",
+    "sha256": "f6a468a9a7270bbf913530a726f6762ba641bbad28183804568be92a4b6736e2",
+    "bytes": 10521684,
+    "thick": true
+   }
+  }
+ },
+ "Noto Serif SC": {
+  "kind": "serif",
+  "moods": [
+   "elegant",
+   "editorial"
+  ],
+  "use": "titles in simplified Chinese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Vietnamese",
+   "Russian",
+   "Simplified Chinese",
+   "Traditional Chinese",
+   "Japanese"
+  ],
+  "pairs": [
+   "Noto Sans SC Medium"
+  ],
+  "nearest_to": [
+   "Songti SC"
+  ],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/notoserifsc/v36/H4cyBXePl9DZ0Xe7gG9cyOj7uK2-n-D2rd4FY7SwqyWv.ttf",
+    "sha256": "89ec9f54c02b34998447fd5fc859bb2cc84e5e7671aec9aca1ccd9f608034c9f",
+    "bytes": 14785432,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/notoserifsc/v36/H4cyBXePl9DZ0Xe7gG9cyOj7uK2-n-D2rd4FY7QrrCWv.ttf",
+    "sha256": "0229a09de5a93334b425f4a1933d7fb8532a34a61546b478bf13b06615449b4d",
+    "bytes": 14785376,
+    "thick": true
+   }
+  }
+ },
+ "Noto Sans TC": {
+  "kind": "sans",
+  "moods": [
+   "clean",
+   "neutral"
+  ],
+  "use": "captions and titles in traditional Chinese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Vietnamese",
+   "Russian",
+   "Traditional Chinese"
+  ],
+  "pairs": [
+   "LXGW WenKai TC"
+  ],
+  "nearest_to": [
+   "PingFang TC"
+  ],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/notosanstc/v40/-nFuOG829Oofr2wohFbTp9ifNAn722rq0MXz75Ky_Co.ttf",
+    "sha256": "1d683cc46dc921e8e9d56bde650f2aa0ac1c736cd1ce45e3926139a945f8b964",
+    "bytes": 7086940,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/notosanstc/v40/-nFuOG829Oofr2wohFbTp9ifNAn722rq0MXz7wm1_Co.ttf",
+    "sha256": "be5212f485e78febd893acdd720573a086f9f2d53c8ecdf1b7664322d1e93e6e",
+    "bytes": 7079852,
+    "thick": true
+   }
+  }
+ },
+ "LXGW WenKai TC": {
+  "kind": "serif",
+  "moods": [
+   "literary",
+   "soft",
+   "calm"
+  ],
+  "use": "quotes and quiet titles in Chinese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Russian",
+   "Greek",
+   "Simplified Chinese",
+   "Traditional Chinese",
+   "Japanese"
+  ],
+  "pairs": [
+   "Noto Sans TC Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/lxgwwenkaitc/v11/w8gDH20td8wNsI3f40DmtXZb48uK.ttf",
+    "sha256": "d0a6217aedfc074f539ec46ad8fc7d74e16567e071bc9796b50e762c9d59d110",
+    "bytes": 13061420,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/lxgwwenkaitc/v11/w8gAH20td8wNsI3f40DmtXZb4_M2Avkp.ttf",
+    "sha256": "92a4378a954f8f0dcda665415a2be35026ca51e613ea012ee11bed439dbb2038",
+    "bytes": 12832776,
+    "thick": false
+   }
+  }
+ },
+ "ZCOOL XiaoWei": {
+  "kind": "serif",
+  "moods": [
+   "elegant",
+   "modern",
+   "fashion"
+  ],
+  "use": "titles in simplified Chinese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Simplified Chinese"
+  ],
+  "pairs": [
+   "Noto Sans SC Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/zcoolxiaowei/v15/i7dMIFFrTRywPpUVX9_RJyM1YFI.ttf",
+    "sha256": "5788a8dc317e9bdfa8c005a449c9cc33f52904621b63dd4751dcd7ba0ae0dddb",
+    "bytes": 6301332,
+    "thick": false
+   }
+  }
+ },
+ "ZCOOL KuaiLe": {
+  "kind": "rounded",
+  "moods": [
+   "cute",
+   "playful"
+  ],
+  "use": "fun titles in simplified Chinese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Simplified Chinese"
+  ],
+  "pairs": [
+   "Noto Sans SC Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/zcoolkuaile/v22/tssqApdaRQokwFjFJjvM6h2Wpg.ttf",
+    "sha256": "b3ed6f358cb69f9232eb7e794267767e51d8aeeeeeb612a81a24efb52f0b6bae",
+    "bytes": 1513964,
+    "thick": false
+   }
+  }
+ },
+ "Ma Shan Zheng": {
+  "kind": "handwritten",
+  "moods": [
+   "brush",
+   "bold",
+   "traditional"
+  ],
+  "use": "brush titles in simplified Chinese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Simplified Chinese"
+  ],
+  "pairs": [
+   "Noto Serif SC Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/mashanzheng/v18/NaPecZTRCLxvwo41b4gvzkXaRMQ.ttf",
+    "sha256": "7aeadc89ef360fd53085a83a08c0062b08dae43d0b70c367c4170bf1f1f53696",
+    "bytes": 5857052,
+    "thick": false
+   }
+  }
+ },
+ "Zhi Mang Xing": {
+  "kind": "cursive",
+  "moods": [
+   "brush",
+   "flowing",
+   "quick"
+  ],
+  "use": "running-script titles in simplified Chinese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Simplified Chinese"
+  ],
+  "pairs": [
+   "Noto Serif SC Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/zhimangxing/v19/f0Xw0ey79sErYFtWQ9a2rq-g0ac.ttf",
+    "sha256": "037cef59372066936b6a176e020e6e17a02fc5aa04b98363dc3aa3f72fbfe8ef",
+    "bytes": 4051940,
+    "thick": false
+   }
+  }
+ },
+ "Noto Sans JP": {
+  "kind": "sans",
+  "moods": [
+   "clean",
+   "neutral"
+  ],
+  "use": "captions and titles in Japanese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Vietnamese",
+   "Russian",
+   "Japanese"
+  ],
+  "pairs": [
+   "Noto Serif JP Black"
+  ],
+  "nearest_to": [
+   "Hiragino Sans"
+  ],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/notosansjp/v57/-F6jfjtqLzI2JPCgQBnw7HFyzSD-AsregP8VFCMj75s.ttf",
+    "sha256": "204d7384924216356f64dd3a9d17368fffe36d29553120b4d65af0655ba8e148",
+    "bytes": 5700140,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/notosansjp/v57/-F6jfjtqLzI2JPCgQBnw7HFyzSD-AsregP8VFLgk75s.ttf",
+    "sha256": "23525447937a108c74add284c92609103d478e44eed5e2f1997dee559ac4dea8",
+    "bytes": 5693504,
+    "thick": true
+   }
+  }
+ },
+ "Noto Serif JP": {
+  "kind": "serif",
+  "moods": [
+   "elegant",
+   "cinematic"
+  ],
+  "use": "titles in Japanese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Vietnamese",
+   "Russian",
+   "Japanese"
+  ],
+  "pairs": [
+   "Noto Sans JP Medium"
+  ],
+  "nearest_to": [
+   "Hiragino Mincho"
+  ],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/notoserifjp/v34/xn71YHs72GKoTvER4Gn3b5eMRtWGkp6o7MjQ2bwDOubA.ttf",
+    "sha256": "534d71cc8ab20064c96d3d4f442b40a1fc27344c14e13e63a4495ae63899e7f9",
+    "bytes": 8004748,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/notoserifjp/v34/xn71YHs72GKoTvER4Gn3b5eMRtWGkp6o7MjQ2byYPebA.ttf",
+    "sha256": "a3fd0f60566a396232cd6113354109ea3008fe21c53c96a5dfaf3b4e5b6b99ed",
+    "bytes": 7997804,
+    "thick": true
+   }
+  }
+ },
+ "Zen Maru Gothic": {
+  "kind": "rounded",
+  "moods": [
+   "soft",
+   "cosy",
+   "friendly"
+  ],
+  "use": "captions and titles in Japanese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Russian",
+   "Greek",
+   "Japanese"
+  ],
+  "pairs": [
+   "Yuji Syuku"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/zenmarugothic/v20/o-0XIpIxzW5b-RxT-6A8jWAtCp-cGWtCPA.ttf",
+    "sha256": "cb3caeaf186d6aaa5d551847faeb5b23639af62f0e85b839e2352a040fe36c31",
+    "bytes": 3808412,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/zenmarugothic/v20/o-0XIpIxzW5b-RxT-6A8jWAtCp-caW9CPA.ttf",
+    "sha256": "063367e350e7c8221e0e12ed590910a7814f84bb2826e284db0505317ef4b6e6",
+    "bytes": 3707752,
+    "thick": false
+   }
+  }
+ },
+ "Yuji Syuku": {
+  "kind": "handwritten",
+  "moods": [
+   "brush",
+   "traditional",
+   "calm"
+  ],
+  "use": "brush titles in Japanese",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Russian",
+   "Japanese"
+  ],
+  "pairs": [
+   "Noto Sans JP Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/yujisyuku/v9/BngNUXdTV3vO6Lw5ApOPqPc.ttf",
+    "sha256": "23814ddf8f3c8ef8a979f286314453f6ae6110db22bbb3f214bc0e6bdcd47a15",
+    "bytes": 7779308,
+    "thick": false
+   }
+  }
+ },
+ "Noto Sans KR": {
+  "kind": "sans",
+  "moods": [
+   "clean",
+   "neutral"
+  ],
+  "use": "captions and titles in Korean",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Vietnamese",
+   "Russian",
+   "Korean"
+  ],
+  "pairs": [
+   "Gaegu Bold"
+  ],
+  "nearest_to": [
+   "Apple SD Gothic Neo"
+  ],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/notosanskr/v40/PbyxFmXiEBPT4ITbgNA5Cgms3VYcOA-vvnIzztgyeLQ.ttf",
+    "sha256": "19681f357cdd490191a8eedb5fa824b99979d039143966ed73f4aab1dc1385d1",
+    "bytes": 6168284,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/notosanskr/v40/PbyxFmXiEBPT4ITbgNA5Cgms3VYcOA-vvnIzzkM1eLQ.ttf",
+    "sha256": "34107c86bbe29c4a2b46c65d9787d9dceaf6add9d5b4743e76c36108f9da2d87",
+    "bytes": 6166804,
+    "thick": true
+   }
+  }
+ },
+ "Black Han Sans": {
+  "kind": "display",
+  "moods": [
+   "bold",
+   "loud",
+   "poster"
+  ],
+  "use": "big titles in Korean",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Korean"
+  ],
+  "pairs": [
+   "Noto Sans KR Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/blackhansans/v24/ea8Aad44WunzF9a-dL6toA8r8nqV.ttf",
+    "sha256": "4f74b64509a3916eafd273f1fc37ea2bde6de89068b8d2d064d13c5e72507eb9",
+    "bytes": 979200,
+    "thick": true
+   }
+  }
+ },
+ "Cairo": {
+  "kind": "sans",
+  "moods": [
+   "modern",
+   "clean"
+  ],
+  "use": "captions and titles in Arabic",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Arabic"
+  ],
+  "pairs": [
+   "Aref Ruqaa"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/cairo/v31/SLXgc1nY6HkvangtZmpQdkhzfH5lkSs2SgRjCAGMQ1z0hNI-W1Q.ttf",
+    "sha256": "361766f154ae7cab731b8aef8ee4470b64d7c8d1a4c9ad25b91a85b7bd2f1a1d",
+    "bytes": 91676,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/cairo/v31/SLXgc1nY6HkvangtZmpQdkhzfH5lkSs2SgRjCAGMQ1z0hEk5W1Q.ttf",
+    "sha256": "f1ee9aa0c8f71b955ade18df058037eced413e89e07bf9a6cc32834bef445abe",
+    "bytes": 91748,
+    "thick": true
+   }
+  }
+ },
+ "Aref Ruqaa": {
+  "kind": "cursive",
+  "moods": [
+   "calligraphic",
+   "traditional",
+   "elegant"
+  ],
+  "use": "titles in Arabic",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Arabic"
+  ],
+  "pairs": [
+   "Cairo Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/arefruqaa/v26/WwkbxPW1E165rajQKDulEIA.ttf",
+    "sha256": "e4f8e3be1cc9ce3b5684da0919f1bcc61b502263d4628dea93492f97545964aa",
+    "bytes": 108064,
+    "thick": false
+   },
+   "Bold": {
+    "url": "https://fonts.gstatic.com/s/arefruqaa/v26/WwkYxPW1E165rajQKDulKDwNcNI.ttf",
+    "sha256": "eb916bee1eec1f92b27ea9965a451bf2d8356f89d1fd2dc20244b2f51137fb54",
+    "bytes": 121052,
+    "thick": false
+   }
+  }
+ },
+ "Kanit": {
+  "kind": "sans",
+  "moods": [
+   "modern",
+   "sporty"
+  ],
+  "use": "captions and titles in Thai",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Thai"
+  ],
+  "pairs": [
+   "Itim"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/kanit/v17/nKKU-Go6G5tXcr5mOCWg.ttf",
+    "sha256": "7f81bb404e52302360bc7cca04d118212dc33abd72d0861ebbc764f8231659af",
+    "bytes": 170316,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/kanit/v17/nKKU-Go6G5tXcr4WPCWg.ttf",
+    "sha256": "6aa2c0a99f2fac0421a6f533107f414bbc55bedeed7f44313017e4f7ffc73c2c",
+    "bytes": 172472,
+    "thick": true
+   }
+  }
+ },
+ "Itim": {
+  "kind": "handwritten",
+  "moods": [
+   "friendly",
+   "neat",
+   "casual"
+  ],
+  "use": "captions in Thai",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Vietnamese",
+   "Thai"
+  ],
+  "pairs": [
+   "Kanit Medium"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Regular": {
+    "url": "https://fonts.gstatic.com/s/itim/v16/0nknC9ziJOYewAQ.ttf",
+    "sha256": "7d10dad1fb4a5172448458e2b4ec8f73bde34ed02eaef3d67bfc07b0a7482971",
+    "bytes": 353128,
+    "thick": false
+   }
+  }
+ },
+ "Noto Sans Devanagari": {
+  "kind": "sans",
+  "moods": [
+   "clean",
+   "neutral"
+  ],
+  "use": "captions and titles in Hindi",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Hindi"
+  ],
+  "pairs": [
+   "Baloo 2 ExtraBold"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/notosansdevanagari/v33/TuGoUUFzXI5FBtUq5a8bjKYTZjtRU6Sgv3NaV_SNmI0b8QQCQmHn6B2OHjbL_08AlUYly-A.ttf",
+    "sha256": "61d30f29a40b082d7be2be2a544a60f2a279b86442a5a401453285bc73fccaa6",
+    "bytes": 215616,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/notosansdevanagari/v33/TuGoUUFzXI5FBtUq5a8bjKYTZjtRU6Sgv3NaV_SNmI0b8QQCQmHn6B2OHjbL_08Ald0iy-A.ttf",
+    "sha256": "1896aab80eebee00b1bf2b30704ed6557305bf4ecc0714d6c4996e4148eac36e",
+    "bytes": 215436,
+    "thick": true
+   }
+  }
+ },
+ "Noto Sans Tamil": {
+  "kind": "sans",
+  "moods": [
+   "clean",
+   "neutral"
+  ],
+  "use": "captions and titles in Tamil",
+  "licence": "OFL 1.1",
+  "languages": [
+   "English",
+   "Western European",
+   "Central European",
+   "Tamil"
+  ],
+  "pairs": [
+   "Inter"
+  ],
+  "nearest_to": [],
+  "styles": {
+   "Medium": {
+    "url": "https://fonts.gstatic.com/s/notosanstamil/v31/ieVc2YdFI3GCY6SyQy1KfStzYKZgzN1z4LKDbeZce-0429tBManUktuex7v0o70R.ttf",
+    "sha256": "d7853d6d87d47ea4266bbd3aac3aedfd8f760f6bdbb2fc3a3cf390d96e283682",
+    "bytes": 77872,
+    "thick": false
+   },
+   "Black": {
+    "url": "https://fonts.gstatic.com/s/notosanstamil/v31/ieVc2YdFI3GCY6SyQy1KfStzYKZgzN1z4LKDbeZce-0429tBManUktuex7tvpL0R.ttf",
+    "sha256": "b847386402cd92768ad800018b066feb6c335c7b9078d18960352630beac5a53",
+    "bytes": 77772,
+    "thick": true
+   }
+  }
+ }
+}

@@ -6,6 +6,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from pocketmagpie import fonts as font_set
 from pocketmagpie.state import UserError, config, refuse_links, short_fingerprint
 from pocketmagpie.tools import (
     frame_rate,
@@ -69,21 +70,26 @@ def tools() -> Tools:
     return Tools(node=node, launcher=launcher, browser=browser)
 
 
-def installed_font(name: str) -> tuple[str, str]:
-    from AppKit import NSFont  # Slow to load, so only when a font is checked.
+def _appkit_font(name: str) -> Any:
+    try:
+        from AppKit import NSFont  # Slow to load, so only when a font is checked.
+    except ImportError:
+        return None
+    return NSFont.fontWithName_size_(name, ANY_POINT_SIZE)
 
-    found = (
-        NSFont.fontWithName_size_(name, ANY_POINT_SIZE)
-        if FONT_NAME.match(name)
-        else None
-    )
+
+def installed_font(name: str) -> tuple[str, str]:
+    found = _appkit_font(name) if FONT_NAME.match(name) else None
     if found is None:
         raise UserError(f"{name!r} is not an installed font. Fix: pmag fonts")
     return str(found.displayName()), str(found.fontName())
 
 
 def font_names(find: str = "") -> list[str]:
-    from AppKit import NSFont, NSFontManager
+    try:
+        from AppKit import NSFont, NSFontManager
+    except ImportError:
+        return []
 
     every = NSFontManager.sharedFontManager().availableFonts()
     names = {
@@ -107,14 +113,35 @@ def _filled(template: str, values: dict[str, str]) -> str:
     return re.sub(r"__([A-Z]+)__", lambda found: values[found[1]], template)
 
 
+def font_face_source(font: str) -> str:
+    if file := font_set.kept(font):
+        return f'url("{file.name}")'
+    try:
+        names = dict.fromkeys(installed_font(font))
+    except UserError:
+        if font_set.set_name(font):
+            raise UserError(font_set.not_downloaded(font)) from None
+        raise
+    return ", ".join(f'local("{_css_string(name)}")' for name in names)
+
+
 def _font_face(family: str, font: str) -> str:
-    names = dict.fromkeys(installed_font(font))
-    sources = ", ".join(f'local("{_css_string(name)}")' for name in names)
-    return f'@font-face {{ font-family: "{family}"; src: {sources}; }}'
+    source = font_face_source(font)
+    return f'@font-face {{ font-family: "{family}"; src: {source}; }}'
+
+
+def _fonts_of(settings: dict[str, Any]) -> list[str]:
+    return [settings["font"], *settings["fonts"]]
+
+
+def _copy_set_fonts(settings: dict[str, Any], folder: Path) -> None:
+    for font in _fonts_of(settings):
+        if file := font_set.kept(font):
+            shutil.copyfile(file, folder / file.name)
 
 
 def page(settings: dict[str, Any], width: int, height: int, fps: float, n: int) -> str:
-    fonts = [settings["font"], *settings["fonts"]]
+    fonts = _fonts_of(settings)
     families = [f"pmag-text-{index}" for index in range(len(fonts))]
     values = {
         "FONTFACES": "\n".join(
@@ -145,6 +172,7 @@ def layer(
     work.mkdir(parents=True)
     try:
         (work / "index.html").write_text(html)
+        _copy_set_fonts(settings, work)
         _render(work, frame_rate(fps), cache / "engine")
         _check(work / "layer.mov", n)
         (work / "layer.mov").replace(output)

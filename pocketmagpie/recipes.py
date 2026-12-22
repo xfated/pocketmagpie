@@ -12,6 +12,7 @@ from typing import Any, Literal, NamedTuple
 import numpy as np
 from pydantic import AwareDatetime, Field
 
+from pocketmagpie import fonts as font_set
 from pocketmagpie.analyse import analyse_step
 from pocketmagpie.assemble import (
     HISTORY,
@@ -283,7 +284,12 @@ def not_exact(cut: Revision, where: Environment) -> list[str]:
             "h264_videotoolbox is not bit-exact: a rebuild matches the pictures "
             "closely, not the bytes."
         )
-    if any(use.effect == "text" for use in cut.effects):
+    if any(
+        font_set.set_name(font) is None
+        for use in cut.effects
+        if use.effect == "text"
+        for font in (use.settings["font"], *use.settings.get("fonts", ()))
+    ):
         found.append(
             "Text is drawn with fonts installed on this computer; another computer "
             "can draw it differently."
