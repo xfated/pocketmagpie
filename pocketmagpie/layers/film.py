@@ -6,9 +6,9 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
-from pocketmagpie.layers import SUBPIXEL_BITS, cached_gray_layer, unit
+from pocketmagpie.layers import SUBPIXEL_BITS, cached_gray_layer, line_width, unit
 
-VERSION = 5
+VERSION = 6
 SPECKS_PER_SQUARE_HEIGHT = 60
 HAIRS_PER_SQUARE_HEIGHT = 6
 SPECK_RADIUS = (0.0013, 0.0065)
@@ -180,18 +180,18 @@ def _draw_hair(drawn: np.ndarray, mark: np.ndarray) -> None:
         ((bottom - top) * HAIR_SAMPLING, (right - left) * HAIR_SAMPLING), np.uint8
     )
     spots = _fixed((points - [left, top]) * HAIR_SAMPLING)
-    for before, after, wide in zip(spots[:-1], spots[1:], widths[:-1] * HAIR_SAMPLING):
-        covered = 2 * math.ceil((wide - 1) / 2) + 1
-        shade = round(255 * min(1.0, wide / covered))
-        thick = max(1, covered - 1)
+    for before, after, wide in zip(spots[:-1], spots[1:], widths[:-1]):
+        thick, thinness = line_width(wide, HAIR_SAMPLING)
         cv2.line(
-            big, tuple(before), tuple(after), shade, thick, cv2.LINE_8, SUBPIXEL_BITS
+            big,
+            tuple(before),
+            tuple(after),
+            round(255 * thinness),
+            thick,
+            cv2.LINE_AA,
+            SUBPIXEL_BITS,
         )
-    small = cv2.resize(
-        big.astype(np.float32),
-        (right - left, bottom - top),
-        interpolation=cv2.INTER_AREA,
-    )
+    small = cv2.resize(big, (right - left, bottom - top), interpolation=cv2.INTER_AREA)
     soft = cv2.GaussianBlur(small, (0, 0), edge * HAIR_BLUR)
     _lay_on(drawn, np.rint(soft * (_grey(mark[5]) / 255)).astype(np.uint8), left, top)
 
