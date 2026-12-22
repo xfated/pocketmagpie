@@ -2789,18 +2789,10 @@ def test_quitting_stops_both_the_command_and_the_background_app_when_either_fail
 ERROR = "Traceback: scan failed for clip_01.mov"
 
 
-def output_cell(shown, text):
-    output = shown.query_one("#output", RichLog)
-    for row, strip in enumerate(output.lines):
-        if text in strip.text:
-            return (strip.text.index(text), row - int(output.scroll_offset.y))
-    raise AssertionError(f"{text!r} is not shown")
-
-
-async def mouse(shown, pilot, kind, x, y, dx=0, dy=0, button=1):
+async def mouse(shown, pilot, kind, x, y, dx=0, dy=0):
     # Posted to the app as a real terminal does. Pilot's own mouse calls skip the app's
     # queue, which hides what a double click selects.
-    shown.post_message(kind(None, x, y, dx, dy, button, False, False, False, x, y))
+    shown.post_message(kind(None, x, y, dx, dy, 1, False, False, False, x, y))
     await pilot.pause(0.02)
 
 
@@ -2828,8 +2820,8 @@ def toasts(shown):
 def test_dragging_over_an_error_copies_exactly_that_text(trip, copied):
     async def script(pilot, shown):
         await written(pilot, shown, f"before {ERROR} after")
-        x, y = output_cell(shown, ERROR)
-        await drag(pilot, shown, (x, y), (x + len(ERROR) - 1, y))
+        x = len("before ")
+        await drag(pilot, shown, (x, 0), (x + len(ERROR) - 1, 0))
         assert copied == [ERROR]
         assert shown.clipboard == ERROR
         assert toasts(shown) == ["Copied."]
@@ -3044,7 +3036,7 @@ def test_the_selected_text_is_highlighted_during_the_drag(trip):
     drive(script, PORT)
 
 
-def test_a_drag_let_go_over_another_pane_is_copied_once_and_can_go_on(trip, copied):
+def test_a_drag_let_go_over_another_pane_is_copied_once(trip, copied):
     async def script(pilot, shown):
         await written(pilot, shown, *LINES)
         output = shown.query_one("#output", RichLog)
@@ -3053,20 +3045,12 @@ def test_a_drag_let_go_over_another_pane_is_copied_once_and_can_go_on(trip, copi
         await mouse(shown, pilot, MouseDown, x + 8, y)
         await mouse(shown, pilot, MouseMove, x, y, -8)
         await until(pilot, lambda: copied)
-        assert copied == [LINES[top]]
+        await written(pilot, shown, "one more")
+        assert output.scroll_offset.y == output.max_scroll_y
         await mouse(shown, pilot, MouseMove, x, y + 1, 0, 1)
         await mouse(shown, pilot, MouseUp, x, y + 1)
         await pilot.pause(0.1)
-        assert copied[1:] == [LINES[top][8:] + "\n" + LINES[top + 1][:1]]
-        await mouse(shown, pilot, MouseDown, x + 8, y)
-        await mouse(shown, pilot, MouseMove, x, y, -8)
-        await until(pilot, lambda: len(copied) == 3)
-        await written(pilot, shown, "one more")
-        assert output.scroll_offset.y == output.max_scroll_y
-        await mouse(shown, pilot, MouseMove, x + 3, y, 3, button=0)
-        await mouse(shown, pilot, MouseUp, x + 3, y)
-        await pilot.pause(0.1)
-        assert len(copied) == 3
+        assert copied == [LINES[top]]
 
     drive(script, PORT)
 
@@ -3078,7 +3062,7 @@ def test_a_slow_steady_drag_is_copied_only_at_the_end(trip, copied):
         await mouse(shown, pilot, MouseDown, x, y)
         for step in range(1, 5):
             await mouse(shown, pilot, MouseMove, x + step, y, 1)
-            await pilot.pause(shell.STILL_DRAG_COPIES_SECONDS / 3)
+            await pilot.pause(shell.STILL_DRAG_ENDS_SECONDS / 3)
         assert copied == []
         await mouse(shown, pilot, MouseUp, x + 4, y)
         assert copied == ["Trace"]
@@ -3095,7 +3079,7 @@ def test_a_drag_from_the_panel_into_the_output_copies_no_output(trip, copied):
         await mouse(shown, pilot, MouseMove, x + 8, y, 4, 2)
         await mouse(shown, pilot, MouseUp, x + 8, y)
         await pilot.pause(0.1)
-        assert not any("back" in text for text in copied[1:])
+        assert not any("Trace" in text for text in copied[1:])
 
     drive(script, PORT)
 
