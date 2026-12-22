@@ -414,7 +414,8 @@ opening, it stays closed so that it can't loop.
 `pmag app` does not run inside the shell; use `/app`. `/clear` clears the output and
 `/quit` leaves. While a command is running, `/quit` and `/ai` are refused until it
 finishes. Ctrl+C stops the running command, and Ctrl+Q stops it and quits. To copy text, such as an
-error, drag over it with the mouse; it is on the clipboard as soon as you let go.
+error, drag over it with the mouse; it is on the clipboard as soon as you let go. Holding still for
+about a second ends the drag and copies too.
 
 Tab also completes folders and files: after `/open ~/Mo`, Tab gives `/open ~/Movies/`, and
 when several names fit it fills the shared start and lists them under the line. After an
