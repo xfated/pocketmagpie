@@ -6,7 +6,13 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from helpers import ffmpeg, pmag, prepare_two_shots, save_fake_cutouts
+from helpers import (
+    ffmpeg,
+    pmag,
+    prepare_two_shots,
+    save_fake_cutouts,
+    stand_in_words,
+)
 from typer.testing import CliRunner
 
 from pocketmagpie import render
@@ -526,6 +532,16 @@ def test_a_shape_matte_makes_an_iris_that_leaves_the_corners_to_the_shot(folder)
     assert seen(frames, 15, 0.5, 0.5) == "green"
     assert seen(frames, 15, 0.22, 0.21) == "blue"
     assert seen(frames, 23, 0.22, 0.21) == "green"
+
+
+def test_an_inset_in_words_that_grow_ends_as_the_plain_clip(folder, monkeypatch):
+    stand_in_words(monkeypatch, (0.2, 0.15, 0.25, 0.6))
+    words = {"words": "GO", "font": "DejaVu Sans", "size": 0.3, "grow": True}
+    pmag("build", json.dumps(matted({"matte": "text", "settings": words})))
+    frames = draft_frames()
+    assert seen(frames, 6, 0.7, 0.5) == "red"
+    pmag("build", json.dumps(matted(None)))
+    assert np.abs(frames[23].astype(int) - draft_frames()[23]).max() <= 3
 
 
 def window_shot(clip, placed=None):

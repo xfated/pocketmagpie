@@ -19,6 +19,7 @@ from pocketmagpie.cutouts import (
     rounded,
     save,
 )
+from pocketmagpie.layers import text
 from pocketmagpie.looks import Look, record_looks
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
@@ -218,6 +219,28 @@ def stand_in_layer(drawn):
         ffmpeg("-f", "lavfi", "-i", look, "-frames:v", frames, *PRORES_4444, layer)
 
     return draw
+
+
+def stand_in_words(monkeypatch, *letters):
+    def draw(work, fps, engine):
+        page = (work / "index.html").read_text()
+        wide, high, length = (
+            float(re.search(rf'data-{name}="([\d.]+)"', page)[1])
+            for name in ["width", "height", "duration"]
+        )
+        look = [f"color=c=black@0.0:s={wide:.0f}x{high:.0f}:r={fps}", "format=yuva444p"]
+        look += [
+            f"drawbox=x={round(x * wide)}:y={round(y * high)}:w={round(w * wide)}"
+            f":h={round(h * high)}:color=white@1:t=fill:replace=1"
+            for x, y, w, h in letters
+        ]
+        frames = round(length * float(fps))
+        source = ["-f", "lavfi", "-i", ",".join(look), "-frames:v", frames]
+        ffmpeg(*source, *PRORES_4444, work / "layer.mov")
+
+    monkeypatch.setattr(text, "installed_font", lambda name: (name, name))
+    monkeypatch.setattr(text, "_render", draw)
+    monkeypatch.setattr(text, "tools", lambda: ("node", "launcher", "browser"))
 
 
 def script(path, text):

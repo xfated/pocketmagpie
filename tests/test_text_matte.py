@@ -3,8 +3,8 @@ import re
 import numpy as np
 import pytest
 from contracts import checks
-from contracts.checks import EDGE, run_effect
-from helpers import PRORES_4444, ffmpeg
+from contracts.checks import EDGE, rgb_frames, run_effect
+from helpers import PRORES_4444, ffmpeg, stand_in_words
 
 from pocketmagpie import effects, mattes
 from pocketmagpie.layers import text as drawing
@@ -33,6 +33,68 @@ def test_a_text_matte_refuses_a_font_that_is_not_installed(monkeypatch):
 def test_a_text_matte_refuses_pacing_because_it_is_a_fixed_shape(drawn, pace):
     with pytest.raises(ValueError, match="fixed shape.*pace"):
         mattes.check("text", {**LOVE, **pace})
+
+
+def test_a_text_matte_that_grows_takes_the_pace_and_saves_grow_only_when_on(drawn):
+    assert "grow" not in mattes.check("text", {**LOVE, "grow": False})
+    saved = mattes.check("text", {**LOVE, "grow": True, "way": "close", "to": 0.5})
+    assert (saved["grow"], saved["way"], saved["to"]) == (True, "close", 0.5)
+    with pytest.raises(ValueError, match="without grow"):
+        mattes.check("text", {**LOVE, "way": "close"})
+
+
+ONE_LETTER = (0.2, 0.15, 0.25, 0.6)
+A_NARROW_LETTER = (0.3, 0.2, 0.02, 0.6)
+
+
+def matte_of(library, size=(EDGE, EDGE), frames=11, **settings):
+    tool = mattes.find("text")
+    on = Window(*size, 30, frames, library)
+    graph = tool.make(on, **dict(tool.settings.model_validate({**LOVE, **settings})))
+    return rgb_frames(["-filter_complex", graph], *size)[..., 0].astype(int)
+
+
+@pytest.mark.parametrize("size", [(EDGE, EDGE), (36, 64), (64, 36)])
+def test_grown_words_start_as_still_words_and_end_white_all_over(
+    size, library, monkeypatch
+):
+    stand_in_words(monkeypatch, ONE_LETTER)
+    grown = matte_of(library, size, grow=True)
+    assert len(grown) == 11
+    assert np.abs(grown[0] - matte_of(library, size)[0]).mean() < 4
+    share = (grown > 127).mean(axis=(1, 2))
+    assert (np.diff(share) >= 0).all() and share[0] < 0.2
+    assert (grown[-1] == 255).all()
+
+
+def test_grown_words_that_close_run_the_opening_backwards(library, monkeypatch):
+    stand_in_words(monkeypatch, ONE_LETTER)
+    opening = matte_of(library, grow=True, ease="cubic-in")
+    closing = matte_of(library, grow=True, ease="cubic-in", way="close")
+    assert np.array_equal(closing, opening[::-1])
+
+
+def test_grown_words_stop_part_way(library, monkeypatch):
+    stand_in_words(monkeypatch, ONE_LETTER)
+    whole = matte_of(library, grow=True)
+    half = matte_of(library, grow=True, to=0.5)
+    assert np.array_equal(half[-1], whole[5])
+
+
+def test_the_edge_of_a_grown_letter_stays_sharp_when_enlarged(library, monkeypatch):
+    stand_in_words(monkeypatch, A_NARROW_LETTER)
+    late = matte_of(library, (512, 512), grow=True, to=0.9)[-1]
+    assert 0.1 < (late > 127).mean() < 0.9
+    assert ((late > 10) & (late < 245)).mean() < 0.006
+
+
+@pytest.mark.parametrize("letters", [[], [(0.5, 0.2, 0.001, 0.6)]])
+def test_words_that_no_letter_can_fill_the_frame_with_are_refused(
+    letters, library, monkeypatch
+):
+    stand_in_words(monkeypatch, *letters)
+    with pytest.raises(UserError, match="Fix: use a thicker font or a larger size"):
+        matte_of(library, grow=True)
 
 
 def test_the_text_matte_draws_white_words_with_the_margin_as_outline(
