@@ -497,6 +497,32 @@ def resized(matte: NDArray[np.uint8], size: tuple[int, int]) -> NDArray[np.uint8
     )
 
 
+# Chosen on slanted edges enlarged 3 to 11 times, as a 640 px cut-out is in a 1080x1920 or
+# 4K reel: less blur leaves steps, and more loses thin parts.
+ENLARGING_SIGMA = 1.5
+ENLARGING_CONTRAST = 3
+
+
+def enlarged(matte: NDArray[np.uint8], size: tuple[int, int]) -> NDArray[np.uint8]:
+    if matte.shape == (size[1], size[0]):
+        return matte
+    blurred = cv2.GaussianBlur(
+        matte, (0, 0), ENLARGING_SIGMA, borderType=cv2.BORDER_REPLICATE
+    )
+    grown = cv2.resize(blurred, size, interpolation=cv2.INTER_LINEAR)
+    middle = 255 * (1 - ENLARGING_CONTRAST) / 2
+    return np.asarray(
+        cv2.addWeighted(grown, ENLARGING_CONTRAST, grown, 0, middle), np.uint8
+    )
+
+
+def enlarged_filter(enlarging: str) -> str:
+    return (
+        f"gblur=sigma={ENLARGING_SIGMA},{enlarging},"
+        f"lut=c0='clip((val-127.5)*{ENLARGING_CONTRAST}+127.5,0,255)'"
+    )
+
+
 @cache
 def _hashed(path: Path, modified: int, size: int) -> str:
     return file_hash(path)

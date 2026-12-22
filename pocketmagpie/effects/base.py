@@ -238,20 +238,16 @@ class Cells(State):
     )
 
 
-CUT_OUT_EDGE = 0.002
-
-
 # mattes and transitions import this module, so the functions below import them when called
 class Mask(State):
     matte: str
     settings: dict[str, Any] = Field(default_factory=dict, validate_default=True)
     invert: bool = False
-    soft: Fraction | None = Field(
-        default=None,
-        exclude_if=lambda soft: soft is None,
+    soft: Fraction = Field(
+        default=0,
+        exclude_if=lambda soft: soft == 0,
         description="How soft the matte's edge is, as a part of the height of what the "
-        f"matte covers. 0 is sharp. Left out, subject takes {CUT_OUT_EDGE:g} and the "
-        "others are sharp.",
+        "matte covers. 0 is sharp.",
     )
     cells: Cells | None = Field(
         default=None,
@@ -300,7 +296,7 @@ def _matte_of_effect(mask: Mask | None) -> Mask | None:
 
 class EffectObject(SoftObject):
     soft: Fraction = Field(
-        default=CUT_OUT_EDGE, description="The width of the edge, a part of the height."
+        default=0.002, description="The width of the edge, a part of the height."
     )
     invert: bool = False
 
@@ -485,19 +481,10 @@ def drawn_matte(
     return drawn
 
 
-def _edge_of(mask: Mask) -> float:
-    from pocketmagpie import mattes
-
-    if mask.soft is not None:
-        return mask.soft
-    own_edge: float = mattes.find(mask.matte).extra.get("soft", 0)
-    return 0 if mask.cells else own_edge
-
-
 def finished_matte(mask: Mask, size: tuple[int, int], fps: float) -> str:
     cells = rounded_to_cells(mask.cells, size, fps) if mask.cells else ""
     negated = ",negate" if mask.invert else ""
-    return f"{soft_edge(_edge_of(mask), size[1])},format=gray{cells}{negated}"
+    return f"{soft_edge(mask.soft, size[1])},format=gray{cells}{negated}"
 
 
 def matte_frames(
