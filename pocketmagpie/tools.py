@@ -108,6 +108,9 @@ def printed_by(program: str, *args: str | Path, timeout: float = 20) -> str | No
 class ToolError(UserError): ...
 
 
+class Stalled(ToolError): ...
+
+
 def _limits(allow_stills: bool) -> list[str]:
     *options, formats = INPUT_LIMITS
     return [*options, f"{formats},{STILL_FORMATS}" if allow_stills else formats]
@@ -186,6 +189,7 @@ def run_tool(
     folder: Path | None = None,
     timeout: float = 60,
     allow_stills: bool = False,
+    while_working: bool = False,
 ) -> bytes:
     """Absolute paths only, so none reads as an option. `output` must be inside `folder`.
 
@@ -220,8 +224,10 @@ def run_tool(
             command += [*_limits(allow_stills), arg] if arg == "-i" else [arg]
         # Metadata, subtitles and data tracks can hold GPS coordinates.
         command += ["-map_metadata", "-1", "-sn", "-dn"]
+    watched = while_working and name == "ffmpeg"
     if output is None:
-        return _run(name, command + ["pipe:1"] * (name == "ffmpeg"), timeout, listed)
+        command += ["pipe:1"] * (name == "ffmpeg")
+        return _run(name, command, timeout, listed, while_working=watched)
     # A link could lead out of the folder, to an original.
     if output.resolve() != output or folder not in output.parents:
         raise ValueError(f"{output} is not inside {folder}")
@@ -231,7 +237,8 @@ def run_tool(
         partial = Path(new, "out" + output.suffix)
         # Otherwise a video without any frames counts as a success.
         command += ["-abort_on", "empty_output_stream"]
-        printed = _run(name, [*command, partial], timeout, listed)
+        command.append(partial)
+        printed = _run(name, command, timeout, listed, while_working=watched)
         partial.replace(output)
     return printed
 
@@ -300,31 +307,86 @@ def _run(
     timeout: float,
     stdin: bytes = b"",
     env: dict[str, str] | None = None,
+    while_working: bool = False,
 ) -> bytes:
     pipe, stopped = subprocess.PIPE, stop.get()
-    with subprocess.Popen(
-        command, stdin=pipe, stdout=pipe, stderr=pipe, env=env or {}
-    ) as process:
+    with (
+        tempfile.TemporaryFile() if while_working else contextlib.nullcontext()
+    ) as progress:
+        passed: list[int] = []
+        if progress:
+            passed = [progress.fileno()]
+            tool, *options = command
+            command = [tool, "-progress", f"pipe:{progress.fileno()}", *options]
+        with subprocess.Popen(
+            command,
+            stdin=pipe,
+            stdout=pipe,
+            stderr=pipe,
+            env=env or {},
+            pass_fds=passed,
+        ) as process:
 
-        def watch(stopped: threading.Event) -> None:
-            while process.poll() is None:
-                if stopped.wait(0.2):
-                    process.kill()
+            def watch(stopped: threading.Event) -> None:
+                while process.poll() is None:
+                    if stopped.wait(0.2):
+                        process.kill()
 
-        if stopped:
-            threading.Thread(target=watch, args=[stopped], daemon=True).start()
-        try:
-            printed, errors = process.communicate(stdin, timeout)
-        except BaseException as error:
-            process.kill()
-            if isinstance(error, subprocess.TimeoutExpired):
-                raise ToolError(f"{name} was stopped after {timeout:.0f} s") from None
-            raise
+            if stopped:
+                threading.Thread(target=watch, args=[stopped], daemon=True).start()
+            try:
+                if progress:
+                    printed, errors = _while_working(process, stdin, timeout, progress)
+                else:
+                    printed, errors = process.communicate(stdin, timeout)
+            except BaseException as error:
+                process.kill()
+                if isinstance(error, subprocess.TimeoutExpired):
+                    raise ToolError(
+                        f"{name} was stopped after {timeout:.0f} s"
+                    ) from None
+                raise
     if stopped and stopped.is_set():
         raise KeyboardInterrupt
     if process.returncode:
         raise _failed(name, errors)
     return printed
+
+
+def _while_working(
+    process: subprocess.Popen[bytes],
+    stdin: bytes,
+    stall_seconds: float,
+    progress: IO[bytes],
+) -> tuple[bytes, bytes]:
+    unsent: bytes | None = stdin
+    done_before: dict[bytes, bytes] = {}
+    while True:
+        try:
+            return process.communicate(unsent, stall_seconds)
+        except subprocess.TimeoutExpired:
+            done = _done_so_far(progress)
+            if done == done_before:
+                raise Stalled(
+                    f"ffmpeg was stopped: it made no progress for {stall_seconds:.0f} s. "
+                    "Fix: quit other heavy apps, then try again"
+                ) from None
+            # `communicate` takes its input only on the first call.
+            unsent, done_before = None, done
+
+
+# `speed` and `fps` change even when nothing moves.
+COUNTS_OF_WORK = {b"frame", b"out_time_us", b"total_size"}
+LAST_REPORTS_BYTES = 4096
+
+
+def _done_so_far(progress: IO[bytes]) -> dict[bytes, bytes]:
+    # ffmpeg shares the file's position, so reading must not move it.
+    written = os.fstat(progress.fileno()).st_size
+    start = max(0, written - LAST_REPORTS_BYTES)
+    tail = os.pread(progress.fileno(), LAST_REPORTS_BYTES, start)
+    reported = (line.partition(b"=") for line in tail.splitlines())
+    return {key: value for key, _, value in reported if key in COUNTS_OF_WORK}
 
 
 GH_SECONDS = 60

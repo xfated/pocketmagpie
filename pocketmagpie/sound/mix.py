@@ -267,7 +267,7 @@ def loudness(voices: Voices, length: Seconds, wanted: float) -> str:
     for _ in range(4):  # The limiter takes some of the gain back, so measure again.
         measured = voices.filters(length, 0, f"{louder},{LOUDNESS_METER}")
         missing = wanted - measured_loudness(
-            *voices.inputs, "-map", voices.output(0), *measured
+            *voices.inputs, "-map", voices.output(0), *measured, while_working=True
         )
         if abs(missing) < 0.2 or missing > 50:  # Silence can't be made louder.
             break

@@ -11,6 +11,7 @@ from helpers import script
 from pocketmagpie import tools
 from pocketmagpie.state import UserError
 from pocketmagpie.tools import (
+    Stalled,
     ToolError,
     ffmpeg_filters,
     find_tool,
@@ -111,6 +112,36 @@ def test_a_failed_or_slow_run_leaves_nothing_behind(tmp_path):
             output = tmp_path / "a.mp4"
             run_tool("ffmpeg", *args, output=output, folder=tmp_path, timeout=limit)
     assert not list(tmp_path.iterdir())
+
+
+def test_a_run_that_keeps_moving_may_take_longer_than_the_limit(tmp_path):
+    output = tmp_path / "out.mp4"
+    slow = ("-re", *COPY)
+    run_tool(
+        "ffmpeg", *slow, output=output, folder=tmp_path, timeout=2, while_working=True
+    )
+    length = ("-show_entries", "format=duration", "-of", "csv=p=0")
+    assert float(run_tool("ffprobe", *length, output)) == pytest.approx(3, abs=0.1)
+
+
+def test_a_run_that_stops_moving_is_stopped_and_leaves_nothing(tmp_path, monkeypatch):
+    stuck = tmp_path / "ffmpeg"
+    stuck.write_text(f"""#!{sys.executable}
+import itertools, os, sys, time
+target = int(sys.argv[sys.argv.index("-progress") + 1].removeprefix("pipe:"))
+for speed in itertools.count():
+    os.write(target, f"frame=5\\nfps={{speed}}\\nspeed={{speed}}x\\n".encode())
+    time.sleep(0.05)
+""")
+    stuck.chmod(0o755)
+    monkeypatch.setattr("pocketmagpie.tools.find_tool", lambda name: str(stuck))
+    folder = tmp_path / "out"
+    folder.mkdir()
+    message = "made no progress for 1 s. Fix: quit other heavy apps"
+    with pytest.raises(Stalled, match=message):
+        output = folder / "a.mp4"
+        run_tool("ffmpeg", output=output, folder=folder, timeout=1, while_working=True)
+    assert not list(folder.iterdir())
 
 
 def test_a_tool_that_starts_slowly_gets_the_whole_list(tmp_path, monkeypatch):

@@ -79,7 +79,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.steady import Reading, Stabilising
 from pocketmagpie.timing import FollowPath, Playback, Speed
-from pocketmagpie.tools import ToolError, required_tools, run_tool
+from pocketmagpie.tools import Stalled, ToolError, required_tools, run_tool
 from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
@@ -394,7 +394,10 @@ def render_cut(
                 output=output,
                 folder=place,
                 timeout=60 + 10 * length,
+                while_working=True,
             )
+        except Stalled:
+            raise
         except ToolError as error:
             raise ToolError(
                 f"The shots couldn't be joined. Fix: delete {segments[0].parent} and "
@@ -1184,7 +1187,12 @@ def _make_segment(
     refuse_links(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     make = partial(
-        run_tool, "ffmpeg", output=output, folder=folder.state, timeout=timeout
+        run_tool,
+        "ffmpeg",
+        output=output,
+        folder=folder.state,
+        timeout=timeout,
+        while_working=True,
     )
     _play(make, sources, options)
     return output
@@ -1200,8 +1208,9 @@ def _measure(stabilising: Stabilising, source: Path, start: str) -> None:
             *("-vf", stabilising.measuring_filters(result)),
             *("-frames:v", str(stabilising.reading.frames), "-f", "null"),
         ]
+        timeout = stabilising.measuring_timeout
         _play(
-            partial(run_tool, "ffmpeg", timeout=stabilising.measuring_timeout),
+            partial(run_tool, "ffmpeg", timeout=timeout, while_working=True),
             [(source, start, stabilising.speed)],
             options,
         )
@@ -1217,6 +1226,8 @@ def _play(
         seeking += [*decoder(), "-ss", start, "-i", path]
     try:
         make(*seeking, *options)
+    except Stalled:
+        raise
     except ToolError:
         # The last picture can stay for seconds, as in a recording of a screen. A
         # jump into that finds no frame, so play each file from its start.
