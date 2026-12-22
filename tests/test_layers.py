@@ -6,11 +6,11 @@ import types
 
 import numpy as np
 import pytest
-from helpers import PRORES_4444, script
+from helpers import PRORES_4444, configure_text_parts, script
 
 from pocketmagpie import effects, text_engine
 from pocketmagpie.layers import text as drawing
-from pocketmagpie.state import Config, UserError, config_path
+from pocketmagpie.state import UserError
 from pocketmagpie.tools import find_tool, run_tool
 
 TITLE = {
@@ -23,55 +23,6 @@ TITLE = {
     "from_y": 0.1,
     "to_y": -0.1,
 }
-
-
-def configure(tmp_path, **parts):
-    node = script(tmp_path / "node", "echo v22.19.0")
-    found = {
-        "node": node,
-        "launcher": script(tmp_path / "launcher", ""),
-        "browser": script(tmp_path / "browser", ""),
-    } | parts
-    Config(**{f"graphics_{key}": path for key, path in found.items()}).save(
-        config_path()
-    )
-    return found
-
-
-def test_the_parts_for_drawing_are_found_or_named(tmp_path, monkeypatch):
-    monkeypatch.setenv("PATH", "")
-    with pytest.raises(
-        UserError, match="needs launcher.*pmag models fetch text.*graphics_launcher"
-    ):
-        drawing.tools()
-    found = configure(tmp_path)
-    assert drawing.tools() == (found["node"], found["launcher"], found["browser"])
-    old = script(tmp_path / "old", "echo v22.18.9")
-    configure(tmp_path, node=old)
-    with pytest.raises(UserError, match="Node 22.18 is too old.*22.19.*graphics_node"):
-        drawing.tools()
-    configure(tmp_path, browser=tmp_path / "missing")
-    with pytest.raises(
-        UserError, match="needs browser.*graphics_browser.*Fix: correct or remove"
-    ):
-        drawing.tools()
-
-
-def test_the_parts_are_found_where_they_usually_are(tmp_path, monkeypatch):
-    home = tmp_path / "home"
-    plugin = home / f".claude/plugins/cache/hyperframes/hyperframes/{drawing.VERSION}"
-    shell = home / ".cache/hyperframes/chrome/chrome-headless-shell/1/mac"
-    paths = [
-        plugin / "hyperframes/scripts/plugin-cli.mjs",
-        shell / "chrome-headless-shell",
-        tmp_path / "bin/node",
-    ]
-    for path in paths:
-        path.parent.mkdir(parents=True)
-        script(path, "echo v22.19.0")
-    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
-    node, launcher, browser = drawing.tools()
-    assert (launcher, browser, node) == tuple(paths)
 
 
 def test_a_layer_is_drawn_by_the_launcher_once_and_checked(tmp_path, monkeypatch):
@@ -87,7 +38,7 @@ def test_a_layer_is_drawn_by_the_launcher_once_and_checked(tmp_path, monkeypatch
     node = script(
         tmp_path / "n", f'[ "$1" = --version ] && echo v22.19.0 && exit\n{draw}'
     )
-    found = configure(tmp_path, node=node)
+    found = configure_text_parts(tmp_path, node=node)
     cache = tmp_path / "cache"
     settings = effects.check("text", TITLE)
     made = drawing.layer(settings, (16, 16), 30, 3, cache)
@@ -217,7 +168,7 @@ def test_a_title_is_drawn_for_real_with_a_fade_a_hold_and_a_slide(
 ):
     monkeypatch.setenv("HOME", pwd.getpwuid(os.getuid()).pw_dir)
     try:
-        drawing.tools()
+        text_engine.tools()
         drawing.installed_font("Helvetica")
     except (UserError, ImportError) as error:
         pytest.skip(str(error))
@@ -240,7 +191,7 @@ def test_the_engine_is_told_where_ffmpeg_and_ffprobe_are(tmp_path, monkeypatch):
     seen = {}
     monkeypatch.setattr("pocketmagpie.tools.find_tool", lambda name: f"/keg/bin/{name}")
     monkeypatch.setattr(
-        drawing,
+        text_engine,
         "tools",
         lambda: text_engine.Tools(
             tmp_path / "node", tmp_path / "cli", tmp_path / "chrome"

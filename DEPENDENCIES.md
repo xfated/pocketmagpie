@@ -57,9 +57,9 @@ HyperFrames and what it brings in are locked in `pocketmagpie/engines/text/packa
 with a hash for each package. To update it: change the version in `package.json` there and
 `VERSION` in `pocketmagpie/text_engine.py`, then in that folder run
 `npm install --package-lock-only --ignore-scripts --before=DATE`, with a date at least 7 days
-ago, and commit both files. Dependabot doesn't update it. A headless shell already in
-`~/.cache/hyperframes` is kept, so when the new version pins another build, run
-`browser ensure --force` with it.
+ago, and commit both files. Dependabot doesn't update it. A headless shell already there
+is kept, so when the new version pins another build, delete `~/.cache/hyperframes/chrome` and
+run `pmag models fetch text`.
 
 To change a pinned font in `pocketmagpie/fonts.json`, also raise the version of the `text`
 effect and the `text` matte, so that finished videos are drawn again.

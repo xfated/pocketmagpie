@@ -24,7 +24,7 @@ from pocketmagpie.looks import Look, record_looks
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.scan import File, Video, library, scan
-from pocketmagpie.state import Folder, folder_settings, open_folder
+from pocketmagpie.state import Config, Folder, config_path, folder_settings, open_folder
 from pocketmagpie.tools import find_tool, run_tool
 
 CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
@@ -264,3 +264,16 @@ def script(path, text):
     path.write_text("#!/bin/sh\n" + text)
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
     return path
+
+
+def configure_text_parts(tmp_path, **parts):
+    node = script(tmp_path / "node", "echo v22.19.0")
+    found = {
+        "node": node,
+        "launcher": script(tmp_path / "launcher", ""),
+        "browser": script(tmp_path / "browser", ""),
+    } | parts
+    Config(**{f"graphics_{key}": path for key, path in found.items()}).save(
+        config_path()
+    )
+    return found

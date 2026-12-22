@@ -4,12 +4,11 @@ import types
 from pathlib import Path
 
 import pytest
-from helpers import script
+from helpers import configure_text_parts, script
 from typer.testing import CliRunner
 
 from pocketmagpie import captions, localmodel, text_engine
 from pocketmagpie.cli import app
-from pocketmagpie.layers import text as drawing
 from pocketmagpie.state import Config, UserError, config_path
 
 SHELL = ".cache/hyperframes/chrome/chrome-headless-shell/1/mac/chrome-headless-shell"
@@ -76,7 +75,7 @@ def test_a_fetch_gets_both_parts_and_drawing_then_finds_them(tmp_path, seen):
     text_engine.fetch()
     folder = engines() / f"text-{text_engine.VERSION}"
     launcher = folder / "node_modules/hyperframes/bin/hyperframes.mjs"
-    assert drawing.tools() == (tmp_path / "keg/node", launcher, Path.home() / SHELL)
+    assert text_engine.tools() == (tmp_path / "keg/node", launcher, Path.home() / SHELL)
     assert calls(seen) == [
         "npm ci --ignore-scripts --no-audit --no-fund",
         "launcher browser ensure --force",
@@ -163,12 +162,12 @@ def test_the_configured_launcher_goes_before_the_fetched_one_and_the_plugin(
     plugin.touch()
     (Path.home() / SHELL).parent.mkdir(parents=True)
     script(Path.home() / SHELL, "")
-    assert drawing.tools().launcher == plugin
+    assert text_engine.tools().launcher == plugin
     text_engine.fetch()
-    assert drawing.tools().launcher == text_engine.fetched_launcher()
+    assert text_engine.tools().launcher == text_engine.fetched_launcher()
     configured = script(tmp_path / "launcher", "")
     Config(graphics_launcher=configured).save(config_path())
-    assert drawing.tools().launcher == configured
+    assert text_engine.tools().launcher == configured
 
 
 def test_the_homebrew_node_goes_before_the_one_on_the_path(tmp_path, seen, monkeypatch):
@@ -275,3 +274,41 @@ def test_models_fetch_gets_the_text_parts_on_every_computer(monkeypatch, args):
     assert result.exit_code == 0
     assert "The parts that draw text are ready." in result.stdout
     assert fetched == [True]
+
+
+def test_the_parts_for_drawing_are_found_or_named(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", "")
+    with pytest.raises(
+        UserError, match="needs launcher.*pmag models fetch text.*graphics_launcher"
+    ):
+        text_engine.tools()
+    found = configure_text_parts(tmp_path)
+    assert text_engine.tools() == (found["node"], found["launcher"], found["browser"])
+    old = script(tmp_path / "old", "echo v22.18.9")
+    configure_text_parts(tmp_path, node=old)
+    with pytest.raises(UserError, match="Node 22.18 is too old.*22.19.*graphics_node"):
+        text_engine.tools()
+    configure_text_parts(tmp_path, browser=tmp_path / "missing")
+    with pytest.raises(
+        UserError, match="needs browser.*graphics_browser.*Fix: correct or remove"
+    ):
+        text_engine.tools()
+
+
+def test_the_parts_are_found_where_they_usually_are(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    plugin = (
+        home / f".claude/plugins/cache/hyperframes/hyperframes/{text_engine.VERSION}"
+    )
+    shell = home / ".cache/hyperframes/chrome/chrome-headless-shell/1/mac"
+    paths = [
+        plugin / "hyperframes/scripts/plugin-cli.mjs",
+        shell / "chrome-headless-shell",
+        tmp_path / "bin/node",
+    ]
+    for path in paths:
+        path.parent.mkdir(parents=True)
+        script(path, "echo v22.19.0")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    node, launcher, browser = text_engine.tools()
+    assert (launcher, browser, node) == tuple(paths)

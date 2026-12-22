@@ -520,7 +520,7 @@ folder (`pmag set-folder`), which are placeholders until they are measured on a 
 
 Words on a video are drawn by [HyperFrames](https://github.com/heygen-com/hyperframes), with its
 usage reports turned off. `just setup` installs it. If a shot with text says that something is
-missing, run `pmag models fetch text`. To use your own copies, set `graphics_launcher`,
+missing, the message says how to fix it. To use your own copies, set `graphics_launcher`,
 `graphics_node` (22.19 or newer) and `graphics_browser` in `~/.pocketmagpie/config.json`.
 
 ## Command cheat sheet

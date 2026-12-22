@@ -213,13 +213,14 @@ def scratch_tools():
 def drawn(monkeypatch):
     from helpers import stand_in_layer
 
+    from pocketmagpie import text_engine
     from pocketmagpie.layers import text
 
     found: list[tuple[int, int, int]] = []
     monkeypatch.setattr(text.font_set, "file_of", lambda name: None)
     monkeypatch.setattr(text, "installed_font", lambda name: (name, name))
     monkeypatch.setattr(text, "_render", stand_in_layer(found))
-    monkeypatch.setattr(text, "tools", lambda: ("node", "launcher", "browser"))
+    monkeypatch.setattr(text_engine, "tools", lambda: ("node", "launcher", "browser"))
     return found
 
 

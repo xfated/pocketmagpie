@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from pocketmagpie import fonts as font_set
+from pocketmagpie import text_engine
 from pocketmagpie.state import UserError, refuse_links, short_fingerprint
-from pocketmagpie.text_engine import OFF, VERSION, tools
 from pocketmagpie.tools import frame_rate, required_tools, run_program, run_tool
 
 PAGE = Path(__file__).with_name("text.html")
@@ -125,7 +125,7 @@ def layer(
     settings: dict[str, Any], size: tuple[int, int], fps: float, n: int, cache: Path
 ) -> Path:
     html = page(settings, *size, fps, n)
-    made = short_fingerprint([html, VERSION], 24)
+    made = short_fingerprint([html, text_engine.VERSION], 24)
     output = cache / f"text-{made}.mov"
     if output.exists():
         return output
@@ -148,13 +148,13 @@ def layer(
 # Homebrew's keg-only ffmpeg-full, which is where just setup installs it.
 def _render(work: Path, fps: Fraction, engine: Path) -> None:
     media = required_tools("ffmpeg", "ffprobe")
-    node, launcher, browser = tools()
+    node, launcher, browser = text_engine.tools()
     engine.mkdir(exist_ok=True)
     command: list[str | Path] = [node, launcher, "render", work, "--format", "mov"]
     command += ["--fps", str(fps), "-o", work / "layer.mov", "--quiet", "--no-wait"]
     env = {
         **os.environ,
-        **OFF,
+        **text_engine.OFF,
         "HYPERFRAMES_CACHE_DIR": str(engine),
         "HYPERFRAMES_BROWSER_PATH": str(browser),
         "HYPERFRAMES_FFMPEG_PATH": media["ffmpeg"],

@@ -29,7 +29,6 @@ KEPT_FROM_FETCH = (
     "HYPERFRAMES_CACHE_DIR",
 )
 LOCKED = Path(__file__).with_name("engines") / "text"
-LOCK_FILES = ("package.json", "package-lock.json")
 LAUNCHER = "node_modules/hyperframes/bin/hyperframes.mjs"
 FIX_FETCH = "pmag models fetch text"
 FIX_SETUP = "just setup"
@@ -42,9 +41,9 @@ class Tools(NamedTuple):
 
 
 def tools() -> Tools:
-    launcher = required_part("launcher", _found_launcher(), FIX_FETCH)
+    launcher = _required_part("launcher", _found_launcher(), FIX_FETCH)
     node = usable_node()
-    browser = required_part("browser", found_browser(), FIX_FETCH)
+    browser = _required_part("browser", _found_browser(), FIX_FETCH)
     return Tools(node=node, launcher=launcher, browser=browser)
 
 
@@ -65,12 +64,12 @@ def _found_launcher() -> Path:
     return plugins / VERSION / "hyperframes/scripts/plugin-cli.mjs"
 
 
-def found_browser() -> Path | None:
+def _found_browser() -> Path | None:
     downloaded = sorted(Path.home().glob(BROWSERS))
     return config().graphics_browser or (downloaded[-1] if downloaded else None)
 
 
-def required_part(name: str, path: Path | None, fix: str) -> Path:
+def _required_part(name: str, path: Path | None, fix: str) -> Path:
     if path is not None and path.is_file():
         return path
     if getattr(config(), f"graphics_{name}"):
@@ -101,7 +100,7 @@ def _check_version(node: Path, fix: str) -> None:
 def usable_node() -> Path:
     configured = config().graphics_node
     found = configured or next(iter(_nodes_found()), None)
-    node = required_part("node", found, FIX_SETUP)
+    node = _required_part("node", found, FIX_SETUP)
     if configured:
         fix = "correct or remove graphics_node in ~/.pocketmagpie/config.json"
     else:
@@ -128,20 +127,19 @@ def _installing_node() -> Path:
 def _check_configured_parts() -> None:
     settings = config()
     if settings.graphics_launcher:
-        required_part("launcher", settings.graphics_launcher, FIX_FETCH)
+        _required_part("launcher", settings.graphics_launcher, FIX_FETCH)
     if settings.graphics_node:
         usable_node()
     if settings.graphics_browser:
-        required_part("browser", settings.graphics_browser, FIX_FETCH)
+        _required_part("browser", settings.graphics_browser, FIX_FETCH)
 
 
 def fetch() -> None:
     _check_configured_parts()
     if not fetched_launcher().is_file():
         _install(_installing_node())
-    browser = found_browser()
-    if browser is None or not browser.is_file():
-        _download_browser(_installing_node())
+    if _found_browser() is None:
+        _download_browser(usable_node())
     tools()
 
 
@@ -150,9 +148,7 @@ def _install(node: Path) -> None:
     folder.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".partial-", dir=folder.parent) as made:
         partial = Path(made, folder.name)
-        partial.mkdir()
-        for name in LOCK_FILES:
-            shutil.copyfile(LOCKED / name, partial / name)
+        shutil.copytree(LOCKED, partial)
         # npm's own first line would pick whichever Node is on the PATH.
         npm = node.with_name("npm")
         # No package's own code runs while it is installed.
