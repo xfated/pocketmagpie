@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from looks import look_frames, made_filter
+from looks import look_frames, made_filter, through_effect
 
 MID = "#808080"
 
@@ -83,3 +83,24 @@ def test_no_strength_is_the_shot_and_half_is_half(tmp_path):
     half = printed(tmp_path, size=0.02, strength=0.5)
     full = printed(tmp_path, size=0.02, strength=1)
     assert np.abs(half - (full + 128) / 2).max() <= 1
+
+
+def clip_of(value: int, frames: int = 30) -> np.ndarray:
+    return np.full((frames, 64, 64, 3), value, np.uint8)
+
+
+def test_the_first_frame_of_a_later_shot_is_printed_like_the_next(tmp_path):
+    out = through_effect(
+        "halftone", clip_of(128, 4), start=100, first=100, cache=tmp_path, size=0.1
+    )
+    assert (out[0] == out[1]).all()
+
+
+@pytest.mark.parametrize("strength", [0.1, 0.8])
+def test_the_frames_around_the_print_are_the_shot_to_the_level(tmp_path, strength):
+    clip = np.random.default_rng(1).integers(0, 256, (30, 64, 64, 3), np.uint8)
+    out = through_effect(
+        "halftone", clip, start=10, end=20, cache=tmp_path, strength=strength, size=0.1
+    )
+    assert (out[:10] == clip[:10]).all() and (out[20:] == clip[20:]).all()
+    assert all((out[n] != clip[n]).mean() > 0.05 for n in range(10, 20))

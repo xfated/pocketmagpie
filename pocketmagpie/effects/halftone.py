@@ -7,6 +7,7 @@ from pydantic import Field
 
 from pocketmagpie import colour as colours
 from pocketmagpie.effects.base import (
+    FINE_TIME_BASE,
     Canvas,
     Colour,
     KeyedFraction,
@@ -24,6 +25,7 @@ CHANNEL_ANGLES = (-30, 30, -45)
 LEAST_GAIN = 3
 PITCH_PIXELS_PER_GAIN = 3
 SPOT_SAMPLES = 512
+SCREEN_VERSION = 1
 
 
 def _spot(across: np.ndarray, down: np.ndarray) -> np.ndarray:
@@ -46,7 +48,7 @@ def _evenly_spread_thresholds(
 
 
 def _screen(on: Canvas, pitch: float, angles: list[float], margin: float) -> Path:
-    facts = f"{on.width}x{on.height} {pitch:.6f} {angles} {margin:.6f}"
+    facts = f"{SCREEN_VERSION} {on.width}x{on.height} {pitch:.6f} {angles} {margin:.6f}"
     path = on.cache / f"screen-{hashlib.sha256(facts.encode()).hexdigest()[:16]}.ppm"
     if not path.exists():
         planes = np.dstack(
@@ -119,7 +121,8 @@ def halftone(
     sent, mix = blend_sends_and_filter(on, "normal", strength)
     return (
         f"split=2[{name}_shot][{name}_tone];"
-        f"{colours.movie_filter(screen)},format=gbrp[{name}_screen];"
+        f"{colours.movie_filter(screen)},format=gbrp,{FINE_TIME_BASE}"
+        f",setpts={on.shot_first_frame}/{on.fps}/TB[{name}_screen];"
         f"[{name}_tone]{tones}[{name}_grey];"
         f"[{name}_grey][{name}_screen]blend=all_mode=grainextract:{when},"
         f"lutrgb={_inked(gain, dots, colour_channels(paper))}:{when},"
