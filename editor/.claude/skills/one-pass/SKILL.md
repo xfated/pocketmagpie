@@ -42,7 +42,7 @@ do each step; this one says what changes:
 
 Build and render a draft (build-edit). Then each round:
 
-1. Look and check as judge-draft says, all of it, with a verdict on every place in `pmag vet`.
+1. Look and check as judge-draft says, all of it.
 2. Write a list of everything that fails: each `to_fix` entry of the review pack, and what you
    saw yourself. `to_fix` holds only what can be counted. A list that is empty doesn't make a
    dull video good, so also ask what the weakest five seconds are and whether the opening
@@ -55,11 +55,12 @@ Build and render a draft (build-edit). Then each round:
 
 Stop when one of these is true:
 
-- **It holds.** Every place is vetted good, every entry is fixed or has its reason, nothing in judge-draft's list fails,
+- **It holds.** Every entry is fixed or has its reason, nothing in judge-draft's list fails,
   and the cold story, when it could be read, shows no fault of the edit.
 - **It no longer gets better.** Two rounds in a row left the same entries, and you can name no
   fix that you haven't tried. Go back to the best draft with `pmag edit restore <revision>`,
-  and render it if it has no draft. A fix that you could offer the user is a round you still
+  render it if it has no draft, and give any place still bad in `pmag vet` a plain cut or leave
+  that effect out. A fix that you could offer the user is a round you still
   owe. When one fix brings back an older failure, look for a third way that settles both, such
   as another start in the clip, a shorter neighbour or another order.
 - **The idea is the problem**, not the edit: choose the other pitch, or write a new one, once,
