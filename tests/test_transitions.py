@@ -452,7 +452,6 @@ def test_a_dip_at_the_end_passes_on_its_ease_and_fade_out():
     [fade] = closing(ease="cubic-out", fade_out=0.5)
     assert (fade.from_, fade.to) == (0.766667, 1)
     assert fade.settings["ease"] == "cubic-out"
-    assert closing(fade_out=0) == []
     [flat] = closing(fade_out=0, hold=0.1)
     assert (flat.effect, flat.from_, flat.to) == ("flat", 0.9, 1)
 
@@ -460,7 +459,7 @@ def test_a_dip_at_the_end_passes_on_its_ease_and_fade_out():
 @pytest.mark.parametrize(
     "name", [name for name in transitions.TRANSITIONS if name != "cut"]
 )
-def test_a_transition_without_a_length_takes_its_default(name):
+def test_every_transition_but_cut_shows_its_default_length(name):
     default = transitions.default_length(name)
     shown = json.loads(CliRunner().invoke(app, ["transitions", name, "--json"]).stdout)
     assert shown["default_length"] == default > 0
@@ -471,3 +470,17 @@ def test_the_saved_and_printed_edit_hold_the_default_length(folder, monkeypatch)
     assert load_revision(folder).clips[0].then.length == 0.5
     printed = json.loads(CliRunner().invoke(app, ["build"]).stdout)
     assert printed["clips"][0]["then"]["length"] == 0.5
+
+
+def test_an_eased_dip_keeps_every_frame_of_the_reel(folder, monkeypatch):
+    flash = {"colour": "white", "fade_out": 0, "ease": "cubic-out"}
+    two_shots(folder, monkeypatch, {"transition": "dip", "settings": flash})
+    assert len(middles()) == round(1.1 * FPS)
+
+
+def test_a_last_dip_whose_colour_would_never_show_is_refused(folder, monkeypatch):
+    build_two_shots(folder, monkeypatch)
+    dip = {"transition": "dip", "settings": {"fade_out": 0}}
+    plan = {"clips": [{"clip": "c001", "in": 1, "until": 0.5, "then": dip}]}
+    result = CliRunner().invoke(app, ["build", json.dumps(plan)])
+    assert "it would never show" in result.stderr

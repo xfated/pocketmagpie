@@ -1373,6 +1373,23 @@ def test_each_piece_flashes_as_it_lands_and_then_shows_itself(folder):
     assert {n: shown_at(frames, n, one, two, outside) for n in expected} == expected
 
 
+def test_a_cell_held_after_the_piece_left_it_flashes_too(folder):
+    def sliding(number):
+        left = 0.05 * number
+        return area_of(left, 0.2, left + 0.15, 0.8)
+
+    pmag("set", "framing.default_mode=fit")
+    cached_cutout(folder, FIRST_PIECE, sliding, end=0.6)
+    plan = snapping(piece(FIRST_PIECE, 0.2), frozen=False)
+    plan["insets"][0] |= {"flash": {"colour": "#0000ff", "seconds": 8 / FPS}}
+    plan["insets"][0]["matte"]["cells"] = {"columns": 6, "rows": 1, "hold": 0.5}
+    pmag("build", json.dumps(plan))
+    first_cell = (0.5 / 6, 0.5)
+    frames = draft_frames()
+    seen = [shown_at(frames, n, first_cell)[0] for n in range(6, 16)]
+    assert seen == ["blue"] * 8 + ["green"] * 2
+
+
 def test_a_flash_is_saved_only_when_given_and_is_white_and_short_by_default(folder):
     inset = {
         "clip": GREEN,

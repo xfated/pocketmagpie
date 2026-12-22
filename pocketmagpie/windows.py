@@ -33,9 +33,19 @@ def _joined(then: Then, length: Seconds, fps: float) -> Joined:
     )
 
 
+def _unseen_dip(clip: Clip) -> str | None:
+    given = clip.then.settings
+    if given.get("fade_out") != 0 or given.get("hold"):
+        return None
+    return (
+        f"Shot {clip.slot}: fade_out 0 brings the colour in at the cut, and the last "
+        "shot has none, so it would never show. Fix: add hold, or raise fade_out"
+    )
+
+
 def last_shot_problem(clip: Clip) -> str | None:
     if clip.then.transition in LAST_SHOT_TRANSITIONS:
-        return None
+        return _unseen_dip(clip)
     return (
         f"Shot {clip.slot}: the last shot can only end with cut or dip, not "
         f"{clip.then.transition}"

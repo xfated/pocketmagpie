@@ -9,7 +9,14 @@ from pydantic import Field
 
 from pocketmagpie import colour
 from pocketmagpie.effects.base import MOST_CELLS_ON_A_SIDE, CellCount, Fraction
-from pocketmagpie.mattes.base import PACE, SCATTER_COUNT, grey_frames, matte, progress
+from pocketmagpie.mattes.base import (
+    PACE,
+    SCATTER_COUNT,
+    STRIP_SHARE,
+    grey_frames,
+    matte,
+    progress,
+)
 from pocketmagpie.order import (
     ORDER_HELP,
     OrderName,
@@ -28,7 +35,6 @@ from pocketmagpie.transitions.base import Window
 PGM_DEEPEST = 65535
 NARROWEST_SPLIT, WIDEST_SPLIT = 0.25, 0.75
 MOST_STRIPS = 12
-STRIP_SHARE = 0.3
 
 
 class Block(NamedTuple):

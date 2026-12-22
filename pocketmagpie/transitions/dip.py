@@ -103,4 +103,6 @@ def dip(
     out = _faded(on, "out", start, frames, colour, ease, here)
     rising = on.frames - here - 1 - after
     into = _faded(on, "in", after, rising, colour, ease, on.frames - here)
-    return first_then_next(on, out, into)
+    joined = first_then_next(on, out, into)
+    # maskedmerge gives its frames no length, so concat starts the next shot a frame early.
+    return joined if ease == "linear" else f"{joined},setpts=N/({on.fps}*TB)"

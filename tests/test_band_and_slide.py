@@ -5,19 +5,27 @@ import numpy as np
 import pytest
 from contracts.checks import (
     EDGE,
+    FPS,
+    UNSEEN_STEP,
     WINDOW_FRAMES,
+    along_a_down_right_angle,
+    biggest_jump,
     decode,
     shot_frames,
     transitioned,
+    two_colour_frames,
     window_of,
 )
 
 from pocketmagpie import mattes
+from pocketmagpie.layers.radial import STRAIGHT_MOVE_SAMPLES
 from pocketmagpie.transitions.base import Window, off_the_frame
-from pocketmagpie.transitions.slide import SLIDE_SAMPLES, _shifts, _travelled, slide
+from pocketmagpie.transitions.slide import _shifts, _travelled, slide
 
 MIDDLE = WINDOW_FRAMES // 2
 DIFFERENT = 20
+FRAMES = 11
+HALFWAY = 5
 
 
 def band(cache, **settings):
@@ -94,11 +102,14 @@ def test_a_shallow_angle_leaves_by_its_side_and_the_other_axis_goes_less_far():
     assert off_the_frame(60) == pytest.approx((math.tan(math.radians(30)), 1))
 
 
-def test_a_sharp_slide_has_one_sample_and_a_blurred_one_has_seven_spread_evenly():
+def test_a_sharp_slide_has_one_sample_and_a_blurred_one_has_many_spread_evenly():
     assert _shifts(0) == [0]
-    assert _shifts(0.6) == pytest.approx([-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3])
-    assert len(_shifts(1)) == SLIDE_SAMPLES
-    assert _shifts(1)[0] == -0.5 and _shifts(1)[-1] == 0.5
+    shifts = _shifts(0.6)
+    assert len(shifts) == STRAIGHT_MOVE_SAMPLES
+    assert shifts[0] == pytest.approx(-0.3) and shifts[-1] == pytest.approx(0.3)
+    assert np.diff(shifts) == pytest.approx(
+        [0.6 / (STRAIGHT_MOVE_SAMPLES - 1)] * (STRAIGHT_MOVE_SAMPLES - 1)
+    )
 
 
 @pytest.mark.parametrize(
@@ -130,16 +141,64 @@ def test_a_window_of_one_frame_does_not_divide_by_zero():
     assert [ffmpeg_value(travelled, frame) for frame in (0, 1)] == [0, 1]
 
 
-def test_a_slide_overlays_each_sample_by_the_size_of_the_frame_along_its_angle():
+def test_a_sharp_slide_is_one_overlay_by_the_size_of_the_frame_along_its_angle():
+    sharp = slide(WINDOW, angle=45, way="out")
+    assert sharp.startswith("[b][a]overlay=x='100.000000*")
+    assert ":y='60.000000*" in sharp and sharp.count("overlay=") == 1
+    assert "mix=" not in sharp
+
+
+def test_a_blurred_slide_averages_crops_of_the_moving_shot_and_overlays_once():
     graph = slide(WINDOW, angle=45, blur=0.6)
-    assert graph.count("overlay=") == 7 and graph.endswith("mix=inputs=7")
-    assert "[a]split=7[still0][still1]" in graph
-    assert "[b]split=7[moving0]" in graph
-    assert "overlay=x='100.000000*" in graph and ":y='60.000000*" in graph
-    sharp = slide(WINDOW, angle=0, way="out")
-    assert sharp.startswith("[b]split=1[still0];[a]split=1[moving0]")
-    assert "x='100.000000*" in sharp and "y='0.000000*" in sharp
-    assert sharp.endswith("[slid0]null")
+    assert graph.count("crop=") == STRAIGHT_MOVE_SAMPLES
+    assert f"mix=inputs={STRAIGHT_MOVE_SAMPLES}" in graph
+    assert graph.count("overlay=") == 1
+
+
+def slid(width, height, still="red", moving="blue", way="in", **settings):
+    on = Window(width, height, FPS, FRAMES, Path())
+    shots = (still, moving) if way == "in" else (moving, still)
+    graph = slide(on, way=way, **settings)
+    return two_colour_frames(graph, width, height, FRAMES, shots)
+
+
+@pytest.mark.parametrize("way", ["in", "out"])
+@pytest.mark.parametrize("angle", [0, 45, 90, 225])
+def test_a_blurred_slide_shows_no_repeated_edges(way, angle):
+    side = 640 if angle % 90 == 0 else 320
+    frames = slid(side, side, way=way, angle=angle, blur=1, ease="linear")
+    assert biggest_jump(frames[HALFWAY]) <= UNSEEN_STEP
+
+
+def shares(low, high, along):
+    return np.clip((along - low) / (high - low), 0, 1)
+
+
+@pytest.mark.parametrize("angle", [0, 30])
+def test_the_smear_is_as_wide_as_blur_says_and_travels_along_the_angle(angle):
+    side = 320
+    frame = slid(side, side, angle=angle, blur=0.2, ease="linear")[HALFWAY]
+    inside = along_a_down_right_angle(side, angle)[::-1, ::-1]
+    covered = 255 * shares(0.4, 0.6, inside)
+    assert np.abs(frame[..., 2] - covered).max() <= UNSEEN_STEP
+    assert np.abs(frame[..., 0] - (255 - covered)).max() <= UNSEEN_STEP
+    untouched = inside < 0.39
+    assert (frame[untouched] == [frame[-1, -1]]).all()
+
+
+@pytest.mark.parametrize(("shade", "apart"), [("white", 0), ("0x808080", 1)])
+@pytest.mark.parametrize("angle", [0, 45])
+def test_a_smear_over_a_shot_of_the_same_shade_has_no_fringe(shade, apart, angle):
+    frames = slid(64, 36, still=shade, moving=shade, angle=angle, blur=1)
+    assert np.abs(frames - frames[0, 0, 0]).max() <= apart
+
+
+@pytest.mark.parametrize("way", ["in", "out"])
+def test_a_blurred_slide_starts_and_ends_on_one_whole_shot(way):
+    frames = slid(64, 36, way=way, angle=30, blur=1)
+    red, blue = frames[..., 0], frames[..., 2]
+    first, last = (red, blue) if way == "in" else (blue, red)
+    assert first[0].min() > 250 and last[-1].min() > 250
 
 
 def test_a_slide_takes_a_curve_and_never_passes_its_ends(library):
@@ -147,3 +206,9 @@ def test_a_slide_takes_a_curve_and_never_passes_its_ends(library):
     assert same(frames[0], shot_frames("a")[0]).all()
     assert same(frames[-1], shot_frames("b")[-1]).all()
     assert same(frames[-3], shot_frames("b")[-3]).all()
+
+
+@pytest.mark.parametrize("blur", [0, 0.5])
+def test_a_curve_slides_the_shot_before_all_the_way_out(blur):
+    frames = slid(720, 36, way="out", ease=[0.25, 0.1, 0.25, 1], blur=blur)
+    assert (frames[-1] == frames[-1][0, 0]).all()

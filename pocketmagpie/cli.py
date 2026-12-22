@@ -1413,8 +1413,8 @@ def build(
     file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and
     `clean` (1 to 40) is the dB of noise taken out of it. `mix` is
     {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or
-    keys in reel time, and duck is {threshold, ratio, attack, release} that lowers the
-    song while shots with sound are loud. Left out, `mix` is kept as it was, and `{}`
+    keys in reel time, and duck is {threshold, ratio, attack, release, lead} that lowers the
+    song while shots with sound are loud, from `lead` seconds (0 to 2) before. Left out, `mix` is kept as it was, and `{}`
     clears it. A sound is {sound,
     at, align, volume, fade_in, fade_out, length, pan}, from `pmag sounds`. `align` peak
     puts the sound's loudest moment at `at`. `pan` is -1 (left) to 1 (right), 0 the
