@@ -258,6 +258,14 @@ class Laid(State):
         "and with cells the whole inset does at each landing. Drawn over fill. "
         "Refused with an inverted subject matte, unless it has cells.",
     )
+    paint: insets.Paint | None = Field(
+        default=None,
+        description="{canvas, sketch, pencil, brush, detail, loose, focus, relief, "
+        "hold, seed}: the inset's picture is painted stroke by stroke over the inset's "
+        "time, from wide brushes to fine ones that follow its shapes, over the shot or "
+        "on a plain canvas; {} takes the defaults. Needs freeze, or a photo. Not with "
+        "matte, fill, flash or moves.",
+    )
     grade: Grade = Field(
         default_factory=Grade,
         description="As on a clip, for the inset's own picture; the reel's grade comes "
@@ -519,6 +527,7 @@ def _printed_inset(
         "blend": inset.blend,
         "fill": inset.fill,
         "flash": inset.flash,
+        "paint": inset.paint,
         "grade": inset.grade,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
@@ -914,6 +923,23 @@ def _unseen_flash(each: Laid) -> str | None:
     )
 
 
+def _paint_problem(each: Laid) -> str | None:
+    if not each.freeze:
+        return (
+            "paint needs a picture that holds still. "
+            'Fix: set "freeze": true to paint the frame at in'
+        )
+    for name in ("matte", "fill", "flash", "moves"):
+        if getattr(each, name):
+            return f"{name} is not allowed with paint. Fix: leave out {name}, or paint"
+    if each.paint and each.paint.hold >= each.to - each.from_:
+        return (
+            "the painting would be held for the inset's whole time. "
+            "Fix: a shorter hold, or a longer inset"
+        )
+    return None
+
+
 def _window_problem(each: Laid) -> str | None:
     box = each.box
     for name in ("x", "y", "scale"):
@@ -969,6 +995,8 @@ def _inset(
     if problem := _unseen_flash(each):
         return refuse(problem)
     each = _held(each, file)
+    if each.paint and (problem := _paint_problem(each)):
+        return refuse(problem)
     if each.window and (problem := _window_problem(each)):
         return refuse(problem)
     if not 0 <= first < last:
@@ -1030,6 +1058,7 @@ def _inset(
             "blend": each.blend,
             "fill": each.fill,
             "flash": each.flash,
+            "paint": each.paint,
             "grade": each.grade,
             "crops": each.crops,
         }

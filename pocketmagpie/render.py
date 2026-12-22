@@ -43,6 +43,7 @@ from pocketmagpie.cutouts import cutout_inputs, picture_frame
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, view
 from pocketmagpie.insets import Inset
+from pocketmagpie.layers import paint
 from pocketmagpie.layers import text as text_layer
 from pocketmagpie.machines import cancellable, job, render_holder
 from pocketmagpie.pointed import PointedObject, SoftObject
@@ -95,6 +96,7 @@ from pocketmagpie.state import (
     frame_at,
     locked,
     refuse_links,
+    short_fingerprint,
     write_atomically,
 )
 from pocketmagpie.steady import Reading, Stabilising
@@ -1073,7 +1075,34 @@ class Shoot:
             self.mode,
             self.cut.settings.framing,
             over,
+            self._painted,
         )
+
+    def _painted(
+        self, layer: compose.Layer, filters: str, size: tuple[int, int]
+    ) -> Path:
+        inset, file, fps = layer.inset, layer.file, self.style.fps
+        assert inset.paint
+        source = _source_of(
+            self.folder, compose.Fed(inset.in_, file, 0.0, 1), self.final
+        )
+        still = (
+            self.cache / f"still-{short_fingerprint([source.name, filters], 24)}.png"
+        )
+        if not still.exists():
+            refuse_links(still)
+            still.parent.mkdir(parents=True, exist_ok=True)
+            _play(
+                self.folder,
+                partial(run_tool, "ffmpeg", output=still, folder=self.folder.state),
+                [source.played],
+                [
+                    *("-map", "0:V:0", "-an", "-vf", filters),
+                    *("-frames:v", "1", "-pix_fmt", "rgb24"),
+                ],
+            )
+        frames = frame_at(inset.to, fps) - frame_at(inset.from_, fps)
+        return paint.layer(still, inset.paint, size, frames, fps, self.cache)
 
     def _object_in_shot(
         self, use: effects.Use, pointed: PointedObject
@@ -1501,6 +1530,24 @@ def _segment(
     return _make_fed_segment(folder, fed, options, versions, final, timeout)
 
 
+class _Source(NamedTuple):
+    played: tuple[Path, str, Speed]
+    name: list[str]
+
+
+def _source_of(folder: Folder, fed: compose.Fed, final: bool) -> _Source:
+    assert fed.file.video
+    direct = reads_original(fed.file, final)
+    if direct:
+        colour.check_lut(folder, fed.file)
+    path = original(folder, fed.file) if direct else ready_proxy(folder, fed.file)
+    start = _start(fed.in_, fed.file, fed.offset, direct)
+    # Originals can be renamed.
+    return _Source(
+        (path, start, fed.speed), [fed.file.id if direct else path.name, start]
+    )
+
+
 def _make_fed_segment(
     folder: Folder,
     fed: Sequence[compose.Fed],
@@ -1513,17 +1560,12 @@ def _make_fed_segment(
     named: list[object] = []
     measured: list[tuple[Stabilising, Path, str]] = []
     for each in fed:
-        assert each.file.video
-        direct = reads_original(each.file, final)
-        if direct:
-            colour.check_lut(folder, each.file)
-        path = original(folder, each.file) if direct else ready_proxy(folder, each.file)
-        start = _start(each.in_, each.file, each.offset, direct)
-        seeking.append((path, start, each.speed))
+        source = _source_of(folder, each, final)
+        path, start, _ = source.played
+        seeking.append(source.played)
         if each.stabilising:
             measured.append((each.stabilising, path, start))
-        # Originals can be renamed.
-        named += [each.file.id if direct else path.name, start]
+        named += source.name
     key = (
         [named, options, versions]
         if len(fed) > 1
