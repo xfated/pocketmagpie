@@ -1480,7 +1480,7 @@ def build(
     with freeze or reverse, and the first render measures the shot once.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, window, fill,
-    flash, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
+    flash, paint, blend, grade}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity}: x and y are the centre and width and height
     are parts of the frame, so two boxes of width 0.5 are side by side. x, y, scale
@@ -1491,7 +1491,16 @@ def build(
     (black, white or #rrggbb) shows that flat colour in place of the picture, so with a
     `matte` it is a silhouette. `flash` {colour, seconds} starts the inset as a flat
     colour (white, 0.04 s; {} takes both) before it shows as itself; with a `subject`
-    matte each piece flashes from when it lands.
+    matte each piece flashes from when it lands. `paint` {canvas, sketch, pencil, brush,
+    detail, loose, focus, relief, hold, seed} paints a frozen inset's picture stroke by
+    stroke over its time, over the shot or on a plain `canvas` colour ({} takes the
+    defaults); it is refused with matte, fill, flash or moves. canvas: black, white or
+    #rrggbb, left out for none; sketch: the part of the time a `pencil` (a colour) draws
+    first, 0 to 0.8, default 0; brush: the widest brush, 0.01 to 0.2 of the box's
+    height, default 0.055; detail: how fine it gets, 0 to 1, default 1; loose: how much
+    a hand is seen, 0 to 1, default 0.6; focus: [x, y] of the subject; relief: how thick
+    the paint looks, 0 to 1, default 1; hold: seconds the finished painting stays,
+    default 0.1; seed: another order and other strokes.
     `grade` is a clip's grade for the inset alone.
     At most three insets can be on screen at once. An inset's `sound` is a level
     in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
