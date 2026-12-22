@@ -7,7 +7,14 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
 from pocketmagpie.assemble import Clip, Revision, footage_span
-from pocketmagpie.state import CheckSettings, Seconds, State, frame_at
+from pocketmagpie.state import (
+    ROUNDED_TIME_SECONDS,
+    CheckSettings,
+    Seconds,
+    State,
+    and_joined,
+    frame_at,
+)
 from pocketmagpie.windows import Joined, plan, shot_frames
 
 if TYPE_CHECKING:
@@ -16,7 +23,6 @@ if TYPE_CHECKING:
 
 MOST_ENTRIES = 20
 DETAIL_JSON_CHARACTERS = 160
-ROUNDED_TIME_SECONDS = 1e-3
 UNEVEN_FRAMES = 2
 ANGLED = ("push", "slide", "wipe")
 
@@ -204,10 +210,9 @@ def _repeated(clips: list[Clip], starts: list[Seconds], fps: float) -> Iterator[
         earlier.append((number, clip))
         if shared:
             shots = [*shared, number]
-            named = f"{', '.join(map(str, shots[:-1]))} and {shots[-1]}"
             yield _entry(
                 "repeated",
-                f"Shots {named} show {_covered(shared.values()):.2g} s of the same "
+                f"Shots {and_joined(shots)} show {_covered(shared.values()):.2g} s of the same "
                 "footage.",
                 starts[number - 1],
                 shots,

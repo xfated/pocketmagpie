@@ -242,6 +242,19 @@ def test_the_pack_and_its_text_say_what_still_fails(folder, monkeypatch):
     assert "comment at 0.7 s, shots 2: Comment 1: too slow" in lines
 
 
+def test_the_pack_warns_where_a_move_shows_past_the_edge(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    edit = json.loads(CliRunner().invoke(app, ["build"]).stdout)
+    out = {"move": "frame", "settings": {"zoom": 0.5}}
+    edit["clips"][1]["moves"] = [out]
+    pmag("build", json.dumps(edit))
+    pack = pmag("review-pack")
+    [warning] = pack["warnings"]
+    assert warning.startswith("Shot 2: a move shows past the edge of the picture in ")
+    [entry] = pack["to_fix"]
+    assert entry["what"] == "warning" and entry["detail"].startswith("Shot 2: a move")
+
+
 def test_the_pack_has_the_insets_and_the_mix(folder, monkeypatch):
     first = {"clip": "c001", "in": 1, "until": 0.5}
     second = {"clip": "c002", "in": 0.5, "until": 1.1}

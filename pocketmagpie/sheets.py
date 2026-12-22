@@ -25,7 +25,12 @@ from pocketmagpie.colour import Grade
 from pocketmagpie.comments import Comment, comments, describe
 from pocketmagpie.compose import inner_size
 from pocketmagpie.cutouts import HALF, CutoutsReport, exact_box, load_saved
-from pocketmagpie.edit import clip_and_file, show, starts_before_the_end
+from pocketmagpie.edit import (
+    clip_and_file,
+    moves_past_the_picture,
+    show,
+    starts_before_the_end,
+)
 from pocketmagpie.effects import Use
 from pocketmagpie.framing import Box, Subject, view
 from pocketmagpie.insets import Inset
@@ -762,18 +767,23 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     open_comments = [
         comment_view(folder, each) for each in comments(folder) if each.done is None
     ]
+    reel_ends = list(accumulate(clip.length for clip in cut.clips))
+    warnings = [
+        *rendered.warnings,
+        *moves_past_the_picture(folder, cut.clips, reel_ends),
+    ]
     return ReviewPack(
         revision=f"{cut.revision}{cut.alternative}",
         length=_reel_length(cut, fps),
         video=rendered.files[0],
-        warnings=rendered.warnings,
+        warnings=warnings,
         to_fix=to_fix(
             cut,
             fps,
             footage_lengths,
             checks,
             beat=beat,
-            warnings=rendered.warnings,
+            warnings=warnings,
             song_parts=parts,
             cut_short=short,
             unused_moments=used.unused_moments,

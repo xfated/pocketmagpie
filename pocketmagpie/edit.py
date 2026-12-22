@@ -2,7 +2,7 @@ import json
 import math
 import re
 import shlex
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping
 from functools import partial
 from itertools import accumulate, pairwise
 from pathlib import Path
@@ -77,11 +77,13 @@ from pocketmagpie.sound import (
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.sound.library import sounds
 from pocketmagpie.state import (
+    ROUNDED_TIME_SECONDS,
     Folder,
     Seconds,
     State,
     UserError,
     actor,
+    and_joined,
     frame_at,
     locked,
 )
@@ -586,7 +588,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             bars=bars,
             warnings=[
                 *warnings,
-                *_edges(folder, clips, cuts),
+                *moves_past_the_picture(folder, clips, cuts),
                 *_lost_settings(old.clips if old else [], clips, dry_run),
             ],
             collages=len(kept),
@@ -1011,7 +1013,9 @@ def _drawn_shape(
     return file.video.width * wide, file.video.height * high
 
 
-def _edges(folder: Folder, clips: list[Clip], cuts: list[float]) -> list[str]:
+def moves_past_the_picture(
+    folder: Folder, clips: list[Clip], cuts: list[float]
+) -> list[str]:
     found = presets(folder)
     settings = project_settings(folder)
     names = settings.formats or found.defaults.formats
@@ -1042,10 +1046,11 @@ def _lost_settings(old: list[Clip], new: list[Clip], dry_run: bool) -> list[str]
     numbers: list[int] = []
     lost: set[str] = set()
     for number, clip in enumerate(new, 1):
+        earlier = _nearest_earlier(old, clip, number)
+        if earlier is None:
+            continue
         names = {
             name
-            for earlier in old
-            if _show_the_same_footage(earlier, clip)
             for name in KEPT_ONLY_IF_GIVEN
             if not _is_default(earlier, name) and _is_default(clip, name)
         }
@@ -1054,16 +1059,33 @@ def _lost_settings(old: list[Clip], new: list[Clip], dry_run: bool) -> list[str]
             lost |= names
     if not numbers:
         return []
-    named = _and_joined([name for name in KEPT_ONLY_IF_GIVEN if name in lost])
+    named = and_joined([name for name in KEPT_ONLY_IF_GIVEN if name in lost])
     shots = (
         f"Shot {numbers[0]} loses its"
         if len(numbers) == 1
-        else f"Shots {_and_joined(numbers)} lose their"
+        else f"Shots {and_joined(numbers)} lose their"
     )
     given = "it" if len(lost) == 1 else "them"
     before = "" if dry_run else "`pmag edit undo`, then "
     fix = f"Fix, if this isn't meant: {before}`pmag build` prints the edit that has {given}."
     return [f"{shots} {named}. {fix}"]
+
+
+def _nearest_earlier(old: list[Clip], clip: Clip, number: int) -> Clip | None:
+    start, end = footage_span(clip)
+
+    def distance(placed: tuple[int, Clip]) -> tuple[float, int]:
+        place, earlier = placed
+        other_start, other_end = footage_span(earlier)
+        apart = abs(start - other_start) + abs(end - other_end)
+        return round(apart, 3), abs(place - number)
+
+    overlapping = [
+        (place, earlier)
+        for place, earlier in enumerate(old, 1)
+        if _show_the_same_footage(earlier, clip)
+    ]
+    return min(overlapping, key=distance)[1] if overlapping else None
 
 
 def _show_the_same_footage(first: Clip, second: Clip) -> bool:
@@ -1072,17 +1094,12 @@ def _show_the_same_footage(first: Clip, second: Clip) -> bool:
     (start, end), (other_start, other_end) = footage_span(first), footage_span(second)
     if start == end or other_start == other_end:
         return max(start, other_start) <= min(end, other_end)
-    return max(start, other_start) < min(end, other_end)
+    return min(end, other_end) - max(start, other_start) > ROUNDED_TIME_SECONDS
 
 
 def _is_default(clip: Clip, name: str) -> bool:
     default = Clip.model_fields[name].get_default(call_default_factory=True)
     return bool(getattr(clip, name) == default)
-
-
-def _and_joined(items: Sequence[object]) -> str:
-    *most, last = map(str, items)
-    return f"{', '.join(most)} and {last}" if most else last
 
 
 def _mix(plan: Plan, beats: Beats, problems: list[str]) -> Mix | None:
@@ -1725,6 +1742,13 @@ def pin(folder: Folder, number: int, pinned: bool = True) -> Revision:
 
     command = f"edit {'pin' if pinned else 'unpin'} {number}"
     return _edit(folder, command, change)
+
+
+def unpin_all(folder: Folder) -> Revision:
+    def change(clips: list[Clip]) -> list[Clip]:
+        return [clip.model_copy(update={"pinned": False}) for clip in clips]
+
+    return _edit(folder, "edit unpin --all", change)
 
 
 def pace(folder: Folder, band: str, value: str) -> Revision:

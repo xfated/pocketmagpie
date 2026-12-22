@@ -467,9 +467,10 @@ def assemble(
         slots = cut_points(song, settings, fps, longest, changes)
         slots = keep_pinned(slots, pinned, int(longest * fps) / fps)
         if slots[-1].end > song.duration + 1 / fps:
+            every = ", or all with: pmag edit unpin --all" if len(pinned) > 1 else ""
             raise UserError(
                 "The pinned clips are longer than the rest of the song. Fix: unpin "
-                "one with: pmag edit unpin <number>"
+                f"one with: pmag edit unpin <number>{every}"
             )
         current = old.alternative if old else "a"
         made = [head]
@@ -838,10 +839,12 @@ def fill(
             for option in reel.options(number, [shot])
         ]
         if not options:
+            several = sum(slot.pinned is not None for slot in slots) > 1
+            every = " (all at once: pmag edit unpin --all)" if several else ""
             raise UserError(
                 f"There is no room for {shot.id}, which must be in the reel. Fix: make "
-                "the reel longer, unpin a clip, or take a shot out of hero_shots or "
-                "must_include with pmag set"
+                f"the reel longer, unpin a clip{every}, or take a shot out of "
+                "hero_shots or must_include with pmag set"
             )
         place = max(options, key=lambda option: option[0])[1]
         reel.places[place.number] = place

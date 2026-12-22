@@ -283,6 +283,11 @@ def test_motifs_are_kept_and_name_only_tools_that_exist(folder):
     assert add(pitch(motifs=[motif] * 6)).exit_code == 1
 
 
+def test_a_motif_name_over_the_limit_names_its_field(folder):
+    refused = add(pitch(motifs=[{"name": "x" * 61, "tools": ["dip"]}]))
+    assert "wrong at motifs.0.name: String should have at most 60" in refused.stderr
+
+
 def test_a_motif_names_only_a_saved_technique(folder):
     motif = {"name": "grid", "tools": ["dip"], "technique": "black_grid"}
     refused = add(pitch(motifs=[motif]))

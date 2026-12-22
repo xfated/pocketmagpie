@@ -1967,9 +1967,22 @@ def edit_pin(clip: Number, as_json: Json = False) -> None:
 
 
 @edits.command("unpin")
-def edit_unpin(clip: Number, as_json: Json = False) -> None:
-    """Let a clip go."""
-    _edited(as_json, edit.pin, clip, False, did=f"Let go of clip {clip}.")
+def edit_unpin(
+    clip: Annotated[
+        int | None, typer.Argument(help="The number of the clip in the reel.")
+    ] = None,
+    every: Annotated[
+        bool, typer.Option("--all", help="Let every clip go, in one revision.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Let a clip go, or with --all every clip."""
+    if every == (clip is not None):
+        raise UserError("Say which clips. Fix: give one clip number or --all, not both")
+    if clip is None:
+        _edited(as_json, edit.unpin_all, did="Let go of every clip.")
+    else:
+        _edited(as_json, edit.pin, clip, False, did=f"Let go of clip {clip}.")
 
 
 @edits.command("pick")
@@ -4441,7 +4454,8 @@ def add_clip_moment(
 ) -> None:
     """Keep a moment of a clip: its time, tags and what happens.
 
-    Tags are your own words, from the brief. People are named as in the brief. A text that starts with `-` goes after `--`.
+    Tags are your own words, from the brief. People are named as in the brief. A text
+    that starts with `-` goes after `--`.
     """
     made = add_moment(announced_folder(), clip, start, end, tags, people, text)
     if as_json:
