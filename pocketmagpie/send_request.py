@@ -38,11 +38,15 @@ _MEDIA = "|".join(sorted(suffix.removeprefix(".") for suffix in VIDEO | PHOTO | 
 # is refused.
 _PRIVATE = {
     "a file path": (
-        r"(?<!\w)~(?:[A-Za-z][\w.-]*)?/|(?<![\w.:/)])/[^\s/]+/[^\s]"
+        r"(?<!\w)~(?:[A-Za-z][\w.-]*)?/|(?:^|(?<=[\s(\[=]))/[^\s/]+/[^\s]"
         r"|(?<![A-Za-z0-9.])/(?:Users|Volumes|home|private)/"
         r"|(?<![\w.])\.\.?/\S|\b[A-Za-z]:\\|(?i:file:/)"
     ),
     "a media file name": rf"(?i)[\w)\]]\.(?:{_MEDIA})(?![a-z0-9])",
+    # These show as nothing, so the preview would leave out what they carry.
+    "hidden characters": (
+        r"[\u034f\u115f\u1160\u2800\u3164\uffa0\U000e0100-\U000e01ef]"
+    ),
     "an e-mail address": r"[^\s@]+@[^\s@]+\.[A-Za-z]{2,}",
 }
 
@@ -92,20 +96,29 @@ def send_request(
         _form_link(_sending(request))
     if not yes:
         if plain:
-            with changed_requests() as requests:
-                numbered_request(requests, number).shown = way
+            _save(number, shown=way)
         return _preview(request, way, browser=browser)
     made = _sending(_started(number, way, browser=browser))
     if way == BROWSER:
-        _open_form(made)
+        try:
+            _open_form(made)
+        except UserError:
+            _save(number, started=request.started)
+            raise
         return made, (
             f"Opened tool request {number} on GitHub. It is sent only when you sign in "
             "and press Create there."
         )
     made.issue = _post(made)
-    with changed_requests() as requests:
-        numbered_request(requests, number).issue = made.issue
+    _save(number, issue=made.issue)
     return made, f"Sent: {made.issue}"
+
+
+def _save(number: int, **values: str | datetime | None) -> None:
+    with changed_requests() as requests:
+        request = numbered_request(requests, number)
+        for name, value in values.items():
+            setattr(request, name, value)
 
 
 def _started(number: int, way: str, *, browser: bool) -> ToolRequest:
@@ -240,5 +253,5 @@ def _open_form(made: Sending) -> None:
 def _needs_gh(problem: str, made: Sending) -> UserError:
     return UserError(
         f"{problem}. Fix: run {LINK_GITHUB} in your own terminal, then "
-        f"{_command(made.request)}"
+        f"{_command(made.request)}. If gh is signed in, check your internet connection"
     )

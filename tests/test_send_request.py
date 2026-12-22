@@ -160,7 +160,10 @@ def test_an_unconfirmed_send_is_not_repeated_without_a_new_preview(github, creat
     assert "May be sent" in pmag("tool-requests").stdout
     assert pmag("send-request", 1, "--yes").exit_code == 1
     assert len(github.calls("issue")) == 1
-    assert "You started to send this on" in pmag("send-request", 1).stdout
+    again = pmag("send-request", 1).stdout
+    assert "\n    Tool request: Slide a title in\n" in again
+    assert "You started to send this on" in again
+    assert preview()["started"] is True
 
 
 def test_a_send_that_is_stopped_is_not_repeated_without_a_new_preview(
@@ -191,6 +194,8 @@ def test_gh_posts_only_as_the_account_that_the_preview_named(github, before):
     refused = pmag("send-request", 1, "--yes")
     assert refused.exit_code == 1 and "Fix: pmag send-request 1" in refused.stderr
     assert not github.calls("issue") and not github.pages
+    account = ["api", "--hostname", "github.com", "user", "--jq", ".login"]
+    assert github.calls("api")[0]["argv"] == account
 
 
 @pytest.mark.parametrize("way", ["signed out", "no gh", "--browser"])
@@ -206,6 +211,7 @@ def test_the_browser_way_opens_the_previewed_text_and_never_claims_it_was_sent(
     found = preview(*more)
     assert found["next"] == " ".join(["pmag send-request 1 --yes", *more])
     shown = pmag("send-request", 1, *more).stdout
+    assert found["title"] in shown and "with this filled in" in shown
     assert ("brew install gh && gh auth login" in shown) == (way != "--browser")
     opened = pmag("send-request", 1, "--yes", *more)
     assert opened.exit_code == 0 and "press Create" in opened.stdout
@@ -224,6 +230,7 @@ def test_no_browser_says_how_to_link_github(github):
     preview("--browser")
     failed = pmag("send-request", 1, "--yes", "--browser")
     assert failed.exit_code == 1 and "No browser could open. Fix:" in failed.stderr
+    assert "Only on this Mac" in pmag("tool-requests").stdout
 
 
 def test_a_text_too_long_for_a_link_is_refused_in_the_preview_and_gh_takes_it(github):
@@ -250,6 +257,7 @@ def test_wide_spaces_are_sent_as_the_plain_spaces_that_the_preview_shows(github)
         ("Like song.mp3", "a media file name"),
         ("Like IMG (1).mov", "a media file name"),
         ("Tell sam@example.com", "an e-mail address"),
+        ("Blur\U000e0141 it", "hidden characters"),
     ],
 )
 @pytest.mark.parametrize("field", ["what", "why"])
@@ -270,6 +278,7 @@ def test_private_details_are_not_sent(github, field, text, which):
         "See https://example.com/home/page",
         "A work/home/travel label",
         "mix (L/R)/(M/S)",
+        'Offer "fade"/"cut"/"wipe", 50%/100%/200% ❤️',
         "Tag @octocat",
     ],
 )
