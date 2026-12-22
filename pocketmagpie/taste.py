@@ -262,19 +262,50 @@ def taste_row(each: Taste) -> dict[str, Any]:
     return row
 
 
-def taste_rows(
+def _last_said(each: Taste) -> datetime:
+    return each.changed_at or each.at
+
+
+def _by_topic(notes: list[Taste]) -> list[Taste]:
+    return sorted(notes, key=lambda each: TOPICS.index(each.topic))
+
+
+def _matching_tastes(
     kinds: Sequence[str], topics: Sequence[str] | None = None
-) -> list[dict[str, Any]]:
+) -> list[Taste]:
     _checked_kinds(kinds)
     topics = topics or []
     _checked_topics(topics)
-    notes = [
+    return [
         each
         for each in _saved().tastes
         if (not kinds or each.kind in kinds) and (not topics or each.topic in topics)
     ]
-    notes.sort(key=lambda each: TOPICS.index(each.topic))
-    return [taste_row(each) for each in notes]
+
+
+def newest_tastes(
+    kinds: Sequence[str], topics: Sequence[str] | None = None
+) -> list[Taste]:
+    return sorted(_matching_tastes(kinds, topics), key=_last_said, reverse=True)
+
+
+def short_taste_row(each: Taste) -> dict[str, str]:
+    return {
+        "id": each.id,
+        "kind": each.kind,
+        "topic": each.topic,
+        "by": each.actor,
+        "day": _last_said(each).date().isoformat(),
+        "text": each.text,
+    }
+
+
+def topic_rows(notes: list[Taste]) -> list[dict[str, Any]]:
+    return [taste_row(each) for each in _by_topic(notes)]
+
+
+def taste_rows(kinds: Sequence[str]) -> list[dict[str, Any]]:
+    return topic_rows(_matching_tastes(kinds))
 
 
 def remove_tastes(ids: list[str]) -> list[str]:
